@@ -146,12 +146,16 @@ bd prime                # Refresh Beads context
 
 ## Build & Test
 
-No code yet: milestone **M0** creates the .NET 10 solution. Once it exists:
-
 ```bash
+bash scripts/dotnet-setup.sh                      # once per fresh container
 dotnet build
-dotnet test
+dotnet test --filter "Category!=Performance"      # what CI gates on
+dotnet test --filter "Category=Performance" --logger "console;verbosity=detailed"   # budgets
 ```
+
+UI snapshots land in `artifacts/snapshots/*.png`; read them to check visual changes.
+The Windows NativeAOT build is the `TagSystem-win-x64` CI artifact. After each
+milestone, the user runs `docs/windows-smoke/M<n>.md` on it.
 
 ## Architecture Overview
 
