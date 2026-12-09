@@ -43,4 +43,4 @@ ST-10 chose `VirtualizingUniformGrid` for its features, not its speed: ItemsRepe
 ListBox selection, keyboard navigation or accessibility, which `VirtualizingUniformGrid`
 gets from `ItemsControl`. The data supports that choice for the wheel step. The page step
 is within budget, but with little margin. Headless timings are a proxy: real 60 fps
-scrolling is checked on Windows by `docs/windows-smoke/M0.md`, step 6 (written in Task 9).
+scrolling is checked on Windows by `docs/windows-smoke/M0.md`, step 6.
