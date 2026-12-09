@@ -155,7 +155,8 @@ dotnet test --filter "Category=Performance" --logger "console;verbosity=detailed
 
 UI snapshots land in `artifacts/snapshots/*.png`; read them to check visual changes.
 The Windows NativeAOT build is the `TagSystem-win-x64` CI artifact. After each
-milestone, the user runs `docs/windows-smoke/M<n>.md` on it.
+milestone, the user runs `docs/windows-smoke/M<n>.md` on it. Grid scrolling budgets,
+method and measured numbers: `docs/benchmarks/m0-grid.md`.
 
 ## Architecture Overview
 
@@ -164,6 +165,12 @@ hash store, developed in Linux cloud sessions (everything must build and test on
 The approved frame for all work is
 `.internal/specs/2026-12-09-tag-system-architecture-design.md`. Read §3–§7 before
 starting any milestone. Decisions marked **[D]** there need the user's approval to change.
+Recorded decisions: `docs/decisions/INDEX.md`.
+
+Code layout (`TagSystem.slnx`): `src/TagSystem.App` (Avalonia UI, NativeAOT) references
+`src/TagSystem.{Data,Media,Online,AI}`, which reference only `src/TagSystem.Core`;
+`ArchitectureTests` enforces that direction. Tests: `tests/TagSystem.App.Tests`
+(xunit v3 + Avalonia headless).
 
 ## Conventions & Patterns
 
@@ -172,3 +179,7 @@ starting any milestone. Decisions marked **[D]** there need the user's approval 
 - Bead IDs in every commit message; run `bash scripts/bd-save.sh` before committing.
 - No live network in tests; use recorded HTTP fixtures.
 - Never log or store secrets in plaintext (spec §10).
+- User-visible text lives in `src/TagSystem.App/Resources/Strings.resx` (`LocalizationTests`
+  flag hard-coded text); colours, sizes and spacing come from `Themes/Tokens.axaml`.
+- Warnings are errors and non-test projects are AOT-compatible: no `NoWarn`, no `#pragma`
+  suppressions, no reflection-based bindings (compiled bindings with `x:DataType`).
