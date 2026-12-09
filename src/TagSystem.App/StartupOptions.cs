@@ -12,10 +12,19 @@ public sealed record StartupOptions(int DemoItemCount)
         var demo = 0;
         for (var i = 0; i < args.Count - 1; i++)
         {
-            if (args[i] == "--demo-items"
-                && int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var n))
+            if (args[i] != "--demo-items")
+            {
+                continue;
+            }
+
+            var text = args[i + 1];
+            if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n))
             {
                 demo = Math.Clamp(n, 0, MaxDemoItems);
+            }
+            else if (text.Length > 0 && text.All(char.IsAsciiDigit))
+            {
+                demo = MaxDemoItems;   // a number too large for int is still a number: clamp
             }
         }
 

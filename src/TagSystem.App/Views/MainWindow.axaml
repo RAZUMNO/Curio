@@ -8,10 +8,16 @@
         x:DataType="vm:MainWindowViewModel"
         Title="{x:Static res:Strings.AppTitle}"
         Width="1280" Height="800" MinWidth="900" MinHeight="560"
-        TransparencyLevelHint="Mica"
-        Background="{DynamicResource SurfaceRaisedBrush}">
+        TransparencyLevelHint="Mica">
   <Window.Styles>
-    <!-- With Mica the window and sidebar let the backdrop through; otherwise solid. -->
+    <!-- Solid by default, set via styles (not local values) so the mica overrides below can win.
+         With Mica the window and sidebar let the backdrop through. -->
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    </Style>
+    <Style Selector="Border#Sidebar">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    </Style>
     <Style Selector="Window.mica">
       <Setter Property="Background" Value="Transparent" />
     </Style>
@@ -36,8 +42,7 @@
     </Border>
 
     <Grid ColumnDefinitions="220,1,*,1,300">
-      <Border x:Name="Sidebar" Grid.Column="0" Padding="8,12"
-              Background="{DynamicResource SurfaceRaisedBrush}">
+      <Border x:Name="Sidebar" Grid.Column="0" Padding="8,12">
         <ListBox x:Name="NavigationList" ItemsSource="{Binding Navigation}"
                  SelectedItem="{Binding SelectedNavigation}" Background="Transparent">
           <ListBox.ItemTemplate>
