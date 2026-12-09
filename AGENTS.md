@@ -143,3 +143,28 @@ bd prime                # Refresh Beads context
 
 **Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
 <!-- END BEADS CODEX SETUP -->
+
+## Build & Test
+
+No code yet: milestone **M0** creates the .NET 10 solution. Once it exists:
+
+```bash
+dotnet build
+dotnet test
+```
+
+## Architecture Overview
+
+Windows 11 media tagger/organizer: **C# .NET 10 + Avalonia 12 + SQLite**, Hydrus-style
+hash store, developed in Linux cloud sessions (everything must build and test on Linux).
+The approved frame for all work is
+`.internal/specs/2026-12-09-tag-system-architecture-design.md`. Read §3–§7 before
+starting any milestone. Decisions marked **[D]** there need the user's approval to change.
+
+## Conventions & Patterns
+
+- **One milestone epic at a time** (M0–M10 in `bd`, see spec §12). Flow per milestone:
+  brainstorm → spec in `.internal/specs/` → plan in `.internal/plans/` → TDD per bead.
+- Bead IDs in every commit message; run `bash scripts/bd-save.sh` before committing.
+- No live network in tests; use recorded HTTP fixtures.
+- Never log or store secrets in plaintext (spec §10).
