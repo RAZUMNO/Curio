@@ -1,0 +1,21 @@
+# Check out LF everywhere (matches .editorconfig); git ignores .editorconfig.
+# Without this, Git for Windows (core.autocrlf=true) writes CRLF and breaks bash scripts.
+* text=auto eol=lf
+# Binary files are never converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.webp binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.dll binary
+*.exe binary
+*.pdb binary
+*.zip binary
+*.db binary
+*.sqlite binary
