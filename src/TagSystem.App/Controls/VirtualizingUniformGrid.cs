@@ -46,6 +46,7 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
     private int _scrollToIndex = -1;
     private double _layoutWidth = double.NaN;
     private (int Index, double Fraction)? _anchor;
+    private (int Index, double Fraction, double Top)? _settled;
 
     static VirtualizingUniformGrid()
     {
@@ -165,6 +166,8 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             return null;
         }
 
+        ClearAnchor();                                              // an explicit scroll wins over keeping the top row
+        _settled = null;
         var container = GetOrRealize(items[index], index);
         if (index < _firstIndex || index > _lastIndex)
         {
@@ -270,9 +273,10 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             _scrollToIndex = IndexAfter(e, _scrollToIndex);
         }
 
+        _settled = null;                                            // the top row changed: anchor afresh on the next resize
         if (_anchor is { } anchor)
         {
-            var index = IndexAfter(e, anchor.Index);
+            var index = Math.Min(AnchorIndexAfter(e, anchor.Index), items.Count - 1);
             if (index < 0)
             {
                 ClearAnchor();
@@ -313,6 +317,17 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         }
     }
 
+    /// <summary>
+    /// Where an anchor on <paramref name="index"/> goes after the change: with its item, or to
+    /// the item that takes the place of a removed or replaced one; -1 on Reset.
+    /// </summary>
+    private static int AnchorIndexAfter(NotifyCollectionChangedEventArgs e, int index) => e.Action switch
+    {
+        NotifyCollectionChangedAction.Replace => index,
+        NotifyCollectionChangedAction.Remove when index >= e.OldStartingIndex && index < e.OldStartingIndex + e.OldItems!.Count => e.OldStartingIndex,
+        _ => IndexAfter(e, index),
+    };
+
     private static int RemovedIndex(int index, int start, int count) =>
         index < start ? index : index < start + count ? -1 : index - count;
 
@@ -324,23 +339,42 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             _scrollToIndex = -1;
             InvalidateMeasure();
         }
+
+        if (_settled is { } settled && Math.Abs(_viewport.Top - settled.Top) > 1)
+        {
+            _settled = null;                                        // scrolled since: anchor afresh on the next resize
+        }
     }
 
     /// <summary>
     /// Called from measure when the width changed, before the new layout is computed: remember
     /// the first item of the top visible row and the fraction of that row scrolled past, for
-    /// <see cref="ScrollToAnchor"/>.
+    /// <see cref="ScrollToAnchor"/>. While the view has not moved since the last correction,
+    /// keep that correction's anchor: re-anchoring on the first item of whichever row the
+    /// anchor landed in would drift up to a row per column change during a drag. A sliver of
+    /// at most a pixel of the row above (layout rounding) does not count as visible.
     /// </summary>
     private void AnchorTopRow(int count)
     {
-        if (_anchor is not null || count == 0 || _cellHeight <= 0 || _viewport.Height <= 0 || _viewport.Top <= 0)
+        if (_anchor is not null || count == 0 || _cellHeight <= 0 || _viewport.Height <= 0)
         {
-            return;                                                 // already anchored (repeated measure), or at the top
+            return;                                                 // already anchored (repeated measure)
         }
 
-        var rows = _viewport.Top / _cellHeight;
-        var row = Math.Floor(rows);
-        _anchor = ((int)Math.Min(count - 1, row * _columns), rows - row);
+        if (_settled is { } settled && Math.Abs(_viewport.Top - settled.Top) <= 1)
+        {
+            _anchor = (Math.Min(settled.Index, count - 1), settled.Fraction);
+        }
+        else if (_viewport.Top > 0)
+        {
+            var row = Math.Floor((_viewport.Top + 1) / _cellHeight);
+            _anchor = ((int)Math.Min(count - 1, row * _columns), (_viewport.Top / _cellHeight) - row);
+        }
+        else
+        {
+            return;                                                 // at the top: stays at the top
+        }
+
         LayoutUpdated += OnLayoutUpdated;
     }
 
@@ -366,8 +400,15 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         var top = AnchorTop(anchor.Index, anchor.Fraction);
         if (Math.Abs(top - _viewport.Top) > 0.5 && this.FindAncestorOfType<ScrollViewer>() is { } scroll)
         {
-            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, scroll.Offset.WithY(scroll.Offset.Y + top - _viewport.Top));
+            // Record the top the scroll reached (the ScrollViewer clamps) right away, so a
+            // width change measured before the next arrange anchors from there.
+            var before = scroll.Offset.Y;
+            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, scroll.Offset.WithY(before + top - _viewport.Top));
+            _viewport = _viewport.WithY(_viewport.Top + scroll.Offset.Y - before);
+            InvalidateMeasure();
         }
+
+        _settled = (anchor.Index, anchor.Fraction, _viewport.Top);
     }
 
     private void ClearAnchor()

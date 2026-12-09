@@ -28,6 +28,7 @@ internal sealed record FileGrid(Window Window, ListBox List, TextBox? SearchBox)
         {
             ItemsSource = source,
             SelectionMode = SelectionMode.Multiple,
+            Padding = new Thickness(8, 0, 8, 8),
             ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingUniformGrid { ItemWidth = 168, ItemHeight = 168 }),
             ItemTemplate = GridHost.TileTemplate,
         };
@@ -63,6 +64,21 @@ internal sealed record FileGrid(Window Window, ListBox List, TextBox? SearchBox)
         Dispatcher.UIThread.RunJobs();
         Assert.Same(tile, Focused);
         return tile;
+    }
+
+    /// <summary>
+    /// Resizes the window the way dragging its edge does: through the platform window, so
+    /// measure and arrange see the new size in the same layout pass (setting Window.Width
+    /// measures at the new width but arranges at the old one until the platform resize
+    /// arrives). Avalonia keeps the platform Resize out of reach of app code, and headless
+    /// offers no resize helper, so the test calls the headless window's method by name.
+    /// The layout runs on the next <see cref="Dispatcher.RunJobs()"/>.
+    /// </summary>
+    public void ResizeLikeUser(double width)
+    {
+        var impl = Window.PlatformImpl!;
+        var resize = impl.GetType().GetMethods().Single(method => method.Name == "Resize" && method.GetParameters().Length == 2);
+        resize.Invoke(impl, [new Size(width, Window.ClientSize.Height), WindowResizeReason.User]);
     }
 
     public void ScrollTo(double y)
