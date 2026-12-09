@@ -17,6 +17,8 @@ namespace TagSystem.App.Controls;
 /// TabOnceActiveElement) keeps its container while it is outside that range, and a
 /// ScrollIntoView target stays realized until the viewport it scrolls to arrives, so
 /// keyboard focus and navigation survive scrolling and collection changes.
+/// A width change re-flows the rows, so the same scroll offset would show other items; the
+/// panel keeps the first item of the top visible row where it was instead.
 /// </summary>
 public sealed class VirtualizingUniformGrid : VirtualizingPanel
 {
@@ -42,6 +44,8 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
     private int _firstIndex;
     private int _lastIndex = -1;
     private int _scrollToIndex = -1;
+    private double _layoutWidth = double.NaN;
+    private (int Index, double Fraction)? _anchor;
 
     static VirtualizingUniformGrid()
     {
@@ -88,6 +92,16 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         var items = Items;
         var count = items.Count;
         var width = double.IsFinite(availableSize.Width) ? availableSize.Width : ItemWidth * 4;
+        if (width != _layoutWidth)
+        {
+            if (!double.IsNaN(_layoutWidth))
+            {
+                AnchorTopRow(count);                                // still the old layout here
+            }
+
+            _layoutWidth = width;
+        }
+
         _columns = Math.Max(1, (int)(width / ItemWidth));
         _cellWidth = width / _columns;
         _cellHeight = ItemHeight * (_cellWidth / ItemWidth);
@@ -256,6 +270,19 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             _scrollToIndex = IndexAfter(e, _scrollToIndex);
         }
 
+        if (_anchor is { } anchor)
+        {
+            var index = IndexAfter(e, anchor.Index);
+            if (index < 0)
+            {
+                ClearAnchor();
+            }
+            else
+            {
+                _anchor = (index, anchor.Fraction);
+            }
+        }
+
         InvalidateMeasure();
     }
 
@@ -298,6 +325,58 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             InvalidateMeasure();
         }
     }
+
+    /// <summary>
+    /// Called from measure when the width changed, before the new layout is computed: remember
+    /// the first item of the top visible row and the fraction of that row scrolled past, for
+    /// <see cref="ScrollToAnchor"/>.
+    /// </summary>
+    private void AnchorTopRow(int count)
+    {
+        if (_anchor is not null || count == 0 || _cellHeight <= 0 || _viewport.Height <= 0 || _viewport.Top <= 0)
+        {
+            return;                                                 // already anchored (repeated measure), or at the top
+        }
+
+        var rows = _viewport.Top / _cellHeight;
+        var row = Math.Floor(rows);
+        _anchor = ((int)Math.Min(count - 1, row * _columns), rows - row);
+        LayoutUpdated += OnLayoutUpdated;
+    }
+
+    /// <summary>Top of the viewport that puts the anchored row where it was, in the current layout.</summary>
+    private double AnchorTop(int index, double fraction) => ((index / _columns) + fraction) * _cellHeight;
+
+    /// <summary>
+    /// Scrolls the anchored row back into place once a layout pass has arranged this panel at
+    /// the width it was measured with (within a pixel, for layout rounding). Until then the
+    /// ScrollViewer's extent, and so the largest offset it accepts, is the old one: the
+    /// effective viewport changes mid-pass, and when the window size is set from code, arrange
+    /// still uses the old size until the platform resize arrives. The offset moves relative to
+    /// the current viewport, so an offset the ScrollViewer clamped meanwhile is accounted for.
+    /// </summary>
+    private void ScrollToAnchor()
+    {
+        if (_anchor is not { } anchor || Math.Abs(Bounds.Width - _layoutWidth) > 1)
+        {
+            return;
+        }
+
+        ClearAnchor();
+        var top = AnchorTop(anchor.Index, anchor.Fraction);
+        if (Math.Abs(top - _viewport.Top) > 0.5 && this.FindAncestorOfType<ScrollViewer>() is { } scroll)
+        {
+            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, scroll.Offset.WithY(scroll.Offset.Y + top - _viewport.Top));
+        }
+    }
+
+    private void ClearAnchor()
+    {
+        _anchor = null;
+        LayoutUpdated -= OnLayoutUpdated;
+    }
+
+    private void OnLayoutUpdated(object? sender, EventArgs e) => ScrollToAnchor();
 
     private void OnItemsControlPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
