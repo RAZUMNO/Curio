@@ -57,6 +57,23 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 - If a required sync or push is blocked, stop and report the exact command and error.
 <!-- END BEADS INTEGRATION -->
 
+## Beads in cloud sessions (project-specific — overrides the generic sync advice above)
+
+Cloud sessions run in a disposable Linux container, and the git proxy only allows
+pushing the session's own branch, so `bd dolt push` / `refs/dolt/data` is **blocked
+(HTTP 403) — do not run it**. Tracker state travels in git instead:
+
+- **Session start:** the SessionStart hook runs `scripts/bd-setup.sh`, which restores
+  the local database from `.beads/issues.jsonl` + `.beads/memories.jsonl`.
+  If `bd` looks empty, run `bash scripts/bd-setup.sh` yourself.
+- **Before every commit:** `bash scripts/bd-save.sh` (auto-export is throttled to 60s
+  and never writes memories), then `git add .beads/`.
+- **Session close:** `bd close …` → `bash scripts/bd-save.sh` → commit → `git push -u origin <session-branch>`.
+  The next session only sees this state once the branch is merged into `main`
+  — merge each step's PR before starting the next step.
+- Put bead IDs in commit messages.
+
+
 
 ## Build & Test
 
