@@ -9,8 +9,11 @@ namespace TagSystem.App.Tests;
 
 /// <summary>
 /// Layout cost per scroll step with 500k items (spec §7, ST-10). Headless timings are a proxy;
-/// real 60 fps is confirmed by the Windows smoke checklist. Budgets leave ~2.5× headroom
-/// over values measured on a 4-core cloud VM (wheel 3.1 ms, page 6.1 ms).
+/// real 60 fps is confirmed by the Windows smoke checklist. Measured on a 4-core cloud VM,
+/// Debug build, quiet machine (docs/benchmarks/m0-grid.md): wheel step 0.85–1.18 ms against
+/// the 8 ms budget (about 7× headroom); page step 7.0–11.1 ms against 16 ms (only about 1.4×
+/// headroom, because ~40 containers are re-prepared per page step), so a loaded machine can
+/// get close to that budget.
 /// </summary>
 [Trait("Category", "Performance")]
 public class GridPerformanceTests(ITestOutputHelper output)
