@@ -1,0 +1,88 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:TagSystem.App.ViewModels"
+        xmlns:res="using:TagSystem.App.Resources"
+        xmlns:ctl="using:TagSystem.App.Controls"
+        xmlns:sys="using:System"
+        x:Class="TagSystem.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="{x:Static res:Strings.AppTitle}"
+        Width="1280" Height="800" MinWidth="900" MinHeight="560"
+        TransparencyLevelHint="Mica"
+        Background="{DynamicResource SurfaceRaisedBrush}">
+  <Window.Styles>
+    <!-- With Mica the window and sidebar let the backdrop through; otherwise solid. -->
+    <Style Selector="Window.mica">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Window.mica Border#Sidebar">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox#FileGrid > ListBoxItem">
+      <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="GridSplitter">
+      <Setter Property="Background" Value="{DynamicResource SeparatorBrush}" />
+      <Setter Property="MinWidth" Value="1" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Height="28"
+            BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SeparatorBrush}"
+            Background="{DynamicResource SurfaceRaisedBrush}" Padding="12,0">
+      <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" FontSize="12"
+                 Foreground="{DynamicResource TextSecondaryBrush}" />
+    </Border>
+
+    <Grid ColumnDefinitions="220,1,*,1,300">
+      <Border x:Name="Sidebar" Grid.Column="0" Padding="8,12"
+              Background="{DynamicResource SurfaceRaisedBrush}">
+        <ListBox x:Name="NavigationList" ItemsSource="{Binding Navigation}"
+                 SelectedItem="{Binding SelectedNavigation}" Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:NavItem">
+              <TextBlock Text="{Binding Title}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
+
+      <DockPanel x:Name="ContentPane" Grid.Column="2" Background="{DynamicResource SurfaceBaseBrush}">
+        <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="12,12,12,8"
+                 PlaceholderText="{x:Static res:Strings.SearchPlaceholder}" />
+        <Panel>
+          <ListBox x:Name="FileGrid" ItemsSource="{Binding Items}" Background="Transparent"
+                   SelectionMode="Multiple" Padding="8,0,8,8">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <ctl:VirtualizingUniformGrid ItemWidth="{StaticResource TileSize}"
+                                             ItemHeight="{StaticResource TileSize}" />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="sys:Int32">
+                <Border Background="{DynamicResource TilePlaceholderBrush}"
+                        CornerRadius="{StaticResource TileRadius}" />
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock x:Name="EmptyState" Text="{x:Static res:Strings.EmptyLibrary}"
+                     IsVisible="{Binding IsEmpty}"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+        </Panel>
+      </DockPanel>
+
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns" />
+
+      <Border x:Name="Inspector" Grid.Column="4" Padding="{StaticResource PanePadding}"
+              Background="{DynamicResource SurfaceRaisedBrush}">
+        <TextBlock Text="{x:Static res:Strings.InspectorEmpty}" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextSecondaryBrush}" />
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>
