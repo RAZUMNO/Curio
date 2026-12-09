@@ -11,7 +11,10 @@ if [ ! -d "$dir" ]; then
   exit 1
 fi
 
-read -r count bytes < <(find "$dir" -type f ! -name '*.pdb' -exec stat -c %s {} + | awk '{ s += $1; n++ } END { print n + 0, s + 0 }')
+# Plain assignments (not process substitution) so set -e aborts if find/stat fails.
+sizes=$(find "$dir" -type f ! -name '*.pdb' -exec stat -c %s {} +)
+totals=$(awk 'NF { s += $1; n++ } END { print n + 0, s + 0 }' <<<"$sizes")
+read -r count bytes <<<"$totals"
 if [ "$count" -eq 0 ]; then
   echo "::error::No files to measure in '$dir' (empty publish folder or wrong -o path)"
   exit 1
