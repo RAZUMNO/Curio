@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      - name: Test
+        run: dotnet test --no-build -c Release --filter "Category!=Performance"
+
+      - name: Performance (reported, not gating)
+        continue-on-error: true
+        run: dotnet test --no-build -c Release --filter "Category=Performance" --logger "console;verbosity=detailed"
+
+      - name: Upload UI snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshots-${{ matrix.os }}
+          path: artifacts/snapshots
+          if-no-files-found: ignore
+
+      - name: Publish NativeAOT (win-x64)
+        if: runner.os == 'Windows'
+        run: dotnet publish src/TagSystem.App/TagSystem.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64
+
+      - name: Check install size
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/check-publish-size.sh artifacts/publish/win-x64 120
+
+      - name: Upload Windows build
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TagSystem-win-x64
+          path: |
+            artifacts/publish/win-x64
+            !artifacts/publish/win-x64/**/*.pdb
