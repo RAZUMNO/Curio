@@ -1,9 +1,12 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using TagSystem.App.Controls;
 using Avalonia.Input;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Xunit;
 
@@ -76,5 +79,86 @@ public class VirtualizingUniformGridTests
         Dispatcher.UIThread.RunJobs();
 
         Assert.Same(list.ContainerFromIndex(8), window.FocusManager!.GetFocusedElement());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0.0)]
+    [InlineData(-160.0)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void Item_size_must_be_positive_and_finite(double size)
+    {
+        var panel = new VirtualizingUniformGrid();
+        Assert.Throws<ArgumentException>(() => panel.ItemWidth = size);
+        Assert.Throws<ArgumentException>(() => panel.ItemHeight = size);
+        Assert.Equal(160, panel.ItemWidth);
+        Assert.Equal(160, panel.ItemHeight);
+    }
+
+    [AvaloniaFact]
+    public void Buffer_rows_must_not_be_negative()
+    {
+        var panel = new VirtualizingUniformGrid();
+        Assert.Throws<ArgumentException>(() => panel.BufferRows = -1);
+        panel.BufferRows = 0;
+        Assert.Equal(0, panel.BufferRows);
+    }
+
+    [AvaloniaFact]
+    public void Containers_without_a_recycle_key_are_removed_instead_of_pooled()
+    {
+        var items = new NonRecyclingItemsControl
+        {
+            ItemsSource = Enumerable.Range(0, 1000).ToArray(),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingUniformGrid()),
+            ItemTemplate = GridHost.TileTemplate,
+        };
+        var prepared = new List<Control>();
+        items.ContainerPrepared += (_, e) => prepared.Add(e.Container);
+        var host = Show(items);
+
+        host.ScrollTo(5000);
+
+        Assert.Equal(prepared.Count, prepared.Distinct().Count());   // no container prepared twice
+        Assert.Equal(host.Panel.RealizedCount, host.Panel.Children.Count);
+    }
+
+    [AvaloniaFact]
+    public void Reused_containers_still_follow_styles_that_set_IsVisible()
+    {
+        var host = GridHost.Show(1000);
+        host.Window.Styles.Add(new Style(x => x.OfType<ContentPresenter>().Class("hidden"))
+        {
+            Setters = { new Setter(Visual.IsVisibleProperty, false) },
+        });
+        host.ScrollTo(5000);                                          // recycle the first screen...
+        host.ScrollTo(0);                                             // ...and reuse pooled containers for it
+
+        var tile = host.Items.ContainerFromIndex(0)!;
+        tile.Classes.Add("hidden");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(tile.IsVisible);
+    }
+
+    private static GridHost Show(ItemsControl items)
+    {
+        var scroll = new ScrollViewer { Content = items };
+        var window = new Window { Width = 1280, Height = 800, Content = scroll };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        return new GridHost(window, scroll, items);
+    }
+
+    /// <summary>An ItemsControl whose containers cannot be recycled (null recycle key).</summary>
+    private sealed class NonRecyclingItemsControl : ItemsControl
+    {
+        protected override Type StyleKeyOverride => typeof(ItemsControl);
+
+        protected override bool NeedsContainerOverride(object? item, int index, out object? recycleKey)
+        {
+            recycleKey = null;
+            return true;
+        }
     }
 }

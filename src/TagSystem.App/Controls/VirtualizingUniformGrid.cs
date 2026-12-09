@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.VisualTree;
 
 namespace TagSystem.App.Controls;
 
@@ -12,29 +13,35 @@ namespace TagSystem.App.Controls;
 /// and below) own a container; containers that scroll out are recycled.
 /// Uniform cells make the maths exact: row = index / Columns. Cells stretch so each row
 /// fills the available width exactly, keeping the ItemWidth:ItemHeight aspect ratio.
+/// As in Avalonia's VirtualizingStackPanel, the focused tile (and the ItemsControl's
+/// TabOnceActiveElement) keeps its container while it is outside that range, and a
+/// ScrollIntoView target stays realized until the viewport it scrolls to arrives, so
+/// keyboard focus and navigation survive scrolling and collection changes.
 /// </summary>
 public sealed class VirtualizingUniformGrid : VirtualizingPanel
 {
     public static readonly StyledProperty<double> ItemWidthProperty =
-        AvaloniaProperty.Register<VirtualizingUniformGrid, double>(nameof(ItemWidth), 160d);
+        AvaloniaProperty.Register<VirtualizingUniformGrid, double>(nameof(ItemWidth), 160d, validate: IsPositiveFinite);
 
     public static readonly StyledProperty<double> ItemHeightProperty =
-        AvaloniaProperty.Register<VirtualizingUniformGrid, double>(nameof(ItemHeight), 160d);
+        AvaloniaProperty.Register<VirtualizingUniformGrid, double>(nameof(ItemHeight), 160d, validate: IsPositiveFinite);
 
     public static readonly StyledProperty<int> BufferRowsProperty =
-        AvaloniaProperty.Register<VirtualizingUniformGrid, int>(nameof(BufferRows), 2);
-
-    private static readonly object s_noRecycleKey = new();
+        AvaloniaProperty.Register<VirtualizingUniformGrid, int>(nameof(BufferRows), 2, validate: rows => rows >= 0);
 
     private readonly Dictionary<int, Control> _realized = new();
     private readonly Dictionary<Control, int> _indexOf = new();
     private readonly Dictionary<Control, object> _recycleKeyOf = new();
     private readonly Dictionary<object, Stack<Control>> _pools = new();
     private readonly List<int> _scratch = new();
+    private readonly List<(int OldIndex, int NewIndex, Control Container)> _moved = new();
     private Rect _viewport;
     private int _columns = 1;
     private double _cellWidth;
     private double _cellHeight;
+    private int _firstIndex;
+    private int _lastIndex = -1;
+    private int _scrollToIndex = -1;
 
     static VirtualizingUniformGrid()
     {
@@ -70,7 +77,10 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
     /// <summary>Actual cell size after stretching, from the last measure pass.</summary>
     public Size CellSize => new(_cellWidth, _cellHeight);
 
-    /// <summary>Number of items that currently own a visible container.</summary>
+    /// <summary>
+    /// Number of items that currently own a container: the visible rows plus the buffer, and
+    /// the focused tile or a pending ScrollIntoView target when they lie outside those rows.
+    /// </summary>
     public int RealizedCount => _realized.Count;
 
     protected override Size MeasureOverride(Size availableSize)
@@ -84,11 +94,18 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         var rows = (count + _columns - 1) / _columns;
 
         var (first, last) = ComputeRange(count, availableSize);
+        _firstIndex = first;
+        _lastIndex = last;
 
+        // Containers outside the range are recycled, except the focused tile, the tile where
+        // Tab re-enters the ItemsControl (its TabOnceActiveElement) and a pending ScrollIntoView
+        // target: recycling those would drop keyboard focus or hand it to a reused container.
+        var focused = IndexOfTileContaining(FocusManager?.GetFocusedElement());
+        var tabOnce = IndexOfTileContaining(ItemsControl is { } owner ? KeyboardNavigation.GetTabOnceActiveElement(owner) : null);
         _scratch.Clear();
         foreach (var index in _realized.Keys)
         {
-            if (index < first || index > last)
+            if ((index < first || index > last) && index != focused && index != tabOnce && index != _scrollToIndex)
             {
                 _scratch.Add(index);
             }
@@ -135,6 +152,13 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         }
 
         var container = GetOrRealize(items[index], index);
+        if (index < _firstIndex || index > _lastIndex)
+        {
+            // A measure pass with the old viewport would recycle the target before the
+            // scroll lands; keep it until OnEffectiveViewportChanged reports the new viewport.
+            _scrollToIndex = index;
+        }
+
         container.Measure(new Size(_cellWidth, _cellHeight));
         container.Arrange(CellRect(index));
         container.BringIntoView();
@@ -174,29 +198,131 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         return ScrollIntoView(target);
     }
 
+    protected override void OnItemsControlChanged(ItemsControl? oldValue)
+    {
+        base.OnItemsControlChanged(oldValue);
+
+        if (oldValue is not null)
+        {
+            oldValue.PropertyChanged -= OnItemsControlPropertyChanged;
+        }
+
+        if (ItemsControl is { } owner)
+        {
+            owner.PropertyChanged += OnItemsControlPropertyChanged;
+        }
+    }
+
     protected override void OnItemsChanged(IReadOnlyList<object?> items, NotifyCollectionChangedEventArgs e)
     {
         base.OnItemsChanged(items, e);
 
-        // Indices shift on insert/remove/move/reset; recycling everything keeps the
-        // index maps correct. Measure re-realizes only the visible range.
-        _scratch.Clear();
-        _scratch.AddRange(_realized.Keys);
-        foreach (var index in _scratch)
+        // Containers follow their items: shift the indices of realized containers and recycle
+        // only those whose item was removed or replaced, so the focused tile keeps its
+        // container. Measure then realizes or recycles to match the visible range.
+        _moved.Clear();
+        foreach (var (index, container) in _realized)
         {
-            Recycle(index);
+            var newIndex = IndexAfter(e, index);
+            if (newIndex != index)
+            {
+                _moved.Add((index, newIndex, container));
+            }
+        }
+
+        foreach (var (oldIndex, _, container) in _moved)
+        {
+            _realized.Remove(oldIndex);
+            _indexOf.Remove(container);
+        }
+
+        var generator = ItemContainerGenerator!;
+        foreach (var (oldIndex, newIndex, container) in _moved)
+        {
+            if (newIndex < 0)
+            {
+                RecycleContainer(container);
+            }
+            else
+            {
+                _realized[newIndex] = container;
+                _indexOf[container] = newIndex;
+                generator.ItemContainerIndexChanged(container, oldIndex, newIndex);
+            }
+        }
+
+        if (_scrollToIndex >= 0)
+        {
+            _scrollToIndex = IndexAfter(e, _scrollToIndex);
         }
 
         InvalidateMeasure();
     }
+
+    private static bool IsPositiveFinite(double value) => double.IsFinite(value) && value > 0;
+
+    /// <summary>Where the item at <paramref name="index"/> sits after the change; -1 if it is gone.</summary>
+    private static int IndexAfter(NotifyCollectionChangedEventArgs e, int index)
+    {
+        switch (e.Action)
+        {
+            case NotifyCollectionChangedAction.Add:
+                return index >= e.NewStartingIndex ? index + e.NewItems!.Count : index;
+            case NotifyCollectionChangedAction.Remove:
+                return RemovedIndex(index, e.OldStartingIndex, e.OldItems!.Count);
+            case NotifyCollectionChangedAction.Replace:
+                return index >= e.OldStartingIndex && index < e.OldStartingIndex + e.OldItems!.Count ? -1 : index;
+            case NotifyCollectionChangedAction.Move when e.OldStartingIndex >= 0:
+                var count = e.OldItems!.Count;
+                if (index >= e.OldStartingIndex && index < e.OldStartingIndex + count)
+                {
+                    return e.NewStartingIndex + (index - e.OldStartingIndex);
+                }
+
+                var remaining = RemovedIndex(index, e.OldStartingIndex, count);
+                return remaining >= e.NewStartingIndex ? remaining + count : remaining;
+            default:
+                return -1;                                          // Reset (or a Move without indices)
+        }
+    }
+
+    private static int RemovedIndex(int index, int start, int count) =>
+        index < start ? index : index < start + count ? -1 : index - count;
 
     private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
     {
         if (e.EffectiveViewport != _viewport)
         {
             _viewport = e.EffectiveViewport;
+            _scrollToIndex = -1;
             InvalidateMeasure();
         }
+    }
+
+    private void OnItemsControlPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        // The TabOnceActiveElement moved away from a container kept outside the visible
+        // range: let the next measure recycle it unless keyboard focus is still on it.
+        if (e.Property == KeyboardNavigation.TabOnceActiveElementProperty &&
+            IndexOfTileContaining(e.OldValue) is var index and >= 0 &&
+            (index < _firstIndex || index > _lastIndex))
+        {
+            InvalidateMeasure();
+        }
+    }
+
+    private IFocusManager? FocusManager => TopLevel.GetTopLevel(this)?.FocusManager;
+
+    /// <summary>Index of the realized container that is or contains <paramref name="element"/>; -1 if none.</summary>
+    private int IndexOfTileContaining(object? element)
+    {
+        var visual = element as Visual;
+        while (visual is not null && visual.GetVisualParent() != this)
+        {
+            visual = visual.GetVisualParent();
+        }
+
+        return visual is Control container && _indexOf.TryGetValue(container, out var index) ? index : -1;
     }
 
     private (int First, int Last) ComputeRange(int count, Size availableSize)
@@ -237,15 +363,13 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
 
         var generator = ItemContainerGenerator!;
         Control container;
-        object key;
 
         if (generator.NeedsContainer(item, index, out var recycleKey))
         {
-            key = recycleKey ?? s_noRecycleKey;
-            if (_pools.TryGetValue(key, out var pool) && pool.Count > 0)
+            if (recycleKey is not null && _pools.TryGetValue(recycleKey, out var pool) && pool.Count > 0)
             {
                 container = pool.Pop();
-                container.IsVisible = true;
+                container.SetCurrentValue(Visual.IsVisibleProperty, true);
             }
             else
             {
@@ -253,14 +377,18 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
                 AddInternalChild(container);
             }
 
-            _recycleKeyOf[container] = key;
+            // A null recycle key means the container cannot be recycled: Recycle removes it.
+            if (recycleKey is not null)
+            {
+                _recycleKeyOf[container] = recycleKey;
+            }
+
             generator.PrepareItemContainer(container, item, index);
         }
         else
         {
             // The item is its own container (e.g. a Control placed in Items).
             container = (Control)item!;
-            key = s_noRecycleKey;
             generator.PrepareItemContainer(container, item, index);
             AddInternalChild(container);
         }
@@ -276,6 +404,11 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         var container = _realized[index];
         _realized.Remove(index);
         _indexOf.Remove(container);
+        RecycleContainer(container);
+    }
+
+    private void RecycleContainer(Control container)
+    {
         ItemContainerGenerator!.ClearItemContainer(container);
 
         if (_recycleKeyOf.Remove(container, out var key))
@@ -285,7 +418,7 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
                 _pools[key] = pool = new Stack<Control>();
             }
 
-            container.IsVisible = false;
+            container.SetCurrentValue(Visual.IsVisibleProperty, false);
             pool.Push(container);
         }
         else
