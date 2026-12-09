@@ -1,2 +1,13 @@
 <Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TagSystem.AI/TagSystem.AI.csproj" />
+    <Project Path="src/TagSystem.App/TagSystem.App.csproj" />
+    <Project Path="src/TagSystem.Core/TagSystem.Core.csproj" />
+    <Project Path="src/TagSystem.Data/TagSystem.Data.csproj" />
+    <Project Path="src/TagSystem.Media/TagSystem.Media.csproj" />
+    <Project Path="src/TagSystem.Online/TagSystem.Online.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TagSystem.App.Tests/TagSystem.App.Tests.csproj" />
+  </Folder>
 </Solution>
