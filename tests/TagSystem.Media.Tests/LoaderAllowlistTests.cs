@@ -26,7 +26,9 @@ public sealed class LoaderAllowlistTests : IDisposable
     [Fact]
     public void Vips_native_format_is_refused()
     {
-        // A genuine .vips file (written by libvips itself), not a stub: it is only refused by the allowlist.
+        // Sanity check: a genuine .vips file (written by libvips itself, not a stub) is refused by the start-up
+        // blocking. libvips marks its vipsload reader untrusted, so BlockUntrusted covers it on its own; this test
+        // does not prove the allowlist. The a.mat case in Blocked_readers_refuse_files is the one that does.
         var path = Path.Combine(_dir, "a.vips");
         using (var black = Image.Black(3, 2))
         {
