@@ -82,6 +82,25 @@ internal sealed record FileGrid(Window Window, ListBox List, TextBox? SearchBox)
         resize.Invoke(impl, [new Size(width, height ?? Window.ClientSize.Height), WindowResizeReason.User]);
     }
 
+    /// <summary>
+    /// Runs <paramref name="check"/> each time Avalonia has handled a platform resize: right
+    /// after its synchronous layout pass, before any work it queued. During an edge drag on
+    /// Windows that is when WM_PAINT renders (without running queued layout), so the arranged
+    /// positions seen by <paramref name="check"/> are what the user sees on screen.
+    /// </summary>
+    public void CheckEachPaintedResize(Action check)
+    {
+        var impl = Window.PlatformImpl!;
+        var property = impl.GetType().GetProperty("Resized", typeof(Action<Size, WindowResizeReason>))!;
+        var resized = (Action<Size, WindowResizeReason>?)property.GetValue(impl);
+        Assert.NotNull(resized);
+        property.SetValue(impl, new Action<Size, WindowResizeReason>((size, reason) =>
+        {
+            resized(size, reason);
+            check();
+        }));
+    }
+
     public void ScrollTo(double y)
     {
         Scroll.Offset = new Vector(0, y);

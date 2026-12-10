@@ -151,6 +151,7 @@ public class VirtualizingUniformGridResizeTests
         var grid = ShowScaled(ItemCount, scaling);
         grid.ScrollTo(MaxOffset(grid) - 2000);
         var tile = TopLeft(grid);
+        var painted = CheckEachPaintedStep(grid, () => AssertRowAtTop(grid, tile));
 
         foreach (var width in DragWidths())
         {
@@ -159,6 +160,7 @@ public class VirtualizingUniformGridResizeTests
         }
 
         Assert.Equal(tile, TopLeft(grid));                          // back at 1280 px: the original top row
+        painted.AssertAllShowedThePlace(DragWidths().Count());
     }
 
     [AvaloniaTheory]
@@ -169,12 +171,15 @@ public class VirtualizingUniformGridResizeTests
     {
         var grid = ShowScaled(ItemCount, scaling);
         grid.ScrollTo(MaxOffset(grid));
+        var painted = CheckEachPaintedStep(grid, () => AssertAtEnd(grid));
 
         foreach (var width in DragWidths())
         {
             Resize(grid, width);
             AssertAtEnd(grid);
         }
+
+        painted.AssertAllShowedThePlace(DragWidths().Count());
     }
 
     /// <summary>
@@ -197,6 +202,7 @@ public class VirtualizingUniformGridResizeTests
         grid.ScrollTo(MaxOffset(grid));
         var viewportWidth = grid.Scroll.Viewport.Width;
         Assert.Equal(3, grid.Panel.Columns);
+        var painted = CheckEachPaintedStep(grid, () => AssertAtEnd(grid));
 
         Resize(grid, 1823 / scaling);
 
@@ -204,6 +210,7 @@ public class VirtualizingUniformGridResizeTests
         Assert.Equal(2, grid.Panel.Columns);
         Assert.Equal(viewportWidth, grid.Scroll.Viewport.Width);
         AssertAtEnd(grid);
+        painted.AssertAllShowedThePlace(1);
         window.Close();
     }
 
@@ -491,10 +498,12 @@ public class VirtualizingUniformGridResizeTests
     {
         var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray());
         grid.ScrollTo(MaxOffset(grid));
+        var painted = CheckEachPaintedStep(grid, () => AssertAtEnd(grid));
 
         Resize(grid, 1280, height);
 
         AssertAtEnd(grid);
+        painted.AssertAllShowedThePlace(1);
     }
 
     [AvaloniaTheory]
@@ -519,10 +528,12 @@ public class VirtualizingUniformGridResizeTests
         var tile = TopLeft(grid);
         Resize(grid, 1280);                                         // the tile's row cannot reach the top: stops at the end
         AssertAtEnd(grid);
+        var painted = CheckEachPaintedStep(grid, () => AssertRowAtTop(grid, tile));
 
         Resize(grid, 1280, 400);                                    // a shorter window: now it can
 
         AssertRowAtTop(grid, tile);
+        painted.AssertAllShowedThePlace(1);
     }
 
     /// <summary>
@@ -554,6 +565,7 @@ public class VirtualizingUniformGridResizeTests
         var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray());
         grid.ScrollTo(atEnd ? MaxOffset(grid) : MaxOffset(grid) - 2000);
         var tile = TopLeft(grid);
+        var painted = CheckEachPaintedStep(grid, atEnd ? () => AssertAtEnd(grid) : () => AssertRowAtTop(grid, tile));
 
         foreach (var width in DragWidths())
         {
@@ -567,6 +579,8 @@ public class VirtualizingUniformGridResizeTests
                 AssertRowAtTop(grid, tile);
             }
         }
+
+        painted.AssertAllShowedThePlace(DragWidths().Count());
     }
 
     /// <summary>
@@ -637,6 +651,31 @@ public class VirtualizingUniformGridResizeTests
         return grid;
     }
 
+    /// <summary>
+    /// Runs <paramref name="check"/> at each painted step of the resizes that follow and
+    /// collects its failures. On Windows an edge drag sends WM_SIZE, Avalonia lays the window
+    /// out at the new size right away, and the WM_PAINT that follows renders without running
+    /// layout queued since. So each step must already show the place when the resize has been
+    /// handled, not one layout pass later, or every step flashes the old offset in the new layout.
+    /// </summary>
+    private static PaintedSteps CheckEachPaintedStep(FileGrid grid, Action check)
+    {
+        var steps = new PaintedSteps();
+        grid.CheckEachPaintedResize(() =>
+        {
+            steps.Count++;
+            try
+            {
+                check();
+            }
+            catch (Exception failure)
+            {
+                steps.Wrong.Add($"{grid.Window.ClientSize.Width} px: {failure.Message}");
+            }
+        });
+        return steps;
+    }
+
     private static double MaxOffset(FileGrid grid) => grid.Scroll.Extent.Height - grid.Scroll.Viewport.Height;
 
     /// <summary>
@@ -664,8 +703,30 @@ public class VirtualizingUniformGridResizeTests
     private static void AssertAtEnd(FileGrid grid)
     {
         Assert.Equal(MaxOffset(grid), grid.Scroll.Offset.Y, 0.5);
-        FileGrid.AssertOnScreen(grid.Scroll, grid.List.ContainerFromIndex(grid.List.ItemCount - 1)!);
+        var last = grid.List.ContainerFromIndex(grid.List.ItemCount - 1);
+        Assert.NotNull(last);
+        FileGrid.AssertOnScreen(grid.Scroll, last);
     }
 
     private static double TopOf(FileGrid grid, Visual tile) => tile.TranslatePoint(default, grid.Scroll)!.Value.Y;
+
+    /// <summary>The painted steps seen by <see cref="CheckEachPaintedStep"/>.</summary>
+    private sealed class PaintedSteps
+    {
+        public int Count { get; set; }
+
+        public List<string> Wrong { get; } = [];
+
+        /// <summary>
+        /// Asserts every painted step showed the place, and that there was at least one per
+        /// resize. There can be more: when layout rounding changes the window's size, Avalonia
+        /// resizes the platform window again to the rounded size, a second resize of its own
+        /// (at 125% and with fractional heights).
+        /// </summary>
+        public void AssertAllShowedThePlace(int resizes)
+        {
+            Assert.True(Count >= resizes, $"only {Count} painted steps for {resizes} resizes");
+            Assert.True(Wrong.Count == 0, $"{Wrong.Count} of {Count} painted steps showed the wrong place, first: {Wrong.FirstOrDefault()}");
+        }
+    }
 }

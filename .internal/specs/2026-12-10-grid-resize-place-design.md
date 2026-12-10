@@ -117,6 +117,18 @@ and misses width changes that do not come from the window).
   of 966 drag steps. So `MeasureOverride` calls `InvalidateArrange()` on the ancestor
   `ScrollContentPresenter` whenever its desired size changes. `ApplyPlace` relies on that
   to see the current extent; do not remove it.
+- **Same-frame offset (added for ts-i9e.19.2, found in the Windows smoke re-check):**
+  on Win32 a resize lays the window out synchronously inside WM_SIZE
+  (`TopLevel.HandleResized` → `ExecuteLayoutPass`), and the WM_PAINT that follows renders
+  with `flushRenderPass: false`, without running layout queued since. Setting the offset
+  in `LayoutUpdated` only queues the pass that moves the rows, so every drag step away
+  from the top showed one frame of the old offset in the new layout: visible flicker,
+  even when tiles only stretched, with no column change. So `ApplyPlace` calls
+  `UpdateLayout()` right after it changes the offset, which runs that pass before the
+  resize returns. The nested pass raises `LayoutUpdated` again; `ApplyPlace` has already
+  unsubscribed (`ClearAnchor`) by then, which keeps it from recursing. The drag, corner,
+  height and 175% tests check every painted step through `FileGrid.CheckEachPaintedResize`,
+  which runs right after the resize is handled.
 - **Forget:** `ScrollIntoView` clears the remembered place. `OnItemsChanged`, when nothing
   is pending, clears it on a Reset, or when the change moves, removes or replaces the
   remembered tile; "end" survives other changes. `OnEffectiveViewportChanged` clears it

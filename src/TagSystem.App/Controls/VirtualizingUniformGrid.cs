@@ -470,6 +470,14 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             scroll.SetCurrentValue(ScrollViewer.OffsetProperty, scroll.Offset.WithY(offset));
             _viewport = _viewport.WithY(_viewport.Top + scroll.Offset.Y - before);
             InvalidateMeasure();
+
+            // Lay out at the new offset now, not in a queued pass. On Windows a resize lays out
+            // inside WM_SIZE and the WM_PAINT that follows renders without running queued
+            // layout, so a queued pass would show one frame of the old offset in the new layout
+            // (the flicker of every drag step away from the top). This runs inside LayoutUpdated
+            // and the nested pass raises it again: ClearAnchor above has already unsubscribed,
+            // so keep it before this call.
+            UpdateLayout();
         }
 
         // Remember the place with the top the view actually reached, even when the ScrollViewer
