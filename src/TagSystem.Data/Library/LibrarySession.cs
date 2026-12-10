@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using TagSystem.Core.Files;
 using TagSystem.Core.Library;
 using TagSystem.Core.Time;
@@ -35,42 +36,61 @@ public sealed class LibrarySession : IAsyncDisposable
     public IClock Clock { get; }
     public IFileStore Files { get; }
 
-    /// <summary>Creates a new library; throws <see cref="InvalidOperationException"/> if <c>library.db</c> exists.</summary>
+    /// <summary>Creates a new library; the task faults with <see cref="InvalidOperationException"/> if <c>library.db</c> exists.</summary>
     public static Task<LibrarySession> CreateAsync(string root, IClock clock, IFileStore files)
-    {
-        Directory.CreateDirectory(root);
-        return OpenCoreAsync(root, clock, files, create: true);
-    }
+        => OpenCoreAsync(root, clock, files, create: true, null);
 
-    /// <summary>Opens an existing library; throws <see cref="FileNotFoundException"/> if <c>library.db</c> is missing.</summary>
+    /// <summary>Opens an existing library; the task faults with <see cref="FileNotFoundException"/> if <c>library.db</c> is missing.</summary>
     public static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files)
+        => OpenCoreAsync(root, clock, files, create: false, null);
+
+    /// <summary>Open with a replaceable migration step (tests use it to simulate a pending migration).</summary>
+    internal static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files, MigrateStep migrate)
+        => OpenCoreAsync(root, clock, files, create: false, migrate);
+
+    internal delegate int MigrateStep(SqliteConnection connection, Action beforeFirstMigration);
+
+    private static LibraryLayout DefaultLayout(string root) => new(root, Path.Combine(root, "files"), Path.Combine(root, "backups"));
+
+    private static LibraryLayout Resolve(string root, LibrarySettings s)
     {
-        var db = Path.Combine(root, "library.db");
-        if (!File.Exists(db)) throw new FileNotFoundException("No library here.", db);
-        return OpenCoreAsync(root, clock, files, create: false);
+        var d = DefaultLayout(root);
+        return d.WithFilesRoot(s.FilesRoot ?? d.FilesRoot).WithBackupFolder(s.BackupFolder ?? d.BackupFolder);
     }
 
-    private static async Task<LibrarySession> OpenCoreAsync(string root, IClock clock, IFileStore files, bool create)
+    private static async Task<LibrarySession> OpenCoreAsync(string root, IClock clock, IFileStore files, bool create, MigrateStep? migrate)
     {
-        var defaults = new LibraryLayout(root, Path.Combine(root, "files"), Path.Combine(root, "backups"));
-        var lck = LibraryLock.Acquire(defaults.LockFile);
+        var defaults = DefaultLayout(root);
+        if (!create && !files.Exists(defaults.LibraryDb)) throw new FileNotFoundException("No library here.", defaults.LibraryDb);
+
+        // IFileStore has no directory-exists query; this only decides whether a failed create may remove the folder again.
+        var rootCreated = create && !Directory.Exists(root);
+        LibraryLock? lck = null;
         SqliteDatabase? db = null;
+        var ownsNewLibrary = false;
         try
         {
+            if (create) files.EnsureDirectory(root);
+            lck = LibraryLock.Acquire(defaults.LockFile);
+
             // Checked under the lock so two processes cannot both create the same library.
-            var exists = File.Exists(defaults.LibraryDb);
+            var exists = files.Exists(defaults.LibraryDb);
             if (create && exists) throw new InvalidOperationException($"A library already exists at {root}.");
             if (!create && !exists) throw new FileNotFoundException("No library here.", defaults.LibraryDb);
+            ownsNewLibrary = create;
 
             db = new SqliteDatabase(defaults.LibraryDb);
             using (var c = db.OpenReader())
             {
-                var backups = new BackupService(defaults, db, clock, files);
-                Migrator.Migrate(c, LibraryMigrations, () => backups.Create("before migration"));
+                // The configured backup folder is readable before migrating once the settings table exists (schema >= 1).
+                var backupLayout = defaults.WithBackupFolder(SettingsRepository.ReadBackupFolder(c) ?? defaults.BackupFolder);
+                var backups = new BackupService(backupLayout, db, clock, files);
+                var step = migrate ?? ((conn, hook) => Migrator.Migrate(conn, LibraryMigrations, hook));
+                step(c, () => backups.Create("before migration"));
             }
 
             var settings = await new SettingsRepository(db).LoadAsync();
-            var layout = new LibraryLayout(root, settings.FilesRoot ?? defaults.FilesRoot, settings.BackupFolder ?? defaults.BackupFolder);
+            var layout = Resolve(root, settings);
             files.EnsureDirectory(layout.StagingDir);
             files.EnsureDirectory(layout.TrashDir);
             files.EnsureDirectory(layout.DecodingDir);
@@ -78,23 +98,45 @@ public sealed class LibrarySession : IAsyncDisposable
         }
         catch
         {
-            if (db is not null) await db.DisposeAsync();
-            lck.Dispose();
+            await CleanUpAfterFailureAsync(files, defaults, db, lck, ownsNewLibrary, rootCreated, root);
             throw;
         }
     }
 
+    // Best effort and never throws: the caller is already propagating the real error.
+    private static async Task CleanUpAfterFailureAsync(IFileStore files, LibraryLayout defaults, SqliteDatabase? db, LibraryLock? lck,
+        bool ownsNewLibrary, bool rootCreated, string root)
+    {
+        try { if (db is not null) await db.DisposeAsync(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { /* original error wins */ }
+        try { lck?.Dispose(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { /* original error wins */ }
+        if (ownsNewLibrary)
+        {
+            foreach (var path in new[] { defaults.LibraryDb, defaults.LibraryDb + "-wal", defaults.LibraryDb + "-shm", defaults.LibraryDb + "-journal", defaults.LockFile })
+            {
+                try { if (files.Exists(path)) files.Delete(path); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* leave it */ }
+            }
+        }
+
+        if (rootCreated)
+        {
+            try { if (!Directory.EnumerateFileSystemEntries(root).Any()) Directory.Delete(root); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* leave it */ }
+        }
+    }
+
     /// <summary>
-    /// Saves settings and re-derives <see cref="Layout"/> and <see cref="Backups"/>. Changing <c>FilesRoot</c> here does not
+    /// Saves settings (invalid values are replaced by defaults, see <see cref="SettingsRepository"/>) and re-derives <see cref="Layout"/> and <see cref="Backups"/>. Changing <c>FilesRoot</c> here does not
     /// move any files; moving an existing files root goes through MoveFilesRoot (Task 17).
     /// </summary>
     public async Task SaveSettingsAsync(LibrarySettings s)
     {
+        s = SettingsRepository.Normalize(s);
         await _settingsRepo.SaveAsync(s);
         Settings = s;
-        Layout = new LibraryLayout(Layout.LibraryRoot,
-            s.FilesRoot ?? Path.Combine(Layout.LibraryRoot, "files"),
-            s.BackupFolder ?? Path.Combine(Layout.LibraryRoot, "backups"));
+        Layout = Resolve(Layout.LibraryRoot, s);
         Backups = new BackupService(Layout, Db, Clock, Files);
     }
 

@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using TagSystem.Data.Library;
 using TagSystem.Media.Files;
 
@@ -12,15 +13,18 @@ public class BackupServiceTests
         var clock = new FakeClock(1_700_000_000_000);
         await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
         Assert.True(s.Backups.IsDailyDue());
+        var created = new List<string>();
         for (var i = 0; i < 9; i++)
         {
-            await s.Backups.CreateAsync("test");
+            created.Add(await s.Backups.CreateAsync("test"));
             clock.NowMs += 1000;
         }
 
         s.Backups.Rotate(7);
         var files = Directory.GetFiles(s.Layout.BackupFolder);
         Assert.Equal(7, files.Length);
+        Assert.Equal(created.Skip(2).Order(StringComparer.Ordinal), files.Order(StringComparer.Ordinal));
+        Assert.All(created.Take(2), f => Assert.False(File.Exists(f)));
         Assert.All(files, f => Assert.Matches(@"library-\d{8}-\d{6}\.db$", f));
         Assert.False(s.Backups.IsDailyDue());
         clock.NowMs += 25L * 3600 * 1000;
@@ -29,14 +33,77 @@ public class BackupServiceTests
     }
 
     [Fact]
-    public async Task Two_backups_in_the_same_second_replace_each_other()
+    public async Task Two_backups_in_the_same_second_both_survive_and_the_later_one_counts_as_newer()
     {
         using var tmp = new TempDir();
         await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore());
         var a = await s.Backups.CreateAsync("a");
         var b = await s.Backups.CreateAsync("b");
-        Assert.Equal(a, b);
-        Assert.Single(Directory.GetFiles(s.Layout.BackupFolder));
+        var c = await s.Backups.CreateAsync("c");
+        Assert.Equal(3, new[] { a, b, c }.Distinct().Count());
+        Assert.Equal(3, Directory.GetFiles(s.Layout.BackupFolder).Length);
+        s.Backups.Rotate(1);
+        Assert.Equal([c], Directory.GetFiles(s.Layout.BackupFolder));
+    }
+
+    [Fact]
+    public async Task Parallel_backups_in_the_same_second_are_all_complete_and_openable()
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore());
+        var paths = await Task.WhenAll(Enumerable.Range(0, 4).Select(i => s.Backups.CreateAsync("p" + i))).WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        Assert.Equal(4, paths.Distinct().Count());
+        Assert.Equal(4, Directory.GetFiles(s.Layout.BackupFolder).Length);
+        Assert.Empty(Directory.GetFiles(s.Layout.BackupTempDir));
+        foreach (var path in paths) AssertValidBackup(path);
+    }
+
+    [Fact]
+    public async Task Cross_volume_move_falls_back_to_copy_and_leaves_no_partial_file()
+    {
+        using var tmp = new TempDir();
+        var store = new MoveFaultStore((from, _) => from.EndsWith(".tmp", StringComparison.Ordinal)
+            ? new IOException("different device", unchecked((int)0x80070011)) : null);
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(1_700_000_000_000), store);
+        var path = await s.Backups.CreateAsync("x");
+        AssertValidBackup(path);
+        Assert.Equal([path], Directory.GetFiles(s.Layout.BackupFolder));
+        Assert.Empty(Directory.GetFiles(s.Layout.BackupTempDir));
+    }
+
+    [Fact]
+    public async Task A_failed_move_propagates_and_leaves_no_temp_or_backup_files()
+    {
+        using var tmp = new TempDir();
+        var store = new MoveFaultStore((_, _) => new IOException("disk on fire"));
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(1_700_000_000_000), store);
+        var e = await Assert.ThrowsAsync<IOException>(() => s.Backups.CreateAsync("x"));
+        Assert.Equal("disk on fire", e.Message);
+        Assert.Empty(Directory.GetFiles(s.Layout.BackupTempDir));
+        Assert.Empty(Directory.GetFiles(s.Layout.BackupFolder));
+    }
+
+    [Fact]
+    public async Task A_backup_dated_in_the_future_does_not_suppress_the_daily_backup()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(1_700_000_000_000);
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        await s.Backups.CreateAsync("x");
+        Assert.False(s.Backups.IsDailyDue());
+        clock.NowMs -= 3L * 24 * 3600 * 1000;   // the clock jumped back: the backup now lies in the future
+        Assert.True(s.Backups.IsDailyDue());
+    }
+
+    private static void AssertValidBackup(string path)
+    {
+        using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString());
+        c.Open();
+        using var q = c.CreateCommand();
+        q.CommandText = "PRAGMA integrity_check";
+        Assert.Equal("ok", q.ExecuteScalar());
+        q.CommandText = "SELECT count(*) FROM sqlite_master WHERE name='settings'";
+        Assert.Equal(1L, q.ExecuteScalar());
     }
 
     [Fact]
@@ -50,6 +117,7 @@ public class BackupServiceTests
         File.WriteAllText(Path.Combine(s.Layout.BackupFolder, "library-garbage.db"), "x");
         s.Backups.Rotate(0);
         Assert.True(File.Exists(Path.Combine(s.Layout.BackupFolder, "notes.txt")));
+        Assert.True(File.Exists(Path.Combine(s.Layout.BackupFolder, "library-garbage.db")));
         Assert.True(s.Backups.IsDailyDue());
     }
 }

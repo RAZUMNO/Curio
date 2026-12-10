@@ -1,12 +1,45 @@
 using System.Globalization;
+using Microsoft.Data.Sqlite;
 using TagSystem.Core.Library;
 using TagSystem.Data.Sql;
 
 namespace TagSystem.Data.Library;
 
-/// <summary>Settings as key/value rows; unknown keys and unparsable values are ignored (defaults apply).</summary>
+/// <summary>
+/// Settings as key/value rows; unknown keys, unparsable and out-of-range values are ignored (defaults apply), and a
+/// location that is not a fully qualified path counts as unset.
+/// </summary>
 public sealed class SettingsRepository(SqliteDatabase db)
 {
+    /// <summary>A usable absolute path, or null (default location) when empty or relative.</summary>
+    internal static string? ValidPath(string? p) => !string.IsNullOrWhiteSpace(p) && Path.IsPathFullyQualified(p) ? p : null;
+
+    /// <summary>
+    /// Replaces invalid values with the defaults. Ranges: near-match distance 0..64, low-detail floor 0..1, pixel limit
+    /// and animation work cap above 0, trash days at least 1; locations must be fully qualified.
+    /// </summary>
+    internal static LibrarySettings Normalize(LibrarySettings s)
+    {
+        var d = new LibrarySettings();
+        return s with
+        {
+            FilesRoot = ValidPath(s.FilesRoot),
+            BackupFolder = ValidPath(s.BackupFolder),
+            NearMatchDistance = s.NearMatchDistance is >= 0 and <= 64 ? s.NearMatchDistance : d.NearMatchDistance,
+            LowDetailFloor = s.LowDetailFloor is >= 0 and <= 1 ? s.LowDetailFloor : d.LowDetailFloor,
+            PixelLimit = s.PixelLimit > 0 ? s.PixelLimit : d.PixelLimit,
+            AnimationWorkCap = s.AnimationWorkCap > 0 ? s.AnimationWorkCap : d.AnimationWorkCap,
+            TrashDays = s.TrashDays >= 1 ? s.TrashDays : d.TrashDays,
+        };
+    }
+
+    /// <summary>The configured backup folder, readable before migrating once the <c>settings</c> table exists; else null.</summary>
+    internal static string? ReadBackupFolder(SqliteConnection c)
+    {
+        if ((long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='settings'").ExecuteScalar()! == 0) return null;
+        return ValidPath(c.Cmd("SELECT value FROM settings WHERE key='backup_folder'").ExecuteScalar() as string);
+    }
+
     public Task<LibrarySettings> LoadAsync()
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -24,7 +57,7 @@ public sealed class SettingsRepository(SqliteDatabase db)
         double D(string k, double def) => double.TryParse(S(k), NumberStyles.Float, inv, out var v) && double.IsFinite(v) ? v : def;
         bool B(string k, bool def) => S(k) switch { "1" => true, "0" => false, _ => def };
 
-        return Task.FromResult(d with
+        return Task.FromResult(Normalize(d with
         {
             FilesRoot = S("files_root"),
             BackupFolder = S("backup_folder"),
@@ -35,7 +68,7 @@ public sealed class SettingsRepository(SqliteDatabase db)
             TrashDays = I("trash_days", d.TrashDays),
             RememberDeleted = B("remember_deleted", d.RememberDeleted),
             DeleteOriginalsDefault = B("delete_originals_default", d.DeleteOriginalsDefault),
-        });
+        }));
     }
 
     public Task SaveAsync(LibrarySettings s) => db.Writer.RunAsync((c, tx) =>

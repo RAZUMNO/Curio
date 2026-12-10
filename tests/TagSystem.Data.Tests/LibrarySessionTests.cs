@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using TagSystem.Core.Library;
 using TagSystem.Data.Library;
+using TagSystem.Data.Migrations;
 using TagSystem.Media.Files;
 
 namespace TagSystem.Data.Tests;
@@ -55,7 +56,8 @@ public class LibrarySessionTests
         using var tmp = new TempDir();
         await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
             await s.Backups.CreateAsync("test");
-        // Moving the library folder must work once the session is disposed (no open handles).
+        // Moving the library folder must work once the session is disposed (no open handles). Linux lets you rename a
+        // folder that has open files, so this check only bites on Windows; on Linux it is a smoke test.
         var moved = tmp.Path + "-moved";
         Directory.Move(tmp.Path, moved);
         Directory.Move(moved, tmp.Path);
@@ -77,7 +79,7 @@ public class LibrarySessionTests
         await using var s = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore());
         var backups = Directory.GetFiles(s.Layout.BackupFolder);
         Assert.Single(backups);
-        Assert.Equal(1, s.Db.UserVersion);
+        Assert.Equal(LatestLibraryVersion(), s.Db.UserVersion);
 
         using var b = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = backups[0], Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString());
         b.Open();
@@ -86,6 +88,141 @@ public class LibrarySessionTests
         Assert.Equal(42L, q.ExecuteScalar());
         q.CommandText = "PRAGMA user_version";
         Assert.Equal(0L, q.ExecuteScalar());
+    }
+
+    [Fact]
+    public async Task Opening_an_up_to_date_library_writes_no_backup_even_days_later()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(1_700_000_000_000);
+        await using (await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore())) { }
+        clock.NowMs += 2L * 24 * 3600 * 1000;
+        await using var s = await LibrarySession.OpenAsync(tmp.Path, clock, new FileStore());
+        Assert.True(s.Backups.IsDailyDue());
+        Assert.False(Directory.Exists(s.Layout.BackupFolder) && Directory.GetFiles(s.Layout.BackupFolder).Length > 0);
+    }
+
+    [Fact]
+    public async Task Pre_migration_backup_goes_to_the_configured_backup_folder()
+    {
+        using var tmp = new TempDir();
+        var custom = Path.Combine(tmp.Path, "custom-backups");
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+            await s.SaveSettingsAsync(s.Settings with { BackupFolder = custom });
+
+        var migrated = 0;
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore(),
+            (_, beforeFirstMigration) => { beforeFirstMigration(); migrated++; return 2; });
+        Assert.Equal(1, migrated);
+        Assert.Single(Directory.GetFiles(custom));
+        Assert.False(Directory.Exists(Path.Combine(tmp.Path, "backups")) && Directory.GetFiles(Path.Combine(tmp.Path, "backups")).Length > 0);
+    }
+
+    [Fact]
+    public async Task Pre_migration_backup_uses_the_default_folder_when_the_configured_one_is_not_a_full_path()
+    {
+        using var tmp = new TempDir();
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+        {
+            await s.Db.Writer.RunAsync((c, tx) =>
+            {
+                using var cmd = c.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "INSERT INTO settings(key,value) VALUES('backup_folder','relative/dir')";
+                return cmd.ExecuteNonQuery();
+            }, TestContext.Current.CancellationToken);
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore(),
+            (_, beforeFirstMigration) => { beforeFirstMigration(); return 2; });
+        Assert.Single(Directory.GetFiles(Path.Combine(tmp.Path, "backups")));
+        Assert.False(Directory.Exists(Path.Combine(Directory.GetCurrentDirectory(), "relative")));
+    }
+
+    [Fact]
+    public async Task A_failed_create_leaves_nothing_behind_and_can_be_retried()
+    {
+        using var tmp = new TempDir();
+        var root = Path.Combine(tmp.Path, "newlib");
+        var failing = new EnsureDirectoryFaultStore(d => d.EndsWith(".staging", StringComparison.Ordinal));
+        await Assert.ThrowsAsync<IOException>(() => LibrarySession.CreateAsync(root, new FakeClock(0), failing));
+        Assert.False(Directory.Exists(root));
+
+        await using var ok = await LibrarySession.CreateAsync(root, new FakeClock(0), new FileStore());
+        Assert.True(File.Exists(Path.Combine(root, "library.db")));
+    }
+
+    [Fact]
+    public async Task A_failed_create_in_an_existing_folder_removes_only_what_it_made()
+    {
+        using var tmp = new TempDir();
+        File.WriteAllText(Path.Combine(tmp.Path, "mine.txt"), "keep");
+        var failing = new EnsureDirectoryFaultStore(d => d.EndsWith(".staging", StringComparison.Ordinal));
+        await Assert.ThrowsAsync<IOException>(() => LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), failing));
+        Assert.Equal(["mine.txt"], Directory.GetFileSystemEntries(tmp.Path).Select(p => Path.GetFileName(p)!).ToArray());
+        await using var ok = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore());
+    }
+
+    [Fact]
+    public async Task Create_and_open_report_failures_through_the_returned_task()
+    {
+        using var tmp = new TempDir();
+        Task<LibrarySession>? t = null;
+        Assert.Null(Record.Exception(() => { t = LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore()); }));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => t!);
+
+        await using (await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore())) { }
+        Assert.Null(Record.Exception(() => { t = LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()); }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => t!);
+    }
+
+    [Fact]
+    public async Task Invalid_stored_paths_and_out_of_range_numbers_fall_back_to_defaults()
+    {
+        using var tmp = new TempDir();
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+        {
+            await s.Db.Writer.RunAsync((c, tx) =>
+            {
+                using var cmd = c.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    INSERT INTO settings(key,value) VALUES ('files_root','relative/files'), ('backup_folder',''),
+                      ('near_match_distance','-3'), ('trash_days','0'), ('pixel_limit','-1'),
+                      ('animation_work_cap','0'), ('low_detail_floor','1.5')
+                    """;
+                return cmd.ExecuteNonQuery();
+            }, TestContext.Current.CancellationToken);
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
+        Assert.Equal(new LibrarySettings(), again.Settings);
+        Assert.Equal(Path.Combine(tmp.Path, "files"), again.Layout.FilesRoot);
+        Assert.Equal(Path.Combine(tmp.Path, "backups"), again.Layout.BackupFolder);
+        Assert.False(Directory.Exists(Path.Combine(Directory.GetCurrentDirectory(), "relative")));
+    }
+
+    [Fact]
+    public async Task Saving_invalid_settings_stores_the_normalised_values()
+    {
+        using var tmp = new TempDir();
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+        {
+            await s.SaveSettingsAsync(s.Settings with { FilesRoot = "rel", NearMatchDistance = 999, TrashDays = -5, BackupFolder = "" });
+            Assert.Equal(new LibrarySettings(), s.Settings);
+            Assert.Equal(Path.Combine(tmp.Path, "files"), s.Layout.FilesRoot);
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
+        Assert.Equal(new LibrarySettings(), again.Settings);
+    }
+
+    private static int LatestLibraryVersion()
+    {
+        const string prefix = "TagSystem.Data.Migrations.Library.";
+        return typeof(Migrator).Assembly.GetManifestResourceNames()
+            .Where(n => n.StartsWith(prefix, StringComparison.Ordinal) && n.EndsWith(".sql", StringComparison.Ordinal))
+            .Max(n => int.Parse(n.AsSpan(prefix.Length, 4)));
     }
 
     [Fact]

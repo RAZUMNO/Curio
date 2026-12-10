@@ -8,5 +8,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <EmbeddedResource Include="Migrations\**\*.sql" />
+    <InternalsVisibleTo Include="TagSystem.Data.Tests" />
   </ItemGroup>
 </Project>

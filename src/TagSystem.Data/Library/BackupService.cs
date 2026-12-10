@@ -11,75 +11,129 @@ namespace TagSystem.Data.Library;
 public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase db, IClock clock, IFileStore files)
 {
     private const int NotSameDevice = unchecked((int)0x80070011);
+    private const int FileExists = unchecked((int)0x80070050);
 
-    [GeneratedRegex(@"^library-\d{8}-\d{6}\.db$", RegexOptions.CultureInvariant)]
+    // Static so the gate survives LibrarySession.SaveSettingsAsync replacing the service; backups are rare, so one gate
+    // for every library in the process is fine.
+    private static readonly Lock Gate = new();
+
+    // library-yyyyMMdd-HHmmss.db, or library-yyyyMMdd-HHmmss-N.db when that second already has a backup.
+    [GeneratedRegex(@"^library-(\d{8}-\d{6})(?:-(\d+))?\.db$", RegexOptions.CultureInvariant)]
     private static partial Regex BackupName();
 
+    /// <param name="reason">
+    /// Why the backup is taken ("before migration", "daily", ...). It is deliberately not part of the file name (rotation
+    /// matches the strict name pattern); it is kept in the signature for the M1b job report.
+    /// </param>
     public Task<string> CreateAsync(string reason) => Task.Run(() => Create(reason));
 
-    /// <summary>Synchronous form, for the migrator's before-first-migration hook at start-up.</summary>
+    /// <summary>Synchronous form, for the migrator's before-first-migration hook at start-up. Calls are serialised.</summary>
     public string Create(string reason)
+    {
+        lock (Gate) return CreateCore();
+    }
+
+    private string CreateCore()
     {
         files.EnsureDirectory(layout.BackupTempDir);
         files.EnsureDirectory(layout.BackupFolder);
         var stamp = DateTimeOffset.FromUnixTimeMilliseconds(clock.NowMs).UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        var temp = Path.Combine(layout.BackupTempDir, $"library-{stamp}.db.tmp");
-        var final = Path.Combine(layout.BackupFolder, $"library-{stamp}.db");
-        string? partial = null;
+        var temp = Path.Combine(layout.BackupTempDir, $"library-{stamp}-{Guid.NewGuid():N}.db.tmp");
         try
         {
-            if (files.Exists(temp)) files.Delete(temp);
             using (var c = db.OpenReader())
             {
                 c.Cmd("VACUUM INTO $p").P("$p", temp).ExecuteNonQuery();
             }
 
-            if (files.Exists(final)) files.Delete(final);
-            try
+            // An existing backup is never deleted to make room: a same-second backup gets a "-N" suffix instead.
+            for (var n = 0; ; n++)
             {
-                files.MoveAtomic(temp, final);
-            }
-            catch (IOException e) when (e.HResult == NotSameDevice)
-            {
-                // Backup folder on another volume: copy to a partial file beside the target, then rename.
-                partial = final + ".partial";
-                if (files.Exists(partial)) files.Delete(partial);
-                using (var src = files.OpenRead(temp))
-                using (var dst = files.CreateNew(partial))
+                var final = Path.Combine(layout.BackupFolder, n == 0 ? $"library-{stamp}.db" : $"library-{stamp}-{n}.db");
+                if (files.Exists(final)) continue;
+                try
                 {
-                    src.CopyTo(dst);
-                    files.Flush(dst);
+                    Place(temp, final);
+                    return final;
                 }
-
-                files.MoveAtomic(partial, final);
-                partial = null;
+                catch (IOException e) when (e.HResult == FileExists)
+                {
+                    // Another process took the name between the check and the move; try the next one.
+                }
             }
         }
         finally
         {
-            if (partial is not null && files.Exists(partial)) files.Delete(partial);
-            if (files.Exists(temp)) files.Delete(temp);
+            TryDelete(temp);
         }
-
-        return final;
     }
 
-    /// <summary>True when no backup is newer than 24 hours.</summary>
+    private void Place(string temp, string final)
+    {
+        try
+        {
+            files.MoveAtomic(temp, final);
+            return;
+        }
+        catch (IOException e) when (e.HResult == NotSameDevice)
+        {
+            // Backup folder on another volume: copy to a partial file beside the target, then rename.
+        }
+
+        var partial = final + ".partial";
+        try
+        {
+            TryDelete(partial);
+            using (var src = files.OpenRead(temp))
+            using (var dst = files.CreateNew(partial))
+            {
+                src.CopyTo(dst);
+                files.Flush(dst);
+            }
+
+            files.MoveAtomic(partial, final);
+        }
+        finally
+        {
+            TryDelete(partial);
+        }
+    }
+
+    // Cleanup must never mask the error that is already propagating.
+    private void TryDelete(string path)
+    {
+        try
+        {
+            if (files.Exists(path)) files.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Left behind in .backup-tmp; harmless.
+        }
+    }
+
+    /// <summary>True when no backup is newer than 24 hours. Backups dated in the future (clock skew) are ignored.</summary>
     public bool IsDailyDue()
     {
-        var newest = Backups().Select(f => ParseStamp(Path.GetFileName(f))).DefaultIfEmpty(long.MinValue).Max();
+        var newest = Backups().Select(f => ParseStamp(Path.GetFileName(f))).Where(t => t <= clock.NowMs).DefaultIfEmpty(long.MinValue).Max();
         return newest == long.MinValue || clock.NowMs - newest > 24L * 3600 * 1000;
     }
 
     /// <summary>Deletes all but the newest <paramref name="keep"/> backups; other files in the folder are left alone.</summary>
     public void Rotate(int keep = 7)
     {
-        foreach (var old in Backups().OrderByDescending(p => Path.GetFileName(p), StringComparer.Ordinal).Skip(Math.Max(0, keep)))
+        foreach (var old in Backups().OrderByDescending(SortKey).Skip(Math.Max(0, keep)))
             files.Delete(old);
     }
 
     private IEnumerable<string> Backups() =>
         files.Enumerate(layout.BackupFolder).Select(f => f.Path).Where(p => BackupName().IsMatch(Path.GetFileName(p))).ToList();
+
+    private static (string Stamp, int Suffix) SortKey(string path)
+    {
+        var m = BackupName().Match(Path.GetFileName(path));
+        return (m.Groups[1].Value, m.Groups[2].Success ? int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) : 0);
+    }
 
     private static long ParseStamp(string name) =>
         DateTime.TryParseExact(name.AsSpan(8, 15), "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture,

@@ -1,0 +1,35 @@
+using TagSystem.Core.Files;
+using TagSystem.Media.Files;
+
+namespace TagSystem.Data.Tests;
+
+/// <summary>Injects failures into <see cref="FileStore.MoveAtomic"/> through its overridable core.</summary>
+public sealed class MoveFaultStore(Func<string, string, Exception?> fault) : FileStore(retries: 0, baseDelayMs: 0)
+{
+    protected override void MoveCore(string from, string to)
+    {
+        if (fault(from, to) is { } e) throw e;
+        base.MoveCore(from, to);
+    }
+}
+
+/// <summary>Delegates to a real store but throws from <see cref="EnsureDirectory"/> for matching directories.</summary>
+public sealed class EnsureDirectoryFaultStore(Func<string, bool> fails) : IFileStore
+{
+    private readonly FileStore _inner = new();
+
+    public Stream OpenRead(string path) => _inner.OpenRead(path);
+    public Stream CreateNew(string path) => _inner.CreateNew(path);
+    public void Flush(Stream stream) => _inner.Flush(stream);
+    public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+    public void Delete(string path) => _inner.Delete(path);
+    public bool Exists(string path) => _inner.Exists(path);
+    public FileStat? Stat(string path) => _inner.Stat(path);
+    public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+
+    public void EnsureDirectory(string directory)
+    {
+        if (fails(directory)) throw new IOException("injected EnsureDirectory failure");
+        _inner.EnsureDirectory(directory);
+    }
+}

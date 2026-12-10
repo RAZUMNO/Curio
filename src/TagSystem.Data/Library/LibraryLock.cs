@@ -10,7 +10,7 @@ public sealed class LibraryLock : IDisposable
 {
     private const int ErrorSharingViolation = 32;
     private const int ErrorLockViolation = 33;
-    private const int PosixWouldBlock = 11;   // flock contention surfaces as the raw errno on Unix
+    private const int PosixWouldBlock = 11;   // EAGAIN on Linux (flock contention surfaces as the raw errno); macOS uses 35 but is not a target
 
     private readonly FileStream _stream;
     private LibraryLock(FileStream s) => _stream = s;
