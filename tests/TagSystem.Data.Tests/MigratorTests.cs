@@ -1,0 +1,83 @@
+using Microsoft.Data.Sqlite;
+using TagSystem.Data.Migrations;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Tests;
+
+public class MigratorTests
+{
+    private const string Prefix = "TagSystem.Data.Migrations.Library.";
+
+    [Fact]
+    public void Empty_db_gets_all_tables_and_version_1()
+    {
+        using var tmp = new TempDir();
+        var called = false;
+        using (var c = new SqliteConnection($"Data Source={tmp.File("library.db")}"))
+        {
+            c.Open();
+            Assert.Equal(1, Migrator.Migrate(c, Prefix, () => called = true));
+            Assert.False(called);   // empty DB: no backup needed
+            var tables = new List<string>();
+            using var r = c.Cmd("SELECT name FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY name").ExecuteReader();
+            while (r.Read()) tables.Add(r.GetString(0));
+            foreach (var t in new[] { "files", "file_names", "file_names_fts", "known_hashes", "import_review", "jobs", "settings", "file_names_ai", "file_names_ad" })
+                Assert.Contains(t, tables);
+            Assert.Equal(1, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
+            Assert.False(called);
+        }
+    }
+
+    [Fact]
+    public void Newer_db_is_refused()
+    {
+        using var tmp = new TempDir();
+        using var c = new SqliteConnection($"Data Source={tmp.File("x.db")}");
+        c.Open();
+        c.Cmd("PRAGMA user_version = 99").ExecuteNonQuery();
+        var e = Assert.Throws<DatabaseTooNewException>(() => Migrator.Migrate(c, Prefix, null));
+        Assert.Equal(99, e.DatabaseVersion);
+    }
+
+    [Fact]
+    public void Before_first_migration_runs_only_for_a_non_empty_db_with_pending_migrations()
+    {
+        using var tmp = new TempDir();
+        using var c = new SqliteConnection($"Data Source={tmp.File("old.db")}");
+        c.Open();
+        c.Cmd("CREATE TABLE legacy(x INTEGER)").ExecuteNonQuery();
+        var calls = 0;
+        Assert.Equal(1, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(1, calls);
+        Assert.Equal(1, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void File_names_fts_follows_inserts_and_deletes()
+    {
+        using var tmp = new TempDir();
+        using var c = new SqliteConnection($"Data Source={tmp.File("fts.db")}");
+        c.Open();
+        Migrator.Migrate(c, Prefix, null);
+        c.Cmd("INSERT INTO files(id, sha256, ext, md5, size, mime, imported_at, modified_at, disk_mtime) VALUES (1, zeroblob(32), 'png', zeroblob(16), 1, 'image/png', 0, 0, 0)").ExecuteNonQuery();
+        c.Cmd("INSERT INTO file_names(id, file_id, name, source, first_seen) VALUES (1, 1, 'holiday photo.png', 'import', 0)").ExecuteNonQuery();
+        Assert.Equal(1L, (long)c.Cmd("SELECT count(*) FROM file_names_fts WHERE file_names_fts MATCH 'liday'").ExecuteScalar()!);
+        c.Cmd("DELETE FROM file_names WHERE id = 1").ExecuteNonQuery();
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM file_names_fts WHERE file_names_fts MATCH 'liday'").ExecuteScalar()!);
+    }
+
+    [Fact]
+    public void Connections_use_wal_and_foreign_keys()
+    {
+        using var tmp = new TempDir();
+        var db = new SqliteDatabase(tmp.File("library.db"));
+        using var c = db.OpenReader();
+        Assert.Equal("wal", (string)c.Cmd("PRAGMA journal_mode").ExecuteScalar()!);
+        Assert.Equal(1L, (long)c.Cmd("PRAGMA foreign_keys").ExecuteScalar()!);
+        Assert.Equal(1L, (long)c.Cmd("PRAGMA synchronous").ExecuteScalar()!);
+        Assert.Equal(5000L, (long)c.Cmd("PRAGMA busy_timeout").ExecuteScalar()!);
+        Assert.Equal(2L, (long)c.Cmd("PRAGMA temp_store").ExecuteScalar()!);
+        Assert.Equal(1L, (long)c.Cmd("PRAGMA query_only").ExecuteScalar()!);
+    }
+}
