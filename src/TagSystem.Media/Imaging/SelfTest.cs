@@ -14,6 +14,11 @@ public static class SelfTest
         return Convert.ToHexStringLower(SHA256.HashData(pixels));
     }
 
+    /// <summary>Collapses a multi-line libvips error (any line ending) into one line, keeping every part.</summary>
+    public static string OneLine(string message) => string.Join(
+        " | ",
+        message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
     /// <summary>Which sample formats the bundled libvips really decodes (spec §7.5).</summary>
     public static IReadOnlyList<FormatResult> Formats(string dir)
     {
@@ -30,7 +35,7 @@ public static class SelfTest
             }
             catch (VipsException e)
             {
-                results.Add(new FormatResult(file, false, null, e.Message.Split('\n')[0]));
+                results.Add(new FormatResult(file, false, null, OneLine(e.Message)));
             }
         }
 
@@ -38,4 +43,8 @@ public static class SelfTest
     }
 }
 
-public sealed record FormatResult(string File, bool Decodes, string? Loader, string? Error);
+public sealed record FormatResult(string File, bool Decodes, string? Loader, string? Error)
+{
+    /// <summary>The line printed by <c>--self-test-formats</c>, e.g. <c>sample.heic: ok heifload</c>.</summary>
+    public string ToLine() => $"{File}: {(Decodes ? "ok " + Loader : "unsupported " + Error)}";
+}

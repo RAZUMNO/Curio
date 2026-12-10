@@ -15,6 +15,7 @@ public sealed class LoaderAllowlistTests : IDisposable
     [Theory]
     [InlineData("a.csv", "1,2\n3,4\n")]
     [InlineData("a.svg", Svg)]
+    [InlineData("a.mat", "2 2\n1 2\n3 4\n")]
     public void Blocked_readers_refuse_files(string name, string content)
     {
         var path = Path.Combine(_dir, name);
@@ -25,10 +26,20 @@ public sealed class LoaderAllowlistTests : IDisposable
     [Fact]
     public void Vips_native_format_is_refused()
     {
+        // A genuine .vips file (written by libvips itself), not a stub: it is only refused by the allowlist.
         var path = Path.Combine(_dir, "a.vips");
-        File.WriteAllBytes(path, [0x08, 0xF2, 0xA6, 0xB6, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+        using (var black = Image.Black(3, 2))
+        {
+            black.WriteToFile(path);
+        }
+
+        Assert.True(new FileInfo(path).Length > 64);
         Assert.Throws<VipsException>(() => { using var _ = Image.NewFromFile(path); });
     }
+
+    [Fact]
+    public void Allowlist_cannot_be_edited_by_callers()
+        => Assert.False((object)VipsSetup.AllowedLoaders is string[]);
 
     [Fact]
     public void Svg_from_memory_is_allowed()
@@ -39,8 +50,30 @@ public sealed class LoaderAllowlistTests : IDisposable
 
     [Theory]
     [InlineData("jpg", "jpegload", true)]
-    [InlineData("heic", "heifload", true)]
+    [InlineData("jpg", "jpegload_buffer", true)]
+    [InlineData("jpg", "pngload", false)]
+    [InlineData("png", "pngload_source", true)]
     [InlineData("png", "tiffload", false)]
+    [InlineData("gif", "gifload", true)]
+    [InlineData("gif", "gifload_buffer", true)]
+    [InlineData("gif", "webpload", false)]
+    [InlineData("webp", "webpload_source", true)]
+    [InlineData("webp", "gifload", false)]
+    [InlineData("tiff", "tiffload", true)]
+    [InlineData("tiff", "tiffload_buffer", true)]
+    [InlineData("tiff", "pngload", false)]
+    [InlineData("avif", "heifload", true)]
+    [InlineData("avif", "heifload_source", true)]
+    [InlineData("heic", "heifload", true)]
+    [InlineData("heic", "heifload_buffer", true)]
+    [InlineData("heic", "jpegload", false)]
+    [InlineData("jxl", "jxlload", true)]
+    [InlineData("jxl", "jxlload_buffer", true)]
+    [InlineData("jxl", "heifload", false)]
+    [InlineData("svg", "svgload", true)]
+    [InlineData("svg", "svgload_buffer", true)]
+    [InlineData("svg", "svgload_source", true)]
+    [InlineData("svg", "pngload", false)]
     [InlineData("bmp", "magickload", false)]
     public void Loader_must_match_the_sniffed_type(string ext, string loader, bool expected)
         => Assert.Equal(expected, VipsSetup.LoaderMatches(ext, loader));

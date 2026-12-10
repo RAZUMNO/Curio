@@ -13,7 +13,7 @@ public class FormatMatrixTests(ITestOutputHelper output)
         var results = SelfTest.Formats(dir);
         foreach (var r in results)
         {
-            output.WriteLine($"{r.File}: {(r.Decodes ? "ok " + r.Loader : "unsupported " + r.Error)}");
+            output.WriteLine(r.ToLine());
         }
 
         Assert.Equal(9, results.Count);
@@ -21,5 +21,12 @@ public class FormatMatrixTests(ITestOutputHelper output)
         {
             Assert.True(results.Single(r => r.File == name).Decodes, name);
         }
+    }
+
+    [Fact]
+    public void Result_line_format()
+    {
+        Assert.Equal("a.png: ok pngload", new FormatResult("a.png", true, "pngload", null).ToLine());
+        Assert.Equal("a.bmp: unsupported nope", new FormatResult("a.bmp", false, null, "nope").ToLine());
     }
 }

@@ -23,12 +23,20 @@ internal static class Program
 
         if (args.Length == 2 && args[0] == "--self-test-formats")
         {
-            foreach (var r in TagSystem.Media.Imaging.SelfTest.Formats(args[1]))
+            try
             {
-                Console.WriteLine($"{r.File}: {(r.Decodes ? "ok " + r.Loader : "unsupported " + r.Error)}");
-            }
+                foreach (var r in TagSystem.Media.Imaging.SelfTest.Formats(args[1]))
+                {
+                    Console.WriteLine(r.ToLine());
+                }
 
-            return 0;
+                return 0;
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine(e);
+                return 1;
+            }
         }
 
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

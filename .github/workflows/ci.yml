@@ -66,7 +66,8 @@ jobs:
         run: |
           $out = & artifacts/publish/win-x64/TagSystem.App.exe --self-test-media tests/fixtures/aot-sample.png | Out-String
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
-          if ($out.Trim() -notmatch '^[0-9a-f]{64}$') { throw "unexpected output: $out" }
+          $expected = 'ed63ac7bf7c5e79ebc1341931facb708d4f06db98e0cde30101c76d2dfefbd1e'
+          if ($out.Trim() -ne $expected) { throw "unexpected output: $out (expected $expected)" }
 
       - name: NativeAOT format matrix (spec §7.5)
         if: runner.os == 'Windows'

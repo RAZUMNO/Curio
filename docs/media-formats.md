@@ -11,8 +11,8 @@ spec §7.5. Fixtures are regenerated with `scripts/make-format-fixtures.sh`.
 | WebP   | ok webpload                              | pending (CI)      |
 | TIFF   | ok tiffload                              | pending (CI)      |
 | AVIF   | ok heifload                              | pending (CI)      |
-| HEIC   | unsupported (header reads, decode fails: no HEVC decoder) | pending (CI) |
-| JPEG XL | unsupported (no jxlload in the bundle)  | pending (CI)      |
-| BMP    | unsupported (no reader in the bundle)    | pending (CI)      |
+| HEIC   | unsupported (header reads; decode fails: "Support for this compression format has not been built in: HEVC (a suitable decoder plugin is libde265)") | pending (CI) |
+| JPEG XL | unsupported (not a known file format: no jxlload in the bundle)  | pending (CI)      |
+| BMP    | unsupported (not a known file format: no reader in the bundle)    | pending (CI)      |
 
 The Windows column is filled from the "NativeAOT format matrix" CI step log after the first green run.
