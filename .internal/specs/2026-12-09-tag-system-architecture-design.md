@@ -93,10 +93,12 @@ are interfaces in Core, with Windows implementations plus Linux dev/test fallbac
   library.db        main SQLite DB (WAL)
   thumbs.db         thumbnail blobs (WebP): 256 px tier at import, 768 px tier lazily
                     (LRU, default 2 GB cap); disposable, regenerated on demand
-  files/00…ff/<sha256>.<ext>    sharded by the first byte of SHA-256
-  files/.staging/   in-flight imports (see write order, §7)
+  files/00…ff/<sha256>.<ext>    sharded by the first byte of SHA-256; the files root
+                    is a setting (default <Library>/files), see "Locations" below
+  files/.staging/   in-flight imports (see write order, §7); always inside the files root
   trash/            soft-deleted files; purged after a configurable N days (undo window)
-  backups/          rolling library.db backups (daily + before each migration, keep 7)
+  backups/          rolling library.db backups (daily + before each migration, keep 7);
+                    the folder is a setting (default <Library>/backups)
   library.lock      single-instance lock ("library already open")
   secrets.bin       site credentials, DPAPI-encrypted (CurrentUser scope)
 ```
@@ -106,6 +108,18 @@ NTFS, and Defender scans every file opened. Users never browse `files/` directly
 "custom folders" are virtual (§6) and **export** writes real folders. Every path in
 the DB is relative to the library root, so the library can move between drives.
 WebView2 profiles are **not** stored here (§10).
+
+**Locations (approved 2026-12-10).** The DB stores no paths for stored files: a path
+is derived from files root + hash + extension, so from M1 the files root is a setting
+and moving it needs no DB rewrite. `.staging/` stays inside the files root so the final
+rename is atomic (same volume). The backup folder is also a setting from M1 and may be
+inside a cloud sync folder (Google Drive, Yandex Disk, MEGA…), because each backup is
+one finished `VACUUM INTO` file. `library.db` and `thumbs.db` must stay on a local
+disk: WAL does not work on network file systems, and sync clients upload a live DB and
+its `-wal`/`-shm` files separately. From M1 the app warns when they are inside a
+known sync folder or on a network drive (detection method decided in M1). Opening one
+library from two PCs at once is not supported. A files root inside a cloud sync folder
+(online-only files, reconciliation that does not hash them) is backlog item `ts-tm3`.
 
 ## 6. Data model (logical; exact DDL in M1/M2 specs)
 
@@ -274,7 +288,7 @@ WebView2 profiles are **not** stored here (§10).
 | # | Milestone | Delivers | Depends on |
 |---|---|---|---|
 | M0 | Foundation | solution skeleton, CI (Linux + Windows, AOT publish gate, size check), conventions, `.resx` strings, Avalonia shell + theme, headless screenshot harness (bundled font), `VirtualizingUniformGrid` spike (500k items, 60 fps) | — |
-| M1 | Library core | library folder, schema + migrations, import pipeline, hashing, `known_hashes`, thumbnails (image + video), virtualized grid, basic search | M0 |
+| M1 | Library core | library folder (files-root and backup-folder settings, sync-folder warning), schema + migrations, import pipeline, hashing, `known_hashes`, thumbnails (image + video), virtualized grid, basic search | M0 |
 | M2 | Tags & organization | namespaces, aliases/implications, tag editor + autocomplete, bulk tagging, query language, virtual + smart folders, inbox/archive, export | M1 |
 | M3 | Viewer | in-app image viewer (animated), libmpv video, open in external program | M1 |
 | M4 | Network & accounts | HTTP stack + redaction, typed failures, download manager (download by URL), optional gallery-dl fallback, DPAPI secrets, cookies.txt, WebView2 login + Cloudflare flow, site health | M1 |
@@ -287,7 +301,8 @@ WebView2 profiles are **not** stored here (§10).
 
 Usable as a local tagger after **M2**; online features arrive one at a time after that.
 
-**Backlog (not committed):** local AI auto-tagger (WD tagger ONNX), artist/tag
+**Backlog (not committed):** cloud sync folder as files location (`ts-tm3`,
+after M1), local AI auto-tagger (WD tagger ONNX), artist/tag
 subscriptions, browser extension, Hydrus-style user-defined parsers, sandboxed
 out-of-process decoder (AppContainer), pixiv-tag translation helper, more UI
 languages (e.g. Russian).
@@ -332,6 +347,8 @@ languages (e.g. Russian).
 
 ### Changes Made
 - §3, §5, §6, §7, §8, §10, §11, §12, §13 updated inline (look for `ST-n` markers).
+- 2026-12-10, user-approved review of §5: files-root and backup-folder settings plus a
+  sync-folder warning (M1); cloud files location added to the backlog.
 
 ### Deferred / Parking Lot
 - Sandboxed out-of-process decoder (backlog, decision in M10).
