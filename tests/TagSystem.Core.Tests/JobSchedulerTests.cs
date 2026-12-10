@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using TagSystem.Core.Jobs;
 
 namespace TagSystem.Core.Tests;
@@ -11,14 +12,24 @@ public class JobSchedulerTests
         var store = new MemoryJobStore();
         await using var s = new JobScheduler(store, maxConcurrency: 2);
         var running = 0; var max = 0; var order = new ConcurrentQueue<string>();
+        var maxLock = new object();
         var gates = new[] { new TaskCompletionSource(), new TaskCompletionSource() };
         var blocks = -1;
+        var bothBlocksStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var threeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         s.Register("t", async (job, _, ct) =>
         {
             var n = Interlocked.Increment(ref running);
-            max = Math.Max(max, n);
+            lock (maxLock) max = Math.Max(max, n);
             order.Enqueue(job.Payload);
-            if (job.Payload == "block") await gates[Interlocked.Increment(ref blocks)].Task;
+            if (order.Count >= 3) threeStarted.TrySetResult();
+            if (job.Payload == "block")
+            {
+                var mine = Interlocked.Increment(ref blocks);
+                if (mine == 1) bothBlocksStarted.TrySetResult();
+                await gates[mine].Task;
+            }
+
             await Task.Delay(5, ct);
             Interlocked.Decrement(ref running);
             return "ok";
@@ -27,8 +38,9 @@ public class JobSchedulerTests
         await s.EnqueueAsync("t", "block", priority: 100);
         await s.EnqueueAsync("t", "low", priority: 0);
         await s.EnqueueAsync("t", "high", priority: 10);
+        await bothBlocksStarted.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);   // both slots hold a block
         gates[0].SetResult();   // frees one slot: "high" must take it, "low" must wait for the other
-        while (order.Count < 3) await Task.Delay(5, TestContext.Current.CancellationToken);
+        await threeStarted.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
         gates[1].SetResult();
         await s.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.Equal(2, max);
@@ -198,21 +210,23 @@ public class JobSchedulerTests
         var store = new MemoryJobStore();
         await using var s = new JobScheduler(store, 1);
         s.Register("t", (_, _, _) => Task.FromResult<string?>("ok"));
-        var seen = 0;
+        var stateCallbacks = new ConcurrentQueue<bool>();
+        var pauseCallbacks = new ConcurrentQueue<bool>();
         s.StateChanged += (id, _, _) =>
         {
             // Would deadlock if events were raised while the scheduler's lock is held by another thread waiting on us.
             _ = s.IsPaused("t");
             s.Cancel(id);
-            Task.Run(() => s.IsPaused("t")).Wait(Limit);
-            Interlocked.Increment(ref seen);
+            stateCallbacks.Enqueue(Task.Run(() => s.IsPaused("t")).Wait(Limit));
         };
-        s.PauseChanged += (type, _) => Task.Run(() => s.IsPaused(type)).Wait(Limit);
+        s.PauseChanged += (type, _) => pauseCallbacks.Enqueue(Task.Run(() => s.IsPaused(type)).Wait(Limit));
         await s.EnqueueAsync("t", "a");
         await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
         s.Pause("t", "x");
         s.Resume("t");
-        Assert.True(seen >= 2);
+        Assert.True(stateCallbacks.Count >= 2);
+        Assert.All(stateCallbacks, Assert.True);
+        Assert.Equal(new[] { true, true }, pauseCallbacks.ToArray());
     }
 
     [Fact]
@@ -286,12 +300,281 @@ public class JobSchedulerTests
     }
 
     [Fact]
-    public async Task Resource_gates_have_the_documented_widths()
+    public void Resource_gates_have_the_documented_widths()
     {
         using var g = new ResourceGates();
         Assert.Equal(2, g.Io.CurrentCount);
         Assert.Equal(Environment.ProcessorCount, g.Cpu.CurrentCount);
-        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Cancel_does_not_hold_the_lock_while_the_handler_unwinds()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 1);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Register("t", async (_, _, ct) =>
+        {
+            var wait = new TaskCompletionSource().Task.WaitAsync(ct);   // registered on the token before the test cancels
+            started.TrySetResult();
+            await wait;
+            return "x";
+        });
+        var lockFree = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.StateChanged += (_, state, _) =>
+        {
+            // Another thread must be able to take the scheduler's lock while the Cancelled event runs.
+            if (state == JobState.Cancelled) lockFree.TrySetResult(Task.Run(() => s.IsPaused("t")).Wait(Limit));
+        };
+        var id = await s.EnqueueAsync("t", "a");
+        await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.Cancel(id));
+        Assert.True(await lockFree.Task.WaitAsync(Limit * 2, TestContext.Current.CancellationToken));
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Cancelled, store.Get(id).State);
+    }
+
+    [Fact]
+    public async Task Cancel_does_not_run_handler_code_on_the_calling_thread()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 1);
+        using var insideCancel = new ThreadLocal<bool>();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unwoundInsideCancel = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Register("t", async (_, _, ct) =>
+        {
+            var wait = new TaskCompletionSource().Task.WaitAsync(ct);   // registered on the token before the test cancels
+            started.TrySetResult();
+            try { await wait; }
+            finally { unwoundInsideCancel.TrySetResult(insideCancel.Value); }
+            return "x";
+        });
+        var id = await s.EnqueueAsync("t", "a");
+        await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        insideCancel.Value = true;   // the caller may be the UI thread, which never runs jobs
+        try { Assert.True(s.Cancel(id)); }
+        finally { insideCancel.Value = false; }
+        Assert.False(await unwoundInsideCancel.Task.WaitAsync(Limit, TestContext.Current.CancellationToken));
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Cancelled, store.Get(id).State);
+    }
+
+    [Fact]
+    public async Task Cancel_queued_job_of_a_paused_type_ends_cancelled_at_once()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 1);
+        var runs = 0;
+        s.Register("t", (_, _, _) => { Interlocked.Increment(ref runs); return Task.FromResult<string?>("ok"); });
+        var cancelled = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.StateChanged += (id, state, _) => { if (state == JobState.Cancelled) cancelled.TrySetResult(id); };
+        s.Pause("t", "manual");
+        var job = await s.EnqueueAsync("t", "a");
+        Assert.True(s.Cancel(job));
+        Assert.Equal(job, await cancelled.Task.WaitAsync(Limit, TestContext.Current.CancellationToken));
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Cancelled, store.Get(job).State);
+        Assert.False(s.Cancel(job));
+        s.Resume("t");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(0, runs);
+    }
+
+    [Fact]
+    public async Task Cancel_queued_job_then_dispose_is_durable_and_the_job_never_resumes()
+    {
+        var store = new MemoryJobStore();
+        var s = new JobScheduler(store, 1);
+        var started = new TaskCompletionSource();
+        s.Register("t", async (_, _, ct) => { started.TrySetResult(); await Task.Delay(Timeout.Infinite, ct); return "x"; });
+        await s.EnqueueAsync("t", "blocker");
+        var victim = await s.EnqueueAsync("t", "victim");
+        await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.Cancel(victim));
+        await s.DisposeAsync().AsTask().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Cancelled, store.Get(victim).State);
+
+        await using var again = new JobScheduler(store, 1);
+        var ran = new ConcurrentQueue<string>();
+        again.Register("t", (job, _, _) => { ran.Enqueue(job.Payload); return Task.FromResult<string?>("ok"); });
+        await again.ResumeAsync();
+        await again.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { "blocker" }, ran.ToArray());
+    }
+
+    [Fact]
+    public async Task Cancel_of_a_running_job_stays_durable_when_dispose_comes_before_it_unwinds()
+    {
+        var store = new MemoryJobStore();
+        var s = new JobScheduler(store, 1);
+        var started = new TaskCompletionSource();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Register("t", async (_, _, ct) =>
+        {
+            started.TrySetResult();
+            await release.Task;   // ignores the token until released
+            ct.ThrowIfCancellationRequested();
+            return "x";
+        });
+        var id = await s.EnqueueAsync("t", "a");
+        await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.Cancel(id));
+        var disposing = s.DisposeAsync().AsTask();
+        release.SetResult();
+        await disposing.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Cancelled, store.Get(id).State);   // the user's cancel wins over "interrupted, resume later"
+    }
+
+    [Fact]
+    public async Task EnqueueMany_queues_each_committed_slice_even_when_a_later_slice_fails()
+    {
+        var store = new HookedJobStore(new MemoryJobStore()) { FailOnChunk = 2 };
+        await using var s = new JobScheduler(store, 4);
+        var runs = 0;
+        s.Register("t", (_, _, _) => { Interlocked.Increment(ref runs); return Task.FromResult<string?>("ok"); });
+        var payloads = Enumerable.Range(0, 2500).Select(i => i.ToString()).ToList();
+        await Assert.ThrowsAsync<IOException>(() => s.EnqueueManyAsync("t", payloads));
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(1000, store.Inner.Count);
+        Assert.Equal(1000, runs);
+    }
+
+    [Fact]
+    public async Task A_throwing_subscriber_is_reported_to_trace()
+    {
+        using var listener = new CapturingTraceListener();
+        Trace.Listeners.Add(listener);
+        try
+        {
+            var store = new MemoryJobStore();
+            await using var s = new JobScheduler(store, 1);
+            s.Register("t", (_, _, _) => Task.FromResult<string?>("ok"));
+            s.StateChanged += (_, _, _) => throw new InvalidOperationException("state subscriber bug 5c1e");
+            s.PauseChanged += (_, _) => throw new InvalidOperationException("pause subscriber bug 5c1e");
+            await s.EnqueueAsync("t", "a");
+            await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+            s.Pause("t", "x");
+            Assert.Contains(listener.Lines, l => l.Contains("state subscriber bug 5c1e", StringComparison.Ordinal));
+            Assert.Contains(listener.Lines, l => l.Contains("pause subscriber bug 5c1e", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+    }
+
+    [Fact]
+    public async Task A_cancelled_job_that_throws_PauseQueueException_ends_cancelled_and_is_not_requeued()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 1);
+        var started = new TaskCompletionSource();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runs = 0;
+        s.Register("t", async (_, _, _) =>
+        {
+            Interlocked.Increment(ref runs);
+            started.TrySetResult();
+            await release.Task;
+            throw new PauseQueueException("disk_full");
+        });
+        var id = await s.EnqueueAsync("t", "a");
+        await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.Cancel(id));
+        release.SetResult();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Cancelled, store.Get(id).State);
+        Assert.True(s.IsPaused("t"));   // the disk is still full: the type pauses all the same
+        s.Resume("t");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(1, runs);
+    }
+
+    [Fact]
+    public async Task Cancel_while_the_pause_events_run_ends_the_job_cancelled_and_not_requeued()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 1);
+        var runs = 0;
+        long id = 0;
+        var cancelResult = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Register("t", (job, _, _) =>
+        {
+            Interlocked.Increment(ref runs);
+            Volatile.Write(ref id, job.Id);
+            throw new PauseQueueException("disk_full");
+        });
+        // Raised after the handler threw and before the job is requeued: the window the cancel must not fall into.
+        s.PauseChanged += (_, reason) => { if (reason is not null) cancelResult.TrySetResult(s.Cancel(Volatile.Read(ref id))); };
+        var job = await s.EnqueueAsync("t", "a");
+        Assert.True(await cancelResult.Task.WaitAsync(Limit, TestContext.Current.CancellationToken));
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Cancelled, store.Get(job).State);
+        s.Resume("t");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(1, runs);
+    }
+
+    [Fact]
+    public async Task Handlers_see_the_attempt_number_of_the_current_run()
+    {
+        var store = new MemoryJobStore();
+        var interrupted = await store.AddAsync("t", "interrupted", 0, null);
+        await store.SetStateAsync(interrupted, JobState.Running);   // attempt 1 died with the process
+        await using var s = new JobScheduler(store, 1);
+        var seen = new ConcurrentQueue<(string Payload, int Attempts)>();
+        s.Register("t", (job, _, _) =>
+        {
+            seen.Enqueue((job.Payload, job.Attempts));
+            return job is { Payload: "fresh", Attempts: 1 } ? throw new PauseQueueException("disk_full") : Task.FromResult<string?>("ok");
+        });
+        await s.ResumeAsync();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        var fresh = await s.EnqueueAsync("t", "fresh");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        s.Resume("t");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { ("interrupted", 2), ("fresh", 1), ("fresh", 2) }, seen.ToArray());
+        Assert.Equal(2, store.Get(fresh).Attempts);
+    }
+
+    [Fact]
+    public async Task A_job_that_finishes_while_resume_holds_an_older_snapshot_does_not_run_twice()
+    {
+        var store = new HookedJobStore(new MemoryJobStore());
+        await using var s = new JobScheduler(store, 1);
+        var runs = new ConcurrentQueue<string>();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Register("t", async (job, _, _) => { runs.Enqueue(job.Payload); started.TrySetResult(); await finish.Task; return "ok"; });
+        var snapshotTaken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSnapshot = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.AfterLoadUnfinished = async () => { snapshotTaken.TrySetResult(); await releaseSnapshot.Task; };
+
+        var id = await s.EnqueueAsync("t", "a");
+        await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        var resume = s.ResumeAsync();
+        await snapshotTaken.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);   // the snapshot lists the job as Running
+        finish.SetResult();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);   // finished and forgotten by the scheduler
+        releaseSnapshot.SetResult();
+        await resume.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { "a" }, runs.ToArray());
+        Assert.Equal(JobState.Done, store.Inner.Get(id).State);
+    }
+
+    [Fact]
+    public async Task Enqueue_and_resume_after_dispose_throw_and_touch_no_store()
+    {
+        var store = new MemoryJobStore();
+        var s = new JobScheduler(store, 1);
+        await s.DisposeAsync();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => s.EnqueueAsync("t", "a"));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => s.EnqueueManyAsync("t", ["a", "b"]));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => s.ResumeAsync());
+        Assert.Equal(0, store.Count);
     }
 }
 
@@ -300,6 +583,7 @@ public sealed class MemoryJobStore : IJobStore
     private readonly ConcurrentDictionary<long, JobRecord> _jobs = new();
     private long _next;
     public JobRecord Get(long id) => _jobs[id];
+    public int Count => _jobs.Count;
     public Task<long> AddAsync(string type, string payload, int priority, long? batchId)
     {
         var id = Interlocked.Increment(ref _next);
@@ -321,7 +605,55 @@ public sealed class MemoryJobStore : IJobStore
         Task.FromResult<IReadOnlyList<JobRecord>>(_jobs.Values.Where(j => j.State is JobState.Queued or JobState.Running).OrderBy(j => j.Id).ToList());
     public Task DeleteBatchAsync(long batchId)
     {
-        foreach (var j in _jobs.Values.Where(j => j.BatchId == batchId)) _jobs.TryRemove(j.Id, out _);
+        foreach (var j in _jobs.Values.Where(j => j.BatchId == batchId && j.State == JobState.Done)) _jobs.TryRemove(j.Id, out _);
         return Task.CompletedTask;
     }
+}
+
+/// <summary>Delegates to a <see cref="MemoryJobStore"/>; tests set the hooks to inject failures or pauses.</summary>
+public sealed class HookedJobStore(MemoryJobStore inner) : IJobStore
+{
+    private int _chunks;
+
+    public MemoryJobStore Inner => inner;
+
+    /// <summary><see cref="AddManyAsync"/> commits 1,000 jobs per chunk, like JobStore; the chunk with this 1-based number (counted across calls) throws.</summary>
+    public int? FailOnChunk { get; init; }
+
+    /// <summary>Awaited after <see cref="LoadUnfinishedAsync"/> took its snapshot and before it returns it.</summary>
+    public Func<Task>? AfterLoadUnfinished { get; set; }
+
+    public Task<long> AddAsync(string type, string payload, int priority, long? batchId) => inner.AddAsync(type, payload, priority, batchId);
+
+    public async Task<IReadOnlyList<long>> AddManyAsync(string type, IReadOnlyList<string> payloads, int priority, long? batchId)
+    {
+        var ids = new List<long>(payloads.Count);
+        foreach (var chunk in payloads.Chunk(1000))
+        {
+            if (Interlocked.Increment(ref _chunks) == FailOnChunk) throw new IOException("disk full");
+            ids.AddRange(await inner.AddManyAsync(type, chunk, priority, batchId));
+        }
+
+        return ids;
+    }
+
+    public Task SetStateAsync(long id, JobState state, string? outcome = null, string? error = null) => inner.SetStateAsync(id, state, outcome, error);
+
+    public async Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync()
+    {
+        var jobs = await inner.LoadUnfinishedAsync();
+        if (AfterLoadUnfinished is not null) await AfterLoadUnfinished();
+        return jobs;
+    }
+
+    public Task DeleteBatchAsync(long batchId) => inner.DeleteBatchAsync(batchId);
+}
+
+public sealed class CapturingTraceListener : TraceListener
+{
+    public ConcurrentQueue<string> Lines { get; } = new();
+
+    public override void Write(string? message) => Lines.Enqueue(message ?? "");
+
+    public override void WriteLine(string? message) => Lines.Enqueue(message ?? "");
 }

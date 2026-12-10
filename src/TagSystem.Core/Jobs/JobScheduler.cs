@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace TagSystem.Core.Jobs;
 
 /// <summary>
@@ -8,14 +10,15 @@ namespace TagSystem.Core.Jobs;
 public sealed class JobScheduler : IAsyncDisposable
 {
     private static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(10);
+    private const int EnqueueSlice = 1000;   // one store transaction per slice
 
     private readonly IJobStore _store;
     private readonly int _max;
     private readonly Dictionary<string, JobHandler> _handlers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PriorityQueue<JobRecord, (int NegPriority, long Id)>> _queues = new(StringComparer.Ordinal);
-    private readonly Dictionary<long, (CancellationTokenSource Cts, Task Task)> _running = [];
-    private readonly HashSet<long> _known = [];            // queued or running here: guards against double-queuing
-    private readonly HashSet<long> _cancelledQueued = [];
+    private readonly Dictionary<long, Run> _running = [];
+    private readonly Dictionary<long, Task> _cancelling = [];   // queued jobs cancelled by Cancel, saving their Cancelled state
+    private readonly HashSet<long> _known = [];            // queued, running or cancelling here: guards against double-queuing
     private readonly HashSet<long> _finishedWhileResuming = [];
     private readonly Dictionary<string, string> _paused = new(StringComparer.Ordinal);
     private readonly object _lock = new();
@@ -59,19 +62,30 @@ public sealed class JobScheduler : IAsyncDisposable
         }
     }
 
-    /// <summary>Adds many jobs at once: the store writes 1,000 per transaction and the queue is pumped once.</summary>
+    /// <summary>
+    /// Adds many jobs at once, 1,000 per store call (one transaction each); each slice is queued as soon as it commits,
+    /// so work starts early and a failing later slice leaves no committed job unqueued. The failure reaches the caller.
+    /// </summary>
     public async Task<IReadOnlyList<long>> EnqueueManyAsync(string type, IReadOnlyList<string> payloads, int priority = 0, long? batchId = null)
     {
         ThrowIfDisposed();
         await _enqueueGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var ids = await _store.AddManyAsync(type, payloads, priority, batchId).ConfigureAwait(false);
-            lock (_lock)
+            var ids = new List<long>(payloads.Count);
+            for (var start = 0; start < payloads.Count; start += EnqueueSlice)
             {
-                for (var i = 0; i < ids.Count; i++)
-                    Add(new JobRecord(ids[i], type, payloads[i], JobState.Queued, null, priority, 0, null, batchId), pump: false);
-                Pump();
+                ThrowIfDisposed();
+                var slice = payloads.Count <= EnqueueSlice ? payloads : [.. payloads.Skip(start).Take(EnqueueSlice)];
+                var sliceIds = await _store.AddManyAsync(type, slice, priority, batchId).ConfigureAwait(false);
+                lock (_lock)
+                {
+                    for (var i = 0; i < sliceIds.Count; i++)
+                        Add(new JobRecord(sliceIds[i], type, slice[i], JobState.Queued, null, priority, 0, null, batchId), pump: false);
+                    Pump();
+                }
+
+                ids.AddRange(sliceIds);
             }
 
             return ids;
@@ -116,19 +130,32 @@ public sealed class JobScheduler : IAsyncDisposable
         }
     }
 
-    /// <summary>Cancels a running or queued job. A queued job ends Cancelled when its turn comes (a paused type keeps it until resumed).</summary>
+    /// <summary>
+    /// Cancels a running or queued job; false when the id is neither. A queued job (paused type or not) leaves its queue
+    /// at once and its Cancelled state is saved in the background (dispose waits for it). A running job's token is
+    /// cancelled outside the lock and its callbacks run on the thread pool, never on the caller's thread.
+    /// A cancelled job is never requeued, also when its handler then throws <see cref="PauseQueueException"/>.
+    /// </summary>
     public bool Cancel(long id)
     {
+        CancellationTokenSource cts;
         lock (_lock)
         {
-            if (_running.TryGetValue(id, out var r))
-            {
-                r.Cts.Cancel();
-                return true;
-            }
-
-            return _known.Contains(id) && _cancelledQueued.Add(id);
+            if (!_running.TryGetValue(id, out var run)) return TryCancelQueued(id);
+            run.CancelRequested = true;
+            cts = run.Cts;
         }
+
+        try
+        {
+            _ = cts.CancelAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The job finished and released its token in the meantime.
+        }
+
+        return true;
     }
 
     /// <summary>Completes when nothing runs and every queued job belongs to a paused type.</summary>
@@ -171,14 +198,14 @@ public sealed class JobScheduler : IAsyncDisposable
         {
             _disposed = true;
             _queues.Clear();
-            _known.RemoveWhere(id => !_running.ContainsKey(id));
-            tasks = [.. _running.Values.Select(r => r.Task)];
+            _known.RemoveWhere(id => !_running.ContainsKey(id) && !_cancelling.ContainsKey(id));
+            tasks = [.. _running.Values.Select(r => r.Task), .. _cancelling.Values];
         }
 
         await _shutdown.CancelAsync().ConfigureAwait(false);
         try
         {
-            // Interrupted jobs stay Running in the store so ResumeAsync picks them up next start.
+            // Interrupted jobs stay Running in the store so ResumeAsync picks them up next start; cancelled ones save Cancelled.
             await Task.WhenAll(tasks).WaitAsync(DisposeTimeout).ConfigureAwait(false);
         }
         catch (TimeoutException)
@@ -227,9 +254,9 @@ public sealed class JobScheduler : IAsyncDisposable
 
             if (best is null) break;
             var job = best.Dequeue();
-            var cts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-            if (_cancelledQueued.Remove(job.Id)) cts.Cancel();
-            _running[job.Id] = (cts, Task.Run(() => RunAsync(job, cts.Token)));
+            var run = new Run(CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token));
+            _running[job.Id] = run;
+            run.Task = Task.Run(() => RunAsync(job, run));
         }
 
         UpdateIdle();
@@ -238,7 +265,7 @@ public sealed class JobScheduler : IAsyncDisposable
     // Caller holds _lock.
     private void UpdateIdle()
     {
-        var busy = _running.Count > 0;
+        var busy = _running.Count > 0 || _cancelling.Count > 0;
         if (!busy)
         {
             foreach (var (type, q) in _queues)
@@ -251,25 +278,22 @@ public sealed class JobScheduler : IAsyncDisposable
         else if (_idle.Task.IsCompleted) _idle = NewIdle(done: false);
     }
 
-    private async Task RunAsync(JobRecord job, CancellationToken ct)
+    private async Task RunAsync(JobRecord job, Run run)
     {
+        var ct = run.Cts.Token;
+        var current = job;
         var final = JobState.Done;
         string? outcome = null, error = null, pauseReason = null;
         try
         {
-            if (ct.IsCancellationRequested)
-            {
-                final = JobState.Cancelled;   // cancelled before it started
-            }
-            else
-            {
-                await _store.SetStateAsync(job.Id, JobState.Running).ConfigureAwait(false);
-                Raise(job.Id, JobState.Running, null);
-                JobHandler? handler;
-                lock (_lock) _handlers.TryGetValue(job.Type, out handler);
-                if (handler is null) throw new InvalidOperationException($"No handler for job type '{job.Type}'.");
-                outcome = await handler(job, new Progress<double>(), ct).ConfigureAwait(false);
-            }
+            ct.ThrowIfCancellationRequested();   // shut down before it started
+            await _store.SetStateAsync(job.Id, JobState.Running).ConfigureAwait(false);
+            current = job with { State = JobState.Running, Attempts = job.Attempts + 1 };   // the store counted this attempt
+            Raise(job.Id, JobState.Running, null);
+            JobHandler? handler;
+            lock (_lock) _handlers.TryGetValue(job.Type, out handler);
+            if (handler is null) throw new InvalidOperationException($"No handler for job type '{job.Type}'.");
+            outcome = await handler(current, new Progress<double>(), ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -285,45 +309,110 @@ public sealed class JobScheduler : IAsyncDisposable
             error = e.Message;
         }
 
-        // On shutdown an interrupted job is left as it is in the store (Running/Queued) so it resumes next start.
-        var interrupted = final == JobState.Cancelled && _shutdown.IsCancellationRequested;
-        var stored = pauseReason is not null ? JobState.Queued : final;
-        if (!interrupted)
-        {
-            try
-            {
-                await _store.SetStateAsync(job.Id, stored, outcome, error ?? pauseReason).ConfigureAwait(false);
-            }
-            catch (Exception e)
-            {
-                if (pauseReason is null) { final = JobState.Failed; outcome = null; error = $"state not saved: {e.Message}"; }
-            }
-        }
-
         if (pauseReason is not null)
         {
-            // Pause first, requeue after the events: WhenIdleAsync must not complete before subscribers heard about it.
-            if (TryPause(job.Type, pauseReason)) RaisePause(job.Type, pauseReason);
-            Raise(job.Id, JobState.Queued, null);
-            lock (_lock)
-            {
-                Release(job.Id);
-                _known.Remove(job.Id);
-                Add(job with { State = JobState.Queued });
-                Pump();
-            }
-
-            return;
+            if (await PauseAndRequeueAsync(current, run, pauseReason).ConfigureAwait(false)) return;
+            final = JobState.Cancelled;   // Cancel came first: the type still pauses, the job does not come back
         }
 
-        if (!interrupted) Raise(job.Id, final, outcome ?? error);
+        // On shutdown an interrupted job is left as it is in the store (Running/Queued) so it resumes next start;
+        // a job the user cancelled is saved Cancelled all the same.
+        bool cancelRequested;
+        lock (_lock) cancelRequested = run.CancelRequested;
+        var interrupted = final == JobState.Cancelled && !cancelRequested && _shutdown.IsCancellationRequested;
+        if (!interrupted)
+        {
+            var (state, detail) = await SaveFinalAsync(job.Id, final, outcome, error).ConfigureAwait(false);
+            Raise(job.Id, state, detail);
+        }
+
         lock (_lock)
         {
             Release(job.Id);
-            _known.Remove(job.Id);
-            if (_resuming) _finishedWhileResuming.Add(job.Id);
+            Forget(job.Id);
             Pump();
         }
+    }
+
+    // Returns false, without requeuing, when Cancel claimed the job before or during the pause.
+    private async Task<bool> PauseAndRequeueAsync(JobRecord job, Run run, string reason)
+    {
+        bool cancelled;
+        lock (_lock) cancelled = run.CancelRequested;
+        if (!cancelled)
+        {
+            try
+            {
+                await _store.SetStateAsync(job.Id, JobState.Queued, error: reason).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The job stays Running in the store, which also resumes next start.
+            }
+        }
+
+        // Pause first, requeue after the events: WhenIdleAsync must not complete before subscribers heard about it.
+        if (TryPause(job.Type, reason)) RaisePause(job.Type, reason);
+        if (cancelled) return false;
+        Raise(job.Id, JobState.Queued, null);
+        lock (_lock)
+        {
+            if (run.CancelRequested) return false;   // Cancel arrived while the events ran
+            Release(job.Id);
+            _known.Remove(job.Id);
+            Add(job with { State = JobState.Queued });
+            Pump();
+        }
+
+        return true;
+    }
+
+    // Caller holds _lock. Takes a queued job out of its queue and saves it Cancelled in the background.
+    private bool TryCancelQueued(long id)
+    {
+        if (!_known.Contains(id)) return false;
+        var probe = new JobRecord(id, string.Empty, string.Empty, JobState.Queued, null, 0, 0, null, null);
+        foreach (var q in _queues.Values)
+        {
+            if (!q.Remove(probe, out _, out _, JobIdComparer.Instance)) continue;
+            _cancelling[id] = Task.Run(() => FinishCancelledAsync(id));
+            UpdateIdle();
+            return true;
+        }
+
+        return false;   // already cancelling
+    }
+
+    private async Task FinishCancelledAsync(long id)
+    {
+        var (state, detail) = await SaveFinalAsync(id, JobState.Cancelled, null, null).ConfigureAwait(false);
+        Raise(id, state, detail);
+        lock (_lock)
+        {
+            _cancelling.Remove(id);
+            Forget(id);
+            UpdateIdle();
+        }
+    }
+
+    private async Task<(JobState State, string? Detail)> SaveFinalAsync(long id, JobState final, string? outcome, string? error)
+    {
+        try
+        {
+            await _store.SetStateAsync(id, final, outcome, error).ConfigureAwait(false);
+            return (final, outcome ?? error);
+        }
+        catch (Exception e)
+        {
+            return (JobState.Failed, $"state not saved: {e.Message}");
+        }
+    }
+
+    // Caller holds _lock. A job that finished while ResumeAsync holds an older snapshot must not run again.
+    private void Forget(long id)
+    {
+        _known.Remove(id);
+        if (_resuming) _finishedWhileResuming.Add(id);
     }
 
     // Caller holds _lock.
@@ -332,16 +421,17 @@ public sealed class JobScheduler : IAsyncDisposable
         if (_running.Remove(id, out var r)) r.Cts.Dispose();
     }
 
+    // A faulty subscriber must not wedge the scheduler: its exception is reported and swallowed.
     private void Raise(long id, JobState state, string? detail)
     {
         try { StateChanged?.Invoke(id, state, detail); }
-        catch (Exception) { /* a faulty subscriber must not wedge the scheduler */ }
+        catch (Exception e) { Trace.TraceError($"JobScheduler: a {nameof(StateChanged)} subscriber threw: {e}"); }
     }
 
     private void RaisePause(string type, string? reason)
     {
         try { PauseChanged?.Invoke(type, reason); }
-        catch (Exception) { /* a faulty subscriber must not wedge the scheduler */ }
+        catch (Exception e) { Trace.TraceError($"JobScheduler: a {nameof(PauseChanged)} subscriber threw: {e}"); }
     }
 
     private static TaskCompletionSource NewIdle(bool done)
@@ -349,5 +439,24 @@ public sealed class JobScheduler : IAsyncDisposable
         var t = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (done) t.SetResult();
         return t;
+    }
+
+    private sealed class Run(CancellationTokenSource cts)
+    {
+        public CancellationTokenSource Cts { get; } = cts;
+
+        public Task Task { get; set; } = Task.CompletedTask;
+
+        /// <summary>Set under the lock by <see cref="Cancel"/> only (shutdown does not set it).</summary>
+        public bool CancelRequested { get; set; }
+    }
+
+    private sealed class JobIdComparer : IEqualityComparer<JobRecord>
+    {
+        public static readonly JobIdComparer Instance = new();
+
+        public bool Equals(JobRecord? x, JobRecord? y) => x?.Id == y?.Id;
+
+        public int GetHashCode(JobRecord obj) => obj.Id.GetHashCode();
     }
 }

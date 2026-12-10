@@ -1,5 +1,6 @@
 using TagSystem.Core.Jobs;
 using TagSystem.Data.Repositories;
+using TagSystem.Data.Sql;
 using TagSystem.Data.Library;
 using TagSystem.Media.Files;
 
@@ -42,5 +43,67 @@ public class JobStoreTests
         var jobs = await store.LoadUnfinishedAsync();
         Assert.Equal(payloads, jobs.OrderBy(j => j.Id).Select(j => j.Payload));
         Assert.All(jobs, j => Assert.Equal(7, j.BatchId));
+    }
+
+    [Fact]
+    public async Task Finished_states_round_trip_with_outcome_error_and_attempts()
+    {
+        using var tmp = new TempDir();
+        long done, failed, cancelled, retried;
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(5), new FileStore()))
+        {
+            var store = new JobStore(s.Db, s.Clock);
+            done = await store.AddAsync("import", "{}", 0, null);
+            await store.SetStateAsync(done, JobState.Running);
+            await store.SetStateAsync(done, JobState.Done, outcome: "imported");
+            failed = await store.AddAsync("import", "{}", 0, null);
+            await store.SetStateAsync(failed, JobState.Running);
+            await store.SetStateAsync(failed, JobState.Failed, error: "boom");
+            cancelled = await store.AddAsync("import", "{}", 0, null);
+            await store.SetStateAsync(cancelled, JobState.Cancelled);
+            retried = await store.AddAsync("import", "{}", 0, null);
+            await store.SetStateAsync(retried, JobState.Running);
+            await store.SetStateAsync(retried, JobState.Queued, error: "disk_full");
+            await store.SetStateAsync(retried, JobState.Running);
+            await store.SetStateAsync(retried, JobState.Done, outcome: "imported");
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(6), new FileStore());
+        var rows = ReadJobs(again);
+        Assert.Equal(("done", "imported", (string?)null, 1L), rows[done]);
+        Assert.Equal(("failed", (string?)null, "boom", 1L), rows[failed]);
+        Assert.Equal(("cancelled", (string?)null, (string?)null, 0L), rows[cancelled]);
+        Assert.Equal(("done", "imported", (string?)null, 2L), rows[retried]);   // a later state clears the earlier error
+        Assert.Empty(await new JobStore(again.Db, again.Clock).LoadUnfinishedAsync());
+    }
+
+    [Fact]
+    public async Task DeleteBatch_removes_only_the_batchs_done_jobs()
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(5), new FileStore());
+        var store = new JobStore(s.Db, s.Clock);
+        var done = await store.AddAsync("import", "{}", 0, 7);
+        await store.SetStateAsync(done, JobState.Done, outcome: "imported");
+        var failed = await store.AddAsync("import", "{}", 0, 7);
+        await store.SetStateAsync(failed, JobState.Failed, error: "boom");
+        var cancelled = await store.AddAsync("import", "{}", 0, 7);
+        await store.SetStateAsync(cancelled, JobState.Cancelled);
+        var queued = await store.AddAsync("import", "{}", 0, 7);
+        var otherBatch = await store.AddAsync("import", "{}", 0, 8);
+        await store.SetStateAsync(otherBatch, JobState.Done, outcome: "imported");
+
+        await store.DeleteBatchAsync(7);
+
+        Assert.Equal(new[] { failed, cancelled, queued, otherBatch }, ReadJobs(s).Keys.Order());
+    }
+
+    private static Dictionary<long, (string State, string? Outcome, string? Error, long Attempts)> ReadJobs(LibrarySession s)
+    {
+        var rows = new Dictionary<long, (string, string?, string?, long)>();
+        using var c = s.Db.OpenReader();
+        using var r = c.Cmd("SELECT id,state,outcome,last_error,attempts FROM jobs").ExecuteReader();
+        while (r.Read()) rows[r.GetInt64(0)] = (r.GetString(1), r.GetStringOrNull(2), r.GetStringOrNull(3), r.GetInt64(4));
+        return rows;
     }
 }
