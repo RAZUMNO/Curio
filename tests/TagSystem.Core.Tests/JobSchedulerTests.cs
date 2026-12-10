@@ -465,6 +465,112 @@ public class JobSchedulerTests
     }
 
     [Fact]
+    public async Task A_throwing_cancellation_callback_is_reported_to_trace()
+    {
+        using var listener = new CapturingTraceListener();
+        Trace.Listeners.Add(listener);
+        try
+        {
+            var store = new MemoryJobStore();
+            await using var s = new JobScheduler(store, 1);
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            s.Register("t", async (_, _, ct) =>
+            {
+                // Not disposed: the handler may unwind inside the cancellation, and disposing would unregister it unrun.
+                ct.Register(() => throw new InvalidOperationException("cancel callback bug 9e4b"));
+                var wait = new TaskCompletionSource().Task.WaitAsync(ct);
+                started.TrySetResult();
+                await wait;
+                return "x";
+            });
+            var id = await s.EnqueueAsync("t", "a");
+            await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+            Assert.True(s.Cancel(id));
+            await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+            Assert.Equal(JobState.Cancelled, store.Get(id).State);
+            // The callbacks run on the thread pool after Cancel returned, so the report may come after the job ended.
+            Assert.True(SpinWait.SpinUntil(() => listener.Lines.Any(l => l.Contains("cancel callback bug 9e4b", StringComparison.Ordinal)), Limit));
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+    }
+
+    [Fact]
+    public async Task Cancel_racing_the_end_of_its_job_leaves_no_unobserved_exception_and_no_report()
+    {
+        // Cancel takes the job's token under the lock and cancels it outside; the job may finish and dispose the token in
+        // between. The window is a few instructions and cannot be forced from outside, so many jobs end while three
+        // threads keep cancelling them, and every unobserved task exception is collected. Before the fix every run
+        // found dozens of them (19 to 94 in 29 runs, idle and under 6-way parallel load).
+        var unobserved = new ConcurrentQueue<Exception>();
+        void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs e) => unobserved.Enqueue(e.Exception);
+        using var listener = new CapturingTraceListener();
+        Trace.Listeners.Add(listener);
+        TaskScheduler.UnobservedTaskException += OnUnobserved;
+        try
+        {
+            await EndJobsWhileCancellingThemAsync(jobs: 3000, cancellers: 3, budget: TimeSpan.FromSeconds(2));
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= OnUnobserved;
+            Trace.Listeners.Remove(listener);
+        }
+
+        var disposed = unobserved.SelectMany(e => e is AggregateException a ? a.Flatten().InnerExceptions : [e]).OfType<ObjectDisposedException>().Count();
+        Assert.Equal(0, disposed);
+        Assert.Empty(listener.Lines);   // the race is benign: nothing to report
+    }
+
+    // Runs batches of jobs until `jobs` have ended or the budget is spent: a loaded machine gets through fewer jobs,
+    // but then each one is cancelled many more times while it ends.
+    private static async Task EndJobsWhileCancellingThemAsync(int jobs, int cancellers, TimeSpan budget)
+    {
+        const int Batch = 100;
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 1);
+        long current = 0;
+        s.Register("t", async (job, _, ct) =>
+        {
+            Volatile.Write(ref current, job.Id);
+            await Task.Delay(Timeout.Infinite, ct);   // ends when a canceller reaches it; the others keep cancelling
+            return "x";
+        });
+        using var stop = new CancellationTokenSource();
+        var threads = Enumerable.Range(0, cancellers).Select(_ => Task.Factory.StartNew(
+            () =>
+            {
+                var idle = new SpinWait();
+                while (!stop.IsCancellationRequested)
+                {
+                    // Keep cancelling the running job until it is gone; between jobs, yield so the next one can start.
+                    if (s.Cancel(Volatile.Read(ref current))) idle.Reset();
+                    else idle.SpinOnce(sleep1Threshold: -1);
+                }
+            },
+            TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        try
+        {
+            var clock = Stopwatch.StartNew();
+            for (var ended = 0; ended < jobs && clock.Elapsed < budget; ended += Batch)
+            {
+                var ids = await s.EnqueueManyAsync("t", [.. Enumerable.Range(ended, Batch).Select(i => $"{i}")]);
+                await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+                Assert.All(ids, id => Assert.Equal(JobState.Cancelled, store.Get(id).State));
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await Task.WhenAll(threads).WaitAsync(Limit, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task A_cancelled_job_that_throws_PauseQueueException_ends_cancelled_and_is_not_requeued()
     {
         var store = new MemoryJobStore();

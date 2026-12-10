@@ -133,7 +133,8 @@ public sealed class JobScheduler : IAsyncDisposable
     /// <summary>
     /// Cancels a running or queued job; false when the id is neither. A queued job (paused type or not) leaves its queue
     /// at once and its Cancelled state is saved in the background (dispose waits for it). A running job's token is
-    /// cancelled outside the lock and its callbacks run on the thread pool, never on the caller's thread.
+    /// cancelled outside the lock and its callbacks run on the thread pool, never on the caller's thread; a callback
+    /// that throws is reported to <see cref="Trace"/>.
     /// A cancelled job is never requeued, also when its handler then throws <see cref="PauseQueueException"/>.
     /// </summary>
     public bool Cancel(long id)
@@ -146,15 +147,7 @@ public sealed class JobScheduler : IAsyncDisposable
             cts = run.Cts;
         }
 
-        try
-        {
-            _ = cts.CancelAsync();
-        }
-        catch (ObjectDisposedException)
-        {
-            // The job finished and released its token in the meantime.
-        }
-
+        _ = CancelOutsideLockAsync(id, cts);
         return true;
     }
 
@@ -365,6 +358,25 @@ public sealed class JobScheduler : IAsyncDisposable
         }
 
         return true;
+    }
+
+    // CancelAsync sets the token at once and runs its callbacks on the thread pool. It reports through its task, which is
+    // observed here: a disposed token means the job finished and released it after Cancel left the lock (benign);
+    // anything else is a handler's cancellation callback that threw, reported like a throwing subscriber.
+    private static async Task CancelOutsideLockAsync(long id, CancellationTokenSource cts)
+    {
+        try
+        {
+            await cts.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The job finished and released its token in the meantime.
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError($"JobScheduler: a cancellation callback of job {id} threw: {e}");
+        }
     }
 
     // Caller holds _lock. Takes a queued job out of its queue and saves it Cancelled in the background.
