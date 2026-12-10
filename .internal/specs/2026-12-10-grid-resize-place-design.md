@@ -161,8 +161,10 @@ platform resize path (`FileGrid.ResizeLikeUser`). Tests to rewrite or add:
   - Appended after it: the next resize keeps the same tile, so a drag does not drift.
   - At the end with items appended: the next resize goes to the new end.
   - Reset: a new top-left tile is chosen.
-- Height to 0 and back (minimize, restore): the offset is unchanged. The first layout of a
-  new window does not scroll.
+- Height to 0 and back (a host collapsed to nothing, then restored): the offset is unchanged.
+  The first layout of a new window does not scroll.
+- Width to 0 and back (the splitters squeeze the grid to nothing): the top-left tile's row
+  is at the top again in the restored layout.
 
 Remove each rule in turn and confirm a test fails. A reviewer subagent checks the change.
 CI must be green on Linux and Windows.
@@ -177,7 +179,7 @@ drag the window's side and bottom edges: the last row stays at the bottom."
   forget it when the change moves, removes or replaces it. Keep "end" through changes.
   Always forget on Reset. This avoids drift when downloads append during a drag, and avoids
   a jump to a moved tile after inserts above the view (an Inbox sorted newest first).
-- **Zero-height viewport:** ignore height changes to or from 0 (first layout, minimize).
+- **Zero-height viewport:** ignore height changes to or from 0 (first layout, a collapsed host; minimizing on Win32 reports no 0 height, see §2.2).
 - **Tile-size trigger:** keep `ItemWidth`/`ItemHeight` changes as a trigger now. The zoom
   milestone may anchor on another tile.
 - **Scale:** deciding is O(1). At 1M items, offsets of about 24M px are exact in `double`.
