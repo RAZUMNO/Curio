@@ -74,11 +74,12 @@ internal sealed record FileGrid(Window Window, ListBox List, TextBox? SearchBox)
     /// offers no resize helper, so the test calls the headless window's method by name.
     /// The layout runs on the next <see cref="Dispatcher.RunJobs()"/>.
     /// </summary>
-    public void ResizeLikeUser(double width)
+    /// <param name="height">The new client height; the current one when null.</param>
+    public void ResizeLikeUser(double width, double? height = null)
     {
         var impl = Window.PlatformImpl!;
         var resize = impl.GetType().GetMethods().Single(method => method.Name == "Resize" && method.GetParameters().Length == 2);
-        resize.Invoke(impl, [new Size(width, Window.ClientSize.Height), WindowResizeReason.User]);
+        resize.Invoke(impl, [new Size(width, height ?? Window.ClientSize.Height), WindowResizeReason.User]);
     }
 
     public void ScrollTo(double y)

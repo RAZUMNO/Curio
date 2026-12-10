@@ -23,6 +23,8 @@ namespace TagSystem.App.Controls;
 /// the top, with the last row fully visible it stays at the very end, and otherwise the
 /// top-left tile (the first tile of the first row at least half on screen) gets its row at
 /// the top of the viewport.
+/// A height change re-flows nothing; at the very end (or with a place remembered from a
+/// resize the user has not scrolled away from) the panel keeps that place too.
 /// </summary>
 public sealed class VirtualizingUniformGrid : VirtualizingPanel
 {
@@ -104,7 +106,7 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         {
             if (!double.IsNaN(_layoutWidth))
             {
-                KeepPlace(count);                                   // still the old layout here
+                KeepPlace(count, reflow: true);                         // still the old layout here
             }
 
             _layoutWidth = width;
@@ -361,9 +363,19 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
 
     private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
     {
-        if (e.EffectiveViewport != _viewport)
+        var viewport = e.EffectiveViewport;
+        if (viewport != _viewport)
         {
-            _viewport = e.EffectiveViewport;
+            // A height change re-flows nothing, but at the end (or with a place remembered) the
+            // view should stay there: decide from the old viewport now, before the offset the
+            // ScrollViewer lowers for a taller window shows up as a scroll below. A height of 0
+            // (the first layout, a minimized window) is ignored.
+            if (viewport.Height != _viewport.Height && viewport.Height > 0 && _viewport.Height > 0)
+            {
+                KeepPlace(Items.Count, reflow: false);
+            }
+
+            _viewport = viewport;
             _scrollToIndex = -1;
             InvalidateMeasure();
         }
@@ -375,16 +387,18 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
     }
 
     /// <summary>
-    /// Called from measure when the layout is about to change (width or tile size), before
-    /// the new layout is computed: decide where to keep the view, for <see cref="ApplyPlace"/>.
-    /// At the top the view stays at the top on its own; that includes a list that fits
-    /// entirely, so the top wins over the end. With the last row fully visible, it stays at
-    /// the very end. Otherwise the top-left tile, the first tile of the first row with at
-    /// least half its height on screen, gets its row at the top. While the view has not moved
-    /// since the last correction, that correction's place is kept: deciding afresh at every
-    /// step of a drag would drift by up to a row per column change.
+    /// Called when the layout is about to change (from measure, <paramref name="reflow"/> true:
+    /// width or tile size) or the viewport height is about to change (from the effective
+    /// viewport change, <paramref name="reflow"/> false), before either takes effect: decide
+    /// where to keep the view, for <see cref="ApplyPlace"/>. At the top the view stays at the
+    /// top on its own; that includes a list that fits entirely, so the top wins over the end.
+    /// With the last row fully visible, it stays at the very end. Otherwise, on a re-flow, the
+    /// top-left tile, the first tile of the first row with at least half its height on
+    /// screen, gets its row at the top; a height change moves no row, so it keeps the offset.
+    /// While the view has not moved since the last correction, that correction's place is
+    /// kept: deciding afresh at every step of a drag would drift by up to a row per column change.
     /// </summary>
-    private void KeepPlace(int count)
+    private void KeepPlace(int count, bool reflow)
     {
         if (_anchor is not null || count == 0 || _cellHeight <= 0 || _viewport.Height <= 0)
         {
@@ -403,6 +417,10 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         else if (_viewport.Bottom >= (rows * _cellHeight) - 1)
         {
             _anchor = Place.End;
+        }
+        else if (!reflow)
+        {
+            return;                                                 // a height change moves no row: nothing to correct
         }
         else
         {

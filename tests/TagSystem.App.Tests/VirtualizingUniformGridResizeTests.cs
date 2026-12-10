@@ -449,9 +449,89 @@ public class VirtualizingUniformGridResizeTests
         }
     }
 
-    private static void Resize(FileGrid grid, double width)
+    [AvaloniaTheory]
+    [InlineData(500)]
+    [InlineData(1000)]
+    public void Changing_the_height_at_the_end_stays_at_the_end(double height)
     {
-        grid.ResizeLikeUser(width);
+        var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray());
+        grid.ScrollTo(MaxOffset(grid));
+
+        Resize(grid, 1280, height);
+
+        AssertAtEnd(grid);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(500)]
+    [InlineData(1000)]
+    public void Changing_the_height_mid_list_moves_nothing(double height)
+    {
+        var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray());
+        grid.ScrollTo(500.3 * grid.Panel.CellSize.Height);          // the top row partly scrolled past: no snap
+        var offset = grid.Scroll.Offset.Y;
+
+        Resize(grid, 1280, height);
+
+        Assert.Equal(offset, grid.Scroll.Offset.Y, 0.5);
+    }
+
+    [AvaloniaFact]
+    public void Shrinking_the_height_after_a_resize_that_stopped_at_the_end_brings_back_the_top_left_tile()
+    {
+        var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray(), width: 400);
+        grid.ScrollTo(MaxOffset(grid) - 500);
+        var tile = TopLeft(grid);
+        Resize(grid, 1280);                                         // the tile's row cannot reach the top: stops at the end
+        AssertAtEnd(grid);
+
+        Resize(grid, 1280, 400);                                    // a shorter window: now it can
+
+        AssertRowAtTop(grid, tile);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Dragging_the_window_corner_keeps_the_place(bool atEnd)
+    {
+        var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray());
+        grid.ScrollTo(atEnd ? MaxOffset(grid) : MaxOffset(grid) - 2000);
+        var tile = TopLeft(grid);
+
+        foreach (var width in DragWidths())
+        {
+            Resize(grid, width, 800 - ((1280 - width) / 3.0));       // the corner: 800 → about 507 px tall, and back
+            if (atEnd)
+            {
+                AssertAtEnd(grid);
+            }
+            else
+            {
+                AssertRowAtTop(grid, tile);
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Minimizing_to_a_height_of_zero_and_restoring_keeps_the_offset()
+    {
+        var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray());
+        Assert.Equal(0, grid.Scroll.Offset.Y);                      // the first layout (height 0 → 800) did not scroll
+        grid.ScrollTo(MaxOffset(grid));                             // at the end, where a height change scrolls
+        var offset = grid.Scroll.Offset.Y;
+
+        Resize(grid, 1280, 0);
+        Assert.Equal(offset, grid.Scroll.Offset.Y, 0.5);
+        Resize(grid, 1280, 800);
+
+        Assert.Equal(offset, grid.Scroll.Offset.Y, 0.5);
+        AssertAtEnd(grid);
+    }
+
+    private static void Resize(FileGrid grid, double width, double? height = null)
+    {
+        grid.ResizeLikeUser(width, height);
         Dispatcher.UIThread.RunJobs();
     }
 
