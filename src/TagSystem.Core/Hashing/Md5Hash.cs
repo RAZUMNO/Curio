@@ -2,9 +2,11 @@ using System.Buffers.Binary;
 
 namespace TagSystem.Core.Hashing;
 
+/// <summary>A 16-byte MD5 hash with value equality.</summary>
 public readonly record struct Md5Hash(ulong A, ulong B)
 {
     public const int Size = 16;
+    public static Md5Hash Zero => default;
 
     public static Md5Hash FromBytes(ReadOnlySpan<byte> b)
     {
@@ -14,6 +16,7 @@ public readonly record struct Md5Hash(ulong A, ulong B)
 
     public void WriteTo(Span<byte> dest)
     {
+        if (dest.Length < Size) throw new ArgumentException($"Destination needs {Size} bytes, got {dest.Length}.", nameof(dest));
         BinaryPrimitives.WriteUInt64BigEndian(dest, A);
         BinaryPrimitives.WriteUInt64BigEndian(dest[8..], B);
     }
@@ -25,7 +28,12 @@ public readonly record struct Md5Hash(ulong A, ulong B)
         return b;
     }
 
-    public string ToHex() => Convert.ToHexStringLower(ToArray());
+    public string ToHex()
+    {
+        Span<byte> b = stackalloc byte[Size];
+        WriteTo(b);
+        return Convert.ToHexStringLower(b);
+    }
 
     public static bool TryParseHex(string? s, out Md5Hash hash)
     {

@@ -5,16 +5,68 @@ namespace TagSystem.Core.Tests;
 
 public class LibraryLayoutTests
 {
+    private static readonly string Root = Path.Combine("L");
+    private static readonly string Zeros62 = new('0', 62);
+
+    private static LibraryLayout Layout() => new(Root, Path.Combine(Root, "files"), Path.Combine(Root, "backups"));
+
+    private static Hash256 Ab()
+    {
+        Assert.True(Hash256.TryParseHex("ab" + Zeros62, out var h));
+        return h;
+    }
+
     [Fact]
     public void Stored_path_is_sharded_by_first_byte()
     {
-        var root = Path.Combine("L");
-        var layout = new LibraryLayout(root, Path.Combine(root, "files"), Path.Combine(root, "backups"));
-        Hash256.TryParseHex("ab" + new string('0', 62), out var h);
-        Assert.Equal(Path.Combine(root, "files", "ab", "ab" + new string('0', 62) + ".png"), layout.StoredPath(h, "png"));
-        Assert.Equal(Path.Combine(root, "files", ".staging"), layout.StagingDir);
-        Assert.Equal(Path.Combine(root, "files", ".trash"), layout.TrashDir);
-        Assert.Equal(Path.Combine(root, ".decoding"), layout.DecodingDir);
-        Assert.Equal(Path.Combine(root, "library.db"), layout.LibraryDb);
+        var layout = Layout();
+        Assert.Equal(Path.Combine(Root, "files", "ab", "ab" + Zeros62 + ".png"), layout.StoredPath(Ab(), "png"));
+        Assert.Equal(Path.Combine(Root, "files", ".staging"), layout.StagingDir);
+        Assert.Equal(Path.Combine(Root, "files", ".trash"), layout.TrashDir);
+        Assert.Equal(Path.Combine(Root, ".decoding"), layout.DecodingDir);
+        Assert.Equal(Path.Combine(Root, "library.db"), layout.LibraryDb);
+        Assert.Equal(Path.Combine(Root, "thumbs.db"), layout.ThumbsDb);
+        Assert.Equal(Path.Combine(Root, "library.lock"), layout.LockFile);
+        Assert.Equal("ab", LibraryLayout.Shard(Ab()));
+    }
+
+    [Fact]
+    public void Staged_trash_and_temp_paths_live_in_the_files_root()
+    {
+        var layout = Layout();
+        var id = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
+        Assert.Equal(Path.Combine(Root, "files", ".staging", "ab" + Zeros62 + ".png"), layout.StagedPath(Ab(), "png"));
+        Assert.Equal(Path.Combine(Root, "files", ".trash", "ab" + Zeros62 + ".png"), layout.TrashPath(Ab(), "png"));
+        Assert.Equal(Path.Combine(Root, "files", ".staging", "00112233445566778899aabbccddeeff.part"), layout.StagingTempPath(id));
+    }
+
+    [Fact]
+    public void With_methods_replace_one_root()
+    {
+        var moved = Layout().WithFilesRoot("F");
+        Assert.Equal(Root, moved.LibraryRoot);
+        Assert.Equal("F", moved.FilesRoot);
+        Assert.Equal(Path.Combine(Root, "backups"), moved.BackupFolder);
+        Assert.Equal(Path.Combine("F", ".staging"), moved.StagingDir);
+
+        var backups = Layout().WithBackupFolder("B");
+        Assert.Equal("B", backups.BackupFolder);
+        Assert.Equal(Path.Combine(Root, "files"), backups.FilesRoot);
+    }
+
+    [Theory]
+    [InlineData("../../evil")]
+    [InlineData("..")]
+    [InlineData("a/b")]
+    [InlineData("a\\b")]
+    [InlineData("PNG")]
+    [InlineData("")]
+    [InlineData("abcdefghijk")]
+    public void Path_methods_reject_unsafe_extensions(string ext)
+    {
+        var layout = Layout();
+        Assert.Throws<ArgumentException>(() => layout.StoredPath(Ab(), ext));
+        Assert.Throws<ArgumentException>(() => layout.StagedPath(Ab(), ext));
+        Assert.Throws<ArgumentException>(() => layout.TrashPath(Ab(), ext));
     }
 }

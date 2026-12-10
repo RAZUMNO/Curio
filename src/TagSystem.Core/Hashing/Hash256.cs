@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace TagSystem.Core.Hashing;
 
-/// <summary>A 32-byte hash (SHA-256 or pixel hash) with value equality and no allocations.</summary>
+/// <summary>A 32-byte hash (SHA-256 or pixel hash) with value equality.</summary>
 public readonly record struct Hash256(ulong A, ulong B, ulong C, ulong D)
 {
     public const int Size = 32;
@@ -20,6 +20,7 @@ public readonly record struct Hash256(ulong A, ulong B, ulong C, ulong D)
 
     public void WriteTo(Span<byte> dest)
     {
+        if (dest.Length < Size) throw new ArgumentException($"Destination needs {Size} bytes, got {dest.Length}.", nameof(dest));
         BinaryPrimitives.WriteUInt64BigEndian(dest, A);
         BinaryPrimitives.WriteUInt64BigEndian(dest[8..], B);
         BinaryPrimitives.WriteUInt64BigEndian(dest[16..], C);
@@ -33,7 +34,12 @@ public readonly record struct Hash256(ulong A, ulong B, ulong C, ulong D)
         return b;
     }
 
-    public string ToHex() => Convert.ToHexStringLower(ToArray());
+    public string ToHex()
+    {
+        Span<byte> b = stackalloc byte[Size];
+        WriteTo(b);
+        return Convert.ToHexStringLower(b);
+    }
 
     public static bool TryParseHex(string? s, out Hash256 hash)
     {

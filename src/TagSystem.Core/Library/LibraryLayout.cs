@@ -19,10 +19,13 @@ public sealed class LibraryLayout(string libraryRoot, string filesRoot, string b
 
     public static string Shard(Hash256 sha) => (sha.A >> 56).ToString("x2");
 
-    public string StoredPath(Hash256 sha, string ext) => Path.Combine(FilesRoot, Shard(sha), $"{sha.ToHex()}.{ext}");
-    public string StagedPath(Hash256 sha, string ext) => Path.Combine(StagingDir, $"{sha.ToHex()}.{ext}");
+    public string StoredPath(Hash256 sha, string ext) => Path.Combine(FilesRoot, Shard(sha), $"{sha.ToHex()}.{Checked(ext)}");
+    public string StagedPath(Hash256 sha, string ext) => Path.Combine(StagingDir, $"{sha.ToHex()}.{Checked(ext)}");
     public string StagingTempPath(Guid id) => Path.Combine(StagingDir, $"{id:N}.part");
-    public string TrashPath(Hash256 sha, string ext) => Path.Combine(TrashDir, $"{sha.ToHex()}.{ext}");
+    public string TrashPath(Hash256 sha, string ext) => Path.Combine(TrashDir, $"{sha.ToHex()}.{Checked(ext)}");
+
+    private static string Checked(string ext) =>
+        ExtensionPolicy.IsValidExtension(ext) ? ext : throw new ArgumentException($"Invalid file extension '{ext}'.", nameof(ext));
 
     public LibraryLayout WithFilesRoot(string newFilesRoot) => new(LibraryRoot, newFilesRoot, BackupFolder);
     public LibraryLayout WithBackupFolder(string newBackupFolder) => new(LibraryRoot, FilesRoot, newBackupFolder);
