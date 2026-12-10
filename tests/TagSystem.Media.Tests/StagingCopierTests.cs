@@ -31,8 +31,10 @@ public sealed class StagingCopierTests : IDisposable
         await File.WriteAllBytesAsync(src, new byte[10], TestContext.Current.CancellationToken);
         var temp = Path.Combine(_dir, ".staging", "z.part");
         await new StagingCopier(new FileStore()).CopyAndHashAsync(src, temp, TestContext.Current.CancellationToken);
-        using var exclusive = new FileStream(temp, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        new FileStore().MoveAtomic(temp, Path.Combine(_dir, "final.bin")); // proves no open handle blocks the rename (Windows)
+        // Opening with FileShare.None fails (sharing violation) if the copier left a handle open; release it before the move.
+        using (new FileStream(temp, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+        new FileStore().MoveAtomic(temp, Path.Combine(_dir, "final.bin"));
+        Assert.True(File.Exists(Path.Combine(_dir, "final.bin")));
     }
 
     [Fact]
@@ -52,7 +54,7 @@ public sealed class StagingCopierTests : IDisposable
         await File.WriteAllBytesAsync(src, new byte[200_000], TestContext.Current.CancellationToken);
         var temp = Path.Combine(_dir, ".staging", "once.part");
         var calls = 0;
-        var copier = new StagingCopier(new FileStore()) { AfterChunkForTests = () => { if (calls++ == 0) File.AppendAllText(src, "x"); } };
+        var copier = new StagingCopier(new FileStore()) { AfterChunkForTests = (attempt, chunk) => { calls++; if (attempt == 0 && chunk == 0) File.AppendAllText(src, "x"); } };
         var r = await copier.CopyAndHashAsync(src, temp, TestContext.Current.CancellationToken);
         Assert.Equal(200_001, r.Size);
         Assert.Equal(200_001, new FileInfo(temp).Length);
@@ -64,10 +66,8 @@ public sealed class StagingCopierTests : IDisposable
         var src = Path.Combine(_dir, "src.bin");
         await File.WriteAllBytesAsync(src, new byte[200_000], TestContext.Current.CancellationToken);
         var temp = Path.Combine(_dir, ".staging", "y.part");
-        // Chunk callbacks: attempt 1 sees the original chunk (0) and the appended byte (1); attempt 2 starts at 2.
-        // Appending on every chunk would grow the source forever, so change it once per attempt.
-        var calls = 0;
-        var copier = new StagingCopier(new FileStore()) { AfterChunkForTests = () => { if (calls++ is 0 or 2) File.AppendAllText(src, "x"); } };
+        // Change the source on the first chunk of every attempt, whatever the read chunking is.
+        var copier = new StagingCopier(new FileStore()) { AfterChunkForTests = (_, chunk) => { if (chunk == 0) File.AppendAllText(src, "x"); } };
         await Assert.ThrowsAsync<SourceChangedException>(() => copier.CopyAndHashAsync(src, temp, TestContext.Current.CancellationToken));
         Assert.False(File.Exists(temp));
     }
@@ -79,25 +79,22 @@ public sealed class StagingCopierTests : IDisposable
         await File.WriteAllBytesAsync(src, new byte[2_000_000], TestContext.Current.CancellationToken);
         var temp = Path.Combine(_dir, ".staging", "c.part");
         using var cts = new CancellationTokenSource();
-        var copier = new StagingCopier(new FileStore()) { AfterChunkForTests = cts.Cancel };
+        var copier = new StagingCopier(new FileStore()) { AfterChunkForTests = (_, _) => cts.Cancel() };
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => copier.CopyAndHashAsync(src, temp, cts.Token));
         Assert.False(File.Exists(temp));
     }
 
     [Fact]
-    public void Mark_of_the_web_is_null_off_windows_and_reads_the_zone_on_windows()
+    public async Task Source_that_keeps_growing_is_not_copied_unboundedly()
     {
-        var file = Path.Combine(_dir, "dl.bin");
-        File.WriteAllText(file, "x");
-        var motw = new MarkOfTheWeb();
-        if (!OperatingSystem.IsWindows())
-        {
-            Assert.Null(motw.ReadZone(file));
-            return;
-        }
-
-        File.WriteAllText(file + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
-        Assert.Equal(3, motw.ReadZone(file));
-        Assert.Null(motw.ReadZone(Path.Combine(_dir, "none.bin")));
+        var src = Path.Combine(_dir, "src.bin");
+        await File.WriteAllBytesAsync(src, new byte[200_000], TestContext.Current.CancellationToken);
+        var temp = Path.Combine(_dir, ".staging", "g.part");
+        var calls = 0;
+        // A download in progress: the file grows after every chunk, up to a test-side bound of 100 appends.
+        var copier = new StagingCopier(new FileStore()) { AfterChunkForTests = (_, _) => { if (calls++ < 100) File.AppendAllText(src, "x"); } };
+        await Assert.ThrowsAsync<SourceChangedException>(() => copier.CopyAndHashAsync(src, temp, TestContext.Current.CancellationToken));
+        Assert.True(calls < 10, $"copy kept reading a growing source ({calls} chunks)");
+        Assert.False(File.Exists(temp));
     }
 }

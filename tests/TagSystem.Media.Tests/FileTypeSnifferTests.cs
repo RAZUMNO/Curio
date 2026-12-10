@@ -35,13 +35,78 @@ public class FileTypeSnifferTests
         { A("GIF87a"), "gif", MediaKind.Image },
         { B(0xFF, 0x0A), "jxl", MediaKind.Image },
         { B(0x49, 0x49, 0x2A, 0x00), "tiff", MediaKind.Image },
-        { A("BM"), "bmp", MediaKind.Image },
+        { Bmp(40), "bmp", MediaKind.Image },
+        { Bmp(124), "bmp", MediaKind.Image },
+        { A("BMW is a car maker"), null, null },
+        { Bmp(41), null, null },
+        { B(0x49, 0x49, 0x2B, 0x00), "tiff", MediaKind.Image },
+        { B(0x4D, 0x4D, 0x00, 0x2B), "tiff", MediaKind.Image },
         { A("hello world"), null, null },
         { U("<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), "svg", MediaKind.Vector },
         { U("\uFEFF<?xml version=\"1.0\"?>\n<!-- made by hand -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x\">\n<svg width=\"1\">"), "svg", MediaKind.Vector },
         { U("<?xml version=\"1.0\"?><html><svg/></html>"), null, null },
         { U("<svgfoo/>"), null, null },
+        { U("<!--><svg>--><html><body>hi</body></html>"), null, null },
+        { U("<?><svg>?><html><body>hi</body></html>"), null, null },
+        { U("<!DOCTYPE html><svg xmlns=\"http://www.w3.org/2000/svg\"/>"), null, null },
+        { U("<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x\" [ <!ENTITY ns_extend \"http://ns.adobe.com/Extensibility/1.0/\"> ]>\n<svg xmlns=\"http://www.w3.org/2000/svg\">"), "svg", MediaKind.Vector },
+        { U("<!DOCTYPE svg><svg/>"), "svg", MediaKind.Vector },
+        { U("<!DOCTYPE svg [ <!ENTITY a \"b\">  <svg/>"), null, null },
+        { Ftyp(0x20, "mif1", "avif"), "avif", MediaKind.Image },
+        { Ftyp(0x20, "mif1", "heic"), "heic", MediaKind.Image },
+        { Ftyp(0x20, "msf1", "avis"), "avif", MediaKind.Image },
+        { Ftyp(0x20, "mif1", "miaf", "avif"), "avif", MediaKind.Image },
+        { Ftyp(0x14, "mif1"), null, null },
+        { Ftyp(0x20, "avif", "heic"), "avif", MediaKind.Image },
+        { Ftyp(0x20, "heic", "avif"), "heic", MediaKind.Image },
+        { Ftyp(0x20, "crx ", "isom"), null, null },
+        { Ftyp(0x20, "M4A ", "isom"), null, null },
+        { Ftyp(0x20, "hevc"), "heic", MediaKind.Image },
+        { Ftyp(0x20, "mp42", "isom"), "mp4", MediaKind.Video },
+        { Ftyp(0x20, "3gp5"), "mp4", MediaKind.Video },
+        { Ftyp(0x20, "qt  "), "mov", MediaKind.Video },
+        { Ftyp(0, "isom"), "mp4", MediaKind.Video },
+        { Ftyp(0, "mif1", "avif"), "avif", MediaKind.Image },
+        { Ftyp(0xFFFFFFFFu, "mif1", "heic"), "heic", MediaKind.Image },
+        { Ftyp(0x40, "mif1", "heic"), "heic", MediaKind.Image },
+        { Ftyp(0x40, "mif1"), null, null },
+        { Ftyp(8, "isom"), null, null },
+        { Mkv("webm"), "webm", MediaKind.Video },
+        { Mkv("matroska"), "mkv", MediaKind.Video },
+        { MkvWithLaterWebm(), "mkv", MediaKind.Video },
     };
+
+    private static byte[] Bmp(uint dib)
+    {
+        var h = new byte[64];
+        h[0] = (byte)'B'; h[1] = (byte)'M';
+        BitConverter.GetBytes(dib).CopyTo(h, 14);
+        return h;
+    }
+
+    private static byte[] Ftyp(uint size, string major, params string[] compat)
+    {
+        var h = new byte[64];
+        new[] { (byte)(size >> 24), (byte)(size >> 16), (byte)(size >> 8), (byte)size }.CopyTo(h, 0);
+        System.Text.Encoding.ASCII.GetBytes("ftyp" + major + "\0\0\0\0" + string.Concat(compat)).CopyTo(h, 4);
+        return h;
+    }
+
+    private static byte[] Mkv(string docType)
+    {
+        var h = new byte[64];
+        new byte[] { 0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, (byte)(0x80 | docType.Length) }.CopyTo(h, 0);
+        System.Text.Encoding.ASCII.GetBytes(docType).CopyTo(h, 12);
+        return h;
+    }
+
+    private static byte[] MkvWithLaterWebm()
+    {
+        var h = new byte[512];
+        Mkv("matroska").CopyTo(h, 0);
+        System.Text.Encoding.ASCII.GetBytes("title webm").CopyTo(h, 300);
+        return h;
+    }
 
     private static byte[] Concat(byte[] head, string ascii) =>
         head.Take(4).Concat(System.Text.Encoding.Latin1.GetBytes(ascii)).Concat(new byte[64]).Take(64).ToArray();
@@ -72,6 +137,8 @@ public class FileTypeSnifferTests
         var sniffer = new FileTypeSniffer();
         byte[] huge = [0xFF, 0xFF, 0xFF, 0xFF, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'i', (byte)'s', (byte)'o', (byte)'m'];
         Assert.Equal("mp4", sniffer.Sniff(huge)?.Ext);
+        byte[] largeSize = [0, 0, 0, 1, (byte)'f', (byte)'t', (byte)'y', (byte)'p', 0, 0, 0, 0, 0, 0, 0, 0x20, (byte)'i', (byte)'s', (byte)'o', (byte)'m'];
+        Assert.Equal("mp4", sniffer.Sniff(largeSize)?.Ext);
         var rng = new Random(7);
         for (var i = 0; i < 2000; i++)
         {
@@ -88,6 +155,7 @@ public class FileTypeSnifferTests
         Assert.Null(sniffer.Sniff(U("<?xml version=\"1.0\"")));
         Assert.Null(sniffer.Sniff(U("<!-- never closed <svg>")));
         Assert.Null(sniffer.Sniff(U("<!DOCTYPE svg [ <svg>")));
+        Assert.Null(sniffer.Sniff(U("<!DOCTYPE svg [ <!ENTITY a \"b\">")));
     }
 
     [Fact]
