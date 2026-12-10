@@ -106,7 +106,7 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         {
             if (!double.IsNaN(_layoutWidth))
             {
-                KeepPlace(count, reflow: true);                         // still the old layout here
+                KeepPlace(count, reflow: true);                     // still the old layout here
             }
 
             _layoutWidth = width;
@@ -369,7 +369,7 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             // A height change re-flows nothing, but at the end (or with a place remembered) the
             // view should stay there: decide from the old viewport now, before the offset the
             // ScrollViewer lowers for a taller window shows up as a scroll below. A height of 0
-            // (the first layout, a minimized window) is ignored.
+            // (before the first layout, or a host collapsed to nothing) is ignored.
             if (viewport.Height != _viewport.Height && viewport.Height > 0 && _viewport.Height > 0)
             {
                 KeepPlace(Items.Count, reflow: false);
@@ -402,7 +402,7 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
     {
         if (_anchor is not null || count == 0 || _cellHeight <= 0 || _viewport.Height <= 0)
         {
-            return;                                                 // already pending (repeated measure)
+            return;                                                 // already pending, or nothing to keep
         }
 
         var rows = (count + _columns - 1) / _columns;
@@ -439,14 +439,16 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
     /// it was measured with (within a pixel, for layout rounding). Until then the
     /// ScrollViewer's extent, and so the largest offset it accepts, is the old one: the
     /// effective viewport changes mid-pass, and when the window size is set from code, arrange
-    /// still uses the old size until the platform resize arrives. The offset moves relative to
-    /// the current viewport, so an offset the ScrollViewer clamped meanwhile is accounted for.
+    /// still uses the old size until the platform resize arrives. A panel 0 wide (a column
+    /// dragged narrower than the padding) has no rows, so the place waits for a width that has.
+    /// The offset moves relative to the current viewport, so an offset the ScrollViewer
+    /// clamped meanwhile is accounted for.
     /// </summary>
     private void ApplyPlace()
     {
-        if (_anchor is not { } place || Math.Abs(Bounds.Width - _layoutWidth) > 1)
+        if (_anchor is not { } place || _cellHeight <= 0 || Math.Abs(Bounds.Width - _layoutWidth) > 1)
         {
-            return;
+            return;                                                 // not laid out yet, or 0 wide: no rows to place
         }
 
         ClearAnchor();

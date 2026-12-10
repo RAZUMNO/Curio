@@ -49,8 +49,9 @@ A height-only resize does not re-flow tiles.
   last row at the bottom.
 - Otherwise, nothing moves. The top row is already in place, and a half-visible row is not
   snapped.
-- A change to or from a height of 0 is ignored: the first layout, and minimizing on
-  Windows, which can report a zero-height client area. After a restore, the scroll offset
+- A change to or from a height of 0 is ignored: before the first layout, or a host that
+  collapses the grid to nothing (minimizing does not report one, because Avalonia 12.2.1's
+  Win32 backend raises no resize on minimize). When the height comes back, the scroll offset
   is what it was, so the place is kept.
 
 ### 2.3 How long the place is remembered
