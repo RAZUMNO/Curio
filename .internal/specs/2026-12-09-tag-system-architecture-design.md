@@ -124,12 +124,28 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 ## 6. Data model (logical; exact DDL in M1/M2 specs)
 
 - `files` — id, **sha256 (unique identity)**, md5 (exact booru lookups), size, mime,
-  width, height, duration_ms, frame_count, has_audio, phash (int64), status
+  width, height, duration_ms, frame_count, has_audio, phash (int64), pixel_hash?
+  (images only, see below), pixel_hash_decoder (decoder id + version), status
   (`inbox` | `archived` | `trashed`), decode_state (`ok` | `unsupported` |
   `quarantined`), imported_at, modified_at. **Any file type can be stored**; types we
   cannot decode get a generic icon and "open externally".
-- `known_hashes` — hash, algo, status (`in_library` | `replaced` | `deleted` |
-  `ignored`), file_id?, replaced_by_file_id?, **phash**, do_not_reimport, first_seen,
+- **Identity is content only (approved 2026-12-10).** SHA-256 is computed over the
+  file's bytes; name, path, dates and source never affect it, so the same file saved
+  under another name is recognized automatically. **Pixel hash:** SHA-256 over the
+  decoded pixels plus width, height and frame count (all frames for animations; not
+  for video). Two files with identical pixels but different bytes (metadata stripped,
+  PNG re-saved) are treated as the **same file automatically**: the copy already in
+  the library is kept, and the newcomer's SHA-256 goes into `known_hashes` (status
+  `same_pixels`, pointing at the kept file) so either version is recognized instantly
+  later. JPEG decoding is not bit-identical across decoder versions, so the decoder
+  version is stored with each pixel hash and a background job recomputes them when
+  it changes; lossless formats are unaffected.
+- `file_names` — file_id, name (as it arrived, sanitized for display only), source
+  (`import` | `download` | `site`), first_seen. **Every name a file arrived with is
+  kept**: a re-download under a new name adds a row instead of losing it. Used by
+  `name:` search and by export (and mirror) naming templates.
+- `known_hashes` — hash, algo (`sha256` | `md5` | `pixel`), status (`in_library` |
+  `replaced` | `same_pixels` | `deleted` | `ignored`), file_id?, replaced_by_file_id?, **phash**, do_not_reimport, first_seen,
   note. **Every hash ever seen stays here.** Importing a `replaced` hash reports "the
   original is already in the library" and links to it (the Discord → Gelbooru
   scenario). A file with new bytes but a pHash close to a known hash prompts *"looks
@@ -187,7 +203,9 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 
 1. **Import** (drag & drop, folder, clipboard, URL): sniff type → SHA-256 + MD5 →
    check `known_hashes` (replaced → point to the original; existing → merge
-   metadata) → move into store → thumbnail (libvips/FFmpeg) → pHash →
+   metadata, add the arrival name to `file_names` and the source URL) → pixel hash
+   for images (identical pixels → same file, see §6) → move into store → thumbnail
+   (libvips/FFmpeg) → pHash →
    [embedding if AI enabled]. Each stage is a resumable job.
 2. **Find tags for an image:** (a) **exact MD5 lookup** on Danbooru/Gelbooru first:
    instant and free; (b) otherwise reverse search (IQDB, SauceNAO, ascii2d) after
@@ -288,7 +306,7 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 | # | Milestone | Delivers | Depends on |
 |---|---|---|---|
 | M0 | Foundation | solution skeleton, CI (Linux + Windows, AOT publish gate, size check), conventions, `.resx` strings, Avalonia shell + theme, headless screenshot harness (bundled font), `VirtualizingUniformGrid` spike (500k items, 60 fps) | — |
-| M1 | Library core | library folder (files-root and backup-folder settings, sync-folder warning), schema + migrations, import pipeline, hashing, `known_hashes`, thumbnails (image + video), virtualized grid, basic search | M0 |
+| M1 | Library core | library folder (files-root and backup-folder settings, sync-folder warning), schema + migrations, import pipeline, hashing (SHA-256, MD5, pixel hash), arrival names, `known_hashes`, thumbnails (image + video), virtualized grid, basic search | M0 |
 | M2 | Tags & organization | namespaces, aliases/implications, tag editor + autocomplete, bulk tagging, query language, virtual + smart folders, inbox/archive, export | M1 |
 | M3 | Viewer | in-app image viewer (animated), libmpv video, open in external program | M1 |
 | M4 | Network & accounts | HTTP stack + redaction, typed failures, download manager (download by URL), optional gallery-dl fallback, DPAPI secrets, cookies.txt, WebView2 login + Cloudflare flow, site health | M1 |
@@ -309,7 +327,9 @@ languages (e.g. Russian).
 
 ## 13. Decisions deferred to milestone specs
 
-- M1: Dapper.AOT vs hand-written ADO; exact DDL; pHash variant and near-match threshold.
+- M1: Dapper.AOT vs hand-written ADO; exact DDL; pHash variant and near-match threshold;
+  pixel-hash details (pixel format and colour handling, EXIF orientation, decoder
+  version id).
 - M3: one shared FFmpeg: libmpv linked to shared FFmpeg DLLs, or libmpv-only frame
   grabs (measured against the size budget).
 - M4: WebView package choice and licence check; secrets file format.
@@ -349,6 +369,8 @@ languages (e.g. Russian).
 - §3, §5, §6, §7, §8, §10, §11, §12, §13 updated inline (look for `ST-n` markers).
 - 2026-12-10, user-approved review of §5: files-root and backup-folder settings plus a
   sync-folder warning (M1); cloud files location added to the backlog.
+- 2026-12-10, user-approved: content-only identity stated explicitly, pixel hash with
+  automatic same-file handling, and `file_names` for every arrival name (§6, §8, M1).
 
 ### Deferred / Parking Lot
 - Sandboxed out-of-process decoder (backlog, decision in M10).
