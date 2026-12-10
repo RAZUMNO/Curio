@@ -123,9 +123,38 @@ known sync folder or on a network drive (detection method decided in M1). Openin
 library from two PCs at once is not supported. A files root inside a cloud sync folder
 (online-only files, reconciliation that does not hash them) is backlog item `ts-tm3`.
 
+**Linked folders, versions and mirror (approved 2026-12-10, milestone M11).**
+- **Two kinds of files.** *Stored* files live in the hash store: immutable snapshots,
+  identity = SHA-256. *Linked* files live in user-chosen **linked folders** and are
+  indexed in place: identity = path inside the linked folder; the hash is recomputed
+  when the file changes; tags, folders and URLs follow the file through saves and
+  through renames detected inside the folder. Linked folders are for work in
+  progress: multi-file projects (Blender with relative texture paths) and an app's
+  "Open Recent" keep working unchanged. Duplicate detection covers linked files (by
+  hash) but never moves or deletes them.
+- **Edit a copy** copies a stored file into a linked folder (default `Working`) with
+  its tags and URLs; from then on it is an ordinary linked file.
+- **Save version to library** snapshots a linked file into the store, linked to its
+  earlier versions (`version_of`).
+- **Readable mirror:** user-chosen folders of read-only links with readable names
+  (from `file_names` and export naming templates) for viewing in other apps. Hard
+  links when on the same local volume as the files root; symbolic links otherwise,
+  if Windows allows them; else unavailable, with an explanation. Never inside a
+  cloud sync folder. Sync is one-way and only touches links it created. Files edited
+  or added in the mirror are offered for import (never overwritten). When files are
+  deleted in the mirror, the app **asks** whether to remove them from that
+  Tag-System folder too. Deleting a stored file removes its mirror links first (a
+  hard link would otherwise keep the data alive). The mirror is rebuildable, so it
+  should be excluded from backups. Change checks read each file's own metadata, not
+  the directory listing (NTFS listings can be stale for hard links). Block cloning on
+  ReFS/Dev Drive: undecided.
+
 ## 6. Data model (logical; exact DDL in M1/M2 specs)
 
-- `files` — id, **sha256 (unique identity)**, md5 (exact booru lookups), size, mime,
+- `files` — id, **sha256** (unique among stored files; linked files, §5, are identified
+  by path), storage (`store` | `linked`), linked_root_id?, rel_path?, disk_mtime
+  (last-write time recorded at import and at each check, for cheap change detection),
+  md5 (exact booru lookups), size, mime,
   width, height, duration_ms, frame_count, has_audio, phash (int64), pixel_hash?
   (images only, see below), pixel_hash_decoder (decoder id + version), status
   (`inbox` | `archived` | `trashed`), decode_state (`ok` | `unsupported` |
@@ -165,7 +194,9 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   `folder_files` (manual membership, ordered).
 - `relations` — duplicate decisions (`better` | `same` | `not_duplicate`), stored so
   they never resurface; `alternate_groups` + `alternate_members` (with an optional
-  label such as "outfit: swimsuit"); parent/child.
+  label such as "outfit: swimsuit"); parent/child; `version_of` (M11).
+- `linked_roots` (path, scan state); `mirrors` (target folder, source folders, naming
+  template, link kind); `mirror_links` (file, path, on-disk file id) (M11).
 - `site_accounts` — site, auth kind (api_key | cookies | oauth | password); points
   into `secrets.bin` and never holds plaintext secrets.
 - `jobs` — type, payload (JSON), state, attempts, last_error, timestamps; resumable.
@@ -317,7 +348,8 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 | M7 | Duplicates & alternates | pHash, candidate search, compare UI, remembered decisions, merge, alternate groups UI | M2, M3 |
 | M8 | Light AI | ONNX/DirectML, model management, semantic duplicate/alternate suggestions, "find similar" | M7 |
 | M9 | More sources | Pixiv (incl. native ugoira playback), X, others (native adapters vs gallery-dl decided there) | M5 |
-| M10 | Release polish | NativeAOT packaging (portable zip + installer), settings, budget checks, accessibility pass, decision on a sandboxed decoder | M6, M8, M9 |
+| M10 | Release polish | NativeAOT packaging (portable zip + installer), settings, budget checks, accessibility pass, decision on a sandboxed decoder | M6, M8, M9, M11 |
+| M11 | Linked folders, versions & mirror | linked folders (index in place, path identity, change watching), edit a copy, save version to library, version links, readable mirror (one-way, asks on deletions), project-file thumbnails as needed | M2, M3 |
 
 Usable as a local tagger after **M2**; online features arrive one at a time after that.
 
@@ -374,6 +406,8 @@ languages (e.g. Russian).
 - 2026-12-10, user-approved: content-only identity stated explicitly, pixel hash with
   automatic same-file handling, and `file_names` for every arrival name (§6, §8, M1).
 - 2026-12-10, user-approved: external viewers navigate in grid order (§5 `.view/`, M3).
+- 2026-12-10, user-approved: new milestone M11 (linked folders, edit a copy, save
+  version, readable mirror that asks on deletions); `disk_mtime` recorded from M1.
 
 ### Deferred / Parking Lot
 - Sandboxed out-of-process decoder (backlog, decision in M10).
