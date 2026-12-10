@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -373,7 +375,7 @@ public class VirtualizingUniformGridResizeTests
         grid.ScrollTo(701.25 * grid.Panel.CellSize.Height);         // tile 4907
         Resize(grid, 900);                                          // tile 4907 shares a row with 4905
         var offset = grid.Scroll.Offset.Y;
-        grid.List.ItemsSource = Enumerable.Range(0, ItemCount).Select(i => -i).ToArray();   // a new search: Reset
+        grid.List.ItemsSource = Enumerable.Range(0, ItemCount).Select(i => -i).ToArray();   // a new search: arrives as Remove + Add, which removes the tile
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(offset, grid.Scroll.Offset.Y, 1.0);
         var tile = TopLeft(grid);
@@ -399,6 +401,52 @@ public class VirtualizingUniformGridResizeTests
         Resize(grid, 400);
 
         AssertAtEnd(grid);
+    }
+
+    [AvaloniaFact]
+    public void A_reset_that_brings_more_items_forgets_a_remembered_end()
+    {
+        var items = new ResettableList(Enumerable.Range(0, ItemCount));
+        var grid = FileGrid.Show(items);
+        grid.ScrollTo(MaxOffset(grid));
+        Resize(grid, 900);                                          // remembers the end
+        var offset = grid.Scroll.Offset.Y;
+
+        items.ResetTo(Enumerable.Range(0, ItemCount + 100));        // one real Reset, 100 more items below the view
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(offset, grid.Scroll.Offset.Y, 1.0);            // precondition: no longer at the end
+        var tile = TopLeft(grid);
+
+        Resize(grid, 400);
+
+        AssertRowAtTop(grid, tile);
+    }
+
+    [AvaloniaFact]
+    public void A_reset_while_a_resize_is_pending_cancels_a_pending_end()
+    {
+        var items = new ResettableList(Enumerable.Range(0, ItemCount));
+        var grid = FileGrid.Show(items);
+        grid.ScrollTo(MaxOffset(grid));
+
+        grid.Window.Width = 400;
+        grid.Window.UpdateLayout();                                 // the resize is now pending, at the end
+        items.ResetTo(Enumerable.Range(0, ItemCount + 100));        // 100 more items below: the end moved
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(grid.Scroll.Offset.Y < MaxOffset(grid) - 1.0, "the pending end was applied after a Reset");
+    }
+
+    private sealed class ResettableList(IEnumerable<int> initial) : List<int>(initial), INotifyCollectionChanged, IList
+    {
+        public event NotifyCollectionChangedEventHandler? CollectionChanged;
+
+        public void ResetTo(IEnumerable<int> items)
+        {
+            Clear();
+            AddRange(items);
+            CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
     }
 
     private static void Resize(FileGrid grid, double width)
