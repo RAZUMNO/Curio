@@ -13,7 +13,7 @@ public static class ExtensionPolicy
     // because IsDangerous is also used on its own (M3: Open with never launches these).
     private static readonly HashSet<string> Dangerous = new(StringComparer.OrdinalIgnoreCase)
     {
-        "ade", "adp", "apk", "app", "appinstaller", "application", "appref-ms", "appx", "appxbundle", "asp",
+        "ade", "adp", "apk", "app", "appcontent-ms", "appinstaller", "application", "appref-ms", "appx", "appxbundle", "asp",
         "aspx", "asx", "bas", "bat", "bgi", "cab", "cdxml", "cer", "chm", "cmd", "cnt", "com", "cpl", "crt",
         "csh", "der", "deskthemepack", "diagcab", "dll", "exe", "fxp", "gadget", "grp", "hlp", "hpj", "hta",
         "htc", "img", "inf", "ins", "iso", "isp", "its", "jar", "jnlp", "js", "jse", "ksh", "library-ms",
@@ -21,7 +21,7 @@ public static class ExtensionPolicy
         "mdb", "mde", "mdt", "mdw", "mdz", "mht", "mhtml", "msc", "msh", "msh1", "msh1xml", "msh2", "msh2xml",
         "mshxml", "msi", "msix", "msixbundle", "msp", "mst", "msu", "ocx", "ops", "osd", "pcd", "pif", "pl",
         "plg", "prf", "prg", "ps1", "ps1xml", "ps2", "ps2xml", "psc1", "psc2", "psd1", "psdm1", "psm1",
-        "pssc", "pst", "py", "pyc", "pyo", "pyw", "pyz", "pyzw", "rdp", "reg", "scf", "scr", "sct",
+        "printerexport", "pssc", "pst", "py", "pyc", "pyo", "pyw", "pyz", "pyzw", "rdp", "reg", "scf", "scr", "sct",
         "search-ms", "searchconnector-ms", "settingcontent-ms", "shb", "shs", "sys", "theme", "themepack",
         "tmp", "udl", "url", "vb", "vbe", "vbp", "vbs", "vhd", "vhdx", "vsmacros", "vsw", "vxd", "webpnp",
         "website", "ws", "wsb", "wsc", "wsf", "wsh", "xbap", "xll", "xnk",

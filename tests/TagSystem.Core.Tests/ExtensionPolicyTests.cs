@@ -50,6 +50,8 @@ public class ExtensionPolicyTests
     [InlineData("EXE")]
     [InlineData("settingcontent-ms")]
     [InlineData("searchconnector-ms")]
+    [InlineData("appcontent-ms")]
+    [InlineData("printerexport")]
     public void Dangerous_extensions(string ext) => Assert.True(ExtensionPolicy.IsDangerous(ext));
 
     [Theory]
