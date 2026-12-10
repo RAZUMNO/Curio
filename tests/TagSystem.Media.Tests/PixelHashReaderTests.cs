@@ -104,18 +104,26 @@ public sealed class PixelHashReaderTests : IDisposable
     }
 
     [Fact]
-    public void Truncated_file_throws_instead_of_crashing()
+    public void Truncated_png_throws_vips_exception()
     {
         using var img = Gradient(256, 256);
         using var rgb = Rgb(img);
         var p = TestImages.Save(rgb, _dir, "t.png");
         var bytes = File.ReadAllBytes(p);
         File.WriteAllBytes(p, bytes[..(bytes.Length / 2)]);
-        Assert.ThrowsAny<Exception>(() =>
-        {
-            var header = ImageProbe.Read(p);
-            PixelHashReader.Compute(p, header, 268_000_000, 2_000_000_000);
-        });
+        var header = ImageProbe.Read(p);   // the header is intact
+        Assert.Throws<VipsException>(() => PixelHashReader.Compute(p, header, 268_000_000, 2_000_000_000));
+    }
+
+    // Documented limitation (PixelHashReader summary): nsgif does not report truncation, so a cut-off GIF hashes as
+    // whatever it decodes. If libvips starts reporting it, this test fails and the summary needs updating.
+    [Fact]
+    public void Truncated_gif_is_not_detected()
+    {
+        var p = Gif("tg.gif", 100, frames: 3, size: 64);
+        var bytes = File.ReadAllBytes(p);
+        File.WriteAllBytes(p, bytes[..(bytes.Length * 9 / 10)]);
+        Assert.NotNull(Hash(p));
     }
 
     [Fact]
@@ -130,11 +138,205 @@ public sealed class PixelHashReaderTests : IDisposable
     }
 
     [Fact]
-    public void Cmyk_tiff_hashes_without_conversion()
+    public void Cmyk_tiff_is_hashed_as_cmyk()
+    {
+        using var img = Gradient(8, 8);
+        using var bands = img.Bandjoin(img, img, img);
+        using var cmyk = bands.Copy(interpretation: Enums.Interpretation.Cmyk);
+        using var srgb = cmyk.Colourspace(Enums.Interpretation.Srgb);
+        using var rgba = bands.Copy(interpretation: Enums.Interpretation.Srgb);   // same bytes; 4th band (< 255) is a kept alpha
+        var k = Hash(TestImages.Save(cmyk, _dir, "k.tif"));
+        Assert.NotNull(k);
+        Assert.NotEqual(Hash(TestImages.Save(srgb, _dir, "k-srgb.png")), k);
+        Assert.NotEqual(Hash(TestImages.Save(rgba, _dir, "rgba.png")), k);
+    }
+
+    [Fact]
+    public void Cmyk_with_opaque_alpha_matches_cmyk()
     {
         using var img = Gradient(8, 8);
         using var cmyk = img.Bandjoin(img, img, img).Copy(interpretation: Enums.Interpretation.Cmyk);
-        Assert.NotNull(Hash(TestImages.Save(cmyk, _dir, "k.tif")));
+        using var cmyka = cmyk.Bandjoin(255).Copy(interpretation: Enums.Interpretation.Cmyk);
+        Assert.Equal(Hash(TestImages.Save(cmyk, _dir, "k.tif")), Hash(TestImages.Save(cmyka, _dir, "ka.tif")));
+    }
+
+    // I2: only RGB(A) and CMYK(A) are hashed; extra channels would pass as "4 colour bands + alpha".
+    [Fact]
+    public void Extra_channels_have_no_pixel_hash()
+    {
+        using var img = Gradient(8, 8);
+        using var rgb = Rgb(img);
+        using var five = rgb.Bandjoin(img, img);   // sRGB + 2 extra bands
+        Assert.Null(Hash(TestImages.Save(five, _dir, "five.tif")));
+    }
+
+    // I3: casting float, signed or non-RGB colour spaces to ushort made different images collide; they get no hash.
+    [Theory]
+    [InlineData("scrgb-float")]
+    [InlineData("signed-short")]
+    [InlineData("lab-float")]
+    [InlineData("labs-short")]
+    [InlineData("labq-coded")]
+    [InlineData("xyz-float")]
+    public void Unhashable_formats_and_colour_spaces_have_no_pixel_hash(string kind)
+    {
+        using var img = Gradient(8, 8);
+        using var rgb = Rgb(img);
+        using Image odd = kind switch
+        {
+            "scrgb-float" => rgb.Cast(Enums.BandFormat.Float).Copy(interpretation: Enums.Interpretation.Scrgb),
+            "signed-short" => rgb.Linear([1.0], [-100]).Cast(Enums.BandFormat.Short),
+            "lab-float" => rgb.Colourspace(Enums.Interpretation.Lab),
+            "labs-short" => rgb.Colourspace(Enums.Interpretation.Labs),
+            "labq-coded" => rgb.Colourspace(Enums.Interpretation.Labq),
+            _ => rgb.Colourspace(Enums.Interpretation.Xyz),
+        };
+        Assert.Null(Hash(TestImages.Save(odd, _dir, kind + ".tif")));
+    }
+
+    [Fact]
+    public void Grey16_and_expanded_rgb16_match()
+    {
+        using var grey = Gradient(16, 8);
+        using var g16 = grey.Cast(Enums.BandFormat.Ushort).Linear([257.0], [0]).Cast(Enums.BandFormat.Ushort).Copy(interpretation: Enums.Interpretation.Grey16);
+        using var rgb16 = g16.Bandjoin(g16, g16).Copy(interpretation: Enums.Interpretation.Rgb16);
+        Assert.Equal(Hash(TestImages.Save(g16, _dir, "g16.png")), Hash(TestImages.Save(rgb16, _dir, "rgb16.png")));
+    }
+
+    // I4: pages without delays are a still (page 0), not a broken animation.
+    [Fact]
+    public void Multi_page_tiff_is_a_still_of_its_first_page()
+    {
+        using var img = Gradient(16, 8);
+        using var first = Rgb(img);
+        using var second = first.Invert();
+        using var stacked = Image.Arrayjoin([first, second], across: 1);
+        using var pages = stacked.Mutate(m => m.Set(GValue.GIntType, "page-height", 8));
+        var two = TestImages.Save(pages, _dir, "two.tif");
+        var h = ImageProbe.Read(two);
+        Assert.Equal((16, 8, 1, 2, false), (h.Width, h.Height, h.Frames, h.PageCount, h.IsAnimated));
+        Assert.Empty(h.DelaysMs);
+        Assert.Equal(Hash(TestImages.Save(first, _dir, "one.tif")), Hash(two));
+    }
+
+    private string Webp(string name, Image[] frames, int orientation)
+    {
+        using var stacked = Image.Arrayjoin(frames, across: 1);
+        var delays = new int[frames.Length];
+        Array.Fill(delays, 100);
+        using var anim = stacked.Mutate(m =>
+        {
+            m.Set(GValue.GIntType, "page-height", frames[0].Height);
+            m.Set(GValue.ArrayIntType, "delay", delays);
+            m.Set(GValue.GIntType, "orientation", orientation);
+        });
+        var path = Path.Combine(_dir, name);
+        anim.Webpsave(path, lossless: true);
+        return path;
+    }
+
+    // I5: EXIF orientation applies to every frame of an animation (spec 6.1 "after EXIF orientation"). GIF carries no
+    // EXIF, so the fixture is an animated lossless WebP, whose orientation libvips reads.
+    [Fact]
+    public void Animation_orientation_is_applied_per_frame()
+    {
+        using var img = Gradient(16, 8);
+        using var a = Rgb(img);
+        using var b = a.Invert();
+        using var ra = a.Rot(Enums.Angle.D90);
+        using var rb = b.Rot(Enums.Angle.D90);
+        var tagged = Webp("o6.webp", [a, b], 6);
+        var rotated = Webp("r.webp", [ra, rb], 1);
+        var plain = Webp("p.webp", [a, b], 1);
+        var header = ImageProbe.Read(tagged);
+        Assert.Equal((6, 2, true), (header.Orientation, header.Frames, header.IsAnimated));
+        Assert.Equal(Hash(rotated), Hash(tagged));
+        Assert.NotEqual(Hash(plain), Hash(tagged));
+    }
+
+    [Fact]
+    public void Animation_orientation_with_multi_strip_frames()
+    {
+        using var img = Gradient(40, 100);   // 100-row frames: two strips each before rotation
+        using var a = Rgb(img);
+        using var b = a.Invert();
+        using var ra = a.Rot(Enums.Angle.D270);
+        using var rb = b.Rot(Enums.Angle.D270);
+        Assert.Equal(Hash(Webp("r8.webp", [ra, rb, ra], 1)), Hash(Webp("o8.webp", [a, b, a], 8)));
+    }
+
+    // M1: orientation-1 stills and animations stream in strips of at most 64 rows.
+    [Fact]
+    public void Strips_never_exceed_64_rows()
+    {
+        using var img = Gradient(50, 200);
+        using var rgb = Rgb(img);
+        var still = TestImages.Save(rgb, _dir, "s.png");
+        var anim = Gif("a3.gif", 100, frames: 3, size: 100);
+        foreach (var (path, rows) in new[] { (still, 200), (anim, 300) })
+        {
+            var strips = new List<int>();
+            PixelHashReader.StripObserver = strips.Add;
+            try
+            {
+                Assert.NotNull(Hash(path));
+            }
+            finally
+            {
+                PixelHashReader.StripObserver = null;
+            }
+
+            Assert.True(strips.Count > 1, path);
+            Assert.All(strips, r => Assert.InRange(r, 1, 64));
+            Assert.Equal(rows, strips.Sum());
+        }
+    }
+
+    // M5: Compute re-checks the caller's header against the reopened file.
+    [Fact]
+    public void Header_that_does_not_match_the_file_is_rejected()
+    {
+        using var img = Gradient(16, 8);
+        using var rgb = Rgb(img);
+        var p = TestImages.Save(rgb, _dir, "h.png");
+        var h = ImageProbe.Read(p);
+        Assert.Throws<InvalidDataException>(() => PixelHashReader.Compute(p, h with { Width = 15 }, 268_000_000, 2_000_000_000));
+        Assert.Throws<InvalidDataException>(() => PixelHashReader.Compute(p, h with { Height = 9 }, 268_000_000, 2_000_000_000));
+        Assert.Throws<InvalidDataException>(() => PixelHashReader.Compute(p, h with { Loader = "tiffload" }, 268_000_000, 2_000_000_000));
+        Assert.Throws<InvalidDataException>(() => PixelHashReader.Compute(p, h with { Orientation = 6 }, 268_000_000, 2_000_000_000));
+
+        var gif = Gif("h.gif", 100);
+        var g = ImageProbe.Read(gif);
+        Assert.Throws<InvalidDataException>(() => PixelHashReader.Compute(gif, g with { Frames = 3, DelaysMs = [100, 100, 100] }, 268_000_000, 2_000_000_000));
+    }
+
+    [Fact]
+    public void Inconsistent_header_is_an_argument_error()
+    {
+        var gif = Gif("i.gif", 100);
+        var g = ImageProbe.Read(gif);
+        Assert.Throws<ArgumentException>(() => PixelHashReader.Compute(gif, g with { Frames = 0 }, 268_000_000, 2_000_000_000));
+        Assert.Throws<ArgumentException>(() => PixelHashReader.Compute(gif, g with { IsAnimated = false }, 268_000_000, 2_000_000_000));
+        Assert.Throws<ArgumentException>(() => PixelHashReader.Compute(gif, g with { DelaysMs = [100] }, 268_000_000, 2_000_000_000));
+    }
+
+    // M7 and I3: the probe reports raw bands and the true sample size, so callers can weight the decode gate.
+    [Fact]
+    public void Probe_reports_raw_bands_and_true_bit_depth()
+    {
+        using var img = Gradient(8, 8);
+        using var rgb = Rgb(img);
+        using var rgba = rgb.Bandjoin(128);
+        using var wide = rgb.Cast(Enums.BandFormat.Ushort).Copy(interpretation: Enums.Interpretation.Rgb16);
+        using var flt = rgb.Cast(Enums.BandFormat.Float).Copy(interpretation: Enums.Interpretation.Scrgb);
+        using var grey = img.Copy(interpretation: Enums.Interpretation.Bw);
+        ImageHeader P(Image i, string name) => ImageProbe.Read(TestImages.Save(i, _dir, name));
+        Assert.Equal((4, 8), (P(rgba, "rgba.png").Bands, P(rgba, "rgba.png").BitDepth));
+        Assert.Equal((1, 8), (P(grey, "grey.png").Bands, P(grey, "grey.png").BitDepth));
+        Assert.Equal((3, 16), (P(wide, "wide.png").Bands, P(wide, "wide.png").BitDepth));
+        Assert.Equal((3, 32), (P(flt, "flt.tif").Bands, P(flt, "flt.tif").BitDepth));
+        Assert.Equal(1, P(rgb, "still.png").PageCount);
+        Assert.Equal(2, ImageProbe.Read(Gif("pc.gif", 100)).PageCount);
     }
 
     [Fact]
@@ -153,8 +355,11 @@ public sealed class PixelHashReaderTests : IDisposable
         Assert.Equal($"libvips/{VipsSetup.LibvipsVersion}/jpegload", PixelHashReader.DecoderId("jpegload"));
         Assert.True(PixelHashReader.IsLossyLoader("jpegload_source"));
         Assert.True(PixelHashReader.IsLossyLoader("webpload"));
+        Assert.True(PixelHashReader.IsLossyLoader("heifload"));
+        Assert.True(PixelHashReader.IsLossyLoader("jxlload_source"));
         Assert.False(PixelHashReader.IsLossyLoader("pngload"));
         Assert.False(PixelHashReader.IsLossyLoader("gifload"));
+        Assert.False(PixelHashReader.IsLossyLoader("tiffload"));   // JPEG-compressed TIFF included (see the summary)
     }
 
     [Fact]
@@ -239,6 +444,34 @@ public sealed class DecodeMemoryGateTests
         (await gate.EnterAsync(100, Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct)).Dispose();
     }
 
+    // I1: a release granting a waiter must not block on that waiter's running cancel callback (which waits for the lock).
+    [Fact]
+    public async Task Release_racing_cancel_never_deadlocks()
+    {
+        for (var i = 0; i < 1000; i++)
+        {
+            var gate = new DecodeMemoryGate(100);
+            var holder = await gate.EnterAsync(100, Ct);
+            using var cts = new CancellationTokenSource();
+            var waiter = gate.EnterAsync(100, cts.Token);
+            using var barrier = new Barrier(2);
+            // Dedicated threads, so a regression leaves two blocked threads behind instead of starving the pool.
+            var release = Task.Factory.StartNew(() => { barrier.SignalAndWait(Ct); holder.Dispose(); }, Ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var cancel = Task.Factory.StartNew(() => { barrier.SignalAndWait(Ct); cts.Cancel(); }, Ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var both = Task.WhenAll(release, cancel);
+            var finished = await Task.WhenAny(both, Task.Delay(TimeSpan.FromSeconds(10), Ct));
+            Assert.True(finished == both, $"release and cancel deadlocked at iteration {i}");
+            await both;
+
+            // Either outcome is fine, but the waiter is settled and the gate ends up empty.
+            Assert.True(waiter.IsCompleted, $"waiter unsettled at iteration {i}");
+            if (waiter.IsCompletedSuccessfully) (await waiter).Dispose();
+            var probe = gate.EnterAsync(100, Ct);
+            Assert.True(probe.IsCompletedSuccessfully, $"gate not empty at iteration {i}");
+            (await probe).Dispose();
+        }
+    }
+
     [Fact]
     public async Task Double_dispose_releases_once()
     {
@@ -249,5 +482,26 @@ public sealed class DecodeMemoryGateTests
         using var b = await gate.EnterAsync(60, Ct);
         var c = gate.EnterAsync(60, Ct);
         Assert.False(c.IsCompleted);
+    }
+
+    // M6: a zero or negative weight would enlarge the budget.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(long.MinValue)]
+    public async Task Non_positive_weight_is_rejected(long bytes)
+    {
+        var gate = new DecodeMemoryGate(100);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => gate.EnterAsync(bytes, Ct));
+        using var full = await gate.EnterAsync(100, Ct);
+        Assert.False(gate.EnterAsync(1, Ct).IsCompleted);   // the budget did not grow
+    }
+
+    [Fact]
+    public async Task Huge_weight_does_not_overflow_into_fitting()
+    {
+        var gate = new DecodeMemoryGate(100);
+        using var held = await gate.EnterAsync(10, Ct);
+        Assert.False(gate.EnterAsync(long.MaxValue, Ct).IsCompleted);   // 10 + long.MaxValue must not wrap negative
     }
 }

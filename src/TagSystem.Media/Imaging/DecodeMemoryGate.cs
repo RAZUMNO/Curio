@@ -10,8 +10,10 @@ public sealed class DecodeMemoryGate(long budgetBytes = 1L << 30)
     private readonly LinkedList<Waiter> _waiters = new();
     private long _used;
 
+    /// <summary>Waits until <paramref name="bytes"/> (positive) fit the budget; dispose the lease to release them.</summary>
     public Task<IDisposable> EnterAsync(long bytes, CancellationToken ct)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
         ct.ThrowIfCancellationRequested();
         lock (_lock)
         {
@@ -32,7 +34,7 @@ public sealed class DecodeMemoryGate(long budgetBytes = 1L << 30)
         }
     }
 
-    private bool Fits(long bytes) => _used == 0 || _used + bytes <= budgetBytes;
+    private bool Fits(long bytes) => _used == 0 || bytes <= budgetBytes - _used;   // no overflow for huge weights
 
     private void Cancel(Waiter waiter, CancellationToken ct)
     {
@@ -65,7 +67,9 @@ public sealed class DecodeMemoryGate(long budgetBytes = 1L << 30)
         {
             _waiters.Remove(node);
             _used += w.Bytes;
-            w.Registration.Dispose();
+            // Unregister, not Dispose: Dispose blocks until a running Cancel callback finishes, and that callback
+            // waits for the lock held here (deadlock). A callback that already started finds the node gone and returns.
+            w.Registration.Unregister();
             w.Tcs.TrySetResult(new Lease(this, w.Bytes));
         }
     }

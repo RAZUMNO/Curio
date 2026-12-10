@@ -321,8 +321,10 @@ and a report in Jobs.
 SHA-256 over this byte sequence:
 
 1. Format tag `TSPH1`.
-2. Width, height, frame count (int32 LE each); per frame its delay in ms (animations).
-3. Bit depth per sample (8 or 16) and band count after normalization.
+2. Width, height (one frame, after EXIF orientation), frame count (int32 LE each); per
+   frame its delay in ms (animations).
+3. Bit depth per sample (8 or 16), colour-band count after normalization (3 = RGB,
+   4 = CMYK) and alpha flag (0 or 1), int32 LE each.
 4. Pixels of every frame, after EXIF orientation, row-major, little-endian samples.
 5. SHA-256 of the embedded ICC profile bytes, or 32 zero bytes when there is none **or
    when the profile is standard sRGB** (ST-M1-7): primaries, white point and tone curves
@@ -340,7 +342,17 @@ the hash and updates `files` and `known_hashes`. PNG, GIF, BMP and lossless WebP
 theirs.
 
 Files without a pixel hash: videos, types we cannot decode, images over the pixel limit,
-quarantined files.
+quarantined files, images in float, signed or non-RGB/CMYK colour spaces (e.g. scRGB, Lab,
+XYZ) or with extra channels beyond one alpha band.
+
+Build amendment, M1a Task 9 review (2026-12-10): item 3 carries the colour-band count and
+an alpha flag instead of one total band count, so CMYK and RGB with a kept alpha band no
+longer collide (TSPH1 kept: no library existed yet; the layout is frozen from the first
+release). Only 8/16-bit unsigned sRGB, grey or CMYK decodes are hashed; float, signed and
+other colour spaces get no pixel hash instead of a lossy cast. A file is animated only when
+its loader reports frame delays (GIF, WebP, JXL); a multi-page TIFF or multi-image HEIF is a
+still hashed by the page libvips opens by default (the first page; for HEIF the primary
+image). EXIF orientation applies to every frame of an animation.
 
 ### 6.2 pHash
 

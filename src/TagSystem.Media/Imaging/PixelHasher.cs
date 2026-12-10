@@ -6,14 +6,16 @@ namespace TagSystem.Media.Imaging;
 
 /// <summary>
 /// Streaming "as displayed" pixel hash (spec §6.1, ST-M1-5, ST-M1-7). The result is persistent
-/// data in user libraries: the byte layout below must never change without bumping the tag.
+/// data in user libraries: from the first release on, the byte layout below is frozen and may change only
+/// together with a new tag.
 /// <code>
 /// SHA-256 over:
 ///   "TSPH1"                          5 ASCII bytes
 ///   int32 LE  width, height, frames
 ///   int32 LE  one delay (ms) per frame when frames &gt; 1; none when frames == 1
 ///   int32 LE  bit depth (8 or 16)
-///   int32 LE  band count of the hashed stream (colour bands, plus 1 if alpha is kept)
+///   int32 LE  colour-band count (3 = RGB, 4 = CMYK)
+///   int32 LE  alpha flag of the hashed stream (0 = no alpha band, 1 = alpha band kept)
 ///   pixel samples of every frame, row-major, interleaved, 16-bit samples little-endian
 ///   32 bytes  ICC digest: zeros when there is no profile or it is standard sRGB,
 ///             otherwise SHA-256(profile bytes)
@@ -22,8 +24,7 @@ namespace TagSystem.Media.Imaging;
 /// <c>delaysMs.Count == frames</c> when <c>frames &gt; 1</c>, empty when <c>frames == 1</c> (a still
 /// carries no delay, so a one-frame GIF and the same PNG hash alike), and 3 colour bands (RGB; spec §6.1
 /// converts grey and palette to RGB first) or 4 (CMYK, which stays CMYK). Anything else throws.
-/// Note the header holds only the total band count, so CMYK and RGB-with-kept-alpha streams of identical
-/// dimensions and bytes hash alike; the layout is frozen, so callers must not rely on telling them apart.
+/// Colour bands and the alpha flag are separate fields, so CMYK and RGB with a kept alpha band never collide.
 /// Two streams run in parallel: one with the alpha band, one without. A fully opaque alpha band
 /// (255, or 65535 for 16-bit) is dropped (spec §6.1), so <see cref="Finish"/> returns the
 /// no-alpha stream in that case, and no second decode is needed.
@@ -59,16 +60,16 @@ public sealed class PixelHasher : IDisposable
         _hasAlpha = hasAlpha;
         _carry = new byte[_pixelBytes];
         _expectedBytes = checked((long)width * height * frames * _pixelBytes);
-        Header(_withAlpha, width, height, frames, delaysMs, bitDepth, colourBands + (hasAlpha ? 1 : 0));
-        Header(_noAlpha, width, height, frames, delaysMs, bitDepth, colourBands);
+        Header(_withAlpha, width, height, frames, delaysMs, bitDepth, colourBands, alpha: true);
+        Header(_noAlpha, width, height, frames, delaysMs, bitDepth, colourBands, alpha: false);
     }
 
-    private static void Header(IncrementalHash h, int w, int ht, int frames, IReadOnlyList<int> delays, int depth, int bands)
+    private static void Header(IncrementalHash h, int w, int ht, int frames, IReadOnlyList<int> delays, int depth, int colourBands, bool alpha)
     {
         h.AppendData("TSPH1"u8);
         I(h, w); I(h, ht); I(h, frames);
         foreach (var d in delays) I(h, d);
-        I(h, depth); I(h, bands);
+        I(h, depth); I(h, colourBands); I(h, alpha ? 1 : 0);
     }
 
     private static void I(IncrementalHash h, int v)

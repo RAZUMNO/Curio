@@ -141,7 +141,7 @@ public class PixelHasherTests
     {
         using var h = new PixelHasher(2, 1, 1, [], 8, 3, false);
         h.AppendRows(Rgb());
-        Assert.Equal("5a57f9373866dc0b17e4f1f24afc0120efd4ac0c72cbc35b21b2f1aaa28977bb", h.Finish(new byte[200]).ToHex());
+        Assert.Equal("7e21bf20a565a0fd5322baea33645954e6ddee9d1c53dfe188fe92d336c9d9be", h.Finish(new byte[200]).ToHex());
     }
 
     [Fact]
@@ -176,38 +176,50 @@ public class PixelHasherTests
     public void Only_three_or_four_colour_bands_are_accepted(int bands) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new PixelHasher(1, 1, 1, [], 8, bands, false));
 
+    // I2 (Task 9 review): CMYK and RGB with a kept (non-opaque) alpha band have the same total band count, so the
+    // header carries colour bands and the alpha flag separately. Same width, height and bytes must still differ.
     [Fact]
-    public void Cmyk_four_band_input_hashes_and_differs_from_rgb_with_same_bytes()
+    public void Cmyk_differs_from_rgba_with_non_opaque_alpha_and_same_bytes()
     {
-        byte[] bytes = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
-        using var cmyk = new PixelHasher(3, 1, 1, [], 8, 4, false);   // 3 CMYK pixels
+        byte[] bytes = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];   // as RGBA, alpha 40/80/120: kept
+        using var cmyk = new PixelHasher(3, 1, 1, [], 8, 4, false);
         cmyk.AppendRows(bytes);
-        using var rgb = new PixelHasher(4, 1, 1, [], 8, 3, false);    // the same 12 bytes as 4 RGB pixels
-        rgb.AppendRows(bytes);
-        Assert.NotEqual(rgb.Finish([]).ToHex(), cmyk.Finish([]).ToHex());
+        using var rgba = new PixelHasher(3, 1, 1, [], 8, 3, true);
+        rgba.AppendRows(bytes);
+        Assert.Equal("29cd186bb4a4769c3e7dea828dfadcc343305154021bd6a37af9a57c685c27e7", cmyk.Finish([]).ToHex());
+        Assert.Equal("d9817a1a92e06a60c6ef239cc4c3adea25bd612a8b3be48347950ee14159a991", rgba.Finish([]).ToHex());
     }
 
     [Fact]
     public void Former_collision_pair_can_no_longer_both_be_built()
     {
         // Formerly both hashed to c8cd0753...8bd61ba9: A = (frames 2, no delays, RGBA), B = (frames 2, delays [8,4], RGB).
+        // B's value changed with the Task 9 review header (colour bands + alpha flag); Python hashlib over the layout.
         Assert.Throws<ArgumentException>(() => new PixelHasher(2, 2, 2, [], 8, 3, true));
         using var b = new PixelHasher(2, 2, 2, [8, 4], 8, 3, false);
         b.AppendRows(new byte[24]);
-        Assert.StartsWith("c8cd0753", b.Finish([]).ToHex()); // B keeps its hash: the layout did not change
+        Assert.Equal("8e028246959e46394782d500d63a075dc61e596a4862b7117a1ba3328810930f", b.Finish([]).ToHex());
     }
 
     // Known-answer test: pins the persistent byte layout (see the PixelHasher summary).
-    // Expected value computed independently with SHA-256 over the documented bytes.
+    // Expected values computed independently with Python hashlib over the documented bytes.
     [Fact]
     public void Known_answer_rgb8_and_rgba16()
     {
-        Assert.Equal("30c59d3e5689a6cf80df0d6bd23784a109b50219116f154449064155011842d2", H(Rgb(), false));
-        // Two-frame form (stills carry no delays): Python hashlib over the documented layout.
-        Assert.Equal("aaebf3e28629c5623fbd3be3931d416eca0874ec1f7d4450b5a1804825d5281d", H(Rgb(), false, delays: [100, 50]));
+        Assert.Equal("68af21c026ce450a85d6fa41974df1e711cb8fdfdbba0ab3820d9ffda6607cc7", H(Rgb(), false));
+        // Two-frame form (stills carry no delays).
+        Assert.Equal("09cc3a79a86a8fb827c275b7b410ab843bfea25f0ccb729c1a39aa22fc166aab", H(Rgb(), false, delays: [100, 50]));
         using var h = new PixelHasher(1, 1, 1, [], 16, 3, true);
-        h.AppendRows([1, 2, 3, 4, 5, 6, 7, 0]);
-        Assert.Equal("77751971ac7bf2cecda4a0383debbf3e5d5f372769f99401719ef6736544e1b6", h.Finish([]).ToHex());
+        h.AppendRows([1, 2, 3, 4, 5, 6, 7, 0]);   // alpha 7: the with-alpha stream (alpha flag 1)
+        Assert.Equal("8a9ded5245cc097fb47b55375e1a5f26954154c41206d0c56f4be6ec77e34eb4", h.Finish([]).ToHex());
+    }
+
+    [Fact]
+    public void Known_answer_cmyk8()
+    {
+        using var h = new PixelHasher(1, 1, 1, [], 8, 4, false);
+        h.AppendRows([1, 2, 3, 4]);
+        Assert.Equal("b27b20dbd96ae021ca49e8c4d4ffc71c40fee31a096c2b583bf492df57276b66", h.Finish([]).ToHex());
     }
 
     [Fact]
@@ -216,7 +228,7 @@ public class PixelHasherTests
         // Rebuild the byte sequence by hand from the documented layout.
         var bytes = new List<byte>();
         bytes.AddRange("TSPH1"u8.ToArray());
-        foreach (var v in new[] { 2, 1, 2, 100, 50, 8, 3 })
+        foreach (var v in new[] { 2, 1, 2, 100, 50, 8, 3, 0 })   // ..., bit depth, colour bands, alpha flag
         {
             var le = new byte[4];
             BinaryPrimitives.WriteInt32LittleEndian(le, v);

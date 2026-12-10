@@ -4,24 +4,41 @@ using TagSystem.Core.Hashing;
 namespace TagSystem.Media.Imaging;
 
 /// <summary>
-/// Decodes an image (all frames) in 64-row strips and feeds the pixel hash (spec §6.1, ST-M1-5).
-/// Errors from libvips (truncated or corrupt files) surface as <see cref="VipsException"/> or
-/// <see cref="InvalidDataException"/> for the caller to classify. Orientation 2-8 needs the whole frame in
-/// memory (random access): callers take a <see cref="DecodeMemoryGate"/> lease of about
-/// width x height x bands x bytes first. Animations ignore EXIF orientation (autorot would rotate the stacked
-/// frame strip as one image).
+/// Decodes an image and feeds the pixel hash (spec §6.1, ST-M1-5): every frame of an animation, or the default page
+/// of a still (see <see cref="ImageHeader"/>), after EXIF orientation.
+/// <para>Only these decodes get a pixel hash: 8 or 16-bit unsigned samples, no libvips coding, and sRGB / RGB16,
+/// B_W / Grey16 (expanded to RGB) or CMYK, each with at most one alpha band. Anything else (float, signed or 32-bit
+/// samples; Lab, XYZ, scRGB or other colour spaces; extra channels) returns null, as do frames over the pixel limit
+/// and animations over the work cap.</para>
+/// <para>Memory: orientation 1 streams top to bottom in strips of at most 64 rows (sequential access). Orientation
+/// 2-8 needs one whole frame in memory (a still loads for random access; an animation copies one frame at a time to
+/// memory and rotates it), so callers first take a <see cref="DecodeMemoryGate"/> lease of
+/// <c>Width * Height * Bands * BitDepth / 8</c> from the header.</para>
+/// <para>Errors: corrupt or truncated files surface as <see cref="VipsException"/> (libvips fail-on error); a header
+/// that does not match the reopened file as <see cref="InvalidDataException"/>; an inconsistent header as
+/// <see cref="ArgumentException"/>. Exception: libvips' GIF decoder (nsgif) does not report truncation. A frame cut
+/// short decodes partly blank and a frame whose header is missing is dropped, so a cut-off GIF hashes as whatever
+/// decodes.</para>
 /// </summary>
 public static class PixelHashReader
 {
     private const int StripRows = 64;
 
+    /// <summary>Test seam: called on the computing thread with the row count of every strip fetched for the hash.</summary>
+    [ThreadStatic] internal static Action<int>? StripObserver;
+
     public static string DecoderId(string loader) => $"libvips/{VipsSetup.LibvipsVersion}/{loader}";
 
+    /// <summary>
+    /// Loaders whose output may change between decoder versions (spec §6.1). All WebP counts as lossy (lossless WebP
+    /// only costs a recompute). TIFF always counts as lossless, JPEG-compressed TIFF included: the loader name does
+    /// not show the compression.
+    /// </summary>
     public static bool IsLossyLoader(string loader) =>
         loader.StartsWith("jpegload", StringComparison.Ordinal) || loader.StartsWith("heifload", StringComparison.Ordinal) ||
         loader.StartsWith("jxlload", StringComparison.Ordinal) || loader.StartsWith("webpload", StringComparison.Ordinal);
 
-    /// <summary>Null when the frame exceeds <paramref name="pixelLimitPerFrame"/> or the total exceeds <paramref name="animationWorkCap"/>.</summary>
+    /// <summary>Null when the decode is not hashable (see the summary) or over a limit.</summary>
     public static Hash256? Compute(string path, ImageHeader header, long pixelLimitPerFrame, long animationWorkCap)
     {
         if (!BitConverter.IsLittleEndian)
@@ -29,6 +46,7 @@ public static class PixelHashReader
             throw new PlatformNotSupportedException("The pixel hash requires a little-endian platform.");
         }
 
+        Validate(header);
         var framePixels = (long)header.Width * header.Height;
         if (framePixels > pixelLimitPerFrame || framePixels * header.Frames > animationWorkCap)
         {
@@ -36,50 +54,114 @@ public static class PixelHashReader
         }
 
         VipsSetup.EnsureInitialized();
-        var rotate = !header.IsAnimated && header.Orientation != 1;
-        var access = rotate ? Enums.Access.Random : Enums.Access.Sequential;
+        var rotate = header.Orientation != 1;
+        var access = rotate && !header.IsAnimated ? Enums.Access.Random : Enums.Access.Sequential;
         using var loaded = header.IsAnimated
             ? Image.NewFromFile(path, access: access, failOn: Enums.FailOn.Error, kwargs: new VOption { { "n", -1 } })
             : Image.NewFromFile(path, access: access, failOn: Enums.FailOn.Error);
-        var icc = loaded.Contains("icc-profile-data") ? (byte[])loaded.Get("icc-profile-data") : [];
-
-        using var oriented = rotate ? loaded.Autorot() : loaded.Copy();
-        using var normalized = Normalize(oriented);
-        var hasAlpha = normalized.HasAlpha();
-        var colourBands = normalized.Bands - (hasAlpha ? 1 : 0);
-        if (colourBands is not (3 or 4))
+        CheckMatches(loaded, header);
+        if (Layout(loaded) is not var (colourBands, hasAlpha))
         {
-            throw new InvalidDataException($"Unsupported band layout: {normalized.Bands} bands.");
+            return null;
         }
 
-        var depth = normalized.Format == Enums.BandFormat.Ushort ? 16 : 8;
-        var frameHeight = header.IsAnimated ? normalized.Height / header.Frames : normalized.Height;
-
-        using var hasher = new PixelHasher(normalized.Width, frameHeight, header.Frames, header.DelaysMs, depth, colourBands, hasAlpha);
-        using var region = Region.New(normalized);
-        for (var y = 0; y < normalized.Height; y += StripRows)
+        var icc = loaded.Contains("icc-profile-data") ? (byte[])loaded.Get("icc-profile-data") : [];
+        var depth = loaded.Format == Enums.BandFormat.Ushort ? 16 : 8;
+        var turned = header.Orientation >= 5;   // 5-8 swap width and height
+        var frameWidth = turned ? header.Height : header.Width;
+        var frameHeight = turned ? header.Width : header.Height;
+        using var hasher = new PixelHasher(frameWidth, frameHeight, header.Frames, header.DelaysMs, depth, colourBands, hasAlpha);
+        if (header.IsAnimated && rotate)
         {
-            var rows = Math.Min(StripRows, normalized.Height - y);
-            hasher.AppendRows(region.Fetch(0, y, normalized.Width, rows));
+            // Autorot on the stacked frames would rotate the whole strip: rotate each frame on its own, in file order.
+            for (var i = 0; i < header.Frames; i++)
+            {
+                using var frame = loaded.Crop(0, i * header.Height, header.Width, header.Height);
+                using var inMemory = frame.CopyMemory();
+                using var oriented = inMemory.Autorot();
+                Feed(hasher, oriented, frameWidth, frameHeight);
+            }
+        }
+        else
+        {
+            using var oriented = rotate ? loaded.Autorot() : loaded.Copy();
+            Feed(hasher, oriented, frameWidth, frameHeight * header.Frames);
         }
 
         return hasher.Finish(icc);
     }
 
-    private static Image Normalize(Image img)
+    private static void Validate(ImageHeader header)
     {
-        var colourBands = img.Bands - (img.HasAlpha() ? 1 : 0);
-        var cast = img.Format is Enums.BandFormat.Uchar or Enums.BandFormat.Ushort
-            ? img.Copy()
-            : img.Cast(Enums.BandFormat.Ushort);   // float/HDR/signed → ushort, deterministic
-        if (colourBands >= 3 || cast.Interpretation == Enums.Interpretation.Cmyk)
+        if (header.Width <= 0 || header.Height <= 0 || header.Frames <= 0)
         {
-            return cast;
+            throw new ArgumentException("Header dimensions and frame count must be positive.", nameof(header));
         }
 
-        using (cast)
+        if (header.IsAnimated != header.Frames > 1 || header.DelaysMs.Length != (header.IsAnimated ? header.Frames : 0))
         {
-            return cast.Colourspace(cast.Format == Enums.BandFormat.Ushort ? Enums.Interpretation.Rgb16 : Enums.Interpretation.Srgb);
+            throw new ArgumentException("An animation has more than one frame and one delay per frame; a still has neither.", nameof(header));
+        }
+
+        if (header.Orientation is < 1 or > 8)
+        {
+            throw new ArgumentException("EXIF orientation must be 1-8.", nameof(header));
+        }
+    }
+
+    /// <summary>The caller's header must still describe the file (it may have been probed from an earlier copy).</summary>
+    private static void CheckMatches(Image loaded, ImageHeader header)
+    {
+        var loader = loaded.Contains("vips-loader") ? (string)loaded.Get("vips-loader") : "unknown";
+        var orientation = loaded.Contains("orientation") ? (int)loaded.Get("orientation") : 1;
+        if (loader != header.Loader || loaded.Width != header.Width || loaded.Height != (long)header.Height * header.Frames
+            || orientation != header.Orientation)
+        {
+            throw new InvalidDataException(
+                $"File no longer matches its header: {loader} {loaded.Width}x{loaded.Height} orientation {orientation}, expected " +
+                $"{header.Loader} {header.Width}x{header.Height} x {header.Frames} frames orientation {header.Orientation}.");
+        }
+    }
+
+    /// <summary>Colour bands and alpha after normalization, or null when the decode has no pixel hash.</summary>
+    private static (int ColourBands, bool HasAlpha)? Layout(Image img)
+    {
+        if (img.Coding != Enums.Coding.None)
+        {
+            return null;
+        }
+
+        return (img.Format, img.Interpretation, img.Bands) switch
+        {
+            (Enums.BandFormat.Uchar, Enums.Interpretation.Srgb, 3 or 4) or
+            (Enums.BandFormat.Ushort, Enums.Interpretation.Rgb16, 3 or 4) => (3, img.Bands == 4),
+            (Enums.BandFormat.Uchar, Enums.Interpretation.Bw, 1 or 2) or
+            (Enums.BandFormat.Ushort, Enums.Interpretation.Grey16, 1 or 2) => (3, img.Bands == 2),
+            (Enums.BandFormat.Uchar or Enums.BandFormat.Ushort, Enums.Interpretation.Cmyk, 4 or 5) => (4, img.Bands == 5),
+            _ => null,
+        };
+    }
+
+    /// <summary>Normalizes (grey to RGB, spec §6.1) and streams the rows of <paramref name="oriented"/> into the hash.</summary>
+    private static void Feed(PixelHasher hasher, Image oriented, int width, int height)
+    {
+        using var normalized = oriented.Interpretation switch
+        {
+            Enums.Interpretation.Bw => oriented.Colourspace(Enums.Interpretation.Srgb),
+            Enums.Interpretation.Grey16 => oriented.Colourspace(Enums.Interpretation.Rgb16),
+            _ => oriented.Copy(),
+        };
+        if (normalized.Width != width || normalized.Height != height)
+        {
+            throw new InvalidOperationException($"Oriented image is {normalized.Width}x{normalized.Height}, expected {width}x{height}.");
+        }
+
+        using var region = Region.New(normalized);
+        for (var y = 0; y < height; y += StripRows)
+        {
+            var rows = Math.Min(StripRows, height - y);
+            StripObserver?.Invoke(rows);
+            hasher.AppendRows(region.Fetch(0, y, width, rows));
         }
     }
 }
