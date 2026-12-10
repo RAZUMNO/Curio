@@ -10,7 +10,7 @@ public static class TestImages
 {
     static TestImages() => VipsSetup.EnsureInitialized();
 
-    /// <summary>libvips' built-in sRGB profile, embedded by icc_transform with embedded: true.</summary>
+    /// <summary>libvips' built-in sRGB profile, attached by icc_transform with the "srgb" output profile.</summary>
     public static byte[] SrgbProfileBytes()
     {
         using var img = Image.Black(2, 2, bands: 3).Copy(interpretation: Enums.Interpretation.Srgb).Cast(Enums.BandFormat.Uchar);

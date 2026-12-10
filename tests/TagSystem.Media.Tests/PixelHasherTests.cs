@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using TagSystem.Media.Imaging;
 
@@ -10,8 +11,9 @@ public class PixelHasherTests
 
     private static string H(byte[] rows, bool alpha, int depth = 8, int[]? delays = null)
     {
-        using var h = new PixelHasher(2, 1, 1, delays ?? [], depth, 3, alpha);
-        h.AppendRows(rows);
+        var frames = Math.Max(1, delays?.Length ?? 0);
+        using var h = new PixelHasher(2, 1, frames, frames == 1 ? [] : delays!, depth, 3, alpha);
+        for (var f = 0; f < frames; f++) h.AppendRows(rows);
         return h.Finish([]).ToHex();
     }
 
@@ -24,7 +26,7 @@ public class PixelHasherTests
 
     [Fact] public void Opaque_alpha_matches_rgb() => Assert.Equal(H(Rgb(), false), H(Rgba(255), true));
     [Fact] public void Transparent_pixel_differs() => Assert.NotEqual(H(Rgb(), false), H(Rgba(254), true));
-    [Fact] public void Delay_changes_hash() => Assert.NotEqual(H(Rgb(), false, delays: [100]), H(Rgb(), false, delays: [50]));
+    [Fact] public void Delay_changes_hash() => Assert.NotEqual(H(Rgb(), false, delays: [100, 50]), H(Rgb(), false, delays: [100, 51]));
     [Fact] public void Pixel_changes_hash() => Assert.NotEqual(H(Rgb(), false), H([10, 20, 31, 40, 50, 60], false));
     [Fact] public void Bit_depth_changes_hash() => Assert.NotEqual(H(Rgb(), false), H([10, 0, 20, 0, 30, 0, 40, 0, 50, 0, 60, 0], false, 16));
 
@@ -89,7 +91,8 @@ public class PixelHasherTests
             rgba[p * 4 + 3] = 255;
         }
 
-        Assert.Equal(Chunked(rgb, 1000, w, h, 8, 3, false), Chunked(rgba, 4097, w, h, 8, 3, true));
+        // One append call: 90000 pixels exceed the 64 KiB scratch several times, so the flush path runs.
+        Assert.Equal(Chunked(rgb, 1000, w, h, 8, 3, false), Chunked(rgba, rgba.Length, w, h, 8, 3, true));
     }
 
     [Fact]
@@ -109,11 +112,78 @@ public class PixelHasherTests
     }
 
     [Fact]
+    public void Too_little_data_is_rejected_when_whole_pixel_is_missing()
+    {
+        using var h = new PixelHasher(2, 1, 1, [], 8, 3, false);
+        h.AppendRows(new byte[3]);
+        Assert.Throws<InvalidOperationException>(() => h.Finish([]));
+    }
+
+    // M2: a 16-bit alpha sample is opaque only when both bytes are 0xFF.
+    [Theory]
+    [InlineData(0xFF, 0x00)]
+    [InlineData(0x00, 0xFF)]
+    [InlineData(0xFE, 0xFF)]
+    public void Rgba16_with_non_opaque_alpha_differs_from_rgb16(int lo, int hi)
+    {
+        byte[] rgb = [1, 2, 3, 4, 5, 6];
+        byte[] rgba = [1, 2, 3, 4, 5, 6, (byte)lo, (byte)hi];
+        using var a = new PixelHasher(1, 1, 1, [], 16, 3, false);
+        a.AppendRows(rgb);
+        using var b = new PixelHasher(1, 1, 1, [], 16, 3, true);
+        b.AppendRows(rgba);
+        Assert.NotEqual(a.Finish([]), b.Finish([]));
+    }
+
+    // M4: pins the non-sRGB ICC branch (digest = SHA-256 of the profile bytes), computed with Python hashlib.
+    [Fact]
+    public void Known_answer_unrecognized_profile()
+    {
+        using var h = new PixelHasher(2, 1, 1, [], 8, 3, false);
+        h.AppendRows(Rgb());
+        Assert.Equal("5a57f9373866dc0b17e4f1f24afc0120efd4ac0c72cbc35b21b2f1aaa28977bb", h.Finish(new byte[200]).ToHex());
+    }
+
+    [Fact]
     public void Constructor_validates_arguments()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new PixelHasher(0, 1, 1, [], 8, 3, false));
         Assert.Throws<ArgumentOutOfRangeException>(() => new PixelHasher(1, 1, 1, [], 12, 3, false));
         Assert.Throws<ArgumentException>(() => new PixelHasher(1, 1, 2, [10], 8, 3, false));
+    }
+
+    // I1: the header must be self-delimiting, so every accepted input has one canonical form.
+    [Fact]
+    public void Animations_need_exactly_one_delay_per_frame()
+    {
+        Assert.Throws<ArgumentException>(() => new PixelHasher(2, 2, 2, [], 8, 3, true));
+        Assert.Throws<ArgumentException>(() => new PixelHasher(2, 2, 2, [8], 8, 3, true));
+        Assert.Throws<ArgumentException>(() => new PixelHasher(2, 2, 2, [8, 4, 1], 8, 3, true));
+        using var ok = new PixelHasher(2, 2, 2, [8, 4], 8, 3, false);
+    }
+
+    [Fact]
+    public void Stills_carry_no_delays()
+    {
+        Assert.Throws<ArgumentException>(() => new PixelHasher(2, 1, 1, [100], 8, 3, false));
+        using var ok = new PixelHasher(2, 1, 1, [], 8, 3, false);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void Only_three_colour_bands_are_accepted(int bands) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PixelHasher(1, 1, 1, [], 8, bands, false));
+
+    [Fact]
+    public void Former_collision_pair_can_no_longer_both_be_built()
+    {
+        // Formerly both hashed to c8cd0753...8bd61ba9: A = (frames 2, no delays, RGBA), B = (frames 2, delays [8,4], RGB).
+        Assert.Throws<ArgumentException>(() => new PixelHasher(2, 2, 2, [], 8, 3, true));
+        using var b = new PixelHasher(2, 2, 2, [8, 4], 8, 3, false);
+        b.AppendRows(new byte[24]);
+        Assert.StartsWith("c8cd0753", b.Finish([]).ToHex()); // B keeps its hash: the layout did not change
     }
 
     // Known-answer test: pins the persistent byte layout (see the PixelHasher summary).
@@ -122,7 +192,8 @@ public class PixelHasherTests
     public void Known_answer_rgb8_and_rgba16()
     {
         Assert.Equal("30c59d3e5689a6cf80df0d6bd23784a109b50219116f154449064155011842d2", H(Rgb(), false));
-        Assert.Equal("c137c2bd09b772e89aa7cbf521719628e1cc327645ec76cca20bf7ff993d5cce", H(Rgb(), false, delays: [100]));
+        // Two-frame form (stills carry no delays): Python hashlib over the documented layout.
+        Assert.Equal("aaebf3e28629c5623fbd3be3931d416eca0874ec1f7d4450b5a1804825d5281d", H(Rgb(), false, delays: [100, 50]));
         using var h = new PixelHasher(1, 1, 1, [], 16, 3, true);
         h.AppendRows([1, 2, 3, 4, 5, 6, 7, 0]);
         Assert.Equal("77751971ac7bf2cecda4a0383debbf3e5d5f372769f99401719ef6736544e1b6", h.Finish([]).ToHex());
@@ -134,9 +205,16 @@ public class PixelHasherTests
         // Rebuild the byte sequence by hand from the documented layout.
         var bytes = new List<byte>();
         bytes.AddRange("TSPH1"u8.ToArray());
-        foreach (var v in new[] { 2, 1, 1, 100, 8, 3 }) bytes.AddRange(BitConverter.GetBytes(v));
+        foreach (var v in new[] { 2, 1, 2, 100, 50, 8, 3 })
+        {
+            var le = new byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(le, v);
+            bytes.AddRange(le);
+        }
+
+        bytes.AddRange(Rgb());
         bytes.AddRange(Rgb());
         bytes.AddRange(new byte[32]);
-        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes.ToArray())), H(Rgb(), false, delays: [100]));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes.ToArray())), H(Rgb(), false, delays: [100, 50]));
     }
 }

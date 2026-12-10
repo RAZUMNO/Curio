@@ -11,13 +11,17 @@ namespace TagSystem.Media.Imaging;
 /// SHA-256 over:
 ///   "TSPH1"                          5 ASCII bytes
 ///   int32 LE  width, height, frames
-///   int32 LE  one delay (ms) per entry of delaysMs (empty for stills, else one per frame)
+///   int32 LE  one delay (ms) per frame when frames &gt; 1; none when frames == 1
 ///   int32 LE  bit depth (8 or 16)
 ///   int32 LE  band count of the hashed stream (colour bands, plus 1 if alpha is kept)
 ///   pixel samples of every frame, row-major, interleaved, 16-bit samples little-endian
 ///   32 bytes  ICC digest: zeros when there is no profile or it is standard sRGB,
 ///             otherwise SHA-256(profile bytes)
 /// </code>
+/// The header is self-delimiting because the constructor accepts one canonical form only:
+/// <c>delaysMs.Count == frames</c> when <c>frames &gt; 1</c>, empty when <c>frames == 1</c> (a still
+/// carries no delay, so a one-frame GIF and the same PNG hash alike), and exactly 3 colour bands
+/// (spec §6.1 converts grey and palette to RGB first). Anything else throws.
 /// Two streams run in parallel: one with the alpha band, one without. A fully opaque alpha band
 /// (255, or 65535 for 16-bit) is dropped (spec §6.1), so <see cref="Finish"/> returns the
 /// no-alpha stream in that case, and no second decode is needed.
@@ -41,10 +45,11 @@ public sealed class PixelHasher : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frames);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(colourBands);
+        if (colourBands != 3)
+            throw new ArgumentOutOfRangeException(nameof(colourBands), "Spec 6.1 normalizes grey and palette images to RGB: exactly 3 colour bands.");
         if (bitDepth is not (8 or 16)) throw new ArgumentOutOfRangeException(nameof(bitDepth), "Bit depth must be 8 or 16.");
-        if (delaysMs.Count != 0 && delaysMs.Count != frames)
-            throw new ArgumentException("Delays must be empty or one per frame.", nameof(delaysMs));
+        if (delaysMs.Count != (frames > 1 ? frames : 0))
+            throw new ArgumentException("Animations (frames > 1) need exactly one delay per frame; stills carry none.", nameof(delaysMs));
 
         _bytesPerSample = bitDepth / 8;
         _colourBytes = colourBands * _bytesPerSample;
@@ -134,7 +139,7 @@ public sealed class PixelHasher : IDisposable
     public Hash256 Finish(ReadOnlySpan<byte> iccProfileOrEmpty)
     {
         if (_finished) throw new InvalidOperationException("Hash already finished.");
-        if (_received != _expectedBytes || _carryLen != 0)
+        if (_received != _expectedBytes)
             throw new InvalidOperationException("Fewer pixel bytes than width x height x frames.");
         _finished = true;
 

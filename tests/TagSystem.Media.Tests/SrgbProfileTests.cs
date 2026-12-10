@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Text;
 using TagSystem.Media.Imaging;
 
 namespace TagSystem.Media.Tests;
@@ -33,7 +34,9 @@ public class SrgbProfileTests
                 {
                     var q = (byte[])p.Clone();
                     BinaryPrimitives.WriteUInt32BigEndian(q.AsSpan(132 + i * 12 + field), bad);
-                    SrgbProfile.IsStandardSrgb(q); // must not throw
+                    var required = Encoding.ASCII.GetString(q, 132 + i * 12, 4) is "rXYZ" or "gXYZ" or "bXYZ" or "wtpt" or "rTRC" or "gTRC" or "bTRC";
+                    var result = SrgbProfile.IsStandardSrgb(q); // must not throw
+                    if (required) Assert.False(result, $"tag {i} field {field} bad {bad}");
                 }
     }
 
@@ -52,4 +55,36 @@ public class SrgbProfileTests
 
         Assert.False(SrgbProfile.IsStandardSrgb(p));
     }
+
+    private static double[] Shift(double[] v, double dx) => [v[0] + dx, v[1], v[2]];
+
+    private static byte[] Bump(double at, double by) =>
+        IccBuilder.Curv(1024, v => IccBuilder.SrgbEotf(v) + (Math.Abs(v - at) < 0.03 ? by : 0));
+
+    public static TheoryData<string, byte[], bool> Cases() => new()
+    {
+        { "curv 1024 sRGB", IccBuilder.Srgb(), true },
+        { "curv sRGB +0.0035", IccBuilder.Srgb(trc: IccBuilder.Curv(1024, v => IccBuilder.SrgbEotf(v) + 0.0035)), true },
+        { "curv sRGB +0.0045", IccBuilder.Srgb(trc: IccBuilder.Curv(1024, v => IccBuilder.SrgbEotf(v) + 0.0045)), false },
+        { "curv off only mid-range", IccBuilder.Srgb(trc: Bump(0.5, 0.02)), false },
+        { "curv 2 entries (linear)", IccBuilder.Srgb(trc: IccBuilder.Curv(2, v => v)), false },
+        { "red x +0.0024", IccBuilder.Srgb(r: Shift(IccBuilder.SrgbRed, 0.0024)), true },
+        { "red x +0.0026", IccBuilder.Srgb(r: Shift(IccBuilder.SrgbRed, 0.0026)), false },
+        { "red x -0.0026", IccBuilder.Srgb(r: Shift(IccBuilder.SrgbRed, -0.0026)), false },
+        { "D50 wtpt", IccBuilder.Srgb(white: IccBuilder.D50), true },
+        { "D65 wtpt", IccBuilder.Srgb(white: IccBuilder.D65), true },
+        { "other wtpt (illuminant A)", IccBuilder.Srgb(white: [1.0985, 1.0, 0.3558]), false },
+        { "para 3 sRGB", IccBuilder.Srgb(trc: IccBuilder.Para(3, 2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045)), true },
+        { "para 4 sRGB", IccBuilder.Srgb(trc: IccBuilder.SrgbPara4()), true },
+        { "para 0 gamma 2.2", IccBuilder.Srgb(trc: IccBuilder.Para(0, 2.2)), false },
+        { "para 4 f = -0.002 (signed s15Fixed16)", IccBuilder.Srgb(trc: IccBuilder.SrgbPara4(-0.002)), true },
+        { "para 4 f = 0.01", IccBuilder.Srgb(trc: IccBuilder.SrgbPara4(0.01)), false },
+        { "negative primary component", IccBuilder.Srgb(r: [0.4361, 0.2225, -0.0139]), false },
+        { "missing acsp", IccBuilder.Srgb(acsp: false), false },
+    };
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void Classifies_built_profiles(string name, byte[] icc, bool expected) =>
+        Assert.True(expected == SrgbProfile.IsStandardSrgb(icc), name);
 }
