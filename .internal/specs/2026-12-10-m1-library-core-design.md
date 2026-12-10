@@ -172,6 +172,7 @@ CREATE TABLE import_review (
   distance      INTEGER,
   created_at    INTEGER NOT NULL
 ) STRICT;
+CREATE INDEX ix_import_review_sha ON import_review(sha256);   -- a held file is not held twice
 
 CREATE TABLE jobs (
   id          INTEGER PRIMARY KEY,
@@ -187,6 +188,16 @@ CREATE TABLE jobs (
   updated_at  INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX ix_jobs_state ON jobs(state, priority DESC, id);
+
+CREATE TABLE findings (                             -- library check results (§8)
+  id       INTEGER PRIMARY KEY,
+  kind     TEXT    NOT NULL CHECK (kind IN ('missing', 'hash_mismatch', 'unknown_in_trash', 'check_failed')),
+  file_id  INTEGER REFERENCES files(id) ON DELETE CASCADE,
+  path     TEXT,
+  detail   TEXT,
+  found_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX ux_findings ON findings(kind, ifnull(file_id, -1), ifnull(path, ''));
 ```
 
 Notes:
@@ -197,6 +208,11 @@ Notes:
 - Finished import jobs are deleted when their batch report is dismissed; failed ones stay
   until then.
 - `name:` with fewer than 3 characters falls back to `LIKE` (trigram needs 3).
+- `findings` keeps one row per problem (`ux_findings`): a re-check adds no duplicate (the
+  first `found_at` stays) and clears rows whose problem is gone. The library check (§8) and
+  its Fix actions use it.
+- Importing bytes already waiting in `import_review` ends as `HeldForReview`
+  (`already_held`) without a second row.
 
 **`thumbs.db`** (own migrations, disposable):
 
@@ -334,6 +350,11 @@ coefficients → compute their median excluding the DC term → one bit per coef
 frame, never the user's chosen one (§7.4). Near-match threshold: Hamming distance ≤ 8
 (setting).
 
+The near-match scan runs over an in-memory index of every pHash the library knows (stored
+files, deleted files, and newcomers held in Import review), 16 bytes per entry (about 8 MB
+at 500,000). It loads in the background when an import starts and is dropped after 5
+minutes without imports, so it costs no idle RAM (plan stress-test).
+
 ## 7. Thumbnails and video
 
 ### 7.1 Images
@@ -353,7 +374,8 @@ frame, never the user's chosen one (§7.4). Near-match threshold: Hamming distan
   from a pinned FFmpeg release tarball (SHA-256 verified): all decoders, demuxers and
   parsers; `file` and `pipe` protocols only; encoders `png` and `rawvideo`; muxers
   `image2pipe` and `rawvideo`; filters needed for seeking and scaling (`scale`, `format`,
-  `fps`, `select`, `trim`, `setpts`); dav1d for AV1; no network, no autodetect. LGPL
+  `fps`, `select`, `trim`, `setpts`); dav1d for AV1; libjxl (BSD) for JPEG XL; FFmpeg ≥ 7.1
+  so HEIF tile grids decode (§7.5); no network, no autodetect. LGPL
   only (no `--enable-gpl`/`--enable-nonfree`). Output is cached by a hash of the
   configuration. Target size 10–25 MB; the size check enforces the 120 MB total. The
   licence notice and the exact source and configure line ship with the app.
@@ -389,6 +411,29 @@ frame, never the user's chosen one (§7.4). Near-match threshold: Hamming distan
 - The pHash stays on the automatic frame so copies of one video still match.
 - The M3 viewer later adds a "use current frame" button on the same service.
 
+### 7.5 Image decode fallback (plan stress-test, `ts-8et`)
+
+- The bundled libvips (NetVips.Native 8.18.8) has no BMP or JPEG XL reader, and its HEIF
+  reader may lack the HEVC decoder that HEIC (iPhone photos) needs. M1a Task 1 records
+  which formats really decode on Linux and on Windows NativeAOT in `docs/media-formats.md`.
+- M1b: a sniffed image that libvips reports as unsupported is decoded with ffmpeg instead.
+  One RGBA frame, with EXIF orientation / display matrix applied, feeds the pixel hash
+  (decoder id `ffmpeg/<version>/<decoder>`), the pHash and the thumbnails. A pixel-hash
+  recompute runs when the ffmpeg version changes, as for libvips (§6.1).
+- Until M1b, such files are stored with `decode_state = unsupported` (SHA-256 and MD5 only).
+
+### 7.6 SVG (user decision in the plan stress-test)
+
+- Sniffed in M1a: after an optional BOM, whitespace, XML declaration, comments and doctype,
+  the first element is `<svg` → `image/svg+xml`, ext `svg`, kind *vector*. M1a stores and
+  names it; M1b renders it.
+- Rendered with libvips' SVG reader **from memory only** (source/buffer variants). The
+  file-path variant stays blocked (§9.3), so an SVG cannot reference other files on disk.
+- One render at a fixed size (longest side 1,024 px, transparency on white), under the
+  decode memory gate and quarantine marker, feeds the pHash and `t256`/`t768`.
+- No pixel hash: the picture depends on render size and installed fonts. Exact copies are
+  caught by SHA-256.
+
 ## 8. Trash and library check
 
 - **Trash.** Del sets `status = trashed` (remembering `restore_status`, setting
@@ -413,18 +458,25 @@ frame, never the user's chosen one (§7.4). Near-match threshold: Hamming distan
 ### 9.1 Errors
 - Typed import outcomes (§5); failures carry a localized reason.
 - Disk full: the import queue pauses with a banner; staged files are kept; resume retries.
+  Before each copy the pipeline checks free space: below the file's size plus a 256 MB
+  reserve (or below 256 MB beside `library.db`) the queue pauses before copying.
 - Sharing violations: `IFileStore` retries with backoff, then fails the job (retryable).
 - After start-up (§3), `PRAGMA quick_check` runs in the background; on failure a banner offers to
   restore the newest backup (the current DB is kept beside it, renamed).
 
 ### 9.2 Write order
 Frame §7 (ST-3) unchanged: staging → flush → commit → atomic rename; delete = mark in DB,
-then move. Tests inject a failure after each step and assert the library check repairs or
-reports it.
+then move. Tests stop the real code dead at named crash points after each step (a
+test-only hook, a no-op in the app), reopen the library and assert that start-up repair
+and the library check leave it consistent.
 
 ### 9.3 Untrusted files
 - Header-first limits (§5 step 3); libvips operation cache disabled and per-decode memory
   capped.
+- Reader allowlist (plan stress-test): operations libvips marks untrusted are blocked, and
+  every loader except JPEG, PNG, GIF, WebP, TIFF, HEIF, JPEG XL and SVG-from-memory is
+  blocked. The loader libvips picks must match the sniffed type, else the file is
+  `unsupported`. The quarantine marker is written before the header probe.
 - Quarantine: each decode worker writes the staged name or file id to
   `<Library>/.decoding/<worker>` before native decoding and clears it after. A process
   crash leaves the page cache intact, so no fsync is needed. On start, any non-empty
@@ -511,8 +563,8 @@ reports it.
 - **M1b:** ffmpeg CI build; video probe and frame; thumbnails and
   `thumbs.db`; create/open library UI; import UI; grid wired to search (incl. `ts-ahp.1`);
   search parser and compiler; inspector; Jobs, Import review and Library check panels;
-  settings UI; benchmarks; Windows smoke M1; then preview loops, grid playback, and Make a
-  thumbnail.
+  settings UI; benchmarks; Windows smoke M1; then preview loops, grid playback, Make a
+  thumbnail, the image decode fallback via ffmpeg (§7.5), and SVG rendering (§7.6).
 
 ## 14. Out of scope for M1
 
@@ -583,6 +635,12 @@ sync folder (`ts-tm3`).
   §4 `motw_zone`, name cap; §7.1 thumbnail size note; §8 staging repair; §9.3 names,
   executables, MOTW, supply chain; §11 hash predicates; §12 AOT proof and cold-start
   measurement; §13 AOT proof moved to M1a.
+
+### Plan stress-test (`ts-8et`) changes
+- §4 `findings` table and `ix_import_review_sha`; §6.2 index memory; §7.2 FFmpeg ≥ 7.1
+  plus libjxl; §7.5 decode fallback for BMP, HEIC and JPEG XL; §7.6 SVG; §9.1 free-space
+  check; §9.2 crash points; §9.3 reader allowlist. Details are in the M1a plan's Stress
+  Test Results.
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

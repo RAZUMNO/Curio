@@ -10,9 +10,15 @@
 
 **Spec:** `.internal/specs/2026-12-10-m1-library-core-design.md` (§2–§9, §12–§13, ST-M1-1…11). **Epic:** `ts-ahp`. **Brainstorm:** `ts-o4j`.
 
+**Task beads (already filed; claim them, do not create new ones):** 1 `ts-wo4` · 2 `ts-zzr` · 3 `ts-sek` · 4 `ts-6uh` · 5 `ts-c4u` · 6 `ts-qjq` · 7 `ts-1ep` · 8 `ts-gcr` · 9 `ts-42t` · 10 `ts-26y` · 11 `ts-6uk` · 12 `ts-6bk` · 13 `ts-2km` · 14 `ts-aek` · 15 `ts-dks` · 16 `ts-4oq` · 17 `ts-gvc` · 18 `ts-3wg` · 19 `ts-7i5`. Put the bead id in each task's commit message.
+
 **Phase M1b** (thumbnails, ffmpeg, App screens, search, previews) has outline beads filed under `ts-ahp` (listed at the end). Its detailed plan is written when M1a has merged, against the real M1a APIs.
 
 **Verification status:** this plan was written in a session without the .NET SDK (the network policy blocked `builds.dotnet.microsoft.com`), so the code blocks are **not compile-verified**. Treat compile errors in a step as normal TDD friction: fix the code, keep the test's intent.
+
+**Windows CI checkpoints:** CI runs on every push to `claude/**`. Push the session branch after Tasks 1, 14 and 18 (ask the user once, at the start of execution, to approve these three pushes). The M1a PR still needs the user's go-ahead.
+
+**Before you start (gate):** run `bash scripts/dotnet-setup.sh`, then `dotnet --version`. If it fails or reports a version below `10.0.405`, **stop and ask the user**; do not write code you cannot build and test locally. Execution needs a cloud environment whose network allows `dot.net` and `builds.dotnet.microsoft.com` (NuGet restore already works).
 
 ## Global Constraints
 
@@ -32,33 +38,40 @@
 ```
 Directory.Packages.props                      + Microsoft.Data.Sqlite, NetVips, NetVips.Native
 TagSystem.slnx                                + three test projects
-.github/workflows/ci.yml                      + Windows AOT self-test step (Task 1)
+.github/workflows/ci.yml                      + Windows AOT self-test and format-matrix steps (Task 1)
 src/TagSystem.Core/
   Hashing/Hash256.cs, Md5Hash.cs, HammingIndex.cs
   Library/LibraryLayout.cs, ExtensionPolicy.cs, LibrarySettings.cs
-  Files/WindowsPathRules.cs, IFileStore.cs, IRecycleBin.cs, ISyncFolderDetector.cs
-  Import/ImportOutcome.cs, ImportRequest.cs, KnownHashStatus.cs, IMediaAnalyzer.cs
-  Jobs/JobScheduler.cs, IJobStore.cs, JobRecord.cs, JobJson.cs
+  Files/WindowsPathRules.cs, IFileStore.cs, IRecycleBin.cs, IFreeSpace.cs, CrashPoints.cs,
+        ISyncFolderDetector.cs
+  Import/ImportOutcome.cs, KnownHash.cs, FileType.cs, IImportIo.cs, IMediaAnalyzer.cs, DecoderIds.cs
+  Jobs/JobScheduler.cs, IJobStore.cs, JobRecord.cs, JobJson.cs, PauseQueueException.cs
   Time/IClock.cs
 src/TagSystem.Data/
   Sql/SqliteDatabase.cs, WriteQueue.cs, SqlHelpers.cs
   Migrations/Migrator.cs, Library/0001_initial.sql
-  Library/LibrarySession.cs, LibraryLock.cs, BackupService.cs, SettingsRepository.cs
+  Library/LibrarySession.cs, LibraryLock.cs, BackupService.cs, SettingsRepository.cs,
+          MaintenanceGate.cs
   Repositories/FilesRepository.cs, KnownHashesRepository.cs, FileNamesRepository.cs,
-               ImportReviewRepository.cs, JobStore.cs
-  Import/ImportPipeline.cs, InFlightSet.cs, CommitBatcher.cs, ImportReviewActions.cs
+               ImportReviewRepository.cs, JobStore.cs, FindingsRepository.cs
+  Import/ImportPipeline.cs, ImportServices.cs, InFlightSet.cs, CommitBatcher.cs, DiskFull.cs,
+         NearMatchIndex.cs, ImportReviewActions.cs
   Maintenance/TrashService.cs, LibraryCheck.cs, MoveFilesRoot.cs, PixelHashRecompute.cs,
               QuarantineMarkers.cs
 src/TagSystem.Media/
-  Files/FileStore.cs, StagingCopier.cs, FileTypeSniffer.cs, MarkOfTheWeb.cs
-  Imaging/VipsSetup.cs, ImageProbe.cs, PixelHasher.cs, PixelHashReader.cs,
-          SrgbProfile.cs, PHash.cs, PHashReader.cs, MediaAnalyzer.cs
-  Platform/RecycleBin.Windows.cs, RecycleBin.Fake.cs, SyncFolderDetector.cs
-src/TagSystem.App/Program.cs                  + --self-test-media (Task 1)
+  Files/FileStore.cs, StagingCopier.cs, FileTypeSniffer.cs, MarkOfTheWeb.cs, FreeSpace.cs
+  Imaging/VipsSetup.cs, SelfTest.cs, ImageProbe.cs, PixelHasher.cs, PixelHashReader.cs,
+          DecodeMemoryGate.cs, SrgbProfile.cs, PHash.cs, PHashReader.cs, MediaAnalyzer.cs
+  Platform/RecycleBin.Windows.cs, RecycleBin.Unsupported.cs, RecycleBinFactory.cs,
+           SyncFolderDetector.cs, SyncFolderDetector.Windows.cs, KnownClientRoots.cs
+src/TagSystem.App/Program.cs                  + --self-test-media, --self-test-formats (Task 1)
 tests/TagSystem.Core.Tests/ …   tests/TagSystem.Data.Tests/ …   tests/TagSystem.Media.Tests/ …
 tests/TagSystem.Media.Tests/TestImages.cs     NetVips-generated fixtures
 tests/fixtures/aot-sample.png                 tiny PNG for the AOT self-test
-docs/benchmarks/m1-library.md                 import throughput (Task 18)
+tests/fixtures/formats/                       one sample per format for the Task 1 matrix
+scripts/make-format-fixtures.sh               regenerates tests/fixtures/formats/
+docs/media-formats.md                         measured format matrix (Task 1)
+docs/benchmarks/m1-library.md                 import throughput, index load (Task 19)
 ```
 
 ---
@@ -67,15 +80,17 @@ docs/benchmarks/m1-library.md                 import throughput (Task 18)
 
 **Files:**
 - Modify: `Directory.Packages.props`, `TagSystem.slnx`, `src/TagSystem.Media/TagSystem.Media.csproj`, `src/TagSystem.Data/TagSystem.Data.csproj`, `src/TagSystem.App/TagSystem.App.csproj`, `src/TagSystem.App/Program.cs`, `.github/workflows/ci.yml`
-- Create: `tests/TagSystem.{Core,Data,Media}.Tests/*.csproj`, `src/TagSystem.Media/Imaging/VipsSetup.cs`, `src/TagSystem.Media/Imaging/SelfTest.cs`, `tests/TagSystem.Media.Tests/SelfTestTests.cs`, `tests/fixtures/aot-sample.png`
+- Create: `tests/TagSystem.{Core,Data,Media}.Tests/*.csproj`, `src/TagSystem.Media/Imaging/VipsSetup.cs`, `src/TagSystem.Media/Imaging/SelfTest.cs`, `tests/TagSystem.Media.Tests/SelfTestTests.cs`, `tests/TagSystem.Media.Tests/FormatMatrixTests.cs`, `tests/TagSystem.Media.Tests/LoaderAllowlistTests.cs`, `tests/fixtures/aot-sample.png`, `tests/fixtures/formats/sample.{jpg,png,gif,webp,tif,avif,heic,jxl,bmp}`, `scripts/make-format-fixtures.sh`, `docs/media-formats.md`
 
 **Interfaces:**
-- Produces: `VipsSetup.EnsureInitialized()` (idempotent; disables the libvips operation cache); `VipsSetup.LibvipsVersion` (`"8.18.x"`); `SelfTest.Run(string imagePath) → string` (hex SHA-256 of the decoded pixels); App flag `--self-test-media <path>` that prints that hex and exits 0, or prints the error and exits 1.
+- Produces: `VipsSetup.EnsureInitialized()` (idempotent; disables the libvips operation cache; blocks operations libvips marks untrusted and every loader except the allowlist in `VipsSetup.AllowedLoaders`, spec §9.3); `VipsSetup.AllowedLoaders` (`VipsForeignLoadJpeg`, `VipsForeignLoadPng`, `VipsForeignLoadNsgif`, `VipsForeignLoadWebp`, `VipsForeignLoadTiff`, `VipsForeignLoadHeif`, `VipsForeignLoadSvgSource`, `VipsForeignLoadSvgBuffer`, plus `VipsForeignLoadJxl` which is a no-op when the build lacks it); `static bool VipsSetup.LoaderMatches(string sniffedExt, string loader)`; `VipsSetup.LibvipsVersion` (`"8.18.x"`); `SelfTest.Run(string imagePath) → string` (hex SHA-256 of the decoded pixels); App flag `--self-test-media <path>` that prints that hex and exits 0, or prints the error and exits 1; `SelfTest.Formats(string dir) → IReadOnlyList<FormatResult>` with `sealed record FormatResult(string File, bool Decodes, string? Loader, string? Error)` (tries every `sample.*` in `dir`: header + `Avg()` forces a full decode); App flag `--self-test-formats <dir>` prints one line per file (`sample.heic: ok heifload` / `sample.bmp: unsupported <error>`) and exits 0.
 
 **Acceptance Criteria:**
 - `dotnet test` discovers the three new test projects (empty-but-one-test is fine for Core/Data).
 - `SelfTestTests` decodes `tests/fixtures/aot-sample.png` and gets a stable 64-char hex.
+- `LoaderAllowlistTests`: after `EnsureInitialized`, a CSV file, a `.vips` file and an SVG **file path** all fail to load (`VipsException`), while `Image.NewFromBuffer` of the same SVG succeeds (the in-memory SVG reader stays allowed for M1b, spec §7.6). `LoaderMatches("jpg", "jpegload")` is true, `LoaderMatches("png", "tiffload")` is false.
 - Windows CI publishes NativeAOT and runs `TagSystem.App.exe --self-test-media tests/fixtures/aot-sample.png`; the step fails the job on a non-zero exit. No AOT/trim warnings.
+- `FormatMatrixTests` requires JPEG, PNG, GIF, WebP and TIFF to decode and prints the result for AVIF, HEIC, JPEG XL and BMP without asserting it (the bundled NetVips.Native 8.18.8 has no BMP or JPEG XL reader, and HEIC depends on whether its HEIF reader has an HEVC decoder). Windows CI runs `--self-test-formats tests/fixtures/formats` after the media self-test; its output is copied into `docs/media-formats.md` (one table: format, Linux, Windows NativeAOT) and into a `bd note` on the M1b decode-fallback bead (`ts-ahp.2`, spec §7.5).
 - If the AOT step cannot be made green, stop and ask the user about the SkiaSharp fallback (spec §12) before any later task.
 
 - [ ] **Step 1: Add package versions** to `Directory.Packages.props` inside the existing `<ItemGroup>`:
@@ -153,6 +168,26 @@ open('tests/fixtures/aot-sample.png', 'wb').write(png)
 EOF
 ```
 
+Then create the format fixtures once with `scripts/make-format-fixtures.sh` and commit its outputs (16×16, a few hundred bytes each; we generate them, so no third-party licences). It needs `sudo apt-get install -y imagemagick webp libheif-examples libjxl-tools`; if the packages cannot be installed, stop and ask the user.
+
+```bash
+#!/usr/bin/env bash
+# Regenerates tests/fixtures/formats/sample.* (M1a Task 1, spec §7.5). Run once; outputs are committed.
+set -euo pipefail
+out=tests/fixtures/formats
+mkdir -p "$out"
+convert -size 16x16 gradient:red-blue "$out/sample.png"
+convert "$out/sample.png" -quality 90 "$out/sample.jpg"
+convert "$out/sample.png" "$out/sample.gif"
+convert "$out/sample.png" -compress lzw "$out/sample.tif"
+convert "$out/sample.png" BMP3:"$out/sample.bmp"
+cwebp -quiet -q 90 "$out/sample.png" -o "$out/sample.webp"
+heif-enc -q 90 "$out/sample.png" -o "$out/sample.heic"          # HEVC (x265)
+heif-enc -A -q 90 "$out/sample.png" -o "$out/sample.avif"       # AV1
+cjxl -q 90 "$out/sample.png" "$out/sample.jxl" >/dev/null 2>&1
+ls -la "$out"
+```
+
 - [ ] **Step 5: Write the failing test** `tests/TagSystem.Media.Tests/SelfTestTests.cs`:
 
 ```csharp
@@ -181,6 +216,86 @@ public class SelfTestTests
 }
 ```
 
+```csharp
+// tests/TagSystem.Media.Tests/FormatMatrixTests.cs
+using TagSystem.Media.Imaging;
+
+namespace TagSystem.Media.Tests;
+
+public class FormatMatrixTests(ITestOutputHelper output)
+{
+    private static readonly string[] Required = ["sample.jpg", "sample.png", "sample.gif", "sample.webp", "sample.tif"];
+
+    [Fact]
+    public void Required_formats_decode_and_the_rest_is_reported()
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "fixtures", "formats");
+        var results = SelfTest.Formats(dir);
+        foreach (var r in results)
+        {
+            output.WriteLine($"{r.File}: {(r.Decodes ? "ok " + r.Loader : "unsupported " + r.Error)}");
+        }
+
+        Assert.Equal(9, results.Count);
+        foreach (var name in Required)
+        {
+            Assert.True(results.Single(r => r.File == name).Decodes, name);
+        }
+    }
+}
+```
+
+```csharp
+// tests/TagSystem.Media.Tests/LoaderAllowlistTests.cs
+using NetVips;
+using TagSystem.Media.Imaging;
+
+namespace TagSystem.Media.Tests;
+
+public sealed class LoaderAllowlistTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("ts-allow-").FullName;
+    private const string Svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><rect width=\"8\" height=\"8\" fill=\"red\"/></svg>";
+
+    public LoaderAllowlistTests() => VipsSetup.EnsureInitialized();
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    [Theory]
+    [InlineData("a.csv", "1,2\n3,4\n")]
+    [InlineData("a.svg", Svg)]
+    public void Blocked_readers_refuse_files(string name, string content)
+    {
+        var path = Path.Combine(_dir, name);
+        File.WriteAllText(path, content);
+        Assert.Throws<VipsException>(() => { using var _ = Image.NewFromFile(path); });
+    }
+
+    [Fact]
+    public void Vips_native_format_is_refused()
+    {
+        var path = Path.Combine(_dir, "a.vips");
+        File.WriteAllBytes(path, [0x08, 0xF2, 0xA6, 0xB6, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+        Assert.Throws<VipsException>(() => { using var _ = Image.NewFromFile(path); });
+    }
+
+    [Fact]
+    public void Svg_from_memory_is_allowed()
+    {
+        using var img = Image.NewFromBuffer(System.Text.Encoding.UTF8.GetBytes(Svg));
+        Assert.Equal(8, img.Width);
+    }
+
+    [Theory]
+    [InlineData("jpg", "jpegload", true)]
+    [InlineData("heic", "heifload", true)]
+    [InlineData("png", "tiffload", false)]
+    [InlineData("bmp", "magickload", false)]
+    public void Loader_must_match_the_sniffed_type(string ext, string loader, bool expected)
+        => Assert.Equal(expected, VipsSetup.LoaderMatches(ext, loader));
+}
+```
+
 - [ ] **Step 6: Run** `dotnet test tests/TagSystem.Media.Tests` → FAIL (types missing).
 
 - [ ] **Step 7: Implement** `src/TagSystem.Media/Imaging/VipsSetup.cs`:
@@ -203,12 +318,44 @@ public static class VipsSetup
         Cache.Max = 0;
         Cache.MaxMem = 0;
         Cache.MaxFiles = 0;
+
+        // Untrusted input (spec §9.3): only the readers M1 uses may run. Blocking a parent class
+        // blocks its file/buffer/source variants; blocked loaders are skipped by libvips' sniffing.
+        NetVips.NetVips.BlockUntrusted = true;
+        Operation.Block("VipsForeignLoad", true);
+        foreach (var name in AllowedLoaders)
+        {
+            Operation.Block(name, false);
+        }
+
         return $"{NetVips.NetVips.Version(0)}.{NetVips.NetVips.Version(1)}.{NetVips.NetVips.Version(2)}";
     });
 
     public static string LibvipsVersion => Init.Value;
 
+    /// <summary>Loader classes allowed to run. SVG only from memory (source/buffer), never by path (spec §7.6).</summary>
+    public static readonly string[] AllowedLoaders =
+    [
+        "VipsForeignLoadJpeg", "VipsForeignLoadPng", "VipsForeignLoadNsgif", "VipsForeignLoadWebp",
+        "VipsForeignLoadTiff", "VipsForeignLoadHeif", "VipsForeignLoadJxl",
+        "VipsForeignLoadSvgSource", "VipsForeignLoadSvgBuffer",
+    ];
+
     public static void EnsureInitialized() => _ = Init.Value;
+
+    /// <summary>True when the loader libvips picked fits the type we sniffed; anything else is treated as unsupported.</summary>
+    public static bool LoaderMatches(string sniffedExt, string loader) => sniffedExt switch
+    {
+        "jpg" => loader.StartsWith("jpegload", StringComparison.Ordinal),
+        "png" => loader.StartsWith("pngload", StringComparison.Ordinal),
+        "gif" => loader.StartsWith("gifload", StringComparison.Ordinal),
+        "webp" => loader.StartsWith("webpload", StringComparison.Ordinal),
+        "tiff" => loader.StartsWith("tiffload", StringComparison.Ordinal),
+        "avif" or "heic" => loader.StartsWith("heifload", StringComparison.Ordinal),
+        "jxl" => loader.StartsWith("jxlload", StringComparison.Ordinal),
+        "svg" => loader.StartsWith("svgload", StringComparison.Ordinal),
+        _ => false,
+    };
 }
 ```
 
@@ -230,7 +377,32 @@ public static class SelfTest
         var pixels = image.WriteToMemory();
         return Convert.ToHexStringLower(SHA256.HashData(pixels));
     }
+
+    /// <summary>Which sample formats the bundled libvips really decodes (spec §7.5).</summary>
+    public static IReadOnlyList<FormatResult> Formats(string dir)
+    {
+        VipsSetup.EnsureInitialized();
+        var results = new List<FormatResult>();
+        foreach (var path in Directory.GetFiles(dir, "sample.*").Order(StringComparer.Ordinal))
+        {
+            var file = Path.GetFileName(path);
+            try
+            {
+                using var image = Image.NewFromFile(path, access: Enums.Access.Sequential);
+                _ = image.Avg();
+                results.Add(new FormatResult(file, true, image.Get("vips-loader") as string, null));
+            }
+            catch (VipsException e)
+            {
+                results.Add(new FormatResult(file, false, null, e.Message.Split('\n')[0]));
+            }
+        }
+
+        return results;
+    }
 }
+
+public sealed record FormatResult(string File, bool Decodes, string? Loader, string? Error);
 ```
 
 - [ ] **Step 8: Wire the App flag.** In `src/TagSystem.App/Program.cs`, at the very top of `Main` before Avalonia starts:
@@ -249,6 +421,16 @@ public static class SelfTest
                 return 1;
             }
         }
+
+        if (args.Length == 2 && args[0] == "--self-test-formats")
+        {
+            foreach (var r in TagSystem.Media.Imaging.SelfTest.Formats(args[1]))
+            {
+                Console.WriteLine($"{r.File}: {(r.Decodes ? "ok " + r.Loader : "unsupported " + r.Error)}");
+            }
+
+            return 0;
+        }
 ```
 
 (If `Main` returns `void`, change it to `int` and return the Avalonia exit code.)
@@ -263,13 +445,22 @@ public static class SelfTest
           $out = & artifacts/publish/win-x64/TagSystem.App.exe --self-test-media tests/fixtures/aot-sample.png | Out-String
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
           if ($out.Trim() -notmatch '^[0-9a-f]{64}$') { throw "unexpected output: $out" }
+
+      - name: NativeAOT format matrix (spec §7.5)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & artifacts/publish/win-x64/TagSystem.App.exe --self-test-formats tests/fixtures/formats | Out-String | Write-Output
+          if ($LASTEXITCODE -ne 0) { throw "format matrix failed" }
 ```
+
+After the first green run, write `docs/media-formats.md` from the Linux test output and this step's log, and add the same table as a `bd note` on `ts-ahp.2`.
 
 `TagSystem.App` is a WinExe; `Console.WriteLine` output is still captured when piped. If it is not, write the hash to a file passed as a third argument instead and read it in the step.
 
-- [ ] **Step 10: Run** `dotnet build && dotnet test --filter "Category!=Performance"` → PASS. Push the branch and confirm the Windows job is green (ask the user before pushing, per the thread's rule).
+- [ ] **Step 10: Run** `dotnet build && dotnet test --filter "Category!=Performance"` → PASS. **CI checkpoint 1 of 3:** push the session branch and confirm the Windows job is green (pushes at the three checkpoints need the user's one-time approval at the start of execution; no PR until M1a is done).
 
-- [ ] **Step 11: Commit** — `bash scripts/bd-save.sh && git add -A && git commit -m "M1a: test projects, packages, NetVips NativeAOT self-test (<bead>)"`
+- [ ] **Step 11: Commit** — `bash scripts/bd-save.sh && git add -A && git commit -m "M1a: test projects, packages, NetVips NativeAOT self-test (ts-wo4)"`
 
 ---
 
@@ -823,7 +1014,7 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
 - Connections use WAL, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`, `temp_store=MEMORY`.
 - Two concurrent `RunAsync` calls never overlap (test with a shared counter); a throwing work item rolls back and does not stop the queue.
 
-- [ ] **Step 1: Write the schema** `src/TagSystem.Data/Migrations/Library/0001_initial.sql` — copy spec §4 verbatim (the `settings`, `files` with `motw_zone`, indexes, `file_names`, `file_names_fts`, `known_hashes`, `import_review`, `jobs` blocks) and add the FTS triggers:
+- [ ] **Step 1: Write the schema** `src/TagSystem.Data/Migrations/Library/0001_initial.sql` — copy spec §4 verbatim (the `settings`, `files` with `motw_zone`, indexes, `file_names`, `file_names_fts`, `known_hashes`, `import_review` with `ix_import_review_sha`, `jobs` blocks; not `findings`, which Task 16 appends) and add the FTS triggers:
 
 ```sql
 CREATE TRIGGER file_names_ai AFTER INSERT ON file_names BEGIN
@@ -1148,7 +1339,7 @@ public static class Migrator
   - `sealed class SettingsRepository(SqliteDatabase db)` with `Task<LibrarySettings> LoadAsync()`, `Task SaveAsync(LibrarySettings s)` (key/value rows; unknown keys ignored).
   - `sealed class LibraryLock : IDisposable` with `static LibraryLock Acquire(string lockPath)` throwing `LibraryInUseException`.
   - `sealed class LibrarySession : IAsyncDisposable` with `static Task<LibrarySession> CreateAsync(string root, IClock clock, IFileStore files)` (fails if `library.db` exists), `static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files)` (fails if it does not), properties `Layout`, `Db`, `Settings` (`LibrarySettings`), `Backups` (`BackupService`), `Files` (`IFileStore`), `Clock`.
-  - `sealed class BackupService(LibraryLayout layout, SqliteDatabase db, IClock clock, IFileStore files)` with `Task<string> CreateAsync(string reason)` (returns backup path), `bool IsDailyDue()`, `void Rotate(int keep = 7)`. Backups are named `library-yyyyMMdd-HHmmss.db` (UTC).
+  - `sealed class BackupService(LibraryLayout layout, SqliteDatabase db, IClock clock, IFileStore files)` with `Task<string> CreateAsync(string reason)` (returns backup path; runs `Create` on the thread pool), `string Create(string reason)` (the same, synchronous, for the migration hook), `bool IsDailyDue()`, `void Rotate(int keep = 7)`. Backups are named `library-yyyyMMdd-HHmmss.db` (UTC).
 - Start-up rule: `OpenAsync` does only lock → open DB → migrate (backup first when the DB is non-empty and migrations are pending) → load settings. The daily backup is **not** taken in `OpenAsync`; M1b schedules it 5 s after first paint via `IsDailyDue()`.
 
 **Acceptance Criteria:**
@@ -1360,7 +1551,10 @@ public sealed class BackupService(LibraryLayout layout, SqliteDatabase db, ICloc
 {
     private const string Pattern = "library-*.db";
 
-    public async Task<string> CreateAsync(string reason)
+    public Task<string> CreateAsync(string reason) => Task.Run(() => Create(reason));
+
+    /// <summary>Synchronous form, for the migrator's before-first-migration hook at start-up.</summary>
+    public string Create(string reason)
     {
         files.EnsureDirectory(layout.BackupTempDir);
         files.EnsureDirectory(layout.BackupFolder);
@@ -1386,7 +1580,6 @@ public sealed class BackupService(LibraryLayout layout, SqliteDatabase db, ICloc
             files.Delete(temp);
         }
 
-        await Task.CompletedTask;
         return final;
     }
 
@@ -1452,6 +1645,9 @@ public sealed class LibrarySession : IAsyncDisposable
     public IClock Clock { get; }
     public IFileStore Files { get; }
 
+    /// <summary>Test-only crash points (spec §9.2); a no-op in production. Set by Data.Tests via InternalsVisibleTo.</summary>
+    internal ICrashPoints Crash { get; set; } = NoCrashPoints.Instance;
+
     public static Task<LibrarySession> CreateAsync(string root, IClock clock, IFileStore files)
     {
         if (File.Exists(Path.Combine(root, "library.db"))) throw new InvalidOperationException($"A library already exists at {root}.");
@@ -1475,7 +1671,7 @@ public sealed class LibrarySession : IAsyncDisposable
             using (var c = db.OpenReader())
             {
                 var backups = new BackupService(defaults, db, clock, files);
-                Migrator.Migrate(c, LibraryMigrations, () => backups.CreateAsync("before migration").GetAwaiter().GetResult());
+                Migrator.Migrate(c, LibraryMigrations, () => backups.Create("before migration"));
             }
 
             var settings = await new SettingsRepository(db).LoadAsync();
@@ -1511,7 +1707,7 @@ public sealed class LibrarySession : IAsyncDisposable
 }
 ```
 
-Note: `SaveSettingsAsync` changing `FilesRoot` directly is only for tests and first setup; moving an existing files root goes through Task 16.
+Note: `SaveSettingsAsync` changing `FilesRoot` directly is only for tests and first setup; moving an existing files root goes through `MoveFilesRoot` (Task 17).
 
 - [ ] **Step 4: Run** → PASS. **Step 5: Commit.**
 
@@ -1522,15 +1718,17 @@ Note: `SaveSettingsAsync` changing `FilesRoot` directly is only for tests and fi
 ### Task 6: Job scheduler and job store (frame §7)
 
 **Files:**
-- Create: `src/TagSystem.Core/Jobs/JobRecord.cs`, `IJobStore.cs`, `JobScheduler.cs`, `JobJson.cs`, `src/TagSystem.Data/Repositories/JobStore.cs`
+- Create: `src/TagSystem.Core/Jobs/JobRecord.cs`, `IJobStore.cs`, `JobScheduler.cs`, `JobJson.cs`, `PauseQueueException.cs`, `src/TagSystem.Data/Repositories/JobStore.cs`
+- Modify: `src/TagSystem.Data/TagSystem.Data.csproj` (`<InternalsVisibleTo Include="TagSystem.Data.Tests" />` if not present)
 - Test: `tests/TagSystem.Core.Tests/JobSchedulerTests.cs`, `tests/TagSystem.Data.Tests/JobStoreTests.cs`
 
 **Interfaces:**
 - Produces:
   - `enum JobState { Queued, Running, Done, Failed, Cancelled }`; `sealed record JobRecord(long Id, string Type, string Payload, JobState State, string? Outcome, int Priority, int Attempts, string? LastError, long? BatchId)`.
-  - `interface IJobStore { Task<long> AddAsync(string type, string payload, int priority, long? batchId); Task SetStateAsync(long id, JobState state, string? outcome = null, string? error = null); Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync(); Task DeleteBatchAsync(long batchId); }`
+  - `interface IJobStore { Task<long> AddAsync(string type, string payload, int priority, long? batchId); Task<IReadOnlyList<long>> AddManyAsync(string type, IReadOnlyList<string> payloads, int priority, long? batchId); Task SetStateAsync(long id, JobState state, string? outcome = null, string? error = null); Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync(); Task DeleteBatchAsync(long batchId); }`
   - `delegate Task<string?> JobHandler(JobRecord job, IProgress<double> progress, CancellationToken ct)` — returns the outcome string.
-  - `sealed class JobScheduler(IJobStore store, int maxConcurrency) : IAsyncDisposable` with `void Register(string type, JobHandler handler)`, `Task<long> EnqueueAsync(string type, string payload, int priority = 0, long? batchId = null)`, `Task ResumeAsync()` (re-queues `Queued` and `Running` jobs from the store: a `Running` job at start-up was interrupted), `bool Cancel(long id)`, `event Action<long, JobState, string?>? StateChanged`, `Task WhenIdleAsync()` (tests).
+  - `sealed class JobScheduler(IJobStore store, int maxConcurrency) : IAsyncDisposable` with `void Register(string type, JobHandler handler)`, `Task<long> EnqueueAsync(string type, string payload, int priority = 0, long? batchId = null)`, `Task<IReadOnlyList<long>> EnqueueManyAsync(string type, IReadOnlyList<string> payloads, int priority = 0, long? batchId = null)` (one store transaction per 1,000 jobs, so dropping a 100,000-file folder is 100 commits, not 100,000; ids come back in payload order), `Task ResumeAsync()` (re-queues `Queued` and `Running` jobs from the store: a `Running` job at start-up was interrupted), `bool Cancel(long id)`, `event Action<long, JobState, string?>? StateChanged`, `Task WhenIdleAsync()` (tests; completes when nothing runs and every queued job belongs to a paused type), and pausing (spec §9.1): `void Pause(string type, string reason)`, `void Resume(string type)`, `bool IsPaused(string type)`, `event Action<string, string?>? PauseChanged` (reason null = resumed).
+  - `sealed class PauseQueueException(string reason) : Exception(reason)` with `string Reason` — thrown by a handler to put its job back to `Queued` (not `Failed`) and pause its job type.
   - `static class ResourceGates` — `SemaphoreSlim Io` (2 slots), `SemaphoreSlim Cpu` (`Environment.ProcessorCount`), created per pipeline instance (see Task 13), not global.
   - `[JsonSerializable(typeof(ImportJobPayload))] partial class JobJson : JsonSerializerContext` and `sealed record ImportJobPayload(string SourcePath, string ArrivalName, bool DeleteOriginal)`.
 
@@ -1538,7 +1736,9 @@ Note: `SaveSettingsAsync` changing `FilesRoot` directly is only for tests and fi
 - Higher priority runs first; at most `maxConcurrency` handlers run at once.
 - A handler exception marks the job `Failed` with the message; a cancelled job ends `Cancelled`.
 - `ResumeAsync` re-runs jobs left `Queued` or `Running` in the store, exactly once each.
+- A handler throwing `PauseQueueException("disk_full")` leaves its job `Queued`, pauses that type (`PauseChanged("t", "disk_full")`), lets other types run, and `Resume("t")` runs the job again.
 - `JobStore` persists state across `SqliteDatabase` instances.
+- `EnqueueManyAsync` with 2,500 payloads runs every job once; `JobStore.AddManyAsync` with 2,500 payloads writes them in 3 transactions and returns ascending ids in payload order.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1595,6 +1795,52 @@ public class JobSchedulerTests
         Assert.Equal("nope", store.Get(bad).LastError);
         Assert.Equal(JobState.Done, store.Get(id).State);
     }
+
+    [Fact]
+    public async Task EnqueueMany_runs_every_job_once()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 4);
+        var ran = new ConcurrentBag<string>();
+        s.Register("t", (job, _, _) => { ran.Add(job.Payload); return Task.FromResult<string?>("ok"); });
+        var payloads = Enumerable.Range(0, 2500).Select(i => i.ToString()).ToList();
+        var ids = await s.EnqueueManyAsync("t", payloads, priority: 1, batchId: 9);
+        await s.WhenIdleAsync();
+        Assert.Equal(2500, ids.Distinct().Count());
+        Assert.Equal(payloads.Order(), ran.Order());
+        Assert.All(ids, id => Assert.Equal(JobState.Done, store.Get(id).State));
+    }
+
+    [Fact]
+    public async Task Pause_requeues_the_job_and_holds_its_type_until_resumed()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 1);
+        var attempts = 0;
+        string? reason = "unset";
+        s.PauseChanged += (_, r) => reason = r;
+        s.Register("t", (_, _, _) => Interlocked.Increment(ref attempts) == 1
+            ? throw new PauseQueueException("disk_full")
+            : Task.FromResult<string?>("ok"));
+        s.Register("other", (_, _, _) => Task.FromResult<string?>("ok"));
+
+        var id = await s.EnqueueAsync("t", "a");
+        await s.WhenIdleAsync();
+        var other = await s.EnqueueAsync("other", "b");
+        await s.WhenIdleAsync();
+
+        Assert.Equal("disk_full", reason);
+        Assert.True(s.IsPaused("t"));
+        Assert.Equal(JobState.Queued, store.Get(id).State);
+        Assert.Equal(JobState.Done, store.Get(other).State);
+        Assert.Equal(1, attempts);
+
+        s.Resume("t");
+        await s.WhenIdleAsync();
+        Assert.Equal(JobState.Done, store.Get(id).State);
+        Assert.Equal(2, attempts);
+        Assert.Null(reason);
+    }
 }
 
 public sealed class MemoryJobStore : IJobStore
@@ -1607,6 +1853,12 @@ public sealed class MemoryJobStore : IJobStore
         var id = Interlocked.Increment(ref _next);
         _jobs[id] = new JobRecord(id, type, payload, JobState.Queued, null, priority, 0, null, batchId);
         return Task.FromResult(id);
+    }
+    public async Task<IReadOnlyList<long>> AddManyAsync(string type, IReadOnlyList<string> payloads, int priority, long? batchId)
+    {
+        var ids = new List<long>(payloads.Count);
+        foreach (var p in payloads) ids.Add(await AddAsync(type, p, priority, batchId));
+        return ids;
     }
     public Task SetStateAsync(long id, JobState state, string? outcome = null, string? error = null)
     {
@@ -1654,6 +1906,22 @@ public class JobStoreTests
         Assert.Equal(42, job.BatchId);
         Assert.Equal(1, job.Attempts);
     }
+
+    [Fact]
+    public async Task AddMany_commits_a_thousand_jobs_per_transaction()
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(5), new FileStore());
+        var store = new JobStore(s.Db, s.Clock);
+        var payloads = Enumerable.Range(0, 2500).Select(i => $"{{\"n\":{i}}}").ToList();
+        var ids = await store.AddManyAsync("import", payloads, 1, 7);
+        Assert.Equal(3, store.TransactionsForTests);
+        Assert.Equal(2500, ids.Count);
+        Assert.True(ids.Zip(ids.Skip(1)).All(p => p.First < p.Second));
+        var jobs = await store.LoadUnfinishedAsync();
+        Assert.Equal(payloads, jobs.OrderBy(j => j.Id).Select(j => j.Payload));
+        Assert.All(jobs, j => Assert.Equal(7, j.BatchId));
+    }
 }
 ```
 
@@ -1680,6 +1948,7 @@ namespace TagSystem.Core.Jobs;
 public interface IJobStore
 {
     Task<long> AddAsync(string type, string payload, int priority, long? batchId);
+    Task<IReadOnlyList<long>> AddManyAsync(string type, IReadOnlyList<string> payloads, int priority, long? batchId);
     Task SetStateAsync(long id, JobState state, string? outcome = null, string? error = null);
     Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync();
     Task DeleteBatchAsync(long batchId);
@@ -1699,6 +1968,17 @@ public sealed partial class JobJson : JsonSerializerContext;
 ```
 
 ```csharp
+// src/TagSystem.Core/Jobs/PauseQueueException.cs
+namespace TagSystem.Core.Jobs;
+
+/// <summary>Thrown by a job handler to requeue its job and pause its job type (spec §9.1: disk full).</summary>
+public sealed class PauseQueueException(string reason) : Exception(reason)
+{
+    public string Reason { get; } = reason;
+}
+```
+
+```csharp
 // src/TagSystem.Core/Jobs/JobScheduler.cs
 namespace TagSystem.Core.Jobs;
 
@@ -1710,6 +1990,7 @@ public sealed class JobScheduler : IAsyncDisposable
     private readonly Dictionary<string, JobHandler> _handlers = new(StringComparer.Ordinal);
     private readonly PriorityQueue<JobRecord, (int, long)> _queue = new();
     private readonly Dictionary<long, CancellationTokenSource> _running = new();
+    private readonly Dictionary<string, string> _paused = new(StringComparer.Ordinal);
     private readonly object _lock = new();
     private readonly CancellationTokenSource _shutdown = new();
     private TaskCompletionSource _idle = NewIdle(true);
@@ -1722,6 +2003,8 @@ public sealed class JobScheduler : IAsyncDisposable
 
     public event Action<long, JobState, string?>? StateChanged;
 
+    public event Action<string, string?>? PauseChanged;
+
     public void Register(string type, JobHandler handler) => _handlers[type] = handler;
 
     public async Task<long> EnqueueAsync(string type, string payload, int priority = 0, long? batchId = null)
@@ -1729,6 +2012,21 @@ public sealed class JobScheduler : IAsyncDisposable
         var id = await _store.AddAsync(type, payload, priority, batchId);
         Push(new JobRecord(id, type, payload, JobState.Queued, null, priority, 0, null, batchId));
         return id;
+    }
+
+    /// <summary>Adds many jobs at once: the store writes 1,000 per transaction, and the queue is pumped once.</summary>
+    public async Task<IReadOnlyList<long>> EnqueueManyAsync(string type, IReadOnlyList<string> payloads, int priority = 0, long? batchId = null)
+    {
+        var ids = await _store.AddManyAsync(type, payloads, priority, batchId);
+        lock (_lock)
+        {
+            for (var i = 0; i < ids.Count; i++)
+                _queue.Enqueue(new JobRecord(ids[i], type, payloads[i], JobState.Queued, null, priority, 0, null, batchId), (-priority, ids[i]));
+            if (ids.Count > 0 && _idle.Task.IsCompleted) _idle = NewIdle(false);
+            Pump();
+        }
+
+        return ids;
     }
 
     public async Task ResumeAsync()
@@ -1748,6 +2046,40 @@ public sealed class JobScheduler : IAsyncDisposable
 
     public Task WhenIdleAsync() { lock (_lock) return _idle.Task; }
 
+    public bool IsPaused(string type) { lock (_lock) return _paused.ContainsKey(type); }
+
+    public void Pause(string type, string reason)
+    {
+        lock (_lock)
+        {
+            if (!_paused.TryAdd(type, reason)) return;
+        }
+
+        PauseChanged?.Invoke(type, reason);
+    }
+
+    public void Resume(string type)
+    {
+        lock (_lock)
+        {
+            if (!_paused.Remove(type)) return;
+            if (_idle.Task.IsCompleted && HasRunnable()) _idle = NewIdle(false);
+            Pump();
+        }
+
+        PauseChanged?.Invoke(type, null);
+    }
+
+    private bool HasRunnable()
+    {
+        foreach (var (job, _) in _queue.UnorderedItems)
+        {
+            if (!_paused.ContainsKey(job.Type)) return true;
+        }
+
+        return false;
+    }
+
     private void Push(JobRecord job)
     {
         lock (_lock)
@@ -1760,14 +2092,21 @@ public sealed class JobScheduler : IAsyncDisposable
 
     private void Pump()
     {
+        List<JobRecord>? held = null;
         while (_running.Count < _max && _queue.TryDequeue(out var job, out _))
         {
+            if (_paused.ContainsKey(job.Type)) { (held ??= []).Add(job); continue; }
             var cts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
             _running[job.Id] = cts;
             _ = Task.Run(() => RunAsync(job, cts.Token));
         }
 
-        if (_running.Count == 0 && _queue.Count == 0) _idle.TrySetResult();
+        if (held is not null)
+        {
+            foreach (var job in held) _queue.Enqueue(job, (-job.Priority, job.Id));
+        }
+
+        if (_running.Count == 0 && !HasRunnable()) _idle.TrySetResult();
     }
 
     private async Task RunAsync(JobRecord job, CancellationToken ct)
@@ -1785,6 +2124,20 @@ public sealed class JobScheduler : IAsyncDisposable
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             final = JobState.Cancelled;
+        }
+        catch (PauseQueueException p)
+        {
+            await _store.SetStateAsync(job.Id, JobState.Queued, error: p.Reason);
+            Pause(job.Type, p.Reason);
+            lock (_lock)
+            {
+                _running.Remove(job.Id);
+                _queue.Enqueue(job with { State = JobState.Queued }, (-job.Priority, job.Id));
+                Pump();
+            }
+
+            StateChanged?.Invoke(job.Id, JobState.Queued, null);
+            return;
         }
         catch (Exception e)
         {
@@ -1837,6 +2190,40 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
             VALUES($t,$p,'queued',$pr,$b,$now,$now) RETURNING id
             """, tx).P("$t", type).P("$p", payload).P("$pr", priority).P("$b", batchId).P("$now", clock.NowMs).ExecuteScalar()!);
 
+    private const int AddManyChunk = 1000;
+    private int _transactions;
+
+    internal int TransactionsForTests => _transactions;
+
+    public async Task<IReadOnlyList<long>> AddManyAsync(string type, IReadOnlyList<string> payloads, int priority, long? batchId)
+    {
+        var ids = new List<long>(payloads.Count);
+        for (var start = 0; start < payloads.Count; start += AddManyChunk)
+        {
+            var first = start;
+            var end = Math.Min(start + AddManyChunk, payloads.Count);
+            var part = await db.Writer.RunAsync((c, tx) =>
+            {
+                Interlocked.Increment(ref _transactions);
+                var chunk = new List<long>(end - first);
+                using var cmd = c.Cmd("""
+                    INSERT INTO jobs(type,payload,state,priority,batch_id,created_at,updated_at)
+                    VALUES($t,$p,'queued',$pr,$b,$now,$now) RETURNING id
+                    """, tx).P("$t", type).P("$p", "").P("$pr", priority).P("$b", batchId).P("$now", clock.NowMs);
+                for (var i = first; i < end; i++)
+                {
+                    cmd.Parameters["$p"].Value = payloads[i];
+                    chunk.Add((long)cmd.ExecuteScalar()!);
+                }
+
+                return chunk;
+            });
+            ids.AddRange(part);
+        }
+
+        return ids;
+    }
+
     public Task SetStateAsync(long id, JobState state, string? outcome = null, string? error = null) => db.Writer.RunAsync((c, tx) =>
         c.Cmd("""
             UPDATE jobs SET state=$s, outcome=coalesce($o,outcome), last_error=$e, updated_at=$now,
@@ -1877,15 +2264,15 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
 
 **Interfaces:**
 - Produces (Core):
-  - `enum MediaKind { Image, Video, Other }`; `sealed record FileType(string Mime, string Ext, MediaKind Kind)`.
-  - `sealed record StagedCopy(string TempPath, Hash256 Sha256, Md5Hash Md5, long Size, byte[] Head)` (`Head` = first 64 bytes).
+  - `enum MediaKind { Image, Video, Vector, Other }` (`Vector` = SVG: stored and named in M1a, rendered in M1b, spec §7.6); `sealed record FileType(string Mime, string Ext, MediaKind Kind)`.
+  - `sealed record StagedCopy(string TempPath, Hash256 Sha256, Md5Hash Md5, long Size, byte[] Head)` (`Head` = first 4096 bytes, enough to find `<svg` after an XML prolog, comments and a doctype).
   - `interface IFileTypeSniffer { FileType? Sniff(ReadOnlySpan<byte> head); }`
   - `interface IStagingCopier { Task<StagedCopy> CopyAndHashAsync(string sourcePath, string tempPath, CancellationToken ct); }` — throws `SourceChangedException` when the source changed twice in a row.
   - `interface IMarkOfTheWeb { int? ReadZone(string path); }`
 - Produces (Media): `FileTypeSniffer : IFileTypeSniffer`, `StagingCopier(IFileStore files) : IStagingCopier`, `MarkOfTheWeb : IMarkOfTheWeb` (Windows reads the `:Zone.Identifier` stream and parses `ZoneId=`; other OSes return null).
 
 **Acceptance Criteria:**
-- Sniffs JPEG, PNG (and APNG as `image/apng` when an `acTL` chunk precedes `IDAT` in the first 64 KB is out of scope: PNG is enough, animation is detected by the probe), GIF, WebP, AVIF, HEIC, JXL (codestream and container), TIFF, BMP, MP4/MOV (`ftyp` brands), WebM/MKV (EBML), AVI; unknown bytes → null.
+- Sniffs JPEG, PNG (and APNG as `image/apng` when an `acTL` chunk precedes `IDAT` in the first 64 KB is out of scope: PNG is enough, animation is detected by the probe), GIF, WebP, AVIF, HEIC, JXL (codestream and container), TIFF, BMP, MP4/MOV (`ftyp` brands), WebM/MKV (EBML), AVI; SVG (`image/svg+xml`, `svg`, `MediaKind.Vector`) when, after an optional UTF-8 BOM, whitespace, `<?xml …?>`, comments and `<!DOCTYPE svg…>`, the first element starts with `<svg` (whitespace, `>` or `/` next); HTML or other XML → null; unknown bytes → null.
 - Copy computes SHA-256 and MD5 identical to `SHA256.HashData`/`MD5.HashData` of the source, flushes, and leaves the temp file in place.
 - If the source's size or last-write time changes during the copy, the copy is retried once; a second change throws `SourceChangedException` and deletes the temp file.
 
@@ -1928,7 +2315,13 @@ public class FileTypeSnifferTests
         { B(0x49, 0x49, 0x2A, 0x00), "tiff", MediaKind.Image },
         { A("BM"), "bmp", MediaKind.Image },
         { A("hello world"), null, null },
+        { U("<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), "svg", MediaKind.Vector },
+        { U("\uFEFF<?xml version=\"1.0\"?>\n<!-- made by hand -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x\">\n<svg width=\"1\">"), "svg", MediaKind.Vector },
+        { U("<?xml version=\"1.0\"?><html><svg/></html>"), null, null },
+        { U("<svgfoo/>"), null, null },
     };
+
+    private static byte[] U(string text) => System.Text.Encoding.UTF8.GetBytes(text);
 }
 ```
 
@@ -1958,7 +2351,7 @@ public sealed class StagingCopierTests : IDisposable
         Assert.Equal(Convert.ToHexStringLower(MD5.HashData(data)), r.Md5.ToHex());
         Assert.Equal(data.Length, r.Size);
         Assert.Equal(data, await File.ReadAllBytesAsync(temp));
-        Assert.Equal(data.Take(64), r.Head);
+        Assert.Equal(data.Take(4096), r.Head);
     }
 
     [Fact]
@@ -1984,7 +2377,7 @@ using TagSystem.Core.Hashing;
 
 namespace TagSystem.Core.Import;
 
-public enum MediaKind { Image, Video, Other }
+public enum MediaKind { Image, Video, Vector, Other }
 
 public sealed record FileType(string Mime, string Ext, MediaKind Kind);
 
@@ -2039,7 +2432,23 @@ public sealed class FileTypeSniffer : IFileTypeSniffer
             };
         }
 
-        return null;
+        return LooksLikeSvg(h) ? new("image/svg+xml", "svg", MediaKind.Vector) : null;
+    }
+
+    /// <summary>True when the first element is <c>&lt;svg</c> (spec §7.6). Skips BOM, whitespace, PI, comments, doctype.</summary>
+    internal static bool LooksLikeSvg(ReadOnlySpan<byte> h)
+    {
+        if (h.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF])) h = h[3..];
+        while (true)
+        {
+            h = h.TrimStart(" \t\r\n"u8);
+            if (h.StartsWith("<?"u8)) { var end = h.IndexOf("?>"u8); if (end < 0) return false; h = h[(end + 2)..]; continue; }
+            if (h.StartsWith("<!--"u8)) { var end = h.IndexOf("-->"u8); if (end < 0) return false; h = h[(end + 3)..]; continue; }
+            if (h.StartsWith("<!DOCTYPE"u8)) { var end = h.IndexOf((byte)'>'); if (end < 0) return false; h = h[(end + 1)..]; continue; }
+            break;
+        }
+
+        return h.Length > 4 && h.StartsWith("<svg"u8) && h[4] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'>' or (byte)'/';
     }
 }
 ```
@@ -2077,7 +2486,7 @@ public sealed class StagingCopier(IFileStore files) : IStagingCopier
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         var buffer = new byte[1 << 20];
-        var head = new byte[64];
+        var head = new byte[4096];
         var headLen = 0;
         long size = 0;
         await using (var src = files.OpenRead(sourcePath))
@@ -2725,12 +3134,13 @@ public static class PixelHashReader
 - Produces:
   - `readonly record struct PHashResult(ulong Hash, double Detail)`; `static class PHash { PHashResult Compute(ReadOnlySpan<byte> grey32x32); }` — 2-D DCT-II of the 32×32 block; take the top-left 8×8; median of the 63 AC coefficients; bit `i` (row-major over 8×8, DC included) = coefficient > median; `Detail = sqrt(sum of AC²) / (32 * 255)`.
   - `static class PHashReader { PHashResult Compute(string path); }` — `Image.Thumbnail(path, 32, height: 32, size: Enums.Size.Force)` (shrink-on-load, auto-rotate, first frame), flatten alpha onto white, `Colourspace(B_w)`, `Cast(Uchar)`, `ExtractBand(0)`, `WriteToMemory()` → 1024 bytes → `PHash.Compute`.
-  - `readonly record struct PHashRef(long? FileId, Hash256 Sha256)`; `sealed class HammingIndex` with `void Add(ulong hash, PHashRef r)`, `bool Remove(Hash256 sha)`, `(PHashRef Ref, int Distance)? FindNearest(ulong hash, int maxDistance)`, `int Count`. Thread-safe (reader/writer lock); scan uses `BitOperations.PopCount(a ^ b)` over a `ulong[]` grown by doubling.
+  - `readonly record struct PHashRef(long? FileId, Hash256? Sha256)` — exactly one is set: a stored file, or a hash without a file (deleted, held for review, or not yet committed).
+  - `sealed class HammingIndex(int capacity = 1024)` with `void Add(ulong hash, PHashRef r)`, `void Promote(Hash256 sha, long fileId)` (hash-only entry became a stored file), `void Demote(long fileId, Hash256 sha)` (purged file → deleted hash), `bool Remove(Hash256 sha)` (hash-only entries), `(PHashRef Ref, int Distance)? FindNearest(ulong hash, int maxDistance)`, `int Count`, `long ApproxBytes`. **16 bytes per entry** (plan stress-test): a `ulong[]` of pHashes and a `long[]` of keys, where a key > 0 is a file id and a key ≤ 0 is the negated slot of a SHA-256 in a small side list. Promote, Demote and Remove are idempotent (no-ops when the entry is absent). Thread-safe (reader/writer lock); scan uses `BitOperations.PopCount(a ^ b)`.
 
 **Acceptance Criteria:**
 - Resizing an image to half size and JPEG-recompressing it (Q 75) keeps the pHash within distance 8; an unrelated image is > 16 away (generated gradients vs noise).
 - A flat image has `Detail` below 0.02; a gradient or noise image is above it; this pins the default `LowDetailFloor` (if the gradient lands below 0.02, lower the default and update `LibrarySettings` and spec §15 in the same commit).
-- `HammingIndex.FindNearest` returns the closest entry within the limit and null otherwise; 500k entries scan in < 5 ms (reported, `Category=Performance`).
+- `HammingIndex.FindNearest` returns the closest entry within the limit and null otherwise; hash-only entries promote, demote and remove idempotently; 500k entries scan in < 5 ms and hold ≤ 9 MB (`ApproxBytes`, reported, `Category=Performance`).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2800,10 +3210,11 @@ public class HammingIndexTests
     public void Finds_nearest_within_limit()
     {
         var idx = new HammingIndex();
-        idx.Add(0b1111UL, new PHashRef(1, Sha(1)));
-        idx.Add(0b0000UL, new PHashRef(2, Sha(2)));
+        idx.Add(0b1111UL, new PHashRef(1, null));
+        idx.Add(0b0000UL, new PHashRef(null, Sha(2)));
         var hit = idx.FindNearest(0b0001UL, maxDistance: 2);
-        Assert.Equal(2, hit!.Value.Ref.FileId);
+        Assert.Equal(Sha(2), hit!.Value.Ref.Sha256);
+        Assert.Null(hit.Value.Ref.FileId);
         Assert.Equal(1, hit.Value.Distance);
         Assert.Null(idx.FindNearest(ulong.MaxValue, maxDistance: 3));
         Assert.True(idx.Remove(Sha(2)));
@@ -2811,18 +3222,37 @@ public class HammingIndexTests
     }
 
     [Fact]
+    public void Hash_only_entries_promote_demote_and_remove_idempotently()
+    {
+        var idx = new HammingIndex();
+        idx.Add(0b0000UL, new PHashRef(null, Sha(7)));
+        idx.Promote(Sha(7), 70);
+        idx.Promote(Sha(7), 70);
+        Assert.Equal(70, idx.FindNearest(0b0001UL, 2)!.Value.Ref.FileId);
+        idx.Demote(70, Sha(7));
+        idx.Demote(70, Sha(7));
+        var r = idx.FindNearest(0b0001UL, 2)!.Value.Ref;
+        Assert.Null(r.FileId);
+        Assert.Equal(Sha(7), r.Sha256);
+        Assert.True(idx.Remove(Sha(7)));
+        Assert.False(idx.Remove(Sha(7)));
+        Assert.Equal(0, idx.Count);
+    }
+
+    [Fact]
     [Trait("Category", "Performance")]
     public void Scans_500k_quickly()
     {
-        var idx = new HammingIndex();
+        var idx = new HammingIndex(500_000);
         var rng = new Random(1);
-        for (var i = 0; i < 500_000; i++) idx.Add((ulong)rng.NextInt64(), new PHashRef(i, Sha(i)));
+        for (var i = 1; i <= 500_000; i++) idx.Add((ulong)rng.NextInt64(), new PHashRef(i, null));
         idx.FindNearest(42, 8);
         var sw = Stopwatch.StartNew();
         for (var i = 0; i < 20; i++) idx.FindNearest((ulong)rng.NextInt64(), 8);
         var ms = sw.Elapsed.TotalMilliseconds / 20;
-        TestContext.Current.SendDiagnosticMessage($"HammingIndex 500k scan: {ms:F2} ms");
+        TestContext.Current.SendDiagnosticMessage($"HammingIndex 500k scan: {ms:F2} ms, {idx.ApproxBytes / 1048576.0:F1} MB");
         Assert.True(ms < 5, $"{ms:F2} ms");
+        Assert.True(idx.ApproxBytes <= 9_000_000, $"{idx.ApproxBytes} bytes");
     }
 }
 ```
@@ -2917,32 +3347,73 @@ using System.Numerics;
 
 namespace TagSystem.Core.Hashing;
 
-public readonly record struct PHashRef(long? FileId, Hash256 Sha256);
+/// <summary>A pHash owner: a stored file, or a hash without a file (deleted, held, or not yet committed).</summary>
+public readonly record struct PHashRef(long? FileId, Hash256? Sha256);
 
-/// <summary>In-memory near-match scan over every known pHash (spec §5 step 6).</summary>
-public sealed class HammingIndex
+/// <summary>
+/// Near-match scan over every known pHash (spec §5 step 6). 16 bytes per entry: the pHash and a key that is a
+/// file id (&gt; 0) or the negated slot of a SHA-256 in a small side list (≤ 0). Promote, Demote and Remove are
+/// idempotent, so <c>NearMatchIndex</c> can replay them over a freshly loaded snapshot.
+/// </summary>
+public sealed class HammingIndex(int capacity = 1024)
 {
     private readonly ReaderWriterLockSlim _lock = new();
-    private ulong[] _hashes = new ulong[1024];
-    private PHashRef[] _refs = new PHashRef[1024];
+    private ulong[] _hashes = new ulong[Math.Max(16, capacity)];
+    private long[] _keys = new long[Math.Max(16, capacity)];
     private int _count;
+    private readonly List<Hash256?> _side = [];
+    private readonly Stack<int> _freeSide = new();
 
     public int Count { get { _lock.EnterReadLock(); try { return _count; } finally { _lock.ExitReadLock(); } } }
+
+    public long ApproxBytes
+    {
+        get { _lock.EnterReadLock(); try { return (_hashes.LongLength + _keys.LongLength) * 8 + _side.Capacity * 40L; } finally { _lock.ExitReadLock(); } }
+    }
 
     public void Add(ulong hash, PHashRef r)
     {
         _lock.EnterWriteLock();
         try
         {
+            long key;
+            if (r.FileId is long id) key = id;
+            else if (_side.IndexOf(r.Sha256) >= 0) return;                 // already present
+            else key = -NewSlot(r.Sha256 ?? throw new ArgumentException("PHashRef needs a file id or a SHA-256.", nameof(r)));
             if (_count == _hashes.Length)
             {
                 Array.Resize(ref _hashes, _count * 2);
-                Array.Resize(ref _refs, _count * 2);
+                Array.Resize(ref _keys, _count * 2);
             }
 
             _hashes[_count] = hash;
-            _refs[_count] = r;
+            _keys[_count] = key;
             _count++;
+        }
+        finally { _lock.ExitWriteLock(); }
+    }
+
+    public void Promote(Hash256 sha, long fileId)
+    {
+        _lock.EnterWriteLock();
+        try
+        {
+            var slot = _side.IndexOf(sha);
+            if (slot < 0) return;
+            var i = Array.IndexOf(_keys, -(long)slot, 0, _count);
+            if (i >= 0) _keys[i] = fileId;
+            FreeSlot(slot);
+        }
+        finally { _lock.ExitWriteLock(); }
+    }
+
+    public void Demote(long fileId, Hash256 sha)
+    {
+        _lock.EnterWriteLock();
+        try
+        {
+            var i = Array.IndexOf(_keys, fileId, 0, _count);
+            if (i >= 0) _keys[i] = -NewSlot(sha);
         }
         finally { _lock.ExitWriteLock(); }
     }
@@ -2952,16 +3423,18 @@ public sealed class HammingIndex
         _lock.EnterWriteLock();
         try
         {
-            for (var i = 0; i < _count; i++)
+            var slot = _side.IndexOf(sha);
+            if (slot < 0) return false;
+            var i = Array.IndexOf(_keys, -(long)slot, 0, _count);
+            if (i >= 0)
             {
-                if (_refs[i].Sha256 != sha) continue;
                 _count--;
                 _hashes[i] = _hashes[_count];
-                _refs[i] = _refs[_count];
-                return true;
+                _keys[i] = _keys[_count];
             }
 
-            return false;
+            FreeSlot(slot);
+            return true;
         }
         finally { _lock.ExitWriteLock(); }
     }
@@ -2979,9 +3452,24 @@ public sealed class HammingIndex
                 if (d < bestD) { bestD = d; best = i; if (d == 0) break; }
             }
 
-            return best < 0 ? null : (_refs[best], bestD);
+            if (best < 0) return null;
+            var key = _keys[best];
+            return (key > 0 ? new PHashRef(key, null) : new PHashRef(null, _side[(int)-key]), bestD);
         }
         finally { _lock.ExitReadLock(); }
+    }
+
+    private int NewSlot(Hash256 sha)
+    {
+        if (_freeSide.TryPop(out var slot)) { _side[slot] = sha; return slot; }
+        _side.Add(sha);
+        return _side.Count - 1;
+    }
+
+    private void FreeSlot(int slot)
+    {
+        _side[slot] = null;
+        _freeSide.Push(slot);
     }
 }
 ```
@@ -3001,14 +3489,15 @@ public sealed class HammingIndex
   - `enum DecodeState { Ok, Unsupported, Quarantined }`
   - `sealed record AnalysisLimits(long PixelLimit, long AnimationWorkCap, double LowDetailFloor)`
   - `sealed record ImageAnalysis(int? Width, int? Height, int? FrameCount, Hash256? PixelHash, string? PixelHashDecoder, ulong? PHash, bool LowDetail, DecodeState State)`
-  - `interface IMediaAnalyzer { Task<ImageAnalysis> AnalyzeImageAsync(string path, AnalysisLimits limits, CancellationToken ct); }`
+  - `interface IMediaAnalyzer { Task<ImageAnalysis> AnalyzeImageAsync(string path, string sniffedExt, AnalysisLimits limits, CancellationToken ct); }`
   - `interface IDecodeMarker { IDisposable Enter(string key); }` — written before native decoding, cleared on dispose.
-- Produces (Media): `MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) : IMediaAnalyzer` — probe → (marker) → pixel hash (with the gate when orientation ≠ 1) → pHash; any libvips exception → `DecodeState.Unsupported` with whatever header values were read.
+- Produces (Media): `MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) : IMediaAnalyzer` — marker (written **before** the header probe, which already parses untrusted bytes in native code) → probe → `VipsSetup.LoaderMatches(sniffedExt, header.Loader)` or `Unsupported` → pixel hash (with the gate when orientation ≠ 1) → pHash; any libvips exception → `DecodeState.Unsupported` with whatever header values were read.
 - Produces (Data): `sealed class QuarantineMarkers(LibraryLayout layout) : IDecodeMarker` with `IDisposable Enter(string key)` (writes `key` to `.decoding/<thread-id>.marker`, no fsync; dispose deletes it) and `IReadOnlyList<string> CollectLeftovers()` (reads and deletes all marker files; called once at start-up before jobs resume).
 
 **Acceptance Criteria:**
 - A valid PNG yields dimensions, pixel hash, decoder id `libvips/8.x.y/pngload…`, pHash and `State = Ok`.
 - A truncated PNG (first 100 bytes of a valid one) yields `State = Unsupported`, no exception.
+- A valid PNG analyzed with `sniffedExt = "jpg"` (loader mismatch) yields `State = Unsupported` and no hashes.
 - A marker left behind (simulated by not disposing) is returned by `CollectLeftovers` and removed.
 
 - [ ] **Step 1: Write the failing tests**
@@ -3038,7 +3527,7 @@ public sealed class MediaAnalyzerTests : IDisposable
     {
         using var img = Image.Gaussnoise(64, 48, seed: 2).Cast(Enums.BandFormat.Uchar);
         var p = TestImages.Save(img, _dir, "a.png");
-        var a = await new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker()).AnalyzeImageAsync(p, Limits, default);
+        var a = await new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker()).AnalyzeImageAsync(p, "png", Limits, default);
         Assert.Equal(DecodeState.Ok, a.State);
         Assert.Equal(64, a.Width);
         Assert.NotNull(a.PixelHash);
@@ -3053,9 +3542,20 @@ public sealed class MediaAnalyzerTests : IDisposable
         var p = TestImages.Save(img, _dir, "b.png");
         var bytes = await File.ReadAllBytesAsync(p);
         await File.WriteAllBytesAsync(p, bytes[..100]);
-        var a = await new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker()).AnalyzeImageAsync(p, Limits, default);
+        var a = await new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker()).AnalyzeImageAsync(p, "png", Limits, default);
         Assert.Equal(DecodeState.Unsupported, a.State);
         Assert.Null(a.PixelHash);
+    }
+
+    [Fact]
+    public async Task Loader_mismatch_is_unsupported()
+    {
+        using var img = Image.Gaussnoise(64, 48, seed: 2).Cast(Enums.BandFormat.Uchar);
+        var p = TestImages.Save(img, _dir, "c.png");
+        var a = await new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker()).AnalyzeImageAsync(p, "jpg", Limits, default);
+        Assert.Equal(DecodeState.Unsupported, a.State);
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PHash);
     }
 }
 ```
@@ -3102,7 +3602,7 @@ public sealed record ImageAnalysis(int? Width, int? Height, int? FrameCount, Has
 
 public interface IMediaAnalyzer
 {
-    Task<ImageAnalysis> AnalyzeImageAsync(string path, AnalysisLimits limits, CancellationToken ct);
+    Task<ImageAnalysis> AnalyzeImageAsync(string path, string sniffedExt, AnalysisLimits limits, CancellationToken ct);
 }
 
 public interface IDecodeMarker
@@ -3120,8 +3620,9 @@ namespace TagSystem.Media.Imaging;
 
 public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) : IMediaAnalyzer
 {
-    public async Task<ImageAnalysis> AnalyzeImageAsync(string path, AnalysisLimits limits, CancellationToken ct)
+    public async Task<ImageAnalysis> AnalyzeImageAsync(string path, string sniffedExt, AnalysisLimits limits, CancellationToken ct)
     {
+        using var _ = marker.Enter(path);   // before the probe: header parsing is native code on untrusted bytes
         ImageHeader header;
         try
         {
@@ -3132,7 +3633,11 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) :
             return new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported);
         }
 
-        using var _ = marker.Enter(path);
+        if (!VipsSetup.LoaderMatches(sniffedExt, header.Loader))
+        {
+            return new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported);
+        }
+
         IDisposable? lease = null;
         try
         {
@@ -3219,8 +3724,8 @@ Marker keys are the staged file path (`MediaAnalyzer` passes the path it decodes
   - `sealed record NewFile(Hash256 Sha256, Md5Hash Md5, string Ext, long Size, string Mime, int? Width, int? Height, long? DurationMs, int? FrameCount, bool? HasAudio, ulong? PHash, Hash256? PixelHash, string? PixelHashDecoder, DecodeState DecodeState, long DiskMtime, int? MotwZone)`.
   - `sealed record FileRow(long Id, Hash256 Sha256, string Ext, long Size, string Status, string? RestoreStatus, long? TrashedAt, long DiskMtime, Hash256? PixelHash, string? PixelHashDecoder, ulong? PHash)`.
   - `FileNamesRepository.Add(c, tx, long fileId, string name, string source, long nowMs)` — `INSERT OR IGNORE`, name truncated to 1,024 chars (ST-M1-10).
-  - `KnownHashesRepository.Get(c, tx, HashAlgo algo, ReadOnlySpan<byte> hash) → KnownHash?`; `Upsert(c, tx, KnownHash k, long nowMs)` (keeps `first_seen` on update); `LoadPHashes(c) → IEnumerable<(ulong PHash, PHashRef Ref)>` for `sha256` rows with a pHash and status `in_library` or `deleted`.
-  - `ImportReviewRepository.Add(c, tx, ReviewItem r, long nowMs) → long`; `Get(c, tx, long id) → ReviewItem?`; `Delete(c, tx, long id)`; `List(c) → IReadOnlyList<ReviewItem>`; `StagedNames(c) → IReadOnlySet<string>`.
+  - `KnownHashesRepository.Get(c, tx, HashAlgo algo, ReadOnlySpan<byte> hash) → KnownHash?`; `Upsert(c, tx, KnownHash k, long nowMs)` (keeps `first_seen` on update); `LoadPHashes(c) → IEnumerable<(ulong PHash, PHashRef Ref)>` for `sha256` rows with a pHash and status `in_library` (as file entries) or `deleted` (hash-only), plus the newcomers held in `import_review` (hash-only), so held items still near-match after a restart.
+  - `ImportReviewRepository.Add(c, tx, ReviewItem r, long nowMs) → long`; `Get(c, tx, long id) → ReviewItem?`; `Delete(c, tx, long id)`; `List(c) → IReadOnlyList<ReviewItem>`; `StagedNames(c) → IReadOnlySet<string>`; `HeldStagedName(c, tx, byte[] sha256) → string?` (uses `ix_import_review_sha`; Task 13 stops a held file from being held twice).
   - `sealed record ReviewItem(long Id, string Kind, string StagedName, NewFile File, string ArrivalName, string? SourcePath, long? MatchFileId, byte[]? MatchHash, int? Distance)`.
 - Enum ↔ text mapping: `in_library`, `replaced`, `same_pixels`, `deleted`, `ignored`; `sha256`, `md5`, `pixel`; `ok`, `unsupported`, `quarantined` (helpers `ToDb`/`FromDb` in each repository).
 
@@ -3229,7 +3734,8 @@ Marker keys are the staged file path (`MediaAnalyzer` passes the path it decodes
 - Inserting a second stored file with the same SHA-256 throws `SqliteException` with `SqliteErrorCode == 19` (constraint).
 - `FileNamesRepository.Add` twice with the same name adds one row; a 2,000-char name is stored as 1,024 chars; `file_names_fts` finds a 3-char substring of a Japanese name.
 - `KnownHashesRepository.Upsert` updates status but keeps `first_seen`.
-- `LoadPHashes` returns `in_library` and `deleted` rows only.
+- `LoadPHashes` returns `in_library` rows as file entries, `deleted` rows and pending `import_review` newcomers as hash-only entries, and nothing else.
+- `HeldStagedName` returns the staged name of the review row with that SHA-256, or null.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -3301,14 +3807,20 @@ public class RepositoriesTests
             KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, g, KnownHashStatus.Ignored, null, null, 6UL, false), 300);
             return 0;
         });
+        var held = Sample(9);                                     // a newcomer waiting in Import review
+        await s.Db.Writer.RunAsync((c, tx) => ImportReviewRepository.Add(c, tx,
+            new ReviewItem(0, "near_match", "held.png", held, "held.png", null, null, h, 3), 400));
         using var r = s.Db.OpenReader();
         var k = KnownHashesRepository.Get(r, null, HashAlgo.Sha256, h)!;
         Assert.Equal(KnownHashStatus.Deleted, k.Status);
         Assert.True(k.DoNotReimport);
         Assert.Equal(100L, (long)r.Cmd("SELECT first_seen FROM known_hashes WHERE hash=$h").P("$h", h).ExecuteScalar()!);
         var loaded = KnownHashesRepository.LoadPHashes(r).ToList();
-        Assert.Single(loaded);
-        Assert.Equal(5UL, loaded[0].PHash);
+        Assert.Equal(2, loaded.Count);
+        Assert.Contains(loaded, e => e.PHash == 5UL && e.Ref == new PHashRef(null, Hash256.FromBytes(h)));
+        Assert.Contains(loaded, e => e.PHash == 0xF0F0UL && e.Ref == new PHashRef(null, held.Sha256));
+        Assert.Equal("held.png", ImportReviewRepository.HeldStagedName(r, null, held.Sha256.ToArray()));
+        Assert.Null(ImportReviewRepository.HeldStagedName(r, null, g));
     }
 }
 ```
@@ -3483,10 +3995,20 @@ public static class KnownHashesRepository
 
     public static IEnumerable<(ulong PHash, PHashRef Ref)> LoadPHashes(SqliteConnection c)
     {
-        using var cmd = c.Cmd("SELECT phash, file_id, hash FROM known_hashes WHERE algo='sha256' AND phash IS NOT NULL AND status IN ('in_library','deleted')");
+        using var cmd = c.Cmd("""
+            SELECT phash, CASE status WHEN 'in_library' THEN file_id END, hash FROM known_hashes
+             WHERE algo='sha256' AND phash IS NOT NULL AND status IN ('in_library','deleted')
+            UNION ALL
+            SELECT phash, NULL, sha256 FROM import_review WHERE phash IS NOT NULL
+            """);
         using var r = cmd.ExecuteReader();
         while (r.Read())
-            yield return (unchecked((ulong)r.GetInt64(0)), new PHashRef(r.GetInt64OrNull(1), Hash256.FromBytes(r.GetBlobOrNull(2)!)));
+        {
+            var ph = unchecked((ulong)r.GetInt64(0));
+            yield return r.GetInt64OrNull(1) is long id
+                ? (ph, new PHashRef(id, null))
+                : (ph, new PHashRef(null, Hash256.FromBytes(r.GetBlobOrNull(2)!)));
+        }
     }
 }
 ```
@@ -3532,6 +4054,9 @@ public static class ImportReviewRepository
     public static void Delete(SqliteConnection c, SqliteTransaction? tx, long id) =>
         c.Cmd("DELETE FROM import_review WHERE id=$id", tx).P("$id", id).ExecuteNonQuery();
 
+    public static string? HeldStagedName(SqliteConnection c, SqliteTransaction? tx, byte[] sha256) =>
+        c.Cmd("SELECT staged_name FROM import_review WHERE sha256=$sha LIMIT 1", tx).P("$sha", sha256).ExecuteScalar() as string;
+
     public static IReadOnlySet<string> StagedNames(SqliteConnection c)
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -3572,8 +4097,8 @@ public static class ImportReviewRepository
 ### Task 13: The import pipeline (spec §5, ST-M1-1, ST-M1-2, ST-M1-6)
 
 **Files:**
-- Create: `src/TagSystem.Core/Import/ImportOutcome.cs`, `src/TagSystem.Core/Files/IRecycleBin.cs`, `src/TagSystem.Data/Import/ImportPipeline.cs`, `InFlightSet.cs`, `CommitBatcher.cs`, `ImportServices.cs`
-- Test: `tests/TagSystem.Data.Tests/ImportPipelineTests.cs`, `CommitBatcherTests.cs`, `tests/TagSystem.Data.Tests/PipelineFixture.cs`
+- Create: `src/TagSystem.Core/Import/ImportOutcome.cs`, `src/TagSystem.Core/Files/IRecycleBin.cs`, `src/TagSystem.Core/Files/IFreeSpace.cs`, `src/TagSystem.Core/Files/CrashPoints.cs`, `src/TagSystem.Media/Files/FreeSpace.cs`, `src/TagSystem.Data/Import/ImportPipeline.cs`, `InFlightSet.cs`, `CommitBatcher.cs`, `ImportServices.cs`, `DiskFull.cs`, `NearMatchIndex.cs`
+- Test: `tests/TagSystem.Data.Tests/ImportPipelineTests.cs`, `CommitBatcherTests.cs`, `NearMatchIndexTests.cs`, `tests/TagSystem.Data.Tests/PipelineFixture.cs`
 
 **Interfaces:**
 - Consumes: everything from Tasks 2–12.
@@ -3583,24 +4108,29 @@ public static class ImportReviewRepository
   - `sealed record ImportOutcome(ImportOutcomeKind Kind, long? FileId = null, string? Reason = null, OriginalAction Original = OriginalAction.None)`
   - `sealed record ImportRequest(string SourcePath, string ArrivalName, bool DeleteOriginal)`
   - `enum RecycleResult { Recycled, NoRecycleBin, Failed }`; `interface IRecycleBin { RecycleResult TryRecycle(string path); bool CanRecycleVolume(string path); }`
+  - Crash points (spec §9.2, plan stress-test): `interface ICrashPoints { void Hit(string point); }`, `sealed class NoCrashPoints` (`Instance`, does nothing), `sealed class SimulatedCrashException(string point) : Exception(point)`, `static class CrashPoint` with constants `ImportAfterStage`, `ImportAfterCommit`, `ImportAfterRename`, `ReviewImportAfterCommit`, `TrashAfterDb`, `RestoreAfterDb`, `PurgeAfterCommit`. Every write path calls `session.Crash.Hit(…)` between its steps; when the hook throws, the code skips its `finally` cleanup, as a real crash would. `LibrarySession.Crash` (internal, Task 5 file) defaults to `NoCrashPoints.Instance`.
+  - `interface IFreeSpace { long AvailableBytes(string directory); }` (Media: `FreeSpace` — Windows `GetDiskFreeSpaceExW` via `[LibraryImport]`, works for drive letters and UNC; other OSes `new DriveInfo(Path.GetPathRoot(dir)!).AvailableFreeSpace`).
 - Produces (Data):
-  - `sealed record ImportServices(IStagingCopier Copier, IFileTypeSniffer Sniffer, IMediaAnalyzer Analyzer, IMarkOfTheWeb Motw, IRecycleBin RecycleBin)`
+  - `sealed record ImportServices(IStagingCopier Copier, IFileTypeSniffer Sniffer, IMediaAnalyzer Analyzer, IMarkOfTheWeb Motw, IRecycleBin RecycleBin, IFreeSpace FreeSpace)`
+  - `static class DiskFull { const long ReserveBytes = 256 MiB; bool Is(Exception e); }` — true for `IOException` with HResult `0x80070070` (ERROR_DISK_FULL), `0x80070027` (ERROR_HANDLE_DISK_FULL) or `28` (ENOSPC on Linux), and for `SqliteException` with `SqliteErrorCode == 13` (SQLITE_FULL).
   - `sealed class InFlightSet<TKey> where TKey : notnull` with `bool TryClaim(TKey key, out Task waitFor)` and `void Release(TKey key)`.
   - `sealed class CommitBatcher(WriteQueue writer, int maxItems = 64, int maxDelayMs = 200) : IAsyncDisposable` with `Task<T> CommitAsync<T>(Func<SqliteConnection, SqliteTransaction, T> work)` — items share one transaction; each runs inside its own `SAVEPOINT`, so a failing item rolls back alone and only its task faults.
-  - `sealed class ImportPipeline(LibrarySession session, ImportServices services, HammingIndex index, IReadOnlySet<string> quarantinedPaths)` with `Task<ImportOutcome> ImportAsync(ImportRequest req, CancellationToken ct)`, `static Task<HammingIndex> LoadIndexAsync(SqliteDatabase db)`, and `JobHandler AsJobHandler()` (deserializes `ImportJobPayload` with `JobJson.Default.ImportJobPayload` and returns the outcome kind as the job outcome string).
+  - `sealed class NearMatchIndex(SqliteDatabase db, IClock clock, long idleDropMs = 300_000)` with `IDisposable Lease()` (held for one import; starts loading the index in the background), `Task<HammingIndex> GetAsync()`, `void IfLoaded(Action<HammingIndex> mutate)` (applied now if loaded, queued and replayed if loading, skipped if unloaded since the DB is the truth), `bool DropIfIdle()` (drops the index when no lease is held and it was unused for `idleDropMs`; M1b calls it from a one-minute timer), `bool IsLoaded` (plan stress-test: the index costs no idle RAM).
+  - `sealed class ImportPipeline(LibrarySession session, ImportServices services, NearMatchIndex nearMatch, IReadOnlySet<string> quarantinedPaths)` with `Task<ImportOutcome> ImportAsync(ImportRequest req, CancellationToken ct)` and `JobHandler AsJobHandler()` (deserializes `ImportJobPayload` with `JobJson.Default.ImportJobPayload` and returns the outcome kind as the job outcome string).
 
 **Algorithm** (`ImportAsync`), mirroring spec §5:
+0. Free space (spec §9.1): if `FreeSpace.AvailableBytes(layout.FilesRoot)` < source size + `DiskFull.ReserveBytes`, or `AvailableBytes(layout.LibraryRoot)` < `ReserveBytes`, throw `PauseQueueException("disk_full")` before copying. The 256 MB reserve keeps SQLite and Windows working.
 1. Under `Io` gate: `Copier.CopyAndHashAsync(source, layout.StagingTempPath(Guid.NewGuid()))`.
 2. `type = Sniffer.Sniff(head)`; `ext = ExtensionPolicy.ForStorage(type?.Ext, arrivalName)`; `mime = type?.Mime ?? "application/octet-stream"`.
 3. Loop: `if (!shaFlight.TryClaim(sha, out wait)) { await wait; continue; }` — after the other job finishes, the known-hash lookup sees its result.
 4. Move the temp file to `layout.StagedPath(sha, ext)` (if that exists, delete the temp; same bytes) — ST-M1-1.
-5. Known SHA-256: `InLibrary`/`SamePixels` → add arrival name to `FileId`, delete staged → `AlreadyInLibrary`/`SamePixels`. `Replaced` → delete staged → `OriginalExists(ReplacedByFileId)`. `Deleted && DoNotReimport` → review row `previously_deleted` → `HeldForReview`. `Ignored` → delete staged → `Skipped("ignored")`.
-6. Images (`type.Kind == Image`): if the staged path is in `quarantinedPaths` → `DecodeState.Quarantined`, no hashes; else under `Cpu` gate `Analyzer.AnalyzeImageAsync(stagedPath, limits)`.
+5. Already held: a row in `import_review` with this SHA-256 (`ImportReviewRepository.HeldStagedName`) → `HeldForReview("already_held")`; that row and its staged file stay, and this staged copy is deleted if its name differs. Known SHA-256: `InLibrary`/`SamePixels` → add arrival name to `FileId`, delete staged → `AlreadyInLibrary`/`SamePixels`. `Replaced` → delete staged → `OriginalExists(ReplacedByFileId)`. `Deleted && DoNotReimport` → review row `previously_deleted` → `HeldForReview`. `Ignored` → delete staged → `Skipped("ignored")`.
+6. Images (`type.Kind == Image`): if the staged path is in `quarantinedPaths` → `DecodeState.Quarantined`, no hashes; else under `Cpu` gate `Analyzer.AnalyzeImageAsync(stagedPath, type.Ext, limits)`.
 7. Pixel hash present: claim it in `pixelFlight` (same wait-and-retry loop); `known(pixel)` is `InLibrary` → upsert sha256 + md5 as `SamePixels` → its file, add name, delete staged → `SamePixels`.
-8. pHash present and not low-detail: `index.FindNearest(phash, settings.NearMatchDistance)` hit → review row `near_match` (match file id or match sha) → `HeldForReview`. Then (hit or not) `index.Add(phash, new PHashRef(null, sha))` so later twins in the batch see it.
-9. `CommitBatcher.CommitAsync`: insert `files`, `file_names`, upsert `known_hashes` (sha256 with pHash, md5, pixel) as `InLibrary`. A constraint failure (code 19) → treat as a duplicate: re-run step 5. Then `MoveAtomic(staged, layout.StoredPath(sha, ext))`; replace the index entry's `FileId`.
+8. pHash present and not low-detail: `index = await nearMatch.GetAsync()` (the lease taken at the start of `ImportAsync` began loading it while the file was copied); `index.FindNearest(phash, settings.NearMatchDistance)` hit → review row `near_match` (match file id or match sha) → `HeldForReview`. Then (hit or not) `index.Add(phash, new PHashRef(null, sha))` so later twins in the batch see it. If the import later fails or turns out to be a duplicate, that hash-only entry is removed again.
+9. `CommitBatcher.CommitAsync`: insert `files`, `file_names`, upsert `known_hashes` (sha256 with pHash, md5, pixel) as `InLibrary`. A constraint failure (code 19) → treat as a duplicate: re-run step 5. Then `MoveAtomic(staged, layout.StoredPath(sha, ext))`; `nearMatch.IfLoaded(i => i.Promote(sha, id))`.
 10. Delete original when requested and the outcome is `Imported`, `AlreadyInLibrary`, `SamePixels` or `HeldForReview`: `RecycleBin.TryRecycle(source)` → `Recycled` or `KeptNoRecycleBin` (`Failed` also keeps it).
-11. `finally`: release claims; delete the `.part` temp if it still exists. Any exception → `Failed(message)` (staged file is left for the library check).
+11. `finally`: release claims; delete the `.part` temp if it still exists. `PauseQueueException` propagates; any exception for which `DiskFull.Is` is true becomes `PauseQueueException("disk_full")` (the staged file is kept, so the resumed job finds it); any other exception → `Failed(message)` (staged file is left for the library check).
 
 **Acceptance Criteria:**
 - New PNG → `Imported`; file at `StoredPath`; rows in `files`, `file_names`, three `known_hashes`.
@@ -3611,10 +4141,15 @@ public static class ImportReviewRepository
 - 10 parallel imports of the same file → exactly one `Imported`, nine `AlreadyInLibrary`, no `Failed` (ST-M1-2).
 - Two near-twins (original + resized copy) imported in parallel → one `Imported`, one `HeldForReview`.
 - `.exe` arrival → stored as `.bin`; `motw_zone` recorded when the fake MOTW reader returns 3.
+- The same bytes as a held item (near match or previously deleted) → `HeldForReview` with Reason `already_held`; still one review row, one staged file, and the held item's near-match entry stays in the index.
+- A resumed import job (`Attempts > 0`) whose original is gone → job outcome `Skipped` (original_removed); a never-started job with a missing source → outcome `Failed`.
+- An SVG arrival → `Imported` with mime `image/svg+xml`, ext `svg`, no pHash and no pixel hash (rendering is M1b, spec §7.6); nothing is passed to the image analyzer.
 - DeleteOriginal with a fake bin: recycled for `Imported`, kept and reported for a bin that returns `NoRecycleBin`, never touched for `Skipped`.
+- Disk full (spec §9.1): with `FakeFreeSpace` below size + 256 MB, `ImportAsync` throws `PauseQueueException` and nothing is staged; a copier that throws `IOException(HResult 0x80070070)` → `PauseQueueException`, no `.part` left; through `JobScheduler` the job ends `Queued` and type `import` is paused.
+- `NearMatchIndex`: after an import it is loaded; `DropIfIdle()` is false right away and true after the fake clock moves 5 minutes; `GetAsync()` then reloads it from the DB with the same entry count; a held newcomer is still in the reloaded index.
 - `CommitBatcher`: one failing item among 10 faults only that item; all others committed in a single transaction (assert one `WriteQueue` call via a counter).
 
-- [ ] **Step 1: Write `PipelineFixture`** (`tests/TagSystem.Data.Tests/PipelineFixture.cs`): creates a `LibrarySession` in a `TempDir`, real `StagingCopier`, `FileTypeSniffer`, `MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(layout))`, a `FakeMotw` (returns a configurable zone), a `FakeRecycleBin` (records paths; configurable `RecycleResult`), loads the index with `ImportPipeline.LoadIndexAsync`, and exposes `Pipeline`, `Session`, `Bin`, `Motw`, `Src(string name)` (a source folder path) and `Count(string sql)`. Image helpers reuse NetVips generation (`Photoish` from Task 10; copy the method into the fixture).
+- [ ] **Step 1: Write `PipelineFixture`** (`tests/TagSystem.Data.Tests/PipelineFixture.cs`): creates a `LibrarySession` in a `TempDir`, real `StagingCopier`, `FileTypeSniffer`, `MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(layout))`, a `FakeMotw` (returns a configurable zone), a `FakeRecycleBin` (records paths; configurable `RecycleResult`), creates a `NearMatchIndex`, and exposes `Pipeline`, `NearMatch`, `Session`, `Bin`, `Motw`, `Src(string name)` (a source folder path) and `Count(string sql)`. Image helpers reuse NetVips generation (`Photoish` from Task 10; copy the method into the fixture).
 
 ```csharp
 // tests/TagSystem.Data.Tests/PipelineFixture.cs
@@ -3644,24 +4179,34 @@ public sealed class FakeRecycleBin : IRecycleBin
     public bool CanRecycleVolume(string path) => Result == RecycleResult.Recycled;
 }
 
+public sealed class FakeFreeSpace : IFreeSpace { public long Bytes { get; set; } = long.MaxValue; public long AvailableBytes(string directory) => Bytes; }
+
+public sealed class FullDiskCopier : IStagingCopier
+{
+    public Task<StagedCopy> CopyAndHashAsync(string sourcePath, string tempPath, CancellationToken ct) =>
+        throw new IOException("There is not enough space on the disk.", unchecked((int)0x80070070));
+}
+
 public sealed class PipelineFixture : IAsyncDisposable
 {
     private readonly TempDir _tmp = new();
+    public FakeFreeSpace Space { get; } = new();
     public LibrarySession Session { get; private set; } = null!;
     public ImportPipeline Pipeline { get; private set; } = null!;
     public FakeRecycleBin Bin { get; } = new();
     public FakeMotw Motw { get; } = new();
+    public NearMatchIndex NearMatch { get; private set; } = null!;
     public string SrcDir => Path.Combine(_tmp.Path, "src");
 
-    public static async Task<PipelineFixture> CreateAsync()
+    public static async Task<PipelineFixture> CreateAsync(IStagingCopier? copier = null)
     {
         var f = new PipelineFixture();
         Directory.CreateDirectory(f.SrcDir);
         f.Session = await LibrarySession.CreateAsync(Path.Combine(f._tmp.Path, "lib"), new FakeClock(1_000), new FileStore());
-        var services = new ImportServices(new StagingCopier(f.Session.Files), new FileTypeSniffer(),
-            new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(f.Session.Layout)), f.Motw, f.Bin);
-        var index = await ImportPipeline.LoadIndexAsync(f.Session.Db);
-        f.Pipeline = new ImportPipeline(f.Session, services, index, new HashSet<string>());
+        var services = new ImportServices(copier ?? new StagingCopier(f.Session.Files), new FileTypeSniffer(),
+            new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(f.Session.Layout)), f.Motw, f.Bin, f.Space);
+        f.NearMatch = new NearMatchIndex(f.Session.Db, f.Session.Clock);
+        f.Pipeline = new ImportPipeline(f.Session, services, f.NearMatch, new HashSet<string>());
         return f;
     }
 
@@ -3703,6 +4248,9 @@ public sealed class PipelineFixture : IAsyncDisposable
 using NetVips;
 using TagSystem.Core.Files;
 using TagSystem.Core.Import;
+using TagSystem.Core.Jobs;
+using TagSystem.Data.Repositories;
+using TagSystem.Data.Sql;
 
 namespace TagSystem.Data.Tests;
 
@@ -3802,6 +4350,88 @@ public class ImportPipelineTests
         var k = await f.Import(f.Src("b.txt"), deleteOriginal: true);
         Assert.Equal(OriginalAction.KeptNoRecycleBin, k.Original);
         Assert.True(File.Exists(f.Src("b.txt")));
+    }
+
+    [Fact]
+    public async Task Importing_a_held_file_again_keeps_one_review_row()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(400, 300, 5);
+        img.WriteToFile(f.Src("orig.png"));
+        await f.Import(f.Src("orig.png"));
+        using (var half = img.Resize(0.5)) half.Jpegsave(f.Src("small.jpg"), q: 75);
+        Assert.Equal(ImportOutcomeKind.HeldForReview, (await f.Import(f.Src("small.jpg"))).Kind);
+        var entries = (await f.NearMatch.GetAsync()).Count;
+
+        File.Copy(f.Src("small.jpg"), f.Src("small again.jpg"));
+        var again = await f.Import(f.Src("small again.jpg"));
+        Assert.Equal(ImportOutcomeKind.HeldForReview, again.Kind);
+        Assert.Equal("already_held", again.Reason);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Single(Directory.GetFiles(f.Session.Layout.StagingDir, "*.jpg"));
+        Assert.Equal(entries, (await f.NearMatch.GetAsync()).Count);   // the held item's entry was not removed
+
+        await File.WriteAllTextAsync(f.Src("old.txt"), "deleted before");
+        var sha = System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(f.Src("old.txt")));
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, sha, KnownHashStatus.Deleted, null, null, null, true), 1);
+            return 0;
+        });
+        Assert.Equal(ImportOutcomeKind.HeldForReview, (await f.Import(f.Src("old.txt"))).Kind);
+        Assert.Equal("already_held", (await f.Import(f.Src("old.txt"))).Reason);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM import_review WHERE kind='previously_deleted'"));
+    }
+
+    [Fact]
+    public async Task A_resumed_job_whose_original_is_gone_is_skipped()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var store = new JobStore(f.Session.Db, f.Session.Clock);
+        var payload = System.Text.Json.JsonSerializer.Serialize(new ImportJobPayload(f.Src("gone.txt"), "gone.txt", true), JobJson.Default.ImportJobPayload);
+        var interrupted = await store.AddAsync("import", payload, 0, null);
+        await store.SetStateAsync(interrupted, JobState.Running);        // the app stopped while this job ran
+
+        await using var jobs = new JobScheduler(store, 1);
+        jobs.Register("import", f.Pipeline.AsJobHandler());
+        await jobs.ResumeAsync();
+        await jobs.WhenIdleAsync();
+        var fresh = await jobs.EnqueueAsync("import", payload);          // never started: a missing source is a failure
+        await jobs.WhenIdleAsync();
+
+        using var c = f.Session.Db.OpenReader();
+        string Outcome(long id) => (string)c.Cmd("SELECT outcome FROM jobs WHERE id=$id").P("$id", id).ExecuteScalar()!;
+        Assert.Equal("Skipped", Outcome(interrupted));
+        Assert.Equal("Failed", Outcome(fresh));
+    }
+
+    [Fact]
+    public async Task Low_free_space_pauses_before_copying()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "hello");
+        f.Space.Bytes = 100L * 1024 * 1024;                       // below the 256 MB reserve
+        var e = await Assert.ThrowsAsync<PauseQueueException>(() => f.Import(f.Src("a.txt")));
+        Assert.Equal("disk_full", e.Reason);
+        Assert.Empty(Directory.GetFiles(f.Session.Layout.StagingDir));
+    }
+
+    [Fact]
+    public async Task Disk_full_while_copying_pauses_the_import_queue()
+    {
+        await using var f = await PipelineFixture.CreateAsync(new FullDiskCopier());
+        await File.WriteAllTextAsync(f.Src("a.txt"), "hello");
+        await Assert.ThrowsAsync<PauseQueueException>(() => f.Import(f.Src("a.txt")));
+        Assert.Empty(Directory.GetFiles(f.Session.Layout.StagingDir, "*.part"));
+
+        var store = new JobStore(f.Session.Db, f.Session.Clock);
+        await using var jobs = new JobScheduler(store, 1);
+        jobs.Register("import", f.Pipeline.AsJobHandler());
+        var payload = System.Text.Json.JsonSerializer.Serialize(new ImportJobPayload(f.Src("a.txt"), "a.txt", false), JobJson.Default.ImportJobPayload);
+        var id = await jobs.EnqueueAsync("import", payload);
+        await jobs.WhenIdleAsync();
+        Assert.True(jobs.IsPaused("import"));
+        Assert.Equal(JobState.Queued, (await store.LoadUnfinishedAsync()).Single(j => j.Id == id).State);
     }
 }
 ```
@@ -3984,7 +4614,238 @@ using TagSystem.Core.Import;
 
 namespace TagSystem.Data.Import;
 
-public sealed record ImportServices(IStagingCopier Copier, IFileTypeSniffer Sniffer, IMediaAnalyzer Analyzer, IMarkOfTheWeb Motw, IRecycleBin RecycleBin);
+public sealed record ImportServices(IStagingCopier Copier, IFileTypeSniffer Sniffer, IMediaAnalyzer Analyzer, IMarkOfTheWeb Motw, IRecycleBin RecycleBin, IFreeSpace FreeSpace);
+```
+
+```csharp
+// src/TagSystem.Core/Files/CrashPoints.cs
+namespace TagSystem.Core.Files;
+
+/// <summary>Named points between write steps where tests simulate a crash (spec §9.2).</summary>
+public interface ICrashPoints
+{
+    void Hit(string point);
+}
+
+public sealed class NoCrashPoints : ICrashPoints
+{
+    public static readonly NoCrashPoints Instance = new();
+
+    public void Hit(string point)
+    {
+    }
+}
+
+public sealed class SimulatedCrashException(string point) : Exception(point)
+{
+    public string Point { get; } = point;
+}
+
+public static class CrashPoint
+{
+    public const string ImportAfterStage = "import.after-stage";
+    public const string ImportAfterCommit = "import.after-commit";
+    public const string ImportAfterRename = "import.after-rename";
+    public const string ReviewImportAfterCommit = "review.import-after-commit";
+    public const string TrashAfterDb = "trash.after-db";
+    public const string RestoreAfterDb = "restore.after-db";
+    public const string PurgeAfterCommit = "purge.after-commit";
+}
+```
+
+```csharp
+// src/TagSystem.Core/Files/IFreeSpace.cs
+namespace TagSystem.Core.Files;
+
+public interface IFreeSpace
+{
+    long AvailableBytes(string directory);
+}
+```
+
+```csharp
+// src/TagSystem.Media/Files/FreeSpace.cs
+using System.Runtime.InteropServices;
+using TagSystem.Core.Files;
+
+namespace TagSystem.Media.Files;
+
+/// <summary>Free bytes available to the user on the volume holding <c>directory</c> (spec §9.1).</summary>
+public sealed partial class FreeSpace : IFreeSpace
+{
+    public long AvailableBytes(string directory)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return GetDiskFreeSpaceExW(directory, out var free, out _, out _) ? (long)free : long.MaxValue;
+        }
+
+        return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(directory))!).AvailableFreeSpace;
+    }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetDiskFreeSpaceExW(string directory, out ulong freeToCaller, out ulong total, out ulong totalFree);
+}
+```
+
+```csharp
+// src/TagSystem.Data/Import/DiskFull.cs
+using Microsoft.Data.Sqlite;
+
+namespace TagSystem.Data.Import;
+
+/// <summary>Recognises "the disk is full" across Windows, Linux and SQLite (spec §9.1).</summary>
+public static class DiskFull
+{
+    public const long ReserveBytes = 256L * 1024 * 1024;
+
+    public static bool Is(Exception e) => e switch
+    {
+        SqliteException s => s.SqliteErrorCode == 13,                                   // SQLITE_FULL
+        IOException io => io.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) or 28,
+        _ => false,
+    };
+}
+```
+
+```csharp
+// src/TagSystem.Data/Import/NearMatchIndex.cs
+using TagSystem.Core.Hashing;
+using TagSystem.Core.Time;
+using TagSystem.Data.Repositories;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Import;
+
+/// <summary>
+/// Owns the near-match index only while imports need it (plan stress-test: no idle RAM). A lease starts a background
+/// load; mutations made while unloaded are skipped (the DB is the truth), while loading they are replayed afterwards.
+/// </summary>
+public sealed class NearMatchIndex(SqliteDatabase db, IClock clock, long idleDropMs = 300_000)
+{
+    private readonly object _lock = new();
+    private readonly List<Action<HammingIndex>> _pending = [];
+    private Task<HammingIndex>? _loading;
+    private HammingIndex? _loaded;
+    private int _active;
+    private long _lastUseMs;
+
+    public bool IsLoaded { get { lock (_lock) return _loaded is not null; } }
+
+    public IDisposable Lease()
+    {
+        lock (_lock)
+        {
+            _active++;
+            _lastUseMs = clock.NowMs;
+            _ = StartLoadLocked();
+        }
+
+        return new LeaseHandle(this);
+    }
+
+    public Task<HammingIndex> GetAsync()
+    {
+        lock (_lock)
+        {
+            _lastUseMs = clock.NowMs;
+            return StartLoadLocked();
+        }
+    }
+
+    public void IfLoaded(Action<HammingIndex> mutate)
+    {
+        lock (_lock)
+        {
+            if (_loaded is not null) mutate(_loaded);
+            else if (_loading is not null) _pending.Add(mutate);
+        }
+    }
+
+    public bool DropIfIdle()
+    {
+        lock (_lock)
+        {
+            if (_loaded is null || _active > 0 || clock.NowMs - _lastUseMs < idleDropMs) return false;
+            _loaded = null;
+            _loading = null;
+            return true;
+        }
+    }
+
+    private Task<HammingIndex> StartLoadLocked()
+    {
+        if (_loaded is not null) return Task.FromResult(_loaded);
+        if (_loading is { IsFaulted: true }) _loading = null;               // retry after a failed load
+        return _loading ??= Task.Run(Load);
+    }
+
+    private HammingIndex Load()
+    {
+        using var c = db.OpenReader();
+        var n = (long)c.Cmd("SELECT (SELECT count(*) FROM known_hashes WHERE algo='sha256' AND phash IS NOT NULL) + (SELECT count(*) FROM import_review WHERE phash IS NOT NULL)").ExecuteScalar()!;
+        var index = new HammingIndex((int)Math.Min(n + 1024, int.MaxValue));
+        foreach (var (ph, r) in KnownHashesRepository.LoadPHashes(c)) index.Add(ph, r);
+        lock (_lock)
+        {
+            foreach (var m in _pending) m(index);
+            _pending.Clear();
+            _loaded = index;
+        }
+
+        return index;
+    }
+
+    private void Release()
+    {
+        lock (_lock)
+        {
+            _active--;
+            _lastUseMs = clock.NowMs;
+        }
+    }
+
+    private sealed class LeaseHandle(NearMatchIndex owner) : IDisposable
+    {
+        private int _done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0) owner.Release();
+        }
+    }
+}
+```
+
+```csharp
+// tests/TagSystem.Data.Tests/NearMatchIndexTests.cs
+using TagSystem.Core.Import;
+
+namespace TagSystem.Data.Tests;
+
+public class NearMatchIndexTests
+{
+    [Fact]
+    public async Task Loads_for_imports_drops_when_idle_and_reloads_held_items()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var a = PipelineFixture.Photoish(512, 384, 1)) a.WriteToFile(f.Src("a.png"));
+        using (var a = PipelineFixture.Photoish(512, 384, 1))
+        using (var half = a.Resize(0.5)) half.WriteToFile(f.Src("b.jpg"), new NetVips.VOption { { "Q", 75 } });
+        Assert.Equal(ImportOutcomeKind.Imported, (await f.Import(f.Src("a.png"))).Kind);
+        Assert.Equal(ImportOutcomeKind.HeldForReview, (await f.Import(f.Src("b.jpg"))).Kind);
+
+        Assert.True(f.NearMatch.IsLoaded);
+        Assert.False(f.NearMatch.DropIfIdle());
+        ((FakeClock)f.Session.Clock).NowMs += 300_000;
+        Assert.True(f.NearMatch.DropIfIdle());
+        Assert.False(f.NearMatch.IsLoaded);
+
+        var index = await f.NearMatch.GetAsync();
+        Assert.Equal(2, index.Count);                    // the stored file and the held newcomer
+    }
+}
 ```
 
 ```csharp
@@ -4006,33 +4867,28 @@ public sealed class ImportPipeline : IAsyncDisposable
 {
     private readonly LibrarySession _s;
     private readonly ImportServices _svc;
-    private readonly HammingIndex _index;
+    private readonly NearMatchIndex _near;
     private readonly IReadOnlySet<string> _quarantined;
     private readonly InFlightSet<Hash256> _shaFlight = new(), _pixelFlight = new();
     private readonly SemaphoreSlim _io = new(2), _cpu = new(Environment.ProcessorCount);
     private readonly CommitBatcher _batcher;
 
-    public ImportPipeline(LibrarySession session, ImportServices services, HammingIndex index, IReadOnlySet<string> quarantinedPaths)
+    public ImportPipeline(LibrarySession session, ImportServices services, NearMatchIndex nearMatch, IReadOnlySet<string> quarantinedPaths)
     {
         _s = session;
         _svc = services;
-        _index = index;
+        _near = nearMatch;
         _quarantined = quarantinedPaths;
         _batcher = new CommitBatcher(session.Db.Writer);
-    }
-
-    public static Task<HammingIndex> LoadIndexAsync(SqliteDatabase db)
-    {
-        var index = new HammingIndex();
-        using var c = db.OpenReader();
-        foreach (var (ph, r) in KnownHashesRepository.LoadPHashes(c)) index.Add(ph, r);
-        return Task.FromResult(index);
     }
 
     public JobHandler AsJobHandler() => async (job, _, ct) =>
     {
         var p = System.Text.Json.JsonSerializer.Deserialize(job.Payload, JobJson.Default.ImportJobPayload)
                 ?? throw new InvalidOperationException("Bad import payload.");
+        // original_removed: an interrupted job whose original is gone most likely finished before the app stopped
+        // (recycling the original is its last step), so it is skipped instead of failing.
+        if (job.Attempts > 0 && !_s.Files.Exists(p.SourcePath)) return ImportOutcomeKind.Skipped.ToString();
         var o = await ImportAsync(new ImportRequest(p.SourcePath, p.ArrivalName, p.DeleteOriginal), ct);
         return o.Kind.ToString();
     };
@@ -4041,9 +4897,18 @@ public sealed class ImportPipeline : IAsyncDisposable
     {
         var layout = _s.Layout;
         var temp = layout.StagingTempPath(Guid.NewGuid());
-        Hash256? claimedSha = null, claimedPixel = null;
+        Hash256? claimedSha = null, claimedPixel = null, sideEntry = null;
+        var crashed = false;
+        using var lease = _near.Lease();
         try
         {
+            var size = new FileInfo(req.SourcePath).Length;
+            if (_svc.FreeSpace.AvailableBytes(layout.FilesRoot) < size + DiskFull.ReserveBytes
+                || _svc.FreeSpace.AvailableBytes(layout.LibraryRoot) < DiskFull.ReserveBytes)
+            {
+                throw new PauseQueueException("disk_full");
+            }
+
             StagedCopy copy;
             await _io.WaitAsync(ct);
             try { copy = await _svc.Copier.CopyAndHashAsync(req.SourcePath, temp, ct); }
@@ -4059,8 +4924,9 @@ public sealed class ImportPipeline : IAsyncDisposable
             var staged = layout.StagedPath(copy.Sha256, ext);
             if (_s.Files.Exists(staged)) _s.Files.Delete(temp);
             else _s.Files.MoveAtomic(temp, staged);
+            _s.Crash.Hit(CrashPoint.ImportAfterStage);
 
-            var known = Resolve(copy.Sha256, req, staged, copy, mime, ext, out var early);
+            var early = await ResolveAsync(copy.Sha256, req, staged, copy, mime, ext);
             if (early is not null) return await WithOriginal(early, req);
 
             var analysis = new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Ok);
@@ -4076,7 +4942,7 @@ public sealed class ImportPipeline : IAsyncDisposable
                     try
                     {
                         var st = _s.Settings;
-                        analysis = await _svc.Analyzer.AnalyzeImageAsync(staged, new AnalysisLimits(st.PixelLimit, st.AnimationWorkCap, st.LowDetailFloor), ct);
+                        analysis = await _svc.Analyzer.AnalyzeImageAsync(staged, type!.Ext, new AnalysisLimits(st.PixelLimit, st.AnimationWorkCap, st.LowDetailFloor), ct);
                     }
                     finally { _cpu.Release(); }
                 }
@@ -4100,19 +4966,23 @@ public sealed class ImportPipeline : IAsyncDisposable
 
             if (analysis.PHash is { } ph && !analysis.LowDetail)
             {
-                var hit = _index.FindNearest(ph, _s.Settings.NearMatchDistance);
-                _index.Add(ph, new PHashRef(null, copy.Sha256));
+                var index = await _near.GetAsync();
+                var hit = index.FindNearest(ph, _s.Settings.NearMatchDistance);
+                index.Add(ph, new PHashRef(null, copy.Sha256));
+                sideEntry = copy.Sha256;
                 if (hit is { } h)
                 {
                     await _batcher.CommitAsync((c, tx) => ImportReviewRepository.Add(c, tx,
                         new ReviewItem(0, "near_match", Path.GetFileName(staged), newFile, req.ArrivalName, req.SourcePath,
-                            h.Ref.FileId, h.Ref.FileId is null ? h.Ref.Sha256.ToArray() : null, h.Distance), _s.Clock.NowMs));
+                            h.Ref.FileId, h.Ref.Sha256?.ToArray(), h.Distance), _s.Clock.NowMs));
+                    sideEntry = null;                                   // held: the entry stays
                     return await WithOriginal(new ImportOutcome(ImportOutcomeKind.HeldForReview, h.Ref.FileId), req);
                 }
             }
             else if (analysis.PHash is { } lowPh)
             {
-                _index.Add(lowPh, new PHashRef(null, copy.Sha256));
+                _near.IfLoaded(i => i.Add(lowPh, new PHashRef(null, copy.Sha256)));
+                sideEntry = copy.Sha256;
             }
 
             long id;
@@ -4122,64 +4992,82 @@ public sealed class ImportPipeline : IAsyncDisposable
             }
             catch (SqliteException e) when (e.SqliteErrorCode == 19)
             {
-                Resolve(copy.Sha256, req, staged, copy, mime, ext, out var dup);
+                if (sideEntry is { } dupSide) { _near.IfLoaded(i => i.Remove(dupSide)); sideEntry = null; }
+                var dup = await ResolveAsync(copy.Sha256, req, staged, copy, mime, ext);
                 return await WithOriginal(dup ?? new ImportOutcome(ImportOutcomeKind.Failed, Reason: e.Message), req);
             }
 
+            _s.Crash.Hit(CrashPoint.ImportAfterCommit);
             _s.Files.MoveAtomic(staged, layout.StoredPath(copy.Sha256, ext));
-            if (analysis.PHash is { } added)
-            {
-                _index.Remove(copy.Sha256);
-                _index.Add(added, new PHashRef(id, copy.Sha256));
-            }
+            _s.Crash.Hit(CrashPoint.ImportAfterRename);
+            if (sideEntry is { } committed) { _near.IfLoaded(i => i.Promote(committed, id)); sideEntry = null; }
 
             return await WithOriginal(new ImportOutcome(ImportOutcomeKind.Imported, id), req);
         }
         catch (OperationCanceledException) { throw; }
+        catch (PauseQueueException) { throw; }
+        catch (SimulatedCrashException) { crashed = true; throw; }
+        catch (Exception e) when (DiskFull.Is(e))
+        {
+            throw new PauseQueueException("disk_full");
+        }
         catch (Exception e)
         {
+            if (sideEntry is { } failed) _near.IfLoaded(i => i.Remove(failed));
             return new ImportOutcome(ImportOutcomeKind.Failed, Reason: e.Message);
         }
         finally
         {
-            if (claimedPixel is { } p) _pixelFlight.Release(p);
-            if (claimedSha is { } s) _shaFlight.Release(s);
-            if (_s.Files.Exists(temp)) _s.Files.Delete(temp);
+            if (!crashed)   // a simulated crash leaves everything as a real one would
+            {
+                if (claimedPixel is { } p) _pixelFlight.Release(p);
+                if (claimedSha is { } s) _shaFlight.Release(s);
+                if (_s.Files.Exists(temp)) _s.Files.Delete(temp);
+            }
         }
     }
 
-    /// <summary>Step 5: decisions driven by a known SHA-256. Returns the outcome in <paramref name="early"/> when the import ends here.</summary>
-    private KnownHash? Resolve(Hash256 sha, ImportRequest req, string staged, StagedCopy copy, string mime, string ext, out ImportOutcome? early)
+    /// <summary>Step 5: decisions driven by a SHA-256 the library already knows. Returns the outcome when the import ends here, else null.</summary>
+    private async Task<ImportOutcome?> ResolveAsync(Hash256 sha, ImportRequest req, string staged, StagedCopy copy, string mime, string ext)
     {
-        early = null;
+        string? heldName;
         KnownHash? k;
-        using (var c = _s.Db.OpenReader()) k = KnownHashesRepository.Get(c, null, HashAlgo.Sha256, sha.ToArray());
+        using (var c = _s.Db.OpenReader())
+        {
+            heldName = ImportReviewRepository.HeldStagedName(c, null, sha.ToArray());
+            k = KnownHashesRepository.Get(c, null, HashAlgo.Sha256, sha.ToArray());
+        }
+
+        if (heldName is not null)
+        {
+            // Already waiting in Import review: that row and its staged bytes stay as they are.
+            // A copy staged under another extension (unknown type, other arrival name) is not needed.
+            if (!string.Equals(heldName, Path.GetFileName(staged), StringComparison.OrdinalIgnoreCase)) _s.Files.Delete(staged);
+            return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: "already_held");
+        }
+
         if (k is null) return null;
         var now = _s.Clock.NowMs;
         switch (k.Status)
         {
             case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when k.FileId is long fid:
-                _s.Db.Writer.RunAsync((c, tx) => { FileNamesRepository.Add(c, tx, fid, req.ArrivalName, "import", now); return 0; }).GetAwaiter().GetResult();
+                await _s.Db.Writer.RunAsync((c, tx) => { FileNamesRepository.Add(c, tx, fid, req.ArrivalName, "import", now); return 0; });
                 _s.Files.Delete(staged);
-                early = new ImportOutcome(k.Status == KnownHashStatus.InLibrary ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, fid);
-                break;
+                return new ImportOutcome(k.Status == KnownHashStatus.InLibrary ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, fid);
             case KnownHashStatus.Replaced:
                 _s.Files.Delete(staged);
-                early = new ImportOutcome(ImportOutcomeKind.OriginalExists, k.ReplacedByFileId);
-                break;
+                return new ImportOutcome(ImportOutcomeKind.OriginalExists, k.ReplacedByFileId);
             case KnownHashStatus.Deleted when k.DoNotReimport:
                 var nf = new NewFile(sha, copy.Md5, ext, copy.Size, mime, null, null, null, null, null, k.PHash, null, null, DecodeState.Ok, 0, null);
-                _s.Db.Writer.RunAsync((c, tx) => ImportReviewRepository.Add(c, tx,
-                    new ReviewItem(0, "previously_deleted", Path.GetFileName(staged), nf, req.ArrivalName, req.SourcePath, null, sha.ToArray(), 0), now)).GetAwaiter().GetResult();
-                early = new ImportOutcome(ImportOutcomeKind.HeldForReview);
-                break;
+                await _s.Db.Writer.RunAsync((c, tx) => ImportReviewRepository.Add(c, tx,
+                    new ReviewItem(0, "previously_deleted", Path.GetFileName(staged), nf, req.ArrivalName, req.SourcePath, null, sha.ToArray(), 0), now));
+                return new ImportOutcome(ImportOutcomeKind.HeldForReview);
             case KnownHashStatus.Ignored:
                 _s.Files.Delete(staged);
-                early = new ImportOutcome(ImportOutcomeKind.Skipped, Reason: "ignored");
-                break;
+                return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: "ignored");
+            default:
+                return null;   // deleted without do-not-reimport: import it again
         }
-
-        return k;
     }
 
     private async Task<ImportOutcome?> SamePixelsAsync(NewFile f, ImportRequest req, string staged)
@@ -4225,7 +5113,8 @@ public sealed class ImportPipeline : IAsyncDisposable
 ```
 
 Notes for the implementer:
-- `Resolve` uses blocking `.GetAwaiter().GetResult()` on the writer for brevity; convert `Resolve` to `async Task<(KnownHash?, ImportOutcome?)>` during implementation (no sync-over-async in shipping code). The test intent does not change.
+- `ResolveAsync` awaits the writer; shipping code never blocks on a task (no `.GetAwaiter().GetResult()`).
+- A file already waiting in Import review keeps its first arrival name; the second name is not recorded (one name per review row). "Import anyway" in M1b records that first name.
 - The quarantine set holds **staged paths**; `QuarantineMarkers` keys are the paths `MediaAnalyzer` decoded, which are the staged paths, so they match after a restart.
 
 - [ ] **Step 5: Run** `dotnet test tests/TagSystem.Data.Tests` → PASS. **Step 6: Commit.**
@@ -4240,7 +5129,7 @@ Notes for the implementer:
 
 **Interfaces:**
 - Produces:
-  - `sealed class ImportReviewActions(LibrarySession session, HammingIndex index)` with `Task<ImportOutcome> ImportAnywayAsync(long reviewId)` (commits the staged bytes as a new file exactly like pipeline step 9, renames into the store, deletes the review row, sets the index entry's `FileId`) and `Task SkipAsync(long reviewId)` (deletes the staged file, upserts the SHA-256 as `Ignored`, removes it from the index, deletes the row).
+  - `sealed class ImportReviewActions(LibrarySession session, NearMatchIndex nearMatch)` with `Task<ImportOutcome> ImportAnywayAsync(long reviewId)` (commits the staged bytes as a new file exactly like pipeline step 9, renames into the store, deletes the review row, promotes the index entry with `nearMatch.IfLoaded(i => i.Promote(sha, id))`) and `Task SkipAsync(long reviewId)` (deletes the staged file, upserts the SHA-256 as `Ignored`, removes it from the index, deletes the row).
   - `static class RecycleBinFactory { IRecycleBin Create(); }` → `WindowsRecycleBin` on Windows, else `UnsupportedRecycleBin` (always `NoRecycleBin`, so originals are kept on Linux dev machines).
   - `WindowsRecycleBin : IRecycleBin` — `CanRecycleVolume(path)` = `SHQueryRecycleBinW(root)` succeeds; `TryRecycle(path)`: if `!CanRecycleVolume` → `NoRecycleBin`; else on a dedicated STA thread: `IFileOperation` with flags `FOF_NO_UI | FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE`, one item per operation, and an `IFileOperationProgressSink` whose `PreDeleteItem` returns `HRESULT_FROM_WIN32(ERROR_CANCELLED)` when `dwFlags` lacks `TSF_DELETE_RECYCLE_IF_POSSIBLE (0x80)`. Microsoft's docs do not promise that `FOFX_RECYCLEONDELETE` fails rather than deletes, so the sink is the guard: a cancelled operation → `NoRecycleBin`; `PostDeleteItem` with a null `psiNewlyCreated` is treated as an unexpected permanent delete and logged as an error (it should never happen).
 
@@ -4279,7 +5168,7 @@ public class ImportReviewActionsTests
     {
         var (f, id) = await HeldAsync();
         await using var _ = f;
-        var o = await new ImportReviewActions(f.Session, await ImportPipeline.LoadIndexAsync(f.Session.Db)).ImportAnywayAsync(id);
+        var o = await new ImportReviewActions(f.Session, f.NearMatch).ImportAnywayAsync(id);
         Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
         Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
         Assert.Equal(2, f.Count("SELECT count(*) FROM files"));
@@ -4291,7 +5180,7 @@ public class ImportReviewActionsTests
     {
         var (f, id) = await HeldAsync();
         await using var _ = f;
-        await new ImportReviewActions(f.Session, await ImportPipeline.LoadIndexAsync(f.Session.Db)).SkipAsync(id);
+        await new ImportReviewActions(f.Session, f.NearMatch).SkipAsync(id);
         Assert.Equal(1, f.Count("SELECT count(*) FROM known_hashes WHERE status='ignored'"));
         File.Copy(f.Src("small.jpg"), f.Src("again.jpg"));
         Assert.Equal(ImportOutcomeKind.Skipped, (await f.Import(f.Src("again.jpg"))).Kind);
@@ -4351,7 +5240,7 @@ using TagSystem.Data.Repositories;
 
 namespace TagSystem.Data.Import;
 
-public sealed class ImportReviewActions(LibrarySession session, HammingIndex index)
+public sealed class ImportReviewActions(LibrarySession session, NearMatchIndex nearMatch)
 {
     public async Task<ImportOutcome> ImportAnywayAsync(long reviewId)
     {
@@ -4371,12 +5260,9 @@ public sealed class ImportReviewActions(LibrarySession session, HammingIndex ind
             ImportReviewRepository.Delete(c, tx, reviewId);
             return newId;
         });
+        session.Crash.Hit(CrashPoint.ReviewImportAfterCommit);
         session.Files.MoveAtomic(staged, session.Layout.StoredPath(f.Sha256, f.Ext));
-        if (f.PHash is { } ph)
-        {
-            index.Remove(f.Sha256);
-            index.Add(ph, new PHashRef(id, f.Sha256));
-        }
+        nearMatch.IfLoaded(i => i.Promote(f.Sha256, id));
 
         return new ImportOutcome(ImportOutcomeKind.Imported, id);
     }
@@ -4394,7 +5280,7 @@ public sealed class ImportReviewActions(LibrarySession session, HammingIndex ind
         });
         var staged = Path.Combine(session.Layout.StagingDir, item.StagedName);
         if (session.Files.Exists(staged)) session.Files.Delete(staged);
-        index.Remove(item.File.Sha256);
+        nearMatch.IfLoaded(i => i.Remove(item.File.Sha256));
     }
 }
 ```
@@ -4580,6 +5466,8 @@ The Windows CI job is the only place this compiles against real behaviour; if `S
 
 - [ ] **Step 5: Run** (Linux locally, Windows in CI) → PASS. **Step 6: Commit.**
 
+- [ ] **Step 7: CI checkpoint 2 of 3:** push the session branch; the Windows job must be green (Recycle Bin and Mark of the Web tests run there) before Task 15 starts.
+
 ---
 
 ### Task 15: Trash, restore and purge (spec §8)
@@ -4593,22 +5481,25 @@ The Windows CI job is the only place this compiles against real behaviour; if `S
 - Produces:
   - `sealed class MaintenanceGate` with `IDisposable? TryEnterShared()` (trash/restore; null while a files-root move holds it exclusively), `Task<IDisposable> EnterExclusiveAsync(CancellationToken)` (Task 17), `Task<IDisposable> EnterSharedAsync(CancellationToken)` (library check slices).
   - `sealed class LibraryBusyException() : Exception("The library is busy moving its files.")`
-  - `sealed class TrashService(LibrarySession session, HammingIndex index)` with `Task TrashAsync(long fileId)`, `Task RestoreAsync(long fileId)`, `Task<int> PurgeAsync()` (removes files trashed longer than `Settings.TrashDays`; returns the count).
+  - `sealed class TrashService(LibrarySession session, NearMatchIndex nearMatch)` with `Task TrashAsync(long fileId)`, `Task RestoreAsync(long fileId)`, `Task<int> PurgeAsync()` (removes files trashed longer than `Settings.TrashDays`; returns the count).
 - Rule (DB is the truth, files follow): trash = set status in DB, then move store → `.trash`; restore = set status in DB, then move `.trash` → store; purge = in one transaction delete the `files` row and set its `known_hashes` rows to `deleted` (`do_not_reimport` = `Settings.RememberDeleted`), then delete the file from `.trash`. The index keeps the pHash with `FileId = null`.
 
 **Acceptance Criteria:**
 - Trash moves the file and sets `status='trashed'`, `restore_status` = previous status, `trashed_at` = now; restore reverses both.
 - Purge after 31 days (fake clock) removes the row and file, marks hashes `deleted` with `do_not_reimport=1`; re-importing the bytes → `HeldForReview` (`previously_deleted`).
 - `TryEnterShared` returning null makes `TrashAsync` throw `LibraryBusyException`.
+- A purged image still near-matches: with the index loaded, a resized copy imported after the purge is held as `near_match` with no match file id and the purged file's SHA-256 as `match_hash` (the entry was demoted, not removed).
 
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
 // tests/TagSystem.Data.Tests/TrashServiceTests.cs
+using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 using TagSystem.Data.Import;
 using TagSystem.Data.Library;
 using TagSystem.Data.Maintenance;
+using TagSystem.Data.Repositories;
 
 namespace TagSystem.Data.Tests;
 
@@ -4620,7 +5511,7 @@ public class TrashServiceTests
         await using var f = await PipelineFixture.CreateAsync();
         await File.WriteAllTextAsync(f.Src("a.txt"), "hello trash");
         var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
-        var trash = new TrashService(f.Session, await ImportPipeline.LoadIndexAsync(f.Session.Db));
+        var trash = new TrashService(f.Session, f.NearMatch);
 
         await trash.TrashAsync(id);
         Assert.Equal(1, f.Count("SELECT count(*) FROM files WHERE status='trashed' AND restore_status='inbox'"));
@@ -4642,13 +5533,36 @@ public class TrashServiceTests
     }
 
     [Fact]
+    public async Task Purged_image_still_near_matches()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(400, 300, 11);
+        img.WriteToFile(f.Src("p.png"));
+        var id = (await f.Import(f.Src("p.png"))).FileId!.Value;   // loads the index
+        var sha = Hash256.FromBytes(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(f.Src("p.png"))));
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(id);
+        ((FakeClock)f.Session.Clock).NowMs += 31L * 24 * 3600 * 1000;
+        Assert.Equal(1, await trash.PurgeAsync());
+        Assert.True(f.NearMatch.IsLoaded);
+
+        using (var half = img.Resize(0.5)) half.Jpegsave(f.Src("p-small.jpg"), q: 75);
+        Assert.Equal(ImportOutcomeKind.HeldForReview, (await f.Import(f.Src("p-small.jpg"))).Kind);
+        using var c = f.Session.Db.OpenReader();
+        var item = ImportReviewRepository.List(c).Single();
+        Assert.Equal("near_match", item.Kind);
+        Assert.Null(item.MatchFileId);
+        Assert.Equal(sha.ToArray(), item.MatchHash);
+    }
+
+    [Fact]
     public async Task Busy_library_refuses_trash()
     {
         await using var f = await PipelineFixture.CreateAsync();
         await File.WriteAllTextAsync(f.Src("a.txt"), "x");
         var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
         using var hold = await f.Session.Maintenance.EnterExclusiveAsync(default);
-        var trash = new TrashService(f.Session, await ImportPipeline.LoadIndexAsync(f.Session.Db));
+        var trash = new TrashService(f.Session, f.NearMatch);
         await Assert.ThrowsAsync<LibraryBusyException>(() => trash.TrashAsync(id));
     }
 }
@@ -4667,7 +5581,6 @@ public sealed class LibraryBusyException() : Exception("The library is busy movi
 /// <summary>Shared for trash/restore/check, exclusive for a files-root move (ST-M1-11).</summary>
 public sealed class MaintenanceGate
 {
-    private readonly ReaderWriterLockSlim _rw = new(LockRecursionPolicy.SupportsRecursion);
     private readonly SemaphoreSlim _exclusive = new(1, 1);
     private int _shared;
 
@@ -4702,8 +5615,6 @@ public sealed class MaintenanceGate
 }
 ```
 
-(Remove the unused `_rw` field when implementing; it is not needed.)
-
 ```csharp
 // src/TagSystem.Data/Maintenance/TrashService.cs
 using TagSystem.Core.Hashing;
@@ -4714,7 +5625,7 @@ using TagSystem.Data.Sql;
 
 namespace TagSystem.Data.Maintenance;
 
-public sealed class TrashService(LibrarySession session, HammingIndex index)
+public sealed class TrashService(LibrarySession session, NearMatchIndex nearMatch)
 {
     public async Task TrashAsync(long fileId)
     {
@@ -4727,6 +5638,7 @@ public sealed class TrashService(LibrarySession session, HammingIndex index)
             FilesRepository.SetStatus(c, tx, fileId, "trashed", r.Status, now, now);
             return r;
         });
+        session.Crash.Hit(CrashPoint.TrashAfterDb);
         var from = session.Layout.StoredPath(row.Sha256, row.Ext);
         if (session.Files.Exists(from)) session.Files.MoveAtomic(from, session.Layout.TrashPath(row.Sha256, row.Ext));
     }
@@ -4741,6 +5653,7 @@ public sealed class TrashService(LibrarySession session, HammingIndex index)
             FilesRepository.SetStatus(c, tx, fileId, r.RestoreStatus ?? "inbox", null, null, now);
             return r;
         });
+        session.Crash.Hit(CrashPoint.RestoreAfterDb);
         var from = session.Layout.TrashPath(row.Sha256, row.Ext);
         if (session.Files.Exists(from)) session.Files.MoveAtomic(from, session.Layout.StoredPath(row.Sha256, row.Ext));
     }
@@ -4764,17 +5677,14 @@ public sealed class TrashService(LibrarySession session, HammingIndex index)
 
             return rows;
         });
+        session.Crash.Hit(CrashPoint.PurgeAfterCommit);
         foreach (var (id, sha, ext) in purged)
         {
             var p = session.Layout.TrashPath(sha, ext);
             if (session.Files.Exists(p)) session.Files.Delete(p);
-            index.Remove(sha);
+            nearMatch.IfLoaded(i => i.Demote(id, sha));    // deleted hashes still near-match (spec §5 step 6)
         }
 
-        // keep the pHash for near-match against deleted files (spec §4 notes)
-        using (var c = session.Db.OpenReader())
-            foreach (var (ph, r) in KnownHashesRepository.LoadPHashes(c).Where(x => purged.Any(p => p.Sha == x.Ref.Sha256)))
-                index.Add(ph, r);
         return purged.Count;
     }
 }
@@ -4786,14 +5696,27 @@ public sealed class TrashService(LibrarySession session, HammingIndex index)
 
 ---
 
-### Task 16: Library check, start-up repair and fault injection (spec §8, §9.2, ST-M1-1)
+### Task 16: Library check, start-up repair and crash tests (spec §8, §9.2, ST-M1-1)
 
 **Files:**
-- Create: `src/TagSystem.Data/Migrations/Library/0002_findings.sql`, `src/TagSystem.Data/Maintenance/LibraryCheck.cs`
-- Modify: `src/TagSystem.Data/Import/ImportPipeline.cs` (add `AdoptStoredAsync`)
-- Test: `tests/TagSystem.Data.Tests/LibraryCheckTests.cs`
+- Modify: `src/TagSystem.Data/Migrations/Library/0001_initial.sql` (append the `findings` table from spec §4; nothing has shipped, so no second migration), `src/TagSystem.Data/Import/ImportPipeline.cs` (add `AdoptStoredAsync`), `src/TagSystem.Data/TagSystem.Data.csproj` (`<InternalsVisibleTo Include="TagSystem.Data.Tests" />` if not present), `tests/TagSystem.Data.Tests/PipelineFixture.cs` (`Clock`, `ReopenAndRepairAsync`, `AssertConsistent`)
+- Create: `src/TagSystem.Data/Repositories/FindingsRepository.cs`, `src/TagSystem.Data/Maintenance/LibraryCheck.cs`
+- Test: `tests/TagSystem.Data.Tests/LibraryCheckTests.cs`, `tests/TagSystem.Data.Tests/CrashSafetyTests.cs`
 
-**Spec gap filled here:** findings must survive a restart for the Library check panel, so this task adds a `findings` table (also add it to spec §4 in the same commit):
+**Interfaces:**
+- Consumes: `LibrarySession` (`Layout`, `Db`, `Files`, `Clock`, `Maintenance`, `Crash`), `ImportPipeline`, `FilesRepository.GetBySha/ListShard/UpdateDiskMtime`, `KnownHashesRepository.Get`, `TrashService`, `ImportReviewActions`, `CrashPoint` constants (Task 13).
+- Produces:
+  - `sealed record Finding(long Id, string Kind, long? FileId, string? Path, string? Detail)`; `static class FindingsRepository` with `Add(c, tx, string kind, long? fileId, string? path, string? detail, long now)` (`INSERT OR IGNORE`), `ClearFile(c, tx, long fileId)`, `ClearKind(c, tx, string kind)`, `HashSet<long> FileIdsWithFindings(c)`, `IReadOnlyList<Finding> List(c)`.
+  - `sealed record StagingRepairResult(int Finished, int Deleted, int Kept)`.
+  - `sealed class LibraryCheck(LibrarySession session, ImportPipeline pipeline)` with `Task<StagingRepairResult> RepairStagingAsync()` (**runs at start-up before jobs resume**), `Task CheckShardAsync(byte shard, CancellationToken ct)`, `Task CheckTrashAsync(CancellationToken ct)`, `Task RunStartupSlicesAsync(CancellationToken ct)`, `Task VerifyAllAsync(IProgress<double> progress, CancellationToken ct)`, `IReadOnlyList<Finding> ListFindings()`, `static Task<Hash256> Sha256Async(IFileStore files, string path, CancellationToken ct)`, `internal static bool TryParseStoreName(string name, out Hash256 sha, out string ext)`.
+  - `ImportPipeline.AdoptStoredAsync(string storedPath, CancellationToken ct) → Task<ImportOutcome>` — hashes the stored file, refuses it (`Failed`) when the SHA-256 is not its name, sniffs and analyzes it, commits a row for it in place (no copy, no rename); arrival name = the stored file name.
+
+**Acceptance Criteria:**
+- Hand-built states (one test each): *commit done, rename not* → `RepairStagingAsync` moves the staged file into the store; *copy done, no row, no review* → staged file and `.part` files deleted; *held review* → staged file kept; *trash DB update done, move not* → `CheckShardAsync` moves the file to `.trash`; *purge committed, delete not* → `CheckTrashAsync` deletes the orphan, while an unknown file in `.trash` becomes an `unknown_in_trash` finding; *stored file without a row* → adopted with matching hashes; *changed bytes* → `hash_mismatch`, *mtime only* → no finding and `disk_mtime` updated.
+- Crash tests (spec §9.2): for each of `ImportAfterStage`, `ImportAfterCommit`, `ImportAfterRename`, `ReviewImportAfterCommit`, `TrashAfterDb`, `RestoreAfterDb`, `PurgeAfterCommit`, the real code is stopped dead at that point, the library is reopened, `RepairStagingAsync` and `RunStartupSlicesAsync` run, and `AssertConsistent` holds: every row's file is where its status says, no stored or trashed file lacks a row, staging holds only review items, and there are no findings. Re-running the interrupted import afterwards ends `Imported` or `AlreadyInLibrary` with exactly one row.
+- Nothing is ever deleted except `.part` files, staged copies nobody references, and trash files whose purge already committed. Files in the files root whose names are not `<sha256>.<ext>` are left alone.
+
+- [ ] **Step 1: Add the `findings` table** to the end of `0001_initial.sql` (spec §4 already lists it):
 
 ```sql
 CREATE TABLE findings (
@@ -4802,158 +5725,1559 @@ CREATE TABLE findings (
   file_id  INTEGER REFERENCES files(id) ON DELETE CASCADE,
   path     TEXT,
   detail   TEXT,
-  found_at INTEGER NOT NULL,
-  UNIQUE (kind, file_id, path)
+  found_at INTEGER NOT NULL
 ) STRICT;
+CREATE UNIQUE INDEX ux_findings ON findings(kind, ifnull(file_id, -1), ifnull(path, ''));
 ```
 
-**Interfaces:**
-- Produces:
-  - `sealed class LibraryCheck(LibrarySession session, ImportPipeline pipeline)` with
-    - `Task<StagingRepairResult> RepairStagingAsync()` — **runs at start-up before jobs resume**: deletes `*.part`; for each `<sha>.<ext>`: row exists and stored file missing → move into the store (finishing an interrupted commit); row exists and stored file present → delete the staged copy; referenced by `import_review` → keep; otherwise delete (its job re-copies on resume). Returns counts.
-    - `Task CheckShardAsync(byte shard, CancellationToken ct)` — takes `Maintenance.EnterSharedAsync`; compares `files/xx/` with `FilesRepository.ListShard`: unknown stored file → `pipeline.AdoptStoredAsync(path)`; row (not trashed) without file → if present in `.trash`, move back, else finding `missing`; trashed row whose file is in the store → move to `.trash`; size or mtime differs → rehash; mismatch → finding `hash_mismatch`, match → `UpdateDiskMtime`.
-    - `Task CheckTrashAsync()` — a file in `.trash` without a row: its SHA-256 is `deleted` in `known_hashes` → delete it (purge interrupted after commit); otherwise finding `unknown_in_trash`.
-    - `Task RunStartupSlicesAsync(CancellationToken ct)` — shards `00`–`ff` one at a time at low priority, then `CheckTrashAsync`, then `PRAGMA quick_check` (finding `check_failed` with the result text when it is not `ok`).
-    - `Task VerifyAllAsync(IProgress<double> progress, CancellationToken ct)` — rehashes every stored file.
-    - `IReadOnlyList<Finding> ListFindings()`; `sealed record Finding(long Id, string Kind, long? FileId, string? Path, string? Detail)`.
-  - `ImportPipeline.AdoptStoredAsync(string storedPath)` — verifies the file's SHA-256 equals its name, sniffs, analyzes, commits the row with this path (no copy, no rename).
+Extend `MigratorTests`' table list with `findings`.
 
-**Acceptance Criteria** (each is a fault-injection test that builds the crashed state directly):
-- *Crash after commit, before rename:* row exists, file only at `.staging/<sha>.<ext>` → `RepairStagingAsync` moves it into the store; nothing is reported missing.
-- *Crash after copy, before commit:* `.staging/<sha>.<ext>` with no row and no review → deleted; `.part` files deleted.
-- *Held review:* staged file referenced by `import_review` survives repair.
-- *Crash after trash DB update, before move:* trashed row with the file still in the store → moved to `.trash`.
-- *Crash after purge commit, before delete:* orphan in `.trash` whose hash is `deleted` → deleted.
-- *Stored file without row* (e.g. DB restored from an older backup) → adopted: a `files` row appears with matching hashes.
-- *Changed file:* overwrite a stored file's bytes → `hash_mismatch` finding; touching only the mtime → no finding and `disk_mtime` updated.
-
-- [ ] **Step 1: Write the failing tests** — one `[Fact]` per acceptance bullet in `LibraryCheckTests.cs`, using `PipelineFixture` to import a real file first and then manipulating files/rows directly, e.g.:
+- [ ] **Step 2: Extend `PipelineFixture`** (keep everything from Task 13; add these members and build services through `BuildServices()` so a reopen can rebuild them):
 
 ```csharp
-[Fact]
-public async Task Interrupted_commit_is_finished_by_staging_repair()
+    public FakeClock Clock { get; } = new(1_000);
+    private IStagingCopier? _copier;
+
+    private ImportServices BuildServices() => new(_copier ?? new StagingCopier(Session.Files), new FileTypeSniffer(),
+        new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(Session.Layout)), Motw, Bin, Space);
+
+    /// <summary>A restart after a crash: abandon the pipeline, reopen the library, run start-up repair.</summary>
+    public async Task ReopenAndRepairAsync()
+    {
+        var root = Session.Layout.LibraryRoot;
+        await Pipeline.DisposeAsync();
+        await Session.DisposeAsync();
+        Session = await LibrarySession.OpenAsync(root, Clock, new FileStore());
+        NearMatch = new NearMatchIndex(Session.Db, Session.Clock);
+        Pipeline = new ImportPipeline(Session, BuildServices(), NearMatch, new HashSet<string>());
+        var check = new LibraryCheck(Session, Pipeline);
+        await check.RepairStagingAsync();
+        await check.RunStartupSlicesAsync(default);
+    }
+
+    /// <summary>Every row's file is where its status says; nothing on disk lacks a row; staging holds only review items; no findings.</summary>
+    public void AssertConsistent()
+    {
+        var layout = Session.Layout;
+        var expected = new HashSet<string>(StringComparer.Ordinal);
+        var review = new HashSet<string>(StringComparer.Ordinal);
+        using var c = Session.Db.OpenReader();
+        using (var r = c.Cmd("SELECT sha256, ext, status FROM files WHERE storage='store'").ExecuteReader())
+        {
+            while (r.Read())
+            {
+                var sha = Hash256.FromBytes((byte[])r[0]);
+                var path = r.GetString(2) == "trashed" ? layout.TrashPath(sha, r.GetString(1)) : layout.StoredPath(sha, r.GetString(1));
+                Assert.True(File.Exists(path), $"missing {path}");
+                expected.Add(Path.GetFullPath(path));
+            }
+        }
+
+        using (var r = c.Cmd("SELECT staged_name FROM import_review").ExecuteReader())
+        {
+            while (r.Read()) review.Add(r.GetString(0));
+        }
+
+        var staging = Path.GetFullPath(layout.StagingDir);
+        foreach (var file in Directory.EnumerateFiles(layout.FilesRoot, "*", SearchOption.AllDirectories).Select(Path.GetFullPath))
+        {
+            if (Path.GetDirectoryName(file) == staging) Assert.Contains(Path.GetFileName(file), review);
+            else Assert.Contains(file, expected);
+        }
+
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM findings").ExecuteScalar()!);
+    }
+```
+
+In `CreateAsync`, use `f.Clock` instead of `new FakeClock(1_000)`, set `f._copier = copier`, and pass `f.BuildServices()` to the pipeline. Add `using TagSystem.Core.Hashing;` and `using TagSystem.Data.Maintenance;`.
+
+- [ ] **Step 3: Write the failing hand-built tests**
+
+```csharp
+// tests/TagSystem.Data.Tests/LibraryCheckTests.cs
+using System.Security.Cryptography;
+using TagSystem.Core.Hashing;
+using TagSystem.Core.Import;
+using TagSystem.Data.Maintenance;
+using TagSystem.Data.Repositories;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Tests;
+
+public class LibraryCheckTests
 {
-    await using var f = await PipelineFixture.CreateAsync();
-    await File.WriteAllTextAsync(f.Src("a.txt"), "content");
-    var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
-    FileRow row;
-    using (var c = f.Session.Db.OpenReader()) row = FilesRepository.GetById(c, null, id)!;
-    var stored = f.Session.Layout.StoredPath(row.Sha256, row.Ext);
-    var staged = f.Session.Layout.StagedPath(row.Sha256, row.Ext);
-    File.Move(stored, staged);                                   // the state a crash between commit and rename leaves
+    private static FileRow Row(PipelineFixture f, long id)
+    {
+        using var c = f.Session.Db.OpenReader();
+        return FilesRepository.GetById(c, null, id)!;
+    }
 
-    var result = await new LibraryCheck(f.Session, f.Pipeline).RepairStagingAsync();
+    private static async Task<FileRow> ImportText(PipelineFixture f, string name, string text)
+    {
+        await File.WriteAllTextAsync(f.Src(name), text);
+        return Row(f, (await f.Import(f.Src(name))).FileId!.Value);
+    }
 
-    Assert.Equal(1, result.Finished);
-    Assert.True(File.Exists(stored));
-    Assert.False(File.Exists(staged));
-}
+    [Fact]
+    public async Task Interrupted_commit_is_finished_by_staging_repair()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "content");
+        var stored = f.Session.Layout.StoredPath(row.Sha256, row.Ext);
+        var staged = f.Session.Layout.StagedPath(row.Sha256, row.Ext);
+        File.Move(stored, staged);
 
-[Fact]
-public async Task Changed_bytes_are_reported_mtime_only_is_not()
-{
-    await using var f = await PipelineFixture.CreateAsync();
-    await File.WriteAllTextAsync(f.Src("a.txt"), "aaaa");
-    var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
-    FileRow row;
-    using (var c = f.Session.Db.OpenReader()) row = FilesRepository.GetById(c, null, id)!;
-    var stored = f.Session.Layout.StoredPath(row.Sha256, row.Ext);
-    var check = new LibraryCheck(f.Session, f.Pipeline);
+        var result = await new LibraryCheck(f.Session, f.Pipeline).RepairStagingAsync();
 
-    File.SetLastWriteTimeUtc(stored, DateTime.UtcNow.AddMinutes(5));
-    await check.CheckShardAsync(row.Sha256.ToArray()[0], default);
-    Assert.Empty(check.ListFindings());
+        Assert.Equal(1, result.Finished);
+        Assert.True(File.Exists(stored));
+        Assert.False(File.Exists(staged));
+    }
 
-    await File.WriteAllTextAsync(stored, "bbbb");
-    await check.CheckShardAsync(row.Sha256.ToArray()[0], default);
-    Assert.Equal("hash_mismatch", Assert.Single(check.ListFindings()).Kind);
+    [Fact]
+    public async Task Unreferenced_staged_files_and_part_files_are_deleted()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var layout = f.Session.Layout;
+        Directory.CreateDirectory(layout.StagingDir);
+        var bytes = "orphan"u8.ToArray();
+        var orphan = layout.StagedPath(Hash256.FromBytes(SHA256.HashData(bytes)), "txt");
+        await File.WriteAllBytesAsync(orphan, bytes);
+        var part = layout.StagingTempPath(Guid.NewGuid());
+        await File.WriteAllTextAsync(part, "half");
+
+        var result = await new LibraryCheck(f.Session, f.Pipeline).RepairStagingAsync();
+
+        Assert.Equal(2, result.Deleted);
+        Assert.False(File.Exists(orphan));
+        Assert.False(File.Exists(part));
+    }
+
+    [Fact]
+    public async Task Held_review_file_survives_repair()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(512, 384, 1)) img.WriteToFile(f.Src("a.png"));
+        using (var img = PipelineFixture.Photoish(512, 384, 1))
+        using (var half = img.Resize(0.5)) half.WriteToFile(f.Src("b.jpg"), new NetVips.VOption { { "Q", 75 } });
+        await f.Import(f.Src("a.png"));
+        Assert.Equal(ImportOutcomeKind.HeldForReview, (await f.Import(f.Src("b.jpg"))).Kind);
+        var staged = Assert.Single(Directory.GetFiles(f.Session.Layout.StagingDir));
+
+        var result = await new LibraryCheck(f.Session, f.Pipeline).RepairStagingAsync();
+
+        Assert.Equal(1, result.Kept);
+        Assert.True(File.Exists(staged));
+    }
+
+    [Fact]
+    public async Task Trashed_row_with_its_file_still_in_the_store_is_moved_to_trash()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "content");
+        await f.Session.Db.Writer.RunAsync((c, tx) => { FilesRepository.SetStatus(c, tx, row.Id, "trashed", "inbox", 1, 1); return 0; });
+
+        await new LibraryCheck(f.Session, f.Pipeline).CheckShardAsync(row.Sha256.ToArray()[0], default);
+
+        Assert.True(File.Exists(f.Session.Layout.TrashPath(row.Sha256, row.Ext)));
+        Assert.False(File.Exists(f.Session.Layout.StoredPath(row.Sha256, row.Ext)));
+    }
+
+    [Fact]
+    public async Task Trash_orphans_are_deleted_after_a_committed_purge_and_reported_otherwise()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var layout = f.Session.Layout;
+        Directory.CreateDirectory(layout.TrashDir);
+        var purgedBytes = "purged"u8.ToArray();
+        var purgedSha = Hash256.FromBytes(SHA256.HashData(purgedBytes));
+        var purged = layout.TrashPath(purgedSha, "txt");
+        await File.WriteAllBytesAsync(purged, purgedBytes);
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, purgedSha.ToArray(), KnownHashStatus.Deleted, null, null, null, true), 1);
+            return 0;
+        });
+        var unknownBytes = "unknown"u8.ToArray();
+        var unknown = layout.TrashPath(Hash256.FromBytes(SHA256.HashData(unknownBytes)), "txt");
+        await File.WriteAllBytesAsync(unknown, unknownBytes);
+        var check = new LibraryCheck(f.Session, f.Pipeline);
+
+        await check.CheckTrashAsync(default);
+
+        Assert.False(File.Exists(purged));
+        Assert.True(File.Exists(unknown));
+        Assert.Equal("unknown_in_trash", Assert.Single(check.ListFindings()).Kind);
+    }
+
+    [Fact]
+    public async Task Stored_file_without_a_row_is_adopted()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "content");
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DELETE FROM files WHERE id=$id", tx).P("$id", row.Id).ExecuteNonQuery());
+
+        await new LibraryCheck(f.Session, f.Pipeline).CheckShardAsync(row.Sha256.ToArray()[0], default);
+
+        using var c = f.Session.Db.OpenReader();
+        var adopted = FilesRepository.GetBySha(c, null, row.Sha256);
+        Assert.NotNull(adopted);
+        Assert.Equal(row.Size, adopted.Size);
+        Assert.Equal(1L, f.Count("SELECT count(*) FROM file_names"));
+    }
+
+    [Fact]
+    public async Task Changed_bytes_are_reported_mtime_only_is_not()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "aaaa");
+        var stored = f.Session.Layout.StoredPath(row.Sha256, row.Ext);
+        var check = new LibraryCheck(f.Session, f.Pipeline);
+
+        File.SetLastWriteTimeUtc(stored, DateTime.UtcNow.AddMinutes(5));
+        await check.CheckShardAsync(row.Sha256.ToArray()[0], default);
+        Assert.Empty(check.ListFindings());
+        Assert.NotEqual(row.DiskMtime, Row(f, row.Id).DiskMtime);
+
+        await File.WriteAllTextAsync(stored, "bbbb");
+        await check.CheckShardAsync(row.Sha256.ToArray()[0], default);
+        Assert.Equal("hash_mismatch", Assert.Single(check.ListFindings()).Kind);
+    }
 }
 ```
 
-Write the other five tests the same way (build the state, run the method, assert the outcome).
+- [ ] **Step 4: Write the failing crash tests**
 
-- [ ] **Step 2: Run** → FAIL.
+```csharp
+// tests/TagSystem.Data.Tests/CrashSafetyTests.cs
+using TagSystem.Core.Files;
+using TagSystem.Core.Import;
+using TagSystem.Data.Import;
+using TagSystem.Data.Maintenance;
 
-- [ ] **Step 3: Implement `0002_findings.sql`, `LibraryCheck` and `AdoptStoredAsync`** following the Interfaces above. Use `IncrementalHash` over `IFileStore.OpenRead` for rehashing (a `static async Task<Hash256> Sha256Async(IFileStore, string)` helper in `LibraryCheck`). Insert findings with `INSERT OR IGNORE` so repeated checks do not duplicate them; delete a file's findings when a later check finds it healthy.
+namespace TagSystem.Data.Tests;
 
-- [ ] **Step 4: Run** → PASS. **Step 5: Commit.**
+/// <summary>Stops the real code dead at one point, like a power cut (spec §9.2).</summary>
+public sealed class CrashAt(string point) : ICrashPoints
+{
+    public void Hit(string p)
+    {
+        if (p == point) throw new SimulatedCrashException(p);
+    }
+}
+
+public class CrashSafetyTests
+{
+    [Theory]
+    [InlineData(CrashPoint.ImportAfterStage)]
+    [InlineData(CrashPoint.ImportAfterCommit)]
+    [InlineData(CrashPoint.ImportAfterRename)]
+    public async Task Import_crash_then_repair_loses_nothing(string point)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "content");
+        f.Session.Crash = new CrashAt(point);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => f.Import(f.Src("a.txt")));
+
+        await f.ReopenAndRepairAsync();
+        f.AssertConsistent();
+
+        var again = await f.Import(f.Src("a.txt"));
+        Assert.Contains(again.Kind, new[] { ImportOutcomeKind.Imported, ImportOutcomeKind.AlreadyInLibrary });
+        f.AssertConsistent();
+        Assert.Equal(1L, f.Count("SELECT count(*) FROM files"));
+    }
+
+    [Fact]
+    public async Task Import_anyway_crash_then_repair_loses_nothing()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(512, 384, 1)) img.WriteToFile(f.Src("a.png"));
+        using (var img = PipelineFixture.Photoish(512, 384, 1))
+        using (var half = img.Resize(0.5)) half.WriteToFile(f.Src("b.jpg"), new NetVips.VOption { { "Q", 75 } });
+        await f.Import(f.Src("a.png"));
+        await f.Import(f.Src("b.jpg"));
+        var reviewId = f.Count("SELECT id FROM import_review");
+        f.Session.Crash = new CrashAt(CrashPoint.ReviewImportAfterCommit);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => new ImportReviewActions(f.Session, f.NearMatch).ImportAnywayAsync(reviewId));
+
+        await f.ReopenAndRepairAsync();
+        f.AssertConsistent();
+        Assert.Equal(2L, f.Count("SELECT count(*) FROM files"));
+    }
+
+    [Theory]
+    [InlineData(CrashPoint.TrashAfterDb)]
+    [InlineData(CrashPoint.RestoreAfterDb)]
+    [InlineData(CrashPoint.PurgeAfterCommit)]
+    public async Task Trash_crash_then_repair_loses_nothing(string point)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "content");
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var trash = new TrashService(f.Session, f.NearMatch);
+        if (point != CrashPoint.TrashAfterDb) await trash.TrashAsync(id);
+        if (point == CrashPoint.PurgeAfterCommit) f.Clock.NowMs += 31L * 24 * 3600 * 1000;
+
+        f.Session.Crash = new CrashAt(point);
+        Func<Task> act = point switch
+        {
+            CrashPoint.TrashAfterDb => () => trash.TrashAsync(id),
+            CrashPoint.RestoreAfterDb => () => trash.RestoreAsync(id),
+            _ => () => trash.PurgeAsync(),
+        };
+        await Assert.ThrowsAsync<SimulatedCrashException>(act);
+
+        await f.ReopenAndRepairAsync();
+        f.AssertConsistent();
+        Assert.Equal(point == CrashPoint.PurgeAfterCommit ? 0L : 1L, f.Count("SELECT count(*) FROM files"));
+    }
+}
+```
+
+- [ ] **Step 5: Run** `dotnet test tests/TagSystem.Data.Tests --filter "FullyQualifiedName~LibraryCheck|FullyQualifiedName~CrashSafety"` → FAIL (types missing).
+
+- [ ] **Step 6: Implement `FindingsRepository`**
+
+```csharp
+// src/TagSystem.Data/Repositories/FindingsRepository.cs
+using Microsoft.Data.Sqlite;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Repositories;
+
+public sealed record Finding(long Id, string Kind, long? FileId, string? Path, string? Detail);
+
+public static class FindingsRepository
+{
+    public static void Add(SqliteConnection c, SqliteTransaction? tx, string kind, long? fileId, string? path, string? detail, long now) =>
+        c.Cmd("INSERT OR IGNORE INTO findings(kind, file_id, path, detail, found_at) VALUES($k, $f, $p, $d, $now)", tx)
+            .P("$k", kind).P("$f", fileId).P("$p", path).P("$d", detail).P("$now", now).ExecuteNonQuery();
+
+    public static void ClearFile(SqliteConnection c, SqliteTransaction? tx, long fileId) =>
+        c.Cmd("DELETE FROM findings WHERE file_id=$f", tx).P("$f", fileId).ExecuteNonQuery();
+
+    public static void ClearKind(SqliteConnection c, SqliteTransaction? tx, string kind) =>
+        c.Cmd("DELETE FROM findings WHERE kind=$k", tx).P("$k", kind).ExecuteNonQuery();
+
+    public static HashSet<long> FileIdsWithFindings(SqliteConnection c)
+    {
+        var ids = new HashSet<long>();
+        using var r = c.Cmd("SELECT DISTINCT file_id FROM findings WHERE file_id IS NOT NULL").ExecuteReader();
+        while (r.Read()) ids.Add(r.GetInt64(0));
+        return ids;
+    }
+
+    public static IReadOnlyList<Finding> List(SqliteConnection c)
+    {
+        var list = new List<Finding>();
+        using var r = c.Cmd("SELECT id, kind, file_id, path, detail FROM findings ORDER BY id").ExecuteReader();
+        while (r.Read()) list.Add(new Finding(r.GetInt64(0), r.GetString(1), r.GetInt64OrNull(2), r.GetStringOrNull(3), r.GetStringOrNull(4)));
+        return list;
+    }
+}
+```
+
+- [ ] **Step 7: Implement `LibraryCheck`**
+
+```csharp
+// src/TagSystem.Data/Maintenance/LibraryCheck.cs
+using System.Security.Cryptography;
+using TagSystem.Core.Files;
+using TagSystem.Core.Hashing;
+using TagSystem.Core.Import;
+using TagSystem.Data.Import;
+using TagSystem.Data.Library;
+using TagSystem.Data.Repositories;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Maintenance;
+
+public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
+
+/// <summary>Start-up repair and the library check (spec §8). Deletes only .part files, unreferenced staged copies and purged trash.</summary>
+public sealed class LibraryCheck(LibrarySession session, ImportPipeline pipeline)
+{
+    public async Task<StagingRepairResult> RepairStagingAsync()
+    {
+        var layout = session.Layout;
+        var files = session.Files;
+        int finished = 0, deleted = 0, kept = 0;
+        var review = new HashSet<string>(StringComparer.Ordinal);
+        using (var c = session.Db.OpenReader())
+        using (var r = c.Cmd("SELECT staged_name FROM import_review").ExecuteReader())
+        {
+            while (r.Read()) review.Add(r.GetString(0));
+        }
+
+        foreach (var st in files.Enumerate(layout.StagingDir).ToList())
+        {
+            var name = Path.GetFileName(st.Path);
+            if (name.EndsWith(".part", StringComparison.Ordinal)) { files.Delete(st.Path); deleted++; continue; }
+            if (review.Contains(name) || !TryParseStoreName(name, out var sha, out _)) { kept++; continue; }
+            FileRow? row;
+            using (var c = session.Db.OpenReader()) row = FilesRepository.GetBySha(c, null, sha);
+            if (row is null) { files.Delete(st.Path); deleted++; continue; }        // its job re-copies on resume
+            var target = row.Status == "trashed" ? layout.TrashPath(sha, row.Ext) : layout.StoredPath(sha, row.Ext);
+            if (files.Exists(target)) { files.Delete(st.Path); deleted++; }
+            else { files.MoveAtomic(st.Path, target); finished++; }
+        }
+
+        await Task.CompletedTask;
+        return new StagingRepairResult(finished, deleted, kept);
+    }
+
+    public async Task CheckShardAsync(byte shard, CancellationToken ct)
+    {
+        using var gate = await session.Maintenance.EnterSharedAsync(ct);
+        var layout = session.Layout;
+        var files = session.Files;
+        var onDisk = files.Enumerate(Path.Combine(layout.FilesRoot, shard.ToString("x2")))
+            .ToDictionary(f => Path.GetFileName(f.Path), StringComparer.Ordinal);
+        IReadOnlyList<FileRow> rows;
+        HashSet<long> flagged;
+        using (var c = session.Db.OpenReader())
+        {
+            rows = FilesRepository.ListShard(c, null, shard);
+            flagged = FindingsRepository.FileIdsWithFindings(c);
+        }
+
+        foreach (var row in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+            var stored = layout.StoredPath(row.Sha256, row.Ext);
+            var trashed = layout.TrashPath(row.Sha256, row.Ext);
+            var inStore = onDisk.Remove($"{row.Sha256.ToHex()}.{row.Ext}", out var stat);
+            if (row.Status == "trashed")
+            {
+                if (inStore && !files.Exists(trashed)) files.MoveAtomic(stored, trashed);   // trash interrupted after its DB update
+                else if (!inStore && !files.Exists(trashed)) await AddFindingAsync("missing", row.Id, trashed, null);
+                continue;
+            }
+
+            if (!inStore)
+            {
+                if (!files.Exists(trashed)) { await AddFindingAsync("missing", row.Id, stored, null); continue; }
+                files.MoveAtomic(trashed, stored);                                         // restore interrupted after its DB update
+                stat = files.Stat(stored)!.Value;
+            }
+
+            if (stat.Size != row.Size || stat.LastWriteMs != row.DiskMtime)
+            {
+                var actual = await Sha256Async(files, stored, ct);
+                if (actual != row.Sha256) { await AddFindingAsync("hash_mismatch", row.Id, stored, actual.ToHex()); continue; }
+                await session.Db.Writer.RunAsync((c, tx) => { FilesRepository.UpdateDiskMtime(c, tx, row.Id, stat.LastWriteMs); return 0; }, ct);
+            }
+
+            if (flagged.Contains(row.Id))
+                await session.Db.Writer.RunAsync((c, tx) => { FindingsRepository.ClearFile(c, tx, row.Id); return 0; }, ct);
+        }
+
+        foreach (var (name, st) in onDisk)
+        {
+            if (!TryParseStoreName(name, out _, out _)) continue;                          // not ours: leave it
+            var adopted = await pipeline.AdoptStoredAsync(st.Path, ct);
+            if (adopted.Kind == ImportOutcomeKind.Failed) await AddFindingAsync("hash_mismatch", null, st.Path, adopted.Reason);
+        }
+    }
+
+    public async Task CheckTrashAsync(CancellationToken ct)
+    {
+        using var gate = await session.Maintenance.EnterSharedAsync(ct);
+        foreach (var st in session.Files.Enumerate(session.Layout.TrashDir).ToList())
+        {
+            if (!TryParseStoreName(Path.GetFileName(st.Path), out var sha, out _)) continue;
+            FileRow? row;
+            KnownHash? known;
+            using (var c = session.Db.OpenReader())
+            {
+                row = FilesRepository.GetBySha(c, null, sha);
+                known = KnownHashesRepository.Get(c, null, HashAlgo.Sha256, sha.ToArray());
+            }
+
+            if (row is not null) continue;                                                // the shard check owns rows
+            if (known?.Status == KnownHashStatus.Deleted) session.Files.Delete(st.Path);   // purge interrupted after its commit
+            else await AddFindingAsync("unknown_in_trash", null, st.Path, null);
+        }
+    }
+
+    public async Task RunStartupSlicesAsync(CancellationToken ct)
+    {
+        for (var shard = 0; shard < 256; shard++)
+        {
+            await CheckShardAsync((byte)shard, ct);
+            await Task.Yield();
+        }
+
+        await CheckTrashAsync(ct);
+        string result;
+        using (var c = session.Db.OpenReader()) result = (string)c.Cmd("PRAGMA quick_check").ExecuteScalar()!;
+        await session.Db.Writer.RunAsync((c, tx) =>
+        {
+            FindingsRepository.ClearKind(c, tx, "check_failed");
+            if (result != "ok") FindingsRepository.Add(c, tx, "check_failed", null, null, result, session.Clock.NowMs);
+            return 0;
+        }, ct);
+    }
+
+    public async Task VerifyAllAsync(IProgress<double> progress, CancellationToken ct)
+    {
+        using var gate = await session.Maintenance.EnterSharedAsync(ct);
+        var all = new List<(long Id, Hash256 Sha, string Ext, string Status)>();
+        using (var c = session.Db.OpenReader())
+        using (var r = c.Cmd("SELECT id, sha256, ext, status FROM files WHERE storage='store'").ExecuteReader())
+        {
+            while (r.Read()) all.Add((r.GetInt64(0), Hash256.FromBytes((byte[])r[1]), r.GetString(2), r.GetString(3)));
+        }
+
+        for (var i = 0; i < all.Count; i++)
+        {
+            var (id, sha, ext, status) = all[i];
+            var path = status == "trashed" ? session.Layout.TrashPath(sha, ext) : session.Layout.StoredPath(sha, ext);
+            if (!session.Files.Exists(path)) await AddFindingAsync("missing", id, path, null);
+            else if (await Sha256Async(session.Files, path, ct) is var actual && actual != sha) await AddFindingAsync("hash_mismatch", id, path, actual.ToHex());
+            progress.Report((i + 1) / (double)all.Count);
+        }
+    }
+
+    public IReadOnlyList<Finding> ListFindings()
+    {
+        using var c = session.Db.OpenReader();
+        return FindingsRepository.List(c);
+    }
+
+    public static async Task<Hash256> Sha256Async(IFileStore files, string path, CancellationToken ct)
+    {
+        await using var s = files.OpenRead(path);
+        return Hash256.FromBytes(await SHA256.HashDataAsync(s, ct));
+    }
+
+    internal static bool TryParseStoreName(string name, out Hash256 sha, out string ext)
+    {
+        sha = default;
+        ext = "";
+        if (name.Length < 66 || name[64] != '.') return false;
+        foreach (var ch in name.AsSpan(0, 64))
+        {
+            if (!char.IsAsciiHexDigitLower(ch)) return false;
+        }
+
+        sha = Hash256.FromBytes(Convert.FromHexString(name.AsSpan(0, 64)));
+        ext = name[65..];
+        return true;
+    }
+
+    private Task AddFindingAsync(string kind, long? fileId, string? path, string? detail) =>
+        session.Db.Writer.RunAsync((c, tx) => { FindingsRepository.Add(c, tx, kind, fileId, path, detail, session.Clock.NowMs); return 0; });
+}
+```
+
+- [ ] **Step 8: Implement `ImportPipeline.AdoptStoredAsync`** (add `using System.Security.Cryptography;`):
+
+```csharp
+    /// <summary>Library check: a stored file without a row (e.g. after restoring an older backup). No copy, no rename.</summary>
+    public async Task<ImportOutcome> AdoptStoredAsync(string storedPath, CancellationToken ct)
+    {
+        var name = Path.GetFileName(storedPath);
+        var ext = Path.GetExtension(name).TrimStart('.');
+        var head = new byte[4096];
+        var headLen = 0;
+        long size = 0;
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        await using (var s = _s.Files.OpenRead(storedPath))
+        {
+            var buffer = new byte[1 << 20];
+            int n;
+            while ((n = await s.ReadAsync(buffer, ct)) > 0)
+            {
+                if (headLen < head.Length)
+                {
+                    var take = Math.Min(head.Length - headLen, n);
+                    buffer.AsSpan(0, take).CopyTo(head.AsSpan(headLen));
+                    headLen += take;
+                }
+
+                sha.AppendData(buffer, 0, n);
+                md5.AppendData(buffer, 0, n);
+                size += n;
+            }
+        }
+
+        var sha256 = Hash256.FromBytes(sha.GetHashAndReset());
+        if ($"{sha256.ToHex()}.{ext}" != name) return new ImportOutcome(ImportOutcomeKind.Failed, Reason: "content does not match its name");
+
+        var type = _svc.Sniffer.Sniff(head.AsSpan(0, headLen));
+        var analysis = new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Ok);
+        if (type?.Kind == MediaKind.Image)
+        {
+            await _cpu.WaitAsync(ct);
+            try
+            {
+                var st = _s.Settings;
+                analysis = await _svc.Analyzer.AnalyzeImageAsync(storedPath, type.Ext, new AnalysisLimits(st.PixelLimit, st.AnimationWorkCap, st.LowDetailFloor), ct);
+            }
+            finally { _cpu.Release(); }
+        }
+
+        var file = new NewFile(sha256, Md5Hash.FromBytes(md5.GetHashAndReset()), ext, size, type?.Mime ?? "application/octet-stream",
+            analysis.Width, analysis.Height, null, analysis.FrameCount, null, analysis.PHash, analysis.PixelHash, analysis.PixelHashDecoder,
+            analysis.State, _s.Files.Stat(storedPath)?.LastWriteMs ?? _s.Clock.NowMs, null);
+        var id = await _batcher.CommitAsync((c, tx) => CommitNew(c, tx, file, name));
+        if (file.PHash is { } ph) _near.IfLoaded(i => i.Add(ph, new PHashRef(id, null)));
+        return new ImportOutcome(ImportOutcomeKind.Imported, id);
+    }
+```
+
+- [ ] **Step 9: Run** the Step 5 command → PASS. Then the whole Data suite: `dotnet test tests/TagSystem.Data.Tests --filter "Category!=Performance"` → PASS.
+
+- [ ] **Step 10: Commit** — `bash scripts/bd-save.sh && git add -A && git commit -m "M1a: library check, start-up repair, crash tests (ts-4oq)"`
 
 ---
 
 ### Task 17: Move files root (spec §3, ST-M1-11)
 
 **Files:**
-- Create: `src/TagSystem.Data/Maintenance/MoveFilesRoot.cs`
-- Modify: `src/TagSystem.Core/Jobs/JobScheduler.cs` (add `HoldAsync`), `src/TagSystem.Data/Library/LibrarySession.cs` (add `internal void SwitchFilesRoot(string newRoot)`)
+- Create: `src/TagSystem.Core/Files/ISyncFolderDetector.cs` (the interface lives here so this task does not wait for Task 18), `src/TagSystem.Data/Maintenance/MoveFilesRoot.cs`
+- Modify: `src/TagSystem.Core/Jobs/JobScheduler.cs` (add `HoldAsync`), `src/TagSystem.Data/Library/LibrarySession.cs` (add `SwitchFilesRoot`)
 - Test: `tests/TagSystem.Data.Tests/MoveFilesRootTests.cs`, `tests/TagSystem.Core.Tests/JobSchedulerTests.cs` (hold test)
 
 **Interfaces:**
 - Produces:
-  - `JobScheduler.HoldAsync(Func<JobRecord, bool> which) → Task<IAsyncDisposable>` — stops starting matching jobs (they stay queued) and waits for running matching jobs to finish; disposing releases the hold.
-  - `sealed class MoveFilesRoot(LibrarySession session, JobScheduler scheduler)` with `Task RunAsync(string newRoot, IProgress<double> progress, CancellationToken ct)`:
-    1. Write setting `files_root_move_pending = newRoot` (so an interrupted move resumes at start-up: M1b's start-up calls `ResumePendingAsync()`).
-    2. `HoldAsync(job => job.Type == "import")` + `Maintenance.EnterExclusiveAsync`.
-    3. For every file under the old root (shards, `.staging`, `.trash`): if the target exists with equal size and SHA-256, skip; else copy to `<target>.partial`, flush, verify SHA-256, rename.
-    4. Re-scan the old root for anything not yet copied (late arrivals) and copy it.
-    5. One transaction: `files_root = newRoot`, delete `files_root_move_pending`; `session.SwitchFilesRoot(newRoot)`.
-    6. Delete the old copies (files only; then empty directories). Release the gate and the hold.
-  - `Task ResumePendingAsync()` — if `files_root_move_pending` is set, re-run `RunAsync` with it (steps are idempotent).
-- Refuses a new root inside the current files root (or vice versa), or on a network drive (`ISyncFolderDetector` NetworkDrive hit, Task 18) — `ArgumentException` with a localized-ready message key.
+  - `enum SyncHitKind { CloudFilesSyncRoot, KnownClient, NetworkDrive, FolderName }`; `sealed record SyncFolderHit(SyncHitKind Kind, string Provider)`; `interface ISyncFolderDetector { SyncFolderHit? Detect(string path); }` (implemented in Task 18).
+  - `JobScheduler.HoldAsync(string type) → Task<IAsyncDisposable>` — matching jobs stay queued (they count as not runnable for `WhenIdleAsync`), waits until no job of that type runs; disposing releases the hold. Holds nest and are independent of `Pause`.
+  - `LibrarySession.SwitchFilesRoot(string newRoot)` (internal) — swaps `Layout` and `Settings.FilesRoot`.
+  - `sealed class MoveFilesRoot(LibrarySession session, JobScheduler scheduler, ISyncFolderDetector detector)` with `Task RunAsync(string newRoot, IProgress<double> progress, CancellationToken ct)` and `Task<bool> ResumePendingAsync(IProgress<double> progress, CancellationToken ct)`; test hooks `internal int ThrowAfterFilesForTests` (−1 = off) and `internal Func<Task>? WhileHeldForTests`.
+  - Settings keys (raw rows, not in `LibrarySettings`): `files_root_move_pending` (target of an unfinished copy) and `files_root_move_cleanup` (old root whose copies still need deleting).
+- Moves only what the library owns: the shard folders `00`–`ff`, `.staging` and `.trash`. Anything else in the old root stays where it is.
 
 **Acceptance Criteria:**
-- After a move, every stored, staged and trashed file is under the new root with identical bytes; the old root is empty; `Settings.FilesRoot` is the new root after reopening the library.
-- While moving, a queued import job does not start; `TrashAsync` throws `LibraryBusyException`.
-- Killing the move after step 3 (simulate by throwing from a test hook after N files) and calling `ResumePendingAsync` completes it with no duplicate copies and no lost files.
+- After a move, every stored, staged and trashed file is under the new root with identical bytes (`AssertConsistent` holds), the old root has no library files left, and `Settings.FilesRoot` is the new root after reopening.
+- While moving, a queued import job does not start, and `TrashAsync` throws `LibraryBusyException`; both work again afterwards.
+- Interrupting the copy (`ThrowAfterFilesForTests = 1`) and calling `ResumePendingAsync` completes the move with every file present exactly once.
+- A target inside the current root (or containing it), a network path (`ISyncFolderDetector` → `NetworkDrive`), or a non-empty folder that is not the pending target → `ArgumentException` whose message is a string key (`move_files_root.nested`, `.network`, `.not_empty`), localized by M1b.
 
-- [ ] **Step 1: Write the failing tests** (`MoveFilesRootTests`): import three files (one trashed, one held in review), run the move to a sibling folder, assert the criteria; second test injects `ThrowAfterFilesForTests = 1`, catches, then `ResumePendingAsync`, asserts every file is present exactly once and the setting is switched. Hold test in `JobSchedulerTests`: enqueue a job under a hold, assert it has not run after 100 ms, dispose the hold, `WhenIdleAsync`, assert it ran.
+- [ ] **Step 1: Write the failing tests**
 
-- [ ] **Step 2: Run** → FAIL. **Step 3: Implement** per Interfaces (reuse `LibraryCheck.Sha256Async` for verification). **Step 4: Run** → PASS. **Step 5: Commit.**
+```csharp
+// tests/TagSystem.Core.Tests/JobSchedulerTests.cs — add to the class
+    [Fact]
+    public async Task Hold_keeps_jobs_queued_until_released()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 2);
+        s.Register("import", (_, _, _) => Task.FromResult<string?>("ok"));
+        var hold = await s.HoldAsync("import");
+        var id = await s.EnqueueAsync("import", "a");
+        await s.WhenIdleAsync();
+        Assert.Equal(JobState.Queued, store.Get(id).State);
+
+        await hold.DisposeAsync();
+        await s.WhenIdleAsync();
+        Assert.Equal(JobState.Done, store.Get(id).State);
+    }
+```
+
+```csharp
+// tests/TagSystem.Data.Tests/MoveFilesRootTests.cs
+using TagSystem.Core.Files;
+using TagSystem.Core.Jobs;
+using TagSystem.Data.Import;
+using TagSystem.Data.Maintenance;
+using TagSystem.Data.Repositories;
+
+namespace TagSystem.Data.Tests;
+
+public class MoveFilesRootTests
+{
+    private sealed class NoSync : ISyncFolderDetector
+    {
+        public SyncFolderHit? Detect(string path) => null;
+    }
+
+    private sealed class AlwaysNetwork : ISyncFolderDetector
+    {
+        public SyncFolderHit? Detect(string path) => new(SyncHitKind.NetworkDrive, "Network");
+    }
+
+    private static async Task<(long Trashed, long Plain)> SeedAsync(PipelineFixture f)
+    {
+        await File.WriteAllTextAsync(f.Src("a.txt"), "plain");
+        await File.WriteAllTextAsync(f.Src("b.txt"), "trashed");
+        using (var img = PipelineFixture.Photoish(512, 384, 1)) img.WriteToFile(f.Src("c.png"));
+        using (var img = PipelineFixture.Photoish(512, 384, 1))
+        using (var half = img.Resize(0.5)) half.WriteToFile(f.Src("d.jpg"), new NetVips.VOption { { "Q", 75 } });
+        var plain = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var trashed = (await f.Import(f.Src("b.txt"))).FileId!.Value;
+        await f.Import(f.Src("c.png"));
+        await f.Import(f.Src("d.jpg"));                                    // held in review: lives in .staging
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(trashed);
+        return (trashed, plain);
+    }
+
+    private static string NewRoot(PipelineFixture f) => Path.Combine(Path.GetDirectoryName(f.Session.Layout.LibraryRoot)!, "moved-files");
+
+    [Fact]
+    public async Task Moves_stored_staged_and_trashed_files_and_switches_the_root()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        await using var jobs = new JobScheduler(new JobStore(f.Session.Db, f.Session.Clock), 1);
+
+        await new MoveFilesRoot(f.Session, jobs, new NoSync()).RunAsync(NewRoot(f), new Progress<double>(), default);
+
+        Assert.Equal(Path.GetFullPath(NewRoot(f)), f.Session.Layout.FilesRoot);
+        f.AssertConsistent();
+        Assert.False(Directory.Exists(oldRoot) && Directory.EnumerateFiles(oldRoot, "*", SearchOption.AllDirectories).Any());
+        await f.ReopenAndRepairAsync();
+        Assert.Equal(Path.GetFullPath(NewRoot(f)), f.Session.Settings.FilesRoot);
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Imports_wait_and_trash_is_refused_while_moving()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (_, plain) = await SeedAsync(f);
+        var store = new JobStore(f.Session.Db, f.Session.Clock);
+        await using var jobs = new JobScheduler(store, 1);
+        jobs.Register("import", f.Pipeline.AsJobHandler());
+        await File.WriteAllTextAsync(f.Src("late.txt"), "late");
+        var trash = new TrashService(f.Session, f.NearMatch);
+        long jobId = 0;
+        var move = new MoveFilesRoot(f.Session, jobs, new NoSync())
+        {
+            WhileHeldForTests = async () =>
+            {
+                var payload = System.Text.Json.JsonSerializer.Serialize(new ImportJobPayload(f.Src("late.txt"), "late.txt", false), JobJson.Default.ImportJobPayload);
+                jobId = await jobs.EnqueueAsync("import", payload);
+                await jobs.WhenIdleAsync();
+                Assert.Equal(JobState.Queued, (await store.LoadUnfinishedAsync()).Single(j => j.Id == jobId).State);
+                await Assert.ThrowsAsync<LibraryBusyException>(() => trash.TrashAsync(plain));
+            },
+        };
+
+        await move.RunAsync(NewRoot(f), new Progress<double>(), default);
+        await jobs.WhenIdleAsync();
+
+        Assert.DoesNotContain(await store.LoadUnfinishedAsync(), j => j.Id == jobId);
+        await trash.TrashAsync(plain);
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Interrupted_move_resumes_without_duplicates()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        await using var jobs = new JobScheduler(new JobStore(f.Session.Db, f.Session.Clock), 1);
+        var move = new MoveFilesRoot(f.Session, jobs, new NoSync()) { ThrowAfterFilesForTests = 1 };
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), default));
+
+        move.ThrowAfterFilesForTests = -1;
+        Assert.True(await move.ResumePendingAsync(new Progress<double>(), default));
+
+        f.AssertConsistent();
+        Assert.Equal(4, Directory.EnumerateFiles(NewRoot(f), "*", SearchOption.AllDirectories).Count());
+        Assert.False(await move.ResumePendingAsync(new Progress<double>(), default));
+    }
+
+    [Fact]
+    public async Task Refuses_nested_network_and_non_empty_targets()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await using var jobs = new JobScheduler(new JobStore(f.Session.Db, f.Session.Clock), 1);
+        var move = new MoveFilesRoot(f.Session, jobs, new NoSync());
+        var nested = Path.Combine(f.Session.Layout.FilesRoot, "sub");
+        Assert.Equal("move_files_root.nested", (await Assert.ThrowsAsync<ArgumentException>(() => move.RunAsync(nested, new Progress<double>(), default))).Message.Split(' ')[0]);
+
+        var busy = NewRoot(f);
+        Directory.CreateDirectory(busy);
+        await File.WriteAllTextAsync(Path.Combine(busy, "someone-elses.txt"), "x");
+        Assert.StartsWith("move_files_root.not_empty", (await Assert.ThrowsAsync<ArgumentException>(() => move.RunAsync(busy, new Progress<double>(), default))).Message);
+
+        var net = new MoveFilesRoot(f.Session, jobs, new AlwaysNetwork());
+        Assert.StartsWith("move_files_root.network", (await Assert.ThrowsAsync<ArgumentException>(() => net.RunAsync(busy + "2", new Progress<double>(), default))).Message);
+    }
+}
+```
+
+(`ArgumentException.Message` appends " (Parameter 'newRoot')"; the tests compare the key prefix only.)
+
+- [ ] **Step 2: Run** `dotnet test --filter "FullyQualifiedName~MoveFilesRoot|FullyQualifiedName~Hold_keeps"` → FAIL.
+
+- [ ] **Step 3: Implement the detector interface**
+
+```csharp
+// src/TagSystem.Core/Files/ISyncFolderDetector.cs
+namespace TagSystem.Core.Files;
+
+public enum SyncHitKind { CloudFilesSyncRoot, KnownClient, NetworkDrive, FolderName }
+
+public sealed record SyncFolderHit(SyncHitKind Kind, string Provider);
+
+/// <summary>Is a folder synced by a cloud client or on a network drive? (spec §3). Implemented in Media (Task 18).</summary>
+public interface ISyncFolderDetector
+{
+    SyncFolderHit? Detect(string path);
+}
+```
+
+- [ ] **Step 4: Add `HoldAsync` to `JobScheduler`.** Add the fields and members below, then change the three places that test `_paused.ContainsKey(job.Type)` (in `Pump` and `HasRunnable`) to `IsBlocked(job.Type)`, record the type when a job starts (`_runningTypes[job.Id] = job.Type;` next to `_running[job.Id] = cts;`) and remove it wherever `_running.Remove(job.Id)` runs.
+
+```csharp
+    private readonly Dictionary<string, int> _holds = new(StringComparer.Ordinal);
+    private readonly Dictionary<long, string> _runningTypes = new();
+
+    private bool IsBlocked(string type) => _paused.ContainsKey(type) || _holds.GetValueOrDefault(type) > 0;
+
+    public async Task<IAsyncDisposable> HoldAsync(string type)
+    {
+        lock (_lock)
+        {
+            _holds[type] = _holds.GetValueOrDefault(type) + 1;
+            if (_running.Count == 0 && !HasRunnable()) _idle.TrySetResult();
+        }
+
+        while (true)
+        {
+            lock (_lock)
+            {
+                if (!_runningTypes.ContainsValue(type)) break;
+            }
+
+            await Task.Delay(20);
+        }
+
+        return new Hold(this, type);
+    }
+
+    private void Release(string type)
+    {
+        lock (_lock)
+        {
+            if (--_holds[type] == 0) _holds.Remove(type);
+            if (_idle.Task.IsCompleted && HasRunnable()) _idle = NewIdle(false);
+            Pump();
+        }
+    }
+
+    private sealed class Hold(JobScheduler owner, string type) : IAsyncDisposable
+    {
+        private int _done;
+
+        public ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0) owner.Release(type);
+            return ValueTask.CompletedTask;
+        }
+    }
+```
+
+- [ ] **Step 5: Add `SwitchFilesRoot` to `LibrarySession`**
+
+```csharp
+    /// <summary>Only <c>MoveFilesRoot</c> calls this, after its commit (spec §3).</summary>
+    internal void SwitchFilesRoot(string newRoot)
+    {
+        Settings = Settings with { FilesRoot = newRoot };
+        Layout = new LibraryLayout(Layout.LibraryRoot, newRoot, Layout.BackupFolder);
+        Backups = new BackupService(Layout, Db, Clock, Files);
+    }
+```
+
+- [ ] **Step 6: Implement `MoveFilesRoot`**
+
+```csharp
+// src/TagSystem.Data/Maintenance/MoveFilesRoot.cs
+using System.Security.Cryptography;
+using TagSystem.Core.Files;
+using TagSystem.Core.Jobs;
+using TagSystem.Data.Library;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Maintenance;
+
+/// <summary>Copy-verify-switch-delete move of the files root, resumable at every step (spec §3, ST-M1-11).</summary>
+public sealed class MoveFilesRoot(LibrarySession session, JobScheduler scheduler, ISyncFolderDetector detector)
+{
+    private const string PendingKey = "files_root_move_pending";
+    private const string CleanupKey = "files_root_move_cleanup";
+
+    internal int ThrowAfterFilesForTests { get; set; } = -1;
+
+    internal Func<Task>? WhileHeldForTests { get; init; }
+
+    public async Task RunAsync(string newRoot, IProgress<double> progress, CancellationToken ct)
+    {
+        var oldRoot = Path.GetFullPath(session.Layout.FilesRoot);
+        newRoot = Path.GetFullPath(newRoot);
+        Validate(oldRoot, newRoot, ReadSetting(PendingKey));
+        await WriteSettingAsync(PendingKey, newRoot);
+
+        await using (await scheduler.HoldAsync("import"))
+        using (await session.Maintenance.EnterExclusiveAsync(ct))
+        {
+            if (WhileHeldForTests is { } hook) await hook();
+            var copied = 0;
+            for (var pass = 0; pass < 2; pass++)                      // pass 2 picks up late arrivals
+            {
+                var all = OwnedFiles(oldRoot).ToList();
+                for (var i = 0; i < all.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var target = Path.Combine(newRoot, Path.GetRelativePath(oldRoot, all[i]));
+                    if (await CopyVerifiedAsync(all[i], target, ct)) copied++;
+                    if (ThrowAfterFilesForTests >= 0 && copied >= ThrowAfterFilesForTests) throw new IOException("test: move interrupted");
+                    if (pass == 0) progress.Report(0.9 * (i + 1) / all.Count);
+                }
+            }
+
+            await session.Db.Writer.RunAsync((c, tx) =>
+            {
+                Put(c, tx, "files_root", newRoot);
+                Put(c, tx, CleanupKey, oldRoot);
+                c.Cmd("DELETE FROM settings WHERE key=$k", tx).P("$k", PendingKey).ExecuteNonQuery();
+                return 0;
+            }, ct);
+            session.SwitchFilesRoot(newRoot);
+            await CleanupAsync(oldRoot, newRoot);
+        }
+
+        progress.Report(1);
+    }
+
+    public async Task<bool> ResumePendingAsync(IProgress<double> progress, CancellationToken ct)
+    {
+        if (ReadSetting(PendingKey) is { } pending)
+        {
+            await RunAsync(pending, progress, ct);
+            return true;
+        }
+
+        if (ReadSetting(CleanupKey) is { } old)
+        {
+            await CleanupAsync(old, Path.GetFullPath(session.Layout.FilesRoot));
+            return true;
+        }
+
+        return false;
+    }
+
+    private void Validate(string oldRoot, string newRoot, string? pending)
+    {
+        static bool Inside(string child, string parent) =>
+            child.StartsWith(parent.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(oldRoot, newRoot, StringComparison.OrdinalIgnoreCase) || Inside(newRoot, oldRoot) || Inside(oldRoot, newRoot))
+            throw new ArgumentException("move_files_root.nested", nameof(newRoot));
+        if (detector.Detect(newRoot) is { Kind: SyncHitKind.NetworkDrive })
+            throw new ArgumentException("move_files_root.network", nameof(newRoot));
+        if (Directory.Exists(newRoot) && Directory.EnumerateFileSystemEntries(newRoot).Any()
+            && !string.Equals(pending, newRoot, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("move_files_root.not_empty", nameof(newRoot));
+    }
+
+    private IEnumerable<string> OwnedFiles(string root)
+    {
+        var dirs = Enumerable.Range(0, 256).Select(i => Path.Combine(root, i.ToString("x2")))
+            .Append(Path.Combine(root, ".staging")).Append(Path.Combine(root, ".trash"));
+        return dirs.SelectMany(d => session.Files.Enumerate(d)).Select(s => s.Path)
+            .Where(p => !p.EndsWith(".partial", StringComparison.Ordinal));
+    }
+
+    private async Task<bool> CopyVerifiedAsync(string from, string to, CancellationToken ct)
+    {
+        var files = session.Files;
+        var source = await LibraryCheck.Sha256Async(files, from, ct);
+        if (files.Stat(to) is { } existing && existing.Size == files.Stat(from)!.Value.Size
+            && await LibraryCheck.Sha256Async(files, to, ct) == source)
+            return false;                                              // copied by an earlier, interrupted run
+        if (files.Exists(to)) files.Delete(to);                        // a different copy can only be ours from that run
+        var partial = to + ".partial";
+        if (files.Exists(partial)) files.Delete(partial);
+        await using (var s = files.OpenRead(from))
+        await using (var d = files.CreateNew(partial))
+        {
+            await s.CopyToAsync(d, 1 << 20, ct);
+            files.Flush(d);
+        }
+
+        if (await LibraryCheck.Sha256Async(files, partial, ct) != source)
+        {
+            files.Delete(partial);
+            throw new IOException($"Copy verification failed: {from}");
+        }
+
+        files.MoveAtomic(partial, to);
+        return true;
+    }
+
+    private async Task CleanupAsync(string oldRoot, string newRoot)
+    {
+        foreach (var path in OwnedFiles(oldRoot).ToList())
+        {
+            var copy = Path.Combine(newRoot, Path.GetRelativePath(oldRoot, path));
+            if (session.Files.Stat(copy) is { } c && c.Size == session.Files.Stat(path)!.Value.Size) session.Files.Delete(path);
+        }
+
+        foreach (var dir in Enumerable.Range(0, 256).Select(i => Path.Combine(oldRoot, i.ToString("x2")))
+                     .Append(Path.Combine(oldRoot, ".staging")).Append(Path.Combine(oldRoot, ".trash")))
+        {
+            if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+        }
+
+        if (Directory.Exists(oldRoot) && !Directory.EnumerateFileSystemEntries(oldRoot).Any()) Directory.Delete(oldRoot);
+        await session.Db.Writer.RunAsync((c, tx) => c.Cmd("DELETE FROM settings WHERE key=$k", tx).P("$k", CleanupKey).ExecuteNonQuery());
+    }
+
+    private string? ReadSetting(string key)
+    {
+        using var c = session.Db.OpenReader();
+        return c.Cmd("SELECT value FROM settings WHERE key=$k").P("$k", key).ExecuteScalar() as string;
+    }
+
+    private Task WriteSettingAsync(string key, string value) =>
+        session.Db.Writer.RunAsync((c, tx) => { Put(c, tx, key, value); return 0; });
+
+    private static void Put(Microsoft.Data.Sqlite.SqliteConnection c, Microsoft.Data.Sqlite.SqliteTransaction tx, string key, string value) =>
+        c.Cmd("INSERT INTO settings(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
+            .P("$k", key).P("$v", value).ExecuteNonQuery();
+}
+```
+
+Removing the emptied shard folders uses `Directory.Delete` on empty directories only; `IFileStore` covers file access, and no file is ever deleted here before its verified copy exists.
+
+- [ ] **Step 7: Run** the Step 2 command → PASS. **Step 8: Commit** — `bash scripts/bd-save.sh && git add -A && git commit -m "M1a: move files root with hold, verify and resume (ts-gvc)"`
 
 ---
 
 ### Task 18: Sync-folder and network detection (spec §3)
 
 **Files:**
-- Create: `src/TagSystem.Core/Files/ISyncFolderDetector.cs`, `src/TagSystem.Media/Platform/SyncFolderDetector.cs`, `SyncFolderDetector.Windows.cs`
+- Create: `src/TagSystem.Media/Platform/SyncFolderDetector.cs`, `src/TagSystem.Media/Platform/SyncFolderDetector.Windows.cs`, `src/TagSystem.Media/Platform/KnownClientRoots.cs`
 - Test: `tests/TagSystem.Media.Tests/SyncFolderDetectorTests.cs`
 
 **Interfaces:**
+- Consumes: `ISyncFolderDetector`, `SyncFolderHit`, `SyncHitKind` (Task 17).
 - Produces:
-  - `enum SyncHitKind { CloudFilesSyncRoot, KnownClient, NetworkDrive, FolderName }`; `sealed record SyncFolderHit(SyncHitKind Kind, string Provider)`; `interface ISyncFolderDetector { SyncFolderHit? Detect(string path); }`.
-  - `sealed class SyncFolderDetector(IKnownClientRoots? knownClients = null) : ISyncFolderDetector` checking, first hit wins: (1) Windows `CfGetSyncRootInfoByPath` (`cldapi.dll`, `CF_SYNC_ROOT_INFO_CLASS.CF_SYNC_ROOT_INFO_BASIC`) succeeds → `CloudFilesSyncRoot` with provider name from `CfGetSyncRootInfoByPath(…STANDARD…)` when available, else "Cloud Files"; (2) `IKnownClientRoots.Roots()` (Google Drive, Yandex Disk, MEGA) contains the path → `KnownClient`; (3) UNC path, or Windows `GetDriveTypeW(root) == DRIVE_REMOTE` → `NetworkDrive`; (4) any path segment matches `OneDrive*`, `Google Drive`, `My Drive`, `Dropbox`, `YandexDisk`, `Yandex.Disk`, `MEGA`, `iCloudDrive`, `pCloud*` (case-insensitive) → `FolderName`.
-  - `interface IKnownClientRoots { IEnumerable<(string Provider, string Root)> Roots(); }` with `WindowsKnownClientRoots` reading each client's own settings. The exact locations must be confirmed on a real Windows machine while implementing (spec §3 item 2); until confirmed, ship only the sources you verified and leave the others to the folder-name layer. Record what was verified in a comment and add a smoke item to `docs/windows-smoke/M1.md` (M1b).
-- Pure helpers in `SyncFolderDetector` (tested on Linux): `static bool IsUncPath(string)`, `static string? MatchFolderName(string path)`.
+  - `interface IKnownClientRoots { IEnumerable<(string Provider, string Root)> Roots(); }`; `sealed class WindowsKnownClientRoots : IKnownClientRoots` (Google Drive for desktop: drives whose volume label is `Google Drive`; other OSes: none); `sealed class NoKnownClientRoots` (`Instance`).
+  - `sealed partial class SyncFolderDetector(IKnownClientRoots? knownClients = null) : ISyncFolderDetector`. Checks in this order, first hit wins: (1) UNC path → `NetworkDrive` (checked first so no network call is ever made for a UNC path); (2) Windows `CfGetSyncRootInfoByPath` succeeds → `CloudFilesSyncRoot` with the provider name (OneDrive, Dropbox, iCloud, Box and other Cloud Files clients register this way); (3) inside a known client root → `KnownClient`; (4) Windows `GetDriveTypeW(root) == DRIVE_REMOTE` → `NetworkDrive`; (5) a path segment matches a client folder name → `FolderName`.
+  - Pure helpers tested on Linux: `static bool IsUncPath(string path)`, `static string? MatchFolderName(string path)`, `static bool IsUnder(string path, string root)` (both `\` and `/` separators, case-insensitive).
+- Yandex Disk and MEGA keep their sync folders in their own config files, which this session cannot inspect; they are covered by the folder-name layer until a Windows smoke run confirms their config locations (smoke items added to `docs/windows-smoke/M1.md` in M1b bead 10). Record this in a comment in `KnownClientRoots.cs`.
 
 **Acceptance Criteria:**
-- `\\server\share\lib` → `NetworkDrive`; `C:\Users\me\OneDrive - Contoso\lib` → `FolderName "OneDrive"` on Linux tests (pure helpers) and on Windows when no sync root is registered.
-- A fake `IKnownClientRoots` returning `("Yandex Disk", "D:\\YandexDisk")` makes `D:\YandexDisk\Lib` a `KnownClient` hit.
-- `/home/me/pictures` → null.
-- Windows CI: `%TEMP%` → null (no sync root on runners).
+- `IsUncPath`: `\\server\share\lib` and `\\?\UNC\server\share\lib` → true; `\\?\C:\lib` and `C:\lib` → false.
+- `MatchFolderName`: `C:\Users\me\OneDrive - Contoso\lib` → `OneDrive`; `D:\Dropbox\pics` → `Dropbox`; `/home/me/pictures` → null.
+- A fake `IKnownClientRoots` returning `("Yandex Disk", @"D:\YandexDisk")` makes `D:\YandexDisk\Lib` a `KnownClient` hit (on every OS) and leaves `D:\YandexDiskOther` alone.
+- `Detect` of a plain local folder is null (`/home/me/pictures` on Linux, `%TEMP%` on Windows CI); on Windows, `\\server\share\lib` → `NetworkDrive` without touching the network.
 
-- [ ] **Step 1: Write the failing tests**, **Step 2: Run** → FAIL, **Step 3: Implement** (use `[LibraryImport("cldapi.dll")]` with `CfGetSyncRootInfoByPath(string path, int infoClass, byte* buffer, uint length, out uint returned)` returning HRESULT; guard every Windows call with `OperatingSystem.IsWindows()`), **Step 4: Run** → PASS, **Step 5: Commit.**
+- [ ] **Step 1: Write the failing tests**
+
+```csharp
+// tests/TagSystem.Media.Tests/SyncFolderDetectorTests.cs
+using TagSystem.Core.Files;
+using TagSystem.Media.Platform;
+
+namespace TagSystem.Media.Tests;
+
+public class SyncFolderDetectorTests
+{
+    private sealed class FakeRoots(params (string Provider, string Root)[] roots) : IKnownClientRoots
+    {
+        public IEnumerable<(string Provider, string Root)> Roots() => roots;
+    }
+
+    [Theory]
+    [InlineData(@"\\server\share\lib", true)]
+    [InlineData(@"\\?\UNC\server\share\lib", true)]
+    [InlineData(@"\\?\C:\lib", false)]
+    [InlineData(@"C:\lib", false)]
+    public void Recognizes_unc_paths(string path, bool expected) => Assert.Equal(expected, SyncFolderDetector.IsUncPath(path));
+
+    [Theory]
+    [InlineData(@"C:\Users\me\OneDrive - Contoso\lib", "OneDrive")]
+    [InlineData(@"D:\Dropbox\pics", "Dropbox")]
+    [InlineData(@"E:\My Drive\x", "Google Drive")]
+    [InlineData("/home/me/pictures", null)]
+    public void Matches_client_folder_names(string path, string? expected) => Assert.Equal(expected, SyncFolderDetector.MatchFolderName(path));
+
+    [Fact]
+    public void Known_client_root_is_a_hit_but_a_sibling_is_not()
+    {
+        var d = new SyncFolderDetector(new FakeRoots(("Yandex Disk", @"D:\YandexDisk")));
+        Assert.Equal(new SyncFolderHit(SyncHitKind.KnownClient, "Yandex Disk"), d.Detect(@"D:\YandexDisk\Lib"));
+        Assert.False(SyncFolderDetector.IsUnder(@"D:\YandexDiskOther", @"D:\YandexDisk"));
+    }
+
+    [Fact]
+    public void Plain_local_folder_is_not_flagged()
+    {
+        var path = OperatingSystem.IsWindows() ? Path.GetTempPath() : "/home/me/pictures";
+        Assert.Null(new SyncFolderDetector(new FakeRoots()).Detect(path));
+    }
+
+    [Fact]
+    public void Unc_path_is_a_network_drive_on_windows()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        Assert.Equal(SyncHitKind.NetworkDrive, new SyncFolderDetector(new FakeRoots()).Detect(@"\\server\share\lib")!.Kind);
+    }
+}
+```
+
+- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Media.Tests --filter FullyQualifiedName~SyncFolderDetector` → FAIL.
+
+- [ ] **Step 3: Implement**
+
+```csharp
+// src/TagSystem.Media/Platform/KnownClientRoots.cs
+namespace TagSystem.Media.Platform;
+
+public interface IKnownClientRoots
+{
+    IEnumerable<(string Provider, string Root)> Roots();
+}
+
+public sealed class NoKnownClientRoots : IKnownClientRoots
+{
+    public static readonly NoKnownClientRoots Instance = new();
+
+    public IEnumerable<(string Provider, string Root)> Roots() => [];
+}
+
+/// <summary>
+/// Sync clients that do not register a Cloud Files sync root (spec §3 layer 2). Google Drive for desktop mounts a
+/// drive labelled "Google Drive". Yandex Disk and MEGA store their folder in their own config files; until a Windows
+/// smoke run confirms those locations, the folder-name layer covers them (docs/windows-smoke/M1.md).
+/// </summary>
+public sealed class WindowsKnownClientRoots : IKnownClientRoots
+{
+    public IEnumerable<(string Provider, string Root)> Roots()
+    {
+        if (!OperatingSystem.IsWindows()) yield break;
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            string label;
+            try
+            {
+                if (!drive.IsReady) continue;
+                label = drive.VolumeLabel;
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+
+            if (string.Equals(label, "Google Drive", StringComparison.OrdinalIgnoreCase)) yield return ("Google Drive", drive.RootDirectory.FullName);
+        }
+    }
+}
+```
+
+```csharp
+// src/TagSystem.Media/Platform/SyncFolderDetector.cs
+using TagSystem.Core.Files;
+
+namespace TagSystem.Media.Platform;
+
+/// <summary>Layered sync-folder and network detection (spec §3). First hit wins.</summary>
+public sealed partial class SyncFolderDetector(IKnownClientRoots? knownClients = null) : ISyncFolderDetector
+{
+    private static readonly (string Pattern, string Provider)[] FolderNames =
+    [
+        ("OneDrive*", "OneDrive"), ("Google Drive", "Google Drive"), ("My Drive", "Google Drive"), ("Dropbox", "Dropbox"),
+        ("YandexDisk", "Yandex Disk"), ("Yandex.Disk", "Yandex Disk"), ("MEGA", "MEGA"), ("iCloudDrive", "iCloud"), ("pCloud*", "pCloud"),
+    ];
+
+    public SyncFolderHit? Detect(string path)
+    {
+        if (IsUncPath(path)) return new SyncFolderHit(SyncHitKind.NetworkDrive, "Network");
+        var full = Path.IsPathFullyQualified(path) ? Path.GetFullPath(path) : path;
+        if (OperatingSystem.IsWindows() && CloudSyncRootProvider(full) is { } provider) return new SyncFolderHit(SyncHitKind.CloudFilesSyncRoot, provider);
+        foreach (var (name, root) in (knownClients ?? NoKnownClientRoots.Instance).Roots())
+        {
+            if (IsUnder(full, root)) return new SyncFolderHit(SyncHitKind.KnownClient, name);
+        }
+
+        if (OperatingSystem.IsWindows() && IsRemoteDrive(full)) return new SyncFolderHit(SyncHitKind.NetworkDrive, "Network");
+        return MatchFolderName(full) is { } folder ? new SyncFolderHit(SyncHitKind.FolderName, folder) : null;
+    }
+
+    public static bool IsUncPath(string path) =>
+        path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+        || (path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal) && !path.StartsWith(@"\\.\", StringComparison.Ordinal));
+
+    public static string? MatchFolderName(string path)
+    {
+        foreach (var segment in path.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            foreach (var (pattern, provider) in FolderNames)
+            {
+                var hit = pattern.EndsWith('*')
+                    ? segment.StartsWith(pattern[..^1], StringComparison.OrdinalIgnoreCase)
+                    : segment.Equals(pattern, StringComparison.OrdinalIgnoreCase);
+                if (hit) return provider;
+            }
+        }
+
+        return null;
+    }
+
+    public static bool IsUnder(string path, string root)
+    {
+        static string Norm(string p) => p.Replace('/', '\\').TrimEnd('\\');
+        var p = Norm(path);
+        var r = Norm(root);
+        return p.Equals(r, StringComparison.OrdinalIgnoreCase) || p.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+}
+```
+
+```csharp
+// src/TagSystem.Media/Platform/SyncFolderDetector.Windows.cs
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+
+namespace TagSystem.Media.Platform;
+
+public sealed partial class SyncFolderDetector
+{
+    private const int CfSyncRootInfoBasic = 0;     // CF_SYNC_ROOT_INFO_BASIC
+    private const int CfSyncRootInfoProvider = 2;  // CF_SYNC_ROOT_INFO_PROVIDER
+    private const uint DriveRemote = 4;            // DRIVE_REMOTE
+
+    [SupportedOSPlatform("windows")]
+    private static unsafe string? CloudSyncRootProvider(string path)
+    {
+        try
+        {
+            long basic;                            // CF_SYNC_ROOT_BASIC_INFO { LARGE_INTEGER SyncRootFileId }
+            if (CfGetSyncRootInfoByPath(path, CfSyncRootInfoBasic, &basic, sizeof(long), out _) < 0) return null;
+
+            // CF_SYNC_ROOT_PROVIDER_INFO { CF_SYNC_PROVIDER_STATUS (4 bytes); WCHAR ProviderName[256]; WCHAR ProviderVersion[256] }
+            var buffer = stackalloc byte[4 + 512 + 512];
+            if (CfGetSyncRootInfoByPath(path, CfSyncRootInfoProvider, buffer, 4 + 512 + 512, out _) >= 0)
+            {
+                var name = new string((char*)(buffer + 4)).Trim();
+                if (name.Length > 0) return name;
+            }
+
+            return "Cloud Files";
+        }
+        catch (DllNotFoundException)
+        {
+            return null;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool IsRemoteDrive(string path)
+    {
+        var root = Path.GetPathRoot(path);
+        return !string.IsNullOrEmpty(root) && GetDriveTypeW(root) == DriveRemote;
+    }
+
+    [LibraryImport("cldapi.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static unsafe partial int CfGetSyncRootInfoByPath(string filePath, int infoClass, void* info, uint infoLength, out uint returnedLength);
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial uint GetDriveTypeW(string rootPathName);
+}
+```
+
+- [ ] **Step 4: Run** the Step 2 command → PASS (Linux runs the pure and known-client tests; the Windows-only test skips).
+
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add -A && git commit -m "M1a: sync-folder and network detection (ts-3wg)"`
+
+- [ ] **Step 6: CI checkpoint 3 of 3:** push the session branch; the Windows job must be green (sync-root and network detection run there) before Task 19 starts.
 
 ---
 
-### Task 19: Pixel-hash recompute on decoder change and the import benchmark
+### Task 19: Pixel-hash recompute on decoder change, and the M1a benchmarks
 
 **Files:**
-- Create: `src/TagSystem.Data/Maintenance/PixelHashRecompute.cs`, `tests/TagSystem.Data.Tests/PixelHashRecomputeTests.cs`, `tests/TagSystem.Data.Tests/ImportThroughputTests.cs`, `docs/benchmarks/m1-library.md`
+- Create: `src/TagSystem.Core/Import/DecoderIds.cs`, `src/TagSystem.Data/Maintenance/PixelHashRecompute.cs`, `docs/benchmarks/m1-library.md`
+- Modify: `src/TagSystem.Media/Imaging/PixelHashReader.cs` (`IsLossyLoader` delegates to `DecoderIds.IsLossyLoader`, so the rule lives in one place)
+- Test: `tests/TagSystem.Core.Tests/DecoderIdsTests.cs`, `tests/TagSystem.Data.Tests/PixelHashRecomputeTests.cs`, `tests/TagSystem.Data.Tests/ImportThroughputTests.cs`, `tests/TagSystem.Data.Tests/NearMatchIndexLoadTests.cs`
 
 **Interfaces:**
-- Produces: `sealed class PixelHashRecompute(LibrarySession session, IMediaAnalyzer analyzer)` with `Task<int> RunAsync(string currentLibvipsVersion, CancellationToken ct)` — selects files whose `pixel_hash_decoder` starts with `libvips/` but not `libvips/<current>/`, and whose loader is lossy (`PixelHashReader.IsLossyLoader`); recomputes each; in one transaction per file updates `files.pixel_hash`, `pixel_hash_decoder` and replaces the `known_hashes(pixel)` row (delete old hash row, upsert new). Returns the count. M1b schedules it as a low-priority job at start-up.
+- Consumes: `IMediaAnalyzer.AnalyzeImageAsync(path, sniffedExt, limits, ct)` (Task 11), `KnownHashesRepository.Upsert` (Task 12), `NearMatchIndex` (Task 13).
+- Produces:
+  - `static class DecoderIds` (Core, pure) with `bool TryParse(string id, out string engine, out string version, out string loader)` for ids like `libvips/8.18.8/jpegload_source`, and `bool IsLossyLoader(string loader)` (`jpegload*`, `heifload*`, `jxlload*`, `webpload*`). Data uses this instead of a Media class, so the project dependency rule holds.
+  - `sealed class PixelHashRecompute(LibrarySession session, IMediaAnalyzer analyzer)` with `Task<int> RunAsync(string currentLibvipsVersion, CancellationToken ct)` — for stored or trashed files whose `pixel_hash_decoder` is `libvips/<other version>/<lossy loader>`, recomputes the pixel hash and, in one transaction per file, updates `files.pixel_hash` and `pixel_hash_decoder` and swaps the `known_hashes` pixel row (old hash deleted, new one upserted). Returns the count. M1b schedules it as a low-priority job after start-up.
 
 **Acceptance Criteria:**
-- A JPEG row whose decoder string is edited to `libvips/0.0.0/jpegload` is recomputed (decoder updated to the current version; pixel row replaced); a PNG row with an old decoder is left alone.
-- `ImportThroughputTests` (`Category=Performance`) imports 200 generated photo-like PNGs (512×384) and 200 small text files, prints files/s for each, and asserts nothing (reported only). Record the numbers, machine and build in `docs/benchmarks/m1-library.md` in the same format as `docs/benchmarks/m0-grid.md`.
+- `DecoderIds.TryParse("libvips/8.18.8/jpegload_source", …)` yields `libvips`, `8.18.8`, `jpegload_source`; malformed ids return false.
+- A JPEG row whose decoder is rewritten to `libvips/0.0.0/jpegload` (with a fake old pixel hash in both `files` and `known_hashes`) is recomputed: decoder now `libvips/<current>/jpegload…`, the fake hash is gone from both tables, the real one is present. A PNG row with an old decoder is left alone.
+- `ImportThroughputTests` (`Category=Performance`) imports 200 photo-like PNGs (512×384) and 200 small text files and prints files/s for each; `NearMatchIndexLoadTests` (`Category=Performance`) fills a library with 500k stored pHashes and prints the index load time and `ApproxBytes`. Neither asserts a budget. Numbers, machine and build go into `docs/benchmarks/m1-library.md` in the format of `docs/benchmarks/m0-grid.md`.
 
-- [ ] **Step 1: Write the failing tests**, **Step 2: Run** → FAIL, **Step 3: Implement**, **Step 4: Run** (`dotnet test --filter "Category=Performance" --logger "console;verbosity=detailed"` for the benchmark) → PASS, **Step 5: Write `docs/benchmarks/m1-library.md`**, **Step 6: Commit.**
+- [ ] **Step 1: Write the failing tests**
+
+```csharp
+// tests/TagSystem.Core.Tests/DecoderIdsTests.cs
+using TagSystem.Core.Import;
+
+namespace TagSystem.Core.Tests;
+
+public class DecoderIdsTests
+{
+    [Fact]
+    public void Parses_decoder_ids()
+    {
+        Assert.True(DecoderIds.TryParse("libvips/8.18.8/jpegload_source", out var engine, out var version, out var loader));
+        Assert.Equal(("libvips", "8.18.8", "jpegload_source"), (engine, version, loader));
+        Assert.False(DecoderIds.TryParse("libvips/8.18.8", out _, out _, out _));
+        Assert.False(DecoderIds.TryParse("", out _, out _, out _));
+    }
+
+    [Theory]
+    [InlineData("jpegload_source", true)]
+    [InlineData("heifload", true)]
+    [InlineData("webpload_file", true)]
+    [InlineData("pngload_source", false)]
+    [InlineData("gifload", false)]
+    public void Knows_lossy_loaders(string loader, bool lossy) => Assert.Equal(lossy, DecoderIds.IsLossyLoader(loader));
+}
+```
+
+```csharp
+// tests/TagSystem.Data.Tests/PixelHashRecomputeTests.cs
+using NetVips;
+using TagSystem.Data.Maintenance;
+using TagSystem.Data.Sql;
+using TagSystem.Media.Imaging;
+
+namespace TagSystem.Data.Tests;
+
+public class PixelHashRecomputeTests
+{
+    [Fact]
+    public async Task Lossy_rows_with_an_old_decoder_are_recomputed_and_lossless_rows_are_left()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(64, 48, 3))
+        {
+            img.WriteToFile(f.Src("a.jpg"), new VOption { { "Q", 90 } });
+            img.WriteToFile(f.Src("b.png"));
+        }
+
+        var jpg = (await f.Import(f.Src("a.jpg"))).FileId!.Value;
+        var png = (await f.Import(f.Src("b.png"))).FileId!.Value;
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            c.Cmd("UPDATE known_hashes SET hash = zeroblob(32) WHERE algo='pixel' AND file_id=$id", tx).P("$id", jpg).ExecuteNonQuery();
+            c.Cmd("UPDATE files SET pixel_hash = zeroblob(32), pixel_hash_decoder = 'libvips/0.0.0/jpegload' WHERE id=$id", tx).P("$id", jpg).ExecuteNonQuery();
+            c.Cmd("UPDATE files SET pixel_hash_decoder = 'libvips/0.0.0/pngload' WHERE id=$id", tx).P("$id", png).ExecuteNonQuery();
+            return 0;
+        });
+        var analyzer = new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(f.Session.Layout));
+
+        var count = await new PixelHashRecompute(f.Session, analyzer).RunAsync(VipsSetup.LibvipsVersion, default);
+
+        Assert.Equal(1, count);
+        using var r = f.Session.Db.OpenReader();
+        Assert.StartsWith($"libvips/{VipsSetup.LibvipsVersion}/jpegload", (string)r.Cmd("SELECT pixel_hash_decoder FROM files WHERE id=$id").P("$id", jpg).ExecuteScalar()!);
+        Assert.Equal("libvips/0.0.0/pngload", (string)r.Cmd("SELECT pixel_hash_decoder FROM files WHERE id=$id").P("$id", png).ExecuteScalar()!);
+        Assert.Equal(0L, f.Count("SELECT count(*) FROM known_hashes WHERE hash = zeroblob(32)"));
+        Assert.Equal(0L, f.Count("SELECT count(*) FROM files WHERE pixel_hash = zeroblob(32)"));
+        Assert.Equal(1L, f.Count($"SELECT count(*) FROM known_hashes k JOIN files x ON x.pixel_hash = k.hash WHERE k.algo='pixel' AND x.id={jpg}"));
+    }
+}
+```
+
+```csharp
+// tests/TagSystem.Data.Tests/ImportThroughputTests.cs
+using System.Diagnostics;
+
+namespace TagSystem.Data.Tests;
+
+public class ImportThroughputTests(ITestOutputHelper output)
+{
+    [Fact]
+    [Trait("Category", "Performance")]
+    public async Task Reports_import_throughput()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        for (var i = 0; i < 200; i++)
+        {
+            using var img = PipelineFixture.Photoish(512, 384, i + 1);
+            img.WriteToFile(f.Src($"p{i:D3}.png"));
+            await File.WriteAllTextAsync(f.Src($"t{i:D3}.txt"), $"text file {i}");
+        }
+
+        var png = await FilesPerSecondAsync(f, "p*.png");
+        var txt = await FilesPerSecondAsync(f, "t*.txt");
+        var line = $"Import throughput: PNG 512x384 {png:F1} files/s; small text {txt:F1} files/s ({Environment.ProcessorCount} cores)";
+        output.WriteLine(line);
+        TestContext.Current.SendDiagnosticMessage(line);
+    }
+
+    private static async Task<double> FilesPerSecondAsync(PipelineFixture f, string pattern)
+    {
+        var files = Directory.GetFiles(f.SrcDir, pattern);
+        var sw = Stopwatch.StartNew();
+        await Task.WhenAll(files.Select(p => f.Import(p)));
+        return files.Length / sw.Elapsed.TotalSeconds;
+    }
+}
+```
+
+```csharp
+// tests/TagSystem.Data.Tests/NearMatchIndexLoadTests.cs
+using System.Diagnostics;
+using TagSystem.Data.Import;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Tests;
+
+public class NearMatchIndexLoadTests(ITestOutputHelper output)
+{
+    [Fact]
+    [Trait("Category", "Performance")]
+    public async Task Reports_index_load_time_and_memory_at_500k()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var file = c.Cmd("""
+                INSERT INTO files(sha256, ext, md5, size, mime, phash, status, decode_state, imported_at, modified_at, disk_mtime)
+                VALUES($sha, 'jpg', $md5, 1, 'image/jpeg', $ph, 'inbox', 'ok', 1, 1, 1) RETURNING id
+                """, tx);
+            using var known = c.Cmd("""
+                INSERT INTO known_hashes(algo, hash, status, file_id, phash, do_not_reimport, first_seen)
+                VALUES('sha256', $sha, 'in_library', $id, $ph, 0, 1)
+                """, tx);
+            var rng = new Random(7);
+            var sha = new byte[32];
+            var md5 = new byte[16];
+            for (var i = 0; i < 500_000; i++)
+            {
+                rng.NextBytes(sha);
+                rng.NextBytes(md5);
+                var ph = rng.NextInt64();
+                file.Parameters.Clear();
+                file.P("$sha", sha).P("$md5", md5).P("$ph", ph);
+                var id = (long)file.ExecuteScalar()!;
+                known.Parameters.Clear();
+                known.P("$sha", sha).P("$id", id).P("$ph", ph);
+                known.ExecuteNonQuery();
+            }
+
+            return 0;
+        });
+
+        var sw = Stopwatch.StartNew();
+        var index = await new NearMatchIndex(f.Session.Db, f.Session.Clock).GetAsync();
+        var line = $"NearMatchIndex load: {index.Count} entries in {sw.ElapsedMilliseconds} ms, {index.ApproxBytes / 1048576.0:F1} MB";
+        output.WriteLine(line);
+        TestContext.Current.SendDiagnosticMessage(line);
+        Assert.Equal(500_000, index.Count);
+    }
+}
+```
+
+- [ ] **Step 2: Run** `dotnet test --filter "FullyQualifiedName~DecoderIds|FullyQualifiedName~PixelHashRecompute"` → FAIL.
+
+- [ ] **Step 3: Implement**
+
+```csharp
+// src/TagSystem.Core/Import/DecoderIds.cs
+namespace TagSystem.Core.Import;
+
+/// <summary>Pixel-hash decoder ids: <c>engine/version/loader</c>, e.g. <c>libvips/8.18.8/jpegload_source</c> (spec §6.1).</summary>
+public static class DecoderIds
+{
+    public static bool TryParse(string id, out string engine, out string version, out string loader)
+    {
+        engine = version = loader = "";
+        var parts = id.Split('/');
+        if (parts.Length != 3 || parts.Any(string.IsNullOrEmpty)) return false;
+        (engine, version, loader) = (parts[0], parts[1], parts[2]);
+        return true;
+    }
+
+    /// <summary>Lossy decoders can change output between versions, so their pixel hashes are recomputed.</summary>
+    public static bool IsLossyLoader(string loader) =>
+        loader.StartsWith("jpegload", StringComparison.Ordinal) || loader.StartsWith("heifload", StringComparison.Ordinal)
+        || loader.StartsWith("jxlload", StringComparison.Ordinal) || loader.StartsWith("webpload", StringComparison.Ordinal);
+}
+```
+
+In `PixelHashReader`, replace the body of `IsLossyLoader` with `=> TagSystem.Core.Import.DecoderIds.IsLossyLoader(loader);`.
+
+```csharp
+// src/TagSystem.Data/Maintenance/PixelHashRecompute.cs
+using TagSystem.Core.Hashing;
+using TagSystem.Core.Import;
+using TagSystem.Data.Library;
+using TagSystem.Data.Repositories;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Maintenance;
+
+/// <summary>Recomputes pixel hashes made by an older lossy libvips decoder (spec §6.1).</summary>
+public sealed class PixelHashRecompute(LibrarySession session, IMediaAnalyzer analyzer)
+{
+    public async Task<int> RunAsync(string currentLibvipsVersion, CancellationToken ct)
+    {
+        var todo = new List<(long Id, Hash256 Sha, string Ext, string Status, byte[] OldPixel)>();
+        using (var c = session.Db.OpenReader())
+        using (var r = c.Cmd("""
+                   SELECT id, sha256, ext, status, pixel_hash, pixel_hash_decoder FROM files
+                    WHERE storage='store' AND pixel_hash IS NOT NULL AND pixel_hash_decoder LIKE 'libvips/%'
+                   """).ExecuteReader())
+        {
+            while (r.Read())
+            {
+                if (!DecoderIds.TryParse(r.GetString(5), out _, out var version, out var loader)) continue;
+                if (version == currentLibvipsVersion || !DecoderIds.IsLossyLoader(loader)) continue;
+                todo.Add((r.GetInt64(0), Hash256.FromBytes((byte[])r[1]), r.GetString(2), r.GetString(3), (byte[])r[4]));
+            }
+        }
+
+        var st = session.Settings;
+        var limits = new AnalysisLimits(st.PixelLimit, st.AnimationWorkCap, st.LowDetailFloor);
+        var done = 0;
+        foreach (var f in todo)
+        {
+            ct.ThrowIfCancellationRequested();
+            var path = f.Status == "trashed" ? session.Layout.TrashPath(f.Sha, f.Ext) : session.Layout.StoredPath(f.Sha, f.Ext);
+            if (!session.Files.Exists(path)) continue;                                     // the library check reports it
+            var a = await analyzer.AnalyzeImageAsync(path, f.Ext, limits, ct);
+            if (a.PixelHash is not { } px || a.PixelHashDecoder is not { } decoder) continue;
+            await session.Db.Writer.RunAsync((c, tx) =>
+            {
+                c.Cmd("UPDATE files SET pixel_hash=$px, pixel_hash_decoder=$d WHERE id=$id", tx)
+                    .P("$px", px.ToArray()).P("$d", decoder).P("$id", f.Id).ExecuteNonQuery();
+                c.Cmd("DELETE FROM known_hashes WHERE algo='pixel' AND hash=$old AND file_id=$id", tx)
+                    .P("$old", f.OldPixel).P("$id", f.Id).ExecuteNonQuery();
+                KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Pixel, px.ToArray(), KnownHashStatus.InLibrary, f.Id, null, null, false), session.Clock.NowMs);
+                return 0;
+            }, ct);
+            done++;
+        }
+
+        return done;
+    }
+}
+```
+
+- [ ] **Step 4: Run** the Step 2 command → PASS. Then `dotnet test --filter "Category=Performance" --logger "console;verbosity=detailed"` and copy the two printed lines.
+
+- [ ] **Step 5: Write `docs/benchmarks/m1-library.md`** with the M1a section: machine (CPU, cores, RAM, OS), build (`Release`, commit), import throughput for both file kinds, near-match index load time and MB at 500k, and the 500k scan time from Task 10. Leave headings for the M1b benchmarks (first page, id list, cold start, idle RAM) with "measured in M1b".
+
+- [ ] **Step 6: Commit** — `bash scripts/bd-save.sh && git add -A && git commit -m "M1a: pixel-hash recompute, import and index benchmarks (ts-7i5)"`
 
 ---
 
 ## Phase M1a close-out
 
 - [ ] `dotnet build` and `dotnet test --filter "Category!=Performance"` green on Linux; Windows CI green including the NativeAOT self-test and size check.
-- [ ] Update spec §4 with the `findings` table (Task 16) if not already done.
 - [ ] `bash scripts/bd-save.sh`, commit, ask the user before pushing and opening the M1a PR.
 - [ ] Write the detailed M1b plan (`.internal/plans/YYYY-MM-DD-m1b-see-and-find.md`) against the merged M1a APIs.
 
@@ -4961,11 +7285,11 @@ Write the other five tests the same way (build the state, run the method, assert
 
 Each line is one bead under `ts-ahp`, in dependency order. Acceptance criteria are in each bead.
 
-1. **ffmpeg minimal LGPL build in CI** — pinned FFmpeg/dav1d/zlib tarballs and build image by SHA-256; configure flags from spec §7.2; cached by config hash; outputs `ffmpeg.exe`/`ffprobe.exe` + licence/source notice into the publish folder; size check passes with ffmpeg included; the app verifies the exe hashes at start-up.
+1. **ffmpeg minimal LGPL build in CI** — FFmpeg ≥ 7.1 (HEIF tile grids); pinned FFmpeg/dav1d/libjxl/zlib tarballs and build image by SHA-256; configure flags from spec §7.2; cached by config hash; outputs `ffmpeg.exe`/`ffprobe.exe` + licence/source notice into the publish folder; size check passes with ffmpeg included; the app verifies the exe hashes at start-up.
 2. **Video probe and frame grab** — `IVideoProbe` (ffprobe JSON, source-generated), frame at 10% / first frame under 1 s, PNG over stdout, timeouts 10 s/20 s, process-tree kill, `unsupported` on failure; `file:` prefix and `-protocol_whitelist file,pipe`; fake runner on Linux plus an integration test when ffmpeg exists; pipeline fills `duration_ms`, `has_audio`, video pHash.
 3. **Thumbnails and `thumbs.db`** — migration, `t256` from the shrink-on-load read at import (images) and from the video frame, `t768` on demand, `source_key` staleness, LRU cap for `t768`+`loop`, batched access times, Rebuild thumbnails, cache size.
 4. **App: create/open library and start-up order** — first-run picker, app settings JSON, lock message, migration progress screen, newer-DB refusal, quarantine collection → staging repair → resume jobs, delayed low-priority backup/check/quick_check/recompute jobs, restore-newest-backup flow on `quick_check` failure, sync-folder banner.
-5. **App: import UI** — drag and drop, Add files/folder (recursive, skip hidden/system, no junctions), Ctrl+V, delete-originals option with the no-Recycle-Bin note, Jobs panel with batch reports and summary toast.
+5. **App: import UI** — drag and drop, Add files/folder (recursive, skip hidden/system, no junctions; queued with `JobScheduler.EnqueueManyAsync`), Ctrl+V, delete-originals option with the no-Recycle-Bin note, Jobs panel with batch reports and summary toast, disk-full banner with Resume (`JobScheduler.PauseChanged`, spec §9.1).
 6. **Search parser and SQL compiler** — grammar of spec §11, hash predicates via `known_hashes` (ST-M1-9), `name:` FTS/LIKE, bare-word hint, error chips, keyset id streaming, sorts.
 7. **Grid wired to search** — id streaming, visible-range tile loading, 128 MB thumbnail cache, badges, reset-on-new-search (closes `ts-ahp.1`), Inbox/All/Trash views, Del/restore.
 8. **Inspector, Import review and Library check panels** — file info with sanitized names and all known hashes; review side-by-side peek with Skip/Import anyway; findings list.
@@ -4974,3 +7298,78 @@ Each line is one bead under `ts-ahp`, in dependency order. Acceptance criteria a
 11. **Preview loops** — background generation (GIF/animated WebP/APNG first 10 s; video 4×1 s), raw frames from ffmpeg, libvips animated WebP, LRU storage.
 12. **Grid playback** — visible tiles only, one shared timer, off-UI-thread frame decode, still while scrolling, pause when minimized, Play in grid setting with Windows animation default, 64 MB frame cap test.
 13. **Make a thumbnail** — dialog with time/frame slider and live preview, `thumb_time_ms`, reset, pHash unchanged.
+14. **Image decode fallback via ffmpeg** (`ts-ahp.2`, spec §7.5) — for a sniffed image that libvips reports `Unsupported` (BMP, JPEG XL and, per Task 1's matrix, HEIC): one RGBA frame from ffmpeg with orientation applied feeds the pixel hash, pHash and thumbnails; decoder id `ffmpeg/<version>/<decoder>`; recompute on ffmpeg change like Task 19; fixtures from Task 1; Windows smoke item with a real iPhone HEIC. Runs after items 2 and 3.
+15. **SVG thumbnails and near-match** (`ts-ahp.3`, spec §7.6) — `MediaKind.Vector` files are rendered with libvips' SVG reader **from memory only** (`svgload_source`/`svgload_buffer`; the file-path reader stays blocked, so an SVG cannot pull in other files), at a fixed size (longest side 1,024 px, transparent areas on white), under the decode memory gate and the quarantine marker; the render feeds the pHash (low-detail rule applies) and `t256`/`t768`; no pixel hash (`pixel_hash` stays null: the picture depends on render size and fonts), so exact copies are caught by SHA-256 only. Tests: a generated SVG imports with pHash and thumbnail; an SVG whose `<image href>` points at a PNG beside it renders without that PNG; a 100k-element SVG stays within the gate. Runs after item 3.
+
+---
+
+## Stress Test Results: M1a plan (`ts-8et`)
+
+### Resolved Decisions
+1. **SDK gate:** execution waits for a session that has the .NET SDK. The "Before you start" gate stops and asks when `dotnet --version` fails or reports below 10.0.405.
+2. **Windows CI checkpoints:** push the session branch after Tasks 1, 14 and 18 so Windows CI runs the NativeAOT checks early. Ask once when execution starts; the PR still needs a separate go-ahead.
+3. **Formats the bundled libvips cannot read:** Task 1 measures a format matrix on Linux and Windows NativeAOT. BMP and JPEG XL (and HEIC if the matrix shows no HEVC decoder) decode through ffmpeg in M1b (`ts-ahp.2`, spec §7.5), so the M1b ffmpeg build is FFmpeg ≥ 7.1 with libjxl.
+4. **Reader allowlist:** operations libvips marks untrusted are blocked, every loader outside the allowlist is blocked, the loader libvips picks must match the sniffed type, and the quarantine marker is written before the header probe.
+   - **SVG** (asked by the user): M1a sniffs and stores SVG as `MediaKind.Vector` without decoding it. M1b renders it from memory only (`ts-ahp.3`, spec §7.6) for pHash and thumbnails, with no pixel hash.
+5. **Disk full:** a free-space check before each copy (file size + 256 MB reserve), `DiskFull.Is` for OS and SQLite disk-full errors, and `PauseQueueException` to pause the import job type. The banner with Resume is M1b.
+6. **Crash safety tests:** named crash points through `ICrashPoints` (a no-op in the app). Task 16 stops the real code at each point, reopens the library and checks that repair leaves it consistent.
+7. **Near-match index memory:** 16 bytes per entry, loaded on demand by `NearMatchIndex` while imports run and dropped after 5 idle minutes. Held newcomers are in it after a restart, and purge demotes an entry instead of removing it.
+8. **Tasks 16–19 written in full:** the `findings` table goes into 0001 (nothing has shipped) and into spec §4.
+9. **Seven small fixes:**
+   1. Re-importing a held file ends `HeldForReview("already_held")`.
+   2. A resumed job whose original is gone ends `Skipped`.
+   3. `ResolveAsync` replaces sync-over-async.
+   4. `EnqueueManyAsync` writes 1,000 jobs per transaction.
+   5. `DecoderIds` moves to Core, so Data does not reference Media.
+   6. `ISyncFolderDetector` moves to Task 17.
+   7. Leftover notes are cleaned up.
+
+### Changes Made
+- Header: Windows CI checkpoints and the "Before you start" gate.
+- Task 1:
+  - Format fixtures and `scripts/make-format-fixtures.sh`.
+  - `SelfTest.Formats` and `--self-test-formats`, plus the CI step.
+  - `docs/media-formats.md`.
+  - Loader allowlist and `LoaderMatches`.
+- Task 5: `LibrarySession.Crash`.
+- Task 6:
+  - `Pause`, `Resume`, `PauseChanged` and `PauseQueueException`.
+  - `EnqueueManyAsync` and `AddManyAsync`.
+- Task 7: `MediaKind.Vector`, SVG sniffing and a 4 KB head.
+- Task 10: the compact `HammingIndex` (`Promote`, `Demote`, `Remove`, `ApproxBytes`) and its memory budget test.
+- Task 11:
+  - The analyzer takes the sniffed extension.
+  - The marker is written before the probe.
+  - A test for a loader that does not match the sniffed type.
+- Task 12:
+  - `LoadPHashes` includes held newcomers.
+  - `HeldStagedName` uses the new `ix_import_review_sha`.
+- Task 13:
+  - Free-space check, `DiskFull`, `FreeSpace` and `NearMatchIndex`.
+  - Crash points and `ResolveAsync`.
+  - The already-held and original-removed cases, with tests.
+- Tasks 14–15: `NearMatchIndex` updates and crash points; purge demotes.
+- Tasks 16–19, written in full:
+  - The library check and crash tests.
+  - The files-root move with `JobScheduler.HoldAsync`.
+  - Sync-folder detection with `KnownClientRoots`.
+  - Pixel-hash recompute, the import and index benchmarks.
+- File Structure lists every new file.
+- Spec:
+  - M1 spec: §4 (`findings`, `ix_import_review_sha`), §6.2, §7.2, §7.5, §7.6, §9.1–§9.3, and a "Plan stress-test changes" entry.
+  - Architecture spec: the Images line and a Changes entry.
+- Beads:
+  - New: `ts-ahp.2` and `ts-ahp.3`.
+  - Updated: `ts-o51` and `ts-ces`, and the M1a task beads' acceptance criteria.
+
+### Deferred / Parking Lot
+- HEIC: whether the bundled HEIF reader has an HEVC decoder is measured by Task 1. If it does not, `ts-ahp.2` covers HEIC.
+- Yandex Disk and MEGA config locations: the folder-name layer covers them until a Windows smoke run confirms where their settings live (M1b bead 10).
+- A file already held for review keeps its first arrival name. A second name is not recorded.
+- The plan's code has not been compiled (no SDK in this session). Expect small fixes during TDD.
+
+### Confidence Assessment
+- Overall: **High** for the design and the order of work. **Medium** for exact code until the first SDK session compiles it.
+- Areas of concern:
+  - NetVips under NativeAOT and the loader allowlist names on the Windows build (both proven in Task 1).
+  - The Cloud Files API P/Invoke signatures (Task 18), which only Windows CI can exercise.

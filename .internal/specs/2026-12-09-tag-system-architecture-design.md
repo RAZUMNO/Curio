@@ -44,6 +44,9 @@ presets, TagStudio.
   embeddings (M8). One writer connection fed by a write queue, many reader connections.
 - **Images:** **libvips** via NetVips (fastest thumbnailing, shrink-on-load; JPEG,
   PNG, WebP, GIF, AVIF, HEIF, JXL, TIFF) for thumbnails, conversion and downsizing;
+  formats the bundled libvips build cannot read (BMP, JPEG XL, possibly HEIC) are decoded
+  through FFmpeg (M1 spec §7.5); SVG is rendered from memory for thumbnails and pHash
+  (M1 spec §7.6);
   SkiaSharp (Avalonia's renderer) for on-screen decoding.
 - **Video:** **FFmpeg** for probing and frame/thumbnail extraction; **libmpv**
   (render API into an Avalonia OpenGL control, `hwdec=auto`) for playback.
@@ -411,6 +414,9 @@ languages (e.g. Russian).
 - 2026-12-10, user-approved in the M1 brainstorm (`ts-o4j`): trash moved to
   `<files root>/.trash/`; `thumbs.db` also holds grid preview loops; idle-RAM budget is
   measured with grid playback off. Details: M1 spec §16.
+- 2026-12-10, user-approved in the M1a plan stress-test (`ts-8et`): formats the bundled
+  libvips cannot read are decoded through FFmpeg (M1 spec §7.5); SVG gets thumbnails and
+  near-match checks from a render read from memory (M1 spec §7.6).
 - 2026-12-10, user-approved: new milestone M11 (linked folders, edit a copy, save
   version, readable mirror that asks on deletions); `disk_mtime` recorded from M1.
 
