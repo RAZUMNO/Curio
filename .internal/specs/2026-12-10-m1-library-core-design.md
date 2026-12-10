@@ -358,14 +358,16 @@ image). EXIF orientation applies to every frame of an animation.
 
 Classic DCT pHash: oriented image → greyscale → 32×32 → 2-D DCT → take the top-left 8×8
 coefficients → compute their median excluding the DC term → one bit per coefficient
-(above the median = 1) → 64 bits. Stored as `INTEGER` (signed). Videos use the automatic thumbnail
+(above the median = 1) → 64 bits. The DCT is the plain (unnormalised) DCT-II, and coefficients that are
+only rounding noise (below 1e-9 of the DC term) count as 0, so flat images hash identically on every OS. Bit `i`
+(value `1 << i`, row-major over the 8×8 block, DC = bit 0) is the persistent layout. Stored as `INTEGER` (signed). Videos use the automatic thumbnail
 frame, never the user's chosen one (§7.4). Near-match threshold: Hamming distance ≤ 8
 (setting).
 
 The near-match scan runs over an in-memory index of every pHash the library knows (stored
-files, deleted files, and newcomers held in Import review), 16 bytes per entry (about 8 MB
-at 500,000). It loads in the background when an import starts and is dropped after 5
-minutes without imports, so it costs no idle RAM (plan stress-test).
+files, deleted files, and newcomers held in Import review): 16 bytes per stored-file entry (about 8 MB
+at 500,000); a remembered hash without a file costs ≈ 100–120 bytes. It loads in the background when an
+import starts and is dropped after 5 minutes without imports, so it costs no idle RAM (plan stress-test).
 
 ## 7. Thumbnails and video
 
@@ -593,6 +595,7 @@ sync folder (`ts-tm3`).
 | Trash purge | 30 days |
 | Remember deleted files | on |
 | Near-match threshold | Hamming ≤ 8 |
+| Low-detail floor | 0.02 on the scale unnormalised DCT AC energy / (32·255): 0 = flat, photos ≈ 1.5–2.5, valid 0–16 |
 | Pixel limit | 268 MP |
 | Thumbnail cache cap (`t768` + loops) | 2 GB |
 | In-memory thumbnail cache | 128 MB |

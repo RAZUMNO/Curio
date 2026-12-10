@@ -15,7 +15,7 @@ public sealed class SettingsRepository(SqliteDatabase db)
     internal static string? ValidPath(string? p) => !string.IsNullOrWhiteSpace(p) && Path.IsPathFullyQualified(p) ? p : null;
 
     /// <summary>
-    /// Replaces invalid values with the defaults. Ranges: near-match distance 0..64, low-detail floor 0..1, pixel limit
+    /// Replaces invalid values with the defaults. Ranges: near-match distance 0..64, low-detail floor 0..16 (finite), pixel limit
     /// and animation work cap above 0, trash days at least 1; locations must be fully qualified.
     /// </summary>
     internal static LibrarySettings Normalize(LibrarySettings s)
@@ -26,7 +26,7 @@ public sealed class SettingsRepository(SqliteDatabase db)
             FilesRoot = ValidPath(s.FilesRoot),
             BackupFolder = ValidPath(s.BackupFolder),
             NearMatchDistance = s.NearMatchDistance is >= 0 and <= 64 ? s.NearMatchDistance : d.NearMatchDistance,
-            LowDetailFloor = s.LowDetailFloor is >= 0 and <= 1 ? s.LowDetailFloor : d.LowDetailFloor,
+            LowDetailFloor = s.LowDetailFloor is >= 0 and <= 16 ? s.LowDetailFloor : d.LowDetailFloor,
             PixelLimit = s.PixelLimit > 0 ? s.PixelLimit : d.PixelLimit,
             AnimationWorkCap = s.AnimationWorkCap > 0 ? s.AnimationWorkCap : d.AnimationWorkCap,
             TrashDays = s.TrashDays >= 1 ? s.TrashDays : d.TrashDays,

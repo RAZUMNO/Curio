@@ -189,7 +189,7 @@ public class LibrarySessionTests
                 cmd.CommandText = """
                     INSERT INTO settings(key,value) VALUES ('files_root','relative/files'), ('backup_folder',''),
                       ('near_match_distance','-3'), ('trash_days','0'), ('pixel_limit','-1'),
-                      ('animation_work_cap','0'), ('low_detail_floor','1.5')
+                      ('animation_work_cap','0'), ('low_detail_floor','17')
                     """;
                 return cmd.ExecuteNonQuery();
             }, TestContext.Current.CancellationToken);
@@ -215,6 +215,22 @@ public class LibrarySessionTests
 
         await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
         Assert.Equal(new LibrarySettings(), again.Settings);
+    }
+
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(2.5, 2.5)]
+    [InlineData(16.0, 16.0)]
+    [InlineData(16.5, 0.02)]
+    [InlineData(-0.1, 0.02)]
+    [InlineData(double.NaN, 0.02)]
+    [InlineData(double.PositiveInfinity, 0.02)]
+    public async Task Low_detail_floor_accepts_the_dct_energy_scale_0_to_16(double saved, double expected)
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore());
+        await s.SaveSettingsAsync(s.Settings with { LowDetailFloor = saved });
+        Assert.Equal(expected, s.Settings.LowDetailFloor);
     }
 
     private static int LatestLibraryVersion()
