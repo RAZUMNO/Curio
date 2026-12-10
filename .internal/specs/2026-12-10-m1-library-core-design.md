@@ -1,0 +1,495 @@
+# M1 Library core (design spec)
+
+- **Date:** 2026-12-10 · **Status:** approved section by section in brainstorm `ts-o4j`
+- **Epic:** `ts-ahp` (M1: Library core). Frame: `.internal/specs/2026-12-09-tag-system-architecture-design.md`
+  (§3–§7, §12 row M1, ST-n notes). This spec refines that frame; §16 lists every change
+  it makes to the frame.
+- **Delivery:** one spec, a plan in **two phases**, one PR per phase.
+  - **M1a – store and import (headless):** Core, Data, Media without thumbnails; library
+    folder, schema, migrations, backups, lock, jobs, import pipeline, all hashes,
+    `known_hashes`, Import review data, trash, library check.
+  - **M1b – see and find:** custom ffmpeg build, thumbnails (image and video), App screens
+    (create/open library, import, grid, inspector, jobs, Import review, library check,
+    settings), search, then animated grid previews and "Make a thumbnail".
+  - The Windows smoke checklist `docs/windows-smoke/M1.md` runs once, after M1b.
+
+## 1. Decisions taken in this brainstorm
+
+| # | Decision | Rejected |
+|---|---|---|
+| B1 | Two phases (M1a headless, M1b UI) under one spec | one block; two milestones |
+| B2 | Video thumbnails in M1 via a bundled ffmpeg/ffprobe **child process** | defer to M3; FFmpeg DLLs via P/Invoke |
+| B3 | ffmpeg is a **minimal LGPL build compiled in CI** (stock LGPL builds are 74 MB zipped shared / 163 MB static, over the 120 MB budget) | optional download; raising the budget |
+| B4 | Import **copies**; a per-import option sends originals to the Recycle Bin after commit | always copy; move by default |
+| B5 | pHash near-matches are **held in Import review**; the batch never blocks | import and flag; modal per file |
+| B6 | M1 search = **system predicates + `name:`**; the parser is built so M2 only adds tags | filters panel; full parser with tags |
+| B7 | Pixel hash is **strict, "as displayed"** (EXIF rotation applied, colour profile counted) | raw pixels |
+| B8 | Data access: **hand-written ADO.NET** over Microsoft.Data.Sqlite with small helpers | Dapper.AOT (DapperAOT#148: on .NET 10 interceptors are ignored and NativeAOT crashes); own source generator (may be added later) |
+| B9 | pHash = 64-bit DCT pHash; near-match when Hamming distance ≤ 8 (setting) | — |
+| B10 | Grid plays **preview loops** for animations and videos (setting, default on); "Make a thumbnail…" for videos and animations (user addition) | — |
+| B11 | Trash lives at `<files root>/.trash/` (same volume, atomic rename) | `<Library>/trash` |
+
+## 2. Components
+
+The M0 projects `Core`, `Data`, `Media` are empty shells; M1 fills them. Dependency rules
+stay as enforced by `ArchitectureTests` (`App → {Data, Media, …} → Core`).
+
+| Project | M1 contents |
+|---|---|
+| **Core** | Domain types (`FileRecord`, `Sha256`, `Md5`, `PixelHash`, `PHash`, `ImportOutcome`), `LibraryLayout` (path = files root + `xx/` + sha256 hex + `.ext`), `IFileStore` (Windows path rules on every OS, retry with backoff on sharing violations), job scheduler (bounded `Channel`s per domain, progress, cancellation, resume from `jobs`), search AST + parser, interfaces: `ILibraryRepository`, `ISearchEngine`, `IHasher`, `IImageAnalyzer`, `IVideoProbe`, `IThumbnailStore`, `ISyncFolderDetector`, `IRecycleBin`, `IClock`. |
+| **Data** | `SqliteConnectionFactory` (WAL, one writer fed by a write queue, reader pool), migration runner, repositories, query → SQL compiler, keyset id streaming, `thumbs.db` store. Small helpers: typed parameter binding, `GetInt64OrNull`-style readers, one row reader per type. |
+| **Media** | Magic-byte type sniffing; streaming copy with SHA-256 + MD5 in one pass; NetVips analysis (decode, pixel hash, pHash, thumbnails, preview loops); ffprobe/ffmpeg runner (timeouts, kill process tree). |
+| **App** | Create/open library, settings, import entry points, grid bound to search, inspector (file info), Jobs, Import review, Library check, "Make a thumbnail…" dialog, sync-folder banner. |
+| **Tests** | New `TagSystem.Core.Tests`, `TagSystem.Data.Tests`, `TagSystem.Media.Tests`; existing `TagSystem.App.Tests`. |
+
+Windows-only services (`IRecycleBin` via `IFileOperation`, `ISyncFolderDetector` Cloud
+Files layer, Windows animation setting) have Linux fallbacks or fakes (§2 of the frame).
+
+## 3. Library folder and lifecycle
+
+Layout as in frame §5, with these M1 specifics:
+
+- **Create / open.** First run shows *Create library* / *Open library*. The last library
+  path is kept in `%LOCALAPPDATA%\TagSystem\settings.json` (app-level, source-generated
+  JSON). Per-library settings live in `library.db` (`settings` table).
+- **Lock.** `library.lock` is opened with `FileShare.None` and held while the library is
+  open. The OS releases it if the app crashes, so it never goes stale. A second instance
+  shows "This library is already open".
+- **Backups.** `VACUUM INTO` a temp name in the backup folder, then rename to
+  `library-YYYYMMDD-HHMMSS.db`. Taken on open when the newest backup is older than 24 h,
+  and before every migration on a non-empty DB. The newest 7 are kept. `thumbs.db` is
+  never backed up (disposable).
+- **Locations.** Files root (default `<Library>/files`) and backup folder (default
+  `<Library>/backups`) are settings. Changing the backup folder affects new backups only.
+  Changing the files root runs a resumable **Move files root** job: copy each file to the
+  new root and verify its SHA-256, switch the setting in one transaction, then delete the
+  old copies. `.staging/` and `.trash/` move with it.
+- **Sync-folder and network warning.** Checked on create, on open and whenever a location
+  setting changes, for `library.db`/`thumbs.db` (warning: WAL is unsafe there) and for the
+  files root (informational until `ts-tm3`). Detection is layered; the first hit wins:
+  1. Windows Cloud Files API: `CfGetSyncRootInfoByPath` succeeds for paths under a
+     registered sync root (OneDrive, Dropbox, iCloud and other Cloud Files providers).
+  2. Known clients that do not register sync roots: Google Drive for desktop (its virtual
+     drive and mirror folders), Yandex Disk, MEGA, read from each client's own settings.
+     The exact locations are confirmed against current client versions while implementing,
+     and one smoke-checklist item covers it.
+  3. `GetDriveType == DRIVE_REMOTE`, UNC paths, mapped drives.
+  4. Fallback: a path segment matching known folder names (`OneDrive*`, `Google Drive`,
+     `My Drive`, `Dropbox`, `YandexDisk`, `Yandex.Disk`, `MEGA`, `iCloudDrive`, `pCloud*`).
+  On Linux only layers 3–4 run. The result is a non-blocking banner with an explanation;
+  it never prevents opening.
+- **Import sources (M1).** Drag and drop onto the window, *Add files…*, *Add folder…*
+  (recursive; skips hidden and system entries; does not follow junctions or symbolic
+  links), and Ctrl+V of copied files. URL import arrives in M4.
+
+## 4. Schema (`library.db`, migration 0001)
+
+All tables are `STRICT`. Times are UTC Unix milliseconds. Hashes are raw bytes (hex only
+for display and search input).
+
+```sql
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+
+CREATE TABLE files (
+  id                 INTEGER PRIMARY KEY,
+  sha256             BLOB    NOT NULL CHECK (length(sha256) = 32),
+  storage            TEXT    NOT NULL DEFAULT 'store' CHECK (storage IN ('store', 'linked')),
+  ext                TEXT    NOT NULL,             -- canonical, lowercase, no dot
+  md5                BLOB    NOT NULL CHECK (length(md5) = 16),
+  size               INTEGER NOT NULL,
+  mime               TEXT    NOT NULL,
+  width              INTEGER, height INTEGER,
+  duration_ms        INTEGER, frame_count INTEGER,
+  has_audio          INTEGER CHECK (has_audio IN (0, 1)),
+  phash              INTEGER,                      -- 64-bit DCT pHash (signed storage)
+  pixel_hash         BLOB    CHECK (pixel_hash IS NULL OR length(pixel_hash) = 32),
+  pixel_hash_decoder TEXT,
+  thumb_time_ms      INTEGER,                      -- user-chosen thumbnail frame (§7.4)
+  status             TEXT    NOT NULL DEFAULT 'inbox'
+                             CHECK (status IN ('inbox', 'archived', 'trashed')),
+  restore_status     TEXT    CHECK (restore_status IN ('inbox', 'archived')),
+  trashed_at         INTEGER,
+  decode_state       TEXT    NOT NULL DEFAULT 'ok'
+                             CHECK (decode_state IN ('ok', 'unsupported', 'quarantined')),
+  imported_at        INTEGER NOT NULL,
+  modified_at        INTEGER NOT NULL,
+  disk_mtime         INTEGER NOT NULL              -- last-write time of the stored file
+) STRICT;
+CREATE UNIQUE INDEX ux_files_sha256_store ON files(sha256) WHERE storage = 'store';
+CREATE INDEX ix_files_md5      ON files(md5);
+CREATE INDEX ix_files_pixel    ON files(pixel_hash) WHERE pixel_hash IS NOT NULL;
+CREATE INDEX ix_files_imported ON files(status, imported_at DESC, id DESC);
+-- Indexes for size / width / height / duration / mime sorts and predicates are chosen by
+-- the M1b search benchmark bead and added in the same migration series.
+
+CREATE TABLE file_names (
+  id         INTEGER PRIMARY KEY,
+  file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  name       TEXT    NOT NULL,                     -- as arrived; display only, never a path
+  source     TEXT    NOT NULL CHECK (source IN ('import', 'download', 'site')),
+  first_seen INTEGER NOT NULL,
+  UNIQUE (file_id, name, source)
+) STRICT;
+CREATE VIRTUAL TABLE file_names_fts USING fts5(
+  name, content = 'file_names', content_rowid = 'id', tokenize = 'trigram');
+-- + insert/delete triggers keeping file_names_fts in sync
+
+CREATE TABLE known_hashes (
+  algo                TEXT    NOT NULL CHECK (algo IN ('sha256', 'md5', 'pixel')),
+  hash                BLOB    NOT NULL,
+  status              TEXT    NOT NULL CHECK (status IN
+                        ('in_library', 'replaced', 'same_pixels', 'deleted', 'ignored')),
+  file_id             INTEGER REFERENCES files(id) ON DELETE SET NULL,
+  replaced_by_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+  phash               INTEGER,
+  do_not_reimport     INTEGER NOT NULL DEFAULT 0 CHECK (do_not_reimport IN (0, 1)),
+  first_seen          INTEGER NOT NULL,
+  note                TEXT,
+  PRIMARY KEY (algo, hash)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE import_review (
+  id            INTEGER PRIMARY KEY,
+  kind          TEXT    NOT NULL CHECK (kind IN ('near_match', 'previously_deleted')),
+  staged_name   TEXT    NOT NULL UNIQUE,           -- file name inside .staging/
+  sha256 BLOB NOT NULL, md5 BLOB NOT NULL, size INTEGER NOT NULL,
+  mime TEXT NOT NULL, ext TEXT NOT NULL,
+  width INTEGER, height INTEGER, duration_ms INTEGER, frame_count INTEGER, has_audio INTEGER,
+  phash INTEGER, pixel_hash BLOB, pixel_hash_decoder TEXT,
+  arrival_name  TEXT    NOT NULL,
+  source_path   TEXT,                              -- informational only
+  match_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+  match_hash    BLOB,                              -- sha256 of a deleted match
+  distance      INTEGER,
+  created_at    INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE jobs (
+  id          INTEGER PRIMARY KEY,
+  type        TEXT    NOT NULL,
+  payload     TEXT    NOT NULL,                    -- JSON, source-generated serializer
+  state       TEXT    NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+  outcome     TEXT,                                -- ImportOutcome for import jobs
+  priority    INTEGER NOT NULL DEFAULT 0,
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  last_error  TEXT,
+  batch_id    INTEGER,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+) STRICT;
+CREATE INDEX ix_jobs_state ON jobs(state, priority DESC, id);
+```
+
+Notes:
+- `known_hashes` gets one row per algorithm for every stored file. An MD5 collision with a
+  different SHA-256 (only possible adversarially) keeps the first row and logs the clash.
+- Purging a trashed file deletes its `files` row; its `known_hashes` rows keep the pHash so
+  near-match still sees deleted files.
+- Finished import jobs are deleted when their batch report is dismissed; failed ones stay
+  until then.
+- `name:` with fewer than 3 characters falls back to `LIKE` (trigram needs 3).
+
+**`thumbs.db`** (own migrations, disposable):
+
+```sql
+CREATE TABLE thumbs (
+  file_id     INTEGER NOT NULL,
+  kind        TEXT    NOT NULL CHECK (kind IN ('t256', 't768', 'loop')),
+  data        BLOB    NOT NULL,                    -- WebP (animated for 'loop')
+  width       INTEGER NOT NULL, height INTEGER NOT NULL,
+  source_key  TEXT    NOT NULL,                    -- sha256 hex + thumb_time_ms + generator version
+  last_access INTEGER NOT NULL,
+  PRIMARY KEY (file_id, kind)
+) STRICT;
+```
+
+A row whose `source_key` no longer matches is stale and is regenerated.
+
+**Connections.** `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`,
+`busy_timeout=5000`, `temp_store=MEMORY`. A power cut can lose the last commit; the staged
+file is then removed by the library check (§8).
+
+**Migrations.** Numbered embedded `NNNN_<name>.sql` per database. Each runs in its own
+transaction and sets `PRAGMA user_version`. A backup is taken first when the DB is not
+empty. A DB whose `user_version` is newer than the app knows is refused with a clear
+message (no downgrade). Tests migrate from empty and from each earlier version's sample DB.
+
+## 5. Import pipeline
+
+Each file is one resumable `import` job; a drop or folder is one batch.
+
+1. **Copy and hash.** Stream the source into `.staging/<guid>.part`, computing SHA-256 and
+   MD5 in the same pass, then flush. If the source's size or last-write time changed during
+   the copy, retry once, then fail with *Source changed while importing*.
+2. **Known SHA-256** (lookup in `known_hashes`):
+   - `in_library` / `same_pixels`: add the arrival name to `file_names` of the target file,
+     drop the staged copy → outcome *AlreadyInLibrary* / *SamePixels*.
+   - `replaced`: drop the staged copy → *OriginalExists* with a link to
+     `replaced_by_file_id`.
+   - `deleted` with `do_not_reimport`: keep staged, add an `import_review` row of kind
+     `previously_deleted` → *HeldForReview*.
+   - `ignored`: drop → *Skipped(ignored)*.
+3. **Sniff and probe.** Type from magic bytes; `ext` is the canonical extension of the
+   sniffed type. Unknown types keep the arrival extension, sanitized (lowercase ASCII
+   alphanumerics, at most 10 characters, else `bin`), with `decode_state = unsupported`.
+   Dimensions and frame count come from the header. Above the pixel limit (default
+   268 MP, total across frames for animations) there is no full decode: no pixel hash, and
+   thumbnails only where libvips can shrink on load.
+4. **Analyze images (one decode).** Write the quarantine marker (§9.3), decode once with
+   EXIF orientation applied, and produce the pixel hash (§6.1), the pHash (§6.2) and the
+   256 px thumbnail (§7.1). Videos: ffprobe and the thumbnail frame instead (§7.2).
+5. **Same pixels?** If `known_hashes(pixel, h)` is `in_library`: insert the newcomer's
+   SHA-256 and MD5 as `same_pixels` → that file, add the arrival name, drop the staged
+   copy → *SamePixels*.
+6. **Near-match?** Compare the pHash with every known pHash (stored files and deleted
+   hashes) using an in-memory `long[]` and `BitOperations.PopCount` (~1 ms at 500k). A
+   distance ≤ threshold adds an `import_review` row (kind `near_match`, nearest match and
+   distance) and keeps the bytes staged → *HeldForReview*. Files without a pHash (undecodable,
+   over the pixel limit, quarantined) skip this step.
+7. **Commit, then rename.** Insert `files`, `file_names` and the `known_hashes` rows (SHA-256, MD5, and the pixel hash when there is one) in
+   the writer's batch transaction (up to 64 files or 200 ms), then rename each staged file
+   to `files/xx/<sha256>.<ext>` and record `disk_mtime`. Thumbnail rows are written to
+   `thumbs.db` after the commit → *Imported*.
+8. **Delete originals (optional, per import, remembered).** Send the source to the Recycle
+   Bin only when the library keeps its exact bytes or identical pixels: outcomes
+   *Imported*, *AlreadyInLibrary*, *SamePixels*, *HeldForReview* (bytes are staged).
+   Never for *OriginalExists*, *Skipped* or *Failed*.
+
+**Import review actions.** *Import anyway* resumes the job at step 7 with the staged bytes.
+*Skip* deletes the staged copy and records the SHA-256 as `ignored`. A side-by-side peek
+shows the newcomer next to the match at 768 px. (The full compare UI is M7.)
+
+**Concurrency.** Copy/hash: 2 I/O workers. Decode: one worker per core. All writes go
+through the single writer. The UI thread only renders.
+
+**Outcomes.** `Imported`, `AlreadyInLibrary`, `SamePixels`, `OriginalExists`,
+`HeldForReview`, `Skipped(reason)`, `Failed(reason)`. Each batch ends with a summary toast
+and a report in Jobs.
+
+## 6. Hashes
+
+### 6.1 Pixel hash (strict, "as displayed")
+
+SHA-256 over this byte sequence:
+
+1. Format tag `TSPH1`.
+2. Width, height, frame count (int32 LE each); per frame its delay in ms (animations).
+3. Bit depth per sample (8 or 16) and band count after normalization.
+4. Pixels of every frame, after EXIF orientation, row-major, little-endian samples.
+5. SHA-256 of the embedded ICC profile bytes, or 32 zero bytes when there is none.
+
+Normalization so representation-only differences still match: palette → RGB(A) (libvips
+does this on load); greyscale → RGB; an alpha band that is fully opaque is dropped. Bit
+depth is not changed (8-bit and 16-bit versions stay different).
+
+`pixel_hash_decoder` = `libvips/<version>/<loader>` (for example
+`libvips/8.18.3/jpegload`). When the running decoder id differs from the stored one for a
+lossy loader (JPEG, HEIF/AVIF, lossy WebP, JXL), a low-priority background job recomputes
+the hash and updates `files` and `known_hashes`. PNG, GIF, BMP and lossless WebP/TIFF keep
+theirs.
+
+Files without a pixel hash: videos, types we cannot decode, images over the pixel limit,
+quarantined files.
+
+### 6.2 pHash
+
+Classic DCT pHash: oriented image → greyscale → 32×32 → 2-D DCT → take the top-left 8×8
+coefficients → compute their median excluding the DC term → one bit per coefficient
+(above the median = 1) → 64 bits. Stored as `INTEGER` (signed). Videos use the automatic thumbnail
+frame, never the user's chosen one (§7.4). Near-match threshold: Hamming distance ≤ 8
+(setting).
+
+## 7. Thumbnails and video
+
+### 7.1 Images
+
+- `t256`: fit in 256×256, WebP quality 80, made at import from the analysis decode.
+  Animated files use the first frame.
+- `t768`: made on demand when tiles grow past 256 px or for the Import review peek.
+  `t768` and `loop` rows share one LRU cap (default 2 GB, setting); access times are
+  flushed in batches.
+- A missing or stale thumbnail is regenerated from the stored file when needed.
+
+### 7.2 Video (custom ffmpeg)
+
+- **Build.** A CI workflow cross-compiles ffmpeg and ffprobe for win-x64 (mingw on Linux)
+  from a pinned FFmpeg release tarball (SHA-256 verified): all decoders, demuxers and
+  parsers; `file` and `pipe` protocols only; encoders `png` and `rawvideo`; muxers
+  `image2pipe` and `rawvideo`; filters needed for seeking and scaling (`scale`, `format`,
+  `fps`, `select`, `trim`, `setpts`); dav1d for AV1; no network, no autodetect. LGPL
+  only (no `--enable-gpl`/`--enable-nonfree`). Output is cached by a hash of the
+  configuration. Target size 10–25 MB; the size check enforces the 120 MB total. The
+  licence notice and the exact source and configure line ship with the app.
+- **Probe.** `ffprobe -of json` (source-generated parser): duration, size, audio, frame
+  count when cheap. Timeout 10 s.
+- **Frame.** The automatic thumbnail frame is at 10% of the duration (first frame for clips
+  under 1 s). `ffmpeg` writes PNG to stdout; libvips makes `t256`, `t768` and the pHash.
+  Timeout 20 s.
+- On timeout or crash the process tree is killed and the file is stored with
+  `decode_state = unsupported` and a video tile.
+- Linux tests use a fake runner; one integration test runs only when `ffmpeg` is on PATH.
+
+### 7.3 Preview loops (user addition)
+
+- `loop` = animated WebP at tile size, about 10 fps. GIF/animated WebP/APNG: the
+  animation up to its first 10 s. Video: four 1-second moments at 20/40/60/80% of the
+  duration (fewer for short clips). ffmpeg emits raw frames; libvips encodes the WebP.
+- Made by a background job after import, below thumbnail priority; stored under the LRU
+  cap and regenerated on demand.
+- Grid playback: only visible tiles; each tile keeps its current frame and decodes the next
+  off the UI thread on one shared timer (SkiaSharp `SKCodec` frame decoding); tiles show
+  `t256` while scrolling fast; playback pauses when the window is minimized.
+- Setting **Play in grid**: Off / GIFs only / GIFs and videos. Default *GIFs and videos*,
+  or *Off* when Windows "Animation effects" is off.
+- Budget: decoded preview frames ≤ 64 MB (tested). The architecture spec's idle-RAM
+  budget (< 150 MB) is measured with playback off.
+
+### 7.4 Make a thumbnail (user addition)
+
+- Videos and animations: right-click → **Make a thumbnail…** opens a dialog with a time
+  slider (frame steps for animations) and a live preview. **Use this frame** stores
+  `files.thumb_time_ms` and regenerates `t256`/`t768`; **Reset to automatic** clears it.
+- The pHash stays on the automatic frame so copies of one video still match.
+- The M3 viewer later adds a "use current frame" button on the same service.
+
+## 8. Trash and library check
+
+- **Trash.** Del sets `status = trashed` (remembering `restore_status`, setting
+  `trashed_at`) in the DB, then moves the file to `<files root>/.trash/<sha256>.<ext>`.
+  Restore reverses both. A purge job removes files trashed longer than N days (default 30)
+  and their `files` rows, and marks their hashes `deleted`; `do_not_reimport` is set when
+  "Remember deleted files" is on (default on). Trashed files appear only in the Trash view.
+- **Startup check (incremental, background slices).**
+  - `.staging/`: delete entries no running job or `import_review` row references.
+  - Each shard `files/xx/`: compare the directory with the DB. A stored file without a row
+    is re-imported through the pipeline (its name is its hash, so this is safe). A row
+    without a file is reported as missing. A file whose size or last-write time differs
+    from the DB is rehashed; a mismatch is reported.
+  - Nothing is deleted automatically except unreferenced staging entries.
+- **Check library (on demand).** Re-verifies the SHA-256 of every stored file as a job with
+  progress; results go to the Library check panel.
+
+## 9. Errors, crash safety, security
+
+### 9.1 Errors
+- Typed import outcomes (§5); failures carry a localized reason.
+- Disk full: the import queue pauses with a banner; staged files are kept; resume retries.
+- Sharing violations: `IFileStore` retries with backoff, then fails the job (retryable).
+- After open, `PRAGMA quick_check` runs in the background; on failure a banner offers to
+  restore the newest backup (the current DB is kept beside it, renamed).
+
+### 9.2 Write order
+Frame §7 (ST-3) unchanged: staging → flush → commit → atomic rename; delete = mark in DB,
+then move. Tests inject a failure after each step and assert the library check repairs or
+reports it.
+
+### 9.3 Untrusted files
+- Header-first limits (§5 step 3); libvips operation cache disabled and per-decode memory
+  capped.
+- Quarantine: each decode worker writes the staged name or file id to
+  `<Library>/.decoding/<worker>` before native decoding and clears it after. A process
+  crash leaves the page cache intact, so no fsync is needed. On start, any non-empty
+  marker marks that item `quarantined` (stored without decode-based hashes or thumbnail).
+- ffmpeg/ffprobe: started by full path from the app folder (never PATH), SHA-256 checked at
+  startup, arguments passed as an argument list (no shell), inputs prefixed `file:` and
+  `-protocol_whitelist file,pipe`.
+- Arrival names are display-only; store paths derive from hashes only; all paths follow
+  Windows rules on every OS.
+
+## 10. UI (M1b)
+
+- **Shell.** Sidebar: Inbox, All files, Trash (Folders and others stay placeholders).
+  Centre: search bar over the grid. Right: inspector with file info (type, dimensions,
+  size, duration, dates, SHA-256, MD5, every arrival name). Status bar: file count and job
+  activity.
+- **Grid.** Search streams matching ids in keyset chunks (first chunk paints at once; the
+  full id list is about 4 MB at 500k files), so the scrollbar and End are exact. Tile data
+  and thumbnails load for the visible range; decoded thumbnails are cached in memory
+  (LRU, default 128 MB). A new search reaches the grid as a reset and scrolls to the top
+  (fixes `ts-ahp.1`). Badges: video duration, animation, type for undecodable files.
+  Sorts: imported (default, newest first), size, resolution, duration; ascending or
+  descending.
+- **Panels.** Jobs (progress, cancel, batch reports), Import review (newcomer beside its
+  match, Skip / Import anyway / peek), Library check (findings).
+- **Settings.** Files root, backup folder, trash days, remember deleted files, near-match
+  threshold, pixel limit, thumbnail cache cap, Play in grid.
+- All text in `Strings.resx`; colours, sizes and spacing from `Themes/Tokens.axaml`;
+  compiled bindings only.
+
+## 11. Search
+
+- **Grammar (Core).** Terms separated by spaces are ANDed; `-term` negates; `( a | b )` is
+  OR. Predicates: `type:image|video|animation|<format>`, `width:` / `height:` with
+  `= < > <= >=`, `size:` (`kb`, `mb`, `gb`), `duration:` (`s`, `m`, `h`),
+  `inbox`, `archived`, `trashed`, `imported:` (date `YYYY-MM-DD` or relative `7d`, `3m`),
+  `md5:<hex>`, `sha256:<hex>`, `name:<text>` or `name:"text with spaces"`.
+- A bare word shows the hint "Tag search arrives in M2; use name: to search file names" and
+  matches nothing, so its meaning does not change when tags arrive. An unknown predicate
+  or bad value marks its chip with an error, never an empty result.
+- **Compiler (Data).** AST → parameterized SQL (values are never concatenated) → keyset
+  stream of ids in the chosen sort with `(sort_key, id)` as the seek key.
+
+## 12. Testing and budgets
+
+- TDD per bead. Media fixtures are generated in tests with libvips (rotated JPEG, PNG with
+  and without ICC profile, opaque RGBA vs RGB, palette PNG, 16-bit PNG, animated GIF);
+  a few tiny videos are checked in. Pixel-hash and pHash golden values are pinned.
+- Data: temp-file DBs; migrations from empty and from each earlier version.
+- Write-order fault injection (§9.2); quarantine simulation (marker left behind).
+- App: headless view-model tests and PNG snapshots for grid tiles, Import review, the
+  thumbnail dialog and the sync banner.
+- **Benchmarks** (`Category=Performance`, synthetic 500k-file library): first page of a
+  predicate query < 30 ms; full id list < 200 ms; cold start to first grid paint < 1.0 s;
+  idle RAM < 150 MB with playback off; preview frames ≤ 64 MB; import throughput
+  reported (no budget yet). Results recorded in `docs/benchmarks/m1-library.md`.
+- Windows CI: full suite, NativeAOT publish (NetVips included), size check with ffmpeg.
+  The first M1b bead proves NetVips under NativeAOT before anything builds on it.
+
+## 13. Phase content (for the plan)
+
+- **M1a:** test projects; Core types and `LibraryLayout`; `IFileStore`; connection factory
+  + writer queue; migrations + backups; lock; settings; job scheduler; copy+hash;
+  sniffing; NetVips analysis (pixel hash, pHash, decode limits, quarantine) without
+  thumbnails; import pipeline and outcomes; `known_hashes`; Import review data and
+  actions; delete originals (`IRecycleBin`); trash; library check; Move files root;
+  sync-folder detector.
+- **M1b:** NetVips AOT proof; ffmpeg CI build; video probe and frame; thumbnails and
+  `thumbs.db`; create/open library UI; import UI; grid wired to search (incl. `ts-ahp.1`);
+  search parser and compiler; inspector; Jobs, Import review and Library check panels;
+  settings UI; benchmarks; Windows smoke M1; then preview loops, grid playback, and Make a
+  thumbnail.
+
+## 14. Out of scope for M1
+
+Tags, URLs, folders, relations, archive action and bulk edit (M2); viewer and video
+playback (M3); URL import (M4); compare UI (M7); linked folders (M11); files root inside a
+sync folder (`ts-tm3`).
+
+## 15. Settings defaults
+
+| Setting | Default |
+|---|---|
+| Files root | `<Library>/files` |
+| Backup folder | `<Library>/backups` (keep 7) |
+| Trash purge | 30 days |
+| Remember deleted files | on |
+| Near-match threshold | Hamming ≤ 8 |
+| Pixel limit | 268 MP |
+| Thumbnail cache cap (`t768` + loops) | 2 GB |
+| In-memory thumbnail cache | 128 MB |
+| Play in grid | GIFs and videos (Off if Windows animations are off) |
+| Delete originals after import | off (remembered per user) |
+
+## 16. Changes to the architecture spec
+
+- §3: Dapper.AOT vs hand-written ADO decided: hand-written (B8).
+- §3/§13: M1 bundles a minimal custom LGPL ffmpeg/ffprobe (B2, B3); M3 still decides
+  whether libmpv shares one FFmpeg.
+- §5 [D], approved in this brainstorm: trash at `<files root>/.trash/` (B11); `thumbs.db`
+  also holds preview loops; `.decoding/` quarantine markers in the library root.
+- §6: `files` gains `ext`, `thumb_time_ms`, `restore_status`, `trashed_at`;
+  `import_review` table; the M11 columns (`linked_root_id`, `rel_path`) arrive with M11.
+- §7: idle-RAM budget measured with grid playback off; preview frames have their own
+  64 MB cap.
+- §13 M1 items resolved here: data access (B8), DDL (§4), pHash variant and threshold
+  (§6.2), pixel-hash details (§6.1).

@@ -98,7 +98,8 @@ are interfaces in Core, with Windows implementations plus Linux dev/test fallbac
   files/.staging/   in-flight imports (see write order, §7); always inside the files root
   .view/            temporary numbered hard links so external viewers step through files
                     in grid order (M3); same volume as the files root, never in a sync folder
-  trash/            soft-deleted files; purged after a configurable N days (undo window)
+  files/.trash/     soft-deleted files (inside the files root so the move is an atomic
+                    rename); purged after a configurable N days (undo window)
   backups/          rolling library.db backups (daily + before each migration, keep 7);
                     the folder is a setting (default <Library>/backups)
   library.lock      single-instance lock ("library already open")
@@ -362,9 +363,9 @@ languages (e.g. Russian).
 
 ## 13. Decisions deferred to milestone specs
 
-- M1: Dapper.AOT vs hand-written ADO; exact DDL; pHash variant and near-match threshold;
-  pixel-hash details (pixel format and colour handling, EXIF orientation, decoder
-  version id).
+- M1: *resolved in `.internal/specs/2026-12-10-m1-library-core-design.md`*: hand-written
+  ADO, exact DDL, 64-bit DCT pHash (Hamming ≤ 8), strict pixel hash; M1 also bundles a
+  minimal custom LGPL ffmpeg/ffprobe for video thumbnails.
 - M3: one shared FFmpeg: libmpv linked to shared FFmpeg DLLs, or libmpv-only frame
   grabs (measured against the size budget).
 - M4: WebView package choice and licence check; secrets file format.
@@ -407,6 +408,9 @@ languages (e.g. Russian).
 - 2026-12-10, user-approved: content-only identity stated explicitly, pixel hash with
   automatic same-file handling, and `file_names` for every arrival name (§6, §8, M1).
 - 2026-12-10, user-approved: external viewers navigate in grid order (§5 `.view/`, M3).
+- 2026-12-10, user-approved in the M1 brainstorm (`ts-o4j`): trash moved to
+  `<files root>/.trash/`; `thumbs.db` also holds grid preview loops; idle-RAM budget is
+  measured with grid playback off. Details: M1 spec §16.
 - 2026-12-10, user-approved: new milestone M11 (linked folders, edit a copy, save
   version, readable mirror that asks on deletions); `disk_mtime` recorded from M1.
 
