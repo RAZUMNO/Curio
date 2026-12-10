@@ -400,15 +400,21 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         var top = AnchorTop(anchor.Index, anchor.Fraction);
         if (Math.Abs(top - _viewport.Top) > 0.5 && this.FindAncestorOfType<ScrollViewer>() is { } scroll)
         {
-            // Record the top the scroll reached (the ScrollViewer clamps) right away, so a
-            // width change measured before the next arrange anchors from there.
+            // Clamp to the scrollable range here: the ScrollViewer coerces an offset beyond it
+            // but keeps the requested value, and re-applies that when the extent grows later.
+            // Record the top the scroll reached right away, so a width change measured before
+            // the next arrange anchors from there.
             var before = scroll.Offset.Y;
-            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, scroll.Offset.WithY(before + top - _viewport.Top));
+            var max = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
+            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, scroll.Offset.WithY(Math.Clamp(before + top - _viewport.Top, 0, max)));
             _viewport = _viewport.WithY(_viewport.Top + scroll.Offset.Y - before);
             InvalidateMeasure();
         }
 
-        _settled = (anchor.Index, anchor.Fraction, _viewport.Top);
+        // Keep the anchor for the next width change only if it is really at the top: when the
+        // ScrollViewer clamped the scroll (the list now fits, or the anchor's row cannot reach
+        // the top near the end), the top row is another one, and the next resize anchors on it.
+        _settled = Math.Abs(_viewport.Top - top) <= 1 ? (anchor.Index, anchor.Fraction, _viewport.Top) : null;
     }
 
     private void ClearAnchor()

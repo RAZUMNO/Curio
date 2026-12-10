@@ -133,6 +133,34 @@ public class VirtualizingUniformGridResizeTests
     }
 
     [AvaloniaFact]
+    public void Narrowing_after_a_widening_that_reached_the_top_stays_at_the_top()
+    {
+        var grid = FileGrid.Show(Enumerable.Range(0, 20).ToArray(), width: 400);
+        grid.ScrollTo(600);
+
+        Resize(grid, 1280);                                         // all 20 items fit: the offset clamps to 0
+        Assert.Equal(0, grid.Scroll.Offset.Y);
+        Resize(grid, 700);
+
+        Assert.Equal(0, grid.Scroll.Offset.Y);
+        AssertTopRow(grid, 0, 0);
+    }
+
+    [AvaloniaFact]
+    public void Narrowing_after_a_widening_that_reached_the_bottom_keeps_the_new_top_row_in_place()
+    {
+        var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray(), width: 400);
+        grid.ScrollTo(grid.Scroll.Extent.Height - grid.Scroll.Viewport.Height - 500);
+
+        Resize(grid, 1280);                                         // the old top row cannot reach the top: clamps at the bottom
+        Assert.Equal(grid.Scroll.Extent.Height - grid.Scroll.Viewport.Height, grid.Scroll.Offset.Y, 0.5);
+        var (anchor, fraction) = TopRow(grid);
+        Resize(grid, 700);
+
+        AssertTopRow(grid, anchor, fraction);
+    }
+
+    [AvaloniaFact]
     public void A_row_aligned_with_the_viewport_top_stays_the_top_row()
     {
         var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray());
