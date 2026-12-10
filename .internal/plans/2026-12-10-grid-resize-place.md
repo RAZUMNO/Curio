@@ -617,6 +617,8 @@ git commit -m "Grid: on resize keep the top, the end or the top-left tile's row 
 Claude-Session: (link removed)"
 ```
 
+Do not push yet. Until Task 2 lands, the "pushed to an edge, then narrowed" case is untested and works only halfway. Push only after Task 3 (see "After all tasks").
+
 ---
 
 ### Task 2: Remember the place through forced edges and item changes after it
@@ -1114,3 +1116,23 @@ Claude-Session: (link removed)"
 2. Push to `claude/exciting-ritchie-va7irq` and wait for CI to pass on Linux and Windows.
 3. Update the PR [RAZUMNO/Tag-System#1](https://github.com/RAZUMNO/Tag-System/pull/1) description (`gh api -X PATCH repos/RAZUMNO/Tag-System/pulls/1 -F body=@<file>`). Describe the new rules, the test count and the updated step 7. Keep the attribution footer.
 4. Ask the user to re-run step 7 on the new `TagSystem-win-x64` artifact. The M0 epic `ts-i9e` closes after they confirm.
+
+## Stress Test Results: grid resize place plan (`ts-brd`)
+
+### Resolved decisions
+- **Three tasks, with a temporary gap:** Task 1 deletes two "pushed to an edge" tests, and Task 2 adds their replacements. The tasks stay separate so each can be reviewed and pinned to one rule. Push only after Task 3, so the in-between state never reaches the PR or a Windows build. Agreed with the user.
+- **Test runtime:** today's resize tests take about 7 s; each drag run takes 0.7–2 s (measured). Eight drag runs add about 10 s. Acceptable.
+- **Hard-coded geometry:** the existing tests already assert 7 columns at 1280 px and 2 at 400 px. That puts 900 px at 5 columns, tile 4907 at the start of row 701, and 20 items within one viewport at 1280 px. Sanity asserts (`Assert.Equal(4907, tile)`, `Assert.Equal(8, tile)`, `MaxOffset > 1`) flag any theme change that shifts these.
+- **Headless assumptions in Task 3:** the height resize goes through the same platform `Resize` as the width. Steps 2 and 6 have fallbacks for an `ItemsSource` change that resets the offset, and for height 0 raising no viewport change.
+- **`LayoutUpdated` subscribed from `EffectiveViewportChanged`:** if it does not fire in the same pass, the `InvalidateMeasure` in the handler causes another pass, and it fires there.
+- **Security & risk:** no security surface (layout only). N/A.
+
+### Changes made
+- Task 1, Step 7: do not push until Task 3 is done.
+
+### Deferred
+- None.
+
+### Confidence
+- Overall: High.
+- Area of concern: headless resizes stand in for a real Windows drag. The user re-runs checklist step 7 on the CI build before the M0 epic closes.
