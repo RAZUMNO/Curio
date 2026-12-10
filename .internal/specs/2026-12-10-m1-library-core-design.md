@@ -55,15 +55,23 @@ Layout as in frame §5, with these M1 specifics:
 - **Lock.** `library.lock` is opened with `FileShare.None` and held while the library is
   open. The OS releases it if the app crashes, so it never goes stale. A second instance
   shows "This library is already open".
-- **Backups.** `VACUUM INTO` a temp name in the backup folder, then rename to
-  `library-YYYYMMDD-HHMMSS.db`. Taken on open when the newest backup is older than 24 h,
-  and before every migration on a non-empty DB. The newest 7 are kept. `thumbs.db` is
-  never backed up (disposable).
+- **Backups.** `VACUUM INTO` a temp file in the library folder (never a sync folder), then
+  move it to `library-YYYYMMDD-HHMMSS.db` in the backup folder: an atomic rename on the
+  same volume, otherwise a copy to a temp name followed by a rename (a sync client may
+  briefly see the temp file, but the final file is always complete). Taken before every
+  migration on a non-empty DB, and daily (newest backup older than 24 h). The newest 7 are
+  kept. `thumbs.db` is never backed up (disposable).
+- **Start-up order (ST-M1-8).** Before the first grid paint: lock, open the DBs, run
+  pending migrations (blocking, with a progress screen). The daily backup, `quick_check`
+  and the library check start as low-priority jobs about 5 s after first paint and yield
+  to imports and searches.
 - **Locations.** Files root (default `<Library>/files`) and backup folder (default
   `<Library>/backups`) are settings. Changing the backup folder affects new backups only.
   Changing the files root runs a resumable **Move files root** job: copy each file to the
   new root and verify its SHA-256, switch the setting in one transaction, then delete the
-  old copies. `.staging/` and `.trash/` move with it.
+  old copies. `.staging/` and `.trash/` move with it. While the move runs (ST-M1-11), new
+  imports queue (not refused), trash and restore are disabled and the library check
+  pauses; before deleting anything the move re-scans the old root for late arrivals.
 - **Sync-folder and network warning.** Checked on create, on open and whenever a location
   setting changes, for `library.db`/`thumbs.db` (warning: WAL is unsafe there) and for the
   files root (informational until `ts-tm3`). Detection is layered; the first hit wins:
@@ -113,7 +121,8 @@ CREATE TABLE files (
                              CHECK (decode_state IN ('ok', 'unsupported', 'quarantined')),
   imported_at        INTEGER NOT NULL,
   modified_at        INTEGER NOT NULL,
-  disk_mtime         INTEGER NOT NULL              -- last-write time of the stored file
+  disk_mtime         INTEGER NOT NULL,             -- last-write time of the stored file
+  motw_zone          INTEGER                       -- source's Mark of the Web zone (ST-M1-10)
 ) STRICT;
 CREATE UNIQUE INDEX ux_files_sha256_store ON files(sha256) WHERE storage = 'store';
 CREATE INDEX ix_files_md5      ON files(md5);
@@ -125,7 +134,7 @@ CREATE INDEX ix_files_imported ON files(status, imported_at DESC, id DESC);
 CREATE TABLE file_names (
   id         INTEGER PRIMARY KEY,
   file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-  name       TEXT    NOT NULL,                     -- as arrived; display only, never a path
+  name       TEXT    NOT NULL,                     -- as arrived (≤ 1024 chars); display only, never a path
   source     TEXT    NOT NULL CHECK (source IN ('import', 'download', 'site')),
   first_seen INTEGER NOT NULL,
   UNIQUE (file_id, name, source)
@@ -220,7 +229,13 @@ Each file is one resumable `import` job; a drop or folder is one batch.
 
 1. **Copy and hash.** Stream the source into `.staging/<guid>.part`, computing SHA-256 and
    MD5 in the same pass, then flush. If the source's size or last-write time changed during
-   the copy, retry once, then fail with *Source changed while importing*.
+   the copy, retry once, then fail with *Source changed while importing*. Then rename the
+   staged file to `.staging/<sha256>.<ext>` (ST-M1-1), so a staged file can always be
+   matched to its DB row or review item by name.
+   **In-flight hashes (ST-M1-2).** The pipeline keeps in-flight sets of SHA-256 and pixel
+   hashes. A job whose hash is already in flight waits for the first one, then resolves as
+   *AlreadyInLibrary* or *SamePixels* (keeping its arrival name). A unique-index conflict
+   at commit fails only that file, which is retried as a duplicate; it never fails the batch.
 2. **Known SHA-256** (lookup in `known_hashes`):
    - `in_library` / `same_pixels`: add the arrival name to `file_names` of the target file,
      drop the staged copy → outcome *AlreadyInLibrary* / *SamePixels*.
@@ -232,20 +247,33 @@ Each file is one resumable `import` job; a drop or folder is one batch.
 3. **Sniff and probe.** Type from magic bytes; `ext` is the canonical extension of the
    sniffed type. Unknown types keep the arrival extension, sanitized (lowercase ASCII
    alphanumerics, at most 10 characters, else `bin`), with `decode_state = unsupported`.
+   Executable and script types (Windows' dangerous-extension list: `exe`, `com`, `scr`,
+   `bat`, `cmd`, `ps1`, `vbs`, `js`, `jse`, `wsf`, `hta`, `lnk`, `url`, `msi`, `dll`, `cpl`,
+   `reg`, …) are stored with on-disk extension `bin`; the real extension stays in the
+   arrival name (ST-M1-10). The source's Mark of the Web zone (`Zone.Identifier`), if any,
+   is recorded in `files.motw_zone`.
    Dimensions and frame count come from the header. Above the pixel limit (default
-   268 MP, total across frames for animations) there is no full decode: no pixel hash, and
-   thumbnails only where libvips can shrink on load.
-4. **Analyze images (one decode).** Write the quarantine marker (§9.3), decode once with
-   EXIF orientation applied, and produce the pixel hash (§6.1), the pHash (§6.2) and the
-   256 px thumbnail (§7.1). Videos: ffprobe and the thumbnail frame instead (§7.2).
+   268 MP **per frame**) there is no full decode: no pixel hash, and thumbnails only where
+   libvips can shrink on load. Animations above the total work cap (default 2 gigapixels
+   across all frames, a setting) are imported without a pixel hash (ST-M1-5).
+4. **Analyze images.** Write the quarantine marker (§9.3), then (ST-M1-5):
+   (a) one **streaming full decode** (libvips sequential access, EXIF orientation applied)
+   feeds rows frame by frame straight into the pixel hash (§6.1), so memory stays about one
+   frame per worker; (b) one **shrink-on-load** read produces the pHash (§6.2) and the
+   256 px thumbnail (§7.1). libvips cannot feed one sequential stream into two sinks, and
+   the shrink read is usually cheaper than a full decode. Videos: ffprobe and the
+   thumbnail frame instead (§7.2).
 5. **Same pixels?** If `known_hashes(pixel, h)` is `in_library`: insert the newcomer's
    SHA-256 and MD5 as `same_pixels` → that file, add the arrival name, drop the staged
    copy → *SamePixels*.
 6. **Near-match?** Compare the pHash with every known pHash (stored files and deleted
    hashes) using an in-memory `long[]` and `BitOperations.PopCount` (~1 ms at 500k). A
    distance ≤ threshold adds an `import_review` row (kind `near_match`, nearest match and
-   distance) and keeps the bytes staged → *HeldForReview*. Files without a pHash (undecodable,
-   over the pixel limit, quarantined) skip this step.
+   distance) and keeps the bytes staged → *HeldForReview*. Each analyzed pHash joins the scan
+   at once, so a near-twin later in the same batch is held too (ST-M1-2). Files without a
+   pHash (undecodable, over the limits, quarantined) and **low-detail** images (ST-M1-6:
+   AC energy of the DCT block below a floor, tuned on a fixture set of flat, line-art and
+   photo images; a setting) skip this step; exact and pixel matches still catch their copies.
 7. **Commit, then rename.** Insert `files`, `file_names` and the `known_hashes` rows (SHA-256, MD5, and the pixel hash when there is one) in
    the writer's batch transaction (up to 64 files or 200 ms), then rename each staged file
    to `files/xx/<sha256>.<ext>` and record `disk_mtime`. Thumbnail rows are written to
@@ -253,7 +281,11 @@ Each file is one resumable `import` job; a drop or folder is one batch.
 8. **Delete originals (optional, per import, remembered).** Send the source to the Recycle
    Bin only when the library keeps its exact bytes or identical pixels: outcomes
    *Imported*, *AlreadyInLibrary*, *SamePixels*, *HeldForReview* (bytes are staged).
-   Never for *OriginalExists*, *Skipped* or *Failed*.
+   Never for *OriginalExists*, *Skipped* or *Failed*. **Never a permanent delete
+   (ST-M1-3):** `IFileOperation` with `FOFX_RECYCLEONDELETE` and no UI, which fails instead
+   of deleting when the volume cannot recycle (removable, network, bin off or full). The
+   original is then kept and the report says "kept N originals: this drive has no Recycle
+   Bin". The import dialog shows this note up front for such sources.
 
 **Import review actions.** *Import anyway* resumes the job at step 7 with the staged bytes.
 *Skip* deletes the staged copy and records the SHA-256 as `ignored`. A side-by-side peek
@@ -276,7 +308,10 @@ SHA-256 over this byte sequence:
 2. Width, height, frame count (int32 LE each); per frame its delay in ms (animations).
 3. Bit depth per sample (8 or 16) and band count after normalization.
 4. Pixels of every frame, after EXIF orientation, row-major, little-endian samples.
-5. SHA-256 of the embedded ICC profile bytes, or 32 zero bytes when there is none.
+5. SHA-256 of the embedded ICC profile bytes, or 32 zero bytes when there is none **or
+   when the profile is standard sRGB** (ST-M1-7): primaries, white point and tone curves
+   match sRGB IEC 61966-2.1 within a tight tolerance, whatever its bytes. Any other profile
+   (Display P3, Adobe RGB, camera profiles) counts.
 
 Normalization so representation-only differences still match: palette → RGB(A) (libvips
 does this on load); greyscale → RGB; an alpha band that is fully opaque is dropped. Bit
@@ -309,6 +344,8 @@ frame, never the user's chosen one (§7.4). Near-match threshold: Hamming distan
   `t768` and `loop` rows share one LRU cap (default 2 GB, setting); access times are
   flushed in batches.
 - A missing or stale thumbnail is regenerated from the stored file when needed.
+- `t256` is never evicted: about 8–15 KB per file (≈ 0.5 GB at 50k files, ≈ 5 GB at 500k).
+  Settings shows the thumbnail cache size and offers **Rebuild thumbnails** (ST-M1-11).
 
 ### 7.2 Video (custom ffmpeg)
 
@@ -360,7 +397,9 @@ frame, never the user's chosen one (§7.4). Near-match threshold: Hamming distan
   and their `files` rows, and marks their hashes `deleted`; `do_not_reimport` is set when
   "Remember deleted files" is on (default on). Trashed files appear only in the Trash view.
 - **Startup check (incremental, background slices).**
-  - `.staging/`: delete entries no running job or `import_review` row references.
+  - `.staging/` first (ST-M1-1): a `<sha256>.<ext>` whose `files` row exists but whose store
+    file is missing is renamed into place (finishing a commit interrupted by a crash). An
+    entry is deleted only once no DB row, running job or `import_review` row needs it.
   - Each shard `files/xx/`: compare the directory with the DB. A stored file without a row
     is re-imported through the pipeline (its name is its hash, so this is safe). A row
     without a file is reported as missing. A file whose size or last-write time differs
@@ -375,7 +414,7 @@ frame, never the user's chosen one (§7.4). Near-match threshold: Hamming distan
 - Typed import outcomes (§5); failures carry a localized reason.
 - Disk full: the import queue pauses with a banner; staged files are kept; resume retries.
 - Sharing violations: `IFileStore` retries with backoff, then fails the job (retryable).
-- After open, `PRAGMA quick_check` runs in the background; on failure a banner offers to
+- After start-up (§3), `PRAGMA quick_check` runs in the background; on failure a banner offers to
   restore the newest backup (the current DB is kept beside it, renamed).
 
 ### 9.2 Write order
@@ -394,13 +433,22 @@ reports it.
   startup, arguments passed as an argument list (no shell), inputs prefixed `file:` and
   `-protocol_whitelist file,pipe`.
 - Arrival names are display-only; store paths derive from hashes only; all paths follow
-  Windows rules on every OS.
+  Windows rules on every OS. Names are stored as they arrived (capped at 1,024 characters);
+  the display layer strips C0/C1 control and bidi-formatting characters (U+202A–U+202E,
+  U+2066–U+2069, U+200E/F) and shows the real extension separately (ST-M1-10).
+- Executable and script types are stored as `.bin` (§5 step 3). **Rule for M3:** "Open
+  with" never launches them (reveal in Explorer only). **Rule for M2/M3:** export and
+  open-externally re-apply the recorded `motw_zone` so SmartScreen and Office still warn.
+- ffmpeg CI build supply chain: every source tarball (FFmpeg, dav1d, zlib) and the build
+  image are pinned by SHA-256; the workflow has read-only permissions and no secrets; the
+  app verifies the resulting exe hashes.
 
 ## 10. UI (M1b)
 
 - **Shell.** Sidebar: Inbox, All files, Trash (Folders and others stay placeholders).
   Centre: search bar over the grid. Right: inspector with file info (type, dimensions,
-  size, duration, dates, SHA-256, MD5, every arrival name). Status bar: file count and job
+  size, duration, dates, every arrival name, and every known hash of the file with its
+  status). Status bar: file count and job
   activity.
 - **Grid.** Search streams matching ids in keyset chunks (first chunk paints at once; the
   full id list is about 4 MB at 500k files), so the scrollbar and End are exact. Tile data
@@ -422,7 +470,10 @@ reports it.
   OR. Predicates: `type:image|video|animation|<format>`, `width:` / `height:` with
   `= < > <= >=`, `size:` (`kb`, `mb`, `gb`), `duration:` (`s`, `m`, `h`),
   `inbox`, `archived`, `trashed`, `imported:` (date `YYYY-MM-DD` or relative `7d`, `3m`),
-  `md5:<hex>`, `sha256:<hex>`, `name:<text>` or `name:"text with spaces"`.
+  `md5:<hex>`, `sha256:<hex>`, `pixel:<hex>`, `name:<text>` or `name:"text with spaces"`.
+- **Hash predicates resolve through `known_hashes` (ST-M1-9):** the file itself
+  (`in_library`), the kept copy (`same_pixels`) or the original (`replaced`). A `deleted`
+  hash matches nothing, and the search bar says "You deleted this file on <date>".
 - A bare word shows the hint "Tag search arrives in M2; use name: to search file names" and
   matches nothing, so its meaning does not change when tags arrive. An unknown predicate
   or bad value marks its chip with an error, never an empty result.
@@ -439,21 +490,25 @@ reports it.
 - App: headless view-model tests and PNG snapshots for grid tiles, Import review, the
   thumbnail dialog and the sync banner.
 - **Benchmarks** (`Category=Performance`, synthetic 500k-file library): first page of a
-  predicate query < 30 ms; full id list < 200 ms; cold start to first grid paint < 1.0 s;
+  predicate query < 30 ms; full id list < 200 ms; cold start to first grid paint < 1.0 s
+  (measured on a library that is due for a backup);
   idle RAM < 150 MB with playback off; preview frames ≤ 64 MB; import throughput
   reported (no budget yet). Results recorded in `docs/benchmarks/m1-library.md`.
 - Windows CI: full suite, NativeAOT publish (NetVips included), size check with ffmpeg.
-  The first M1b bead proves NetVips under NativeAOT before anything builds on it.
+- **NetVips AOT proof first (ST-M1-4):** the first Media bead of M1a adds a decode-and-hash
+  call that the Windows CI job publishes with NativeAOT and runs on a sample image. If it
+  fails, the fallback (SkiaSharp for JPEG/PNG/WebP/GIF; AVIF/HEIF/JXL unsupported until
+  fixed) needs the user's approval before work continues.
 
 ## 13. Phase content (for the plan)
 
-- **M1a:** test projects; Core types and `LibraryLayout`; `IFileStore`; connection factory
+- **M1a:** NetVips NativeAOT proof (first Media bead); test projects; Core types and `LibraryLayout`; `IFileStore`; connection factory
   + writer queue; migrations + backups; lock; settings; job scheduler; copy+hash;
   sniffing; NetVips analysis (pixel hash, pHash, decode limits, quarantine) without
   thumbnails; import pipeline and outcomes; `known_hashes`; Import review data and
   actions; delete originals (`IRecycleBin`); trash; library check; Move files root;
   sync-folder detector.
-- **M1b:** NetVips AOT proof; ffmpeg CI build; video probe and frame; thumbnails and
+- **M1b:** ffmpeg CI build; video probe and frame; thumbnails and
   `thumbs.db`; create/open library UI; import UI; grid wired to search (incl. `ts-ahp.1`);
   search parser and compiler; inspector; Jobs, Import review and Library check panels;
   settings UI; benchmarks; Windows smoke M1; then preview loops, grid playback, and Make a
@@ -487,9 +542,57 @@ sync folder (`ts-tm3`).
   whether libmpv shares one FFmpeg.
 - §5 [D], approved in this brainstorm: trash at `<files root>/.trash/` (B11); `thumbs.db`
   also holds preview loops; `.decoding/` quarantine markers in the library root.
-- §6: `files` gains `ext`, `thumb_time_ms`, `restore_status`, `trashed_at`;
+- §6: `files` gains `ext`, `thumb_time_ms`, `restore_status`, `trashed_at`, `motw_zone`;
   `import_review` table; the M11 columns (`linked_root_id`, `rel_path`) arrive with M11.
 - §7: idle-RAM budget measured with grid playback off; preview frames have their own
   64 MB cap.
 - §13 M1 items resolved here: data access (B8), DDL (§4), pHash variant and threshold
   (§6.2), pixel-hash details (§6.1).
+
+## Stress Test Results: M1 library core (`ts-stk`)
+
+### Resolved Decisions
+- **ST-M1-1 Crash between commit and rename:** staged files are renamed to
+  `.staging/<sha256>.<ext>` after hashing; the startup check finishes interrupted renames
+  before reporting anything missing; staging cleanup deletes only unreferenced entries.
+- **ST-M1-2 Duplicates within one import:** in-flight SHA-256 and pixel-hash sets; later
+  twins resolve as duplicates; analyzed pHashes join the near-match scan at once; a
+  unique-index conflict fails one file, never the batch.
+- **ST-M1-3 No Recycle Bin:** `FOFX_RECYCLEONDELETE` without UI; when a volume cannot
+  recycle, the original is kept and reported. Never a permanent delete.
+- **ST-M1-4 NetVips under NativeAOT:** proven by the first M1a Media bead on Windows CI;
+  a fallback needs the user's approval.
+- **ST-M1-5 Animation memory:** streaming pixel hash (one frame per worker); pixel limit
+  per frame; 2-gigapixel total work cap; pHash and thumbnail from a separate
+  shrink-on-load read.
+- **ST-M1-6 Near-match false alarms:** low-detail images (low DCT AC energy) skip the hold.
+- **ST-M1-7 sRGB vs no profile:** a standard sRGB profile hashes like no profile.
+- **ST-M1-8 Cold start:** only lock, open and migrations precede first paint; backup,
+  `quick_check` and library check start later at low priority; backups are written outside
+  sync folders first.
+- **ST-M1-9 Hash search:** `md5:`/`sha256:`/`pixel:` resolve through `known_hashes`.
+- **ST-M1-10 Untrusted names and types:** display strips control and bidi characters;
+  executable and script types stored as `.bin`; Mark of the Web zone recorded and
+  re-applied on export/open (M2/M3 rules); pinned ffmpeg build supply chain.
+- **ST-M1-11 (reflexion) Files-root move and thumbnail size:** conflicting work pauses
+  during a move, with a final re-scan; `t256` stays uncapped, with size shown and a rebuild
+  action.
+
+### Changes Made
+- §3 backups and start-up order, files-root move; §5 steps 1, 3, 4, 6, 8; §6.1 item 5;
+  §4 `motw_zone`, name cap; §7.1 thumbnail size note; §8 staging repair; §9.3 names,
+  executables, MOTW, supply chain; §11 hash predicates; §12 AOT proof and cold-start
+  measurement; §13 AOT proof moved to M1a.
+
+### Deferred / Parking Lot
+- Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and
+  remain settings.
+- Exact locations of Google Drive / Yandex Disk / MEGA settings are confirmed while
+  implementing, with a Windows smoke item.
+
+### Confidence Assessment
+- Overall: **High** for storage, schema, import and hashing; **Medium** for the custom
+  ffmpeg CI build (new toolchain work) and grid preview playback against the RAM budget.
+- Areas of concern: NetVips under NativeAOT until ST-M1-4 passes; ffmpeg build time and
+  size until the first CI run.
+
