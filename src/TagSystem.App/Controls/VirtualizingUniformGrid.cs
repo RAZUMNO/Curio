@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
@@ -17,8 +18,11 @@ namespace TagSystem.App.Controls;
 /// TabOnceActiveElement) keeps its container while it is outside that range, and a
 /// ScrollIntoView target stays realized until the viewport it scrolls to arrives, so
 /// keyboard focus and navigation survive scrolling and collection changes.
-/// A width change re-flows the rows, so the same scroll offset would show other items; the
-/// panel keeps the first item of the top visible row where it was instead.
+/// A layout change (the width or the tile size) re-flows the rows, so the same scroll offset
+/// would show other items. The panel keeps the user's place instead: at the top it stays at
+/// the top, with the last row fully visible it stays at the very end, and otherwise the
+/// top-left tile (the first tile of the first row at least half on screen) gets its row at
+/// the top of the viewport.
 /// </summary>
 public sealed class VirtualizingUniformGrid : VirtualizingPanel
 {
@@ -45,8 +49,10 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
     private int _lastIndex = -1;
     private int _scrollToIndex = -1;
     private double _layoutWidth = double.NaN;
-    private (int Index, double Fraction)? _anchor;
-    private (int Index, double Fraction, double Top)? _settled;
+    private Size _layoutItemSize;
+    private Place? _anchor;
+    private (Place Place, double Top)? _settled;
+    private Size _measuredSize;
 
     static VirtualizingUniformGrid()
     {
@@ -93,14 +99,16 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         var items = Items;
         var count = items.Count;
         var width = double.IsFinite(availableSize.Width) ? availableSize.Width : ItemWidth * 4;
-        if (width != _layoutWidth)
+        var itemSize = new Size(ItemWidth, ItemHeight);
+        if (width != _layoutWidth || itemSize != _layoutItemSize)
         {
             if (!double.IsNaN(_layoutWidth))
             {
-                AnchorTopRow(count);                                // still the old layout here
+                KeepPlace(count);                                   // still the old layout here
             }
 
             _layoutWidth = width;
+            _layoutItemSize = itemSize;
         }
 
         _columns = Math.Max(1, (int)(width / ItemWidth));
@@ -137,7 +145,19 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             GetOrRealize(items[i], i).Measure(cell);
         }
 
-        return new Size(_columns * _cellWidth, rows * _cellHeight);
+        // A measure alone does not arrange again. When the width changes but layout rounding
+        // gives the controls above this panel the same arranged size as before (at 175%, two
+        // window widths a pixel apart can), Avalonia skips their arrange: the ScrollViewer would
+        // keep the old extent, and this panel its old tile positions. Re-arrange from the
+        // ScrollContentPresenter, which turns the desired size into the extent.
+        var size = new Size(_columns * _cellWidth, rows * _cellHeight);
+        if (size != _measuredSize)
+        {
+            _measuredSize = size;
+            this.FindAncestorOfType<ScrollContentPresenter>()?.InvalidateArrange();
+        }
+
+        return size;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -166,7 +186,7 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             return null;
         }
 
-        ClearAnchor();                                              // an explicit scroll wins over keeping the top row
+        ClearAnchor();                                              // an explicit scroll wins over keeping the place
         _settled = null;
         var container = GetOrRealize(items[index], index);
         if (index < _firstIndex || index > _lastIndex)
@@ -273,8 +293,8 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             _scrollToIndex = IndexAfter(e, _scrollToIndex);
         }
 
-        _settled = null;                                            // the top row changed: anchor afresh on the next resize
-        if (_anchor is { } anchor)
+        _settled = null;                                            // the top row changed: decide afresh on the next change
+        if (_anchor is { AtEnd: false } anchor)
         {
             var index = Math.Min(AnchorIndexAfter(e, anchor.Index), items.Count - 1);
             if (index < 0)
@@ -283,8 +303,12 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             }
             else
             {
-                _anchor = (index, anchor.Fraction);
+                _anchor = Place.Tile(index);
             }
+        }
+        else if (_anchor is not null && e.Action == NotifyCollectionChangedAction.Reset)
+        {
+            ClearAnchor();
         }
 
         InvalidateMeasure();
@@ -342,79 +366,92 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
 
         if (_settled is { } settled && Math.Abs(_viewport.Top - settled.Top) > 1)
         {
-            _settled = null;                                        // scrolled since: anchor afresh on the next resize
+            _settled = null;                                        // scrolled since: decide afresh on the next change
         }
     }
 
     /// <summary>
-    /// Called from measure when the width changed, before the new layout is computed: remember
-    /// the first item of the top visible row and the fraction of that row scrolled past, for
-    /// <see cref="ScrollToAnchor"/>. While the view has not moved since the last correction,
-    /// keep that correction's anchor: re-anchoring on the first item of whichever row the
-    /// anchor landed in would drift up to a row per column change during a drag. A sliver of
-    /// at most a pixel of the row above (layout rounding) does not count as visible.
+    /// Called from measure when the layout is about to change (width or tile size), before
+    /// the new layout is computed: decide where to keep the view, for <see cref="ApplyPlace"/>.
+    /// At the top the view stays at the top on its own; that includes a list that fits
+    /// entirely, so the top wins over the end. With the last row fully visible, it stays at
+    /// the very end. Otherwise the top-left tile, the first tile of the first row with at
+    /// least half its height on screen, gets its row at the top. While the view has not moved
+    /// since the last correction, that correction's place is kept: deciding afresh at every
+    /// step of a drag would drift by up to a row per column change.
     /// </summary>
-    private void AnchorTopRow(int count)
+    private void KeepPlace(int count)
     {
         if (_anchor is not null || count == 0 || _cellHeight <= 0 || _viewport.Height <= 0)
         {
-            return;                                                 // already anchored (repeated measure)
+            return;                                                 // already pending (repeated measure)
         }
 
+        var rows = (count + _columns - 1) / _columns;
         if (_settled is { } settled && Math.Abs(_viewport.Top - settled.Top) <= 1)
         {
-            _anchor = (Math.Min(settled.Index, count - 1), settled.Fraction);
+            _anchor = settled.Place.AtEnd ? Place.End : Place.Tile(Math.Min(settled.Place.Index, count - 1));
         }
-        else if (_viewport.Top > 0)
+        else if (_viewport.Top <= 1)
         {
-            var row = Math.Floor((_viewport.Top + 1) / _cellHeight);
-            _anchor = ((int)Math.Min(count - 1, row * _columns), (_viewport.Top / _cellHeight) - row);
+            return;                                                 // at the top: stays at the top
+        }
+        else if (_viewport.Bottom >= (rows * _cellHeight) - 1)
+        {
+            _anchor = Place.End;
         }
         else
         {
-            return;                                                 // at the top: stays at the top
+            var row = Math.Min(Math.Ceiling((_viewport.Top / _cellHeight) - 0.5), rows - 1);
+            _anchor = Place.Tile((int)row * _columns);
         }
 
         LayoutUpdated += OnLayoutUpdated;
     }
 
-    /// <summary>Top of the viewport that puts the anchored row where it was, in the current layout.</summary>
-    private double AnchorTop(int index, double fraction) => ((index / _columns) + fraction) * _cellHeight;
+    /// <summary>Top of the row that holds the tile at <paramref name="index"/>, in the current layout.</summary>
+    private double RowTop(int index) => (index / _columns) * _cellHeight;
 
     /// <summary>
-    /// Scrolls the anchored row back into place once a layout pass has arranged this panel at
-    /// the width it was measured with (within a pixel, for layout rounding). Until then the
+    /// Scrolls to the pending place once a layout pass has arranged this panel at the width
+    /// it was measured with (within a pixel, for layout rounding). Until then the
     /// ScrollViewer's extent, and so the largest offset it accepts, is the old one: the
     /// effective viewport changes mid-pass, and when the window size is set from code, arrange
     /// still uses the old size until the platform resize arrives. The offset moves relative to
     /// the current viewport, so an offset the ScrollViewer clamped meanwhile is accounted for.
     /// </summary>
-    private void ScrollToAnchor()
+    private void ApplyPlace()
     {
-        if (_anchor is not { } anchor || Math.Abs(Bounds.Width - _layoutWidth) > 1)
+        if (_anchor is not { } place || Math.Abs(Bounds.Width - _layoutWidth) > 1)
         {
             return;
         }
 
         ClearAnchor();
-        var top = AnchorTop(anchor.Index, anchor.Fraction);
-        if (Math.Abs(top - _viewport.Top) > 0.5 && this.FindAncestorOfType<ScrollViewer>() is { } scroll)
+        if (this.FindAncestorOfType<ScrollViewer>() is not { } scroll)
         {
-            // Clamp to the scrollable range here: the ScrollViewer coerces an offset beyond it
-            // but keeps the requested value, and re-applies that when the extent grows later.
-            // Record the top the scroll reached right away, so a width change measured before
-            // the next arrange anchors from there.
-            var before = scroll.Offset.Y;
-            var max = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
-            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, scroll.Offset.WithY(Math.Clamp(before + top - _viewport.Top, 0, max)));
+            return;
+        }
+
+        // Clamp to the scrollable range here: the ScrollViewer coerces an offset beyond it but
+        // keeps the requested value, and re-applies that when the extent grows later. Record
+        // the top the scroll reached right away, so a change measured before the next arrange
+        // decides from there.
+        var before = scroll.Offset.Y;
+        var max = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
+        var target = place.AtEnd ? max : before + RowTop(place.Index) - _viewport.Top;
+        var offset = Math.Clamp(target, 0, max);
+        if (Math.Abs(offset - before) > 0.5)
+        {
+            scroll.SetCurrentValue(ScrollViewer.OffsetProperty, scroll.Offset.WithY(offset));
             _viewport = _viewport.WithY(_viewport.Top + scroll.Offset.Y - before);
             InvalidateMeasure();
         }
 
-        // Keep the anchor for the next width change only if it is really at the top: when the
-        // ScrollViewer clamped the scroll (the list now fits, or the anchor's row cannot reach
-        // the top near the end), the top row is another one, and the next resize anchors on it.
-        _settled = Math.Abs(_viewport.Top - top) <= 1 ? (anchor.Index, anchor.Fraction, _viewport.Top) : null;
+        // Keep the place for the next change only if the view really got there: when the
+        // ScrollViewer clamped the scroll (the list now fits, or the tile's row cannot reach
+        // the top near the end), the next change decides afresh.
+        _settled = Math.Abs(scroll.Offset.Y - target) <= 1 ? (place, _viewport.Top) : null;
     }
 
     private void ClearAnchor()
@@ -423,7 +460,7 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         LayoutUpdated -= OnLayoutUpdated;
     }
 
-    private void OnLayoutUpdated(object? sender, EventArgs e) => ScrollToAnchor();
+    private void OnLayoutUpdated(object? sender, EventArgs e) => ApplyPlace();
 
     private void OnItemsControlPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
@@ -551,5 +588,16 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         {
             RemoveInternalChild(container);
         }
+    }
+
+    /// <summary>
+    /// Where a layout change keeps the view: the row of the tile at <see cref="Index"/> at the
+    /// top of the viewport, or (<see cref="AtEnd"/>) the very end of the list.
+    /// </summary>
+    private readonly record struct Place(bool AtEnd, int Index)
+    {
+        public static Place End => new(true, -1);
+
+        public static Place Tile(int index) => new(false, index);
     }
 }
