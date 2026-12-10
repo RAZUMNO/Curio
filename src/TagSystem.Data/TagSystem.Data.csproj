@@ -5,4 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="..\TagSystem.Core\TagSystem.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <EmbeddedResource Include="Migrations\**\*.sql" />
+  </ItemGroup>
 </Project>

@@ -60,6 +60,21 @@ jobs:
         shell: bash
         run: bash scripts/check-publish-size.sh artifacts/publish/win-x64 120
 
+      - name: NativeAOT media self-test (ST-M1-4)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = & artifacts/publish/win-x64/TagSystem.App.exe --self-test-media tests/fixtures/aot-sample.png | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
+          if ($out.Trim() -notmatch '^[0-9a-f]{64}$') { throw "unexpected output: $out" }
+
+      - name: NativeAOT format matrix (spec §7.5)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & artifacts/publish/win-x64/TagSystem.App.exe --self-test-formats tests/fixtures/formats | Out-String | Write-Output
+          if ($LASTEXITCODE -ne 0) { throw "format matrix failed" }
+
       - name: Upload Windows build
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7

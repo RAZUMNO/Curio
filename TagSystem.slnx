@@ -9,5 +9,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/TagSystem.App.Tests/TagSystem.App.Tests.csproj" />
+    <Project Path="tests/TagSystem.Core.Tests/TagSystem.Core.Tests.csproj" />
+    <Project Path="tests/TagSystem.Data.Tests/TagSystem.Data.Tests.csproj" />
+    <Project Path="tests/TagSystem.Media.Tests/TagSystem.Media.Tests.csproj" />
   </Folder>
 </Solution>
