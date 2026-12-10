@@ -14,13 +14,18 @@ public sealed class DatabaseTooNewException(int databaseVersion, int appVersion)
 public static class Migrator
 {
     public static int Migrate(SqliteConnection conn, string resourcePrefix, Action? beforeFirstMigration)
+        => Migrate(conn, typeof(Migrator).Assembly, resourcePrefix, beforeFirstMigration);
+
+    public static int Migrate(SqliteConnection conn, System.Reflection.Assembly asm, string resourcePrefix, Action? beforeFirstMigration)
     {
-        var asm = typeof(Migrator).Assembly;
         var scripts = asm.GetManifestResourceNames()
             .Where(n => n.StartsWith(resourcePrefix, StringComparison.Ordinal) && n.EndsWith(".sql", StringComparison.Ordinal))
             .Select(n => (Name: n, Version: int.Parse(n.AsSpan(resourcePrefix.Length, 4))))
             .OrderBy(s => s.Version)
             .ToList();
+        var duplicate = scripts.GroupBy(s => s.Version).FirstOrDefault(g => g.Count() > 1);
+        if (duplicate is not null)
+            throw new InvalidOperationException($"Duplicate migration version {duplicate.Key:D4} under '{resourcePrefix}'.");
         var appVersion = scripts.Count == 0 ? 0 : scripts[^1].Version;
         var current = Convert.ToInt32((long)conn.Cmd("PRAGMA user_version").ExecuteScalar()!);
         if (current > appVersion) throw new DatabaseTooNewException(current, appVersion);

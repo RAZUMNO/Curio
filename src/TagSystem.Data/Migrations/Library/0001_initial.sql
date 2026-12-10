@@ -49,6 +49,10 @@ END;
 CREATE TRIGGER file_names_ad AFTER DELETE ON file_names BEGIN
   INSERT INTO file_names_fts(file_names_fts, rowid, name) VALUES ('delete', old.id, old.name);
 END;
+CREATE TRIGGER file_names_au AFTER UPDATE ON file_names BEGIN
+  INSERT INTO file_names_fts(file_names_fts, rowid, name) VALUES ('delete', old.id, old.name);
+  INSERT INTO file_names_fts(rowid, name) VALUES (new.id, new.name);
+END;
 
 CREATE TABLE known_hashes (
   algo                TEXT    NOT NULL CHECK (algo IN ('sha256', 'md5', 'pixel')),

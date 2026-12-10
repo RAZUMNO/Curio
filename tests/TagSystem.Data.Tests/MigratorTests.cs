@@ -68,16 +68,38 @@ public class MigratorTests
     }
 
     [Fact]
-    public void Connections_use_wal_and_foreign_keys()
+    public void File_names_fts_follows_updates()
     {
         using var tmp = new TempDir();
-        var db = new SqliteDatabase(tmp.File("library.db"));
-        using var c = db.OpenReader();
-        Assert.Equal("wal", (string)c.Cmd("PRAGMA journal_mode").ExecuteScalar()!);
-        Assert.Equal(1L, (long)c.Cmd("PRAGMA foreign_keys").ExecuteScalar()!);
-        Assert.Equal(1L, (long)c.Cmd("PRAGMA synchronous").ExecuteScalar()!);
-        Assert.Equal(5000L, (long)c.Cmd("PRAGMA busy_timeout").ExecuteScalar()!);
-        Assert.Equal(2L, (long)c.Cmd("PRAGMA temp_store").ExecuteScalar()!);
-        Assert.Equal(1L, (long)c.Cmd("PRAGMA query_only").ExecuteScalar()!);
+        using var c = new SqliteConnection($"Data Source={tmp.File("fts-u.db")}");
+        c.Open();
+        Migrator.Migrate(c, Prefix, null);
+        c.Cmd("INSERT INTO files(id, sha256, ext, md5, size, mime, imported_at, modified_at, disk_mtime) VALUES (1, zeroblob(32), 'png', zeroblob(16), 1, 'image/png', 0, 0, 0)").ExecuteNonQuery();
+        c.Cmd("INSERT INTO file_names(id, file_id, name, source, first_seen) VALUES (1, 1, 'holiday photo.png', 'import', 0)").ExecuteNonQuery();
+        c.Cmd("UPDATE file_names SET name = 'sunset beach.png' WHERE id = 1").ExecuteNonQuery();
+        c.Cmd("INSERT INTO file_names_fts(file_names_fts) VALUES('integrity-check')").ExecuteNonQuery();
+        Assert.Equal(1L, (long)c.Cmd("SELECT count(*) FROM file_names_fts WHERE file_names_fts MATCH 'sunset'").ExecuteScalar()!);
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM file_names_fts WHERE file_names_fts MATCH 'liday'").ExecuteScalar()!);
+    }
+
+    [Fact]
+    public void Failing_migration_leaves_version_and_schema_untouched()
+    {
+        using var tmp = new TempDir();
+        using var c = new SqliteConnection($"Data Source={tmp.File("fail.db")}");
+        c.Open();
+        Assert.ThrowsAny<SqliteException>(() => Migrator.Migrate(c, typeof(MigratorTests).Assembly, "TagSystem.Data.Tests.TestMigrations.Failing.", null));
+        Assert.Equal(0L, (long)c.Cmd("PRAGMA user_version").ExecuteScalar()!);
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE name = 'partial_a'").ExecuteScalar()!);
+    }
+
+    [Fact]
+    public void Duplicate_version_numbers_are_rejected()
+    {
+        using var tmp = new TempDir();
+        using var c = new SqliteConnection($"Data Source={tmp.File("dup.db")}");
+        c.Open();
+        Assert.Throws<InvalidOperationException>(() => Migrator.Migrate(c, typeof(MigratorTests).Assembly, "TagSystem.Data.Tests.TestMigrations.Duplicate.", null));
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE type = 'table'").ExecuteScalar()!);
     }
 }

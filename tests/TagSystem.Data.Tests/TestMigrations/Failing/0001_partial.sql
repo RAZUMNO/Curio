@@ -1,0 +1,2 @@
+CREATE TABLE partial_a(x INTEGER);
+THIS IS NOT SQL;

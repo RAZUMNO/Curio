@@ -5,13 +5,17 @@ namespace TagSystem.Data.Sql;
 /// <summary>One SQLite file: a single writer (via <see cref="Writer"/>) and pooled readers (spec §4).</summary>
 public sealed class SqliteDatabase : IAsyncDisposable
 {
-    private readonly string _connectionString;
+    private readonly string _readerConnectionString;
+    private readonly string _writerConnectionString;
 
     public SqliteDatabase(string path)
     {
         Path = path;
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = true }.ToString();
-        Writer = new WriteQueue(() => Open(readOnly: false));
+        _readerConnectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = true }.ToString();
+        // The writer owns a dedicated, never-pooled connection so reader state cannot leak into it
+        // and closing it releases the file handle.
+        _writerConnectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+        Writer = new WriteQueue(() => Open(_writerConnectionString));
     }
 
     public string Path { get; }
@@ -27,17 +31,33 @@ public sealed class SqliteDatabase : IAsyncDisposable
         }
     }
 
-    /// <summary>A read-only connection; the caller disposes it.</summary>
-    public SqliteConnection OpenReader() => Open(readOnly: true);
+    /// <summary>A pooled connection for reads (it is not enforced read-only: migrations run on one); the caller disposes it.</summary>
+    public SqliteConnection OpenReader() => Open(_readerConnectionString);
 
-    private SqliteConnection Open(bool readOnly)
+    private static SqliteConnection Open(string connectionString)
     {
-        var c = new SqliteConnection(_connectionString);
-        c.Open();
-        c.Cmd("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY;").ExecuteNonQuery();
-        if (readOnly) c.Cmd("PRAGMA query_only=ON").ExecuteNonQuery();
-        return c;
+        var c = new SqliteConnection(connectionString);
+        try
+        {
+            c.Open();
+            var mode = (string)c.Cmd("PRAGMA journal_mode=WAL").ExecuteScalar()!;
+            c.Cmd("PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY;").ExecuteNonQuery();
+            var fk = Convert.ToInt64(c.Cmd("PRAGMA foreign_keys").ExecuteScalar());
+            if (!string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase) || fk != 1)
+                throw new InvalidOperationException($"SQLite refused required pragmas (journal_mode={mode}, foreign_keys={fk}).");
+            return c;
+        }
+        catch
+        {
+            c.Dispose();
+            throw;
+        }
     }
 
-    public ValueTask DisposeAsync() => Writer.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await Writer.DisposeAsync();
+        using var probe = new SqliteConnection(_readerConnectionString);
+        SqliteConnection.ClearPool(probe);
+    }
 }
