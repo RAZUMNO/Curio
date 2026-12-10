@@ -193,9 +193,14 @@ public class VirtualizingUniformGridResizeTests
         var grid = new FileGrid(window, window.FindControl<ListBox>("FileGrid")!, null);
         Resize(grid, 1824 / scaling);
         grid.ScrollTo(MaxOffset(grid));
+        var viewportWidth = grid.Scroll.Viewport.Width;
+        Assert.Equal(3, grid.Panel.Columns);
 
         Resize(grid, 1823 / scaling);
 
+        // The arranged width did not change (the rounding collision this test needs) while the columns did.
+        Assert.Equal(2, grid.Panel.Columns);
+        Assert.Equal(viewportWidth, grid.Scroll.Viewport.Width);
         AssertAtEnd(grid);
         window.Close();
     }
@@ -278,6 +283,122 @@ public class VirtualizingUniformGridResizeTests
         Dispatcher.UIThread.RunJobs();
 
         FileGrid.AssertOnScreen(grid.Scroll, grid.List.ContainerFromIndex(100)!);
+    }
+
+    [AvaloniaFact]
+    public void Narrowing_after_a_widening_that_reached_the_top_returns_to_the_top_left_tile()
+    {
+        var grid = FileGrid.Show(Enumerable.Range(0, 20).ToArray(), width: 400);
+        grid.ScrollTo(800);                                         // 2 columns: tile 8, which is in row 1 at 7 columns
+        var tile = TopLeft(grid);
+        Assert.Equal(8, tile);
+
+        Resize(grid, 1280);                                         // all 20 items fit: the view must show the top
+        Assert.Equal(0, grid.Scroll.Offset.Y);
+        Resize(grid, 400);
+
+        AssertRowAtTop(grid, tile);
+    }
+
+    [AvaloniaFact]
+    public void Narrowing_after_a_widening_that_reached_the_end_returns_to_the_top_left_tile()
+    {
+        var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray(), width: 400);
+        grid.ScrollTo(MaxOffset(grid) - 500);
+        var tile = TopLeft(grid);
+
+        Resize(grid, 1280);                                         // the tile's row cannot reach the top: the view stops at the end
+        AssertAtEnd(grid);
+        Resize(grid, 400);
+
+        AssertRowAtTop(grid, tile);
+    }
+
+    [AvaloniaFact]
+    public void Scrolling_after_a_resize_picks_a_new_top_left_tile()
+    {
+        var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray());
+        grid.ScrollTo((grid.Scroll.Extent.Height / 2) + 77);
+        Resize(grid, 900);
+        grid.ScrollTo(grid.Scroll.Offset.Y + 3000);
+        var tile = TopLeft(grid);
+
+        Resize(grid, 400);
+
+        AssertRowAtTop(grid, tile);
+    }
+
+    [AvaloniaFact]
+    public void Appending_items_between_resizes_keeps_the_top_left_tile()
+    {
+        var items = new ObservableCollection<int>(Enumerable.Range(0, ItemCount));
+        var grid = FileGrid.Show(items);
+        grid.ScrollTo(701.25 * grid.Panel.CellSize.Height);
+        var tile = TopLeft(grid);
+        Assert.Equal(4907, tile);
+
+        Resize(grid, 900);                                          // 5 columns: tile 4907 shares a row with 4905
+        items.Add(-1);                                              // e.g. a download arriving during the drag
+        Dispatcher.UIThread.RunJobs();
+        Resize(grid, 1280);
+
+        AssertRowAtTop(grid, tile);
+        Assert.Equal(tile, TopLeft(grid));
+    }
+
+    [AvaloniaFact]
+    public void Inserting_items_before_the_top_left_tile_between_resizes_picks_a_new_one()
+    {
+        var items = new ObservableCollection<int>(Enumerable.Range(0, ItemCount));
+        var grid = FileGrid.Show(items);
+        grid.ScrollTo(701.25 * grid.Panel.CellSize.Height);         // tile 4907
+        Resize(grid, 900);                                          // tile 4907 shares a row with 4905
+        for (var i = 0; i < 10; i++)
+        {
+            items.Insert(0, -1 - i);                                // e.g. newest-first downloads: every tile moves along
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        var tile = TopLeft(grid);
+
+        Resize(grid, 400);
+
+        AssertRowAtTop(grid, tile);
+    }
+
+    [AvaloniaFact]
+    public void Replacing_the_items_between_resizes_picks_a_new_top_left_tile()
+    {
+        var grid = FileGrid.Show(Enumerable.Range(0, ItemCount).ToArray());
+        grid.ScrollTo(701.25 * grid.Panel.CellSize.Height);         // tile 4907
+        Resize(grid, 900);                                          // tile 4907 shares a row with 4905
+        var offset = grid.Scroll.Offset.Y;
+        grid.List.ItemsSource = Enumerable.Range(0, ItemCount).Select(i => -i).ToArray();   // a new search: Reset
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(offset, grid.Scroll.Offset.Y, 1.0);
+        var tile = TopLeft(grid);
+
+        Resize(grid, 1280);
+
+        AssertRowAtTop(grid, tile);
+    }
+
+    [AvaloniaFact]
+    public void Appending_items_at_the_end_between_resizes_goes_to_the_new_end()
+    {
+        var items = new ObservableCollection<int>(Enumerable.Range(0, ItemCount));
+        var grid = FileGrid.Show(items);
+        grid.ScrollTo(MaxOffset(grid));
+        Resize(grid, 900);
+        for (var i = 0; i < 20; i++)
+        {
+            items.Add(ItemCount + i);                               // below the view: the last row is no longer visible
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        Resize(grid, 400);
+
+        AssertAtEnd(grid);
     }
 
     private static void Resize(FileGrid grid, double width)

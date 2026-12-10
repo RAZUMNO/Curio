@@ -293,10 +293,18 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             _scrollToIndex = IndexAfter(e, _scrollToIndex);
         }
 
-        _settled = null;                                            // the top row changed: decide afresh on the next change
-        if (_anchor is { AtEnd: false } anchor)
+        // The remembered place outlives a change after its tile (downloads appended during a
+        // drag) but not one that moves, removes or replaces the tile: what is on screen moved,
+        // so the next change decides afresh. "End" outlives everything but a Reset.
+        var reset = e.Action == NotifyCollectionChangedAction.Reset;
+        if (_settled is { } settled && (reset || (!settled.Place.AtEnd && IndexAfter(e, settled.Place.Index) != settled.Place.Index)))
         {
-            var index = Math.Min(AnchorIndexAfter(e, anchor.Index), items.Count - 1);
+            _settled = null;
+        }
+
+        if (_anchor is { } anchor && (reset || !anchor.AtEnd))
+        {
+            var index = reset ? -1 : Math.Min(AnchorIndexAfter(e, anchor.Index), items.Count - 1);
             if (index < 0)
             {
                 ClearAnchor();
@@ -305,10 +313,6 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             {
                 _anchor = Place.Tile(index);
             }
-        }
-        else if (_anchor is not null && e.Action == NotifyCollectionChangedAction.Reset)
-        {
-            ClearAnchor();
         }
 
         InvalidateMeasure();
@@ -448,10 +452,10 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             InvalidateMeasure();
         }
 
-        // Keep the place for the next change only if the view really got there: when the
-        // ScrollViewer clamped the scroll (the list now fits, or the tile's row cannot reach
-        // the top near the end), the next change decides afresh.
-        _settled = Math.Abs(scroll.Offset.Y - target) <= 1 ? (place, _viewport.Top) : null;
+        // Remember the place with the top the view actually reached, even when the ScrollViewer
+        // clamped it (the list now fits, or the tile's row cannot reach the top near the end):
+        // the next change, if the user has not scrolled meanwhile, goes back to the same place.
+        _settled = (place, _viewport.Top);
     }
 
     private void ClearAnchor()
