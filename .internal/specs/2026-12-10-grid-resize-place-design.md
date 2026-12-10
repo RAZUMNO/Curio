@@ -20,8 +20,9 @@ confirmed that works, and asked for clearer rules:
 
 When the tile layout changes, the grid decides where you are. The layout changes when the
 grid's width changes (window, side panes) or the tile size changes (`ItemWidth`,
-`ItemHeight`, e.g. a later Ctrl+wheel zoom). The grid checks these in order, using the
-layout from before the change:
+`ItemHeight`, e.g. a later Ctrl+wheel zoom; that milestone may anchor on another tile,
+such as the one under the pointer). The grid checks these in order, using the layout from
+before the change:
 
 1. **At the top:** the viewport top is within 1 px of 0. Nothing moves; the view stays at
    the top. This includes a list that fits entirely, which is both at the top and at the
@@ -48,6 +49,9 @@ A height-only resize does not re-flow tiles.
   last row at the bottom.
 - Otherwise, nothing moves. The top row is already in place, and a half-visible row is not
   snapped.
+- A change to or from a height of 0 is ignored: the first layout, and minimizing on
+  Windows, which can report a zero-height client area. After a restore, the scroll offset
+  is what it was, so the place is kept.
 
 ### 2.3 How long the place is remembered
 
@@ -67,8 +71,13 @@ The grid forgets the remembered place when:
   it recorded, while no change is pending.
 - **ScrollIntoView** runs, e.g. arrow keys move focus to a tile off screen. This also
   cancels a pending change.
-- **The items change** while no change is pending (added, removed, replaced, reset).
-  What's on screen is different, so the next change decides afresh.
+- **The items change at or before the remembered tile** while no change is pending: an
+  insert, removal, replacement or move that changes the tile's index, or replaces or
+  removes its item. What's on screen moved, so the next change decides afresh. A change
+  after the tile (e.g. downloads appended at the end during a drag) keeps the place.
+  Otherwise each drag step would re-pick the first tile of the top row and drift.
+- **A Reset** (e.g. a new search) always forgets. Otherwise, a remembered "end" is kept
+  through item changes, so the next change goes to the very end, including any new items.
 
 While a change is pending, a tile place follows its item through inserts and removals. If
 its item is removed, the tile that takes its place is used. A Reset cancels the pending
@@ -87,9 +96,11 @@ and misses width changes that do not come from the window).
 - **Layout trigger:** in `MeasureOverride`, compare `(width, ItemWidth, ItemHeight)` with
   the previous measure. On a change, decide the place from the old `_columns`,
   `_cellHeight`, item count and `_viewport` (2.1, 2.3) before recomputing the layout.
-- **Height trigger:** in `OnEffectiveViewportChanged`, when the viewport height changes
-  and no place is pending, decide from the previous `_viewport`, which is still in the
-  current layout (2.2).
+- **Height trigger:** in `OnEffectiveViewportChanged`, when the viewport height changes,
+  both the old and new heights are above 0, and no place is pending, decide from the
+  previous `_viewport`, which is still in the current layout (2.2). Decide before the
+  "you scrolled" check below: a taller window at the end makes the ScrollViewer lower the
+  offset in the same pass.
 - **Apply:** unchanged timing. On `LayoutUpdated`, once the panel is arranged at the width
   it was measured with, set the ScrollViewer offset:
   - Tile: the target is the tile's row top in the new layout.
@@ -97,9 +108,10 @@ and misses width changes that do not come from the window).
 
   Clamp the target to `[0, Extent − Viewport]`. Then record the place with the viewport
   top actually reached, even if clamped (2.3).
-- **Forget:** `ScrollIntoView` and `OnItemsChanged` (when nothing is pending) clear the
-  remembered place. `OnEffectiveViewportChanged` clears it when the top moved more than
-  1 px and nothing is pending.
+- **Forget:** `ScrollIntoView` clears the remembered place. `OnItemsChanged`, when nothing
+  is pending, clears it on a Reset, or when the change moves, removes or replaces the
+  remembered tile; "end" survives other changes. `OnEffectiveViewportChanged` clears it
+  when the top moved more than 1 px and nothing is pending.
 
 Known behaviours carried over from `ts-i9e.17` (memory `avalonia12-gotchas`):
 - `EffectiveViewportChanged` fires mid-pass with the old extent. `LayoutUpdated` is the
@@ -132,11 +144,55 @@ platform resize path (`FileGrid.ResizeLikeUser`). Tests to rewrite or add:
 - Height-only resize:
   - At the end, shrinking or growing the window keeps the last row at the bottom.
   - Mid-list, nothing moves (offset unchanged, no snap).
+  - Corner drag (width and height in one step), at the end and mid-list: the same rules
+    hold.
 - Scroll after a resize, then resize again: a new top-left tile is chosen.
-- Items changed between resizes: a new top-left tile is chosen.
+- Items changed between resizes:
+  - Inserted before the remembered tile: the next resize chooses a new top-left tile.
+  - Appended after it: the next resize keeps the same tile, so a drag does not drift.
+  - At the end with items appended: the next resize goes to the new end.
+  - Reset: a new top-left tile is chosen.
+- Height to 0 and back (minimize, restore): the offset is unchanged. The first layout of a
+  new window does not scroll.
 
 Remove each rule in turn and confirm a test fails. A reviewer subagent checks the change.
 CI must be green on Linux and Windows.
 
 **Windows checklist** (`docs/windows-smoke/M0.md` step 7): add "scroll to the very end and
 drag the window's side and bottom edges: the last row stays at the bottom."
+
+## Stress Test Results: grid resize place (`ts-o48`)
+
+### Resolved decisions
+- **Item changes between resizes:** keep the remembered tile when the change lands after it;
+  forget it when the change moves, removes or replaces it. Keep "end" through changes.
+  Always forget on Reset. This avoids drift when downloads append during a drag, and avoids
+  a jump to a moved tile after inserts above the view (an Inbox sorted newest first).
+- **Zero-height viewport:** ignore height changes to or from 0 (first layout, minimize).
+- **Tile-size trigger:** keep `ItemWidth`/`ItemHeight` changes as a trigger now. The zoom
+  milestone may anchor on another tile.
+- **Scale:** deciding is O(1). At 1M items, offsets of about 24M px are exact in `double`.
+- **Security & risk:** no security surface (layout only, no input, files or storage). N/A.
+- **Pending place never applied:** it applies once the panel is arranged at the width it
+  was measured with. A real platform resize always arranges at that width (headless tests
+  use the platform resize path). This is unchanged from `ts-i9e.17`, which two reviews
+  checked.
+- **Focus:** keeping the focused tile in view stays `ts-i9e.18`.
+
+### Changes made
+- 2.1: note that the zoom milestone may anchor on another tile.
+- 2.2: ignore height changes to or from 0.
+- 2.3: the item-change rule above replaces "any item change forgets".
+- 3: the height-trigger guard and its order; the forget rules.
+- 4: tests for the item-change cases and for a height of 0.
+
+### Deferred
+- Keeping the place when items are inserted above the view without a resize. That is a
+  separate behaviour, for when downloads arrive (later milestone).
+- Focus-aware anchoring (`ts-i9e.18`).
+
+### Confidence
+- Overall: High.
+- Area of concern: the height trigger is new. Its tests must cover a corner drag (width and
+  height in one step) and a taller window at the end, where the ScrollViewer moves the
+  offset itself.
