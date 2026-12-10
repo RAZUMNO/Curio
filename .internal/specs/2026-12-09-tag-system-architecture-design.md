@@ -93,10 +93,14 @@ are interfaces in Core, with Windows implementations plus Linux dev/test fallbac
   library.db        main SQLite DB (WAL)
   thumbs.db         thumbnail blobs (WebP): 256 px tier at import, 768 px tier lazily
                     (LRU, default 2 GB cap); disposable, regenerated on demand
-  files/00…ff/<sha256>.<ext>    sharded by the first byte of SHA-256
-  files/.staging/   in-flight imports (see write order, §7)
+  files/00…ff/<sha256>.<ext>    sharded by the first byte of SHA-256; the files root
+                    is a setting (default <Library>/files), see "Locations" below
+  files/.staging/   in-flight imports (see write order, §7); always inside the files root
+  .view/            temporary numbered hard links so external viewers step through files
+                    in grid order (M3); same volume as the files root, never in a sync folder
   trash/            soft-deleted files; purged after a configurable N days (undo window)
-  backups/          rolling library.db backups (daily + before each migration, keep 7)
+  backups/          rolling library.db backups (daily + before each migration, keep 7);
+                    the folder is a setting (default <Library>/backups)
   library.lock      single-instance lock ("library already open")
   secrets.bin       site credentials, DPAPI-encrypted (CurrentUser scope)
 ```
@@ -107,15 +111,73 @@ NTFS, and Defender scans every file opened. Users never browse `files/` directly
 the DB is relative to the library root, so the library can move between drives.
 WebView2 profiles are **not** stored here (§10).
 
+**Locations (approved 2026-12-10).** The DB stores no paths for stored files: a path
+is derived from files root + hash + extension, so from M1 the files root is a setting
+and moving it needs no DB rewrite. `.staging/` stays inside the files root so the final
+rename is atomic (same volume). The backup folder is also a setting from M1 and may be
+inside a cloud sync folder (Google Drive, Yandex Disk, MEGA…), because each backup is
+one finished `VACUUM INTO` file. `library.db` and `thumbs.db` must stay on a local
+disk: WAL does not work on network file systems, and sync clients upload a live DB and
+its `-wal`/`-shm` files separately. From M1 the app warns when they are inside a
+known sync folder or on a network drive (detection method decided in M1). Opening one
+library from two PCs at once is not supported. A files root inside a cloud sync folder
+(online-only files, reconciliation that does not hash them) is backlog item `ts-tm3`.
+
+**Linked folders, versions and mirror (approved 2026-12-10, milestone M11, `ts-a9b`).**
+- **Two kinds of files.** *Stored* files live in the hash store: immutable snapshots,
+  identity = SHA-256. *Linked* files live in user-chosen **linked folders** and are
+  indexed in place: identity = path inside the linked folder; the hash is recomputed
+  when the file changes; tags, folders and URLs follow the file through saves and
+  through renames detected inside the folder. Linked folders are for work in
+  progress: multi-file projects (Blender with relative texture paths) and an app's
+  "Open Recent" keep working unchanged. Duplicate detection covers linked files (by
+  hash) but never moves or deletes them.
+- **Edit a copy** copies a stored file into a linked folder (default `Working`) with
+  its tags and URLs; from then on it is an ordinary linked file.
+- **Save version to library** snapshots a linked file into the store, linked to its
+  earlier versions (`version_of`).
+- **Readable mirror:** user-chosen folders of read-only links with readable names
+  (from `file_names` and export naming templates) for viewing in other apps. Hard
+  links when on the same local volume as the files root; symbolic links otherwise,
+  if Windows allows them; else unavailable, with an explanation. Never inside a
+  cloud sync folder. Sync is one-way and only touches links it created. Files edited
+  or added in the mirror are offered for import (never overwritten). When files are
+  deleted in the mirror, the app **asks** whether to remove them from that
+  Tag-System folder too. Deleting a stored file removes its mirror links first (a
+  hard link would otherwise keep the data alive). The mirror is rebuildable, so it
+  should be excluded from backups. Change checks read each file's own metadata, not
+  the directory listing (NTFS listings can be stale for hard links). **No block
+  cloning** (ReFS/Dev Drive only; linked folders already give safe editing on every
+  drive; decided 2026-12-10).
+
 ## 6. Data model (logical; exact DDL in M1/M2 specs)
 
-- `files` — id, **sha256 (unique identity)**, md5 (exact booru lookups), size, mime,
-  width, height, duration_ms, frame_count, has_audio, phash (int64), status
+- `files` — id, **sha256** (unique among stored files; linked files, §5, are identified
+  by path), storage (`store` | `linked`), linked_root_id?, rel_path?, disk_mtime
+  (last-write time recorded at import and at each check, for cheap change detection),
+  md5 (exact booru lookups), size, mime,
+  width, height, duration_ms, frame_count, has_audio, phash (int64), pixel_hash?
+  (images only, see below), pixel_hash_decoder (decoder id + version), status
   (`inbox` | `archived` | `trashed`), decode_state (`ok` | `unsupported` |
   `quarantined`), imported_at, modified_at. **Any file type can be stored**; types we
   cannot decode get a generic icon and "open externally".
-- `known_hashes` — hash, algo, status (`in_library` | `replaced` | `deleted` |
-  `ignored`), file_id?, replaced_by_file_id?, **phash**, do_not_reimport, first_seen,
+- **Identity is content only (approved 2026-12-10).** SHA-256 is computed over the
+  file's bytes; name, path, dates and source never affect it, so the same file saved
+  under another name is recognized automatically. **Pixel hash:** SHA-256 over the
+  decoded pixels plus width, height and frame count (all frames for animations; not
+  for video). Two files with identical pixels but different bytes (metadata stripped,
+  PNG re-saved) are treated as the **same file automatically**: the copy already in
+  the library is kept, and the newcomer's SHA-256 goes into `known_hashes` (status
+  `same_pixels`, pointing at the kept file) so either version is recognized instantly
+  later. JPEG decoding is not bit-identical across decoder versions, so the decoder
+  version is stored with each pixel hash and a background job recomputes them when
+  it changes; lossless formats are unaffected.
+- `file_names` — file_id, name (as it arrived, sanitized for display only), source
+  (`import` | `download` | `site`), first_seen. **Every name a file arrived with is
+  kept**: a re-download under a new name adds a row instead of losing it. Used by
+  `name:` search and by export (and mirror) naming templates.
+- `known_hashes` — hash, algo (`sha256` | `md5` | `pixel`), status (`in_library` |
+  `replaced` | `same_pixels` | `deleted` | `ignored`), file_id?, replaced_by_file_id?, **phash**, do_not_reimport, first_seen,
   note. **Every hash ever seen stays here.** Importing a `replaced` hash reports "the
   original is already in the library" and links to it (the Discord → Gelbooru
   scenario). A file with new bytes but a pHash close to a known hash prompts *"looks
@@ -133,7 +195,9 @@ WebView2 profiles are **not** stored here (§10).
   `folder_files` (manual membership, ordered).
 - `relations` — duplicate decisions (`better` | `same` | `not_duplicate`), stored so
   they never resurface; `alternate_groups` + `alternate_members` (with an optional
-  label such as "outfit: swimsuit"); parent/child.
+  label such as "outfit: swimsuit"); parent/child; `version_of` (M11).
+- `linked_roots` (path, scan state); `mirrors` (target folder, source folders, naming
+  template, link kind); `mirror_links` (file, path, on-disk file id) (M11).
 - `site_accounts` — site, auth kind (api_key | cookies | oauth | password); points
   into `secrets.bin` and never holds plaintext secrets.
 - `jobs` — type, payload (JSON), state, attempts, last_error, timestamps; resumable.
@@ -173,7 +237,9 @@ WebView2 profiles are **not** stored here (§10).
 
 1. **Import** (drag & drop, folder, clipboard, URL): sniff type → SHA-256 + MD5 →
    check `known_hashes` (replaced → point to the original; existing → merge
-   metadata) → move into store → thumbnail (libvips/FFmpeg) → pHash →
+   metadata, add the arrival name to `file_names` and the source URL) → pixel hash
+   for images (identical pixels → same file, see §6) → move into store → thumbnail
+   (libvips/FFmpeg) → pHash →
    [embedding if AI enabled]. Each stage is a resumable job.
 2. **Find tags for an image:** (a) **exact MD5 lookup** on Danbooru/Gelbooru first:
    instant and free; (b) otherwise reverse search (IQDB, SauceNAO, ascii2d) after
@@ -274,27 +340,31 @@ WebView2 profiles are **not** stored here (§10).
 | # | Milestone | Delivers | Depends on |
 |---|---|---|---|
 | M0 | Foundation | solution skeleton, CI (Linux + Windows, AOT publish gate, size check), conventions, `.resx` strings, Avalonia shell + theme, headless screenshot harness (bundled font), `VirtualizingUniformGrid` spike (500k items, 60 fps) | — |
-| M1 | Library core | library folder, schema + migrations, import pipeline, hashing, `known_hashes`, thumbnails (image + video), virtualized grid, basic search | M0 |
+| M1 | Library core | library folder (files-root and backup-folder settings, sync-folder warning), schema + migrations, import pipeline, hashing (SHA-256, MD5, pixel hash), arrival names, `known_hashes`, thumbnails (image + video), virtualized grid, basic search | M0 |
 | M2 | Tags & organization | namespaces, aliases/implications, tag editor + autocomplete, bulk tagging, query language, virtual + smart folders, inbox/archive, export | M1 |
-| M3 | Viewer | in-app image viewer (animated), libmpv video, open in external program | M1 |
+| M3 | Viewer | in-app image viewer (animated), libmpv video, open in external program with grid-order navigation (`.view/` folder; list presets for IrfanView, mpv, VLC) | M1 |
 | M4 | Network & accounts | HTTP stack + redaction, typed failures, download manager (download by URL), optional gallery-dl fallback, DPAPI secrets, cookies.txt, WebView2 login + Cloudflare flow, site health | M1 |
 | M5 | Booru integration | Danbooru, Gelbooru, yande.re adapters; search/browse UI; download with tags + URLs; MD5 lookup | M2, M4 |
 | M6 | Reverse image search | ImagePrep, IQDB, SauceNAO, ascii2d, apply tags, replace-with-original + hash history | M5 |
 | M7 | Duplicates & alternates | pHash, candidate search, compare UI, remembered decisions, merge, alternate groups UI | M2, M3 |
 | M8 | Light AI | ONNX/DirectML, model management, semantic duplicate/alternate suggestions, "find similar" | M7 |
 | M9 | More sources | Pixiv (incl. native ugoira playback), X, others (native adapters vs gallery-dl decided there) | M5 |
-| M10 | Release polish | NativeAOT packaging (portable zip + installer), settings, budget checks, accessibility pass, decision on a sandboxed decoder | M6, M8, M9 |
+| M10 | Release polish | NativeAOT packaging (portable zip + installer), settings, budget checks, accessibility pass, decision on a sandboxed decoder | M6, M8, M9, M11 |
+| M11 | Linked folders, versions & mirror | linked folders (index in place, path identity, change watching), edit a copy, save version to library, version links, readable mirror (one-way, asks on deletions), project-file thumbnails as needed | M2, M3 |
 
 Usable as a local tagger after **M2**; online features arrive one at a time after that.
 
-**Backlog (not committed):** local AI auto-tagger (WD tagger ONNX), artist/tag
+**Backlog (not committed):** cloud sync folder as files location (`ts-tm3`,
+after M1), local AI auto-tagger (WD tagger ONNX), artist/tag
 subscriptions, browser extension, Hydrus-style user-defined parsers, sandboxed
 out-of-process decoder (AppContainer), pixiv-tag translation helper, more UI
 languages (e.g. Russian).
 
 ## 13. Decisions deferred to milestone specs
 
-- M1: Dapper.AOT vs hand-written ADO; exact DDL; pHash variant and near-match threshold.
+- M1: Dapper.AOT vs hand-written ADO; exact DDL; pHash variant and near-match threshold;
+  pixel-hash details (pixel format and colour handling, EXIF orientation, decoder
+  version id).
 - M3: one shared FFmpeg: libmpv linked to shared FFmpeg DLLs, or libmpv-only frame
   grabs (measured against the size budget).
 - M4: WebView package choice and licence check; secrets file format.
@@ -332,6 +402,13 @@ languages (e.g. Russian).
 
 ### Changes Made
 - §3, §5, §6, §7, §8, §10, §11, §12, §13 updated inline (look for `ST-n` markers).
+- 2026-12-10, user-approved review of §5: files-root and backup-folder settings plus a
+  sync-folder warning (M1); cloud files location added to the backlog.
+- 2026-12-10, user-approved: content-only identity stated explicitly, pixel hash with
+  automatic same-file handling, and `file_names` for every arrival name (§6, §8, M1).
+- 2026-12-10, user-approved: external viewers navigate in grid order (§5 `.view/`, M3).
+- 2026-12-10, user-approved: new milestone M11 (linked folders, edit a copy, save
+  version, readable mirror that asks on deletions); `disk_mtime` recorded from M1.
 
 ### Deferred / Parking Lot
 - Sandboxed out-of-process decoder (backlog, decision in M10).
