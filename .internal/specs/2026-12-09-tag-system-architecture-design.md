@@ -96,6 +96,8 @@ are interfaces in Core, with Windows implementations plus Linux dev/test fallbac
   files/00…ff/<sha256>.<ext>    sharded by the first byte of SHA-256; the files root
                     is a setting (default <Library>/files), see "Locations" below
   files/.staging/   in-flight imports (see write order, §7); always inside the files root
+  .view/            temporary numbered hard links so external viewers step through files
+                    in grid order (M3); same volume as the files root, never in a sync folder
   trash/            soft-deleted files; purged after a configurable N days (undo window)
   backups/          rolling library.db backups (daily + before each migration, keep 7);
                     the folder is a setting (default <Library>/backups)
@@ -308,7 +310,7 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 | M0 | Foundation | solution skeleton, CI (Linux + Windows, AOT publish gate, size check), conventions, `.resx` strings, Avalonia shell + theme, headless screenshot harness (bundled font), `VirtualizingUniformGrid` spike (500k items, 60 fps) | — |
 | M1 | Library core | library folder (files-root and backup-folder settings, sync-folder warning), schema + migrations, import pipeline, hashing (SHA-256, MD5, pixel hash), arrival names, `known_hashes`, thumbnails (image + video), virtualized grid, basic search | M0 |
 | M2 | Tags & organization | namespaces, aliases/implications, tag editor + autocomplete, bulk tagging, query language, virtual + smart folders, inbox/archive, export | M1 |
-| M3 | Viewer | in-app image viewer (animated), libmpv video, open in external program | M1 |
+| M3 | Viewer | in-app image viewer (animated), libmpv video, open in external program with grid-order navigation (`.view/` folder; list presets for IrfanView, mpv, VLC) | M1 |
 | M4 | Network & accounts | HTTP stack + redaction, typed failures, download manager (download by URL), optional gallery-dl fallback, DPAPI secrets, cookies.txt, WebView2 login + Cloudflare flow, site health | M1 |
 | M5 | Booru integration | Danbooru, Gelbooru, yande.re adapters; search/browse UI; download with tags + URLs; MD5 lookup | M2, M4 |
 | M6 | Reverse image search | ImagePrep, IQDB, SauceNAO, ascii2d, apply tags, replace-with-original + hash history | M5 |
@@ -371,6 +373,7 @@ languages (e.g. Russian).
   sync-folder warning (M1); cloud files location added to the backlog.
 - 2026-12-10, user-approved: content-only identity stated explicitly, pixel hash with
   automatic same-file handling, and `file_names` for every arrival name (§6, §8, M1).
+- 2026-12-10, user-approved: external viewers navigate in grid order (§5 `.view/`, M3).
 
 ### Deferred / Parking Lot
 - Sandboxed out-of-process decoder (backlog, decision in M10).
