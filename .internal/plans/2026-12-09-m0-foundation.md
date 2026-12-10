@@ -17,7 +17,7 @@
 ## Global Constraints
 
 - SDK pinned by `global.json`: `10.0.405`, `rollForward: latestFeature`; `TargetFramework` `net10.0`; `Nullable` enable; `TreatWarningsAsErrors` true; `LangVersion` latest.
-- Central package versions (`Directory.Packages.props`): Avalonia* **12.2.1**, Avalonia.Controls.ItemsRepeater **12.0.0** (tests only, baseline), CommunityToolkit.Mvvm **8.4.2**, Microsoft.NET.Test.Sdk **18.13.0**, xunit.v3 **3.2.2**, xunit.runner.visualstudio **3.1.5**. **Do not move xunit.v3 to 4.x**: Avalonia.Headless.XUnit 12.2.1 is built against xunit.v3 3.2.x.
+- Central package versions (`Directory.Packages.props`): Avalonia* **12.2.1**, Avalonia.Controls.ItemsRepeater **12.0.0** (tests only, baseline), CommunityToolkit.Mvvm **8.4.2**, Microsoft.NET.Test.Sdk **18.13.0**, xunit.v3 **3.2.2**, xunit.runner.visualstudio **3.1.5** (moved to **4.0.2** on 2026-12-10 via Dependabot PR #5; all tests still discovered and passing with xunit.v3 3.2.2). **Do not move xunit.v3 to 4.x**: Avalonia.Headless.XUnit 12.2.1 is built against xunit.v3 3.2.x.
 - Every non-test project: `IsAotCompatible=true`; `TagSystem.App`: `PublishAot=true`, compiled bindings by default. No reflection-based libraries (spec ST-1).
 - Dependency direction (spec §4): Core references no TagSystem project; Data/Media/Online/AI reference only Core; App may reference all.
 - All user-visible text lives in `src/TagSystem.App/Resources/Strings.resx` (ST-11); XAML uses `{x:Static res:Strings.Key}` or bindings.
