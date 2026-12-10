@@ -123,7 +123,7 @@ known sync folder or on a network drive (detection method decided in M1). Openin
 library from two PCs at once is not supported. A files root inside a cloud sync folder
 (online-only files, reconciliation that does not hash them) is backlog item `ts-tm3`.
 
-**Linked folders, versions and mirror (approved 2026-12-10, milestone M11).**
+**Linked folders, versions and mirror (approved 2026-12-10, milestone M11, `ts-a9b`).**
 - **Two kinds of files.** *Stored* files live in the hash store: immutable snapshots,
   identity = SHA-256. *Linked* files live in user-chosen **linked folders** and are
   indexed in place: identity = path inside the linked folder; the hash is recomputed
