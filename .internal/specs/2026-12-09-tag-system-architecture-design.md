@@ -146,8 +146,9 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   Tag-System folder too. Deleting a stored file removes its mirror links first (a
   hard link would otherwise keep the data alive). The mirror is rebuildable, so it
   should be excluded from backups. Change checks read each file's own metadata, not
-  the directory listing (NTFS listings can be stale for hard links). Block cloning on
-  ReFS/Dev Drive: undecided.
+  the directory listing (NTFS listings can be stale for hard links). **No block
+  cloning** (ReFS/Dev Drive only; linked folders already give safe editing on every
+  drive; decided 2026-12-10).
 
 ## 6. Data model (logical; exact DDL in M1/M2 specs)
 
