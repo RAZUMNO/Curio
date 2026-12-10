@@ -172,9 +172,20 @@ public class PixelHasherTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    [InlineData(4)]
-    public void Only_three_colour_bands_are_accepted(int bands) =>
+    [InlineData(5)]
+    public void Only_three_or_four_colour_bands_are_accepted(int bands) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new PixelHasher(1, 1, 1, [], 8, bands, false));
+
+    [Fact]
+    public void Cmyk_four_band_input_hashes_and_differs_from_rgb_with_same_bytes()
+    {
+        byte[] bytes = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
+        using var cmyk = new PixelHasher(3, 1, 1, [], 8, 4, false);   // 3 CMYK pixels
+        cmyk.AppendRows(bytes);
+        using var rgb = new PixelHasher(4, 1, 1, [], 8, 3, false);    // the same 12 bytes as 4 RGB pixels
+        rgb.AppendRows(bytes);
+        Assert.NotEqual(rgb.Finish([]).ToHex(), cmyk.Finish([]).ToHex());
+    }
 
     [Fact]
     public void Former_collision_pair_can_no_longer_both_be_built()

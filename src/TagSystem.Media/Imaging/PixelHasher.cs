@@ -20,8 +20,10 @@ namespace TagSystem.Media.Imaging;
 /// </code>
 /// The header is self-delimiting because the constructor accepts one canonical form only:
 /// <c>delaysMs.Count == frames</c> when <c>frames &gt; 1</c>, empty when <c>frames == 1</c> (a still
-/// carries no delay, so a one-frame GIF and the same PNG hash alike), and exactly 3 colour bands
-/// (spec §6.1 converts grey and palette to RGB first). Anything else throws.
+/// carries no delay, so a one-frame GIF and the same PNG hash alike), and 3 colour bands (RGB; spec §6.1
+/// converts grey and palette to RGB first) or 4 (CMYK, which stays CMYK). Anything else throws.
+/// Note the header holds only the total band count, so CMYK and RGB-with-kept-alpha streams of identical
+/// dimensions and bytes hash alike; the layout is frozen, so callers must not rely on telling them apart.
 /// Two streams run in parallel: one with the alpha band, one without. A fully opaque alpha band
 /// (255, or 65535 for 16-bit) is dropped (spec §6.1), so <see cref="Finish"/> returns the
 /// no-alpha stream in that case, and no second decode is needed.
@@ -45,8 +47,8 @@ public sealed class PixelHasher : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frames);
-        if (colourBands != 3)
-            throw new ArgumentOutOfRangeException(nameof(colourBands), "Spec 6.1 normalizes grey and palette images to RGB: exactly 3 colour bands.");
+        if (colourBands is not (3 or 4))
+            throw new ArgumentOutOfRangeException(nameof(colourBands), "Colour bands must be 3 (RGB, spec 6.1 normalizes grey and palette to RGB) or 4 (CMYK, kept as is).");
         if (bitDepth is not (8 or 16)) throw new ArgumentOutOfRangeException(nameof(bitDepth), "Bit depth must be 8 or 16.");
         if (delaysMs.Count != (frames > 1 ? frames : 0))
             throw new ArgumentException("Animations (frames > 1) need exactly one delay per frame; stills carry none.", nameof(delaysMs));
