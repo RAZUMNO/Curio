@@ -61,18 +61,129 @@ public sealed class FileStoreTests : IDisposable
     [Fact]
     public void MoveAtomic_across_volumes_fails_instead_of_copying()
     {
-        const string other = "/dev/shm";
-        if (!OperatingSystem.IsLinux() || !Directory.Exists(other)) return;
+        var other = FindOtherVolumeDirectory();
+        if (other is null) { Assert.Skip("No second volume available to test cross-volume moves."); return; }
+
         var store = new FileStore();
         var a = Path.Combine(_dir, "a"); File.WriteAllText(a, "1");
-        var to = Path.Combine(other, "ts-fs-" + Guid.NewGuid().ToString("N"));
+        var to = Path.Combine(other, "ts-fs-" + Guid.NewGuid().ToString("N"), "t");
         try
         {
-            // Skipped implicitly when both paths happen to be on one device (rename then succeeds).
-            try { store.MoveAtomic(a, to); }
-            catch (IOException) { Assert.True(File.Exists(a)); Assert.False(File.Exists(to)); }
+            var ex = Assert.Throws<IOException>(() => store.MoveAtomic(a, to));
+            Assert.Equal(unchecked((int)0x80070011), ex.HResult);
+            Assert.Equal("1", File.ReadAllText(a));
+            Assert.False(File.Exists(to));
+            Assert.False(Directory.Exists(Path.GetDirectoryName(to)), "empty target directory left behind");
         }
-        finally { File.Delete(to); }
+        finally { if (File.Exists(to)) File.Delete(to); }
+    }
+
+    // A writable directory on a different device than _dir, or null.
+    private string? FindOtherVolumeDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var mine = Path.GetPathRoot(_dir);
+            foreach (var d in DriveInfo.GetDrives())
+            {
+                if (d.DriveType != DriveType.Fixed || !d.IsReady || string.Equals(d.RootDirectory.FullName, mine, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    var probe = Directory.CreateDirectory(Path.Combine(d.RootDirectory.FullName, "ts-fs-probe-" + Guid.NewGuid().ToString("N")));
+                    probe.Delete();
+                    return d.RootDirectory.FullName;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+
+            return null;
+        }
+
+        const string other = "/dev/shm";
+        return Directory.Exists(other) && DeviceOf(other) != DeviceOf(_dir) ? other : null;
+    }
+
+    private static string DeviceOf(string path)
+    {
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("stat", ["-c", "%d", path]) { RedirectStandardOutput = true })!;
+        var output = p.StandardOutput.ReadToEnd().Trim();
+        p.WaitForExit();
+        return output;
+    }
+
+    [Fact]
+    public void MoveAtomic_target_exists_has_canonical_HResult()
+    {
+        var store = new FileStore();
+        var a = Path.Combine(_dir, "a"); var b = Path.Combine(_dir, "b");
+        File.WriteAllText(a, "1"); File.WriteAllText(b, "2");
+        var ex = Assert.Throws<IOException>(() => store.MoveAtomic(a, b));
+        Assert.Equal(unchecked((int)0x80070050), ex.HResult);
+    }
+
+    [Fact]
+    public void MoveAtomic_missing_source_is_FileNotFound_and_leaves_no_directory()
+    {
+        var store = new FileStore();
+        var to = Path.Combine(_dir, "newdir", "deeper", "t");
+        Assert.Throws<FileNotFoundException>(() => store.MoveAtomic(Path.Combine(_dir, "nope"), to));
+        Assert.False(Directory.Exists(Path.Combine(_dir, "newdir")));
+    }
+
+    [Fact]
+    public void MoveAtomic_rejects_NUL_in_path_instead_of_truncating()
+    {
+        var store = new FileStore();
+        var a = Path.Combine(_dir, "a"); File.WriteAllText(a, "1");
+        var b = Path.Combine(_dir, "target.jpg");
+        Assert.Throws<ArgumentException>(() => store.MoveAtomic(a, b + "\0.exe"));
+        Assert.Throws<ArgumentException>(() => store.MoveAtomic(a + "\0x", b));
+        Assert.True(File.Exists(a));
+        Assert.False(File.Exists(b));
+    }
+
+    [Fact]
+    public void MoveAtomic_handles_paths_over_260_characters()
+    {
+        var store = new FileStore();
+        var a = Path.Combine(_dir, "a"); File.WriteAllText(a, "1");
+        var deep = _dir;
+        for (var i = 0; i < 6; i++) deep = Path.Combine(deep, new string((char)('a' + i), 50));
+        var to = Path.Combine(deep, "target.bin");
+        Assert.True(to.Length > 260);
+        store.MoveAtomic(a, to);
+        Assert.True(File.Exists(to));
+        Assert.False(File.Exists(a));
+    }
+
+    [Fact]
+    public void Constructor_validates_arguments()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FileStore(retries: -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FileStore(retries: 11));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FileStore(baseDelayMs: -1));
+        _ = new FileStore(retries: 0, baseDelayMs: 0);
+    }
+
+    [Fact]
+    public void Flush_rejects_non_file_streams()
+    {
+        Assert.Throws<ArgumentException>(() => new FileStore().Flush(new MemoryStream()));
+    }
+
+    [Fact]
+    public void Enumerate_skips_symlinks()
+    {
+        var real = Path.Combine(_dir, "real"); File.WriteAllText(real, "x");
+        var link = Path.Combine(_dir, "link");
+        try { File.CreateSymbolicLink(link, real); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("Cannot create symbolic links here: " + e.Message);
+            return;
+        }
+
+        Assert.Equal([real], new FileStore().Enumerate(_dir).Select(f => f.Path).ToArray());
     }
 
     [Fact]
@@ -134,6 +245,8 @@ public sealed class FileStoreTests : IDisposable
         using var s1 = store.OpenRead(p);
         using var s2 = store.OpenRead(p);
         Assert.Equal('x', (char)s1.ReadByte());
+        store.Delete(p); // FileShare.Delete: deleting while readers are open succeeds
+        Assert.False(File.Exists(p));
     }
 
     [Fact]

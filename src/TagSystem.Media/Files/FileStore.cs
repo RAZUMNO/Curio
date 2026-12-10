@@ -5,6 +5,9 @@ namespace TagSystem.Media.Files;
 /// <summary>Library file access with sharing-violation retries (frame ST-2).</summary>
 public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
 {
+    private readonly int _retries = retries is >= 0 and <= 10 ? retries : throw new ArgumentOutOfRangeException(nameof(retries));
+    private readonly int _baseDelayMs = baseDelayMs >= 0 ? baseDelayMs : throw new ArgumentOutOfRangeException(nameof(baseDelayMs));
+
     private const int SharingViolation = unchecked((int)0x80070020);
     private const int LockViolation = unchecked((int)0x80070021);
 
@@ -19,16 +22,33 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
 
     public void Flush(Stream stream)
     {
-        if (stream is FileStream fs) fs.Flush(flushToDisk: true);
-        else stream.Flush();
+        if (stream is not FileStream fs) throw new ArgumentException("Only file streams can be flushed to disk.", nameof(stream));
+        fs.Flush(flushToDisk: true);
     }
 
-    public void MoveAtomic(string from, string to) => Retry(() =>
+    public void MoveAtomic(string from, string to)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-        MoveCore(from, to);
-        return 0;
-    });
+        var fullFrom = Path.GetFullPath(from);
+        var fullTo = Path.GetFullPath(to);
+        if (!File.Exists(fullFrom)) throw new FileNotFoundException($"Cannot move '{fullFrom}': source does not exist.", fullFrom);
+
+        var targetDir = Path.GetDirectoryName(fullTo)!;
+        var firstCreated = FirstMissingAncestor(targetDir);
+        try
+        {
+            Retry(() =>
+            {
+                Directory.CreateDirectory(targetDir);
+                MoveCore(fullFrom, fullTo);
+                return 0;
+            });
+        }
+        catch
+        {
+            RemoveEmptyDirectories(targetDir, firstCreated);
+            throw;
+        }
+    }
 
     /// <summary>Same-volume rename that fails if the target exists; overridable for fault injection in tests.</summary>
     protected virtual void MoveCore(string from, string to) => NativeMove.Move(from, to);
@@ -57,6 +77,29 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
 
     private static long ToUnixMs(FileInfo fi) => new DateTimeOffset(fi.LastWriteTimeUtc).ToUnixTimeMilliseconds();
 
+    private static string? FirstMissingAncestor(string dir)
+    {
+        string? missing = null;
+        for (var d = dir; !string.IsNullOrEmpty(d) && !Directory.Exists(d); d = Path.GetDirectoryName(d)) missing = d;
+        return missing;
+    }
+
+    // Removes only directories this call created, and only while they are empty.
+    private static void RemoveEmptyDirectories(string leaf, string? firstCreated)
+    {
+        if (firstCreated is null) return;
+        try
+        {
+            for (var d = leaf; d is not null && d.Length >= firstCreated.Length; d = Path.GetDirectoryName(d))
+            {
+                Directory.Delete(d, recursive: false);
+                if (d == firstCreated) break;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
     private T Retry<T>(Func<T> op)
     {
         for (var attempt = 0; ; attempt++)
@@ -65,9 +108,11 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
             {
                 return op();
             }
-            catch (IOException e) when ((e.HResult == SharingViolation || e.HResult == LockViolation) && attempt < retries)
+            // Only Windows reports these HRESULTs; no Linux errno maps to them, so retries are a Windows behaviour.
+            catch (IOException e) when ((e.HResult == SharingViolation || e.HResult == LockViolation) && attempt < _retries)
             {
-                Thread.Sleep(baseDelayMs << attempt);
+                var delay = Math.Min((long)_baseDelayMs << attempt, 30_000);
+                Thread.Sleep((int)delay + Random.Shared.Next(0, _baseDelayMs / 2 + 1)); // small bounded jitter
             }
         }
     }

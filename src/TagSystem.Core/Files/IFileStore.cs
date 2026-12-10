@@ -13,7 +13,12 @@ public interface IFileStore
     /// <summary>Flushes buffered data all the way to disk.</summary>
     void Flush(Stream stream);
 
-    /// <summary>Same-volume rename that never overwrites: throws <see cref="IOException"/> if the target exists or is on another volume.</summary>
+    /// <summary>
+    /// Same-volume rename that never overwrites, creating the target directory. Failures are the same on every OS:
+    /// target exists is an <see cref="IOException"/> with HResult 0x80070050 (ERROR_FILE_EXISTS); another volume is an
+    /// <see cref="IOException"/> with HResult 0x80070011; a missing source is a <see cref="FileNotFoundException"/>.
+    /// Paths containing NUL throw <see cref="ArgumentException"/>.
+    /// </summary>
     void MoveAtomic(string from, string to);
 
     void Delete(string path);

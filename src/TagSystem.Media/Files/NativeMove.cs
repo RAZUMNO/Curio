@@ -12,6 +12,16 @@ internal static partial class NativeMove
     private const uint RenameNoReplace = 1;
     private const int Enoent = 2, Eexist = 17, Exdev = 18, Einval = 22, Enosys = 38;
 
+    /// <summary>The one HRESULT meaning "target already exists" on every OS: HRESULT_FROM_WIN32(ERROR_FILE_EXISTS).</summary>
+    public const int TargetExists = unchecked((int)0x80070050);
+
+    /// <summary>HRESULT_FROM_WIN32(ERROR_NOT_SAME_DEVICE).</summary>
+    public const int NotSameDevice = unchecked((int)0x80070011);
+
+    private const int ErrorFileNotFound = 2, ErrorPathNotFound = 3, ErrorAlreadyExists = 183;
+
+    private static volatile bool _renameAt2Missing;
+
     [LibraryImport("kernel32.dll", EntryPoint = "MoveFileExW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool MoveFileEx(string from, string to, uint flags);
@@ -27,13 +37,24 @@ internal static partial class NativeMove
 
     public static void Move(string from, string to)
     {
+        // GetFullPath rejects NUL characters (the native marshallers would silently truncate there, CWE-158).
+        from = Path.GetFullPath(from);
+        to = Path.GetFullPath(to);
+
         if (OperatingSystem.IsWindows())
         {
             // Flags 0: no MOVEFILE_REPLACE_EXISTING, no MOVEFILE_COPY_ALLOWED.
-            if (!MoveFileEx(from, to, 0))
+            if (!MoveFileEx(ToExtendedLength(from), ToExtendedLength(to), 0))
             {
                 var err = Marshal.GetLastPInvokeError();
-                throw new IOException($"Cannot move '{from}' to '{to}': {Marshal.GetPInvokeErrorMessage(err)}", unchecked((int)(0x80070000u | (uint)err)));
+                var message = $"Cannot move '{from}' to '{to}': {Marshal.GetPInvokeErrorMessage(err)}";
+                throw err switch
+                {
+                    ErrorFileNotFound => new FileNotFoundException(message, from),
+                    ErrorPathNotFound => new DirectoryNotFoundException(message),
+                    ErrorAlreadyExists => new IOException(message, TargetExists),
+                    _ => new IOException(message, unchecked((int)(0x80070000u | (uint)err))),
+                };
             }
 
             return;
@@ -49,8 +70,16 @@ internal static partial class NativeMove
         Throw(from, to, errno);
     }
 
+    /// <summary>Adds the \\?\ prefix so paths over MAX_PATH work without the LongPathsEnabled registry value.</summary>
+    internal static string ToExtendedLength(string fullPath)
+    {
+        if (fullPath.StartsWith(@"\\?\", StringComparison.Ordinal) || fullPath.StartsWith(@"\\.\", StringComparison.Ordinal)) return fullPath;
+        return fullPath.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + fullPath[2..] : @"\\?\" + fullPath;
+    }
+
     private static bool TryRenameNoReplace(string from, string to, out int errno)
     {
+        if (_renameAt2Missing) { errno = Enosys; return false; }
         try
         {
             if (RenameAt2(AtFdCwd, from, AtFdCwd, to, RenameNoReplace) == 0) { errno = 0; return true; }
@@ -58,6 +87,7 @@ internal static partial class NativeMove
         }
         catch (EntryPointNotFoundException)
         {
+            _renameAt2Missing = true;
             errno = Enosys;
         }
 
@@ -71,7 +101,8 @@ internal static partial class NativeMove
         if (Unlink(from) != 0)
         {
             var err = Marshal.GetLastPInvokeError();
-            _ = Unlink(to);
+            // ENOENT: someone else removed 'from', so 'to' is now the file's only name; keep it.
+            if (err != Enoent) _ = Unlink(to);
             Throw(from, to, err);
         }
     }
@@ -82,8 +113,8 @@ internal static partial class NativeMove
         throw errno switch
         {
             Enoent => new FileNotFoundException(message, from),
-            Eexist => new IOException(message),
-            Exdev => new IOException(message),
+            Eexist => new IOException(message, TargetExists),
+            Exdev => new IOException(message, NotSameDevice),
             _ => new IOException(message, errno),
         };
     }

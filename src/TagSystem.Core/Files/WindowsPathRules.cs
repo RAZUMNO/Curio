@@ -10,6 +10,9 @@ public static class WindowsPathRules
         "CON", "PRN", "AUX", "NUL",
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "COM0", "LPT0", "CONIN$", "CONOUT$",
+        // Superscript digits are reserved too (COM-superscript-1..3, LPT-superscript-1..3).
+        "COM\u00B9", "COM\u00B2", "COM\u00B3", "LPT\u00B9", "LPT\u00B2", "LPT\u00B3",
     };
 
     public static bool IsValidFileName(string name)
@@ -32,7 +35,7 @@ public static class WindowsPathRules
         foreach (var c in name)
         {
             if (c < 32 || (c >= '\u007F' && c <= '\u009F')) continue;
-            if (c is '‎' or '‏' || (c >= '‪' && c <= '‮') || (c >= '⁦' && c <= '⁩')) continue;
+            if (c is '\u200E' or '\u200F' || (c >= '\u202A' && c <= '\u202E') || (c >= '\u2066' && c <= '\u2069')) continue;
             sb.Append(c);
         }
 
