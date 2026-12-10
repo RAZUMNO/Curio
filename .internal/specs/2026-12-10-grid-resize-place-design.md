@@ -108,6 +108,14 @@ and misses width changes that do not come from the window).
 
   Clamp the target to `[0, Extent − Viewport]`. Then record the place with the viewport
   top actually reached, even if clamped (2.3).
+- **Current extent (added in Task 1, root cause found at 125%/175%):** Avalonia 12.2.1
+  does not invalidate a control's arrange when a measure from above gives it a new size.
+  Layout rounding can give two available widths the same arranged size, and then the
+  ScrollContentPresenter is never re-arranged with the panel's new height, so the extent
+  stays stale. In the real `MainWindow` at 175%, with whole-pixel window sizes, this hit 157
+  of 966 drag steps. So `MeasureOverride` calls `InvalidateArrange()` on the ancestor
+  `ScrollContentPresenter` whenever its desired size changes. `ApplyPlace` relies on that
+  to see the current extent; do not remove it.
 - **Forget:** `ScrollIntoView` clears the remembered place. `OnItemsChanged`, when nothing
   is pending, clears it on a Reset, or when the change moves, removes or replaces the
   remembered tile; "end" survives other changes. `OnEffectiveViewportChanged` clears it

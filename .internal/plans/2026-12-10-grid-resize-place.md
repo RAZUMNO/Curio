@@ -38,6 +38,7 @@ It remembers that place through a drag until the user scrolls. The rules are in 
 - Known Avalonia 12.2.1 behaviour (memory `avalonia12-gotchas`):
   - `EffectiveViewportChanged` fires mid-pass, while `ScrollViewer.Extent` is still old. Set the offset in `LayoutUpdated`.
   - The ScrollViewer re-applies an out-of-range requested offset when the extent grows, so clamp to `[0, Extent − Viewport]` yourself.
+  - A measure from above does not invalidate arrange, and layout rounding can then skip the ScrollContentPresenter's arrange, leaving the extent stale. Task 1 (commit af9181e) added `FindAncestorOfType<ScrollContentPresenter>()?.InvalidateArrange()` in `MeasureOverride`, called when the desired size changes, and the regression test `Resizing_the_main_window_at_the_end_at_175_percent_stays_at_the_end`. Keep both.
 
 ## File Structure
 
