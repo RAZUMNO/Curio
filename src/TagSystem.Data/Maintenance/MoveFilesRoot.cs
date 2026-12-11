@@ -56,12 +56,15 @@ public sealed record MoveResult(MoveOutcome Outcome, int KeptCount, string? Pend
 /// <para>
 /// Crash safety: the DB says at every moment which root is the library's, and that root is whole. Before anything is
 /// copied, <c>files_root_move_pending</c> names the target; the old root stays the files root until the switch, so a
-/// crash leaves the old root whole and partial copies at the target. The switch transaction sets <c>files_root</c> to the
+/// crash leaves the old root whole and partial copies at the target (a resumed copy drops those whose files left their
+/// place meanwhile; <see cref="AbandonPendingAsync"/> removes them). The switch transaction sets <c>files_root</c> to the
 /// target, records the old root in <c>files_root_move_cleanup</c>, drops the pending key, and moves the findings' paths
-/// with the files; from then on the new root is whole. An old copy is deleted only after the switch and only once its
-/// new copy is verified (by this run, or again by SHA-256 after a restart); one that does not verify is kept and the
-/// cleanup key stays, so the next start-up tries again. <see cref="ResumePendingAsync"/> finishes whichever step was
-/// interrupted; call it at start-up (it is safe before or after start-up repair).
+/// with the files; from then on the new root is whole, and only a move changes <c>files_root</c> (settings saves keep
+/// it). An old copy is deleted only after the switch, never in the committed files root or a folder nested with it, and
+/// only once its bytes are verified (size and SHA-256) under the files root the DB has committed: its copy (by this run,
+/// or again after a restart), or those bytes where the DB now says they are. Anything else is kept: the cleanup key
+/// stays, a <c>move_leftovers</c> finding names the old root, and no new move starts until it is dealt with.
+/// <see cref="ResumePendingAsync"/> finishes whichever step was interrupted; call it first at start-up.
 /// </para>
 /// </summary>
 public sealed class MoveFilesRoot
@@ -84,7 +87,6 @@ public sealed class MoveFilesRoot
     /// <summary>Message key: the target's volume lacks room for the files plus <see cref="DiskFull.ReserveBytes"/>.</summary>
     public const string NoSpaceAtTarget = "move_files_root.no_space";
 
-    /// <summary>The finding kind (no file, no path, detail = the old root) while a cleanup has old copies left.</summary>
     /// <summary>
     /// Message key: an earlier move's cleanup keeps old copies it cannot prove are copied (see <see cref="PendingCleanupRoot"/>
     /// and the <c>move_leftovers</c> finding); a new move would forget them. Deal with those files first.
@@ -97,6 +99,7 @@ public sealed class MoveFilesRoot
     /// </summary>
     public const string AlreadySwitched = "move_files_root.already_switched";
 
+    /// <summary>The finding kind (no file, no path, detail = the old root) while a cleanup has old copies left.</summary>
     internal const string LeftoversFinding = "move_leftovers";
 
     private const string PendingKey = SettingsRepository.MovePendingKey;
@@ -146,8 +149,10 @@ public sealed class MoveFilesRoot
     /// and the result says <see cref="MoveOutcome.MovedCleanupPending"/>. A different target replaces an unfinished move;
     /// that move's copies stay where they are (<see cref="AbandonPendingAsync"/> first removes them).
     /// </summary>
-    /// <exception cref="ArgumentException">The target is refused before anything is written; the message is one of the
-    /// <c>move_files_root.*</c> keys above (followed by the parameter name), for M1b to localize.</exception>
+    /// <exception cref="ArgumentException">The target is refused before this move writes anything; the message is one of the
+    /// <c>move_files_root.*</c> keys above (followed by the parameter name), for M1b to localize. Only an earlier move's
+    /// pending cleanup may have run (verified old copies deleted) before a <see cref="CleanupPending"/> or
+    /// <see cref="NonEmptyTarget"/> refusal.</exception>
     /// <exception cref="IOException">A file could not be read, copied or verified; nothing was switched.</exception>
     /// <exception cref="OperationCanceledException">Cancelled before the switch; the move stays pending.</exception>
     public async Task<MoveResult> RunAsync(string newRoot, IProgress<double> progress, CancellationToken ct)
@@ -215,6 +220,8 @@ public sealed class MoveFilesRoot
     /// first), but a cleanup after repair has to account for every staged copy repair consumed by its bytes.
     /// </para>
     /// </summary>
+    /// <exception cref="ArgumentException">A pending target is refused now (say, it became a network drive), as by
+    /// <see cref="RunAsync"/>; <see cref="AbandonPendingAsync"/> gives that move up.</exception>
     public async Task<MoveResult> ResumePendingAsync(IProgress<double> progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
@@ -508,7 +515,8 @@ public sealed class MoveFilesRoot
 
     /// <summary>
     /// After the switch: deletes every owned file of <paramref name="oldRoot"/> whose copy under <paramref name="newRoot"/> is
-    /// verified, then the emptied library folders and the old root itself when nothing else is left in it. Nothing is
+    /// verified (after a restart also one whose bytes are accounted for elsewhere there, <see cref="IsAccountedForAsync"/>),
+    /// then the emptied library folders and the old root itself when nothing else is left in it. Nothing is
     /// deleted when the old root is the files root or nested with it (the key goes), or when the DB's committed files root
     /// is not <paramref name="newRoot"/>. Once no old file is left the cleanup key and the <c>move_leftovers</c> finding go;
     /// otherwise (a file kept: its copy missing or other bytes, an I/O error; or a cancellation, which stops the cleanup
@@ -573,7 +581,7 @@ public sealed class MoveFilesRoot
                 else
                 {
                     left++;
-                    Trace.TraceWarning($"Move files root: '{src.Path}' is kept: its copy '{copy}' is missing or holds other bytes.");
+                    Trace.TraceWarning($"Move files root: '{src.Path}' is kept: its copy '{copy}' is missing or holds other bytes, and nothing else accounts for its bytes.");
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -612,7 +620,7 @@ public sealed class MoveFilesRoot
         using var c = _s.Db.OpenReader();
         if (Path.GetDirectoryName(src.Relative) == Staging && ImportReviewRepository.StagedNames(c).Contains(name)) return false;
         var sha = await LibraryCheck.Sha256Async(files, src.Path, ct).ConfigureAwait(false);
-        string? at = null;
+        string at;
         if (FilesRepository.GetBySha(c, null, sha) is { } row)
             at = row.Status == "trashed" ? layout.TrashPath(row.Sha256, row.Ext) : layout.StoredPath(row.Sha256, row.Ext);
         else if (ImportReviewRepository.HeldStagedName(c, null, sha.ToArray()) is { } staged)
