@@ -33,3 +33,24 @@ public sealed class EnsureDirectoryFaultStore(Func<string, bool> fails) : IFileS
         _inner.EnsureDirectory(directory);
     }
 }
+
+/// <summary>Delegates to a real store and runs <c>beforeDelete</c> with the path before every <see cref="Delete"/>.</summary>
+public sealed class DeleteHookStore(Action<string> beforeDelete) : IFileStore
+{
+    private readonly FileStore _inner = new();
+
+    public Stream OpenRead(string path) => _inner.OpenRead(path);
+    public Stream CreateNew(string path) => _inner.CreateNew(path);
+    public void Flush(Stream stream) => _inner.Flush(stream);
+    public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+    public bool Exists(string path) => _inner.Exists(path);
+    public FileStat? Stat(string path) => _inner.Stat(path);
+    public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+    public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+
+    public void Delete(string path)
+    {
+        beforeDelete(path);
+        _inner.Delete(path);
+    }
+}
