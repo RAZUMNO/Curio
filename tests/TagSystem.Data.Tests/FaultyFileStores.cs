@@ -54,3 +54,24 @@ public sealed class DeleteHookStore(Action<string> beforeDelete) : IFileStore
         _inner.Delete(path);
     }
 }
+
+/// <summary>Delegates to a real store and runs <c>beforeExists</c> with the path before every <see cref="Exists"/>.</summary>
+public sealed class ExistsHookStore(Action<string> beforeExists) : IFileStore
+{
+    private readonly FileStore _inner = new();
+
+    public Stream OpenRead(string path) => _inner.OpenRead(path);
+    public Stream CreateNew(string path) => _inner.CreateNew(path);
+    public void Flush(Stream stream) => _inner.Flush(stream);
+    public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+    public void Delete(string path) => _inner.Delete(path);
+    public FileStat? Stat(string path) => _inner.Stat(path);
+    public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+    public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+
+    public bool Exists(string path)
+    {
+        beforeExists(path);
+        return _inner.Exists(path);
+    }
+}

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using TagSystem.Core.Files;
 using TagSystem.Core.Hashing;
@@ -29,6 +30,15 @@ public sealed class TrashService
 {
     private const long DayMs = 24L * 3600 * 1000;
     private const string Live = "status IN ('inbox', 'archived') AND storage = 'store'";
+
+    // Hash rows found by the file they name: ix_known_hashes_file keeps these off a scan of known_hashes.
+    internal const string ForgetSamePixelsSql =
+        "UPDATE known_hashes SET status='deleted', do_not_reimport=$dn WHERE file_id=$id AND status='same_pixels' RETURNING algo, hash, phash";
+
+    internal const string HandOverSql = """
+        UPDATE known_hashes SET file_id=$to
+         WHERE file_id=$from AND (status='same_pixels' OR (algo='pixel' AND hash=$px AND status='in_library'))
+        """;
 
     private readonly LibrarySession _s;
     private readonly NearMatchIndex _near;
@@ -63,7 +73,7 @@ public sealed class TrashService
             return 0;
         }).ConfigureAwait(false);
         _s.Crash.Hit(CrashPoint.TrashAfterDb);
-        PlaceFile(fileId, layout);
+        PlaceFile(_s, fileId, layout);
     }
 
     /// <summary>
@@ -85,13 +95,15 @@ public sealed class TrashService
             return 0;
         }).ConfigureAwait(false);
         _s.Crash.Hit(CrashPoint.RestoreAfterDb);
-        PlaceFile(fileId, layout);
+        PlaceFile(_s, fileId, layout);
     }
 
     /// <summary>
     /// Removes the files trashed longer than <c>TrashDays</c>, a bounded batch per transaction: the <c>files</c> row goes,
-    /// its hashes become <c>deleted</c> (keeping <c>first_seen</c>), and then its file is deleted from <c>.trash</c>.
-    /// Cancellation is checked between batches. Returns the number of files purged.
+    /// its hashes become <c>deleted</c> (keeping <c>first_seen</c>), and then its file is removed from <c>.trash</c> (and
+    /// from the store, where a failed trash move left it). Cancellation is checked between batches. When a files-root move
+    /// waits for the <see cref="MaintenanceGate"/>, the purge stops after the current batch and lets it in: run it again
+    /// later for the rest. Returns the number of files purged.
     /// </summary>
     public async Task<int> PurgeAsync(CancellationToken ct = default)
     {
@@ -113,8 +125,9 @@ public sealed class TrashService
                 foreach (var (ph, sha) in batch.Forgotten) i.Add(ph, new PHashRef(null, sha));
             });
             _s.Crash.Hit(CrashPoint.PurgeAfterCommit);
-            DeleteFromTrash(batch.Files, layout);
-            if (batch.Files.Count < PurgeBatchSize) return total;
+            RemovePurgedFiles(batch.Files, layout);
+            // A files-root move waiting for the gate goes first; the purge job runs again later for the rest.
+            if (batch.Files.Count < PurgeBatchSize || _s.Maintenance.ExclusiveWaiting) return total;
         }
     }
 
@@ -172,8 +185,7 @@ public sealed class TrashService
     /// </summary>
     private static void ForgetSamePixels(SqliteConnection c, SqliteTransaction tx, long fileId, int dn, List<(ulong, Hash256)> forgotten)
     {
-        using var cmd = c.Cmd("UPDATE known_hashes SET status='deleted', do_not_reimport=$dn WHERE file_id=$id AND status='same_pixels' RETURNING algo, hash, phash", tx)
-            .P("$dn", dn).P("$id", fileId);
+        using var cmd = c.Cmd(ForgetSamePixelsSql, tx).P("$dn", dn).P("$id", fileId);
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
@@ -201,10 +213,7 @@ public sealed class TrashService
     /// <summary>The pixel-hash row of <paramref name="px"/>, when <paramref name="from"/> holds it, and every <c>same_pixels</c> row naming <paramref name="from"/> go to <paramref name="to"/>.</summary>
     private static void HandOver(SqliteConnection c, SqliteTransaction tx, long from, long to, Hash256 px)
     {
-        using var cmd = c.Cmd("""
-            UPDATE known_hashes SET file_id=$to
-             WHERE file_id=$from AND (status='same_pixels' OR (algo='pixel' AND hash=$px AND status='in_library'))
-            """, tx).P("$to", to).P("$from", from).P("$px", px.ToArray());
+        using var cmd = c.Cmd(HandOverSql, tx).P("$to", to).P("$from", from).P("$px", px.ToArray());
         cmd.ExecuteNonQuery();
     }
 
@@ -217,34 +226,52 @@ public sealed class TrashService
         else KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Pixel, px.ToArray(), KnownHashStatus.InLibrary, fileId, null, null, false), now);
     }
 
-    /// <summary>Puts the file where its row says now: in <c>.trash</c> when trashed, else in the store. A purged row needs nothing.</summary>
-    private void PlaceFile(long fileId, LibraryLayout layout)
+    /// <summary>
+    /// Puts the file where its row says now: in <c>.trash</c> when trashed, else in the store; an id without a row (purged)
+    /// needs nothing. Start-up repair (Task 16) finishes an interrupted trash or restore with it, instead of moving the file
+    /// itself. The caller holds <see cref="LibrarySession.Maintenance"/> shared, so the files root stays put. It takes
+    /// <see cref="LibrarySession.TrashMoves"/> itself, re-reads the row under it on a reader connection and moves files:
+    /// callers must not hold <c>TrashMoves</c> and must not be inside a writer turn.
+    /// </summary>
+    /// <exception cref="IOException">The target exists with other bytes (both copies are kept), or a move failed.</exception>
+    internal static void PlaceFile(LibrarySession session, long fileId)
     {
-        lock (_s.TrashMoves)
+        ArgumentNullException.ThrowIfNull(session);
+        PlaceFile(session, fileId, session.Layout);
+    }
+
+    private static void PlaceFile(LibrarySession s, long fileId, LibraryLayout layout)
+    {
+        lock (s.TrashMoves)
         {
             FileRow? row;
-            using (var c = _s.Db.OpenReader()) row = FilesRepository.GetById(c, null, fileId);
-            if (row is null) return;
-            var stored = layout.StoredPath(row.Sha256, row.Ext);
-            var trashed = layout.TrashPath(row.Sha256, row.Ext);
-            if (row.Status == "trashed") Move(stored, trashed, row);
-            else Move(trashed, stored, row);
+            using (var c = s.Db.OpenReader()) row = FilesRepository.GetById(c, null, fileId);
+            if (row is not null) PlaceLocked(s.Files, row, layout);
         }
     }
 
-    /// <summary>
-    /// Idempotent move. A target that exists has the same name, so the same SHA-256: the move already happened, and the
-    /// source copy is deleted once the target is confirmed with the row's size. A target of another size is not these
-    /// bytes: both stay, and the caller gets an <see cref="IOException"/>. A file found in neither place is left to the
-    /// library check, which reports it missing.
-    /// </summary>
-    private void Move(string from, string to, FileRow row)
+    /// <summary><see cref="PlaceFile(LibrarySession, long)"/> for a row read under <see cref="LibrarySession.TrashMoves"/>, which the caller holds.</summary>
+    private static void PlaceLocked(IFileStore files, FileRow row, LibraryLayout layout)
     {
-        var files = _s.Files;
+        var stored = layout.StoredPath(row.Sha256, row.Ext);
+        var trashed = layout.TrashPath(row.Sha256, row.Ext);
+        if (row.Status == "trashed") Move(files, stored, trashed, row);
+        else Move(files, trashed, stored, row);
+    }
+
+    /// <summary>
+    /// Idempotent move. A target that exists has the same name, so it should hold the same bytes: the move already
+    /// happened, and the source copy is deleted once the target is confirmed to hold the row's size and SHA-256. A target
+    /// holding other bytes (bit rot, a partial copy) is not these bytes: both stay, since the source may be the only good
+    /// copy, and the caller gets an <see cref="IOException"/>. A file found in neither place is left to the library check,
+    /// which reports it missing.
+    /// </summary>
+    private static void Move(IFileStore files, string from, string to, FileRow row)
+    {
         if (files.Stat(to) is { } target)
         {
             if (!files.Exists(from)) return;
-            if (target.Size != row.Size)
+            if (target.Size != row.Size || Sha256Of(files, to) != row.Sha256)
                 throw new IOException($"Cannot move file {row.Id}: '{to}' exists with other content; both copies are kept for the library check.");
             files.Delete(from);
             return;
@@ -259,30 +286,53 @@ public sealed class TrashService
         files.MoveAtomic(from, to);
     }
 
-    /// <summary>
-    /// Deletes purged files from <c>.trash</c>, except where a row for the same bytes exists again (imported anew, perhaps
-    /// trashed or being restored): that row may need the file. Best effort: the library check deletes a leftover whose
-    /// purge committed.
-    /// </summary>
-    private void DeleteFromTrash(IReadOnlyList<PurgedFile> purged, LibraryLayout layout)
+    private static Hash256 Sha256Of(IFileStore files, string path)
     {
+        using var stream = files.OpenRead(path);
+        return Hash256.FromBytes(SHA256.HashData(stream));
+    }
+
+    /// <summary>
+    /// Removes the files of purged rows: the <c>.trash</c> copy, and a store copy left by a trash whose move never happened
+    /// (a crash, a failed move), which the library check would otherwise adopt as a new file. Imports rename into the store
+    /// without <see cref="LibrarySession.TrashMoves"/>, so a store copy is not deleted where it lies: it is moved into
+    /// <c>.trash</c> first and deleted there only while still no row names these bytes. Bytes with a row again (imported anew,
+    /// perhaps trashed again) are put where that row says instead, so a duplicate in <c>.trash</c> goes once the store copy is
+    /// confirmed. Best effort: the library check deals with a leftover whose purge committed.
+    /// </summary>
+    private void RemovePurgedFiles(IReadOnlyList<PurgedFile> purged, LibraryLayout layout)
+    {
+        var files = _s.Files;
         lock (_s.TrashMoves)
         {
             using var c = _s.Db.OpenReader();
             foreach (var p in purged)
             {
-                if (FilesRepository.GetBySha(c, null, p.Sha256) is not null) continue;
-                var path = layout.TrashPath(p.Sha256, p.Ext);
+                var trashed = layout.TrashPath(p.Sha256, p.Ext);
+                var stored = layout.StoredPath(p.Sha256, p.Ext);
                 try
                 {
-                    if (_s.Files.Exists(path)) _s.Files.Delete(path);
+                    if (PlaceForNewRow(c, p.Sha256, layout)) continue;
+                    if (files.Exists(trashed)) files.Delete(trashed);
+                    if (!files.Exists(stored)) continue;
+                    files.MoveAtomic(stored, trashed);
+                    if (PlaceForNewRow(c, p.Sha256, layout)) continue;   // imported anew meanwhile: its file goes back
+                    files.Delete(trashed);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    Trace.TraceWarning($"Purge: could not delete '{path}', the library check removes it later: {e.Message}");
+                    Trace.TraceWarning($"Purge: could not remove the files of '{trashed}', the library check deals with them later: {e.Message}");
                 }
             }
         }
+    }
+
+    /// <summary>Under <see cref="LibrarySession.TrashMoves"/>: when a row names these bytes again, puts its file where it says and returns true.</summary>
+    private bool PlaceForNewRow(SqliteConnection c, Hash256 sha, LibraryLayout layout)
+    {
+        if (FilesRepository.GetBySha(c, null, sha) is not { } row) return false;
+        PlaceLocked(_s.Files, row, layout);
+        return true;
     }
 
     private sealed record PurgedFile(long Id, Hash256 Sha256, string Ext);

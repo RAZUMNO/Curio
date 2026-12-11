@@ -28,6 +28,18 @@ public sealed class MaintenanceGate
         }
     }
 
+    /// <summary>
+    /// True while an exclusive entry waits for the gate. A long shared holder (a purge of a large backlog) checks it between
+    /// steps and lets go, so a files-root move does not wait for, and refuse every trash and restore during, all of it.
+    /// </summary>
+    internal bool ExclusiveWaiting
+    {
+        get
+        {
+            lock (_lock) return _waiters.Any(w => w.Exclusive);
+        }
+    }
+
     /// <summary>A shared lease, once no exclusive entry holds the gate or arrived before this call.</summary>
     public Task<IDisposable> EnterSharedAsync(CancellationToken ct) => EnterAsync(exclusive: false, ct);
 

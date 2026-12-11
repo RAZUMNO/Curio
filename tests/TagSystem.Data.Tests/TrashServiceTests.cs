@@ -219,6 +219,56 @@ public class TrashServiceTests
     }
 
     [Fact]
+    public async Task Purging_the_newest_file_does_not_free_its_id()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await f.Session.SaveSettingsAsync(f.Session.Settings with { RememberDeleted = false });
+        await File.WriteAllTextAsync(f.Src("a.txt"), "first", Ct);
+        await File.WriteAllTextAsync(f.Src("b.txt"), "newest", Ct);
+        var first = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var newest = (await f.Import(f.Src("b.txt"))).FileId!.Value;
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(newest);
+        f.Clock.NowMs += 31 * Day;
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+
+        await File.WriteAllTextAsync(f.Src("c.txt"), "next", Ct);
+        var next = (await f.Import(f.Src("c.txt"))).FileId!.Value;
+        var back = (await f.Import(f.Src("b.txt"))).FileId!.Value;   // the purged bytes themselves, imported anew
+
+        Assert.True(newest > first);
+        Assert.Equal(newest + 1, next);   // a selection, job outcome or thumbnail of the purged file never names another file
+        Assert.Equal(newest + 2, back);
+    }
+
+    [Fact]
+    public async Task Purge_lets_a_waiting_files_root_move_go_first_between_batches()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var trash = new TrashService(f.Session, f.NearMatch) { PurgeBatchSize = 2 };
+        for (var i = 0; i < 5; i++)
+        {
+            await File.WriteAllTextAsync(f.Src($"{i}.txt"), $"backlog {i}", Ct);
+            await trash.TrashAsync((await f.Import(f.Src($"{i}.txt"))).FileId!.Value);
+        }
+
+        f.Clock.NowMs += 31 * Day;
+        Task<IDisposable>? move = null;
+        // A files-root move asks for the gate while the first batch is purged; it waits for the purge's shared lease.
+        f.Session.Crash = new HookAt(CrashPoint.PurgeAfterCommit, () => move = f.Session.Maintenance.EnterExclusiveAsync(Ct));
+
+        Assert.Equal(2, await trash.PurgeAsync(Ct));   // the first batch only
+
+        Assert.Equal(3, f.Count("SELECT count(*) FROM files WHERE status='trashed'"));
+        Assert.Equal(3, Directory.GetFiles(f.Session.Layout.TrashDir).Length);
+        var lease = await move!.WaitAsync(TimeSpan.FromSeconds(30), Ct);   // released by the purge, not by a timer
+        await Assert.ThrowsAsync<LibraryBusyException>(() => trash.PurgeAsync(Ct));
+        lease.Dispose();
+        Assert.Equal(3, await trash.PurgeAsync(Ct));   // the job runs again later for the rest
+        Assert.Equal(0, f.Count("SELECT count(*) FROM files"));
+    }
+
+    [Fact]
     public async Task Purge_without_remember_deleted_lets_the_bytes_come_back()
     {
         await using var f = await PipelineFixture.CreateAsync();
@@ -551,6 +601,22 @@ public class TrashServiceTests
     }
 
     [Fact]
+    public async Task Trash_keeps_both_copies_when_the_trash_holds_other_bytes_of_the_same_size()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "the real bytes", Ct);
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var row = Row(f, id);
+        Directory.CreateDirectory(f.Session.Layout.TrashDir);
+        await File.WriteAllTextAsync(Trashed(f, row), "bit-rotten one", Ct);   // 14 bytes, like the real ones
+
+        await Assert.ThrowsAsync<IOException>(() => new TrashService(f.Session, f.NearMatch).TrashAsync(id));
+
+        Assert.Equal("the real bytes", await File.ReadAllTextAsync(Stored(f, row), Ct));   // possibly the only good copy
+        Assert.Equal("bit-rotten one", await File.ReadAllTextAsync(Trashed(f, row), Ct));
+    }
+
+    [Fact]
     public async Task A_crash_after_the_trash_commit_leaves_the_file_and_trashing_again_moves_it()
     {
         await using var f = await PipelineFixture.CreateAsync();
@@ -597,6 +663,33 @@ public class TrashServiceTests
         await trash.RestoreAsync(id);
         Assert.True(File.Exists(Stored(f, row)));
         Assert.False(File.Exists(Trashed(f, row)));
+    }
+
+    [Fact]
+    public async Task PlaceFile_finishes_an_interrupted_trash_or_restore_from_the_row()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "repair me", Ct);
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var row = Row(f, id);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        f.Session.Crash = new CrashAt(CrashPoint.TrashAfterDb);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => trash.TrashAsync(id));
+
+        TrashService.PlaceFile(f.Session, id);   // what start-up repair (Task 16) calls
+
+        Assert.False(File.Exists(Stored(f, row)));
+        Assert.True(File.Exists(Trashed(f, row)));
+
+        f.Session.Crash = new CrashAt(CrashPoint.RestoreAfterDb);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => trash.RestoreAsync(id));
+        TrashService.PlaceFile(f.Session, id);
+        TrashService.PlaceFile(f.Session, id);   // again: already in place
+        Assert.True(File.Exists(Stored(f, row)));
+        Assert.False(File.Exists(Trashed(f, row)));
+
+        TrashService.PlaceFile(f.Session, id + 1);   // no such row (purged): nothing to do
+        Assert.Equal("inbox", Row(f, id).Status);
     }
 
     [Fact]
@@ -647,10 +740,111 @@ public class TrashServiceTests
 
         Assert.Equal(1, await trash.PurgeAsync(Ct));
 
-        Assert.Equal(1, f.Count("SELECT count(*) FROM files"));   // the newcomer only (SQLite may give it the purged row's id)
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files"));   // the newcomer only
+        Assert.True(newcomer > id);                                // with an id of its own, not the purged row's
         Assert.Equal(1000 + 31 * Day, Row(f, newcomer).TrashedAt);
         Assert.True(File.Exists(Trashed(f, row)));
     }
+
+    [Fact]
+    public async Task Purge_removes_a_store_copy_left_by_an_interrupted_trash()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "never moved", Ct);
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var row = Row(f, id);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        f.Session.Crash = new CrashAt(CrashPoint.TrashAfterDb);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => trash.TrashAsync(id));
+        f.Session.Crash = NoCrashPoints.Instance;
+        Assert.True(File.Exists(Stored(f, row)));   // trashed in the DB, still in the store
+        f.Clock.NowMs += 31 * Day;
+
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+
+        Assert.False(File.Exists(Stored(f, row)));   // else the library check would adopt the purged bytes as a new file
+        Assert.False(File.Exists(Trashed(f, row)));
+        Assert.Equal(2, f.Count("SELECT count(*) FROM known_hashes WHERE status='deleted' AND do_not_reimport=1 AND file_id IS NULL"));
+    }
+
+    [Fact]
+    public async Task Purge_removes_both_copies_left_by_a_trash_move_that_failed()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "the real bytes", Ct);
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var row = Row(f, id);
+        Directory.CreateDirectory(f.Session.Layout.TrashDir);
+        await File.WriteAllTextAsync(Trashed(f, row), "not these", Ct);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await Assert.ThrowsAsync<IOException>(() => trash.TrashAsync(id));   // committed; both copies kept
+        f.Clock.NowMs += 31 * Day;
+
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+
+        Assert.False(File.Exists(Stored(f, row)));
+        Assert.False(File.Exists(Trashed(f, row)));
+    }
+
+    [Fact]
+    public async Task Purge_leaves_the_store_copy_of_bytes_imported_again_while_it_looks()
+    {
+        Action<string>? onExists = null;
+        await using var f = await PipelineFixture.CreateAsync(files: new ExistsHookStore(p => onExists?.Invoke(p)));
+        await File.WriteAllTextAsync(f.Src("a.txt"), "just imported", Ct);
+        var bytes = await File.ReadAllBytesAsync(f.Src("a.txt"), Ct);
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var row = Row(f, id);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(id);
+        f.Clock.NowMs += 31 * Day;
+        long back = 0;
+        // Once the purge has committed, an import of these bytes commits its row and renames them into the store just as the
+        // purge looks there (imports do not take TrashMoves).
+        f.Session.Crash = new HookAt(CrashPoint.PurgeAfterCommit, () => onExists = p =>
+        {
+            if (p != Stored(f, row)) return;
+            onExists = null;
+            back = CommitRowFor(f, row, bytes);
+            File.WriteAllBytes(Stored(f, row), bytes);
+        });
+
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+
+        Assert.NotEqual(0, back);
+        Assert.Equal("inbox", Row(f, back).Status);
+        Assert.Equal("just imported", await File.ReadAllTextAsync(Stored(f, row), Ct));
+        Assert.False(File.Exists(Trashed(f, row)));
+    }
+
+    [Fact]
+    public async Task Purge_drops_its_trash_copy_once_the_bytes_are_back_in_the_store()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await f.Session.SaveSettingsAsync(f.Session.Settings with { RememberDeleted = false });
+        await File.WriteAllTextAsync(f.Src("a.txt"), "welcome back", Ct);
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var row = Row(f, id);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(id);
+        f.Clock.NowMs += 31 * Day;
+        ImportOutcome? back = null;
+        // Between the purge's commit and its file step the same bytes are imported anew ("Remember deleted files" is off).
+        f.Session.Crash = new HookAt(CrashPoint.PurgeAfterCommit, () => back = f.Import(f.Src("a.txt")).GetAwaiter().GetResult());
+
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+
+        Assert.Equal(ImportOutcomeKind.Imported, back?.Kind);
+        Assert.Equal("inbox", Row(f, back!.FileId!.Value).Status);
+        Assert.Equal("welcome back", await File.ReadAllTextAsync(Stored(f, row), Ct));
+        Assert.False(File.Exists(Trashed(f, row)));   // a duplicate of the store copy, which was confirmed first
+    }
+
+    /// <summary>Commits an <c>inbox</c> row for <paramref name="bytes"/>, as an import does just before it renames them into the store.</summary>
+    private static long CommitRowFor(PipelineFixture f, FileRow like, byte[] bytes) =>
+        f.Session.Db.Writer.RunAsync((c, tx) => FilesRepository.Insert(c, tx, new NewFile(like.Sha256, Md5Hash.FromBytes(MD5.HashData(bytes)), like.Ext,
+            bytes.Length, "text/plain", null, null, null, null, null, null, null, null, DecodeState.Unsupported, like.DiskMtime, null), f.Clock.NowMs), Ct)
+            .GetAwaiter().GetResult();
 
     [Fact]
     public async Task Trash_and_restore_racing_leave_the_file_where_the_last_commit_says()
@@ -669,6 +863,32 @@ public class TrashServiceTests
         Assert.Equal("inbox", Row(f, id).Status);
         Assert.True(File.Exists(Stored(f, row)));
         Assert.False(File.Exists(Trashed(f, row)));
+    }
+
+    [Fact]
+    public async Task Purge_finds_the_hash_rows_of_a_file_through_an_index()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var c = f.Session.Db.OpenReader();
+
+        // Deleting a files row nulls the known_hashes references to it (ON DELETE SET NULL): a scan per purged file without the indexes.
+        var delete = QueryPlan(c, "DELETE FROM files WHERE id=$id");
+        Assert.DoesNotContain(delete, d => d.StartsWith("SCAN known_hashes", StringComparison.Ordinal));
+        Assert.Contains(delete, d => d.Contains("USING INDEX ix_known_hashes_file ", StringComparison.Ordinal));
+        Assert.Contains(delete, d => d.Contains("USING INDEX ix_known_hashes_replaced_by ", StringComparison.Ordinal));
+        foreach (var sql in new[] { TrashService.ForgetSamePixelsSql, TrashService.HandOverSql })
+            Assert.Equal(["SEARCH known_hashes USING INDEX ix_known_hashes_file (file_id=?)"], QueryPlan(c, sql));
+    }
+
+    /// <summary>The detail lines of <c>EXPLAIN QUERY PLAN</c>, every parameter bound to 1.</summary>
+    private static List<string> QueryPlan(Microsoft.Data.Sqlite.SqliteConnection c, string sql)
+    {
+        using var cmd = c.Cmd("EXPLAIN QUERY PLAN " + sql);
+        foreach (var p in System.Text.RegularExpressions.Regex.Matches(sql, @"\$\w+").Select(m => m.Value).Distinct()) cmd.P(p, 1);
+        using var r = cmd.ExecuteReader();
+        var lines = new List<string>();
+        while (r.Read()) lines.Add(r.GetString(3));
+        return lines;
     }
 
     /// <summary>Stops the real code dead at one point, like a power cut (spec §9.2).</summary>

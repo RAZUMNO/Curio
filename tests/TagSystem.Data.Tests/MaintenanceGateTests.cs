@@ -136,6 +136,30 @@ public class MaintenanceGateTests
     }
 
     [Fact]
+    public async Task ExclusiveWaiting_is_true_only_while_an_exclusive_entry_waits()
+    {
+        var gate = new MaintenanceGate();
+        var holder = gate.TryEnterShared()!;
+        Assert.False(gate.ExclusiveWaiting);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var cancelled = gate.EnterExclusiveAsync(cts.Token);
+        Assert.True(gate.ExclusiveWaiting);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        Assert.False(gate.ExclusiveWaiting);
+
+        var exclusive = gate.EnterExclusiveAsync(Ct);
+        Assert.True(gate.ExclusiveWaiting);
+        holder.Dispose();
+        var lease = await Granted(exclusive);
+        Assert.False(gate.ExclusiveWaiting);   // holding it is not waiting for it
+        var shared = gate.EnterSharedAsync(Ct);
+        Assert.False(gate.ExclusiveWaiting);   // a shared waiter is not one either
+        lease.Dispose();
+        (await Granted(shared)).Dispose();
+    }
+
+    [Fact]
     public async Task An_already_cancelled_entry_takes_nothing()
     {
         var gate = new MaintenanceGate();

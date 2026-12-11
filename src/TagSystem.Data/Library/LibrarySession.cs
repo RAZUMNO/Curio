@@ -43,9 +43,9 @@ public sealed class LibrarySession : IAsyncDisposable
     internal ICrashPoints Crash { get; set; } = NoCrashPoints.Instance;
 
     /// <summary>
-    /// Locked while a trashed or restored file is put where its row says, or a purged file is deleted from the Trash. Each
-    /// such step re-reads the row under it, so overlapping trash, restore and purge steps on one file leave it where the last
-    /// commit says. Start-up repair takes it for the same moves.
+    /// Locked while a trashed or restored file is put where its row says, or a purged file is removed. Each such step
+    /// re-reads the row under it, so overlapping trash, restore and purge steps on one file leave it where the last commit
+    /// says. Start-up repair makes the same moves through <c>TrashService.PlaceFile</c>, which takes it.
     /// </summary>
     internal object TrashMoves { get; } = new();
 

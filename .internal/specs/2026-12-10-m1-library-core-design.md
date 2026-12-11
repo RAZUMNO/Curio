@@ -99,7 +99,7 @@ for display and search input).
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 
 CREATE TABLE files (
-  id                 INTEGER PRIMARY KEY,
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,   -- never reused: a purged file's id names no other file
   sha256             BLOB    NOT NULL CHECK (length(sha256) = 32),
   storage            TEXT    NOT NULL DEFAULT 'store' CHECK (storage IN ('store', 'linked')),
   ext                TEXT    NOT NULL,             -- canonical, lowercase, no dot
@@ -156,6 +156,9 @@ CREATE TABLE known_hashes (
   note                TEXT,
   PRIMARY KEY (algo, hash)
 ) STRICT, WITHOUT ROWID;
+-- Deleting a files row (purge) nulls these references (ON DELETE SET NULL); without the indexes that scans the table.
+CREATE INDEX ix_known_hashes_file        ON known_hashes(file_id)             WHERE file_id IS NOT NULL;
+CREATE INDEX ix_known_hashes_replaced_by ON known_hashes(replaced_by_file_id) WHERE replaced_by_file_id IS NOT NULL;
 
 CREATE TABLE import_review (
   id            INTEGER PRIMARY KEY,
@@ -666,6 +669,9 @@ sync folder (`ts-tm3`).
   Mark-of-the-Web zone through Import anyway (M1a Task 12 review, 2026-12-10).
 - §5 Skip does not mark the SHA-256 `ignored` when the library already holds those bytes
   (stored meanwhile); it only drops the held copy (M1a Task 14 review, 2026-12-11).
+- §4 `files.id` is AUTOINCREMENT (purge must not let a new file reuse an id) and
+  `known_hashes` gets partial indexes on `file_id` and `replaced_by_file_id` (FK SET NULL on
+  purge) (M1a Task 15 review, 2026-12-11).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and
