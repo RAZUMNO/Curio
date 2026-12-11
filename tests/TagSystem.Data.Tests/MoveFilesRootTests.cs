@@ -425,6 +425,32 @@ public class MoveFilesRootTests
         Assert.DoesNotContain(Findings(f), x => x.Kind == "move_leftovers");
     }
 
+    /// <summary>Minor 8: a cancellation during the copy leaves the move pending and the library whole at the old root; a resume finishes it.</summary>
+    [Fact]
+    public async Task Cancelling_during_the_copy_leaves_the_move_pending_and_the_library_whole_at_the_old_root()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        f.Session.Crash = new RunAt(CrashPoint.MoveAfterFile, cts.Cancel);
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), cts.Token));
+
+        f.Session.Crash = NoCrashPoints.Instance;
+        Assert.Equal((NewRoot(f), (string?)null), (move.PendingTarget, move.PendingCleanupRoot));
+        Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
+        Assert.Equal(before, Snapshot(oldRoot));
+        f.AssertConsistent();
+        Assert.Equal(MoveResult.Moved, await move.ResumePendingAsync(new Progress<double>(), Ct));   // the hold and the gate were let go
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        Assert.False(Directory.Exists(oldRoot));
+        f.AssertConsistent();
+    }
+
     /// <summary>Important 2: once the switch committed, a cancellation stops only the cleanup; the move is reported done, its cleanup pending.</summary>
     [Fact]
     public async Task Cancelling_during_the_cleanup_returns_a_finished_move_whose_cleanup_is_pending()

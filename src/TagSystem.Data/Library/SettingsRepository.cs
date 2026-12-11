@@ -20,6 +20,15 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// </summary>
     public const string BackupFolderInMove = "settings.backup_folder.in_move";
 
+    /// <summary>Message key from <see cref="ValidateBackupFolder"/>: the backup folder is not a fully qualified path.</summary>
+    public const string BackupFolderInvalid = "settings.backup_folder.invalid";
+
+    /// <summary>
+    /// Message key from <see cref="ValidateBackupFolder"/>: the backup folder is or lies inside <c>.backup-tmp</c> (every file
+    /// there is deleted before each backup) or the files root (with its <c>.staging</c> and <c>.trash</c>).
+    /// </summary>
+    public const string BackupFolderReserved = "settings.backup_folder.reserved";
+
     internal const string FilesRootKey = "files_root";
 
     /// <summary>Raw row: the target of a files-root move whose copy is unfinished (not switched yet).</summary>
@@ -50,18 +59,36 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     }
 
     /// <summary>
-    /// The backup folder as a normalised full path, or null (the default) when it is not fully qualified, or is or lies inside
-    /// <c>.backup-tmp</c> (every file there is deleted before each backup) or the files root (with its <c>.staging</c> and
-    /// <c>.trash</c>), which holds the library's own files; <c>MoveFilesRoot</c> refuses a target that would hold it.
+    /// Why <paramref name="folder"/> would not be used as the backup folder, as a message key for the settings UI (M1b), or
+    /// null when it would: <see cref="BackupFolderInvalid"/> or <see cref="BackupFolderReserved"/>. Null or blank means the
+    /// default folder, which is always fine. A save does not refuse these: such a folder counts as unset and the default
+    /// applies, so the UI should ask first. (A save also refuses a folder inside an unfinished files-root move:
+    /// <see cref="BackupFolderInMove"/>.) Paths follow Windows rules: case is ignored.
+    /// </summary>
+    /// <param name="libraryRoot">The library folder (<c>LibrarySession.Layout.LibraryRoot</c>).</param>
+    /// <param name="filesRoot">The current files root (<c>LibrarySession.Layout.FilesRoot</c>).</param>
+    public static string? ValidateBackupFolder(string libraryRoot, string filesRoot, string? folder)
+    {
+        ArgumentNullException.ThrowIfNull(libraryRoot);
+        ArgumentNullException.ThrowIfNull(filesRoot);
+        if (string.IsNullOrWhiteSpace(folder)) return null;
+        if (LibraryPaths.Normalize(folder) is not { } backup) return BackupFolderInvalid;
+        var library = LibraryPaths.Normalize(libraryRoot) ?? libraryRoot;
+        var files = LibraryPaths.Normalize(filesRoot) ?? filesRoot;
+        return LibraryPaths.IsSameOrInside(backup, LibraryPaths.DefaultLayout(library).BackupTempDir) || LibraryPaths.IsSameOrInside(backup, files)
+            ? BackupFolderReserved
+            : null;
+    }
+
+    /// <summary>
+    /// The backup folder as a normalised full path, or null (the default) when <see cref="ValidateBackupFolder"/> names a
+    /// reason not to use it. <c>MoveFilesRoot</c> refuses a target that would hold it.
     /// </summary>
     /// <param name="filesRoot">The configured files root (normalised), or null for the default one.</param>
-    internal static string? ValidBackupFolder(string? folder, string libraryRoot, string? filesRoot)
-    {
-        if (LibraryPaths.Normalize(folder) is not { } backup) return null;
-        var defaults = LibraryPaths.DefaultLayout(libraryRoot);
-        var reserved = new[] { defaults.BackupTempDir, filesRoot ?? defaults.FilesRoot };
-        return reserved.Any(r => LibraryPaths.IsSameOrInside(backup, r)) ? null : backup;
-    }
+    internal static string? ValidBackupFolder(string? folder, string libraryRoot, string? filesRoot) =>
+        ValidateBackupFolder(libraryRoot, filesRoot ?? LibraryPaths.DefaultLayout(libraryRoot).FilesRoot, folder) is null
+            ? LibraryPaths.Normalize(folder)
+            : null;
 
     /// <summary>The configured backup folder (<see cref="ValidBackupFolder"/>), readable before migrating once the <c>settings</c> table exists; else null.</summary>
     internal static string? ReadBackupFolder(SqliteConnection c, string libraryRoot)

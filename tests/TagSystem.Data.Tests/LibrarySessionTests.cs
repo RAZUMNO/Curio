@@ -346,6 +346,27 @@ public class LibrarySessionTests
         Assert.Equal(tmp.File("backups"), again.Layout.BackupFolder);
     }
 
+    /// <summary>Minor 7: the settings UI asks why a backup folder would fall back to the default, to refuse it with a message instead.</summary>
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("relative/bk", SettingsRepository.BackupFolderInvalid)]
+    [InlineData("@lib/.backup-tmp", SettingsRepository.BackupFolderReserved)]
+    [InlineData("@lib/.BACKUP-TMP/old", SettingsRepository.BackupFolderReserved)]
+    [InlineData("@media", SettingsRepository.BackupFolderReserved)]
+    [InlineData("@media/.trash/bk", SettingsRepository.BackupFolderReserved)]
+    [InlineData("@lib/files/bk", null)]   // the default files folder is just a folder once the files root is elsewhere
+    [InlineData("@lib/backups/", null)]
+    [InlineData("@other/bk", null)]
+    public void The_settings_ui_can_ask_why_a_backup_folder_would_not_be_used(string? folder, string? key)
+    {
+        var top = Path.Combine(Path.GetTempPath(), "ts-validate");
+        var resolved = folder?.Replace("@lib", Path.Combine(top, "lib")).Replace("@media", Path.Combine(top, "media"))
+            .Replace("@other", Path.Combine(top, "other")).Replace('/', Path.DirectorySeparatorChar);
+
+        Assert.Equal(key, SettingsRepository.ValidateBackupFolder(Path.Combine(top, "lib"), Path.Combine(top, "media"), resolved));
+    }
+
     [Fact]
     public async Task The_backup_folder_rule_follows_a_custom_files_root()
     {
