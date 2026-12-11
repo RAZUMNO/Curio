@@ -92,9 +92,12 @@ public sealed class MoveFilesRoot
     private const int BufferSize = 1 << 20;
     private const double CopyShare = 0.95;   // of the progress; deleting the old copies takes the rest
 
+    private const string Staging = ".staging";
+    private const string Trash = ".trash";
+
     /// <summary>The folders the library owns under a files root, named as <see cref="LibraryLayout"/> names them.</summary>
     private static readonly string[] OwnedFolders =
-        [.. Enumerable.Range(0, 256).Select(i => i.ToString("x2", CultureInfo.InvariantCulture)), ".staging", ".trash"];
+        [.. Enumerable.Range(0, 256).Select(i => i.ToString("x2", CultureInfo.InvariantCulture)), Staging, Trash];
 
     private readonly LibrarySession _s;
     private readonly JobScheduler _scheduler;
@@ -162,6 +165,7 @@ public sealed class MoveFilesRoot
             await WriteSettingAsync(PendingKey, target, ct).ConfigureAwait(false);
             _s.Crash.Hit(CrashPoint.MoveAfterPending);
             var verified = await CopyAllAsync(oldRoot, target, sources, report, ct).ConfigureAwait(false);
+            DropStaleCopies(target, verified, ct);
             await SwitchAsync(oldRoot, target, ct).ConfigureAwait(false);   // commits fully, or not at all if cancelled while queued
             _s.SwitchFilesRoot(target);
             _s.Crash.Hit(CrashPoint.MoveAfterSwitch);
@@ -262,6 +266,43 @@ public sealed class MoveFilesRoot
 
         TryRemoveEmptyFolder(tempDir);
         return verified;
+    }
+
+    /// <summary>
+    /// Before the switch: deletes the copies under <paramref name="target"/> that an earlier, interrupted run made of files
+    /// that have left that place since (trashed, restored or purged, a held item resolved), so they do not come back under
+    /// the new root. Everything in the target's library folders is this move's own (the target was empty, or this move's
+    /// target, when it began), and only files named as the library names them there are touched: a store name in the shard
+    /// its hash names, in <c>.trash</c> or in <c>.staging</c>. A copy stays when a row expects its bytes at that place, or an
+    /// Import review item holds it there: the old root lost them meanwhile, and this copy makes the library whole.
+    /// </summary>
+    private void DropStaleCopies(string target, HashSet<string> verified, CancellationToken ct)
+    {
+        var files = _s.Files;
+        using var c = _s.Db.OpenReader();   // the rows hold still: imports are held and the gate is held exclusively
+        var held = ImportReviewRepository.StagedNames(c);
+        foreach (var folder in OwnedFolders)
+        {
+            foreach (var st in files.Enumerate(Path.Combine(target, folder)).ToList())
+            {
+                ct.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(st.Path);
+                if (verified.Contains(Path.Combine(folder, name)) || !LibraryLayout.TryParseStoreName(name, out var sha, out var ext)) continue;
+                var expected = folder switch
+                {
+                    Staging => held.Contains(name),
+                    Trash => FilesRepository.GetBySha(c, null, sha) is { } row && IsRowAt(row, ext, trashed: true),
+                    _ when LibraryLayout.Shard(sha) == folder => FilesRepository.GetBySha(c, null, sha) is { } row && IsRowAt(row, ext, trashed: false),
+                    _ => true,   // a store name in another shard: not one of the move's copies of a library file
+                };
+                if (expected) continue;
+                files.Delete(st.Path);
+                Trace.TraceInformation($"Move files root: '{st.Path}' is gone: its file left that place after it was copied.");
+            }
+        }
+
+        static bool IsRowAt(FileRow row, string ext, bool trashed) =>
+            string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase) && (row.Status == "trashed") == trashed;
     }
 
     /// <summary>

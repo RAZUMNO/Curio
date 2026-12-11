@@ -625,6 +625,60 @@ public class MoveFilesRootTests
         f.AssertConsistent();
     }
 
+    /// <summary>
+    /// Important 3: between an interrupted copy and its resume the library goes on at the old root. A copy whose file has
+    /// left that place meanwhile (trashed, or trashed and purged) must not come back after the switch.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_resumed_copy_drops_copies_of_files_that_left_their_place_meanwhile(bool purge)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (_, plain) = await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        move.ThrowAfterFilesForTests = 4;   // every file copied, not switched
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(plain);
+        if (purge)
+        {
+            f.Clock.NowMs += 31L * 24 * 60 * 60 * 1000;
+            Assert.Equal(2, await trash.PurgeAsync(Ct));
+        }
+
+        var before = Snapshot(oldRoot);
+        move.ThrowAfterFilesForTests = -1;
+
+        Assert.Equal(MoveOutcome.Moved, (await move.ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
+
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        f.AssertConsistent();
+    }
+
+    /// <summary>Important 3: a copy stays when a row expects its bytes there and the old root lost them meanwhile: it makes the library whole.</summary>
+    [Fact]
+    public async Task A_resumed_copy_keeps_copies_the_old_root_lost_meanwhile()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        move.ThrowAfterFilesForTests = 4;
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        foreach (var lost in before.Keys.Where(k => !k.StartsWith(".trash", StringComparison.Ordinal))) File.Delete(Path.Combine(oldRoot, lost));
+        move.ThrowAfterFilesForTests = -1;
+
+        Assert.Equal(MoveOutcome.Moved, (await move.ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
+
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        f.AssertConsistent();
+    }
+
     private static Task SetSettingAsync(PipelineFixture f, string key, string value) => f.Session.Db.Writer.RunAsync((c, tx) =>
         c.Cmd("INSERT INTO settings(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
             .P("$k", key).P("$v", value).ExecuteNonQuery(), Ct);
