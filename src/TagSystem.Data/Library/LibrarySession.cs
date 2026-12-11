@@ -36,8 +36,18 @@ public sealed class LibrarySession : IAsyncDisposable
     public IClock Clock { get; }
     public IFileStore Files { get; }
 
+    /// <summary>Held shared by trash, restore, purge and the library check; exclusively by a files-root move (ST-M1-11).</summary>
+    public MaintenanceGate Maintenance { get; } = new();
+
     /// <summary>Test-only crash hook between write steps (spec §9.2); a no-op in the app.</summary>
     internal ICrashPoints Crash { get; set; } = NoCrashPoints.Instance;
+
+    /// <summary>
+    /// Locked while a trashed or restored file is put where its row says, or a purged file is deleted from the Trash. Each
+    /// such step re-reads the row under it, so overlapping trash, restore and purge steps on one file leave it where the last
+    /// commit says. Start-up repair takes it for the same moves.
+    /// </summary>
+    internal object TrashMoves { get; } = new();
 
     /// <summary>Creates a new library; the task faults with <see cref="InvalidOperationException"/> if <c>library.db</c> exists.</summary>
     public static Task<LibrarySession> CreateAsync(string root, IClock clock, IFileStore files)
