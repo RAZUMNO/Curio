@@ -62,7 +62,8 @@ public sealed record MoveResult(MoveOutcome Outcome, int KeptCount, string? Pend
 /// with the files; from then on the new root is whole, and only a move changes <c>files_root</c> (settings saves keep
 /// it). An old copy is deleted only after the switch, never in the committed files root or a folder nested with it, and
 /// only once its bytes are verified (size and SHA-256) under the files root the DB has committed: its copy (by this run,
-/// or again after a restart), or those bytes where the DB now says they are. Anything else is kept: the cleanup key
+/// or again after a restart), or those bytes where the DB now says they are, unless the file is named after bytes the library has purged
+/// (<c>known_hashes</c> says <c>deleted</c>, and no row or review item holds them). Anything else is kept: the cleanup key
 /// stays, a <c>move_leftovers</c> finding names the old root, and no new move starts until it is dealt with.
 /// <see cref="ResumePendingAsync"/> finishes whichever step was interrupted; call it first at start-up.
 /// </para>
@@ -75,7 +76,7 @@ public sealed class MoveFilesRoot
     /// <summary>Message key: the target is the files root, lies inside it, or holds it.</summary>
     public const string NestedTarget = "move_files_root.nested";
 
-    /// <summary>Message key: the target is the library folder or holds it, is or holds the backup folder, or lies in <c>.backup-tmp</c>.</summary>
+    /// <summary>Message key: the target is the library folder or holds it, is or holds the backup folder (the default one too, even while a custom one is set), or lies in <c>.backup-tmp</c>.</summary>
     public const string ReservedTarget = "move_files_root.reserved";
 
     /// <summary>Message key: the target is on a network drive (<see cref="ISyncFolderDetector"/>).</summary>
@@ -302,6 +303,7 @@ public sealed class MoveFilesRoot
         var layout = _s.Layout;
         if (LibraryPaths.IsSameOrInside(layout.LibraryRoot, target)
             || LibraryPaths.IsSameOrInside(layout.BackupFolder, target)   // the backup folder would lie in the files root
+            || LibraryPaths.IsSameOrInside(LibraryPaths.DefaultLayout(layout.LibraryRoot).BackupFolder, target)   // so would the default one, once a custom folder is reset
             || LibraryPaths.IsSameOrInside(target, layout.BackupTempDir))
         {
             throw new ArgumentException(ReservedTarget, paramName);
@@ -380,6 +382,8 @@ public sealed class MoveFilesRoot
     /// target, when it began), and only files named as the library names them there are touched: a store name in the shard
     /// its hash names, in <c>.trash</c> or in <c>.staging</c>. A copy stays when a row expects its bytes at that place, or an
     /// Import review item holds it there: the old root lost them meanwhile, and this copy makes the library whole.
+    /// A staged copy also stays for a row of the same SHA-256 and extension whose own file is not verified under the target:
+    /// start-up repair will place it.
     /// </summary>
     private void DropStaleCopies(string target, HashSet<string> verified, CancellationToken ct)
     {
@@ -395,7 +399,9 @@ public sealed class MoveFilesRoot
                 if (verified.Contains(Path.Combine(folder, name)) || !LibraryLayout.TryParseStoreName(name, out var sha, out var ext)) continue;
                 var expected = folder switch
                 {
-                    Staging => held.Contains(name),
+                    Staging => held.Contains(name)
+                        || (FilesRepository.GetBySha(c, null, sha) is { } staged && SameExt(staged, ext)
+                            && !verified.Contains(Path.Combine(staged.Status == "trashed" ? Trash : LibraryLayout.Shard(sha), name))),   // start-up repair's: the row's file is not placed
                     Trash => FilesRepository.GetBySha(c, null, sha) is { } row && IsRowAt(row, ext, trashed: true),
                     _ when LibraryLayout.Shard(sha) == folder => FilesRepository.GetBySha(c, null, sha) is { } row && IsRowAt(row, ext, trashed: false),
                     _ => true,   // a store name in another shard: not one of the move's copies of a library file
@@ -406,8 +412,9 @@ public sealed class MoveFilesRoot
             }
         }
 
-        static bool IsRowAt(FileRow row, string ext, bool trashed) =>
-            string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase) && (row.Status == "trashed") == trashed;
+        static bool SameExt(FileRow row, string ext) => string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase);
+
+        static bool IsRowAt(FileRow row, string ext, bool trashed) => SameExt(row, ext) && (row.Status == "trashed") == trashed;
     }
 
     /// <summary>

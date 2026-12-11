@@ -367,6 +367,22 @@ public class LibrarySessionTests
         Assert.Equal(key, SettingsRepository.ValidateBackupFolder(Path.Combine(top, "lib"), Path.Combine(top, "media"), resolved));
     }
 
+    /// <summary>Round 2 C: the default backup folder is no exception: with the files root around it, the default is refused like any folder.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("@lib/backups")]
+    public void The_default_backup_folder_is_refused_when_the_files_root_holds_it(string? folder)
+    {
+        var top = Path.Combine(Path.GetTempPath(), "ts-validate");
+        var lib = Path.Combine(top, "lib");
+        var resolved = folder?.Replace("@lib", lib).Replace('/', Path.DirectorySeparatorChar);
+
+        Assert.Equal(SettingsRepository.BackupFolderReserved, SettingsRepository.ValidateBackupFolder(lib, Path.Combine(lib, "backups"), resolved));
+        Assert.Equal(SettingsRepository.BackupFolderReserved, SettingsRepository.ValidateBackupFolder(lib, lib, resolved));
+        Assert.Null(SettingsRepository.ValidateBackupFolder(lib, Path.Combine(top, "media"), resolved));
+    }
+
     [Fact]
     public async Task The_backup_folder_rule_follows_a_custom_files_root()
     {

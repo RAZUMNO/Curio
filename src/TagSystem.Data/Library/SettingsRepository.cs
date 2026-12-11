@@ -61,7 +61,9 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// <summary>
     /// Why <paramref name="folder"/> would not be used as the backup folder, as a message key for the settings UI (M1b), or
     /// null when it would: <see cref="BackupFolderInvalid"/> or <see cref="BackupFolderReserved"/>. Null or blank means the
-    /// default folder, which is always fine. A save does not refuse these: such a folder counts as unset and the default
+    /// default folder (<c>backups</c> in the library folder), which gets the same rule as any other: it is refused as
+    /// reserved when the files root is, or holds, that folder. A files-root move never makes it so (it refuses such a target
+    /// even while a custom backup folder is set), and the save still uses the default then; the check lets the UI warn. A save does not refuse these: such a folder counts as unset and the default
     /// applies, so the UI should ask first. (A save also refuses a folder inside an unfinished files-root move:
     /// <see cref="BackupFolderInMove"/>.) Paths follow Windows rules: case is ignored.
     /// </summary>
@@ -71,10 +73,12 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     {
         ArgumentNullException.ThrowIfNull(libraryRoot);
         ArgumentNullException.ThrowIfNull(filesRoot);
-        if (string.IsNullOrWhiteSpace(folder)) return null;
-        if (LibraryPaths.Normalize(folder) is not { } backup) return BackupFolderInvalid;
         var library = LibraryPaths.Normalize(libraryRoot) ?? libraryRoot;
         var files = LibraryPaths.Normalize(filesRoot) ?? filesRoot;
+        string backup;
+        if (string.IsNullOrWhiteSpace(folder)) backup = LibraryPaths.DefaultLayout(library).BackupFolder;
+        else if (LibraryPaths.Normalize(folder) is { } normalised) backup = normalised;
+        else return BackupFolderInvalid;
         return LibraryPaths.IsSameOrInside(backup, LibraryPaths.DefaultLayout(library).BackupTempDir) || LibraryPaths.IsSameOrInside(backup, files)
             ? BackupFolderReserved
             : null;

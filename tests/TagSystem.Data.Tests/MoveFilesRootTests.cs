@@ -274,6 +274,23 @@ public class MoveFilesRootTests
         Assert.Equal(0, MoveKeys(f));
     }
 
+    /// <summary>Round 2 C: a custom backup folder does not free the default one (<c>backups</c>) as a target: resetting the setting would put the backups inside the files root.</summary>
+    [Fact]
+    public async Task Refuses_a_target_that_is_the_default_backup_folder_even_when_a_custom_one_is_set()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var outside = Path.GetDirectoryName(f.Session.Layout.LibraryRoot)!;
+        await f.Session.SaveSettingsAsync(f.Session.Settings with { BackupFolder = Path.Combine(outside, "custom-bk") });
+        await using var jobs = Jobs(f);
+        var target = Path.Combine(f.Session.Layout.LibraryRoot, "backups");
+
+        var e = await Assert.ThrowsAsync<ArgumentException>(() => Move(f, jobs).RunAsync(target, new Progress<double>(), Ct));
+
+        Assert.StartsWith("move_files_root.reserved", e.Message);
+        Assert.False(Directory.Exists(target));
+        Assert.Equal(0, MoveKeys(f));
+    }
+
     [Fact]
     public async Task Refuses_a_target_without_room_for_the_files_and_the_reserve()
     {
@@ -704,6 +721,36 @@ public class MoveFilesRootTests
 
         Assert.Equal(before, Snapshot(NewRoot(f)));
         f.AssertConsistent();
+    }
+
+    /// <summary>
+    /// Round 2 B: a row's file left in <c>.staging</c> for start-up repair is copied like the shard case's files; when the old
+    /// root loses its own copy between runs, the target's copy stays (the shard case already keeps such a copy).
+    /// </summary>
+    [Fact]
+    public async Task A_resumed_copy_keeps_the_staged_copy_of_a_rows_file_the_old_root_lost_meanwhile()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (_, plain) = await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        FileRow row;
+        using (var c = f.Session.Db.OpenReader()) row = FilesRepository.GetById(c, null, plain)!;
+        var stored = f.Session.Layout.StoredPath(row.Sha256, row.Ext);
+        var staged = Path.Combine(f.Session.Layout.StagingDir, Path.GetFileName(stored));
+        File.Move(stored, staged);   // as after a crash between the row's commit and the rename
+        var count = Directory.EnumerateFiles(oldRoot, "*", SearchOption.AllDirectories).Count();
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        move.ThrowAfterFilesForTests = count;
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        var copy = Path.Combine(NewRoot(f), ".staging", Path.GetFileName(staged));
+        Assert.True(File.Exists(copy));
+        File.Delete(staged);
+        move.ThrowAfterFilesForTests = -1;
+
+        Assert.Equal(MoveOutcome.Moved, (await move.ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
+
+        Assert.True(File.Exists(copy));
     }
 
     /// <summary>Stops the move right after its switch (the old root's copies are all still there); the session goes on at the new root.</summary>

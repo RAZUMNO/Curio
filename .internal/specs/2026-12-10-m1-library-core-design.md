@@ -732,7 +732,10 @@ sync folder (`ts-tm3`).
 - §3/§4 Files-root move (M1a Task 17 review, 2026-12-11): settings saves never change the files root
   (only the move does; a save keeps the stored one), and a backup folder inside an unfinished move's
   target or old root is refused. The cleanup deletes an old copy only when its bytes are verified
-  (size and SHA-256) under the files root the DB has committed, never in that root itself. Old copies it
+  (size and SHA-256) under the files root the DB has committed, never in that root itself, unless the
+  file is named after bytes the library has purged (known_hashes `deleted`, no row or review item holds
+  them; same rule as the library check's trash sweep). A move target may not be or hold the default
+  backup folder (`<Library>/backups`) either, even while a custom one is set. Old copies it
   cannot account for stay, and `findings` gains kind `move_leftovers` (no file, no path, detail = the
   old root) until that cleanup finishes; a new move is refused while one is pending. An unfinished
   (not yet switched) move can be abandoned: only the target's copies whose old-root twins verify go.
