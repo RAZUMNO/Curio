@@ -1,5 +1,6 @@
 using TagSystem.Core.Library;
 using TagSystem.Data.Maintenance;
+using TagSystem.Media.Files;
 
 namespace TagSystem.Data.Tests;
 
@@ -8,30 +9,47 @@ public class QuarantineMarkersTests
     private static LibraryLayout Layout(TempDir tmp) =>
         new(tmp.Path, Path.Combine(tmp.Path, "files"), Path.Combine(tmp.Path, "backups"));
 
+    private static QuarantineMarkers Markers(TempDir tmp) => new(Layout(tmp), new FileStore());
+
     [Fact]
-    public void Leftover_markers_are_collected_once()
+    public void Leftover_markers_survive_reading_and_are_gone_after_clearing()
     {
         using var tmp = new TempDir();
-        var m = new QuarantineMarkers(Layout(tmp));
+        var m = Markers(tmp);
         using (m.Enter("cleared")) { }
         _ = m.Enter("staged:abc");                       // simulates a crash: never disposed
-        Assert.Equal(new[] { "staged:abc" }, m.CollectLeftovers());
-        Assert.Empty(m.CollectLeftovers());
+        Assert.Equal(new[] { "staged:abc" }, m.ReadLeftovers());
+        Assert.Equal(new[] { "staged:abc" }, m.ReadLeftovers());
+        m.ClearLeftovers();
+        Assert.Empty(m.ReadLeftovers());
     }
 
     [Fact]
     public void Same_key_on_one_thread_gets_separate_markers()
     {
         using var tmp = new TempDir();
-        var m = new QuarantineMarkers(Layout(tmp));
+        var m = Markers(tmp);
         var outer = m.Enter("k");
         var inner = m.Enter("k");
         inner.Dispose();
         outer.Dispose();
-        Assert.Empty(m.CollectLeftovers());
+        Assert.Empty(m.ReadLeftovers());
         _ = m.Enter("a");
         _ = m.Enter("b");
-        Assert.Equal(["a", "b"], m.CollectLeftovers().Order());
+        Assert.Equal(["a", "b"], m.ReadLeftovers().Order());
+    }
+
+    [Fact]
+    public void Empty_markers_yield_no_key()
+    {
+        using var tmp = new TempDir();
+        var layout = Layout(tmp);
+        Directory.CreateDirectory(layout.DecodingDir);
+        File.WriteAllText(Path.Combine(layout.DecodingDir, "half.marker"), "");
+        var m = new QuarantineMarkers(layout, new FileStore());
+        Assert.Empty(m.ReadLeftovers());
+        m.ClearLeftovers();
+        Assert.Empty(Directory.GetFiles(layout.DecodingDir));
     }
 
     [Fact]
@@ -39,7 +57,7 @@ public class QuarantineMarkersTests
     {
         using var tmp = new TempDir();
         var layout = Layout(tmp);
-        var m = new QuarantineMarkers(layout);
+        var m = new QuarantineMarkers(layout, new FileStore());
         var h = m.Enter("x");
         foreach (var f in Directory.GetFiles(layout.DecodingDir)) File.Delete(f);
         h.Dispose();
@@ -47,9 +65,11 @@ public class QuarantineMarkersTests
     }
 
     [Fact]
-    public void Collect_without_a_decoding_dir_is_empty()
+    public void Reading_and_clearing_without_a_decoding_dir_is_empty()
     {
         using var tmp = new TempDir();
-        Assert.Empty(new QuarantineMarkers(Layout(tmp)).CollectLeftovers());
+        var m = Markers(tmp);
+        Assert.Empty(m.ReadLeftovers());
+        m.ClearLeftovers();
     }
 }

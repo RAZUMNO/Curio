@@ -16,12 +16,14 @@ public sealed class MediaAnalyzerTests : IDisposable
         private sealed class Noop : IDisposable { public void Dispose() { } }
     }
 
-    private sealed class RecordingMarker : IDecodeMarker
+    private sealed class RecordingMarker(Action<string>? onEnter = null) : IDecodeMarker
     {
         public List<string> Log { get; } = [];
+        public int Open => Log.Count(l => l == "enter") - Log.Count(l => l == "exit");
         public IDisposable Enter(string key)
         {
             Log.Add("enter");
+            onEnter?.Invoke(key);
             return new Exit(Log);
         }
 
@@ -74,21 +76,41 @@ public sealed class MediaAnalyzerTests : IDisposable
     }
 
     [Fact]
-    public async Task Marker_is_entered_before_decoding_and_cleared_afterwards()
+    public async Task Marker_is_entered_before_the_probe_and_cleared_afterwards()
     {
         using var img = Noise();
-        var p = TestImages.Save(img, _dir, "m.png");
+        var target = Path.Combine(_dir, "later.png");
+        var marker = new RecordingMarker(key =>
+        {
+            // The image only appears once the marker is entered: a probe that ran first would see no file.
+            if (!File.Exists(key)) TestImages.Save(img, _dir, "later.png");
+        });
+        var a = await Analyzer(marker: marker).AnalyzeImageAsync(target, "png", Limits, TestContext.Current.CancellationToken);
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.Equal(0, marker.Open);
+        Assert.All(marker.Log.Chunk(2), pair => Assert.Equal(["enter", "exit"], pair));
+
+        var failing = new RecordingMarker();
+        await Analyzer(marker: failing).AnalyzeImageAsync(Path.Combine(_dir, "missing.png"), "png", Limits, TestContext.Current.CancellationToken);
+        Assert.Equal(["enter", "exit"], failing.Log);
+    }
+
+    [Fact]
+    public async Task Cancelled_token_stops_before_any_native_work()
+    {
+        using var img = Noise();
+        var p = TestImages.Save(img, _dir, "pre.png");
         var marker = new RecordingMarker();
-        await Analyzer(marker: marker).AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
-        Assert.Equal(["enter", "exit"], marker.Log);
-        await Analyzer(marker: marker).AnalyzeImageAsync(Path.Combine(_dir, "missing.png"), "png", Limits, TestContext.Current.CancellationToken);
-        Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Analyzer(marker: marker).AnalyzeImageAsync(p, "png", Limits, cts.Token));
+        Assert.Empty(marker.Log);
     }
 
     [Theory]
     [InlineData("lab-float")]
     [InlineData("signed-short")]
-    public async Task Unhashable_decode_is_still_ok_without_pixel_hash(string kind)
+    public async Task Unhashable_float_and_signed_decodes_have_no_hashes_but_stay_ok(string kind)
     {
         using var grey = Image.Gaussnoise(32, 32, seed: 3).Cast(Enums.BandFormat.Uchar);
         using var rgb = grey.Bandjoin(grey, grey).Copy(interpretation: Enums.Interpretation.Srgb);
@@ -99,7 +121,34 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Equal(32, a.Width);
         Assert.Null(a.PixelHash);
         Assert.Null(a.PixelHashDecoder);
+        // PHashReader also declines float and signed samples, so there is no pHash either (and LowDetail stays false).
+        Assert.Null(a.PHash);
         Assert.False(a.LowDetail);
+    }
+
+    [Fact]
+    public async Task Work_cap_skips_the_pixel_hash_but_the_phash_is_still_computed()
+    {
+        using var img = Noise();
+        var p = TestImages.Save(img, _dir, "cap.png");
+        var a = await Analyzer().AnalyzeImageAsync(p, "png", Limits with { AnimationWorkCap = 1 }, TestContext.Current.CancellationToken);
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PixelHashDecoder);
+        Assert.NotNull(a.PHash);
+    }
+
+    [Fact]
+    public async Task Labq_decode_has_no_pixel_hash_and_stays_ok()
+    {
+        using var grey = Image.Gaussnoise(32, 32, seed: 3).Cast(Enums.BandFormat.Uchar);
+        using var rgb = grey.Bandjoin(grey, grey).Copy(interpretation: Enums.Interpretation.Srgb);
+        using var lab = rgb.Colourspace(Enums.Interpretation.Lab).Lab2LabQ();
+        var p = TestImages.Save(lab, _dir, "labq.tif");
+        var a = await Analyzer().AnalyzeImageAsync(p, "tiff", Limits, TestContext.Current.CancellationToken);
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PixelHashDecoder);
     }
 
     [Fact]
@@ -139,29 +188,81 @@ public sealed class MediaAnalyzerTests : IDisposable
         }
     }
 
+    private static Image Rotated(Image img) => img.Mutate(m => m.Set(GValue.GIntType, "orientation", 6));
+
     [Fact]
     public async Task Rotated_image_waits_on_the_gate_and_cancellation_is_not_swallowed()
     {
         using var img = Noise();
-        using var tagged = img.Mutate(m => m.Set(GValue.GIntType, "orientation", 6));
+        using var tagged = Rotated(img);
         var p = TestImages.Save(tagged, _dir, "rot.png");
         var gate = new DecodeMemoryGate(1000);
         using var hold = await gate.EnterAsync(1000, TestContext.Current.CancellationToken);
+        var marker = new RecordingMarker();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        var pending = Analyzer(gate).AnalyzeImageAsync(p, "png", Limits, cts.Token);
+        var pending = Analyzer(gate, marker).AnalyzeImageAsync(p, "png", Limits, cts.Token);
         Assert.False(pending.IsCompleted);
         await cts.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.Equal(["enter", "exit"], marker.Log);   // the probe only
     }
 
     [Fact]
     public async Task Rotated_image_with_free_gate_is_ok()
     {
         using var img = Noise();
-        using var tagged = img.Mutate(m => m.Set(GValue.GIntType, "orientation", 6));
+        using var tagged = Rotated(img);
         var p = TestImages.Save(tagged, _dir, "rot2.png");
         var a = await Analyzer().AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
         Assert.Equal(DecodeState.Ok, a.State);
         Assert.NotNull(a.PixelHash);
+    }
+
+    [Fact]
+    public async Task No_marker_is_held_while_waiting_for_the_gate()
+    {
+        using var img = Noise();
+        using var tagged = Rotated(img);
+        var p = TestImages.Save(tagged, _dir, "wait.png");
+        var gate = new DecodeMemoryGate(1000);
+        var hold = await gate.EnterAsync(1000, TestContext.Current.CancellationToken);
+        var marker = new RecordingMarker();
+        var pending = Analyzer(gate, marker).AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
+        Assert.False(pending.IsCompleted);
+        Assert.Equal(0, marker.Open);
+        hold.Dispose();
+        var a = await pending.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.Equal(0, marker.Open);
+        Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);
+    }
+
+    // Gate semantics: with 1 byte held, a request of N bytes fits only when N <= budget - 1.
+    [Theory]
+    [InlineData(1, 8, 64 * 48)]        // 1 band, 8-bit
+    [InlineData(4, 16, 64 * 48 * 8)]   // RGBA, 16-bit: pins Bands and BitDepth
+    public async Task Gate_weight_is_width_height_bands_bytes_per_sample(int bands, int depth, int weight)
+    {
+        using var grey = Noise();
+        using var multi = bands == 1 ? grey.Copy() : grey.Bandjoin(grey, grey, grey).Copy(interpretation: Enums.Interpretation.Srgb);
+        using var typed = depth == 16 ? multi.Cast(Enums.BandFormat.Ushort) : multi.Copy();
+        using var tagged = Rotated(typed);
+        var p = TestImages.Save(tagged, _dir, $"w{bands}-{depth}.png");
+        Assert.Equal(depth == 16 ? 24576 : 3072, weight);
+
+        // Budget equal to the weight with 1 byte held: does not fit, must wait.
+        var tight = new DecodeMemoryGate(weight);
+        var hold = await tight.EnterAsync(1, TestContext.Current.CancellationToken);
+        var waiting = Analyzer(tight).AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
+        Assert.False(waiting.IsCompleted);
+        hold.Dispose();
+        Assert.Equal(DecodeState.Ok, (await waiting.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).State);
+
+        // One byte more budget: fits beside the held byte, completes without release.
+        var roomy = new DecodeMemoryGate(weight + 1);
+        using var hold2 = await roomy.EnterAsync(1, TestContext.Current.CancellationToken);
+        var done = await Analyzer(roomy).AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Equal(DecodeState.Ok, done.State);
     }
 }

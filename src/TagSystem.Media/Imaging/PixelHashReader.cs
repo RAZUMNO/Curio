@@ -38,6 +38,16 @@ public static class PixelHashReader
         loader.StartsWith("jpegload", StringComparison.Ordinal) || loader.StartsWith("heifload", StringComparison.Ordinal) ||
         loader.StartsWith("jxlload", StringComparison.Ordinal) || loader.StartsWith("webpload", StringComparison.Ordinal);
 
+    /// <summary>
+    /// True when <see cref="Compute"/> will decode the file (pixels per frame and frames * pixels within the limits).
+    /// Callers that gate memory before decoding use this same check so the two cannot drift apart.
+    /// </summary>
+    public static bool IsWithinLimits(ImageHeader header, long pixelLimitPerFrame, long animationWorkCap)
+    {
+        var framePixels = (long)header.Width * header.Height;
+        return framePixels <= pixelLimitPerFrame && framePixels * header.Frames <= animationWorkCap;
+    }
+
     /// <summary>Null when the decode is not hashable (see the summary) or over a limit.</summary>
     public static Hash256? Compute(string path, ImageHeader header, long pixelLimitPerFrame, long animationWorkCap)
     {
@@ -47,8 +57,7 @@ public static class PixelHashReader
         }
 
         Validate(header);
-        var framePixels = (long)header.Width * header.Height;
-        if (framePixels > pixelLimitPerFrame || framePixels * header.Frames > animationWorkCap)
+        if (!IsWithinLimits(header, pixelLimitPerFrame, animationWorkCap))
         {
             return null;
         }
