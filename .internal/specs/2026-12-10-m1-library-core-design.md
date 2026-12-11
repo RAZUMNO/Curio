@@ -198,7 +198,7 @@ CREATE INDEX ix_jobs_state ON jobs(state, priority DESC, id);
 
 CREATE TABLE findings (                             -- library check results (§8)
   id       INTEGER PRIMARY KEY,
-  kind     TEXT    NOT NULL CHECK (kind IN ('missing', 'hash_mismatch', 'unknown_in_trash', 'check_failed')),
+  kind     TEXT    NOT NULL CHECK (kind IN ('missing', 'hash_mismatch', 'unknown_in_trash', 'check_failed', 'move_leftovers')),
   file_id  INTEGER REFERENCES files(id) ON DELETE CASCADE,
   path     TEXT,
   detail   TEXT,
@@ -218,7 +218,9 @@ Notes:
 - `name:` with fewer than 3 characters falls back to `LIKE` (trigram needs 3).
 - `findings` keeps one row per problem (`ux_findings`): a re-check adds no duplicate (the
   first `found_at` stays) and clears rows whose problem is gone. The library check (§8) and
-  its Fix actions use it.
+  its Fix actions use it. `move_leftovers` (no file, no path, detail = the old root) says a
+  files-root move kept old copies it could not prove are copied; it goes when that cleanup
+  finishes.
 - Importing bytes already waiting in `import_review` ends as `HeldForReview`
   (`already_held`) without a second row.
 
@@ -726,6 +728,14 @@ sync folder (`ts-tm3`).
   of a library file with those bytes, under any extension: it is moved where that file's status says,
   under the file's extension, or stays for start-up repair while a files-root move holds the library
   (M1a ts-ahp.14 review, 2026-12-11).
+
+- §3/§4 Files-root move (M1a Task 17 review, 2026-12-11): settings saves never change the files root
+  (only the move does; a save keeps the stored one), and a backup folder inside an unfinished move's
+  target or old root is refused. The cleanup deletes an old copy only when its bytes are verified
+  (size and SHA-256) under the files root the DB has committed, never in that root itself. Old copies it
+  cannot account for stay, and `findings` gains kind `move_leftovers` (no file, no path, detail = the
+  old root) until that cleanup finishes; a new move is refused while one is pending. An unfinished
+  (not yet switched) move can be abandoned: only the target's copies whose old-root twins verify go.
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

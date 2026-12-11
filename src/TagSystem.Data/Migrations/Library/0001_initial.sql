@@ -110,7 +110,7 @@ CREATE INDEX ix_jobs_state ON jobs(state, priority DESC, id);
 
 CREATE TABLE findings (                             -- library check results (spec §8)
   id       INTEGER PRIMARY KEY,
-  kind     TEXT    NOT NULL CHECK (kind IN ('missing', 'hash_mismatch', 'unknown_in_trash', 'check_failed')),
+  kind     TEXT    NOT NULL CHECK (kind IN ('missing', 'hash_mismatch', 'unknown_in_trash', 'check_failed', 'move_leftovers')),
   file_id  INTEGER REFERENCES files(id) ON DELETE CASCADE,
   path     TEXT,
   detail   TEXT,

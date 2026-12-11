@@ -89,8 +89,14 @@ public class MoveFilesRootTests
     private static Task ResumeAtStartUpAsync(PipelineFixture f) => f.ReopenAndRepairAsync(async fx =>
     {
         await using var jobs = Jobs(fx);
-        Assert.True(await Move(fx, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(new MoveResult(MoveOutcome.Moved, 0, null), await Move(fx, jobs).ResumePendingAsync(new Progress<double>(), Ct));
     });
+
+    private static IReadOnlyList<Finding> Findings(PipelineFixture f)
+    {
+        using var c = f.Session.Db.OpenReader();
+        return FindingsRepository.List(c);
+    }
 
     [Fact]
     public async Task Moves_stored_staged_and_trashed_files_and_switches_the_root()
@@ -196,12 +202,12 @@ public class MoveFilesRootTests
         f.AssertConsistent();
 
         move.ThrowAfterFilesForTests = -1;
-        Assert.True(await move.ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(MoveOutcome.Moved, (await move.ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
 
         f.AssertConsistent();
         Assert.Equal(before, Snapshot(NewRoot(f)));   // every file present exactly once
         Assert.Equal(4, Directory.EnumerateFiles(NewRoot(f), "*", SearchOption.AllDirectories).Count());
-        Assert.False(await move.ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(MoveOutcome.NothingPending, (await move.ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
     }
 
     [Fact]
@@ -321,7 +327,7 @@ public class MoveFilesRootTests
         Assert.Equal(0, MoveKeys(f));
         f.AssertConsistent();
         await using var again = Jobs(f);
-        Assert.False(await Move(f, again).ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(MoveOutcome.NothingPending, (await Move(f, again).ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
     }
 
     /// <summary>Before the switch the old root is whole, after it the new one: start-up repair may run before the move resumes.</summary>
@@ -390,19 +396,77 @@ public class MoveFilesRootTests
         await using (var jobs = Jobs(f))
             await Assert.ThrowsAsync<SimulatedCrashException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
 
+        MoveResult? resumed = null;
         await f.ReopenAndRepairAsync(async fx =>
         {
             // The copy under the new root went bad after the switch (same size, other bytes): the old file must not go.
             await File.WriteAllTextAsync(fx.Session.Layout.StoredPath(row.Sha256, row.Ext), "PLAIN", Ct);
             await using var jobs = Jobs(fx);
-            Assert.True(await Move(fx, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+            resumed = await Move(fx, jobs).ResumePendingAsync(new Progress<double>(), Ct);
         });
 
+        Assert.Equal(new MoveResult(MoveOutcome.MovedCleanupPending, 1, oldRoot), resumed);
         Assert.Equal("plain", await File.ReadAllTextAsync(oldCopy, Ct));
         Assert.Equal([oldCopy], Directory.EnumerateFiles(oldRoot, "*", SearchOption.AllDirectories));   // the verified ones went
-        var finding = Assert.Single(new LibraryCheck(f.Session, f.Pipeline).ListFindings());
-        Assert.Equal(("hash_mismatch", (long?)plain), (finding.Kind, finding.FileId));
+        // Told, not only traced: a finding without file or path names the old root, and the start-up check keeps it.
+        Assert.Equal(
+            [("move_leftovers", null, null, oldRoot), ("hash_mismatch", (long?)plain, (string?)f.Session.Layout.StoredPath(row.Sha256, row.Ext), (string?)null)],
+            Findings(f).Select(x => (x.Kind, x.FileId, x.Path, x.Kind == "move_leftovers" ? x.Detail : null)));
         Assert.Equal(1, f.Count("SELECT count(*) FROM settings WHERE key='files_root_move_cleanup'"));   // tried again next time
+        await using var again = Jobs(f);
+        Assert.Equal(oldRoot, Move(f, again).PendingCleanupRoot);
+
+        // Once the copy is good again, the next resume deletes the old file and the finding goes with the key.
+        await File.WriteAllTextAsync(f.Session.Layout.StoredPath(row.Sha256, row.Ext), "plain", Ct);
+        Assert.Equal(new MoveResult(MoveOutcome.Moved, 0, null), await Move(f, again).ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.False(Directory.Exists(oldRoot));
+        Assert.Null(Move(f, again).PendingCleanupRoot);
+        Assert.DoesNotContain(Findings(f), x => x.Kind == "move_leftovers");
+    }
+
+    /// <summary>Important 2: once the switch committed, a cancellation stops only the cleanup; the move is reported done, its cleanup pending.</summary>
+    [Fact]
+    public async Task Cancelling_during_the_cleanup_returns_a_finished_move_whose_cleanup_is_pending()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        f.Session.Crash = new RunAt(CrashPoint.MoveAfterDelete, cts.Cancel);
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        var progress = new Recorder();
+
+        var result = await move.RunAsync(NewRoot(f), progress, cts.Token);
+
+        Assert.Equal(new MoveResult(MoveOutcome.MovedCleanupPending, 3, oldRoot), result);   // one of four deleted, then stopped
+        Assert.Equal(1.0, progress.Values[^1]);
+        Assert.Equal(NewRoot(f), f.Session.Settings.FilesRoot);
+        Assert.Equal(oldRoot, move.PendingCleanupRoot);
+        Assert.Equal(3, Snapshot(oldRoot).Count);
+        Assert.Equal(("move_leftovers", oldRoot), Findings(f).Select(x => (x.Kind, x.Detail)).Single());
+
+        Assert.Equal(new MoveResult(MoveOutcome.Moved, 0, null), await move.ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        Assert.False(Directory.Exists(oldRoot));
+        f.AssertConsistent();
+        Assert.Equal(new MoveResult(MoveOutcome.NothingPending, 0, null), await move.ResumePendingAsync(new Progress<double>(), Ct));
+    }
+
+    [Fact]
+    public async Task The_move_leftovers_finding_has_no_path_and_outlives_the_start_up_check()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            FindingsRepository.Add(c, tx, "move_leftovers", null, null, "/somewhere/old-root", 1);
+            return 0;
+        }, Ct);
+
+        await new LibraryCheck(f.Session, f.Pipeline).RunStartupSlicesAsync(Ct);
+
+        Assert.Equal(("move_leftovers", (string?)null, "/somewhere/old-root"), Findings(f).Select(x => (x.Kind, x.Path, x.Detail)).Single());
     }
 
     [Fact]
@@ -452,7 +516,7 @@ public class MoveFilesRootTests
         f.AssertConsistent();
 
         Volatile.Write(ref corrupt, false);
-        Assert.True(await move.ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(MoveOutcome.Moved, (await move.ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
         Assert.Equal(before, Snapshot(NewRoot(f)));
         f.AssertConsistent();
     }
@@ -542,16 +606,7 @@ public class MoveFilesRootTests
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         f.Session.Crash = new RunAt(CrashPoint.MoveAfterDelete, cts.Cancel);
         await using (var jobs = Jobs(f))
-        {
-            try
-            {
-                await Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), cts.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                // round 0 reported a cancelled cleanup as a cancelled move
-            }
-        }
+            Assert.Equal(MoveOutcome.MovedCleanupPending, (await Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), cts.Token)).Outcome);
 
         f.Session.Crash = NoCrashPoints.Instance;
         Assert.Equal(NewRoot(f), f.Session.Layout.FilesRoot);
@@ -588,7 +643,7 @@ public class MoveFilesRootTests
         await SetSettingAsync(f, "files_root_move_cleanup", Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(root, relative))));
         await using var jobs = Jobs(f);
 
-        Assert.True(await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(MoveOutcome.Moved, (await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
 
         Assert.Equal(before, Snapshot(root));
         Assert.Equal(0, MoveKeys(f));
@@ -625,8 +680,9 @@ public class MoveFilesRootTests
         f.Session.Crash = NoCrashPoints.Instance;
         await SetSettingAsync(f, "files_root", NewRoot(f) + "-elsewhere");   // the DB no longer names the root this session switched to
 
-        await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct);
+        var result = await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct);
 
+        Assert.Equal(new MoveResult(MoveOutcome.MovedCleanupPending, 4, oldRoot), result);
         Assert.Equal(before, Snapshot(oldRoot));
         Assert.Equal(1, f.Count("SELECT count(*) FROM settings WHERE key='files_root_move_cleanup'"));
     }
@@ -689,6 +745,6 @@ public class MoveFilesRootTests
         Assert.Equal(before, Snapshot(other));
         Assert.Equal(0, MoveKeys(f));
         f.AssertConsistent();
-        Assert.False(await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(MoveOutcome.NothingPending, (await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
     }
 }
