@@ -1,0 +1,103 @@
+using Microsoft.Data.Sqlite;
+using TagSystem.Core.Hashing;
+using TagSystem.Core.Import;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Repositories;
+
+public sealed record NewFile(Hash256 Sha256, Md5Hash Md5, string Ext, long Size, string Mime, int? Width, int? Height,
+    long? DurationMs, int? FrameCount, bool? HasAudio, ulong? PHash, Hash256? PixelHash, string? PixelHashDecoder,
+    DecodeState DecodeState, long DiskMtime, int? MotwZone);
+
+public sealed record FileRow(long Id, Hash256 Sha256, string Ext, long Size, string Status, string? RestoreStatus, long? TrashedAt,
+    long DiskMtime, Hash256? PixelHash, string? PixelHashDecoder, ulong? PHash);
+
+public static class FilesRepository
+{
+    private const string Columns = "id, sha256, ext, size, status, restore_status, trashed_at, disk_mtime, pixel_hash, pixel_hash_decoder, phash";
+
+    public static string ToDb(DecodeState s) => s switch
+    {
+        DecodeState.Ok => "ok",
+        DecodeState.Unsupported => "unsupported",
+        DecodeState.Quarantined => "quarantined",
+        _ => throw new ArgumentOutOfRangeException(nameof(s), s, "Unknown decode state."),
+    };
+
+    public static DecodeState DecodeStateFromDb(string s) => s switch
+    {
+        "ok" => DecodeState.Ok,
+        "unsupported" => DecodeState.Unsupported,
+        "quarantined" => DecodeState.Quarantined,
+        _ => throw new InvalidDataException($"Unknown decode_state '{s}' in the library database."),
+    };
+
+    public static long Insert(SqliteConnection c, SqliteTransaction? tx, NewFile f, long nowMs)
+    {
+        using var cmd = c.Cmd("""
+            INSERT INTO files(sha256, storage, ext, md5, size, mime, width, height, duration_ms, frame_count, has_audio,
+                              phash, pixel_hash, pixel_hash_decoder, status, decode_state, imported_at, modified_at, disk_mtime, motw_zone)
+            VALUES($sha, 'store', $ext, $md5, $size, $mime, $w, $h, $dur, $fc, $audio,
+                   $ph, $px, $pxd, 'inbox', $ds, $now, $now, $mt, $motw)
+            RETURNING id
+            """, tx)
+            .P("$sha", f.Sha256.ToArray()).P("$ext", f.Ext).P("$md5", f.Md5.ToArray()).P("$size", f.Size).P("$mime", f.Mime)
+            .P("$w", f.Width).P("$h", f.Height).P("$dur", f.DurationMs).P("$fc", f.FrameCount)
+            .P("$audio", f.HasAudio is null ? null : f.HasAudio.Value ? 1 : 0)
+            .P("$ph", f.PHash is null ? null : unchecked((long)f.PHash.Value))
+            .P("$px", f.PixelHash?.ToArray()).P("$pxd", f.PixelHashDecoder).P("$ds", ToDb(f.DecodeState))
+            .P("$now", nowMs).P("$mt", f.DiskMtime).P("$motw", f.MotwZone);
+        return (long)cmd.ExecuteScalar()!;
+    }
+
+    public static FileRow? GetById(SqliteConnection c, SqliteTransaction? tx, long id) =>
+        Many(c.Cmd($"SELECT {Columns} FROM files WHERE id=$id", tx).P("$id", id)).FirstOrDefault();
+
+    public static FileRow? GetBySha(SqliteConnection c, SqliteTransaction? tx, Hash256 sha) =>
+        Many(c.Cmd($"SELECT {Columns} FROM files WHERE sha256=$s AND storage='store'", tx).P("$s", sha.ToArray())).FirstOrDefault();
+
+    /// <summary>Stored files whose SHA-256 starts with the byte <paramref name="shard"/>.</summary>
+    public static IReadOnlyList<FileRow> ListShard(SqliteConnection c, SqliteTransaction? tx, byte shard)
+    {
+        var lo = new byte[Hash256.Size];
+        lo[0] = shard;
+        if (shard == 0xFF)
+            return Many(c.Cmd($"SELECT {Columns} FROM files WHERE storage='store' AND sha256 >= $lo ORDER BY id", tx).P("$lo", lo));
+        var hi = new byte[Hash256.Size];
+        hi[0] = (byte)(shard + 1);
+        return Many(c.Cmd($"SELECT {Columns} FROM files WHERE storage='store' AND sha256 >= $lo AND sha256 < $hi ORDER BY id", tx)
+            .P("$lo", lo).P("$hi", hi));
+    }
+
+    public static void UpdateDiskMtime(SqliteConnection c, SqliteTransaction? tx, long id, long mtime)
+    {
+        using var cmd = c.Cmd("UPDATE files SET disk_mtime=$m WHERE id=$id", tx).P("$m", mtime).P("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    public static void SetStatus(SqliteConnection c, SqliteTransaction? tx, long id, string status, string? restoreStatus, long? trashedAt, long nowMs)
+    {
+        using var cmd = c.Cmd("UPDATE files SET status=$s, restore_status=$r, trashed_at=$t, modified_at=$now WHERE id=$id", tx)
+            .P("$s", status).P("$r", restoreStatus).P("$t", trashedAt).P("$now", nowMs).P("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    private static List<FileRow> Many(SqliteCommand cmd)
+    {
+        using (cmd)
+        using (var r = cmd.ExecuteReader())
+        {
+            var list = new List<FileRow>();
+            while (r.Read())
+            {
+                var px = r.GetBlobOrNull(8);
+                var ph = r.GetInt64OrNull(10);
+                list.Add(new FileRow(r.GetInt64(0), Hash256.FromBytes(r.GetBlobOrNull(1)!), r.GetString(2), r.GetInt64(3), r.GetString(4),
+                    r.GetStringOrNull(5), r.GetInt64OrNull(6), r.GetInt64(7), px is null ? null : Hash256.FromBytes(px), r.GetStringOrNull(9),
+                    ph is null ? null : unchecked((ulong)ph.Value)));
+            }
+
+            return list;
+        }
+    }
+}

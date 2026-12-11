@@ -1,0 +1,102 @@
+using Microsoft.Data.Sqlite;
+using TagSystem.Core.Hashing;
+using TagSystem.Core.Import;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Repositories;
+
+public static class KnownHashesRepository
+{
+    public static string ToDb(HashAlgo a) => a switch
+    {
+        HashAlgo.Sha256 => "sha256",
+        HashAlgo.Md5 => "md5",
+        HashAlgo.Pixel => "pixel",
+        _ => throw new ArgumentOutOfRangeException(nameof(a), a, "Unknown hash algorithm."),
+    };
+
+    public static HashAlgo AlgoFromDb(string s) => s switch
+    {
+        "sha256" => HashAlgo.Sha256,
+        "md5" => HashAlgo.Md5,
+        "pixel" => HashAlgo.Pixel,
+        _ => throw new InvalidDataException($"Unknown known_hashes algo '{s}' in the library database."),
+    };
+
+    public static string ToDb(KnownHashStatus s) => s switch
+    {
+        KnownHashStatus.InLibrary => "in_library",
+        KnownHashStatus.Replaced => "replaced",
+        KnownHashStatus.SamePixels => "same_pixels",
+        KnownHashStatus.Deleted => "deleted",
+        KnownHashStatus.Ignored => "ignored",
+        _ => throw new ArgumentOutOfRangeException(nameof(s), s, "Unknown known-hash status."),
+    };
+
+    public static KnownHashStatus StatusFromDb(string s) => s switch
+    {
+        "in_library" => KnownHashStatus.InLibrary,
+        "replaced" => KnownHashStatus.Replaced,
+        "same_pixels" => KnownHashStatus.SamePixels,
+        "deleted" => KnownHashStatus.Deleted,
+        "ignored" => KnownHashStatus.Ignored,
+        _ => throw new InvalidDataException($"Unknown known_hashes status '{s}' in the library database."),
+    };
+
+    public static KnownHash? Get(SqliteConnection c, SqliteTransaction? tx, HashAlgo algo, ReadOnlySpan<byte> hash)
+    {
+        using var cmd = c.Cmd("SELECT status, file_id, replaced_by_file_id, phash, do_not_reimport FROM known_hashes WHERE algo=$a AND hash=$h", tx)
+            .P("$a", ToDb(algo)).P("$h", hash.ToArray());
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        var ph = r.GetInt64OrNull(3);
+        return new KnownHash(algo, hash.ToArray(), StatusFromDb(r.GetString(0)), r.GetInt64OrNull(1), r.GetInt64OrNull(2),
+            ph is null ? null : unchecked((ulong)ph.Value), r.GetInt64(4) == 1);
+    }
+
+    /// <summary>Inserts or updates by (algo, hash). An update keeps <c>first_seen</c> and an existing pHash when the new one is null.</summary>
+    public static void Upsert(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs)
+    {
+        using var cmd = c.Cmd("""
+            INSERT INTO known_hashes(algo, hash, status, file_id, replaced_by_file_id, phash, do_not_reimport, first_seen)
+            VALUES($a, $h, $s, $f, $rb, $ph, $dn, $now)
+            ON CONFLICT(algo, hash) DO UPDATE SET status=excluded.status, file_id=excluded.file_id,
+                replaced_by_file_id=excluded.replaced_by_file_id, phash=coalesce(excluded.phash, known_hashes.phash),
+                do_not_reimport=excluded.do_not_reimport
+            """, tx)
+            .P("$a", ToDb(k.Algo)).P("$h", k.Hash).P("$s", ToDb(k.Status)).P("$f", k.FileId).P("$rb", k.ReplacedByFileId)
+            .P("$ph", k.PHash is null ? null : unchecked((long)k.PHash.Value)).P("$dn", k.DoNotReimport ? 1 : 0).P("$now", nowMs);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Streams every pHash the near-match index needs, in the shape <c>HammingIndex.Load</c> takes: stored files
+    /// (<c>in_library</c> sha256 rows with a file id) as file entries; <c>deleted</c> sha256 rows and pending
+    /// Import-review newcomers as hash-only entries. The caller must keep the connection open while enumerating.
+    /// </summary>
+    public static IEnumerable<(ulong PHash, PHashRef Ref)> LoadPHashes(SqliteConnection c)
+    {
+        using var cmd = c.Cmd("""
+            SELECT phash, CASE status WHEN 'in_library' THEN file_id END, hash FROM known_hashes
+             WHERE algo='sha256' AND phash IS NOT NULL
+               AND ((status='in_library' AND file_id IS NOT NULL) OR status='deleted')
+            UNION ALL
+            SELECT phash, NULL, sha256 FROM import_review WHERE phash IS NOT NULL
+            """);
+        using var r = cmd.ExecuteReader();
+        var buf = new byte[Hash256.Size];
+        while (r.Read())
+        {
+            var ph = unchecked((ulong)r.GetInt64(0));
+            if (!r.IsDBNull(1))
+            {
+                yield return (ph, new PHashRef(r.GetInt64(1), null));
+                continue;
+            }
+
+            if (r.GetBytes(2, 0, buf, 0, buf.Length) != Hash256.Size)
+                throw new InvalidDataException("A sha256 hash in the library database is not 32 bytes.");
+            yield return (ph, new PHashRef(null, Hash256.FromBytes(buf)));
+        }
+    }
+}
