@@ -975,6 +975,67 @@ public class MoveFilesRootTests
         Assert.Equal(before, Snapshot(NewRoot(f)));
     }
 
+    /// <summary>A real store whose folder listings (<see cref="IFileStore.EnumerateEntries"/>) can be replaced per folder.</summary>
+    private sealed class ListingStore : IFileStore
+    {
+        private readonly Media.Files.FileStore _inner = new();
+
+        public Dictionary<string, string[]> Listings { get; } = [];
+
+        public IEnumerable<string> EnumerateEntries(string directory) =>
+            Listings.TryGetValue(directory, out var entries) ? entries : _inner.EnumerateEntries(directory);
+
+        public Stream OpenRead(string path) => _inner.OpenRead(path);
+        public Stream CreateNew(string path) => _inner.CreateNew(path);
+        public void Flush(Stream stream) => _inner.Flush(stream);
+        public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+        public void Delete(string path) => _inner.Delete(path);
+        public bool Exists(string path) => _inner.Exists(path);
+        public FileStat? Stat(string path) => _inner.Stat(path);
+        public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+        public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+    }
+
+    /// <summary>
+    /// Controller rule: Windows lists <c>System Volume Information</c> and <c>$RECYCLE.BIN</c> at every volume root, so at a
+    /// volume root exactly those two (any case) do not count; anywhere else they do.
+    /// </summary>
+    [Fact]
+    public void A_volume_root_holding_only_the_system_folders_counts_as_empty()
+    {
+        var store = new ListingStore();
+        var root = Path.GetPathRoot(Path.GetTempPath())!;   // "/" here, "C:\" on Windows
+        store.Listings[root] = [Path.Combine(root, "System Volume Information"), Path.Combine(root, "$Recycle.Bin")];
+        Assert.True(MoveFilesRoot.IsEmptyFolder(store, root));
+
+        store.Listings[root] = [.. store.Listings[root], Path.Combine(root, "photos")];
+        Assert.False(MoveFilesRoot.IsEmptyFolder(store, root));
+        store.Listings[root] = [Path.Combine(root, "$RECYCLE.BIN.old")];
+        Assert.False(MoveFilesRoot.IsEmptyFolder(store, root));
+
+        var folder = Path.Combine(root, "target");
+        store.Listings[folder] = [Path.Combine(folder, "System Volume Information")];
+        Assert.False(MoveFilesRoot.IsEmptyFolder(store, folder));
+        store.Listings[folder] = [];
+        Assert.True(MoveFilesRoot.IsEmptyFolder(store, folder));
+    }
+
+    [Fact]
+    public async Task Whether_the_target_is_empty_is_asked_of_the_file_store()
+    {
+        var store = new ListingStore();
+        await using var f = await PipelineFixture.CreateAsync(files: store);
+        await File.WriteAllTextAsync(f.Src("a.txt"), "plain", Ct);
+        await f.Import(f.Src("a.txt"));
+        store.Listings[NewRoot(f)] = [Path.Combine(NewRoot(f), "someone-elses.txt")];
+        await using var jobs = Jobs(f);
+
+        var e = await Assert.ThrowsAsync<ArgumentException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+
+        Assert.StartsWith(MoveFilesRoot.NonEmptyTarget, e.Message);
+        Assert.Equal(0, MoveKeys(f));
+    }
+
     private static Task SetSettingAsync(PipelineFixture f, string key, string value) => f.Session.Db.Writer.RunAsync((c, tx) =>
         c.Cmd("INSERT INTO settings(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
             .P("$k", key).P("$v", value).ExecuteNonQuery(), Ct);

@@ -108,6 +108,9 @@ public sealed class MoveFilesRoot
     private const string Staging = ".staging";
     private const string Trash = ".trash";
 
+    /// <summary>The folders Windows keeps at every volume root (compared ignoring case).</summary>
+    private static readonly string[] VolumeRootSystemFolders = ["System Volume Information", "$RECYCLE.BIN"];
+
     /// <summary>The folders the library owns under a files root, named as <see cref="LibraryLayout"/> names them.</summary>
     private static readonly string[] OwnedFolders =
         [.. Enumerable.Range(0, 256).Select(i => i.ToString("x2", CultureInfo.InvariantCulture)), Staging, Trash];
@@ -303,13 +306,23 @@ public sealed class MoveFilesRoot
             throw new ArgumentException(NetworkTarget, paramName);
     }
 
+    /// <summary>
+    /// True when <paramref name="folder"/> (normalised) holds nothing, or does not exist. At a volume root (<c>E:\</c>) the
+    /// two folders Windows keeps on every drive, <c>System Volume Information</c> and <c>$RECYCLE.BIN</c> (any case), do not
+    /// count, so an empty drive can be a target; anywhere else they do.
+    /// </summary>
+    internal static bool IsEmptyFolder(IFileStore files, string folder)
+    {
+        var atVolumeRoot = LibraryPaths.SamePath(Path.GetPathRoot(folder) ?? "", folder);
+        return !files.EnumerateEntries(folder)
+            .Any(e => !(atVolumeRoot && VolumeRootSystemFolders.Contains(Path.GetFileName(e), StringComparer.OrdinalIgnoreCase)));
+    }
+
     /// <summary>Refuses a target that holds anything, unless it is this library's unfinished move's target.</summary>
     private void ValidateEmpty(string target, string? pending, string paramName)
     {
-        // IFileStore lists files only; whether the target folder holds anything at all needs the directory API. The target
-        // is not the library's yet.
         var pendingHere = pending is not null && LibraryPaths.SamePath(pending, target);
-        if (!pendingHere && (_s.Files.Exists(target) || Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any()))
+        if (!pendingHere && (_s.Files.Exists(target) || !IsEmptyFolder(_s.Files, target)))
             throw new ArgumentException(NonEmptyTarget, paramName);
     }
 

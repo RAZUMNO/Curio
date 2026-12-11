@@ -25,5 +25,11 @@ public interface IFileStore
     bool Exists(string path);
     FileStat? Stat(string path);
     IEnumerable<FileStat> Enumerate(string directory);
+
+    /// <summary>
+    /// The full paths of everything directly in <paramref name="directory"/>: files and folders, hidden and system ones too
+    /// (whether a folder is empty). None when the folder does not exist.
+    /// </summary>
+    IEnumerable<string> EnumerateEntries(string directory);
     void EnsureDirectory(string directory);
 }

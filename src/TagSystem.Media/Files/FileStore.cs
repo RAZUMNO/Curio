@@ -73,6 +73,13 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
         }
     }
 
+    public IEnumerable<string> EnumerateEntries(string directory)
+    {
+        if (!Directory.Exists(directory)) return [];
+        var options = new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = false };
+        return Directory.EnumerateFileSystemEntries(directory, "*", options);
+    }
+
     public void EnsureDirectory(string directory) => Directory.CreateDirectory(directory);
 
     private static long ToUnixMs(FileInfo fi) => new DateTimeOffset(fi.LastWriteTimeUtc).ToUnixTimeMilliseconds();

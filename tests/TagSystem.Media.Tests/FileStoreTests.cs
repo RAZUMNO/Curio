@@ -186,6 +186,21 @@ public sealed class FileStoreTests : IDisposable
         Assert.Equal([real], new FileStore().Enumerate(_dir).Select(f => f.Path).ToArray());
     }
 
+    /// <summary>Whether a folder holds anything at all (a files-root move's target must be empty): files, folders and hidden entries count.</summary>
+    [Fact]
+    public void EnumerateEntries_lists_files_and_folders_directly_inside_hidden_ones_too()
+    {
+        var store = new FileStore();
+        var file = Path.Combine(_dir, "f"); File.WriteAllText(file, "x");
+        var hidden = Path.Combine(_dir, ".hidden"); File.WriteAllText(hidden, "x");
+        File.SetAttributes(hidden, File.GetAttributes(hidden) | FileAttributes.Hidden);
+        var sub = Path.Combine(_dir, "sub"); Directory.CreateDirectory(Path.Combine(sub, "deeper"));
+
+        Assert.Equal(new[] { hidden, file, sub }.Order(StringComparer.Ordinal), store.EnumerateEntries(_dir).Order(StringComparer.Ordinal));
+        Assert.Equal([Path.Combine(sub, "deeper")], store.EnumerateEntries(sub));
+        Assert.Empty(store.EnumerateEntries(Path.Combine(_dir, "missing")));
+    }
+
     [Fact]
     public void Sharing_violations_are_retried()
     {
