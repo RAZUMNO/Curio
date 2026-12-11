@@ -36,6 +36,9 @@ public sealed class LibrarySession : IAsyncDisposable
     public IClock Clock { get; }
     public IFileStore Files { get; }
 
+    /// <summary>Test-only crash hook between write steps (spec §9.2); a no-op in the app.</summary>
+    internal ICrashPoints Crash { get; set; } = NoCrashPoints.Instance;
+
     /// <summary>Creates a new library; the task faults with <see cref="InvalidOperationException"/> if <c>library.db</c> exists.</summary>
     public static Task<LibrarySession> CreateAsync(string root, IClock clock, IFileStore files)
         => OpenCoreAsync(root, clock, files, create: true, null);
