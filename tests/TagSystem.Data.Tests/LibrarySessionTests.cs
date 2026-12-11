@@ -268,6 +268,7 @@ public class LibrarySessionTests
         };
         await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
         {
+            await SetFilesRootRowAsync(s, custom.FilesRoot!);   // only a files-root move writes it
             await s.SaveSettingsAsync(custom);
             await s.Db.Writer.RunAsync((c, tx) =>
             {
@@ -291,19 +292,30 @@ public class LibrarySessionTests
         var sep = Path.DirectorySeparatorChar;
         await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
         {
-            await s.SaveSettingsAsync(s.Settings with
-            {
-                FilesRoot = $"{tmp.Path}{sep}x{sep}..{sep}elsewhere{sep}",
-                BackupFolder = $"{tmp.Path}{sep}.{sep}bk{sep}{sep}",
-            });
-            Assert.Equal((tmp.File("elsewhere"), tmp.File("bk")), (s.Settings.FilesRoot, s.Settings.BackupFolder));
-            Assert.Equal((tmp.File("elsewhere"), tmp.File("bk")), (s.Layout.FilesRoot, s.Layout.BackupFolder));
+            await s.SaveSettingsAsync(s.Settings with { BackupFolder = $"{tmp.Path}{sep}.{sep}bk{sep}{sep}" });
+            Assert.Equal(tmp.File("bk"), s.Settings.BackupFolder);
+            Assert.Equal(tmp.File("bk"), s.Layout.BackupFolder);
+            await SetFilesRootRowAsync(s, $"{tmp.Path}{sep}x{sep}..{sep}elsewhere{sep}");   // as stored by an older build
         }
 
         await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
         Assert.Equal((tmp.File("elsewhere"), tmp.File("bk")), (again.Settings.FilesRoot, again.Settings.BackupFolder));
+        Assert.Equal((tmp.File("elsewhere"), tmp.File("bk")), (again.Layout.FilesRoot, again.Layout.BackupFolder));
         using var c = again.Db.OpenReader();
-        Assert.Equal(tmp.File("elsewhere"), c.Cmd("SELECT value FROM settings WHERE key='files_root'").ExecuteScalar());
+        Assert.Equal(tmp.File("bk"), c.Cmd("SELECT value FROM settings WHERE key='backup_folder'").ExecuteScalar());
+    }
+
+    [Fact]
+    public async Task The_settings_repository_normalises_what_it_saves()
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore());
+        var repo = new SettingsRepository(s.Db, s.Layout.LibraryRoot);
+
+        var saved = await repo.SaveAsync(new LibrarySettings { BackupFolder = Path.Combine(tmp.Path, ".backup-tmp", "bk"), TrashDays = 0, FilesRoot = tmp.File("x") });
+
+        Assert.Equal(new LibrarySettings(), saved);
+        Assert.Equal(new LibrarySettings(), await repo.LoadAsync());
     }
 
     /// <summary>
@@ -338,8 +350,10 @@ public class LibrarySessionTests
     public async Task The_backup_folder_rule_follows_a_custom_files_root()
     {
         using var tmp = new TempDir();
-        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore());
-        await s.SaveSettingsAsync(s.Settings with { FilesRoot = tmp.File("media"), BackupFolder = Path.Combine(tmp.File("media"), "bk") });
+        await using (var first = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+            await SetFilesRootRowAsync(first, tmp.File("media"));
+        await using var s = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
+        await s.SaveSettingsAsync(s.Settings with { BackupFolder = Path.Combine(tmp.File("media"), "bk") });
         Assert.Null(s.Settings.BackupFolder);
 
         // The default files location is just a folder once the files root is elsewhere; a sibling of the root is fine too.
@@ -367,6 +381,33 @@ public class LibrarySessionTests
         Assert.Equal(tmp.File("backups"), again.Layout.BackupFolder);
     }
 
+    /// <summary>Only a files-root move changes the files root (spec §3): a save keeps the stored one, whatever the snapshot says.</summary>
+    [Fact]
+    public async Task Saving_settings_never_changes_the_files_root()
+    {
+        using var tmp = new TempDir();
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+        {
+            await s.SaveSettingsAsync(s.Settings with { FilesRoot = tmp.File("elsewhere"), TrashDays = 9 });
+            Assert.Equal(((string?)null, 9), (s.Settings.FilesRoot, s.Settings.TrashDays));
+            Assert.Equal(tmp.File("files"), s.Layout.FilesRoot);
+            await SetFilesRootRowAsync(s, tmp.File("media"));
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
+        Assert.Equal(tmp.File("media"), again.Layout.FilesRoot);
+        await again.SaveSettingsAsync(again.Settings with { FilesRoot = null, TrashDays = 4 });   // a snapshot from before
+        Assert.Equal((tmp.File("media"), 4), (again.Settings.FilesRoot, again.Settings.TrashDays));
+        Assert.Equal(tmp.File("media"), again.Layout.FilesRoot);
+        using var c = again.Db.OpenReader();
+        Assert.Equal(tmp.File("media"), c.Cmd("SELECT value FROM settings WHERE key='files_root'").ExecuteScalar());
+    }
+
+    /// <summary>Writes the <c>files_root</c> row as a files-root move's switch does (no files move); reopen to use it.</summary>
+    internal static Task SetFilesRootRowAsync(LibrarySession s, string root) => s.Db.Writer.RunAsync((c, tx) =>
+        c.Cmd("INSERT INTO settings(key, value) VALUES('files_root', $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
+            .P("$v", root).ExecuteNonQuery(), TestContext.Current.CancellationToken);
+
     [Fact]
     public async Task Settings_cannot_be_saved_while_a_files_root_move_holds_the_library()
     {
@@ -374,7 +415,7 @@ public class LibrarySessionTests
         await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore());
         using (await s.Maintenance.EnterExclusiveAsync(TestContext.Current.CancellationToken))
         {
-            // A save would write files_root from a snapshot the move's switch may have replaced meanwhile.
+            // The save checks the backup folder against the move's folders, which the move is about to change.
             await Assert.ThrowsAsync<LibraryBusyException>(() => s.SaveSettingsAsync(s.Settings with { TrashDays = 3 }));
         }
 

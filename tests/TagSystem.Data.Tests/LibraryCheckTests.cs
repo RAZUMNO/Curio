@@ -1098,9 +1098,10 @@ public class LibraryCheckTests
         await check.RunStartupSlicesAsync(Ct);
         Assert.Equal(oldUnknown, Assert.Single(check.ListFindings()).Path);
 
-        // The files root moves elsewhere (Task 17 moves the files; here only the setting changes).
+        // The files root moves elsewhere (Task 17 moves the files and their findings; here only the setting changes).
         var newRoot = Path.Combine(Path.GetDirectoryName(f.Session.Layout.LibraryRoot)!, "files2");
-        await f.Session.SaveSettingsAsync(f.Session.Settings with { FilesRoot = newRoot });
+        await f.PointFilesRootAsync(newRoot);
+        check = Check(f);
         var newBytes = "new root"u8.ToArray();
         var newUnknown = f.Session.Layout.TrashPath(ShaOf(newBytes), "txt");
         Directory.CreateDirectory(Path.GetDirectoryName(newUnknown)!);

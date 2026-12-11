@@ -58,9 +58,8 @@ public sealed class MoveFilesRoot
     /// <summary>Message key: the target's volume lacks room for the files plus <see cref="DiskFull.ReserveBytes"/>.</summary>
     public const string NoSpaceAtTarget = "move_files_root.no_space";
 
-    internal const string PendingKey = "files_root_move_pending";
-    internal const string CleanupKey = "files_root_move_cleanup";
-    private const string FilesRootKey = "files_root";
+    private const string PendingKey = SettingsRepository.MovePendingKey;
+    private const string CleanupKey = SettingsRepository.MoveCleanupKey;
     private const string TempFolder = ".move-tmp";
     private const int BufferSize = 1 << 20;
     private const double CopyShare = 0.95;   // of the progress; deleting the old copies takes the rest
@@ -125,7 +124,7 @@ public sealed class MoveFilesRoot
             var sources = Scan(oldRoot);
             if (_space.AvailableBytes(target) < BytesToCopy(sources, target) + DiskFull.ReserveBytes)
                 throw new ArgumentException(NoSpaceAtTarget, nameof(newRoot));
-            if (pending is not null && !SamePath(pending, target))
+            if (pending is not null && !LibraryPaths.SamePath(pending, target))
                 Trace.TraceWarning($"Move files root: the unfinished move to '{pending}' is replaced by a move to '{target}'; its copies stay there.");
 
             await WriteSettingAsync(PendingKey, target, ct).ConfigureAwait(false);
@@ -182,7 +181,7 @@ public sealed class MoveFilesRoot
 
         // IFileStore lists files only; whether the target folder holds anything at all needs the directory API. The target
         // is not the library's yet.
-        var pendingHere = pending is not null && SamePath(pending, target);
+        var pendingHere = pending is not null && LibraryPaths.SamePath(pending, target);
         if (!pendingHere && (_s.Files.Exists(target) || Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any()))
             throw new ArgumentException(NonEmptyTarget, paramName);
     }
@@ -321,9 +320,9 @@ public sealed class MoveFilesRoot
         _s.Files.EnsureDirectory(layout.TrashDir);
         return _s.Db.Writer.RunAsync((c, tx) =>
         {
-            Put(c, tx, FilesRootKey, target);
-            Put(c, tx, CleanupKey, oldRoot);
-            Remove(c, tx, PendingKey);
+            SettingsRepository.Put(c, tx, SettingsRepository.FilesRootKey, target);
+            SettingsRepository.Put(c, tx, CleanupKey, oldRoot);
+            SettingsRepository.Remove(c, tx, PendingKey);
             FindingsRepository.MovePathsUnder(c, tx, LibraryPaths.WithSeparator(oldRoot), LibraryPaths.WithSeparator(target));
             FindingsRepository.ForgetPathsOutside(c, tx, LibraryPaths.WithSeparator(target));
             return 0;
@@ -341,6 +340,24 @@ public sealed class MoveFilesRoot
     private async Task CleanUpAsync(string oldRoot, string newRoot, HashSet<string>? verified, MoveProgress report, CancellationToken ct)
     {
         var files = _s.Files;
+        if (LibraryPaths.Normalize(oldRoot) is not { } normalised || LibraryPaths.AreNested(normalised, newRoot))
+        {
+            // The files root itself (or a folder nested with it, or no full path): its files are the library's, not old copies.
+            Trace.TraceWarning($"Move files root: the cleanup of '{oldRoot}' is dropped and nothing there is deleted: it is not an old root apart from the files root '{newRoot}'.");
+            await DropCleanupKeyAsync().ConfigureAwait(false);
+            return;
+        }
+
+        string committed;
+        using (var c = _s.Db.OpenReader()) committed = SettingsRepository.CommittedFilesRoot(c, null, _s.Layout.LibraryRoot);
+        if (!LibraryPaths.SamePath(committed, newRoot))
+        {
+            // Copies count only under the files root the DB has committed; the key stays for a run that sees them agree.
+            Trace.TraceWarning($"Move files root: nothing in '{oldRoot}' is deleted: the library's files root is '{committed}', not '{newRoot}'.");
+            return;
+        }
+
+        oldRoot = normalised;
         List<Source> old;
         try
         {
@@ -385,7 +402,7 @@ public sealed class MoveFilesRoot
 
         foreach (var folder in OwnedFolders) TryRemoveEmptyFolder(Path.Combine(oldRoot, folder));
         TryRemoveEmptyFolder(oldRoot);
-        if (kept == 0) await _s.Db.Writer.RunAsync((c, tx) => { Remove(c, tx, CleanupKey); return 0; }, ct).ConfigureAwait(false);
+        if (kept == 0) await DropCleanupKeyAsync().ConfigureAwait(false);
     }
 
     /// <summary>The files in the owned folders of <paramref name="root"/>, folder by folder, each in name order.</summary>
@@ -400,8 +417,6 @@ public sealed class MoveFilesRoot
 
         return list;
     }
-
-    private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     // Only empty folders go; IFileStore covers files, and no file is deleted here.
     private static void TryRemoveEmptyFolder(string folder)
@@ -431,25 +446,14 @@ public sealed class MoveFilesRoot
     private string? ReadSetting(string key)
     {
         using var c = _s.Db.OpenReader();
-        using var cmd = c.Cmd("SELECT value FROM settings WHERE key=$k").P("$k", key);
-        return cmd.ExecuteScalar() as string;
+        return SettingsRepository.Read(c, null, key);
     }
 
     private Task WriteSettingAsync(string key, string value, CancellationToken ct) =>
-        _s.Db.Writer.RunAsync((c, tx) => { Put(c, tx, key, value); return 0; }, ct);
+        _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Put(c, tx, key, value); return 0; }, ct);
 
-    private static void Put(SqliteConnection c, SqliteTransaction tx, string key, string value)
-    {
-        using var cmd = c.Cmd("INSERT INTO settings(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
-            .P("$k", key).P("$v", value);
-        cmd.ExecuteNonQuery();
-    }
-
-    private static void Remove(SqliteConnection c, SqliteTransaction tx, string key)
-    {
-        using var cmd = c.Cmd("DELETE FROM settings WHERE key=$k", tx).P("$k", key);
-        cmd.ExecuteNonQuery();
-    }
+    private Task DropCleanupKeyAsync() =>
+        _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Remove(c, tx, CleanupKey); return 0; }, CancellationToken.None);
 
     /// <summary>A file in an owned folder: its path relative to the files root, its full path and its size.</summary>
     private sealed record Source(string Relative, string Path, long Size);

@@ -158,6 +158,22 @@ public sealed class PipelineFixture : IAsyncDisposable
     }
 
     /// <summary>
+    /// Points the files root at <paramref name="root"/> without moving any file, as a files-root move's switch writes it
+    /// (settings saves keep the files root), and opens the library again (no repair) so the session uses it.
+    /// </summary>
+    public async Task PointFilesRootAsync(string root)
+    {
+        await LibrarySessionTests.SetFilesRootRowAsync(Session, root);
+        var libraryRoot = Session.Layout.LibraryRoot;
+        var files = Session.Files;
+        await Pipeline.DisposeAsync();
+        await Session.DisposeAsync();
+        Session = await LibrarySession.OpenAsync(libraryRoot, Clock, files);
+        NearMatch = new NearMatchIndex(Session.Db, Session.Clock);
+        Pipeline = new ImportPipeline(Session, _services, NearMatch, Quarantined);
+    }
+
+    /// <summary>
     /// Every row's file is where its status says and holds the row's bytes (SHA-256), and the row's SHA-256 is known as
     /// <c>in_library</c> for it; every <c>in_library</c> SHA-256 names a row with those bytes (so purged bytes are not); no
     /// stored or trashed file lacks a row; staging holds exactly the Import review items' files, each with the item's bytes;

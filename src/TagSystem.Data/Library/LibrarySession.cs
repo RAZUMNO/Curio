@@ -70,18 +70,16 @@ public sealed class LibrarySession : IAsyncDisposable
 
     internal delegate int MigrateStep(SqliteConnection connection, Action beforeFirstMigration);
 
-    internal static LibraryLayout DefaultLayout(string root) => new(root, Path.Combine(root, "files"), Path.Combine(root, "backups"));
-
     private static LibraryLayout Resolve(string root, LibrarySettings s)
     {
-        var d = DefaultLayout(root);
+        var d = LibraryPaths.DefaultLayout(root);
         return d.WithFilesRoot(s.FilesRoot ?? d.FilesRoot).WithBackupFolder(s.BackupFolder ?? d.BackupFolder);
     }
 
     private static async Task<LibrarySession> OpenCoreAsync(string root, IClock clock, IFileStore files, bool create, MigrateStep? migrate)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));   // locations derive from it and are compared as normalised paths
-        var defaults = DefaultLayout(root);
+        var defaults = LibraryPaths.DefaultLayout(root);
         if (!create && !files.Exists(defaults.LibraryDb)) throw new FileNotFoundException("No library here.", defaults.LibraryDb);
 
         // IFileStore has no directory-exists query; this only decides whether a failed create may remove the folder again.
@@ -149,19 +147,20 @@ public sealed class LibrarySession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Saves settings (invalid values are replaced by defaults, see <see cref="SettingsRepository"/>) and re-derives <see cref="Layout"/> and <see cref="Backups"/>. Changing <c>FilesRoot</c> here does not
-    /// move any files; moving an existing files root goes through <c>MoveFilesRoot</c>, which changes
-    /// <see cref="Settings"/> itself: read them again after a move before saving.
+    /// Saves settings (invalid values are replaced by defaults, see <see cref="SettingsRepository.SaveAsync"/>) and re-derives
+    /// <see cref="Layout"/> and <see cref="Backups"/>. <see cref="LibrarySettings.FilesRoot"/> of <paramref name="s"/> is
+    /// ignored and the current files root kept: only <c>MoveFilesRoot</c> changes it (spec §3), so a snapshot read before a
+    /// move cannot point the library back at the old root.
     /// </summary>
-    /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files (its switch writes
-    /// <c>files_root</c>); nothing was saved.</exception>
+    /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing was saved.</exception>
+    /// <exception cref="ArgumentException"><see cref="SettingsRepository.BackupFolderInMove"/>: the backup folder would lie in
+    /// an unfinished files-root move; nothing was saved.</exception>
     public async Task SaveSettingsAsync(LibrarySettings s)
     {
         using var gate = Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
-        s = SettingsRepository.Normalize(s, Layout.LibraryRoot);
-        await _settingsRepo.SaveAsync(s);
-        Settings = s;
-        Layout = Resolve(Layout.LibraryRoot, s);
+        var saved = await _settingsRepo.SaveAsync(s);
+        Settings = saved;
+        Layout = Resolve(Layout.LibraryRoot, saved);
         Backups = new BackupService(Layout, Db, Clock, Files);
     }
 

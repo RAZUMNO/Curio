@@ -8,11 +8,26 @@ namespace TagSystem.Data.Library;
 /// <summary>
 /// Settings as key/value rows; unknown keys, unparsable and out-of-range values are ignored (defaults apply), and a
 /// location that is not a fully qualified path, or a backup folder in a place the library empties, counts as unset.
-/// Locations are kept as normalised full paths (<see cref="LibraryPaths.Normalize"/>).
+/// Locations are kept as normalised full paths (<see cref="LibraryPaths.Normalize"/>). The files root is written only by a
+/// files-root move (<c>MoveFilesRoot</c>, spec §3), never by <see cref="SaveAsync"/>.
 /// </summary>
-/// <param name="libraryRoot">The library folder, which the default locations and the backup-folder rule depend on.</param>
+/// <param name="libraryRoot">The library folder (normalised), which the default locations and the backup-folder rule depend on.</param>
 public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
 {
+    /// <summary>
+    /// <see cref="ArgumentException"/> message key from <see cref="SaveAsync"/>: the backup folder (the default one when none
+    /// is set) is or lies inside the target of an unfinished files-root move, or the old root it is still cleaning up.
+    /// </summary>
+    public const string BackupFolderInMove = "settings.backup_folder.in_move";
+
+    internal const string FilesRootKey = "files_root";
+
+    /// <summary>Raw row: the target of a files-root move whose copy is unfinished (not switched yet).</summary>
+    internal const string MovePendingKey = "files_root_move_pending";
+
+    /// <summary>Raw row: the old root of a files-root move that switched but has old copies left to delete.</summary>
+    internal const string MoveCleanupKey = "files_root_move_cleanup";
+
     /// <summary>
     /// Replaces invalid values with the defaults. Ranges: near-match distance 0..64, low-detail floor 0..16 (finite), pixel limit
     /// and animation work cap above 0, trash days at least 1; locations must be fully qualified (<see cref="ValidBackupFolder"/>
@@ -43,7 +58,7 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     internal static string? ValidBackupFolder(string? folder, string libraryRoot, string? filesRoot)
     {
         if (LibraryPaths.Normalize(folder) is not { } backup) return null;
-        var defaults = LibrarySession.DefaultLayout(libraryRoot);
+        var defaults = LibraryPaths.DefaultLayout(libraryRoot);
         var reserved = new[] { defaults.BackupTempDir, filesRoot ?? defaults.FilesRoot };
         return reserved.Any(r => LibraryPaths.IsSameOrInside(backup, r)) ? null : backup;
     }
@@ -52,9 +67,33 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     internal static string? ReadBackupFolder(SqliteConnection c, string libraryRoot)
     {
         if ((long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='settings'").ExecuteScalar()! == 0) return null;
-        var folder = c.Cmd("SELECT value FROM settings WHERE key='backup_folder'").ExecuteScalar() as string;
-        var filesRoot = LibraryPaths.Normalize(c.Cmd("SELECT value FROM settings WHERE key='files_root'").ExecuteScalar() as string);
-        return ValidBackupFolder(folder, libraryRoot, filesRoot);
+        return ValidBackupFolder(Read(c, null, "backup_folder"), libraryRoot, LibraryPaths.Normalize(Read(c, null, FilesRootKey)));
+    }
+
+    /// <summary>The files root the DB has committed (normalised; the default one when none is set).</summary>
+    internal static string CommittedFilesRoot(SqliteConnection c, SqliteTransaction? tx, string libraryRoot) =>
+        LibraryPaths.Normalize(Read(c, tx, FilesRootKey)) ?? LibraryPaths.DefaultLayout(libraryRoot).FilesRoot;
+
+    /// <summary>One raw settings row, or null.</summary>
+    internal static string? Read(SqliteConnection c, SqliteTransaction? tx, string key)
+    {
+        using var cmd = c.Cmd("SELECT value FROM settings WHERE key=$k", tx).P("$k", key);
+        return cmd.ExecuteScalar() as string;
+    }
+
+    /// <summary>Sets one raw settings row.</summary>
+    internal static void Put(SqliteConnection c, SqliteTransaction tx, string key, string value)
+    {
+        using var cmd = c.Cmd("INSERT INTO settings(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
+            .P("$k", key).P("$v", value);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Removes one raw settings row (unset: its default applies).</summary>
+    internal static void Remove(SqliteConnection c, SqliteTransaction tx, string key)
+    {
+        using var cmd = c.Cmd("DELETE FROM settings WHERE key=$k", tx).P("$k", key);
+        cmd.ExecuteNonQuery();
     }
 
     public Task<LibrarySettings> LoadAsync()
@@ -76,7 +115,7 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
 
         return Task.FromResult(Normalize(d with
         {
-            FilesRoot = S("files_root"),
+            FilesRoot = S(FilesRootKey),
             BackupFolder = S("backup_folder"),
             NearMatchDistance = I("near_match_distance", d.NearMatchDistance),
             LowDetailFloor = D("low_detail_floor", d.LowDetailFloor),
@@ -88,25 +127,44 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
         }, libraryRoot));
     }
 
-    public Task SaveAsync(LibrarySettings s) => db.Writer.RunAsync((c, tx) =>
+    /// <summary>
+    /// Saves every setting except the files root, in one transaction, and returns them as saved. Invalid values are replaced
+    /// by the defaults (<see cref="Normalize"/>). <see cref="LibrarySettings.FilesRoot"/> of <paramref name="s"/> is ignored:
+    /// the stored files root is kept (and returned), because only a files-root move changes it (spec §3), so a snapshot
+    /// taken before a move cannot point the library back at the old root.
+    /// </summary>
+    /// <exception cref="ArgumentException"><see cref="BackupFolderInMove"/> (followed by the parameter name): the backup folder
+    /// would lie in an unfinished move's target, so the move could not go on, or in the old root it is cleaning up; nothing
+    /// was saved.</exception>
+    public Task<LibrarySettings> SaveAsync(LibrarySettings s)
     {
-        void Put(string k, string? v)
+        ArgumentNullException.ThrowIfNull(s);
+        return db.Writer.RunAsync((c, tx) =>
         {
-            if (v is null) c.Cmd("DELETE FROM settings WHERE key=$k", tx).P("$k", k).ExecuteNonQuery();
-            else c.Cmd("INSERT INTO settings(key,value) VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
-                  .P("$k", k).P("$v", v).ExecuteNonQuery();
-        }
+            var saved = Normalize(s with { FilesRoot = Read(c, tx, FilesRootKey) }, libraryRoot);
+            var backups = saved.BackupFolder ?? LibraryPaths.DefaultLayout(libraryRoot).BackupFolder;
+            foreach (var key in new[] { MovePendingKey, MoveCleanupKey })
+            {
+                if (LibraryPaths.Normalize(Read(c, tx, key)) is { } moving && LibraryPaths.IsSameOrInside(backups, moving))
+                    throw new ArgumentException(BackupFolderInMove, nameof(s));
+            }
 
-        var inv = CultureInfo.InvariantCulture;
-        Put("files_root", s.FilesRoot);
-        Put("backup_folder", s.BackupFolder);
-        Put("near_match_distance", s.NearMatchDistance.ToString(inv));
-        Put("low_detail_floor", s.LowDetailFloor.ToString("R", inv));
-        Put("pixel_limit", s.PixelLimit.ToString(inv));
-        Put("animation_work_cap", s.AnimationWorkCap.ToString(inv));
-        Put("trash_days", s.TrashDays.ToString(inv));
-        Put("remember_deleted", s.RememberDeleted ? "1" : "0");
-        Put("delete_originals_default", s.DeleteOriginalsDefault ? "1" : "0");
-        return 0;
-    });
+            void Set(string k, string? v)
+            {
+                if (v is null) Remove(c, tx, k);
+                else Put(c, tx, k, v);
+            }
+
+            var inv = CultureInfo.InvariantCulture;
+            Set("backup_folder", saved.BackupFolder);
+            Set("near_match_distance", saved.NearMatchDistance.ToString(inv));
+            Set("low_detail_floor", saved.LowDetailFloor.ToString("R", inv));
+            Set("pixel_limit", saved.PixelLimit.ToString(inv));
+            Set("animation_work_cap", saved.AnimationWorkCap.ToString(inv));
+            Set("trash_days", saved.TrashDays.ToString(inv));
+            Set("remember_deleted", saved.RememberDeleted ? "1" : "0");
+            Set("delete_originals_default", saved.DeleteOriginalsDefault ? "1" : "0");
+            return saved;
+        });
+    }
 }

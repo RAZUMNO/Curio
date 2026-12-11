@@ -1,3 +1,5 @@
+using TagSystem.Core.Library;
+
 namespace TagSystem.Data.Library;
 
 /// <summary>
@@ -7,6 +9,9 @@ namespace TagSystem.Data.Library;
 /// </summary>
 internal static class LibraryPaths
 {
+    /// <summary>The default locations of the library in <paramref name="root"/> (normalised): <c>files</c> and <c>backups</c> inside it (spec §3).</summary>
+    public static LibraryLayout DefaultLayout(string root) => new(root, Path.Combine(root, "files"), Path.Combine(root, "backups"));
+
     /// <summary>
     /// A fully qualified path as <see cref="Path.GetFullPath(string)"/> gives it, without a trailing separator (a volume root
     /// keeps its own); null when empty, relative or not a valid path.
@@ -24,12 +29,15 @@ internal static class LibraryPaths
         }
     }
 
+    /// <summary>True when both name the same place (both normalised).</summary>
+    public static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or lies inside it (both normalised).</summary>
-    public static bool IsSameOrInside(string path, string folder)
-    {
-        if (string.Equals(path, folder, StringComparison.OrdinalIgnoreCase)) return true;
-        return path.StartsWith(WithSeparator(folder), StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool IsSameOrInside(string path, string folder) =>
+        SamePath(path, folder) || path.StartsWith(WithSeparator(folder), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True when either path is the other or lies inside it (both normalised).</summary>
+    public static bool AreNested(string a, string b) => IsSameOrInside(a, b) || IsSameOrInside(b, a);
 
     /// <summary>The folder with one trailing separator: the prefix of every path inside it.</summary>
     public static string WithSeparator(string folder) => Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;

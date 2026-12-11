@@ -527,6 +527,150 @@ public class MoveFilesRootTests
         Assert.True(values.Count(v => v is > 0.05 and < 0.95) >= 3, string.Join(", ", values));
     }
 
+    /// <summary>
+    /// Review round 1, Critical 1, end to end: the cleanup is cancelled after the switch, settings are saved from a snapshot
+    /// taken before the move (its files root is the old one), a file is imported, and the next start-up resumes the cleanup.
+    /// The save must not point the library back at the old root, and the cleanup must never delete the library's own files.
+    /// </summary>
+    [Fact]
+    public async Task A_stale_settings_save_after_a_cancelled_cleanup_never_costs_a_library_file()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var stale = f.Session.Settings;   // taken before the move: its files root is the default one, the old root
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        f.Session.Crash = new RunAt(CrashPoint.MoveAfterDelete, cts.Cancel);
+        await using (var jobs = Jobs(f))
+        {
+            try
+            {
+                await Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // round 0 reported a cancelled cleanup as a cancelled move
+            }
+        }
+
+        f.Session.Crash = NoCrashPoints.Instance;
+        Assert.Equal(NewRoot(f), f.Session.Layout.FilesRoot);
+        await f.Session.SaveSettingsAsync(stale with { TrashDays = 7 });
+        await File.WriteAllTextAsync(f.Src("new.txt"), "imported after the save", Ct);
+        var added = (await f.Import(f.Src("new.txt"))).FileId!.Value;
+        FileRow row;
+        using (var c = f.Session.Db.OpenReader()) row = FilesRepository.GetById(c, null, added)!;
+
+        await ResumeAtStartUpAsync(f);
+
+        Assert.True(File.Exists(f.Session.Layout.StoredPath(row.Sha256, row.Ext)), "the file imported after the save is gone");
+        Assert.Equal(NewRoot(f), f.Session.Layout.FilesRoot);
+        Assert.Equal(7, f.Session.Settings.TrashDays);
+        Assert.False(Directory.Exists(oldRoot));
+        f.AssertConsistent();
+    }
+
+    private static Task SetSettingAsync(PipelineFixture f, string key, string value) => f.Session.Db.Writer.RunAsync((c, tx) =>
+        c.Cmd("INSERT INTO settings(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
+            .P("$k", key).P("$v", value).ExecuteNonQuery(), Ct);
+
+    /// <summary>Critical 1 (a): a cleanup root that is the files root, or lies inside it or around it, is not cleaned: nothing is deleted and the key goes.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("00")]
+    [InlineData("..")]
+    public async Task A_cleanup_key_naming_the_files_root_or_a_folder_nested_with_it_deletes_nothing_and_goes(string relative)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var root = f.Session.Layout.FilesRoot;
+        var before = Snapshot(root);
+        await SetSettingAsync(f, "files_root_move_cleanup", Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(root, relative))));
+        await using var jobs = Jobs(f);
+
+        Assert.True(await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+
+        Assert.Equal(before, Snapshot(root));
+        Assert.Equal(0, MoveKeys(f));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task A_new_move_does_not_clean_a_leftover_key_naming_the_files_root()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var before = Snapshot(f.Session.Layout.FilesRoot);
+        await SetSettingAsync(f, "files_root_move_cleanup", f.Session.Layout.FilesRoot);
+        await using var jobs = Jobs(f);
+
+        await Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct);
+
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        Assert.Equal(0, MoveKeys(f));
+        f.AssertConsistent();
+    }
+
+    /// <summary>Critical 1 (a): an old file goes only when its copy is under the files root the DB has committed.</summary>
+    [Fact]
+    public async Task The_cleanup_deletes_nothing_when_the_committed_files_root_is_not_the_one_it_copied_to()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        f.Session.Crash = new CrashAtHit(CrashPoint.MoveAfterSwitch, 1);
+        await using var jobs = Jobs(f);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        f.Session.Crash = NoCrashPoints.Instance;
+        await SetSettingAsync(f, "files_root", NewRoot(f) + "-elsewhere");   // the DB no longer names the root this session switched to
+
+        await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct);
+
+        Assert.Equal(before, Snapshot(oldRoot));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM settings WHERE key='files_root_move_cleanup'"));
+    }
+
+    /// <summary>
+    /// Critical 1 (b): settings are saved without the files root, which only a move changes, so a snapshot taken before a move
+    /// (or holding the pending target, or any other folder) cannot point the library elsewhere while the move is unfinished.
+    /// A backup folder inside the pending target or the old root being cleaned is refused: the move would be stuck.
+    /// </summary>
+    [Fact]
+    public async Task A_stale_settings_save_cannot_change_the_files_root_or_put_the_backups_in_an_unfinished_move()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var stale = f.Session.Settings;
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        move.ThrowAfterFilesForTests = 1;
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+
+        await f.Session.SaveSettingsAsync(stale with { FilesRoot = NewRoot(f) });   // the pending target
+        Assert.Equal((oldRoot, (string?)null), (f.Session.Layout.FilesRoot, f.Session.Settings.FilesRoot));
+        await f.Session.SaveSettingsAsync(stale with { FilesRoot = NewRoot(f) + "-other" });
+        Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
+        var e = await Assert.ThrowsAsync<ArgumentException>(() => f.Session.SaveSettingsAsync(stale with { BackupFolder = Path.Combine(NewRoot(f), "bk"), TrashDays = 3 }));
+        Assert.StartsWith(SettingsRepository.BackupFolderInMove, e.Message);
+        Assert.Equal(30, f.Session.Settings.TrashDays);   // nothing was saved
+
+        move.ThrowAfterFilesForTests = -1;
+        f.Session.Crash = new CrashAtHit(CrashPoint.MoveAfterSwitch, 1);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
+        f.Session.Crash = NoCrashPoints.Instance;
+        await f.Session.SaveSettingsAsync(stale);   // its files root is the default one: the old root
+        Assert.Equal((NewRoot(f), NewRoot(f)), (f.Session.Layout.FilesRoot, f.Session.Settings.FilesRoot));
+        e = await Assert.ThrowsAsync<ArgumentException>(() => f.Session.SaveSettingsAsync(stale with { BackupFolder = Path.Combine(oldRoot, "bk") }));
+        Assert.StartsWith(SettingsRepository.BackupFolderInMove, e.Message);
+
+        await ResumeAtStartUpAsync(f);
+        Assert.Equal(NewRoot(f), f.Session.Settings.FilesRoot);
+        Assert.False(Directory.Exists(oldRoot));
+        f.AssertConsistent();
+    }
+
     [Fact]
     public async Task A_new_target_replaces_an_unfinished_move()
     {
