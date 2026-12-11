@@ -334,6 +334,38 @@ public class RepositoriesTests
     }
 
     [Fact]
+    public async Task Upsert_unless_held_never_takes_a_hash_from_a_live_holder()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        byte[] B(byte b) { var x = new byte[32]; x[0] = b; return x; }
+        var holder = await Run(s, (c, tx) => FilesRepository.Insert(c, tx, Sample(40), 7));
+        var newcomer = await Run(s, (c, tx) => FilesRepository.Insert(c, tx, Sample(41), 7));
+        await Run(s, (c, tx) =>
+        {
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Pixel, B(1), KnownHashStatus.InLibrary, holder, null, null, false), 1);   // a live holder
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Pixel, B(2), KnownHashStatus.Deleted, null, null, null, true), 2);         // a remembered deletion
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Pixel, B(3), KnownHashStatus.InLibrary, null, null, null, false), 3);      // its file row is gone
+            for (byte b = 1; b <= 4; b++)
+                KnownHashesRepository.UpsertUnlessHeld(c, tx, new KnownHash(HashAlgo.Pixel, B(b), KnownHashStatus.InLibrary, newcomer, null, null, false), 50);
+            return 0;
+        });
+
+        using var r = s.Db.OpenReader();
+        using var cmd = r.Cmd("SELECT status, file_id, do_not_reimport, first_seen FROM known_hashes WHERE algo='pixel' ORDER BY hash");
+        using var rows = cmd.ExecuteReader();
+        var got = new List<(string, long, long, long)>();
+        while (rows.Read()) got.Add((rows.GetString(0), rows.GetInt64(1), rows.GetInt64(2), rows.GetInt64(3)));
+        Assert.Equal(
+        [
+            ("in_library", holder, 0L, 1L),     // left on its holder
+            ("in_library", newcomer, 0L, 2L),   // taken over, first_seen kept
+            ("in_library", newcomer, 0L, 3L),
+            ("in_library", newcomer, 0L, 50L),  // inserted
+        ], got);
+    }
+
+    [Fact]
     public async Task Unknown_database_text_throws_a_clear_exception()
     {
         using var tmp = new TempDir();

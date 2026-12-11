@@ -27,8 +27,9 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// <summary>
     /// Reason of an AlreadyInLibrary or SamePixels outcome whose library file is in the Trash: the original is kept, since
     /// the trashed copy is purged after the trash period (spec §8). Whether such an import restores the file is decided with Task 15.
+    /// Import anyway (<see cref="ImportReviewActions"/>) reports it the same way.
     /// </summary>
-    private const string InTrash = "in_trash";
+    internal const string InTrash = "in_trash";
 
     private readonly LibrarySession _s;
     private readonly ImportServices _svc;
@@ -402,7 +403,9 @@ public sealed class ImportPipeline : IAsyncDisposable
 
     /// <summary>
     /// Step 9's rows for a new stored file: <c>files</c>, its arrival name, and its SHA-256 (with the pHash), MD5 and pixel
-    /// hash as <c>in_library</c>. Shared with Import anyway (Task 14), so both store a file the same way.
+    /// hash as <c>in_library</c>. Shared with Import anyway (Task 14), so both store a file the same way. The pixel hash row
+    /// stays with a live file that already holds it: the pipeline never gets here then (step 7), but Import anyway skips
+    /// the same-pixels step, and the new file still records its pixel hash in <c>files</c>.
     /// </summary>
     internal static long CommitNew(SqliteConnection c, SqliteTransaction tx, NewFile f, string arrivalName, long now)
     {
@@ -411,7 +414,7 @@ public sealed class ImportPipeline : IAsyncDisposable
         KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, f.Sha256.ToArray(), KnownHashStatus.InLibrary, id, null, f.PHash, false), now);
         KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Md5, f.Md5.ToArray(), KnownHashStatus.InLibrary, id, null, null, false), now);
         if (f.PixelHash is { } px)
-            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Pixel, px.ToArray(), KnownHashStatus.InLibrary, id, null, null, false), now);
+            KnownHashesRepository.UpsertUnlessHeld(c, tx, new KnownHash(HashAlgo.Pixel, px.ToArray(), KnownHashStatus.InLibrary, id, null, null, false), now);
         return id;
     }
 
@@ -447,7 +450,16 @@ public sealed class ImportPipeline : IAsyncDisposable
             r = RecycleResult.Failed;
         }
 
-        return o with { Original = r == RecycleResult.Recycled ? OriginalAction.Recycled : OriginalAction.KeptNoRecycleBin };
+        switch (r)
+        {
+            case RecycleResult.Recycled:
+                return o with { Original = OriginalAction.Recycled };
+            case RecycleResult.DeletedPermanently:
+                Trace.TraceError($"Import: '{req.SourcePath}' was deleted permanently instead of going to the Recycle Bin (ST-M1-3).");
+                return o with { Original = OriginalAction.DeletedPermanently };
+            default:
+                return o with { Original = OriginalAction.KeptNoRecycleBin };
+        }
     }
 
     /// <summary>

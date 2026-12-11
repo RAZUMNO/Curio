@@ -21,6 +21,12 @@ public enum OriginalAction
     /// original is kept.
     /// </summary>
     KeptLibraryCopyInTrash,
+
+    /// <summary>
+    /// The Recycle Bin deleted the original permanently instead of recycling it (<c>RecycleResult.DeletedPermanently</c>):
+    /// it is gone. ST-M1-3 forbids this and it should never happen; it is traced as an error.
+    /// </summary>
+    DeletedPermanently,
 }
 
 /// <summary>

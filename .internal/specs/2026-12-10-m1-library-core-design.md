@@ -307,7 +307,8 @@ Each file is one resumable `import` job; a drop or folder is one batch.
    Bin". The import dialog shows this note up front for such sources.
 
 **Import review actions.** *Import anyway* resumes the job at step 7 with the staged bytes.
-*Skip* deletes the staged copy and records the SHA-256 as `ignored`. A side-by-side peek
+*Skip* deletes the staged copy and records the SHA-256 as `ignored` (not when the library
+holds those bytes by then; see Build amendments). A side-by-side peek
 shows the newcomer next to the match at 768 px. (The full compare UI is M7.)
 
 **Concurrency.** Copy/hash: 2 I/O workers. Decode: one worker per core. All writes go
@@ -663,6 +664,8 @@ sync folder (`ts-tm3`).
 ### Build amendments (M1a)
 - §4 `import_review` gains `motw_zone` and `decode_state` so a held file keeps its
   Mark-of-the-Web zone through Import anyway (M1a Task 12 review, 2026-12-10).
+- §5 Skip does not mark the SHA-256 `ignored` when the library already holds those bytes
+  (stored meanwhile); it only drops the held copy (M1a Task 14 review, 2026-12-11).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

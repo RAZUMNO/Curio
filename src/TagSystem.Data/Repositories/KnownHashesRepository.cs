@@ -54,16 +54,28 @@ public static class KnownHashesRepository
             ph is null ? null : unchecked((ulong)ph.Value), r.GetInt64(4) == 1);
     }
 
+    private const string UpsertSql = """
+        INSERT INTO known_hashes(algo, hash, status, file_id, replaced_by_file_id, phash, do_not_reimport, first_seen)
+        VALUES($a, $h, $s, $f, $rb, $ph, $dn, $now)
+        ON CONFLICT(algo, hash) DO UPDATE SET status=excluded.status, file_id=excluded.file_id,
+            replaced_by_file_id=excluded.replaced_by_file_id, phash=coalesce(excluded.phash, known_hashes.phash),
+            do_not_reimport=excluded.do_not_reimport
+        """;
+
     /// <summary>Inserts or updates by (algo, hash). An update keeps <c>first_seen</c> and an existing pHash when the new one is null.</summary>
-    public static void Upsert(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs)
+    public static void Upsert(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs) => Write(c, tx, k, nowMs, UpsertSql);
+
+    /// <summary>
+    /// <see cref="Upsert"/>, except that a row naming a live holder (<c>in_library</c> with a file id) is left as it is. For a
+    /// hash several files may carry (the pixel hash: <c>files.pixel_hash</c> is not unique, but one row names its holder), so
+    /// a new file never takes it from the file that holds it.
+    /// </summary>
+    public static void UpsertUnlessHeld(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs) =>
+        Write(c, tx, k, nowMs, UpsertSql + "\nWHERE known_hashes.status <> 'in_library' OR known_hashes.file_id IS NULL");
+
+    private static void Write(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs, string sql)
     {
-        using var cmd = c.Cmd("""
-            INSERT INTO known_hashes(algo, hash, status, file_id, replaced_by_file_id, phash, do_not_reimport, first_seen)
-            VALUES($a, $h, $s, $f, $rb, $ph, $dn, $now)
-            ON CONFLICT(algo, hash) DO UPDATE SET status=excluded.status, file_id=excluded.file_id,
-                replaced_by_file_id=excluded.replaced_by_file_id, phash=coalesce(excluded.phash, known_hashes.phash),
-                do_not_reimport=excluded.do_not_reimport
-            """, tx)
+        using var cmd = c.Cmd(sql, tx)
             .P("$a", ToDb(k.Algo)).P("$h", k.Hash).P("$s", ToDb(k.Status)).P("$f", k.FileId).P("$rb", k.ReplacedByFileId)
             .P("$ph", k.PHash is null ? null : unchecked((long)k.PHash.Value)).P("$dn", k.DoNotReimport ? 1 : 0).P("$now", nowMs);
         cmd.ExecuteNonQuery();

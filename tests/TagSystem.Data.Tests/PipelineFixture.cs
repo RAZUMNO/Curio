@@ -17,7 +17,10 @@ public sealed class FakeMotw : IMarkOfTheWeb
     public int? ReadZone(string path) => Zone;
 }
 
-/// <summary>Records every request; "recycles" by deleting the file only when <see cref="Result"/> is Recycled.</summary>
+/// <summary>
+/// Records every request; "recycles" by deleting the file only when <see cref="Result"/> is Recycled (or
+/// DeletedPermanently, which deletes it without recording it as recycled).
+/// </summary>
 public sealed class FakeRecycleBin : IRecycleBin
 {
     private readonly List<string> _requests = [];
@@ -33,8 +36,8 @@ public sealed class FakeRecycleBin : IRecycleBin
         lock (_requests)
         {
             _requests.Add(path);
-            if (Result != RecycleResult.Recycled) return Result;
-            _recycled.Add(path);
+            if (Result is not (RecycleResult.Recycled or RecycleResult.DeletedPermanently)) return Result;
+            if (Result == RecycleResult.Recycled) _recycled.Add(path);
             File.Delete(path);
             return Result;
         }

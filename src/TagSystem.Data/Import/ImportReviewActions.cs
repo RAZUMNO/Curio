@@ -56,7 +56,7 @@ public sealed class ImportReviewActions
             case AnywayStep.AlreadyStored when r.Existing is { } existing:
                 MirrorIndex(r.Sha, r.Known);
                 if (!IsPendingMoveSource(r.Staged, existing, layout)) TryDelete(r.Staged);
-                return new ImportOutcome(ImportOutcomeKind.AlreadyInLibrary, existing.Id);
+                return new ImportOutcome(ImportOutcomeKind.AlreadyInLibrary, existing.Id, existing.Status == "trashed" ? ImportPipeline.InTrash : null);
         }
 
         _near.IfLoaded(i => i.Promote(r.Sha, r.FileId));

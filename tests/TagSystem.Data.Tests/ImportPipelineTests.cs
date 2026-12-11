@@ -264,6 +264,32 @@ public class ImportPipelineTests
     }
 
     [Fact]
+    public async Task A_permanent_delete_by_the_recycle_bin_is_reported_and_never_called_kept()
+    {
+        using var listener = new CapturingTraceListener();
+        System.Diagnostics.Trace.Listeners.Add(listener);
+        try
+        {
+            await using var f = await PipelineFixture.CreateAsync();
+            f.Bin.Result = RecycleResult.DeletedPermanently;   // it should never happen (ST-M1-3), but the report must not hide it
+            var path = f.Src("gone.txt");
+            await File.WriteAllTextAsync(path, "deleted for good", Ct);
+
+            var o = await f.Import(path, deleteOriginal: true);
+
+            Assert.Equal((ImportOutcomeKind.Imported, OriginalAction.DeletedPermanently), (o.Kind, o.Original));
+            Assert.False(File.Exists(path));
+            var lines = listener.Lines.ToArray();   // a trace event is a header ("<source> Error: 0 : ") and then its message
+            Assert.Contains(Enumerable.Range(1, Math.Max(0, lines.Length - 1)),
+                i => lines[i].Contains(path, StringComparison.Ordinal) && lines[i - 1].Contains(" Error: ", StringComparison.Ordinal));
+        }
+        finally
+        {
+            System.Diagnostics.Trace.Listeners.Remove(listener);
+        }
+    }
+
+    [Fact]
     public async Task Importing_a_held_file_again_keeps_one_review_row()
     {
         await using var f = await PipelineFixture.CreateAsync();

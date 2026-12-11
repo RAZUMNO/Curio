@@ -11,8 +11,11 @@ namespace TagSystem.Media.Platform;
 /// a dedicated STA thread, with no UI and <c>FOFX_RECYCLEONDELETE</c>. Microsoft's documentation does not promise that this
 /// flag fails rather than deletes when the volume cannot recycle, so a progress sink is the guard: it cancels any delete
 /// that the shell announces without <c>TSF_DELETE_RECYCLE_IF_POSSIBLE</c>, and the result is then
-/// <see cref="RecycleResult.NoRecycleBin"/>. Unexpected errors are traced and end <see cref="RecycleResult.Failed"/>; this
-/// class never throws for them. NativeAOT-safe: source-generated COM and <c>LibraryImport</c> only.
+/// <see cref="RecycleResult.NoRecycleBin"/>. The sink is the real safety; the volume pre-check
+/// (<see cref="CanRecycleVolume"/>, cached per volume root for <see cref="VolumeAnswerTtlMs"/>) only answers NoRecycleBin
+/// early. A file that is gone without having gone to the bin is reported as <see cref="RecycleResult.DeletedPermanently"/>
+/// and traced as an error (it should never happen). Unexpected errors are traced and end <see cref="RecycleResult.Failed"/>;
+/// this class never throws for them. NativeAOT-safe: source-generated COM and <c>LibraryImport</c> only.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed partial class WindowsRecycleBin : IRecycleBin
@@ -33,7 +36,18 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
     private static readonly Guid IidShellItem = new("43826d1e-e718-42ee-bc55-a1e261c37bfe");
     private static readonly StrategyBasedComWrappers Wrappers = new();
 
-    /// <summary>True when the path is on a drive whose Recycle Bin answers <c>SHQueryRecycleBinW</c>; UNC paths never are.</summary>
+    /// <summary>
+    /// How long the answer of <c>SHQueryRecycleBinW</c> is kept per volume root: it sums the whole bin, which can take seconds
+    /// on a large one, and an import batch recycles one original per file.
+    /// </summary>
+    internal const long VolumeAnswerTtlMs = 60_000;
+
+    private readonly RecycleBinVolumeCache _volumes = new(QueryRecycleBin, () => Environment.TickCount64, VolumeAnswerTtlMs);
+
+    /// <summary>
+    /// True when the path is on a drive whose Recycle Bin answers <c>SHQueryRecycleBinW</c> (asked at most once per
+    /// <see cref="VolumeAnswerTtlMs"/> per drive); UNC paths never are.
+    /// </summary>
     public bool CanRecycleVolume(string path)
     {
         string full;
@@ -48,20 +62,30 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
 
         var root = Path.GetPathRoot(full);
         if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal)) return false;   // UNC and device paths
-        var info = new ShQueryRbInfo { CbSize = (uint)Marshal.SizeOf<ShQueryRbInfo>() };
-        return SHQueryRecycleBinW(root, ref info) == SOk;
+        return _volumes.CanRecycle(root);
     }
 
-    public RecycleResult TryRecycle(string path)
+    public RecycleResult TryRecycle(string path) =>
+        CanRecycleVolume(path) ? RecycleWithoutVolumeCheck(Path.GetFullPath(path)) : RecycleResult.NoRecycleBin;
+
+    /// <summary>
+    /// The <c>IFileOperation</c> path of <see cref="TryRecycle"/> without the volume pre-check, so a test can reach the
+    /// sink's guard on a path that has no Recycle Bin (ST-M1-3). <paramref name="fullPath"/> must be a full path.
+    /// </summary>
+    internal static RecycleResult RecycleWithoutVolumeCheck(string fullPath)
     {
-        if (!CanRecycleVolume(path)) return RecycleResult.NoRecycleBin;
-        var full = Path.GetFullPath(path);
         var result = RecycleResult.Failed;
-        var thread = new Thread(() => result = RecycleOnSta(full)) { IsBackground = true, Name = "Recycle Bin" };
+        var thread = new Thread(() => result = RecycleOnSta(fullPath)) { IsBackground = true, Name = "Recycle Bin" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
         return result;
+    }
+
+    private static bool QueryRecycleBin(string root)
+    {
+        var info = new ShQueryRbInfo { CbSize = (uint)Marshal.SizeOf<ShQueryRbInfo>() };
+        return SHQueryRecycleBinW(root, ref info) == SOk;
     }
 
     // The thread's whole body: nothing may escape it (an unhandled exception on a thread ends the process).
@@ -131,21 +155,42 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
             _ = op.Unadvise(cookie);
         }
 
-        if (sink.RefusedPermanentDelete) return RecycleResult.NoRecycleBin;   // the file is still there
-        if (sink.DeletedPermanently)
+        // The operation ran: whatever it reported, a file that is gone without having gone to the bin is said so.
+        if (sink.DeletedPermanently) return ReportPermanentDelete(path, "the shell reported a delete with no item in the Recycle Bin");
+        var result = Outcome(op, sink, hr, path);
+        if (result == RecycleResult.Recycled || Path.Exists(path)) return result;
+        if (sink.Recycled)
         {
-            Trace.TraceError($"Recycle Bin: '{path}' was deleted without going to the Recycle Bin, although the shell said it would recycle it.");
+            Trace.TraceWarning($"Recycle Bin: '{path}' is in the Recycle Bin although the operation reported a failure.");
+            return RecycleResult.Recycled;
+        }
+
+        return ReportPermanentDelete(path, $"it is gone after a recycle that ended {result}");
+    }
+
+    // What the operation reported; Delete then checks whether the file is still there.
+    private static RecycleResult Outcome(IFileOperation op, GuardSink sink, int hr, string path)
+    {
+        if (sink.RefusedPermanentDelete) return RecycleResult.NoRecycleBin;   // the sink cancelled the delete
+        if (hr < 0)
+        {
+            Trace.TraceWarning($"Recycle Bin: IFileOperation.PerformOperations failed with 0x{hr:X8} for '{path}'.");
             return RecycleResult.Failed;
         }
 
-        if (hr < 0) return Fail(hr, "IFileOperation.PerformOperations", path);
         if (op.GetAnyOperationsAborted(out var aborted) < 0 || aborted != 0 || !sink.Recycled)
         {
-            Trace.TraceWarning($"Recycle Bin: recycling '{path}' did not complete, the file is kept.");
+            Trace.TraceWarning($"Recycle Bin: recycling '{path}' did not complete.");
             return RecycleResult.Failed;
         }
 
         return RecycleResult.Recycled;
+    }
+
+    private static RecycleResult ReportPermanentDelete(string path, string why)
+    {
+        Trace.TraceError($"Recycle Bin: '{path}' was deleted permanently instead of going to the Recycle Bin (ST-M1-3): {why}.");
+        return RecycleResult.DeletedPermanently;
     }
 
     private static RecycleResult Fail(int hr, string call, string path)

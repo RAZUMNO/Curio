@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using TagSystem.Core.Files;
 using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
@@ -37,6 +38,42 @@ public class ImportReviewActionsTests
             throw;
         }
     }
+
+    /// <summary>
+    /// A library that remembers x.png as deleted with "do not re-import" (a purge with "Remember deleted files" on), and
+    /// x.png arriving again: held for review as previously_deleted, its pHash in the loaded index as a hash-only entry.
+    /// <paramref name="before"/> runs after the deletion is remembered and before x.png arrives.
+    /// </summary>
+    private static async Task<(PipelineFixture F, ReviewItem Item)> PreviouslyDeletedAsync(Func<PipelineFixture, NetVips.Image, Task>? before = null)
+    {
+        var f = await PipelineFixture.CreateAsync();
+        try
+        {
+            using var img = PipelineFixture.Photoish(160, 120, 21);
+            img.WriteToFile(f.Src("x.png"));
+            var sha = Hash256.FromBytes(SHA256.HashData(File.ReadAllBytes(f.Src("x.png"))));
+            await f.Session.Db.Writer.RunAsync((c, tx) =>
+            {
+                KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, sha.ToArray(), KnownHashStatus.Deleted, null, null, null, true), 1);
+                return 0;
+            }, Ct);
+            if (before is not null) await before(f, img);
+            var held = await f.Import(f.Src("x.png"));
+            Assert.Equal((ImportOutcomeKind.HeldForReview, "previously_deleted"), (held.Kind, held.Reason));
+            Assert.True(f.NearMatch.IsLoaded);
+            using var r = f.Session.Db.OpenReader();
+            return (f, Assert.Single(ImportReviewRepository.List(r)));
+        }
+        catch
+        {
+            await f.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static Task TrashAsync(PipelineFixture f, long fileId) =>
+        f.Session.Db.Writer.RunAsync((c, tx) =>
+            c.Cmd("UPDATE files SET status='trashed', trashed_at=2000, restore_status='inbox' WHERE id=$id", tx).P("$id", fileId).ExecuteNonQuery(), Ct);
 
     private static ImportReviewActions Actions(PipelineFixture f) => new(f.Session, f.NearMatch);
 
@@ -242,6 +279,77 @@ public class ImportReviewActionsTests
         Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, (long?)other), (o.Kind, o.FileId));
         Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
         Assert.Equal([StagedPath(f, item)], f.Staging());   // start-up repair moves it into the store
+    }
+
+    [Fact]
+    public async Task Import_anyway_of_bytes_stored_meanwhile_and_trashed_reports_in_trash()
+    {
+        var (f, item) = await HeldAsync();
+        await using var _ = f;
+        var other = await StoreMeanwhileAsync(f, item);
+        await TrashAsync(f, other);
+
+        var o = await Actions(f).ImportAnywayAsync(item.Id);
+
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, (long?)other, "in_trash"), (o.Kind, o.FileId, o.Reason));   // as the pipeline reports it
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+    }
+
+    [Fact]
+    public async Task Import_anyway_leaves_a_pixel_hash_with_the_live_file_that_holds_it()
+    {
+        long holder = 0;
+        var (f, item) = await PreviouslyDeletedAsync(async (fx, img) =>
+        {
+            img.Pngsave(fx.Src("a.png"), compression: 1);   // other bytes, same pixels as x.png: stored while x.png is remembered deleted
+            var a = await fx.Import(fx.Src("a.png"));
+            Assert.Equal(ImportOutcomeKind.Imported, a.Kind);
+            holder = a.FileId!.Value;
+        });
+        await using var _ = f;
+        var px = Convert.ToHexString(item.File.PixelHash!.Value.ToArray());
+
+        var o = await Actions(f).ImportAnywayAsync(item.Id);   // no same-pixels step: the remembered deletion decided the hold
+
+        Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM known_hashes WHERE algo='pixel' AND hash=x'{px}' AND status='in_library' AND file_id={holder}"));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={o.FileId} AND pixel_hash=x'{px}'"));
+    }
+
+    [Fact]
+    public async Task Import_anyway_of_a_previously_deleted_file_brings_it_back()
+    {
+        var (f, item) = await PreviouslyDeletedAsync();
+        await using var _ = f;
+
+        var o = await Actions(f).ImportAnywayAsync(item.Id);
+
+        Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM known_hashes WHERE algo='sha256' AND status='in_library' AND do_not_reimport=0 AND file_id={o.FileId}"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='deleted'"));
+        Assert.Empty(f.Staging());
+        await AssertIndexLikeReloadAsync(f, item.File.Sha256);
+        File.Copy(f.Src("x.png"), f.Src("again.png"));
+        var again = await f.Import(f.Src("again.png"));
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, o.FileId), (again.Kind, again.FileId));
+    }
+
+    [Fact]
+    public async Task Skip_of_a_previously_deleted_file_ignores_it_and_drops_its_index_entry()
+    {
+        var (f, item) = await PreviouslyDeletedAsync();
+        await using var _ = f;
+        Assert.Equal(1, (await f.NearMatch.GetAsync()).Count);   // the held newcomer's hash-only entry
+
+        await Actions(f).SkipAsync(item.Id);
+
+        Assert.Equal(1, f.Count("SELECT count(*) FROM known_hashes WHERE algo='sha256' AND status='ignored' AND do_not_reimport=0"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='deleted'"));
+        Assert.Equal(0, (await f.NearMatch.GetAsync()).Count);
+        await AssertIndexLikeReloadAsync(f, item.File.Sha256);
+        Assert.Empty(f.Staging());
+        var again = await f.Import(f.Src("x.png"));
+        Assert.Equal((ImportOutcomeKind.Skipped, "ignored"), (again.Kind, again.Reason));
     }
 
     [Fact]
