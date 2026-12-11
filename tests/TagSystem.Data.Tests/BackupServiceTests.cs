@@ -95,6 +95,39 @@ public class BackupServiceTests
         Assert.True(s.Backups.IsDailyDue());
     }
 
+    [Fact]
+    public async Task A_backup_first_removes_what_crashed_backups_left_and_nothing_else()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(1_700_000_000_000);
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        var finished = await s.Backups.CreateAsync("x");
+        clock.NowMs += 1000;
+        Directory.CreateDirectory(s.Layout.BackupTempDir);
+        string[] leftovers =
+        [
+            Path.Combine(s.Layout.BackupTempDir, "library-20231114-221320-0123456789abcdef0123456789abcdef.db.tmp"),
+            Path.Combine(s.Layout.BackupTempDir, "library-20231114-221320-0123456789abcdef0123456789abcdef.db.tmp-journal"),
+            Path.Combine(s.Layout.BackupFolder, "library-20231114-221320.db.partial"),     // a cross-volume copy
+            Path.Combine(s.Layout.BackupFolder, "library-20231114-221320-2.db.partial"),
+        ];
+        string[] kept =
+        [
+            finished,
+            Path.Combine(s.Layout.BackupFolder, "notes.txt"),
+            Path.Combine(s.Layout.BackupFolder, "library-garbage.db"),
+            Path.Combine(s.Layout.BackupFolder, "mine.db.partial"),   // not a backup's name: not ours
+        ];
+        foreach (var path in leftovers.Concat(kept.Skip(1))) await File.WriteAllTextAsync(path, "x", TestContext.Current.CancellationToken);
+
+        var next = await s.Backups.CreateAsync("y");
+
+        Assert.All(leftovers, path => Assert.False(File.Exists(path), path));
+        Assert.All(kept.Append(next), path => Assert.True(File.Exists(path), path));
+        AssertValidBackup(finished);
+        Assert.Empty(Directory.GetFiles(s.Layout.BackupTempDir));
+    }
+
     private static void AssertValidBackup(string path)
     {
         using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString());

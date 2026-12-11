@@ -681,7 +681,15 @@ sync folder (`ts-tm3`).
 - §8 Start-up repair keeps an unreferenced staged copy while any import job is queued or running
   (jobs do not record the bytes they staged yet), and the check holds a stored file without a row
   whose SHA-256 the library let go (`deleted`, `ignored`, `replaced`) in Import review as
-  `previously_deleted` instead of storing it again (M1a Task 16, 2026-12-11).
+  `previously_deleted` instead of storing it again (M1a Task 16, 2026-12-11). The hold leaves the
+  `known_hashes` row as it is, so `replaced` bytes keep their `replaced_by_file_id` there, but the
+  review item does not carry the link (Import anyway stores them as a new file). A stored file
+  without a row whose SHA-256 is `same_pixels` is adopted as a file of its own: its SHA-256 and MD5
+  become `in_library` for it, and the pixel-hash row stays with its holder (M1a Task 16 review,
+  2026-12-11).
+- §3 Each backup first deletes what crashed backups left: every file in `.backup-tmp` and the
+  `library-<stamp>[-N].db.partial` cross-volume copies in the backup folder; finished backups and
+  other files there stay (M1a Task 16 review, 2026-12-11).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

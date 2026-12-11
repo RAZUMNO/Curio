@@ -12,6 +12,7 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
 {
     private const int NotSameDevice = unchecked((int)0x80070011);
     private const int FileExists = unchecked((int)0x80070050);
+    private const string PartialSuffix = ".partial";
 
     // Static so the gate survives LibrarySession.SaveSettingsAsync replacing the service; backups are rare, so one gate
     // for every library in the process is fine.
@@ -27,10 +28,45 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     /// </param>
     public Task<string> CreateAsync(string reason) => Task.Run(() => Create(reason));
 
-    /// <summary>Synchronous form, for the migrator's before-first-migration hook at start-up. Calls are serialised.</summary>
+    /// <summary>
+    /// Synchronous form, for the migrator's before-first-migration hook at start-up. Calls are serialised. Each first removes
+    /// what crashed backups left (<see cref="SweepLeftovers"/>).
+    /// </summary>
     public string Create(string reason)
     {
-        lock (Gate) return CreateCore();
+        lock (Gate)
+        {
+            SweepLeftovers();
+            return CreateCore();
+        }
+    }
+
+    /// <summary>
+    /// Removes what a backup that crashed (or whose cleanup failed) left, each a database-sized file: every file in
+    /// <c>.backup-tmp</c>, which only backups write, and the cross-volume copies <c>library-…db.partial</c> in the backup
+    /// folder. Finished backups and any other file there stay. Runs under <see cref="Gate"/>, so no backup of this process
+    /// is writing them. Best effort: what cannot be removed now is tried again by the next backup.
+    /// </summary>
+    private void SweepLeftovers()
+    {
+        foreach (var path in ListOrEmpty(layout.BackupTempDir)) TryDelete(path);
+        foreach (var path in ListOrEmpty(layout.BackupFolder))
+        {
+            var name = Path.GetFileName(path);
+            if (name.EndsWith(PartialSuffix, StringComparison.Ordinal) && BackupName().IsMatch(name[..^PartialSuffix.Length])) TryDelete(path);
+        }
+    }
+
+    private List<string> ListOrEmpty(string directory)
+    {
+        try
+        {
+            return [.. files.Enumerate(directory).Select(f => f.Path)];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     private string CreateCore()
@@ -80,7 +116,7 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
             // Backup folder on another volume: copy to a partial file beside the target, then rename.
         }
 
-        var partial = final + ".partial";
+        var partial = final + PartialSuffix;
         try
         {
             TryDelete(partial);
@@ -108,7 +144,7 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Left behind in .backup-tmp; harmless.
+            // Left behind; the next backup sweeps it (SweepLeftovers).
         }
     }
 

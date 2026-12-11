@@ -121,6 +121,8 @@ public class CrashSafetyTests
             CrashPoint.RestoreAfterDb => "inbox",
             _ => null,   // purged
         }, status);
+        Assert.Equal(point == CrashPoint.PurgeAfterCommit ? 1L : 0L,
+            f.Count("SELECT count(*) FROM known_hashes WHERE algo='sha256' AND status='deleted'"));
     }
 
     [Fact]

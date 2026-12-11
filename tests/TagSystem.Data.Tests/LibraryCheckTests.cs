@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using TagSystem.Core.Files;
 using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 using TagSystem.Core.Jobs;
@@ -181,6 +182,35 @@ public class LibraryCheckTests
         Assert.Equal(("hash_mismatch", (long?)row.Id, Stored(f, row), ShaOf("corrupt").ToHex()), (finding.Kind, finding.FileId, finding.Path, finding.Detail));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Staged_copy_that_cannot_be_placed_is_reported_on_its_row_until_it_is_placed(bool trashed)
+    {
+        string? failing = null;
+        await using var f = await PipelineFixture.CreateAsync(files: new MoveFaultStore((from, _) =>
+            from == failing ? new UnauthorizedAccessException("injected: access denied") : null));
+        var row = await ImportText(f, "a.txt", "content");
+        if (trashed) await f.Session.Db.Writer.RunAsync((c, tx) => { FilesRepository.SetStatus(c, tx, row.Id, "trashed", "inbox", 1, 1); return 0; }, Ct);
+        File.Move(Stored(f, row), Staged(f, row));   // committed, never renamed, and the rename keeps failing
+        failing = Path.GetFullPath(Staged(f, row));
+        var check = Check(f);
+
+        Assert.Equal(new StagingRepairResult(0, 0, 1), await check.RepairStagingAsync());
+        await check.RunStartupSlicesAsync(Ct);
+
+        var finding = Assert.Single(check.ListFindings());
+        Assert.Equal(("check_failed", (long?)row.Id, Staged(f, row)), (finding.Kind, finding.FileId, finding.Path));
+        Assert.Contains("injected", finding.Detail);
+        Assert.Equal("content", await File.ReadAllTextAsync(Staged(f, row), Ct));
+
+        failing = null;
+        Assert.Equal(new StagingRepairResult(1, 0, 0), await check.RepairStagingAsync());
+        await check.RunStartupSlicesAsync(Ct);
+        Assert.Empty(check.ListFindings());
+        f.AssertConsistent();
+    }
+
     [Fact]
     public async Task Unreferenced_staged_files_and_part_files_are_deleted()
     {
@@ -237,6 +267,23 @@ public class LibraryCheckTests
         Assert.Equal(new StagingRepairResult(0, 1, 0), result);
         Assert.False(File.Exists(other));
         Assert.Equal("content", await File.ReadAllTextAsync(Stored(f, row), Ct));
+    }
+
+    [Fact]
+    public async Task Staged_copy_under_another_extension_is_kept_and_reported_while_its_rows_file_is_missing()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "content");
+        var other = f.Session.Layout.StagedPath(row.Sha256, "dat");
+        File.Move(Stored(f, row), other);   // the row's file is gone; these bytes are left in .staging under another name
+        var check = Check(f);
+
+        Assert.Equal(new StagingRepairResult(0, 0, 1), await check.RepairStagingAsync());
+        await check.RunStartupSlicesAsync(Ct);
+
+        Assert.Equal("content", await File.ReadAllTextAsync(other, Ct));
+        var finding = Assert.Single(check.ListFindings());
+        Assert.Equal(("check_failed", (long?)row.Id, other, "staged_under_another_extension"), (finding.Kind, finding.FileId, finding.Path, finding.Detail));
     }
 
     [Fact]
@@ -417,6 +464,25 @@ public class LibraryCheckTests
     }
 
     [Fact]
+    public async Task Rechecking_refreshes_the_detail_of_a_finding_and_keeps_its_first_time()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "aaaa");
+        var check = Check(f);
+        await File.WriteAllTextAsync(Stored(f, row), "bbbb", Ct);
+        f.Clock.NowMs = 5_000;
+        await check.CheckShardAsync(Shard(row.Sha256), Ct);
+
+        await File.WriteAllTextAsync(Stored(f, row), "cccc", Ct);   // other wrong bytes: the detail names them now
+        f.Clock.NowMs = 9_000;
+        await check.CheckShardAsync(Shard(row.Sha256), Ct);
+
+        var finding = Assert.Single(check.ListFindings());
+        Assert.Equal(("hash_mismatch", ShaOf("cccc").ToHex()), (finding.Kind, finding.Detail));
+        Assert.Equal(5_000L, f.Count("SELECT found_at FROM findings"));
+    }
+
+    [Fact]
     public async Task VerifyAll_rehashes_what_the_slices_trust_and_a_flagged_file_stays_flagged_until_fixed()
     {
         await using var f = await PipelineFixture.CreateAsync();
@@ -466,6 +532,43 @@ public class LibraryCheckTests
         Assert.Contains("injected", finding.Detail);
         Assert.Equal(b.DiskMtime + 60_000, Row(f, b.Id).DiskMtime);
         Assert.Equal(a.DiskMtime, Row(f, a.Id).DiskMtime);
+    }
+
+    [Theory]
+    [InlineData("shard")]
+    [InlineData("trash")]
+    [InlineData("staging")]
+    public async Task Folder_that_cannot_be_listed_is_reported_and_the_check_goes_on(string which)
+    {
+        string? failing = null;
+        await using var f = await PipelineFixture.CreateAsync(files: new EnumerateHookStore(dir =>
+        {
+            if (dir == failing) throw new IOException("injected: folder unreadable");
+        }));
+        var text = Enumerable.Range(0, 1000).Select(i => $"text {i}").First(t => Shard(ShaOf(t)) != 0);
+        var row = await ImportText(f, "a.txt", text);
+        SetMtime(Stored(f, row), row.DiskMtime + 60_000);   // a slice after shard 00 updates it
+        var layout = f.Session.Layout;
+        failing = which switch
+        {
+            "shard" => Path.Combine(layout.FilesRoot, "00"),
+            "trash" => layout.TrashDir,
+            _ => layout.StagingDir,
+        };
+        var check = Check(f);
+
+        await check.RepairStagingAsync();
+        await check.RunStartupSlicesAsync(Ct);
+
+        var finding = Assert.Single(check.ListFindings());
+        Assert.Equal(("check_failed", (long?)null, failing), (finding.Kind, finding.FileId, finding.Path));
+        Assert.Contains("injected", finding.Detail);
+        Assert.Equal(row.DiskMtime + 60_000, Row(f, row.Id).DiskMtime);
+
+        failing = null;
+        await check.RepairStagingAsync();
+        await check.RunStartupSlicesAsync(Ct);
+        Assert.Empty(check.ListFindings());
     }
 
     [Fact]
@@ -654,6 +757,69 @@ public class LibraryCheckTests
     }
 
     [Fact]
+    public async Task Stored_file_of_replaced_bytes_is_held_and_keeps_its_replacement_link()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var replacement = await ImportText(f, "new.txt", "new version");
+        var bytes = "old version"u8.ToArray();
+        var sha = ShaOf(bytes);
+        var path = await PutInStore(f, bytes, "txt");
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, sha.ToArray(), KnownHashStatus.Replaced, null, replacement.Id, null, false), 1);
+            return 0;
+        }, Ct);
+
+        await Check(f).CheckShardAsync(Shard(sha), Ct);
+
+        Assert.Null(RowBySha(f, sha));
+        using (var c = f.Session.Db.OpenReader())
+        {
+            var item = Assert.Single(ImportReviewRepository.List(c));
+            Assert.Equal(("previously_deleted", (long?)null), (item.Kind, item.MatchFileId));   // the hold does not carry the link
+            Assert.Equal(sha.ToArray(), item.MatchHash);
+            var known = KnownHashesRepository.Get(c, null, HashAlgo.Sha256, sha.ToArray())!;
+            Assert.Equal((KnownHashStatus.Replaced, (long?)replacement.Id), (known.Status, known.ReplacedByFileId));   // known_hashes keeps it
+        }
+
+        Assert.False(File.Exists(path));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(f.Session.Layout.StagedPath(sha, "txt"), Ct));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Stored_file_of_same_pixels_bytes_is_adopted_as_a_file_of_its_own()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(320, 240, 8))
+        {
+            img.WriteToFile(f.Src("a.png"));
+            img.Pngsave(f.Src("b.png"), compression: 1);   // other bytes, same pixels
+        }
+
+        var holder = (await f.Import(f.Src("a.png"))).FileId!.Value;
+        Assert.Equal(ImportOutcomeKind.SamePixels, (await f.Import(f.Src("b.png"))).Kind);
+        var bytes = await File.ReadAllBytesAsync(f.Src("b.png"), Ct);
+        var sha = ShaOf(bytes);
+        await PutInStore(f, bytes, "png");
+
+        await Check(f).CheckShardAsync(Shard(sha), Ct);
+
+        var adopted = RowBySha(f, sha);
+        Assert.NotNull(adopted);
+        Assert.NotEqual(holder, adopted.Id);
+        using (var c = f.Session.Db.OpenReader())
+        {
+            var known = KnownHashesRepository.Get(c, null, HashAlgo.Sha256, sha.ToArray())!;
+            Assert.Equal((KnownHashStatus.InLibrary, (long?)adopted.Id), (known.Status, known.FileId));   // same_pixels before
+            var pixel = KnownHashesRepository.Get(c, null, HashAlgo.Pixel, adopted.PixelHash!.Value.ToArray())!;
+            Assert.Equal((KnownHashStatus.InLibrary, (long?)holder), (pixel.Status, pixel.FileId));     // the holder keeps the pixel hash
+        }
+
+        f.AssertConsistent();
+    }
+
+    [Fact]
     public async Task Stored_file_with_a_dangerous_extension_is_reported_not_adopted()
     {
         await using var f = await PipelineFixture.CreateAsync();
@@ -779,7 +945,96 @@ public class LibraryCheckTests
         f.AssertConsistent();
     }
 
+    [Fact]
+    public async Task Second_store_name_for_bytes_that_have_a_row_is_reported_and_left_alone()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "content");
+        var duplicate = f.Session.Layout.StoredPath(row.Sha256, "dat");
+        File.Copy(Stored(f, row), duplicate);
+
+        await Check(f).CheckShardAsync(Shard(row.Sha256), Ct);
+
+        var finding = Assert.Single(Check(f).ListFindings());
+        Assert.Equal(("check_failed", (long?)null, duplicate, $"duplicate_of:{row.Id}"), (finding.Kind, finding.FileId, finding.Path, finding.Detail));
+        Assert.True(File.Exists(duplicate));
+        Assert.True(File.Exists(Stored(f, row)));
+        Assert.Equal(1L, f.Count("SELECT count(*) FROM files"));
+    }
+
+    [Fact]
+    public async Task Store_copy_of_held_bytes_is_reported_and_left_alone_while_their_held_copy_is_there()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (_, staged, sha) = await HoldAsync(f);
+        var stray = f.Session.Layout.StoredPath(sha, Path.GetExtension(staged).TrimStart('.'));
+        Directory.CreateDirectory(Path.GetDirectoryName(stray)!);
+        File.Copy(staged, stray);
+
+        await Check(f).CheckShardAsync(Shard(sha), Ct);
+
+        var finding = Assert.Single(Check(f).ListFindings());
+        Assert.Equal(("check_failed", (long?)null, stray, "already_held"), (finding.Kind, finding.FileId, finding.Path, finding.Detail));
+        Assert.True(File.Exists(stray));
+        Assert.True(File.Exists(staged));
+        Assert.Null(RowBySha(f, sha));
+    }
+
+    [Fact]
+    public async Task Held_copy_is_not_restored_for_a_hold_skipped_after_the_check_looked()
+    {
+        string? leftover = null;
+        var stats = 0;
+        Func<Task>? skip = null;
+        await using var f = await PipelineFixture.CreateAsync(files: new StatHookStore(path =>
+        {
+            // The adoption looks at the file before hashing it and again before restoring the held copy: the user skips
+            // the item in between.
+            if (path == leftover && ++stats == 2) skip!().GetAwaiter().GetResult();
+        }));
+        var (reviewId, staged, sha) = await HoldAsync(f);
+        skip = () => new ImportReviewActions(f.Session, f.NearMatch).SkipAsync(reviewId);
+        leftover = f.Session.Layout.StoredPath(sha, Path.GetExtension(staged).TrimStart('.'));
+        Directory.CreateDirectory(Path.GetDirectoryName(leftover)!);
+        File.Move(staged, leftover);
+
+        await Check(f).CheckShardAsync(Shard(sha), Ct);
+
+        Assert.Equal(2, stats);
+        Assert.Equal(0L, f.Count("SELECT count(*) FROM import_review"));
+        Assert.True(File.Exists(leftover));   // not moved into .staging, where nothing would reference it any more
+        Assert.False(File.Exists(staged));
+
+        await Check(f).CheckShardAsync(Shard(sha), Ct);   // the next check holds the skipped bytes again
+        Assert.Equal(1L, f.Count("SELECT count(*) FROM import_review WHERE kind='previously_deleted'"));
+        f.AssertConsistent();
+    }
+
     // ---------------------------------------------------------------- .trash
+
+    [Fact]
+    public async Task Trash_leftover_of_purged_bytes_becomes_the_held_copy_when_that_is_lost()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "content", Ct);
+        var row = Row(f, (await f.Import(f.Src("a.txt"))).FileId!.Value);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(row.Id);
+        f.Clock.NowMs += 31L * 24 * 3600 * 1000;
+        f.Session.Crash = new CrashAt(CrashPoint.PurgeAfterCommit);   // the purge commits; its .trash file stays
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => trash.PurgeAsync(Ct));
+        f.Session.Crash = new CrashAt("none");
+        Assert.Equal(ImportOutcomeKind.HeldForReview, (await f.Import(f.Src("a.txt"))).Kind);   // previously deleted
+        var held = Assert.Single(f.Staging());
+        File.Delete(held);   // the held copy is lost: the .trash leftover is the last copy of these bytes
+
+        await Check(f).CheckTrashAsync(Ct);
+
+        Assert.Equal("content", await File.ReadAllTextAsync(held, Ct));
+        Assert.False(File.Exists(Trashed(f, row)));
+        Assert.Empty(Check(f).ListFindings());
+        f.AssertConsistent();
+    }
 
     [Fact]
     public async Task Trash_orphans_are_deleted_after_a_committed_purge_and_reported_otherwise()
@@ -809,6 +1064,31 @@ public class LibraryCheckTests
         File.Delete(unknown);
         await check.CheckTrashAsync(Ct);
         Assert.Empty(check.ListFindings());
+    }
+
+    [Fact]
+    public async Task Findings_about_paths_under_an_old_files_root_are_dropped_by_the_startup_check()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var oldBytes = "old root"u8.ToArray();
+        var oldUnknown = f.Session.Layout.TrashPath(ShaOf(oldBytes), "txt");
+        await File.WriteAllBytesAsync(oldUnknown, oldBytes, Ct);
+        var check = Check(f);
+        await check.RunStartupSlicesAsync(Ct);
+        Assert.Equal(oldUnknown, Assert.Single(check.ListFindings()).Path);
+
+        // The files root moves elsewhere (Task 17 moves the files; here only the setting changes).
+        var newRoot = Path.Combine(Path.GetDirectoryName(f.Session.Layout.LibraryRoot)!, "files2");
+        await f.Session.SaveSettingsAsync(f.Session.Settings with { FilesRoot = newRoot });
+        var newBytes = "new root"u8.ToArray();
+        var newUnknown = f.Session.Layout.TrashPath(ShaOf(newBytes), "txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(newUnknown)!);
+        await File.WriteAllBytesAsync(newUnknown, newBytes, Ct);
+        await check.RunStartupSlicesAsync(Ct);
+
+        var finding = Assert.Single(check.ListFindings());
+        Assert.Equal(("unknown_in_trash", newUnknown), (finding.Kind, finding.Path));
+        Assert.True(File.Exists(oldUnknown));
     }
 
     [Fact]
@@ -881,21 +1161,6 @@ public class LibraryCheckTests
         using (var c = f.Session.Db.OpenReader()) c.Cmd("DELETE FROM jobs WHERE state='bogus'").ExecuteNonQuery();
         await check.RunStartupSlicesAsync(Ct);
         Assert.Empty(check.ListFindings());
-    }
-
-    [Fact]
-    public void Store_names_are_lowercase_sha256_hex_a_dot_and_a_valid_extension()
-    {
-        var hex = ShaOf("x").ToHex();
-        Assert.True(LibraryCheck.TryParseStoreName(hex + ".png", out var sha, out var ext));
-        Assert.Equal((ShaOf("x"), "png"), (sha, ext));
-        Assert.False(LibraryCheck.TryParseStoreName(hex.ToUpperInvariant() + ".png", out _, out _));
-        Assert.False(LibraryCheck.TryParseStoreName(hex + ".PNG", out _, out _));
-        Assert.False(LibraryCheck.TryParseStoreName(hex + ".", out _, out _));
-        Assert.False(LibraryCheck.TryParseStoreName(hex, out _, out _));
-        Assert.False(LibraryCheck.TryParseStoreName(hex + ".abcdefghijk", out _, out _));   // 11 characters
-        Assert.False(LibraryCheck.TryParseStoreName(hex[1..] + "g.png", out _, out _));
-        Assert.False(LibraryCheck.TryParseStoreName(hex + ".tar.gz", out _, out _));
     }
 
     /// <summary>Records progress synchronously (Progress&lt;T&gt; posts to a context, which would make the order racy).</summary>

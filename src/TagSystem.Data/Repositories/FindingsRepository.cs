@@ -8,19 +8,21 @@ public sealed record Finding(long Id, string Kind, long? FileId, string? Path, s
 
 /// <summary>
 /// The <c>findings</c> table: one row per problem (<c>ux_findings</c>). A re-check adds no duplicate, so the first
-/// <c>found_at</c> stays, and clears rows whose problem is gone.
+/// <c>found_at</c> stays (the detail is the latest), and clears rows whose problem is gone.
 /// </summary>
 public static class FindingsRepository
 {
     /// <summary>
-    /// Records a problem unless the same (kind, file, path) is already recorded. A finding for a file whose row is gone
-    /// meanwhile (purged) is not recorded.
+    /// Records a problem. When the same (kind, file, path) is already recorded, it keeps its first <c>found_at</c> and takes
+    /// the new detail (e.g. the SHA-256 of other wrong bytes). A finding for a file whose row is gone meanwhile (purged) is
+    /// not recorded.
     /// </summary>
     public static void Add(SqliteConnection c, SqliteTransaction? tx, string kind, long? fileId, string? path, string? detail, long now)
     {
         using var cmd = c.Cmd("""
-            INSERT OR IGNORE INTO findings(kind, file_id, path, detail, found_at)
+            INSERT INTO findings(kind, file_id, path, detail, found_at)
             SELECT $k, $f, $p, $d, $now WHERE $f IS NULL OR EXISTS (SELECT 1 FROM files WHERE id=$f)
+            ON CONFLICT DO UPDATE SET detail = excluded.detail
             """, tx).P("$k", kind).P("$f", fileId).P("$p", path).P("$d", detail).P("$now", now);
         cmd.ExecuteNonQuery();
     }
@@ -81,6 +83,32 @@ public static class FindingsRepository
         }
 
         using var cmd = c.Cmd("DELETE FROM findings WHERE kind=$k AND file_id IS NULL AND path IS NULL", tx).P("$k", kind);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// The finding about one path without a file row that is not re-checked with its folder's contents (a folder that could
+    /// not be listed): recorded, or cleared when <paramref name="detail"/> is null.
+    /// </summary>
+    internal static void SetPath(SqliteConnection c, SqliteTransaction? tx, string kind, string path, string? detail, long now)
+    {
+        if (detail is not null)
+        {
+            Add(c, tx, kind, null, path, detail, now);
+            return;
+        }
+
+        using var cmd = c.Cmd("DELETE FROM findings WHERE kind=$k AND file_id IS NULL AND path=$p", tx).P("$k", kind).P("$p", path);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// The findings without a file row whose path does not start with <paramref name="prefix"/> (the files root) go: they
+    /// were found under an earlier files root, which no check looks at any more.
+    /// </summary>
+    internal static void ForgetPathsOutside(SqliteConnection c, SqliteTransaction? tx, string prefix)
+    {
+        using var cmd = c.Cmd("DELETE FROM findings WHERE file_id IS NULL AND path IS NOT NULL AND substr(path, 1, length($p)) <> $p", tx).P("$p", prefix);
         cmd.ExecuteNonQuery();
     }
 

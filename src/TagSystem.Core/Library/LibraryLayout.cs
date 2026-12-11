@@ -24,6 +24,30 @@ public sealed class LibraryLayout(string libraryRoot, string filesRoot, string b
     public string StagingTempPath(Guid id) => Path.Combine(StagingDir, $"{id:N}.part");
     public string TrashPath(Hash256 sha, string ext) => Path.Combine(TrashDir, $"{sha.ToHex()}.{Checked(ext)}");
 
+    /// <summary>
+    /// True for a library file name, as the store, <c>.staging</c> and <c>.trash</c> name files: 64 lowercase hex digits
+    /// (the SHA-256), a dot, and a valid extension (<see cref="ExtensionPolicy.IsValidExtension"/>). Anything else is not
+    /// the library's and is left alone.
+    /// </summary>
+    public static bool TryParseStoreName(string name, out Hash256 sha, out string ext)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        sha = default;
+        ext = "";
+        if (name.Length < 66 || name[64] != '.') return false;
+        var hex = name.AsSpan(0, 64);
+        foreach (var ch in hex)
+        {
+            if (!char.IsAsciiHexDigitLower(ch)) return false;
+        }
+
+        var e = name[65..];
+        if (!ExtensionPolicy.IsValidExtension(e)) return false;
+        sha = Hash256.FromBytes(Convert.FromHexString(hex));
+        ext = e;
+        return true;
+    }
+
     private static string Checked(string ext) =>
         ExtensionPolicy.IsValidExtension(ext) ? ext : throw new ArgumentException($"Invalid file extension '{ext}'.", nameof(ext));
 

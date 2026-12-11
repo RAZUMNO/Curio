@@ -156,8 +156,10 @@ public sealed class PipelineFixture : IAsyncDisposable
     }
 
     /// <summary>
-    /// Every row's file is where its status says; no stored or trashed file lacks a row; staging holds exactly the Import
-    /// review items' files; there are no findings.
+    /// Every row's file is where its status says and holds the row's bytes (SHA-256), and the row's SHA-256 is known as
+    /// <c>in_library</c> for it; every <c>in_library</c> SHA-256 names a row with those bytes (so purged bytes are not); no
+    /// stored or trashed file lacks a row; staging holds exactly the Import review items' files, each with the item's bytes;
+    /// there are no findings.
     /// </summary>
     public void AssertConsistent()
     {
@@ -165,23 +167,44 @@ public sealed class PipelineFixture : IAsyncDisposable
         var expected = new HashSet<string>(StringComparer.Ordinal);
         var review = new HashSet<string>(StringComparer.Ordinal);
         using var c = Session.Db.OpenReader();
-        using (var r = c.Cmd("SELECT sha256, ext, status FROM files WHERE storage='store'").ExecuteReader())
+        using (var r = c.Cmd("""
+                   SELECT f.id, f.sha256, f.ext, f.status, k.status, k.file_id FROM files f
+                     LEFT JOIN known_hashes k ON k.algo='sha256' AND k.hash=f.sha256
+                    WHERE f.storage='store'
+                   """).ExecuteReader())
         {
             while (r.Read())
             {
-                var sha = Hash256.FromBytes((byte[])r[0]);
-                var path = r.GetString(2) == "trashed" ? layout.TrashPath(sha, r.GetString(1)) : layout.StoredPath(sha, r.GetString(1));
+                var id = r.GetInt64(0);
+                var sha = Hash256.FromBytes((byte[])r[1]);
+                var path = r.GetString(3) == "trashed" ? layout.TrashPath(sha, r.GetString(2)) : layout.StoredPath(sha, r.GetString(2));
                 Assert.True(File.Exists(path), $"missing {path}");
+                Assert.Equal(sha, HashFile(path));
+                Assert.Equal(("in_library", (long?)id), (r.GetStringOrNull(4), r.GetInt64OrNull(5)));
                 expected.Add(Path.GetFullPath(path));
             }
         }
 
-        using (var r = c.Cmd("SELECT staged_name FROM import_review").ExecuteReader())
+        using (var r = c.Cmd("""
+                   SELECT k.file_id, f.id FROM known_hashes k LEFT JOIN files f ON f.sha256=k.hash
+                    WHERE k.algo='sha256' AND k.status='in_library'
+                   """).ExecuteReader())
+        {
+            while (r.Read())
+            {
+                Assert.NotNull(r.GetInt64OrNull(1));   // purged bytes are no longer in_library
+                Assert.Equal(r.GetInt64OrNull(1), r.GetInt64OrNull(0));
+            }
+        }
+
+        using (var r = c.Cmd("SELECT staged_name, sha256 FROM import_review").ExecuteReader())
         {
             while (r.Read())
             {
                 review.Add(r.GetString(0));
-                Assert.True(File.Exists(Path.Combine(layout.StagingDir, r.GetString(0))), $"held file missing: {r.GetString(0)}");
+                var held = Path.Combine(layout.StagingDir, r.GetString(0));
+                Assert.True(File.Exists(held), $"held file missing: {r.GetString(0)}");
+                Assert.Equal(Hash256.FromBytes((byte[])r[1]), HashFile(held));
             }
         }
 
@@ -199,6 +222,12 @@ public sealed class PipelineFixture : IAsyncDisposable
         }
 
         Assert.Empty(findings);
+    }
+
+    private static Hash256 HashFile(string path)
+    {
+        using var s = File.OpenRead(path);
+        return Hash256.FromBytes(System.Security.Cryptography.SHA256.HashData(s));
     }
 
     public string Src(string name) => Path.Combine(SrcDir, name);

@@ -16,7 +16,8 @@ namespace TagSystem.Data.Maintenance;
 /// <summary>What start-up repair did with the files in <c>.staging</c>.</summary>
 /// <param name="Finished">Moved into the store (or <c>.trash</c>): commits whose rename never happened.</param>
 /// <param name="Deleted"><c>.part</c> files, staged copies nothing needs, and copies whose row's file was already in place.</param>
-/// <param name="Kept">Held in Import review, possibly needed by a waiting import job, not named like a staged file, or not movable.</param>
+/// <param name="Kept">Held in Import review, possibly needed by a waiting import job, not named like a staged file, not movable, or
+/// a copy of a row's bytes under another extension while that row's file is missing.</param>
 public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
 
 /// <summary>
@@ -25,7 +26,7 @@ public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
 /// problem it cannot fix becomes a finding. Nothing is ever deleted except <c>.part</c> files, staged copies nothing
 /// references, copies whose row's file is confirmed in place (<see cref="TrashService"/>'s idempotent move), and
 /// <c>.trash</c> files whose purge already committed. Files whose names are not <c>&lt;sha256&gt;.&lt;ext&gt;</c> are
-/// left alone and not reported. Each step holds the <see cref="MaintenanceGate"/> shared for its own duration only (never
+/// left alone and not reported. A folder that cannot be listed is reported and the check goes on. Each step holds the <see cref="MaintenanceGate"/> shared for its own duration only (never
 /// nested, so a files-root move gets in between steps), and file moves go through <see cref="TrashService"/>'s entries
 /// under <see cref="LibrarySession.TrashMoves"/>.
 /// </summary>
@@ -36,6 +37,12 @@ public sealed class LibraryCheck
     private const string UnknownInTrash = "unknown_in_trash";
     private const string CheckFailed = "check_failed";
     private const string Trashed = "trashed";
+
+    /// <summary>Detail of a row's <c>check_failed</c>: its file is gone, and its bytes wait in <c>.staging</c> under another extension (the path).</summary>
+    internal const string StagedUnderAnotherExtension = "staged_under_another_extension";
+
+    /// <summary>Detail prefix (then the row's id) of a <c>check_failed</c> on a second store name for bytes that have a row.</summary>
+    internal const string DuplicateOf = "duplicate_of:";
 
     private readonly LibrarySession _s;
     private readonly ImportPipeline _pipeline;
@@ -52,8 +59,10 @@ public sealed class LibraryCheck
     /// Start-up repair of <c>.staging</c> (ST-M1-1). Runs at start-up, before import jobs resume and before Import review
     /// actions are offered: every <c>.part</c> file goes (a copy is never resumed). A staged <c>&lt;sha256&gt;.&lt;ext&gt;</c>
     /// whose row exists is moved where the row says, or dropped when the row's file is already there with the same bytes;
-    /// held files stay; any other staged copy is deleted, unless an import job is queued (also when its queue is paused) or
-    /// running: import jobs do not record the bytes they staged, so any of them may come back for it.
+    /// one that cannot be placed stays and its row is reported. Held files stay, and so does a copy of a row's bytes under
+    /// another extension while that row's file is missing (reported on the row). Any other staged copy is deleted, unless an
+    /// import job is queued (also when its queue is paused) or running: import jobs do not record the bytes they staged, so
+    /// any of them may come back for it.
     /// </summary>
     public async Task<StagingRepairResult> RepairStagingAsync()
     {
@@ -69,8 +78,9 @@ public sealed class LibraryCheck
             jobsWaiting = ImportJobsWaiting(c, null);
         }
 
-        var mismatches = new List<(long FileId, string Path, string Actual)>();
-        foreach (var st in files.Enumerate(layout.StagingDir).OrderBy(s => s.Path, StringComparer.Ordinal).ToList())
+        var problems = new List<RowProblem>();
+        var (listed, listError) = List(layout.StagingDir);
+        foreach (var st in (listed ?? []).OrderBy(s => s.Path, StringComparer.Ordinal))
         {
             var name = Path.GetFileName(st.Path);
             try
@@ -80,7 +90,7 @@ public sealed class LibraryCheck
                     files.Delete(st.Path);
                     deleted++;
                 }
-                else if (held.Contains(name) || !TryParseStoreName(name, out var sha, out var ext))
+                else if (held.Contains(name) || !LibraryLayout.TryParseStoreName(name, out var sha, out var ext))
                 {
                     kept++;
                 }
@@ -88,6 +98,11 @@ public sealed class LibraryCheck
                 {
                     if (placed == TrashService.StagedPlacement.Moved) finished++;
                     else deleted++;
+                }
+                else if (RowMissingItsFile(sha, ext) is long rowId)
+                {
+                    kept++;   // perhaps the last copy of that row's bytes
+                    if (problems.TrueForAll(p => p.FileId != rowId)) problems.Add(new RowProblem(rowId, CheckFailed, st.Path, StagedUnderAnotherExtension));
                 }
                 else if (jobsWaiting || IsNowReferenced(name, sha, ext))
                 {
@@ -103,20 +118,21 @@ public sealed class LibraryCheck
             {
                 kept++;
                 Trace.TraceWarning($"Start-up repair: '{st.Path}' is kept: {e.Message}");
-                if (TryParseStoreName(name, out var sha, out _) && await TargetMismatchAsync(sha).ConfigureAwait(false) is { } m)
-                    mismatches.Add(m);
+                if (LibraryLayout.TryParseStoreName(name, out var sha, out var ext)
+                    && await PlacementProblemAsync(st.Path, sha, ext, e.Message).ConfigureAwait(false) is { } p)
+                {
+                    problems.Add(p);
+                }
             }
         }
 
-        if (mismatches.Count > 0)
+        var now = _s.Clock.NowMs;
+        await _s.Db.Writer.RunAsync((c, tx) =>
         {
-            var now = _s.Clock.NowMs;
-            await _s.Db.Writer.RunAsync((c, tx) =>
-            {
-                foreach (var (id, path, actual) in mismatches) FindingsRepository.SetFile(c, tx, id, HashMismatch, path, actual, now);
-                return 0;
-            }).ConfigureAwait(false);
-        }
+            FindingsRepository.SetPath(c, tx, CheckFailed, layout.StagingDir, listError, now);
+            foreach (var p in problems) FindingsRepository.SetFile(c, tx, p.FileId, p.Kind, p.Path, p.Detail, now);
+            return 0;
+        }).ConfigureAwait(false);
 
         return new StagingRepairResult(finished, deleted, kept);
     }
@@ -126,25 +142,35 @@ public sealed class LibraryCheck
     /// or restore interrupted after its commit) is moved where the row says; a row whose file is in neither place nor
     /// waiting in <c>.staging</c> for its rename is reported missing; a file whose size or last-write time differs from the
     /// row, or that has an open finding, is re-hashed (a mismatch is reported, a match updates <c>disk_mtime</c>); a stored
-    /// file without a row is adopted through <see cref="ImportPipeline.AdoptStoredAsync"/>. An I/O error on one file becomes a
-    /// <c>check_failed</c> finding and the slice goes on. Cancellable between files.
+    /// file without a row is adopted through <see cref="ImportPipeline.AdoptStoredAsync"/>, while a second store name for bytes
+    /// that have a row, or a store copy of held bytes whose held copy is there, is reported (<c>check_failed</c>) and left
+    /// alone. An I/O error on one file becomes a <c>check_failed</c> finding and the slice goes on; a shard folder that cannot
+    /// be listed is reported and its slice skipped. Cancellable between files.
     /// </summary>
     public Task CheckShardAsync(byte shard, CancellationToken ct) => CheckShardCoreAsync(shard, rehashAll: false, null, ct);
 
     /// <summary>
     /// Sweeps <c>.trash</c>: a file whose bytes have a row is put where the row says (a live file's verified duplicate goes);
-    /// a file without a row whose SHA-256 is <c>deleted</c> is the leftover of a purge that committed, and goes; any other
-    /// file is reported <c>unknown_in_trash</c> and left alone.
+    /// a file of held bytes whose held copy is gone becomes that copy again; a file without a row whose SHA-256 is
+    /// <c>deleted</c> is the leftover of a purge that committed, and goes; any other file is reported
+    /// <c>unknown_in_trash</c> and left alone.
     /// </summary>
     public async Task CheckTrashAsync(CancellationToken ct)
     {
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
         var layout = _s.Layout;
+        var (listed, listError) = List(layout.TrashDir);
+        if (listed is null)
+        {
+            await SetFolderFindingAsync(layout.TrashDir, listError, ct).ConfigureAwait(false);
+            return;
+        }
+
         var found = new List<PathFinding>();
-        foreach (var st in _s.Files.Enumerate(layout.TrashDir).OrderBy(s => s.Path, StringComparer.Ordinal).ToList())
+        foreach (var st in listed.OrderBy(s => s.Path, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
-            if (!TryParseStoreName(Path.GetFileName(st.Path), out var sha, out var ext)) continue;   // not ours
+            if (!LibraryLayout.TryParseStoreName(Path.GetFileName(st.Path), out var sha, out var ext)) continue;   // not ours
             try
             {
                 var (fileId, unknown) = SweepTrashFile(st.Path, sha, ext);
@@ -157,13 +183,14 @@ public sealed class LibraryCheck
             }
         }
 
-        await ReplaceUnderAsync(layout.TrashDir, found, ct).ConfigureAwait(false);
+        await ReplaceUnderAsync(layout.TrashDir, found, listedFolder: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// The start-up check, after <see cref="RepairStagingAsync"/>: every shard (one slice each, with the gate taken per
     /// slice), then <c>.trash</c>, then the Import review items whose staged file is gone (reported <c>missing</c>, so the
-    /// panel can offer Skip), then <c>PRAGMA quick_check</c> (a failure is a <c>check_failed</c> finding without file or path).
+    /// panel can offer Skip), then findings about paths outside the current files root go (found before a files-root move),
+    /// then <c>PRAGMA quick_check</c> (a failure is a <c>check_failed</c> finding without file or path).
     /// </summary>
     public async Task RunStartupSlicesAsync(CancellationToken ct)
     {
@@ -175,6 +202,7 @@ public sealed class LibraryCheck
 
         await CheckTrashAsync(ct).ConfigureAwait(false);
         await CheckReviewAsync(ct).ConfigureAwait(false);
+        await ForgetOtherFilesRootsAsync(ct).ConfigureAwait(false);
         await CheckDatabaseAsync(ct).ConfigureAwait(false);
     }
 
@@ -217,28 +245,6 @@ public sealed class LibraryCheck
         }
     }
 
-    /// <summary>
-    /// True for a library file name: 64 lowercase hex digits (the SHA-256), a dot, and a valid extension
-    /// (<see cref="ExtensionPolicy.IsValidExtension"/>). Anything else is not the library's and is left alone.
-    /// </summary>
-    internal static bool TryParseStoreName(string name, out Hash256 sha, out string ext)
-    {
-        sha = default;
-        ext = "";
-        if (name.Length < 66 || name[64] != '.') return false;
-        var hex = name.AsSpan(0, 64);
-        foreach (var ch in hex)
-        {
-            if (!char.IsAsciiHexDigitLower(ch)) return false;
-        }
-
-        var e = name[65..];
-        if (!ExtensionPolicy.IsValidExtension(e)) return false;
-        sha = Hash256.FromBytes(Convert.FromHexString(hex));
-        ext = e;
-        return true;
-    }
-
     private async Task CheckShardCoreAsync(byte shard, bool rehashAll, Action? fileDone, CancellationToken ct)
     {
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
@@ -255,10 +261,20 @@ public sealed class LibraryCheck
 
         // Listed after the rows are read: a row committed meanwhile and renamed in is found by its own Stat below, and a
         // listed file without a row in this snapshot is looked up again by the adoption.
+        var (stats, listError) = List(shardDir);
+        if (stats is null)
+        {
+            // The folder is reported and this slice skipped (its rows keep their findings); the next slice goes on.
+            foreach (var _ in rows) fileDone?.Invoke();
+            await SetFolderFindingAsync(shardDir, listError, ct).ConfigureAwait(false);
+            return;
+        }
+
         var listed = new Dictionary<string, FileStat>(StringComparer.Ordinal);
-        foreach (var st in _s.Files.Enumerate(shardDir)) listed.TryAdd(Path.GetFileName(st.Path), st);
+        foreach (var st in stats) listed.TryAdd(Path.GetFileName(st.Path), st);
 
         var writes = new SliceWrites();
+        var staging = new StagedCopies(_s.Files, layout.StagingDir);
         foreach (var row in rows)
         {
             ct.ThrowIfCancellationRequested();
@@ -266,7 +282,7 @@ public sealed class LibraryCheck
             var isFlagged = flagged.Contains(row.Id);
             try
             {
-                await CheckRowAsync(row, inStore, rehashAll || isFlagged, isFlagged, writes, layout, ct).ConfigureAwait(false);
+                await CheckRowAsync(row, inStore, rehashAll || isFlagged, isFlagged, writes, staging, layout, ct).ConfigureAwait(false);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -276,18 +292,29 @@ public sealed class LibraryCheck
             fileDone?.Invoke();
         }
 
-        var rowShas = rows.Select(r => r.Sha256).ToHashSet();
+        var rowIds = rows.ToDictionary(r => r.Sha256, r => r.Id);
         var found = new List<PathFinding>();
         foreach (var (name, st) in listed.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
-            // Not a library name, a name in the wrong shard, or a second name for bytes that have a row: left alone.
-            if (!TryParseStoreName(name, out var sha, out _) || LibraryLayout.Shard(sha) != shardName || rowShas.Contains(sha)) continue;
+            // Not a library name, or a name in the wrong shard: not the library's, left alone.
+            if (!LibraryLayout.TryParseStoreName(name, out var sha, out _) || LibraryLayout.Shard(sha) != shardName) continue;
+            // A second name for bytes that have a row (its own name was taken off the listing above): reported, left alone.
+            if (rowIds.TryGetValue(sha, out var rowId))
+            {
+                found.Add(new PathFinding(CheckFailed, st.Path, $"{DuplicateOf}{rowId}"));
+                continue;
+            }
+
             try
             {
+                // A copy of held bytes whose held copy is there is re-hashed by every check, like any rowless file: these are
+                // rare (double faults), and the hash is what proves the name.
                 var adopted = await _pipeline.AdoptStoredAsync(st.Path, ct).ConfigureAwait(false);
                 if (adopted.Kind == ImportOutcomeKind.Failed)
                     found.Add(new PathFinding(adopted.Reason == ImportPipeline.ContentMismatch ? HashMismatch : CheckFailed, st.Path, adopted.Reason));
+                else if (adopted is { Kind: ImportOutcomeKind.Skipped, Reason: ImportPipeline.AlreadyHeld })
+                    found.Add(new PathFinding(CheckFailed, st.Path, ImportPipeline.AlreadyHeld));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -301,14 +328,15 @@ public sealed class LibraryCheck
         {
             writes.Apply(c, tx, now);
             FindingsRepository.ReplaceUnder(c, tx, prefix, found, now);
+            FindingsRepository.SetPath(c, tx, CheckFailed, shardDir, null, now);   // listed this time
             return 0;
         }, ct).ConfigureAwait(false);
     }
 
     /// <param name="inStore">The row's store file as listed, or null when the listing did not have it.</param>
     /// <param name="rehash">Re-hash even when size and last-write time match (Check library, or an open finding).</param>
-    private async Task CheckRowAsync(FileRow row, FileStat? inStore, bool rehash, bool flagged, SliceWrites writes, LibraryLayout layout,
-        CancellationToken ct)
+    private async Task CheckRowAsync(FileRow row, FileStat? inStore, bool rehash, bool flagged, SliceWrites writes, StagedCopies staging,
+        LibraryLayout layout, CancellationToken ct)
     {
         var files = _s.Files;
         string? placeError = null;
@@ -337,12 +365,15 @@ public sealed class LibraryCheck
         var stat = row.Status == Trashed ? files.Stat(expected) : inStore ?? files.Stat(expected);
         if (stat is null)
         {
-            // Committed, not yet renamed: an import or Import anyway in progress, or a commit start-up repair finishes.
-            if (row.Status != Trashed && files.Exists(layout.StagedPath(row.Sha256, row.Ext))) return;
+            // Committed, not yet renamed: an import or Import anyway in progress (a trash may have run meanwhile, so for any
+            // status), or a commit start-up repair finishes, or could not finish and reported on the row (kept as it is).
+            if (files.Exists(layout.StagedPath(row.Sha256, row.Ext))) return;
             stat = files.Stat(expected);   // renamed between the two looks
             if (stat is null)
             {
-                writes.Problem(row.Id, Missing, expected, null);
+                // Its bytes left in .staging under another extension are kept by start-up repair: reported as it does.
+                if (staging.UnderAnotherExtension(row.Sha256, row.Ext) is { } copy) writes.Problem(row.Id, CheckFailed, copy, StagedUnderAnotherExtension);
+                else writes.Problem(row.Id, Missing, expected, null);
                 return;
             }
         }
@@ -381,7 +412,8 @@ public sealed class LibraryCheck
     /// <summary>
     /// Under TrashMoves (the purge removes its leftovers under it), so the row and known hash are read and the file deleted
     /// in one step. Returns the row's id when a row names these bytes under this extension (the caller places it), and
-    /// whether the file is unknown.
+    /// whether the file is unknown. Bytes held in Import review whose held copy is gone get this file back as that copy
+    /// (once it is confirmed to hold them), rather than losing their last copy.
     /// </summary>
     private (long? FileId, bool Unknown) SweepTrashFile(string path, Hash256 sha, string ext)
     {
@@ -391,10 +423,36 @@ public sealed class LibraryCheck
             using var tx = c.BeginTransaction(deferred: true);   // one snapshot
             if (FilesRepository.GetBySha(c, tx, sha) is { } row)
                 return (string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase) ? row.Id : null, false);   // another name: left alone
+            if (ImportReviewRepository.HeldStagedName(c, tx, sha.ToArray()) is { } heldName
+                && Path.Combine(_s.Layout.StagingDir, heldName) is var held && !_s.Files.Exists(held)
+                && Sha256Of(_s.Files, path) == sha)
+            {
+                _s.Files.MoveAtomic(path, held);
+                return (null, false);
+            }
+
             if (KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha.ToArray()) is not { Status: KnownHashStatus.Deleted }) return (null, true);
             _s.Files.Delete(path);   // the purge committed; its file step never ran
             return (null, false);
         }
+    }
+
+    private static Hash256 Sha256Of(IFileStore files, string path)
+    {
+        using var stream = files.OpenRead(path);
+        return Hash256.FromBytes(SHA256.HashData(stream));
+    }
+
+    /// <summary>
+    /// The id of the row that names these bytes under another extension than <paramref name="ext"/>, when that row's file is
+    /// neither where its status says nor waiting in <c>.staging</c> under its own name; else null.
+    /// </summary>
+    private long? RowMissingItsFile(Hash256 sha, string ext)
+    {
+        FileRow? row;
+        using (var c = _s.Db.OpenReader()) row = FilesRepository.GetBySha(c, null, sha);
+        if (row is null || string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase)) return null;
+        return _s.Files.Exists(Expected(_s.Layout, row)) || _s.Files.Exists(_s.Layout.StagedPath(row.Sha256, row.Ext)) ? null : row.Id;
     }
 
     /// <summary>Import review items whose staged file is gone (spec §5): reported <c>missing</c> with the item's id, so the panel can offer Skip.</summary>
@@ -414,7 +472,24 @@ public sealed class LibraryCheck
             .Where(i => !_s.Files.Exists(i.Path))
             .Select(i => new PathFinding(Missing, i.Path, $"import_review:{i.Id}"))
             .ToList();
-        await ReplaceUnderAsync(layout.StagingDir, found, ct).ConfigureAwait(false);
+        await ReplaceUnderAsync(layout.StagingDir, found, listedFolder: false, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Every finding without a file row is about a path under the files root (a shard, <c>.trash</c>, <c>.staging</c>, or
+    /// one of those folders), and each part is re-checked as a whole under the current root. One under another root was
+    /// found before a files-root move and nothing would ever clear it: it goes. (Findings on rows are re-checked with their row.)
+    /// </summary>
+    private async Task ForgetOtherFilesRootsAsync(CancellationToken ct)
+    {
+        using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
+        var root = _s.Layout.FilesRoot;   // fixed while the gate is held
+        var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        await _s.Db.Writer.RunAsync((c, tx) =>
+        {
+            FindingsRepository.ForgetPathsOutside(c, tx, prefix);
+            return 0;
+        }, ct).ConfigureAwait(false);
     }
 
     /// <summary><c>PRAGMA quick_check</c> (spec §9.1): a failure is one <c>check_failed</c> finding without file or path, cleared once it passes.</summary>
@@ -437,15 +512,42 @@ public sealed class LibraryCheck
         }, ct).ConfigureAwait(false);
     }
 
-    private Task ReplaceUnderAsync(string directory, List<PathFinding> found, CancellationToken ct)
+    /// <param name="listedFolder">The folder itself was listed, so a finding that it could not be is cleared.</param>
+    private Task ReplaceUnderAsync(string directory, List<PathFinding> found, bool listedFolder, CancellationToken ct)
     {
         var now = _s.Clock.NowMs;
         var prefix = directory + Path.DirectorySeparatorChar;
         return _s.Db.Writer.RunAsync((c, tx) =>
         {
             FindingsRepository.ReplaceUnder(c, tx, prefix, found, now);
+            if (listedFolder) FindingsRepository.SetPath(c, tx, CheckFailed, directory, null, now);
             return 0;
         }, ct);
+    }
+
+    /// <summary>A folder that could not be listed is reported (<c>check_failed</c> on its path); the findings inside it stay as they were.</summary>
+    private Task SetFolderFindingAsync(string directory, string? error, CancellationToken ct)
+    {
+        var now = _s.Clock.NowMs;
+        return _s.Db.Writer.RunAsync((c, tx) =>
+        {
+            FindingsRepository.SetPath(c, tx, CheckFailed, directory, error, now);
+            return 0;
+        }, ct);
+    }
+
+    /// <summary>The files in a folder, or the error that stopped the listing (an unreadable folder must not stop the whole check).</summary>
+    private (List<FileStat>? Files, string? Error) List(string directory)
+    {
+        try
+        {
+            return ([.. _s.Files.Enumerate(directory)], null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"Library check: '{directory}' could not be listed: {e.Message}");
+            return (null, e.Message);
+        }
     }
 
     private static string Expected(LibraryLayout layout, FileRow row) =>
@@ -469,23 +571,50 @@ public sealed class LibraryCheck
     }
 
     /// <summary>
-    /// After a failed staged placement: the row's file where its status puts it, when that file exists and holds other
-    /// bytes (reported <c>hash_mismatch</c>; the staged copy, perhaps the only good one, stays).
+    /// After a failed placement of a staged copy that a row names under its extension: the row's file where its status puts
+    /// it is not there (the row is reported <c>check_failed</c> on the staged copy, with the error), holds other bytes
+    /// (<c>hash_mismatch</c>) or cannot be read (<c>check_failed</c>). The staged copy, perhaps the only good one, stays.
+    /// Null when no row names the copy, or the row's file is fine (only the staged duplicate could not be removed).
     /// </summary>
-    private async Task<(long FileId, string Path, string Actual)?> TargetMismatchAsync(Hash256 sha)
+    private async Task<RowProblem?> PlacementProblemAsync(string staged, Hash256 sha, string ext, string error)
     {
         FileRow? row;
         using (var c = _s.Db.OpenReader()) row = FilesRepository.GetBySha(c, null, sha);
-        if (row is null) return null;
+        if (row is null || !string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase)) return null;
         var target = Expected(_s.Layout, row);
         try
         {
-            if (!_s.Files.Exists(target)) return null;
+            if (!_s.Files.Exists(target)) return new RowProblem(row.Id, CheckFailed, staged, error);
             var actual = await Sha256Async(_s.Files, target, CancellationToken.None).ConfigureAwait(false);
-            return actual == row.Sha256 ? null : (row.Id, target, actual.ToHex());
+            return actual == row.Sha256 ? null : new RowProblem(row.Id, HashMismatch, target, actual.ToHex());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            return new RowProblem(row.Id, CheckFailed, target, e.Message);
+        }
+    }
+
+    /// <summary>A finding on a file row, found by start-up repair.</summary>
+    private sealed record RowProblem(long FileId, string Kind, string Path, string? Detail);
+
+    /// <summary>The store names in <c>.staging</c>, listed once per slice, and only when a row's file is missing.</summary>
+    private sealed class StagedCopies(IFileStore files, string stagingDir)
+    {
+        private List<string>? _paths;
+
+        /// <summary>The first staged copy (in ordinal order, as start-up repair reports it) of these bytes under another extension, or null.</summary>
+        public string? UnderAnotherExtension(Hash256 sha, string ext)
+        {
+            _paths ??= [.. files.Enumerate(stagingDir).Select(st => st.Path).Order(StringComparer.Ordinal)];
+            foreach (var path in _paths)
+            {
+                if (LibraryLayout.TryParseStoreName(Path.GetFileName(path), out var s, out var e) && s == sha
+                    && !string.Equals(e, ext, StringComparison.OrdinalIgnoreCase))
+                {
+                    return path;
+                }
+            }
+
             return null;
         }
     }

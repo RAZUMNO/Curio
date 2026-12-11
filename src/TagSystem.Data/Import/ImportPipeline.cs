@@ -9,7 +9,6 @@ using TagSystem.Core.Import;
 using TagSystem.Core.Jobs;
 using TagSystem.Core.Library;
 using TagSystem.Data.Library;
-using TagSystem.Data.Maintenance;
 using TagSystem.Data.Repositories;
 
 namespace TagSystem.Data.Import;
@@ -52,7 +51,12 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// <summary>Reason of a Skipped adoption that would hold the bytes: <c>.staging</c> already has a file of that name, which start-up repair removes first.</summary>
     internal const string StagedCopyExists = "staged_copy_exists";
 
-    private const string AlreadyHeld = "already_held";
+    /// <summary>Reason of an adoption whose bytes are held in Import review: their held copy is there (Skipped), or was restored from the stored file (HeldForReview).</summary>
+    internal const string AlreadyHeld = "already_held";
+
+    /// <summary>Reason of a Skipped adoption: the hold whose missing copy it would restore ended meanwhile (Skip or Import anyway); the next check looks again.</summary>
+    internal const string HoldGone = "hold_gone";
+
     private const string PreviouslyDeleted = "previously_deleted";
 
     private readonly LibrarySession _s;
@@ -277,13 +281,19 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// <list type="bullet">
     /// <item>bytes that have a row (under any extension): AlreadyInLibrary, nothing changes;</item>
     /// <item>bytes waiting in Import review: the hold keeps them. A held copy that is missing is restored from this file
-    /// (HeldForReview); otherwise both copies stay (Skipped). Never a second row, as for an import (spec §4 notes);</item>
+    /// (HeldForReview) if the hold is still there; otherwise both copies stay (Skipped, <see cref="AlreadyHeld"/>, which the
+    /// check reports). Never a second row, as for an import (spec §4 notes);</item>
     /// <item>bytes the library let go (SHA-256 <c>deleted</c>, with or without do-not-reimport, <c>ignored</c> or
     /// <c>replaced</c>): held in Import review as <c>previously_deleted</c>, the file moving to <c>.staging</c>; never stored
-    /// as a live file again without the user;</item>
+    /// as a live file again without the user. The SHA-256 row is not changed: <c>replaced</c> bytes keep their
+    /// <c>replaced_by_file_id</c> link there, but the review item does not carry it (it matches the bytes' own hash), so
+    /// Import anyway stores them as a new file whose SHA-256 becomes <c>in_library</c> and the link goes;</item>
     /// <item>otherwise: stored in place under its current name, with no copy and no rename. The row's extension is the
     /// name's even when the sniffed type would get another (an older version may have named it), the image is analysed as
-    /// in an import, and the Mark of the Web zone is unknown (null).</item>
+    /// in an import, and the Mark of the Web zone is unknown (null). This includes a SHA-256 known as <c>same_pixels</c>
+    /// (other bytes of a stored image): unlike an import, which only adds its name to that image, it becomes a file of its
+    /// own, its SHA-256 and MD5 turn <c>in_library</c> for it, and the pixel-hash row stays with the file that holds it, as
+    /// for Import anyway. Its bytes are in the store already, and dropping them is not the check's to decide.</item>
     /// </list>
     /// A dangerous extension (which the library never writes, ST-M1-10) is not taken in (Failed, <see cref="DangerousExtension"/>).
     /// The file is looked at again and its row or hold committed under <see cref="LibrarySession.TrashMoves"/>, where the
@@ -298,7 +308,7 @@ public sealed class ImportPipeline : IAsyncDisposable
         var layout = _s.Layout;
         var settings = _s.Settings;
         var name = Path.GetFileName(storedPath);
-        if (!LibraryCheck.TryParseStoreName(name, out var named, out var ext)
+        if (!LibraryLayout.TryParseStoreName(name, out var named, out var ext)
             || !string.Equals(Path.GetFullPath(storedPath), Path.GetFullPath(layout.StoredPath(named, ext)), StringComparison.Ordinal))
         {
             throw new ArgumentException($"'{storedPath}' is not a stored file of this library.", nameof(storedPath));
@@ -325,7 +335,7 @@ public sealed class ImportPipeline : IAsyncDisposable
             }
 
             if (row is not null) return new ImportOutcome(ImportOutcomeKind.AlreadyInLibrary, row.Id);
-            if (heldName is not null) return RestoreHeldCopy(storedPath, Path.Combine(layout.StagingDir, heldName));
+            if (heldName is not null) return RestoreHeldCopy(storedPath, sha, layout.StagingDir);
 
             var hold = k is { Status: KnownHashStatus.Deleted or KnownHashStatus.Ignored or KnownHashStatus.Replaced };
             var type = _svc.Sniffer.Sniff(head);
@@ -344,17 +354,26 @@ public sealed class ImportPipeline : IAsyncDisposable
         }
     }
 
-    /// <summary>The held copy of these bytes is restored from the stored file when it is missing; otherwise both stay.</summary>
-    private ImportOutcome RestoreHeldCopy(string storedPath, string heldPath)
+    /// <summary>
+    /// The held copy of these bytes is restored from the stored file when it is missing; otherwise both stay. The hold is read
+    /// again, and the file moved, in a writer turn: Skip and Import anyway end a hold in a writer turn, so the copy is never
+    /// restored for a hold that has just ended (it would sit unreferenced in <c>.staging</c>). Under
+    /// <see cref="LibrarySession.TrashMoves"/>, as <see cref="CommitAdoption"/> (no writer turn takes it).
+    /// </summary>
+    private ImportOutcome RestoreHeldCopy(string storedPath, Hash256 sha, string stagingDir)
     {
         lock (_s.TrashMoves)
         {
             if (_s.Files.Stat(storedPath) is null) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: FileGone);
-            if (_s.Files.Exists(heldPath)) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: AlreadyHeld);
-            _s.Files.MoveAtomic(storedPath, heldPath);
+            return _s.Db.Writer.RunAsync((c, tx) =>
+            {
+                if (ImportReviewRepository.HeldStagedName(c, tx, sha.ToArray()) is not { } name) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: HoldGone);
+                var held = Path.Combine(stagingDir, name);
+                if (_s.Files.Exists(held)) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: AlreadyHeld);
+                _s.Files.MoveAtomic(storedPath, held);
+                return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: AlreadyHeld);
+            }).GetAwaiter().GetResult();
         }
-
-        return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: AlreadyHeld);
     }
 
     /// <summary>

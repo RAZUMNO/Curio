@@ -117,3 +117,24 @@ public sealed class EnumerateHookStore(Action<string> beforeEnumerate) : IFileSt
         return _inner.Enumerate(directory);
     }
 }
+
+/// <summary>Delegates to a real store and runs <c>beforeStat</c> with the path before every <see cref="Stat"/>.</summary>
+public sealed class StatHookStore(Action<string> beforeStat) : IFileStore
+{
+    private readonly FileStore _inner = new();
+
+    public Stream OpenRead(string path) => _inner.OpenRead(path);
+    public Stream CreateNew(string path) => _inner.CreateNew(path);
+    public void Flush(Stream stream) => _inner.Flush(stream);
+    public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+    public void Delete(string path) => _inner.Delete(path);
+    public bool Exists(string path) => _inner.Exists(path);
+    public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+    public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+
+    public FileStat? Stat(string path)
+    {
+        beforeStat(path);
+        return _inner.Stat(path);
+    }
+}

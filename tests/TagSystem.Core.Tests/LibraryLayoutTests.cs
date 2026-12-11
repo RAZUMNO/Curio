@@ -54,6 +54,22 @@ public class LibraryLayoutTests
         Assert.Equal(Path.Combine(Root, "files"), backups.FilesRoot);
     }
 
+    [Fact]
+    public void Store_names_are_lowercase_sha256_hex_a_dot_and_a_valid_extension()
+    {
+        var x = Hash256.FromBytes(System.Security.Cryptography.SHA256.HashData("x"u8));
+        var hex = x.ToHex();
+        Assert.True(LibraryLayout.TryParseStoreName(hex + ".png", out var sha, out var ext));
+        Assert.Equal((x, "png"), (sha, ext));
+        Assert.False(LibraryLayout.TryParseStoreName(hex.ToUpperInvariant() + ".png", out _, out _));
+        Assert.False(LibraryLayout.TryParseStoreName(hex + ".PNG", out _, out _));
+        Assert.False(LibraryLayout.TryParseStoreName(hex + ".", out _, out _));
+        Assert.False(LibraryLayout.TryParseStoreName(hex, out _, out _));
+        Assert.False(LibraryLayout.TryParseStoreName(hex + ".abcdefghijk", out _, out _));   // 11 characters
+        Assert.False(LibraryLayout.TryParseStoreName(hex[1..] + "g.png", out _, out _));
+        Assert.False(LibraryLayout.TryParseStoreName(hex + ".tar.gz", out _, out _));
+    }
+
     [Theory]
     [InlineData("../../evil")]
     [InlineData("..")]
