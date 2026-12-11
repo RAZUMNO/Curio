@@ -60,6 +60,6 @@ public sealed class QuarantineMarkers(LibraryLayout layout, IFileStore files) : 
 
     private sealed class Marker(IFileStore files, string path) : IDisposable
     {
-        public void Dispose() => files.Delete(path);   // File.Delete does not throw when the file is already gone
+        public void Dispose() => files.Delete(path);   // IFileStore.Delete promises no missing-file tolerance; FileStore.Delete (File.Delete) tolerates it
     }
 }

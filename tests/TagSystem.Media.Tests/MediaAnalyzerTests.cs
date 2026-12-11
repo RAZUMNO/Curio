@@ -139,7 +139,7 @@ public sealed class MediaAnalyzerTests : IDisposable
     }
 
     [Fact]
-    public async Task Labq_decode_has_no_pixel_hash_and_stays_ok()
+    public async Task Labq_decode_has_no_pixel_hash_but_keeps_ok_and_phash()
     {
         using var grey = Image.Gaussnoise(32, 32, seed: 3).Cast(Enums.BandFormat.Uchar);
         using var rgb = grey.Bandjoin(grey, grey).Copy(interpretation: Enums.Interpretation.Srgb);
@@ -149,6 +149,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Equal(DecodeState.Ok, a.State);
         Assert.Null(a.PixelHash);
         Assert.Null(a.PixelHashDecoder);
+        Assert.NotNull(a.PHash);
     }
 
     [Fact]
