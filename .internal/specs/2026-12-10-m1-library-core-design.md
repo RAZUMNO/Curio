@@ -161,7 +161,7 @@ CREATE INDEX ix_known_hashes_file        ON known_hashes(file_id)             WH
 CREATE INDEX ix_known_hashes_replaced_by ON known_hashes(replaced_by_file_id) WHERE replaced_by_file_id IS NOT NULL;
 
 CREATE TABLE import_review (
-  id            INTEGER PRIMARY KEY,
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,   -- never reused: a stale review id addresses no newer item
   kind          TEXT    NOT NULL CHECK (kind IN ('near_match', 'previously_deleted', 'in_trash')),
   staged_name   TEXT    NOT NULL UNIQUE,           -- file name inside .staging/
   sha256 BLOB NOT NULL, md5 BLOB NOT NULL, size INTEGER NOT NULL,
@@ -265,7 +265,8 @@ Each file is one resumable `import` job; a drop or folder is one batch.
      drop the staged copy → outcome *AlreadyInLibrary* / *SamePixels*. When the target file is
      in the Trash: analyze (step 4), keep staged, add an `import_review` row of kind `in_trash`
      (`match_file_id` = the trashed file), record nothing else → *HeldForReview* (see Build
-     amendments).
+     amendments). The hold's commit reads the target again: one restored meanwhile, or (for a
+     `same_pixels` SHA-256) a live file with its pixels, takes the newcomer as above.
    - `replaced`: drop the staged copy → *OriginalExists* with a link to
      `replaced_by_file_id`.
    - `deleted` with `do_not_reimport`: keep staged, add an `import_review` row of kind
@@ -293,7 +294,9 @@ Each file is one resumable `import` job; a drop or folder is one batch.
 5. **Same pixels?** If `known_hashes(pixel, h)` is `in_library`: insert the newcomer's
    SHA-256 and MD5 as `same_pixels` → that file, add the arrival name, drop the staged
    copy → *SamePixels*. When that file is in the Trash: hold the newcomer as `in_trash`
-   instead, as in step 2.
+   instead, as in step 2, unless a live file has those pixels (stored after the holder was
+   trashed): the oldest one takes the newcomer and, as §8's hand-over does, the pixel-hash and
+   `same_pixels` rows of the trashed holder.
 6. **Near-match?** Compare the pHash with every known pHash (stored files and deleted
    hashes) using an in-memory `long[]` and `BitOperations.PopCount` (~1 ms at 500k). A
    distance ≤ threshold adds an `import_review` row (kind `near_match`, nearest match and
@@ -322,8 +325,9 @@ holds those bytes by then; see Build amendments). An `in_trash` row offers *Rest
 (restore the trashed file as §8 does, then resolve the newcomer against it as step 2 or 5
 would: add the name, record other bytes as `same_pixels`, drop the staged copy; a file
 purged meanwhile means Import anyway), *Discard* (drop the row and the staged copy, record
-nothing) and *Later* (the row stays). On an `in_trash` row Import anyway restores and Skip
-discards. A side-by-side peek
+nothing) and *Later* (the row stays). No action deletes a staged copy that is the last copy
+of a library file with those bytes: it becomes that file (see Build amendments). On an
+`in_trash` row Import anyway restores and Skip discards. A side-by-side peek
 shows the newcomer next to the match at 768 px. (The full compare UI is M7.)
 
 **Concurrency.** Copy/hash: 2 I/O workers. Decode: one worker per core. All writes go
@@ -707,9 +711,21 @@ sync folder (`ts-tm3`).
   no hash rows, and keeps the original even with "delete originals" (also for a repeat that the hold
   catches as `already_held`). Restore now restores the file by the §8 rules under the maintenance
   gate and adds the name (other bytes with its pixels become `same_pixels`); a file restored meanwhile
-  only gets the name, and one purged meanwhile means Import anyway (the purge sets `match_hash` on the
-  row, as for a near match). Import anyway on an `in_trash` row, or on held bytes stored meanwhile and
-  trashed since, restores; Skip on an `in_trash` row discards (M1a ts-ahp.14, 2026-12-11).
+  is not restored again but takes the newcomer the same way, and one purged meanwhile means Import
+  anyway (the purge sets `match_hash` on the row, as for a near match). Import anyway on an `in_trash`
+  row, or on held bytes stored meanwhile and trashed since, restores; Skip on an `in_trash` row
+  discards (M1a ts-ahp.14, 2026-12-11).
+- §4 `import_review.id` is AUTOINCREMENT too: a review action holding a stale id finds its item gone
+  instead of acting on a newer one (M1a ts-ahp.14 review, 2026-12-11).
+- §5 An `in_trash` hold's commit reads its match again. A match restored meanwhile is a live match:
+  the newcomer resolves as step 2 or 5 would, and its original follows the usual rules. A match by
+  pixels (other bytes) whose trashed holder has a live twin (stored after the trash, e.g. by Import
+  anyway, which skips step 5) resolves against the oldest twin, which takes the pixel-hash and
+  `same_pixels` rows as the §8 hand-over does; a copy of a trashed file's own bytes is held even
+  then. Restore now, Discard, Skip and Import anyway never delete a held copy that is the last copy
+  of a library file with those bytes, under any extension: it is moved where that file's status says,
+  under the file's extension, or stays for start-up repair while a files-root move holds the library
+  (M1a ts-ahp.14 review, 2026-12-11).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

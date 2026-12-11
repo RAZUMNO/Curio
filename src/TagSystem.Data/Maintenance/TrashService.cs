@@ -81,8 +81,11 @@ public sealed class TrashService
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
         var layout = _s.Layout;
         var now = _s.Clock.NowMs;
-        await _s.Db.Writer.RunAsync((c, tx) => TrashPlacement.RestoreRow(c, tx, FilesRepository.GetById(c, tx, fileId) ?? throw NotFound(fileId), now))
-            .ConfigureAwait(false);
+        await _s.Db.Writer.RunAsync((c, tx) =>
+        {
+            TrashPlacement.RestoreRow(c, tx, FilesRepository.GetById(c, tx, fileId) ?? throw NotFound(fileId), now);
+            return 0;
+        }).ConfigureAwait(false);
         _s.Crash.Hit(CrashPoint.RestoreAfterDb);
         TrashPlacement.PlaceFile(_s, fileId, layout);
     }

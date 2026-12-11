@@ -469,6 +469,42 @@ public class TrashServiceTests
         await AssertIndexLikeReloadAsync(f);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_newcomer_with_the_pixels_of_a_trashed_holder_resolves_against_its_live_twin(bool knownBytes)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(160, 120, 37);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        // A is trashed before its twin T arrives (Import anyway), so A keeps the pixel row and q's same_pixels rows.
+        var (a, t, px) = await TwinsAsync(f, img, async a =>
+        {
+            img.Pngsave(f.Src("q.png"), compression: 9);
+            Assert.Equal(ImportOutcomeKind.SamePixels, (await f.Import(f.Src("q.png"))).Kind);
+            await trash.TrashAsync(a);
+        });
+        Assert.Equal(a, PixelHolder(f, px));
+        // New bytes with those pixels (step 7), or q's bytes again (step 5: same_pixels of A).
+        if (knownBytes) File.Copy(f.Src("q.png"), f.Src("c.png"));
+        else img.Pngsave(f.Src("c.png"), compression: 0);
+        var sha = Sha(f.Src("c.png"));
+
+        var c = await f.Import(f.Src("c.png"), deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.SamePixels, (long?)t, (string?)null, OriginalAction.Recycled), (c.Kind, c.FileId, c.Reason, c.Original));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Empty(f.Staging());
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={t} AND name='c.png'"));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM known_hashes WHERE algo='sha256' AND hash=x'{Hex(sha)}' AND status='same_pixels' AND file_id={t}"));
+        // As a trash with a live twin leaves them: the pixel row and every same_pixels row of A go to T.
+        Assert.Equal(t, PixelHolder(f, px));
+        Assert.Equal(0, f.Count($"SELECT count(*) FROM known_hashes WHERE file_id={a} AND status='same_pixels'"));
+        Assert.Equal("trashed", Row(f, a).Status);
+        await AssertIndexLikeReloadAsync(f);
+        f.AssertConsistent();
+    }
+
     [Fact]
     public async Task Purge_after_a_trash_hand_over_still_resolves_against_the_twin()
     {

@@ -690,6 +690,42 @@ public class ImportPipelineTests
         f.AssertConsistent();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_trashed_match_restored_during_the_analysis_resolves_the_import_against_it(bool pixels)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(120, 80, 22);
+        img.WriteToFile(f.Src("p.png"));
+        var p = await f.Import(f.Src("p.png"));
+        img.Pngsave(f.Src("q.png"), compression: 1);   // other bytes, same pixels: its SHA-256 becomes same_pixels of p
+        Assert.Equal(ImportOutcomeKind.SamePixels, (await f.Import(f.Src("q.png"))).Kind);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(p.FileId!.Value);
+        // p's bytes (step 5, in_library) or q's (step 5, same_pixels of p): either way the trashed row is read before the analysis.
+        File.Copy(f.Src(pixels ? "q.png" : "p.png"), f.Src("again.png"));
+        var sha = Sha(f.Src("again.png"));
+        f.Analyzer.After = async (_, a, _) =>   // the trashed row has been read; the hold is not committed yet
+        {
+            await trash.RestoreAsync(p.FileId!.Value);
+            return a;
+        };
+
+        var o = await f.Import(f.Src("again.png"), deleteOriginal: true);
+
+        // Resolved as step 5 resolves a live match: the name is added, nothing is held, and the original goes as usual.
+        Assert.Equal((pixels ? ImportOutcomeKind.SamePixels : ImportOutcomeKind.AlreadyInLibrary, p.FileId, (string?)null, OriginalAction.Recycled),
+            (o.Kind, o.FileId, o.Reason, o.Original));
+        Assert.False(File.Exists(f.Src("again.png")));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={p.FileId} AND name='again.png'"));
+        Assert.Equal(pixels ? 1 : 0, f.Count($"SELECT count(*) FROM known_hashes WHERE algo='sha256' AND hash=x'{Convert.ToHexString(sha.ToArray())}' AND status='same_pixels' AND file_id={p.FileId}"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Empty(f.Staging());
+        Assert.Equal(1, (await f.NearMatch.GetAsync()).Count);   // p's entry only: this import's hash-only entry went with it
+        f.AssertConsistent();
+    }
+
     [Fact]
     public async Task An_image_with_the_pixels_of_a_trashed_file_is_analysed_and_held_in_trash()
     {

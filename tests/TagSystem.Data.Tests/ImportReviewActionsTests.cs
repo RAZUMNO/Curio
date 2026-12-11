@@ -78,9 +78,9 @@ public class ImportReviewActionsTests
     /// a copy of orig.png's bytes, or (<paramref name="pixels"/>) other bytes with its pixels. It is held for review as
     /// in_trash, its pHash in the loaded index as a reload has it.
     /// </summary>
-    private static async Task<(PipelineFixture F, ReviewItem Item, long Trashed)> InTrashAsync(bool pixels)
+    private static async Task<(PipelineFixture F, ReviewItem Item, long Trashed)> InTrashAsync(bool pixels, IFileStore? files = null)
     {
-        var f = await PipelineFixture.CreateAsync();
+        var f = await PipelineFixture.CreateAsync(files: files);
         try
         {
             using var img = PipelineFixture.Photoish(160, 120, 23);
@@ -323,7 +323,7 @@ public class ImportReviewActionsTests
     }
 
     [Fact]
-    public async Task Import_anyway_keeps_a_staged_copy_whose_stored_row_still_waits_for_it()
+    public async Task Import_anyway_puts_the_held_copy_in_place_for_a_stored_row_without_its_file()
     {
         var (f, item) = await HeldAsync();
         await using var _ = f;
@@ -333,7 +333,8 @@ public class ImportReviewActionsTests
 
         Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, (long?)other), (o.Kind, o.FileId));
         Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
-        Assert.Equal([StagedPath(f, item)], f.Staging());   // start-up repair moves it into the store
+        Assert.Empty(f.Staging());                       // the held copy is the row's file now, not deleted
+        Assert.True(File.Exists(StoredPath(f, item)));
     }
 
     [Fact]
@@ -538,16 +539,21 @@ public class ImportReviewActionsTests
         Assert.Equal((kind, (long?)id), (again.Kind, again.FileId));   // resolved, not held again
     }
 
-    [Fact]
-    public async Task Restore_of_a_file_restored_meanwhile_adds_the_name_and_drops_the_copy()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Restore_of_a_file_restored_meanwhile_adds_the_name_and_drops_the_copy(bool pixels)
     {
-        var (f, item, id) = await InTrashAsync(pixels: false);
+        var (f, item, id) = await InTrashAsync(pixels);
         await using var _ = f;
         await Trash(f).RestoreAsync(id);   // from the Trash view, while the item waits
 
         var o = await Actions(f).RestoreFromTrashAsync(item.Id);
 
-        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, (long?)id), (o.Kind, o.FileId));
+        // Other bytes find their live match through the item's match_file_id, and are recorded as its same_pixels.
+        Assert.Equal((pixels ? ImportOutcomeKind.SamePixels : ImportOutcomeKind.AlreadyInLibrary, (long?)id), (o.Kind, o.FileId));
+        Assert.Equal("inbox", Row(f, id).Status);
+        Assert.Equal(pixels ? 2 : 0, f.Count($"SELECT count(*) FROM known_hashes WHERE status='same_pixels' AND file_id={id}"));
         Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={id} AND name='again.png'"));
         Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
         Assert.Empty(f.Staging());
@@ -581,6 +587,33 @@ public class ImportReviewActionsTests
         Assert.Empty(f.Staging());
         await AssertIndexLikeReloadAsync(f, item.File.Sha256);
         f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task A_failed_move_during_restore_keeps_the_db_change_and_the_held_copy_for_repair()
+    {
+        string? trashDir = null;   // armed once the hold is set up: moves out of .trash then fail
+        var store = new MoveFaultStore((from, _) =>
+            trashDir is not null && from.StartsWith(trashDir, StringComparison.Ordinal) ? new IOException("injected move failure") : null);
+        var (f, item, id) = await InTrashAsync(pixels: false, store);
+        await using var _ = f;
+        var row = Row(f, id);
+        trashDir = f.Session.Layout.TrashDir;
+
+        var e = await Assert.ThrowsAsync<IOException>(() => Actions(f).RestoreFromTrashAsync(item.Id));
+
+        Assert.Equal("injected move failure", e.Message);
+        // DB first (spec §9.2): the restore and the name stand, and the review row is gone.
+        Assert.Equal("inbox", Row(f, id).Status);
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={id} AND name='again.png'"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Equal([StagedPath(f, item)], f.Staging());   // the held copy stays
+        Assert.True(File.Exists(f.Session.Layout.TrashPath(row.Sha256, row.Ext)));
+
+        trashDir = null;
+        await f.ReopenAndRepairAsync();   // start-up repair puts the file where the row says
+        f.AssertConsistent();
+        Assert.True(File.Exists(StoredPath(f, item)));
     }
 
     [Fact]
@@ -667,7 +700,7 @@ public class ImportReviewActionsTests
     }
 
     [Fact]
-    public async Task Discard_keeps_the_held_copy_while_the_trashed_file_has_no_other()
+    public async Task Discard_puts_the_held_copy_in_the_trash_when_the_trashed_file_has_no_other()
     {
         var (f, item, id) = await InTrashAsync(pixels: false);
         await using var _ = f;
@@ -677,13 +710,13 @@ public class ImportReviewActionsTests
         await Actions(f).DiscardAsync(item.Id);
 
         Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
-        Assert.Equal([StagedPath(f, item)], f.Staging());   // these bytes may be the trashed file's last copy
-        await f.ReopenAndRepairAsync();
-        f.AssertConsistent();   // start-up repair put them in the Trash, where the row says
+        Assert.Empty(f.Staging());   // these bytes were the trashed file's last copy: they are in the Trash now, where the row says
+        Assert.True(File.Exists(f.Session.Layout.TrashPath(row.Sha256, row.Ext)));
+        f.AssertConsistent();
     }
 
     [Fact]
-    public async Task Restore_keeps_the_held_copy_while_the_restored_file_has_no_other()
+    public async Task Restore_puts_the_held_copy_in_the_store_when_the_restored_file_has_no_other()
     {
         var (f, item, id) = await InTrashAsync(pixels: false);
         await using var _ = f;
@@ -693,10 +726,67 @@ public class ImportReviewActionsTests
         var o = await Actions(f).RestoreFromTrashAsync(item.Id);
 
         Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, (long?)id), (o.Kind, o.FileId));
-        Assert.Equal([StagedPath(f, item)], f.Staging());   // the restored file's only copy, waiting for start-up repair
-        await f.ReopenAndRepairAsync();
-        f.AssertConsistent();
+        Assert.Empty(f.Staging());   // the restored file's only copy became its stored file
         Assert.True(File.Exists(StoredPath(f, item)));
+        f.AssertConsistent();
+    }
+
+    /// <summary>
+    /// a.txt (an unknown type, stored under its arrival extension) is in the Trash, and its bytes arrive again as a.dat: held
+    /// as in_trash under <c>&lt;sha&gt;.dat</c>. Then the trashed row's own copy is lost, so the held copy is its last one.
+    /// </summary>
+    private static async Task<(ReviewItem Item, FileRow Row)> LastCopyHeldUnderAnotherExtensionAsync(PipelineFixture f)
+    {
+        await File.WriteAllTextAsync(f.Src("a.txt"), "the only copy", Ct);
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        await Trash(f).TrashAsync(id);
+        File.Copy(f.Src("a.txt"), f.Src("a.dat"));
+        Assert.Equal("in_trash", (await f.Import(f.Src("a.dat"))).Reason);
+        ReviewItem item;
+        using (var r = f.Session.Db.OpenReader()) item = Assert.Single(ImportReviewRepository.List(r));
+        Assert.Equal("dat", item.File.Ext);
+        var row = Row(f, id);
+        Assert.Equal("txt", row.Ext);
+        File.Delete(f.Session.Layout.TrashPath(row.Sha256, row.Ext));
+        return (item, row);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_held_copy_under_another_extension_becomes_the_file_its_row_lost(bool discard)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (item, row) = await LastCopyHeldUnderAnotherExtensionAsync(f);
+
+        if (discard) await Actions(f).DiscardAsync(item.Id);
+        else Assert.Equal(ImportOutcomeKind.AlreadyInLibrary, (await Actions(f).RestoreFromTrashAsync(item.Id)).Kind);
+
+        // The held bytes are the row's last copy: they become its file, under the row's extension, where its status says.
+        var place = discard ? f.Session.Layout.TrashPath(row.Sha256, "txt") : f.Session.Layout.StoredPath(row.Sha256, "txt");
+        Assert.True(File.Exists(place), "the row's file is gone");
+        Assert.Equal("the only copy", await File.ReadAllTextAsync(place, Ct));
+        Assert.Empty(f.Staging());
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Discard_during_a_files_root_move_keeps_a_last_copy_for_start_up_repair()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (item, row) = await LastCopyHeldUnderAnotherExtensionAsync(f);
+
+        using (await f.Session.Maintenance.EnterExclusiveAsync(Ct))
+        {
+            await Actions(f).DiscardAsync(item.Id);   // Discard takes no gate; the move into .trash needs it and waits for later
+        }
+
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Equal([StagedPath(f, item)], f.Staging());   // kept: never deleted while it may be the row's last copy
+        await f.ReopenAndRepairAsync();
+        var finding = Assert.Single(new LibraryCheck(f.Session, f.Pipeline).ListFindings());   // reported on the row, as the check does
+        Assert.Equal(("check_failed", (long?)row.Id, StagedPath(f, item)), (finding.Kind, finding.FileId, finding.Path));
     }
 
     [Fact]

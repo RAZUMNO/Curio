@@ -24,10 +24,10 @@ public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
 /// Start-up repair and the library check (spec §8, §9.2, ST-M1-1). The DB is the truth: a file is moved where its row
 /// says, a row whose file is gone is reported, a stored file without a row is adopted (or held for review), and a
 /// problem it cannot fix becomes a finding. Nothing is ever deleted except <c>.part</c> files, staged copies nothing
-/// references, copies whose row's file is confirmed in place (<see cref="TrashService"/>'s idempotent move), and
+/// references, copies whose row's file is confirmed in place (<see cref="TrashPlacement"/>'s idempotent move), and
 /// <c>.trash</c> files whose purge already committed. Files whose names are not <c>&lt;sha256&gt;.&lt;ext&gt;</c> are
 /// left alone and not reported. A folder that cannot be listed is reported and the check goes on. Each step holds the <see cref="MaintenanceGate"/> shared for its own duration only (never
-/// nested, so a files-root move gets in between steps), and file moves go through <see cref="TrashService"/>'s entries
+/// nested, so a files-root move gets in between steps), and file moves go through <see cref="TrashPlacement"/>'s entries
 /// under <see cref="LibrarySession.TrashMoves"/>.
 /// </summary>
 public sealed class LibraryCheck

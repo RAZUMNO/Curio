@@ -33,8 +33,10 @@ public enum OriginalAction
 /// <summary>
 /// Result of one import (spec §5). <see cref="FileId"/> is the library file for Imported, AlreadyInLibrary and SamePixels,
 /// the replacing file for OriginalExists, the matched stored file (if any) for a near-match hold, the trashed file for an
-/// <c>in_trash</c> hold, and the committed file for a Failed outcome whose <see cref="Reason"/> starts with
-/// <see cref="StoredMovePendingPrefix"/>.
+/// <c>in_trash</c> hold (null when that file was purged before the hold committed: the review item then names its
+/// SHA-256), and the committed file for a Failed outcome whose <see cref="Reason"/> starts with
+/// <see cref="StoredMovePendingPrefix"/>. An import whose trashed match was restored before the hold committed is no
+/// hold: it resolves as AlreadyInLibrary or SamePixels against that file.
 /// </summary>
 public sealed record ImportOutcome(ImportOutcomeKind Kind, long? FileId = null, string? Reason = null, OriginalAction Original = OriginalAction.None)
 {

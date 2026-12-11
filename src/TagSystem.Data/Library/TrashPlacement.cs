@@ -33,16 +33,15 @@ internal static class TrashPlacement
     /// <summary>
     /// The DB step of a restore, in the caller's writer transaction: a trashed <paramref name="row"/> gets its
     /// <c>restore_status</c> back (clearing it and <c>trashed_at</c>) and takes its pixel-hash row back unless a live file
-    /// holds it. Returns false, changing nothing, when the row is not trashed. The caller then hits
+    /// holds it. A row that is not trashed (restored meanwhile) is left as it is. The caller then hits
     /// <see cref="CrashPoint.RestoreAfterDb"/> and puts the file in place (<see cref="PlaceFile(LibrarySession, long)"/>),
     /// holding the <see cref="MaintenanceGate"/> shared throughout, as <c>TrashService.RestoreAsync</c> does.
     /// </summary>
-    internal static bool RestoreRow(SqliteConnection c, SqliteTransaction tx, FileRow row, long now)
+    internal static void RestoreRow(SqliteConnection c, SqliteTransaction tx, FileRow row, long now)
     {
-        if (row.Status != "trashed") return false;
+        if (row.Status != "trashed") return;
         FilesRepository.SetStatus(c, tx, row.Id, row.RestoreStatus ?? "inbox", null, null, now);
         if (row.PixelHash is { } px) TakePixelRowIfUnheld(c, tx, row.Id, px, now);
-        return true;
     }
 
     internal static long? PixelHolder(SqliteConnection c, SqliteTransaction tx, Hash256 px) =>
@@ -114,6 +113,30 @@ internal static class TrashPlacement
             var moved = !session.Files.Exists(target);
             Move(session.Files, stagedPath, target, row);
             return moved ? StagedPlacement.Moved : StagedPlacement.AlreadyInPlace;
+        }
+    }
+
+    /// <summary>
+    /// For a copy of a row's bytes that no row references any more (an Import review item's held copy once its review row is
+    /// gone), under any extension: when the row with these bytes has no file where its status says (the store, or
+    /// <c>.trash</c> when trashed), the copy becomes that file, moved there under the row's extension, and this returns true.
+    /// It returns false, touching nothing, when no row has these bytes, the row's file is in place, or the copy is gone: the
+    /// copy is not needed. Same caller rules as <see cref="PlaceFile(LibrarySession, long)"/>, including the maintenance gate.
+    /// </summary>
+    /// <exception cref="IOException">The move failed; the copy stays where it is.</exception>
+    internal static bool PlaceCopyIfMissing(LibrarySession session, string copyPath, Hash256 sha)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        lock (session.TrashMoves)
+        {
+            FileRow? row;
+            using (var c = session.Db.OpenReader()) row = FilesRepository.GetBySha(c, null, sha);
+            if (row is null) return false;
+            var layout = session.Layout;
+            var target = row.Status == "trashed" ? layout.TrashPath(row.Sha256, row.Ext) : layout.StoredPath(row.Sha256, row.Ext);
+            if (session.Files.Exists(target) || !session.Files.Exists(copyPath)) return false;
+            session.Files.MoveAtomic(copyPath, target);
+            return true;
         }
     }
 

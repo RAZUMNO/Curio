@@ -72,7 +72,7 @@ CREATE INDEX ix_known_hashes_file        ON known_hashes(file_id)             WH
 CREATE INDEX ix_known_hashes_replaced_by ON known_hashes(replaced_by_file_id) WHERE replaced_by_file_id IS NOT NULL;
 
 CREATE TABLE import_review (
-  id            INTEGER PRIMARY KEY,
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,   -- never reused: a stale review id addresses no newer item
   kind          TEXT    NOT NULL CHECK (kind IN ('near_match', 'previously_deleted', 'in_trash')),
   staged_name   TEXT    NOT NULL UNIQUE,           -- file name inside .staging/
   sha256 BLOB NOT NULL, md5 BLOB NOT NULL, size INTEGER NOT NULL,

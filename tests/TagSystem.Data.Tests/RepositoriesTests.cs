@@ -114,6 +114,22 @@ public class RepositoriesTests
     }
 
     [Fact]
+    public async Task A_deleted_review_id_is_never_given_to_a_newer_item()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var first = await Run(s, (c, tx) => ImportReviewRepository.Add(c, tx, new ReviewItem(0, "in_trash", "a", Sample(1), "a.png", null, null, null, null), 1));
+        await Run(s, (c, tx) => { ImportReviewRepository.Delete(c, tx, first); return 0; });   // the highest id ends (Discard, Skip, ...)
+
+        var second = await Run(s, (c, tx) => ImportReviewRepository.Add(c, tx, new ReviewItem(0, "in_trash", "b", Sample(2), "b.png", null, null, null, null), 1));
+
+        // A review action still holding the old id must find its item gone, never act on the newer one.
+        Assert.True(second > first, $"review id {first} was given again");
+        using var r = s.Db.OpenReader();
+        Assert.Null(ImportReviewRepository.Get(r, null, first));
+    }
+
+    [Fact]
     public async Task Phash_with_top_bit_set_round_trips_exactly()
     {
         using var tmp = new TempDir();

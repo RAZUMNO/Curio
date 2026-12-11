@@ -48,22 +48,28 @@ public sealed class ImportReviewActions
     /// Stores the held file as a new library file, as pipeline step 9 does: commit (the review row goes in the same
     /// transaction), then the rename into the store. Bytes stored meanwhile resolve as AlreadyInLibrary. An <c>in_trash</c>
     /// item, or bytes stored meanwhile that are in the Trash now, are never left there: the file is restored as
-    /// <see cref="RestoreFromTrashAsync"/> restores it, and that path throws <see cref="LibraryBusyException"/> as it does.
+    /// <see cref="RestoreFromTrashAsync"/> restores it, under the <see cref="MaintenanceGate"/>. Every Import anyway of an
+    /// <c>in_trash</c> item takes that path, also when its match was purged and there is nothing to restore (the held copy is
+    /// then stored as here, with its rename under the gate), so it can be refused while the library is busy.
     /// </summary>
+    /// <exception cref="LibraryBusyException">Only when the item is restored (an <c>in_trash</c> item, or bytes stored meanwhile
+    /// and trashed since): a files-root move holds or waits for the library's files; nothing changed.</exception>
+    /// <exception cref="IOException">As <see cref="RestoreFromTrashAsync"/>, when the item is restored.</exception>
     public async Task<ImportOutcome> ImportAnywayAsync(long reviewId)
     {
         var layout = _s.Layout;   // one snapshot: settings may change meanwhile
         var r = await _s.Db.Writer.RunAsync((c, tx) => CommitHeld(c, tx, reviewId, layout)).ConfigureAwait(false);
-        return r.Step == AnywayStep.Restore ? await RestoreAsync(reviewId, anyKind: true).ConfigureAwait(false) : FinishCommit(r, reviewId, layout);
+        return r.Step == AnywayStep.Restore ? await RestoreAsync(reviewId, anyKind: true).ConfigureAwait(false) : FinishCommit(r, reviewId, gateHeld: false);
     }
 
     /// <summary>
     /// Restore now, for an <c>in_trash</c> item: the trashed file it matched is restored by the Trash's rules
-    /// (<see cref="TrashPlacement"/>: DB first, then the file is put in place), and the newcomer resolves against it as the pipeline resolves one against a
-    /// live file: its arrival name is added, and other bytes with that file's pixels get their SHA-256 and MD5 recorded as
-    /// <c>same_pixels</c> (step 7), in the transaction that removes the review row; then the held copy is dropped →
-    /// AlreadyInLibrary or SamePixels. A match restored meanwhile is not restored again; a match purged meanwhile leaves
-    /// nothing to restore, so the held copy is imported as Import anyway imports it. Holds the <see cref="MaintenanceGate"/> shared.
+    /// (<see cref="TrashPlacement"/>: DB first, then the file is put in place), and the newcomer resolves against it as the
+    /// pipeline resolves one against a live file: its arrival name is added, and other bytes with that file's pixels get
+    /// their SHA-256 and MD5 recorded as <c>same_pixels</c> (step 7), in the transaction that removes the review row; then
+    /// the held copy is dropped (<see cref="DropHeldCopy"/>: unless it is the restored file's last copy) → AlreadyInLibrary
+    /// or SamePixels. A match restored meanwhile is not restored again; a match purged meanwhile leaves nothing to restore,
+    /// so the held copy is imported as Import anyway imports it. Holds the <see cref="MaintenanceGate"/> shared.
     /// </summary>
     /// <returns>Skipped with <see cref="ReviewItemGone"/>, or with <see cref="NotInTrash"/> for another kind of item, when nothing changed.</returns>
     /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing changed.</exception>
@@ -73,7 +79,8 @@ public sealed class ImportReviewActions
 
     /// <summary>
     /// Ends the hold without storing the file: the SHA-256 becomes <c>ignored</c> (its <c>first_seen</c> kept) unless the
-    /// library holds those bytes, and the review row goes, in one transaction; then the staged copy is deleted. A second
+    /// library holds those bytes, and the review row goes, in one transaction; then the staged copy is deleted
+    /// (<see cref="DropHeldCopy"/>: unless it is the last copy of a library file with these bytes). A second
     /// call, or a call after Import anyway, does nothing. On an <c>in_trash</c> item it discards (<see cref="DiscardAsync"/>):
     /// those bytes or pixels are a trashed file's, which the user may still restore, so they are not ignored.
     /// </summary>
@@ -81,8 +88,8 @@ public sealed class ImportReviewActions
 
     /// <summary>
     /// Discard: ends the hold and records nothing (no name, no hash row); the review row goes, then the staged copy is
-    /// deleted, so importing the same file again holds it again. Meant for <c>in_trash</c> items; it ends any other hold the
-    /// same way. A second call, or a call after another action, does nothing.
+    /// deleted (as for Skip), so importing the same file again holds it again. Meant for <c>in_trash</c> items; it ends any
+    /// other hold the same way. A second call, or a call after another action, does nothing.
     /// </summary>
     public Task DiscardAsync(long reviewId) => EndHoldAsync(reviewId, ignore: false);
 
@@ -92,19 +99,21 @@ public sealed class ImportReviewActions
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
         var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var r = await _s.Db.Writer.RunAsync((c, tx) => RestoreHeld(c, tx, reviewId, anyKind, layout)).ConfigureAwait(false);
-        if (r.Step != AnywayStep.Restored) return FinishCommit(r, reviewId, layout);
+        if (r.Step != AnywayStep.Restored) return FinishCommit(r, reviewId, gateHeld: true);
 
         var target = r.Existing!;
         MirrorIndex(r.Sha, r.Known);
         _s.Crash.Hit(CrashPoint.RestoreAfterDb);
         TrashPlacement.PlaceFile(_s, target.Id);
-        // The held copy of a restored file's own bytes is the one its row waits for when the file was found nowhere.
-        if (!IsPendingMoveSource(r.Staged, target, layout)) TryDelete(r.Staged);
+        DropHeldCopy(r.Staged, r.Sha, target, gateHeld: true);
         return new ImportOutcome(target.Sha256 == r.Sha ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, target.Id);
     }
 
-    /// <summary>Import anyway's file step for a commit of <see cref="CommitItem"/> (or the end of an action that found nothing to do).</summary>
-    private ImportOutcome FinishCommit(AnywayResult r, long reviewId, LibraryLayout layout)
+    /// <summary>
+    /// Import anyway's file step for a commit of <see cref="CommitItem"/> (or the end of an action that found nothing to do).
+    /// <paramref name="gateHeld"/>: the caller holds the <see cref="MaintenanceGate"/> shared (Restore now's path).
+    /// </summary>
+    private ImportOutcome FinishCommit(AnywayResult r, long reviewId, bool gateHeld)
     {
         switch (r.Step)
         {
@@ -115,27 +124,30 @@ public sealed class ImportReviewActions
             case AnywayStep.StagedMissing:
                 Trace.TraceWarning($"Import anyway of review item {reviewId}: '{r.Staged}' is missing; nothing was stored.");
                 return new ImportOutcome(ImportOutcomeKind.Failed, Reason: StagedFileMissing);
-            case AnywayStep.AlreadyStored when r.Existing is { } existing:
+            case AnywayStep.AlreadyStored:
+                var existing = r.Existing ?? throw new UnreachableException("An AlreadyStored result names the stored row.");
                 MirrorIndex(r.Sha, r.Known);
-                if (!IsPendingMoveSource(r.Staged, existing, layout)) TryDelete(r.Staged);
+                DropHeldCopy(r.Staged, r.Sha, existing, gateHeld);
                 return new ImportOutcome(ImportOutcomeKind.AlreadyInLibrary, existing.Id);
-        }
+            case AnywayStep.Committed:
+                _near.IfLoaded(i => i.Promote(r.Sha, r.FileId));
+                _s.Crash.Hit(CrashPoint.ReviewImportAfterCommit);
+                try
+                {
+                    _s.Files.MoveAtomic(r.Staged, r.Stored);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    var why = DiskFull.Is(e) ? "the disk is full" : "the move failed";
+                    Trace.TraceWarning($"Import anyway: file {r.FileId} is committed but {why}; the staged file stays and start-up repair moves it: {e.Message}");
+                    return new ImportOutcome(ImportOutcomeKind.Failed, r.FileId, ImportOutcome.StoredMovePendingPrefix + e.Message);
+                }
 
-        Debug.Assert(r.Step == AnywayStep.Committed);
-        _near.IfLoaded(i => i.Promote(r.Sha, r.FileId));
-        _s.Crash.Hit(CrashPoint.ReviewImportAfterCommit);
-        try
-        {
-            _s.Files.MoveAtomic(r.Staged, r.Stored);
+                return new ImportOutcome(ImportOutcomeKind.Imported, r.FileId);
+            default:
+                // Restore and Restored are the restore path's own steps; they never reach the file step of a commit.
+                throw new UnreachableException($"Import review step {r.Step} has no file step here.");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            var why = DiskFull.Is(e) ? "the disk is full" : "the move failed";
-            Trace.TraceWarning($"Import anyway: file {r.FileId} is committed but {why}; the staged file stays and start-up repair moves it: {e.Message}");
-            return new ImportOutcome(ImportOutcomeKind.Failed, r.FileId, ImportOutcome.StoredMovePendingPrefix + e.Message);
-        }
-
-        return new ImportOutcome(ImportOutcomeKind.Imported, r.FileId);
     }
 
     private async Task EndHoldAsync(long reviewId, bool ignore)
@@ -144,7 +156,7 @@ public sealed class ImportReviewActions
         var r = await _s.Db.Writer.RunAsync((c, tx) => EndHold(c, tx, reviewId, ignore, layout)).ConfigureAwait(false);
         if (r is null) return;
         MirrorIndex(r.Sha, r.Known);
-        if (r.Existing is null || !IsPendingMoveSource(r.Staged, r.Existing, layout)) TryDelete(r.Staged);
+        DropHeldCopy(r.Staged, r.Sha, r.Existing, gateHeld: false);
     }
 
     // Writer thread. The review row is read here, inside the transaction, so a racing action sees it gone.
@@ -194,13 +206,7 @@ public sealed class ImportReviewActions
 
         var now = _s.Clock.NowMs;
         TrashPlacement.RestoreRow(c, tx, target, now);   // no change when restored meanwhile
-        FileNamesRepository.Add(c, tx, target.Id, item.ArrivalName, "import", now);
-        if (target.Sha256 != f.Sha256)
-        {
-            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, f.Sha256.ToArray(), KnownHashStatus.SamePixels, target.Id, null, f.PHash, false), now);
-            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Md5, f.Md5.ToArray(), KnownHashStatus.SamePixels, target.Id, null, null, false), now);
-        }
-
+        ImportPipeline.RecordMatch(c, tx, target, f, item.ArrivalName, now);
         ImportReviewRepository.Delete(c, tx, reviewId);
         return new AnywayResult(AnywayStep.Restored, f.Sha256, Path.Combine(layout.StagingDir, item.StagedName), "", target.Id,
             FilesRepository.GetById(c, tx, target.Id), KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, f.Sha256.ToArray()));
@@ -235,14 +241,38 @@ public sealed class ImportReviewActions
     }
 
     /// <summary>
-    /// True when <paramref name="staged"/> is the staged copy a committed row still waits for: these bytes under its
-    /// extension, while its file is not yet where its status says (start-up repair moves it there, spec §8).
+    /// Drops the held copy <paramref name="staged"/> of <paramref name="sha"/> once its review row is gone, unless it is the
+    /// last copy of a library file: when <paramref name="row"/> (the file the action resolved against, read in its
+    /// transaction) has these very bytes, under whatever extension, and its file is not where its status says, the held copy
+    /// becomes that file (<see cref="TrashPlacement.PlaceCopyIfMissing"/>, under the row's extension). That needs the
+    /// <see cref="MaintenanceGate"/> shared: held by the caller (<paramref name="gateHeld"/>), else taken here without
+    /// waiting. When the gate is busy or the move fails, the copy stays in <c>.staging</c>: start-up repair puts one under
+    /// the row's extension in place or deletes it once the row's file is there, and the library check reports one under
+    /// another extension on the row while the row's file is missing (spec §8).
     /// </summary>
-    private bool IsPendingMoveSource(string staged, FileRow existing, LibraryLayout layout)
+    private void DropHeldCopy(string staged, Hash256 sha, FileRow? row, bool gateHeld)
     {
-        var target = existing.Status == "trashed" ? layout.TrashPath(existing.Sha256, existing.Ext) : layout.StoredPath(existing.Sha256, existing.Ext);
-        return string.Equals(Path.GetFileName(staged), Path.GetFileName(layout.StagedPath(existing.Sha256, existing.Ext)), StringComparison.OrdinalIgnoreCase)
-               && !_s.Files.Exists(target);
+        if (row is not null && row.Sha256 == sha)
+        {
+            using var gate = gateHeld ? null : _s.Maintenance.TryEnterShared();
+            if (!gateHeld && gate is null)
+            {
+                Trace.TraceWarning($"Import review: the library is busy; '{staged}' stays for start-up repair, as it may be the last copy of file {row.Id}.");
+                return;
+            }
+
+            try
+            {
+                if (TrashPlacement.PlaceCopyIfMissing(_s, staged, sha)) return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"Import review: '{staged}' is the last copy of file {row.Id} but could not be put in place; it stays for start-up repair: {e.Message}");
+                return;
+            }
+        }
+
+        TryDelete(staged);
     }
 
     // Best effort: the DB no longer references the file, and the library check removes a leftover (spec §8).
