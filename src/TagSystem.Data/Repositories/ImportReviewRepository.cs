@@ -6,30 +6,32 @@ using TagSystem.Data.Sql;
 namespace TagSystem.Data.Repositories;
 
 /// <summary>
-/// A newcomer held in Import review. The table keeps no decode state, mtime or MOTW zone, so <see cref="File"/> read
-/// back has <c>DecodeState.Ok</c>, <c>DiskMtime</c> 0 and no zone; those are not read from a held item.
+/// A newcomer held in Import review. The table keeps the decode state and the Mark-of-the-Web zone, so both round-trip
+/// through <see cref="File"/>. It keeps no mtime (the stored file does not exist yet): <c>File.DiskMtime</c> is always 0
+/// for a held item, and the consumer must set it when the file is stored.
 /// </summary>
 public sealed record ReviewItem(long Id, string Kind, string StagedName, NewFile File, string ArrivalName, string? SourcePath,
     long? MatchFileId, byte[]? MatchHash, int? Distance);
 
 public static class ImportReviewRepository
 {
-    private const string Columns = "id, kind, staged_name, sha256, md5, size, mime, ext, width, height, duration_ms, frame_count, has_audio, phash, pixel_hash, pixel_hash_decoder, arrival_name, source_path, match_file_id, match_hash, distance";
+    private const string Columns = "id, kind, staged_name, sha256, md5, size, mime, ext, width, height, duration_ms, frame_count, has_audio, phash, pixel_hash, pixel_hash_decoder, arrival_name, source_path, match_file_id, match_hash, distance, motw_zone, decode_state";
 
     public static long Add(SqliteConnection c, SqliteTransaction? tx, ReviewItem r, long nowMs)
     {
         var f = r.File;
         using var cmd = c.Cmd("""
             INSERT INTO import_review(kind, staged_name, sha256, md5, size, mime, ext, width, height, duration_ms, frame_count, has_audio,
-                                      phash, pixel_hash, pixel_hash_decoder, arrival_name, source_path, match_file_id, match_hash, distance, created_at)
-            VALUES($k, $sn, $sha, $md5, $size, $mime, $ext, $w, $h, $dur, $fc, $audio, $ph, $px, $pxd, $an, $sp, $mf, $mh, $d, $now)
+                                      phash, pixel_hash, pixel_hash_decoder, arrival_name, source_path, match_file_id, match_hash, distance, motw_zone, decode_state, created_at)
+            VALUES($k, $sn, $sha, $md5, $size, $mime, $ext, $w, $h, $dur, $fc, $audio, $ph, $px, $pxd, $an, $sp, $mf, $mh, $d, $mz, $ds, $now)
             RETURNING id
             """, tx)
             .P("$k", r.Kind).P("$sn", r.StagedName).P("$sha", f.Sha256.ToArray()).P("$md5", f.Md5.ToArray()).P("$size", f.Size)
             .P("$mime", f.Mime).P("$ext", f.Ext).P("$w", f.Width).P("$h", f.Height).P("$dur", f.DurationMs).P("$fc", f.FrameCount)
             .P("$audio", f.HasAudio is null ? null : f.HasAudio.Value ? 1 : 0)
             .P("$ph", f.PHash is null ? null : unchecked((long)f.PHash.Value)).P("$px", f.PixelHash?.ToArray()).P("$pxd", f.PixelHashDecoder)
-            .P("$an", r.ArrivalName).P("$sp", r.SourcePath).P("$mf", r.MatchFileId).P("$mh", r.MatchHash).P("$d", r.Distance).P("$now", nowMs);
+            .P("$an", r.ArrivalName).P("$sp", r.SourcePath).P("$mf", r.MatchFileId).P("$mh", r.MatchHash).P("$d", r.Distance)
+            .P("$mz", f.MotwZone).P("$ds", FilesRepository.ToDb(f.DecodeState)).P("$now", nowMs);
         return (long)cmd.ExecuteScalar()!;
     }
 
@@ -74,7 +76,7 @@ public static class ImportReviewRepository
                 var file = new NewFile(Hash256.FromBytes(r.GetBlobOrNull(3)!), Md5Hash.FromBytes(r.GetBlobOrNull(4)!), r.GetString(7), r.GetInt64(5),
                     r.GetString(6), r.GetInt32OrNull(8), r.GetInt32OrNull(9), r.GetInt64OrNull(10), r.GetInt32OrNull(11),
                     audio is null ? null : audio == 1, ph is null ? null : unchecked((ulong)ph.Value),
-                    px is null ? null : Hash256.FromBytes(px), r.GetStringOrNull(15), DecodeState.Ok, 0, null);
+                    px is null ? null : Hash256.FromBytes(px), r.GetStringOrNull(15), FilesRepository.DecodeStateFromDb(r.GetString(22)), 0, r.GetInt32OrNull(21));
                 list.Add(new ReviewItem(r.GetInt64(0), r.GetString(1), r.GetString(2), file, r.GetString(16), r.GetStringOrNull(17),
                     r.GetInt64OrNull(18), r.GetBlobOrNull(19), r.GetInt32OrNull(20)));
             }

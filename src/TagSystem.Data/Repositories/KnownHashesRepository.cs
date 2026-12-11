@@ -84,7 +84,6 @@ public static class KnownHashesRepository
             SELECT phash, NULL, sha256 FROM import_review WHERE phash IS NOT NULL
             """);
         using var r = cmd.ExecuteReader();
-        var buf = new byte[Hash256.Size];
         while (r.Read())
         {
             var ph = unchecked((ulong)r.GetInt64(0));
@@ -94,9 +93,7 @@ public static class KnownHashesRepository
                 continue;
             }
 
-            if (r.GetBytes(2, 0, buf, 0, buf.Length) != Hash256.Size)
-                throw new InvalidDataException("A sha256 hash in the library database is not 32 bytes.");
-            yield return (ph, new PHashRef(null, Hash256.FromBytes(buf)));
+            yield return (ph, new PHashRef(null, Hash256.FromBytes(r.GetBlobOrNull(2)!)));
         }
     }
 }

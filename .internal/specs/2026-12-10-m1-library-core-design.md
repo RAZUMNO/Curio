@@ -165,6 +165,9 @@ CREATE TABLE import_review (
   mime TEXT NOT NULL, ext TEXT NOT NULL,
   width INTEGER, height INTEGER, duration_ms INTEGER, frame_count INTEGER, has_audio INTEGER,
   phash INTEGER, pixel_hash BLOB, pixel_hash_decoder TEXT,
+  motw_zone     INTEGER,                         -- source's Mark of the Web zone, kept through Import anyway
+  decode_state  TEXT    NOT NULL DEFAULT 'ok'
+                        CHECK (decode_state IN ('ok', 'unsupported', 'quarantined')),
   arrival_name  TEXT    NOT NULL,
   source_path   TEXT,                              -- informational only
   match_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
@@ -656,6 +659,10 @@ sync folder (`ts-tm3`).
   plus libjxl; §7.5 decode fallback for BMP, HEIC and JPEG XL; §7.6 SVG; §9.1 free-space
   check; §9.2 crash points; §9.3 reader allowlist. Details are in the M1a plan's Stress
   Test Results.
+
+### Build amendments (M1a)
+- §4 `import_review` gains `motw_zone` and `decode_state` so a held file keeps its
+  Mark-of-the-Web zone through Import anyway (M1a Task 12 review, 2026-12-10).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

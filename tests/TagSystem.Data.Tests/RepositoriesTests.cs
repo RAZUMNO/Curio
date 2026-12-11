@@ -25,7 +25,7 @@ public class RepositoriesTests
     {
         using var tmp = new TempDir();
         await using var s = await NewSession(tmp);
-        var f = Sample(1, new Hash256(5, 5, 5, 5));
+        var f = Sample(1, new Hash256(5, 5, 5, 5)) with { DurationMs = 4321, FrameCount = 17, HasAudio = true };
         var id = await Run(s, (c, tx) => FilesRepository.Insert(c, tx, f, 7));
         using var r = s.Db.OpenReader();
         var row = FilesRepository.GetBySha(r, null, f.Sha256)!;
@@ -42,6 +42,19 @@ public class RepositoriesTests
         Assert.Null(row.TrashedAt);
         Assert.Equal(3L, (long)r.Cmd("SELECT motw_zone FROM files WHERE id=$i").P("$i", id).ExecuteScalar()!);
         Assert.Equal("ok", (string)r.Cmd("SELECT decode_state FROM files WHERE id=$i").P("$i", id).ExecuteScalar()!);
+        using (var cmd = r.Cmd("SELECT md5, mime, width, height, duration_ms, frame_count, has_audio FROM files WHERE id=$i").P("$i", id))
+        using (var rd = cmd.ExecuteReader())
+        {
+            Assert.True(rd.Read());
+            Assert.Equal(f.Md5.ToArray(), (byte[])rd.GetValue(0));
+            Assert.Equal("image/png", rd.GetString(1));
+            Assert.Equal(64L, rd.GetInt64(2));
+            Assert.Equal(48L, rd.GetInt64(3));
+            Assert.Equal(4321L, rd.GetInt64(4));
+            Assert.Equal(17L, rd.GetInt64(5));
+            Assert.Equal(1L, rd.GetInt64(6));
+        }
+
         var e = await Assert.ThrowsAsync<SqliteException>(() => Run(s, (c, tx) => FilesRepository.Insert(c, tx, f, 8)));
         Assert.Equal(19, e.SqliteErrorCode);
     }
@@ -72,19 +85,24 @@ public class RepositoriesTests
     {
         using var tmp = new TempDir();
         await using var s = await NewSession(tmp);
-        var a = Sample(4, new Hash256(1, 1, 1, 1)) with { HasAudio = true, DurationMs = 5000, FrameCount = 12 };
-        var b = Sample(5, null, null) with { HasAudio = false, Width = null, Height = null, FrameCount = null };
+        var a = Sample(4, new Hash256(1, 1, 1, 1)) with { HasAudio = true, DurationMs = 5000, FrameCount = 12, DecodeState = DecodeState.Unsupported, MotwZone = 3 };
+        var b = Sample(5, null, null) with { HasAudio = false, Width = null, Height = null, FrameCount = null, MotwZone = null };
         var match = await Run(s, (c, tx) => FilesRepository.Insert(c, tx, Sample(99), 1));
         var ida = await Run(s, (c, tx) => ImportReviewRepository.Add(c, tx, new ReviewItem(0, "near_match", "a", a, "a.png", "C:\\x\\a.png", match, null, 4), 1));
         var idb = await Run(s, (c, tx) => ImportReviewRepository.Add(c, tx, new ReviewItem(0, "previously_deleted", "b", b, "b.png", null, null, new byte[32], null), 1));
         using var r = s.Db.OpenReader();
         var ga = ImportReviewRepository.Get(r, null, ida)!;
-        Assert.Equal(a with { DecodeState = DecodeState.Ok, DiskMtime = 0, MotwZone = null }, ga.File);
+        // DiskMtime is not stored for a held item (documented): 0. Zone and decode state round-trip.
+        Assert.Equal(a with { DiskMtime = 0 }, ga.File);
+        Assert.Equal(3, ga.File.MotwZone);
+        Assert.Equal(DecodeState.Unsupported, ga.File.DecodeState);
         Assert.Equal("C:\\x\\a.png", ga.SourcePath);
         Assert.Equal(4, ga.Distance);
         Assert.Equal(match, ga.MatchFileId);
         var gb = ImportReviewRepository.Get(r, null, idb)!;
-        Assert.Equal(b with { DiskMtime = 0, MotwZone = null }, gb.File);
+        Assert.Equal(b with { DiskMtime = 0 }, gb.File);
+        Assert.Null(gb.File.MotwZone);
+        Assert.Equal(DecodeState.Ok, gb.File.DecodeState);
         Assert.Null(gb.SourcePath);
         Assert.Null(gb.Distance);
         Assert.Null(gb.MatchFileId);
@@ -344,7 +362,7 @@ public class RepositoriesTests
     }
 
     [Fact]
-    public async Task Review_names_are_unique_and_a_held_sha_is_found()
+    public async Task Review_staged_names_are_unique()
     {
         using var tmp = new TempDir();
         await using var s = await NewSession(tmp);
@@ -352,5 +370,51 @@ public class RepositoriesTests
         await Run(s, (c, tx) => ImportReviewRepository.Add(c, tx, item, 1));
         var e = await Assert.ThrowsAsync<SqliteException>(() => Run(s, (c, tx) => ImportReviewRepository.Add(c, tx, item, 2)));
         Assert.Equal(19, e.SqliteErrorCode);
+    }
+
+    [Fact]
+    public async Task HeldStagedName_finds_the_first_row_by_id_and_null_for_unknown()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var f = Sample(41);
+        await Run(s, (c, tx) => ImportReviewRepository.Add(c, tx, new ReviewItem(0, "near_match", "z-first.png", f, "a.png", null, null, null, null), 1));
+        await Run(s, (c, tx) => ImportReviewRepository.Add(c, tx, new ReviewItem(0, "near_match", "a-second.png", f, "b.png", null, null, null, null), 2));
+        using var r = s.Db.OpenReader();
+        Assert.Equal("z-first.png", ImportReviewRepository.HeldStagedName(r, null, f.Sha256.ToArray()));
+        Assert.Null(ImportReviewRepository.HeldStagedName(r, null, Sample(42).Sha256.ToArray()));
+    }
+
+    [Fact]
+    public async Task LoadPHashes_throws_on_an_oversized_sha256_blob()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        await Run(s, (c, tx) =>
+        {
+            c.Cmd("INSERT INTO known_hashes(algo, hash, status, phash, first_seen) VALUES('sha256', $h, 'deleted', 5, 1)", tx)
+                .P("$h", new byte[33]).ExecuteNonQuery();
+            return 0;
+        });
+        using var r = s.Db.OpenReader();
+        Assert.Throws<ArgumentException>(() => KnownHashesRepository.LoadPHashes(r).ToList());
+    }
+
+    [Fact]
+    public async Task LoadPHashes_skips_an_in_library_row_whose_file_was_deleted()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var f = Sample(43);
+        var id = await Run(s, (c, tx) => FilesRepository.Insert(c, tx, f, 1));
+        await Run(s, (c, tx) =>
+        {
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, f.Sha256.ToArray(), KnownHashStatus.InLibrary, id, null, 0xF0F0UL, false), 1);
+            return 0;
+        });
+        using var r = s.Db.OpenReader();
+        Assert.Single(KnownHashesRepository.LoadPHashes(r));
+        await Run(s, (c, tx) => c.Cmd("DELETE FROM files WHERE id=$i", tx).P("$i", id).ExecuteNonQuery());
+        Assert.Empty(KnownHashesRepository.LoadPHashes(r));
     }
 }

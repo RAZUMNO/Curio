@@ -76,6 +76,9 @@ CREATE TABLE import_review (
   mime TEXT NOT NULL, ext TEXT NOT NULL,
   width INTEGER, height INTEGER, duration_ms INTEGER, frame_count INTEGER, has_audio INTEGER,
   phash INTEGER, pixel_hash BLOB, pixel_hash_decoder TEXT,
+  motw_zone     INTEGER,                         -- source's Mark of the Web zone, kept through Import anyway
+  decode_state  TEXT    NOT NULL DEFAULT 'ok'
+                        CHECK (decode_state IN ('ok', 'unsupported', 'quarantined')),
   arrival_name  TEXT    NOT NULL,
   source_path   TEXT,                              -- informational only
   match_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
