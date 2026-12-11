@@ -25,7 +25,7 @@ public sealed class LibrarySession : IAsyncDisposable
         Settings = settings;
         Clock = clock;
         Files = files;
-        _settingsRepo = new SettingsRepository(db);
+        _settingsRepo = new SettingsRepository(db, layout.LibraryRoot);
         Backups = new BackupService(layout, db, clock, files);
     }
 
@@ -36,7 +36,10 @@ public sealed class LibrarySession : IAsyncDisposable
     public IClock Clock { get; }
     public IFileStore Files { get; }
 
-    /// <summary>Held shared by trash, restore, purge and the library check; exclusively by a files-root move (ST-M1-11).</summary>
+    /// <summary>
+    /// Held shared by trash, restore, purge, the library check, the Import review actions and settings saves; exclusively by a
+    /// files-root move (ST-M1-11), whose switch replaces <see cref="Layout"/> and <see cref="Settings"/>.
+    /// </summary>
     public MaintenanceGate Maintenance { get; } = new();
 
     /// <summary>Test-only crash hook between write steps (spec §9.2); a no-op in the app.</summary>
@@ -67,7 +70,7 @@ public sealed class LibrarySession : IAsyncDisposable
 
     internal delegate int MigrateStep(SqliteConnection connection, Action beforeFirstMigration);
 
-    private static LibraryLayout DefaultLayout(string root) => new(root, Path.Combine(root, "files"), Path.Combine(root, "backups"));
+    internal static LibraryLayout DefaultLayout(string root) => new(root, Path.Combine(root, "files"), Path.Combine(root, "backups"));
 
     private static LibraryLayout Resolve(string root, LibrarySettings s)
     {
@@ -77,6 +80,7 @@ public sealed class LibrarySession : IAsyncDisposable
 
     private static async Task<LibrarySession> OpenCoreAsync(string root, IClock clock, IFileStore files, bool create, MigrateStep? migrate)
     {
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));   // locations derive from it and are compared as normalised paths
         var defaults = DefaultLayout(root);
         if (!create && !files.Exists(defaults.LibraryDb)) throw new FileNotFoundException("No library here.", defaults.LibraryDb);
 
@@ -100,13 +104,13 @@ public sealed class LibrarySession : IAsyncDisposable
             using (var c = db.OpenReader())
             {
                 // The configured backup folder is readable before migrating once the settings table exists (schema >= 1).
-                var backupLayout = defaults.WithBackupFolder(SettingsRepository.ReadBackupFolder(c) ?? defaults.BackupFolder);
+                var backupLayout = defaults.WithBackupFolder(SettingsRepository.ReadBackupFolder(c, root) ?? defaults.BackupFolder);
                 var backups = new BackupService(backupLayout, db, clock, files);
                 var step = migrate ?? ((conn, hook) => Migrator.Migrate(conn, LibraryMigrations, hook));
                 step(c, () => backups.Create("before migration"));
             }
 
-            var settings = await new SettingsRepository(db).LoadAsync();
+            var settings = await new SettingsRepository(db, root).LoadAsync();
             var layout = Resolve(root, settings);
             files.EnsureDirectory(layout.StagingDir);
             files.EnsureDirectory(layout.TrashDir);
@@ -146,11 +150,15 @@ public sealed class LibrarySession : IAsyncDisposable
 
     /// <summary>
     /// Saves settings (invalid values are replaced by defaults, see <see cref="SettingsRepository"/>) and re-derives <see cref="Layout"/> and <see cref="Backups"/>. Changing <c>FilesRoot</c> here does not
-    /// move any files; moving an existing files root goes through MoveFilesRoot (Task 17).
+    /// move any files; moving an existing files root goes through <c>MoveFilesRoot</c>, which changes
+    /// <see cref="Settings"/> itself: read them again after a move before saving.
     /// </summary>
+    /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files (its switch writes
+    /// <c>files_root</c>); nothing was saved.</exception>
     public async Task SaveSettingsAsync(LibrarySettings s)
     {
-        s = SettingsRepository.Normalize(s);
+        using var gate = Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
+        s = SettingsRepository.Normalize(s, Layout.LibraryRoot);
         await _settingsRepo.SaveAsync(s);
         Settings = s;
         Layout = Resolve(Layout.LibraryRoot, s);

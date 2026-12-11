@@ -1,6 +1,6 @@
 namespace TagSystem.Data.Library;
 
-/// <summary>Thrown when trash, restore or purge is asked for while a files-root move holds or waits for the library's files.</summary>
+/// <summary>Thrown when trash, restore, purge, an Import review action or a settings save is asked for while a files-root move holds or waits for the library's files.</summary>
 public sealed class LibraryBusyException() : Exception("The library is busy moving its files.");
 
 /// <summary>

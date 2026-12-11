@@ -772,21 +772,52 @@ public class ImportReviewActionsTests
     }
 
     [Fact]
-    public async Task Discard_during_a_files_root_move_keeps_a_last_copy_for_start_up_repair()
+    public async Task Discard_during_a_files_root_move_is_refused_and_keeps_a_last_copy_where_it_is()
     {
         await using var f = await PipelineFixture.CreateAsync();
         var (item, row) = await LastCopyHeldUnderAnotherExtensionAsync(f);
 
         using (await f.Session.Maintenance.EnterExclusiveAsync(Ct))
         {
-            await Actions(f).DiscardAsync(item.Id);   // Discard takes no gate; the move into .trash needs it and waits for later
+            await Assert.ThrowsAsync<LibraryBusyException>(() => Actions(f).DiscardAsync(item.Id));
         }
 
-        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
-        Assert.Equal([StagedPath(f, item)], f.Staging());   // kept: never deleted while it may be the row's last copy
-        await f.ReopenAndRepairAsync();
-        var finding = Assert.Single(new LibraryCheck(f.Session, f.Pipeline).ListFindings());   // reported on the row, as the check does
-        Assert.Equal(("check_failed", (long?)row.Id, StagedPath(f, item)), (finding.Kind, finding.FileId, finding.Path));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Equal([StagedPath(f, item)], f.Staging());
+        await Actions(f).DiscardAsync(item.Id);   // afterwards the held copy becomes the file its row lost
+        Assert.True(File.Exists(f.Session.Layout.TrashPath(row.Sha256, row.Ext)));
+        f.AssertConsistent();
+    }
+
+    /// <summary>
+    /// Every action takes the maintenance gate before it reads the files root and keeps it until its file step is done, so a
+    /// files-root move never runs between its DB step and its file step (ts-ahp.14 re-review).
+    /// </summary>
+    [Theory]
+    [InlineData("import_anyway")]
+    [InlineData("skip")]
+    [InlineData("discard")]
+    [InlineData("restore")]
+    public async Task Every_review_action_is_refused_while_a_files_root_move_holds_the_library(string action)
+    {
+        var (f, item) = await HeldAsync();
+        await using var _ = f;
+        Task Act() => action switch
+        {
+            "import_anyway" => Actions(f).ImportAnywayAsync(item.Id),
+            "skip" => Actions(f).SkipAsync(item.Id),
+            "discard" => Actions(f).DiscardAsync(item.Id),
+            _ => Actions(f).RestoreFromTrashAsync(item.Id),
+        };
+
+        var move = await f.Session.Maintenance.EnterExclusiveAsync(Ct);
+        await Assert.ThrowsAsync<LibraryBusyException>(Act);
+        move.Dispose();
+
+        Assert.Equal(1, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Equal([StagedPath(f, item)], f.Staging());
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='ignored'"));
     }
 
     [Fact]

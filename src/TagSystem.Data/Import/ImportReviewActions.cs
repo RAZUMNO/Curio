@@ -17,7 +17,10 @@ namespace TagSystem.Data.Import;
 /// it is. On an in_trash item Import anyway restores (as Restore now) and Skip discards. These actions do not take the
 /// pipeline's in-flight claims: each does its DB work in one writer transaction that reads the review row again, so a second
 /// action on the same item (or one racing with another) finds the row gone and changes nothing. DB first, then the files
-/// (spec §9.2): after a crash in between, start-up repair finishes or removes the staged file.
+/// (spec §9.2): after a crash in between, start-up repair finishes or removes the staged file. Every action holds the
+/// <see cref="MaintenanceGate"/> shared, taken without waiting before it reads the files root and kept until its file step
+/// is done, so a files-root move never runs in between; while a move holds or waits for the gate, every action throws
+/// <see cref="LibraryBusyException"/> and changes nothing.
 /// </summary>
 public sealed class ImportReviewActions
 {
@@ -48,18 +51,17 @@ public sealed class ImportReviewActions
     /// Stores the held file as a new library file, as pipeline step 9 does: commit (the review row goes in the same
     /// transaction), then the rename into the store. Bytes stored meanwhile resolve as AlreadyInLibrary. An <c>in_trash</c>
     /// item, or bytes stored meanwhile that are in the Trash now, are never left there: the file is restored as
-    /// <see cref="RestoreFromTrashAsync"/> restores it, under the <see cref="MaintenanceGate"/>. Every Import anyway of an
-    /// <c>in_trash</c> item takes that path, also when its match was purged and there is nothing to restore (the held copy is
-    /// then stored as here, with its rename under the gate), so it can be refused while the library is busy.
+    /// <see cref="RestoreFromTrashAsync"/> restores it. Every Import anyway of an <c>in_trash</c> item takes that path, also
+    /// when its match was purged and there is nothing to restore (the held copy is then stored as here).
     /// </summary>
-    /// <exception cref="LibraryBusyException">Only when the item is restored (an <c>in_trash</c> item, or bytes stored meanwhile
-    /// and trashed since): a files-root move holds or waits for the library's files; nothing changed.</exception>
+    /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing changed.</exception>
     /// <exception cref="IOException">As <see cref="RestoreFromTrashAsync"/>, when the item is restored.</exception>
     public async Task<ImportOutcome> ImportAnywayAsync(long reviewId)
     {
-        var layout = _s.Layout;   // one snapshot: settings may change meanwhile
+        using var gate = EnterGate();
+        var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var r = await _s.Db.Writer.RunAsync((c, tx) => CommitHeld(c, tx, reviewId, layout)).ConfigureAwait(false);
-        return r.Step == AnywayStep.Restore ? await RestoreAsync(reviewId, anyKind: true).ConfigureAwait(false) : FinishCommit(r, reviewId, gateHeld: false);
+        return r.Step == AnywayStep.Restore ? await RestoreAsync(reviewId, anyKind: true, layout).ConfigureAwait(false) : FinishCommit(r, reviewId);
     }
 
     /// <summary>
@@ -69,13 +71,17 @@ public sealed class ImportReviewActions
     /// their SHA-256 and MD5 recorded as <c>same_pixels</c> (step 7), in the transaction that removes the review row; then
     /// the held copy is dropped (<see cref="DropHeldCopy"/>: unless it is the restored file's last copy) → AlreadyInLibrary
     /// or SamePixels. A match restored meanwhile is not restored again; a match purged meanwhile leaves nothing to restore,
-    /// so the held copy is imported as Import anyway imports it. Holds the <see cref="MaintenanceGate"/> shared.
+    /// so the held copy is imported as Import anyway imports it.
     /// </summary>
     /// <returns>Skipped with <see cref="ReviewItemGone"/>, or with <see cref="NotInTrash"/> for another kind of item, when nothing changed.</returns>
     /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing changed.</exception>
     /// <exception cref="IOException">Putting the restored file in place failed (as in <c>TrashService.RestoreAsync</c>): the
     /// DB change stands, and the held copy stays for the library check.</exception>
-    public Task<ImportOutcome> RestoreFromTrashAsync(long reviewId) => RestoreAsync(reviewId, anyKind: false);
+    public async Task<ImportOutcome> RestoreFromTrashAsync(long reviewId)
+    {
+        using var gate = EnterGate();
+        return await RestoreAsync(reviewId, anyKind: false, _s.Layout).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Ends the hold without storing the file: the SHA-256 becomes <c>ignored</c> (its <c>first_seen</c> kept) unless the
@@ -84,6 +90,7 @@ public sealed class ImportReviewActions
     /// call, or a call after Import anyway, does nothing. On an <c>in_trash</c> item it discards (<see cref="DiscardAsync"/>):
     /// those bytes or pixels are a trashed file's, which the user may still restore, so they are not ignored.
     /// </summary>
+    /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing changed.</exception>
     public Task SkipAsync(long reviewId) => EndHoldAsync(reviewId, ignore: true);
 
     /// <summary>
@@ -91,29 +98,32 @@ public sealed class ImportReviewActions
     /// deleted (as for Skip), so importing the same file again holds it again. Meant for <c>in_trash</c> items; it ends any
     /// other hold the same way. A second call, or a call after another action, does nothing.
     /// </summary>
+    /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing changed.</exception>
     public Task DiscardAsync(long reviewId) => EndHoldAsync(reviewId, ignore: false);
 
+    /// <summary>The shared lease every action holds from before it reads the files root until its file step is done.</summary>
+    private IDisposable EnterGate() => _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
+
+    /// <summary>Restore now's steps; the caller holds the gate (never taken twice: a waiting move would refuse the second).</summary>
     /// <param name="anyKind">Restore for an item of any kind (Import anyway found its bytes in the Trash), not only an in_trash one.</param>
-    private async Task<ImportOutcome> RestoreAsync(long reviewId, bool anyKind)
+    private async Task<ImportOutcome> RestoreAsync(long reviewId, bool anyKind, LibraryLayout layout)
     {
-        using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
-        var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var r = await _s.Db.Writer.RunAsync((c, tx) => RestoreHeld(c, tx, reviewId, anyKind, layout)).ConfigureAwait(false);
-        if (r.Step != AnywayStep.Restored) return FinishCommit(r, reviewId, gateHeld: true);
+        if (r.Step != AnywayStep.Restored) return FinishCommit(r, reviewId);
 
         var target = r.Existing!;
         MirrorIndex(r.Sha, r.Known);
         _s.Crash.Hit(CrashPoint.RestoreAfterDb);
-        TrashPlacement.PlaceFile(_s, target.Id);
-        DropHeldCopy(r.Staged, r.Sha, target, gateHeld: true);
+        TrashPlacement.PlaceFile(_s, target.Id, layout);
+        DropHeldCopy(r.Staged, r.Sha, target);
         return new ImportOutcome(target.Sha256 == r.Sha ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, target.Id);
     }
 
     /// <summary>
     /// Import anyway's file step for a commit of <see cref="CommitItem"/> (or the end of an action that found nothing to do).
-    /// <paramref name="gateHeld"/>: the caller holds the <see cref="MaintenanceGate"/> shared (Restore now's path).
+    /// The caller holds the <see cref="MaintenanceGate"/> shared.
     /// </summary>
-    private ImportOutcome FinishCommit(AnywayResult r, long reviewId, bool gateHeld)
+    private ImportOutcome FinishCommit(AnywayResult r, long reviewId)
     {
         switch (r.Step)
         {
@@ -127,7 +137,7 @@ public sealed class ImportReviewActions
             case AnywayStep.AlreadyStored:
                 var existing = r.Existing ?? throw new UnreachableException("An AlreadyStored result names the stored row.");
                 MirrorIndex(r.Sha, r.Known);
-                DropHeldCopy(r.Staged, r.Sha, existing, gateHeld);
+                DropHeldCopy(r.Staged, r.Sha, existing);
                 return new ImportOutcome(ImportOutcomeKind.AlreadyInLibrary, existing.Id);
             case AnywayStep.Committed:
                 _near.IfLoaded(i => i.Promote(r.Sha, r.FileId));
@@ -152,11 +162,12 @@ public sealed class ImportReviewActions
 
     private async Task EndHoldAsync(long reviewId, bool ignore)
     {
-        var layout = _s.Layout;
+        using var gate = EnterGate();
+        var layout = _s.Layout;   // fixed while the gate is held
         var r = await _s.Db.Writer.RunAsync((c, tx) => EndHold(c, tx, reviewId, ignore, layout)).ConfigureAwait(false);
         if (r is null) return;
         MirrorIndex(r.Sha, r.Known);
-        DropHeldCopy(r.Staged, r.Sha, r.Existing, gateHeld: false);
+        DropHeldCopy(r.Staged, r.Sha, r.Existing);
     }
 
     // Writer thread. The review row is read here, inside the transaction, so a racing action sees it gone.
@@ -244,23 +255,15 @@ public sealed class ImportReviewActions
     /// Drops the held copy <paramref name="staged"/> of <paramref name="sha"/> once its review row is gone, unless it is the
     /// last copy of a library file: when <paramref name="row"/> (the file the action resolved against, read in its
     /// transaction) has these very bytes, under whatever extension, and its file is not where its status says, the held copy
-    /// becomes that file (<see cref="TrashPlacement.PlaceCopyIfMissing"/>, under the row's extension). That needs the
-    /// <see cref="MaintenanceGate"/> shared: held by the caller (<paramref name="gateHeld"/>), else taken here without
-    /// waiting. When the gate is busy or the move fails, the copy stays in <c>.staging</c>: start-up repair puts one under
-    /// the row's extension in place or deletes it once the row's file is there, and the library check reports one under
+    /// becomes that file (<see cref="TrashPlacement.PlaceCopyIfMissing"/>, under the row's extension); the caller holds the
+    /// <see cref="MaintenanceGate"/> shared. When the move fails, the copy stays in <c>.staging</c>: start-up repair puts one
+    /// under the row's extension in place or deletes it once the row's file is there, and the library check reports one under
     /// another extension on the row while the row's file is missing (spec §8).
     /// </summary>
-    private void DropHeldCopy(string staged, Hash256 sha, FileRow? row, bool gateHeld)
+    private void DropHeldCopy(string staged, Hash256 sha, FileRow? row)
     {
         if (row is not null && row.Sha256 == sha)
         {
-            using var gate = gateHeld ? null : _s.Maintenance.TryEnterShared();
-            if (!gateHeld && gate is null)
-            {
-                Trace.TraceWarning($"Import review: the library is busy; '{staged}' stays for start-up repair, as it may be the last copy of file {row.Id}.");
-                return;
-            }
-
             try
             {
                 if (TrashPlacement.PlaceCopyIfMissing(_s, staged, sha)) return;

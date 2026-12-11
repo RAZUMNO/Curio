@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using TagSystem.Core.Library;
 using TagSystem.Data.Library;
 using TagSystem.Data.Migrations;
+using TagSystem.Data.Sql;
 using TagSystem.Media.Files;
 
 namespace TagSystem.Data.Tests;
@@ -281,6 +282,105 @@ public class LibrarySessionTests
         Assert.Equal(custom with { TrashDays = 30 }, again.Settings);
         Assert.Equal(custom.FilesRoot, again.Layout.FilesRoot);
         Assert.Equal(custom.BackupFolder, again.Layout.BackupFolder);
+    }
+
+    [Fact]
+    public async Task Saved_locations_are_normalised_full_paths_without_a_trailing_separator()
+    {
+        using var tmp = new TempDir();
+        var sep = Path.DirectorySeparatorChar;
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+        {
+            await s.SaveSettingsAsync(s.Settings with
+            {
+                FilesRoot = $"{tmp.Path}{sep}x{sep}..{sep}elsewhere{sep}",
+                BackupFolder = $"{tmp.Path}{sep}.{sep}bk{sep}{sep}",
+            });
+            Assert.Equal((tmp.File("elsewhere"), tmp.File("bk")), (s.Settings.FilesRoot, s.Settings.BackupFolder));
+            Assert.Equal((tmp.File("elsewhere"), tmp.File("bk")), (s.Layout.FilesRoot, s.Layout.BackupFolder));
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
+        Assert.Equal((tmp.File("elsewhere"), tmp.File("bk")), (again.Settings.FilesRoot, again.Settings.BackupFolder));
+        using var c = again.Db.OpenReader();
+        Assert.Equal(tmp.File("elsewhere"), c.Cmd("SELECT value FROM settings WHERE key='files_root'").ExecuteScalar());
+    }
+
+    /// <summary>
+    /// A backup folder in <c>.backup-tmp</c> (every file there is deleted before each backup) or in the files root (its
+    /// <c>.staging</c> and <c>.trash</c> included) is refused: the default applies. Windows path rules: case does not matter.
+    /// </summary>
+    [Theory]
+    [InlineData(".backup-tmp")]
+    [InlineData(".backup-tmp/old")]
+    [InlineData(".BACKUP-TMP/old")]
+    [InlineData("files")]
+    [InlineData("files/bk")]
+    [InlineData("Files/bk")]
+    [InlineData("files/.staging")]
+    [InlineData("files/.trash/bk")]
+    public async Task A_backup_folder_inside_the_backup_temp_folder_or_the_files_root_falls_back_to_the_default(string relative)
+    {
+        using var tmp = new TempDir();
+        var folder = Path.Combine([tmp.Path, .. relative.Split('/')]);
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+        {
+            await s.SaveSettingsAsync(s.Settings with { BackupFolder = folder });
+            Assert.Null(s.Settings.BackupFolder);
+            Assert.Equal(tmp.File("backups"), s.Layout.BackupFolder);
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
+        Assert.Equal(tmp.File("backups"), again.Layout.BackupFolder);
+    }
+
+    [Fact]
+    public async Task The_backup_folder_rule_follows_a_custom_files_root()
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore());
+        await s.SaveSettingsAsync(s.Settings with { FilesRoot = tmp.File("media"), BackupFolder = Path.Combine(tmp.File("media"), "bk") });
+        Assert.Null(s.Settings.BackupFolder);
+
+        // The default files location is just a folder once the files root is elsewhere; a sibling of the root is fine too.
+        await s.SaveSettingsAsync(s.Settings with { BackupFolder = Path.Combine(tmp.File("files"), "bk") });
+        Assert.Equal(Path.Combine(tmp.File("files"), "bk"), s.Settings.BackupFolder);
+        await s.SaveSettingsAsync(s.Settings with { BackupFolder = tmp.File("media-bk") });
+        Assert.Equal(tmp.File("media-bk"), s.Settings.BackupFolder);
+    }
+
+    [Fact]
+    public async Task A_stored_backup_folder_inside_the_backup_temp_folder_is_not_used_for_the_pre_migration_backup()
+    {
+        using var tmp = new TempDir();
+        var bad = Path.Combine(tmp.Path, ".backup-tmp", "kept");
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+        {
+            await s.Db.Writer.RunAsync((c, tx) =>
+                c.Cmd("INSERT INTO settings(key,value) VALUES('backup_folder',$v)", tx).P("$v", bad).ExecuteNonQuery(), TestContext.Current.CancellationToken);
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore(),
+            (_, beforeFirstMigration) => { beforeFirstMigration(); return 2; });
+        Assert.Single(Directory.GetFiles(tmp.File("backups")));
+        Assert.False(Directory.Exists(bad));
+        Assert.Equal(tmp.File("backups"), again.Layout.BackupFolder);
+    }
+
+    [Fact]
+    public async Task Settings_cannot_be_saved_while_a_files_root_move_holds_the_library()
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore());
+        using (await s.Maintenance.EnterExclusiveAsync(TestContext.Current.CancellationToken))
+        {
+            // A save would write files_root from a snapshot the move's switch may have replaced meanwhile.
+            await Assert.ThrowsAsync<LibraryBusyException>(() => s.SaveSettingsAsync(s.Settings with { TrashDays = 3 }));
+        }
+
+        Assert.Equal(30, s.Settings.TrashDays);
+        await s.SaveSettingsAsync(s.Settings with { TrashDays = 3 });
+        Assert.Equal(3, s.Settings.TrashDays);
     }
 }
 

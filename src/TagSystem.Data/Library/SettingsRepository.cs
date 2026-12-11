@@ -7,24 +7,25 @@ namespace TagSystem.Data.Library;
 
 /// <summary>
 /// Settings as key/value rows; unknown keys, unparsable and out-of-range values are ignored (defaults apply), and a
-/// location that is not a fully qualified path counts as unset.
+/// location that is not a fully qualified path, or a backup folder in a place the library empties, counts as unset.
+/// Locations are kept as normalised full paths (<see cref="LibraryPaths.Normalize"/>).
 /// </summary>
-public sealed class SettingsRepository(SqliteDatabase db)
+/// <param name="libraryRoot">The library folder, which the default locations and the backup-folder rule depend on.</param>
+public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
 {
-    /// <summary>A usable absolute path, or null (default location) when empty or relative.</summary>
-    internal static string? ValidPath(string? p) => !string.IsNullOrWhiteSpace(p) && Path.IsPathFullyQualified(p) ? p : null;
-
     /// <summary>
     /// Replaces invalid values with the defaults. Ranges: near-match distance 0..64, low-detail floor 0..16 (finite), pixel limit
-    /// and animation work cap above 0, trash days at least 1; locations must be fully qualified.
+    /// and animation work cap above 0, trash days at least 1; locations must be fully qualified (<see cref="ValidBackupFolder"/>
+    /// for the backup folder's further rule).
     /// </summary>
-    internal static LibrarySettings Normalize(LibrarySettings s)
+    internal static LibrarySettings Normalize(LibrarySettings s, string libraryRoot)
     {
         var d = new LibrarySettings();
+        var filesRoot = LibraryPaths.Normalize(s.FilesRoot);
         return s with
         {
-            FilesRoot = ValidPath(s.FilesRoot),
-            BackupFolder = ValidPath(s.BackupFolder),
+            FilesRoot = filesRoot,
+            BackupFolder = ValidBackupFolder(s.BackupFolder, libraryRoot, filesRoot),
             NearMatchDistance = s.NearMatchDistance is >= 0 and <= 64 ? s.NearMatchDistance : d.NearMatchDistance,
             LowDetailFloor = s.LowDetailFloor is >= 0 and <= 16 ? s.LowDetailFloor : d.LowDetailFloor,
             PixelLimit = s.PixelLimit > 0 ? s.PixelLimit : d.PixelLimit,
@@ -33,11 +34,27 @@ public sealed class SettingsRepository(SqliteDatabase db)
         };
     }
 
-    /// <summary>The configured backup folder, readable before migrating once the <c>settings</c> table exists; else null.</summary>
-    internal static string? ReadBackupFolder(SqliteConnection c)
+    /// <summary>
+    /// The backup folder as a normalised full path, or null (the default) when it is not fully qualified, or is or lies inside
+    /// <c>.backup-tmp</c> (every file there is deleted before each backup) or the files root (with its <c>.staging</c> and
+    /// <c>.trash</c>), whose contents the library manages and a files-root move takes along.
+    /// </summary>
+    /// <param name="filesRoot">The configured files root (normalised), or null for the default one.</param>
+    internal static string? ValidBackupFolder(string? folder, string libraryRoot, string? filesRoot)
+    {
+        if (LibraryPaths.Normalize(folder) is not { } backup) return null;
+        var defaults = LibrarySession.DefaultLayout(libraryRoot);
+        var reserved = new[] { defaults.BackupTempDir, filesRoot ?? defaults.FilesRoot };
+        return reserved.Any(r => LibraryPaths.IsSameOrInside(backup, r)) ? null : backup;
+    }
+
+    /// <summary>The configured backup folder (<see cref="ValidBackupFolder"/>), readable before migrating once the <c>settings</c> table exists; else null.</summary>
+    internal static string? ReadBackupFolder(SqliteConnection c, string libraryRoot)
     {
         if ((long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='settings'").ExecuteScalar()! == 0) return null;
-        return ValidPath(c.Cmd("SELECT value FROM settings WHERE key='backup_folder'").ExecuteScalar() as string);
+        var folder = c.Cmd("SELECT value FROM settings WHERE key='backup_folder'").ExecuteScalar() as string;
+        var filesRoot = LibraryPaths.Normalize(c.Cmd("SELECT value FROM settings WHERE key='files_root'").ExecuteScalar() as string);
+        return ValidBackupFolder(folder, libraryRoot, filesRoot);
     }
 
     public Task<LibrarySettings> LoadAsync()
@@ -68,7 +85,7 @@ public sealed class SettingsRepository(SqliteDatabase db)
             TrashDays = I("trash_days", d.TrashDays),
             RememberDeleted = B("remember_deleted", d.RememberDeleted),
             DeleteOriginalsDefault = B("delete_originals_default", d.DeleteOriginalsDefault),
-        }));
+        }, libraryRoot));
     }
 
     public Task SaveAsync(LibrarySettings s) => db.Writer.RunAsync((c, tx) =>
