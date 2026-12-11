@@ -5,7 +5,6 @@ using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 using TagSystem.Core.Library;
 using TagSystem.Data.Library;
-using TagSystem.Data.Maintenance;
 using TagSystem.Data.Repositories;
 
 namespace TagSystem.Data.Import;
@@ -59,8 +58,8 @@ public sealed class ImportReviewActions
     }
 
     /// <summary>
-    /// Restore now, for an <c>in_trash</c> item: the trashed file it matched is restored by <see cref="TrashService"/>'s rules
-    /// (DB first, then the file is put in place), and the newcomer resolves against it as the pipeline resolves one against a
+    /// Restore now, for an <c>in_trash</c> item: the trashed file it matched is restored by the Trash's rules
+    /// (<see cref="TrashPlacement"/>: DB first, then the file is put in place), and the newcomer resolves against it as the pipeline resolves one against a
     /// live file: its arrival name is added, and other bytes with that file's pixels get their SHA-256 and MD5 recorded as
     /// <c>same_pixels</c> (step 7), in the transaction that removes the review row; then the held copy is dropped →
     /// AlreadyInLibrary or SamePixels. A match restored meanwhile is not restored again; a match purged meanwhile leaves
@@ -68,7 +67,7 @@ public sealed class ImportReviewActions
     /// </summary>
     /// <returns>Skipped with <see cref="ReviewItemGone"/>, or with <see cref="NotInTrash"/> for another kind of item, when nothing changed.</returns>
     /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing changed.</exception>
-    /// <exception cref="IOException">Putting the restored file in place failed (as in <see cref="TrashService.RestoreAsync"/>): the
+    /// <exception cref="IOException">Putting the restored file in place failed (as in <c>TrashService.RestoreAsync</c>): the
     /// DB change stands, and the held copy stays for the library check.</exception>
     public Task<ImportOutcome> RestoreFromTrashAsync(long reviewId) => RestoreAsync(reviewId, anyKind: false);
 
@@ -98,7 +97,7 @@ public sealed class ImportReviewActions
         var target = r.Existing!;
         MirrorIndex(r.Sha, r.Known);
         _s.Crash.Hit(CrashPoint.RestoreAfterDb);
-        TrashService.PlaceFile(_s, target.Id);
+        TrashPlacement.PlaceFile(_s, target.Id);
         // The held copy of a restored file's own bytes is the one its row waits for when the file was found nowhere.
         if (!IsPendingMoveSource(r.Staged, target, layout)) TryDelete(r.Staged);
         return new ImportOutcome(target.Sha256 == r.Sha ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, target.Id);
@@ -194,7 +193,7 @@ public sealed class ImportReviewActions
         if (target is null) return CommitItem(c, tx, item, layout);   // purged meanwhile: nothing to restore
 
         var now = _s.Clock.NowMs;
-        TrashService.RestoreRow(c, tx, target, now);   // no change when restored meanwhile
+        TrashPlacement.RestoreRow(c, tx, target, now);   // no change when restored meanwhile
         FileNamesRepository.Add(c, tx, target.Id, item.ArrivalName, "import", now);
         if (target.Sha256 != f.Sha256)
         {

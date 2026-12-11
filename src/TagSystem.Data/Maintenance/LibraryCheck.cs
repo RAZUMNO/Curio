@@ -94,9 +94,9 @@ public sealed class LibraryCheck
                 {
                     kept++;
                 }
-                else if (TrashService.PlaceStaged(_s, st.Path, sha, ext) is var placed && placed != TrashService.StagedPlacement.NoRow)
+                else if (TrashPlacement.PlaceStaged(_s, st.Path, sha, ext) is var placed && placed != TrashPlacement.StagedPlacement.NoRow)
                 {
-                    if (placed == TrashService.StagedPlacement.Moved) finished++;
+                    if (placed == TrashPlacement.StagedPlacement.Moved) finished++;
                     else deleted++;
                 }
                 else if (RowMissingItsFile(sha, ext) is long rowId)
@@ -174,7 +174,7 @@ public sealed class LibraryCheck
             try
             {
                 var (fileId, unknown) = SweepTrashFile(st.Path, sha, ext);
-                if (fileId is long id) TrashService.PlaceFile(_s, id);
+                if (fileId is long id) TrashPlacement.PlaceFile(_s, id);
                 else if (unknown) found.Add(new PathFinding(UnknownInTrash, st.Path, null));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -347,7 +347,7 @@ public sealed class LibraryCheck
         {
             try
             {
-                TrashService.PlaceFile(_s, row.Id);
+                TrashPlacement.PlaceFile(_s, row.Id);
             }
             catch (IOException e)
             {

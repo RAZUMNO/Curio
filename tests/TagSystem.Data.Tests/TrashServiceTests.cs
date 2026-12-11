@@ -708,19 +708,19 @@ public class TrashServiceTests
         f.Session.Crash = new CrashAt(CrashPoint.TrashAfterDb);
         await Assert.ThrowsAsync<SimulatedCrashException>(() => trash.TrashAsync(id));
 
-        TrashService.PlaceFile(f.Session, id);   // what start-up repair (Task 16) calls
+        TrashPlacement.PlaceFile(f.Session, id);   // what start-up repair (Task 16) calls
 
         Assert.False(File.Exists(Stored(f, row)));
         Assert.True(File.Exists(Trashed(f, row)));
 
         f.Session.Crash = new CrashAt(CrashPoint.RestoreAfterDb);
         await Assert.ThrowsAsync<SimulatedCrashException>(() => trash.RestoreAsync(id));
-        TrashService.PlaceFile(f.Session, id);
-        TrashService.PlaceFile(f.Session, id);   // again: already in place
+        TrashPlacement.PlaceFile(f.Session, id);
+        TrashPlacement.PlaceFile(f.Session, id);   // again: already in place
         Assert.True(File.Exists(Stored(f, row)));
         Assert.False(File.Exists(Trashed(f, row)));
 
-        TrashService.PlaceFile(f.Session, id + 1);   // no such row (purged): nothing to do
+        TrashPlacement.PlaceFile(f.Session, id + 1);   // no such row (purged): nothing to do
         Assert.Equal("inbox", Row(f, id).Status);
     }
 
@@ -908,7 +908,7 @@ public class TrashServiceTests
         Assert.DoesNotContain(delete, d => d.StartsWith("SCAN known_hashes", StringComparison.Ordinal));
         Assert.Contains(delete, d => d.Contains("USING INDEX ix_known_hashes_file ", StringComparison.Ordinal));
         Assert.Contains(delete, d => d.Contains("USING INDEX ix_known_hashes_replaced_by ", StringComparison.Ordinal));
-        foreach (var sql in new[] { TrashService.ForgetSamePixelsSql, TrashService.HandOverSql })
+        foreach (var sql in new[] { TrashService.ForgetSamePixelsSql, TrashPlacement.HandOverSql })
             Assert.Equal(["SEARCH known_hashes USING INDEX ix_known_hashes_file (file_id=?)"], QueryPlan(c, sql));
     }
 

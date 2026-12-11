@@ -45,10 +45,11 @@ public sealed class LibrarySession : IAsyncDisposable
     /// <summary>
     /// Locked while a trashed or restored file is put where its row says, or a purged file is removed. Each such step
     /// re-reads the row under it, so overlapping trash, restore and purge steps on one file leave it where the last commit
-    /// says. Start-up repair and the library check make the same moves through <c>TrashService.PlaceFile</c> and
-    /// <c>TrashService.PlaceStaged</c>, which take it; the check's <c>.trash</c> sweep deletes a purged leftover (or makes it
-    /// a held item's lost copy again), and <c>ImportPipeline.AdoptStoredAsync</c> commits a stored file's row or hold (or
-    /// restores a held copy), under it, so neither races the purge's file step.
+    /// says. Start-up repair, the library check and Import review's Restore now make the same moves through
+    /// <see cref="TrashPlacement.PlaceFile(LibrarySession, long)"/> and <see cref="TrashPlacement.PlaceStaged"/>, which take it;
+    /// the check's <c>.trash</c> sweep deletes a purged leftover (or makes it a held item's lost copy again), and
+    /// <c>ImportPipeline.AdoptStoredAsync</c> commits a stored file's row or hold (or restores a held copy), under it, so
+    /// neither races the purge's file step.
     /// </summary>
     internal object TrashMoves { get; } = new();
 
