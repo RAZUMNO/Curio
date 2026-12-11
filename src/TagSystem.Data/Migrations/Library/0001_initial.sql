@@ -90,6 +90,8 @@ CREATE TABLE import_review (
   created_at    INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX ix_import_review_sha ON import_review(sha256);   -- a held file is not held twice
+-- Purge deletes files rows: their held near matches lose the match (SET NULL, and the purge's UPDATE) without a scan.
+CREATE INDEX ix_import_review_match ON import_review(match_file_id) WHERE match_file_id IS NOT NULL;
 
 CREATE TABLE jobs (
   id          INTEGER PRIMARY KEY,
@@ -105,3 +107,16 @@ CREATE TABLE jobs (
   updated_at  INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX ix_jobs_state ON jobs(state, priority DESC, id);
+
+CREATE TABLE findings (                             -- library check results (spec §8)
+  id       INTEGER PRIMARY KEY,
+  kind     TEXT    NOT NULL CHECK (kind IN ('missing', 'hash_mismatch', 'unknown_in_trash', 'check_failed')),
+  file_id  INTEGER REFERENCES files(id) ON DELETE CASCADE,
+  path     TEXT,
+  detail   TEXT,
+  found_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX ux_findings ON findings(kind, ifnull(file_id, -1), ifnull(path, ''));
+-- Purge deletes files rows (CASCADE) and a re-check clears a file's findings: by file without a scan (a missing files
+-- root can leave a finding for every file).
+CREATE INDEX ix_findings_file ON findings(file_id) WHERE file_id IS NOT NULL;

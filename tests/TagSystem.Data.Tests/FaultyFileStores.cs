@@ -75,3 +75,45 @@ public sealed class ExistsHookStore(Action<string> beforeExists) : IFileStore
         return _inner.Exists(path);
     }
 }
+
+/// <summary>Delegates to a real store and runs <c>beforeOpenRead</c> with the path before every <see cref="OpenRead"/> (it may throw).</summary>
+public sealed class OpenReadHookStore(Action<string> beforeOpenRead) : IFileStore
+{
+    private readonly FileStore _inner = new();
+
+    public Stream CreateNew(string path) => _inner.CreateNew(path);
+    public void Flush(Stream stream) => _inner.Flush(stream);
+    public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+    public void Delete(string path) => _inner.Delete(path);
+    public bool Exists(string path) => _inner.Exists(path);
+    public FileStat? Stat(string path) => _inner.Stat(path);
+    public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+    public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+
+    public Stream OpenRead(string path)
+    {
+        beforeOpenRead(path);
+        return _inner.OpenRead(path);
+    }
+}
+
+/// <summary>Delegates to a real store and runs <c>beforeEnumerate</c> with the directory before every <see cref="Enumerate"/>.</summary>
+public sealed class EnumerateHookStore(Action<string> beforeEnumerate) : IFileStore
+{
+    private readonly FileStore _inner = new();
+
+    public Stream OpenRead(string path) => _inner.OpenRead(path);
+    public Stream CreateNew(string path) => _inner.CreateNew(path);
+    public void Flush(Stream stream) => _inner.Flush(stream);
+    public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+    public void Delete(string path) => _inner.Delete(path);
+    public bool Exists(string path) => _inner.Exists(path);
+    public FileStat? Stat(string path) => _inner.Stat(path);
+    public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+
+    public IEnumerable<FileStat> Enumerate(string directory)
+    {
+        beforeEnumerate(directory);
+        return _inner.Enumerate(directory);
+    }
+}

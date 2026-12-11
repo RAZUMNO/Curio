@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using TagSystem.Core.Files;
@@ -7,6 +9,7 @@ using TagSystem.Core.Import;
 using TagSystem.Core.Jobs;
 using TagSystem.Core.Library;
 using TagSystem.Data.Library;
+using TagSystem.Data.Maintenance;
 using TagSystem.Data.Repositories;
 
 namespace TagSystem.Data.Import;
@@ -30,6 +33,27 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// Import anyway (<see cref="ImportReviewActions"/>) reports it the same way.
     /// </summary>
     internal const string InTrash = "in_trash";
+
+    /// <summary>The job type <see cref="AsJobHandler"/> is registered under. Start-up repair keeps staged copies while such jobs wait (spec §8).</summary>
+    public const string JobType = "import";
+
+    /// <summary>Reason of a Failed adoption: the stored file's SHA-256 is not the one its name says.</summary>
+    internal const string ContentMismatch = "content_mismatch";
+
+    /// <summary>Reason of a Failed adoption: an executable or script extension, which the library never stores (ST-M1-10).</summary>
+    internal const string DangerousExtension = "dangerous_extension";
+
+    /// <summary>Reason of a Skipped adoption: the file was gone (a purge removed it) when its row was to be committed.</summary>
+    internal const string FileGone = "file_gone";
+
+    /// <summary>Reason of a Skipped adoption: the file's size or last-write time changed while it was read; the next check looks again.</summary>
+    internal const string FileChanged = "file_changed";
+
+    /// <summary>Reason of a Skipped adoption that would hold the bytes: <c>.staging</c> already has a file of that name, which start-up repair removes first.</summary>
+    internal const string StagedCopyExists = "staged_copy_exists";
+
+    private const string AlreadyHeld = "already_held";
+    private const string PreviouslyDeleted = "previously_deleted";
 
     private readonly LibrarySession _s;
     private readonly ImportServices _svc;
@@ -244,6 +268,182 @@ public sealed class ImportPipeline : IAsyncDisposable
         _s.Crash.Hit(CrashPoint.ImportAfterRename);
         return new ImportOutcome(ImportOutcomeKind.Imported, id);
     }
+
+    /// <summary>
+    /// Library check (spec §8): takes in a stored file that no row names, e.g. after an older backup was restored, or a
+    /// purge whose file step never ran. Its name is its hash, so the bytes are hashed first (streamed through
+    /// <see cref="IFileStore"/>) and must match it (else Failed, <see cref="ContentMismatch"/>). Then, under the SHA-256 claim
+    /// as for an import:
+    /// <list type="bullet">
+    /// <item>bytes that have a row (under any extension): AlreadyInLibrary, nothing changes;</item>
+    /// <item>bytes waiting in Import review: the hold keeps them. A held copy that is missing is restored from this file
+    /// (HeldForReview); otherwise both copies stay (Skipped). Never a second row, as for an import (spec §4 notes);</item>
+    /// <item>bytes the library let go (SHA-256 <c>deleted</c>, with or without do-not-reimport, <c>ignored</c> or
+    /// <c>replaced</c>): held in Import review as <c>previously_deleted</c>, the file moving to <c>.staging</c>; never stored
+    /// as a live file again without the user;</item>
+    /// <item>otherwise: stored in place under its current name, with no copy and no rename. The row's extension is the
+    /// name's even when the sniffed type would get another (an older version may have named it), the image is analysed as
+    /// in an import, and the Mark of the Web zone is unknown (null).</item>
+    /// </list>
+    /// A dangerous extension (which the library never writes, ST-M1-10) is not taken in (Failed, <see cref="DangerousExtension"/>).
+    /// The file is looked at again and its row or hold committed under <see cref="LibrarySession.TrashMoves"/>, where the
+    /// purge removes leftover store copies, so no row names a file the purge has just removed. The caller holds the
+    /// maintenance gate shared and must not hold <c>TrashMoves</c> or be inside a writer turn.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="storedPath"/> is not a store path named <c>&lt;sha256&gt;.&lt;ext&gt;</c>.</exception>
+    /// <exception cref="IOException">Reading or moving the file failed.</exception>
+    public async Task<ImportOutcome> AdoptStoredAsync(string storedPath, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(storedPath);
+        var layout = _s.Layout;
+        var settings = _s.Settings;
+        var name = Path.GetFileName(storedPath);
+        if (!LibraryCheck.TryParseStoreName(name, out var named, out var ext)
+            || !string.Equals(Path.GetFullPath(storedPath), Path.GetFullPath(layout.StoredPath(named, ext)), StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"'{storedPath}' is not a stored file of this library.", nameof(storedPath));
+        }
+
+        if (ExtensionPolicy.IsDangerous(ext)) return new ImportOutcome(ImportOutcomeKind.Failed, Reason: DangerousExtension);
+        if (_s.Files.Stat(storedPath) is not { } before) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: FileGone);
+        var (sha, md5, size, head) = await HashStoredAsync(storedPath, ct).ConfigureAwait(false);
+        if (sha != named) return new ImportOutcome(ImportOutcomeKind.Failed, Reason: ContentMismatch);
+        if (size != before.Size) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: FileChanged);
+
+        while (!_shaFlight.TryClaim(sha, out var wait)) await wait.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            FileRow? row;
+            string? heldName;
+            KnownHash? k;
+            using (var c = _s.Db.OpenReader())
+            using (var tx = c.BeginTransaction(deferred: true))
+            {
+                row = FilesRepository.GetBySha(c, tx, sha);
+                heldName = ImportReviewRepository.HeldStagedName(c, tx, sha.ToArray());
+                k = KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha.ToArray());
+            }
+
+            if (row is not null) return new ImportOutcome(ImportOutcomeKind.AlreadyInLibrary, row.Id);
+            if (heldName is not null) return RestoreHeldCopy(storedPath, Path.Combine(layout.StagingDir, heldName));
+
+            var hold = k is { Status: KnownHashStatus.Deleted or KnownHashStatus.Ignored or KnownHashStatus.Replaced };
+            var type = _svc.Sniffer.Sniff(head);
+            var state = _quarantined.Contains(storedPath) ? DecodeState.Quarantined
+                : type is null ? DecodeState.Unsupported
+                : DecodeState.Ok;
+            var analysis = await AnalyseAsync(type, storedPath, state, settings, ct).ConfigureAwait(false);
+            var file = new NewFile(sha, md5, ext, size, type?.Mime ?? "application/octet-stream", analysis.Width, analysis.Height, null,
+                analysis.FrameCount, null, hold ? analysis.PHash ?? k!.PHash : analysis.PHash, analysis.PixelHash, analysis.PixelHashDecoder,
+                analysis.State, before.LastWriteMs, null);
+            return CommitAdoption(storedPath, before, file, name, hold);
+        }
+        finally
+        {
+            _shaFlight.Release(sha);
+        }
+    }
+
+    /// <summary>The held copy of these bytes is restored from the stored file when it is missing; otherwise both stay.</summary>
+    private ImportOutcome RestoreHeldCopy(string storedPath, string heldPath)
+    {
+        lock (_s.TrashMoves)
+        {
+            if (_s.Files.Stat(storedPath) is null) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: FileGone);
+            if (_s.Files.Exists(heldPath)) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: AlreadyHeld);
+            _s.Files.MoveAtomic(storedPath, heldPath);
+        }
+
+        return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: AlreadyHeld);
+    }
+
+    /// <summary>
+    /// The adoption's commit, under <see cref="LibrarySession.TrashMoves"/>: the file must still be there unchanged, and the
+    /// row (or the hold) is committed while no purge step can remove it. Waiting for the writer under the lock cannot
+    /// deadlock: no writer turn takes <c>TrashMoves</c>.
+    /// </summary>
+    private ImportOutcome CommitAdoption(string storedPath, FileStat before, NewFile file, string name, bool hold)
+    {
+        var staged = _s.Layout.StagedPath(file.Sha256, file.Ext);
+        var sha = file.Sha256.ToArray();
+        lock (_s.TrashMoves)
+        {
+            if (_s.Files.Stat(storedPath) is not { } now) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: FileGone);
+            if (now.Size != before.Size || now.LastWriteMs != before.LastWriteMs) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: FileChanged);
+            if (hold && _s.Files.Exists(staged)) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: StagedCopyExists);
+            var time = _s.Clock.NowMs;
+            var (step, id, phash) = _s.Db.Writer.RunAsync((c, tx) =>
+            {
+                // Read again in the writer: Import anyway takes no SHA-256 claim.
+                if (FilesRepository.GetBySha(c, tx, file.Sha256) is { } row) return (AdoptStep.HasRow, row.Id, (ulong?)null);
+                if (ImportReviewRepository.HeldStagedName(c, tx, sha) is not null) return (AdoptStep.Held, 0L, null);
+                if (hold)
+                {
+                    ImportReviewRepository.Add(c, tx, new ReviewItem(0, PreviouslyDeleted, Path.GetFileName(staged), file, name, storedPath, null, sha, 0), time);
+                    return (AdoptStep.HeldNow, 0L, file.PHash);
+                }
+
+                var newId = CommitNew(c, tx, file, name, time);
+                return (AdoptStep.Stored, newId, KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha)?.PHash);
+            }).GetAwaiter().GetResult();
+
+            switch (step)
+            {
+                case AdoptStep.HasRow:
+                    return new ImportOutcome(ImportOutcomeKind.AlreadyInLibrary, id);
+                case AdoptStep.Held:
+                    return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: AlreadyHeld);
+                case AdoptStep.HeldNow:
+                    // DB first (spec §9.2): after a crash here the next check finds the hold and moves the file then.
+                    _s.Files.MoveAtomic(storedPath, staged);
+                    if (phash is { } held) _near.IfLoaded(i => i.Add(held, new PHashRef(null, file.Sha256)));
+                    return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: PreviouslyDeleted);
+                default:
+                    if (phash is { } ph) _near.IfLoaded(i => i.Add(ph, new PHashRef(id, null)));
+                    return new ImportOutcome(ImportOutcomeKind.Imported, id);
+            }
+        }
+    }
+
+    /// <summary>SHA-256 and MD5 of a stored file in one streamed read, with its size and first 4,096 bytes (for the sniffer).</summary>
+    private async Task<(Hash256 Sha256, Md5Hash Md5, long Size, byte[] Head)> HashStoredAsync(string path, CancellationToken ct)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        var buffer = ArrayPool<byte>.Shared.Rent(1 << 20);
+        var head = new byte[4096];
+        var headLen = 0;
+        long size = 0;
+        try
+        {
+            var stream = _s.Files.OpenRead(path);
+            await using (stream.ConfigureAwait(false))
+            {
+                int n;
+                while ((n = await stream.ReadAsync(buffer.AsMemory(0, 1 << 20), ct).ConfigureAwait(false)) > 0)
+                {
+                    if (headLen < head.Length)
+                    {
+                        var take = Math.Min(head.Length - headLen, n);
+                        buffer.AsSpan(0, take).CopyTo(head.AsSpan(headLen));
+                        headLen += take;
+                    }
+
+                    sha.AppendData(buffer, 0, n);
+                    md5.AppendData(buffer, 0, n);
+                    size += n;
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        return (Hash256.FromBytes(sha.GetHashAndReset()), Md5Hash.FromBytes(md5.GetHashAndReset()), size, head[..headLen]);
+    }
+
+    private enum AdoptStep { HasRow, Held, HeldNow, Stored }
 
     /// <summary>
     /// Step 6: images only. Videos are probed and SVG is rendered (from memory) in M1b; neither reaches the image analyzer.

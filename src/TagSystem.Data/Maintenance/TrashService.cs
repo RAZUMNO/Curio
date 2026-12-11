@@ -240,6 +240,31 @@ public sealed class TrashService
         PlaceFile(session, fileId, session.Layout);
     }
 
+    /// <summary>
+    /// Start-up repair of a staged copy (spec §8, ST-M1-1): when a row names these bytes under <paramref name="ext"/>, puts
+    /// <paramref name="stagedPath"/> where the row says (the store, or <c>.trash</c> when trashed), finishing a commit whose
+    /// rename never happened. Same idempotent move and caller rules as <see cref="PlaceFile(LibrarySession, long)"/>: a target
+    /// that already holds the row's size and SHA-256 means the move happened (NativeMove's link-then-unlink fallback can
+    /// stop with both names), and the staged copy goes.
+    /// </summary>
+    /// <returns><see cref="StagedPlacement.NoRow"/> when no row names the bytes under this extension (nothing was touched).</returns>
+    /// <exception cref="IOException">The target exists with other bytes (both copies are kept), or the move failed.</exception>
+    internal static StagedPlacement PlaceStaged(LibrarySession session, string stagedPath, Hash256 sha, string ext)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        lock (session.TrashMoves)
+        {
+            FileRow? row;
+            using (var c = session.Db.OpenReader()) row = FilesRepository.GetBySha(c, null, sha);
+            if (row is null || !string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase)) return StagedPlacement.NoRow;
+            var layout = session.Layout;
+            var target = row.Status == "trashed" ? layout.TrashPath(row.Sha256, row.Ext) : layout.StoredPath(row.Sha256, row.Ext);
+            var moved = !session.Files.Exists(target);
+            Move(session.Files, stagedPath, target, row);
+            return moved ? StagedPlacement.Moved : StagedPlacement.AlreadyInPlace;
+        }
+    }
+
     private static void PlaceFile(LibrarySession s, long fileId, LibraryLayout layout)
     {
         lock (s.TrashMoves)
@@ -334,6 +359,9 @@ public sealed class TrashService
         PlaceLocked(_s.Files, row, layout);
         return true;
     }
+
+    /// <summary>What <see cref="PlaceStaged"/> did: nothing (no row), moved the staged file into place, or deleted it because the row's file was already there.</summary>
+    internal enum StagedPlacement { NoRow, Moved, AlreadyInPlace }
 
     private sealed record PurgedFile(long Id, Hash256 Sha256, string Ext);
 

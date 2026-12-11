@@ -108,6 +108,7 @@ public sealed class CapturingTraceListener : System.Diagnostics.TraceListener
 public sealed class PipelineFixture : IAsyncDisposable
 {
     private readonly TempDir _tmp = new();
+    private ImportServices _services = null!;
 
     public FakeClock Clock { get; } = new(1_000);
     public FakeFreeSpace Space { get; } = new();
@@ -128,10 +129,76 @@ public sealed class PipelineFixture : IAsyncDisposable
         Directory.CreateDirectory(f.SrcDir);
         f.Session = await LibrarySession.CreateAsync(Path.Combine(f._tmp.Path, "lib"), f.Clock, files ?? new FileStore());
         f.Analyzer = new HookedAnalyzer(new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(f.Session.Layout, f.Session.Files)));
-        var services = new ImportServices(copier ?? new StagingCopier(f.Session.Files), new FileTypeSniffer(), f.Analyzer, f.Motw, f.Bin, f.Space);
+        f._services = new ImportServices(copier ?? new StagingCopier(f.Session.Files), new FileTypeSniffer(), f.Analyzer, f.Motw, f.Bin, f.Space);
         f.NearMatch = nearLoader is null ? new NearMatchIndex(f.Session.Db, f.Session.Clock) : new NearMatchIndex(nearLoader, f.Session.Clock, 300_000);
-        f.Pipeline = new ImportPipeline(f.Session, services, f.NearMatch, f.Quarantined);
+        f.Pipeline = new ImportPipeline(f.Session, f._services, f.NearMatch, f.Quarantined);
         return f;
+    }
+
+    /// <summary>
+    /// A restart after a crash (spec §9.2): the pipeline, near-match index and in-flight claims are abandoned (disposing the
+    /// pipeline only flushes its commit batcher, which no crash test leaves holding work, and releases its gates; it touches
+    /// no file), the session lets go of the library lock as a dead process would, and the library is opened again with the
+    /// same file store and services. Then start-up repair and the start-up check run, as the app does before jobs resume.
+    /// </summary>
+    public async Task ReopenAndRepairAsync()
+    {
+        var root = Session.Layout.LibraryRoot;
+        var files = Session.Files;
+        await Pipeline.DisposeAsync();
+        await Session.DisposeAsync();
+        Session = await LibrarySession.OpenAsync(root, Clock, files);
+        NearMatch = new NearMatchIndex(Session.Db, Session.Clock);
+        Pipeline = new ImportPipeline(Session, _services, NearMatch, Quarantined);
+        var check = new LibraryCheck(Session, Pipeline);
+        await check.RepairStagingAsync();
+        await check.RunStartupSlicesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Every row's file is where its status says; no stored or trashed file lacks a row; staging holds exactly the Import
+    /// review items' files; there are no findings.
+    /// </summary>
+    public void AssertConsistent()
+    {
+        var layout = Session.Layout;
+        var expected = new HashSet<string>(StringComparer.Ordinal);
+        var review = new HashSet<string>(StringComparer.Ordinal);
+        using var c = Session.Db.OpenReader();
+        using (var r = c.Cmd("SELECT sha256, ext, status FROM files WHERE storage='store'").ExecuteReader())
+        {
+            while (r.Read())
+            {
+                var sha = Hash256.FromBytes((byte[])r[0]);
+                var path = r.GetString(2) == "trashed" ? layout.TrashPath(sha, r.GetString(1)) : layout.StoredPath(sha, r.GetString(1));
+                Assert.True(File.Exists(path), $"missing {path}");
+                expected.Add(Path.GetFullPath(path));
+            }
+        }
+
+        using (var r = c.Cmd("SELECT staged_name FROM import_review").ExecuteReader())
+        {
+            while (r.Read())
+            {
+                review.Add(r.GetString(0));
+                Assert.True(File.Exists(Path.Combine(layout.StagingDir, r.GetString(0))), $"held file missing: {r.GetString(0)}");
+            }
+        }
+
+        var staging = Path.GetFullPath(layout.StagingDir);
+        foreach (var file in Directory.EnumerateFiles(layout.FilesRoot, "*", SearchOption.AllDirectories).Select(Path.GetFullPath))
+        {
+            if (Path.GetDirectoryName(file) == staging) Assert.Contains(Path.GetFileName(file), review);
+            else Assert.Contains(file, expected);
+        }
+
+        var findings = new List<string>();
+        using (var r = c.Cmd("SELECT kind, path, detail FROM findings").ExecuteReader())
+        {
+            while (r.Read()) findings.Add($"{r.GetString(0)} {r.GetStringOrNull(1)} {r.GetStringOrNull(2)}");
+        }
+
+        Assert.Empty(findings);
     }
 
     public string Src(string name) => Path.Combine(SrcDir, name);

@@ -179,6 +179,7 @@ CREATE TABLE import_review (
   created_at    INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX ix_import_review_sha ON import_review(sha256);   -- a held file is not held twice
+CREATE INDEX ix_import_review_match ON import_review(match_file_id) WHERE match_file_id IS NOT NULL;   -- purge: SET NULL without a scan
 
 CREATE TABLE jobs (
   id          INTEGER PRIMARY KEY,
@@ -204,6 +205,7 @@ CREATE TABLE findings (                             -- library check results (§
   found_at INTEGER NOT NULL
 ) STRICT;
 CREATE UNIQUE INDEX ux_findings ON findings(kind, ifnull(file_id, -1), ifnull(path, ''));
+CREATE INDEX ix_findings_file ON findings(file_id) WHERE file_id IS NOT NULL;   -- purge CASCADE and per-file clears
 ```
 
 Notes:
@@ -672,6 +674,14 @@ sync folder (`ts-tm3`).
 - §4 `files.id` is AUTOINCREMENT (purge must not let a new file reuse an id) and
   `known_hashes` gets partial indexes on `file_id` and `replaced_by_file_id` (FK SET NULL on
   purge) (M1a Task 15 review, 2026-12-11).
+- §4 partial indexes `ix_import_review_match` on `import_review(match_file_id)` and
+  `ix_findings_file` on `findings(file_id)`, so deleting a `files` row (purge) reaches held near
+  matches and findings without a scan; a missing files root can leave a finding per file
+  (M1a Task 16, 2026-12-11).
+- §8 Start-up repair keeps an unreferenced staged copy while any import job is queued or running
+  (jobs do not record the bytes they staged yet), and the check holds a stored file without a row
+  whose SHA-256 the library let go (`deleted`, `ignored`, `replaced`) in Import review as
+  `previously_deleted` instead of storing it again (M1a Task 16, 2026-12-11).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and
