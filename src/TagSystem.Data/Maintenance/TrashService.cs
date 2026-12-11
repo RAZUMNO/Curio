@@ -86,16 +86,25 @@ public sealed class TrashService
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
         var layout = _s.Layout;
         var now = _s.Clock.NowMs;
-        await _s.Db.Writer.RunAsync((c, tx) =>
-        {
-            var row = FilesRepository.GetById(c, tx, fileId) ?? throw NotFound(fileId);
-            if (row.Status != "trashed") return 0;
-            FilesRepository.SetStatus(c, tx, fileId, row.RestoreStatus ?? "inbox", null, null, now);
-            if (row.PixelHash is { } px) TakePixelRowIfUnheld(c, tx, fileId, px, now);
-            return 0;
-        }).ConfigureAwait(false);
+        await _s.Db.Writer.RunAsync((c, tx) => RestoreRow(c, tx, FilesRepository.GetById(c, tx, fileId) ?? throw NotFound(fileId), now))
+            .ConfigureAwait(false);
         _s.Crash.Hit(CrashPoint.RestoreAfterDb);
         PlaceFile(_s, fileId, layout);
+    }
+
+    /// <summary>
+    /// The DB step of a restore, in the caller's writer transaction: a trashed <paramref name="row"/> gets its
+    /// <c>restore_status</c> back (clearing it and <c>trashed_at</c>) and takes its pixel-hash row back unless a live file
+    /// holds it. Returns false, changing nothing, when the row is not trashed. The caller then hits
+    /// <see cref="CrashPoint.RestoreAfterDb"/> and puts the file in place (<see cref="PlaceFile(LibrarySession, long)"/>),
+    /// holding the <see cref="MaintenanceGate"/> shared throughout, as <see cref="RestoreAsync"/> does.
+    /// </summary>
+    internal static bool RestoreRow(SqliteConnection c, SqliteTransaction tx, FileRow row, long now)
+    {
+        if (row.Status != "trashed") return false;
+        FilesRepository.SetStatus(c, tx, row.Id, row.RestoreStatus ?? "inbox", null, null, now);
+        if (row.PixelHash is { } px) TakePixelRowIfUnheld(c, tx, row.Id, px, now);
+        return true;
     }
 
     /// <summary>

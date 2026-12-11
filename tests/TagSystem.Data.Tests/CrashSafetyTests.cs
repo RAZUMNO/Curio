@@ -90,6 +90,34 @@ public class CrashSafetyTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Restore_from_trash_crash_then_repair_loses_nothing(bool pixels)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(160, 120, 2);
+        img.WriteToFile(f.Src("a.png"));
+        var id = (await f.Import(f.Src("a.png"))).FileId!.Value;
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(id);
+        if (pixels) img.Pngsave(f.Src("b.png"), compression: 1);   // other bytes, same pixels
+        else File.Copy(f.Src("a.png"), f.Src("b.png"));
+        var held = await f.Import(f.Src("b.png"));
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "in_trash"), (held.Kind, held.Reason));
+        var reviewId = f.Count("SELECT id FROM import_review");
+        f.Session.Crash = new CrashAt(CrashPoint.RestoreAfterDb);
+        var crash = await Assert.ThrowsAsync<SimulatedCrashException>(() => new ImportReviewActions(f.Session, f.NearMatch).RestoreFromTrashAsync(reviewId));
+        Assert.Equal(CrashPoint.RestoreAfterDb, crash.Point);
+
+        await f.ReopenAndRepairAsync();
+
+        f.AssertConsistent();
+        Assert.Equal(1L, f.Count($"SELECT count(*) FROM files WHERE id={id} AND status='inbox'"));
+        Assert.Equal(1L, f.Count($"SELECT count(*) FROM file_names WHERE file_id={id} AND name='b.png'"));
+        Assert.Equal(0L, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Equal(pixels ? ImportOutcomeKind.SamePixels : ImportOutcomeKind.AlreadyInLibrary, (await f.Import(f.Src("b.png"))).Kind);
+    }
+
+    [Theory]
     [InlineData(CrashPoint.TrashAfterDb)]
     [InlineData(CrashPoint.RestoreAfterDb)]
     [InlineData(CrashPoint.PurgeAfterCommit)]

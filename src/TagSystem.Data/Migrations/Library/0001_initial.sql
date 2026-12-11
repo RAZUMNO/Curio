@@ -73,7 +73,7 @@ CREATE INDEX ix_known_hashes_replaced_by ON known_hashes(replaced_by_file_id) WH
 
 CREATE TABLE import_review (
   id            INTEGER PRIMARY KEY,
-  kind          TEXT    NOT NULL CHECK (kind IN ('near_match', 'previously_deleted')),
+  kind          TEXT    NOT NULL CHECK (kind IN ('near_match', 'previously_deleted', 'in_trash')),
   staged_name   TEXT    NOT NULL UNIQUE,           -- file name inside .staging/
   sha256 BLOB NOT NULL, md5 BLOB NOT NULL, size INTEGER NOT NULL,
   mime TEXT NOT NULL, ext TEXT NOT NULL,
@@ -84,7 +84,7 @@ CREATE TABLE import_review (
                         CHECK (decode_state IN ('ok', 'unsupported', 'quarantined')),
   arrival_name  TEXT    NOT NULL,
   source_path   TEXT,                              -- informational only
-  match_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+  match_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,   -- near_match: the nearest file; in_trash: the trashed file
   match_hash    BLOB,                              -- sha256 of a deleted match
   distance      INTEGER,
   created_at    INTEGER NOT NULL

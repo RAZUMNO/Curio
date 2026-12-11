@@ -3,6 +3,8 @@ using TagSystem.Core.Files;
 using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 using TagSystem.Data.Import;
+using TagSystem.Data.Library;
+using TagSystem.Data.Maintenance;
 using TagSystem.Data.Repositories;
 using TagSystem.Data.Sql;
 
@@ -71,11 +73,49 @@ public class ImportReviewActionsTests
         }
     }
 
-    private static Task TrashAsync(PipelineFixture f, long fileId) =>
-        f.Session.Db.Writer.RunAsync((c, tx) =>
-            c.Cmd("UPDATE files SET status='trashed', trashed_at=2000, restore_status='inbox' WHERE id=$id", tx).P("$id", fileId).ExecuteNonQuery(), Ct);
+    /// <summary>
+    /// A library whose orig.png is in the Trash (moved there by <see cref="TrashService"/>), and again.png arriving from zone 3:
+    /// a copy of orig.png's bytes, or (<paramref name="pixels"/>) other bytes with its pixels. It is held for review as
+    /// in_trash, its pHash in the loaded index as a reload has it.
+    /// </summary>
+    private static async Task<(PipelineFixture F, ReviewItem Item, long Trashed)> InTrashAsync(bool pixels)
+    {
+        var f = await PipelineFixture.CreateAsync();
+        try
+        {
+            using var img = PipelineFixture.Photoish(160, 120, 23);
+            img.WriteToFile(f.Src("orig.png"));
+            var orig = await f.Import(f.Src("orig.png"));
+            Assert.Equal(ImportOutcomeKind.Imported, orig.Kind);
+            await Trash(f).TrashAsync(orig.FileId!.Value);
+            if (pixels) img.Pngsave(f.Src("again.png"), compression: 1);
+            else File.Copy(f.Src("orig.png"), f.Src("again.png"));
+            f.Motw.Zone = 3;
+            var held = await f.Import(f.Src("again.png"));
+            f.Motw.Zone = null;
+            Assert.Equal((ImportOutcomeKind.HeldForReview, "in_trash", orig.FileId), (held.Kind, held.Reason, held.FileId));
+            ReviewItem item;
+            using (var r = f.Session.Db.OpenReader()) item = Assert.Single(ImportReviewRepository.List(r));
+            Assert.Equal(("in_trash", orig.FileId, 3), (item.Kind, item.MatchFileId, item.File.MotwZone));
+            await AssertIndexMatchesReloadAsync(f);
+            return (f, item, orig.FileId.Value);
+        }
+        catch
+        {
+            await f.DisposeAsync();
+            throw;
+        }
+    }
 
     private static ImportReviewActions Actions(PipelineFixture f) => new(f.Session, f.NearMatch);
+
+    private static TrashService Trash(PipelineFixture f) => new(f.Session, f.NearMatch);
+
+    private static FileRow Row(PipelineFixture f, long id)
+    {
+        using var c = f.Session.Db.OpenReader();
+        return FilesRepository.GetById(c, null, id)!;
+    }
 
     private static string StagedPath(PipelineFixture f, ReviewItem item) => Path.Combine(f.Session.Layout.StagingDir, item.StagedName);
 
@@ -89,6 +129,21 @@ public class ImportReviewActionsTests
         var fresh = await new NearMatchIndex(f.Session.Db, f.Clock).GetAsync();
         Assert.Equal(fresh.Count, live.Count);
         Assert.Equal(fresh.Remove(sha), live.Remove(sha));
+    }
+
+    /// <summary>
+    /// As <see cref="AssertIndexLikeReloadAsync"/>, without changing the loaded index (for use before more actions): as many
+    /// entries, and the same nearest entry for every pHash the DB knows.
+    /// </summary>
+    private static async Task AssertIndexMatchesReloadAsync(PipelineFixture f)
+    {
+        Assert.True(f.NearMatch.IsLoaded);
+        var live = await f.NearMatch.GetAsync();
+        using var fresh = await new NearMatchIndex(f.Session.Db, f.Clock).GetAsync();
+        Assert.Equal(fresh.Count, live.Count);
+        List<ulong> probes;
+        using (var c = f.Session.Db.OpenReader()) probes = KnownHashesRepository.LoadPHashes(c).Select(e => e.PHash).ToList();
+        Assert.All(probes, ph => Assert.Equal(fresh.FindNearest(ph, 0), live.FindNearest(ph, 0)));
     }
 
     /// <summary>Queues a writer item that holds the single writer until the returned source is completed.</summary>
@@ -282,17 +337,23 @@ public class ImportReviewActionsTests
     }
 
     [Fact]
-    public async Task Import_anyway_of_bytes_stored_meanwhile_and_trashed_reports_in_trash()
+    public async Task Import_anyway_of_bytes_stored_meanwhile_and_trashed_restores_them()
     {
         var (f, item) = await HeldAsync();
         await using var _ = f;
         var other = await StoreMeanwhileAsync(f, item);
-        await TrashAsync(f, other);
+        CopyIntoStore(f, item);
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(other);
 
         var o = await Actions(f).ImportAnywayAsync(item.Id);
 
-        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, (long?)other, "in_trash"), (o.Kind, o.FileId, o.Reason));   // as the pipeline reports it
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, (long?)other, (string?)null), (o.Kind, o.FileId, o.Reason));   // never left in the Trash
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={other} AND status='inbox'"));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={other} AND name='small.jpg'"));
         Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Empty(f.Staging());
+        Assert.True(File.Exists(StoredPath(f, item)));
+        await AssertIndexLikeReloadAsync(f, item.File.Sha256);
     }
 
     [Fact]
@@ -443,6 +504,247 @@ public class ImportReviewActionsTests
         Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
         Assert.Equal([StagedPath(f, item)], f.Staging());
         await AssertIndexLikeReloadAsync(f, item.File.Sha256);
+    }
+
+    // ---------------------------------------------------------------- in_trash holds: Restore now / Discard / Later
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Restore_from_trash_restores_the_file_and_adds_the_name(bool pixels)
+    {
+        var (f, item, id) = await InTrashAsync(pixels);
+        await using var _ = f;
+
+        var o = await Actions(f).RestoreFromTrashAsync(item.Id);
+
+        var kind = pixels ? ImportOutcomeKind.SamePixels : ImportOutcomeKind.AlreadyInLibrary;
+        Assert.Equal((kind, (long?)id, (string?)null), (o.Kind, o.FileId, o.Reason));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={id} AND status='inbox' AND trashed_at IS NULL AND restore_status IS NULL"));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={id} AND name='again.png'"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Empty(f.Staging());
+        Assert.Empty(Directory.GetFiles(f.Session.Layout.TrashDir));
+        var row = Row(f, id);
+        Assert.True(File.Exists(f.Session.Layout.StoredPath(row.Sha256, row.Ext)));
+        // Other bytes with these pixels are recorded as the pipeline's step 7 records them: SHA-256 and MD5 as same_pixels.
+        Assert.Equal(pixels ? 2 : 0, f.Count($"SELECT count(*) FROM known_hashes WHERE status='same_pixels' AND file_id={id}"));
+        await AssertIndexLikeReloadAsync(f, item.File.Sha256);
+        f.AssertConsistent();
+
+        var second = await Actions(f).RestoreFromTrashAsync(item.Id);   // a second action finds the item gone
+        Assert.Equal((ImportOutcomeKind.Skipped, "review_item_gone"), (second.Kind, second.Reason));
+        var again = await f.Import(f.Src("again.png"));
+        Assert.Equal((kind, (long?)id), (again.Kind, again.FileId));   // resolved, not held again
+    }
+
+    [Fact]
+    public async Task Restore_of_a_file_restored_meanwhile_adds_the_name_and_drops_the_copy()
+    {
+        var (f, item, id) = await InTrashAsync(pixels: false);
+        await using var _ = f;
+        await Trash(f).RestoreAsync(id);   // from the Trash view, while the item waits
+
+        var o = await Actions(f).RestoreFromTrashAsync(item.Id);
+
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, (long?)id), (o.Kind, o.FileId));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={id} AND name='again.png'"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Empty(f.Staging());
+        await AssertIndexLikeReloadAsync(f, item.File.Sha256);
+        f.AssertConsistent();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Restore_of_a_file_purged_meanwhile_imports_the_held_copy(bool pixels)
+    {
+        var (f, item, id) = await InTrashAsync(pixels);
+        await using var _ = f;
+        f.Clock.NowMs += 31L * 24 * 3600 * 1000;
+        Assert.Equal(1, await Trash(f).PurgeAsync(Ct));
+
+        var o = await Actions(f).RestoreFromTrashAsync(item.Id);
+
+        Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
+        var newId = Assert.IsType<long>(o.FileId);
+        Assert.NotEqual(id, newId);
+        var stored = StoredPath(f, item);
+        Assert.True(File.Exists(stored));
+        var mtime = f.Session.Files.Stat(stored)!.Value.LastWriteMs;
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={newId} AND status='inbox' AND motw_zone=3 AND disk_mtime={mtime}"));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files"));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={newId} AND name='again.png'"));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM known_hashes WHERE algo='sha256' AND status='in_library' AND file_id={newId}"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Empty(f.Staging());
+        await AssertIndexLikeReloadAsync(f, item.File.Sha256);
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Restore_and_import_anyway_are_refused_while_the_library_is_busy()
+    {
+        var (f, item, id) = await InTrashAsync(pixels: false);
+        await using var _ = f;
+
+        using (await f.Session.Maintenance.EnterExclusiveAsync(Ct))
+        {
+            await Assert.ThrowsAsync<LibraryBusyException>(() => Actions(f).RestoreFromTrashAsync(item.Id));
+            await Assert.ThrowsAsync<LibraryBusyException>(() => Actions(f).ImportAnywayAsync(item.Id));
+        }
+
+        Assert.Equal("trashed", Row(f, id).Status);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Equal([StagedPath(f, item)], f.Staging());
+        Assert.Equal(ImportOutcomeKind.AlreadyInLibrary, (await Actions(f).RestoreFromTrashAsync(item.Id)).Kind);   // and works afterwards
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Restore_and_discard_of_the_same_item_end_cleanly(bool discardFirst)
+    {
+        var (f, item, id) = await InTrashAsync(pixels: false);
+        await using var _ = f;
+        var actions = Actions(f);
+        var release = BlockWriter(f, out var blocker);
+        Task discard;
+        Task<ImportOutcome> restore;
+        try
+        {
+            if (discardFirst)
+            {
+                discard = actions.DiscardAsync(item.Id);
+                restore = actions.RestoreFromTrashAsync(item.Id);
+            }
+            else
+            {
+                restore = actions.RestoreFromTrashAsync(item.Id);
+                discard = actions.DiscardAsync(item.Id);
+            }
+        }
+        finally
+        {
+            release.SetResult();
+        }
+
+        await blocker;
+        await discard;
+        var o = await restore;
+
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Empty(f.Staging());
+        Assert.Equal(discardFirst ? ImportOutcomeKind.Skipped : ImportOutcomeKind.AlreadyInLibrary, o.Kind);
+        Assert.Equal(discardFirst ? "trashed" : "inbox", Row(f, id).Status);
+        Assert.Equal(discardFirst ? 0 : 1, f.Count("SELECT count(*) FROM file_names WHERE name='again.png'"));
+        await AssertIndexLikeReloadAsync(f, item.File.Sha256);
+        f.AssertConsistent();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Discard_drops_the_hold_and_records_nothing(bool pixels)
+    {
+        var (f, item, id) = await InTrashAsync(pixels);
+        await using var _ = f;
+        var hashes = f.Count("SELECT count(*) FROM known_hashes");
+
+        await Actions(f).DiscardAsync(item.Id);
+
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Empty(f.Staging());
+        Assert.Equal("trashed", Row(f, id).Status);
+        Assert.Equal(0, f.Count("SELECT count(*) FROM file_names WHERE name='again.png'"));
+        Assert.Equal(hashes, f.Count("SELECT count(*) FROM known_hashes"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status IN ('ignored', 'same_pixels')"));
+        await AssertIndexLikeReloadAsync(f, item.File.Sha256);
+        f.AssertConsistent();
+        var again = await f.Import(f.Src("again.png"));
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "in_trash"), (again.Kind, again.Reason));   // held again
+    }
+
+    [Fact]
+    public async Task Discard_keeps_the_held_copy_while_the_trashed_file_has_no_other()
+    {
+        var (f, item, id) = await InTrashAsync(pixels: false);
+        await using var _ = f;
+        var row = Row(f, id);
+        File.Delete(f.Session.Layout.TrashPath(row.Sha256, row.Ext));   // the trashed row's own copy is lost
+
+        await Actions(f).DiscardAsync(item.Id);
+
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Equal([StagedPath(f, item)], f.Staging());   // these bytes may be the trashed file's last copy
+        await f.ReopenAndRepairAsync();
+        f.AssertConsistent();   // start-up repair put them in the Trash, where the row says
+    }
+
+    [Fact]
+    public async Task Restore_keeps_the_held_copy_while_the_restored_file_has_no_other()
+    {
+        var (f, item, id) = await InTrashAsync(pixels: false);
+        await using var _ = f;
+        var row = Row(f, id);
+        File.Delete(f.Session.Layout.TrashPath(row.Sha256, row.Ext));   // the trashed row's own copy is lost
+
+        var o = await Actions(f).RestoreFromTrashAsync(item.Id);
+
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, (long?)id), (o.Kind, o.FileId));
+        Assert.Equal([StagedPath(f, item)], f.Staging());   // the restored file's only copy, waiting for start-up repair
+        await f.ReopenAndRepairAsync();
+        f.AssertConsistent();
+        Assert.True(File.Exists(StoredPath(f, item)));
+    }
+
+    [Fact]
+    public async Task Skip_of_an_in_trash_item_discards_it_without_ignoring_the_hash()
+    {
+        var (f, item, id) = await InTrashAsync(pixels: true);
+        await using var _ = f;
+
+        await Actions(f).SkipAsync(item.Id);
+
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='ignored'"));
+        Assert.Empty(f.Staging());
+        Assert.Equal("trashed", Row(f, id).Status);
+        await AssertIndexLikeReloadAsync(f, item.File.Sha256);
+        Assert.Equal("in_trash", (await f.Import(f.Src("again.png"))).Reason);   // held again, not skipped as ignored
+    }
+
+    [Fact]
+    public async Task Import_anyway_of_an_in_trash_item_restores_the_file()
+    {
+        var (f, item, id) = await InTrashAsync(pixels: true);
+        await using var _ = f;
+
+        var o = await Actions(f).ImportAnywayAsync(item.Id);
+
+        Assert.Equal((ImportOutcomeKind.SamePixels, (long?)id), (o.Kind, o.FileId));
+        Assert.Equal("inbox", Row(f, id).Status);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files"));   // the trashed file came back; no second copy of its pixels
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={id} AND name='again.png'"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Empty(f.Staging());
+        await AssertIndexLikeReloadAsync(f, item.File.Sha256);
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Restore_from_trash_of_another_kind_of_hold_changes_nothing()
+    {
+        var (f, item) = await HeldAsync();
+        await using var _ = f;
+
+        var o = await Actions(f).RestoreFromTrashAsync(item.Id);
+
+        Assert.Equal((ImportOutcomeKind.Skipped, "not_in_trash"), (o.Kind, o.Reason));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files"));
+        Assert.Equal([StagedPath(f, item)], f.Staging());
     }
 
     /// <summary>Stops the real code dead at one point, like a power cut (spec §9.2).</summary>

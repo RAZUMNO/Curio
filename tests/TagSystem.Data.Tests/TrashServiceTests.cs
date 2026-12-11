@@ -337,6 +337,38 @@ public class TrashServiceTests
         await AssertIndexLikeReloadAsync(f);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Purge_keeps_an_in_trash_hold_and_points_it_at_the_deleted_hash(bool pixels)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(160, 120, 39);
+        img.WriteToFile(f.Src("p.png"));
+        var id = (await f.Import(f.Src("p.png"))).FileId!.Value;
+        var sha = Sha(f.Src("p.png"));
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(id);
+        if (pixels) img.Pngsave(f.Src("held.png"), compression: 1);   // other bytes, same pixels
+        else File.Copy(f.Src("p.png"), f.Src("held.png"));
+        var held = await f.Import(f.Src("held.png"));
+        Assert.Equal((ImportOutcomeKind.HeldForReview, (long?)id, "in_trash"), (held.Kind, held.FileId, held.Reason));
+        f.Clock.NowMs += 31 * Day;
+
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+
+        ReviewItem item;
+        using (var c = f.Session.Db.OpenReader()) item = ImportReviewRepository.List(c).Single();
+        Assert.Equal(("in_trash", (long?)null), (item.Kind, item.MatchFileId));
+        Assert.Equal(sha.ToArray(), item.MatchHash);   // as for a held near match: the deleted hash it matched
+        Assert.Equal([Path.Combine(f.Session.Layout.StagingDir, item.StagedName)], f.Staging());   // the held copy stays
+        Assert.Equal(0, f.Count("SELECT count(*) FROM files"));
+        await AssertIndexLikeReloadAsync(f);
+        f.AssertConsistent();
+        var again = await f.Import(f.Src("held.png"));
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "already_held"), (again.Kind, again.Reason));
+    }
+
     [Fact]
     public async Task Busy_library_refuses_trash_restore_and_purge()
     {
@@ -412,7 +444,7 @@ public class TrashServiceTests
         Assert.Equal(a, PixelHolder(f, px));
         img.Pngsave(f.Src("c.png"), compression: 9);
         var c = await f.Import(f.Src("c.png"));
-        Assert.Equal((ImportOutcomeKind.SamePixels, (long?)a, "in_trash"), (c.Kind, c.FileId, c.Reason));
+        Assert.Equal((ImportOutcomeKind.HeldForReview, (long?)a, "in_trash"), (c.Kind, c.FileId, c.Reason));   // held: its pixel match is in the Trash
     }
 
     [Fact]

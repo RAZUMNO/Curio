@@ -6,6 +6,7 @@ using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 using TagSystem.Core.Jobs;
 using TagSystem.Data.Import;
+using TagSystem.Data.Maintenance;
 using TagSystem.Data.Repositories;
 using TagSystem.Data.Sql;
 using TagSystem.Media.Files;
@@ -624,43 +625,106 @@ public class ImportPipelineTests
         Assert.True(File.Exists(inFilesRoot));
     }
 
-    private static Task TrashAsync(PipelineFixture f, long? fileId) =>
-        f.Session.Db.Writer.RunAsync((c, tx) =>
-            c.Cmd("UPDATE files SET status='trashed', trashed_at=2000, restore_status='inbox' WHERE id=$id", tx).P("$id", fileId).ExecuteNonQuery(), Ct);
-
     [Fact]
-    public async Task A_copy_of_a_trashed_file_is_reported_in_trash_and_its_original_is_kept()
+    public async Task A_copy_of_a_trashed_file_is_held_in_trash_and_its_original_is_kept()
     {
         await using var f = await PipelineFixture.CreateAsync();
         await File.WriteAllTextAsync(f.Src("a.txt"), "trashed later", Ct);
         var a = await f.Import(f.Src("a.txt"));
-        await TrashAsync(f, a.FileId);
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(a.FileId!.Value);
+        var sha = Sha(f.Src("a.txt"));
         File.Copy(f.Src("a.txt"), f.Src("a copy.txt"));
-        var again = await f.Import(f.Src("a copy.txt"), deleteOriginal: true);
-        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, a.FileId, "in_trash", OriginalAction.KeptLibraryCopyInTrash),
-            (again.Kind, again.FileId, again.Reason, again.Original));
-        Assert.True(File.Exists(f.Src("a copy.txt")));
-        Assert.Equal(1, f.Count("SELECT count(*) FROM file_names WHERE name='a copy.txt'"));
+        f.Motw.Zone = 3;
 
+        var held = await f.Import(f.Src("a copy.txt"), deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.HeldForReview, a.FileId, "in_trash", OriginalAction.KeptLibraryCopyInTrash),
+            (held.Kind, held.FileId, held.Reason, held.Original));
+        Assert.True(File.Exists(f.Src("a copy.txt")));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM file_names WHERE name='a copy.txt'"));   // no name until the user decides
+        ReviewItem item;
+        using (var c = f.Session.Db.OpenReader()) item = Assert.Single(ImportReviewRepository.List(c));
+        Assert.Equal(("in_trash", a.FileId, "a copy.txt", 3, DecodeState.Unsupported, "txt"),
+            (item.Kind, item.MatchFileId, item.ArrivalName, item.File.MotwZone, item.File.DecodeState, item.File.Ext));
+        Assert.Null(item.MatchHash);
+        Assert.Equal([f.Session.Layout.StagedPath(sha, "txt")], f.Staging());
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files WHERE status='trashed'"));
+
+        File.Copy(f.Src("a.txt"), f.Src("a copy 2.txt"));   // the same bytes again: one hold, and this original is kept too
+        var again = await f.Import(f.Src("a copy 2.txt"), deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "already_held", OriginalAction.KeptLibraryCopyInTrash), (again.Kind, again.Reason, again.Original));
+        Assert.True(File.Exists(f.Src("a copy 2.txt")));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Single(f.Staging());
+
+        var trashCopy = f.Session.Layout.TrashPath(sha, "txt");   // the library's own trashed copy: inside the library wins
+        var fromTrash = await f.Import(trashCopy, deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.HeldForReview, OriginalAction.KeptInsideLibrary), (fromTrash.Kind, fromTrash.Original));
+        Assert.True(File.Exists(trashCopy));
+        Assert.Empty(f.Bin.Requests);
+    }
+
+    [Fact]
+    public async Task A_trashed_match_purged_during_the_analysis_leaves_the_hold_a_purge_leaves()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(120, 80, 20)) img.WriteToFile(f.Src("p.png"));
+        var p = await f.Import(f.Src("p.png"));
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(p.FileId!.Value);
+        File.Copy(f.Src("p.png"), f.Src("copy.png"));
+        f.Clock.NowMs += 31L * 24 * 3600 * 1000;
+        f.Analyzer.After = async (_, a, ct) =>   // the trashed row has been read; the hold is not committed yet
+        {
+            Assert.Equal(1, await trash.PurgeAsync(ct));
+            return a;
+        };
+
+        var held = await f.Import(f.Src("copy.png"));
+
+        Assert.Equal((ImportOutcomeKind.HeldForReview, (long?)null, "in_trash"), (held.Kind, held.FileId, held.Reason));
+        ReviewItem item;
+        using (var c = f.Session.Db.OpenReader()) item = Assert.Single(ImportReviewRepository.List(c));
+        Assert.Equal(("in_trash", (long?)null), (item.Kind, item.MatchFileId));
+        Assert.Equal(Sha(f.Src("p.png")).ToArray(), item.MatchHash);
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task An_image_with_the_pixels_of_a_trashed_file_is_analysed_and_held_in_trash()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
         using var img = PipelineFixture.Photoish(120, 80, 16);
         img.WriteToFile(f.Src("p.png"));
         var p = await f.Import(f.Src("p.png"));
-        await TrashAsync(f, p.FileId);
-        img.Pngsave(f.Src("resaved.png"), compression: 1);              // other bytes, same pixels as the trashed file
+        img.Pngsave(f.Src("q.png"), compression: 1);   // other bytes, same pixels: its SHA-256 becomes same_pixels of p
+        Assert.Equal(ImportOutcomeKind.SamePixels, (await f.Import(f.Src("q.png"))).Kind);
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(p.FileId!.Value);
+        var names = f.Count("SELECT count(*) FROM file_names");
+        var hashes = f.Count("SELECT count(*) FROM known_hashes");
+
+        img.Pngsave(f.Src("resaved.png"), compression: 9);   // new bytes with the trashed file's pixels (step 7)
         var same = await f.Import(f.Src("resaved.png"), deleteOriginal: true);
-        Assert.Equal((ImportOutcomeKind.SamePixels, p.FileId, "in_trash", OriginalAction.KeptLibraryCopyInTrash),
+        File.Copy(f.Src("q.png"), f.Src("q again.png"));     // bytes known as same_pixels of the trashed file (step 5)
+        var sameAgain = await f.Import(f.Src("q again.png"), deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.HeldForReview, p.FileId, "in_trash", OriginalAction.KeptLibraryCopyInTrash),
             (same.Kind, same.FileId, same.Reason, same.Original));
-        Assert.True(File.Exists(f.Src("resaved.png")));
-        Assert.Equal(1, f.Count("SELECT count(*) FROM file_names WHERE name='resaved.png'"));
-
-        File.Copy(f.Src("resaved.png"), f.Src("resaved again.png"));    // its SHA-256 is now known as same_pixels
-        var sameAgain = await f.Import(f.Src("resaved again.png"), deleteOriginal: true);
-        Assert.Equal((ImportOutcomeKind.SamePixels, p.FileId, "in_trash", OriginalAction.KeptLibraryCopyInTrash),
+        Assert.Equal((ImportOutcomeKind.HeldForReview, p.FileId, "in_trash", OriginalAction.KeptLibraryCopyInTrash),
             (sameAgain.Kind, sameAgain.FileId, sameAgain.Reason, sameAgain.Original));
-        Assert.True(File.Exists(f.Src("resaved again.png")));
-
+        Assert.True(File.Exists(f.Src("resaved.png")));
+        Assert.True(File.Exists(f.Src("q again.png")));
         Assert.Empty(f.Bin.Requests);
-        Assert.Empty(f.Staging());
+        Assert.Equal((names, hashes), (f.Count("SELECT count(*) FROM file_names"), f.Count("SELECT count(*) FROM known_hashes")));   // only the holds
+        Assert.Equal(2, f.Count($"""
+            SELECT count(*) FROM import_review WHERE kind='in_trash' AND match_file_id={p.FileId} AND match_hash IS NULL
+               AND width=120 AND height=80 AND decode_state='ok' AND pixel_hash IS NOT NULL AND phash IS NOT NULL
+            """));
+        Assert.Equal(2, f.Staging().Length);
+        var index = await f.NearMatch.GetAsync();   // as a reload has it: p's file entry and a hash-only entry per hold
+        Assert.Equal(3, index.Count);
+        Assert.True(index.Remove(Sha(f.Src("resaved.png"))));
+        Assert.True(index.Remove(Sha(f.Src("q.png"))));
     }
 
     [Fact]

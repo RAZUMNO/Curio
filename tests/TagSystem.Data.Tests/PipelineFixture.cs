@@ -159,7 +159,7 @@ public sealed class PipelineFixture : IAsyncDisposable
     /// Every row's file is where its status says and holds the row's bytes (SHA-256), and the row's SHA-256 is known as
     /// <c>in_library</c> for it; every <c>in_library</c> SHA-256 names a row with those bytes (so purged bytes are not); no
     /// stored or trashed file lacks a row; staging holds exactly the Import review items' files, each with the item's bytes;
-    /// there are no findings.
+    /// every <c>in_trash</c> item names its match (the file, or the hash once purged); there are no findings.
     /// </summary>
     public void AssertConsistent()
     {
@@ -197,6 +197,8 @@ public sealed class PipelineFixture : IAsyncDisposable
             }
         }
 
+        // An in_trash hold names the trashed file it matched or, once that is purged, the purged bytes' SHA-256.
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM import_review WHERE kind='in_trash' AND match_file_id IS NULL AND match_hash IS NULL").ExecuteScalar()!);
         using (var r = c.Cmd("SELECT staged_name, sha256 FROM import_review").ExecuteReader())
         {
             while (r.Read())

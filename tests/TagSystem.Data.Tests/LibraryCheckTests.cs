@@ -300,6 +300,27 @@ public class LibraryCheckTests
     }
 
     [Fact]
+    public async Task In_trash_review_file_is_kept_by_repair_and_the_check()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "content");
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(row.Id);
+        File.Copy(f.Src("a.txt"), f.Src("b.txt"));
+        var held = await f.Import(f.Src("b.txt"));
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "in_trash"), (held.Kind, held.Reason));
+        var staged = Staged(f, row);   // the held copy has the staged name of the trashed row's bytes
+
+        var result = await Check(f).RepairStagingAsync();
+        await Check(f).RunStartupSlicesAsync(Ct);
+
+        Assert.Equal(new StagingRepairResult(0, 0, 1), result);   // not taken for an unfinished commit of that row
+        Assert.Equal("content", await File.ReadAllTextAsync(staged, Ct));
+        Assert.Equal("content", await File.ReadAllTextAsync(Trashed(f, row), Ct));
+        Assert.Empty(Check(f).ListFindings());
+        f.AssertConsistent();
+    }
+
+    [Fact]
     public async Task Files_whose_names_are_not_store_names_are_left_alone_everywhere()
     {
         await using var f = await PipelineFixture.CreateAsync();

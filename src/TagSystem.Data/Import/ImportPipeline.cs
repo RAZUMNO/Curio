@@ -27,9 +27,11 @@ public sealed class ImportPipeline : IAsyncDisposable
     private const int SqliteConstraint = 19;   // SQLITE_CONSTRAINT: a unique index says these bytes were stored meanwhile
 
     /// <summary>
-    /// Reason of an AlreadyInLibrary or SamePixels outcome whose library file is in the Trash: the original is kept, since
-    /// the trashed copy is purged after the trash period (spec §8). Whether such an import restores the file is decided with Task 15.
-    /// Import anyway (<see cref="ImportReviewActions"/>) reports it the same way.
+    /// Import review kind, and the reason of its HeldForReview outcome, of a newcomer whose bytes (step 5) or pixels (step 7)
+    /// match a library file in the Trash: it is not resolved automatically, the user restores that file or discards the
+    /// newcomer (<see cref="ImportReviewActions"/>). The original is kept (<see cref="OriginalAction.KeptLibraryCopyInTrash"/>),
+    /// also for a repeat that the hold catches (<see cref="AlreadyHeld"/>), since the trashed copy is purged after the trash
+    /// period (spec §8) and Discard drops the held one.
     /// </summary>
     internal const string InTrash = "in_trash";
 
@@ -152,7 +154,7 @@ public sealed class ImportPipeline : IAsyncDisposable
             }
         }
 
-        return RecycleOriginal(outcome, req, layout);
+        return RecycleOriginal(outcome, req, layout, inFlight.LibraryCopyInTrash);
     }
 
     private async Task<ImportOutcome> RunAsync(ImportRequest req, LibraryLayout layout, LibrarySettings settings, ImportState a, CancellationToken ct)
@@ -209,7 +211,7 @@ public sealed class ImportPipeline : IAsyncDisposable
             : type is null ? DecodeState.Unsupported
             : DecodeState.Ok;
 
-        // 5. A SHA-256 the library knows. A previously deleted file is analysed (step 6) before it is held.
+        // 5. A SHA-256 the library knows. A previously deleted file, or a copy of a trashed one, is analysed (step 6) before it is held.
         Task<ImageAnalysis> Analyse() => AnalyseAsync(type, staged, state, settings, ct);
         if (await ResolveKnownAsync(req, copy, staged, ext, mime, zone, a, Analyse, ct).ConfigureAwait(false) is { } known) return known;
 
@@ -222,7 +224,7 @@ public sealed class ImportPipeline : IAsyncDisposable
         {
             while (!_pixelFlight.TryClaim(px, out var wait)) await wait.WaitAsync(ct).ConfigureAwait(false);
             a.Pixel = px;
-            if (await SamePixelsAsync(file, req.ArrivalName).ConfigureAwait(false) is { } same) return same;
+            if (await SamePixelsAsync(req, file, staged, a, ct).ConfigureAwait(false) is { } same) return same;
         }
 
         // 8. Near match. Every analysed pHash joins the index at once, so a near-twin later in the batch is held too
@@ -529,23 +531,24 @@ public sealed class ImportPipeline : IAsyncDisposable
         int? zone, ImportState a, Func<Task<ImageAnalysis>> analyse, CancellationToken ct)
     {
         var sha = copy.Sha256.ToArray();
-        string? heldName;
+        (string StagedName, string Kind)? held;
         KnownHash? k;
-        bool trashed;
+        FileRow? trashed;
         using (var c = _s.Db.OpenReader())
         using (var tx = c.BeginTransaction(deferred: true))   // one snapshot for all lookups
         {
-            heldName = ImportReviewRepository.HeldStagedName(c, tx, sha);
+            held = ImportReviewRepository.Held(c, tx, sha);
             k = KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha);
-            trashed = IsTrashed(c, tx, k?.FileId);
+            trashed = TrashedRow(c, tx, k?.FileId);
         }
 
-        if (heldName is not null)
+        if (held is var (heldName, heldKind))
         {
             // Already waiting in Import review: that row and its staged bytes stay as they are, under its first arrival
             // name. A copy under the held name is the held file itself (or restores it). A copy staged under another
             // extension is not needed while the held bytes are there; when they are gone, it takes their place, so the
             // row points at real bytes again.
+            if (heldKind == InTrash) a.LibraryCopyInTrash = true;
             var heldPath = Path.Combine(Path.GetDirectoryName(staged)!, heldName);
             if (string.Equals(heldName, Path.GetFileName(staged), StringComparison.OrdinalIgnoreCase))
             {
@@ -564,14 +567,18 @@ public sealed class ImportPipeline : IAsyncDisposable
         var now = _s.Clock.NowMs;
         switch (k.Status)
         {
+            case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when trashed is not null:
+                // Analysed first, as a previously deleted file: the row must be complete, since the user may import it as
+                // it is once the trashed file is purged.
+                var analysed = await analyse().ConfigureAwait(false);
+                return await HoldInTrashAsync(req, NewFileFrom(copy, ext, mime, analysed, zone), staged, trashed, a, ct).ConfigureAwait(false);
             case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when k.FileId is long fid:
                 await _batcher.CommitAsync((c, tx) =>
                 {
                     FileNamesRepository.Add(c, tx, fid, req.ArrivalName, "import", now);
                     return 0;
                 }).ConfigureAwait(false);
-                return new ImportOutcome(k.Status == KnownHashStatus.InLibrary ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, fid,
-                    trashed ? InTrash : null);
+                return new ImportOutcome(k.Status == KnownHashStatus.InLibrary ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, fid);
             case KnownHashStatus.Replaced:
                 return new ImportOutcome(ImportOutcomeKind.OriginalExists, k.ReplacedByFileId);
             case KnownHashStatus.Deleted when k.DoNotReimport:
@@ -593,32 +600,56 @@ public sealed class ImportPipeline : IAsyncDisposable
         }
     }
 
-    /// <summary>Step 7: a stored file with the same pixels takes the newcomer's hashes and name.</summary>
-    private async Task<ImportOutcome?> SamePixelsAsync(NewFile f, string arrivalName)
+    /// <summary>Step 7: a stored file with the same pixels takes the newcomer's hashes and name; one in the Trash holds the newcomer.</summary>
+    private async Task<ImportOutcome?> SamePixelsAsync(ImportRequest req, NewFile f, string staged, ImportState a, CancellationToken ct)
     {
         KnownHash? k;
-        bool trashed;
+        FileRow? trashed;
         using (var c = _s.Db.OpenReader())
         using (var tx = c.BeginTransaction(deferred: true))
         {
             k = KnownHashesRepository.Get(c, tx, HashAlgo.Pixel, f.PixelHash!.Value.ToArray());
-            trashed = IsTrashed(c, tx, k?.FileId);
+            trashed = TrashedRow(c, tx, k?.FileId);
         }
 
         if (k is not { Status: KnownHashStatus.InLibrary, FileId: long target }) return null;
+        if (trashed is not null) return await HoldInTrashAsync(req, f, staged, trashed, a, ct).ConfigureAwait(false);
         var now = _s.Clock.NowMs;
         await _batcher.CommitAsync((c, tx) =>
         {
             KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, f.Sha256.ToArray(), KnownHashStatus.SamePixels, target, null, f.PHash, false), now);
             KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Md5, f.Md5.ToArray(), KnownHashStatus.SamePixels, target, null, null, false), now);
-            FileNamesRepository.Add(c, tx, target, arrivalName, "import", now);
+            FileNamesRepository.Add(c, tx, target, req.ArrivalName, "import", now);
             return 0;
         }).ConfigureAwait(false);
-        return new ImportOutcome(ImportOutcomeKind.SamePixels, target, trashed ? InTrash : null);
+        return new ImportOutcome(ImportOutcomeKind.SamePixels, target);
     }
 
-    private static bool IsTrashed(SqliteConnection c, SqliteTransaction tx, long? fileId) =>
-        fileId is long id && FilesRepository.GetById(c, tx, id)?.Status == "trashed";
+    /// <summary>
+    /// Holds the newcomer in Import review as <see cref="InTrash"/>, matched to <paramref name="match"/>, a trashed file with
+    /// its bytes (step 5) or pixels (step 7). Nothing else is recorded: no arrival name, no hash rows; the user decides. The
+    /// pHash joins the index as a hash-only entry, as a reload loads the review row; there is no near-match lookup, the
+    /// trashed match decides. A match purged since it was read gets the row a purge leaves: no file, its SHA-256 as the match.
+    /// </summary>
+    private async Task<ImportOutcome> HoldInTrashAsync(ImportRequest req, NewFile f, string staged, FileRow match, ImportState a, CancellationToken ct)
+    {
+        if (f.PHash is { } ph) await JoinNearIndexAsync(f.Sha256, ph, null, a, ct).ConfigureAwait(false);
+        var now = _s.Clock.NowMs;
+        var matchId = await _batcher.CommitAsync((c, tx) =>
+        {
+            long? id = FilesRepository.GetById(c, tx, match.Id) is null ? null : match.Id;
+            ImportReviewRepository.Add(c, tx, new ReviewItem(0, InTrash, Path.GetFileName(staged), f, req.ArrivalName, req.SourcePath,
+                id, id is null ? match.Sha256.ToArray() : null, null), now);
+            return id;
+        }).ConfigureAwait(false);
+        a.Held();
+        a.LibraryCopyInTrash = true;
+        return new ImportOutcome(ImportOutcomeKind.HeldForReview, matchId, InTrash);
+    }
+
+    /// <summary>The row of <paramref name="fileId"/> when that file is in the Trash, else null.</summary>
+    private static FileRow? TrashedRow(SqliteConnection c, SqliteTransaction tx, long? fileId) =>
+        fileId is long id && FilesRepository.GetById(c, tx, id) is { Status: "trashed" } row ? row : null;
 
     /// <summary>
     /// Step 9's rows for a new stored file: <c>files</c>, its arrival name, and its SHA-256 (with the pHash), MD5 and pixel
@@ -641,9 +672,10 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// Step 10: only when the library keeps the exact bytes or identical pixels, and only through the Recycle Bin
     /// (ST-M1-3). A bin that cannot take the file (or throws) leaves the original where it is. A source inside the
     /// library folder or the files root is never recycled, whatever the job asked: it may be the library's own copy
-    /// (a stored, staged or trashed file), and this is the last guard before the Recycle Bin.
+    /// (a stored, staged or trashed file), and this is the last guard before the Recycle Bin. Nor is an original whose
+    /// import an <see cref="InTrash"/> hold keeps waiting (<paramref name="libraryCopyInTrash"/>).
     /// </summary>
-    private ImportOutcome RecycleOriginal(ImportOutcome o, ImportRequest req, LibraryLayout layout)
+    private ImportOutcome RecycleOriginal(ImportOutcome o, ImportRequest req, LibraryLayout layout, bool libraryCopyInTrash)
     {
         if (!req.DeleteOriginal || o.Kind is not (ImportOutcomeKind.Imported or ImportOutcomeKind.AlreadyInLibrary
                 or ImportOutcomeKind.SamePixels or ImportOutcomeKind.HeldForReview))
@@ -656,7 +688,7 @@ public sealed class ImportPipeline : IAsyncDisposable
             return o with { Original = OriginalAction.KeptInsideLibrary };
         }
 
-        if (o.Reason == InTrash) return o with { Original = OriginalAction.KeptLibraryCopyInTrash };
+        if (libraryCopyInTrash) return o with { Original = OriginalAction.KeptLibraryCopyInTrash };
 
         RecycleResult r;
         try
@@ -757,6 +789,9 @@ public sealed class ImportPipeline : IAsyncDisposable
 
         /// <summary>False when the entry replaced a remembered deleted hash, which stays on failure.</summary>
         public bool DropNearEntry { get; set; }
+
+        /// <summary>An <see cref="InTrash"/> hold took these bytes (now or before): the original is kept.</summary>
+        public bool LibraryCopyInTrash { get; set; }
 
         /// <summary>A row needs the staged bytes now (or they were moved away): never deleted by this import.</summary>
         public void KeepStaged()

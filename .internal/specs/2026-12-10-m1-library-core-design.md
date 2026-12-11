@@ -162,7 +162,7 @@ CREATE INDEX ix_known_hashes_replaced_by ON known_hashes(replaced_by_file_id) WH
 
 CREATE TABLE import_review (
   id            INTEGER PRIMARY KEY,
-  kind          TEXT    NOT NULL CHECK (kind IN ('near_match', 'previously_deleted')),
+  kind          TEXT    NOT NULL CHECK (kind IN ('near_match', 'previously_deleted', 'in_trash')),
   staged_name   TEXT    NOT NULL UNIQUE,           -- file name inside .staging/
   sha256 BLOB NOT NULL, md5 BLOB NOT NULL, size INTEGER NOT NULL,
   mime TEXT NOT NULL, ext TEXT NOT NULL,
@@ -173,7 +173,7 @@ CREATE TABLE import_review (
                         CHECK (decode_state IN ('ok', 'unsupported', 'quarantined')),
   arrival_name  TEXT    NOT NULL,
   source_path   TEXT,                              -- informational only
-  match_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+  match_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,   -- near_match: the nearest file; in_trash: the trashed file
   match_hash    BLOB,                              -- sha256 of a deleted match
   distance      INTEGER,
   created_at    INTEGER NOT NULL
@@ -262,7 +262,10 @@ Each file is one resumable `import` job; a drop or folder is one batch.
    at commit fails only that file, which is retried as a duplicate; it never fails the batch.
 2. **Known SHA-256** (lookup in `known_hashes`):
    - `in_library` / `same_pixels`: add the arrival name to `file_names` of the target file,
-     drop the staged copy → outcome *AlreadyInLibrary* / *SamePixels*.
+     drop the staged copy → outcome *AlreadyInLibrary* / *SamePixels*. When the target file is
+     in the Trash: analyze (step 4), keep staged, add an `import_review` row of kind `in_trash`
+     (`match_file_id` = the trashed file), record nothing else → *HeldForReview* (see Build
+     amendments).
    - `replaced`: drop the staged copy → *OriginalExists* with a link to
      `replaced_by_file_id`.
    - `deleted` with `do_not_reimport`: keep staged, add an `import_review` row of kind
@@ -289,7 +292,8 @@ Each file is one resumable `import` job; a drop or folder is one batch.
    thumbnail frame instead (§7.2).
 5. **Same pixels?** If `known_hashes(pixel, h)` is `in_library`: insert the newcomer's
    SHA-256 and MD5 as `same_pixels` → that file, add the arrival name, drop the staged
-   copy → *SamePixels*.
+   copy → *SamePixels*. When that file is in the Trash: hold the newcomer as `in_trash`
+   instead, as in step 2.
 6. **Near-match?** Compare the pHash with every known pHash (stored files and deleted
    hashes) using an in-memory `long[]` and `BitOperations.PopCount` (~1 ms at 500k). A
    distance ≤ threshold adds an `import_review` row (kind `near_match`, nearest match and
@@ -305,15 +309,21 @@ Each file is one resumable `import` job; a drop or folder is one batch.
 8. **Delete originals (optional, per import, remembered).** Send the source to the Recycle
    Bin only when the library keeps its exact bytes or identical pixels: outcomes
    *Imported*, *AlreadyInLibrary*, *SamePixels*, *HeldForReview* (bytes are staged).
-   Never for *OriginalExists*, *Skipped* or *Failed*. **Never a permanent delete
-   (ST-M1-3):** `IFileOperation` with `FOFX_RECYCLEONDELETE` and no UI, which fails instead
-   of deleting when the volume cannot recycle (removable, network, bin off or full). The
-   original is then kept and the report says "kept N originals: this drive has no Recycle
-   Bin". The import dialog shows this note up front for such sources.
+   Never for *OriginalExists*, *Skipped* or *Failed*, nor for an import an `in_trash` row holds
+   (also `already_held`): the library's copy is in the Trash and Discard drops the staged one.
+   **Never a permanent delete (ST-M1-3):** `IFileOperation` with `FOFX_RECYCLEONDELETE` and
+   no UI, which fails instead of deleting when the volume cannot recycle (removable, network,
+   bin off or full). The original is then kept and the report says "kept N originals: this
+   drive has no Recycle Bin". The import dialog shows this note up front for such sources.
 
 **Import review actions.** *Import anyway* resumes the job at step 7 with the staged bytes.
 *Skip* deletes the staged copy and records the SHA-256 as `ignored` (not when the library
-holds those bytes by then; see Build amendments). A side-by-side peek
+holds those bytes by then; see Build amendments). An `in_trash` row offers *Restore now*
+(restore the trashed file as §8 does, then resolve the newcomer against it as step 2 or 5
+would: add the name, record other bytes as `same_pixels`, drop the staged copy; a file
+purged meanwhile means Import anyway), *Discard* (drop the row and the staged copy, record
+nothing) and *Later* (the row stays). On an `in_trash` row Import anyway restores and Skip
+discards. A side-by-side peek
 shows the newcomer next to the match at 768 px. (The full compare UI is M7.)
 
 **Concurrency.** Copy/hash: 2 I/O workers. Decode: one worker per core. All writes go
@@ -690,6 +700,16 @@ sync folder (`ts-tm3`).
 - §3 Each backup first deletes what crashed backups left: every file in `.backup-tmp` and the
   `library-<stamp>[-N].db.partial` cross-volume copies in the backup folder; finished backups and
   other files there stay (M1a Task 16 review, 2026-12-11).
+- §5 a re-import whose bytes or pixels match a trashed file is held in Import review as `in_trash`
+  (Restore now / Discard / Later) instead of resolving automatically; Discard records nothing (user
+  decision, M1a build thread, 2026-12-11).
+- §5 An `in_trash` hold is analysed first like a `previously_deleted` one, records no arrival name and
+  no hash rows, and keeps the original even with "delete originals" (also for a repeat that the hold
+  catches as `already_held`). Restore now restores the file by the §8 rules under the maintenance
+  gate and adds the name (other bytes with its pixels become `same_pixels`); a file restored meanwhile
+  only gets the name, and one purged meanwhile means Import anyway (the purge sets `match_hash` on the
+  row, as for a near match). Import anyway on an `in_trash` row, or on held bytes stored meanwhile and
+  trashed since, restores; Skip on an `in_trash` row discards (M1a ts-ahp.14, 2026-12-11).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

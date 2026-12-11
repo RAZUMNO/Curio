@@ -17,8 +17,9 @@ public enum OriginalAction
     KeptInsideLibrary,
 
     /// <summary>
-    /// The library's copy is in the Trash (outcome reason <c>in_trash</c>) and would be purged after the trash period, so the
-    /// original is kept.
+    /// The library's copy is in the Trash and would be purged after the trash period: the import is held in Import review
+    /// (reason <c>in_trash</c>, or <c>already_held</c> for a repeat) until the user restores that copy or discards the
+    /// newcomer, so the original is kept.
     /// </summary>
     KeptLibraryCopyInTrash,
 
@@ -31,8 +32,9 @@ public enum OriginalAction
 
 /// <summary>
 /// Result of one import (spec §5). <see cref="FileId"/> is the library file for Imported, AlreadyInLibrary and SamePixels,
-/// the replacing file for OriginalExists, the matched stored file (if any) for a near-match hold, and the committed file
-/// for a Failed outcome whose <see cref="Reason"/> starts with <see cref="StoredMovePendingPrefix"/>.
+/// the replacing file for OriginalExists, the matched stored file (if any) for a near-match hold, the trashed file for an
+/// <c>in_trash</c> hold, and the committed file for a Failed outcome whose <see cref="Reason"/> starts with
+/// <see cref="StoredMovePendingPrefix"/>.
 /// </summary>
 public sealed record ImportOutcome(ImportOutcomeKind Kind, long? FileId = null, string? Reason = null, OriginalAction Original = OriginalAction.None)
 {

@@ -47,10 +47,14 @@ public static class ImportReviewRepository
     }
 
     /// <summary>The staged name of the review row holding this SHA-256, or null (uses <c>ix_import_review_sha</c>).</summary>
-    public static string? HeldStagedName(SqliteConnection c, SqliteTransaction? tx, byte[] sha256)
+    public static string? HeldStagedName(SqliteConnection c, SqliteTransaction? tx, byte[] sha256) => Held(c, tx, sha256)?.StagedName;
+
+    /// <summary>The staged name and kind of the review row holding this SHA-256, or null (uses <c>ix_import_review_sha</c>).</summary>
+    public static (string StagedName, string Kind)? Held(SqliteConnection c, SqliteTransaction? tx, byte[] sha256)
     {
-        using var cmd = c.Cmd("SELECT staged_name FROM import_review WHERE sha256=$sha ORDER BY id LIMIT 1", tx).P("$sha", sha256);
-        return cmd.ExecuteScalar() as string;
+        using var cmd = c.Cmd("SELECT staged_name, kind FROM import_review WHERE sha256=$sha ORDER BY id LIMIT 1", tx).P("$sha", sha256);
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? (r.GetString(0), r.GetString(1)) : null;
     }
 
     public static IReadOnlySet<string> StagedNames(SqliteConnection c)
