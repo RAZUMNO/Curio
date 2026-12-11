@@ -37,7 +37,7 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// <summary>
     /// The backup folder as a normalised full path, or null (the default) when it is not fully qualified, or is or lies inside
     /// <c>.backup-tmp</c> (every file there is deleted before each backup) or the files root (with its <c>.staging</c> and
-    /// <c>.trash</c>), whose contents the library manages and a files-root move takes along.
+    /// <c>.trash</c>), which holds the library's own files; <c>MoveFilesRoot</c> refuses a target that would hold it.
     /// </summary>
     /// <param name="filesRoot">The configured files root (normalised), or null for the default one.</param>
     internal static string? ValidBackupFolder(string? folder, string libraryRoot, string? filesRoot)

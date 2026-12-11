@@ -113,7 +113,11 @@ public sealed class MoveFilesRoot
         {
             if (WhileHeldForTests is { } hook) await hook().ConfigureAwait(false);
             if (ReadSetting(CleanupKey) is { } leftover)
+            {
                 await CleanUpAsync(leftover, _s.Layout.FilesRoot, null, new MoveProgress(NoProgress.Instance, 0), ct).ConfigureAwait(false);
+                if (ReadSetting(CleanupKey) is not null)
+                    Trace.TraceWarning($"Move files root: the files kept in the earlier root '{leftover}' stay there; this move's cleanup takes its place.");
+            }
 
             var oldRoot = _s.Layout.FilesRoot;   // fixed while the gate is held
             var pending = ReadSetting(PendingKey);
