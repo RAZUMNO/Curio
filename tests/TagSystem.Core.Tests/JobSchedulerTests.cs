@@ -682,6 +682,124 @@ public class JobSchedulerTests
         await Assert.ThrowsAsync<ObjectDisposedException>(() => s.ResumeAsync());
         Assert.Equal(0, store.Count);
     }
+
+    [Fact]
+    public async Task Hold_keeps_jobs_queued_until_released()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 2);
+        s.Register("import", (_, _, _) => Task.FromResult<string?>("ok"));
+        var hold = await s.HoldAsync("import", TestContext.Current.CancellationToken);
+        var id = await s.EnqueueAsync("import", "a");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);   // a held job is not runnable
+        Assert.Equal(JobState.Queued, store.Get(id).State);
+
+        await hold.DisposeAsync();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Done, store.Get(id).State);
+    }
+
+    [Fact]
+    public async Task Hold_waits_for_the_running_job_of_its_type_and_not_for_other_types()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 2);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Register("import", async (job, _, _) =>
+        {
+            if (job.Payload == "running") { started.SetResult(); await finish.Task; }
+            return "ok";
+        });
+        s.Register("other", (_, _, _) => Task.FromResult<string?>("ok"));
+        var running = await s.EnqueueAsync("import", "running");
+        await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+
+        var hold = s.HoldAsync("import", TestContext.Current.CancellationToken);
+        var queued = await s.EnqueueAsync("import", "queued");
+        var other = await s.EnqueueAsync("other", "x");
+        Assert.False(hold.IsCompleted);   // the running import still runs
+        finish.SetResult();
+        var lease = await hold.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Done, store.Get(running).State);   // the hold is granted once it has finished
+
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Queued, store.Get(queued).State);
+        Assert.Equal(JobState.Done, store.Get(other).State);
+        await lease.DisposeAsync();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Done, store.Get(queued).State);
+    }
+
+    [Fact]
+    public async Task Holds_nest_and_a_hold_released_twice_counts_once()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 1);
+        s.Register("import", (_, _, _) => Task.FromResult<string?>("ok"));
+        var first = await s.HoldAsync("import", TestContext.Current.CancellationToken);
+        var second = await s.HoldAsync("import", TestContext.Current.CancellationToken);
+        var id = await s.EnqueueAsync("import", "a");
+
+        await first.DisposeAsync();
+        await first.DisposeAsync();   // a second dispose must not release the other hold
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Queued, store.Get(id).State);
+
+        await second.DisposeAsync();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Done, store.Get(id).State);
+    }
+
+    [Fact]
+    public async Task Pause_and_hold_are_independent()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 1);
+        s.Register("import", (_, _, _) => Task.FromResult<string?>("ok"));
+        s.Pause("import", "disk_full");
+        var hold = await s.HoldAsync("import", TestContext.Current.CancellationToken);
+        var id = await s.EnqueueAsync("import", "a");
+
+        await hold.DisposeAsync();   // still paused
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Queued, store.Get(id).State);
+        Assert.True(s.IsPaused("import"));
+
+        hold = await s.HoldAsync("import", TestContext.Current.CancellationToken);
+        s.Resume("import");   // still held
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Queued, store.Get(id).State);
+
+        await hold.DisposeAsync();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Done, store.Get(id).State);
+    }
+
+    [Fact]
+    public async Task A_cancelled_hold_wait_releases_the_hold()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 2);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Register("import", async (job, _, _) =>
+        {
+            if (job.Payload == "running") { started.SetResult(); await finish.Task; }
+            return "ok";
+        });
+        await s.EnqueueAsync("import", "running");
+        await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        using var cts = new CancellationTokenSource();
+        var hold = s.HoldAsync("import", cts.Token);
+        var queued = await s.EnqueueAsync("import", "queued");
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hold.WaitAsync(Limit, TestContext.Current.CancellationToken));
+        finish.SetResult();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Done, store.Get(queued).State);   // no hold is left behind
+    }
 }
 
 public sealed class MemoryJobStore : IJobStore

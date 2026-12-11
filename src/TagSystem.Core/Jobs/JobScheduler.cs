@@ -21,6 +21,9 @@ public sealed class JobScheduler : IAsyncDisposable
     private readonly HashSet<long> _known = [];            // queued, running or cancelling here: guards against double-queuing
     private readonly HashSet<long> _finishedWhileResuming = [];
     private readonly Dictionary<string, string> _paused = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _holds = new(StringComparer.Ordinal);          // HoldAsync leases per type
+    private readonly Dictionary<string, int> _runningByType = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TaskCompletionSource> _drained = new(StringComparer.Ordinal);   // a hold waits: no job of the type runs
     private readonly object _lock = new();
     private readonly SemaphoreSlim _enqueueGate = new(1, 1);   // makes "store add + queue push" atomic against ResumeAsync
     private readonly CancellationTokenSource _shutdown = new();
@@ -151,7 +154,7 @@ public sealed class JobScheduler : IAsyncDisposable
         return true;
     }
 
-    /// <summary>Completes when nothing runs and every queued job belongs to a paused type.</summary>
+    /// <summary>Completes when nothing runs and every queued job belongs to a paused or held type.</summary>
     public Task WhenIdleAsync()
     {
         lock (_lock) return _idle.Task;
@@ -176,6 +179,37 @@ public sealed class JobScheduler : IAsyncDisposable
         }
 
         RaisePause(type, null);
+    }
+
+    /// <summary>
+    /// Keeps the jobs of <paramref name="type"/> queued (none starts; for <see cref="WhenIdleAsync"/> they are not runnable)
+    /// until the returned lease is disposed, and completes once no job of that type runs any more. Holds nest and are
+    /// independent of <see cref="Pause"/>: a type runs again when it is neither paused nor held. Disposing a lease twice
+    /// releases it once. A cancelled wait takes no hold.
+    /// </summary>
+    public async Task<IAsyncDisposable> HoldAsync(string type, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        Task drained;
+        lock (_lock)
+        {
+            _holds[type] = _holds.GetValueOrDefault(type) + 1;
+            UpdateIdle();
+            drained = DrainedLocked(type);
+        }
+
+        var hold = new Hold(this, type);
+        try
+        {
+            await drained.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            await hold.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        return hold;
     }
 
     public ValueTask DisposeAsync()
@@ -219,6 +253,26 @@ public sealed class JobScheduler : IAsyncDisposable
         }
     }
 
+    private void ReleaseHold(string type)
+    {
+        lock (_lock)
+        {
+            if (--_holds[type] == 0) _holds.Remove(type);
+            Pump();
+        }
+    }
+
+    // Caller holds _lock.
+    private bool IsBlocked(string type) => _paused.ContainsKey(type) || _holds.ContainsKey(type);
+
+    // Caller holds _lock. Completes when no job of the type runs.
+    private Task DrainedLocked(string type)
+    {
+        if (_runningByType.GetValueOrDefault(type) == 0) return Task.CompletedTask;
+        if (!_drained.TryGetValue(type, out var tcs)) _drained[type] = tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return tcs.Task;
+    }
+
     private void ThrowIfDisposed()
     {
         lock (_lock) ObjectDisposedException.ThrowIf(_disposed, this);
@@ -241,14 +295,15 @@ public sealed class JobScheduler : IAsyncDisposable
             (int NegPriority, long Id) bestKey = default;
             foreach (var (type, q) in _queues)
             {
-                if (_paused.ContainsKey(type) || !q.TryPeek(out _, out var key)) continue;
+                if (IsBlocked(type) || !q.TryPeek(out _, out var key)) continue;
                 if (best is null || key.CompareTo(bestKey) < 0) { best = q; bestKey = key; }
             }
 
             if (best is null) break;
             var job = best.Dequeue();
-            var run = new Run(CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token));
+            var run = new Run(CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token), job.Type);
             _running[job.Id] = run;
+            _runningByType[job.Type] = _runningByType.GetValueOrDefault(job.Type) + 1;
             run.Task = Task.Run(() => RunAsync(job, run));
         }
 
@@ -263,7 +318,7 @@ public sealed class JobScheduler : IAsyncDisposable
         {
             foreach (var (type, q) in _queues)
             {
-                if (q.Count > 0 && !_paused.ContainsKey(type)) { busy = true; break; }
+                if (q.Count > 0 && !IsBlocked(type)) { busy = true; break; }
             }
         }
 
@@ -427,10 +482,14 @@ public sealed class JobScheduler : IAsyncDisposable
         if (_resuming) _finishedWhileResuming.Add(id);
     }
 
-    // Caller holds _lock.
+    // Caller holds _lock. The last running job of a type lets the holds waiting for it in.
     private void Release(long id)
     {
-        if (_running.Remove(id, out var r)) r.Cts.Dispose();
+        if (!_running.Remove(id, out var r)) return;
+        r.Cts.Dispose();
+        if (--_runningByType[r.Type] > 0) return;
+        _runningByType.Remove(r.Type);
+        if (_drained.Remove(r.Type, out var drained)) drained.TrySetResult();
     }
 
     // A faulty subscriber must not wedge the scheduler: its exception is reported and swallowed.
@@ -453,14 +512,27 @@ public sealed class JobScheduler : IAsyncDisposable
         return t;
     }
 
-    private sealed class Run(CancellationTokenSource cts)
+    private sealed class Run(CancellationTokenSource cts, string type)
     {
         public CancellationTokenSource Cts { get; } = cts;
+
+        public string Type { get; } = type;
 
         public Task Task { get; set; } = Task.CompletedTask;
 
         /// <summary>Set under the lock by <see cref="Cancel"/> only (shutdown does not set it).</summary>
         public bool CancelRequested { get; set; }
+    }
+
+    private sealed class Hold(JobScheduler owner, string type) : IAsyncDisposable
+    {
+        private int _done;
+
+        public ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0) owner.ReleaseHold(type);
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class JobIdComparer : IEqualityComparer<JobRecord>
