@@ -872,6 +872,83 @@ public class MoveFilesRootTests
         Assert.Equal(oldRoot, move.PendingCleanupRoot);
     }
 
+    /// <summary>Minor 6: an unfinished move can be given up: its verified copies and temporary files go, the files root is untouched.</summary>
+    [Fact]
+    public async Task Abandoning_an_unfinished_move_deletes_its_copies_and_leaves_the_library_as_it_was()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        await using var jobs = Jobs(f);
+        f.Session.Crash = new CrashAtHit(CrashPoint.MoveAfterTemp, 2);   // one copy in place, the next one under its temporary name
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        f.Session.Crash = NoCrashPoints.Instance;
+        Assert.Equal(2, Snapshot(NewRoot(f)).Count);
+        var move = Move(f, jobs);
+        Assert.Equal(NewRoot(f), move.PendingTarget);
+
+        await move.AbandonPendingAsync(Ct);
+
+        Assert.Null(move.PendingTarget);
+        Assert.Empty(Snapshot(NewRoot(f)));
+        Assert.Equal(before, Snapshot(oldRoot));
+        Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
+        f.AssertConsistent();
+        Assert.Equal(MoveResult.NothingPending, await move.ResumePendingAsync(new Progress<double>(), Ct));
+        await move.AbandonPendingAsync(Ct);   // nothing pending: nothing happens
+
+        Assert.Equal(MoveResult.Moved, await move.RunAsync(NewRoot(f), new Progress<double>(), Ct));   // the target is empty again
+        f.AssertConsistent();
+    }
+
+    /// <summary>Minor 6: a copy whose twin in the files root does not verify (here: its file was purged meanwhile) is not the abandon's to delete.</summary>
+    [Fact]
+    public async Task Abandoning_keeps_target_files_without_a_verified_twin_in_the_files_root()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (_, plain) = await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        move.ThrowAfterFilesForTests = 4;
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        // The purge takes the earlier trashed file too: both copies lose their twins.
+        var lone = Snapshot(NewRoot(f)).Keys.Where(k => k.StartsWith("a1", StringComparison.Ordinal) || k.StartsWith(".trash", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, lone.Count);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(plain);
+        f.Clock.NowMs += 31L * 24 * 60 * 60 * 1000;
+        Assert.Equal(2, await trash.PurgeAsync(Ct));
+        var before = Snapshot(oldRoot);
+
+        await move.AbandonPendingAsync(Ct);
+
+        Assert.Equal(lone, Snapshot(NewRoot(f)).Keys);
+        Assert.Equal(before, Snapshot(oldRoot));
+        Assert.Null(move.PendingTarget);
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task A_switched_move_cannot_be_abandoned()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        await using var jobs = Jobs(f);
+        await CrashAfterSwitchAsync(f, jobs);
+        var move = Move(f, jobs);
+
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.AbandonPendingAsync(Ct));
+
+        Assert.Equal(MoveFilesRoot.AlreadySwitched, e.Message);
+        Assert.Equal(oldRoot, move.PendingCleanupRoot);
+        Assert.Equal(before, Snapshot(oldRoot));
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+    }
+
     private static Task SetSettingAsync(PipelineFixture f, string key, string value) => f.Session.Db.Writer.RunAsync((c, tx) =>
         c.Cmd("INSERT INTO settings(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
             .P("$k", key).P("$v", value).ExecuteNonQuery(), Ct);

@@ -91,6 +91,12 @@ public sealed class MoveFilesRoot
     /// </summary>
     public const string CleanupPending = "move_files_root.cleanup_pending";
 
+    /// <summary>
+    /// <see cref="InvalidOperationException"/> message key from <see cref="AbandonPendingAsync"/>: the move has switched, so
+    /// there is nothing to give up; its cleanup is left (<see cref="ResumePendingAsync"/>).
+    /// </summary>
+    public const string AlreadySwitched = "move_files_root.already_switched";
+
     internal const string LeftoversFinding = "move_leftovers";
 
     private const string PendingKey = SettingsRepository.MovePendingKey;
@@ -135,7 +141,7 @@ public sealed class MoveFilesRoot
     /// the move pending: the old root stays the library's, and <see cref="ResumePendingAsync"/> (or this method with the
     /// same target) goes on from there. Once the switch committed the move is done: a cancellation only stops the cleanup,
     /// and the result says <see cref="MoveOutcome.MovedCleanupPending"/>. A different target replaces an unfinished move;
-    /// that move's copies stay where they are.
+    /// that move's copies stay where they are (<see cref="AbandonPendingAsync"/> first removes them).
     /// </summary>
     /// <exception cref="ArgumentException">The target is refused before anything is written; the message is one of the
     /// <c>move_files_root.*</c> keys above (followed by the parameter name), for M1b to localize.</exception>
@@ -222,6 +228,62 @@ public sealed class MoveFilesRoot
 
         report.Finish();
         return result;
+    }
+
+    /// <summary>
+    /// Gives up an unfinished (not yet switched) move. Under the import hold and the exclusive gate, as a move: each file
+    /// in the target's library folders whose twin at the same place in the files root verifies (size and SHA-256) is
+    /// deleted, the move's temporary folder is emptied, emptied library folders go, and the pending target is forgotten.
+    /// The files root is never touched, and a target file without a verified twin stays (it is not provably the move's
+    /// copy of a library file). Does nothing when no move is pending; cancellation leaves the move pending.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><see cref="AlreadySwitched"/>: only the switched move's cleanup is left.</exception>
+    public async Task AbandonPendingAsync(CancellationToken ct)
+    {
+        var files = _s.Files;
+        var hold = await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
+        await using (hold.ConfigureAwait(false))
+        using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
+        {
+            if (ReadSetting(PendingKey) is not { } pending)
+            {
+                if (ReadSetting(CleanupKey) is not null) throw new InvalidOperationException(AlreadySwitched);
+                return;
+            }
+
+            var root = _s.Layout.FilesRoot;
+            if (LibraryPaths.Normalize(pending) is { } target && !LibraryPaths.AreNested(target, root))
+            {
+                foreach (var folder in OwnedFolders)
+                {
+                    foreach (var st in files.Enumerate(Path.Combine(target, folder)).ToList())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var twin = Path.Combine(root, folder, Path.GetFileName(st.Path));
+                        try
+                        {
+                            if (files.Stat(twin) is { } t && t.Size == st.Size
+                                && await LibraryCheck.Sha256Async(files, twin, ct).ConfigureAwait(false) == await LibraryCheck.Sha256Async(files, st.Path, ct).ConfigureAwait(false))
+                                files.Delete(st.Path);
+                            else
+                                Trace.TraceWarning($"Move files root: '{st.Path}' stays: the files root has no file with its bytes at '{twin}'.");
+                        }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                        {
+                            Trace.TraceWarning($"Move files root: '{st.Path}' stays: {e.Message}");
+                        }
+                    }
+
+                    TryRemoveEmptyFolder(Path.Combine(target, folder));
+                }
+
+                var tempDir = Path.Combine(target, TempFolder);
+                foreach (var temp in files.Enumerate(tempDir).ToList()) TryDelete(temp.Path);   // the move's unverified or unrenamed copies
+                TryRemoveEmptyFolder(tempDir);
+            }
+
+            await _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Remove(c, tx, PendingKey); return 0; }, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Refuses a target before anything is written (see the message keys); <see cref="ValidateEmpty"/> comes later.</summary>
