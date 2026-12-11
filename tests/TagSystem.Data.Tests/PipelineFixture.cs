@@ -1,5 +1,6 @@
 using NetVips;
 using TagSystem.Core.Files;
+using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 using TagSystem.Data.Import;
 using TagSystem.Data.Library;
@@ -91,6 +92,16 @@ public sealed class HookedAnalyzer(IMediaAnalyzer inner) : IMediaAnalyzer
     }
 }
 
+/// <summary>Collects trace output; add it to <see cref="System.Diagnostics.Trace.Listeners"/> and filter by a unique path.</summary>
+public sealed class CapturingTraceListener : System.Diagnostics.TraceListener
+{
+    public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
+
+    public override void Write(string? message) => Lines.Enqueue(message ?? "");
+
+    public override void WriteLine(string? message) => Lines.Enqueue(message ?? "");
+}
+
 public sealed class PipelineFixture : IAsyncDisposable
 {
     private readonly TempDir _tmp = new();
@@ -106,14 +117,16 @@ public sealed class PipelineFixture : IAsyncDisposable
     public NearMatchIndex NearMatch { get; private set; } = null!;
     public string SrcDir => Path.Combine(_tmp.Path, "src");
 
-    public static async Task<PipelineFixture> CreateAsync(IStagingCopier? copier = null)
+    /// <param name="nearLoader">Replaces the near-match index's DB loader (to hold a load open in a test).</param>
+    /// <param name="files">The session's file store (default: the real one).</param>
+    public static async Task<PipelineFixture> CreateAsync(IStagingCopier? copier = null, Func<HammingIndex>? nearLoader = null, IFileStore? files = null)
     {
         var f = new PipelineFixture();
         Directory.CreateDirectory(f.SrcDir);
-        f.Session = await LibrarySession.CreateAsync(Path.Combine(f._tmp.Path, "lib"), f.Clock, new FileStore());
+        f.Session = await LibrarySession.CreateAsync(Path.Combine(f._tmp.Path, "lib"), f.Clock, files ?? new FileStore());
         f.Analyzer = new HookedAnalyzer(new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(f.Session.Layout, f.Session.Files)));
         var services = new ImportServices(copier ?? new StagingCopier(f.Session.Files), new FileTypeSniffer(), f.Analyzer, f.Motw, f.Bin, f.Space);
-        f.NearMatch = new NearMatchIndex(f.Session.Db, f.Session.Clock);
+        f.NearMatch = nearLoader is null ? new NearMatchIndex(f.Session.Db, f.Session.Clock) : new NearMatchIndex(nearLoader, f.Session.Clock, 300_000);
         f.Pipeline = new ImportPipeline(f.Session, services, f.NearMatch, f.Quarantined);
         return f;
     }

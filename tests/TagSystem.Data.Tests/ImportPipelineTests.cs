@@ -64,8 +64,10 @@ public class ImportPipelineTests
 
         img.Pngsave(f.Src("resaved.png"), compression: 1);   // other compression: other bytes, same pixels
         Assert.NotEqual(Sha(f.Src("a.png")), Sha(f.Src("resaved.png")));
-        var same = await f.Import(f.Src("resaved.png"));
-        Assert.Equal(ImportOutcomeKind.SamePixels, same.Kind);
+        File.Copy(f.Src("resaved.png"), f.Src("resaved again.png"));
+        var same = await f.Import(f.Src("resaved.png"), deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.SamePixels, OriginalAction.Recycled), (same.Kind, same.Original));   // identical pixels are kept
+        Assert.False(File.Exists(f.Src("resaved.png")));
         Assert.Equal(first.FileId, same.FileId);
         Assert.Equal(1, f.Count("SELECT count(*) FROM files"));
         Assert.Equal(3, f.Count("SELECT count(*) FROM file_names"));
@@ -73,7 +75,7 @@ public class ImportPipelineTests
         Assert.Equal(1, f.Count("SELECT count(*) FROM known_hashes WHERE status='same_pixels' AND algo='md5'"));
         Assert.Empty(f.Staging());
 
-        File.Copy(f.Src("resaved.png"), f.Src("resaved again.png"));   // its SHA-256 is now known as same_pixels
+        // "resaved again.png" has the same bytes: its SHA-256 is now known as same_pixels.
         var sameAgain = await f.Import(f.Src("resaved again.png"));
         Assert.Equal((ImportOutcomeKind.SamePixels, first.FileId), (sameAgain.Kind, sameAgain.FileId));
         Assert.Equal(4, f.Count("SELECT count(*) FROM file_names"));
@@ -486,6 +488,7 @@ public class ImportPipelineTests
         await File.WriteAllTextAsync(f.Src("a.txt"), "hello", Ct);
         var e = await Assert.ThrowsAsync<PauseQueueException>(() => f.Import(f.Src("a.txt")));
         Assert.Equal("disk_full", e.Reason);
+        Assert.Equal(unchecked((int)0x80070070), Assert.IsType<IOException>(e.InnerException).HResult);   // the cause is kept
         Assert.Empty(f.Staging());                                   // the partial .part is gone
 
         var store = new JobStore(f.Session.Db, f.Session.Clock);
@@ -525,5 +528,333 @@ public class ImportPipelineTests
         Assert.Equal(ImportOutcomeKind.Imported, resumed.Kind);
         Assert.Empty(f.Staging());
         Assert.True(File.Exists(f.Session.Layout.StoredPath(sha, "txt")));
+    }
+
+    /// <summary>Marks these bytes as deleted with "do not re-import", as a purge with "Remember deleted files" on does.</summary>
+    private static Task RememberDeletedAsync(PipelineFixture f, string path, ulong? phash = null) =>
+        f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, Sha(path).ToArray(), KnownHashStatus.Deleted, null, null, phash, true), 1);
+            return 0;
+        }, Ct);
+
+    [Fact]
+    public async Task Files_inside_the_library_are_never_recycled()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var layout = f.Session.Layout;
+        await File.WriteAllTextAsync(f.Src("a.txt"), "stored bytes", Ct);
+        var stored = await f.Import(f.Src("a.txt"));
+        var storedPath = layout.StoredPath(Sha(f.Src("a.txt")), "txt");
+
+        var fromStore = await f.Import(storedPath, deleteOriginal: true);   // the library's only copy
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, stored.FileId, OriginalAction.KeptInsideLibrary), (fromStore.Kind, fromStore.FileId, fromStore.Original));
+        Assert.True(File.Exists(storedPath));
+
+        await File.WriteAllTextAsync(f.Src("old.txt"), "deleted before", Ct);
+        await RememberDeletedAsync(f, f.Src("old.txt"));
+        Assert.Equal("previously_deleted", (await f.Import(f.Src("old.txt"))).Reason);
+        var heldPath = layout.StagedPath(Sha(f.Src("old.txt")), "txt");
+        var fromStaging = await f.Import(heldPath, deleteOriginal: true);   // the held item's bytes
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "already_held", OriginalAction.KeptInsideLibrary), (fromStaging.Kind, fromStaging.Reason, fromStaging.Original));
+        Assert.True(File.Exists(heldPath));
+
+        var inTrash = Path.Combine(layout.TrashDir, "loose.txt");
+        await File.WriteAllTextAsync(inTrash, "in the trash folder", Ct);
+        var fromTrash = await f.Import(inTrash, deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.Imported, OriginalAction.KeptInsideLibrary), (fromTrash.Kind, fromTrash.Original));
+        Assert.True(File.Exists(inTrash));
+
+        var besideDb = Path.Combine(layout.LibraryRoot, "notes.txt");
+        await File.WriteAllTextAsync(besideDb, "beside library.db", Ct);
+        Assert.Equal(OriginalAction.KeptInsideLibrary, (await f.Import(besideDb, deleteOriginal: true)).Original);
+        Assert.True(File.Exists(besideDb));
+
+        Assert.Empty(f.Bin.Requests);
+    }
+
+    [Fact]
+    public async Task Folders_that_only_share_a_name_prefix_with_the_library_are_outside_it()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var parent = Path.GetDirectoryName(f.Session.Layout.LibraryRoot)!;
+        var filesRoot = Path.Combine(parent, "store");                  // a files root outside the library folder
+        await f.Session.SaveSettingsAsync(f.Session.Settings with { FilesRoot = filesRoot });
+        f.Session.Files.EnsureDirectory(f.Session.Layout.StagingDir);
+
+        var besideLibrary = Path.Combine(parent, "lib2", "a.txt");      // "lib2" starts with "lib"
+        var besideFiles = Path.Combine(parent, "store2", "b.txt");      // "store2" starts with "store"
+        var inFilesRoot = Path.Combine(filesRoot, "c.txt");
+        foreach (var p in new[] { besideLibrary, besideFiles, inFilesRoot })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+            await File.WriteAllTextAsync(p, p, Ct);
+        }
+
+        Assert.Equal(OriginalAction.Recycled, (await f.Import(besideLibrary, deleteOriginal: true)).Original);
+        Assert.Equal(OriginalAction.Recycled, (await f.Import(besideFiles, deleteOriginal: true)).Original);
+        Assert.Equal(OriginalAction.KeptInsideLibrary, (await f.Import(inFilesRoot, deleteOriginal: true)).Original);
+        Assert.Equal([besideLibrary, besideFiles], f.Bin.Requests);
+        Assert.True(File.Exists(inFilesRoot));
+    }
+
+    private static Task TrashAsync(PipelineFixture f, long? fileId) =>
+        f.Session.Db.Writer.RunAsync((c, tx) =>
+            c.Cmd("UPDATE files SET status='trashed', trashed_at=2000, restore_status='inbox' WHERE id=$id", tx).P("$id", fileId).ExecuteNonQuery(), Ct);
+
+    [Fact]
+    public async Task A_copy_of_a_trashed_file_is_reported_in_trash_and_its_original_is_kept()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "trashed later", Ct);
+        var a = await f.Import(f.Src("a.txt"));
+        await TrashAsync(f, a.FileId);
+        File.Copy(f.Src("a.txt"), f.Src("a copy.txt"));
+        var again = await f.Import(f.Src("a copy.txt"), deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, a.FileId, "in_trash", OriginalAction.KeptLibraryCopyInTrash),
+            (again.Kind, again.FileId, again.Reason, again.Original));
+        Assert.True(File.Exists(f.Src("a copy.txt")));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM file_names WHERE name='a copy.txt'"));
+
+        using var img = PipelineFixture.Photoish(120, 80, 16);
+        img.WriteToFile(f.Src("p.png"));
+        var p = await f.Import(f.Src("p.png"));
+        await TrashAsync(f, p.FileId);
+        img.Pngsave(f.Src("resaved.png"), compression: 1);              // other bytes, same pixels as the trashed file
+        var same = await f.Import(f.Src("resaved.png"), deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.SamePixels, p.FileId, "in_trash", OriginalAction.KeptLibraryCopyInTrash),
+            (same.Kind, same.FileId, same.Reason, same.Original));
+        Assert.True(File.Exists(f.Src("resaved.png")));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM file_names WHERE name='resaved.png'"));
+
+        File.Copy(f.Src("resaved.png"), f.Src("resaved again.png"));    // its SHA-256 is now known as same_pixels
+        var sameAgain = await f.Import(f.Src("resaved again.png"), deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.SamePixels, p.FileId, "in_trash", OriginalAction.KeptLibraryCopyInTrash),
+            (sameAgain.Kind, sameAgain.FileId, sameAgain.Reason, sameAgain.Original));
+        Assert.True(File.Exists(f.Src("resaved again.png")));
+
+        Assert.Empty(f.Bin.Requests);
+        Assert.Empty(f.Staging());
+    }
+
+    [Fact]
+    public async Task A_previously_deleted_image_is_analysed_before_it_is_held()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(400, 300, 17);
+        img.WriteToFile(f.Src("orig.png"));
+        await f.Import(f.Src("orig.png"));
+        using (var half = img.Resize(0.5)) half.Pngsave(f.Src("small.png"));   // also a near match of orig.png
+        var sha = Sha(f.Src("small.png"));
+        await RememberDeletedAsync(f, f.Src("small.png"));
+        f.Motw.Zone = 3;
+
+        var held = await f.Import(f.Src("small.png"), deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "previously_deleted", (long?)null, OriginalAction.Recycled),
+            (held.Kind, held.Reason, held.FileId, held.Original));   // the remembered deletion decides, not the near match
+        Assert.False(File.Exists(f.Src("small.png")));
+        ReviewItem item;
+        using (var c = f.Session.Db.OpenReader()) item = Assert.Single(ImportReviewRepository.List(c));
+        Assert.Equal(("previously_deleted", 200, 150, 1, DecodeState.Ok, 3, (long?)null),
+            (item.Kind, item.File.Width, item.File.Height, item.File.FrameCount, item.File.DecodeState, item.File.MotwZone, item.MatchFileId));
+        Assert.NotNull(item.File.PixelHash);
+        Assert.NotNull(item.File.PixelHashDecoder);
+        Assert.NotNull(item.File.PHash);
+        Assert.Equal([f.Session.Layout.StagedPath(sha, "png")], f.Staging());
+
+        var index = await f.NearMatch.GetAsync();   // as a reload from the DB would have it: the stored file and the held newcomer
+        Assert.Equal(2, index.Count);
+        Assert.True(index.Remove(sha));
+    }
+
+    [Fact]
+    public async Task A_truncated_previously_deleted_image_is_held_as_unsupported()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(120, 80, 18)) img.WriteToFile(f.Src("whole.png"));
+        var bytes = await File.ReadAllBytesAsync(f.Src("whole.png"), Ct);
+        await File.WriteAllBytesAsync(f.Src("cut.png"), bytes[..100], Ct);
+        await RememberDeletedAsync(f, f.Src("cut.png"));
+
+        var held = await f.Import(f.Src("cut.png"));
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "previously_deleted"), (held.Kind, held.Reason));
+        Assert.Equal(1, f.Analyzer.Calls);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM import_review WHERE decode_state='unsupported' AND pixel_hash IS NULL AND phash IS NULL"));
+    }
+
+    [Fact]
+    public async Task A_failed_previously_deleted_hold_drops_its_index_entry()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(160, 120, 19)) img.WriteToFile(f.Src("a.png"));
+        var sha = Sha(f.Src("a.png"));
+        await RememberDeletedAsync(f, f.Src("a.png"));
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON import_review BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).ExecuteNonQuery(), Ct);
+
+        var failed = await f.Import(f.Src("a.png"));
+        Assert.Equal(ImportOutcomeKind.Failed, failed.Kind);
+        Assert.Empty(f.Staging());
+        Assert.Equal(0, (await f.NearMatch.GetAsync()).Count);
+
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER boom", tx).ExecuteNonQuery(), Ct);
+        Assert.Equal("previously_deleted", (await f.Import(f.Src("a.png"))).Reason);
+        Assert.True((await f.NearMatch.GetAsync()).Remove(sha));
+    }
+
+    [Fact]
+    public async Task Cancelling_while_the_near_match_index_loads_frees_the_import()
+    {
+        using var loading = new ManualResetEventSlim();
+        await using var f = await PipelineFixture.CreateAsync(nearLoader: () =>
+        {
+            if (!loading.Wait(Timeout * 2)) throw new TimeoutException("the test never let the index load");
+            return new HammingIndex();
+        });
+        using (var img = PipelineFixture.Photoish(120, 80, 20)) img.WriteToFile(f.Src("a.png"));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        f.Analyzer.After = async (_, a, _) =>
+        {
+            await cts.CancelAsync();   // the next wait is for the index, which is still loading
+            return a;
+        };
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.ImportWith(f.Src("a.png"), cts.Token).WaitAsync(Timeout, Ct));
+            Assert.Empty(f.Staging());
+        }
+        finally
+        {
+            loading.Set();
+        }
+
+        f.Analyzer.After = null;
+        Assert.Equal(ImportOutcomeKind.Imported, (await f.Import(f.Src("a.png"))).Kind);   // the claims were released
+        Assert.Equal(1, (await f.NearMatch.GetAsync()).Count);                             // and no hash-only entry was left
+    }
+
+    [Fact]
+    public async Task Failures_and_disk_full_pauses_are_traced_with_their_cause()
+    {
+        using var listener = new CapturingTraceListener();
+        System.Diagnostics.Trace.Listeners.Add(listener);
+        try
+        {
+            await using var f = await PipelineFixture.CreateAsync(new FullDiskCopier());
+            await File.WriteAllTextAsync(f.Src("full.txt"), "x", Ct);
+            await Assert.ThrowsAsync<PauseQueueException>(() => f.Import(f.Src("full.txt")));
+            Assert.Contains(listener.Lines, l => l.Contains(f.Src("full.txt"), StringComparison.Ordinal)
+                                                 && l.Contains("not enough space on the disk", StringComparison.Ordinal));
+
+            var failed = await f.Import(f.Src("missing.txt"));
+            Assert.Equal(ImportOutcomeKind.Failed, failed.Kind);
+            Assert.Contains(listener.Lines, l => l.Contains(f.Src("missing.txt"), StringComparison.Ordinal)
+                                                 && l.Contains(failed.Reason!, StringComparison.Ordinal));
+        }
+        finally
+        {
+            System.Diagnostics.Trace.Listeners.Remove(listener);
+        }
+    }
+
+    [Fact]
+    public async Task A_failed_move_into_the_store_reports_the_pending_move_and_keeps_the_staged_file()
+    {
+        var failures = 1;   // the first move out of .staging into the store fails, as after a sharing violation
+        var files = new MoveFaultStore((_, to) => Path.GetFileName(Path.GetDirectoryName(to)) != ".staging" && Interlocked.Exchange(ref failures, 0) == 1
+            ? new IOException("injected sharing violation")
+            : null);
+        await using var f = await PipelineFixture.CreateAsync(files: files);
+        await File.WriteAllTextAsync(f.Src("a.txt"), "hello", Ct);
+        var sha = Sha(f.Src("a.txt"));
+
+        var o = await f.Import(f.Src("a.txt"), deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.Failed, OriginalAction.None), (o.Kind, o.Original));
+        Assert.Equal("stored_move_pending: injected sharing violation", o.Reason);
+        Assert.Equal(f.Count("SELECT id FROM files"), o.FileId);              // the row is committed
+        Assert.Equal([f.Session.Layout.StagedPath(sha, "txt")], f.Staging());  // start-up repair finishes the move
+        Assert.True(File.Exists(f.Src("a.txt")));
+        Assert.Empty(f.Bin.Requests);
+
+        File.Copy(f.Src("a.txt"), f.Src("a again.txt"));
+        var again = await f.Import(f.Src("a again.txt"));
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, o.FileId), (again.Kind, again.FileId));
+        Assert.Equal([f.Session.Layout.StagedPath(sha, "txt")], f.Staging());  // still needed by the row
+    }
+
+    [Fact]
+    public async Task A_held_file_staged_under_another_extension_replaces_missing_held_bytes()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("old.txt"), "deleted before", Ct);
+        await RememberDeletedAsync(f, f.Src("old.txt"));
+        Assert.Equal("previously_deleted", (await f.Import(f.Src("old.txt"))).Reason);
+        var heldPath = f.Session.Layout.StagedPath(Sha(f.Src("old.txt")), "txt");
+
+        File.Copy(f.Src("old.txt"), f.Src("old copy.md"));             // held bytes present: this copy is not needed
+        Assert.Equal("already_held", (await f.Import(f.Src("old copy.md"))).Reason);
+        Assert.Equal([heldPath], f.Staging());
+
+        File.Delete(heldPath);                                          // held bytes gone: this copy takes their place
+        File.Copy(f.Src("old.txt"), f.Src("old again.md"));
+        var again = await f.Import(f.Src("old again.md"), deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "already_held", OriginalAction.Recycled), (again.Kind, again.Reason, again.Original));
+        Assert.Equal([heldPath], f.Staging());
+        Assert.Equal("deleted before", await File.ReadAllTextAsync(heldPath, Ct));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM import_review"));
+    }
+
+    [Fact]
+    public async Task A_leftover_staged_copy_nothing_references_is_dropped_when_the_import_does_not_need_it()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllBytesAsync(f.Src("x.foo"), [9, 8, 7, 6], Ct);   // an unknown type is staged under its arrival extension
+        var leftover = f.Session.Layout.StagedPath(Sha(f.Src("x.foo")), "foo");
+        File.Copy(f.Src("x.foo"), leftover);                                // as a disk-full pause leaves it for the resumed job
+        File.Copy(f.Src("x.foo"), f.Src("x.bar"));
+        Assert.Equal(ImportOutcomeKind.Imported, (await f.Import(f.Src("x.bar"))).Kind);   // meanwhile stored as .bar
+        Assert.Equal([leftover], f.Staging());
+
+        var resumed = await f.Import(f.Src("x.foo"));
+        Assert.Equal(ImportOutcomeKind.AlreadyInLibrary, resumed.Kind);
+        Assert.Empty(f.Staging());
+    }
+
+    [Fact]
+    public async Task A_leftover_staged_copy_is_kept_when_the_import_fails_and_used_when_it_is_retried()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("y.txt"), "left over", Ct);
+        var sha = Sha(f.Src("y.txt"));
+        var leftover = f.Session.Layout.StagedPath(sha, "txt");
+        File.Copy(f.Src("y.txt"), leftover);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON files BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).ExecuteNonQuery(), Ct);
+        Assert.Equal(ImportOutcomeKind.Failed, (await f.Import(f.Src("y.txt"))).Kind);
+        Assert.Equal([leftover], f.Staging());
+
+        // A constraint failure that turns out not to be a duplicate also ends Failed (returned, not thrown).
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER boom; CREATE TRIGGER veto BEFORE INSERT ON files BEGIN SELECT RAISE(ABORT, 'vetoed'); END;", tx).ExecuteNonQuery(), Ct);
+        var vetoed = await f.Import(f.Src("y.txt"));
+        Assert.Equal(ImportOutcomeKind.Failed, vetoed.Kind);
+        Assert.Contains("vetoed", vetoed.Reason);
+        Assert.Equal([leftover], f.Staging());
+
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER veto", tx).ExecuteNonQuery(), Ct);
+        Assert.Equal(ImportOutcomeKind.Imported, (await f.Import(f.Src("y.txt"))).Kind);
+        Assert.Empty(f.Staging());
+        Assert.True(File.Exists(f.Session.Layout.StoredPath(sha, "txt")));
+    }
+
+    [Fact]
+    public async Task CommitNew_writes_the_file_its_arrival_name_and_its_hashes_at_the_given_time()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var sha = Hash256.FromBytes(SHA256.HashData([1, 2, 3]));
+        var pixel = Hash256.FromBytes(SHA256.HashData([4]));
+        var file = new NewFile(sha, new Md5Hash(5, 6), "png", 3, "image/png", 2, 1, null, 1, null, 0xF0F, pixel, "pngload", DecodeState.Ok, 77, 3);
+        var id = await f.Session.Db.Writer.RunAsync((c, tx) => ImportPipeline.CommitNew(c, tx, file, "a.png", 1234), Ct);
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={id} AND imported_at=1234 AND disk_mtime=77 AND motw_zone=3 AND phash=3855"));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={id} AND name='a.png' AND source='import' AND first_seen=1234"));
+        Assert.Equal(3, f.Count($"SELECT count(*) FROM known_hashes WHERE file_id={id} AND status='in_library' AND first_seen=1234"));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM known_hashes WHERE algo='sha256' AND phash=3855"));
     }
 }
