@@ -37,4 +37,19 @@ public static class CrashPoint
     public const string TrashAfterDb = "trash.after-db";
     public const string RestoreAfterDb = "restore.after-db";
     public const string PurgeAfterCommit = "purge.after-commit";
+
+    /// <summary>Files-root move: the target is recorded as pending; nothing is copied yet.</summary>
+    public const string MoveAfterPending = "move.after-pending";
+
+    /// <summary>Files-root move: a copy is written and verified under its temporary name, not yet renamed to its final one.</summary>
+    public const string MoveAfterTemp = "move.after-temp";
+
+    /// <summary>Files-root move: one more file is in place under the new root (hit once per file).</summary>
+    public const string MoveAfterFile = "move.after-file";
+
+    /// <summary>Files-root move: the switch to the new root is committed; the old copies are not deleted yet.</summary>
+    public const string MoveAfterSwitch = "move.after-switch";
+
+    /// <summary>Files-root move: one more old copy is deleted (hit once per file).</summary>
+    public const string MoveAfterDelete = "move.after-delete";
 }

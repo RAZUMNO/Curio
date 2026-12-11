@@ -112,6 +112,21 @@ public static class FindingsRepository
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>
+    /// A files-root move's switch: every finding whose path lies under <paramref name="oldPrefix"/> (with or without a file
+    /// row) gets the same path under <paramref name="newPrefix"/>, where the files now are under the same names. A rewrite
+    /// that would repeat a finding already recorded there is skipped; the caller then forgets path findings outside the new
+    /// root (<see cref="ForgetPathsOutside"/>).
+    /// </summary>
+    internal static void MovePathsUnder(SqliteConnection c, SqliteTransaction? tx, string oldPrefix, string newPrefix)
+    {
+        using var cmd = c.Cmd("""
+            UPDATE OR IGNORE findings SET path = $new || substr(path, length($old) + 1)
+             WHERE path IS NOT NULL AND substr(path, 1, length($old)) = $old
+            """, tx).P("$old", oldPrefix).P("$new", newPrefix);
+        cmd.ExecuteNonQuery();
+    }
+
     public static HashSet<long> FileIdsWithFindings(SqliteConnection c)
     {
         var ids = new HashSet<long>();

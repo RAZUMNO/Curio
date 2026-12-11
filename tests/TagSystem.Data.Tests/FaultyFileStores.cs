@@ -138,3 +138,29 @@ public sealed class StatHookStore(Action<string> beforeStat) : IFileStore
         return _inner.Stat(path);
     }
 }
+
+/// <summary>
+/// Delegates to a real store, but <see cref="OpenRead"/> of a path for which <c>corrupt</c> returns true gives the file's bytes
+/// with the first byte flipped, as a disk that does not read back what was written.
+/// </summary>
+public sealed class ReadCorruptingStore(Func<string, bool> corrupt) : IFileStore
+{
+    private readonly FileStore _inner = new();
+
+    public Stream CreateNew(string path) => _inner.CreateNew(path);
+    public void Flush(Stream stream) => _inner.Flush(stream);
+    public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+    public void Delete(string path) => _inner.Delete(path);
+    public bool Exists(string path) => _inner.Exists(path);
+    public FileStat? Stat(string path) => _inner.Stat(path);
+    public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+    public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+
+    public Stream OpenRead(string path)
+    {
+        if (!corrupt(path)) return _inner.OpenRead(path);
+        var bytes = File.ReadAllBytes(path);
+        if (bytes.Length > 0) bytes[0] ^= 0xff;
+        return new MemoryStream(bytes, writable: false);
+    }
+}

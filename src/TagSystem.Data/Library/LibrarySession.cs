@@ -165,6 +165,17 @@ public sealed class LibrarySession : IAsyncDisposable
         Backups = new BackupService(Layout, Db, Clock, Files);
     }
 
+    /// <summary>
+    /// Only <c>MoveFilesRoot</c> calls this, after its switch committed and while it holds the maintenance gate exclusively
+    /// (spec §3): <paramref name="newRoot"/> (normalised) becomes the files root of <see cref="Settings"/> and <see cref="Layout"/>.
+    /// </summary>
+    internal void SwitchFilesRoot(string newRoot)
+    {
+        Settings = Settings with { FilesRoot = newRoot };
+        Layout = Layout.WithFilesRoot(newRoot);
+        Backups = new BackupService(Layout, Db, Clock, Files);
+    }
+
     public async ValueTask DisposeAsync()
     {
         try { await Db.DisposeAsync(); }

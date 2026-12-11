@@ -141,7 +141,8 @@ public sealed class PipelineFixture : IAsyncDisposable
     /// no file), the session lets go of the library lock as a dead process would, and the library is opened again with the
     /// same file store and services. Then start-up repair and the start-up check run, as the app does before jobs resume.
     /// </summary>
-    public async Task ReopenAndRepairAsync()
+    /// <param name="beforeRepair">Runs on the reopened library before start-up repair (an unfinished files-root move resumes there).</param>
+    public async Task ReopenAndRepairAsync(Func<PipelineFixture, Task>? beforeRepair = null)
     {
         var root = Session.Layout.LibraryRoot;
         var files = Session.Files;
@@ -150,6 +151,7 @@ public sealed class PipelineFixture : IAsyncDisposable
         Session = await LibrarySession.OpenAsync(root, Clock, files);
         NearMatch = new NearMatchIndex(Session.Db, Session.Clock);
         Pipeline = new ImportPipeline(Session, _services, NearMatch, Quarantined);
+        if (beforeRepair is not null) await beforeRepair(this);
         var check = new LibraryCheck(Session, Pipeline);
         await check.RepairStagingAsync();
         await check.RunStartupSlicesAsync(TestContext.Current.CancellationToken);

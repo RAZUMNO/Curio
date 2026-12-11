@@ -1,0 +1,550 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using TagSystem.Core.Files;
+using TagSystem.Core.Import;
+using TagSystem.Core.Jobs;
+using TagSystem.Data.Import;
+using TagSystem.Data.Library;
+using TagSystem.Data.Maintenance;
+using TagSystem.Data.Repositories;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Tests;
+
+public class MoveFilesRootTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static readonly char Sep = Path.DirectorySeparatorChar;
+
+    private sealed class NoSync : ISyncFolderDetector
+    {
+        public SyncFolderHit? Detect(string path) => null;
+    }
+
+    private sealed class AlwaysNetwork : ISyncFolderDetector
+    {
+        public SyncFolderHit? Detect(string path) => new(SyncHitKind.NetworkDrive, "Network");
+    }
+
+    /// <summary>Stops the real code dead at the <paramref name="hit"/>-th hit of <paramref name="point"/> (spec §9.2).</summary>
+    private sealed class CrashAtHit(string point, int hit) : ICrashPoints
+    {
+        private int _hits;
+
+        public void Hit(string p)
+        {
+            if (p == point && Interlocked.Increment(ref _hits) == hit) throw new SimulatedCrashException(p);
+        }
+    }
+
+    /// <summary>Records every report synchronously (<see cref="Progress{T}"/> posts them later).</summary>
+    private sealed class Recorder : IProgress<double>
+    {
+        private readonly List<double> _values = [];
+
+        public IReadOnlyList<double> Values { get { lock (_values) return [.. _values]; } }
+
+        public void Report(double value)
+        {
+            lock (_values) _values.Add(value);
+        }
+    }
+
+    /// <summary>a.txt stored, b.txt trashed, c.png stored, and d.jpg (a near match of c.png) held in Import review: four files.</summary>
+    private static async Task<(long Trashed, long Plain)> SeedAsync(PipelineFixture f)
+    {
+        await File.WriteAllTextAsync(f.Src("a.txt"), "plain", Ct);
+        await File.WriteAllTextAsync(f.Src("b.txt"), "trashed", Ct);
+        using (var img = PipelineFixture.Photoish(512, 384, 1)) img.WriteToFile(f.Src("c.png"));
+        using (var img = PipelineFixture.Photoish(512, 384, 1))
+        using (var half = img.Resize(0.5)) half.WriteToFile(f.Src("d.jpg"), new NetVips.VOption { { "Q", 75 } });
+        var plain = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var trashed = (await f.Import(f.Src("b.txt"))).FileId!.Value;
+        await f.Import(f.Src("c.png"));
+        Assert.Equal(ImportOutcomeKind.HeldForReview, (await f.Import(f.Src("d.jpg"))).Kind);   // lives in .staging
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(trashed);
+        return (trashed, plain);
+    }
+
+    private static string NewRoot(PipelineFixture f) => Path.Combine(Path.GetDirectoryName(f.Session.Layout.LibraryRoot)!, "moved-files");
+
+    private static JobScheduler Jobs(PipelineFixture f) => new(new JobStore(f.Session.Db, f.Session.Clock), 1);
+
+    private static MoveFilesRoot Move(PipelineFixture f, JobScheduler jobs, ISyncFolderDetector? detector = null, IFreeSpace? space = null) =>
+        new(f.Session, jobs, detector ?? new NoSync(), space ?? new FakeFreeSpace());
+
+    /// <summary>Every file under <paramref name="root"/>: relative path → SHA-256 (hex).</summary>
+    private static SortedDictionary<string, string> Snapshot(string root)
+    {
+        var map = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        if (!Directory.Exists(root)) return map;
+        foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            map[Path.GetRelativePath(root, path)] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+        return map;
+    }
+
+    private static long MoveKeys(PipelineFixture f) => f.Count("SELECT count(*) FROM settings WHERE key IN ('files_root_move_pending', 'files_root_move_cleanup')");
+
+    private static Task ResumeAtStartUpAsync(PipelineFixture f) => f.ReopenAndRepairAsync(async fx =>
+    {
+        await using var jobs = Jobs(fx);
+        Assert.True(await Move(fx, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+    });
+
+    [Fact]
+    public async Task Moves_stored_staged_and_trashed_files_and_switches_the_root()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        Assert.Equal(4, before.Count);
+        await using var jobs = Jobs(f);
+
+        // Given with a trailing separator: stored normalised, like every location (findings match paths by prefix).
+        await Move(f, jobs).RunAsync(NewRoot(f) + Sep, new Progress<double>(), Ct);
+
+        Assert.Equal(NewRoot(f), f.Session.Layout.FilesRoot);
+        Assert.Equal(NewRoot(f), f.Session.Settings.FilesRoot);
+        Assert.Equal(before, Snapshot(NewRoot(f)));   // every file, at the same place under the new root, with the same bytes
+        f.AssertConsistent();
+        Assert.False(Directory.Exists(oldRoot));
+        Assert.Equal(0, MoveKeys(f));
+        await f.ReopenAndRepairAsync();
+        Assert.Equal(NewRoot(f), f.Session.Settings.FilesRoot);
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Imports_wait_and_trash_is_refused_while_moving()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (_, plain) = await SeedAsync(f);
+        var store = new JobStore(f.Session.Db, f.Session.Clock);
+        await using var jobs = new JobScheduler(store, 1);
+        jobs.Register(ImportPipeline.JobType, f.Pipeline.AsJobHandler());
+        await File.WriteAllTextAsync(f.Src("late.txt"), "late", Ct);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        long jobId = 0;
+        var move = new MoveFilesRoot(f.Session, jobs, new NoSync(), new FakeFreeSpace())
+        {
+            WhileHeldForTests = async () =>
+            {
+                var payload = JsonSerializer.Serialize(new ImportJobPayload(f.Src("late.txt"), "late.txt", false), JobJson.Default.ImportJobPayload);
+                jobId = await jobs.EnqueueAsync(ImportPipeline.JobType, payload);
+                await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), Ct);   // held: not runnable
+                Assert.Equal(JobState.Queued, (await store.LoadUnfinishedAsync()).Single(j => j.Id == jobId).State);
+                await Assert.ThrowsAsync<LibraryBusyException>(() => trash.TrashAsync(plain));
+            },
+        };
+
+        await move.RunAsync(NewRoot(f), new Progress<double>(), Ct);
+        await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.DoesNotContain(await store.LoadUnfinishedAsync(), j => j.Id == jobId);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM file_names WHERE name='late.txt'"));   // imported under the new root
+        await trash.TrashAsync(plain);
+        f.AssertConsistent();
+        Assert.Equal(NewRoot(f), f.Session.Layout.FilesRoot);
+    }
+
+    [Fact]
+    public async Task Review_actions_are_refused_while_moving_and_work_afterwards_under_the_new_root()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        ReviewItem item;
+        using (var c = f.Session.Db.OpenReader()) item = Assert.Single(ImportReviewRepository.List(c));
+        var actions = new ImportReviewActions(f.Session, f.NearMatch);
+        await using var jobs = Jobs(f);
+        var move = new MoveFilesRoot(f.Session, jobs, new NoSync(), new FakeFreeSpace())
+        {
+            WhileHeldForTests = async () =>
+            {
+                await Assert.ThrowsAsync<LibraryBusyException>(() => actions.ImportAnywayAsync(item.Id));
+                await Assert.ThrowsAsync<LibraryBusyException>(() => actions.SkipAsync(item.Id));
+                await Assert.ThrowsAsync<LibraryBusyException>(() => actions.DiscardAsync(item.Id));
+                await Assert.ThrowsAsync<LibraryBusyException>(() => actions.RestoreFromTrashAsync(item.Id));
+            },
+        };
+
+        await move.RunAsync(NewRoot(f), new Progress<double>(), Ct);
+
+        Assert.False(Directory.Exists(oldRoot));   // nothing was left behind under the old root
+        Assert.Equal(1, f.Count("SELECT count(*) FROM import_review"));
+        Assert.True(File.Exists(Path.Combine(NewRoot(f), ".staging", item.StagedName)));
+        Assert.Equal(ImportOutcomeKind.Imported, (await actions.ImportAnywayAsync(item.Id)).Kind);
+        Assert.Equal(Path.Combine(NewRoot(f), item.File.Sha256.ToHex()[..2], $"{item.File.Sha256.ToHex()}.{item.File.Ext}"),
+            f.Session.Layout.StoredPath(item.File.Sha256, item.File.Ext));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Interrupted_move_resumes_without_duplicates()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        move.ThrowAfterFilesForTests = 1;
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);   // nothing switched: the library goes on as it was
+        f.AssertConsistent();
+
+        move.ThrowAfterFilesForTests = -1;
+        Assert.True(await move.ResumePendingAsync(new Progress<double>(), Ct));
+
+        f.AssertConsistent();
+        Assert.Equal(before, Snapshot(NewRoot(f)));   // every file present exactly once
+        Assert.Equal(4, Directory.EnumerateFiles(NewRoot(f), "*", SearchOption.AllDirectories).Count());
+        Assert.False(await move.ResumePendingAsync(new Progress<double>(), Ct));
+    }
+
+    [Fact]
+    public async Task Refuses_nested_network_and_non_empty_targets()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        var nested = Path.Combine(f.Session.Layout.FilesRoot, "sub");
+        Assert.StartsWith("move_files_root.nested", (await Assert.ThrowsAsync<ArgumentException>(() => move.RunAsync(nested, new Progress<double>(), Ct))).Message);
+
+        var busy = NewRoot(f);
+        Directory.CreateDirectory(busy);
+        await File.WriteAllTextAsync(Path.Combine(busy, "someone-elses.txt"), "x", Ct);
+        Assert.StartsWith("move_files_root.not_empty", (await Assert.ThrowsAsync<ArgumentException>(() => move.RunAsync(busy, new Progress<double>(), Ct))).Message);
+
+        var net = Move(f, jobs, new AlwaysNetwork());
+        Assert.StartsWith("move_files_root.network", (await Assert.ThrowsAsync<ArgumentException>(() => net.RunAsync(busy + "2", new Progress<double>(), Ct))).Message);
+        Assert.Equal(0, MoveKeys(f));
+        Assert.False(Directory.Exists(busy + "2"));
+    }
+
+    /// <summary>Targets the library manages otherwise, or that would put the backup folder inside the files root, are refused before anything is touched.</summary>
+    [Theory]
+    [InlineData("files", "move_files_root.nested")]
+    [InlineData("files/sub", "move_files_root.nested")]
+    [InlineData("FILES/sub", "move_files_root.nested")]   // Windows path rules on every OS: case does not matter
+    [InlineData("files/.trash/sub", "move_files_root.nested")]
+    [InlineData("", "move_files_root.reserved")]          // the library root itself
+    [InlineData("..", "move_files_root.reserved")]        // a folder holding the library
+    [InlineData("backups", "move_files_root.reserved")]   // the backup folder
+    [InlineData(".backup-tmp/files", "move_files_root.reserved")]
+    public async Task Refuses_targets_inside_or_around_the_library_s_own_folders(string relative, string key)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "plain", Ct);
+        await f.Import(f.Src("a.txt"));
+        var target = Path.GetFullPath(Path.Combine([f.Session.Layout.LibraryRoot, .. relative.Split('/', StringSplitOptions.RemoveEmptyEntries)]));
+        var existed = Directory.Exists(target);
+        await using var jobs = Jobs(f);
+
+        var e = await Assert.ThrowsAsync<ArgumentException>(() => Move(f, jobs).RunAsync(target, new Progress<double>(), Ct));
+
+        Assert.StartsWith(key, e.Message);
+        Assert.Equal(existed, Directory.Exists(target));
+        Assert.Equal(0, MoveKeys(f));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Refuses_a_target_holding_the_backup_folder_and_a_relative_path()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var outside = Path.GetDirectoryName(f.Session.Layout.LibraryRoot)!;
+        await f.Session.SaveSettingsAsync(f.Session.Settings with { BackupFolder = Path.Combine(outside, "media", "bk") });
+        await using var jobs = Jobs(f);
+
+        // The backup folder would end up inside the files root, which the settings refuse.
+        var e = await Assert.ThrowsAsync<ArgumentException>(() => Move(f, jobs).RunAsync(Path.Combine(outside, "media"), new Progress<double>(), Ct));
+        Assert.StartsWith("move_files_root.reserved", e.Message);
+        e = await Assert.ThrowsAsync<ArgumentException>(() => Move(f, jobs).RunAsync(Path.Combine("relative", "files"), new Progress<double>(), Ct));
+        Assert.StartsWith("move_files_root.invalid", e.Message);
+        Assert.Equal(0, MoveKeys(f));
+    }
+
+    [Fact]
+    public async Task Refuses_a_target_without_room_for_the_files_and_the_reserve()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var bytes = Directory.EnumerateFiles(f.Session.Layout.FilesRoot, "*", SearchOption.AllDirectories).Sum(p => new FileInfo(p).Length);
+        var space = new FakeFreeSpace { Bytes = bytes + DiskFull.ReserveBytes - 1 };
+        await using var jobs = Jobs(f);
+
+        var e = await Assert.ThrowsAsync<ArgumentException>(() => Move(f, jobs, space: space).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+
+        Assert.StartsWith("move_files_root.no_space", e.Message);
+        Assert.False(Directory.Exists(NewRoot(f)));
+        Assert.Equal(0, MoveKeys(f));
+
+        space.Bytes++;   // exactly enough
+        await Move(f, jobs, space: space).RunAsync(NewRoot(f), new Progress<double>(), Ct);
+        Assert.Equal(NewRoot(f), f.Session.Layout.FilesRoot);
+        f.AssertConsistent();
+    }
+
+    /// <summary>
+    /// Spec §9.2 for the move: stopped dead before anything is copied, between a copy and its rename, after some or all
+    /// copies, after the switch, and during the cleanup. The next start-up resumes the move before start-up repair, and the
+    /// library ends whole at the new root with nothing left under the old one.
+    /// </summary>
+    [Theory]
+    [InlineData(CrashPoint.MoveAfterPending, 1)]
+    [InlineData(CrashPoint.MoveAfterTemp, 2)]
+    [InlineData(CrashPoint.MoveAfterFile, 1)]
+    [InlineData(CrashPoint.MoveAfterFile, 4)]     // every file copied, not yet switched
+    [InlineData(CrashPoint.MoveAfterSwitch, 1)]
+    [InlineData(CrashPoint.MoveAfterDelete, 2)]
+    public async Task A_crash_at_any_stage_is_finished_by_the_next_start_up(string point, int hit)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        f.Session.Crash = new CrashAtHit(point, hit);
+        await using (var jobs = Jobs(f))
+        {
+            var crash = await Assert.ThrowsAsync<SimulatedCrashException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+            Assert.Equal(point, crash.Point);
+        }
+
+        await ResumeAtStartUpAsync(f);
+
+        Assert.Equal(NewRoot(f), f.Session.Settings.FilesRoot);
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        Assert.False(Directory.Exists(oldRoot));
+        Assert.Equal(0, MoveKeys(f));
+        f.AssertConsistent();
+        await using var again = Jobs(f);
+        Assert.False(await Move(f, again).ResumePendingAsync(new Progress<double>(), Ct));
+    }
+
+    /// <summary>Before the switch the old root is whole, after it the new one: start-up repair may run before the move resumes.</summary>
+    [Theory]
+    [InlineData(CrashPoint.MoveAfterFile, 2, false)]
+    [InlineData(CrashPoint.MoveAfterSwitch, 1, true)]
+    [InlineData(CrashPoint.MoveAfterDelete, 2, true)]
+    public async Task After_a_crash_the_library_is_whole_at_one_root_before_the_move_resumes(string point, int hit, bool switched)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        f.Session.Crash = new CrashAtHit(point, hit);
+        await using (var jobs = Jobs(f))
+            await Assert.ThrowsAsync<SimulatedCrashException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+
+        await f.ReopenAndRepairAsync();   // no resume yet
+
+        Assert.Equal(switched ? NewRoot(f) : oldRoot, f.Session.Layout.FilesRoot);
+        f.AssertConsistent();
+        if (point != CrashPoint.MoveAfterDelete) Assert.Equal(before, Snapshot(oldRoot));   // nothing under the old root was deleted yet
+        await ResumeAtStartUpAsync(f);
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        Assert.False(Directory.Exists(oldRoot));
+        f.AssertConsistent();
+    }
+
+    /// <summary>Runs <paramref name="action"/> at the first hit of <paramref name="point"/>, then lets the code go on.</summary>
+    private sealed class RunAt(string point, Action action) : ICrashPoints
+    {
+        private int _done;
+
+        public void Hit(string p)
+        {
+            if (p == point && Interlocked.Exchange(ref _done, 1) == 0) action();
+        }
+    }
+
+    [Fact]
+    public async Task A_file_that_arrives_in_the_old_root_during_the_copy_moves_too()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        await File.WriteAllTextAsync(f.Src("late.txt"), "late arrival", Ct);
+        // An import that bypasses the job queue (nothing in the app does) stores a file while the copy runs.
+        f.Session.Crash = new RunAt(CrashPoint.MoveAfterFile, () => Assert.Equal(ImportOutcomeKind.Imported, f.Import(f.Src("late.txt")).GetAwaiter().GetResult().Kind));
+        await using var jobs = Jobs(f);
+
+        await Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct);
+
+        Assert.Equal(5, Snapshot(NewRoot(f)).Count);
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task The_cleanup_keeps_an_old_file_whose_new_copy_does_not_verify()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (_, plain) = await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        FileRow row;
+        using (var c = f.Session.Db.OpenReader()) row = FilesRepository.GetById(c, null, plain)!;
+        var oldCopy = f.Session.Layout.StoredPath(row.Sha256, row.Ext);
+        f.Session.Crash = new CrashAtHit(CrashPoint.MoveAfterSwitch, 1);
+        await using (var jobs = Jobs(f))
+            await Assert.ThrowsAsync<SimulatedCrashException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+
+        await f.ReopenAndRepairAsync(async fx =>
+        {
+            // The copy under the new root went bad after the switch (same size, other bytes): the old file must not go.
+            await File.WriteAllTextAsync(fx.Session.Layout.StoredPath(row.Sha256, row.Ext), "PLAIN", Ct);
+            await using var jobs = Jobs(fx);
+            Assert.True(await Move(fx, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+        });
+
+        Assert.Equal("plain", await File.ReadAllTextAsync(oldCopy, Ct));
+        Assert.Equal([oldCopy], Directory.EnumerateFiles(oldRoot, "*", SearchOption.AllDirectories));   // the verified ones went
+        var finding = Assert.Single(new LibraryCheck(f.Session, f.Pipeline).ListFindings());
+        Assert.Equal(("hash_mismatch", (long?)plain), (finding.Kind, finding.FileId));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM settings WHERE key='files_root_move_cleanup'"));   // tried again next time
+    }
+
+    [Fact]
+    public async Task A_move_to_another_volume_copies_and_never_renames_across_roots()
+    {
+        string? oldRoot = null;
+        var acrossRoots = 0;
+        var store = new MoveFaultStore((from, to) =>
+        {
+            if (Volatile.Read(ref oldRoot) is not { } root || from.StartsWith(root + Sep, StringComparison.Ordinal) == to.StartsWith(root + Sep, StringComparison.Ordinal)) return null;
+            Interlocked.Increment(ref acrossRoots);
+            return new IOException("Invalid cross-device link", unchecked((int)0x80070011));   // as NativeMove reports EXDEV
+        });
+        await using var f = await PipelineFixture.CreateAsync(files: store);
+        await SeedAsync(f);
+        Volatile.Write(ref oldRoot, f.Session.Layout.FilesRoot);
+        var before = Snapshot(oldRoot!);
+        await using var jobs = Jobs(f);
+
+        await Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct);
+
+        Assert.Equal(0, acrossRoots);
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        Assert.False(Directory.Exists(oldRoot));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task A_copy_that_does_not_read_back_the_same_stops_the_move_before_the_switch()
+    {
+        string? newRoot = null;
+        var corrupt = true;
+        var store = new ReadCorruptingStore(p => Volatile.Read(ref corrupt) && Volatile.Read(ref newRoot) is { } r && p.StartsWith(r + Sep, StringComparison.Ordinal));
+        await using var f = await PipelineFixture.CreateAsync(files: store);
+        await SeedAsync(f);
+        Volatile.Write(ref newRoot, NewRoot(f));
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+
+        Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
+        Assert.Equal(before, Snapshot(oldRoot));
+        Assert.Empty(Snapshot(NewRoot(f)));   // a copy that did not verify never gets a final name
+        f.AssertConsistent();
+
+        Volatile.Write(ref corrupt, false);
+        Assert.True(await move.ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Path_findings_move_with_the_files_and_findings_about_other_roots_go()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (_, plain) = await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var stray = $"{new string('a', 64)}.txt";
+        var elsewhere = Path.Combine(Path.GetDirectoryName(oldRoot)!, "earlier-root", "00");
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            FindingsRepository.Add(c, tx, "unknown_in_trash", null, Path.Combine(oldRoot, ".trash", stray), null, 1);
+            FindingsRepository.Add(c, tx, "check_failed", null, elsewhere, "could not list", 1);
+            FindingsRepository.Add(c, tx, "missing", plain, Path.Combine(oldRoot, "00", stray), null, 1);
+            FindingsRepository.Add(c, tx, "check_failed", null, null, "quick_check", 1);
+            return 0;
+        }, Ct);
+        await using var jobs = Jobs(f);
+
+        await Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct);
+
+        var findings = new LibraryCheck(f.Session, f.Pipeline).ListFindings().Select(x => (x.Kind, x.FileId, x.Path)).ToList();
+        Assert.Equal(
+        [
+            ("unknown_in_trash", null, Path.Combine(NewRoot(f), ".trash", stray)),
+            ("missing", plain, Path.Combine(NewRoot(f), "00", stray)),
+            ("check_failed", null, null),
+        ], findings);
+    }
+
+    [Fact]
+    public async Task Only_the_library_folders_move_and_other_content_stays_in_the_old_root()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "plain", Ct);
+        await f.Import(f.Src("a.txt"));
+        var oldRoot = f.Session.Layout.FilesRoot;
+        await File.WriteAllTextAsync(Path.Combine(oldRoot, "notes.txt"), "mine", Ct);
+        Directory.CreateDirectory(Path.Combine(oldRoot, "00", "sub"));
+        await File.WriteAllTextAsync(Path.Combine(oldRoot, "00", "sub", "keep.txt"), "mine too", Ct);
+        await using var jobs = Jobs(f);
+
+        await Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct);
+
+        Assert.Equal([Path.Combine("00", "sub", "keep.txt"), "notes.txt"], Snapshot(oldRoot).Keys);
+        Assert.Single(Snapshot(NewRoot(f)));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Progress_follows_the_bytes_rises_and_ends_at_one()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var big = new byte[8 << 20];
+        new Random(5).NextBytes(big);
+        await File.WriteAllBytesAsync(f.Src("big.dat"), big, Ct);
+        await File.WriteAllTextAsync(f.Src("small.txt"), "small", Ct);
+        await f.Import(f.Src("big.dat"));
+        await f.Import(f.Src("small.txt"));
+        var progress = new Recorder();
+        await using var jobs = Jobs(f);
+
+        await Move(f, jobs).RunAsync(NewRoot(f), progress, Ct);
+
+        var values = progress.Values;
+        Assert.Equal(1.0, values[^1]);
+        Assert.All(values.Zip(values.Skip(1)), p => Assert.True(p.First <= p.Second, $"{p.First} then {p.Second}"));
+        // Two files by count would report 0.5 at most once in between; by bytes the big file alone moves it several times.
+        Assert.True(values.Count(v => v is > 0.05 and < 0.95) >= 3, string.Join(", ", values));
+    }
+
+    [Fact]
+    public async Task A_new_target_replaces_an_unfinished_move()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var before = Snapshot(f.Session.Layout.FilesRoot);
+        await using var jobs = Jobs(f);
+        var first = Move(f, jobs);
+        first.ThrowAfterFilesForTests = 1;
+        await Assert.ThrowsAsync<IOException>(() => first.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        var other = NewRoot(f) + "-2";
+
+        await Move(f, jobs).RunAsync(other, new Progress<double>(), Ct);
+
+        Assert.Equal(other, f.Session.Layout.FilesRoot);
+        Assert.Equal(before, Snapshot(other));
+        Assert.Equal(0, MoveKeys(f));
+        f.AssertConsistent();
+        Assert.False(await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+    }
+}
