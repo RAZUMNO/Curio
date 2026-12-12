@@ -36,7 +36,11 @@ recompute; neither the import pipeline nor the index changed. Each benchmark ran
   original is deleted. All 200 files of a kind are queued at once (`Task.WhenAll`), so the
   pipeline's own throttles set the parallelism: 2 disk slots, and one CPU slot per core for
   analysis. Only the imports are timed; generating the test images is not. The PNGs are the
-  1/f-noise photo stand-ins of `PipelineFixture.Photoish` (seeds 1–200). The test asserts
+  1/f-noise photo stand-ins of `PipelineFixture.Photoish` (seeds 1–200) blended with a random
+  8x8 block pattern, so no two are near matches and all 200 are imported (the test asserts
+  `Imported` for every file). The three runs above used the noise alone, where 11 of 200 were
+  held as near matches; one Release re-run with the blended images gave 147.7 PNG files/s and
+  696.5 text files/s (within the spread of the load on this container). The test asserts
   that no import failed, so the number counts finished imports, not errors.
   Command: `dotnet test tests/TagSystem.Data.Tests -c Release --filter "Category=Performance&FullyQualifiedName~ImportThroughput" --logger "console;verbosity=detailed"`.
 - **Near-match index load:** `tests/TagSystem.Data.Tests/NearMatchIndexLoadTests.cs`. It
@@ -48,7 +52,9 @@ recompute; neither the import pipeline nor the index changed. Each benchmark ran
 - **Near-match scan:** `HammingIndexTests.Scans_500k_quickly` (Task 10,
   `tests/TagSystem.Core.Tests`). It averages 20 `FindNearest` queries (distance ≤ 8) over
   500,000 file entries and asserts < 5 ms per query and ≤ 9 MB. It reports through xunit
-  diagnostic messages, so add `-- xUnit.DiagnosticMessages=true` to see them. Its companion
+  diagnostic messages, so add `-- xUnit.DiagnosticMessages=true` to see them. Command:
+  `dotnet test tests/TagSystem.Core.Tests -c Release --filter "Category=Performance&FullyQualifiedName~Scans_500k_quickly" -- xUnit.DiagnosticMessages=true`.
+  It prints `HammingIndex 500k scan: 0.59 ms, 7.6 MB` (runs 2 and 3: 0.42 ms and 0.79 ms; size 7.6 MB each). Its companion
   test with 400,000 files plus 100,000 hash-only entries (purged files) reported
   `ApproxBytes 19.4 MB, measured 19.4 MB` in all three runs.
 

@@ -25,7 +25,7 @@ namespace TagSystem.Data.Maintenance;
 /// hands them over (<see cref="TrashPlacement.HandOver"/>); without such a twin it is deleted. A row naming another file, or
 /// with another status, is left alone. The new hash's row names this file as <c>in_library</c> (a trashed file too: a trash
 /// leaves its holder's row <c>in_library</c>), keeps the old row's <c>first_seen</c>, and never takes the row from a file that
-/// holds it. A recompute that finds the same hash only updates the decoder id.
+/// holds it, except from a trashed holder when this file is live (restore's rule). Rows with <c>decode_state</c> other than <c>ok</c> are not candidates. A recompute that finds the same hash only updates the decoder id.
 /// </para>
 /// <para>
 /// A failed analysis (anything but cancellation), one without a pixel hash, and a missing file (the library check reports
@@ -73,7 +73,7 @@ public sealed class PixelHashRecompute
         using var c = _s.Db.OpenReader();
         using var cmd = c.Cmd("""
             SELECT id, pixel_hash_decoder FROM files
-             WHERE storage='store' AND pixel_hash IS NOT NULL AND pixel_hash_decoder LIKE 'libvips/%'
+             WHERE storage='store' AND decode_state='ok' AND pixel_hash IS NOT NULL AND pixel_hash_decoder LIKE 'libvips/%'
              ORDER BY id
             """);
         using var r = cmd.ExecuteReader();
@@ -121,7 +121,7 @@ public sealed class PixelHashRecompute
     {
         using (var cmd = c.Cmd("""
                    UPDATE files SET pixel_hash=$px, pixel_hash_decoder=$d
-                    WHERE id=$id AND pixel_hash=$oldPx AND pixel_hash_decoder=$oldD
+                    WHERE id=$id AND decode_state='ok' AND pixel_hash=$oldPx AND pixel_hash_decoder=$oldD
                    """, tx)
                    .P("$px", newHash.ToArray()).P("$d", newDecoder).P("$id", id).P("$oldPx", oldHash.ToArray()).P("$oldD", oldDecoder))
         {
@@ -150,6 +150,14 @@ public sealed class PixelHashRecompute
                 using var cmd = c.Cmd("DELETE FROM known_hashes WHERE algo='pixel' AND hash=$h", tx).P("$h", oldHash.ToArray());
                 cmd.ExecuteNonQuery();
             }
+        }
+
+        // A trashed holder of the new hash gives the row to this file when it is live (restore's rule, TrashPlacement).
+        if (TrashPlacement.IsLive(c, tx, id) && TrashPlacement.PixelHolder(c, tx, newHash) is long holder && holder != id
+            && !TrashPlacement.IsLive(c, tx, holder))
+        {
+            TrashPlacement.HandOver(c, tx, holder, id, newHash);
+            return true;
         }
 
         KnownHashesRepository.UpsertUnlessHeld(c, tx,

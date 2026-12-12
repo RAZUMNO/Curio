@@ -355,4 +355,74 @@ public class PixelHashRecomputeTests
         Assert.Equal(2, await run);
         Assert.StartsWith($"libvips/{Current}/", Row(f, second).PixelHashDecoder);
     }
+
+    [Fact]
+    public async Task A_trashed_file_recomputed_before_its_live_twin_leaves_the_new_row_with_the_live_one()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var trashed = await ImportAsync(f, "a.jpg", 3);
+        var live = await ImportAsync(f, "b.jpg", 5);
+        var real = Row(f, trashed).PixelHash!.Value;
+        await AgeAsync(f, trashed);
+        // The live file shares the old pixels (and so the row's twin), and its own row for the new pixels is gone.
+        await SqlAsync(f, "DELETE FROM known_hashes WHERE algo='pixel' AND file_id=$id", ("$id", live));
+        await SqlAsync(f, "UPDATE files SET pixel_hash=$px, pixel_hash_decoder=$d WHERE id=$id",
+            ("$px", Fake(trashed).ToArray()), ("$d", OldJpeg), ("$id", live));
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(trashed);   // hands the old row to the live twin
+        Assert.Equal(("in_library", (long?)live), Held(f, Fake(trashed)));
+        var livePath = f.Session.Layout.StoredPath(Row(f, live).Sha256, "jpg");
+        f.Analyzer.After = (path, a, _) => Task.FromResult(path == livePath ? a with { PixelHash = real } : a);
+
+        Assert.Equal(2, await RunAsync(f));   // the trashed file (lower id) first
+
+        Assert.Equal(real, Row(f, live).PixelHash);
+        Assert.Equal(("in_library", (long?)live), Held(f, real));
+        Assert.Equal("none", Held(f, Fake(trashed)).Item1);
+    }
+
+    [Fact]
+    public async Task A_quarantined_row_is_never_analysed()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var jpg = await ImportAsync(f, "a.jpg", 3);
+        await AgeAsync(f, jpg);
+        await SqlAsync(f, "UPDATE files SET decode_state='quarantined' WHERE id=$id", ("$id", jpg));
+        var callsBefore = f.Analyzer.Calls;
+
+        Assert.Equal(0, await RunAsync(f));
+
+        Assert.Equal(callsBefore, f.Analyzer.Calls);
+        Assert.Equal(((Hash256?)Fake(jpg), OldJpeg), (Row(f, jpg).PixelHash, Row(f, jpg).PixelHashDecoder));
+        Assert.Equal(("in_library", (long?)jpg), Held(f, Fake(jpg)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_row_purged_or_updated_between_the_scan_and_its_turn_never_reaches_the_analyzer(bool purge)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var first = await ImportAsync(f, "a.jpg", 3);
+        var second = await ImportAsync(f, "b.jpg", 5);
+        await AgeAsync(f, first);
+        await AgeAsync(f, second);
+        var callsBefore = f.Analyzer.Calls;
+        var secondPath = f.Session.Layout.StoredPath(Row(f, second).Sha256, "jpg");
+        f.Analyzer.After = async (path, a, _) =>
+        {
+            Assert.NotEqual(secondPath, path);   // the second file must not be analysed
+            if (purge)
+            {
+                await SqlAsync(f, "DELETE FROM known_hashes WHERE file_id=$id", ("$id", second));
+                await SqlAsync(f, "DELETE FROM files WHERE id=$id", ("$id", second));
+            }
+            else await SqlAsync(f, "UPDATE files SET pixel_hash_decoder=$d WHERE id=$id", ("$d", $"libvips/{Current}/jpegload"), ("$id", second));
+            return a;
+        };
+
+        Assert.Equal(1, await RunAsync(f));
+
+        Assert.Equal(1, f.Analyzer.Calls - callsBefore);
+        if (!purge) Assert.Equal((Hash256?)Fake(second), Row(f, second).PixelHash);
+    }
 }

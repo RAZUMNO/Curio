@@ -55,7 +55,7 @@ internal static class TrashPlacement
         return cmd.ExecuteScalar() is long id ? id : null;
     }
 
-    private static bool IsLive(SqliteConnection c, SqliteTransaction tx, long fileId)
+    internal static bool IsLive(SqliteConnection c, SqliteTransaction tx, long fileId)
     {
         using var cmd = c.Cmd($"SELECT count(*) FROM files WHERE id=$id AND {Live}", tx).P("$id", fileId);
         return (long)cmd.ExecuteScalar()! > 0;
