@@ -14,6 +14,11 @@ public class SyncFolderDetectorTests
     [InlineData(@"\\server\share\lib", true)]
     [InlineData(@"\\?\UNC\server\share\lib", true)]
     [InlineData(@"\\.\UNC\server\share\lib", true)]
+    [InlineData("//server/share/lib", true)]
+    [InlineData(@"\\server/share/lib", true)]
+    [InlineData(@"/\server\share", true)]
+    [InlineData("//?/UNC/server/share/lib", true)]
+    [InlineData("//?/C:/lib", false)]
     [InlineData(@"\\?\C:\lib", false)]
     [InlineData(@"\\.\C:\lib", false)]
     [InlineData(@"C:\lib", false)]
@@ -51,7 +56,17 @@ public class SyncFolderDetectorTests
     [InlineData(@"C:\Users\me\Sync\new\lib\", @"C:\Users\me\Sync", @"C:\Users\me\Sync")]
     [InlineData("/data/a/b/c", "/data", "/data")]
     [InlineData("/data/a/b/c", "/data/a/b/c", "/data/a/b/c")]
-    [InlineData(@"D:\x\y", "D:", "D:")]
+    [InlineData(@"D:\x\y", "D:\\", @"D:\")]
+    [InlineData(@"D:/x/y", "D:/", "D:/")]
+    [InlineData(@"C:\", @"C:\", @"C:\")]
+    [InlineData(@"C:\TagLibrary", @"C:\", @"C:\")]
+    [InlineData(@"\\?\D:\new\lib", @"\\?\D:\", @"\\?\D:\")]
+    [InlineData(@"\\.\D:\new\lib", @"\\.\D:\", @"\\.\D:\")]
+    [InlineData(@"D:\x\y", "D:", null)]
+    [InlineData(@"\\?\D:\new\lib", @"\\?\D:", null)]
+    [InlineData(@"\\?\D:\new\lib", @"\", null)]
+    [InlineData("D:x", "D:", null)]
+    [InlineData("relative/dir", "relative", null)]
     [InlineData("/a/b", "/", "/")]
     [InlineData("/a/b", "none", null)]
     public void Nearest_existing_ancestor_is_found(string path, string existing, string? expected) =>
@@ -64,10 +79,34 @@ public class SyncFolderDetectorTests
         Assert.Null(new SyncFolderDetector(new FakeRoots()).Detect(path));
     }
 
+    [Theory]
+    [InlineData(@"\\server\share\lib")]
+    [InlineData("//server/share/lib")]
+    [InlineData(@"\\?\UNC\server\share\lib")]
+    public void Unc_path_is_a_network_drive_without_any_io(string path) =>
+        Assert.Equal(new SyncFolderHit(SyncHitKind.NetworkDrive, "Network"), new SyncFolderDetector(new FakeRoots()).Detect(path));
+
     [Fact]
-    public void Unc_path_is_a_network_drive_on_windows()
+    public void Unc_path_wins_over_a_known_client_root_that_contains_it()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
-        Assert.Equal(SyncHitKind.NetworkDrive, new SyncFolderDetector(new FakeRoots()).Detect(@"\\server\share\lib")!.Kind);
+        var d = new SyncFolderDetector(new FakeRoots(("Yandex Disk", @"\\server\share")));
+        Assert.Equal(SyncHitKind.NetworkDrive, d.Detect(@"\\server\share\lib")!.Kind);
+    }
+
+    [Fact]
+    public void Folder_name_is_the_last_layer()
+    {
+        var path = OperatingSystem.IsWindows() ? @"C:\Users\me\Dropbox\lib" : "/home/me/Dropbox/lib";
+        Assert.Equal(new SyncFolderHit(SyncHitKind.FolderName, "Dropbox"), new SyncFolderDetector(new FakeRoots()).Detect(path));
+    }
+
+    [Fact]
+    public void Windows_known_client_roots_never_throw() => Assert.NotNull(new WindowsKnownClientRoots().Roots().ToList());
+
+    [Fact]
+    public void Windows_known_client_roots_are_empty_off_windows()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Non-Windows only");
+        Assert.Empty(new WindowsKnownClientRoots().Roots());
     }
 }

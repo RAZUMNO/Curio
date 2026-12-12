@@ -32,7 +32,7 @@ public sealed class WindowsKnownClientRoots : IKnownClientRoots
                 if (!drive.IsReady) continue;
                 label = drive.VolumeLabel;
             }
-            catch (IOException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 continue;
             }

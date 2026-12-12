@@ -54,6 +54,7 @@ public sealed partial class SyncFolderDetector
         return !string.IsNullOrEmpty(root) && GetDriveTypeW(root) == DriveRemote;
     }
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [LibraryImport("cldapi.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static unsafe partial int CfGetSyncRootInfoByPath(string filePath, int infoClass, void* info, uint infoLength, out uint returnedLength);
 

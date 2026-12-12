@@ -15,6 +15,7 @@ public sealed partial class SyncFolderDetector(IKnownClientRoots? knownClients =
     {
         if (IsUncPath(path)) return new SyncFolderHit(SyncHitKind.NetworkDrive, "Network");
         var full = Path.IsPathFullyQualified(path) ? Path.GetFullPath(path) : path;
+        if (IsUncPath(full)) return new SyncFolderHit(SyncHitKind.NetworkDrive, "Network");
         if (OperatingSystem.IsWindows() && CloudSyncRootProvider(full) is { } provider) return new SyncFolderHit(SyncHitKind.CloudFilesSyncRoot, provider);
         foreach (var (name, root) in (knownClients ?? NoKnownClientRoots.Instance).Roots())
         {
@@ -25,10 +26,13 @@ public sealed partial class SyncFolderDetector(IKnownClientRoots? knownClients =
         return MatchFolderName(full) is { } folder ? new SyncFolderHit(SyncHitKind.FolderName, folder) : null;
     }
 
-    public static bool IsUncPath(string path) =>
-        path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
-        || path.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase)
-        || (path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal) && !path.StartsWith(@"\\.\", StringComparison.Ordinal));
+    public static bool IsUncPath(string path)
+    {
+        var p = path.Replace('/', '\\'); // Windows accepts either separator, also mixed
+        return p.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase)
+            || (p.StartsWith(@"\\", StringComparison.Ordinal) && !p.StartsWith(@"\\?\", StringComparison.Ordinal) && !p.StartsWith(@"\\.\", StringComparison.Ordinal));
+    }
 
     public static string? MatchFolderName(string path)
     {
@@ -59,21 +63,32 @@ public sealed partial class SyncFolderDetector(IKnownClientRoots? knownClients =
 
     /// <summary>
     /// The path itself or its nearest parent for which <paramref name="exists"/> is true, walking up through both separator
-    /// kinds and stopping at the root; null when none exists. The path may name a folder that is yet to be created.
+    /// kinds and ending at the root (returned with its separator: <c>X:\</c>, <c>\\?\X:\</c>, <c>/</c>); null when none exists.
+    /// A path without a lexically recognisable root (a drive-relative <c>X:</c>, a relative path) is never queried.
+    /// The path may name a folder that is yet to be created.
     /// </summary>
     public static string? NearestExisting(string path, Func<string, bool> exists)
     {
-        var current = path.Length > 1 ? path.TrimEnd('\\', '/') : path;
-        while (current.Length > 0)
+        var rootLength = RootLength(path);
+        if (rootLength < 0) return null;
+        var root = path[..rootLength];
+        var current = root + path[rootLength..].TrimEnd('\\', '/');
+        while (true)
         {
             if (exists(current)) return current;
+            if (current.Length <= rootLength) return null;
             var cut = current.LastIndexOfAny(['\\', '/']);
-            if (cut < 0) return null;
-            var parent = current[..(cut == 0 ? 1 : cut)];
-            if (parent == current) return null;
-            current = parent;
+            current = cut < rootLength ? root : current[..cut];
         }
+    }
 
-        return null;
+    /// <summary>Length of the leading root including its separator, or -1 when the path has no such root.</summary>
+    private static int RootLength(string path)
+    {
+        static bool Sep(char c) => c is '\\' or '/';
+        static bool Drive(string p, int at) => p.Length >= at + 3 && char.IsAsciiLetter(p[at]) && p[at + 1] == ':' && Sep(p[at + 2]);
+        if (path.Length >= 4 && Sep(path[0]) && Sep(path[1]) && path[2] is '?' or '.' && Sep(path[3])) return Drive(path, 4) ? 7 : -1;
+        if (Drive(path, 0)) return 3;
+        return path.Length > 0 && Sep(path[0]) ? 1 : -1;
     }
 }
