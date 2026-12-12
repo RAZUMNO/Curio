@@ -1,5 +1,6 @@
 using NetVips;
 using TagSystem.Core.Hashing;
+using TagSystem.Core.Import;
 
 namespace TagSystem.Media.Imaging;
 
@@ -29,14 +30,8 @@ public static class PixelHashReader
 
     public static string DecoderId(string loader) => $"libvips/{VipsSetup.LibvipsVersion}/{loader}";
 
-    /// <summary>
-    /// Loaders whose output may change between decoder versions (spec §6.1). All WebP counts as lossy (lossless WebP
-    /// only costs a recompute). TIFF always counts as lossless, JPEG-compressed TIFF included: the loader name does
-    /// not show the compression.
-    /// </summary>
-    public static bool IsLossyLoader(string loader) =>
-        loader.StartsWith("jpegload", StringComparison.Ordinal) || loader.StartsWith("heifload", StringComparison.Ordinal) ||
-        loader.StartsWith("jxlload", StringComparison.Ordinal) || loader.StartsWith("webpload", StringComparison.Ordinal);
+    /// <summary>Loaders whose output may change between decoder versions; the rule lives in <see cref="DecoderIds.IsLossyLoader"/>.</summary>
+    public static bool IsLossyLoader(string loader) => DecoderIds.IsLossyLoader(loader);
 
     /// <summary>
     /// True when <see cref="Compute"/> will decode the file (pixels per frame and frames * pixels within the limits).
