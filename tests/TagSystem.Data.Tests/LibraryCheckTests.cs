@@ -108,7 +108,8 @@ public class LibraryCheckTests
     {
         Assert.True(f.NearMatch.IsLoaded);
         var live = await f.NearMatch.GetAsync();
-        using var fresh = await new NearMatchIndex(f.Session.Db, f.Clock).GetAsync();
+        await using var near = new NearMatchIndex(f.Session.Db, f.Clock);
+        using var fresh = await near.GetAsync();
         Assert.Equal(fresh.Count, live.Count);
         List<ulong> probes;
         using (var c = f.Session.Db.OpenReader()) probes = KnownHashesRepository.LoadPHashes(c).Select(e => e.PHash).ToList();

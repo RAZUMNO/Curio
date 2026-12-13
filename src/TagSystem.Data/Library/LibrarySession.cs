@@ -189,6 +189,10 @@ public sealed class LibrarySession : IAsyncDisposable
         Backups = new BackupService(Layout, Db, Clock, Files);
     }
 
+    /// <summary>
+    /// Closes the database, which waits for the readers it handed out (<see cref="SqliteDatabase.DisposeAsync"/>), and
+    /// releases the library lock. Stop the work on the library first, and dispose the near-match index before this.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         try { await Db.DisposeAsync(); }

@@ -42,7 +42,8 @@ public class NearMatchIndexLoadTests(ITestOutputHelper output)
         }, TestContext.Current.CancellationToken);
 
         var sw = Stopwatch.StartNew();
-        using var index = await new NearMatchIndex(f.Session.Db, f.Session.Clock).GetAsync();
+        await using var near = new NearMatchIndex(f.Session.Db, f.Session.Clock);
+        using var index = await near.GetAsync();
         var ms = sw.ElapsedMilliseconds;
         var line = $"NearMatchIndex load: {index.Count} entries in {ms} ms, {index.ApproxBytes / 1048576.0:F1} MB";
         output.WriteLine(line);

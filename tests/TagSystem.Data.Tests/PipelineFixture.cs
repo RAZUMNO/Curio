@@ -109,6 +109,7 @@ public sealed class PipelineFixture : IAsyncDisposable
 {
     private readonly TempDir _tmp = new();
     private ImportServices _services = null!;
+    private bool _closed;
 
     public FakeClock Clock { get; } = new(1_000);
     public FakeFreeSpace Space { get; } = new();
@@ -137,20 +138,21 @@ public sealed class PipelineFixture : IAsyncDisposable
 
     /// <summary>
     /// A restart after a crash (spec §9.2): the pipeline, near-match index and in-flight claims are abandoned (disposing the
-    /// pipeline only flushes its commit batcher, which no crash test leaves holding work, and releases its gates; it touches
-    /// no file), the session lets go of the library lock as a dead process would, and the library is opened again with the
-    /// same file store and services. Then start-up repair and the start-up check run, as the app does before jobs resume.
+    /// pipeline only flushes its commit batcher, which no crash test leaves holding work, and releases its gates; disposing
+    /// the index only waits for a load in flight; neither touches a file), the session lets go of the library lock as a dead
+    /// process would, and the library is opened again with the same file store and services. Then start-up repair and the
+    /// start-up check run, as the app does before jobs resume.
     /// </summary>
     /// <param name="beforeRepair">Runs on the reopened library before start-up repair (an unfinished files-root move resumes there).</param>
     public async Task ReopenAndRepairAsync(Func<PipelineFixture, Task>? beforeRepair = null)
     {
         var root = Session.Layout.LibraryRoot;
         var files = Session.Files;
-        await Pipeline.DisposeAsync();
-        await Session.DisposeAsync();
+        await CloseAsync();
         Session = await LibrarySession.OpenAsync(root, Clock, files);
         NearMatch = new NearMatchIndex(Session.Db, Session.Clock);
         Pipeline = new ImportPipeline(Session, _services, NearMatch, Quarantined);
+        _closed = false;
         if (beforeRepair is not null) await beforeRepair(this);
         var check = new LibraryCheck(Session, Pipeline);
         await check.RepairStagingAsync();
@@ -166,11 +168,11 @@ public sealed class PipelineFixture : IAsyncDisposable
         await LibrarySessionTests.SetFilesRootRowAsync(Session, root);
         var libraryRoot = Session.Layout.LibraryRoot;
         var files = Session.Files;
-        await Pipeline.DisposeAsync();
-        await Session.DisposeAsync();
+        await CloseAsync();
         Session = await LibrarySession.OpenAsync(libraryRoot, Clock, files);
         NearMatch = new NearMatchIndex(Session.Db, Session.Clock);
         Pipeline = new ImportPipeline(Session, _services, NearMatch, Quarantined);
+        _closed = false;
     }
 
     /// <summary>
@@ -315,10 +317,21 @@ public sealed class PipelineFixture : IAsyncDisposable
         return u.Copy(interpretation: Enums.Interpretation.Srgb);
     }
 
+    /// <summary>
+    /// Closes the library in the order the app does: the pipeline (its imports have finished), the near-match index (it
+    /// waits for a load that an import's lease started), then the session. <see cref="DisposeAsync"/> closes it if this did not.
+    /// </summary>
+    public async Task CloseAsync()
+    {
+        _closed = true;
+        await Pipeline.DisposeAsync();
+        await NearMatch.DisposeAsync();
+        await Session.DisposeAsync();
+    }
+
     public async ValueTask DisposeAsync()
     {
-        await Pipeline.DisposeAsync();
-        await Session.DisposeAsync();
+        if (!_closed) await CloseAsync();
         _tmp.Dispose();
     }
 }

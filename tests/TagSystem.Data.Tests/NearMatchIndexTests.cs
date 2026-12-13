@@ -1,6 +1,7 @@
 using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 using TagSystem.Data.Import;
+using TagSystem.Data.Sql;
 
 namespace TagSystem.Data.Tests;
 
@@ -15,9 +16,11 @@ public class NearMatchIndexTests
         private readonly ManualResetEventSlim _gate = new();
         private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _calls;
+        private int _returned;
 
         public Func<int, Exception?> FailOnCall { get; init; } = _ => null;
         public int Calls => Volatile.Read(ref _calls);
+        public int Returned => Volatile.Read(ref _returned);
         public Task Started => _started.Task;
 
         public void Open() => _gate.Set();
@@ -30,7 +33,37 @@ public class NearMatchIndexTests
             if (FailOnCall(call) is { } e) throw e;
             var index = new HammingIndex();
             index.Add(0, new PHashRef(1, null));
+            Interlocked.Increment(ref _returned);
             return index;
+        }
+    }
+
+    /// <summary>
+    /// Loads from a library's DB as the real loader does, but stops until <see cref="Open"/>: holding its reader open, or
+    /// (<c>openLate</c>) before opening it, as a load that the thread pool runs late.
+    /// </summary>
+    private sealed class DbGatedLoader(bool openLate)
+    {
+        private readonly ManualResetEventSlim _gate = new();
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public SqliteDatabase Db { get; set; } = null!;
+        public Task Started => _started.Task;
+
+        public void Open() => _gate.Set();
+
+        public HammingIndex Load()
+        {
+            if (openLate) Wait();
+            using var c = Db.OpenReader();
+            if (!openLate) Wait();
+            return new HammingIndex();
+        }
+
+        private void Wait()
+        {
+            _started.TrySetResult();
+            if (!_gate.Wait(Timeout)) throw new TimeoutException("the test never opened the loader");
         }
     }
 
@@ -135,6 +168,78 @@ public class NearMatchIndexTests
         var index = await near.GetAsync().WaitAsync(Timeout, Ct);
         Assert.Equal(1, index.Count);
         Assert.Equal(2, loader.Calls);
+    }
+
+    /// <summary>An import of a non-image or of known bytes never awaits the load its lease started (ts-ahp.20).</summary>
+    [Fact]
+    public async Task Dispose_waits_for_a_load_in_flight()
+    {
+        var loader = new GatedLoader();
+        var near = new NearMatchIndex(loader.Load, new FakeClock(0), 300_000);
+        using (near.Lease()) await loader.Started.WaitAsync(Timeout, Ct);
+        var disposing = near.DisposeAsync().AsTask();
+        Assert.False(disposing.IsCompleted);
+
+        loader.Open();
+        await disposing.WaitAsync(Timeout, Ct);
+        Assert.Equal(1, loader.Returned);
+    }
+
+    [Fact]
+    public async Task Nothing_loads_after_dispose()
+    {
+        var loader = new GatedLoader();
+        loader.Open();
+        var near = new NearMatchIndex(loader.Load, new FakeClock(0), 300_000);
+        await near.DisposeAsync();
+        Assert.Throws<ObjectDisposedException>(() => near.Lease());
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => near.GetAsync());
+        Assert.Equal(0, loader.Calls);
+    }
+
+    /// <summary>
+    /// ts-ahp.20: an import of a non-image never awaits the load its lease started. Closing the library waits for that
+    /// load, so afterwards nothing under the library folder is open (on Windows it could not be moved or deleted).
+    /// </summary>
+    [Fact]
+    public async Task Closing_the_library_waits_for_a_load_an_import_left_running()
+    {
+        var loader = new DbGatedLoader(openLate: false);
+        await using var f = await PipelineFixture.CreateAsync(nearLoader: loader.Load);
+        loader.Db = f.Session.Db;
+        await File.WriteAllTextAsync(f.Src("a.txt"), "not an image", Ct);
+        Assert.Equal(ImportOutcomeKind.Imported, (await f.Import(f.Src("a.txt"))).Kind);
+        await loader.Started.WaitAsync(Timeout, Ct);   // the load holds its reader
+
+        var root = f.Session.Layout.LibraryRoot;
+        var closing = f.CloseAsync();
+        var closedFirst = await Task.WhenAny(closing, Task.Delay(300, Ct)) == closing;
+        loader.Open();
+        await closing.WaitAsync(Timeout, Ct);
+        Assert.False(closedFirst, "the library closed while the load still held a reader");
+        Assert.Empty(TempDir.OpenFilesUnder(root));
+    }
+
+    /// <summary>
+    /// ts-ahp.20: a load that reaches the DB only after the session closed (here its owner never disposed the index)
+    /// cannot open a reader there: one would go to a fresh pool that nothing clears and hold library.db for good.
+    /// </summary>
+    [Fact]
+    public async Task A_load_that_runs_after_the_session_closed_opens_no_reader()
+    {
+        var loader = new DbGatedLoader(openLate: true);
+        await using var f = await PipelineFixture.CreateAsync(nearLoader: loader.Load);
+        loader.Db = f.Session.Db;
+        await File.WriteAllTextAsync(f.Src("a.txt"), "not an image", Ct);
+        Assert.Equal(ImportOutcomeKind.Imported, (await f.Import(f.Src("a.txt"))).Kind);
+        await loader.Started.WaitAsync(Timeout, Ct);   // the load has not opened its reader yet
+
+        var root = f.Session.Layout.LibraryRoot;
+        await f.Pipeline.DisposeAsync();
+        await f.Session.DisposeAsync();
+        loader.Open();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => f.NearMatch.GetAsync().WaitAsync(Timeout, Ct));
+        Assert.Empty(TempDir.OpenFilesUnder(root));
     }
 
     [Fact]

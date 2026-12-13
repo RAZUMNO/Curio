@@ -13,8 +13,13 @@ namespace TagSystem.Data.Import;
 /// skipped when nothing is loaded, since the next load reads it from the DB. A failed load drops its queued changes for
 /// the same reason, and the next <see cref="GetAsync"/> or lease retries. A dropped index is not disposed: a caller may
 /// still be reading it; the garbage collector reclaims it.
+/// <para>
+/// Whoever creates it owns it (the import pipeline, the trash service and Import review share it) and disposes it after
+/// those have stopped and before the library session: no import awaits a load that its lease started, so only the
+/// dispose makes sure that load's reader is closed before the database is.
+/// </para>
 /// </summary>
-public sealed class NearMatchIndex
+public sealed class NearMatchIndex : IAsyncDisposable
 {
     private readonly Func<HammingIndex> _load;
     private readonly IClock _clock;
@@ -25,6 +30,7 @@ public sealed class NearMatchIndex
     private HammingIndex? _loaded;
     private int _leases;
     private long _lastUseMs;
+    private bool _disposed;
 
     public NearMatchIndex(SqliteDatabase db, IClock clock, long idleDropMs = 300_000)
         : this(() => LoadFrom(db), clock, idleDropMs)
@@ -49,10 +55,12 @@ public sealed class NearMatchIndex
     }
 
     /// <summary>Held for one import: keeps the index from being dropped and starts loading it. Dispose to release.</summary>
+    /// <exception cref="ObjectDisposedException">The index was disposed.</exception>
     public IDisposable Lease()
     {
         lock (_lock)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             _leases++;
             _lastUseMs = _clock.NowMs;
             StartLoadLocked();
@@ -62,10 +70,12 @@ public sealed class NearMatchIndex
     }
 
     /// <summary>The loaded index, loading it first if needed. Without a lease it may be dropped once idle.</summary>
+    /// <remarks>Faults with <see cref="ObjectDisposedException"/> once the index was disposed.</remarks>
     public Task<HammingIndex> GetAsync()
     {
         lock (_lock)
         {
+            if (_disposed) return Task.FromException<HammingIndex>(new ObjectDisposedException(nameof(NearMatchIndex)));
             _lastUseMs = _clock.NowMs;
             return StartLoadLocked();
         }
@@ -160,6 +170,19 @@ public sealed class NearMatchIndex
             _leases--;
             _lastUseMs = _clock.NowMs;
         }
+    }
+
+    /// <summary>Refuses new leases and loads, then waits for a load in flight (its failure was observed already).</summary>
+    public async ValueTask DisposeAsync()
+    {
+        Task? loading;
+        lock (_lock)
+        {
+            _disposed = true;
+            loading = _loading;
+        }
+
+        if (loading is not null) await loading.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private sealed class LeaseHandle(NearMatchIndex owner) : IDisposable

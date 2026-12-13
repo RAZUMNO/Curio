@@ -103,6 +103,49 @@ public class SqliteDatabaseTests
             close: () => db.DisposeAsync().AsTask());
     }
 
+    /// <summary>
+    /// A reader opened after dispose would go to a fresh pool that nothing clears, holding library.db for good (ts-ahp.20):
+    /// a near-match load that the thread pool started late did so.
+    /// </summary>
+    [Fact]
+    public async Task No_reader_is_handed_out_after_dispose()
+    {
+        using var tmp = new TempDir();
+        var db = new SqliteDatabase(tmp.File("library.db"));
+        _ = db.UserVersion;
+        await db.DisposeAsync().AsTask().WaitAsync(Bound, TestContext.Current.CancellationToken);
+        Assert.Throws<ObjectDisposedException>(() => db.OpenReader().Dispose());
+        Assert.Empty(TempDir.OpenFilesUnder(tmp.Path));
+    }
+
+    /// <summary>Dispose returns only once every reader it handed out is closed, so the caller may then move or delete the file.</summary>
+    [Fact]
+    public async Task Dispose_waits_for_a_reader_still_open()
+    {
+        using var tmp = new TempDir();
+        var db = new SqliteDatabase(tmp.File("library.db"));
+        var reader = db.OpenReader();
+        var closing = db.DisposeAsync().AsTask();
+        var returnedFirst = await Task.WhenAny(closing, Task.Delay(300, TestContext.Current.CancellationToken)) == closing;
+        reader.Dispose();
+        await closing.WaitAsync(Bound, TestContext.Current.CancellationToken);
+        Assert.False(returnedFirst, "dispose returned while a reader it handed out was still open");
+        Assert.Empty(TempDir.OpenFilesUnder(tmp.Path));
+    }
+
+    /// <summary>A reader that is never closed is a bug: dispose says so after a bounded wait instead of hanging the app's close.</summary>
+    [Fact]
+    public async Task Dispose_fails_instead_of_hanging_when_a_reader_is_never_closed()
+    {
+        using var tmp = new TempDir();
+        var db = new SqliteDatabase(tmp.File("library.db"), readerCloseTimeout: TimeSpan.FromMilliseconds(100));
+        var reader = db.OpenReader();
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => db.DisposeAsync().AsTask().WaitAsync(Bound, TestContext.Current.CancellationToken));
+        Assert.Contains("1 reader", e.Message);
+        Assert.Throws<ObjectDisposedException>(() => db.OpenReader().Dispose());
+        reader.Dispose();   // its pool was cleared: closing it lets go of the file (the folder's teardown checks)
+    }
+
     [Fact]
     public async Task Unopenable_database_fails_items_without_hanging_and_dispose_completes()
     {
