@@ -1086,7 +1086,7 @@ public class MoveFilesRootTests
 
     private static Task SetSettingAsync(PipelineFixture f, string key, string value) => f.Session.Db.Writer.RunAsync((c, tx) =>
         c.Cmd("INSERT INTO settings(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
-            .P("$k", key).P("$v", value).ExecuteNonQuery(), Ct);
+            .P("$k", key).P("$v", value).RunNonQuery(), Ct);
 
     /// <summary>Critical 1 (a): a cleanup root that is the files root, or lies inside it or around it, is not cleaned: nothing is deleted and the key goes.</summary>
     [Theory]

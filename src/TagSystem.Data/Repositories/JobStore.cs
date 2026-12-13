@@ -9,10 +9,13 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
     private static string S(JobState s) => s.ToString().ToLowerInvariant();
 
     public Task<long> AddAsync(string type, string payload, int priority, long? batchId) => db.Writer.RunAsync((c, tx) =>
-        (long)c.Cmd("""
+    {
+        using var cmd = c.Cmd("""
             INSERT INTO jobs(type,payload,state,priority,batch_id,created_at,updated_at)
             VALUES($t,$p,'queued',$pr,$b,$now,$now) RETURNING id
-            """, tx).P("$t", type).P("$p", payload).P("$pr", priority).P("$b", batchId).P("$now", clock.NowMs).ExecuteScalar()!);
+            """, tx).P("$t", type).P("$p", payload).P("$pr", priority).P("$b", batchId).P("$now", clock.NowMs);
+        return (long)cmd.ExecuteScalar()!;
+    });
 
     private const int AddManyChunk = 1000;
     private int _transactions;
@@ -49,17 +52,21 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
     }
 
     public Task SetStateAsync(long id, JobState state, string? outcome = null, string? error = null) => db.Writer.RunAsync((c, tx) =>
-        c.Cmd("""
+    {
+        using var cmd = c.Cmd("""
             UPDATE jobs SET state=$s, outcome=coalesce($o,outcome), last_error=$e, updated_at=$now,
                    attempts = attempts + CASE WHEN $s='running' THEN 1 ELSE 0 END
             WHERE id=$id
-            """, tx).P("$s", S(state)).P("$o", outcome).P("$e", error).P("$now", clock.NowMs).P("$id", id).ExecuteNonQuery());
+            """, tx).P("$s", S(state)).P("$o", outcome).P("$e", error).P("$now", clock.NowMs).P("$id", id);
+        return cmd.ExecuteNonQuery();
+    });
 
     public Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync()
     {
         var list = new List<JobRecord>();
         using var c = db.OpenReader();
-        using var r = c.Cmd("SELECT id,type,payload,state,outcome,priority,attempts,last_error,batch_id FROM jobs WHERE state IN ('queued','running') ORDER BY id").ExecuteReader();
+        using var cmd = c.Cmd("SELECT id,type,payload,state,outcome,priority,attempts,last_error,batch_id FROM jobs WHERE state IN ('queued','running') ORDER BY id");
+        using var r = cmd.ExecuteReader();
         while (r.Read())
         {
             list.Add(new JobRecord(r.GetInt64(0), r.GetString(1), r.GetString(2), Enum.Parse<JobState>(r.GetString(3), ignoreCase: true),
@@ -70,5 +77,8 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
     }
 
     public Task DeleteBatchAsync(long batchId) => db.Writer.RunAsync((c, tx) =>
-        c.Cmd("DELETE FROM jobs WHERE batch_id=$b AND state='done'", tx).P("$b", batchId).ExecuteNonQuery());
+    {
+        using var cmd = c.Cmd("DELETE FROM jobs WHERE batch_id=$b AND state='done'", tx).P("$b", batchId);
+        return cmd.ExecuteNonQuery();
+    });
 }

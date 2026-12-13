@@ -185,11 +185,12 @@ public sealed class PipelineFixture : IAsyncDisposable
         var expected = new HashSet<string>(StringComparer.Ordinal);
         var review = new HashSet<string>(StringComparer.Ordinal);
         using var c = Session.Db.OpenReader();
-        using (var r = c.Cmd("""
+        using (var cmd = c.Cmd("""
                    SELECT f.id, f.sha256, f.ext, f.status, k.status, k.file_id FROM files f
                      LEFT JOIN known_hashes k ON k.algo='sha256' AND k.hash=f.sha256
                     WHERE f.storage='store'
-                   """).ExecuteReader())
+                   """))
+        using (var r = cmd.ExecuteReader())
         {
             while (r.Read())
             {
@@ -203,10 +204,11 @@ public sealed class PipelineFixture : IAsyncDisposable
             }
         }
 
-        using (var r = c.Cmd("""
+        using (var cmd = c.Cmd("""
                    SELECT k.file_id, f.id FROM known_hashes k LEFT JOIN files f ON f.sha256=k.hash
                     WHERE k.algo='sha256' AND k.status='in_library'
-                   """).ExecuteReader())
+                   """))
+        using (var r = cmd.ExecuteReader())
         {
             while (r.Read())
             {
@@ -216,8 +218,9 @@ public sealed class PipelineFixture : IAsyncDisposable
         }
 
         // An in_trash hold names the trashed file it matched or, once that is purged, the purged bytes' SHA-256.
-        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM import_review WHERE kind='in_trash' AND match_file_id IS NULL AND match_hash IS NULL").ExecuteScalar()!);
-        using (var r = c.Cmd("SELECT staged_name, sha256 FROM import_review").ExecuteReader())
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM import_review WHERE kind='in_trash' AND match_file_id IS NULL AND match_hash IS NULL").RunScalar()!);
+        using (var cmd = c.Cmd("SELECT staged_name, sha256 FROM import_review"))
+        using (var r = cmd.ExecuteReader())
         {
             while (r.Read())
             {
@@ -236,7 +239,8 @@ public sealed class PipelineFixture : IAsyncDisposable
         }
 
         var findings = new List<string>();
-        using (var r = c.Cmd("SELECT kind, path, detail FROM findings").ExecuteReader())
+        using (var cmd = c.Cmd("SELECT kind, path, detail FROM findings"))
+        using (var r = cmd.ExecuteReader())
         {
             while (r.Read()) findings.Add($"{r.GetString(0)} {r.GetStringOrNull(1)} {r.GetStringOrNull(2)}");
         }
@@ -257,7 +261,7 @@ public sealed class PipelineFixture : IAsyncDisposable
     public long Count(string sql)
     {
         using var c = Session.Db.OpenReader();
-        return (long)c.Cmd(sql).ExecuteScalar()!;
+        return (long)c.Cmd(sql).RunScalar()!;
     }
 
     public Task<ImportOutcome> Import(string path, bool deleteOriginal = false) =>

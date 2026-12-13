@@ -302,7 +302,7 @@ public class LibrarySessionTests
         Assert.Equal((tmp.File("elsewhere"), tmp.File("bk")), (again.Settings.FilesRoot, again.Settings.BackupFolder));
         Assert.Equal((tmp.File("elsewhere"), tmp.File("bk")), (again.Layout.FilesRoot, again.Layout.BackupFolder));
         using var c = again.Db.OpenReader();
-        Assert.Equal(tmp.File("bk"), c.Cmd("SELECT value FROM settings WHERE key='backup_folder'").ExecuteScalar());
+        Assert.Equal(tmp.File("bk"), c.Cmd("SELECT value FROM settings WHERE key='backup_folder'").RunScalar());
     }
 
     [Fact]
@@ -408,7 +408,7 @@ public class LibrarySessionTests
         await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
         {
             await s.Db.Writer.RunAsync((c, tx) =>
-                c.Cmd("INSERT INTO settings(key,value) VALUES('backup_folder',$v)", tx).P("$v", bad).ExecuteNonQuery(), TestContext.Current.CancellationToken);
+                c.Cmd("INSERT INTO settings(key,value) VALUES('backup_folder',$v)", tx).P("$v", bad).RunNonQuery(), TestContext.Current.CancellationToken);
         }
 
         await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore(),
@@ -437,13 +437,13 @@ public class LibrarySessionTests
         Assert.Equal((tmp.File("media"), 4), (again.Settings.FilesRoot, again.Settings.TrashDays));
         Assert.Equal(tmp.File("media"), again.Layout.FilesRoot);
         using var c = again.Db.OpenReader();
-        Assert.Equal(tmp.File("media"), c.Cmd("SELECT value FROM settings WHERE key='files_root'").ExecuteScalar());
+        Assert.Equal(tmp.File("media"), c.Cmd("SELECT value FROM settings WHERE key='files_root'").RunScalar());
     }
 
     /// <summary>Writes the <c>files_root</c> row as a files-root move's switch does (no files move); reopen to use it.</summary>
     internal static Task SetFilesRootRowAsync(LibrarySession s, string root) => s.Db.Writer.RunAsync((c, tx) =>
         c.Cmd("INSERT INTO settings(key, value) VALUES('files_root', $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
-            .P("$v", root).ExecuteNonQuery(), TestContext.Current.CancellationToken);
+            .P("$v", root).RunNonQuery(), TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task Settings_cannot_be_saved_while_a_files_root_move_holds_the_library()

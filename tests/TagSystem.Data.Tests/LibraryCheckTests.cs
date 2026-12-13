@@ -51,14 +51,14 @@ public class LibraryCheckTests
     private static string Staged(PipelineFixture f, FileRow r) => f.Session.Layout.StagedPath(r.Sha256, r.Ext);
 
     private static Task Sql(PipelineFixture f, string sql, long id) =>
-        f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd(sql, tx).P("$id", id).ExecuteNonQuery(), Ct);
+        f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd(sql, tx).P("$id", id).RunNonQuery(), Ct);
 
     private static void SetMtime(string path, long unixMs) => File.SetLastWriteTimeUtc(path, DateTimeOffset.FromUnixTimeMilliseconds(unixMs).UtcDateTime);
 
     private static string? Text(PipelineFixture f, string sql, long id)
     {
         using var c = f.Session.Db.OpenReader();
-        return c.Cmd(sql).P("$id", id).ExecuteScalar() as string;
+        return c.Cmd(sql).P("$id", id).RunScalar() as string;
     }
 
     /// <summary>Writes bytes into the store under their own name, as an older library or a restored backup leaves them.</summary>
@@ -1379,7 +1379,7 @@ public class LibraryCheckTests
                 PRAGMA ignore_check_constraints = ON;
                 INSERT INTO jobs(type, payload, state, created_at, updated_at) VALUES('x', '{}', 'bogus', 1, 1);
                 PRAGMA ignore_check_constraints = OFF;
-                """).ExecuteNonQuery();
+                """).RunNonQuery();
         }
 
         var check = Check(f);
@@ -1389,7 +1389,7 @@ public class LibraryCheckTests
         Assert.Equal(("check_failed", (long?)null, (string?)null), (finding.Kind, finding.FileId, finding.Path));
         Assert.Contains("jobs", finding.Detail);
 
-        using (var c = f.Session.Db.OpenReader()) c.Cmd("DELETE FROM jobs WHERE state='bogus'").ExecuteNonQuery();
+        using (var c = f.Session.Db.OpenReader()) c.Cmd("DELETE FROM jobs WHERE state='bogus'").RunNonQuery();
         await check.RunStartupSlicesAsync(Ct);
         Assert.Empty(check.ListFindings());
     }

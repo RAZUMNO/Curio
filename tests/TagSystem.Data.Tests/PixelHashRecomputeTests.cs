@@ -43,9 +43,9 @@ public class PixelHashRecomputeTests
     private static Task AgeAsync(PipelineFixture f, long id, string decoder = OldJpeg) =>
         f.Session.Db.Writer.RunAsync((c, tx) =>
         {
-            c.Cmd("UPDATE known_hashes SET hash=$fake WHERE algo='pixel' AND file_id=$id", tx).P("$fake", Fake(id).ToArray()).P("$id", id).ExecuteNonQuery();
+            c.Cmd("UPDATE known_hashes SET hash=$fake WHERE algo='pixel' AND file_id=$id", tx).P("$fake", Fake(id).ToArray()).P("$id", id).RunNonQuery();
             c.Cmd("UPDATE files SET pixel_hash=$fake, pixel_hash_decoder=$d WHERE id=$id", tx)
-                .P("$fake", Fake(id).ToArray()).P("$d", decoder).P("$id", id).ExecuteNonQuery();
+                .P("$fake", Fake(id).ToArray()).P("$d", decoder).P("$id", id).RunNonQuery();
             return 0;
         }, Ct);
 

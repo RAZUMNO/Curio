@@ -97,7 +97,11 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// <summary>The configured backup folder (<see cref="ValidBackupFolder"/>), readable before migrating once the <c>settings</c> table exists; else null.</summary>
     internal static string? ReadBackupFolder(SqliteConnection c, string libraryRoot)
     {
-        if ((long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='settings'").ExecuteScalar()! == 0) return null;
+        using (var cmd = c.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='settings'"))
+        {
+            if ((long)cmd.ExecuteScalar()! == 0) return null;
+        }
+
         return ValidBackupFolder(Read(c, null, "backup_folder"), libraryRoot, LibraryPaths.Normalize(Read(c, null, FilesRootKey)));
     }
 
@@ -131,7 +135,8 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         using (var c = db.OpenReader())
-        using (var r = c.Cmd("SELECT key, value FROM settings").ExecuteReader())
+        using (var cmd = c.Cmd("SELECT key, value FROM settings"))
+        using (var r = cmd.ExecuteReader())
         {
             while (r.Read()) map[r.GetString(0)] = r.GetString(1);
         }

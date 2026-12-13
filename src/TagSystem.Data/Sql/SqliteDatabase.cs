@@ -27,7 +27,8 @@ public sealed class SqliteDatabase : IAsyncDisposable
         get
         {
             using var c = OpenReader();
-            return Convert.ToInt32((long)c.Cmd("PRAGMA user_version").ExecuteScalar()!);
+            using var cmd = c.Cmd("PRAGMA user_version");
+            return Convert.ToInt32((long)cmd.ExecuteScalar()!);
         }
     }
 
@@ -40,9 +41,11 @@ public sealed class SqliteDatabase : IAsyncDisposable
         try
         {
             c.Open();
-            var mode = (string)c.Cmd("PRAGMA journal_mode=WAL").ExecuteScalar()!;
-            c.Cmd("PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY;").ExecuteNonQuery();
-            var fk = Convert.ToInt64(c.Cmd("PRAGMA foreign_keys").ExecuteScalar());
+            string mode;
+            using (var cmd = c.Cmd("PRAGMA journal_mode=WAL")) mode = (string)cmd.ExecuteScalar()!;
+            using (var cmd = c.Cmd("PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY;")) cmd.ExecuteNonQuery();
+            long fk;
+            using (var cmd = c.Cmd("PRAGMA foreign_keys")) fk = Convert.ToInt64(cmd.ExecuteScalar());
             if (!string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase) || fk != 1)
                 throw new InvalidOperationException($"SQLite refused required pragmas (journal_mode={mode}, foreign_keys={fk}).");
             return c;

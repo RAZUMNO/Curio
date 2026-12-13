@@ -78,8 +78,9 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
         try
         {
             using (var c = db.OpenReader())
+            using (var cmd = c.Cmd("VACUUM INTO $p").P("$p", temp))
             {
-                c.Cmd("VACUUM INTO $p").P("$p", temp).ExecuteNonQuery();
+                cmd.ExecuteNonQuery();
             }
 
             // An existing backup is never deleted to make room: a same-second backup gets a "-N" suffix instead.

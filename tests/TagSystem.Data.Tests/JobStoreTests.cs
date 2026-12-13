@@ -98,11 +98,31 @@ public class JobStoreTests
         Assert.Equal(new[] { failed, cancelled, queued, otherBatch }, ReadJobs(s).Keys.Order());
     }
 
+    /// <summary>Every store call disposes its commands, so the library closes even while the finalizer thread lags (see <see cref="TempDir"/>).</summary>
+    [Fact]
+    public async Task The_library_closes_with_no_statement_of_the_store_left_open()
+    {
+        using var tmp = new TempDir();
+        var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(5), new FileStore());
+        var store = new JobStore(s.Db, s.Clock);
+        await TempDir.AssertClosesWithFinalizersHeldAsync(tmp.Path,
+            use: async () =>
+            {
+                var id = await store.AddAsync("import", "{}", 0, 7);
+                await store.AddManyAsync("import", ["{}", "{}"], 0, 7);
+                await store.SetStateAsync(id, JobState.Done, outcome: "imported");
+                await store.DeleteBatchAsync(7);
+                Assert.Equal(2, (await store.LoadUnfinishedAsync()).Count);
+            },
+            close: () => s.DisposeAsync().AsTask());
+    }
+
     private static Dictionary<long, (string State, string? Outcome, string? Error, long Attempts)> ReadJobs(LibrarySession s)
     {
         var rows = new Dictionary<long, (string, string?, string?, long)>();
         using var c = s.Db.OpenReader();
-        using var r = c.Cmd("SELECT id,state,outcome,last_error,attempts FROM jobs").ExecuteReader();
+        using var cmd = c.Cmd("SELECT id,state,outcome,last_error,attempts FROM jobs");
+        using var r = cmd.ExecuteReader();
         while (r.Read()) rows[r.GetInt64(0)] = (r.GetString(1), r.GetStringOrNull(2), r.GetStringOrNull(3), r.GetInt64(4));
         return rows;
     }

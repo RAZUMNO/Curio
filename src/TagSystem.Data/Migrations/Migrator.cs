@@ -27,13 +27,15 @@ public static class Migrator
         if (duplicate is not null)
             throw new InvalidOperationException($"Duplicate migration version {duplicate.Key:D4} under '{resourcePrefix}'.");
         var appVersion = scripts.Count == 0 ? 0 : scripts[^1].Version;
-        var current = Convert.ToInt32((long)conn.Cmd("PRAGMA user_version").ExecuteScalar()!);
+        int current;
+        using (var cmd = conn.Cmd("PRAGMA user_version")) current = Convert.ToInt32((long)cmd.ExecuteScalar()!);
         if (current > appVersion) throw new DatabaseTooNewException(current, appVersion);
 
         var pending = scripts.Where(s => s.Version > current).ToList();
         if (pending.Count == 0) return current;
 
-        var hasTables = (long)conn.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table'").ExecuteScalar()! > 0;
+        bool hasTables;
+        using (var cmd = conn.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table'")) hasTables = (long)cmd.ExecuteScalar()! > 0;
         if (hasTables) beforeFirstMigration?.Invoke();
 
         foreach (var (name, version) in pending)
@@ -42,8 +44,8 @@ public static class Migrator
             using var reader = new StreamReader(stream);
             var sql = reader.ReadToEnd();
             using var tx = conn.BeginTransaction();
-            conn.Cmd(sql, tx).ExecuteNonQuery();
-            conn.Cmd($"PRAGMA user_version = {version}", tx).ExecuteNonQuery();
+            using (var cmd = conn.Cmd(sql, tx)) cmd.ExecuteNonQuery();
+            using (var cmd = conn.Cmd($"PRAGMA user_version = {version}", tx)) cmd.ExecuteNonQuery();
             tx.Commit();
             current = version;
         }

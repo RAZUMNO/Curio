@@ -24,7 +24,7 @@ public class ImportPipelineTests
     {
         using var c = f.Session.Db.OpenReader();
         var sql = id is null ? $"SELECT phash FROM {table}" : $"SELECT phash FROM {table} WHERE id=$id";
-        return unchecked((ulong)(long)c.Cmd(sql).P("$id", id).ExecuteScalar()!);
+        return unchecked((ulong)(long)c.Cmd(sql).P("$id", id).RunScalar()!);
     }
 
     /// <summary>An analyzer hook that holds each analysis until <paramref name="parties"/> analyses have finished decoding.</summary>
@@ -500,8 +500,8 @@ public class ImportPipelineTests
         // Purged with "Remember deleted files" off: the row is gone and its hashes are deleted without do_not_reimport.
         await f.Session.Db.Writer.RunAsync((c, tx) =>
         {
-            c.Cmd("DELETE FROM files WHERE id=$id", tx).P("$id", first.FileId).ExecuteNonQuery();
-            return c.Cmd("UPDATE known_hashes SET status='deleted', file_id=NULL", tx).ExecuteNonQuery();
+            c.Cmd("DELETE FROM files WHERE id=$id", tx).P("$id", first.FileId).RunNonQuery();
+            return c.Cmd("UPDATE known_hashes SET status='deleted', file_id=NULL", tx).RunNonQuery();
         }, Ct);
         File.Delete(f.Session.Layout.StoredPath(sha, "png"));
         f.Clock.NowMs += 300_000;
@@ -509,10 +509,10 @@ public class ImportPipelineTests
         Assert.Equal(new PHashRef(null, sha), (await f.NearMatch.GetAsync()).FindNearest(phash, 0)!.Value.Ref);
 
         // A failed attempt leaves the remembered hash in the index (the DB still has it).
-        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON files BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).ExecuteNonQuery(), Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON files BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).RunNonQuery(), Ct);
         Assert.Equal(ImportOutcomeKind.Failed, (await f.Import(f.Src("a.png"))).Kind);
         Assert.Equal(new PHashRef(null, sha), (await f.NearMatch.GetAsync()).FindNearest(phash, 0)!.Value.Ref);
-        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER boom", tx).ExecuteNonQuery(), Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER boom", tx).RunNonQuery(), Ct);
 
         var again = await f.Import(f.Src("a.png"));
         Assert.Equal(ImportOutcomeKind.Imported, again.Kind);
@@ -526,7 +526,7 @@ public class ImportPipelineTests
     {
         await using var f = await PipelineFixture.CreateAsync();
         using (var img = PipelineFixture.Photoish(160, 120, 12)) img.WriteToFile(f.Src("a.png"));
-        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON files BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).ExecuteNonQuery(), Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON files BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).RunNonQuery(), Ct);
         var failed = await f.Import(f.Src("a.png"), deleteOriginal: true);
         Assert.Equal((ImportOutcomeKind.Failed, OriginalAction.None), (failed.Kind, failed.Original));
         Assert.Contains("no_such_table", failed.Reason);
@@ -534,7 +534,7 @@ public class ImportPipelineTests
         Assert.Empty(f.Staging());
         Assert.Equal(0, (await f.NearMatch.GetAsync()).Count);   // its hash-only near-match entry was removed again
 
-        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER boom", tx).ExecuteNonQuery(), Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER boom", tx).RunNonQuery(), Ct);
         Assert.Equal(ImportOutcomeKind.Imported, (await f.Import(f.Src("a.png"))).Kind);   // SHA-256 and pixel claims were released
         Assert.Equal(1, (await f.NearMatch.GetAsync()).Count);
     }
@@ -640,7 +640,7 @@ public class ImportPipelineTests
         await jobs.WhenIdleAsync().WaitAsync(Timeout, Ct);
 
         using var c = f.Session.Db.OpenReader();
-        string Outcome(long id) => (string)c.Cmd("SELECT outcome FROM jobs WHERE id=$id").P("$id", id).ExecuteScalar()!;
+        string Outcome(long id) => (string)c.Cmd("SELECT outcome FROM jobs WHERE id=$id").P("$id", id).RunScalar()!;
         Assert.Equal("Skipped", Outcome(interrupted));
         Assert.Equal("Failed", Outcome(fresh));
     }
@@ -696,9 +696,9 @@ public class ImportPipelineTests
         await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("""
             CREATE TABLE filler(b BLOB);
             CREATE TRIGGER fill BEFORE INSERT ON files BEGIN INSERT INTO filler VALUES(zeroblob(100000)); END;
-            """, tx).ExecuteNonQuery(), Ct);
+            """, tx).RunNonQuery(), Ct);
         await f.Session.Db.Writer.RunAsync((c, tx) =>   // the database may not grow: the trigger's blob needs new pages
-            c.Cmd($"PRAGMA max_page_count = {(long)c.Cmd("PRAGMA page_count", tx).ExecuteScalar()!}", tx).ExecuteScalar(), Ct);
+            c.Cmd($"PRAGMA max_page_count = {(long)c.Cmd("PRAGMA page_count", tx).RunScalar()!}", tx).RunScalar(), Ct);
 
         var e = await Assert.ThrowsAsync<PauseQueueException>(() => f.Import(f.Src("a.txt")));
         Assert.Equal("disk_full", e.Reason);
@@ -707,8 +707,8 @@ public class ImportPipelineTests
 
         await f.Session.Db.Writer.RunAsync((c, tx) =>
         {
-            c.Cmd("PRAGMA max_page_count = 1073741823", tx).ExecuteScalar();
-            return c.Cmd("DROP TRIGGER fill", tx).ExecuteNonQuery();
+            c.Cmd("PRAGMA max_page_count = 1073741823", tx).RunScalar();
+            return c.Cmd("DROP TRIGGER fill", tx).RunNonQuery();
         }, Ct);
         var resumed = await f.Import(f.Src("a.txt"));
         Assert.Equal(ImportOutcomeKind.Imported, resumed.Kind);
@@ -1034,14 +1034,14 @@ public class ImportPipelineTests
         using (var img = PipelineFixture.Photoish(160, 120, 19)) img.WriteToFile(f.Src("a.png"));
         var sha = Sha(f.Src("a.png"));
         await RememberDeletedAsync(f, f.Src("a.png"));
-        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON import_review BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).ExecuteNonQuery(), Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON import_review BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).RunNonQuery(), Ct);
 
         var failed = await f.Import(f.Src("a.png"));
         Assert.Equal(ImportOutcomeKind.Failed, failed.Kind);
         Assert.Empty(f.Staging());
         Assert.Equal(0, (await f.NearMatch.GetAsync()).Count);
 
-        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER boom", tx).ExecuteNonQuery(), Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER boom", tx).RunNonQuery(), Ct);
         Assert.Equal("previously_deleted", (await f.Import(f.Src("a.png"))).Reason);
         Assert.True((await f.NearMatch.GetAsync()).Remove(sha));
     }
@@ -1172,18 +1172,18 @@ public class ImportPipelineTests
         var sha = Sha(f.Src("y.txt"));
         var leftover = f.Session.Layout.StagedPath(sha, "txt");
         File.Copy(f.Src("y.txt"), leftover);
-        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON files BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).ExecuteNonQuery(), Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON files BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).RunNonQuery(), Ct);
         Assert.Equal(ImportOutcomeKind.Failed, (await f.Import(f.Src("y.txt"))).Kind);
         Assert.Equal([leftover], f.Staging());
 
         // A constraint failure that turns out not to be a duplicate also ends Failed (returned, not thrown).
-        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER boom; CREATE TRIGGER veto BEFORE INSERT ON files BEGIN SELECT RAISE(ABORT, 'vetoed'); END;", tx).ExecuteNonQuery(), Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER boom; CREATE TRIGGER veto BEFORE INSERT ON files BEGIN SELECT RAISE(ABORT, 'vetoed'); END;", tx).RunNonQuery(), Ct);
         var vetoed = await f.Import(f.Src("y.txt"));
         Assert.Equal(ImportOutcomeKind.Failed, vetoed.Kind);
         Assert.Contains("vetoed", vetoed.Reason);
         Assert.Equal([leftover], f.Staging());
 
-        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER veto", tx).ExecuteNonQuery(), Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DROP TRIGGER veto", tx).RunNonQuery(), Ct);
         Assert.Equal(ImportOutcomeKind.Imported, (await f.Import(f.Src("y.txt"))).Kind);
         Assert.Empty(f.Staging());
         Assert.True(File.Exists(f.Session.Layout.StoredPath(sha, "txt")));

@@ -121,7 +121,7 @@ public class TrashServiceTests
         await using var f = await PipelineFixture.CreateAsync();
         await File.WriteAllTextAsync(f.Src("a.txt"), "archived", Ct);
         var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
-        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd($"UPDATE files SET status='archived' WHERE id={id}", tx).ExecuteNonQuery(), Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd($"UPDATE files SET status='archived' WHERE id={id}", tx).RunNonQuery(), Ct);
         var trash = new TrashService(f.Session, f.NearMatch);
 
         await trash.RestoreAsync(id);   // not in the Trash: nothing changes

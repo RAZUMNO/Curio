@@ -40,8 +40,8 @@ public class RepositoriesTests
         Assert.Equal("inbox", row.Status);
         Assert.Null(row.RestoreStatus);
         Assert.Null(row.TrashedAt);
-        Assert.Equal(3L, (long)r.Cmd("SELECT motw_zone FROM files WHERE id=$i").P("$i", id).ExecuteScalar()!);
-        Assert.Equal("ok", (string)r.Cmd("SELECT decode_state FROM files WHERE id=$i").P("$i", id).ExecuteScalar()!);
+        Assert.Equal(3L, (long)r.Cmd("SELECT motw_zone FROM files WHERE id=$i").P("$i", id).RunScalar()!);
+        Assert.Equal("ok", (string)r.Cmd("SELECT decode_state FROM files WHERE id=$i").P("$i", id).RunScalar()!);
         using (var cmd = r.Cmd("SELECT md5, mime, width, height, duration_ms, frame_count, has_audio FROM files WHERE id=$i").P("$i", id))
         using (var rd = cmd.ExecuteReader())
         {
@@ -147,8 +147,8 @@ public class RepositoriesTests
             new ReviewItem(0, "near_match", "t", Sample(8, null, top), "t.png", null, null, null, null), 7));
         using var r = s.Db.OpenReader();
         Assert.Equal(top, FilesRepository.GetById(r, null, id)!.PHash);
-        Assert.Equal((long)unchecked((long)top), (long)r.Cmd("SELECT phash FROM files WHERE id=$i").P("$i", id).ExecuteScalar()!);
-        Assert.True((long)r.Cmd("SELECT phash FROM files WHERE id=$i").P("$i", id).ExecuteScalar()! < 0);
+        Assert.Equal((long)unchecked((long)top), (long)r.Cmd("SELECT phash FROM files WHERE id=$i").P("$i", id).RunScalar()!);
+        Assert.True((long)r.Cmd("SELECT phash FROM files WHERE id=$i").P("$i", id).RunScalar()! < 0);
         Assert.Equal(top, KnownHashesRepository.Get(r, null, HashAlgo.Sha256, h)!.PHash);
         Assert.Equal(top, ImportReviewRepository.Get(r, null, rid)!.File.PHash);
         Assert.All(KnownHashesRepository.LoadPHashes(r).ToList(), e => Assert.Equal(top, e.PHash));
@@ -190,7 +190,7 @@ public class RepositoriesTests
         using var r = s.Db.OpenReader();
         var row = FilesRepository.GetById(r, null, id)!;
         Assert.Equal(("trashed", "inbox", 500L, 4242L), (row.Status, row.RestoreStatus, row.TrashedAt, row.DiskMtime));
-        Assert.Equal(9L, (long)r.Cmd("SELECT modified_at FROM files WHERE id=$i").P("$i", id).ExecuteScalar()!);
+        Assert.Equal(9L, (long)r.Cmd("SELECT modified_at FROM files WHERE id=$i").P("$i", id).RunScalar()!);
         await Run(s, (c, tx) => { FilesRepository.SetStatus(c, tx, id, "archived", null, null, 10); return 0; });
         row = FilesRepository.GetById(r, null, id)!;
         Assert.Equal("archived", row.Status);
@@ -210,8 +210,8 @@ public class RepositoriesTests
             throw new InvalidOperationException("boom");
         }));
         using var r = s.Db.OpenReader();
-        Assert.Equal(0L, (long)r.Cmd("SELECT count(*) FROM files").ExecuteScalar()!);
-        Assert.Equal(0L, (long)r.Cmd("SELECT count(*) FROM file_names").ExecuteScalar()!);
+        Assert.Equal(0L, (long)r.Cmd("SELECT count(*) FROM files").RunScalar()!);
+        Assert.Equal(0L, (long)r.Cmd("SELECT count(*) FROM file_names").RunScalar()!);
     }
 
     [Fact]
@@ -228,10 +228,10 @@ public class RepositoriesTests
             return 0;
         });
         using var r = s.Db.OpenReader();
-        Assert.Equal(2L, (long)r.Cmd("SELECT count(*) FROM file_names").ExecuteScalar()!);
-        Assert.Equal(1024L, (long)r.Cmd("SELECT max(length(name)) FROM file_names").ExecuteScalar()!);
-        Assert.Equal(1L, (long)r.Cmd("SELECT count(*) FROM file_names_fts WHERE file_names_fts MATCH '\"タワー\"'").ExecuteScalar()!);
-        Assert.Equal(7L, (long)r.Cmd("SELECT first_seen FROM file_names WHERE name LIKE '東京%'").ExecuteScalar()!);
+        Assert.Equal(2L, (long)r.Cmd("SELECT count(*) FROM file_names").RunScalar()!);
+        Assert.Equal(1024L, (long)r.Cmd("SELECT max(length(name)) FROM file_names").RunScalar()!);
+        Assert.Equal(1L, (long)r.Cmd("SELECT count(*) FROM file_names_fts WHERE file_names_fts MATCH '\"タワー\"'").RunScalar()!);
+        Assert.Equal(7L, (long)r.Cmd("SELECT first_seen FROM file_names WHERE name LIKE '東京%'").RunScalar()!);
     }
 
     [Fact]
@@ -264,7 +264,7 @@ public class RepositoriesTests
             return 0;
         });
         using var r = s.Db.OpenReader();
-        Assert.Equal(2L, (long)r.Cmd("SELECT count(*) FROM file_names").ExecuteScalar()!);
+        Assert.Equal(2L, (long)r.Cmd("SELECT count(*) FROM file_names").RunScalar()!);
     }
 
     [Fact]
@@ -288,7 +288,7 @@ public class RepositoriesTests
         var k = KnownHashesRepository.Get(r, null, HashAlgo.Sha256, h)!;
         Assert.Equal(KnownHashStatus.Deleted, k.Status);
         Assert.True(k.DoNotReimport);
-        Assert.Equal(100L, (long)r.Cmd("SELECT first_seen FROM known_hashes WHERE hash=$h").P("$h", h).ExecuteScalar()!);
+        Assert.Equal(100L, (long)r.Cmd("SELECT first_seen FROM known_hashes WHERE hash=$h").P("$h", h).RunScalar()!);
         var loaded = KnownHashesRepository.LoadPHashes(r).ToList();
         Assert.Equal(2, loaded.Count);
         Assert.Contains(loaded, e => e.PHash == 5UL && e.Ref == new PHashRef(null, Hash256.FromBytes(h)));
@@ -425,9 +425,9 @@ public class RepositoriesTests
         var h = new byte[32]; h[0] = 3;
         await Run(s, (c, tx) =>
         {
-            c.Cmd("PRAGMA ignore_check_constraints=ON", tx).ExecuteNonQuery();
-            c.Cmd("INSERT INTO known_hashes(algo, hash, status, first_seen) VALUES('sha256', $h, 'bogus', 1)", tx).P("$h", h).ExecuteNonQuery();
-            c.Cmd("PRAGMA ignore_check_constraints=OFF", tx).ExecuteNonQuery();
+            c.Cmd("PRAGMA ignore_check_constraints=ON", tx).RunNonQuery();
+            c.Cmd("INSERT INTO known_hashes(algo, hash, status, first_seen) VALUES('sha256', $h, 'bogus', 1)", tx).P("$h", h).RunNonQuery();
+            c.Cmd("PRAGMA ignore_check_constraints=OFF", tx).RunNonQuery();
             return 0;
         });
         using var r = s.Db.OpenReader();
@@ -466,7 +466,7 @@ public class RepositoriesTests
         await Run(s, (c, tx) =>
         {
             c.Cmd("INSERT INTO known_hashes(algo, hash, status, phash, first_seen) VALUES('sha256', $h, 'deleted', 5, 1)", tx)
-                .P("$h", new byte[33]).ExecuteNonQuery();
+                .P("$h", new byte[33]).RunNonQuery();
             return 0;
         });
         using var r = s.Db.OpenReader();
@@ -487,7 +487,7 @@ public class RepositoriesTests
         });
         using var r = s.Db.OpenReader();
         Assert.Single(KnownHashesRepository.LoadPHashes(r));
-        await Run(s, (c, tx) => c.Cmd("DELETE FROM files WHERE id=$i", tx).P("$i", id).ExecuteNonQuery());
+        await Run(s, (c, tx) => c.Cmd("DELETE FROM files WHERE id=$i", tx).P("$i", id).RunNonQuery());
         Assert.Empty(KnownHashesRepository.LoadPHashes(r));
     }
 }
