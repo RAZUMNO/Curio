@@ -48,7 +48,7 @@ public class TempDirTests
         var e = await Assert.ThrowsAnyAsync<Exception>(() => TempDir.AssertClosesWithFinalizersHeldAsync(tmp.Path,
             use: () =>
             {
-                var cmd = c.Cmd("SELECT 1");   // never disposed
+                var cmd = c.Cmd("SELECT 1");   // never disposed: leaked on purpose (CommandDisposalTests skips this line)
                 cmd.ExecuteScalar();
                 return Task.CompletedTask;
             },
