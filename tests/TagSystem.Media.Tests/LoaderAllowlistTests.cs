@@ -43,11 +43,15 @@ public sealed class LoaderAllowlistTests : IDisposable
     public void Allowlist_cannot_be_edited_by_callers()
         => Assert.False((object)VipsSetup.AllowedLoaders is string[]);
 
+    // Final review D3: libvips rates its SVG reader untrusted and nothing in M1a renders SVG, so the source and buffer
+    // variants stay blocked too. M1b (bead ts-ahp.3) unblocks them for the in-memory render of spec §7.6.
     [Fact]
-    public void Svg_from_memory_is_allowed()
+    public void Svg_from_memory_is_blocked_in_M1a()
     {
-        using var img = Image.NewFromBuffer(System.Text.Encoding.UTF8.GetBytes(Svg));
-        Assert.Equal(8, img.Width);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(Svg);
+        Assert.Throws<VipsException>(() => { using var _ = Image.NewFromBuffer(bytes); });
+        using var source = Source.NewFromMemory(bytes);
+        Assert.Throws<VipsException>(() => { using var _ = Image.NewFromSource(source); });
     }
 
     [Theory]

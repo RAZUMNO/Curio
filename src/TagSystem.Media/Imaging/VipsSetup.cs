@@ -6,12 +6,14 @@ namespace TagSystem.Media.Imaging;
 /// <summary>One-time libvips configuration: no operation cache (untrusted input, bounded memory).</summary>
 public static class VipsSetup
 {
-    /// <summary>Loader classes allowed to run. SVG only from memory (source/buffer), never by path (spec §7.6).</summary>
+    /// <summary>
+    /// Loader classes allowed to run. No SVG reader: M1a renders no SVG, and libvips rates its SVG reader untrusted.
+    /// M1b (bead ts-ahp.3) unblocks only the source/buffer variants, never the file-path one (spec §7.6).
+    /// </summary>
     public static ImmutableArray<string> AllowedLoaders { get; } =
     [
         "VipsForeignLoadJpeg", "VipsForeignLoadPng", "VipsForeignLoadNsgif", "VipsForeignLoadWebp",
         "VipsForeignLoadTiff", "VipsForeignLoadHeif", "VipsForeignLoadJxl",
-        "VipsForeignLoadSvgSource", "VipsForeignLoadSvgBuffer",
     ];
 
     private static readonly Lazy<string> Init = new(() =>
@@ -29,9 +31,9 @@ public static class VipsSetup
         // blocks its file/buffer/source variants; blocked loaders are skipped by libvips' sniffing.
         NetVips.NetVips.BlockUntrusted = true;
         Operation.Block("VipsForeignLoad", true);
-        // Unblocking runs after BlockUntrusted, so an entry here overrides libvips' own untrusted flag. The SVG
-        // source/buffer loaders are the one deliberate exception (in-memory SVG for M1b, spec §7.6); a new entry
-        // that libvips flags untrusted would be silently re-enabled, so add entries only after checking that.
+        // Unblocking runs after BlockUntrusted, so an entry here overrides libvips' own untrusted flag: a new entry
+        // that libvips flags untrusted would be silently re-enabled, so add entries only after checking that (the SVG
+        // source/buffer loaders are such a case, kept out until M1b's go-ahead).
         foreach (var name in AllowedLoaders)
         {
             Operation.Block(name, false);
