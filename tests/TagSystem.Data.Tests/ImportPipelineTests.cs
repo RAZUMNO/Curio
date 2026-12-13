@@ -265,6 +265,78 @@ public class ImportPipelineTests
     }
 
     [Fact]
+    public async Task A_reimport_puts_its_copy_in_place_of_a_missing_stored_file_before_the_original_goes()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "hello", Ct);
+        var a = await f.Import(f.Src("a.txt"));
+        var stored = f.Session.Layout.StoredPath(Sha(f.Src("a.txt")), "txt");
+        File.Delete(stored);                                             // the library's only copy is lost
+        await File.WriteAllTextAsync(f.Src("a copy.txt"), "hello", Ct);
+
+        var again = await f.Import(f.Src("a copy.txt"), deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, a.FileId, OriginalAction.Recycled), (again.Kind, again.FileId, again.Original));
+        Assert.Equal("hello", await File.ReadAllTextAsync(stored, Ct));   // the staged copy became the row's file, then the original went
+        Assert.Empty(f.Staging());
+
+        // Staged under another extension (an unknown type keeps its arrival one): placed under the row's.
+        await File.WriteAllBytesAsync(f.Src("x.foo"), [9, 8, 7, 6], Ct);
+        var x = await f.Import(f.Src("x.foo"));
+        var storedX = f.Session.Layout.StoredPath(Sha(f.Src("x.foo")), "foo");
+        File.Delete(storedX);
+        File.Copy(f.Src("x.foo"), f.Src("x.bar"));
+        var xAgain = await f.Import(f.Src("x.bar"), deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, x.FileId, OriginalAction.Recycled), (xAgain.Kind, xAgain.FileId, xAgain.Original));
+        Assert.True(File.Exists(storedX));
+        Assert.Empty(f.Staging());
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Same_pixels_as_a_file_whose_copy_is_missing_keeps_the_original()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(120, 80, 23);
+        img.WriteToFile(f.Src("p.png"));
+        var p = await f.Import(f.Src("p.png"));
+        img.Pngsave(f.Src("q.png"), compression: 1);                    // other bytes, same pixels
+        File.Copy(f.Src("q.png"), f.Src("q again.png"));
+        File.Delete(f.Session.Layout.StoredPath(Sha(f.Src("p.png")), "png"));
+
+        var same = await f.Import(f.Src("q.png"), deleteOriginal: true);              // step 7
+        var sameAgain = await f.Import(f.Src("q again.png"), deleteOriginal: true);   // step 5: bytes known as same_pixels
+
+        // Other bytes cannot stand in for the missing file, so the library keeps neither: the originals stay.
+        Assert.Equal((ImportOutcomeKind.SamePixels, p.FileId, OriginalAction.KeptLibraryCopyMissing), (same.Kind, same.FileId, same.Original));
+        Assert.Equal((ImportOutcomeKind.SamePixels, p.FileId, OriginalAction.KeptLibraryCopyMissing), (sameAgain.Kind, sameAgain.FileId, sameAgain.Original));
+        Assert.True(File.Exists(f.Src("q.png")));
+        Assert.True(File.Exists(f.Src("q again.png")));
+        Assert.Empty(f.Bin.Requests);
+    }
+
+    [Fact]
+    public async Task A_match_whose_stored_copy_the_library_check_found_damaged_keeps_the_original()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "hello", Ct);
+        var a = await f.Import(f.Src("a.txt"));
+        var stored = f.Session.Layout.StoredPath(Sha(f.Src("a.txt")), "txt");
+        await File.WriteAllTextAsync(stored, "hellp", Ct);               // bit rot
+        await new LibraryCheck(f.Session, f.Pipeline).VerifyAllAsync(new Progress<double>(), Ct);
+        Finding finding;
+        using (var c = f.Session.Db.OpenReader()) finding = Assert.Single(FindingsRepository.List(c));
+        Assert.Equal(("hash_mismatch", a.FileId), (finding.Kind, finding.FileId));
+        await File.WriteAllTextAsync(f.Src("a copy.txt"), "hello", Ct);
+
+        var again = await f.Import(f.Src("a copy.txt"), deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, a.FileId, OriginalAction.KeptLibraryCopyMissing), (again.Kind, again.FileId, again.Original));
+        Assert.True(File.Exists(f.Src("a copy.txt")));
+        Assert.Empty(f.Bin.Requests);
+    }
+
+    [Fact]
     public async Task A_permanent_delete_by_the_recycle_bin_is_reported_and_never_called_kept()
     {
         using var listener = new CapturingTraceListener();
@@ -401,10 +473,12 @@ public class ImportPipelineTests
             }, ct);
             return a;
         };
-        var o = await f.Import(f.Src("a.png"));
-        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, otherId), (o.Kind, o.FileId));
+        var o = await f.Import(f.Src("a.png"), deleteOriginal: true);
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, otherId, OriginalAction.Recycled), (o.Kind, o.FileId, o.Original));
         Assert.Equal(1, f.Count("SELECT count(*) FROM files"));
         Assert.Equal(1, f.Count("SELECT count(*) FROM file_names WHERE name='a.png'"));
+        // The other row has no file yet (its writer never stored one): the staged copy becomes it, never dropped.
+        Assert.Equal(sha, Sha(f.Session.Layout.StoredPath(sha, "png")));
         Assert.Empty(f.Staging());
         Assert.Equal(0, (await f.NearMatch.GetAsync()).Count);   // the hash-only entry from the near-match step is gone
     }

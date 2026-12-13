@@ -17,8 +17,10 @@ namespace TagSystem.Data.Import;
 /// Spec §5: free space → copy+hash → sniff → known SHA-256? → analyze → same pixels? → near match? → commit → rename →
 /// recycle the original. One import per SHA-256 and per pixel hash runs at a time (ST-M1-2); a duplicate waits for the
 /// first and then resolves against its result. The staged copy survives only when something needs it: a stored row (until
-/// the rename), an Import review row, a disk-full pause (the resumed job finds it), or a failure of an import that found
-/// it already staged. A staged file that a row references is never deleted here. Decoding runs on the calling
+/// the rename, or as the file of a stored row with these bytes whose file is missing), an Import review row, a disk-full
+/// pause (the resumed job finds it), or a failure of an import that found it already staged. A staged file that a row
+/// references is never deleted here. The original is recycled only while the library file it resolved against has a good
+/// copy (spec §5 step 8). Decoding runs on the calling
 /// thread's continuations, so call <see cref="ImportAsync"/> from a job or worker thread, never the UI thread.
 /// The pipeline owns its <see cref="ResourceGates"/> (two copy slots, one decode slot per core) and its commit batcher.
 /// </summary>
@@ -155,7 +157,7 @@ public sealed class ImportPipeline : IAsyncDisposable
             }
         }
 
-        return RecycleOriginal(outcome, req, layout, inFlight.LibraryCopyInTrash);
+        return RecycleOriginal(outcome, req, layout, inFlight);
     }
 
     private async Task<ImportOutcome> RunAsync(ImportRequest req, LibraryLayout layout, LibrarySettings settings, ImportState a, CancellationToken ct)
@@ -534,13 +536,13 @@ public sealed class ImportPipeline : IAsyncDisposable
         var sha = copy.Sha256.ToArray();
         (string StagedName, string Kind)? held;
         KnownHash? k;
-        FileRow? trashed;
+        FileRow? target;
         using (var c = _s.Db.OpenReader())
         using (var tx = c.BeginTransaction(deferred: true))   // one snapshot for all lookups
         {
             held = ImportReviewRepository.Held(c, tx, sha);
             k = KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha);
-            trashed = TrashedRow(c, tx, k?.FileId);
+            target = k?.FileId is long id ? FilesRepository.GetById(c, tx, id) : null;
         }
 
         if (held is var (heldName, heldKind))
@@ -568,18 +570,18 @@ public sealed class ImportPipeline : IAsyncDisposable
         var now = _s.Clock.NowMs;
         switch (k.Status)
         {
-            case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when trashed is not null:
+            case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when target is { Status: "trashed" }:
                 // Analysed first, as a previously deleted file: the row must be complete, since the user may import it as
                 // it is once the trashed file is purged.
                 var analysed = await analyse().ConfigureAwait(false);
-                return await TrashedMatchAsync(req, NewFileFrom(copy, ext, mime, analysed, zone), staged, trashed, a, ct).ConfigureAwait(false);
-            case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when k.FileId is long fid:
+                return await TrashedMatchAsync(req, NewFileFrom(copy, ext, mime, analysed, zone), staged, target, a, ct).ConfigureAwait(false);
+            case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when target is not null:
                 await _batcher.CommitAsync((c, tx) =>
                 {
-                    FileNamesRepository.Add(c, tx, fid, req.ArrivalName, "import", now);
+                    FileNamesRepository.Add(c, tx, target.Id, req.ArrivalName, "import", now);
                     return 0;
                 }).ConfigureAwait(false);
-                return new ImportOutcome(k.Status == KnownHashStatus.InLibrary ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, fid);
+                return Resolved(target, copy.Sha256, staged, a);
             case KnownHashStatus.Replaced:
                 return new ImportOutcome(ImportOutcomeKind.OriginalExists, k.ReplacedByFileId);
             case KnownHashStatus.Deleted when k.DoNotReimport:
@@ -599,6 +601,35 @@ public sealed class ImportPipeline : IAsyncDisposable
             default:
                 return null;   // deleted without do-not-reimport, or its file is gone: import it again
         }
+    }
+
+    /// <summary>
+    /// The outcome of a newcomer resolved against the live file <paramref name="target"/> (step 5 or 7, or a match in the
+    /// Trash restored meanwhile): AlreadyInLibrary for its very bytes, else SamePixels. Its very bytes are never dropped while
+    /// the target's file is missing where its status says: this import's staged copy becomes that file, under the row's
+    /// extension (<see cref="TrashPlacement.PlaceCopyIfMissing"/>, as Import review's actions do), and stays owned (deleted on
+    /// exit) unless it is placed. A staged copy that a row references (a commit whose move is pending) is left to start-up
+    /// repair. No maintenance gate is taken: a files-root move holds import jobs before it starts. Whether the original may
+    /// go is decided on the file as it is then (<see cref="LibraryCopyProblem"/>).
+    /// </summary>
+    private ImportOutcome Resolved(FileRow target, Hash256 sha, string staged, ImportState a)
+    {
+        if (target.Sha256 != sha) return new ImportOutcome(ImportOutcomeKind.SamePixels, target.Id);
+        if (a.OwnsStaged || a.AdoptedStaged)
+        {
+            try
+            {
+                if (TrashPlacement.PlaceCopyIfMissing(_s, staged, sha)) a.KeepStaged();   // moved: it is the row's file now
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // As Import review keeps a held copy whose move failed: start-up repair or the library check deals with it.
+                a.KeepStaged();
+                Trace.TraceWarning($"Import: file {target.Id} has no copy and '{staged}' could not be put in its place; it stays for start-up repair: {e.Message}");
+            }
+        }
+
+        return new ImportOutcome(ImportOutcomeKind.AlreadyInLibrary, target.Id);
     }
 
     /// <summary>
@@ -658,7 +689,7 @@ public sealed class ImportPipeline : IAsyncDisposable
             return ((FileRow?)null, id);
         }).ConfigureAwait(false);
 
-        if (live is not null) return new ImportOutcome(live.Sha256 == f.Sha256 ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, live.Id);
+        if (live is not null) return Resolved(live, f.Sha256, staged, a);
         a.Held();
         a.LibraryCopyInTrash = true;
         return new ImportOutcome(ImportOutcomeKind.HeldForReview, matchId, InTrash);
@@ -724,9 +755,10 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// (ST-M1-3). A bin that cannot take the file (or throws) leaves the original where it is. A source inside the
     /// library folder or the files root is never recycled, whatever the job asked: it may be the library's own copy
     /// (a stored, staged or trashed file), and this is the last guard before the Recycle Bin. Nor is an original whose
-    /// import an <see cref="InTrash"/> hold keeps waiting (<paramref name="libraryCopyInTrash"/>).
+    /// import an <see cref="InTrash"/> hold keeps waiting (<see cref="ImportState.LibraryCopyInTrash"/>), or whose library
+    /// file has no good copy in the store when the original would go (<see cref="LibraryCopyProblem"/>).
     /// </summary>
-    private ImportOutcome RecycleOriginal(ImportOutcome o, ImportRequest req, LibraryLayout layout, bool libraryCopyInTrash)
+    private ImportOutcome RecycleOriginal(ImportOutcome o, ImportRequest req, LibraryLayout layout, ImportState a)
     {
         if (!req.DeleteOriginal || o.Kind is not (ImportOutcomeKind.Imported or ImportOutcomeKind.AlreadyInLibrary
                 or ImportOutcomeKind.SamePixels or ImportOutcomeKind.HeldForReview))
@@ -739,7 +771,11 @@ public sealed class ImportPipeline : IAsyncDisposable
             return o with { Original = OriginalAction.KeptInsideLibrary };
         }
 
-        if (libraryCopyInTrash) return o with { Original = OriginalAction.KeptLibraryCopyInTrash };
+        if (a.LibraryCopyInTrash) return o with { Original = OriginalAction.KeptLibraryCopyInTrash };
+        if (o.Kind != ImportOutcomeKind.HeldForReview && o.FileId is long id && LibraryCopyProblem(id, layout) is { } kept)
+        {
+            return o with { Original = kept };
+        }
 
         RecycleResult r;
         try
@@ -762,6 +798,27 @@ public sealed class ImportPipeline : IAsyncDisposable
             default:
                 return o with { Original = OriginalAction.KeptNoRecycleBin };
         }
+    }
+
+    /// <summary>
+    /// Why the original must stay although the outcome names a library file whose bytes or pixels it has (spec §5 step 8:
+    /// the library keeps them only while that file has a good copy): the file is in the Trash now (trashed after the import
+    /// resolved against it), its row is gone, its file is not in the store, or the library check found other bytes there
+    /// (an open <c>hash_mismatch</c>). Null when its copy is there. Read just before the original would go.
+    /// </summary>
+    private OriginalAction? LibraryCopyProblem(long fileId, LibraryLayout layout)
+    {
+        FileRow? row;
+        bool damaged;
+        using (var c = _s.Db.OpenReader())
+        using (var tx = c.BeginTransaction(deferred: true))
+        {
+            row = FilesRepository.GetById(c, tx, fileId);
+            damaged = FindingsRepository.HasHashMismatch(c, tx, fileId);
+        }
+
+        if (row is { Status: "trashed" }) return OriginalAction.KeptLibraryCopyInTrash;
+        return row is null || damaged || !_s.Files.Exists(layout.StoredPath(row.Sha256, row.Ext)) ? OriginalAction.KeptLibraryCopyMissing : null;
     }
 
     /// <summary>

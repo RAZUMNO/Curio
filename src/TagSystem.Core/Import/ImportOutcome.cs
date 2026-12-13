@@ -19,9 +19,18 @@ public enum OriginalAction
     /// <summary>
     /// The library's copy is in the Trash and would be purged after the trash period: the import is held in Import review
     /// (reason <c>in_trash</c>, or <c>already_held</c> for a repeat) until the user restores that copy or discards the
-    /// newcomer, so the original is kept.
+    /// newcomer, so the original is kept. Also when the file the import resolved against was trashed before the original
+    /// would go.
     /// </summary>
     KeptLibraryCopyInTrash,
+
+    /// <summary>
+    /// The library file the import resolved against has no good copy where its row says: the file is missing (and this
+    /// import's bytes could not stand in for it: other bytes with the same pixels, or a move that failed), the row is gone,
+    /// or the library check found other bytes there (an open <c>hash_mismatch</c>). The library may not keep these bytes or
+    /// pixels, so the original is kept (spec §5 step 8).
+    /// </summary>
+    KeptLibraryCopyMissing,
 
     /// <summary>
     /// The Recycle Bin deleted the original permanently instead of recycling it (<c>RecycleResult.DeletedPermanently</c>):

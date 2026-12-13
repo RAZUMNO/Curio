@@ -127,6 +127,13 @@ public static class FindingsRepository
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>The library check found other bytes than the row's in this file's copy, and no later check cleared it.</summary>
+    internal static bool HasHashMismatch(SqliteConnection c, SqliteTransaction? tx, long fileId)
+    {
+        using var cmd = c.Cmd("SELECT EXISTS (SELECT 1 FROM findings WHERE file_id=$f AND kind='hash_mismatch')", tx).P("$f", fileId);
+        return (long)cmd.ExecuteScalar()! == 1;
+    }
+
     public static HashSet<long> FileIdsWithFindings(SqliteConnection c)
     {
         var ids = new HashSet<long>();
