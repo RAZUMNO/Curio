@@ -779,13 +779,21 @@ sync folder (`ts-tm3`).
   gives the go-ahead.
 - §5 step 8 / ST-M1-3 Recycle Bin settings (M1a final review, 2026-12-13): `SHQueryRecycleBinW` still answers for a
   volume whose bin is turned off or too small for the file, and the shell would then delete permanently. So before
-  recycling, the original is kept ("no Recycle Bin") when this user's settings for its volume (HKCU
-  `Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{volume GUID}`) have `NukeOnDelete` on, or when
-  the file is larger than the bin. The bin's size is its `MaxCapacity` (MB). When that value is absent or not a DWORD, or
-  the settings cannot be read, the size is 5% of the volume's total size, a lower bound for Windows' default on every
-  version we target. Only when the volume's size (or the file's) cannot be read either is the size left to the progress
-  sink's guard, which cancels any delete the shell announces without recycling. A volume whose bin is turned off also
-  answers "cannot recycle" up front, for the import dialog's note.
+  recycling, the original is kept ("no Recycle Bin") when the Recycle Bin is turned off for its volume, or when the
+  file is larger than the bin. The bin is off when the Group Policy "Do not move deleted files to the Recycle Bin"
+  (`NoRecycleFiles`, non-zero) is set, or when this user's settings for the volume (HKCU
+  `Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{volume GUID}`) have `NukeOnDelete` on.
+  Policies are read from `Software\Microsoft\Windows\CurrentVersion\Policies\Explorer` in HKLM, else HKCU, and a
+  policy counts before the volume's own setting. A `NoRecycleFiles` of 0 restricts nothing. The bin's size is the
+  Group Policy "Maximum allowed Recycle Bin size" (`RecycleBinSize`, a percent of the volume, counted in whole MB and
+  rounded down). Without that policy it is the volume's `MaxCapacity` (MB). Without either, it is 5% of the volume's
+  total size, a lower bound for Windows' default on every version we target. A value that is not a DWORD, or a key
+  that cannot be read, counts as absent, and so does a size policy on a volume whose size cannot be read. The two
+  cases have different guards. For a bin that is turned off, the progress sink's guard also cancels the delete
+  (Windows CI). A file too big for the bin is kept only by this settings check, because the shell announces that
+  delete to the sink as a recycle and then deletes the file permanently (Windows CI). When the file's size, or the
+  volume's with only the 5% default left, cannot be read, nothing keeps such a file. A volume whose bin is turned off
+  also answers "cannot recycle" up front, for the import dialog's note.
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

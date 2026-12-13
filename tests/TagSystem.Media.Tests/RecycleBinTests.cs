@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security;
 using Microsoft.Win32;
 using TagSystem.Core.Files;
 using TagSystem.Media.Platform;
@@ -110,7 +111,7 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
         Assert.SkipUnless(OnCi, ChangesBinSettings);
         if (!OperatingSystem.IsWindows()) return;   // never taken (skipped above); the platform analyzer (CA1416) needs this form
         var kept = NewFile("bin-off.txt", "n");
-        using var binOff = new BinSettingOverride(_dir, "NukeOnDelete", 1);
+        using var binOff = RegistryValueOverride.ForVolumeOf(_dir, "NukeOnDelete", 1);
 
         var bin = RecycleBinFactory.Create();
         Assert.Equal(RecycleBinSettingsVerdict.BinTurnedOff, WindowsRecycleBin.SettingsVerdict(kept));
@@ -130,7 +131,7 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
         Assert.SkipUnless(OnCi, ChangesBinSettings);
         if (!OperatingSystem.IsWindows()) return;   // never taken (skipped above); the platform analyzer (CA1416) needs this form
         var kept = NewFile("bin-off-guarded.txt", "n");
-        using var binOff = new BinSettingOverride(_dir, "NukeOnDelete", 1);
+        using var binOff = RegistryValueOverride.ForVolumeOf(_dir, "NukeOnDelete", 1);
 
         AssertNeverDeletedPermanently(WindowsRecycleBin.RecycleWithoutPreChecks(kept), kept);
     }
@@ -146,7 +147,7 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
         Assert.SkipUnless(OnCi, ChangesBinSettings);
         if (!OperatingSystem.IsWindows()) return;   // never taken (skipped above); the platform analyzer (CA1416) needs this form
         var big = NewFileOfSize("too-big.bin", 3 * 1024 * 1024);
-        using var smallBin = new BinSettingOverride(_dir, "MaxCapacity", 1);
+        using var smallBin = RegistryValueOverride.ForVolumeOf(_dir, "MaxCapacity", 1);
 
         var bin = RecycleBinFactory.Create();
         Assert.Equal(RecycleBinSettingsVerdict.FileTooBig, WindowsRecycleBin.SettingsVerdict(big));
@@ -156,19 +157,34 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
     }
 
     /// <summary>
-    /// The same file and bin, past the settings check: the shell would delete a file too big for the bin, and the progress
-    /// sink's guard must cancel that (<see cref="AssertNeverDeletedPermanently"/>).
+    /// What Windows does with a file too big for the bin once past the pre-checks. Windows CI showed it (M1a final review): the
+    /// shell announces the delete to the progress sink as a recycle, then deletes the file permanently, and the product reports
+    /// DeletedPermanently. The sink cannot stop that, so the settings pre-check is the only guard for such a file
+    /// (<see cref="Windows_keeps_a_file_larger_than_the_bins_maximum_size"/>), and the product never takes this path with one.
+    /// If a Windows update makes the shell keep the file instead, this test fails so that WindowsRecycleBin's summary and the
+    /// spec's ST-M1-3 build amendment get revisited. The file is a throwaway made for this test.
     /// </summary>
     [Fact]
-    public void Windows_never_deletes_a_file_larger_than_the_bins_maximum_size_even_past_the_pre_checks()
+    public void Windows_deletes_a_file_larger_than_the_bins_maximum_size_once_past_the_pre_checks()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
         Assert.SkipUnless(OnCi, ChangesBinSettings);
         if (!OperatingSystem.IsWindows()) return;   // never taken (skipped above); the platform analyzer (CA1416) needs this form
-        var big = NewFileOfSize("too-big-guarded.bin", 3 * 1024 * 1024);
-        using var smallBin = new BinSettingOverride(_dir, "MaxCapacity", 1);
+        var big = NewFileOfSize("too-big-past-pre-checks.bin", 3 * 1024 * 1024);
+        using var smallBin = RegistryValueOverride.ForVolumeOf(_dir, "MaxCapacity", 1);
 
-        AssertNeverDeletedPermanently(WindowsRecycleBin.RecycleWithoutPreChecks(big), big);
+        var result = WindowsRecycleBin.RecycleWithoutPreChecks(big);
+
+        var stillThere = File.Exists(big);
+        output.WriteLine($"RecycleWithoutPreChecks: {result}; the file is {(stillThere ? "still in its folder" : "gone from its folder")}.");
+        Assert.SkipWhen(
+            result == RecycleResult.Recycled,
+            "The shell recycled the file (it may still use bin settings it read before the test changed them), so what it does " +
+            "with a file too big for the bin was not seen. Nothing is lost: it is in the Recycle Bin.");
+        Assert.True(
+            result == RecycleResult.DeletedPermanently && !stillThere,
+            $"Past the pre-checks, Windows no longer deletes a file too big for the bin: it ended {result}, and the file is " +
+            $"{(stillThere ? "still there" : "gone")}. Revisit WindowsRecycleBin's summary and the spec's ST-M1-3 build amendment.");
     }
 
     /// <summary>
@@ -203,6 +219,39 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
         Assert.Equal(new DriveInfo(root).TotalSize, WindowsRecycleBin.VolumeSize(root));
     }
 
+    /// <summary>
+    /// The Group Policy "Do not move deleted files to the Recycle Bin", set for this user: the settings check reads it. Only the
+    /// check is called, never the shell, which may cache a policy for the rest of the process.
+    /// </summary>
+    [Fact]
+    public void Windows_reads_a_policy_that_turns_the_bin_off()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        Assert.SkipUnless(OnCi, ChangesBinSettings);
+        if (!OperatingSystem.IsWindows()) return;   // never taken (skipped above); the platform analyzer (CA1416) needs this form
+        var kept = NewFile("policy-bin-off.txt", "p");
+        using var binOff = RegistryValueOverride.ForUserPolicy("NoRecycleFiles", 1);
+
+        Assert.Equal(RecycleBinSettingsVerdict.BinTurnedOff, WindowsRecycleBin.SettingsVerdict(kept));
+    }
+
+    /// <summary>
+    /// The Group Policy "Maximum allowed Recycle Bin size" at 0% for this user: the settings check reads it and keeps a 3 MB
+    /// file. Without the policy, the bin's size would be 5% of the volume, which keeps a 3 MB file only on a volume under
+    /// 60 MB. Only the check is called, as above.
+    /// </summary>
+    [Fact]
+    public void Windows_reads_a_policy_that_sets_the_bins_size()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        Assert.SkipUnless(OnCi, ChangesBinSettings);
+        if (!OperatingSystem.IsWindows()) return;   // never taken (skipped above); the platform analyzer (CA1416) needs this form
+        var big = NewFileOfSize("policy-too-big.bin", 3 * 1024 * 1024);
+        using var noBin = RegistryValueOverride.ForUserPolicy("RecycleBinSize", 0);
+
+        Assert.Equal(RecycleBinSettingsVerdict.FileTooBig, WindowsRecycleBin.SettingsVerdict(big));
+    }
+
     private string NewFileOfSize(string name, int bytes)
     {
         var p = Path.Combine(_dir, name);
@@ -211,23 +260,22 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
     }
 
     /// <summary>
-    /// Sets one DWORD of this user's Recycle Bin settings for the volume that holds <c>folder</c>
-    /// (HKCU <c>Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{volume GUID}</c>), and on Dispose
-    /// puts back what was there: the old value with its kind, no value, or no key.
+    /// Sets one DWORD under HKCU, and on Dispose puts back what was there: the old value with its kind, no value, or no key.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    private sealed class BinSettingOverride : IDisposable
+    private sealed class RegistryValueOverride : IDisposable
     {
         private const string VolumesKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume";
+        private const string PoliciesKey = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
         private readonly string _keyPath;
         private readonly string _name;
         private readonly bool _keyExisted;
         private readonly object? _oldValue;
         private readonly RegistryValueKind _oldKind;
 
-        public BinSettingOverride(string folder, string name, int value)
+        private RegistryValueOverride(string keyPath, string name, int value)
         {
-            _keyPath = $@"{VolumesKey}\{VolumeGuidOf(folder)}";
+            _keyPath = keyPath;
             _name = name;
             using (var existing = Registry.CurrentUser.OpenSubKey(_keyPath))
             {
@@ -238,6 +286,36 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
 
             using var key = Registry.CurrentUser.CreateSubKey(_keyPath, writable: true);
             key.SetValue(name, value, RegistryValueKind.DWord);
+        }
+
+        /// <summary>
+        /// One of this user's Recycle Bin settings for the volume that holds <paramref name="folder"/>
+        /// (HKCU <c>Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{volume GUID}</c>).
+        /// </summary>
+        public static RegistryValueOverride ForVolumeOf(string folder, string name, int value) =>
+            new($@"{VolumesKey}\{VolumeGuidOf(folder)}", name, value);
+
+        /// <summary>
+        /// One of this user's Explorer policies (HKCU <c>Software\Microsoft\Windows\CurrentVersion\Policies\Explorer</c>).
+        /// Skips the test when the same policy is set for the machine (HKLM), which counts first, or when this user may not
+        /// write policies.
+        /// </summary>
+        public static RegistryValueOverride ForUserPolicy(string name, int value)
+        {
+            using (var machine = Registry.LocalMachine.OpenSubKey(PoliciesKey))
+            {
+                Assert.SkipWhen(machine?.GetValue(name) is not null, $"the machine policy {name} (HKLM) is set here, and it counts first");
+            }
+
+            try
+            {
+                return new RegistryValueOverride(PoliciesKey, name, value);
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or SecurityException)
+            {
+                Assert.Skip($"this user may not set the policy {name} here: {e.Message}");
+                throw;
+            }
         }
 
         public void Dispose()

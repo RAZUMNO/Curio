@@ -92,6 +92,110 @@ public sealed class RecycleBinSettingsTests
     }
 
     [Fact]
+    public void A_policy_that_turns_the_bin_off_keeps_every_file()
+    {
+        Assert.Equal(BinTurnedOff, JudgeSmallFile(new() { UserNoRecycleFiles = 1 }));
+        Assert.Equal(BinTurnedOff, JudgeSmallFile(new() { MachineNoRecycleFiles = 1 }));
+        Assert.Equal(BinTurnedOff, JudgeSmallFile(new() { UserNoRecycleFiles = 2 }));   // any non-zero DWORD
+        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(
+            nukeOnDelete: 0, maxCapacityMb: null, fileSize: null, volumeSize: null, new() { UserNoRecycleFiles = 1 }));
+    }
+
+    [Fact]
+    public void A_policy_of_zero_leaves_the_volumes_own_setting_to_turn_the_bin_off()
+    {
+        // As the shell reads a policy, 0 restricts nothing: it does not turn the bin back on.
+        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(
+            nukeOnDelete: 1, maxCapacityMb: null, fileSize: 5, volumeSize: Volume, new() { MachineNoRecycleFiles = 0, UserNoRecycleFiles = 0 }));
+        Assert.Equal(MayRecycle, JudgeSmallFile(new() { MachineNoRecycleFiles = 0, UserNoRecycleFiles = 0 }));
+    }
+
+    [Fact]
+    public void The_machine_policy_counts_before_the_users()
+    {
+        Assert.Equal(MayRecycle, JudgeSmallFile(new() { MachineNoRecycleFiles = 0, UserNoRecycleFiles = 1 }));
+        Assert.Equal(BinTurnedOff, JudgeSmallFile(new() { MachineNoRecycleFiles = 1, UserNoRecycleFiles = 0 }));
+
+        // 1% of the volume is 1 GB, 10% is 10 GB.
+        Assert.Equal(MayRecycle, Judge2GbFile(new() { MachineRecycleBinSize = 10, UserRecycleBinSize = 1 }));
+        Assert.Equal(FileTooBig, Judge2GbFile(new() { MachineRecycleBinSize = 1, UserRecycleBinSize = 10 }));
+    }
+
+    [Fact]
+    public void A_size_policy_sets_the_bins_size_as_a_share_of_the_volume()
+    {
+        var tenPercent = new RecycleBinPolicies { UserRecycleBinSize = 10 };
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: (10 * Gb) + 1, volumeSize: Volume, tenPercent));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 10 * Gb, volumeSize: Volume, tenPercent));
+
+        // Below and above the 5% that counts without a policy.
+        Assert.Equal(FileTooBig, Judge2GbFile(new() { MachineRecycleBinSize = 1 }));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(
+            nukeOnDelete: 0, maxCapacityMb: null, fileSize: 8 * Gb, volumeSize: Volume, new() { UserRecycleBinSize = 50 }));
+
+        var zeroPercent = new RecycleBinPolicies { UserRecycleBinSize = 0 };
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 1, volumeSize: Volume, zeroPercent));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 0, volumeSize: Volume, zeroPercent));
+    }
+
+    [Fact]
+    public void A_size_policy_counts_instead_of_the_bins_maximum_size()
+    {
+        var tenPercent = new RecycleBinPolicies { UserRecycleBinSize = 10 };
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 20_480, fileSize: 15 * Gb, volumeSize: Volume, tenPercent));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: 3 * Mb, volumeSize: Volume, tenPercent));
+    }
+
+    [Fact]
+    public void A_size_policy_counts_whole_megabytes_rounded_down()
+    {
+        // 10% of 1005 MB is 100.5 MB: the bin holds 100 MB.
+        var tenPercent = new RecycleBinPolicies { UserRecycleBinSize = 10 };
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: (100 * Mb) + 1, volumeSize: 1005 * Mb, tenPercent));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 100 * Mb, volumeSize: 1005 * Mb, tenPercent));
+
+        // 30% of 1003.75 MB is 301.125 MB, but of the volume's 1003 whole MB it is 300.9 MB: the bin holds 300 MB.
+        var thirtyPercent = new RecycleBinPolicies { UserRecycleBinSize = 30 };
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(
+            nukeOnDelete: 0, maxCapacityMb: null, fileSize: (300 * Mb) + 1, volumeSize: (1003 * Mb) + (768 * 1024), thirtyPercent));
+    }
+
+    [Fact]
+    public void A_size_policy_over_100_percent_is_the_whole_volume()
+    {
+        var allOfIt = new RecycleBinPolicies { UserRecycleBinSize = -1 };   // DWORD 0xFFFFFFFF %
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: Volume, volumeSize: Volume, allOfIt));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: long.MaxValue / 2, volumeSize: long.MaxValue, allOfIt));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(
+            nukeOnDelete: 0, maxCapacityMb: null, fileSize: long.MaxValue / 2, volumeSize: long.MaxValue, new() { UserRecycleBinSize = 200 }));
+    }
+
+    [Fact]
+    public void A_size_policy_on_a_volume_of_unknown_size_leaves_the_bins_own_size()
+    {
+        var half = new RecycleBinPolicies { UserRecycleBinSize = 50 };
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: 3 * Mb, volumeSize: null, half));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: null, half));
+    }
+
+    [Fact]
+    public void Policy_values_that_are_not_dwords_count_as_absent()
+    {
+        Assert.Equal(MayRecycle, JudgeSmallFile(new() { UserNoRecycleFiles = "1" }));    // REG_SZ
+        Assert.Equal(MayRecycle, JudgeSmallFile(new() { MachineNoRecycleFiles = 1L }));  // REG_QWORD
+        Assert.Equal(BinTurnedOff, JudgeSmallFile(new() { MachineNoRecycleFiles = "0", UserNoRecycleFiles = 1 }));
+
+        Assert.Equal(MayRecycle, Judge2GbFile(new() { UserRecycleBinSize = "1" }));   // the default 5% applies
+        Assert.Equal(FileTooBig, Judge2GbFile(new() { MachineRecycleBinSize = 10L, UserRecycleBinSize = 1 }));
+    }
+
+    private static RecycleBinSettingsVerdict JudgeSmallFile(RecycleBinPolicies policies) =>
+        RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 5, volumeSize: Volume, policies);
+
+    private static RecycleBinSettingsVerdict Judge2GbFile(RecycleBinPolicies policies) =>
+        RecycleBinSettings.Judge(nukeOnDelete: null, maxCapacityMb: null, fileSize: 2 * Gb, volumeSize: Volume, policies);
+
+    [Fact]
     public void The_settings_key_of_a_volume_is_named_after_its_guid()
     {
         Assert.Equal("{a1b2c3d4-0000-1111-2222-333344445555}",

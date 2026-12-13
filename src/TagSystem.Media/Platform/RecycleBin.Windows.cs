@@ -10,19 +10,25 @@ namespace TagSystem.Media.Platform;
 
 /// <summary>
 /// Sends a file to the Windows Recycle Bin and never deletes it permanently (ST-M1-3). One <c>IFileOperation</c> per file on
-/// a dedicated STA thread, with no UI and <c>FOFX_RECYCLEONDELETE</c>. Microsoft's documentation does not promise that this
-/// flag fails rather than deletes when the volume cannot recycle, so a progress sink is the guard: it cancels any delete
-/// that the shell announces without <c>TSF_DELETE_RECYCLE_IF_POSSIBLE</c>, and the result is then
-/// <see cref="RecycleResult.NoRecycleBin"/>. The sink is the real safety. Two pre-checks answer NoRecycleBin early: the
-/// volume's (<see cref="CanRecycleVolume"/>, cached per volume root for <see cref="VolumeAnswerTtlMs"/>), and this user's
-/// Recycle Bin settings for the volume (<see cref="SettingsVerdict(string)"/>: the bin turned off, or the file larger than
-/// the bin), which <c>SHQueryRecycleBinW</c> does not show and where the shell would delete permanently. The bin's size is
-/// its <c>MaxCapacity</c> setting, or, when that is absent or unreadable, 5% of the volume's total size (no more than
-/// Windows' default on any version we target; <see cref="RecycleBinSettings"/>); only on a volume whose size cannot be read
-/// either is the size left to the sink. A file that is gone without having gone to the bin is reported as
-/// <see cref="RecycleResult.DeletedPermanently"/> and traced as an error (it should never happen). Unexpected errors are
-/// traced and end <see cref="RecycleResult.Failed"/>; this class never throws for them. NativeAOT-safe: source-generated
-/// COM, <c>LibraryImport</c> and <c>Microsoft.Win32.Registry</c> only.
+/// a dedicated STA thread, with no UI and <c>FOFX_RECYCLEONDELETE</c>. That flag does not make the shell fail rather than
+/// delete when the file cannot go to the bin, so two guards keep the original, and each answers
+/// <see cref="RecycleResult.NoRecycleBin"/>:
+/// <list type="bullet">
+/// <item>Pre-checks, before the shell is asked: the volume's answer to <c>SHQueryRecycleBinW</c>
+/// (<see cref="CanRecycleVolume"/>, cached per volume root for <see cref="VolumeAnswerTtlMs"/>), and the Recycle Bin
+/// settings for the volume (<see cref="SettingsVerdict(string)"/>, <see cref="RecycleBinSettings"/>): the bin turned off by
+/// Group Policy or by this user, or the file larger than the bin. <c>SHQueryRecycleBinW</c> shows neither.</item>
+/// <item>A progress sink, which cancels any delete that the shell announces without <c>TSF_DELETE_RECYCLE_IF_POSSIBLE</c>.
+/// It covers a path without a Recycle Bin and a bin that is turned off (Windows CI).</item>
+/// </list>
+/// The sink does not cover a file too big for the bin: Windows CI showed that the shell announces that delete as a recycle
+/// and then deletes the file permanently. Such a file is kept only by the settings pre-check, which judges it against the
+/// bin's size: the size policy's share of the volume, else the bin's <c>MaxCapacity</c>, else 5% of the volume's total size
+/// (no more than Windows' default on any version we target). When the file's size, or the volume's with only that default
+/// left, cannot be read, nothing keeps such a file. A file that is gone without having gone to the bin is reported as
+/// <see cref="RecycleResult.DeletedPermanently"/> and traced as an error. Unexpected errors are traced and end
+/// <see cref="RecycleResult.Failed"/>; this class never throws for them. NativeAOT-safe: source-generated COM,
+/// <c>LibraryImport</c> and <c>Microsoft.Win32.Registry</c> only.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed partial class WindowsRecycleBin : IRecycleBin
@@ -55,7 +61,8 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
 
     /// <summary>
     /// True when the path is on a drive whose Recycle Bin answers <c>SHQueryRecycleBinW</c> (asked at most once per
-    /// <see cref="VolumeAnswerTtlMs"/> per drive) and is not turned off in this user's settings; UNC paths never are.
+    /// <see cref="VolumeAnswerTtlMs"/> per drive) and is not turned off by Group Policy or this user's settings; UNC paths
+    /// never are.
     /// </summary>
     public bool CanRecycleVolume(string path) =>
         FullPathIfVolumeAnswers(path) is { } full
@@ -78,12 +85,13 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
     }
 
     /// <summary>
-    /// What this user's Recycle Bin settings for the volume of <paramref name="fullPath"/> say about recycling that file
-    /// (<see cref="RecycleBinSettings"/>). Read on every call: the user can change them while the app runs. Never throws.
-    /// A volume without a GUID, or a settings key that cannot be read, counts as a key without values (traced): the bin is
-    /// taken to be on, and its size to be the default share of the volume. Only when the volume's size cannot be read
-    /// either, or the file's size cannot be read, is the file not checked against the bin's size: that unknown is left to
-    /// the progress sink's guard, which still cancels any delete the shell would not send to the Recycle Bin.
+    /// What the Recycle Bin settings for the volume of <paramref name="fullPath"/> (Group Policy and this user's) say about
+    /// recycling that file (<see cref="RecycleBinSettings"/>). Read on every call: they can change while the app runs.
+    /// Never throws. A volume without a GUID, or a settings or policy key that cannot be read, counts as a key without
+    /// values (traced): the bin is taken to be on, and its size to be the default share of the volume. When the file's size
+    /// cannot be read, or the volume's with only that default left, the file is not checked against the bin's size, and
+    /// nothing keeps it if it is too big for the bin (the progress sink's guard does not see that delete). The sink still
+    /// cancels a delete on a bin that is turned off.
     /// </summary>
     internal static RecycleBinSettingsVerdict SettingsVerdict(string fullPath) => SettingsVerdict(fullPath, FileSize(fullPath));
 
@@ -94,7 +102,8 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
         {
             var mount = VolumeMountPoint(fullPath);
             var (nukeOnDelete, maxCapacityMb) = ReadSettings(fullPath, mount);
-            return RecycleBinSettings.Judge(nukeOnDelete, maxCapacityMb, fileSize, mount is null ? null : VolumeSize(mount));
+            var volumeSize = mount is null ? null : VolumeSize(mount);
+            return RecycleBinSettings.Judge(nukeOnDelete, maxCapacityMb, fileSize, volumeSize, ReadPolicies());
         }
         catch (Exception e)
         {
@@ -121,6 +130,35 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
         {
             Trace.TraceWarning($"Recycle Bin: the Recycle Bin settings for '{fullPath}' could not be read: {e.Message}");
+            return (null, null);
+        }
+    }
+
+    // The Recycle Bin policies in HKLM and HKCU as the registry holds them.
+    private static RecycleBinPolicies ReadPolicies()
+    {
+        var (machineNoRecycleFiles, machineRecycleBinSize) = ReadPolicyValues(Registry.LocalMachine);
+        var (userNoRecycleFiles, userRecycleBinSize) = ReadPolicyValues(Registry.CurrentUser);
+        return new RecycleBinPolicies
+        {
+            MachineNoRecycleFiles = machineNoRecycleFiles,
+            UserNoRecycleFiles = userNoRecycleFiles,
+            MachineRecycleBinSize = machineRecycleBinSize,
+            UserRecycleBinSize = userRecycleBinSize,
+        };
+    }
+
+    // One hive's NoRecycleFiles and RecycleBinSize policies; (null, null) when they cannot be read (traced).
+    private static (object? NoRecycleFiles, object? RecycleBinSize) ReadPolicyValues(RegistryKey hive)
+    {
+        try
+        {
+            using var key = hive.OpenSubKey(RecycleBinSettings.PoliciesKey);
+            return (key?.GetValue(RecycleBinSettings.NoRecycleFilesValue), key?.GetValue(RecycleBinSettings.RecycleBinSizeValue));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            Trace.TraceWarning($"Recycle Bin: the Recycle Bin policies in {hive.Name} could not be read: {e.Message}");
             return (null, null);
         }
     }
@@ -191,9 +229,9 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
     }
 
     /// <summary>
-    /// The <c>IFileOperation</c> path of <see cref="TryRecycle"/> without its pre-checks (the volume's answer and this user's
-    /// Recycle Bin settings), so a test can reach the sink's guard where the shell would delete permanently (ST-M1-3).
-    /// <paramref name="fullPath"/> must be a full path.
+    /// The <c>IFileOperation</c> path of <see cref="TryRecycle"/> without its pre-checks (the volume's answer and the Recycle
+    /// Bin settings), so a test can see what the shell and the sink's guard do where the shell would delete permanently
+    /// (ST-M1-3). <paramref name="fullPath"/> must be a full path.
     /// </summary>
     internal static RecycleResult RecycleWithoutPreChecks(string fullPath)
     {
