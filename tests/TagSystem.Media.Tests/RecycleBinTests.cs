@@ -6,7 +6,7 @@ using TagSystem.Media.Platform;
 
 namespace TagSystem.Media.Tests;
 
-public sealed partial class RecycleBinTests : IDisposable
+public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("ts-bin-").FullName;
     public void Dispose() => Directory.Delete(_dir, true);
@@ -121,7 +121,7 @@ public sealed partial class RecycleBinTests : IDisposable
 
     /// <summary>
     /// The same volume, past the settings check: the shell would delete without recycling, and the progress sink's guard must
-    /// cancel that. NoRecycleBin when the sink cancels; Failed for a shell that refuses first. The file is still there.
+    /// cancel that (<see cref="AssertNeverDeletedPermanently"/>).
     /// </summary>
     [Fact]
     public void Windows_never_deletes_a_file_on_a_volume_whose_bin_is_turned_off_even_past_the_pre_checks()
@@ -132,10 +132,7 @@ public sealed partial class RecycleBinTests : IDisposable
         var kept = NewFile("bin-off-guarded.txt", "n");
         using var binOff = new BinSettingOverride(_dir, "NukeOnDelete", 1);
 
-        var result = WindowsRecycleBin.RecycleWithoutPreChecks(kept);
-
-        Assert.True(File.Exists(kept));
-        Assert.Contains(result, (RecycleResult[])[RecycleResult.NoRecycleBin, RecycleResult.Failed]);
+        AssertNeverDeletedPermanently(WindowsRecycleBin.RecycleWithoutPreChecks(kept), kept);
     }
 
     /// <summary>
@@ -160,7 +157,7 @@ public sealed partial class RecycleBinTests : IDisposable
 
     /// <summary>
     /// The same file and bin, past the settings check: the shell would delete a file too big for the bin, and the progress
-    /// sink's guard must cancel that. NoRecycleBin or Failed, as above; the file is still there.
+    /// sink's guard must cancel that (<see cref="AssertNeverDeletedPermanently"/>).
     /// </summary>
     [Fact]
     public void Windows_never_deletes_a_file_larger_than_the_bins_maximum_size_even_past_the_pre_checks()
@@ -171,10 +168,39 @@ public sealed partial class RecycleBinTests : IDisposable
         var big = NewFileOfSize("too-big-guarded.bin", 3 * 1024 * 1024);
         using var smallBin = new BinSettingOverride(_dir, "MaxCapacity", 1);
 
-        var result = WindowsRecycleBin.RecycleWithoutPreChecks(big);
+        AssertNeverDeletedPermanently(WindowsRecycleBin.RecycleWithoutPreChecks(big), big);
+    }
 
-        Assert.True(File.Exists(big));
-        Assert.Contains(result, (RecycleResult[])[RecycleResult.NoRecycleBin, RecycleResult.Failed]);
+    /// <summary>
+    /// Judges a recycle past the pre-checks, after writing its result to the test output. Never DeletedPermanently. Recycled
+    /// is accepted: the shell put the file in the Recycle Bin after all (it may still use the settings it read before the
+    /// test changed them), so nothing is lost, but the sink's guard was not exercised. The test then ends skipped with that
+    /// reason, because CI's test log lists skipped tests by name and never shows a passing test's output. Any other result
+    /// (NoRecycleBin when the sink cancels, Failed for a shell that refuses first) leaves the file where it was.
+    /// </summary>
+    private void AssertNeverDeletedPermanently(RecycleResult result, string path)
+    {
+        var stillThere = File.Exists(path);
+        output.WriteLine($"RecycleWithoutPreChecks: {result}; the file is {(stillThere ? "still in its folder" : "gone from its folder")}.");
+        Assert.NotEqual(RecycleResult.DeletedPermanently, result);
+        Assert.SkipWhen(
+            result == RecycleResult.Recycled,
+            "The shell recycled the file, so the progress sink's guard was not exercised. Nothing is lost: it is in the Recycle Bin.");
+        Assert.True(stillThere, $"RecycleWithoutPreChecks ended {result}, but the file is gone from its folder.");
+    }
+
+    /// <summary>
+    /// The volume size behind the default bin size (5% of the volume, when no MaxCapacity is set) is the volume's total size,
+    /// as Windows reports it for the drive; a wrong read would leave that default unchecked.
+    /// </summary>
+    [Fact]
+    public void Windows_reads_the_total_size_of_a_volume()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        if (!OperatingSystem.IsWindows()) return;   // never taken (skipped above); the platform analyzer (CA1416) needs this form
+        var root = Path.GetPathRoot(Path.GetFullPath(_dir))!;
+
+        Assert.Equal(new DriveInfo(root).TotalSize, WindowsRecycleBin.VolumeSize(root));
     }
 
     private string NewFileOfSize(string name, int bytes)

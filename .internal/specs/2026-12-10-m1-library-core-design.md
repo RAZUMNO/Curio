@@ -772,6 +772,15 @@ sync folder (`ts-tm3`).
 - §9.3 SVG (M1a final review, 2026-12-13): M1a keeps every variant of libvips' SVG reader blocked (libvips rates it
   untrusted, and M1a renders no SVG). M1b unblocks the source/buffer variants for §7.6's in-memory render once the user
   gives the go-ahead.
+- §5 step 8 / ST-M1-3 Recycle Bin settings (M1a final review, 2026-12-13): `SHQueryRecycleBinW` still answers for a
+  volume whose bin is turned off or too small for the file, and the shell would then delete permanently. So before
+  recycling, the original is kept ("no Recycle Bin") when this user's settings for its volume (HKCU
+  `Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{volume GUID}`) have `NukeOnDelete` on, or when
+  the file is larger than the bin. The bin's size is its `MaxCapacity` (MB). When that value is absent or not a DWORD, or
+  the settings cannot be read, the size is 5% of the volume's total size, a lower bound for Windows' default on every
+  version we target. Only when the volume's size (or the file's) cannot be read either is the size left to the progress
+  sink's guard, which cancels any delete the shell announces without recycling. A volume whose bin is turned off also
+  answers "cannot recycle" up front, for the import dialog's note.
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

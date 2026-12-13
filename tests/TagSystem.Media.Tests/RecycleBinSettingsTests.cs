@@ -10,47 +10,85 @@ namespace TagSystem.Media.Tests;
 public sealed class RecycleBinSettingsTests
 {
     private const long Mb = 1024 * 1024;
+    private const long Gb = 1024 * Mb;
+    private const long Volume = 100 * Gb;   // 5% of it is exactly 5 GB
 
     [Fact]
     public void A_volume_whose_bin_is_turned_off_keeps_every_file()
     {
-        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(nukeOnDelete: 1, maxCapacityMb: null, fileSize: 5));
-        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(nukeOnDelete: 1, maxCapacityMb: 100, fileSize: 5));
-        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(nukeOnDelete: 1, maxCapacityMb: null, fileSize: null));
-        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(nukeOnDelete: 2, maxCapacityMb: null, fileSize: 5));   // any non-zero DWORD
+        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(nukeOnDelete: 1, maxCapacityMb: null, fileSize: 5, volumeSize: Volume));
+        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(nukeOnDelete: 1, maxCapacityMb: 100, fileSize: 5, volumeSize: Volume));
+        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(nukeOnDelete: 1, maxCapacityMb: null, fileSize: null, volumeSize: null));
+        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(nukeOnDelete: 2, maxCapacityMb: null, fileSize: 5, volumeSize: Volume));   // any non-zero DWORD
     }
 
     [Fact]
     public void A_file_larger_than_the_bins_maximum_size_is_kept()
     {
-        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: 3 * Mb));
-        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: null, maxCapacityMb: 1, fileSize: Mb + 1));
-        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 0, fileSize: 1));
-        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 4096, fileSize: (4096 * Mb) + 1));
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: 3 * Mb, volumeSize: Volume));
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: null, maxCapacityMb: 1, fileSize: Mb + 1, volumeSize: null));
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 0, fileSize: 1, volumeSize: Volume));
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 4096, fileSize: (4096 * Mb) + 1, volumeSize: Volume));
     }
 
     [Fact]
     public void A_file_that_fits_the_bin_may_be_recycled()
     {
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: Mb));
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 4096, fileSize: 4096 * Mb));   // MB × 2^20 without a 32-bit overflow
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: -1, fileSize: 5_000_000 * Mb));   // DWORD 0xFFFFFFFF MB
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: Mb, volumeSize: Volume));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 4096, fileSize: 4096 * Mb, volumeSize: Volume));   // MB × 2^20 without a 32-bit overflow
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: -1, fileSize: 5_000_000 * Mb, volumeSize: Volume));   // DWORD 0xFFFFFFFF MB
     }
 
     [Fact]
-    public void Absent_values_are_the_defaults_so_the_shell_decides()
+    public void An_explicit_maximum_size_counts_instead_of_the_default_share_of_the_volume()
     {
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: null, maxCapacityMb: null, fileSize: 3 * Mb));
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: long.MaxValue));
+        // 8 GB is more than 5% of the volume, but this bin may hold 10 GB.
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 10_240, fileSize: 8 * Gb, volumeSize: Volume));
+    }
+
+    [Fact]
+    public void Without_a_maximum_size_a_file_larger_than_5_percent_of_its_volume_is_kept()
+    {
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: null, maxCapacityMb: null, fileSize: (5 * Gb) + 1, volumeSize: Volume));
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: 40 * Mb));   // 5% is 2 MB
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 51, volumeSize: 1001));   // 5% is 50.05 bytes
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: long.MaxValue, volumeSize: Volume));
+    }
+
+    [Fact]
+    public void Without_a_maximum_size_a_file_within_5_percent_of_its_volume_may_be_recycled()
+    {
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: null, maxCapacityMb: null, fileSize: 5 * Gb, volumeSize: Volume));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: (5 * Gb) - 1, volumeSize: Volume));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 50, volumeSize: 1001));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 5 * Gb, volumeSize: long.MaxValue));
+    }
+
+    [Fact]
+    public void A_maximum_size_that_is_not_a_dword_counts_as_absent()
+    {
+        // REG_SZ "1" and REG_QWORD 1 are not read as 1 MB: the default share of the volume applies.
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: "1", fileSize: 3 * Mb, volumeSize: Volume));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1L, fileSize: 3 * Mb, volumeSize: Volume));
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: "1", fileSize: (5 * Gb) + 1, volumeSize: Volume));
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1L, fileSize: (5 * Gb) + 1, volumeSize: Volume));
+    }
+
+    [Fact]
+    public void Without_a_maximum_size_on_a_volume_of_unknown_size_the_shell_decides()
+    {
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: null, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: null));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: long.MaxValue, volumeSize: null));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: "1", fileSize: 3 * Mb, volumeSize: null));
     }
 
     [Fact]
     public void Values_that_cannot_be_read_leave_the_decision_to_the_shell()
     {
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: "1", maxCapacityMb: null, fileSize: 5));   // REG_SZ, not a DWORD
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 1L, maxCapacityMb: null, fileSize: 5));    // REG_QWORD
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: "1", fileSize: 3 * Mb));
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: null));    // size unknown
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: "1", maxCapacityMb: null, fileSize: 5, volumeSize: Volume));   // REG_SZ, not a DWORD
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 1L, maxCapacityMb: null, fileSize: 5, volumeSize: Volume));    // REG_QWORD
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: null, volumeSize: Volume));     // size unknown
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: null, volumeSize: 40 * Mb));
     }
 
     [Fact]
