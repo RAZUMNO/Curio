@@ -460,6 +460,76 @@ public class LibrarySessionTests
         await s.SaveSettingsAsync(s.Settings with { TrashDays = 3 });
         Assert.Equal(3, s.Settings.TrashDays);
     }
+
+    /// <summary>Holds what is posted to it until the test runs it: newest first, the order that undoes commit order.</summary>
+    private sealed class NewestFirstContext : SynchronizationContext
+    {
+        private readonly List<(SendOrPostCallback Callback, object? State)> _posted = [];
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            lock (_posted) _posted.Add((d, state));
+        }
+
+        /// <summary>Runs everything posted so far, newest first, on this context.</summary>
+        public void RunPosted()
+        {
+            List<(SendOrPostCallback Callback, object? State)> batch;
+            lock (_posted)
+            {
+                batch = [.. _posted];
+                _posted.Clear();
+            }
+
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                for (var i = batch.Count - 1; i >= 0; i--) batch[i].Callback(batch[i].State);
+            }
+            finally
+            {
+                SetSynchronizationContext(previous);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Final review M5: two overlapping saves end with <see cref="LibrarySession.Settings"/>, <see cref="LibrarySession.Layout"/>
+    /// and the DB agreeing, whatever order their continuations run in (here: the reverse of their commits).
+    /// </summary>
+    [Fact]
+    public async Task Overlapping_settings_saves_leave_memory_and_db_in_step()
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore());
+        var context = new NewestFirstContext();
+        Task first, second;
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            first = s.SaveSettingsAsync(s.Settings with { TrashDays = 10, BackupFolder = tmp.File("bk-1") });
+            second = s.SaveSettingsAsync(s.Settings with { TrashDays = 20, BackupFolder = tmp.File("bk-2") });
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        for (var round = 0; round < 20 && !(first.IsCompleted && second.IsCompleted); round++)
+        {
+            await s.Db.Writer.RunAsync((_, _) => 0, TestContext.Current.CancellationToken);   // every queued save has committed
+            context.RunPosted();
+        }
+
+        await first;
+        await second;
+        var stored = await new SettingsRepository(s.Db, s.Layout.LibraryRoot).LoadAsync();
+        Assert.Equal(stored, s.Settings);
+        Assert.Equal(stored.BackupFolder, s.Layout.BackupFolder);
+        Assert.Equal(20, s.Settings.TrashDays);   // the later save wins
+    }
 }
 
 public sealed class FakeClock(long now) : TagSystem.Core.Time.IClock

@@ -17,6 +17,9 @@ public sealed class LibrarySession : IAsyncDisposable
     private readonly LibraryLock _lock;
     private readonly SettingsRepository _settingsRepo;
 
+    /// <summary>One settings save at a time, so <see cref="Settings"/>, <see cref="Layout"/> and <see cref="Backups"/> take the saves in commit order.</summary>
+    private readonly SemaphoreSlim _saves = new(1, 1);
+
     private LibrarySession(LibraryLock l, LibraryLayout layout, SqliteDatabase db, LibrarySettings settings, IClock clock, IFileStore files)
     {
         _lock = l;
@@ -150,18 +153,29 @@ public sealed class LibrarySession : IAsyncDisposable
     /// Saves settings (invalid values are replaced by defaults, see <see cref="SettingsRepository.SaveAsync"/>) and re-derives
     /// <see cref="Layout"/> and <see cref="Backups"/>. <see cref="LibrarySettings.FilesRoot"/> of <paramref name="s"/> is
     /// ignored and the current files root kept: only <c>MoveFilesRoot</c> changes it (spec §3), so a snapshot read before a
-    /// move cannot point the library back at the old root.
+    /// move cannot point the library back at the old root. Overlapping saves run one after another (each with the values
+    /// it was given), so memory always holds the save that committed last.
     /// </summary>
     /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing was saved.</exception>
     /// <exception cref="ArgumentException"><see cref="SettingsRepository.BackupFolderInMove"/>: the backup folder would lie in
     /// an unfinished files-root move; nothing was saved.</exception>
     public async Task SaveSettingsAsync(LibrarySettings s)
     {
-        using var gate = Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
-        var saved = await _settingsRepo.SaveAsync(s);
-        Settings = saved;
-        Layout = Resolve(Layout.LibraryRoot, saved);
-        Backups = new BackupService(Layout, Db, Clock, Files);
+        // Taken before the gate, which a save only tries and never waits for: a save waiting here holds no lease, and
+        // nothing that holds the gate waits for a save, so the two cannot wait for each other.
+        await _saves.WaitAsync();
+        try
+        {
+            using var gate = Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
+            var saved = await _settingsRepo.SaveAsync(s);
+            Settings = saved;
+            Layout = Resolve(Layout.LibraryRoot, saved);
+            Backups = new BackupService(Layout, Db, Clock, Files);
+        }
+        finally
+        {
+            _saves.Release();
+        }
     }
 
     /// <summary>
@@ -178,6 +192,10 @@ public sealed class LibrarySession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         try { await Db.DisposeAsync(); }
-        finally { _lock.Dispose(); }
+        finally
+        {
+            _lock.Dispose();
+            _saves.Dispose();
+        }
     }
 }
