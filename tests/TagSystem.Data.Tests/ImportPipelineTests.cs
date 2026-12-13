@@ -140,6 +140,33 @@ public class ImportPipelineTests
         Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='same_pixels'"));
     }
 
+    // Final review D4 (round 2): libvips decodes only an APNG's default image, so two APNGs with the same first frame and
+    // different later frames had the same pixel hash: the second was SamePixels and, with delete-originals, its other
+    // frames survived only in the Recycle Bin. An APNG has no pixel hash; its default image's pHash holds it for review.
+    [Fact]
+    public async Task Apngs_sharing_their_default_image_are_both_kept()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        byte[] Png(int seed)
+        {
+            using var img = PipelineFixture.Photoish(120, 80, seed);
+            return img.PngsaveBuffer();
+        }
+
+        var first = Png(1);
+        await File.WriteAllBytesAsync(f.Src("a.png"), TagSystem.Media.Tests.PngFiles.Apng(first, Png(2)), Ct);
+        await File.WriteAllBytesAsync(f.Src("b.png"), TagSystem.Media.Tests.PngFiles.Apng(first, Png(3)), Ct);
+        var bSha = Sha(f.Src("b.png"));
+        var a = await f.Import(f.Src("a.png"), deleteOriginal: true);
+        var b = await f.Import(f.Src("b.png"), deleteOriginal: true);
+        Assert.Equal(ImportOutcomeKind.Imported, a.Kind);
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "near_match", a.FileId), (b.Kind, b.Reason, b.FileId));
+        Assert.Equal([f.Session.Layout.StagedPath(bSha, "png")], f.Staging());   // b's frames are kept in the library
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files WHERE pixel_hash IS NULL AND pixel_hash_decoder IS NULL AND phash IS NOT NULL"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE algo='pixel'"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='same_pixels'"));
+    }
+
     [Fact]
     public async Task Parallel_duplicates_resolve_cleanly()
     {

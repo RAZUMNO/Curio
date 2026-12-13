@@ -17,6 +17,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <EmbeddedResource Include="TestMigrations\**\*.sql" />
+    <Compile Include="..\TagSystem.Media.Tests\PngFiles.cs" Link="PngFiles.cs" />
     <None Include="..\fixtures\**\*" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

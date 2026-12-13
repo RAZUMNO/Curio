@@ -237,6 +237,73 @@ public sealed class PixelHashReaderTests : IDisposable
         return path;
     }
 
+    private byte[] PngBytes(Image img)
+    {
+        var p = TestImages.Save(img, _dir, $"part{Guid.NewGuid():N}.png");
+        return File.ReadAllBytes(p);
+    }
+
+    // Final review D4 (round 2): libvips reads only the default image of an APNG (one page, not animated), so two APNGs
+    // that differ only after their first frame would be the same pixels. An APNG (acTL before the first IDAT) gets no
+    // pixel hash, as a multi-page still; a plain PNG keeps its own.
+    [Fact]
+    public void Apng_is_probed_as_one_and_gets_no_pixel_hash()
+    {
+        using var first = Rgb(Gradient(16, 8));
+        using var second = first.Invert();
+        var plain = TestImages.Save(first, _dir, "plain.png");
+        var apng = Path.Combine(_dir, "anim.png");
+        File.WriteAllBytes(apng, PngFiles.Apng(PngBytes(first), PngBytes(second)));
+
+        var h = ImageProbe.Read(apng);
+        Assert.Equal(("pngload", 16, 8, 1, 1, false, true), (h.Loader, h.Width, h.Height, h.Frames, h.PageCount, h.IsAnimated, h.MayBeApng));
+        Assert.Null(Hash(apng));
+        Assert.False(ImageProbe.Read(plain).MayBeApng);
+        Assert.NotNull(Hash(plain));
+    }
+
+    /// <summary>A PNG's chunks as written by <see cref="PngFiles.Chunk"/>, then cut to <paramref name="keep"/> bytes.</summary>
+    private string ChunkStream(string name, int keep, params (string Type, byte[] Data)[] chunks)
+    {
+        using var s = new MemoryStream();
+        s.Write(PngFiles.Signature);
+        foreach (var (type, data) in chunks) PngFiles.Chunk(s, type, data);
+        var bytes = s.ToArray();
+        var path = Path.Combine(_dir, name);
+        File.WriteAllBytes(path, bytes[..Math.Min(keep, bytes.Length)]);
+        return path;
+    }
+
+    // The APNG check walks chunk headers from the file, trusting no length beyond the file. When it cannot reach the
+    // first IDAT (cut short, a length past the end, not a PNG), it cannot rule out an acTL, so it answers "may be".
+    [Fact]
+    public void Png_chunk_walk_never_throws_and_answers_may_be_when_it_cannot_reach_the_image_data()
+    {
+        byte[] ihdr = [0, 0, 0, 16, 0, 0, 0, 8, 8, 2, 0, 0, 0];
+        byte[] actl = [0, 0, 0, 2, 0, 0, 0, 0];
+        const int all = int.MaxValue;
+        Assert.False(ImageProbe.MayBeApng(ChunkStream("plain", all, ("IHDR", ihdr), ("tEXt", new byte[5000]), ("IDAT", [1, 2]), ("IEND", []))));
+        Assert.False(ImageProbe.MayBeApng(ChunkStream("late", all, ("IHDR", ihdr), ("IDAT", [1, 2]), ("acTL", actl), ("IEND", []))));
+        Assert.True(ImageProbe.MayBeApng(ChunkStream("apng", all, ("IHDR", ihdr), ("iCCP", new byte[5000]), ("acTL", actl), ("IDAT", [1, 2]))));
+        Assert.True(ImageProbe.MayBeApng(ChunkStream("cut-header", 8 + 25 + 6, ("IHDR", ihdr), ("IDAT", [1, 2]))));
+        Assert.True(ImageProbe.MayBeApng(ChunkStream("cut-data", 8 + 25 + 1000, ("IHDR", ihdr), ("tEXt", new byte[5000]), ("IDAT", [1, 2]))));
+        Assert.True(ImageProbe.MayBeApng(ChunkStream("signature-only", 8, ("IHDR", ihdr))));
+        Assert.True(ImageProbe.MayBeApng(ChunkStream("empty", 0, ("IHDR", ihdr))));
+
+        // A length past the end of the file, and one with the top bit set (PNG lengths stop at 2^31 - 1).
+        var huge = File.ReadAllBytes(ChunkStream("huge", all, ("IHDR", ihdr), ("tEXt", [1]), ("IDAT", [1, 2])));
+        foreach (var (name, length) in new[] { ("past-end", 0x00100000u), ("top-bit", 0xFFFFFFF0u) })
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(huge.AsSpan(8 + 25), length);
+            var p = Path.Combine(_dir, name);
+            File.WriteAllBytes(p, huge);
+            Assert.True(ImageProbe.MayBeApng(p), name);
+        }
+
+        using var gif = Gradient(4, 4);
+        Assert.True(ImageProbe.MayBeApng(TestImages.Save(gif, _dir, "not-a-png.gif")));
+    }
+
     // I5: EXIF orientation applies to every frame of an animation (spec 6.1 "after EXIF orientation"). GIF carries no
     // EXIF, so the fixture is an animated lossless WebP, whose orientation libvips reads.
     [Fact]

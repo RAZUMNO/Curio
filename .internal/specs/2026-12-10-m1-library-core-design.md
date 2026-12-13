@@ -379,7 +379,11 @@ its loader reports frame delays (GIF, WebP, JXL); a multi-page TIFF or multi-ima
 (more than one page, no delays) is a still described by the page libvips opens by default (the
 first page; for HEIF the primary image), which also gives its pHash, and it has **no pixel hash**:
 a hash of one page would make files that differ only on a later page the same pixels (M1a final
-review, 2026-12-13). EXIF orientation applies to every frame of an animation.
+review, 2026-12-13). An APNG (a PNG with an `acTL` chunk before its first `IDAT`) is the same case:
+libvips reads only its default image, which gives its pHash, and it has no pixel hash. The check walks the
+chunk headers from the file, trusting no length past its end, and treats a PNG whose chunks cannot be
+walked to the first `IDAT` as one (M1a final review round 2, 2026-12-13). EXIF orientation applies to
+every frame of an animation.
 
 ### 6.2 pHash
 

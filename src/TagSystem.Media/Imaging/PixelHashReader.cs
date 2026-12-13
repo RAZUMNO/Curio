@@ -11,8 +11,9 @@ namespace TagSystem.Media.Imaging;
 /// B_W / Grey16 (expanded to RGB) or CMYK, each with at most one alpha band. Anything else (float, signed or 32-bit
 /// samples; Lab, XYZ, scRGB or other colour spaces; extra channels) returns null, as do frames over the pixel limit
 /// and animations over the work cap. A still with more than one page (<see cref="ImageHeader.PageCount"/> &gt; 1:
-/// multi-page TIFF, multi-image HEIF/AVIF) returns null without decoding: a hash of its first page alone would make
-/// files that differ only on a later page the same pixels.</para>
+/// multi-page TIFF, multi-image HEIF/AVIF) or an APNG (<see cref="ImageHeader.MayBeApng"/>; libvips decodes only its
+/// default image) returns null without decoding: a hash of its first page or frame alone would make files that differ
+/// only on a later one the same pixels.</para>
 /// <para>Memory: the hash reads rows top to bottom (sequential access) in fetches of at most 64 rows and 1 MiB; a row
 /// wider than 1 MiB is fetched in pieces, left to right. A fetch copies its pixels into a new managed array, so this
 /// bounds what the hash itself holds whatever the width. The decoder holds more: libvips' line caches (about a thousand
@@ -48,8 +49,8 @@ public static class PixelHashReader
         return framePixels <= pixelLimitPerFrame && framePixels * header.Frames <= animationWorkCap;
     }
 
-    /// <summary>A still with several pages: it has no pixel hash (see the summary).</summary>
-    private static bool IsMultiPageStill(ImageHeader header) => !header.IsAnimated && header.PageCount > 1;
+    /// <summary>A still with several pages, or an APNG read as its default image: it has no pixel hash (see the summary).</summary>
+    private static bool IsMultiPageStill(ImageHeader header) => !header.IsAnimated && (header.PageCount > 1 || header.MayBeApng);
 
     /// <summary>Null when the decode is not hashable (see the summary) or over a limit.</summary>
     public static Hash256? Compute(string path, ImageHeader header, long pixelLimitPerFrame, long animationWorkCap)

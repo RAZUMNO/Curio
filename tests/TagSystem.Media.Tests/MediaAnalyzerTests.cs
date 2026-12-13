@@ -197,6 +197,22 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.NotNull(a.PHash);
     }
 
+    // Final review D4 (round 2): an APNG is analysed by its default image, which gives the pHash, and has no pixel hash.
+    [Fact]
+    public async Task Apng_has_a_phash_but_no_pixel_hash()
+    {
+        using var first = NoiseRgb();
+        using var second = first.Invert();
+        var parts = new[] { first, second }.Select(img => File.ReadAllBytes(TestImages.Save(img, _dir, $"{Guid.NewGuid():N}.png"))).ToArray();
+        var p = Path.Combine(_dir, "anim.png");
+        await File.WriteAllBytesAsync(p, PngFiles.Apng(parts[0], parts[1]), TestContext.Current.CancellationToken);
+        var a = await Analyzer().AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
+        Assert.Equal((DecodeState.Ok, 64, 48, 1), (a.State, a.Width, a.Height, a.FrameCount));
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PixelHashDecoder);
+        Assert.NotNull(a.PHash);
+    }
+
     [Fact]
     public async Task Flat_image_is_low_detail_and_noise_is_not()
     {
@@ -379,7 +395,7 @@ public sealed class MediaAnalyzerTests : IDisposable
     [InlineData(4_000_000)]
     public async Task Wide_png_over_the_decode_memory_budget_gets_no_hashes(int width)
     {
-        var p = TestImages.ZeroPng(_dir, $"wide{width}.png", width, 64, 16, 6);
+        var p = PngFiles.ZeroPng(_dir, $"wide{width}.png", width, 64, 16, 6);
         var a = await Analyzer().AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken)
             .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.Equal((DecodeState.Ok, width, 64, 1), (a.State, a.Width, a.Height, a.FrameCount));
