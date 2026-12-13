@@ -767,13 +767,25 @@ sync folder (`ts-tm3`).
   own, `.trash` and `.staging`. Import review items are reported missing only while `.staging` lists.
 - §8 Start-up repair (M1a final review, 2026-12-13) deletes only exact copy temp names (`<32 hex>.part`). A held or
   committed copy stored as `<sha256>.part` goes through the same row and review checks as any staged copy.
-- §5 step 3 / §9.3 decode memory (M1a final review, 2026-12-13): over the pixel limit, the pHash comes only from a
-  shrink-on-load read whose memory stays bounded, which means a baseline JPEG or WebP. A progressive (multi-scan) JPEG
-  gets none: libjpeg buffers every coefficient of the claimed size. Only a baseline JPEG or a non-interlaced PNG at
-  orientation 1 streams. Every other decode holds a whole frame: progressive JPEG, interlaced PNG, WebP, HEIF/AVIF,
-  JPEG XL, GIF, TIFF, and any EXIF rotation. Before such a decode, the analyzer takes one decode-memory-gate lease
-  weighted by the header's frame size (width × height × bands × bytes per sample). It holds the lease across the
-  pixel-hash and pHash reads. A frame heavier than the whole budget waits until the gate is empty and then runs alone.
+- §5 step 3 / §9.3 decode memory (M1a final review, 2026-12-13; the estimate and the cap from round 2's
+  measurements with libvips 8.18.8): every decode takes the decode memory gate (budget 1 GiB) first, weighted by an
+  estimate of its peak, and holds the lease across the pixel-hash and pHash reads. No decode skips it: even one that
+  streams (a baseline JPEG, a non-interlaced PNG at orientation 1) holds about a thousand rows of the full width in
+  libvips' line caches and the pHash thumbnail pipeline, so a 1,000,000 × 64 16-bit PNG needed 4.2 GB. The estimate is
+  1,280 rows of width × bands × bytes per sample (up to about 1,170 measured, whatever the height), plus what the
+  decoder keeps besides, counted in frames of width × height × bands × bytes per sample: nothing for a baseline JPEG or
+  a non-interlaced PNG; 3 frames for a progressive (multi-scan) JPEG (libjpeg keeps every coefficient); 1 for an
+  interlaced PNG or a TIFF (a strip or tile may be the whole frame); 8 bytes a pixel for GIF; 16 for WebP, 24 for an
+  animated one; 6 frames for HEIF/AVIF, JPEG XL (not measured: the bundled libvips has no JPEG XL) and any other loader;
+  and 1 frame more for an EXIF rotation. Not counted: a per-worker constant (up to about 64 MB measured) and file-backed
+  pages (the mapped input, libvips' temporary files). A decode whose estimate is over the gate's whole budget does not
+  run: the image gets no pixel hash and no pHash, as over the pixel limit. That is, for example, a 16-bit RGBA PNG wider
+  than about 104,800 px, an 8-bit RGB one wider than about 279,600 px, a still WebP over about 65 MP, an 8-bit AVIF over
+  about 58 MP, or a progressive JPEG over about 115 MP. libvips runs one worker thread (it sizes its line caches by its
+  thread count, and the import already runs one analysis per core), and the pixel hash fetches at most 1 MiB at a time.
+  Over the pixel limit, the pHash comes only from a shrink-on-load read that does not hold the full-size image, a
+  baseline JPEG or WebP, and only within the budget. A progressive JPEG gets none: libjpeg buffers every coefficient of
+  the claimed size.
 - §9.3 SVG (M1a final review, 2026-12-13): M1a keeps every variant of libvips' SVG reader blocked (libvips rates it
   untrusted, and M1a renders no SVG). M1b unblocks the source/buffer variants for §7.6's in-memory render once the user
   gives the go-ahead.
