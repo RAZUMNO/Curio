@@ -743,6 +743,40 @@ public class LibraryCheckTests
         Assert.Empty(check.ListFindings());
     }
 
+    /// <summary>
+    /// Final review M2-b: while <c>.staging</c> cannot be listed, no held Import review item is reported missing (the panel
+    /// would offer Skip for a held copy that is there): the folder is one finding, and the items' findings stay.
+    /// </summary>
+    [Fact]
+    public async Task Unlistable_staging_is_one_finding_and_leaves_the_review_items_alone()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (_, held, _) = await HoldAsync(f);   // its held copy is there
+        var trashed = await ImportText(f, "c.txt", "trashed");
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(trashed.Id);
+        File.Copy(f.Src("c.txt"), f.Src("c2.txt"));
+        Assert.Equal(ImportOutcomeKind.HeldForReview, (await f.Import(f.Src("c2.txt"))).Kind);   // in_trash
+        File.Delete(Staged(f, trashed));   // this one's held copy is gone: reported missing
+        var check = Check(f);
+        await check.VerifyAllAsync(new Progress<double>(), Ct);
+        var before = check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)).ToList();
+        Assert.Equal(("missing", Staged(f, trashed)), Assert.Single(before) is var b ? (b.Kind, b.Path) : default);
+        var staging = f.Session.Layout.StagingDir;
+
+        using (UnlistableFolder.Lock(staging))
+        {
+            await check.VerifyAllAsync(new Progress<double>(), Ct);
+            var found = check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)).ToList();
+            Assert.Equal([.. before.Select(x => (x.Kind, x.FileId, x.Path)), ("check_failed", (long?)null, (string?)staging)],
+                found.Select(x => (x.Kind, x.FileId, x.Path)));
+            Assert.Equal(before, found.Take(1));
+        }
+
+        Assert.True(File.Exists(held));
+        await check.VerifyAllAsync(new Progress<double>(), Ct);
+        Assert.Equal(before, check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)));
+    }
+
     [Fact]
     public async Task Check_library_stops_between_two_files_when_cancelled()
     {

@@ -488,14 +488,19 @@ public sealed class LibraryCheck
         return _s.Files.Exists(expected) || _s.Files.Exists(_s.Layout.StagedPath(row.Sha256, row.Ext)) ? null : (row.Id, Path.GetDirectoryName(expected)!);
     }
 
-    /// <summary>Import review items whose staged file is gone (spec §5): reported <c>missing</c> with the item's id, so the panel can offer Skip.</summary>
+    /// <summary>
+    /// Import review items whose staged file is gone (spec §5): reported <c>missing</c> with the item's id, so the panel can
+    /// offer Skip. While <c>.staging</c> (or the files root) cannot be listed, every held copy would look gone: the folder is
+    /// reported, and the items and their findings are left as they are.
+    /// </summary>
     private async Task CheckReviewAsync(CancellationToken ct)
     {
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
         var layout = _s.Layout;
-        if (RootListing(layout) is { } unreachable)
+        var listing = List(layout, layout.StagingDir);
+        if (listing.Files is null)
         {
-            await RecordAsync(unreachable, ct).ConfigureAwait(false);   // every held file would look missing
+            await RecordAsync(listing, ct).ConfigureAwait(false);   // every held file would look missing
             return;
         }
 
@@ -511,7 +516,7 @@ public sealed class LibraryCheck
             .Where(i => !_s.Files.Exists(i.Path))
             .Select(i => new PathFinding(Missing, i.Path, $"import_review:{i.Id}"))
             .ToList();
-        await ReplaceUnderAsync(layout.StagingDir, found, listing: null, ct).ConfigureAwait(false);
+        await ReplaceUnderAsync(layout.StagingDir, found, listing, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -551,15 +556,15 @@ public sealed class LibraryCheck
         }, ct).ConfigureAwait(false);
     }
 
-    /// <param name="listing">The folder's listing (it was listed, so the findings that it or the files root could not be go), or null.</param>
-    private Task ReplaceUnderAsync(string directory, List<PathFinding> found, Listing? listing, CancellationToken ct)
+    /// <param name="listing">The folder's listing (it was listed, so the findings that it or the files root could not be go).</param>
+    private Task ReplaceUnderAsync(string directory, List<PathFinding> found, Listing listing, CancellationToken ct)
     {
         var now = _s.Clock.NowMs;
         var prefix = directory + Path.DirectorySeparatorChar;
         return _s.Db.Writer.RunAsync((c, tx) =>
         {
             FindingsRepository.ReplaceUnder(c, tx, prefix, found, now);
-            listing?.Record(c, tx, now);
+            listing.Record(c, tx, now);
             return 0;
         }, ct);
     }
