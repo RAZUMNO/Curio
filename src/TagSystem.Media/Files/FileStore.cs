@@ -66,7 +66,8 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
     public IEnumerable<FileStat> Enumerate(string directory)
     {
         if (!Directory.Exists(directory)) yield break;
-        var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = false };
+        // IgnoreInaccessible would make a folder that cannot be read look empty.
+        var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = false, IgnoreInaccessible = false };
         foreach (var fi in new DirectoryInfo(directory).EnumerateFiles("*", options))
         {
             yield return new FileStat(fi.FullName, fi.Length, ToUnixMs(fi));
@@ -76,7 +77,7 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
     public IEnumerable<string> EnumerateEntries(string directory)
     {
         if (!Directory.Exists(directory)) return [];
-        var options = new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = false };
+        var options = new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = false, IgnoreInaccessible = false };
         return Directory.EnumerateFileSystemEntries(directory, "*", options);
     }
 

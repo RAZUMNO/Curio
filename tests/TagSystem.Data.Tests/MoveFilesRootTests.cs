@@ -1205,4 +1205,141 @@ public class MoveFilesRootTests
         f.AssertConsistent();
         Assert.Equal(MoveOutcome.NothingPending, (await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
     }
+
+    // ------------------------------------------------ final review M1: an old root that cannot be reached or listed
+
+    private static FileRow RowOf(PipelineFixture f, long id)
+    {
+        using var c = f.Session.Db.OpenReader();
+        return FilesRepository.GetById(c, null, id)!;
+    }
+
+    /// <summary>Final review M1: an unplugged drive (here the files root renamed away) must not pass for an empty files root.</summary>
+    [Fact]
+    public async Task A_move_is_refused_while_the_files_root_cannot_be_reached()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "plain", Ct);
+        await f.Import(f.Src("a.txt"));
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        Directory.Move(oldRoot, oldRoot + "-away");
+        Directory.CreateDirectory(NewRoot(f));
+        await using var jobs = Jobs(f);
+
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+
+        Assert.Equal(MoveFilesRoot.UnreachableRoot, e.Message);
+        Assert.Equal((oldRoot, (string?)null), (f.Session.Layout.FilesRoot, f.Session.Settings.FilesRoot));
+        Assert.Equal(0, MoveKeys(f));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(NewRoot(f)));
+
+        Directory.Move(oldRoot + "-away", oldRoot);   // plugged in again: the move works
+        await Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct);
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        f.AssertConsistent();
+    }
+
+    /// <summary>Final review M1: <see cref="IFileStore.Enumerate"/> skips links, so a row whose file is a link would lose it.</summary>
+    [Fact]
+    public async Task A_move_is_refused_while_a_library_folder_holds_a_linked_file()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "plain", Ct);
+        var row = RowOf(f, (await f.Import(f.Src("a.txt"))).FileId!.Value);
+        var stored = f.Session.Layout.StoredPath(row.Sha256, row.Ext);
+        var elsewhere = f.Src("elsewhere.txt");
+        File.Move(stored, elsewhere);
+        try
+        {
+            File.CreateSymbolicLink(stored, elsewhere);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("Cannot create symbolic links here: " + x.Message);
+        }
+
+        var oldRoot = f.Session.Layout.FilesRoot;
+        await using var jobs = Jobs(f);
+
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+
+        Assert.Equal(MoveFilesRoot.LinkedFiles, e.Message);
+        Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
+        Assert.Equal(0, MoveKeys(f));
+        Assert.False(Directory.Exists(NewRoot(f)));
+        Assert.Equal("plain", await File.ReadAllTextAsync(stored, Ct));
+    }
+
+    /// <summary>Final review M1: a library folder that exists but cannot be listed fails the move before the switch.</summary>
+    [Fact]
+    public async Task A_move_fails_before_the_switch_while_a_library_folder_cannot_be_listed()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "plain", Ct);
+        var row = RowOf(f, (await f.Import(f.Src("a.txt"))).FileId!.Value);
+        var stored = f.Session.Layout.StoredPath(row.Sha256, row.Ext);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        await using var jobs = Jobs(f);
+
+        using (UnlistableFolder.Lock(Path.GetDirectoryName(stored)!))
+        {
+            var e = await Assert.ThrowsAnyAsync<Exception>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+            Assert.True(e is IOException or UnauthorizedAccessException, e.ToString());
+        }
+
+        Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
+        Assert.Equal(0, MoveKeys(f));
+        Assert.Equal("plain", await File.ReadAllTextAsync(stored, Ct));
+        f.AssertConsistent();
+    }
+
+    /// <summary>Final review M1: an old root that cannot be reached is not "nothing left": its key and finding stay.</summary>
+    [Fact]
+    public async Task A_cleanup_keeps_its_key_while_the_old_root_cannot_be_reached()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        f.Session.Crash = new CrashAtHit(CrashPoint.MoveAfterSwitch, 1);
+        await using var jobs = Jobs(f);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        f.Session.Crash = NoCrashPoints.Instance;
+        Directory.Move(oldRoot, oldRoot + "-away");   // the old drive is unplugged before the cleanup
+
+        Assert.Equal(new MoveResult(MoveOutcome.MovedCleanupPending, 0, oldRoot), await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(oldRoot, Move(f, jobs).PendingCleanupRoot);
+        Assert.Equal(("move_leftovers", oldRoot), Findings(f).Select(x => (x.Kind, x.Detail)).Single());
+
+        Directory.Move(oldRoot + "-away", oldRoot);
+        Assert.Equal(MoveResult.Moved, await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.False(Directory.Exists(oldRoot));
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        Assert.Empty(Findings(f));
+        f.AssertConsistent();
+    }
+
+    /// <summary>Final review M1: an old library folder that cannot be listed is not empty: the cleanup keeps its key.</summary>
+    [Fact]
+    public async Task A_cleanup_keeps_its_key_while_an_old_library_folder_cannot_be_listed()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var (_, plain) = await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var row = RowOf(f, plain);
+        var oldShard = Path.GetDirectoryName(f.Session.Layout.StoredPath(row.Sha256, row.Ext))!;
+        f.Session.Crash = new CrashAtHit(CrashPoint.MoveAfterSwitch, 1);
+        await using var jobs = Jobs(f);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        f.Session.Crash = NoCrashPoints.Instance;
+
+        using (UnlistableFolder.Lock(oldShard))
+            Assert.Equal(new MoveResult(MoveOutcome.MovedCleanupPending, 0, oldRoot), await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(oldRoot, Move(f, jobs).PendingCleanupRoot);
+
+        Assert.Equal(MoveResult.Moved, await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.False(Directory.Exists(oldRoot));
+        f.AssertConsistent();
+    }
 }

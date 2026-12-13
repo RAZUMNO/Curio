@@ -1,3 +1,4 @@
+using TagSystem.Core.Files;
 using TagSystem.Core.Library;
 
 namespace TagSystem.Data.Library;
@@ -9,6 +10,12 @@ namespace TagSystem.Data.Library;
 /// </summary>
 internal static class LibraryPaths
 {
+    /// <summary>The folder names <see cref="LibraryLayout.StagingDir"/> and <see cref="LibraryLayout.TrashDir"/> use under a files root.</summary>
+    public const string StagingFolder = ".staging";
+
+    /// <inheritdoc cref="StagingFolder"/>
+    public const string TrashFolder = ".trash";
+
     /// <summary>The default locations of the library in <paramref name="root"/> (normalised): <c>files</c> and <c>backups</c> inside it (spec §3).</summary>
     public static LibraryLayout DefaultLayout(string root) => new(root, Path.Combine(root, "files"), Path.Combine(root, "backups"));
 
@@ -41,4 +48,18 @@ internal static class LibraryPaths
 
     /// <summary>The folder with one trailing separator: the prefix of every path inside it.</summary>
     public static string WithSeparator(string folder) => Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+
+    /// <summary>
+    /// True when <paramref name="filesRoot"/> lists <c>.staging</c> or <c>.trash</c>. Opening a library creates both (and a
+    /// files-root move's cleanup removes them from an old root only once it is done with it), so a files root without
+    /// either cannot be reached now: a drive unplugged, a share dropped, the folder renamed away. Its folders then look
+    /// missing (<see cref="IFileStore.Enumerate"/> lists nothing), which must not pass for empty.
+    /// </summary>
+    /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: the folder exists but cannot be listed.</exception>
+    public static bool CanReachFilesRoot(IFileStore files, string filesRoot)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        return files.EnumerateEntries(filesRoot).Any(e => Path.GetFileName(e) is var name
+            && (string.Equals(name, StagingFolder, StringComparison.OrdinalIgnoreCase) || string.Equals(name, TrashFolder, StringComparison.OrdinalIgnoreCase)));
+    }
 }

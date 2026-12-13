@@ -186,6 +186,44 @@ public sealed class FileStoreTests : IDisposable
         Assert.Equal([real], new FileStore().Enumerate(_dir).Select(f => f.Path).ToArray());
     }
 
+    /// <summary>
+    /// Final review M1: a folder that exists but cannot be listed throws (it must not pass for an empty one); a missing folder
+    /// lists nothing.
+    /// </summary>
+    [Fact]
+    public void Listing_a_folder_that_exists_but_cannot_be_read_throws()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "needs Unix file modes");
+        if (OperatingSystem.IsWindows()) return;   // never taken; the platform analyzer (CA1416) needs this form
+        var store = new FileStore();
+        var locked = Path.Combine(_dir, "locked");
+        Directory.CreateDirectory(locked);
+        File.WriteAllText(Path.Combine(locked, "f"), "x");
+        var mode = File.GetUnixFileMode(locked);
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            try
+            {
+                _ = Directory.EnumerateFileSystemEntries(locked).Any();
+                Assert.Skip("this process lists a folder of mode 000 (it runs as root)");
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+
+            Assert.Throws<UnauthorizedAccessException>(() => store.Enumerate(locked).ToList());
+            Assert.Throws<UnauthorizedAccessException>(() => store.EnumerateEntries(locked).ToList());
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, mode);
+        }
+
+        Assert.Empty(store.Enumerate(Path.Combine(_dir, "missing")));
+        Assert.Empty(store.EnumerateEntries(Path.Combine(_dir, "missing")));
+    }
+
     /// <summary>Whether a folder holds anything at all (a files-root move's target must be empty): files, folders and hidden entries count.</summary>
     [Fact]
     public void EnumerateEntries_lists_files_and_folders_directly_inside_hidden_ones_too()

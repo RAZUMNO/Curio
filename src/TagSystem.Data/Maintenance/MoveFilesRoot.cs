@@ -95,6 +95,20 @@ public sealed class MoveFilesRoot
     public const string CleanupPending = "move_files_root.cleanup_pending";
 
     /// <summary>
+    /// <see cref="InvalidOperationException"/> message key: the files root cannot be reached (it lists neither <c>.staging</c>
+    /// nor <c>.trash</c>, which opening a library creates: a drive unplugged, a share dropped, the folder renamed away). Its
+    /// folders would look empty, so nothing is moved; reconnect it and try again.
+    /// </summary>
+    public const string UnreachableRoot = "move_files_root.unreachable";
+
+    /// <summary>
+    /// <see cref="InvalidOperationException"/> message key: a library folder of the files root holds a file that is a link
+    /// or another reparse point (<see cref="IFileStore.Enumerate"/> skips them), which the move cannot copy as the library's
+    /// file. Replace each such link with the file it points to first.
+    /// </summary>
+    public const string LinkedFiles = "move_files_root.linked_files";
+
+    /// <summary>
     /// <see cref="InvalidOperationException"/> message key from <see cref="AbandonPendingAsync"/>: the move has switched, so
     /// there is nothing to give up; its cleanup is left (<see cref="ResumePendingAsync"/>).
     /// </summary>
@@ -109,8 +123,8 @@ public sealed class MoveFilesRoot
     private const int BufferSize = 1 << 20;
     private const double CopyShare = 0.95;   // of the progress; deleting the old copies takes the rest
 
-    private const string Staging = ".staging";
-    private const string Trash = ".trash";
+    private const string Staging = LibraryPaths.StagingFolder;
+    private const string Trash = LibraryPaths.TrashFolder;
 
     /// <summary>The folders Windows keeps at every volume root (compared ignoring case).</summary>
     private static readonly string[] VolumeRootSystemFolders = ["System Volume Information", "$RECYCLE.BIN"];
@@ -154,7 +168,11 @@ public sealed class MoveFilesRoot
     /// <c>move_files_root.*</c> keys above (followed by the parameter name), for M1b to localize. Only an earlier move's
     /// pending cleanup may have run (verified old copies deleted) before a <see cref="CleanupPending"/> or
     /// <see cref="NonEmptyTarget"/> refusal.</exception>
-    /// <exception cref="IOException">A file could not be read, copied or verified; nothing was switched.</exception>
+    /// <exception cref="InvalidOperationException">Refused before anything is written or deleted (the message is the key):
+    /// <see cref="UnreachableRoot"/> (the files root cannot be reached) or <see cref="LinkedFiles"/> (a library folder holds a
+    /// link). Found only by the re-scan for late arrivals, they leave the move pending instead.</exception>
+    /// <exception cref="IOException">A file or a library folder could not be read, listed, copied or verified (also
+    /// <see cref="UnauthorizedAccessException"/>); nothing was switched.</exception>
     /// <exception cref="OperationCanceledException">Cancelled before the switch; the move stays pending.</exception>
     public async Task<MoveResult> RunAsync(string newRoot, IProgress<double> progress, CancellationToken ct)
     {
@@ -523,7 +541,9 @@ public sealed class MoveFilesRoot
     /// <summary>
     /// After the switch: deletes every owned file of <paramref name="oldRoot"/> whose copy under <paramref name="newRoot"/> is
     /// verified (after a restart also one whose bytes are accounted for elsewhere there, <see cref="IsAccountedForAsync"/>),
-    /// then the emptied library folders and the old root itself when nothing else is left in it. Nothing is
+    /// then the emptied library folders and the old root itself when nothing else is left in it (<c>.staging</c>,
+    /// <c>.trash</c> and the root only after the key is gone). An old root that cannot be reached or listed, or that holds
+    /// a link, is not taken for an empty one: the key stays, as for a kept file. Nothing is
     /// deleted when the old root is the files root or nested with it (the key goes), or when the DB's committed files root
     /// is not <paramref name="newRoot"/>. Once no old file is left the cleanup key and the <c>move_leftovers</c> finding go;
     /// otherwise (a file kept: its copy missing or other bytes, an I/O error; or a cancellation, which stops the cleanup
@@ -548,8 +568,9 @@ public sealed class MoveFilesRoot
         {
             old = Scan(oldRoot);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException || IsScanRefusal(e))
         {
+            // Not "nothing left": the old copies may be all there, out of sight (perhaps the only good copy of a file).
             Trace.TraceWarning($"Move files root: the old root '{oldRoot}' could not be listed; its copies are deleted next time: {e.Message}");
             return await EndCleanupAsync(oldRoot, 0).ConfigureAwait(false);
         }
@@ -605,9 +626,21 @@ public sealed class MoveFilesRoot
             report.Cleaned(i + 1, old.Count);
         }
 
-        foreach (var folder in OwnedFolders) TryRemoveEmptyFolder(Path.Combine(oldRoot, folder));
-        TryRemoveEmptyFolder(oldRoot);
-        return await EndCleanupAsync(left == 0 ? null : oldRoot, left).ConfigureAwait(false);
+        // .staging and .trash go only after the key: while it stays they show that the old root can be reached (Scan).
+        foreach (var folder in OwnedFolders)
+        {
+            if (folder is not (Staging or Trash)) TryRemoveEmptyFolder(Path.Combine(oldRoot, folder));
+        }
+
+        var result = await EndCleanupAsync(left == 0 ? null : oldRoot, left).ConfigureAwait(false);
+        if (left == 0)
+        {
+            TryRemoveEmptyFolder(Path.Combine(oldRoot, Staging));
+            TryRemoveEmptyFolder(Path.Combine(oldRoot, Trash));
+            TryRemoveEmptyFolder(oldRoot);
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -655,18 +688,34 @@ public sealed class MoveFilesRoot
         return leftIn is null ? MoveResult.Moved : new MoveResult(MoveOutcome.MovedCleanupPending, left, leftIn);
     }
 
-    /// <summary>The files in the owned folders of <paramref name="root"/>, folder by folder, each in name order.</summary>
+    /// <summary>
+    /// The files in the owned folders of <paramref name="root"/>, folder by folder, each in name order. Never takes a folder
+    /// it cannot see for an empty one: a root that cannot be reached (<see cref="LibraryPaths.CanReachFilesRoot"/>), a
+    /// folder that cannot be listed, or a file the listing skips (a link) stops the scan.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><see cref="UnreachableRoot"/> or <see cref="LinkedFiles"/>.</exception>
+    /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: the root or a folder exists but cannot be listed.</exception>
     private List<Source> Scan(string root)
     {
+        var files = _s.Files;
+        if (!LibraryPaths.CanReachFilesRoot(files, root)) throw new InvalidOperationException(UnreachableRoot);
         var list = new List<Source>();
         foreach (var folder in OwnedFolders)
         {
-            foreach (var st in _s.Files.Enumerate(Path.Combine(root, folder)).OrderBy(st => st.Path, StringComparer.Ordinal))
-                list.Add(new Source(Path.Combine(folder, Path.GetFileName(st.Path)), st.Path, st.Size));
+            var dir = Path.Combine(root, folder);
+            var listed = files.Enumerate(dir).OrderBy(st => st.Path, StringComparer.Ordinal).ToList();
+            var names = listed.Select(st => Path.GetFileName(st.Path)).ToHashSet(StringComparer.Ordinal);
+            // An entry the file listing skipped that is a file: a link (or another reparse point) to one.
+            if (files.EnumerateEntries(dir).Any(e => !names.Contains(Path.GetFileName(e)) && files.Stat(e) is not null))
+                throw new InvalidOperationException(LinkedFiles);
+            foreach (var st in listed) list.Add(new Source(Path.Combine(folder, Path.GetFileName(st.Path)), st.Path, st.Size));
         }
 
         return list;
     }
+
+    /// <summary>True for the refusals <see cref="Scan"/> throws as <see cref="InvalidOperationException"/>.</summary>
+    private static bool IsScanRefusal(Exception e) => e is InvalidOperationException { Message: UnreachableRoot or LinkedFiles };
 
     // Only empty folders go; IFileStore covers files, and no file is deleted here.
     private static void TryRemoveEmptyFolder(string folder)

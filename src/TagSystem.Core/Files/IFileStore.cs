@@ -24,11 +24,20 @@ public interface IFileStore
     void Delete(string path);
     bool Exists(string path);
     FileStat? Stat(string path);
+
+    /// <summary>
+    /// The files directly in <paramref name="directory"/>, hidden and system ones too. Skips reparse points (symbolic links,
+    /// junctions, cloud placeholders and the like): <see cref="EnumerateEntries"/> lists them. None when the folder does not
+    /// exist, and a folder that cannot be reached looks the same (a drive unplugged, a share dropped, a parent renamed), so a
+    /// caller that must tell them apart looks for something it knows is there. A folder that exists but cannot be listed
+    /// throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> (when enumerated) rather than look empty.
+    /// </summary>
     IEnumerable<FileStat> Enumerate(string directory);
 
     /// <summary>
-    /// The full paths of everything directly in <paramref name="directory"/>: files and folders, hidden and system ones too
-    /// (whether a folder is empty). None when the folder does not exist.
+    /// The full paths of everything directly in <paramref name="directory"/>: files and folders, hidden and system ones and
+    /// reparse points too (whether a folder is empty). None when the folder does not exist (or cannot be reached, as for
+    /// <see cref="Enumerate"/>); a folder that exists but cannot be listed throws as there.
     /// </summary>
     IEnumerable<string> EnumerateEntries(string directory);
     void EnsureDirectory(string directory);

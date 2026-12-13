@@ -171,3 +171,36 @@ public sealed class ReadCorruptingStore(Func<string, bool> corrupt) : IFileStore
         return new MemoryStream(bytes, writable: false);
     }
 }
+
+/// <summary>
+/// Makes a real folder unlistable (Unix mode 000) until disposed, so the real <see cref="FileStore"/> meets a folder that
+/// exists but cannot be read. Skips the test on Windows, and where this process lists such a folder anyway (root).
+/// </summary>
+public static class UnlistableFolder
+{
+    public static IDisposable Lock(string folder)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "needs Unix file modes");
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();   // never taken; the platform analyzer (CA1416) needs this form
+        var restore = new Restore(folder, File.GetUnixFileMode(folder));
+        File.SetUnixFileMode(folder, UnixFileMode.None);
+        try
+        {
+            _ = Directory.EnumerateFileSystemEntries(folder).Any();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return restore;
+        }
+
+        restore.Dispose();
+        Assert.Skip("this process lists a folder of mode 000 (it runs as root)");
+        return restore;
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private sealed class Restore(string folder, UnixFileMode mode) : IDisposable
+    {
+        public void Dispose() => File.SetUnixFileMode(folder, mode);
+    }
+}
