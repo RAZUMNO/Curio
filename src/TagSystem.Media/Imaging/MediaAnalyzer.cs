@@ -8,6 +8,12 @@ namespace TagSystem.Media.Imaging;
 /// only while native code parses the file (the probe, then the two hash decodes), never while waiting for the memory
 /// gate, so a file queued behind a crashing decode is not quarantined with it. Libvips and header errors become
 /// <see cref="DecodeState.Unsupported"/>; cancellation propagates and is checked between the native steps.
+/// <para>Memory (spec §5 step 3, §9.3): over the pixel limit nothing decodes a whole frame. There is no pixel hash, and
+/// a pHash only from a shrink-on-load read whose memory stays bounded: a baseline JPEG, or WebP (whose format caps a
+/// frame at 16383 x 16383). Every decode that holds a whole frame (<see cref="PixelHashReader.DecodeStreams"/> false)
+/// first takes one <see cref="DecodeMemoryGate"/> lease weighted by the header's frame size, held across the
+/// pixel-hash and pHash reads and released before returning. A frame heavier than the gate's whole budget waits until
+/// the gate is empty and then runs alone, so it never waits forever.</para>
 /// </summary>
 public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) : IMediaAnalyzer
 {
@@ -31,13 +37,12 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) :
         }
 
         ct.ThrowIfCancellationRequested();
-        var framePixels = (long)header.Width * header.Height;
-        // Over a limit the pixel hash is skipped without decoding, so there is nothing for the gate to bound.
-        var willDecode = PixelHashReader.IsWithinLimits(header, limits.PixelLimit, limits.AnimationWorkCap);
+        // The pixel hash decodes nothing over the pixel limit; the pHash read is the only decode that may still run there.
+        var readPHash = (long)header.Width * header.Height <= limits.PixelLimit || ShrinksOnLoadBounded(header);
         IDisposable? lease = null;
         try
         {
-            if (header.Orientation != 1 && willDecode)
+            if (readPHash && !PixelHashReader.DecodeStreams(header))
             {
                 lease = await gate.EnterAsync(FrameBytes(header), ct);
             }
@@ -47,14 +52,8 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) :
             using (marker.Enter(path))
             {
                 pixel = PixelHashReader.Compute(path, header, limits.PixelLimit, limits.AnimationWorkCap);
-                lease?.Dispose();
-                lease = null;
-
                 ct.ThrowIfCancellationRequested();
-                // Over the pixel limit only formats libvips shrinks on load can still be thumbnailed cheaply.
-                var canShrinkOnLoad = header.Loader.StartsWith("jpegload", StringComparison.Ordinal)
-                    || header.Loader.StartsWith("webpload", StringComparison.Ordinal);
-                phash = framePixels <= limits.PixelLimit || canShrinkOnLoad ? PHashReader.Compute(path) : null;
+                phash = readPHash ? PHashReader.Compute(path) : null;
             }
 
             return new ImageAnalysis(header.Width, header.Height, header.Frames, pixel,
@@ -70,6 +69,13 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) :
             lease?.Dispose();
         }
     }
+
+    /// <summary>
+    /// Shrink-on-load keeps memory bounded whatever the claimed size: a baseline JPEG (libjpeg scales while decoding), or
+    /// WebP (at most 16383 x 16383). A progressive JPEG buffers every coefficient of the full-size image, so it is not.
+    /// </summary>
+    private static bool ShrinksOnLoadBounded(ImageHeader h) =>
+        (h.Loader.StartsWith("jpegload", StringComparison.Ordinal) && !h.Interlaced) || h.Loader.StartsWith("webpload", StringComparison.Ordinal);
 
     /// <summary>Bytes one decoded frame needs (width * height * bands * bytes per sample), saturating at long.MaxValue.</summary>
     private static long FrameBytes(ImageHeader h)

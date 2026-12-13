@@ -13,10 +13,14 @@ namespace TagSystem.Media.Imaging;
 /// and animations over the work cap. A still with more than one page (<see cref="ImageHeader.PageCount"/> &gt; 1:
 /// multi-page TIFF, multi-image HEIF/AVIF) returns null without decoding: a hash of its first page alone would make
 /// files that differ only on a later page the same pixels.</para>
-/// <para>Memory: orientation 1 streams top to bottom in strips of at most 64 rows (sequential access). Orientation
-/// 2-8 needs one whole frame in memory (a still loads for random access; an animation copies one frame at a time to
-/// memory and rotates it), so callers first take a <see cref="DecodeMemoryGate"/> lease of
-/// <c>Width * Height * Bands * BitDepth / 8</c> from the header.</para>
+/// <para>Memory: the hash reads rows top to bottom in strips of at most 64 rows (sequential access), but only a
+/// baseline (single-scan) JPEG or a non-interlaced PNG at orientation 1 streams through the decoder
+/// (<see cref="DecodeStreams"/>). Every other decode holds one whole frame in memory: a progressive JPEG (libjpeg
+/// buffers every coefficient) or an interlaced PNG, WebP, HEIF/AVIF and JPEG XL (decoded whole), GIF (nsgif renders
+/// whole frames), TIFF (a strip or tile may be the whole frame, and the header does not say), and any orientation 2-8
+/// (a still loads for random access; an animation copies one frame at a time to memory and rotates it). For those,
+/// callers first take a <see cref="DecodeMemoryGate"/> lease of <c>Width * Height * Bands * BitDepth / 8</c> from the
+/// header.</para>
 /// <para>Errors: corrupt or truncated files surface as <see cref="VipsException"/> (libvips fail-on error); a header
 /// that does not match the reopened file as <see cref="InvalidDataException"/>; an inconsistent header as
 /// <see cref="ArgumentException"/>. Exception: libvips' GIF decoder (nsgif) does not report truncation. A frame cut
@@ -35,15 +39,20 @@ public static class PixelHashReader
     /// <summary>Loaders whose output may change between decoder versions; the rule lives in <see cref="DecoderIds.IsLossyLoader"/>.</summary>
     public static bool IsLossyLoader(string loader) => DecoderIds.IsLossyLoader(loader);
 
-    /// <summary>
-    /// True when <see cref="Compute"/> will decode the file (pixels per frame and frames * pixels within the limits).
-    /// Callers that gate memory before decoding use this same check so the two cannot drift apart.
-    /// </summary>
-    public static bool IsWithinLimits(ImageHeader header, long pixelLimitPerFrame, long animationWorkCap)
+    /// <summary>Pixels per frame and frames * pixels within the limits.</summary>
+    private static bool IsWithinLimits(ImageHeader header, long pixelLimitPerFrame, long animationWorkCap)
     {
         var framePixels = (long)header.Width * header.Height;
         return framePixels <= pixelLimitPerFrame && framePixels * header.Frames <= animationWorkCap;
     }
+
+    /// <summary>
+    /// True when decoding the file (for this hash or for a thumbnail) never holds a whole frame: a baseline JPEG or a
+    /// non-interlaced PNG at orientation 1. Anything else, including a loader this does not know, holds one.
+    /// </summary>
+    public static bool DecodeStreams(ImageHeader header) =>
+        header.Orientation == 1 && !header.Interlaced
+        && (header.Loader.StartsWith("jpegload", StringComparison.Ordinal) || header.Loader.StartsWith("pngload", StringComparison.Ordinal));
 
     /// <summary>A still with several pages: it has no pixel hash (see the summary).</summary>
     private static bool IsMultiPageStill(ImageHeader header) => !header.IsAnimated && header.PageCount > 1;

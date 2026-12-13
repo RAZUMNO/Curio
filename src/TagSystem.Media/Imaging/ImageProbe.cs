@@ -15,9 +15,13 @@ namespace TagSystem.Media.Imaging;
 /// raw band count and bits per sample (8, 16, 32, 64 or 128), so <c>Width * Height * Bands * BitDepth / 8</c> is the
 /// memory one decoded frame needs (the <see cref="DecodeMemoryGate"/> weight). The pixel hash covers 8 and 16-bit
 /// unsigned samples only; see <see cref="PixelHashReader"/> for which decodes get none.</para>
+/// <para><see cref="Interlaced"/>: the loader reported a progressive or other multi-scan JPEG, or an interlaced PNG
+/// (libvips <c>interlaced</c> or <c>jpeg-multiscan</c>). Such a file cannot be decoded top to bottom: its decoder holds
+/// the whole image (see <see cref="PixelHashReader.DecodeStreams"/>).</para>
 /// </summary>
 public sealed record ImageHeader(
-    int Width, int Height, int Frames, int[] DelaysMs, int Orientation, string Loader, int BitDepth, bool IsAnimated, int PageCount, int Bands);
+    int Width, int Height, int Frames, int[] DelaysMs, int Orientation, string Loader, int BitDepth, bool IsAnimated, int PageCount, int Bands,
+    bool Interlaced);
 
 public static class ImageProbe
 {
@@ -39,10 +43,14 @@ public static class ImageProbe
 
         var orientation = img.Contains("orientation") ? (int)img.Get("orientation") : 1;
         var loader = img.Contains("vips-loader") ? (string)img.Get("vips-loader") : "unknown";
+        var interlaced = Flag(img, "interlaced") || Flag(img, "jpeg-multiscan");
         // The default load opens one page, so the image height is the frame (or first page) height.
         return new ImageHeader(
-            img.Width, img.Height, animated ? pages : 1, delays, orientation, loader, BitsPerSample(img.Format), animated, pages, img.Bands);
+            img.Width, img.Height, animated ? pages : 1, delays, orientation, loader, BitsPerSample(img.Format), animated, pages, img.Bands,
+            interlaced);
     }
+
+    private static bool Flag(Image img, string name) => img.Contains(name) && (int)img.Get(name) != 0;
 
     private static int BitsPerSample(Enums.BandFormat format) => format switch
     {

@@ -8,6 +8,10 @@ public static class PHashReader
     /// Shrink-on-load 32x32 grey thumbnail (auto-rotated, first frame, alpha flattened onto white) fed to
     /// <see cref="PHash.Compute"/>. Null when the file's samples are not 8 or 16-bit unsigned (float, signed, complex),
     /// as for <see cref="PixelHashReader"/>. Corrupt or truncated files throw <see cref="VipsException"/> (fail-on error).
+    /// <para>Memory: shrinking on load does not bound every decoder. Only a baseline JPEG or a non-interlaced PNG at
+    /// orientation 1 streams (<see cref="PixelHashReader.DecodeStreams"/>); anything else holds a whole frame, and a
+    /// progressive JPEG every coefficient of the full-size image. <see cref="MediaAnalyzer"/> decides when this may run
+    /// and takes the <see cref="DecodeMemoryGate"/> for it.</para>
     /// </summary>
     public static PHashResult? Compute(string path)
     {
