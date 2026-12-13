@@ -3,7 +3,7 @@ using NetVips;
 
 namespace TagSystem.Media.Imaging;
 
-/// <summary>One-time libvips configuration: no operation cache (untrusted input, bounded memory).</summary>
+/// <summary>One-time libvips configuration: no operation cache, one worker thread (untrusted input, bounded memory).</summary>
 public static class VipsSetup
 {
     /// <summary>
@@ -26,6 +26,10 @@ public static class VipsSetup
         Cache.Max = 0;
         Cache.MaxMem = 0;
         Cache.MaxFiles = 0;
+
+        // One libvips worker thread per pipeline: the import already runs one analysis per core, and libvips sizes its
+        // line caches by its thread count, so more threads only add memory (spec §9.3, decode memory estimate).
+        NetVips.NetVips.Concurrency = 1;
 
         // Untrusted input (spec §9.3): only the readers M1 uses may run. Blocking a parent class
         // blocks its file/buffer/source variants; blocked loaders are skipped by libvips' sniffing.

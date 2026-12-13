@@ -275,23 +275,60 @@ public sealed class PixelHashReaderTests : IDisposable
         using var rgb = Rgb(img);
         var still = TestImages.Save(rgb, _dir, "s.png");
         var anim = Gif("a3.gif", 100, frames: 3, size: 100);
-        foreach (var (path, rows) in new[] { (still, 200), (anim, 300) })
+        foreach (var (path, width, rows) in new[] { (still, 50, 200), (anim, 100, 300) })
         {
-            var strips = new List<int>();
-            PixelHashReader.StripObserver = strips.Add;
-            try
-            {
-                Assert.NotNull(Hash(path));
-            }
-            finally
-            {
-                PixelHashReader.StripObserver = null;
-            }
-
+            var strips = Fetches(path);
             Assert.True(strips.Count > 1, path);
-            Assert.All(strips, r => Assert.InRange(r, 1, 64));
-            Assert.Equal(rows, strips.Sum());
+            Assert.All(strips, s => Assert.Equal(width, s.Width));
+            Assert.All(strips, s => Assert.InRange(s.Rows, 1, 64));
+            Assert.Equal(rows, strips.Sum(s => s.Rows));
         }
+    }
+
+    // Final review D2-a (round 2): a fetch copies its rows out of libvips into a new managed array, so a strip of 64
+    // full-width rows grows with the width. Every fetch stays within 1 MiB: fewer rows for a wide image, and a row wider
+    // than 1 MiB in pieces, left to right, so the hash still sees the rows in order.
+    [Theory]
+    [InlineData(20_000, 70, 3)]     // 60,000-byte rows: 17 rows per fetch
+    [InlineData(140_000, 3, 8)]     // 16-bit RGBA, 1,120,000-byte rows: each row in two pieces
+    public void Fetches_stay_within_1_MiB_and_hash_the_rows_in_order(int width, int height, int pixelBytes)
+    {
+        using var grey = Image.Gaussnoise(width, height, seed: 4).Cast(Enums.BandFormat.Uchar);
+        using var rgb = Rgb(grey);
+        using var image = pixelBytes == 3
+            ? rgb.Copy()
+            : rgb.Bandjoin(grey).Cast(Enums.BandFormat.Ushort).Linear([257.0], [0]).Cast(Enums.BandFormat.Ushort)
+                .Copy(interpretation: Enums.Interpretation.Rgb16);
+        var p = TestImages.Save(image, _dir, $"wide{width}.png");
+
+        var fetches = Fetches(p);
+        Assert.All(fetches, f => Assert.InRange((long)f.Width * f.Rows * pixelBytes, 1, 1 << 20));
+        Assert.Equal((long)width * height, fetches.Sum(f => (long)f.Width * f.Rows));
+
+        // The same pixels fed in one piece give the same hash.
+        using var decoded = Image.NewFromFile(p);
+        using var whole = new PixelHasher(width, height, 1, [], pixelBytes == 3 ? 8 : 16, 3, hasAlpha: pixelBytes == 8);
+        whole.AppendRows(pixelBytes == 3
+            ? decoded.WriteToMemory<byte>()
+            : System.Runtime.InteropServices.MemoryMarshal.AsBytes(decoded.WriteToMemory<ushort>().AsSpan()));
+        Assert.Equal(whole.Finish([]).ToHex(), Hash(p));
+    }
+
+    /// <summary>The (width, rows) of every piece the pixel hash fetched while hashing <paramref name="path"/>.</summary>
+    private static List<(int Width, int Rows)> Fetches(string path)
+    {
+        var fetches = new List<(int Width, int Rows)>();
+        PixelHashReader.FetchObserver = (w, r) => fetches.Add((w, r));
+        try
+        {
+            Assert.NotNull(Hash(path));
+        }
+        finally
+        {
+            PixelHashReader.FetchObserver = null;
+        }
+
+        return fetches;
     }
 
     // M5: Compute re-checks the caller's header against the reopened file.

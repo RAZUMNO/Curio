@@ -1,12 +1,15 @@
 namespace TagSystem.Media.Imaging;
 
 /// <summary>
-/// Weighted gate bounding concurrent decodes that hold a whole frame in memory (see <see cref="MediaAnalyzer"/>).
-/// First come, first served.
+/// Weighted gate bounding the memory of concurrent decodes, each weighted by its estimated peak (see
+/// <see cref="MediaAnalyzer"/>, which runs no decode heavier than <see cref="BudgetBytes"/>). First come, first served.
 /// A request larger than the budget waits for the gate to be empty and then runs alone, so it never deadlocks.
 /// </summary>
 public sealed class DecodeMemoryGate(long budgetBytes = 1L << 30)
 {
+    /// <summary>The bytes all leases together may hold (1 GiB by default).</summary>
+    public long BudgetBytes => budgetBytes;
+
     private readonly object _lock = new();
     private readonly LinkedList<Waiter> _waiters = new();
     private long _used;

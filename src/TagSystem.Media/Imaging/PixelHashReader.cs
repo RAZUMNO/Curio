@@ -13,14 +13,13 @@ namespace TagSystem.Media.Imaging;
 /// and animations over the work cap. A still with more than one page (<see cref="ImageHeader.PageCount"/> &gt; 1:
 /// multi-page TIFF, multi-image HEIF/AVIF) returns null without decoding: a hash of its first page alone would make
 /// files that differ only on a later page the same pixels.</para>
-/// <para>Memory: the hash reads rows top to bottom in strips of at most 64 rows (sequential access), but only a
-/// baseline (single-scan) JPEG or a non-interlaced PNG at orientation 1 streams through the decoder
-/// (<see cref="DecodeStreams"/>). Every other decode holds one whole frame in memory: a progressive JPEG (libjpeg
-/// buffers every coefficient) or an interlaced PNG, WebP, HEIF/AVIF and JPEG XL (decoded whole), GIF (nsgif renders
-/// whole frames), TIFF (a strip or tile may be the whole frame, and the header does not say), and any orientation 2-8
-/// (a still loads for random access; an animation copies one frame at a time to memory and rotates it). For those,
-/// callers first take a <see cref="DecodeMemoryGate"/> lease of <c>Width * Height * Bands * BitDepth / 8</c> from the
-/// header.</para>
+/// <para>Memory: the hash reads rows top to bottom (sequential access) in fetches of at most 64 rows and 1 MiB; a row
+/// wider than 1 MiB is fetched in pieces, left to right. A fetch copies its pixels into a new managed array, so this
+/// bounds what the hash itself holds whatever the width. The decoder holds more: libvips' line caches (about a thousand
+/// rows of the full width) and, for every decode but a baseline JPEG or a non-interlaced PNG at orientation 1, up to a
+/// whole frame or several (a still with an EXIF rotation loads for random access; an animation copies one frame to
+/// memory and rotates it). Callers first take a <see cref="DecodeMemoryGate"/> lease for the estimate
+/// (<see cref="MediaAnalyzer.DecodePeakBytes"/>).</para>
 /// <para>Errors: corrupt or truncated files surface as <see cref="VipsException"/> (libvips fail-on error); a header
 /// that does not match the reopened file as <see cref="InvalidDataException"/>; an inconsistent header as
 /// <see cref="ArgumentException"/>. Exception: libvips' GIF decoder (nsgif) does not report truncation. A frame cut
@@ -31,8 +30,11 @@ public static class PixelHashReader
 {
     private const int StripRows = 64;
 
-    /// <summary>Test seam: called on the computing thread with the row count of every strip fetched for the hash.</summary>
-    [ThreadStatic] internal static Action<int>? StripObserver;
+    /// <summary>Most bytes one fetch copies out of libvips (into a new managed array), whatever the image's width.</summary>
+    private const int FetchBytes = 1 << 20;
+
+    /// <summary>Test seam: called on the computing thread with the width and row count of every piece fetched for the hash.</summary>
+    [ThreadStatic] internal static Action<int, int>? FetchObserver;
 
     public static string DecoderId(string loader) => $"libvips/{VipsSetup.LibvipsVersion}/{loader}";
 
@@ -45,14 +47,6 @@ public static class PixelHashReader
         var framePixels = (long)header.Width * header.Height;
         return framePixels <= pixelLimitPerFrame && framePixels * header.Frames <= animationWorkCap;
     }
-
-    /// <summary>
-    /// True when decoding the file (for this hash or for a thumbnail) never holds a whole frame: a baseline JPEG or a
-    /// non-interlaced PNG at orientation 1. Anything else, including a loader this does not know, holds one.
-    /// </summary>
-    public static bool DecodeStreams(ImageHeader header) =>
-        header.Orientation == 1 && !header.Interlaced
-        && (header.Loader.StartsWith("jpegload", StringComparison.Ordinal) || header.Loader.StartsWith("pngload", StringComparison.Ordinal));
 
     /// <summary>A still with several pages: it has no pixel hash (see the summary).</summary>
     private static bool IsMultiPageStill(ImageHeader header) => !header.IsAnimated && header.PageCount > 1;
@@ -174,12 +168,21 @@ public static class PixelHashReader
             throw new InvalidOperationException($"Oriented image is {normalized.Width}x{normalized.Height}, expected {width}x{height}.");
         }
 
+        // Strips of whole rows within FetchBytes. A row wider than that is a strip of its own, fetched in pieces left to
+        // right (pieceWidth < width only when stripRows is 1), so the hash still sees the samples in row-major order.
+        var pixelBytes = normalized.Bands * (normalized.Format == Enums.BandFormat.Ushort ? 2 : 1);
+        var stripRows = (int)Math.Clamp(FetchBytes / ((long)width * pixelBytes), 1, StripRows);
+        var pieceWidth = Math.Min(width, FetchBytes / pixelBytes);
         using var region = Region.New(normalized);
-        for (var y = 0; y < height; y += StripRows)
+        for (var y = 0; y < height; y += stripRows)
         {
-            var rows = Math.Min(StripRows, height - y);
-            StripObserver?.Invoke(rows);
-            hasher.AppendRows(region.Fetch(0, y, width, rows));
+            var rows = Math.Min(stripRows, height - y);
+            for (var x = 0; x < width; x += pieceWidth)
+            {
+                var piece = Math.Min(pieceWidth, width - x);
+                FetchObserver?.Invoke(piece, rows);
+                hasher.AppendRows(region.Fetch(x, y, piece, rows));
+            }
         }
     }
 }

@@ -286,19 +286,14 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Null(a.PHash);
     }
 
-    // Final review D2: within the limits every decode that holds a whole frame waits for the gate, at any orientation:
-    // progressive JPEG, interlaced PNG, WebP (lossless can't be told from the header), HEIF, GIF (nsgif renders whole
-    // frames) and TIFF (a strip or tile may be the whole frame). The gate's budget (100) is below the frame's weight:
-    // such a request waits until the gate is empty and then runs alone, so it cannot deadlock.
-    [Theory]
-    [InlineData("prog.jpg", "jpg")]
-    [InlineData("inter.png", "png")]
-    [InlineData("lossy.webp", "webp")]
-    [InlineData("lossless.webp", "webp")]
-    [InlineData("a.avif", "avif")]
-    [InlineData("a.gif", "gif")]
-    [InlineData("a.tif", "tiff")]
-    public async Task Decodes_that_hold_a_whole_frame_wait_for_the_gate(string name, string ext)
+    /// <summary>Gate full to its default budget (1 GiB): any decode within the budget waits until it is released.</summary>
+    private static async Task<(DecodeMemoryGate Gate, IDisposable Hold)> FullGate()
+    {
+        var gate = new DecodeMemoryGate();
+        return (gate, await gate.EnterAsync(1L << 30, TestContext.Current.CancellationToken));
+    }
+
+    private string SaveAs(string name)
     {
         using var img = NoiseRgb();
         var p = Path.Combine(_dir, name);
@@ -308,34 +303,99 @@ public sealed class MediaAnalyzerTests : IDisposable
             case "inter.png": img.Pngsave(p, interlace: true); break;
             case "lossless.webp": img.Webpsave(p, lossless: true); break;
             case "a.avif": img.Heifsave(p, compression: Enums.ForeignHeifCompression.Av1); break;
+            case "rot16.png":
+            {
+                using var grey = Noise();
+                using var rgba = grey.Bandjoin(grey, grey, grey).Copy(interpretation: Enums.Interpretation.Srgb);
+                using var wide = rgba.Cast(Enums.BandFormat.Ushort);
+                using var tagged = Rotated(wide);
+                tagged.WriteToFile(p);
+                break;
+            }
             default: img.WriteToFile(p); break;
         }
 
-        var gate = new DecodeMemoryGate(100);
-        var hold = await gate.EnterAsync(1, TestContext.Current.CancellationToken);
+        return p;
+    }
+
+    // Final review D2-a (round 2): every decode takes the gate, streaming ones too, weighted by its estimated peak:
+    // 1,280 rows of the decoded width (libvips' line caches and the pHash thumbnail pipeline hold that many) plus what
+    // the decoder keeps besides: nothing for a baseline JPEG or plain PNG, the frame for an interlaced PNG, a TIFF or an
+    // EXIF rotation, three frames for a progressive JPEG, 8 bytes a pixel for GIF, 16 for WebP, six frames for HEIF.
+    // A decode whose estimate is over the gate's whole budget does not run: no pixel hash and no pHash.
+    // Weights for the 64x48 images (RGB 8-bit: a row is 192 bytes, a frame 9,216; gifload gives RGBA):
+    [Theory]
+    [InlineData("base.jpg", "jpg", 245_760)]          // 192 * 1280
+    [InlineData("plain.png", "png", 245_760)]
+    [InlineData("inter.png", "png", 254_976)]         // + 9216
+    [InlineData("a.tif", "tiff", 254_976)]            // + 9216
+    [InlineData("prog.jpg", "jpg", 273_408)]          // + 3 * 9216
+    [InlineData("lossy.webp", "webp", 294_912)]       // + 16 * 3072
+    [InlineData("lossless.webp", "webp", 294_912)]
+    [InlineData("a.gif", "gif", 352_256)]             // 256 * 1280 + 8 * 3072
+    [InlineData("a.avif", "avif", 301_056)]           // + 6 * 9216
+    [InlineData("rot16.png", "png", 679_936)]         // RGBA 16-bit, orientation 6: 512 * 1280 + 24,576
+    public async Task Every_decode_takes_the_gate_weighted_by_its_estimated_peak(string name, string ext, long weight)
+    {
+        var p = SaveAs(name);
+        var ct = TestContext.Current.CancellationToken;
+
+        // Budget equal to the weight with 1 byte held: waits (with only the probe's marker entered), then runs.
+        var tight = new DecodeMemoryGate(weight);
+        var hold = await tight.EnterAsync(1, ct);
         var marker = new RecordingMarker();
-        var pending = Analyzer(gate, marker).AnalyzeImageAsync(p, ext, Limits, TestContext.Current.CancellationToken);
-        Assert.False(pending.IsCompleted);
-        Assert.Equal(["enter", "exit"], marker.Log);   // the probe only: no marker while waiting
+        var waiting = Analyzer(tight, marker).AnalyzeImageAsync(p, ext, Limits, ct);
+        Assert.False(waiting.IsCompleted);
+        Assert.Equal(["enter", "exit"], marker.Log);
         hold.Dispose();
-        var a = await pending.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var a = await waiting.WaitAsync(TimeSpan.FromSeconds(30), ct);
         Assert.Equal(DecodeState.Ok, a.State);
         Assert.NotNull(a.PixelHash);
         Assert.NotNull(a.PHash);
+
+        // One byte more budget: fits beside the held byte, completes without a release.
+        var roomy = new DecodeMemoryGate(weight + 1);
+        using var hold2 = await roomy.EnterAsync(1, ct);
+        var done = await Analyzer(roomy).AnalyzeImageAsync(p, ext, Limits, ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.NotNull(done.PixelHash);
+
+        // One byte less: over the cap. Nothing decodes and nothing waits, though the gate is full.
+        var small = new DecodeMemoryGate(weight - 1);
+        using var full = await small.EnterAsync(weight - 1, ct);
+        var probed = new RecordingMarker();
+        var none = await Analyzer(small, probed).AnalyzeImageAsync(p, ext, Limits, ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.Equal((DecodeState.Ok, 64, 48, 1), (none.State, none.Width, none.Height, none.FrameCount));
+        Assert.Null(none.PixelHash);
+        Assert.Null(none.PixelHashDecoder);
+        Assert.Null(none.PHash);
+        Assert.Equal(["enter", "exit"], probed.Log);   // the probe only
     }
 
+    // Final review D2-a (round 2): a non-interlaced PNG streams row by row, but libvips holds about a thousand full-width
+    // rows (16-bit RGBA, 1,000,000 x 64: 4.2 GB measured; 4,000,000 x 64 ran out of memory). Their estimates are far over
+    // the 1 GiB budget, so neither is decoded.
     [Theory]
-    [InlineData("base.jpg", "jpg")]
-    [InlineData("plain.png", "png")]
-    public async Task Streaming_decodes_at_orientation_1_do_not_wait_for_the_gate(string name, string ext)
+    [InlineData(1_000_000)]
+    [InlineData(4_000_000)]
+    public async Task Wide_png_over_the_decode_memory_budget_gets_no_hashes(int width)
     {
-        using var img = NoiseRgb();
-        var p = TestImages.Save(img, _dir, name);
-        var gate = new DecodeMemoryGate(100);
-        using var full = await gate.EnterAsync(100, TestContext.Current.CancellationToken);
-        var a = await Analyzer(gate).AnalyzeImageAsync(p, ext, Limits, TestContext.Current.CancellationToken)
-            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        Assert.Equal(DecodeState.Ok, a.State);
+        var p = TestImages.ZeroPng(_dir, $"wide{width}.png", width, 64, 16, 6);
+        var a = await Analyzer().AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal((DecodeState.Ok, width, 64, 1), (a.State, a.Width, a.Height, a.FrameCount));
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PHash);
+    }
+
+    [Fact]
+    public async Task Twelve_megapixel_png_gets_both_hashes()
+    {
+        using var grey = Image.Gaussnoise(4000, 3000, seed: 9).Cast(Enums.BandFormat.Uchar);
+        using var rgb = grey.Bandjoin(grey, grey).Copy(interpretation: Enums.Interpretation.Srgb);
+        var p = Path.Combine(_dir, "12mp.png");
+        rgb.Pngsave(p, compression: 1);
+        var a = await Analyzer().AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
+        Assert.Equal((DecodeState.Ok, 4000, 3000), (a.State, a.Width, a.Height));
         Assert.NotNull(a.PixelHash);
         Assert.NotNull(a.PHash);
     }
@@ -346,8 +406,7 @@ public sealed class MediaAnalyzerTests : IDisposable
     {
         using var img = NoiseRgb();
         var p = TestImages.Save(img, _dir, "big.webp");
-        var gate = new DecodeMemoryGate(100);
-        var hold = await gate.EnterAsync(100, TestContext.Current.CancellationToken);
+        var (gate, hold) = await FullGate();
         var pending = Analyzer(gate).AnalyzeImageAsync(p, "webp", Limits with { PixelLimit = 100 }, TestContext.Current.CancellationToken);
         Assert.False(pending.IsCompleted);
         hold.Dispose();
@@ -363,8 +422,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         using var img = Noise();
         using var tagged = Rotated(img);
         var p = TestImages.Save(tagged, _dir, "phash-only.png");
-        var gate = new DecodeMemoryGate(100);
-        var hold = await gate.EnterAsync(100, TestContext.Current.CancellationToken);
+        var (gate, hold) = await FullGate();
         var pending = Analyzer(gate).AnalyzeImageAsync(p, "png", Limits with { AnimationWorkCap = 1 }, TestContext.Current.CancellationToken);
         Assert.False(pending.IsCompleted);
         hold.Dispose();
@@ -381,7 +439,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         using var tagged = Rotated(img);
         var p = TestImages.Save(tagged, _dir, "both.png");
         var ct = TestContext.Current.CancellationToken;
-        var gate = new DecodeMemoryGate(64 * 48);   // the frame's weight: nothing else fits beside it
+        var gate = new DecodeMemoryGate(64 * 1280 + 64 * 48);   // the decode's weight (grey, rotated): nothing fits beside it
         Task<IDisposable>? other = null;
         bool? grantedBeforeTheReadsEnded = null;
         int enters = 0, exits = 0;
@@ -402,8 +460,8 @@ public sealed class MediaAnalyzerTests : IDisposable
         using var img = Noise();
         using var tagged = Rotated(img);
         var p = TestImages.Save(tagged, _dir, "rot.png");
-        var gate = new DecodeMemoryGate(1000);
-        using var hold = await gate.EnterAsync(1000, TestContext.Current.CancellationToken);
+        var (gate, hold) = await FullGate();
+        using var _ = hold;
         var marker = new RecordingMarker();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var pending = Analyzer(gate, marker).AnalyzeImageAsync(p, "png", Limits, cts.Token);
@@ -430,8 +488,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         using var img = Noise();
         using var tagged = Rotated(img);
         var p = TestImages.Save(tagged, _dir, "wait.png");
-        var gate = new DecodeMemoryGate(1000);
-        var hold = await gate.EnterAsync(1000, TestContext.Current.CancellationToken);
+        var (gate, hold) = await FullGate();
         var marker = new RecordingMarker();
         var pending = Analyzer(gate, marker).AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
         Assert.False(pending.IsCompleted);
@@ -441,34 +498,5 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Equal(DecodeState.Ok, a.State);
         Assert.Equal(0, marker.Open);
         Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);
-    }
-
-    // Gate semantics: with 1 byte held, a request of N bytes fits only when N <= budget - 1.
-    [Theory]
-    [InlineData(1, 8, 64 * 48)]        // 1 band, 8-bit
-    [InlineData(4, 16, 64 * 48 * 8)]   // RGBA, 16-bit: pins Bands and BitDepth
-    public async Task Gate_weight_is_width_height_bands_bytes_per_sample(int bands, int depth, int weight)
-    {
-        using var grey = Noise();
-        using var multi = bands == 1 ? grey.Copy() : grey.Bandjoin(grey, grey, grey).Copy(interpretation: Enums.Interpretation.Srgb);
-        using var typed = depth == 16 ? multi.Cast(Enums.BandFormat.Ushort) : multi.Copy();
-        using var tagged = Rotated(typed);
-        var p = TestImages.Save(tagged, _dir, $"w{bands}-{depth}.png");
-        Assert.Equal(depth == 16 ? 24576 : 3072, weight);
-
-        // Budget equal to the weight with 1 byte held: does not fit, must wait.
-        var tight = new DecodeMemoryGate(weight);
-        var hold = await tight.EnterAsync(1, TestContext.Current.CancellationToken);
-        var waiting = Analyzer(tight).AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
-        Assert.False(waiting.IsCompleted);
-        hold.Dispose();
-        Assert.Equal(DecodeState.Ok, (await waiting.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).State);
-
-        // One byte more budget: fits beside the held byte, completes without release.
-        var roomy = new DecodeMemoryGate(weight + 1);
-        using var hold2 = await roomy.EnterAsync(1, TestContext.Current.CancellationToken);
-        var done = await Analyzer(roomy).AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken)
-            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        Assert.Equal(DecodeState.Ok, done.State);
     }
 }

@@ -39,6 +39,13 @@ public sealed class LoaderAllowlistTests : IDisposable
         Assert.Throws<VipsException>(() => { using var _ = Image.NewFromFile(path); });
     }
 
+    // Final review D2-a (round 2): libvips sizes its line caches by its thread count, so a wide image needed up to 2.3x
+    // the memory at 32 threads than at 1 (measured). The pipeline already runs one analysis per core, so libvips gets one
+    // thread, and the decode-memory estimate holds on any machine.
+    [Fact]
+    public void Libvips_runs_one_worker_thread_per_pipeline()
+        => Assert.Equal(1, NetVips.NetVips.Concurrency);
+
     [Fact]
     public void Allowlist_cannot_be_edited_by_callers()
         => Assert.False((object)VipsSetup.AllowedLoaders is string[]);
