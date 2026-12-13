@@ -23,8 +23,9 @@ internal enum RecycleBinSettingsVerdict
 
     /// <summary>
     /// The question "does the file fit the bin?" cannot be answered: the file's size cannot be read, or no capacity can be
-    /// determined (no size policy, no <c>MaxCapacity</c>, and the volume's total size unreadable), or a settings key could
-    /// not be read. The original is kept, like <see cref="FileTooBig"/>: the sink cannot save a file too big for the bin.
+    /// determined (a size policy, or no size policy and no <c>MaxCapacity</c>, with the volume's total size unreadable), or a
+    /// settings key could not be read. The original is kept, like <see cref="FileTooBig"/>: the sink cannot save a file too
+    /// big for the bin.
     /// </summary>
     SizeUnknown,
 }
