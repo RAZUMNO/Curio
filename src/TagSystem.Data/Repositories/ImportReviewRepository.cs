@@ -1,0 +1,91 @@
+using Microsoft.Data.Sqlite;
+using TagSystem.Core.Hashing;
+using TagSystem.Core.Import;
+using TagSystem.Data.Sql;
+
+namespace TagSystem.Data.Repositories;
+
+/// <summary>
+/// A newcomer held in Import review. The table keeps the decode state and the Mark-of-the-Web zone, so both round-trip
+/// through <see cref="File"/>. It keeps no mtime (the stored file does not exist yet): <c>File.DiskMtime</c> is always 0
+/// for a held item, and the consumer must set it when the file is stored.
+/// </summary>
+public sealed record ReviewItem(long Id, string Kind, string StagedName, NewFile File, string ArrivalName, string? SourcePath,
+    long? MatchFileId, byte[]? MatchHash, int? Distance);
+
+public static class ImportReviewRepository
+{
+    private const string Columns = "id, kind, staged_name, sha256, md5, size, mime, ext, width, height, duration_ms, frame_count, has_audio, phash, pixel_hash, pixel_hash_decoder, arrival_name, source_path, match_file_id, match_hash, distance, motw_zone, decode_state";
+
+    public static long Add(SqliteConnection c, SqliteTransaction? tx, ReviewItem r, long nowMs)
+    {
+        var f = r.File;
+        using var cmd = c.Cmd("""
+            INSERT INTO import_review(kind, staged_name, sha256, md5, size, mime, ext, width, height, duration_ms, frame_count, has_audio,
+                                      phash, pixel_hash, pixel_hash_decoder, arrival_name, source_path, match_file_id, match_hash, distance, motw_zone, decode_state, created_at)
+            VALUES($k, $sn, $sha, $md5, $size, $mime, $ext, $w, $h, $dur, $fc, $audio, $ph, $px, $pxd, $an, $sp, $mf, $mh, $d, $mz, $ds, $now)
+            RETURNING id
+            """, tx)
+            .P("$k", r.Kind).P("$sn", r.StagedName).P("$sha", f.Sha256.ToArray()).P("$md5", f.Md5.ToArray()).P("$size", f.Size)
+            .P("$mime", f.Mime).P("$ext", f.Ext).P("$w", f.Width).P("$h", f.Height).P("$dur", f.DurationMs).P("$fc", f.FrameCount)
+            .P("$audio", f.HasAudio is null ? null : f.HasAudio.Value ? 1 : 0)
+            .P("$ph", f.PHash is null ? null : unchecked((long)f.PHash.Value)).P("$px", f.PixelHash?.ToArray()).P("$pxd", f.PixelHashDecoder)
+            .P("$an", r.ArrivalName).P("$sp", r.SourcePath).P("$mf", r.MatchFileId).P("$mh", r.MatchHash).P("$d", r.Distance)
+            .P("$mz", f.MotwZone).P("$ds", FilesRepository.ToDb(f.DecodeState)).P("$now", nowMs);
+        return (long)cmd.ExecuteScalar()!;
+    }
+
+    public static ReviewItem? Get(SqliteConnection c, SqliteTransaction? tx, long id) =>
+        Read(c.Cmd($"SELECT {Columns} FROM import_review WHERE id=$id", tx).P("$id", id)).FirstOrDefault();
+
+    public static IReadOnlyList<ReviewItem> List(SqliteConnection c) => Read(c.Cmd($"SELECT {Columns} FROM import_review ORDER BY id"));
+
+    public static void Delete(SqliteConnection c, SqliteTransaction? tx, long id)
+    {
+        using var cmd = c.Cmd("DELETE FROM import_review WHERE id=$id", tx).P("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>The staged name of the review row holding this SHA-256, or null (uses <c>ix_import_review_sha</c>).</summary>
+    public static string? HeldStagedName(SqliteConnection c, SqliteTransaction? tx, byte[] sha256) => Held(c, tx, sha256)?.StagedName;
+
+    /// <summary>The staged name and kind of the review row holding this SHA-256, or null (uses <c>ix_import_review_sha</c>).</summary>
+    public static (string StagedName, string Kind)? Held(SqliteConnection c, SqliteTransaction? tx, byte[] sha256)
+    {
+        using var cmd = c.Cmd("SELECT staged_name, kind FROM import_review WHERE sha256=$sha ORDER BY id LIMIT 1", tx).P("$sha", sha256);
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? (r.GetString(0), r.GetString(1)) : null;
+    }
+
+    public static IReadOnlySet<string> StagedNames(SqliteConnection c)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var cmd = c.Cmd("SELECT staged_name FROM import_review");
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) set.Add(r.GetString(0));
+        return set;
+    }
+
+    private static List<ReviewItem> Read(SqliteCommand cmd)
+    {
+        using (cmd)
+        using (var r = cmd.ExecuteReader())
+        {
+            var list = new List<ReviewItem>();
+            while (r.Read())
+            {
+                var px = r.GetBlobOrNull(14);
+                var ph = r.GetInt64OrNull(13);
+                var audio = r.GetInt64OrNull(12);
+                var file = new NewFile(Hash256.FromBytes(r.GetBlobOrNull(3)!), Md5Hash.FromBytes(r.GetBlobOrNull(4)!), r.GetString(7), r.GetInt64(5),
+                    r.GetString(6), r.GetInt32OrNull(8), r.GetInt32OrNull(9), r.GetInt64OrNull(10), r.GetInt32OrNull(11),
+                    audio is null ? null : audio == 1, ph is null ? null : unchecked((ulong)ph.Value),
+                    px is null ? null : Hash256.FromBytes(px), r.GetStringOrNull(15), FilesRepository.DecodeStateFromDb(r.GetString(22)), 0, r.GetInt32OrNull(21));
+                list.Add(new ReviewItem(r.GetInt64(0), r.GetString(1), r.GetString(2), file, r.GetString(16), r.GetStringOrNull(17),
+                    r.GetInt64OrNull(18), r.GetBlobOrNull(19), r.GetInt32OrNull(20)));
+            }
+
+            return list;
+        }
+    }
+}

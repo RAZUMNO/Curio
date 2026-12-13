@@ -1,0 +1,126 @@
+using NetVips;
+using TagSystem.Core.Import;
+
+namespace TagSystem.Media.Imaging;
+
+/// <summary>
+/// Image analysis facade (spec §5 step 4): header probe, loader check, pixel hash, pHash. The decode marker is held
+/// only while native code parses the file (the probe, then the two hash decodes), never while waiting for the memory
+/// gate, so a file queued behind a crashing decode is not quarantined with it. Libvips and header errors become
+/// <see cref="DecodeState.Unsupported"/>; cancellation propagates and is checked between the native steps.
+/// <para>Memory (spec §5 step 3, §9.3): every decode takes one <see cref="DecodeMemoryGate"/> lease weighted by its
+/// estimated peak (<see cref="DecodePeakBytes"/>), held across the pixel-hash and pHash reads and released before
+/// returning. A decode whose estimate is over the gate's whole budget does not run: the image gets no pixel hash and no
+/// pHash, as over the pixel limit. Over the pixel limit there is no pixel hash, and the pHash comes only from a
+/// shrink-on-load read that does not hold the full-size image: a baseline JPEG (libjpeg scales while decoding) or WebP
+/// (it holds one RGBA canvas of at most 16383 x 16383, which the estimate counts).</para>
+/// </summary>
+public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) : IMediaAnalyzer
+{
+    /// <summary>
+    /// Rows of the decoded width that libvips holds during the reads, whatever the image's height: its line caches and
+    /// the pHash thumbnail pipeline (measured up to about 1,170 with one libvips thread; see <see cref="VipsSetup"/>).
+    /// </summary>
+    private const int RowsHeld = 1280;
+
+    public async Task<ImageAnalysis> AnalyzeImageAsync(string path, string sniffedExt, AnalysisLimits limits, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        ImageHeader header;
+        try
+        {
+            using var _ = marker.Enter(path);
+            header = ImageProbe.Read(path);
+        }
+        catch (Exception e) when (e is VipsException or InvalidDataException)
+        {
+            return new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported);
+        }
+
+        if (!VipsSetup.LoaderMatches(sniffedExt, header.Loader))
+        {
+            return new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        // The pixel hash decodes nothing over the pixel limit; the pHash read is the only decode that may still run there.
+        var readPHash = (long)header.Width * header.Height <= limits.PixelLimit || ShrinksOnLoadBounded(header);
+        var peak = DecodePeakBytes(header);
+        if (!readPHash || peak > gate.BudgetBytes)
+        {
+            return new ImageAnalysis(header.Width, header.Height, header.Frames, null, null, null, false, DecodeState.Ok);
+        }
+
+        using var lease = await gate.EnterAsync(peak, ct);
+        try
+        {
+            TagSystem.Core.Hashing.Hash256? pixel;
+            PHashResult? phash;
+            using (marker.Enter(path))
+            {
+                pixel = PixelHashReader.Compute(path, header, limits.PixelLimit, limits.AnimationWorkCap);
+                ct.ThrowIfCancellationRequested();
+                phash = PHashReader.Compute(path);
+            }
+
+            return new ImageAnalysis(header.Width, header.Height, header.Frames, pixel,
+                pixel is null ? null : PixelHashReader.DecoderId(header.Loader),
+                phash?.Hash, phash is { } p && p.Detail < limits.LowDetailFloor, DecodeState.Ok);
+        }
+        catch (Exception e) when (e is VipsException or InvalidDataException)
+        {
+            return new ImageAnalysis(header.Width, header.Height, header.Frames, null, null, null, false, DecodeState.Unsupported);
+        }
+    }
+
+    /// <summary>
+    /// Shrink-on-load that does not hold the full-size image: a baseline JPEG (libjpeg scales while decoding), or WebP (one
+    /// canvas of at most 16383 x 16383). A progressive JPEG buffers every coefficient of the full-size image, so it is not.
+    /// </summary>
+    private static bool ShrinksOnLoadBounded(ImageHeader h) =>
+        (h.Loader.StartsWith("jpegload", StringComparison.Ordinal) && !h.Interlaced) || h.Loader.StartsWith("webpload", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Estimated peak memory of the analysis reads (the pixel hash, then the pHash), from measurements with libvips 8.18
+    /// and one libvips thread (spec Build amendments, M1a final review round 2). It is <see cref="RowsHeld"/> rows of
+    /// <c>Width * Bands * BitDepth / 8</c> bytes, plus what the decoder holds besides, where a frame is
+    /// <c>Width * Height * Bands * BitDepth / 8</c> bytes:
+    /// <list type="bullet">
+    /// <item>baseline JPEG, non-interlaced PNG: nothing (they stream);</item>
+    /// <item>progressive or other multi-scan JPEG: 3 frames (libjpeg keeps every coefficient, 2 bytes a sample, and the
+    /// output);</item>
+    /// <item>interlaced PNG, TIFF (a strip or tile may be the whole frame): 1 frame;</item>
+    /// <item>GIF: 8 bytes a pixel (nsgif's RGBA canvases);</item>
+    /// <item>WebP: 16 bytes a pixel, 24 for an animation (RGBA canvases, libwebp's animation decoder);</item>
+    /// <item>HEIF/AVIF: 6 frames (measured 16 bytes a pixel for 8-bit RGB AVIF); JPEG XL and any other loader the same
+    /// (no JPEG XL in the bundled libvips to measure);</item>
+    /// <item>any EXIF rotation: 1 frame more (a still loads for random access; an animation copies a frame).</item>
+    /// </list>
+    /// An animation decodes one frame at a time, so frames count once. Not counted: a per-worker constant of up to about
+    /// 64 MB measured (library state, managed copies of fetched rows that the GC reclaims), the same for any image, and
+    /// file-backed pages (the mapped input file, libvips' temporary files), which the OS can evict.
+    /// Saturates at <see cref="long.MaxValue"/>.
+    /// </summary>
+    internal static long DecodePeakBytes(ImageHeader h)
+    {
+        var pixels = (Int128)h.Width * h.Height;
+        var pixelBytes = (Int128)h.Bands * Math.Max(1, h.BitDepth / 8);
+        var frame = pixels * pixelBytes;
+        var held = h.Loader switch
+        {
+            var l when l.StartsWith("jpegload", StringComparison.Ordinal) => h.Interlaced ? 3 * frame : 0,
+            var l when l.StartsWith("pngload", StringComparison.Ordinal) => h.Interlaced ? frame : 0,
+            var l when l.StartsWith("tiffload", StringComparison.Ordinal) => frame,
+            var l when l.StartsWith("gifload", StringComparison.Ordinal) => 8 * pixels,
+            var l when l.StartsWith("webpload", StringComparison.Ordinal) => (h.IsAnimated ? 24 : 16) * pixels,
+            _ => 6 * frame,
+        };
+        if (h.Orientation != 1)
+        {
+            held += frame;
+        }
+
+        var total = h.Width * pixelBytes * RowsHeld + held;
+        return total > long.MaxValue ? long.MaxValue : Math.Max(1, (long)total);
+    }
+}
