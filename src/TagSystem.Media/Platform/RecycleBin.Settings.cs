@@ -63,9 +63,9 @@ internal readonly record struct RecycleBinPolicies
 /// is judged against 5% of the volume's total size, a lower bound for Windows' default on every version we target, so a
 /// file larger than that is kept even if this bin could have held it.</item>
 /// </list>
-/// A value that is not a DWORD counts as absent, and so does a size policy on a volume whose size could not be read. When
-/// the size question cannot be answered (the file's size could not be read, or no capacity can be determined because the
-/// volume's size is needed and unreadable, or a settings or policy key could not be read) the verdict is
+/// A value that is not a DWORD counts as absent. When the size question cannot be answered (the file's size could not be
+/// read, or the bin's size cannot be determined because a size policy or the default size needs the volume's size and it is
+/// unreadable, or a settings or policy key could not be read) the verdict is
 /// <see cref="RecycleBinSettingsVerdict.SizeUnknown"/> and the original is kept: the progress sink does not stop the shell
 /// from deleting a file too big for the bin, so it is no fallback. For the question whether the bin is turned off it is
 /// (the sink stops that delete), so an unknown there still leaves the decision to the sink.
@@ -102,8 +102,11 @@ internal static class RecycleBinSettings
         if (fileSize is not long size || settingsUnreadable) return RecycleBinSettingsVerdict.SizeUnknown;
 
         // A DWORD is unsigned: (uint) keeps 0xFFFFFFFF a size, and the long product cannot overflow.
-        var limit = PolicyBinSize(Policy(policies.MachineRecycleBinSize, policies.UserRecycleBinSize), volumeSize)
-            ?? (maxCapacityMb is int mb ? (uint)mb * BytesPerMb : volumeSize / DefaultCapacityDivisor);
+        // A size policy replaces MaxCapacity: with the volume's size unreadable the bin's size is unknown, no fallback.
+        var percent = Policy(policies.MachineRecycleBinSize, policies.UserRecycleBinSize);
+        var limit = percent is uint p
+            ? PolicyBinSize(p, volumeSize)
+            : maxCapacityMb is int mb ? (uint)mb * BytesPerMb : volumeSize / DefaultCapacityDivisor;
         if (limit is not long bytes) return RecycleBinSettingsVerdict.SizeUnknown;
         return size > bytes ? RecycleBinSettingsVerdict.FileTooBig : RecycleBinSettingsVerdict.MayRecycle;
     }
@@ -112,9 +115,9 @@ internal static class RecycleBinSettings
     private static uint? Policy(object? machine, object? user) => machine is int m ? (uint)m : user is int u ? (uint)u : null;
 
     // The bin's size under a size policy: whole MB of the volume times the percent (at most 100), rounded down to whole MB.
-    // At most 2^43 MB times 100: no overflow. Null without a policy or a volume size.
-    private static long? PolicyBinSize(uint? percent, long? volumeSize) =>
-        percent is uint p && volumeSize is long volume ? volume / BytesPerMb * Math.Min(p, 100u) / 100 * BytesPerMb : null;
+    // At most 2^43 MB times 100: no overflow. Null without a volume size.
+    private static long? PolicyBinSize(uint percent, long? volumeSize) =>
+        volumeSize is long volume ? volume / BytesPerMb * Math.Min(percent, 100u) / 100 * BytesPerMb : null;
 
     /// <summary>
     /// The name of a volume's settings key, <c>{GUID}</c>, from its volume GUID path as

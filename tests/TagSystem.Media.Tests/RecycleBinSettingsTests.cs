@@ -188,11 +188,17 @@ public sealed class RecycleBinSettingsTests
     }
 
     [Fact]
-    public void A_size_policy_on_a_volume_of_unknown_size_leaves_the_bins_own_size()
+    public void A_size_policy_on_a_volume_of_unknown_size_keeps_the_original()
     {
-        var half = new RecycleBinPolicies { UserRecycleBinSize = 50 };
-        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: 3 * Mb, volumeSize: null, half));
-        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: null, half));
+        // The policy replaces MaxCapacity, so the bin's real size is unknown: never fall back to MaxCapacity.
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(
+            nukeOnDelete: 0, maxCapacityMb: 1, fileSize: 3 * Mb, volumeSize: null, new() { UserRecycleBinSize = 50 }));
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(
+            nukeOnDelete: 0, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: null, new() { UserRecycleBinSize = 50 }));
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(
+            nukeOnDelete: 0, maxCapacityMb: 4, fileSize: 3 * Mb, volumeSize: null, new() { UserRecycleBinSize = 0 }));
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(
+            nukeOnDelete: 0, maxCapacityMb: 10_240, fileSize: 2 * Gb, volumeSize: null, new() { MachineRecycleBinSize = 1 }));
     }
 
     [Fact]

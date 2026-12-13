@@ -804,11 +804,11 @@ sync folder (`ts-tm3`).
   Group Policy "Maximum allowed Recycle Bin size" (`RecycleBinSize`, a percent of the volume, counted in whole MB and
   rounded down). Without that policy it is the volume's `MaxCapacity` (MB). Without either, it is 5% of the volume's
   total size, a lower bound for Windows' default on every version we target. A value that is not a DWORD counts as
-  absent, and so does a size policy on a volume whose size cannot be read. The two cases have different guards. For a bin that is turned off, the progress sink's guard also cancels the delete
+  absent. The two cases have different guards. For a bin that is turned off, the progress sink's guard also cancels the delete
   (Windows CI). A file too big for the bin is kept only by this settings check, because the shell announces that
   delete to the sink as a recycle and then deletes the file permanently (Windows CI). So whenever the size question cannot
   be answered, the original is kept (verdict "size unknown", round 4): the file's size cannot be read, no capacity can
-  be determined (no size policy, no `MaxCapacity`, volume size unreadable), or a settings or policy key cannot be read.
+  be determined (a size policy, or no `MaxCapacity`, with the volume size unreadable; the policy replaces `MaxCapacity`, so no fallback to it), or a settings or policy key cannot be read.
   Only the "is the bin turned off" question is left to the sink when its inputs are unknown. A volume whose bin is turned off
   also answers "cannot recycle" up front, for the import dialog's note.
 
