@@ -741,6 +741,37 @@ sync folder (`ts-tm3`).
   cannot account for stay, and `findings` gains kind `move_leftovers` (no file, no path, detail = the
   old root) until that cleanup finishes; a new move is refused while one is pending. An unfinished
   (not yet switched) move can be abandoned: only the target's copies whose old-root twins verify go.
+- §5 step 8 (M1a final review, 2026-12-13): an original goes to the Recycle Bin only while the library file the import
+  resolved against has a good copy where its row says. If that file is trashed by then, the original is kept
+  (`KeptLibraryCopyInTrash`). If its row is gone, its file is missing from the store (and this import's copy could not
+  take its place), or an open `hash_mismatch` finding covers it, the original is kept too (`KeptLibraryCopyMissing`).
+  An original whose size or last-write time changed after it was copied is kept (`KeptSourceChanged`). A re-import
+  whose very bytes match a live file with a missing stored file puts its staged copy in place, under the row's
+  extension, instead of dropping it. The step 5/7 commit reads a live match again: a match trashed or purged between
+  the decision and the commit is handled as a match found in the Trash (an `in_trash` hold, or the restored /
+  live-twin rules).
+- §4 MD5 rows (M1a final review, 2026-12-13): recording an MD5 never re-points a row that names other bytes. The
+  first row is kept and the clash is traced (an MD5 collision) when the MD5 is already `in_library` for a file with
+  another SHA-256, or `same_pixels` for a file that these bytes' SHA-256 is not `same_pixels` for. Otherwise the row is
+  written as before. The MD5 row is written before the SHA-256 row.
+- §3/§8 Unreachable files root (M1a final review, 2026-12-13): a files-root move refuses an old root that cannot be
+  reached (it lists neither `.staging` nor `.trash`: `move_files_root.unreachable`) or whose library folders hold links
+  or other reparse points (`move_files_root.linked_files`). Folder listings throw for an existing folder that cannot be
+  read, instead of returning it empty. When the files root cannot be reached or listed, the library check records one
+  `check_failed` finding on the root (`files_root_unreachable`), not per-file findings, and leaves its folders'
+  existing findings alone.
+- §8 Start-up repair (M1a final review, 2026-12-13) deletes only exact copy temp names (`<32 hex>.part`). A held or
+  committed copy stored as `<sha256>.part` goes through the same row and review checks as any staged copy.
+- §5 step 3 / §9.3 decode memory (M1a final review, 2026-12-13): over the pixel limit, the pHash comes only from a
+  shrink-on-load read whose memory stays bounded, which means a baseline JPEG or WebP. A progressive (multi-scan) JPEG
+  gets none: libjpeg buffers every coefficient of the claimed size. Only a baseline JPEG or a non-interlaced PNG at
+  orientation 1 streams. Every other decode holds a whole frame: progressive JPEG, interlaced PNG, WebP, HEIF/AVIF,
+  JPEG XL, GIF, TIFF, and any EXIF rotation. Before such a decode, the analyzer takes one decode-memory-gate lease
+  weighted by the header's frame size (width × height × bands × bytes per sample). It holds the lease across the
+  pixel-hash and pHash reads. A frame heavier than the whole budget waits until the gate is empty and then runs alone.
+- §9.3 SVG (M1a final review, 2026-12-13): M1a keeps every variant of libvips' SVG reader blocked (libvips rates it
+  untrusted, and M1a renders no SVG). M1b unblocks the source/buffer variants for §7.6's in-memory render once the user
+  gives the go-ahead.
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and
