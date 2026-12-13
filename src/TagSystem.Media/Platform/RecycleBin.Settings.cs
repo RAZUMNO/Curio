@@ -4,8 +4,8 @@ namespace TagSystem.Media.Platform;
 internal enum RecycleBinSettingsVerdict
 {
     /// <summary>
-    /// The settings allow it, or what they would need to judge it is unknown. The progress sink's guard still cancels a
-    /// delete on a bin that is turned off; nothing else keeps a file too big for the bin.
+    /// The settings allow it. The progress sink's guard still cancels a delete on a bin that is turned off, including
+    /// when the settings that say so could not be read; nothing else keeps a file too big for the bin.
     /// </summary>
     MayRecycle,
 
@@ -20,6 +20,13 @@ internal enum RecycleBinSettingsVerdict
     /// else the bin's <c>MaxCapacity</c>, else 5% of the volume.
     /// </summary>
     FileTooBig,
+
+    /// <summary>
+    /// The question "does the file fit the bin?" cannot be answered: the file's size cannot be read, or no capacity can be
+    /// determined (no size policy, no <c>MaxCapacity</c>, and the volume's total size unreadable), or a settings key could
+    /// not be read. The original is kept, like <see cref="FileTooBig"/>: the sink cannot save a file too big for the bin.
+    /// </summary>
+    SizeUnknown,
 }
 
 /// <summary>
@@ -57,8 +64,11 @@ internal readonly record struct RecycleBinPolicies
 /// file larger than that is kept even if this bin could have held it.</item>
 /// </list>
 /// A value that is not a DWORD counts as absent, and so does a size policy on a volume whose size could not be read. When
-/// the file's size could not be read, or the volume's when only the default size is left, the size is not checked:
-/// nothing then keeps a file too big for the bin.
+/// the size question cannot be answered (the file's size could not be read, or no capacity can be determined because the
+/// volume's size is needed and unreadable, or a settings or policy key could not be read) the verdict is
+/// <see cref="RecycleBinSettingsVerdict.SizeUnknown"/> and the original is kept: the progress sink does not stop the shell
+/// from deleting a file too big for the bin, so it is no fallback. For the question whether the bin is turned off it is
+/// (the sink stops that delete), so an unknown there still leaves the decision to the sink.
 /// </para>
 /// </summary>
 internal static class RecycleBinSettings
@@ -82,17 +92,20 @@ internal static class RecycleBinSettings
     /// <param name="fileSize">The file's size in bytes; null when it could not be read.</param>
     /// <param name="volumeSize">The volume's total size in bytes; null when it could not be read.</param>
     /// <param name="policies">The Group Policy values; the default is none set.</param>
+    /// <param name="settingsUnreadable">True when a settings or policy key could not be read (not merely absent).</param>
     public static RecycleBinSettingsVerdict Judge(
-        object? nukeOnDelete, object? maxCapacityMb, long? fileSize, long? volumeSize, RecycleBinPolicies policies = default)
+        object? nukeOnDelete, object? maxCapacityMb, long? fileSize, long? volumeSize, RecycleBinPolicies policies = default,
+        bool settingsUnreadable = false)
     {
         var offByPolicy = Policy(policies.MachineNoRecycleFiles, policies.UserNoRecycleFiles) is > 0u;
         if (offByPolicy || nukeOnDelete is int nuke && nuke != 0) return RecycleBinSettingsVerdict.BinTurnedOff;
-        if (fileSize is not long size) return RecycleBinSettingsVerdict.MayRecycle;
+        if (fileSize is not long size || settingsUnreadable) return RecycleBinSettingsVerdict.SizeUnknown;
 
         // A DWORD is unsigned: (uint) keeps 0xFFFFFFFF a size, and the long product cannot overflow.
         var limit = PolicyBinSize(Policy(policies.MachineRecycleBinSize, policies.UserRecycleBinSize), volumeSize)
             ?? (maxCapacityMb is int mb ? (uint)mb * BytesPerMb : volumeSize / DefaultCapacityDivisor);
-        return limit is long bytes && size > bytes ? RecycleBinSettingsVerdict.FileTooBig : RecycleBinSettingsVerdict.MayRecycle;
+        if (limit is not long bytes) return RecycleBinSettingsVerdict.SizeUnknown;
+        return size > bytes ? RecycleBinSettingsVerdict.FileTooBig : RecycleBinSettingsVerdict.MayRecycle;
     }
 
     // The value of a policy that counts: HKLM's when it is a DWORD, else HKCU's; null when neither is. A DWORD is unsigned.

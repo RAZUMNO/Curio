@@ -25,8 +25,8 @@ namespace TagSystem.Media.Platform;
 /// and then deletes the file permanently. Such a file is kept only by the settings pre-check, which judges it against the
 /// bin's size: the size policy's share of the volume, else the bin's <c>MaxCapacity</c>, else 5% of the volume's total size
 /// (no more than Windows' default on any version we target). When the file's size, or the volume's with only that default
-/// left, cannot be read, nothing keeps such a file. A file that is gone without having gone to the bin is reported as
-/// <see cref="RecycleResult.DeletedPermanently"/> and traced as an error. Unexpected errors are traced and end
+/// left, cannot be read, or a settings key cannot be read, the file is kept too (size unknown). A file that is gone
+/// without having gone to the bin is reported as <see cref="RecycleResult.DeletedPermanently"/> and traced as an error. Unexpected errors are traced and end
 /// <see cref="RecycleResult.Failed"/>; this class never throws for them. NativeAOT-safe: source-generated COM,
 /// <c>LibraryImport</c> and <c>Microsoft.Win32.Registry</c> only.
 /// </summary>
@@ -74,9 +74,12 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
         var verdict = SettingsVerdict(full);
         if (verdict != RecycleBinSettingsVerdict.MayRecycle)
         {
-            var why = verdict == RecycleBinSettingsVerdict.BinTurnedOff
-                ? "its volume's Recycle Bin is turned off"
-                : "it is larger than its volume's Recycle Bin";
+            var why = verdict switch
+            {
+                RecycleBinSettingsVerdict.BinTurnedOff => "its volume's Recycle Bin is turned off",
+                RecycleBinSettingsVerdict.FileTooBig => "it is larger than its volume's Recycle Bin",
+                _ => "whether it fits its volume's Recycle Bin cannot be told",
+            };
             Trace.TraceInformation($"Recycle Bin: '{full}' is kept, not recycled: {why}.");
             return RecycleResult.NoRecycleBin;
         }
@@ -87,11 +90,11 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
     /// <summary>
     /// What the Recycle Bin settings for the volume of <paramref name="fullPath"/> (Group Policy and this user's) say about
     /// recycling that file (<see cref="RecycleBinSettings"/>). Read on every call: they can change while the app runs.
-    /// Never throws. A volume without a GUID, or a settings or policy key that cannot be read, counts as a key without
-    /// values (traced): the bin is taken to be on, and its size to be the default share of the volume. When the file's size
-    /// cannot be read, or the volume's with only that default left, the file is not checked against the bin's size, and
-    /// nothing keeps it if it is too big for the bin (the progress sink's guard does not see that delete). The sink still
-    /// cancels a delete on a bin that is turned off.
+    /// Never throws. A volume without a GUID, or a settings or policy key that cannot be read (traced), leaves the bin
+    /// taken to be on (the progress sink's guard still cancels a delete on a bin that is turned off) but its size unknown.
+    /// When the size question cannot be answered, the file's size or the volume's (needed for the default share) cannot be
+    /// read, or a key could not be read, the verdict is <see cref="RecycleBinSettingsVerdict.SizeUnknown"/> and the
+    /// original is kept: the sink does not see the shell deleting a file too big for the bin.
     /// </summary>
     internal static RecycleBinSettingsVerdict SettingsVerdict(string fullPath) => SettingsVerdict(fullPath, FileSize(fullPath));
 
@@ -101,65 +104,68 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
         try
         {
             var mount = VolumeMountPoint(fullPath);
-            var (nukeOnDelete, maxCapacityMb) = ReadSettings(fullPath, mount);
+            var (nukeOnDelete, maxCapacityMb, volumeUnreadable) = ReadSettings(fullPath, mount);
             var volumeSize = mount is null ? null : VolumeSize(mount);
-            return RecycleBinSettings.Judge(nukeOnDelete, maxCapacityMb, fileSize, volumeSize, ReadPolicies());
+            var (policies, policiesUnreadable) = ReadPolicies();
+            return RecycleBinSettings.Judge(
+                nukeOnDelete, maxCapacityMb, fileSize, volumeSize, policies, volumeUnreadable || policiesUnreadable);
         }
         catch (Exception e)
         {
             Trace.TraceWarning($"Recycle Bin: the Recycle Bin settings for '{fullPath}' could not be checked: {e.Message}");
-            return RecycleBinSettingsVerdict.MayRecycle;
+            return RecycleBinSettingsVerdict.SizeUnknown;
         }
     }
 
-    // The volume's NukeOnDelete and MaxCapacity as the registry holds them; (null, null) when they cannot be read (traced).
-    private static (object? NukeOnDelete, object? MaxCapacityMb) ReadSettings(string fullPath, string? mount)
+    // The volume's NukeOnDelete and MaxCapacity as the registry holds them; (null, null, true) when they cannot be read (traced).
+    private static (object? NukeOnDelete, object? MaxCapacityMb, bool Unreadable) ReadSettings(string fullPath, string? mount)
     {
         var keyName = mount is null ? null : VolumeKeyName(mount);
         if (keyName is null)
         {
             Trace.TraceWarning($"Recycle Bin: Windows names no volume GUID for '{fullPath}', so its Recycle Bin settings are not read.");
-            return (null, null);
+            return (null, null, true);
         }
 
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey($@"{RecycleBinSettings.VolumesKey}\{keyName}");
-            return (key?.GetValue(RecycleBinSettings.NukeOnDeleteValue), key?.GetValue(RecycleBinSettings.MaxCapacityValue));
+            return (key?.GetValue(RecycleBinSettings.NukeOnDeleteValue), key?.GetValue(RecycleBinSettings.MaxCapacityValue), false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
         {
             Trace.TraceWarning($"Recycle Bin: the Recycle Bin settings for '{fullPath}' could not be read: {e.Message}");
-            return (null, null);
+            return (null, null, true);
         }
     }
 
-    // The Recycle Bin policies in HKLM and HKCU as the registry holds them.
-    private static RecycleBinPolicies ReadPolicies()
+    // The Recycle Bin policies in HKLM and HKCU as the registry holds them; Unreadable when either hive's key failed.
+    private static (RecycleBinPolicies Policies, bool Unreadable) ReadPolicies()
     {
-        var (machineNoRecycleFiles, machineRecycleBinSize) = ReadPolicyValues(Registry.LocalMachine);
-        var (userNoRecycleFiles, userRecycleBinSize) = ReadPolicyValues(Registry.CurrentUser);
-        return new RecycleBinPolicies
+        var (machineNoRecycleFiles, machineRecycleBinSize, machineUnreadable) = ReadPolicyValues(Registry.LocalMachine);
+        var (userNoRecycleFiles, userRecycleBinSize, userUnreadable) = ReadPolicyValues(Registry.CurrentUser);
+        var policies = new RecycleBinPolicies
         {
             MachineNoRecycleFiles = machineNoRecycleFiles,
             UserNoRecycleFiles = userNoRecycleFiles,
             MachineRecycleBinSize = machineRecycleBinSize,
             UserRecycleBinSize = userRecycleBinSize,
         };
+        return (policies, machineUnreadable || userUnreadable);
     }
 
-    // One hive's NoRecycleFiles and RecycleBinSize policies; (null, null) when they cannot be read (traced).
-    private static (object? NoRecycleFiles, object? RecycleBinSize) ReadPolicyValues(RegistryKey hive)
+    // One hive's NoRecycleFiles and RecycleBinSize policies; (null, null, true) when they cannot be read (traced).
+    private static (object? NoRecycleFiles, object? RecycleBinSize, bool Unreadable) ReadPolicyValues(RegistryKey hive)
     {
         try
         {
             using var key = hive.OpenSubKey(RecycleBinSettings.PoliciesKey);
-            return (key?.GetValue(RecycleBinSettings.NoRecycleFilesValue), key?.GetValue(RecycleBinSettings.RecycleBinSizeValue));
+            return (key?.GetValue(RecycleBinSettings.NoRecycleFilesValue), key?.GetValue(RecycleBinSettings.RecycleBinSizeValue), false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
         {
             Trace.TraceWarning($"Recycle Bin: the Recycle Bin policies in {hive.Name} could not be read: {e.Message}");
-            return (null, null);
+            return (null, null, true);
         }
     }
 

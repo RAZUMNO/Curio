@@ -75,20 +75,37 @@ public sealed class RecycleBinSettingsTests
     }
 
     [Fact]
-    public void Without_a_maximum_size_on_a_volume_of_unknown_size_the_shell_decides()
+    public void Without_a_maximum_size_on_a_volume_of_unknown_size_the_file_is_kept()
     {
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: null, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: null));
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: long.MaxValue, volumeSize: null));
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: "1", fileSize: 3 * Mb, volumeSize: null));
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(nukeOnDelete: null, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: null));
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: long.MaxValue, volumeSize: null));
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: "1", fileSize: 3 * Mb, volumeSize: null));
+        // A maximum size settles the capacity without the volume's size.
+        Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: 3 * Mb, volumeSize: null));
+        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 4, fileSize: 3 * Mb, volumeSize: null));
     }
 
     [Fact]
-    public void Values_that_cannot_be_read_leave_the_decision_to_the_shell()
+    public void Values_that_are_not_dwords_leave_the_bin_on_and_a_file_of_unknown_size_is_kept()
     {
         Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: "1", maxCapacityMb: null, fileSize: 5, volumeSize: Volume));   // REG_SZ, not a DWORD
         Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 1L, maxCapacityMb: null, fileSize: 5, volumeSize: Volume));    // REG_QWORD
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: null, volumeSize: Volume));     // size unknown
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: null, volumeSize: 40 * Mb));
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: null, volumeSize: Volume));     // size unknown
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: null, volumeSize: 40 * Mb));
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(nukeOnDelete: null, maxCapacityMb: null, fileSize: null, volumeSize: null));
+    }
+
+    [Fact]
+    public void A_settings_key_that_cannot_be_read_keeps_the_file_but_not_before_the_bin_off_question()
+    {
+        // The maximum size may be hidden in the unreadable key: nothing says the file fits.
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(
+            nukeOnDelete: null, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: Volume, default, settingsUnreadable: true));
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(
+            nukeOnDelete: 0, maxCapacityMb: 4096, fileSize: 3 * Mb, volumeSize: Volume, default, settingsUnreadable: true));
+        // A policy that turns the bin off still says so; the sink would stop that delete.
+        Assert.Equal(BinTurnedOff, RecycleBinSettings.Judge(
+            nukeOnDelete: 0, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: Volume, new() { MachineNoRecycleFiles = 1 }, settingsUnreadable: true));
     }
 
     [Fact]
@@ -175,7 +192,7 @@ public sealed class RecycleBinSettingsTests
     {
         var half = new RecycleBinPolicies { UserRecycleBinSize = 50 };
         Assert.Equal(FileTooBig, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: 1, fileSize: 3 * Mb, volumeSize: null, half));
-        Assert.Equal(MayRecycle, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: null, half));
+        Assert.Equal(SizeUnknown, RecycleBinSettings.Judge(nukeOnDelete: 0, maxCapacityMb: null, fileSize: 3 * Mb, volumeSize: null, half));
     }
 
     [Fact]
