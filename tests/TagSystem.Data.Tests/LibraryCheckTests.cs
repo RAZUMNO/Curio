@@ -1088,6 +1088,30 @@ public class LibraryCheckTests
         Assert.Equal(1L, f.Count("SELECT count(*) FROM files"));
     }
 
+    /// <summary>Final review M4: <c>.trash</c> reports a second name for bytes that have a row as the shard sweep does.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Second_trash_name_for_bytes_that_have_a_row_is_reported_and_left_alone(bool rowTrashed)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "content");
+        if (rowTrashed) await new TrashService(f.Session, f.NearMatch).TrashAsync(row.Id);
+        var duplicate = f.Session.Layout.TrashPath(row.Sha256, "dat");
+        await File.WriteAllTextAsync(duplicate, "content", Ct);
+
+        await Check(f).CheckTrashAsync(Ct);
+
+        var finding = Assert.Single(Check(f).ListFindings());
+        Assert.Equal(("check_failed", (long?)null, duplicate, $"duplicate_of:{row.Id}"), (finding.Kind, finding.FileId, finding.Path, finding.Detail));
+        Assert.True(File.Exists(duplicate));
+        Assert.True(File.Exists(rowTrashed ? Trashed(f, row) : Stored(f, row)));
+
+        File.Delete(duplicate);
+        await Check(f).CheckTrashAsync(Ct);
+        Assert.Empty(Check(f).ListFindings());
+    }
+
     [Fact]
     public async Task Store_copy_of_held_bytes_is_reported_and_left_alone_while_their_held_copy_is_there()
     {

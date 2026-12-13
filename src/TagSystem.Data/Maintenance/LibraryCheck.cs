@@ -160,9 +160,10 @@ public sealed class LibraryCheck
     public Task CheckShardAsync(byte shard, CancellationToken ct) => CheckShardCoreAsync(shard, rehashAll: false, null, ct);
 
     /// <summary>
-    /// Sweeps <c>.trash</c>: a file whose bytes have a row is put where the row says (a live file's verified duplicate goes);
-    /// a file of held bytes whose held copy is gone becomes that copy again; a file without a row whose SHA-256 is
-    /// <c>deleted</c> is the leftover of a purge that committed, and goes; any other file is reported
+    /// Sweeps <c>.trash</c>: a file whose bytes have a row under its extension is put where the row says (a live file's
+    /// verified duplicate goes), and one under another extension is reported (<c>check_failed</c>, <see cref="DuplicateOf"/>)
+    /// and left alone; a file of held bytes whose held copy is gone becomes that copy again; a file without a row whose
+    /// SHA-256 is <c>deleted</c> is the leftover of a purge that committed, and goes; any other file is reported
     /// <c>unknown_in_trash</c> and left alone.
     /// </summary>
     public async Task CheckTrashAsync(CancellationToken ct)
@@ -183,9 +184,9 @@ public sealed class LibraryCheck
             if (!LibraryLayout.TryParseStoreName(Path.GetFileName(st.Path), out var sha, out var ext)) continue;   // not ours
             try
             {
-                var (fileId, unknown) = SweepTrashFile(st.Path, sha, ext);
+                var (fileId, kind, detail) = SweepTrashFile(st.Path, sha, ext);
                 if (fileId is long id) TrashPlacement.PlaceFile(_s, id);
-                else if (unknown) found.Add(new PathFinding(UnknownInTrash, st.Path, null));
+                else if (kind is not null) found.Add(new PathFinding(kind, st.Path, detail));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -421,29 +422,36 @@ public sealed class LibraryCheck
 
     /// <summary>
     /// Under TrashMoves (the purge removes its leftovers under it), so the row and known hash are read and the file deleted
-    /// in one step. Returns the row's id when a row names these bytes under this extension (the caller places it), and
-    /// whether the file is unknown. Bytes held in Import review whose held copy is gone get this file back as that copy
-    /// (once it is confirmed to hold them), rather than losing their last copy.
+    /// in one step. Returns the row's id when a row names these bytes under this extension (the caller places it), or else
+    /// the finding to report on the file, if any: a second name for bytes that have a row is reported and left alone, as
+    /// the shard sweep reports it (<c>check_failed</c>, <see cref="DuplicateOf"/>), and a file nothing accounts for is
+    /// <c>unknown_in_trash</c>. Bytes held in Import review whose held copy is gone get this file back as that copy (once it
+    /// is confirmed to hold them), rather than losing their last copy.
     /// </summary>
-    private (long? FileId, bool Unknown) SweepTrashFile(string path, Hash256 sha, string ext)
+    private (long? FileId, string? Kind, string? Detail) SweepTrashFile(string path, Hash256 sha, string ext)
     {
         lock (_s.TrashMoves)
         {
             using var c = _s.Db.OpenReader();
             using var tx = c.BeginTransaction(deferred: true);   // one snapshot
             if (FilesRepository.GetBySha(c, tx, sha) is { } row)
-                return (string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase) ? row.Id : null, false);   // another name: left alone
+            {
+                return string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase)
+                    ? (row.Id, null, null)
+                    : (null, CheckFailed, $"{DuplicateOf}{row.Id}");   // another name: reported, left alone
+            }
+
             if (ImportReviewRepository.HeldStagedName(c, tx, sha.ToArray()) is { } heldName
                 && Path.Combine(_s.Layout.StagingDir, heldName) is var held && !_s.Files.Exists(held)
                 && Sha256Of(_s.Files, path) == sha)
             {
                 _s.Files.MoveAtomic(path, held);
-                return (null, false);
+                return (null, null, null);
             }
 
-            if (KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha.ToArray()) is not { Status: KnownHashStatus.Deleted }) return (null, true);
+            if (KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha.ToArray()) is not { Status: KnownHashStatus.Deleted }) return (null, UnknownInTrash, null);
             _s.Files.Delete(path);   // the purge committed; its file step never ran
-            return (null, false);
+            return (null, null, null);
         }
     }
 
