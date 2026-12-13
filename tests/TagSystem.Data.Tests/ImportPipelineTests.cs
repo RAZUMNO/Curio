@@ -799,6 +799,67 @@ public class ImportPipelineTests
         f.AssertConsistent();
     }
 
+    [Theory]
+    [InlineData("bytes")]    // step 5: a copy of the file's bytes
+    [InlineData("known")]    // step 5: bytes known as same_pixels of the file
+    [InlineData("pixels")]   // step 7: other bytes with its pixels
+    public async Task A_match_trashed_before_its_commit_holds_the_newcomer_in_trash_and_keeps_the_original(string match)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(120, 80, 24);
+        img.WriteToFile(f.Src("p.png"));
+        var p = await f.Import(f.Src("p.png"));
+        img.Pngsave(f.Src("q.png"), compression: 1);   // other bytes, same pixels
+        if (match == "known") Assert.Equal(ImportOutcomeKind.SamePixels, (await f.Import(f.Src("q.png"))).Kind);
+        File.Copy(f.Src(match == "bytes" ? "p.png" : "q.png"), f.Src("again.png"));
+        // The match is read live on a reader snapshot. TrashAsync takes no claim, so its writer turn can land before the commit.
+        var trash = new TrashService(f.Session, f.NearMatch);
+        f.Session.Crash = new HookAt(CrashPoint.ImportBeforeMatchCommit, () => trash.TrashAsync(p.FileId!.Value).GetAwaiter().GetResult());
+
+        var o = await f.Import(f.Src("again.png"), deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.HeldForReview, p.FileId, "in_trash", OriginalAction.KeptLibraryCopyInTrash), (o.Kind, o.FileId, o.Reason, o.Original));
+        Assert.True(File.Exists(f.Src("again.png")));
+        Assert.Empty(f.Bin.Requests);
+        Assert.Equal(0, f.Count("SELECT count(*) FROM file_names WHERE name='again.png'"));   // a hold records no name
+        Assert.Equal(1, f.Count($"""
+            SELECT count(*) FROM import_review WHERE kind='in_trash' AND match_file_id={p.FileId} AND decode_state='ok' AND pixel_hash IS NOT NULL
+            """));                                                                             // analysed, as a step-5 hold is
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task A_pixel_holder_trashed_before_the_commit_hands_the_newcomer_to_its_live_twin()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(120, 80, 25);
+        var (a, t, _) = await TrashServiceTests.TwinsAsync(f, img);   // A holds the pixel row, T has the same pixels
+        img.Pngsave(f.Src("q.png"), compression: 9);                  // other bytes again (step 7 finds A)
+        var sha = Sha(f.Src("q.png"));
+        var trash = new TrashService(f.Session, f.NearMatch);
+        f.Session.Crash = new HookAt(CrashPoint.ImportBeforeMatchCommit, () => trash.TrashAsync(a).GetAwaiter().GetResult());
+
+        var o = await f.Import(f.Src("q.png"), deleteOriginal: true);
+
+        // As LiveMatch resolves a trashed holder's newcomer: against the live twin, which keeps the pixels in the library.
+        Assert.Equal((ImportOutcomeKind.SamePixels, (long?)t, OriginalAction.Recycled), (o.Kind, o.FileId, o.Original));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM file_names WHERE file_id={t} AND name='q.png'"));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM known_hashes WHERE algo='sha256' AND hash=x'{Convert.ToHexString(sha.ToArray())}' AND status='same_pixels' AND file_id={t}"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        f.AssertConsistent();
+    }
+
+    /// <summary>Runs <paramref name="action"/> once when the code passes <paramref name="point"/>, then lets it go on.</summary>
+    private sealed class HookAt(string point, Action action) : ICrashPoints
+    {
+        private int _done;
+
+        public void Hit(string p)
+        {
+            if (p == point && Interlocked.Exchange(ref _done, 1) == 0) action();
+        }
+    }
+
     [Fact]
     public async Task An_image_with_the_pixels_of_a_trashed_file_is_analysed_and_held_in_trash()
     {

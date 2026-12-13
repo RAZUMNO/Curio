@@ -65,7 +65,7 @@ public class TrashServiceTests
     /// and <c>T</c> (x.png, stored by Import anyway of a previously deleted hold, which leaves the row with A). The near-match
     /// index is loaded. <paramref name="afterA"/> runs once A is stored, before x.png arrives.
     /// </summary>
-    private static async Task<(long A, long T, Hash256 Px)> TwinsAsync(PipelineFixture f, NetVips.Image img, Func<long, Task>? afterA = null)
+    internal static async Task<(long A, long T, Hash256 Px)> TwinsAsync(PipelineFixture f, NetVips.Image img, Func<long, Task>? afterA = null)
     {
         img.WriteToFile(f.Src("x.png"));
         await RememberDeletedAsync(f, f.Src("x.png"));

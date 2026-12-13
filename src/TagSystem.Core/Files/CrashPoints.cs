@@ -33,6 +33,9 @@ public static class CrashPoint
     public const string ImportAfterStage = "import.after-stage";
     public const string ImportAfterCommit = "import.after-commit";
     public const string ImportAfterRename = "import.after-rename";
+
+    /// <summary>Import step 5 or 7: a live match was read on a reader snapshot; the commit that re-reads it is not queued yet.</summary>
+    public const string ImportBeforeMatchCommit = "import.before-match-commit";
     public const string ReviewImportAfterCommit = "review.import-after-commit";
     public const string TrashAfterDb = "trash.after-db";
     public const string RestoreAfterDb = "restore.after-db";

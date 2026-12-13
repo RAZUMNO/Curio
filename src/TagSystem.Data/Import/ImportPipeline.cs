@@ -570,18 +570,18 @@ public sealed class ImportPipeline : IAsyncDisposable
         var now = _s.Clock.NowMs;
         switch (k.Status)
         {
-            case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when target is { Status: "trashed" }:
-                // Analysed first, as a previously deleted file: the row must be complete, since the user may import it as
-                // it is once the trashed file is purged.
+            case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when target is not null:
+                if (target.Status != "trashed"
+                    && await CommitLiveMatchAsync(target.Id, (c, tx, _) => FileNamesRepository.Add(c, tx, target.Id, req.ArrivalName, "import", now))
+                        .ConfigureAwait(false) is { } live)
+                {
+                    return Resolved(live, copy.Sha256, staged, a);
+                }
+
+                // In the Trash when read, or trashed (or purged) before the commit. Analysed first, as a previously deleted
+                // file: the row must be complete, since the user may import it as it is once the trashed file is purged.
                 var analysed = await analyse().ConfigureAwait(false);
                 return await TrashedMatchAsync(req, NewFileFrom(copy, ext, mime, analysed, zone), staged, target, a, ct).ConfigureAwait(false);
-            case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when target is not null:
-                await _batcher.CommitAsync((c, tx) =>
-                {
-                    FileNamesRepository.Add(c, tx, target.Id, req.ArrivalName, "import", now);
-                    return 0;
-                }).ConfigureAwait(false);
-                return Resolved(target, copy.Sha256, staged, a);
             case KnownHashStatus.Replaced:
                 return new ImportOutcome(ImportOutcomeKind.OriginalExists, k.ReplacedByFileId);
             case KnownHashStatus.Deleted when k.DoNotReimport:
@@ -633,36 +633,54 @@ public sealed class ImportPipeline : IAsyncDisposable
     }
 
     /// <summary>
-    /// Step 7: a stored file with the same pixels takes the newcomer's hashes and name; one in the Trash holds the newcomer,
-    /// unless a live file has those pixels by the time the hold commits (<see cref="TrashedMatchAsync"/>).
+    /// Step 7: a stored file with the same pixels takes the newcomer's hashes and name (<see cref="RecordMatch"/>); one in the
+    /// Trash, when read or by the commit (<see cref="CommitLiveMatchAsync"/>), holds the newcomer, unless a live file has
+    /// those pixels by the time the hold commits (<see cref="TrashedMatchAsync"/>).
     /// </summary>
     private async Task<ImportOutcome?> SamePixelsAsync(ImportRequest req, NewFile f, string staged, ImportState a, CancellationToken ct)
     {
         KnownHash? k;
-        FileRow? trashed;
+        FileRow? target;
         using (var c = _s.Db.OpenReader())
         using (var tx = c.BeginTransaction(deferred: true))
         {
             k = KnownHashesRepository.Get(c, tx, HashAlgo.Pixel, f.PixelHash!.Value.ToArray());
-            trashed = TrashedRow(c, tx, k?.FileId);
+            target = k is { Status: KnownHashStatus.InLibrary, FileId: long id } ? FilesRepository.GetById(c, tx, id) : null;
         }
 
-        if (k is not { Status: KnownHashStatus.InLibrary, FileId: long target }) return null;
-        if (trashed is not null) return await TrashedMatchAsync(req, f, staged, trashed, a, ct).ConfigureAwait(false);
+        if (target is null) return null;
         var now = _s.Clock.NowMs;
-        await _batcher.CommitAsync((c, tx) =>
+        if (target.Status != "trashed"
+            && await CommitLiveMatchAsync(target.Id, (c, tx, row) => RecordMatch(c, tx, row, f, req.ArrivalName, now)).ConfigureAwait(false) is { } live)
         {
-            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, f.Sha256.ToArray(), KnownHashStatus.SamePixels, target, null, f.PHash, false), now);
-            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Md5, f.Md5.ToArray(), KnownHashStatus.SamePixels, target, null, null, false), now);
-            FileNamesRepository.Add(c, tx, target, req.ArrivalName, "import", now);
-            return 0;
-        }).ConfigureAwait(false);
-        return new ImportOutcome(ImportOutcomeKind.SamePixels, target);
+            return Resolved(live, f.Sha256, staged, a);
+        }
+
+        return await TrashedMatchAsync(req, f, staged, target, a, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Step 5 or 7's commit against <paramref name="targetId"/>, a live file when a reader snapshot read it. The commit reads
+    /// it again: <c>TrashService.TrashAsync</c> takes no SHA-256 or pixel claim, so its writer turn may land in between.
+    /// Still live: <paramref name="record"/> runs and the row (as read now) is returned. Trashed or purged meanwhile: nothing is
+    /// recorded and null is returned; the caller then resolves the newcomer as against a match found in the Trash
+    /// (<see cref="TrashedMatchAsync"/>, which reads it again and applies <see cref="LiveMatch"/>), so the original is never
+    /// recycled against a trashed copy.
+    /// </summary>
+    private Task<FileRow?> CommitLiveMatchAsync(long targetId, Action<SqliteConnection, SqliteTransaction, FileRow> record)
+    {
+        _s.Crash.Hit(CrashPoint.ImportBeforeMatchCommit);
+        return _batcher.CommitAsync<FileRow?>((c, tx) =>
+        {
+            if (FilesRepository.GetById(c, tx, targetId) is not { Status: not "trashed" } row) return null;
+            record(c, tx, row);
+            return row;
+        });
     }
 
     /// <summary>
     /// Ends an import whose bytes (step 5) or pixels (step 7) matched <paramref name="match"/>, a file in the Trash when it was
-    /// read. The commit reads the match again and decides on the DB as it is then (<see cref="LiveMatch"/>): when a live file
+    /// read (or by the commit of a live match, <see cref="CommitLiveMatchAsync"/>). The commit reads the match again and decides on the DB as it is then (<see cref="LiveMatch"/>): when a live file
     /// has these bytes or pixels after all, the newcomer resolves against it as step 5 or 7 does (<see cref="RecordMatch"/>),
     /// its staged copy goes, and the original follows the usual rules. Otherwise the newcomer is held in Import review as
     /// <see cref="InTrash"/>, matched to the trashed file, and nothing else is recorded: no arrival name, no hash rows; the
@@ -728,10 +746,6 @@ public sealed class ImportPipeline : IAsyncDisposable
 
         FileNamesRepository.Add(c, tx, target.Id, arrivalName, "import", now);
     }
-
-    /// <summary>The row of <paramref name="fileId"/> when that file is in the Trash, else null.</summary>
-    private static FileRow? TrashedRow(SqliteConnection c, SqliteTransaction tx, long? fileId) =>
-        fileId is long id && FilesRepository.GetById(c, tx, id) is { Status: "trashed" } row ? row : null;
 
     /// <summary>
     /// Step 9's rows for a new stored file: <c>files</c>, its arrival name, and its SHA-256 (with the pHash), MD5 and pixel
