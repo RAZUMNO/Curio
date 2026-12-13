@@ -1117,4 +1117,77 @@ public class ImportPipelineTests
         Assert.Equal(3, f.Count($"SELECT count(*) FROM known_hashes WHERE file_id={id} AND status='in_library' AND first_seen=1234"));
         Assert.Equal(1, f.Count($"SELECT count(*) FROM known_hashes WHERE algo='sha256' AND phash=3855"));
     }
+
+    /// <summary>Other bytes (by SHA-256) with a forced MD5: no real collision is needed to test the rule.</summary>
+    private static NewFile FakeFile(byte seed, Md5Hash md5) =>
+        new(Hash256.FromBytes(SHA256.HashData([seed])), md5, "bin", 1, "application/octet-stream", null, null, null, null, null, null, null, null,
+            DecodeState.Unsupported, 0, null);
+
+    private static (KnownHashStatus Status, long? FileId) Known(PipelineFixture f, HashAlgo algo, byte[] hash)
+    {
+        using var c = f.Session.Db.OpenReader();
+        var k = KnownHashesRepository.Get(c, null, algo, hash);
+        Assert.NotNull(k);
+        return (k.Status, k.FileId);
+    }
+
+    [Fact]
+    public async Task An_md5_collision_keeps_the_first_row_and_traces_the_clash()
+    {
+        using var listener = new CapturingTraceListener();
+        System.Diagnostics.Trace.Listeners.Add(listener);
+        try
+        {
+            await using var f = await PipelineFixture.CreateAsync();
+            var md5 = new Md5Hash(0xC011_1DE5, 0x0000_F1F5);
+            var first = FakeFile(1, md5);
+            var id1 = await f.Session.Db.Writer.RunAsync((c, tx) => ImportPipeline.CommitNew(c, tx, first, "first.bin", 1), Ct);
+
+            var second = FakeFile(2, md5);                                   // other bytes, the same MD5 (spec §4)
+            var id2 = await f.Session.Db.Writer.RunAsync((c, tx) => ImportPipeline.CommitNew(c, tx, second, "second.bin", 2), Ct);
+            var third = FakeFile(3, md5);                                    // and other bytes again, same pixels as the second
+            await f.Session.Db.Writer.RunAsync((c, tx) =>
+            {
+                ImportPipeline.RecordMatch(c, tx, FilesRepository.GetById(c, tx, id2)!, third, "third.bin", 3);
+                return 0;
+            }, Ct);
+
+            Assert.Equal((KnownHashStatus.InLibrary, (long?)id1), Known(f, HashAlgo.Md5, md5.ToArray()));   // md5: still finds the first file
+            Assert.Equal((KnownHashStatus.InLibrary, (long?)id2), Known(f, HashAlgo.Sha256, second.Sha256.ToArray()));
+            Assert.Equal((KnownHashStatus.SamePixels, (long?)id2), Known(f, HashAlgo.Sha256, third.Sha256.ToArray()));
+            Assert.Equal(2, listener.Lines.Count(l => l.Contains(md5.ToHex(), StringComparison.Ordinal) && l.Contains("collision", StringComparison.Ordinal)));
+            Assert.Contains(listener.Lines, l => l.Contains(md5.ToHex(), StringComparison.Ordinal) && l.Contains(second.Sha256.ToHex(), StringComparison.Ordinal));
+
+            // A purge of the second file forgets its own hashes only: the first file's MD5 row stays.
+            var trash = new TrashService(f.Session, f.NearMatch);
+            await trash.TrashAsync(id2);
+            f.Clock.NowMs += 31L * 24 * 3600 * 1000;
+            Assert.Equal(1, await trash.PurgeAsync(Ct));
+            Assert.Equal((KnownHashStatus.InLibrary, (long?)id1), Known(f, HashAlgo.Md5, md5.ToArray()));
+        }
+        finally
+        {
+            System.Diagnostics.Trace.Listeners.Remove(listener);
+        }
+    }
+
+    [Fact]
+    public async Task An_md5_row_moves_with_its_own_bytes_but_not_to_other_bytes_with_the_same_pixels()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var holder = await f.Session.Db.Writer.RunAsync((c, tx) => ImportPipeline.CommitNew(c, tx, FakeFile(10, new Md5Hash(10, 10)), "holder.bin", 1), Ct);
+        var md5 = new Md5Hash(11, 11);
+        var known = FakeFile(11, md5);                                        // known as same_pixels of the holder (step 7)
+        var clash = FakeFile(12, md5);                                        // other bytes, the same MD5
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            ImportPipeline.RecordMatch(c, tx, FilesRepository.GetById(c, tx, holder)!, known, "known.bin", 2);
+            return ImportPipeline.CommitNew(c, tx, clash, "clash.bin", 3);
+        }, Ct);
+        Assert.Equal((KnownHashStatus.SamePixels, (long?)holder), Known(f, HashAlgo.Md5, md5.ToArray()));   // other bytes: kept
+
+        // Its own bytes stored as a file of their own (the library check adopts them so): the MD5 row goes with them.
+        var own = await f.Session.Db.Writer.RunAsync((c, tx) => ImportPipeline.CommitNew(c, tx, known, "known.bin", 4), Ct);
+        Assert.Equal((KnownHashStatus.InLibrary, (long?)own), Known(f, HashAlgo.Md5, md5.ToArray()));
+    }
 }

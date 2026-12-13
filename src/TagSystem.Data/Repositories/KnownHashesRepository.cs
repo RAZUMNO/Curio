@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
@@ -72,6 +73,39 @@ public static class KnownHashesRepository
     /// </summary>
     public static void UpsertUnlessHeld(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs) =>
         Write(c, tx, k, nowMs, UpsertSql + "\nWHERE known_hashes.status <> 'in_library' OR known_hashes.file_id IS NULL");
+
+    /// <summary>
+    /// <see cref="Upsert"/> for the MD5 row <paramref name="k"/> of the bytes <paramref name="sha256"/>, except that a row
+    /// recorded for other bytes is kept as it is and the clash is traced (spec §4: an MD5 collision with a different SHA-256,
+    /// only possible adversarially, keeps the first row, so <c>md5:</c> still finds its file and its purge still forgets it).
+    /// A row is other bytes' when it is a file's own MD5 (<c>in_library</c>) and that file has another SHA-256, or the MD5 of
+    /// other bytes with a file's pixels (<c>same_pixels</c>) while <paramref name="sha256"/> is not known as <c>same_pixels</c>
+    /// of that file. A row that names no file (<c>deleted</c>, <c>ignored</c>, <c>replaced</c>) is updated as by
+    /// <see cref="Upsert"/>. Call it before the SHA-256 row of these bytes is written: a <c>same_pixels</c> SHA-256 taken over
+    /// by a file of its own takes its MD5 row along.
+    /// </summary>
+    /// <returns>False when the existing row was kept.</returns>
+    public static bool UpsertMd5(SqliteConnection c, SqliteTransaction? tx, KnownHash k, Hash256 sha256, long nowMs)
+    {
+        ArgumentNullException.ThrowIfNull(k);
+        if (k.Algo != HashAlgo.Md5) throw new ArgumentException("Not an MD5 row.", nameof(k));
+        if (Get(c, tx, HashAlgo.Md5, k.Hash) is { FileId: long other } first && IsOtherBytes(c, tx, first.Status, other, sha256))
+        {
+            Trace.TraceWarning($"MD5 {Convert.ToHexStringLower(k.Hash)} of SHA-256 {sha256.ToHex()} is already recorded for other bytes of file {other} " +
+                               "(an MD5 collision): the first row is kept.");
+            return false;
+        }
+
+        Upsert(c, tx, k, nowMs);
+        return true;
+    }
+
+    private static bool IsOtherBytes(SqliteConnection c, SqliteTransaction? tx, KnownHashStatus status, long fileId, Hash256 sha256) => status switch
+    {
+        KnownHashStatus.InLibrary => FilesRepository.GetById(c, tx, fileId) is { } row && row.Sha256 != sha256,
+        KnownHashStatus.SamePixels => Get(c, tx, HashAlgo.Sha256, sha256.ToArray()) is not { Status: KnownHashStatus.SamePixels, FileId: long f } || f != fileId,
+        _ => false,
+    };
 
     private static void Write(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs, string sql)
     {

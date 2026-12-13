@@ -733,15 +733,16 @@ public sealed class ImportPipeline : IAsyncDisposable
 
     /// <summary>
     /// What step 5 or 7 records for a newcomer whose bytes or pixels the live file <paramref name="target"/> has: its arrival
-    /// name and, for other bytes (same pixels), its SHA-256 (with the pHash) and MD5 as <c>same_pixels</c> of that file.
-    /// Shared with Restore now.
+    /// name and, for other bytes (same pixels), its SHA-256 (with the pHash) and MD5 as <c>same_pixels</c> of that file; an
+    /// MD5 recorded for other bytes keeps its row (<see cref="KnownHashesRepository.UpsertMd5"/>). Shared with Restore now.
     /// </summary>
     internal static void RecordMatch(SqliteConnection c, SqliteTransaction tx, FileRow target, NewFile f, string arrivalName, long now)
     {
         if (target.Sha256 != f.Sha256)
         {
+            // MD5 first: UpsertMd5 tells these bytes' own row from a collision by the SHA-256 row as it was.
+            KnownHashesRepository.UpsertMd5(c, tx, new KnownHash(HashAlgo.Md5, f.Md5.ToArray(), KnownHashStatus.SamePixels, target.Id, null, null, false), f.Sha256, now);
             KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, f.Sha256.ToArray(), KnownHashStatus.SamePixels, target.Id, null, f.PHash, false), now);
-            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Md5, f.Md5.ToArray(), KnownHashStatus.SamePixels, target.Id, null, null, false), now);
         }
 
         FileNamesRepository.Add(c, tx, target.Id, arrivalName, "import", now);
@@ -749,7 +750,8 @@ public sealed class ImportPipeline : IAsyncDisposable
 
     /// <summary>
     /// Step 9's rows for a new stored file: <c>files</c>, its arrival name, and its SHA-256 (with the pHash), MD5 and pixel
-    /// hash as <c>in_library</c>. Shared with Import anyway (Task 14), so both store a file the same way. The pixel hash row
+    /// hash as <c>in_library</c>; an MD5 recorded for other bytes keeps its row (<see cref="KnownHashesRepository.UpsertMd5"/>).
+    /// Shared with Import anyway (Task 14), so both store a file the same way. The pixel hash row
     /// stays with a live file that already holds it: the pipeline never gets here then (step 7), but Import anyway skips
     /// the same-pixels step, and the new file still records its pixel hash in <c>files</c>.
     /// </summary>
@@ -757,8 +759,9 @@ public sealed class ImportPipeline : IAsyncDisposable
     {
         var id = FilesRepository.Insert(c, tx, f, now);
         FileNamesRepository.Add(c, tx, id, arrivalName, "import", now);
+        // MD5 first: UpsertMd5 tells these bytes' own row (a same_pixels SHA-256 taken over) from a collision by the SHA-256 row as it was.
+        KnownHashesRepository.UpsertMd5(c, tx, new KnownHash(HashAlgo.Md5, f.Md5.ToArray(), KnownHashStatus.InLibrary, id, null, null, false), f.Sha256, now);
         KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, f.Sha256.ToArray(), KnownHashStatus.InLibrary, id, null, f.PHash, false), now);
-        KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Md5, f.Md5.ToArray(), KnownHashStatus.InLibrary, id, null, null, false), now);
         if (f.PixelHash is { } px)
             KnownHashesRepository.UpsertUnlessHeld(c, tx, new KnownHash(HashAlgo.Pixel, px.ToArray(), KnownHashStatus.InLibrary, id, null, null, false), now);
         return id;

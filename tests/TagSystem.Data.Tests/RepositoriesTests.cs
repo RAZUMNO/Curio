@@ -382,6 +382,31 @@ public class RepositoriesTests
     }
 
     [Fact]
+    public async Task UpsertMd5_keeps_a_row_recorded_for_other_bytes()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var first = Sample(50);
+        var second = Sample(51) with { Md5 = first.Md5 };   // other bytes forced to the same MD5: no real collision needed
+        byte[] md5 = first.Md5.ToArray(), deleted = new Md5Hash(52, 9).ToArray();
+        var (id1, id2) = await Run(s, (c, tx) => (FilesRepository.Insert(c, tx, first, 7), FilesRepository.Insert(c, tx, second, 7)));
+        var written = await Run(s, (c, tx) =>
+        {
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Md5, md5, KnownHashStatus.InLibrary, id1, null, null, false), 1);
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Md5, deleted, KnownHashStatus.Deleted, null, null, null, true), 2);
+            return (KnownHashesRepository.UpsertMd5(c, tx, new KnownHash(HashAlgo.Md5, md5, KnownHashStatus.InLibrary, id2, null, null, false), second.Sha256, 3),
+                KnownHashesRepository.UpsertMd5(c, tx, new KnownHash(HashAlgo.Md5, deleted, KnownHashStatus.InLibrary, id2, null, null, false), second.Sha256, 4));
+        });
+
+        Assert.Equal((false, true), written);
+        using var r = s.Db.OpenReader();
+        var kept = KnownHashesRepository.Get(r, null, HashAlgo.Md5, md5)!;
+        Assert.Equal((KnownHashStatus.InLibrary, (long?)id1), (kept.Status, kept.FileId));   // the first row stays
+        var taken = KnownHashesRepository.Get(r, null, HashAlgo.Md5, deleted)!;
+        Assert.Equal((KnownHashStatus.InLibrary, (long?)id2), (taken.Status, taken.FileId)); // a row naming no file is updated
+    }
+
+    [Fact]
     public async Task Unknown_database_text_throws_a_clear_exception()
     {
         using var tmp = new TempDir();
