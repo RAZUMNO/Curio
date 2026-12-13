@@ -27,6 +27,7 @@ public sealed class EnsureDirectoryFaultStore(Func<string, bool> fails) : IFileS
     public FileStat? Stat(string path) => _inner.Stat(path);
     public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
     public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+    public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
 
     public void EnsureDirectory(string directory)
     {
@@ -48,6 +49,7 @@ public sealed class DeleteHookStore(Action<string> beforeDelete) : IFileStore
     public FileStat? Stat(string path) => _inner.Stat(path);
     public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
     public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+    public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
     public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
 
     public void Delete(string path)
@@ -70,6 +72,7 @@ public sealed class ExistsHookStore(Action<string> beforeExists) : IFileStore
     public FileStat? Stat(string path) => _inner.Stat(path);
     public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
     public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+    public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
     public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
 
     public bool Exists(string path)
@@ -92,6 +95,7 @@ public sealed class OpenReadHookStore(Action<string> beforeOpenRead) : IFileStor
     public FileStat? Stat(string path) => _inner.Stat(path);
     public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
     public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+    public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
     public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
 
     public Stream OpenRead(string path)
@@ -114,6 +118,7 @@ public sealed class EnumerateHookStore(Action<string> beforeEnumerate) : IFileSt
     public bool Exists(string path) => _inner.Exists(path);
     public FileStat? Stat(string path) => _inner.Stat(path);
     public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+    public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
     public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
 
     public IEnumerable<FileStat> Enumerate(string directory)
@@ -136,6 +141,7 @@ public sealed class StatHookStore(Action<string> beforeStat) : IFileStore
     public bool Exists(string path) => _inner.Exists(path);
     public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
     public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+    public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
     public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
 
     public FileStat? Stat(string path)
@@ -161,6 +167,7 @@ public sealed class ReadCorruptingStore(Func<string, bool> corrupt) : IFileStore
     public FileStat? Stat(string path) => _inner.Stat(path);
     public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
     public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+    public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
     public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
 
     public Stream OpenRead(string path)

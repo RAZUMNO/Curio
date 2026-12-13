@@ -755,11 +755,13 @@ sync folder (`ts-tm3`).
   another SHA-256, or `same_pixels` for a file that these bytes' SHA-256 is not `same_pixels` for. Otherwise the row is
   written as before. The MD5 row is written before the SHA-256 row.
 - §3/§8 Unreachable files root (M1a final review, 2026-12-13): a files-root move refuses an old root that cannot be
-  reached (it lists neither `.staging` nor `.trash`: `move_files_root.unreachable`) or whose library folders hold links
-  or other reparse points (`move_files_root.linked_files`). Folder listings throw for an existing folder that cannot be
-  read, instead of returning it empty. When the files root cannot be reached or listed, the library check records one
-  `check_failed` finding on the root (`files_root_unreachable`), not per-file findings, and leaves its folders'
-  existing findings alone. A shard, `.trash` or `.staging` that cannot be listed is likewise one `check_failed` on the
+  reached (it lists neither `.staging` nor `.trash`: `move_files_root.unreachable`) or whose library folders (the shard
+  folders, `.staging`, `.trash`) are, or hold, links or other reparse points, to files or to folders
+  (`move_files_root.linked_files`). The file listing skips reparse points and follows a listed folder that is one, so
+  the move checks for them itself. Folder listings throw for an existing folder that cannot be read, instead of
+  returning it empty. When the files root cannot be reached or listed, the library check records one `check_failed`
+  finding on the root (`files_root_unreachable`), not per-file findings, and leaves its folders' existing findings
+  alone. A shard, `.trash` or `.staging` that cannot be listed is likewise one `check_failed` on the
   folder, and the findings inside it stay. A look for one file in such a folder finds nothing, so a row is reported
   missing (or its bytes `staged_under_another_extension`) only when every folder its file was looked for in lists: its
   own, `.trash` and `.staging`. Import review items are reported missing only while `.staging` lists.

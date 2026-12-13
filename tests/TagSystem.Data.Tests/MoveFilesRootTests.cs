@@ -1040,6 +1040,7 @@ public class MoveFilesRootTests
         public bool Exists(string path) => _inner.Exists(path);
         public FileStat? Stat(string path) => _inner.Stat(path);
         public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+        public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
         public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
     }
 
@@ -1260,6 +1261,52 @@ public class MoveFilesRootTests
         }
 
         var oldRoot = f.Session.Layout.FilesRoot;
+        await using var jobs = Jobs(f);
+
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+
+        Assert.Equal(MoveFilesRoot.LinkedFiles, e.Message);
+        Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
+        Assert.Equal(0, MoveKeys(f));
+        Assert.False(Directory.Exists(NewRoot(f)));
+        Assert.Equal("plain", await File.ReadAllTextAsync(stored, Ct));
+    }
+
+    /// <summary>
+    /// Final review M1-b: a library folder that is itself a folder link (a shard, <c>.trash</c>), or that holds one, is
+    /// refused like a linked file, before anything is copied or switched: what lies behind a link is not the library's to move.
+    /// </summary>
+    [Theory]
+    [InlineData("shard")]
+    [InlineData("trash")]
+    [InlineData("inside a shard")]
+    public async Task A_move_is_refused_while_a_library_folder_is_or_holds_a_folder_link(string which)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "plain", Ct);
+        var row = RowOf(f, (await f.Import(f.Src("a.txt"))).FileId!.Value);
+        var layout = f.Session.Layout;
+        var stored = layout.StoredPath(row.Sha256, row.Ext);
+        var shard = Path.GetDirectoryName(stored)!;
+        var elsewhere = f.Src("elsewhere");
+        var link = which switch
+        {
+            "shard" => shard,
+            "trash" => layout.TrashDir,
+            _ => Path.Combine(shard, "folder"),
+        };
+        if (Directory.Exists(link)) Directory.Move(link, elsewhere);
+        else Directory.CreateDirectory(elsewhere);
+        try
+        {
+            Directory.CreateSymbolicLink(link, elsewhere);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("Cannot create symbolic links here: " + x.Message);
+        }
+
+        var oldRoot = layout.FilesRoot;
         await using var jobs = Jobs(f);
 
         var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));

@@ -186,6 +186,32 @@ public sealed class FileStoreTests : IDisposable
         Assert.Equal([real], new FileStore().Enumerate(_dir).Select(f => f.Path).ToArray());
     }
 
+    /// <summary>Final review M1-b: links to files and to folders (dangling ones too) are reparse points; plain entries and missing paths are not.</summary>
+    [Fact]
+    public void IsReparsePoint_tells_links_from_plain_files_and_folders()
+    {
+        var file = Path.Combine(_dir, "file"); File.WriteAllText(file, "x");
+        var folder = Directory.CreateDirectory(Path.Combine(_dir, "folder")).FullName;
+        var fileLink = Path.Combine(_dir, "file-link");
+        var folderLink = Path.Combine(_dir, "folder-link");
+        var dangling = Path.Combine(_dir, "dangling");
+        try
+        {
+            File.CreateSymbolicLink(fileLink, file);
+            Directory.CreateSymbolicLink(folderLink, folder);
+            File.CreateSymbolicLink(dangling, Path.Combine(_dir, "nothing"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("Cannot create symbolic links here: " + e.Message);
+            return;
+        }
+
+        var store = new FileStore();
+        Assert.Equal([false, false, false, true, true, true],
+            new[] { file, folder, Path.Combine(_dir, "missing"), fileLink, folderLink, dangling }.Select(store.IsReparsePoint));
+    }
+
     /// <summary>
     /// Final review M1: a folder that exists but cannot be listed throws (it must not pass for an empty one); a missing folder
     /// lists nothing.

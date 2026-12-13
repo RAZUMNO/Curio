@@ -81,6 +81,12 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
         return Directory.EnumerateFileSystemEntries(directory, "*", options);
     }
 
+    public bool IsReparsePoint(string path)
+    {
+        var attributes = new FileInfo(path).Attributes;   // the entry's own (a link is not followed); −1 when nothing is there
+        return (int)attributes != -1 && attributes.HasFlag(FileAttributes.ReparsePoint);
+    }
+
     public void EnsureDirectory(string directory) => Directory.CreateDirectory(directory);
 
     private static long ToUnixMs(FileInfo fi) => new DateTimeOffset(fi.LastWriteTimeUtc).ToUnixTimeMilliseconds();

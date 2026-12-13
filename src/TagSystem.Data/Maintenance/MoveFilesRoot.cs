@@ -102,9 +102,10 @@ public sealed class MoveFilesRoot
     public const string UnreachableRoot = "move_files_root.unreachable";
 
     /// <summary>
-    /// <see cref="InvalidOperationException"/> message key: a library folder of the files root holds a file that is a link
-    /// or another reparse point (<see cref="IFileStore.Enumerate"/> skips them), which the move cannot copy as the library's
-    /// file. Replace each such link with the file it points to first.
+    /// <see cref="InvalidOperationException"/> message key: a library folder of the files root (a shard folder, <c>.staging</c>
+    /// or <c>.trash</c>) is, or holds, a link or another reparse point, to a file or to a folder
+    /// (<see cref="IFileStore.IsReparsePoint"/>). What lies behind a link is not the library's to copy or to delete. Replace
+    /// each such link with what it points to first.
     /// </summary>
     public const string LinkedFiles = "move_files_root.linked_files";
 
@@ -169,8 +170,8 @@ public sealed class MoveFilesRoot
     /// pending cleanup may have run (verified old copies deleted) before a <see cref="CleanupPending"/> or
     /// <see cref="NonEmptyTarget"/> refusal.</exception>
     /// <exception cref="InvalidOperationException">Refused before anything is written or deleted (the message is the key):
-    /// <see cref="UnreachableRoot"/> (the files root cannot be reached) or <see cref="LinkedFiles"/> (a library folder holds a
-    /// link). Found only by the re-scan for late arrivals, they leave the move pending instead.</exception>
+    /// <see cref="UnreachableRoot"/> (the files root cannot be reached) or <see cref="LinkedFiles"/> (a library folder is or
+    /// holds a link). Found only by the re-scan for late arrivals, they leave the move pending instead.</exception>
     /// <exception cref="IOException">A file or a library folder could not be read, listed, copied or verified (also
     /// <see cref="UnauthorizedAccessException"/>); nothing was switched.</exception>
     /// <exception cref="OperationCanceledException">Cancelled before the switch; the move stays pending.</exception>
@@ -542,8 +543,8 @@ public sealed class MoveFilesRoot
     /// After the switch: deletes every owned file of <paramref name="oldRoot"/> whose copy under <paramref name="newRoot"/> is
     /// verified (after a restart also one whose bytes are accounted for elsewhere there, <see cref="IsAccountedForAsync"/>),
     /// then the emptied library folders and the old root itself when nothing else is left in it (<c>.staging</c>,
-    /// <c>.trash</c> and the root only after the key is gone). An old root that cannot be reached or listed, or that holds
-    /// a link, is not taken for an empty one: the key stays, as for a kept file. Nothing is
+    /// <c>.trash</c> and the root only after the key is gone). An old root that cannot be reached or listed, or whose
+    /// library folders are or hold links, is not taken for an empty one: the key stays, as for a kept file. Nothing is
     /// deleted when the old root is the files root or nested with it (the key goes), or when the DB's committed files root
     /// is not <paramref name="newRoot"/>. Once no old file is left the cleanup key and the <c>move_leftovers</c> finding go;
     /// otherwise (a file kept: its copy missing or other bytes, an I/O error; or a cancellation, which stops the cleanup
@@ -691,7 +692,8 @@ public sealed class MoveFilesRoot
     /// <summary>
     /// The files in the owned folders of <paramref name="root"/>, folder by folder, each in name order. Never takes a folder
     /// it cannot see for an empty one: a root that cannot be reached (<see cref="LibraryPaths.CanReachFilesRoot"/>), a
-    /// folder that cannot be listed, or a file the listing skips (a link) stops the scan.
+    /// folder that cannot be listed, or an owned folder that is or holds a reparse point (a link, to a file or a folder)
+    /// stops the scan.
     /// </summary>
     /// <exception cref="InvalidOperationException"><see cref="UnreachableRoot"/> or <see cref="LinkedFiles"/>.</exception>
     /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: the root or a folder exists but cannot be listed.</exception>
@@ -703,10 +705,12 @@ public sealed class MoveFilesRoot
         foreach (var folder in OwnedFolders)
         {
             var dir = Path.Combine(root, folder);
+            // A folder link's files live elsewhere (the listing follows it): not the library's to copy, nor to delete after.
+            if (files.IsReparsePoint(dir)) throw new InvalidOperationException(LinkedFiles);
             var listed = files.Enumerate(dir).OrderBy(st => st.Path, StringComparer.Ordinal).ToList();
             var names = listed.Select(st => Path.GetFileName(st.Path)).ToHashSet(StringComparer.Ordinal);
-            // An entry the file listing skipped that is a file: a link (or another reparse point) to one.
-            if (files.EnumerateEntries(dir).Any(e => !names.Contains(Path.GetFileName(e)) && files.Stat(e) is not null))
+            // An entry the file listing skipped (a folder, or a reparse point) that is a reparse point: a link to a file or a folder.
+            if (files.EnumerateEntries(dir).Any(e => !names.Contains(Path.GetFileName(e)) && files.IsReparsePoint(e)))
                 throw new InvalidOperationException(LinkedFiles);
             foreach (var st in listed) list.Add(new Source(Path.Combine(folder, Path.GetFileName(st.Path)), st.Path, st.Size));
         }
