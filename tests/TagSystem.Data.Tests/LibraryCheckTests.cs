@@ -666,7 +666,11 @@ public class LibraryCheckTests
         Assert.True(File.Exists(Stored(f, stored)) && File.Exists(Trashed(f, trashed)));
     }
 
-    /// <summary>Final review M2: with the real file store, a shard or <c>.trash</c> that cannot be listed is one folder finding; the findings inside it stay.</summary>
+    /// <summary>
+    /// Final review M2: with the real file store, a shard or <c>.trash</c> that cannot be listed is one folder finding; the
+    /// findings inside it stay, and no row whose file is in it is reported (round 2: a trashed row, and a live row whose
+    /// file a restore left in <c>.trash</c>, are not <c>missing</c>).
+    /// </summary>
     [Theory]
     [InlineData("shard")]
     [InlineData("trash")]
@@ -677,24 +681,66 @@ public class LibraryCheckTests
         var unknownBytes = "unknown"u8.ToArray();
         var layout = f.Session.Layout;
         var unknown = which == "trash" ? layout.TrashPath(ShaOf(unknownBytes), "txt") : Stored(f, row);
-        if (which == "trash") await File.WriteAllBytesAsync(unknown, unknownBytes, Ct);
-        else await File.WriteAllTextAsync(unknown, "STORED", Ct);   // a hash_mismatch on the row
+        FileRow? restored = null;
+        if (which == "trash")
+        {
+            await File.WriteAllBytesAsync(unknown, unknownBytes, Ct);
+            var trashed = await ImportText(f, "b.txt", "trashed");
+            await new TrashService(f.Session, f.NearMatch).TrashAsync(trashed.Id);
+            restored = await ImportText(f, "c.txt", "restored");
+        }
+        else
+        {
+            await File.WriteAllTextAsync(unknown, "STORED", Ct);   // a hash_mismatch on the row
+        }
+
         var check = Check(f);
         await check.VerifyAllAsync(new Progress<double>(), Ct);
         var before = check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)).ToList();
         Assert.Single(before);
         var folder = Path.GetDirectoryName(unknown)!;
+        if (restored is not null) File.Move(Stored(f, restored), Trashed(f, restored));   // a restore whose file step never ran
 
         using (UnlistableFolder.Lock(folder))
         {
             await check.VerifyAllAsync(new Progress<double>(), Ct);
             var found = check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)).ToList();
+            Assert.Equal([.. before.Select(x => (x.Kind, x.FileId, x.Path)), ("check_failed", (long?)null, (string?)folder)],
+                found.Select(x => (x.Kind, x.FileId, x.Path)));
             Assert.Equal(before, found.Take(1));
-            Assert.Equal(("check_failed", (long?)null, (string?)folder), found.Skip(1).Select(x => (x.Kind, x.FileId, x.Path)).Single());
         }
 
         await check.VerifyAllAsync(new Progress<double>(), Ct);
         Assert.Equal(before, check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)));
+        if (restored is not null) Assert.True(File.Exists(Stored(f, restored)));   // put back once .trash could be seen
+    }
+
+    /// <summary>
+    /// Final review M2 round 2: while <c>.trash</c> cannot be listed, start-up repair keeps a copy of a trashed row's bytes left
+    /// in <c>.staging</c> under another extension, but does not report the row (its file may be in <c>.trash</c>, unseen):
+    /// the folder is reported instead.
+    /// </summary>
+    [Fact]
+    public async Task Repair_reports_the_folder_not_the_row_while_the_rows_folder_cannot_be_listed()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "content");
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(row.Id);
+        var other = f.Session.Layout.StagedPath(row.Sha256, "dat");
+        File.Copy(Trashed(f, row), other);
+        var trash = f.Session.Layout.TrashDir;
+        var check = Check(f);
+
+        using (UnlistableFolder.Lock(trash))
+        {
+            Assert.Equal(new StagingRepairResult(0, 0, 1), await check.RepairStagingAsync());
+            Assert.Equal([("check_failed", (long?)null, (string?)trash)], check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path)));
+        }
+
+        Assert.True(File.Exists(other));
+        Assert.Equal(new StagingRepairResult(0, 1, 0), await check.RepairStagingAsync());   // the row's file is there: not needed
+        await check.CheckTrashAsync(Ct);
+        Assert.Empty(check.ListFindings());
     }
 
     [Fact]

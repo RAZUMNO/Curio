@@ -22,7 +22,15 @@ public interface IFileStore
     void MoveAtomic(string from, string to);
 
     void Delete(string path);
+
+    /// <summary>
+    /// True when a file is at <paramref name="path"/>. False when none is, and also when the path cannot be looked at (a
+    /// folder on it denies access or cannot be reached): a caller that must not take one for the other lists the folder
+    /// (<see cref="Enumerate"/> throws for one that cannot be read).
+    /// </summary>
     bool Exists(string path);
+
+    /// <summary>The file at <paramref name="path"/>; null when <see cref="Exists"/> would say false, with the same caveat.</summary>
     FileStat? Stat(string path);
 
     /// <summary>

@@ -759,7 +759,10 @@ sync folder (`ts-tm3`).
   or other reparse points (`move_files_root.linked_files`). Folder listings throw for an existing folder that cannot be
   read, instead of returning it empty. When the files root cannot be reached or listed, the library check records one
   `check_failed` finding on the root (`files_root_unreachable`), not per-file findings, and leaves its folders'
-  existing findings alone.
+  existing findings alone. A shard, `.trash` or `.staging` that cannot be listed is likewise one `check_failed` on the
+  folder, and the findings inside it stay. A look for one file in such a folder finds nothing, so a row is reported
+  missing (or its bytes `staged_under_another_extension`) only when every folder its file was looked for in lists: its
+  own, `.trash` and `.staging`.
 - §8 Start-up repair (M1a final review, 2026-12-13) deletes only exact copy temp names (`<32 hex>.part`). A held or
   committed copy stored as `<sha256>.part` goes through the same row and review checks as any staged copy.
 - §5 step 3 / §9.3 decode memory (M1a final review, 2026-12-13): over the pixel limit, the pHash comes only from a

@@ -17,7 +17,7 @@ namespace TagSystem.Data.Maintenance;
 /// <param name="Finished">Moved into the store (or <c>.trash</c>): commits whose rename never happened.</param>
 /// <param name="Deleted">Temp files (<see cref="LibraryLayout.IsStagingTempName"/>), staged copies nothing needs, and copies whose row's file was already in place.</param>
 /// <param name="Kept">Held in Import review, possibly needed by a waiting import job, not named like a staged file, not movable, or
-/// a copy of a row's bytes under another extension while that row's file is missing.</param>
+/// a copy of a row's bytes under another extension while that row's file is missing (or cannot be seen).</param>
 public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
 
 /// <summary>
@@ -26,10 +26,12 @@ public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
 /// problem it cannot fix becomes a finding. Nothing is ever deleted except staging temp files, staged copies nothing
 /// references, copies whose row's file is confirmed in place (<see cref="TrashPlacement"/>'s idempotent move), and
 /// <c>.trash</c> files whose purge already committed. Files whose names are not <c>&lt;sha256&gt;.&lt;ext&gt;</c> are
-/// left alone and not reported. A folder that cannot be listed is reported and the check goes on; while the files root
-/// cannot be reached (<see cref="LibraryPaths.CanReachFilesRoot"/>) its folders would look missing, so one
-/// <c>check_failed</c> on the root (<see cref="FilesRootUnreachable"/>) is all a step records, and the findings and rows
-/// inside are left as they were. Each step holds the <see cref="MaintenanceGate"/> shared for its own duration only (never
+/// left alone and not reported. A folder that cannot be listed is reported and the check goes on. A look for one file in a
+/// folder that cannot be listed finds nothing, so a row is reported missing only when every folder its file was looked
+/// for in lists; until then the row is left as it is and the folder is reported. While the files root cannot be reached
+/// (<see cref="LibraryPaths.CanReachFilesRoot"/>) its folders would look missing, so one <c>check_failed</c> on the root
+/// (<see cref="FilesRootUnreachable"/>) is all a step records, and the findings and rows inside are left as they were.
+/// Each step holds the <see cref="MaintenanceGate"/> shared for its own duration only (never
 /// nested, so a files-root move gets in between steps), and file moves go through <see cref="TrashPlacement"/>'s entries
 /// under <see cref="LibrarySession.TrashMoves"/>.
 /// </summary>
@@ -70,7 +72,8 @@ public sealed class LibraryCheck
     /// (<see cref="LibraryLayout.IsStagingTempName"/>: a staged copy may have the extension <c>part</c>). A staged <c>&lt;sha256&gt;.&lt;ext&gt;</c>
     /// whose row exists is moved where the row says, or dropped when the row's file is already there with the same bytes;
     /// one that cannot be placed stays and its row is reported. Held files stay, and so does a copy of a row's bytes under
-    /// another extension while that row's file is missing (reported on the row). Any other staged copy is deleted, unless an
+    /// another extension while that row's file is missing (reported on the row once the folder its file belongs in lists;
+    /// until then that folder is reported). Any other staged copy is deleted, unless an
     /// import job is queued (also when its queue is paused) or running: import jobs do not record the bytes they staged, so
     /// any of them may come back for it.
     /// </summary>
@@ -90,6 +93,7 @@ public sealed class LibraryCheck
 
         var problems = new List<RowProblem>();
         var listing = List(layout, layout.StagingDir);
+        var others = new FolderListings(dir => List(layout, dir));
         foreach (var st in (listing.Files ?? []).OrderBy(s => s.Path, StringComparer.Ordinal))
         {
             var name = Path.GetFileName(st.Path);
@@ -109,10 +113,12 @@ public sealed class LibraryCheck
                     if (placed == TrashPlacement.StagedPlacement.Moved) finished++;
                     else deleted++;
                 }
-                else if (RowMissingItsFile(sha, ext) is long rowId)
+                else if (RowMissingItsFile(sha, ext) is { } missing)
                 {
                     kept++;   // perhaps the last copy of that row's bytes
-                    if (problems.TrueForAll(p => p.FileId != rowId)) problems.Add(new RowProblem(rowId, CheckFailed, st.Path, StagedUnderAnotherExtension));
+                    // Reported once the folder its file belongs in lists: a look into one that cannot finds nothing (reported instead).
+                    if (others.Files(missing.Folder) is not null && problems.TrueForAll(p => p.FileId != missing.Id))
+                        problems.Add(new RowProblem(missing.Id, CheckFailed, st.Path, StagedUnderAnotherExtension));
                 }
                 else if (jobsWaiting || IsNowReferenced(name, sha, ext))
                 {
@@ -140,6 +146,7 @@ public sealed class LibraryCheck
         await _s.Db.Writer.RunAsync((c, tx) =>
         {
             listing.Record(c, tx, now);
+            others.Record(c, tx, now);
             foreach (var p in problems) FindingsRepository.SetFile(c, tx, p.FileId, p.Kind, p.Path, p.Detail, now);
             return 0;
         }).ConfigureAwait(false);
@@ -150,7 +157,8 @@ public sealed class LibraryCheck
     /// <summary>
     /// Checks one shard <c>files/xx/</c> against its rows (spec §8): a file left where the row's old status put it (a trash
     /// or restore interrupted after its commit) is moved where the row says; a row whose file is in neither place nor
-    /// waiting in <c>.staging</c> for its rename is reported missing; a file whose size or last-write time differs from the
+    /// waiting in <c>.staging</c> for its rename is reported missing, once <c>.trash</c> and <c>.staging</c> both list (one
+    /// that cannot is reported, and the row left as it is); a file whose size or last-write time differs from the
     /// row, or that has an open finding, is re-hashed (a mismatch is reported, a match updates <c>disk_mtime</c>); a stored
     /// file without a row is adopted through <see cref="ImportPipeline.AdoptStoredAsync"/>, while a second store name for bytes
     /// that have a row, or a store copy of held bytes whose held copy is there, is reported (<c>check_failed</c>) and left
@@ -285,7 +293,7 @@ public sealed class LibraryCheck
         foreach (var st in stats) listed.TryAdd(Path.GetFileName(st.Path), st);
 
         var writes = new SliceWrites();
-        var staging = new StagedCopies(_s.Files, layout.StagingDir);
+        var others = new FolderListings(dir => List(layout, dir));
         foreach (var row in rows)
         {
             ct.ThrowIfCancellationRequested();
@@ -293,7 +301,7 @@ public sealed class LibraryCheck
             var isFlagged = flagged.Contains(row.Id);
             try
             {
-                await CheckRowAsync(row, inStore, rehashAll || isFlagged, isFlagged, writes, staging, layout, ct).ConfigureAwait(false);
+                await CheckRowAsync(row, inStore, rehashAll || isFlagged, isFlagged, writes, others, layout, ct).ConfigureAwait(false);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -340,13 +348,15 @@ public sealed class LibraryCheck
             writes.Apply(c, tx, now);
             FindingsRepository.ReplaceUnder(c, tx, prefix, found, now);
             listing.Record(c, tx, now);   // listed this time
+            others.Record(c, tx, now);
             return 0;
         }, ct).ConfigureAwait(false);
     }
 
     /// <param name="inStore">The row's store file as listed, or null when the listing did not have it.</param>
     /// <param name="rehash">Re-hash even when size and last-write time match (Check library, or an open finding).</param>
-    private async Task CheckRowAsync(FileRow row, FileStat? inStore, bool rehash, bool flagged, SliceWrites writes, StagedCopies staging,
+    /// <param name="others"><c>.trash</c> and <c>.staging</c>, listed only for a row whose file is not where its status says.</param>
+    private async Task CheckRowAsync(FileRow row, FileStat? inStore, bool rehash, bool flagged, SliceWrites writes, FolderListings others,
         LibraryLayout layout, CancellationToken ct)
     {
         var files = _s.Files;
@@ -382,8 +392,12 @@ public sealed class LibraryCheck
             stat = files.Stat(expected);   // renamed between the two looks
             if (stat is null)
             {
+                // Looked for where its status says, in .trash (a live row's file that a restore left there) and in .staging.
+                // A look into a folder that cannot be listed finds nothing (Stat and Exists say no), so unless both list, the
+                // file may be there unseen: the row is left as it is, and the folder is reported with the slice.
+                if (others.Files(layout.TrashDir) is null || others.Files(layout.StagingDir) is not { } staged) return;
                 // Its bytes left in .staging under another extension are kept by start-up repair: reported as it does.
-                if (staging.UnderAnotherExtension(row.Sha256, row.Ext) is { } copy) writes.Problem(row.Id, CheckFailed, copy, StagedUnderAnotherExtension);
+                if (UnderAnotherExtension(staged, row.Sha256, row.Ext) is { } copy) writes.Problem(row.Id, CheckFailed, copy, StagedUnderAnotherExtension);
                 else writes.Problem(row.Id, Missing, expected, null);
                 return;
             }
@@ -462,15 +476,16 @@ public sealed class LibraryCheck
     }
 
     /// <summary>
-    /// The id of the row that names these bytes under another extension than <paramref name="ext"/>, when that row's file is
-    /// neither where its status says nor waiting in <c>.staging</c> under its own name; else null.
+    /// The row that names these bytes under another extension than <paramref name="ext"/> (its id, and the folder its status
+    /// puts its file in), when that row's file is neither there nor waiting in <c>.staging</c> under its own name; else null.
     /// </summary>
-    private long? RowMissingItsFile(Hash256 sha, string ext)
+    private (long Id, string Folder)? RowMissingItsFile(Hash256 sha, string ext)
     {
         FileRow? row;
         using (var c = _s.Db.OpenReader()) row = FilesRepository.GetBySha(c, null, sha);
         if (row is null || string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase)) return null;
-        return _s.Files.Exists(Expected(_s.Layout, row)) || _s.Files.Exists(_s.Layout.StagedPath(row.Sha256, row.Ext)) ? null : row.Id;
+        var expected = Expected(_s.Layout, row);
+        return _s.Files.Exists(expected) || _s.Files.Exists(_s.Layout.StagedPath(row.Sha256, row.Ext)) ? null : (row.Id, Path.GetDirectoryName(expected)!);
     }
 
     /// <summary>Import review items whose staged file is gone (spec §5): reported <c>missing</c> with the item's id, so the panel can offer Skip.</summary>
@@ -661,25 +676,33 @@ public sealed class LibraryCheck
         }
     }
 
-    /// <summary>The store names in <c>.staging</c>, listed once per slice, and only when a row's file is missing.</summary>
-    private sealed class StagedCopies(IFileStore files, string stagingDir)
+    /// <summary>The first staged copy (in ordinal order, as start-up repair reports it) of these bytes under another extension, or null.</summary>
+    private static string? UnderAnotherExtension(List<FileStat> staged, Hash256 sha, string ext) =>
+        staged.Select(st => st.Path)
+            .Where(path => LibraryLayout.TryParseStoreName(Path.GetFileName(path), out var s, out var e) && s == sha
+                           && !string.Equals(e, ext, StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault();
+
+    /// <summary>
+    /// The folders a step looks into besides its own, each listed at most once per step and only when needed (before a row
+    /// is reported missing, every folder its file was looked for in must list). <see cref="Record"/> writes them with the
+    /// step, as <see cref="Listing.Record"/>: one that cannot be listed is reported on the folder.
+    /// </summary>
+    private sealed class FolderListings(Func<string, Listing> list)
     {
-        private List<string>? _paths;
+        private readonly Dictionary<string, Listing> _listed = new(StringComparer.Ordinal);
 
-        /// <summary>The first staged copy (in ordinal order, as start-up repair reports it) of these bytes under another extension, or null.</summary>
-        public string? UnderAnotherExtension(Hash256 sha, string ext)
+        /// <summary>The folder's files, or null when it (or the files root) cannot be listed.</summary>
+        public List<FileStat>? Files(string folder)
         {
-            _paths ??= [.. files.Enumerate(stagingDir).Select(st => st.Path).Order(StringComparer.Ordinal)];
-            foreach (var path in _paths)
-            {
-                if (LibraryLayout.TryParseStoreName(Path.GetFileName(path), out var s, out var e) && s == sha
-                    && !string.Equals(e, ext, StringComparison.OrdinalIgnoreCase))
-                {
-                    return path;
-                }
-            }
+            if (!_listed.TryGetValue(folder, out var listing)) _listed[folder] = listing = list(folder);
+            return listing.Files;
+        }
 
-            return null;
+        public void Record(SqliteConnection c, SqliteTransaction tx, long now)
+        {
+            foreach (var listing in _listed.Values) listing.Record(c, tx, now);
         }
     }
 
