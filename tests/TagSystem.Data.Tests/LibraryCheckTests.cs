@@ -628,6 +628,75 @@ public class LibraryCheckTests
         Assert.Empty(check.ListFindings());
     }
 
+    /// <summary>
+    /// Final review M2: a files root that cannot be reached (a drive unplugged; here renamed away) makes every folder look
+    /// missing. One finding on the files root says so; rows, <c>.trash</c> and Import review keep their findings.
+    /// </summary>
+    [Fact]
+    public async Task Unreachable_files_root_is_one_finding_and_leaves_the_folders_findings_alone()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var stored = await ImportText(f, "a.txt", "stored");
+        var trashed = await ImportText(f, "b.txt", "trashed");
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(trashed.Id);
+        File.Copy(f.Src("b.txt"), f.Src("b2.txt"));
+        Assert.Equal(ImportOutcomeKind.HeldForReview, (await f.Import(f.Src("b2.txt"))).Kind);   // in_trash: held in .staging
+        var unknownBytes = "unknown"u8.ToArray();
+        var layout = f.Session.Layout;
+        await File.WriteAllBytesAsync(layout.TrashPath(ShaOf(unknownBytes), "txt"), unknownBytes, Ct);
+        var check = Check(f);
+        await check.RepairStagingAsync();
+        await check.RunStartupSlicesAsync(Ct);
+        var before = check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)).ToList();
+        Assert.Equal("unknown_in_trash", Assert.Single(before).Kind);
+
+        Directory.Move(layout.FilesRoot, layout.FilesRoot + "-away");
+        await check.RepairStagingAsync();
+        await check.RunStartupSlicesAsync(Ct);
+
+        var root = layout.FilesRoot + Path.DirectorySeparatorChar;
+        Assert.Equal([.. before, ("check_failed", (long?)null, (string?)root, (string?)LibraryCheck.FilesRootUnreachable)],
+            check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)));
+        Assert.Equal((stored.Size, stored.DiskMtime), (Row(f, stored.Id).Size, Row(f, stored.Id).DiskMtime));
+
+        Directory.Move(layout.FilesRoot + "-away", layout.FilesRoot);
+        await check.RepairStagingAsync();
+        await check.RunStartupSlicesAsync(Ct);
+        Assert.Equal(before, check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)));
+        Assert.True(File.Exists(Stored(f, stored)) && File.Exists(Trashed(f, trashed)));
+    }
+
+    /// <summary>Final review M2: with the real file store, a shard or <c>.trash</c> that cannot be listed is one folder finding; the findings inside it stay.</summary>
+    [Theory]
+    [InlineData("shard")]
+    [InlineData("trash")]
+    public async Task Unlistable_folder_keeps_the_findings_inside_it(string which)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "a.txt", "stored");
+        var unknownBytes = "unknown"u8.ToArray();
+        var layout = f.Session.Layout;
+        var unknown = which == "trash" ? layout.TrashPath(ShaOf(unknownBytes), "txt") : Stored(f, row);
+        if (which == "trash") await File.WriteAllBytesAsync(unknown, unknownBytes, Ct);
+        else await File.WriteAllTextAsync(unknown, "STORED", Ct);   // a hash_mismatch on the row
+        var check = Check(f);
+        await check.VerifyAllAsync(new Progress<double>(), Ct);
+        var before = check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)).ToList();
+        Assert.Single(before);
+        var folder = Path.GetDirectoryName(unknown)!;
+
+        using (UnlistableFolder.Lock(folder))
+        {
+            await check.VerifyAllAsync(new Progress<double>(), Ct);
+            var found = check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)).ToList();
+            Assert.Equal(before, found.Take(1));
+            Assert.Equal(("check_failed", (long?)null, (string?)folder), found.Skip(1).Select(x => (x.Kind, x.FileId, x.Path)).Single());
+        }
+
+        await check.VerifyAllAsync(new Progress<double>(), Ct);
+        Assert.Equal(before, check.ListFindings().Select(x => (x.Kind, x.FileId, x.Path, x.Detail)));
+    }
+
     [Fact]
     public async Task Check_library_stops_between_two_files_when_cancelled()
     {

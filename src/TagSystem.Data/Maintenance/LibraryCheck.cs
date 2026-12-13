@@ -26,7 +26,10 @@ public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
 /// problem it cannot fix becomes a finding. Nothing is ever deleted except staging temp files, staged copies nothing
 /// references, copies whose row's file is confirmed in place (<see cref="TrashPlacement"/>'s idempotent move), and
 /// <c>.trash</c> files whose purge already committed. Files whose names are not <c>&lt;sha256&gt;.&lt;ext&gt;</c> are
-/// left alone and not reported. A folder that cannot be listed is reported and the check goes on. Each step holds the <see cref="MaintenanceGate"/> shared for its own duration only (never
+/// left alone and not reported. A folder that cannot be listed is reported and the check goes on; while the files root
+/// cannot be reached (<see cref="LibraryPaths.CanReachFilesRoot"/>) its folders would look missing, so one
+/// <c>check_failed</c> on the root (<see cref="FilesRootUnreachable"/>) is all a step records, and the findings and rows
+/// inside are left as they were. Each step holds the <see cref="MaintenanceGate"/> shared for its own duration only (never
 /// nested, so a files-root move gets in between steps), and file moves go through <see cref="TrashPlacement"/>'s entries
 /// under <see cref="LibrarySession.TrashMoves"/>.
 /// </summary>
@@ -43,6 +46,12 @@ public sealed class LibraryCheck
 
     /// <summary>Detail prefix (then the row's id) of a <c>check_failed</c> on a second store name for bytes that have a row.</summary>
     internal const string DuplicateOf = "duplicate_of:";
+
+    /// <summary>
+    /// Detail of the <c>check_failed</c> on the files root (its path with a trailing separator) while the root cannot be
+    /// reached (<see cref="LibraryPaths.CanReachFilesRoot"/>): its folders would look missing, so nothing in them is checked.
+    /// </summary>
+    internal const string FilesRootUnreachable = "files_root_unreachable";
 
     private readonly LibrarySession _s;
     private readonly ImportPipeline _pipeline;
@@ -80,8 +89,8 @@ public sealed class LibraryCheck
         }
 
         var problems = new List<RowProblem>();
-        var (listed, listError) = List(layout.StagingDir);
-        foreach (var st in (listed ?? []).OrderBy(s => s.Path, StringComparer.Ordinal))
+        var listing = List(layout, layout.StagingDir);
+        foreach (var st in (listing.Files ?? []).OrderBy(s => s.Path, StringComparer.Ordinal))
         {
             var name = Path.GetFileName(st.Path);
             try
@@ -130,7 +139,7 @@ public sealed class LibraryCheck
         var now = _s.Clock.NowMs;
         await _s.Db.Writer.RunAsync((c, tx) =>
         {
-            FindingsRepository.SetPath(c, tx, CheckFailed, layout.StagingDir, listError, now);
+            listing.Record(c, tx, now);
             foreach (var p in problems) FindingsRepository.SetFile(c, tx, p.FileId, p.Kind, p.Path, p.Detail, now);
             return 0;
         }).ConfigureAwait(false);
@@ -160,10 +169,10 @@ public sealed class LibraryCheck
     {
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
         var layout = _s.Layout;
-        var (listed, listError) = List(layout.TrashDir);
-        if (listed is null)
+        var listing = List(layout, layout.TrashDir);
+        if (listing.Files is not { } listed)
         {
-            await SetFolderFindingAsync(layout.TrashDir, listError, ct).ConfigureAwait(false);
+            await RecordAsync(listing, ct).ConfigureAwait(false);
             return;
         }
 
@@ -184,7 +193,7 @@ public sealed class LibraryCheck
             }
         }
 
-        await ReplaceUnderAsync(layout.TrashDir, found, listedFolder: true, ct).ConfigureAwait(false);
+        await ReplaceUnderAsync(layout.TrashDir, found, listing, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -262,12 +271,12 @@ public sealed class LibraryCheck
 
         // Listed after the rows are read: a row committed meanwhile and renamed in is found by its own Stat below, and a
         // listed file without a row in this snapshot is looked up again by the adoption.
-        var (stats, listError) = List(shardDir);
-        if (stats is null)
+        var listing = List(layout, shardDir);
+        if (listing.Files is not { } stats)
         {
-            // The folder is reported and this slice skipped (its rows keep their findings); the next slice goes on.
+            // The folder (or the files root) is reported and this slice skipped (its rows keep their findings); the next slice goes on.
             foreach (var _ in rows) fileDone?.Invoke();
-            await SetFolderFindingAsync(shardDir, listError, ct).ConfigureAwait(false);
+            await RecordAsync(listing, ct).ConfigureAwait(false);
             return;
         }
 
@@ -329,7 +338,7 @@ public sealed class LibraryCheck
         {
             writes.Apply(c, tx, now);
             FindingsRepository.ReplaceUnder(c, tx, prefix, found, now);
-            FindingsRepository.SetPath(c, tx, CheckFailed, shardDir, null, now);   // listed this time
+            listing.Record(c, tx, now);   // listed this time
             return 0;
         }, ct).ConfigureAwait(false);
     }
@@ -461,6 +470,12 @@ public sealed class LibraryCheck
     {
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
         var layout = _s.Layout;
+        if (RootListing(layout) is { } unreachable)
+        {
+            await RecordAsync(unreachable, ct).ConfigureAwait(false);   // every held file would look missing
+            return;
+        }
+
         var items = new List<(long Id, string Name)>();
         using (var c = _s.Db.OpenReader())
         using (var cmd = c.Cmd("SELECT id, staged_name FROM import_review ORDER BY id"))
@@ -473,7 +488,7 @@ public sealed class LibraryCheck
             .Where(i => !_s.Files.Exists(i.Path))
             .Select(i => new PathFinding(Missing, i.Path, $"import_review:{i.Id}"))
             .ToList();
-        await ReplaceUnderAsync(layout.StagingDir, found, listedFolder: false, ct).ConfigureAwait(false);
+        await ReplaceUnderAsync(layout.StagingDir, found, listing: null, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -513,42 +528,64 @@ public sealed class LibraryCheck
         }, ct).ConfigureAwait(false);
     }
 
-    /// <param name="listedFolder">The folder itself was listed, so a finding that it could not be is cleared.</param>
-    private Task ReplaceUnderAsync(string directory, List<PathFinding> found, bool listedFolder, CancellationToken ct)
+    /// <param name="listing">The folder's listing (it was listed, so the findings that it or the files root could not be go), or null.</param>
+    private Task ReplaceUnderAsync(string directory, List<PathFinding> found, Listing? listing, CancellationToken ct)
     {
         var now = _s.Clock.NowMs;
         var prefix = directory + Path.DirectorySeparatorChar;
         return _s.Db.Writer.RunAsync((c, tx) =>
         {
             FindingsRepository.ReplaceUnder(c, tx, prefix, found, now);
-            if (listedFolder) FindingsRepository.SetPath(c, tx, CheckFailed, directory, null, now);
+            listing?.Record(c, tx, now);
             return 0;
         }, ct);
     }
 
-    /// <summary>A folder that could not be listed is reported (<c>check_failed</c> on its path); the findings inside it stay as they were.</summary>
-    private Task SetFolderFindingAsync(string directory, string? error, CancellationToken ct)
+    /// <summary>A listing that failed is reported (<see cref="Listing.Record"/>); the findings inside the folder stay as they were.</summary>
+    private Task RecordAsync(Listing listing, CancellationToken ct)
     {
         var now = _s.Clock.NowMs;
         return _s.Db.Writer.RunAsync((c, tx) =>
         {
-            FindingsRepository.SetPath(c, tx, CheckFailed, directory, error, now);
+            listing.Record(c, tx, now);
             return 0;
         }, ct);
     }
 
-    /// <summary>The files in a folder, or the error that stopped the listing (an unreadable folder must not stop the whole check).</summary>
-    private (List<FileStat>? Files, string? Error) List(string directory)
+    /// <summary>
+    /// The files in a folder under the files root, or why not (an unreadable folder must not stop the whole check, and a
+    /// folder of a files root that cannot be reached must not pass for a missing one).
+    /// </summary>
+    private Listing List(LibraryLayout layout, string directory)
     {
+        if (RootListing(layout) is { } unreachable) return unreachable;
         try
         {
-            return ([.. _s.Files.Enumerate(directory)], null);
+            return new Listing(layout, directory, [.. _s.Files.Enumerate(directory)], null, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"Library check: '{directory}' could not be listed: {e.Message}");
-            return (null, e.Message);
+            return new Listing(layout, directory, null, e.Message, null);
         }
+    }
+
+    /// <summary>A failed listing when the files root cannot be reached (<see cref="FilesRootUnreachable"/>) or listed; null when it can.</summary>
+    private Listing? RootListing(LibraryLayout layout)
+    {
+        string? error;
+        try
+        {
+            if (LibraryPaths.CanReachFilesRoot(_s.Files, layout.FilesRoot)) return null;
+            error = FilesRootUnreachable;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            error = $"{FilesRootUnreachable}: {e.Message}";
+        }
+
+        Trace.TraceWarning($"Library check: the files root '{layout.FilesRoot}' cannot be reached; nothing in it is checked: {error}");
+        return new Listing(layout, null, null, null, error);
     }
 
     private static string Expected(LibraryLayout layout, FileRow row) =>
@@ -597,6 +634,24 @@ public sealed class LibraryCheck
 
     /// <summary>A finding on a file row, found by start-up repair.</summary>
     private sealed record RowProblem(long FileId, string Kind, string Path, string? Detail);
+
+    /// <summary>
+    /// How listing a folder under the files root went: its files, or the error on the folder, or the error on the files root
+    /// (it cannot be reached or listed, so the folder is not even looked at).
+    /// </summary>
+    private sealed record Listing(LibraryLayout Layout, string? Folder, List<FileStat>? Files, string? FolderError, string? RootError)
+    {
+        /// <summary>
+        /// The one <c>check_failed</c> this listing stands for: on the files root (its path with a trailing separator, so it
+        /// stays inside the root's findings), else on the folder; one that was listed clears both. The findings inside the
+        /// folder are the caller's.
+        /// </summary>
+        public void Record(SqliteConnection c, SqliteTransaction tx, long now)
+        {
+            FindingsRepository.SetPath(c, tx, CheckFailed, LibraryPaths.WithSeparator(Layout.FilesRoot), RootError, now);
+            if (RootError is null && Folder is not null) FindingsRepository.SetPath(c, tx, CheckFailed, Folder, FolderError, now);
+        }
+    }
 
     /// <summary>The store names in <c>.staging</c>, listed once per slice, and only when a row's file is missing.</summary>
     private sealed class StagedCopies(IFileStore files, string stagingDir)
