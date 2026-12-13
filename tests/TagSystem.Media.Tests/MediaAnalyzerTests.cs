@@ -152,6 +152,44 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.NotNull(a.PHash);
     }
 
+    private string TwoPages(string name, Action<Image, string> save)
+    {
+        using var grey1 = Noise();
+        using var grey2 = Image.Gaussnoise(64, 48, seed: 5).Cast(Enums.BandFormat.Uchar);
+        using var first = grey1.Bandjoin(grey1, grey1).Copy(interpretation: Enums.Interpretation.Srgb);
+        using var second = grey2.Bandjoin(grey2, grey2).Copy(interpretation: Enums.Interpretation.Srgb);
+        using var stacked = Image.Arrayjoin([first, second], across: 1);
+        using var pages = stacked.Mutate(m => m.Set(GValue.GIntType, "page-height", 48));
+        var path = Path.Combine(_dir, name);
+        save(pages, path);
+        return path;
+    }
+
+    // Final review D1: a still with several pages (no frame delays) has no pixel hash; its first page still gives the pHash.
+    [Fact]
+    public async Task Multi_page_tiff_has_a_phash_but_no_pixel_hash()
+    {
+        var p = TwoPages("two.tif", (img, path) => img.Tiffsave(path));
+        var a = await Analyzer().AnalyzeImageAsync(p, "tiff", Limits, TestContext.Current.CancellationToken);
+        Assert.Equal((DecodeState.Ok, 64, 48, 1), (a.State, a.Width, a.Height, a.FrameCount));
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PixelHashDecoder);
+        Assert.NotNull(a.PHash);
+    }
+
+    // libvips reports the top-level images of a HEIF/AVIF file as n-pages; the bundled libheif writes AVIF (AV1) only.
+    [Fact]
+    public async Task Multi_image_avif_has_a_phash_but_no_pixel_hash()
+    {
+        var p = TwoPages("two.avif", (img, path) => img.Heifsave(path, compression: Enums.ForeignHeifCompression.Av1));
+        Assert.Equal(2, ImageProbe.Read(p).PageCount);
+        var a = await Analyzer().AnalyzeImageAsync(p, "avif", Limits, TestContext.Current.CancellationToken);
+        Assert.Equal((DecodeState.Ok, 64, 48, 1), (a.State, a.Width, a.Height, a.FrameCount));
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PixelHashDecoder);
+        Assert.NotNull(a.PHash);
+    }
+
     [Fact]
     public async Task Flat_image_is_low_detail_and_noise_is_not()
     {

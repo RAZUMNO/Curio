@@ -375,9 +375,11 @@ an alpha flag instead of one total band count, so CMYK and RGB with a kept alpha
 longer collide (TSPH1 kept: no library existed yet; the layout is frozen from the first
 release). Only 8/16-bit unsigned sRGB, grey or CMYK decodes are hashed; float, signed and
 other colour spaces get no pixel hash instead of a lossy cast. A file is animated only when
-its loader reports frame delays (GIF, WebP, JXL); a multi-page TIFF or multi-image HEIF is a
-still hashed by the page libvips opens by default (the first page; for HEIF the primary
-image). EXIF orientation applies to every frame of an animation.
+its loader reports frame delays (GIF, WebP, JXL); a multi-page TIFF or multi-image HEIF/AVIF
+(more than one page, no delays) is a still described by the page libvips opens by default (the
+first page; for HEIF the primary image), which also gives its pHash, and it has **no pixel hash**:
+a hash of one page would make files that differ only on a later page the same pixels (M1a final
+review, 2026-12-13). EXIF orientation applies to every frame of an animation.
 
 ### 6.2 pHash
 

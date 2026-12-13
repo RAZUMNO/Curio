@@ -203,9 +203,10 @@ public sealed class PixelHashReaderTests : IDisposable
         Assert.Equal(Hash(TestImages.Save(g16, _dir, "g16.png")), Hash(TestImages.Save(rgb16, _dir, "rgb16.png")));
     }
 
-    // I4: pages without delays are a still (page 0), not a broken animation.
+    // I4: pages without delays are a still described by its first page, not a broken animation. Final review D1: a hash of
+    // the first page alone would make files that differ on a later page the same pixels, so such a still has none.
     [Fact]
-    public void Multi_page_tiff_is_a_still_of_its_first_page()
+    public void Multi_page_tiff_is_a_still_without_a_pixel_hash()
     {
         using var img = Gradient(16, 8);
         using var first = Rgb(img);
@@ -216,7 +217,8 @@ public sealed class PixelHashReaderTests : IDisposable
         var h = ImageProbe.Read(two);
         Assert.Equal((16, 8, 1, 2, false), (h.Width, h.Height, h.Frames, h.PageCount, h.IsAnimated));
         Assert.Empty(h.DelaysMs);
-        Assert.Equal(Hash(TestImages.Save(first, _dir, "one.tif")), Hash(two));
+        Assert.NotNull(Hash(TestImages.Save(first, _dir, "one.tif")));
+        Assert.Null(Hash(two));
     }
 
     private string Webp(string name, Image[] frames, int orientation)

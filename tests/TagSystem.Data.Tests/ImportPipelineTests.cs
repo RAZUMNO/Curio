@@ -112,6 +112,34 @@ public class ImportPipelineTests
         Assert.True(BitOperations.PopCount(PHashOf(f, "files", f1.FileId) ^ PHashOf(f, "files", f2.FileId)) <= 8);
     }
 
+    // Final review D1: multi-page stills (scans that start with the same cover page) have no pixel hash, so the second one
+    // is not SamePixels (its pages 2..n would survive only in the Recycle Bin); its first page's pHash holds it for review.
+    [Fact]
+    public async Task Multi_page_tiffs_sharing_their_first_page_are_both_kept()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var cover = PipelineFixture.Photoish(120, 80, 1);
+        void TwoPages(int seed, string name)
+        {
+            using var page2 = PipelineFixture.Photoish(120, 80, seed);
+            using var stacked = NetVips.Image.Arrayjoin([cover, page2], across: 1);
+            using var pages = stacked.Mutate(m => m.Set(NetVips.GValue.GIntType, "page-height", 80));
+            pages.Tiffsave(f.Src(name));
+        }
+
+        TwoPages(2, "a.tif");
+        TwoPages(3, "b.tif");
+        var bSha = Sha(f.Src("b.tif"));
+        var a = await f.Import(f.Src("a.tif"), deleteOriginal: true);
+        var b = await f.Import(f.Src("b.tif"), deleteOriginal: true);
+        Assert.Equal(ImportOutcomeKind.Imported, a.Kind);
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "near_match", a.FileId), (b.Kind, b.Reason, b.FileId));
+        Assert.Equal([f.Session.Layout.StagedPath(bSha, "tiff")], f.Staging());   // b's pages are kept in the library
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files WHERE pixel_hash IS NULL AND pixel_hash_decoder IS NULL AND phash IS NOT NULL"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE algo='pixel'"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='same_pixels'"));
+    }
+
     [Fact]
     public async Task Parallel_duplicates_resolve_cleanly()
     {

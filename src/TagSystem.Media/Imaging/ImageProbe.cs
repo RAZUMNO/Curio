@@ -6,9 +6,9 @@ namespace TagSystem.Media.Imaging;
 /// Header facts about an image, read without decoding pixels.
 /// <para>An image is animated (<see cref="IsAnimated"/>) only when the loader reports frame delays and more than one
 /// page (GIF, WebP and JXL animations). Then <see cref="Frames"/> is the page count and <see cref="DelaysMs"/> holds one
-/// delay per frame. Everything else is a still: <see cref="Frames"/> 1, no delays, and a multi-page file without delays
-/// (multi-page TIFF, multi-image HEIF) is described and hashed by the page libvips opens by default (the first page;
-/// for HEIF the primary image).</para>
+/// delay per frame. Everything else is a still: <see cref="Frames"/> 1, no delays. A multi-page file without delays
+/// (multi-page TIFF, multi-image HEIF/AVIF) is described, and its pHash taken, by the page libvips opens by default
+/// (the first page; for HEIF the primary image), and it gets no pixel hash (<see cref="PixelHashReader"/>).</para>
 /// <para><see cref="Width"/> and <see cref="Height"/> are one frame (or that page) as stored, before EXIF
 /// orientation. <see cref="PageCount"/> is the file's page count (<c>n-pages</c>, 1 when absent).</para>
 /// <para><see cref="Bands"/> and <see cref="BitDepth"/> describe the decode before the pixel hash's normalization: the

@@ -5,12 +5,14 @@ using TagSystem.Core.Import;
 namespace TagSystem.Media.Imaging;
 
 /// <summary>
-/// Decodes an image and feeds the pixel hash (spec §6.1, ST-M1-5): every frame of an animation, or the default page
-/// of a still (see <see cref="ImageHeader"/>), after EXIF orientation.
+/// Decodes an image and feeds the pixel hash (spec §6.1, ST-M1-5): every frame of an animation, or the one page of a
+/// still (see <see cref="ImageHeader"/>), after EXIF orientation.
 /// <para>Only these decodes get a pixel hash: 8 or 16-bit unsigned samples, no libvips coding, and sRGB / RGB16,
 /// B_W / Grey16 (expanded to RGB) or CMYK, each with at most one alpha band. Anything else (float, signed or 32-bit
 /// samples; Lab, XYZ, scRGB or other colour spaces; extra channels) returns null, as do frames over the pixel limit
-/// and animations over the work cap.</para>
+/// and animations over the work cap. A still with more than one page (<see cref="ImageHeader.PageCount"/> &gt; 1:
+/// multi-page TIFF, multi-image HEIF/AVIF) returns null without decoding: a hash of its first page alone would make
+/// files that differ only on a later page the same pixels.</para>
 /// <para>Memory: orientation 1 streams top to bottom in strips of at most 64 rows (sequential access). Orientation
 /// 2-8 needs one whole frame in memory (a still loads for random access; an animation copies one frame at a time to
 /// memory and rotates it), so callers first take a <see cref="DecodeMemoryGate"/> lease of
@@ -43,6 +45,9 @@ public static class PixelHashReader
         return framePixels <= pixelLimitPerFrame && framePixels * header.Frames <= animationWorkCap;
     }
 
+    /// <summary>A still with several pages: it has no pixel hash (see the summary).</summary>
+    private static bool IsMultiPageStill(ImageHeader header) => !header.IsAnimated && header.PageCount > 1;
+
     /// <summary>Null when the decode is not hashable (see the summary) or over a limit.</summary>
     public static Hash256? Compute(string path, ImageHeader header, long pixelLimitPerFrame, long animationWorkCap)
     {
@@ -52,7 +57,7 @@ public static class PixelHashReader
         }
 
         Validate(header);
-        if (!IsWithinLimits(header, pixelLimitPerFrame, animationWorkCap))
+        if (!IsWithinLimits(header, pixelLimitPerFrame, animationWorkCap) || IsMultiPageStill(header))
         {
             return null;
         }
