@@ -1,7 +1,8 @@
 namespace TagSystem.Media.Imaging;
 
 /// <summary>
-/// Weighted gate bounding concurrent in-memory decodes (rotated images). First come, first served.
+/// Weighted gate bounding concurrent decodes that hold a whole frame in memory (see <see cref="MediaAnalyzer"/>).
+/// First come, first served.
 /// A request larger than the budget waits for the gate to be empty and then runs alone, so it never deadlocks.
 /// </summary>
 public sealed class DecodeMemoryGate(long budgetBytes = 1L << 30)
