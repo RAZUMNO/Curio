@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using System.Runtime.Versioning;
+using Microsoft.Win32;
 using TagSystem.Core.Files;
 
 namespace TagSystem.Media.Platform;
@@ -11,11 +12,14 @@ namespace TagSystem.Media.Platform;
 /// a dedicated STA thread, with no UI and <c>FOFX_RECYCLEONDELETE</c>. Microsoft's documentation does not promise that this
 /// flag fails rather than deletes when the volume cannot recycle, so a progress sink is the guard: it cancels any delete
 /// that the shell announces without <c>TSF_DELETE_RECYCLE_IF_POSSIBLE</c>, and the result is then
-/// <see cref="RecycleResult.NoRecycleBin"/>. The sink is the real safety; the volume pre-check
-/// (<see cref="CanRecycleVolume"/>, cached per volume root for <see cref="VolumeAnswerTtlMs"/>) only answers NoRecycleBin
-/// early. A file that is gone without having gone to the bin is reported as <see cref="RecycleResult.DeletedPermanently"/>
-/// and traced as an error (it should never happen). Unexpected errors are traced and end <see cref="RecycleResult.Failed"/>;
-/// this class never throws for them. NativeAOT-safe: source-generated COM and <c>LibraryImport</c> only.
+/// <see cref="RecycleResult.NoRecycleBin"/>. The sink is the real safety. Two pre-checks answer NoRecycleBin early: the
+/// volume's (<see cref="CanRecycleVolume"/>, cached per volume root for <see cref="VolumeAnswerTtlMs"/>), and this user's
+/// Recycle Bin settings for the volume (<see cref="SettingsVerdict(string)"/>: the bin turned off, or the file larger than
+/// the bin), which <c>SHQueryRecycleBinW</c> does not show and where the shell would delete permanently. A file that is
+/// gone without having gone to the bin is reported as <see cref="RecycleResult.DeletedPermanently"/> and traced as an
+/// error (it should never happen). Unexpected errors are traced and end <see cref="RecycleResult.Failed"/>;
+/// this class never throws for them. NativeAOT-safe: source-generated COM, <c>LibraryImport</c> and
+/// <c>Microsoft.Win32.Registry</c> only.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed partial class WindowsRecycleBin : IRecycleBin
@@ -30,6 +34,8 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
     private const int HrCancelled = unchecked((int)0x800704C7);   // HRESULT_FROM_WIN32(ERROR_CANCELLED)
     private const uint CoinitApartmentThreaded = 0x2;
     private const uint ClsctxInprocServer = 0x1;
+    private const int MaxPath = 260;
+    private const uint VolumeGuidPathChars = 50;             // \\?\Volume{GUID}\ and its NUL, as GetVolumeNameForVolumeMountPointW documents
 
     private static readonly Guid ClsidFileOperation = new("3ad05575-8857-4850-9277-11b85bdb8e09");
     private static readonly Guid IidFileOperation = new("947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8");
@@ -46,9 +52,98 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
 
     /// <summary>
     /// True when the path is on a drive whose Recycle Bin answers <c>SHQueryRecycleBinW</c> (asked at most once per
-    /// <see cref="VolumeAnswerTtlMs"/> per drive); UNC paths never are.
+    /// <see cref="VolumeAnswerTtlMs"/> per drive) and is not turned off in this user's settings; UNC paths never are.
     /// </summary>
-    public bool CanRecycleVolume(string path)
+    public bool CanRecycleVolume(string path) =>
+        FullPathIfVolumeAnswers(path) is { } full
+        && SettingsVerdict(full, fileSize: null) != RecycleBinSettingsVerdict.BinTurnedOff;
+
+    public RecycleResult TryRecycle(string path)
+    {
+        if (FullPathIfVolumeAnswers(path) is not { } full) return RecycleResult.NoRecycleBin;
+        var verdict = SettingsVerdict(full);
+        if (verdict != RecycleBinSettingsVerdict.MayRecycle)
+        {
+            var why = verdict == RecycleBinSettingsVerdict.BinTurnedOff
+                ? "its volume's Recycle Bin is turned off"
+                : "it is larger than its volume's Recycle Bin";
+            Trace.TraceInformation($"Recycle Bin: '{full}' is kept, not recycled: {why}.");
+            return RecycleResult.NoRecycleBin;
+        }
+
+        return RecycleWithoutPreChecks(full);
+    }
+
+    /// <summary>
+    /// What this user's Recycle Bin settings for the volume of <paramref name="fullPath"/> say about recycling that file
+    /// (<see cref="RecycleBinSettings"/>). Read on every call: the user can change them while the app runs. Never throws.
+    /// A volume without a GUID or a settings key that cannot be read is <see cref="RecycleBinSettingsVerdict.MayRecycle"/>
+    /// (traced), and a file whose size cannot be read is not checked against the bin's size: an unknown is no reason to
+    /// keep the original, because the progress sink's guard still cancels any delete the shell would not send to the
+    /// Recycle Bin.
+    /// </summary>
+    internal static RecycleBinSettingsVerdict SettingsVerdict(string fullPath) => SettingsVerdict(fullPath, FileSize(fullPath));
+
+    // fileSize null: only the volume's settings count (the size limit is not checked).
+    private static RecycleBinSettingsVerdict SettingsVerdict(string fullPath, long? fileSize)
+    {
+        try
+        {
+            if (VolumeKeyName(fullPath) is not { } keyName)
+            {
+                Trace.TraceWarning($"Recycle Bin: Windows names no volume GUID for '{fullPath}', so its Recycle Bin settings are not checked.");
+                return RecycleBinSettingsVerdict.MayRecycle;
+            }
+
+            using var key = Registry.CurrentUser.OpenSubKey($@"{RecycleBinSettings.VolumesKey}\{keyName}");
+            return RecycleBinSettings.Judge(
+                key?.GetValue(RecycleBinSettings.NukeOnDeleteValue), key?.GetValue(RecycleBinSettings.MaxCapacityValue), fileSize);
+        }
+        catch (Exception e)
+        {
+            Trace.TraceWarning($"Recycle Bin: the Recycle Bin settings for '{fullPath}' could not be read, so they are not checked: {e.Message}");
+            return RecycleBinSettingsVerdict.MayRecycle;
+        }
+    }
+
+    private static long? FileSize(string fullPath)
+    {
+        try
+        {
+            return new FileInfo(fullPath).Length;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The name of the settings key (<c>{GUID}</c>) of the volume that holds <paramref name="fullPath"/>: its mount point
+    /// (<c>GetVolumePathNameW</c>, so a volume mounted in a folder counts as itself), then that volume's GUID path
+    /// (<c>GetVolumeNameForVolumeMountPointW</c>). Null when Windows answers neither.
+    /// </summary>
+    private static unsafe string? VolumeKeyName(string fullPath)
+    {
+        // The mount point is the path itself or a prefix of it, with a trailing backslash.
+        var mountPoint = new char[Math.Max(fullPath.Length, MaxPath) + 2];
+        string mount;
+        fixed (char* m = mountPoint)
+        {
+            if (!GetVolumePathNameW(fullPath, m, (uint)mountPoint.Length)) return null;
+            mount = new string(m);
+        }
+
+        var volume = stackalloc char[(int)VolumeGuidPathChars];
+        if (!GetVolumeNameForVolumeMountPointW(mount, volume, VolumeGuidPathChars)) return null;
+        return RecycleBinSettings.VolumeKeyName(new string(volume));
+    }
+
+    /// <summary>
+    /// The full path when it is on a drive whose Recycle Bin answers <c>SHQueryRecycleBinW</c> (cached per drive root);
+    /// null for any other path, UNC and device paths included.
+    /// </summary>
+    private string? FullPathIfVolumeAnswers(string path)
     {
         string full;
         try
@@ -57,22 +152,20 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
         }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            return false;
+            return null;
         }
 
         var root = Path.GetPathRoot(full);
-        if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal)) return false;   // UNC and device paths
-        return _volumes.CanRecycle(root);
+        if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal)) return null;   // UNC and device paths
+        return _volumes.CanRecycle(root) ? full : null;
     }
 
-    public RecycleResult TryRecycle(string path) =>
-        CanRecycleVolume(path) ? RecycleWithoutVolumeCheck(Path.GetFullPath(path)) : RecycleResult.NoRecycleBin;
-
     /// <summary>
-    /// The <c>IFileOperation</c> path of <see cref="TryRecycle"/> without the volume pre-check, so a test can reach the
-    /// sink's guard on a path that has no Recycle Bin (ST-M1-3). <paramref name="fullPath"/> must be a full path.
+    /// The <c>IFileOperation</c> path of <see cref="TryRecycle"/> without its pre-checks (the volume's answer and this user's
+    /// Recycle Bin settings), so a test can reach the sink's guard where the shell would delete permanently (ST-M1-3).
+    /// <paramref name="fullPath"/> must be a full path.
     /// </summary>
-    internal static RecycleResult RecycleWithoutVolumeCheck(string fullPath)
+    internal static RecycleResult RecycleWithoutPreChecks(string fullPath)
     {
         var result = RecycleResult.Failed;
         var thread = new Thread(() => result = RecycleOnSta(fullPath)) { IsBackground = true, Name = "Recycle Bin" };
@@ -318,6 +411,14 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
 
     [LibraryImport("ole32.dll")]
     private static partial int CoCreateInstance(in Guid rclsid, nint pUnkOuter, uint dwClsContext, in Guid riid, out nint ppv);
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool GetVolumePathNameW(string lpszFileName, char* lpszVolumePathName, uint cchBufferLength);
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool GetVolumeNameForVolumeMountPointW(string lpszVolumeMountPoint, char* lpszVolumeName, uint cchBufferLength);
 
     [LibraryImport("ole32.dll")]
     private static partial int CoInitializeEx(nint pvReserved, uint dwCoInit);

@@ -85,7 +85,7 @@ public sealed class RecycleBinTests : IDisposable
         var kept = NewFile("guarded.txt", "z");
         var unc = UncPathOrSkip(kept);
 
-        var result = WindowsRecycleBin.RecycleWithoutVolumeCheck(unc);
+        var result = WindowsRecycleBin.RecycleWithoutPreChecks(unc);
 
         Assert.True(File.Exists(kept));
         Assert.Contains(result, (RecycleResult[])[RecycleResult.NoRecycleBin, RecycleResult.Failed]);
