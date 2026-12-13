@@ -17,7 +17,7 @@ public sealed class StagingCopier(IFileStore files) : IStagingCopier
         for (var attempt = 0; ; attempt++)
         {
             var before = files.Stat(sourcePath) ?? throw new FileNotFoundException("Source file not found.", sourcePath);
-            var result = await CopyOnceAsync(sourcePath, tempPath, attempt, before.Size, ct);
+            var result = await CopyOnceAsync(sourcePath, tempPath, attempt, before, ct);
             var after = files.Stat(sourcePath);
             if (result is not null && after is { } a && a.Size == before.Size && a.LastWriteMs == before.LastWriteMs && result.Size == before.Size)
             {
@@ -29,9 +29,10 @@ public sealed class StagingCopier(IFileStore files) : IStagingCopier
         }
     }
 
-    /// <summary>Null when the source grew past <paramref name="expectedSize"/> (already cleaned up): it is being written, so the copy would never end.</summary>
-    private async Task<StagedCopy?> CopyOnceAsync(string sourcePath, string tempPath, int attempt, long expectedSize, CancellationToken ct)
+    /// <summary>Null when the source grew past the size of <paramref name="before"/> (already cleaned up): it is being written, so the copy would never end.</summary>
+    private async Task<StagedCopy?> CopyOnceAsync(string sourcePath, string tempPath, int attempt, FileStat before, CancellationToken ct)
     {
+        var expectedSize = before.Size;
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         var buffer = ArrayPool<byte>.Shared.Rent(1 << 20);
@@ -100,7 +101,8 @@ public sealed class StagingCopier(IFileStore files) : IStagingCopier
             return null;
         }
 
-        return new StagedCopy(tempPath, Hash256.FromBytes(sha.GetHashAndReset()), Md5Hash.FromBytes(md5.GetHashAndReset()), size, head[..headLen]);
+        return new StagedCopy(tempPath, Hash256.FromBytes(sha.GetHashAndReset()), Md5Hash.FromBytes(md5.GetHashAndReset()), size, head[..headLen],
+            before.LastWriteMs);
     }
 
     private void TryDelete(string path)

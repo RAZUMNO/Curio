@@ -15,11 +15,14 @@ public sealed class StagingCopierTests : IDisposable
         var src = Path.Combine(_dir, "src.bin");
         var data = RandomNumberGenerator.GetBytes(300_000);
         await File.WriteAllBytesAsync(src, data, TestContext.Current.CancellationToken);
+        var written = new DateTime(2026, 3, 4, 5, 6, 7, 890, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(src, written);
         var temp = Path.Combine(_dir, ".staging", "x.part");
         var r = await new StagingCopier(new FileStore()).CopyAndHashAsync(src, temp, TestContext.Current.CancellationToken);
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(data)), r.Sha256.ToHex());
         Assert.Equal(Convert.ToHexStringLower(MD5.HashData(data)), r.Md5.ToHex());
         Assert.Equal(data.Length, r.Size);
+        Assert.Equal(new DateTimeOffset(written).ToUnixTimeMilliseconds(), r.SourceLastWriteMs);   // the source as copied
         Assert.Equal(data, await File.ReadAllBytesAsync(temp, TestContext.Current.CancellationToken));
         Assert.Equal(data.Take(4096), r.Head);
     }
@@ -58,6 +61,7 @@ public sealed class StagingCopierTests : IDisposable
         var r = await copier.CopyAndHashAsync(src, temp, TestContext.Current.CancellationToken);
         Assert.Equal(200_001, r.Size);
         Assert.Equal(200_001, new FileInfo(temp).Length);
+        Assert.Equal(new FileStore().Stat(src)!.Value.LastWriteMs, r.SourceLastWriteMs);   // the retried copy's stat, not the first one
     }
 
     [Fact]

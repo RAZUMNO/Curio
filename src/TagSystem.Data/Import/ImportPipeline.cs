@@ -182,6 +182,8 @@ public sealed class ImportPipeline : IAsyncDisposable
             _gates.Io.Release();
         }
 
+        a.SourceAsCopied = new FileStat(req.SourcePath, copy.Size, copy.SourceLastWriteMs);
+
         // 2. Sniff (spec §5 step 3); the zone is read now, while the source is surely still there.
         var type = _svc.Sniffer.Sniff(copy.Head);
         var ext = ExtensionPolicy.ForStorage(type?.Ext, req.ArrivalName);
@@ -680,13 +682,14 @@ public sealed class ImportPipeline : IAsyncDisposable
 
     /// <summary>
     /// Ends an import whose bytes (step 5) or pixels (step 7) matched <paramref name="match"/>, a file in the Trash when it was
-    /// read (or by the commit of a live match, <see cref="CommitLiveMatchAsync"/>). The commit reads the match again and decides on the DB as it is then (<see cref="LiveMatch"/>): when a live file
-    /// has these bytes or pixels after all, the newcomer resolves against it as step 5 or 7 does (<see cref="RecordMatch"/>),
-    /// its staged copy goes, and the original follows the usual rules. Otherwise the newcomer is held in Import review as
-    /// <see cref="InTrash"/>, matched to the trashed file, and nothing else is recorded: no arrival name, no hash rows; the
-    /// user decides. A match purged meanwhile gets the hold a purge leaves: no file, its SHA-256 as the match. The pHash joins
-    /// the index as a hash-only entry first, as a reload loads a held row (and leaves again when nothing is held); there is no
-    /// near-match lookup.
+    /// read or by the commit of a live match (<see cref="CommitLiveMatchAsync"/>). The commit reads the match again and
+    /// decides on the DB as it is then (<see cref="LiveMatch"/>): when a live file has these bytes or pixels after all, the
+    /// newcomer resolves against it as step 5 or 7 does (<see cref="RecordMatch"/>, <see cref="Resolved"/>), its staged copy
+    /// goes (or becomes that file's missing copy), and the original follows the usual rules. Otherwise the newcomer is held
+    /// in Import review as <see cref="InTrash"/>, matched to the trashed file, and nothing else is recorded: no arrival name,
+    /// no hash rows; the user decides. A match purged meanwhile gets the hold a purge leaves: no file, its SHA-256 as the
+    /// match. The pHash joins the index as a hash-only entry first, as a reload loads a held row (and leaves again when
+    /// nothing is held); there is no near-match lookup.
     /// </summary>
     private async Task<ImportOutcome> TrashedMatchAsync(ImportRequest req, NewFile f, string staged, FileRow match, ImportState a, CancellationToken ct)
     {
@@ -751,9 +754,9 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// <summary>
     /// Step 9's rows for a new stored file: <c>files</c>, its arrival name, and its SHA-256 (with the pHash), MD5 and pixel
     /// hash as <c>in_library</c>; an MD5 recorded for other bytes keeps its row (<see cref="KnownHashesRepository.UpsertMd5"/>).
-    /// Shared with Import anyway (Task 14), so both store a file the same way. The pixel hash row
-    /// stays with a live file that already holds it: the pipeline never gets here then (step 7), but Import anyway skips
-    /// the same-pixels step, and the new file still records its pixel hash in <c>files</c>.
+    /// Shared with Import anyway (Task 14), so both store a file the same way. The pixel hash row stays with a live file that
+    /// already holds it: the pipeline never gets here then (step 7), but Import anyway skips the same-pixels step, and the
+    /// new file still records its pixel hash in <c>files</c>.
     /// </summary>
     internal static long CommitNew(SqliteConnection c, SqliteTransaction tx, NewFile f, string arrivalName, long now)
     {
@@ -773,7 +776,8 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// library folder or the files root is never recycled, whatever the job asked: it may be the library's own copy
     /// (a stored, staged or trashed file), and this is the last guard before the Recycle Bin. Nor is an original whose
     /// import an <see cref="InTrash"/> hold keeps waiting (<see cref="ImportState.LibraryCopyInTrash"/>), or whose library
-    /// file has no good copy in the store when the original would go (<see cref="LibraryCopyProblem"/>).
+    /// file has no good copy in the store when the original would go (<see cref="LibraryCopyProblem"/>), or whose size or
+    /// last-write time is no longer the one it was copied with (an edit saved since: the library holds the earlier bytes).
     /// </summary>
     private ImportOutcome RecycleOriginal(ImportOutcome o, ImportRequest req, LibraryLayout layout, ImportState a)
     {
@@ -792,6 +796,14 @@ public sealed class ImportPipeline : IAsyncDisposable
         if (o.Kind != ImportOutcomeKind.HeldForReview && o.FileId is long id && LibraryCopyProblem(id, layout) is { } kept)
         {
             return o with { Original = kept };
+        }
+
+        // The copier saw the source unchanged only while it copied; an edit saved since is not what the library holds.
+        if (a.SourceAsCopied is { } copied && _s.Files.Stat(req.SourcePath) is { } now
+            && (now.Size != copied.Size || now.LastWriteMs != copied.LastWriteMs))
+        {
+            Trace.TraceWarning($"Import: '{req.SourcePath}' changed after it was copied (size {copied.Size}, last write {copied.LastWriteMs}; now {now.Size}, {now.LastWriteMs}); the original is kept.");
+            return o with { Original = OriginalAction.KeptSourceChanged };
         }
 
         RecycleResult r;
@@ -917,6 +929,9 @@ public sealed class ImportPipeline : IAsyncDisposable
 
         /// <summary>An <see cref="InTrash"/> hold took these bytes (now or before): the original is kept.</summary>
         public bool LibraryCopyInTrash { get; set; }
+
+        /// <summary>The source's size and last-write time as the copier read it, unchanged throughout the copy; null until copied.</summary>
+        public FileStat? SourceAsCopied { get; set; }
 
         /// <summary>A row needs the staged bytes now (or they were moved away): never deleted by this import.</summary>
         public void KeepStaged()

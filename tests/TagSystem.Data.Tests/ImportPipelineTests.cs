@@ -264,6 +264,36 @@ public class ImportPipelineTests
         Assert.Empty(f.Staging());
     }
 
+    [Theory]
+    [InlineData(true)]    // saved with another size, the same last-write time
+    [InlineData(false)]   // the same size, a later last-write time
+    public async Task An_original_edited_after_it_was_copied_is_kept(bool resized)
+    {
+        var copier = new HookedCopier(new StagingCopier(new FileStore()));
+        await using var f = await PipelineFixture.CreateAsync(copier);
+        var path = f.Src("a.txt");
+        var copied = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await File.WriteAllTextAsync(path, "hello", Ct);
+        File.SetLastWriteTimeUtc(path, copied);
+        var sha = Sha(path);
+        copier.AfterCopy = async src =>   // the copy is verified; an edit is saved before the original would go
+        {
+            await File.WriteAllTextAsync(src, resized ? "hello, edited" : "jello", Ct);
+            File.SetLastWriteTimeUtc(src, resized ? copied : copied.AddSeconds(1));
+        };
+
+        var o = await f.Import(path, deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.Imported, OriginalAction.KeptSourceChanged), (o.Kind, o.Original));
+        Assert.Equal(resized ? "hello, edited" : "jello", await File.ReadAllTextAsync(path, Ct));
+        Assert.Empty(f.Bin.Requests);
+        Assert.Equal("hello", await File.ReadAllTextAsync(f.Session.Layout.StoredPath(sha, "txt"), Ct));   // the bytes it copied
+
+        copier.AfterCopy = null;   // unchanged since its copy: it goes as usual
+        File.Copy(f.Session.Layout.StoredPath(sha, "txt"), f.Src("b.txt"));
+        Assert.Equal(OriginalAction.Recycled, (await f.Import(f.Src("b.txt"), deleteOriginal: true)).Original);
+    }
+
     [Fact]
     public async Task A_reimport_puts_its_copy_in_place_of_a_missing_stored_file_before_the_original_goes()
     {

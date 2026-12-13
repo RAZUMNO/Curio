@@ -33,6 +33,12 @@ public enum OriginalAction
     KeptLibraryCopyMissing,
 
     /// <summary>
+    /// The original's size or last-write time changed after it was copied (an edit saved meanwhile): the library holds the
+    /// bytes it had then, not these, so the original is kept.
+    /// </summary>
+    KeptSourceChanged,
+
+    /// <summary>
     /// The Recycle Bin deleted the original permanently instead of recycling it (<c>RecycleResult.DeletedPermanently</c>):
     /// it is gone. ST-M1-3 forbids this and it should never happen; it is traced as an error.
     /// </summary>
