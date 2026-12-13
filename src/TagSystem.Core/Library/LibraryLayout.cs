@@ -48,6 +48,22 @@ public sealed class LibraryLayout(string libraryRoot, string filesRoot, string b
         return true;
     }
 
+    /// <summary>
+    /// True for the name of a staging temp file, exactly as <see cref="StagingTempPath"/> names it: 32 lowercase hex digits
+    /// and <c>.part</c>. A staged copy stored with the extension <c>part</c> (<c>&lt;sha256&gt;.part</c>) is not one.
+    /// </summary>
+    public static bool IsStagingTempName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Length != 37 || !name.EndsWith(".part", StringComparison.Ordinal)) return false;
+        foreach (var ch in name.AsSpan(0, 32))
+        {
+            if (!char.IsAsciiHexDigitLower(ch)) return false;
+        }
+
+        return true;
+    }
+
     private static string Checked(string ext) =>
         ExtensionPolicy.IsValidExtension(ext) ? ext : throw new ArgumentException($"Invalid file extension '{ext}'.", nameof(ext));
 

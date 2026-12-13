@@ -299,6 +299,42 @@ public class LibraryCheckTests
         f.AssertConsistent();
     }
 
+    /// <summary>Final review M3: a file whose type cannot be sniffed keeps its arrival extension, which may be <c>part</c>.</summary>
+    [Fact]
+    public async Task Held_review_file_with_extension_part_survives_repair()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "backup.part", "unsniffable");
+        Assert.Equal("part", row.Ext);
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(row.Id);
+        File.Copy(f.Src("backup.part"), f.Src("again.part"));
+        var held = await f.Import(f.Src("again.part"));
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "in_trash"), (held.Kind, held.Reason));
+
+        var result = await Check(f).RepairStagingAsync();
+
+        Assert.Equal(new StagingRepairResult(0, 0, 1), result);
+        Assert.Equal("unsniffable", await File.ReadAllTextAsync(Staged(f, row), Ct));
+        f.AssertConsistent();
+    }
+
+    /// <summary>Final review M3: a committed row's <c>&lt;sha256&gt;.part</c> waiting for its rename is placed, not deleted as a temp file.</summary>
+    [Fact]
+    public async Task Committed_copy_with_extension_part_waiting_in_staging_is_placed_by_repair()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var row = await ImportText(f, "backup.part", "unsniffable");
+        Assert.Equal("part", row.Ext);
+        File.Move(Stored(f, row), Staged(f, row));
+
+        var result = await Check(f).RepairStagingAsync();
+
+        Assert.Equal(new StagingRepairResult(1, 0, 0), result);
+        Assert.Equal("unsniffable", await File.ReadAllTextAsync(Stored(f, row), Ct));
+        Assert.False(File.Exists(Staged(f, row)));
+        f.AssertConsistent();
+    }
+
     [Fact]
     public async Task In_trash_review_file_is_kept_by_repair_and_the_check()
     {

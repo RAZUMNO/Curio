@@ -70,6 +70,21 @@ public class LibraryLayoutTests
         Assert.False(LibraryLayout.TryParseStoreName(hex + ".tar.gz", out _, out _));
     }
 
+    /// <summary>Final review M3: only the shape <see cref="LibraryLayout.StagingTempPath"/> gives is a temp file; a store name may end in .part.</summary>
+    [Fact]
+    public void Staging_temp_names_are_32_lowercase_hex_digits_and_part()
+    {
+        var temp = Path.GetFileName(Layout().StagingTempPath(Guid.NewGuid()));
+        Assert.True(LibraryLayout.IsStagingTempName(temp));
+        Assert.False(LibraryLayout.IsStagingTempName(Path.GetFileName(Layout().StagedPath(Ab(), "part"))));   // a staged copy stored as part
+        Assert.False(LibraryLayout.IsStagingTempName("backup.part"));
+        Assert.False(LibraryLayout.IsStagingTempName(temp.ToUpperInvariant()));
+        Assert.False(LibraryLayout.IsStagingTempName(temp[1..]));
+        Assert.False(LibraryLayout.IsStagingTempName(temp + "x"));
+        Assert.False(LibraryLayout.IsStagingTempName(temp[..31] + "g.part"));
+        Assert.False(LibraryLayout.IsStagingTempName(temp[..32] + ".partial"));
+    }
+
     [Theory]
     [InlineData("../../evil")]
     [InlineData("..")]

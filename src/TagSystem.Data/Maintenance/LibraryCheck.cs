@@ -15,7 +15,7 @@ namespace TagSystem.Data.Maintenance;
 
 /// <summary>What start-up repair did with the files in <c>.staging</c>.</summary>
 /// <param name="Finished">Moved into the store (or <c>.trash</c>): commits whose rename never happened.</param>
-/// <param name="Deleted"><c>.part</c> files, staged copies nothing needs, and copies whose row's file was already in place.</param>
+/// <param name="Deleted">Temp files (<see cref="LibraryLayout.IsStagingTempName"/>), staged copies nothing needs, and copies whose row's file was already in place.</param>
 /// <param name="Kept">Held in Import review, possibly needed by a waiting import job, not named like a staged file, not movable, or
 /// a copy of a row's bytes under another extension while that row's file is missing.</param>
 public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
@@ -23,7 +23,7 @@ public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
 /// <summary>
 /// Start-up repair and the library check (spec §8, §9.2, ST-M1-1). The DB is the truth: a file is moved where its row
 /// says, a row whose file is gone is reported, a stored file without a row is adopted (or held for review), and a
-/// problem it cannot fix becomes a finding. Nothing is ever deleted except <c>.part</c> files, staged copies nothing
+/// problem it cannot fix becomes a finding. Nothing is ever deleted except staging temp files, staged copies nothing
 /// references, copies whose row's file is confirmed in place (<see cref="TrashPlacement"/>'s idempotent move), and
 /// <c>.trash</c> files whose purge already committed. Files whose names are not <c>&lt;sha256&gt;.&lt;ext&gt;</c> are
 /// left alone and not reported. A folder that cannot be listed is reported and the check goes on. Each step holds the <see cref="MaintenanceGate"/> shared for its own duration only (never
@@ -57,7 +57,8 @@ public sealed class LibraryCheck
 
     /// <summary>
     /// Start-up repair of <c>.staging</c> (ST-M1-1). Runs at start-up, before import jobs resume and before Import review
-    /// actions are offered: every <c>.part</c> file goes (a copy is never resumed). A staged <c>&lt;sha256&gt;.&lt;ext&gt;</c>
+    /// actions are offered: every temp file goes (a copy is never resumed), recognised by its exact name
+    /// (<see cref="LibraryLayout.IsStagingTempName"/>: a staged copy may have the extension <c>part</c>). A staged <c>&lt;sha256&gt;.&lt;ext&gt;</c>
     /// whose row exists is moved where the row says, or dropped when the row's file is already there with the same bytes;
     /// one that cannot be placed stays and its row is reported. Held files stay, and so does a copy of a row's bytes under
     /// another extension while that row's file is missing (reported on the row). Any other staged copy is deleted, unless an
@@ -85,7 +86,7 @@ public sealed class LibraryCheck
             var name = Path.GetFileName(st.Path);
             try
             {
-                if (name.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
+                if (LibraryLayout.IsStagingTempName(name))
                 {
                     files.Delete(st.Path);
                     deleted++;
