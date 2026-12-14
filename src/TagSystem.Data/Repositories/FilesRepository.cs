@@ -12,6 +12,9 @@ public sealed record NewFile(Hash256 Sha256, Md5Hash Md5, string Ext, long Size,
 public sealed record FileRow(long Id, Hash256 Sha256, string Ext, long Size, string Status, string? RestoreStatus, long? TrashedAt,
     long DiskMtime, Hash256? PixelHash, string? PixelHashDecoder, ulong? PHash);
 
+/// <summary>What a file's thumbnails are made from (<c>ThumbnailService</c>).</summary>
+public sealed record ThumbSource(Hash256 Sha256, string Ext, string Mime, string Status, DecodeState DecodeState, long? ThumbTimeMs);
+
 public static class FilesRepository
 {
     private const string Columns = "id, sha256, ext, size, status, restore_status, trashed_at, disk_mtime, pixel_hash, pixel_hash_decoder, phash";
@@ -52,6 +55,16 @@ public static class FilesRepository
 
     public static FileRow? GetById(SqliteConnection c, SqliteTransaction? tx, long id) =>
         Many(c.Cmd($"SELECT {Columns} FROM files WHERE id=$id", tx).P("$id", id)).FirstOrDefault();
+
+    public static ThumbSource? GetThumbSource(SqliteConnection c, SqliteTransaction? tx, long id)
+    {
+        using var cmd = c.Cmd("SELECT sha256, ext, mime, status, decode_state, thumb_time_ms FROM files WHERE id=$id", tx).P("$id", id);
+        using var r = cmd.ExecuteReader();
+        return r.Read()
+            ? new ThumbSource(Hash256.FromBytes(r.GetBlobOrNull(0)!), r.GetString(1), r.GetString(2), r.GetString(3), DecodeStateFromDb(r.GetString(4)),
+                r.GetInt64OrNull(5))
+            : null;
+    }
 
     public static FileRow? GetBySha(SqliteConnection c, SqliteTransaction? tx, Hash256 sha) =>
         Many(c.Cmd($"SELECT {Columns} FROM files WHERE sha256=$s AND storage='store'", tx).P("$s", sha.ToArray())).FirstOrDefault();

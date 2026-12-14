@@ -1,15 +1,17 @@
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using TagSystem.Core.Files;
 using TagSystem.Core.Library;
 using TagSystem.Core.Time;
 using TagSystem.Data.Migrations;
 using TagSystem.Data.Sql;
+using TagSystem.Data.Thumbs;
 
 namespace TagSystem.Data.Library;
 
 /// <summary>
 /// An open library (spec §3). Start-up is exactly: lock, open DB, migrate (backup first when a non-empty DB has pending
-/// migrations), load settings. The daily backup is not taken here; M1b schedules it via <see cref="BackupService.IsDailyDue"/>.
+/// migrations), load settings, open <c>thumbs.db</c> (<see cref="Thumbs"/>). The daily backup is not taken here; M1b schedules it via <see cref="BackupService.IsDailyDue"/>.
 /// </summary>
 public sealed class LibrarySession : IAsyncDisposable
 {
@@ -20,11 +22,13 @@ public sealed class LibrarySession : IAsyncDisposable
     /// <summary>One settings save at a time, so <see cref="Settings"/>, <see cref="Layout"/> and <see cref="Backups"/> take the saves in commit order.</summary>
     private readonly SemaphoreSlim _saves = new(1, 1);
 
-    private LibrarySession(LibraryLock l, LibraryLayout layout, SqliteDatabase db, LibrarySettings settings, IClock clock, IFileStore files)
+    private LibrarySession(LibraryLock l, LibraryLayout layout, SqliteDatabase db, ThumbnailStore thumbs, LibrarySettings settings, IClock clock,
+        IFileStore files)
     {
         _lock = l;
         Layout = layout;
         Db = db;
+        Thumbs = thumbs;
         Settings = settings;
         Clock = clock;
         Files = files;
@@ -34,6 +38,9 @@ public sealed class LibrarySession : IAsyncDisposable
 
     public LibraryLayout Layout { get; private set; }
     public SqliteDatabase Db { get; }
+
+    /// <summary><c>thumbs.db</c> (spec §4): disposable, never backed up, closed before <see cref="Db"/>.</summary>
+    public ThumbnailStore Thumbs { get; }
     public LibrarySettings Settings { get; private set; }
     public BackupService Backups { get; private set; }
     public IClock Clock { get; }
@@ -89,6 +96,7 @@ public sealed class LibrarySession : IAsyncDisposable
         var rootCreated = create && !Directory.Exists(root);
         LibraryLock? lck = null;
         SqliteDatabase? db = null;
+        ThumbnailStore? thumbs = null;
         var ownsNewLibrary = false;
         try
         {
@@ -116,26 +124,55 @@ public sealed class LibrarySession : IAsyncDisposable
             files.EnsureDirectory(layout.StagingDir);
             files.EnsureDirectory(layout.TrashDir);
             files.EnsureDirectory(layout.DecodingDir);
-            return new LibrarySession(lck, layout, db, settings, clock, files);
+            thumbs = await OpenThumbsAsync(defaults.ThumbsDb, clock, files);
+            return new LibrarySession(lck, layout, db, thumbs, settings, clock, files);
         }
         catch
         {
-            await CleanUpAfterFailureAsync(files, defaults, db, lck, ownsNewLibrary, rootCreated, root);
+            await CleanUpAfterFailureAsync(files, defaults, db, thumbs, lck, ownsNewLibrary, rootCreated, root);
             throw;
         }
     }
 
-    // Best effort and never throws: the caller is already propagating the real error.
-    private static async Task CleanUpAfterFailureAsync(IFileStore files, LibraryLayout defaults, SqliteDatabase? db, LibraryLock? lck,
-        bool ownsNewLibrary, bool rootCreated, string root)
+    /// <summary>
+    /// Opens and migrates <c>thumbs.db</c>. It only holds what can be made again, so a file that cannot be opened or migrated
+    /// (damaged, or made by a newer app) is deleted with its WAL and shared-memory files and created anew, once.
+    /// </summary>
+    private static async Task<ThumbnailStore> OpenThumbsAsync(string path, IClock clock, IFileStore files)
     {
+        try
+        {
+            return await ThumbnailStore.OpenAsync(path, clock, files);
+        }
+        catch (Exception e) when (e is SqliteException or DatabaseTooNewException)
+        {
+            Trace.TraceWarning($"'{path}' could not be opened and is made again (thumbnails are made again when needed): {e.Message}");
+            foreach (var p in new[] { path, path + "-wal", path + "-shm" })
+            {
+                if (files.Exists(p)) files.Delete(p);
+            }
+
+            return await ThumbnailStore.OpenAsync(path, clock, files);
+        }
+    }
+
+    // Best effort and never throws: the caller is already propagating the real error.
+    private static async Task CleanUpAfterFailureAsync(IFileStore files, LibraryLayout defaults, SqliteDatabase? db, ThumbnailStore? thumbs,
+        LibraryLock? lck, bool ownsNewLibrary, bool rootCreated, string root)
+    {
+        try { if (thumbs is not null) await thumbs.DisposeAsync(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { /* original error wins */ }
         try { if (db is not null) await db.DisposeAsync(); }
         catch (Exception e) when (e is not OutOfMemoryException) { /* original error wins */ }
         try { lck?.Dispose(); }
         catch (Exception e) when (e is not OutOfMemoryException) { /* original error wins */ }
         if (ownsNewLibrary)
         {
-            foreach (var path in new[] { defaults.LibraryDb, defaults.LibraryDb + "-wal", defaults.LibraryDb + "-shm", defaults.LibraryDb + "-journal", defaults.LockFile })
+            foreach (var path in new[]
+                     {
+                         defaults.LibraryDb, defaults.LibraryDb + "-wal", defaults.LibraryDb + "-shm", defaults.LibraryDb + "-journal",
+                         defaults.ThumbsDb, defaults.ThumbsDb + "-wal", defaults.ThumbsDb + "-shm", defaults.ThumbsDb + "-journal", defaults.LockFile,
+                     })
             {
                 try { if (files.Exists(path)) files.Delete(path); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* leave it */ }
@@ -190,12 +227,17 @@ public sealed class LibrarySession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Closes the database, which waits for the readers it handed out (<see cref="SqliteDatabase.DisposeAsync"/>), and
-    /// releases the library lock. Stop the work on the library first, and dispose the near-match index before this.
+    /// Closes <c>thumbs.db</c> (writing the collected thumbnail access times) and then <c>library.db</c>, each waiting for the
+    /// readers it handed out (<see cref="SqliteDatabase.DisposeAsync"/>), and releases the library lock. Stop the work on the
+    /// library first, and dispose the near-match index before this.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
-        try { await Db.DisposeAsync(); }
+        try
+        {
+            try { await Thumbs.DisposeAsync(); }
+            finally { await Db.DisposeAsync(); }
+        }
         finally
         {
             _lock.Dispose();

@@ -8,6 +8,7 @@ using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 using TagSystem.Core.Jobs;
 using TagSystem.Core.Library;
+using TagSystem.Core.Thumbs;
 using TagSystem.Data.Library;
 using TagSystem.Data.Repositories;
 
@@ -277,7 +278,25 @@ public sealed class ImportPipeline : IAsyncDisposable
         }
 
         _s.Crash.Hit(CrashPoint.ImportAfterRename);
+        await StoreSmallThumbAsync(id, copy.Sha256, analysis).ConfigureAwait(false);
         return new ImportOutcome(ImportOutcomeKind.Imported, id);
+    }
+
+    /// <summary>
+    /// Writes the <c>t256</c> the analysis made to <c>thumbs.db</c> after the commit and rename (spec §5 step 7). Best effort:
+    /// it never changes the outcome, and a missing thumbnail is made again when it is first shown.
+    /// </summary>
+    private async Task StoreSmallThumbAsync(long fileId, Hash256 sha, ImageAnalysis analysis)
+    {
+        if (analysis.Thumb is not { } thumb) return;
+        try
+        {
+            await _s.Thumbs.PutAsync(fileId, ThumbKind.T256, thumb, ThumbSpec.SourceKey(sha, null)).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Import: could not store the t256 of file {fileId}; it is made again when shown: {e.Message}");
+        }
     }
 
     /// <summary>
@@ -353,7 +372,9 @@ public sealed class ImportPipeline : IAsyncDisposable
             var file = new NewFile(sha, md5, ext, size, type?.Mime ?? "application/octet-stream", analysis.Width, analysis.Height,
                 analysis.DurationMs, analysis.FrameCount, analysis.HasAudio, hold ? analysis.PHash ?? k!.PHash : analysis.PHash, analysis.PixelHash,
                 analysis.PixelHashDecoder, analysis.State, before.LastWriteMs, null);
-            return CommitAdoption(storedPath, before, file, name, hold);
+            var outcome = CommitAdoption(storedPath, before, file, name, hold);
+            if (outcome is { Kind: ImportOutcomeKind.Imported, FileId: { } id }) await StoreSmallThumbAsync(id, sha, analysis).ConfigureAwait(false);
+            return outcome;
         }
         finally
         {

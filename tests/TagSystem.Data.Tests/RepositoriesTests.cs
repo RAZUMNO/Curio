@@ -490,4 +490,40 @@ public class RepositoriesTests
         await Run(s, (c, tx) => c.Cmd("DELETE FROM files WHERE id=$i", tx).P("$i", id).RunNonQuery());
         Assert.Empty(KnownHashesRepository.LoadPHashes(r));
     }
+
+    [Theory]
+    [InlineData(null, 2L << 30)]
+    [InlineData(1L << 30, 1L << 30)]
+    [InlineData(256L << 20, 256L << 20)]
+    [InlineData(64L << 30, 64L << 30)]
+    [InlineData((256L << 20) - 1, 2L << 30)]
+    [InlineData((64L << 30) + 1, 2L << 30)]
+    [InlineData(0L, 2L << 30)]
+    [InlineData(-5L, 2L << 30)]
+    public async Task Thumb_cache_cap_defaults_and_bounds(long? saved, long expected)
+    {
+        using var tmp = new TempDir();
+        await using (var s = await NewSession(tmp))
+        {
+            Assert.Equal(2L << 30, s.Settings.ThumbCacheCapBytes);
+            if (saved is { } v) await s.SaveSettingsAsync(s.Settings with { ThumbCacheCapBytes = v });
+            Assert.Equal(expected, s.Settings.ThumbCacheCapBytes);
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(7), new FileStore());
+        Assert.Equal(expected, again.Settings.ThumbCacheCapBytes);
+    }
+
+    [Theory]
+    [InlineData("garbage")]
+    [InlineData("1")]
+    [InlineData("99999999999999999999")]
+    public async Task Thumb_cache_cap_stored_out_of_range_loads_the_default(string raw)
+    {
+        using var tmp = new TempDir();
+        await using (var s = await NewSession(tmp))
+            await Run(s, (c, tx) => c.Cmd("INSERT INTO settings(key, value) VALUES('thumb_cache_cap', $v)", tx).P("$v", raw).RunNonQuery());
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(7), new FileStore());
+        Assert.Equal(2L << 30, again.Settings.ThumbCacheCapBytes);
+    }
 }

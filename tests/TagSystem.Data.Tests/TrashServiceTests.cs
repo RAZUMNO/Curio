@@ -979,4 +979,29 @@ public class TrashServiceTests
             if (p == point && Interlocked.Exchange(ref _done, 1) == 0) action();
         }
     }
+
+    [Fact]
+    public async Task Purge_deletes_thumbnails()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(100, 80, 8)) img.WriteToFile(f.Src("gone.png"));
+        using (var img = PipelineFixture.Photoish(100, 80, 9)) img.WriteToFile(f.Src("kept.png"));
+        var gone = (await f.Import(f.Src("gone.png"))).FileId!.Value;
+        var kept = (await f.Import(f.Src("kept.png"))).FileId!.Value;
+        await f.Session.Thumbs.PutAsync(gone, TagSystem.Core.Thumbs.ThumbKind.T768, new TagSystem.Core.Thumbs.EncodedThumb([1, 2], 1, 1), "k");
+        Assert.NotNull(f.Session.Thumbs.Get(gone, TagSystem.Core.Thumbs.ThumbKind.T256));
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(gone);
+        await trash.TrashAsync(kept);
+        Assert.NotNull(f.Session.Thumbs.Get(gone, TagSystem.Core.Thumbs.ThumbKind.T256));   // trashing keeps them
+        f.Clock.NowMs += 31 * Day;
+        await trash.RestoreAsync(kept);
+
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+
+        Assert.Null(f.Session.Thumbs.Get(gone, TagSystem.Core.Thumbs.ThumbKind.T256));
+        Assert.Null(f.Session.Thumbs.Get(gone, TagSystem.Core.Thumbs.ThumbKind.T768));
+        Assert.Equal(0L, f.Session.Thumbs.CachedBytes);
+        Assert.NotNull(f.Session.Thumbs.Get(kept, TagSystem.Core.Thumbs.ThumbKind.T256));
+    }
 }

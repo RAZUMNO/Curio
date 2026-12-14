@@ -118,8 +118,25 @@ public sealed class TrashService
             });
             _s.Crash.Hit(CrashPoint.PurgeAfterCommit);
             RemovePurgedFiles(batch.Files, layout);
+            await DeleteThumbnailsAsync(batch.Files).ConfigureAwait(false);
             // A files-root move waiting for the gate goes first; the purge job runs again later for the rest.
             if (batch.Files.Count < PurgeBatchSize || _s.Maintenance.ExclusiveWaiting) return total;
+        }
+    }
+
+    /// <summary>
+    /// The purged files' rows in <c>thumbs.db</c> go too. Best effort: ids are never reused, so a row left behind (a failed
+    /// write, a crash) names no file and is never shown; a thumbnail rebuild drops it.
+    /// </summary>
+    private async Task DeleteThumbnailsAsync(IReadOnlyList<PurgedFile> purged)
+    {
+        try
+        {
+            await _s.Thumbs.DeleteFilesAsync([.. purged.Select(p => p.Id)]).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Purge: could not delete the thumbnails of {purged.Count} purged file(s): {e.Message}");
         }
     }
 

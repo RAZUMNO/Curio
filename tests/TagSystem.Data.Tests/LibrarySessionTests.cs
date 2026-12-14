@@ -65,6 +65,78 @@ public class LibrarySessionTests
     }
 
     [Fact]
+    public async Task Thumbs_db_is_created_with_the_library_and_kept_across_opens()
+    {
+        using var tmp = new TempDir();
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+        {
+            Assert.Equal(s.Layout.ThumbsDb, s.Thumbs.Db.Path);
+            Assert.Equal(1, s.Thumbs.Db.UserVersion);
+            await s.Thumbs.PutAsync(1, TagSystem.Core.Thumbs.ThumbKind.T256, new TagSystem.Core.Thumbs.EncodedThumb([1], 1, 1), "k");
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
+        Assert.NotNull(again.Thumbs.Get(1, TagSystem.Core.Thumbs.ThumbKind.T256));
+    }
+
+    [Theory]
+    [InlineData("garbage")]
+    [InlineData("too_new")]
+    public async Task Corrupt_thumbs_db_is_recreated(string damage)
+    {
+        using var tmp = new TempDir();
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+        {
+            await s.Thumbs.PutAsync(1, TagSystem.Core.Thumbs.ThumbKind.T256, new TagSystem.Core.Thumbs.EncodedThumb([1], 1, 1), "k");
+            await s.Db.Writer.RunAsync((c, tx) => c.Cmd("INSERT INTO settings(key, value) VALUES('near_match_distance', '5')", tx).RunNonQuery(),
+                TestContext.Current.CancellationToken);
+        }
+
+        var thumbs = Path.Combine(tmp.Path, "thumbs.db");
+        if (damage == "garbage")
+        {
+            await File.WriteAllBytesAsync(thumbs, Enumerable.Repeat((byte)0x5A, 8192).ToArray(), TestContext.Current.CancellationToken);
+            await File.WriteAllBytesAsync(thumbs + "-wal", Enumerable.Repeat((byte)0x33, 100).ToArray(), TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            await using var db = new SqliteDatabase(thumbs);
+            using var c = db.OpenReader();
+            c.Cmd("PRAGMA user_version = 99").RunNonQuery();
+        }
+
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
+        Assert.Equal(5, again.Settings.NearMatchDistance);   // library.db untouched
+        Assert.Equal(1, again.Thumbs.Db.UserVersion);
+        Assert.Null(again.Thumbs.Get(1, TagSystem.Core.Thumbs.ThumbKind.T256));
+        await again.Thumbs.PutAsync(2, TagSystem.Core.Thumbs.ThumbKind.T256, new TagSystem.Core.Thumbs.EncodedThumb([2], 1, 1), "k");
+        Assert.NotNull(again.Thumbs.Get(2, TagSystem.Core.Thumbs.ThumbKind.T256));
+    }
+
+    [Fact]
+    public async Task Closing_the_library_flushes_thumbnail_touches_and_leaves_nothing_open()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(10);
+        LibrarySession? s = null;
+        await TempDir.AssertClosesWithFinalizersHeldAsync(tmp.Path,
+            async () =>
+            {
+                s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+                await s.Thumbs.PutAsync(1, TagSystem.Core.Thumbs.ThumbKind.T768, new TagSystem.Core.Thumbs.EncodedThumb([1], 1, 1), "k");
+                clock.NowMs = 20;
+                s.Thumbs.Touch(1, TagSystem.Core.Thumbs.ThumbKind.T768);
+                _ = s.Thumbs.Get(1, TagSystem.Core.Thumbs.ThumbKind.T768);
+                _ = s.Thumbs.Size();
+            },
+            async () => await s!.DisposeAsync());
+
+        await using var db = new SqliteDatabase(Path.Combine(tmp.Path, "thumbs.db"));
+        using var c = db.OpenReader();
+        Assert.Equal(20L, (long)c.Cmd("SELECT last_access FROM thumbs WHERE file_id=1").RunScalar()!);
+    }
+
+    [Fact]
     public async Task Pending_migration_on_a_non_empty_database_writes_one_backup_first()
     {
         using var tmp = new TempDir();

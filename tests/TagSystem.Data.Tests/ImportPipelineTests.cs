@@ -1328,4 +1328,55 @@ public class ImportPipelineTests
         Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={outcome.FileId} AND {known}"));
         f.AssertConsistent();
     }
+
+    [Fact]
+    public async Task Import_writes_t256()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(600, 300, 5)) img.WriteToFile(f.Src("wide.png"));
+        await File.WriteAllTextAsync(f.Src("note.txt"), "no picture here", Ct);
+
+        var o = await f.Import(f.Src("wide.png"));
+        var text = await f.Import(f.Src("note.txt"));
+
+        Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
+        var row = f.Session.Thumbs.Get(o.FileId!.Value, TagSystem.Core.Thumbs.ThumbKind.T256);
+        Assert.NotNull(row);
+        Assert.Equal((256, 128), (row.Width, row.Height));
+        Assert.Equal(TagSystem.Core.Thumbs.ThumbSpec.SourceKey(Sha(f.Src("wide.png")), null), row.SourceKey);
+        Assert.Equal(ImportOutcomeKind.Imported, text.Kind);
+        Assert.Null(f.Session.Thumbs.Get(text.FileId!.Value, TagSystem.Core.Thumbs.ThumbKind.T256));   // the analysis made none
+    }
+
+    [Fact]
+    public async Task Adopted_stored_file_gets_its_t256()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(300, 600, 6)) img.WriteToFile(f.Src("tall.png"));
+        var first = await f.Import(f.Src("tall.png"));
+        await f.Session.Thumbs.DeleteFilesAsync([first.FileId!.Value]);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("DELETE FROM files WHERE id=$id", tx).P("$id", first.FileId).RunNonQuery(), Ct);
+
+        var adopted = await f.Pipeline.AdoptStoredAsync(f.Session.Layout.StoredPath(Sha(f.Src("tall.png")), "png"), Ct);
+
+        Assert.Equal(ImportOutcomeKind.Imported, adopted.Kind);
+        var row = f.Session.Thumbs.Get(adopted.FileId!.Value, TagSystem.Core.Thumbs.ThumbKind.T256);
+        Assert.NotNull(row);
+        Assert.Equal((128, 256), (row.Width, row.Height));
+    }
+
+    [Fact]
+    public async Task A_failed_t256_write_does_not_change_the_outcome()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(200, 100, 7)) img.WriteToFile(f.Src("a.png"));
+        await f.Session.Thumbs.DisposeAsync();   // every thumbs.db write now fails
+        using var trace = CapturingTraceListener.Attach();
+
+        var o = await f.Import(f.Src("a.png"));
+
+        Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
+        Assert.Contains(trace.Lines, l => l.Contains($"file {o.FileId}", StringComparison.Ordinal) && l.Contains("t256", StringComparison.Ordinal));
+        f.AssertConsistent();
+    }
 }

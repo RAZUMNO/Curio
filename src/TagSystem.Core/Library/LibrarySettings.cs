@@ -13,4 +13,6 @@ public sealed record LibrarySettings
     public int TrashDays { get; init; } = 30;
     public bool RememberDeleted { get; init; } = true;
     public bool DeleteOriginalsDefault { get; init; }
+    /// <summary>Cap of the <c>t768</c> and <c>loop</c> thumbnails in <c>thumbs.db</c> (spec §7.1), 256 MB to 64 GB.</summary>
+    public long ThumbCacheCapBytes { get; init; } = 2L << 30;
 }

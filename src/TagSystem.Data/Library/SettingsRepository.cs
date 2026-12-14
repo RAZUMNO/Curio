@@ -37,9 +37,15 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// <summary>Raw row: the old root of a files-root move that switched but has old copies left to delete.</summary>
     internal const string MoveCleanupKey = "files_root_move_cleanup";
 
+    /// <summary>Smallest thumbnail cache cap kept (<see cref="LibrarySettings.ThumbCacheCapBytes"/>).</summary>
+    public const long MinThumbCacheCapBytes = 256L << 20;
+
+    /// <summary>Largest thumbnail cache cap kept (<see cref="LibrarySettings.ThumbCacheCapBytes"/>).</summary>
+    public const long MaxThumbCacheCapBytes = 64L << 30;
+
     /// <summary>
     /// Replaces invalid values with the defaults. Ranges: near-match distance 0..64, low-detail floor 0..16 (finite), pixel limit
-    /// and animation work cap above 0, trash days at least 1; locations must be fully qualified (<see cref="ValidBackupFolder"/>
+    /// and animation work cap above 0, trash days at least 1, thumbnail cache cap 256 MB..64 GB; locations must be fully qualified (<see cref="ValidBackupFolder"/>
     /// for the backup folder's further rule).
     /// </summary>
     internal static LibrarySettings Normalize(LibrarySettings s, string libraryRoot)
@@ -55,6 +61,7 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
             PixelLimit = s.PixelLimit > 0 ? s.PixelLimit : d.PixelLimit,
             AnimationWorkCap = s.AnimationWorkCap > 0 ? s.AnimationWorkCap : d.AnimationWorkCap,
             TrashDays = s.TrashDays >= 1 ? s.TrashDays : d.TrashDays,
+            ThumbCacheCapBytes = s.ThumbCacheCapBytes is >= MinThumbCacheCapBytes and <= MaxThumbCacheCapBytes ? s.ThumbCacheCapBytes : d.ThumbCacheCapBytes,
         };
     }
 
@@ -160,6 +167,7 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
             TrashDays = I("trash_days", d.TrashDays),
             RememberDeleted = B("remember_deleted", d.RememberDeleted),
             DeleteOriginalsDefault = B("delete_originals_default", d.DeleteOriginalsDefault),
+            ThumbCacheCapBytes = L("thumb_cache_cap", d.ThumbCacheCapBytes),
         }, libraryRoot));
     }
 
@@ -200,6 +208,7 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
             Set("trash_days", saved.TrashDays.ToString(inv));
             Set("remember_deleted", saved.RememberDeleted ? "1" : "0");
             Set("delete_originals_default", saved.DeleteOriginalsDefault ? "1" : "0");
+            Set("thumb_cache_cap", saved.ThumbCacheCapBytes.ToString(inv));
             return saved;
         });
     }
