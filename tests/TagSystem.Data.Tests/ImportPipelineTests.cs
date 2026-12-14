@@ -1379,4 +1379,37 @@ public class ImportPipelineTests
         Assert.Contains(trace.Lines, l => l.Contains($"file {o.FileId}", StringComparison.Ordinal) && l.Contains("t256", StringComparison.Ordinal));
         f.AssertConsistent();
     }
+
+    [Fact]
+    public async Task The_t256_write_waits_for_thumbs_db_only_after_the_claims_and_the_original_are_done()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(200, 100, 8)) img.WriteToFile(f.Src("a.png"));
+        File.Copy(f.Src("a.png"), f.Src("same.png"));
+        // thumbs.db's writer is busy (a large clear or eviction): every thumbnail write waits behind it.
+        var busy = new ManualResetEventSlim();
+        var writerBlocked = f.Session.Thumbs.Db.Writer.RunAsync((_, _) => busy.Wait(TimeSpan.FromSeconds(30)), Ct);
+        try
+        {
+            var first = f.Import(f.Src("a.png"), deleteOriginal: true);
+
+            // The original goes to the Recycle Bin, and the SHA-256 claim is free for the same bytes, while the write waits.
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (f.Bin.Requests.Count == 0 && DateTime.UtcNow < deadline) await Task.Delay(10, Ct);
+            Assert.Equal([f.Src("a.png")], f.Bin.Requests);
+            var second = await f.Import(f.Src("same.png")).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+            Assert.Equal(ImportOutcomeKind.AlreadyInLibrary, second.Kind);
+            Assert.False(first.IsCompleted);
+
+            busy.Set();
+            var o = await first;
+            Assert.Equal((ImportOutcomeKind.Imported, OriginalAction.Recycled), (o.Kind, o.Original));
+            Assert.NotNull(f.Session.Thumbs.Get(o.FileId!.Value, TagSystem.Core.Thumbs.ThumbKind.T256));
+        }
+        finally
+        {
+            busy.Set();
+            await writerBlocked;
+        }
+    }
 }

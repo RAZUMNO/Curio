@@ -11,6 +11,7 @@ using TagSystem.Data.Sql;
 using TagSystem.Data.Thumbs;
 using TagSystem.Media.Files;
 using TagSystem.Media.Imaging;
+using TagSystem.TestSupport;
 
 namespace TagSystem.Data.Tests;
 
@@ -344,6 +345,132 @@ public class ThumbnailServiceTests
     }
 
     [Fact]
+    public async Task Eviction_goes_down_to_nine_tenths_of_the_cap()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var svc = new ThumbnailService(s, new CountingMaker()) { CapBytes = () => 30 };   // each fake thumbnail is 3 bytes
+        var ids = new List<long>();
+        for (var i = 0; i < 11; i++)
+        {
+            var (id, _) = await AddFileAsync(s, [(byte)i, 8, 8]);
+            ids.Add(id);
+            ((FakeClock)s.Clock).NowMs += 10;
+            await svc.GetAsync(id, ThumbKind.T768, Ct);
+        }
+
+        // 33 bytes > 30: evicted down to 27, the two oldest go, so the next put does not evict again at once.
+        Assert.Equal(27L, s.Thumbs.CachedBytes);
+        Assert.Null(s.Thumbs.Get(ids[0], ThumbKind.T768));
+        Assert.Null(s.Thumbs.Get(ids[1], ThumbKind.T768));
+        Assert.All(ids.Skip(2), id => Assert.NotNull(s.Thumbs.Get(id, ThumbKind.T768)));
+    }
+
+    [Theory]
+    [InlineData(30L, 3L)]
+    [InlineData(256L << 20, (256L << 20) / 10)]
+    [InlineData(320L << 20, 32L << 20)]
+    [InlineData(2L << 30, 32L << 20)]   // the default cap: a trim at the cap stays under the 64 MB that starts a vacuum
+    public void Eviction_margin_is_a_tenth_of_the_cap_at_most_32_MB(long cap, long margin) =>
+        Assert.Equal(margin, ThumbnailService.EvictionMargin(cap));
+
+    [Fact]
+    public async Task A_damaged_thumbs_db_read_is_a_miss_and_the_thumbnail_is_rendered()
+    {
+        using var tmp = new TempDir();
+        long id;
+        await using (var s = await NewSession(tmp))
+        {
+            (id, var sha) = await AddFileAsync(s, [1, 2, 3]);
+            await s.Thumbs.PutAsync(id, ThumbKind.T256, new EncodedThumb([42], 9, 8), ThumbSpec.SourceKey(sha, null));
+        }
+
+        // Pages of the thumbs table and its key index are overwritten; the file still opens (page 1 and the totals are intact).
+        var thumbsDb = Path.Combine(tmp.File("lib"), "thumbs.db");
+        LibrarySessionTests.OverwriteTablePages(thumbsDb, "thumbs");
+        await using var again = await LibrarySession.OpenAsync(tmp.File("lib"), new FakeClock(1_000), new FileStore());
+        Assert.ThrowsAny<Microsoft.Data.Sqlite.SqliteException>(() => again.Thumbs.Get(id, ThumbKind.T256));
+        var maker = new CountingMaker();
+        var svc = new ThumbnailService(again, maker);
+        using var trace = CapturingTraceListener.Attach();
+
+        var t = await svc.GetAsync(id, ThumbKind.T256, Ct);
+
+        Assert.Equal([1, 7, 7], t!.Data);
+        Assert.Single(maker.Calls);
+        Assert.Contains(trace.Lines, l => l.Contains($"file {id}", StringComparison.Ordinal) && l.Contains("read", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_render_that_fails_after_its_waiters_left_is_observed()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var marker = $"render failed {Guid.NewGuid():N}";
+        var unobserved = new List<string>();
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            lock (unobserved) unobserved.AddRange(e.Exception.Flatten().InnerExceptions.Select(x => x.Message));
+        };
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            await RunAbandonedFailingRenderAsync(s, new FailingMaker(marker));
+            for (var i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        lock (unobserved) Assert.DoesNotContain(marker, unobserved);
+
+        // Kept out of the test method's frame, so nothing there keeps the render task alive for the GC.
+        static async Task RunAbandonedFailingRenderAsync(LibrarySession s, FailingMaker maker)
+        {
+            var svc = new ThumbnailService(s, maker);
+            var (id, _) = await AddFileAsync(s, [1, 2, 3]);
+            using var cts = new CancellationTokenSource();
+            var waiter = svc.GetAsync(id, ThumbKind.T256, cts.Token);
+            await maker.Started.Task;
+            await cts.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiter);
+            maker.Release();
+            await maker.Failed.Task;
+            await Task.Delay(200);   // the render task completes and its continuation runs
+        }
+    }
+
+    /// <summary>Waits for <see cref="Release"/> (ignoring cancellation, like a native decode), then throws.</summary>
+    private sealed class FailingMaker(string message) : IThumbnailMaker
+    {
+        private readonly TaskCompletionSource _go = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Failed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => _go.TrySetResult();
+
+        public async Task<EncodedThumb?> MakeAsync(string path, FileType type, int maxSide, long? atMs, CancellationToken ct)
+        {
+            Started.TrySetResult();
+            await _go.Task;
+            try
+            {
+                throw new InvalidOperationException(message);
+            }
+            finally
+            {
+                Failed.TrySetResult();
+            }
+        }
+    }
+
+    [Fact]
     public async Task The_cap_comes_from_the_library_settings()
     {
         using var tmp = new TempDir();
@@ -371,9 +498,19 @@ public class ThumbnailServiceTests
         Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM thumbs").RunScalar()!);
     }
 
-    private static JobRecord RebuildJob(long id, int attempts, long afterId = 0) =>
-        new(id, ThumbnailService.RebuildJobType, JsonSerializer.Serialize(new ThumbRebuildPayload(afterId), JobJson.Default.ThumbRebuildPayload),
-            JobState.Running, null, 0, attempts, null, null);
+    private static async Task<JobRecord> NewRebuildJobAsync(LibrarySession s)
+    {
+        var store = new JobStore(s.Db, s.Clock);
+        var id = await store.AddAsync(ThumbnailService.RebuildJobType,
+            JsonSerializer.Serialize(new ThumbRebuildPayload(0), JobJson.Default.ThumbRebuildPayload), 0, null);
+        return await StoredJobAsync(s, id);
+    }
+
+    /// <summary>The job as the scheduler loads it after a restart (a Running job was interrupted).</summary>
+    private static async Task<JobRecord> StoredJobAsync(LibrarySession s, long id) =>
+        (await new JobStore(s.Db, s.Clock).LoadUnfinishedAsync()).Single(j => j.Id == id);
+
+    private static long AfterIdOf(JobRecord job) => JsonSerializer.Deserialize(job.Payload, JobJson.Default.ThumbRebuildPayload)!.AfterId;
 
     [Fact]
     public async Task Rebuild_regenerates_and_resumes()
@@ -389,6 +526,7 @@ public class ThumbnailServiceTests
         await s.Thumbs.PutAsync(ids[0], ThumbKind.T256, new EncodedThumb([200], 1, 1), "old");
         await s.Thumbs.PutAsync(ids[0], ThumbKind.T768, new EncodedThumb([200], 1, 1), "old");
         await s.Thumbs.PutAsync(unsupported, ThumbKind.T256, new EncodedThumb([200], 1, 1), "old");
+        var job = await NewRebuildJobAsync(s);
 
         // The first run stops (the app closes) during the third render: slice 1 (ids 0 and 1) is finished.
         using var cts = new CancellationTokenSource();
@@ -399,7 +537,7 @@ public class ThumbnailServiceTests
             throw new OperationCanceledException(cts.Token);
         };
         var progress = new ListProgress();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => svc.AsRebuildHandler()(RebuildJob(77, 1), progress, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => svc.AsRebuildHandler()(job, progress, cts.Token));
         Assert.Equal(3, maker.Calls.Count);
         Assert.Null(s.Thumbs.Get(ids[0], ThumbKind.T768));
         Assert.Null(s.Thumbs.Get(unsupported, ThumbKind.T256));
@@ -407,10 +545,12 @@ public class ThumbnailServiceTests
         Assert.Null(s.Thumbs.Get(ids[2], ThumbKind.T256));
         Assert.Equal([0.33], progress.Values.Select(v => Math.Round(v, 2)));   // 2 of 6 files
 
-        // After a restart the same job resumes after the last finished id, without clearing again.
+        // After a restart the same job, loaded again from the store, resumes after the last finished id without clearing again.
+        var resumed = await StoredJobAsync(s, job.Id);
+        Assert.Equal(ids[1], AfterIdOf(resumed));
         maker.OnCall = null;
         progress = new ListProgress();
-        Assert.Null(await svc.AsRebuildHandler()(RebuildJob(77, 2), progress, Ct));
+        Assert.Null(await svc.AsRebuildHandler()(resumed, progress, Ct));
         Assert.Equal(6, maker.Calls.Count);   // ids 2, 3 (from the Trash) and 4; the unsupported file is not rendered
         Assert.Equal(s.Layout.TrashPath(Hash256.FromBytes(SHA256.HashData(new byte[] { 3, 1, 1 })), "png"), maker.Calls[4].Path);
         Assert.All(ids, id => Assert.NotNull(s.Thumbs.Get(id, ThumbKind.T256)));
@@ -418,7 +558,7 @@ public class ThumbnailServiceTests
         Assert.True(progress.Values.SequenceEqual(progress.Values.Order()));
 
         // Done: a new rebuild job starts over with a clear.
-        Assert.Null(await svc.AsRebuildHandler()(RebuildJob(78, 1), new ListProgress(), Ct));
+        Assert.Null(await svc.AsRebuildHandler()(await NewRebuildJobAsync(s), new ListProgress(), Ct));
         Assert.Equal(11, maker.Calls.Count);
     }
 
@@ -437,10 +577,36 @@ public class ThumbnailServiceTests
             cts.Cancel();
             throw new OperationCanceledException(cts.Token);
         };
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => svc.AsRebuildHandler()(RebuildJob(5, 1), new ListProgress(), cts.Token));
+        var stopped = await NewRebuildJobAsync(s);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => svc.AsRebuildHandler()(stopped, new ListProgress(), cts.Token));
 
         maker.OnCall = null;
-        Assert.Null(await svc.AsRebuildHandler()(RebuildJob(6, 1), new ListProgress(), Ct));
+        Assert.Null(await svc.AsRebuildHandler()(await NewRebuildJobAsync(s), new ListProgress(), Ct));
         Assert.Equal(5, maker.Calls.Count);   // 2 from the stopped job, then all 3 again
+    }
+
+    [Fact]
+    public async Task A_cancelled_rebuild_leaves_its_resume_point_only_in_its_own_job()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new CountingMaker();
+        var svc = new ThumbnailService(s, maker) { RebuildSlice = 1 };
+        var first = (await AddFileAsync(s, [1, 1, 1])).Id;
+        await AddFileAsync(s, [2, 1, 1]);
+        var job = await NewRebuildJobAsync(s);
+        using var cts = new CancellationTokenSource();
+        maker.OnCall = n =>
+        {
+            if (n != 2) return;
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => svc.AsRebuildHandler()(job, new ListProgress(), cts.Token));
+
+        Assert.Equal(first, AfterIdOf(await StoredJobAsync(s, job.Id)));
+        using var c = s.Db.OpenReader();
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM settings WHERE key LIKE 'thumbs%'").RunScalar()!);
     }
 }

@@ -22,12 +22,27 @@ public sealed record ThumbCacheSize(long SmallBytes, long CachedBytes, long File
 /// <c>thumbs.db</c> (spec §4, §7.1): disposable, with its own migrations, never backed up. Reads use pooled readers, writes its
 /// own writer queue. <c>t768</c> and <c>loop</c> rows share one LRU cap (<see cref="EvictToCapAsync"/>); their access
 /// times are collected by <see cref="Touch"/> and written in one transaction at most once per flush interval (5 s), and
-/// on dispose. Byte totals per kind are kept by triggers in the database, so no call scans the thumbnails.
+/// on dispose. Byte totals per kind are kept by triggers in the database, so no call scans the thumbnails. The file uses
+/// incremental auto-vacuum: a clear, and an eviction that frees a lot, give the space back to the disk.
 /// </summary>
 public sealed class ThumbnailStore : IAsyncDisposable
 {
     internal const string MigrationPrefix = "TagSystem.Data.Migrations.Thumbs.";
     internal static readonly TimeSpan DefaultTouchInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>The WAL is cut back to this size after a checkpoint, so one large write does not leave a large WAL behind.</summary>
+    internal const long JournalSizeLimitBytes = 4L << 20;
+
+    /// <summary>
+    /// Eviction order: the oldest access first. One arm per kind, each read in order from <c>ix_thumbs_lru(kind,
+    /// last_access)</c> and merged, so no sort of every cached row.
+    /// </summary>
+    internal const string EvictionOrderSql = """
+        SELECT file_id, kind, length(data), last_access FROM thumbs WHERE kind = 't768'
+        UNION ALL
+        SELECT file_id, kind, length(data), last_access FROM thumbs WHERE kind = 'loop'
+        ORDER BY last_access
+        """;
 
     private readonly IClock _clock;
     private readonly IFileStore _files;
@@ -42,16 +57,21 @@ public sealed class ThumbnailStore : IAsyncDisposable
     private long _cachedBytes;
     private int _touchFlushes;
 
-    private ThumbnailStore(SqliteDatabase db, IClock clock, IFileStore files, TimeSpan touchInterval)
+    private ThumbnailStore(SqliteDatabase db, IClock clock, IFileStore files, TimeSpan touchInterval, (long Small, long Cached) totals)
     {
         Db = db;
         _clock = clock;
         _files = files;
         _touchInterval = touchInterval;
+        _smallBytes = totals.Small;
+        _cachedBytes = totals.Cached;
         _timer = new Timer(_ => OnTimer(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     internal SqliteDatabase Db { get; }
+
+    /// <summary>An eviction that frees at least this much gives the space back to the disk (tests lower it).</summary>
+    internal long VacuumAfterBytes { get; set; } = 64L << 20;
 
     /// <summary><c>t768</c> + <c>loop</c> bytes, as of the last write.</summary>
     public long CachedBytes => Interlocked.Read(ref _cachedBytes);
@@ -73,20 +93,39 @@ public sealed class ThumbnailStore : IAsyncDisposable
         var db = new SqliteDatabase(path);
         try
         {
-            var store = new ThumbnailStore(db, clock, files, touchInterval);
+            (long, long) totals;
             using (var c = db.OpenReader())
             {
+                UseIncrementalVacuumWhenNew(c);
                 Migrator.Migrate(c, MigrationPrefix, null);
-                store.ReadTotals(c, null);
+                totals = ReadTotals(c, null);
             }
 
-            return store;
+            // The writer's own connection setting: it is the one that restarts the WAL after a checkpoint.
+            await db.Writer.RunAsync((c, tx) =>
+            {
+                using var cmd = c.Cmd($"PRAGMA journal_size_limit = {JournalSizeLimitBytes}", tx);
+                return cmd.ExecuteNonQuery();
+            }).ConfigureAwait(false);
+            return new ThumbnailStore(db, clock, files, touchInterval, totals);
         }
         catch
         {
             await db.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>Auto-vacuum can only be chosen before the first table exists; a new file gets it, then is rewritten (empty) to apply it.</summary>
+    private static void UseIncrementalVacuumWhenNew(SqliteConnection c)
+    {
+        using (var cmd = c.Cmd("SELECT count(*) FROM sqlite_master"))
+        {
+            if ((long)cmd.ExecuteScalar()! > 0) return;
+        }
+
+        using (var cmd = c.Cmd("PRAGMA auto_vacuum = INCREMENTAL")) cmd.ExecuteNonQuery();
+        using (var cmd = c.Cmd("VACUUM")) cmd.ExecuteNonQuery();
     }
 
     internal static string ToDb(ThumbKind kind) => kind switch
@@ -126,7 +165,7 @@ public sealed class ThumbnailStore : IAsyncDisposable
                 cmd.ExecuteNonQuery();
             }
 
-            ReadTotals(c, tx);
+            SetTotals(ReadTotals(c, tx));
             return 0;
         });
     }
@@ -147,7 +186,7 @@ public sealed class ThumbnailStore : IAsyncDisposable
                 }
             }
 
-            ReadTotals(c, tx);
+            SetTotals(ReadTotals(c, tx));
             return 0;
         });
     }
@@ -169,7 +208,7 @@ public sealed class ThumbnailStore : IAsyncDisposable
                 }
             }
 
-            ReadTotals(c, tx);
+            SetTotals(ReadTotals(c, tx));
             return 0;
         });
     }
@@ -198,22 +237,32 @@ public sealed class ThumbnailStore : IAsyncDisposable
 
     /// <summary>
     /// Deletes <c>t768</c> and <c>loop</c> rows, least recently used first (collected access times count), until they take
-    /// at most <paramref name="capBytes"/>; <c>t256</c> is never evicted. Returns the number of rows deleted.
+    /// at most <paramref name="capBytes"/>; <c>t256</c> is never evicted. When that frees <see cref="VacuumAfterBytes"/> or
+    /// more, the space goes back to the disk; less is kept for the next thumbnails. Returns the number of rows deleted.
     /// </summary>
-    public Task<int> EvictToCapAsync(long capBytes) => Db.Writer.RunAsync((c, tx) =>
+    public async Task<int> EvictToCapAsync(long capBytes)
+    {
+        var (count, vacuumed) = await Db.Writer.RunAsync((c, tx) => Evict(c, tx, capBytes)).ConfigureAwait(false);
+        if (vacuumed) Checkpoint();
+        return count;
+    }
+
+    // Writer thread.
+    private (int Count, bool Vacuumed) Evict(SqliteConnection c, SqliteTransaction tx, long capBytes)
     {
         ApplyTouches(c, tx);
-        ReadTotals(c, tx);
+        SetTotals(ReadTotals(c, tx));
         var excess = CachedBytes - capBytes;
-        if (excess <= 0) return 0;
+        if (excess <= 0) return (0, false);
         var victims = new List<(long FileId, string Kind)>();
-        using (var cmd = c.Cmd("SELECT file_id, kind, length(data) FROM thumbs WHERE kind IN ('t768', 'loop') ORDER BY last_access, file_id", tx))
+        long freed = 0;
+        using (var cmd = c.Cmd(EvictionOrderSql, tx))
         using (var r = cmd.ExecuteReader())
         {
-            while (excess > 0 && r.Read())
+            while (freed < excess && r.Read())
             {
                 victims.Add((r.GetInt64(0), r.GetString(1)));
-                excess -= r.GetInt64(2);
+                freed += r.GetInt64(2);
             }
         }
 
@@ -229,18 +278,52 @@ public sealed class ThumbnailStore : IAsyncDisposable
             }
         }
 
-        ReadTotals(c, tx);
-        return victims.Count;
-    });
+        var vacuum = freed >= VacuumAfterBytes;
+        if (vacuum) IncrementalVacuum(c, tx);
+        SetTotals(ReadTotals(c, tx));
+        return (victims.Count, vacuum);
+    }
 
-    /// <summary>Deletes every thumbnail (Rebuild thumbnails).</summary>
-    public Task ClearAsync() => Db.Writer.RunAsync((c, tx) =>
+    /// <summary>Deletes every thumbnail (Rebuild thumbnails) and gives the space back to the disk.</summary>
+    public async Task ClearAsync()
     {
-        _touches.Clear();
-        using (var cmd = c.Cmd("DELETE FROM thumbs", tx)) cmd.ExecuteNonQuery();
-        ReadTotals(c, tx);
-        return 0;
-    });
+        await Db.Writer.RunAsync((c, tx) =>
+        {
+            _touches.Clear();
+            using (var cmd = c.Cmd("DELETE FROM thumbs", tx)) cmd.ExecuteNonQuery();
+            IncrementalVacuum(c, tx);
+            SetTotals(ReadTotals(c, tx));
+            return 0;
+        }).ConfigureAwait(false);
+        Checkpoint();
+    }
+
+    // Writer thread: frees the pages the deletes left (the file shrinks when the WAL is next checkpointed).
+    private static void IncrementalVacuum(SqliteConnection c, SqliteTransaction tx)
+    {
+        using var cmd = c.Cmd("PRAGMA incremental_vacuum", tx);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Copies the WAL into the file, which cuts the file to its new size, and empties the WAL (the vacuum's page moves went
+    /// there). Only after a clear or a large eviction: it waits for readers on an older snapshot (up to the busy timeout,
+    /// holding off other writes meanwhile), and when they outlast it the rest is left to SQLite's own checkpoints.
+    /// Best effort.
+    /// </summary>
+    private void Checkpoint()
+    {
+        try
+        {
+            using var c = Db.OpenReader();
+            using var cmd = c.Cmd("PRAGMA wal_checkpoint(TRUNCATE)");
+            cmd.ExecuteNonQuery();
+        }
+        catch (Exception e) when (e is SqliteException or ObjectDisposedException)
+        {
+            Trace.TraceWarning($"Thumbnails: could not checkpoint '{Db.Path}' after freeing space: {e.Message}");
+        }
+    }
 
     /// <summary>Writes the collected access times, then closes <c>thumbs.db</c>. A second call does nothing.</summary>
     public async ValueTask DisposeAsync()
@@ -253,10 +336,16 @@ public sealed class ThumbnailStore : IAsyncDisposable
             flushing = _flushing;
         }
 
-        await _timer.DisposeAsync().ConfigureAwait(false);
-        await flushing.ConfigureAwait(false);
-        await FlushTouchesAsync().ConfigureAwait(false);
-        await Db.DisposeAsync().ConfigureAwait(false);
+        try
+        {
+            await _timer.DisposeAsync().ConfigureAwait(false);
+            await flushing.ConfigureAwait(false);
+            await FlushTouchesAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await Db.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private void OnTimer()
@@ -308,7 +397,7 @@ public sealed class ThumbnailStore : IAsyncDisposable
         Interlocked.Increment(ref _touchFlushes);
     }
 
-    private void ReadTotals(SqliteConnection c, SqliteTransaction? tx)
+    private static (long Small, long Cached) ReadTotals(SqliteConnection c, SqliteTransaction? tx)
     {
         long small = 0, cached = 0;
         using (var cmd = c.Cmd("SELECT kind, bytes FROM thumb_totals", tx))
@@ -321,7 +410,12 @@ public sealed class ThumbnailStore : IAsyncDisposable
             }
         }
 
-        Interlocked.Exchange(ref _smallBytes, small);
-        Interlocked.Exchange(ref _cachedBytes, cached);
+        return (small, cached);
+    }
+
+    private void SetTotals((long Small, long Cached) totals)
+    {
+        Interlocked.Exchange(ref _smallBytes, totals.Small);
+        Interlocked.Exchange(ref _cachedBytes, totals.Cached);
     }
 }

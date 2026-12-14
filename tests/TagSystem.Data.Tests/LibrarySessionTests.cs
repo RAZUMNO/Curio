@@ -82,6 +82,7 @@ public class LibrarySessionTests
     [Theory]
     [InlineData("garbage")]
     [InlineData("too_new")]
+    [InlineData("failed_migration")]
     public async Task Corrupt_thumbs_db_is_recreated(string damage)
     {
         using var tmp = new TempDir();
@@ -98,11 +99,19 @@ public class LibrarySessionTests
             await File.WriteAllBytesAsync(thumbs, Enumerable.Repeat((byte)0x5A, 8192).ToArray(), TestContext.Current.CancellationToken);
             await File.WriteAllBytesAsync(thumbs + "-wal", Enumerable.Repeat((byte)0x33, 100).ToArray(), TestContext.Current.CancellationToken);
         }
-        else
+        else if (damage == "too_new")
         {
             await using var db = new SqliteDatabase(thumbs);
             using var c = db.OpenReader();
             c.Cmd("PRAGMA user_version = 99").RunNonQuery();
+        }
+        else
+        {
+            // Version 0 with a table in the way: 0001 fails (SQLITE_ERROR "table thumbs already exists").
+            File.Delete(thumbs);
+            await using var db = new SqliteDatabase(thumbs);
+            using var c = db.OpenReader();
+            c.Cmd("CREATE TABLE thumbs(x)").RunNonQuery();
         }
 
         await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
@@ -111,6 +120,90 @@ public class LibrarySessionTests
         Assert.Null(again.Thumbs.Get(1, TagSystem.Core.Thumbs.ThumbKind.T256));
         await again.Thumbs.PutAsync(2, TagSystem.Core.Thumbs.ThumbKind.T256, new TagSystem.Core.Thumbs.EncodedThumb([2], 1, 1), "k");
         Assert.NotNull(again.Thumbs.Get(2, TagSystem.Core.Thumbs.ThumbKind.T256));
+    }
+
+    /// <summary>
+    /// Overwrites the root pages of <paramref name="table"/> and of its indexes with bytes no page type has, so reading them
+    /// fails with SQLITE_CORRUPT while the rest of the file opens. The database must be closed (its WAL checkpointed).
+    /// </summary>
+    internal static void OverwriteTablePages(string dbPath, string table)
+    {
+        long pageSize;
+        var roots = new List<long>();
+        using (var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath, Pooling = false }.ToString()))
+        {
+            c.Open();
+            pageSize = (long)c.Cmd("PRAGMA page_size").RunScalar()!;
+            using var cmd = c.Cmd("SELECT rootpage FROM sqlite_master WHERE tbl_name=$t AND rootpage > 0").P("$t", table);
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) roots.Add(r.GetInt64(0));
+        }
+
+        Assert.False(File.Exists(dbPath + "-wal") && new FileInfo(dbPath + "-wal").Length > 0, "the WAL still holds pages");
+        using var f = new FileStream(dbPath, FileMode.Open, FileAccess.Write);
+        var garbage = Enumerable.Repeat((byte)0xFF, (int)pageSize).ToArray();
+        foreach (var page in roots)
+        {
+            f.Position = (page - 1) * pageSize;
+            f.Write(garbage);
+        }
+    }
+
+    [Fact]
+    public async Task A_thumbs_db_that_cannot_be_opened_for_now_fails_the_open_and_is_kept()
+    {
+        using var tmp = new TempDir();
+        await using (await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore()))
+        {
+        }
+
+        // A directory where thumbs.db belongs: SQLite cannot open it (SQLITE_CANTOPEN), which is not damage to the file.
+        var thumbs = Path.Combine(tmp.Path, "thumbs.db");
+        File.Delete(thumbs);
+        Directory.CreateDirectory(thumbs);
+
+        var e = await Assert.ThrowsAsync<SqliteException>(() => LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore()));
+        Assert.Equal(14, e.SqliteErrorCode);   // SQLITE_CANTOPEN
+        Assert.True(Directory.Exists(thumbs));
+
+        // The failed open let go of the library: once the cause is gone it opens.
+        Directory.Delete(thumbs);
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
+        Assert.Equal(1, again.Thumbs.Db.UserVersion);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_transient_thumbs_db_error_is_retried_once_and_never_deletes_the_file(int failures)
+    {
+        using var tmp = new TempDir();
+        var thumbs = tmp.File("thumbs.db");
+        var clock = new FakeClock(0);
+        var files = new FileStore();
+        await using (var store = await TagSystem.Data.Thumbs.ThumbnailStore.OpenAsync(thumbs, clock, files))
+            await store.PutAsync(1, TagSystem.Core.Thumbs.ThumbKind.T256, new TagSystem.Core.Thumbs.EncodedThumb([1], 1, 1), "k");
+
+        var calls = 0;
+        Task<TagSystem.Data.Thumbs.ThumbnailStore> Open() =>
+            ++calls <= failures
+                ? Task.FromException<TagSystem.Data.Thumbs.ThumbnailStore>(new SqliteException("disk I/O error", 10))   // SQLITE_IOERR
+                : TagSystem.Data.Thumbs.ThumbnailStore.OpenAsync(thumbs, clock, files);
+
+        if (failures == 1)
+        {
+            await using var opened = await LibrarySession.OpenThumbsAsync(thumbs, clock, files, Open);
+            Assert.NotNull(opened.Get(1, TagSystem.Core.Thumbs.ThumbKind.T256));
+        }
+        else
+        {
+            var e = await Assert.ThrowsAsync<SqliteException>(() => LibrarySession.OpenThumbsAsync(thumbs, clock, files, Open));
+            Assert.Equal(10, e.SqliteErrorCode);
+            await using var kept = await TagSystem.Data.Thumbs.ThumbnailStore.OpenAsync(thumbs, clock, files);
+            Assert.NotNull(kept.Get(1, TagSystem.Core.Thumbs.ThumbKind.T256));
+        }
+
+        Assert.Equal(2, calls);
     }
 
     [Fact]

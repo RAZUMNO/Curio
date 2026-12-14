@@ -134,27 +134,51 @@ public sealed class LibrarySession : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Opens and migrates <c>thumbs.db</c>. It only holds what can be made again, so a file that cannot be opened or migrated
-    /// (damaged, or made by a newer app) is deleted with its WAL and shared-memory files and created anew, once.
-    /// </summary>
-    private static async Task<ThumbnailStore> OpenThumbsAsync(string path, IClock clock, IFileStore files)
-    {
-        try
-        {
-            return await ThumbnailStore.OpenAsync(path, clock, files);
-        }
-        catch (Exception e) when (e is SqliteException or DatabaseTooNewException)
-        {
-            Trace.TraceWarning($"'{path}' could not be opened and is made again (thumbnails are made again when needed): {e.Message}");
-            foreach (var p in new[] { path, path + "-wal", path + "-shm" })
-            {
-                if (files.Exists(p)) files.Delete(p);
-            }
+    private const int SqliteError = 1;     // SQLITE_ERROR: e.g. a migration that does not fit the schema it finds
+    private const int SqliteCorrupt = 11;  // SQLITE_CORRUPT
+    private const int SqliteNotADb = 26;   // SQLITE_NOTADB
+    private static readonly TimeSpan ThumbsRetryDelay = TimeSpan.FromMilliseconds(250);
 
-            return await ThumbnailStore.OpenAsync(path, clock, files);
+    /// <summary>
+    /// Opens and migrates <c>thumbs.db</c>. It only holds what can be made again, so a damaged file (SQLITE_CORRUPT or
+    /// SQLITE_NOTADB), one made by a newer app, or one whose migration fails (SQLITE_ERROR) is deleted with its WAL and
+    /// shared-memory files and created anew, once. Any other error (busy, I/O, disk full, cannot open, ...) says nothing
+    /// about the file, which may hold hours of thumbnails: the open is tried once more, then the error is thrown, so the
+    /// library open fails and reports it, and the file stays.
+    /// </summary>
+    /// <param name="open">Opens the store (tests inject failures); default <see cref="ThumbnailStore.OpenAsync(string, IClock, IFileStore)"/>.</param>
+    internal static async Task<ThumbnailStore> OpenThumbsAsync(string path, IClock clock, IFileStore files, Func<Task<ThumbnailStore>>? open = null)
+    {
+        open ??= () => ThumbnailStore.OpenAsync(path, clock, files);
+        var recreated = false;
+        var retried = false;
+        while (true)
+        {
+            try
+            {
+                return await open();
+            }
+            catch (Exception e) when (!recreated && IsDamaged(e))
+            {
+                Trace.TraceWarning($"'{path}' is damaged and is made again (thumbnails are made again when needed): {e.Message}");
+                foreach (var p in new[] { path, path + "-wal", path + "-shm" })
+                {
+                    if (files.Exists(p)) files.Delete(p);
+                }
+
+                recreated = true;
+            }
+            catch (SqliteException e) when (!retried && !IsDamaged(e))
+            {
+                Trace.TraceWarning($"'{path}' could not be opened, trying once more: {e.Message}");
+                retried = true;
+                await Task.Delay(ThumbsRetryDelay);
+            }
         }
     }
+
+    private static bool IsDamaged(Exception e) =>
+        e is DatabaseTooNewException || e is SqliteException { SqliteErrorCode: SqliteError or SqliteCorrupt or SqliteNotADb };
 
     // Best effort and never throws: the caller is already propagating the real error.
     private static async Task CleanUpAfterFailureAsync(IFileStore files, LibraryLayout defaults, SqliteDatabase? db, ThumbnailStore? thumbs,

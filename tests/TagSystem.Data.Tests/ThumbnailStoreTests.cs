@@ -203,6 +203,101 @@ public class ThumbnailStoreTests
         Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM thumbs").RunScalar()!);
     }
 
+    private static long Pragma(ThumbnailStore store, string name)
+    {
+        using var c = store.Db.OpenReader();
+        return (long)c.Cmd($"PRAGMA {name}").RunScalar()!;
+    }
+
+    [Fact]
+    public async Task A_new_thumbs_db_uses_incremental_auto_vacuum()
+    {
+        using var tmp = new TempDir();
+        await using var store = await Open(tmp, new FakeClock(0));
+        Assert.Equal(2L, Pragma(store, "auto_vacuum"));   // 2 = incremental
+    }
+
+    [Fact]
+    public async Task Clear_gives_the_space_back_to_the_disk()
+    {
+        using var tmp = new TempDir();
+        await using var store = await Open(tmp, new FakeClock(0));
+        for (var i = 0; i < 200; i++) await store.PutAsync(i, i % 2 == 0 ? ThumbKind.T256 : ThumbKind.T768, Thumb(100_000, (byte)i), "k");
+        var before = store.Size().FileBytes;
+        Assert.True(before > 20_000_000, $"{before} bytes on disk before the clear");
+
+        await store.ClearAsync();
+
+        var after = store.Size().FileBytes;
+        Assert.True(after < 8_000_000, $"{after} bytes on disk after the clear (before: {before})");
+    }
+
+    [Fact]
+    public async Task A_large_eviction_gives_the_space_back_and_a_small_one_keeps_it_for_reuse()
+    {
+        using var tmp = new TempDir();
+        await using var store = await Open(tmp, new FakeClock(0));
+        store.VacuumAfterBytes = 5_000_000;
+        for (var i = 0; i < 200; i++)
+        {
+            // Interleaved with t256 rows, so the freed pages are spread through the file.
+            await store.PutAsync(i, ThumbKind.T256, Thumb(10_000, (byte)i), "k");
+            await store.PutAsync(i, ThumbKind.T768, Thumb(100_000, (byte)i), "k");
+        }
+
+        await store.EvictToCapAsync(store.CachedBytes - 1_000_000);   // about 1 MB: below the threshold
+        Assert.True(Pragma(store, "freelist_count") > 0);
+
+        var before = store.Size().FileBytes;
+        await store.EvictToCapAsync(0);   // about 19 MB
+        Assert.Equal(0L, Pragma(store, "freelist_count"));
+        var after = store.Size().FileBytes;
+        Assert.True(after < before - 10_000_000, $"{after} bytes on disk after the eviction (before: {before})");
+        Assert.Equal(200, Enumerable.Range(0, 200).Count(i => store.Get(i, ThumbKind.T256) is not null));
+    }
+
+    [Fact]
+    public async Task A_large_write_does_not_leave_a_large_wal_behind()
+    {
+        using var tmp = new TempDir();
+        await using var store = await Open(tmp, new FakeClock(0));
+        await store.PutAsync(1, ThumbKind.Loop, Thumb(20_000_000), "k");   // one 20 MB transaction, checkpointed at its commit
+        await store.PutAsync(2, ThumbKind.T256, Thumb(100), "k");          // the next write starts the WAL over
+
+        var wal = new FileInfo(tmp.File("thumbs.db-wal")).Length;
+        Assert.True(wal <= ThumbnailStore.JournalSizeLimitBytes + 65_536, $"WAL {wal} bytes");
+    }
+
+    [Fact]
+    public async Task Eviction_reads_the_lru_order_from_an_index()
+    {
+        using var tmp = new TempDir();
+        await using var store = await Open(tmp, new FakeClock(0));
+        using var c = store.Db.OpenReader();
+        var plan = new List<string>();
+        using (var cmd = c.Cmd("EXPLAIN QUERY PLAN " + ThumbnailStore.EvictionOrderSql))
+        using (var r = cmd.ExecuteReader())
+        {
+            while (r.Read()) plan.Add(r.GetString(3));
+        }
+
+        Assert.DoesNotContain(plan, p => p.Contains("TEMP B-TREE", StringComparison.Ordinal));
+        Assert.Contains(plan, p => p.Contains("USING INDEX ix_thumbs_lru", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan, p => p.StartsWith("SCAN thumbs", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Dispose_closes_the_db_even_when_writing_the_access_times_fails()
+    {
+        using var tmp = new TempDir();
+        var store = await Open(tmp, new FakeClock(0));
+        store.Touch(1, (ThumbKind)99);   // not a kind the database knows: the flush throws
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await store.DisposeAsync());
+
+        Assert.Throws<ObjectDisposedException>(() => store.Db.OpenReader());
+    }
+
     [Fact]
     public async Task Delete_kinds_removes_only_those_rows()
     {

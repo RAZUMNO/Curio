@@ -1,4 +1,5 @@
 -- thumbs.db (spec §4): disposable, never backed up; a file that fails to open or migrate is deleted and made again.
+-- ThumbnailStore turns on incremental auto-vacuum before this runs on a new file (it cannot be turned on later).
 CREATE TABLE thumbs (
   file_id     INTEGER NOT NULL,
   kind        TEXT    NOT NULL CHECK (kind IN ('t256', 't768', 'loop')),

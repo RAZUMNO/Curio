@@ -61,6 +61,17 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
         return cmd.ExecuteNonQuery();
     });
 
+    /// <summary>
+    /// Replaces a job's payload: a long job saves where it got to, so after a restart <see cref="LoadUnfinishedAsync"/> hands
+    /// it back with the point to resume from. Not part of <see cref="IJobStore"/>; the scheduler never changes a payload.
+    /// </summary>
+    public Task SetPayloadAsync(long id, string payload) => db.Writer.RunAsync((c, tx) =>
+    {
+        using var cmd = c.Cmd("UPDATE jobs SET payload=$p, updated_at=$now WHERE id=$id", tx)
+            .P("$p", payload).P("$now", clock.NowMs).P("$id", id);
+        return cmd.ExecuteNonQuery();
+    });
+
     public Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync()
     {
         var list = new List<JobRecord>();

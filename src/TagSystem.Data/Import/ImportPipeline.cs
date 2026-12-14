@@ -158,7 +158,11 @@ public sealed class ImportPipeline : IAsyncDisposable
             }
         }
 
-        return RecycleOriginal(outcome, req, layout, inFlight);
+        outcome = RecycleOriginal(outcome, req, layout, inFlight);
+        // Last: the claims are released and the original is handled, so nothing waits for a thumbs.db writer turn.
+        if (outcome.Kind == ImportOutcomeKind.Imported && inFlight.SmallThumb is { } small)
+            await StoreSmallThumbAsync(small.FileId, small.Sha256, small.Thumb).ConfigureAwait(false);
+        return outcome;
     }
 
     private async Task<ImportOutcome> RunAsync(ImportRequest req, LibraryLayout layout, LibrarySettings settings, ImportState a, CancellationToken ct)
@@ -278,17 +282,17 @@ public sealed class ImportPipeline : IAsyncDisposable
         }
 
         _s.Crash.Hit(CrashPoint.ImportAfterRename);
-        await StoreSmallThumbAsync(id, copy.Sha256, analysis).ConfigureAwait(false);
+        if (analysis.Thumb is { } thumb) a.SmallThumb = (id, copy.Sha256, thumb);   // stored by ImportAsync, last
         return new ImportOutcome(ImportOutcomeKind.Imported, id);
     }
 
     /// <summary>
-    /// Writes the <c>t256</c> the analysis made to <c>thumbs.db</c> after the commit and rename (spec §5 step 7). Best effort:
-    /// it never changes the outcome, and a missing thumbnail is made again when it is first shown.
+    /// Writes the <c>t256</c> the analysis made to <c>thumbs.db</c> after the commit and rename (spec §5 step 7), once the
+    /// import holds no claim (thumbs.db's writer may be busy with a large clear or eviction). Best effort: it never changes
+    /// the outcome, and a missing thumbnail is made again when it is first shown.
     /// </summary>
-    private async Task StoreSmallThumbAsync(long fileId, Hash256 sha, ImageAnalysis analysis)
+    private async Task StoreSmallThumbAsync(long fileId, Hash256 sha, EncodedThumb thumb)
     {
-        if (analysis.Thumb is not { } thumb) return;
         try
         {
             await _s.Thumbs.PutAsync(fileId, ThumbKind.T256, thumb, ThumbSpec.SourceKey(sha, null)).ConfigureAwait(false);
@@ -347,6 +351,8 @@ public sealed class ImportPipeline : IAsyncDisposable
         if (size != before.Size) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: FileChanged);
 
         while (!_shaFlight.TryClaim(sha, out var wait)) await wait.WaitAsync(ct).ConfigureAwait(false);
+        ImportOutcome outcome;
+        EncodedThumb? thumb;
         try
         {
             FileRow? row;
@@ -372,14 +378,18 @@ public sealed class ImportPipeline : IAsyncDisposable
             var file = new NewFile(sha, md5, ext, size, type?.Mime ?? "application/octet-stream", analysis.Width, analysis.Height,
                 analysis.DurationMs, analysis.FrameCount, analysis.HasAudio, hold ? analysis.PHash ?? k!.PHash : analysis.PHash, analysis.PixelHash,
                 analysis.PixelHashDecoder, analysis.State, before.LastWriteMs, null);
-            var outcome = CommitAdoption(storedPath, before, file, name, hold);
-            if (outcome is { Kind: ImportOutcomeKind.Imported, FileId: { } id }) await StoreSmallThumbAsync(id, sha, analysis).ConfigureAwait(false);
-            return outcome;
+            outcome = CommitAdoption(storedPath, before, file, name, hold);
+            thumb = analysis.Thumb;
         }
         finally
         {
             _shaFlight.Release(sha);
         }
+
+        // After the claim is released, as for an import.
+        if (outcome is { Kind: ImportOutcomeKind.Imported, FileId: { } id } && thumb is not null)
+            await StoreSmallThumbAsync(id, sha, thumb).ConfigureAwait(false);
+        return outcome;
     }
 
     /// <summary>
@@ -945,6 +955,9 @@ public sealed class ImportPipeline : IAsyncDisposable
         public Hash256? Sha { get; set; }
 
         public Hash256? Pixel { get; set; }
+
+        /// <summary>The analysis' <c>t256</c> of the file this import stored, written to <c>thumbs.db</c> once the import is over.</summary>
+        public (long FileId, Hash256 Sha256, EncodedThumb Thumb)? SmallThumb { get; set; }
 
         /// <summary>The index holding this import's hash-only entry while the outcome is open.</summary>
         public HammingIndex? NearIndex { get; set; }

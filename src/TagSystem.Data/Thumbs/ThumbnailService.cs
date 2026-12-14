@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using TagSystem.Core.Import;
@@ -15,20 +14,14 @@ namespace TagSystem.Data.Thumbs;
 /// Thumbnails of library files (spec §7.1): served from <see cref="LibrarySession.Thumbs"/> while their source key
 /// (<see cref="ThumbSpec.SourceKey"/>: the bytes, the chosen thumbnail time, the generator version) is current, otherwise
 /// rendered from the stored file (or its copy in the Trash) and stored. Concurrent requests for one thumbnail share one
-/// render, which is cancelled only when every request waiting for it is. After a <c>t768</c> is stored the cache is evicted
-/// down to <see cref="Core.Library.LibrarySettings.ThumbCacheCapBytes"/>. Call it from worker threads: it reads the
-/// databases synchronously.
+/// render, which is cancelled only when every request waiting for it is. When a stored <c>t768</c> takes the cache over
+/// <see cref="Core.Library.LibrarySettings.ThumbCacheCapBytes"/>, it is evicted a little below it
+/// (<see cref="EvictionMargin"/>). Call it from worker threads: it reads the databases synchronously.
 /// </summary>
 public sealed class ThumbnailService
 {
     /// <summary>The job type <see cref="AsRebuildHandler"/> is registered under ("Rebuild thumbnails", ST-M1-11).</summary>
     public const string RebuildJobType = "thumbs_rebuild";
-
-    /// <summary>
-    /// <c>settings</c> row with the rebuild's resume point, <c>&lt;job id&gt;:&lt;last file id done&gt;</c>. Tied to the job
-    /// id, so a new rebuild never continues an older one that stopped.
-    /// </summary>
-    internal const string RebuildProgressKey = "thumbs_rebuild_after";
 
     private readonly LibrarySession _s;
     private readonly IThumbnailMaker _maker;
@@ -63,7 +56,7 @@ public sealed class ThumbnailService
 
         // A loop plays the whole clip, so the chosen thumbnail time does not make it stale.
         var key = ThumbSpec.SourceKey(src.Sha256, kind == ThumbKind.Loop ? null : src.ThumbTimeMs);
-        if (_s.Thumbs.Get(fileId, kind) is { } row && row.SourceKey == key)
+        if (ReadStored(fileId, kind) is { } row && row.SourceKey == key)
         {
             if (kind != ThumbKind.T256) _s.Thumbs.Touch(fileId, kind);   // t256 is never evicted
             return new EncodedThumb(row.Data, row.Width, row.Height);
@@ -71,6 +64,20 @@ public sealed class ThumbnailService
 
         if (kind == ThumbKind.Loop) return null;
         return await JoinRenderAsync((fileId, kind, key), src, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The stored row; a <c>thumbs.db</c> that cannot be read (damaged pages) counts as a miss, so the tile still renders.</summary>
+    private ThumbRow? ReadStored(long fileId, ThumbKind kind)
+    {
+        try
+        {
+            return _s.Thumbs.Get(fileId, kind);
+        }
+        catch (SqliteException e)
+        {
+            Trace.TraceWarning($"Thumbnails: could not read the {kind} of file {fileId} from thumbs.db; it is rendered instead: {e.Message}");
+            return null;
+        }
     }
 
     /// <summary>Renders a staged file (the Import review peek) in memory; nothing is stored.</summary>
@@ -88,19 +95,21 @@ public sealed class ThumbnailService
     public Task InvalidateAsync(long fileId) => _s.Thumbs.DeleteAsync(fileId, [ThumbKind.T256, ThumbKind.T768]);
 
     /// <summary>
-    /// The <c>thumbs_rebuild</c> job (payload <see cref="ThumbRebuildPayload"/>): a fresh run clears <c>thumbs.db</c>, then
-    /// every file (live and trashed) gets its <c>t256</c> again, in id order, a slice at a time. Progress is files done of
-    /// those there were at the start. After each slice the last id is saved (<see cref="RebuildProgressKey"/>), so the
-    /// same job resumes there after a restart without clearing again.
+    /// The <c>thumbs_rebuild</c> job (payload <see cref="ThumbRebuildPayload"/>): a fresh run (<c>AfterId</c> 0) clears
+    /// <c>thumbs.db</c>, then every file (live and trashed) gets its <c>t256</c> again, in id order, a slice at a time.
+    /// Progress is files done of those there were at the start. After each slice the last id is saved in the job's own
+    /// payload (<see cref="JobStore.SetPayloadAsync"/>), so the same job resumes there after a restart without clearing
+    /// again, and a cancelled or failed job leaves nothing behind outside its row.
     /// </summary>
     public JobHandler AsRebuildHandler() => async (job, progress, ct) =>
     {
         var payload = JsonSerializer.Deserialize(job.Payload, JobJson.Default.ThumbRebuildPayload)
                       ?? throw new InvalidDataException($"Thumbnail rebuild job {job.Id} has no payload.");
-        long after, total, done;
+        var jobs = new JobStore(_s.Db, _s.Clock);
+        var after = payload.AfterId;
+        long total, done;
         using (var c = _s.Db.OpenReader())
         {
-            after = ResumePoint(SettingsRepository.Read(c, null, RebuildProgressKey), job.Id) ?? payload.AfterId;
             total = Count(c, "SELECT count(*) FROM files", 0);
             done = Count(c, "SELECT count(*) FROM files WHERE id <= $after", after);
         }
@@ -121,20 +130,11 @@ public sealed class ThumbnailService
             foreach (var id in ids) await GetAsync(id, ThumbKind.T256, ct).ConfigureAwait(false);
             after = ids[^1];
             done += ids.Count;
-            var resume = string.Create(CultureInfo.InvariantCulture, $"{job.Id}:{after}");
-            await _s.Db.Writer.RunAsync((c, tx) =>
-            {
-                SettingsRepository.Put(c, tx, RebuildProgressKey, resume);
-                return 0;
-            }, CancellationToken.None).ConfigureAwait(false);
+            await jobs.SetPayloadAsync(job.Id, JsonSerializer.Serialize(new ThumbRebuildPayload(after), JobJson.Default.ThumbRebuildPayload))
+                .ConfigureAwait(false);
             progress.Report(total == 0 ? 1 : Math.Min(1.0, (double)done / total));
         }
 
-        await _s.Db.Writer.RunAsync((c, tx) =>
-        {
-            SettingsRepository.Remove(c, tx, RebuildProgressKey);
-            return 0;
-        }, CancellationToken.None).ConfigureAwait(false);
         progress.Report(1);
         return null;
     };
@@ -143,19 +143,6 @@ public sealed class ThumbnailService
     {
         using var cmd = c.Cmd(sql).P("$after", after);
         return (long)cmd.ExecuteScalar()!;
-    }
-
-    /// <summary>The last file id done by job <paramref name="jobId"/>, from the saved resume point; null when it is another job's.</summary>
-    private static long? ResumePoint(string? saved, long jobId)
-    {
-        if (saved is null) return null;
-        var colon = saved.IndexOf(':', StringComparison.Ordinal);
-        if (colon < 0) return null;
-        var inv = CultureInfo.InvariantCulture;
-        return long.TryParse(saved.AsSpan(0, colon), NumberStyles.Integer, inv, out var id) && id == jobId
-               && long.TryParse(saved.AsSpan(colon + 1), NumberStyles.Integer, inv, out var last)
-            ? last
-            : null;
     }
 
     private async Task<EncodedThumb?> JoinRenderAsync((long FileId, ThumbKind Kind, string Key) id, ThumbSource src, CancellationToken ct)
@@ -169,8 +156,9 @@ public sealed class ThumbnailService
                 _renders[id] = render;
                 var r = render;
                 r.Task = Task.Run(() => RenderAsync(id, src, r.Cts.Token), CancellationToken.None);
-                _ = r.Task.ContinueWith(_ =>
+                _ = r.Task.ContinueWith(t =>
                 {
+                    _ = t.Exception;   // observed: a render whose waiters all left may still fail
                     lock (_renders)
                     {
                         if (_renders.TryGetValue(id, out var current) && current == r) _renders.Remove(id);
@@ -216,8 +204,9 @@ public sealed class ThumbnailService
         try
         {
             await _s.Thumbs.PutAsync(id.FileId, id.Kind, thumb, id.Key).ConfigureAwait(false);
-            if (id.Kind != ThumbKind.T256 && _s.Thumbs.CachedBytes > CapBytes())
-                await _s.Thumbs.EvictToCapAsync(CapBytes()).ConfigureAwait(false);
+            var cap = CapBytes();
+            if (id.Kind != ThumbKind.T256 && _s.Thumbs.CachedBytes > cap)
+                await _s.Thumbs.EvictToCapAsync(cap - EvictionMargin(cap)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is SqliteException or ObjectDisposedException or IOException)
         {
@@ -227,6 +216,13 @@ public sealed class ThumbnailService
 
         return thumb;
     }
+
+    /// <summary>
+    /// How far below the cap an eviction goes, so the puts that follow do not each run one: a tenth of the cap, at most
+    /// 32 MB. The trim at the cap then never frees enough for <see cref="ThumbnailStore.VacuumAfterBytes"/> (64 MB): the
+    /// pages it frees are reused by the next thumbnails instead of being moved and given back each time.
+    /// </summary>
+    internal static long EvictionMargin(long cap) => Math.Min(cap / 10, 32L << 20);
 
     /// <summary>The media kind as the sniffer named it, from the stored MIME type.</summary>
     private static FileType TypeOf(ThumbSource src)
