@@ -1,6 +1,7 @@
 using NetVips;
 using TagSystem.Core.Import;
 using TagSystem.Media.Imaging;
+using TagSystem.TestSupport;
 
 namespace TagSystem.Media.Tests;
 
@@ -37,8 +38,8 @@ public sealed class MediaAnalyzerTests : IDisposable
         }
     }
 
-    private static MediaAnalyzer Analyzer(DecodeMemoryGate? gate = null, IDecodeMarker? marker = null) =>
-        new(gate ?? new DecodeMemoryGate(), marker ?? new NoMarker());
+    private static MediaAnalyzer Analyzer(DecodeMemoryGate? gate = null, IDecodeMarker? marker = null, IVideoProbe? video = null) =>
+        new(gate ?? new DecodeMemoryGate(), marker ?? new NoMarker(), video);
 
     private static Image Noise(int w = 64, int h = 48) => Image.Gaussnoise(w, h, seed: 2).Cast(Enums.BandFormat.Uchar);
 
@@ -514,5 +515,122 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Equal(DecodeState.Ok, a.State);
         Assert.Equal(0, marker.Open);
         Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);
+    }
+
+    // ---------------------------------------------------------------- video (Task 2)
+
+    private static readonly VideoInfo Clip = new(5000, 1920, 1080, HasAudio: true, FrameCount: 150, VideoCodec: "h264");
+
+    /// <summary>A 160x90 noise frame as ffmpeg would emit it (PNG), and the pHash the image path computes for it.</summary>
+    private (byte[] Png, ulong PHash) Frame()
+    {
+        using var img = Image.Gaussnoise(160, 90, seed: 7).Cast(Enums.BandFormat.Uchar);
+        var p = TestImages.Save(img, _dir, "frame.png");
+        return (File.ReadAllBytes(p), PHashReader.Compute(p)!.Value.Hash);
+    }
+
+    [Fact]
+    public async Task Video_analysis_fills_duration_audio_and_phash()
+    {
+        var (png, phash) = Frame();
+        var probe = new FakeVideoProbe(Clip, png);
+        var path = Path.Combine(_dir, "clip.mp4");
+
+        var a = await Analyzer(video: probe).AnalyzeVideoAsync(path, Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new ImageAnalysis(1920, 1080, 150, null, null, phash, false, DecodeState.Ok, DurationMs: 5000, HasAudio: true), a);
+        Assert.Equal([(path, 500L, 1024)], probe.FrameRequests);   // 10% of the duration, at most 1024 px
+    }
+
+    [Fact]
+    public async Task Video_without_frame_is_unsupported()
+    {
+        var a = await Analyzer(video: new FakeVideoProbe(Clip, null)).AnalyzeVideoAsync(Path.Combine(_dir, "v.mp4"), Limits,
+            TestContext.Current.CancellationToken);
+
+        // What the probe learned is kept: the tile still shows the size and the duration.
+        Assert.Equal(new ImageAnalysis(1920, 1080, 150, null, null, null, false, DecodeState.Unsupported, DurationMs: 5000, HasAudio: true), a);
+    }
+
+    [Fact]
+    public async Task Video_whose_frame_is_not_a_png_is_unsupported()
+    {
+        using var img = Noise();
+        var jpeg = File.ReadAllBytes(TestImages.Save(img, _dir, "frame.jpg"));
+
+        var a = await Analyzer(video: new FakeVideoProbe(Clip, jpeg)).AnalyzeVideoAsync(Path.Combine(_dir, "v.mp4"), Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(DecodeState.Unsupported, a.State);
+        Assert.Null(a.PHash);
+        Assert.Equal((1920, 5000L), (a.Width, a.DurationMs));
+    }
+
+    [Fact]
+    public async Task Unreadable_video_or_no_video_probe_is_unsupported()
+    {
+        var unsupported = new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported);
+        var ct = TestContext.Current.CancellationToken;
+        var path = Path.Combine(_dir, "v.mp4");
+
+        Assert.Equal(unsupported, await Analyzer(video: new FakeVideoProbe(null, [1, 2, 3])).AnalyzeVideoAsync(path, Limits, ct));
+        Assert.Equal(unsupported, await Analyzer().AnalyzeVideoAsync(path, Limits, ct));
+    }
+
+    [Fact]
+    public async Task Flat_video_frame_is_low_detail()
+    {
+        using var flat = Image.Black(160, 90, bands: 3).Linear([1.0], [90.0]).Cast(Enums.BandFormat.Uchar);
+        var png = File.ReadAllBytes(TestImages.Save(flat, _dir, "flat.png"));
+
+        var a = await Analyzer(video: new FakeVideoProbe(Clip, png)).AnalyzeVideoAsync(Path.Combine(_dir, "v.mp4"), Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.True(a.LowDetail);
+        Assert.NotNull(a.PHash);
+    }
+
+    // The frame is decoded by libvips: it takes the gate (weighted like a streaming PNG of its size) and only then the marker.
+    [Fact]
+    public async Task Video_frame_decode_waits_for_the_gate_without_holding_the_marker()
+    {
+        var (png, _) = Frame();
+        var (gate, hold) = await FullGate();
+        var marker = new RecordingMarker();
+        var path = Path.Combine(_dir, "v.mp4");
+        var pending = Analyzer(gate, marker, new FakeVideoProbe(Clip, png)).AnalyzeVideoAsync(path, Limits, TestContext.Current.CancellationToken);
+
+        Assert.False(pending.IsCompleted);
+        Assert.Equal(0, marker.Open);
+        hold.Dispose();
+        var a = await pending.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.Equal(0, marker.Open);
+        Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);   // the PNG header, then the decode
+    }
+
+    // Weight: 1,280 rows of 4 bytes a pixel at the frame's width, plus one RGBA frame (ffmpeg's PNG is at most 1024 px a side).
+    [Fact]
+    public async Task Video_frame_decode_is_weighted_by_its_size()
+    {
+        var (png, _) = Frame();
+        const long weight = 160L * 4 * 1280 + 160L * 90 * 4;
+        var ct = TestContext.Current.CancellationToken;
+        var path = Path.Combine(_dir, "v.mp4");
+
+        // Budget equal to the weight with 1 byte held: waits, then runs.
+        var tight = new DecodeMemoryGate(weight);
+        var hold = await tight.EnterAsync(1, ct);
+        var waiting = Analyzer(tight, video: new FakeVideoProbe(Clip, png)).AnalyzeVideoAsync(path, Limits, ct);
+        Assert.False(waiting.IsCompleted);
+        hold.Dispose();
+        Assert.NotNull((await waiting.WaitAsync(TimeSpan.FromSeconds(30), ct)).PHash);
+
+        // One byte more budget: fits beside the held byte.
+        var roomy = new DecodeMemoryGate(weight + 1);
+        using var hold2 = await roomy.EnterAsync(1, ct);
+        var done = await Analyzer(roomy, video: new FakeVideoProbe(Clip, png)).AnalyzeVideoAsync(path, Limits, ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.NotNull(done.PHash);
     }
 }

@@ -10,6 +10,8 @@ using TagSystem.Data.Maintenance;
 using TagSystem.Data.Repositories;
 using TagSystem.Data.Sql;
 using TagSystem.Media.Files;
+using TagSystem.Media.Imaging;
+using TagSystem.TestSupport;
 
 namespace TagSystem.Data.Tests;
 
@@ -1274,5 +1276,56 @@ public class ImportPipelineTests
         // Its own bytes stored as a file of their own (the library check adopts them so): the MD5 row goes with them.
         var own = await f.Session.Db.Writer.RunAsync((c, tx) => ImportPipeline.CommitNew(c, tx, known, "known.bin", 4), Ct);
         Assert.Equal((KnownHashStatus.InLibrary, (long?)own), Known(f, HashAlgo.Md5, md5.ToArray()));
+    }
+
+    // ---------------------------------------------------------------- video (M1b Task 2)
+
+    private static string VideoFixture(string name) => Path.Combine(AppContext.BaseDirectory, "fixtures", "video", name);
+
+    private static readonly VideoInfo TinyInfo = new(1000, 64, 48, HasAudio: true, FrameCount: 10, VideoCodec: "h264");
+
+    [Fact]
+    public async Task Importing_a_video_records_duration_audio_and_phash_without_pixel_hash()
+    {
+        var framePath = Path.Combine(Path.GetTempPath(), $"ts-frame-{Guid.NewGuid():N}.png");
+        using (var img = PipelineFixture.Photoish(64, 48, 5)) img.WriteToFile(framePath);
+        var png = await File.ReadAllBytesAsync(framePath, Ct);
+        var expected = PHashReader.Compute(framePath)!.Value.Hash;
+        File.Delete(framePath);
+        var probe = new FakeVideoProbe(TinyInfo, png);
+        await using var f = await PipelineFixture.CreateAsync(video: probe);
+        File.Copy(VideoFixture("tiny.mp4"), f.Src("clip.mp4"));
+
+        var outcome = await f.Import(f.Src("clip.mp4"));
+
+        Assert.Equal(ImportOutcomeKind.Imported, outcome.Kind);
+        Assert.Equal(1, f.Count($"""
+            SELECT count(*) FROM files WHERE id={outcome.FileId} AND mime='video/mp4' AND ext='mp4' AND width=64 AND height=48
+               AND duration_ms=1000 AND frame_count=10 AND has_audio=1 AND pixel_hash IS NULL AND pixel_hash_decoder IS NULL
+               AND decode_state='ok'
+            """));
+        Assert.Equal(expected, PHashOf(f, "files", outcome.FileId));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE algo='pixel'"));
+        // The frame came from the staged copy (named by its hash, never a '%'), at 10% of the duration.
+        var (path, atMs, _) = Assert.Single(probe.FrameRequests);
+        Assert.Equal((Sha(f.Src("clip.mp4")).ToHex() + ".mp4", 100L), (Path.GetFileName(path), atMs));
+        f.AssertConsistent();
+    }
+
+    [Theory]
+    [InlineData(false)]   // ffprobe cannot read it
+    [InlineData(true)]    // it probes, but its frame times out
+    public async Task Unreadable_video_is_stored_unsupported(bool probes)
+    {
+        await using var f = await PipelineFixture.CreateAsync(video: new FakeVideoProbe(probes ? TinyInfo : null, null));
+        File.Copy(VideoFixture("broken.mkv"), f.Src("broken.mkv"));
+
+        var outcome = await f.Import(f.Src("broken.mkv"));
+
+        Assert.Equal(ImportOutcomeKind.Imported, outcome.Kind);
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={outcome.FileId} AND decode_state='unsupported' AND phash IS NULL AND pixel_hash IS NULL"));
+        var known = probes ? "width=64 AND height=48 AND duration_ms=1000 AND has_audio=1" : "width IS NULL AND duration_ms IS NULL AND has_audio IS NULL";
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={outcome.FileId} AND {known}"));
+        f.AssertConsistent();
     }
 }

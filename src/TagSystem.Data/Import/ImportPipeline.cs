@@ -220,7 +220,7 @@ public sealed class ImportPipeline : IAsyncDisposable
         Task<ImageAnalysis> Analyse() => AnalyseAsync(type, staged, state, settings, ct);
         if (await ResolveKnownAsync(req, copy, staged, ext, mime, zone, a, Analyse, ct).ConfigureAwait(false) is { } known) return known;
 
-        // 6. Analyse images.
+        // 6. Analyse images and videos.
         var analysis = await Analyse().ConfigureAwait(false);
         var file = NewFileFrom(copy, ext, mime, analysis, zone);
 
@@ -350,9 +350,9 @@ public sealed class ImportPipeline : IAsyncDisposable
                 : type is null ? DecodeState.Unsupported
                 : DecodeState.Ok;
             var analysis = await AnalyseAsync(type, storedPath, state, settings, ct).ConfigureAwait(false);
-            var file = new NewFile(sha, md5, ext, size, type?.Mime ?? "application/octet-stream", analysis.Width, analysis.Height, null,
-                analysis.FrameCount, null, hold ? analysis.PHash ?? k!.PHash : analysis.PHash, analysis.PixelHash, analysis.PixelHashDecoder,
-                analysis.State, before.LastWriteMs, null);
+            var file = new NewFile(sha, md5, ext, size, type?.Mime ?? "application/octet-stream", analysis.Width, analysis.Height,
+                analysis.DurationMs, analysis.FrameCount, analysis.HasAudio, hold ? analysis.PHash ?? k!.PHash : analysis.PHash, analysis.PixelHash,
+                analysis.PixelHashDecoder, analysis.State, before.LastWriteMs, null);
             return CommitAdoption(storedPath, before, file, name, hold);
         }
         finally
@@ -472,17 +472,21 @@ public sealed class ImportPipeline : IAsyncDisposable
     private enum AdoptStep { HasRow, Held, HeldNow, Stored }
 
     /// <summary>
-    /// Step 6: images only. Videos are probed and SVG is rendered (from memory) in M1b; neither reaches the image analyzer.
+    /// Step 6: images go to the image analyzer, videos to the video analyzer (ffprobe, then the pHash of the automatic
+    /// frame), both under the CPU gate. SVG is rendered (from memory) in a later M1b task and is not analysed yet.
     /// A quarantined or unknown file keeps its decode state and has no dimensions or hashes.
     /// </summary>
     private async Task<ImageAnalysis> AnalyseAsync(FileType? type, string staged, DecodeState state, LibrarySettings settings, CancellationToken ct)
     {
-        if (type is not { Kind: MediaKind.Image } || state != DecodeState.Ok) return new ImageAnalysis(null, null, null, null, null, null, false, state);
+        if (type is not { Kind: MediaKind.Image or MediaKind.Video } || state != DecodeState.Ok)
+            return new ImageAnalysis(null, null, null, null, null, null, false, state);
         await _gates.Cpu.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var limits = new AnalysisLimits(settings.PixelLimit, settings.AnimationWorkCap, settings.LowDetailFloor);
-            return await _svc.Analyzer.AnalyzeImageAsync(staged, type.Ext, limits, ct).ConfigureAwait(false);
+            return type.Kind == MediaKind.Video
+                ? await _svc.Analyzer.AnalyzeVideoAsync(staged, limits, ct).ConfigureAwait(false)
+                : await _svc.Analyzer.AnalyzeImageAsync(staged, type.Ext, limits, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -491,8 +495,8 @@ public sealed class ImportPipeline : IAsyncDisposable
     }
 
     private static NewFile NewFileFrom(StagedCopy copy, string ext, string mime, ImageAnalysis a, int? zone) =>
-        new(copy.Sha256, copy.Md5, ext, copy.Size, mime, a.Width, a.Height, null, a.FrameCount, null, a.PHash, a.PixelHash, a.PixelHashDecoder,
-            a.State, 0, zone);
+        new(copy.Sha256, copy.Md5, ext, copy.Size, mime, a.Width, a.Height, a.DurationMs, a.FrameCount, a.HasAudio, a.PHash, a.PixelHash,
+            a.PixelHashDecoder, a.State, 0, zone);
 
     /// <summary>
     /// Adds this import's hash-only entry to the near-match index, first looking for the nearest entry within

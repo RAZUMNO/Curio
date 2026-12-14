@@ -19,3 +19,6 @@
 *.zip binary
 *.db binary
 *.sqlite binary
+*.mp4 binary
+*.webm binary
+*.mkv binary

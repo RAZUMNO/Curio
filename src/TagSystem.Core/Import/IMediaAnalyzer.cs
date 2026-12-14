@@ -8,15 +8,22 @@ public enum DecodeState { Ok, Unsupported, Quarantined }
 public sealed record AnalysisLimits(long PixelLimit, long AnimationWorkCap, double LowDetailFloor);
 
 /// <summary>
-/// Result of analysing one image. A null <see cref="PixelHash"/> or <see cref="PHash"/> with <see cref="State"/> Ok
-/// means "no such hash" (unhashable sample format, over a limit); it is not an error.
+/// Result of analysing one image or video. A null <see cref="PixelHash"/> or <see cref="PHash"/> with <see cref="State"/> Ok
+/// means "no such hash" (unhashable sample format, over a limit); it is not an error. <see cref="DurationMs"/> and
+/// <see cref="HasAudio"/> are set for videos only; a video never has a pixel hash.
 /// </summary>
 public sealed record ImageAnalysis(int? Width, int? Height, int? FrameCount, Hash256? PixelHash, string? PixelHashDecoder,
-    ulong? PHash, bool LowDetail, DecodeState State);
+    ulong? PHash, bool LowDetail, DecodeState State, long? DurationMs = null, bool? HasAudio = null);
 
 public interface IMediaAnalyzer
 {
     Task<ImageAnalysis> AnalyzeImageAsync(string path, string sniffedExt, AnalysisLimits limits, CancellationToken ct);
+
+    /// <summary>
+    /// Probes a video, then takes the pHash from its automatic frame (spec §7.2). A video that cannot be probed, or whose
+    /// frame cannot be had, is <see cref="DecodeState.Unsupported"/> (keeping whatever the probe learned).
+    /// </summary>
+    Task<ImageAnalysis> AnalyzeVideoAsync(string path, AnalysisLimits limits, CancellationToken ct);
 }
 
 /// <summary>Poison-file marker (spec §9.3): written before native decoding, cleared on dispose.</summary>

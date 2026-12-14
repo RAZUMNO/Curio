@@ -93,6 +93,13 @@ public sealed class HookedAnalyzer(IMediaAnalyzer inner) : IMediaAnalyzer
         var a = await inner.AnalyzeImageAsync(path, sniffedExt, limits, ct);
         return After is { } after ? await after(path, a, ct) : a;
     }
+
+    public async Task<ImageAnalysis> AnalyzeVideoAsync(string path, AnalysisLimits limits, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _calls);
+        var a = await inner.AnalyzeVideoAsync(path, limits, ct);
+        return After is { } after ? await after(path, a, ct) : a;
+    }
 }
 
 /// <summary>Collects trace output; add it to <see cref="System.Diagnostics.Trace.Listeners"/> and filter by a unique path.</summary>
@@ -124,12 +131,14 @@ public sealed class PipelineFixture : IAsyncDisposable
 
     /// <param name="nearLoader">Replaces the near-match index's DB loader (to hold a load open in a test).</param>
     /// <param name="files">The session's file store (default: the real one).</param>
-    public static async Task<PipelineFixture> CreateAsync(IStagingCopier? copier = null, Func<HammingIndex>? nearLoader = null, IFileStore? files = null)
+    /// <param name="video">The analyzer's video probe (default: none, so every video is unsupported).</param>
+    public static async Task<PipelineFixture> CreateAsync(IStagingCopier? copier = null, Func<HammingIndex>? nearLoader = null, IFileStore? files = null,
+        IVideoProbe? video = null)
     {
         var f = new PipelineFixture();
         Directory.CreateDirectory(f.SrcDir);
         f.Session = await LibrarySession.CreateAsync(Path.Combine(f._tmp.Path, "lib"), f.Clock, files ?? new FileStore());
-        f.Analyzer = new HookedAnalyzer(new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(f.Session.Layout, f.Session.Files)));
+        f.Analyzer = new HookedAnalyzer(new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(f.Session.Layout, f.Session.Files), video));
         f._services = new ImportServices(copier ?? new StagingCopier(f.Session.Files), new FileTypeSniffer(), f.Analyzer, f.Motw, f.Bin, f.Space);
         f.NearMatch = nearLoader is null ? new NearMatchIndex(f.Session.Db, f.Session.Clock) : new NearMatchIndex(nearLoader, f.Session.Clock, 300_000);
         f.Pipeline = new ImportPipeline(f.Session, f._services, f.NearMatch, f.Quarantined);

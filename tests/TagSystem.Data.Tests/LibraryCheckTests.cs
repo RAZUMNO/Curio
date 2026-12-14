@@ -878,6 +878,27 @@ public class LibraryCheckTests
     }
 
     [Fact]
+    public async Task Stored_video_without_a_row_is_adopted_with_its_duration_and_audio()
+    {
+        byte[] png;
+        using (var frame = PipelineFixture.Flat(64, 48, 90)) png = frame.WriteToBuffer(".png");
+        var info = new VideoInfo(1000, 64, 48, HasAudio: true, FrameCount: 10, VideoCodec: "h264");
+        await using var f = await PipelineFixture.CreateAsync(video: new TagSystem.TestSupport.FakeVideoProbe(info, png));
+        var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "fixtures", "video", "tiny.mp4"), Ct);
+        await PutInStore(f, bytes, "mp4");
+
+        await Check(f).CheckShardAsync(Shard(ShaOf(bytes)), Ct);
+
+        var adopted = RowBySha(f, ShaOf(bytes));
+        Assert.NotNull(adopted);
+        Assert.Equal(1L, f.Count($"""
+            SELECT count(*) FROM files WHERE id={adopted.Id} AND width=64 AND height=48 AND duration_ms=1000 AND frame_count=10
+               AND has_audio=1 AND phash IS NOT NULL AND pixel_hash IS NULL AND decode_state='ok'
+            """));
+        f.AssertConsistent();
+    }
+
+    [Fact]
     public async Task Stored_file_whose_content_is_not_its_name_is_reported_and_left_alone()
     {
         await using var f = await PipelineFixture.CreateAsync();

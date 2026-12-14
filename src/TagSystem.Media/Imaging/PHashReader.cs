@@ -23,6 +23,24 @@ public static class PHashReader
         }
 
         using var thumb = Image.Thumbnail(path, 32, height: 32, size: Enums.Size.Force, failOn: Enums.FailOn.Error);
+        return FromThumb32(thumb);
+    }
+
+    /// <summary>
+    /// The pHash of an image already loaded (a video frame, decoded from ffmpeg's PNG): forced to 32x32, then the same
+    /// flatten and grey steps as <see cref="Compute"/>. Null for samples that are not 8 or 16-bit unsigned. Decoding happens
+    /// here, so the caller holds the decode gate and the marker.
+    /// </summary>
+    public static PHashResult? FromImage(Image image)
+    {
+        if (image.Format is not (Enums.BandFormat.Uchar or Enums.BandFormat.Ushort)) return null;
+        using var thumb = image.ThumbnailImage(32, height: 32, size: Enums.Size.Force, failOn: Enums.FailOn.Error);
+        return FromThumb32(thumb);
+    }
+
+    /// <summary>Alpha flattened onto white, grey, 8-bit, fed to <see cref="PHash.Compute"/>.</summary>
+    private static PHashResult? FromThumb32(Image thumb)
+    {
         if (thumb.Format is not (Enums.BandFormat.Uchar or Enums.BandFormat.Ushort)) return null;
         var wide = thumb.Format == Enums.BandFormat.Ushort;
         var white = wide ? 65535.0 : 255.0;

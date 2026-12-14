@@ -15,7 +15,7 @@ namespace TagSystem.Media.Imaging;
 /// shrink-on-load read that does not hold the full-size image: a baseline JPEG (libjpeg scales while decoding) or WebP
 /// (it holds one RGBA canvas of at most 16383 x 16383, which the estimate counts).</para>
 /// </summary>
-public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) : IMediaAnalyzer
+public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, IVideoProbe? video = null) : IMediaAnalyzer
 {
     /// <summary>
     /// Rows of the decoded width that libvips holds during the reads, whatever the image's height: its line caches and
@@ -70,6 +70,70 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) :
         catch (Exception e) when (e is VipsException or InvalidDataException)
         {
             return new ImageAnalysis(header.Width, header.Height, header.Frames, null, null, null, false, DecodeState.Unsupported);
+        }
+    }
+
+    /// <summary>Longest side of the frame the video pHash is taken from (ffmpeg scales it down, never up).</summary>
+    internal const int VideoFrameSide = 1024;
+
+    /// <summary>
+    /// Video analysis (spec §5 step 4, §7.2): ffprobe, then the automatic frame as PNG from ffmpeg, then the pHash from that
+    /// frame. ffprobe and ffmpeg run out of process, so they hold neither the gate nor the marker; the PNG is native-decoded
+    /// here, so its header read and its decode each run inside the marker, and the decode under the gate, weighted like a
+    /// streaming PNG (<see cref="RowsHeld"/> rows of 4 bytes a pixel) plus one RGBA frame. No video gets a pixel hash. Without
+    /// a probe (no usable ffmpeg), or when the probe or the frame fails, the video is <see cref="DecodeState.Unsupported"/>,
+    /// keeping what the probe learned.
+    /// </summary>
+    public async Task<ImageAnalysis> AnalyzeVideoAsync(string path, AnalysisLimits limits, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (video is null || await video.ProbeAsync(path, ct).ConfigureAwait(false) is not { } info)
+        {
+            return new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported);
+        }
+
+        var unsupported = new ImageAnalysis(info.Width, info.Height, info.FrameCount, null, null, null, false, DecodeState.Unsupported,
+            info.DurationMs, info.HasAudio);
+        var png = await video.GrabFramePngAsync(path, VideoFrames.AutomaticFrameMs(info.DurationMs), VideoFrameSide, ct).ConfigureAwait(false);
+        if (png is null)
+        {
+            return unsupported;
+        }
+
+        ct.ThrowIfCancellationRequested();
+        VipsSetup.EnsureInitialized();
+        try
+        {
+            int width, height;
+            using (marker.Enter(path))
+            using (var header = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
+            {
+                if (header.Get("vips-loader") is not "pngload_buffer")
+                {
+                    return unsupported;
+                }
+
+                (width, height) = (header.Width, header.Height);
+            }
+
+            using var lease = await gate.EnterAsync(Math.Max(1, (long)width * 4 * RowsHeld + (long)width * height * 4), ct);
+            PHashResult? phash;
+            using (marker.Enter(path))
+            using (var frame = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
+            {
+                phash = PHashReader.FromImage(frame);
+            }
+
+            return unsupported with
+            {
+                PHash = phash?.Hash,
+                LowDetail = phash is { } p && p.Detail < limits.LowDetailFloor,
+                State = DecodeState.Ok,
+            };
+        }
+        catch (VipsException)
+        {
+            return unsupported;
         }
     }
 
