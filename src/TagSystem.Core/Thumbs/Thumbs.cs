@@ -6,7 +6,11 @@ namespace TagSystem.Core.Thumbs;
 /// <summary>The thumbnails kept per file (spec §7.1): the grid's small one, the inspector's large one, the grid preview loop.</summary>
 public enum ThumbKind { T256, T768, Loop }
 
-/// <summary>An encoded thumbnail: WebP (animated for <see cref="ThumbKind.Loop"/>), 8-bit sRGB, no metadata.</summary>
+/// <summary>
+/// An encoded thumbnail: WebP (animated for <see cref="ThumbKind.Loop"/>), 8-bit sRGB, no metadata.
+/// <para>Record equality compares <see cref="Data"/> by reference, not by content: compare thumbnails by their bytes
+/// (<c>a.Data.AsSpan().SequenceEqual(b.Data)</c>).</para>
+/// </summary>
 public sealed record EncodedThumb(byte[] Data, int Width, int Height);
 
 public static class ThumbSpec

@@ -1,0 +1,135 @@
+using NetVips;
+using TagSystem.Core.Import;
+
+namespace TagSystem.Media.Imaging;
+
+/// <summary>
+/// The native reads that <see cref="MediaAnalyzer"/> and <see cref="ThumbnailMaker"/> share, and the memory rules around
+/// them: whether an image's read may run and what it weighs (<see cref="ImageReadPlan"/>, <see cref="DecodePeakBytes"/>),
+/// the shrink-on-load read (<see cref="ShrinkRead"/>) and the decode of a video frame (<see cref="DecodeFrameAsync{T}"/>).
+/// </summary>
+internal static class ImageReads
+{
+    /// <summary>
+    /// Rows of the decoded width that libvips holds during the reads, whatever the image's height: its line caches and
+    /// the pHash thumbnail pipeline (measured up to about 1,170 with one libvips thread; see <see cref="VipsSetup"/>).
+    /// </summary>
+    private const int RowsHeld = 1280;
+
+    /// <summary>
+    /// One shrink-on-load read of <paramref name="path"/> (page <paramref name="page"/> of an animation), fit within
+    /// <paramref name="maxSide"/> x <paramref name="maxSide"/>, never upscaled, EXIF orientation applied, copied to memory
+    /// so that its users do not decode it again. Null when the file's samples are not 8 or 16-bit unsigned (float, signed,
+    /// complex: the thumbnailer would convert them, so the file's own format is looked at first). Corrupt or truncated
+    /// files throw <see cref="VipsException"/> (fail-on error). The caller holds the gate and the marker.
+    /// </summary>
+    internal static Image? ShrinkRead(string path, int maxSide, int page = 0)
+    {
+        VipsSetup.EnsureInitialized();
+        using (var source = Image.NewFromFile(path, access: Enums.Access.Sequential, failOn: Enums.FailOn.Error))
+        {
+            if (source.Format is not (Enums.BandFormat.Uchar or Enums.BandFormat.Ushort)) return null;
+        }
+
+        var name = page > 0 ? $"{path}[page={page}]" : path;
+        using var lazy = Image.Thumbnail(name, maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
+        return lazy.CopyMemory();
+    }
+
+    /// <summary>
+    /// Decodes a frame ffmpeg wrote as PNG (a video frame) and hands it to <paramref name="use"/>, which runs inside the
+    /// marker and under a gate lease weighted like a streaming PNG (<see cref="RowsHeld"/> rows of 4 bytes a pixel) plus one
+    /// RGBA frame. The PNG header is read first, inside the marker but before the gate. Null when the bytes are not a PNG;
+    /// a corrupt PNG throws <see cref="VipsException"/>.
+    /// </summary>
+    internal static async Task<T?> DecodeFrameAsync<T>(byte[] png, string markerKey, DecodeMemoryGate gate, IDecodeMarker marker,
+        Func<Image, T> use, CancellationToken ct) where T : class
+    {
+        VipsSetup.EnsureInitialized();
+        int width, height;
+        using (marker.Enter(markerKey))
+        using (var header = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
+        {
+            if (header.Get("vips-loader") is not "pngload_buffer")
+            {
+                return null;
+            }
+
+            (width, height) = (header.Width, header.Height);
+        }
+
+        using var lease = await gate.EnterAsync(Math.Max(1, (long)width * 4 * RowsHeld + (long)width * height * 4), ct).ConfigureAwait(false);
+        using (marker.Enter(markerKey))
+        using (var frame = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
+        {
+            return use(frame);
+        }
+    }
+
+    /// <summary>
+    /// Whether an image's analysis read may run, and the gate weight it takes; <see cref="ThumbnailMaker"/> applies the same
+    /// rules. Over the pixel limit only a shrink-on-load read that does not hold the full-size image runs
+    /// (<see cref="ShrinksOnLoadBounded"/>; the pixel hash decodes nothing there); a read whose estimate
+    /// (<see cref="DecodePeakBytes"/>) is over the gate's whole budget never runs.
+    /// </summary>
+    internal static class ImageReadPlan
+    {
+        public static (bool Read, long PeakBytes) Plan(ImageHeader h, long pixelLimit, long budgetBytes)
+        {
+            var peak = DecodePeakBytes(h);
+            var read = ((long)h.Width * h.Height <= pixelLimit || ShrinksOnLoadBounded(h)) && peak <= budgetBytes;
+            return (read, peak);
+        }
+    }
+
+    /// <summary>
+    /// Shrink-on-load that does not hold the full-size image: a baseline JPEG (libjpeg scales while decoding), or WebP (one
+    /// canvas of at most 16383 x 16383). A progressive JPEG buffers every coefficient of the full-size image, so it is not.
+    /// </summary>
+    private static bool ShrinksOnLoadBounded(ImageHeader h) =>
+        (h.Loader.StartsWith("jpegload", StringComparison.Ordinal) && !h.Interlaced) || h.Loader.StartsWith("webpload", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Estimated peak memory of the analysis reads (the pixel hash, then the pHash), from measurements with libvips 8.18
+    /// and one libvips thread (spec Build amendments, M1a final review round 2). It is <see cref="RowsHeld"/> rows of
+    /// <c>Width * Bands * BitDepth / 8</c> bytes, plus what the decoder holds besides, where a frame is
+    /// <c>Width * Height * Bands * BitDepth / 8</c> bytes:
+    /// <list type="bullet">
+    /// <item>baseline JPEG, non-interlaced PNG: nothing (they stream);</item>
+    /// <item>progressive or other multi-scan JPEG: 3 frames (libjpeg keeps every coefficient, 2 bytes a sample, and the
+    /// output);</item>
+    /// <item>interlaced PNG, TIFF (a strip or tile may be the whole frame): 1 frame;</item>
+    /// <item>GIF: 8 bytes a pixel (nsgif's RGBA canvases);</item>
+    /// <item>WebP: 16 bytes a pixel, 24 for an animation (RGBA canvases, libwebp's animation decoder);</item>
+    /// <item>HEIF/AVIF: 6 frames (measured 16 bytes a pixel for 8-bit RGB AVIF); JPEG XL and any other loader the same
+    /// (no JPEG XL in the bundled libvips to measure);</item>
+    /// <item>any EXIF rotation: 1 frame more (a still loads for random access; an animation copies a frame).</item>
+    /// </list>
+    /// An animation decodes one frame at a time, so frames count once. Not counted: a per-worker constant of up to about
+    /// 64 MB measured (library state, managed copies of fetched rows that the GC reclaims), the same for any image, and
+    /// file-backed pages (the mapped input file, libvips' temporary files), which the OS can evict.
+    /// Saturates at <see cref="long.MaxValue"/>.
+    /// </summary>
+    internal static long DecodePeakBytes(ImageHeader h)
+    {
+        var pixels = (Int128)h.Width * h.Height;
+        var pixelBytes = (Int128)h.Bands * Math.Max(1, h.BitDepth / 8);
+        var frame = pixels * pixelBytes;
+        var held = h.Loader switch
+        {
+            var l when l.StartsWith("jpegload", StringComparison.Ordinal) => h.Interlaced ? 3 * frame : 0,
+            var l when l.StartsWith("pngload", StringComparison.Ordinal) => h.Interlaced ? frame : 0,
+            var l when l.StartsWith("tiffload", StringComparison.Ordinal) => frame,
+            var l when l.StartsWith("gifload", StringComparison.Ordinal) => 8 * pixels,
+            var l when l.StartsWith("webpload", StringComparison.Ordinal) => (h.IsAnimated ? 24 : 16) * pixels,
+            _ => 6 * frame,
+        };
+        if (h.Orientation != 1)
+        {
+            held += frame;
+        }
+
+        var total = h.Width * pixelBytes * RowsHeld + held;
+        return total > long.MaxValue ? long.MaxValue : Math.Max(1, (long)total);
+    }
+}

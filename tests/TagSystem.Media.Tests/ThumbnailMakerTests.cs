@@ -24,43 +24,11 @@ public sealed class ThumbnailMakerTests : IDisposable
 
     private static readonly VideoInfo Clip = new(5000, 1920, 1080, HasAudio: true, FrameCount: 150, VideoCodec: "h264");
 
-    private sealed class RecordingMarker(Action<string>? onEnter = null, Action<string>? onExit = null) : IDecodeMarker
-    {
-        public List<string> Log { get; } = [];
-        public int Open => Log.Count(l => l == "enter") - Log.Count(l => l == "exit");
-
-        public IDisposable Enter(string key)
-        {
-            Log.Add("enter");
-            onEnter?.Invoke(key);
-            return new Exit(this, key, onExit);
-        }
-
-        private sealed class Exit(RecordingMarker owner, string key, Action<string>? onExit) : IDisposable
-        {
-            public void Dispose()
-            {
-                owner.Log.Add("exit");
-                onExit?.Invoke(key);
-            }
-        }
-    }
-
     private static ThumbnailMaker Maker(DecodeMemoryGate? gate = null, IDecodeMarker? marker = null, IVideoProbe? video = null,
-        long? pixelLimit = null) =>
+        long? pixelLimit = null, long? workCap = null) =>
         new(gate ?? new DecodeMemoryGate(), marker ?? new RecordingMarker(), video,
-            pixelLimit: pixelLimit is { } limit ? () => limit : null);
-
-    private static Image Webp(EncodedThumb thumb)
-    {
-        var img = Image.NewFromBuffer(thumb.Data, failOn: Enums.FailOn.Error);
-        Assert.Equal("webpload_buffer", img.Get("vips-loader"));
-        Assert.Equal((thumb.Width, thumb.Height), (img.Width, img.Height));
-        return img;
-    }
-
-    private static Image Solid(int w, int h, params double[] rgb) =>
-        Image.Black(w, h, bands: 3).NewFromImage(rgb).Cast(Enums.BandFormat.Uchar).Copy(interpretation: Enums.Interpretation.Srgb);
+            pixelLimit: pixelLimit is { } limit ? () => limit : null,
+            animationWorkCap: workCap is { } cap ? () => cap : null);
 
     private string NoisePng(string name, int w, int h)
     {
@@ -82,7 +50,7 @@ public sealed class ThumbnailMakerTests : IDisposable
 
         Assert.NotNull(thumb);
         Assert.Equal((width, height), (thumb.Width, thumb.Height));
-        using var back = Webp(thumb);
+        using var back = TestImages.Webp(thumb);
     }
 
     [Fact]
@@ -98,7 +66,7 @@ public sealed class ThumbnailMakerTests : IDisposable
     [Fact]
     public async Task Orientation_is_applied()
     {
-        using var img = Solid(300, 200, 40, 160, 220);
+        using var img = TestImages.Solid(300, 200, 40, 160, 220);
         using var tagged = img.Mutate(m => m.Set(GValue.GIntType, "orientation", 6));
         var p = Path.Combine(_dir, "rot.jpg");
         tagged.Jpegsave(p);
@@ -110,18 +78,18 @@ public sealed class ThumbnailMakerTests : IDisposable
         Assert.InRange(thumb.Width, 170, 171);
     }
 
-    private string ThreeFrameGif()
+    private string ThreeFrameGif(int d0 = 100, int d1 = 200, int d2 = 300)
     {
-        using var red = Solid(40, 30, 255, 0, 0);
-        using var green = Solid(40, 30, 0, 255, 0);
-        using var blue = Solid(40, 30, 0, 0, 255);
+        using var red = TestImages.Solid(40, 30, 255, 0, 0);
+        using var green = TestImages.Solid(40, 30, 0, 255, 0);
+        using var blue = TestImages.Solid(40, 30, 0, 0, 255);
         using var stacked = Image.Arrayjoin([red, green, blue], across: 1);
         using var anim = stacked.Mutate(m =>
         {
             m.Set(GValue.GIntType, "page-height", 30);
-            m.Set(GValue.ArrayIntType, "delay", new[] { 100, 200, 300 });
+            m.Set(GValue.ArrayIntType, "delay", new[] { d0, d1, d2 });
         });
-        return TestImages.Save(anim, _dir, "rgb.gif");
+        return TestImages.Save(anim, _dir, $"rgb-{d0}-{d1}-{d2}.gif");
     }
 
     /// <summary>0 red, 1 green, 2 blue: the channel that is lit in the middle of the thumbnail.</summary>
@@ -129,7 +97,7 @@ public sealed class ThumbnailMakerTests : IDisposable
     {
         Assert.NotNull(thumb);
         Assert.Equal((40, 30), (thumb.Width, thumb.Height));
-        using var back = Webp(thumb);
+        using var back = TestImages.Webp(thumb);
         var px = back.Getpoint(20, 15);
         var lit = Enumerable.Range(0, 3).Where(i => px[i] > 180).ToArray();
         Assert.Single(lit);
@@ -153,6 +121,39 @@ public sealed class ThumbnailMakerTests : IDisposable
         var p = ThreeFrameGif();
 
         var thumb = await Maker().MakeAsync(p, Gif, ThumbSpec.LargeSide, atMs, Ct);
+
+        Assert.Equal(frame, FrameShown(thumb));
+    }
+
+    // Delays of 10 ms or less count as 100 ms, as browsers show them (AnimationTiming): frames end at 100, 200 and 300 ms.
+    [Theory]
+    [InlineData(0, 50L, 0)]
+    [InlineData(0, 150L, 1)]
+    [InlineData(0, 250L, 2)]
+    [InlineData(10, 99L, 0)]
+    [InlineData(10, 100L, 1)]
+    [InlineData(10, 299L, 2)]
+    public async Task Tiny_delays_count_as_100_ms(int delay, long atMs, int frame)
+    {
+        var p = ThreeFrameGif(delay, delay, delay);
+
+        var thumb = await Maker().MakeAsync(p, Gif, ThumbSpec.LargeSide, atMs, Ct);
+
+        Assert.Equal(frame, FrameShown(thumb));
+    }
+
+    // Showing frame N decodes frames 0..N: (N + 1) x 1,200 pixels must stay within the work cap, else the last frame within it.
+    [Theory]
+    [InlineData(3600L, 2)]
+    [InlineData(3599L, 1)]
+    [InlineData(2400L, 1)]
+    [InlineData(2399L, 0)]
+    [InlineData(1L, 0)]
+    public async Task Animation_frame_stays_within_the_work_cap(long workCap, int frame)
+    {
+        var p = ThreeFrameGif();
+
+        var thumb = await Maker(workCap: workCap).MakeAsync(p, Gif, ThumbSpec.LargeSide, 10_000, Ct);
 
         Assert.Equal(frame, FrameShown(thumb));
     }
@@ -202,7 +203,7 @@ public sealed class ThumbnailMakerTests : IDisposable
     public async Task Refuses_over_the_pixel_limit()
     {
         var png = NoisePng("limit.png", 64, 48);
-        using var img = Solid(64, 48, 1, 2, 3);
+        using var img = TestImages.Solid(64, 48, 1, 2, 3);
         var jpg = Path.Combine(_dir, "limit.jpg");
         img.Jpegsave(jpg);
 

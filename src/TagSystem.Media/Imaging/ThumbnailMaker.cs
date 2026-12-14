@@ -10,33 +10,38 @@ namespace TagSystem.Media.Imaging;
 /// a thumbnail"), fit within <c>maxSide</c> x <c>maxSide</c>, never upscaled, orientation applied, encoded by
 /// <see cref="ThumbnailEncoder"/>. Null whenever the file cannot be rendered; only cancellation throws.
 /// <para>Images follow the analysis' rules (<see cref="MediaAnalyzer"/>): the header probe inside the marker, the loader
-/// must match the sniffed type, <see cref="MediaAnalyzer.ImageReadPlan"/> decides whether the read may run (pixel limit,
+/// must match the sniffed type, <see cref="ImageReads.ImageReadPlan"/> decides whether the read may run (pixel limit,
 /// bounded shrink-on-load, gate budget) and weighs its gate lease, 8 or 16-bit unsigned samples only, and the decode runs
 /// inside the marker without holding it while waiting for the gate. An animation shows the frame on screen at
-/// <c>atMs</c> (<see cref="FrameAt"/>). A video's frame at <c>atMs</c> (or <see cref="VideoFrames.AutomaticFrameMs"/>)
-/// comes from ffmpeg as PNG and is decoded like the analysis' frame (<see cref="MediaAnalyzer.DecodeFrameAsync{T}"/>).
+/// <c>atMs</c> (<see cref="FrameAt"/>), or the last frame within the animation work cap when decoding up to that frame
+/// would exceed it (<see cref="WithinWorkCap"/>). A video's frame at <c>atMs</c> (or <see cref="VideoFrames.AutomaticFrameMs"/>)
+/// comes from ffmpeg as PNG and is decoded like the analysis' frame (<see cref="ImageReads.DecodeFrameAsync{T}"/>).
 /// Vectors render nothing yet (plan Task 6).</para>
 /// </summary>
 public sealed class ThumbnailMaker : IThumbnailMaker
 {
-    private static readonly long DefaultPixelLimit = new LibrarySettings().PixelLimit;
+    private static readonly LibrarySettings Defaults = new();
 
     private readonly DecodeMemoryGate _gate;
     private readonly IDecodeMarker _marker;
     private readonly IVideoProbe? _video;
     private readonly Func<long> _pixelLimit;
+    private readonly Func<long> _animationWorkCap;
 
     /// <param name="fallback">The ffmpeg image decode fallback; plan Task 5 types and uses it. Ignored until then.</param>
     /// <param name="pixelLimit">The library's current pixel limit (<see cref="LibrarySettings.PixelLimit"/>), read for every
     /// image; the default limit when null.</param>
+    /// <param name="animationWorkCap">The library's current animation work cap (<see cref="LibrarySettings.AnimationWorkCap"/>),
+    /// read for every animation; the default cap when null.</param>
     public ThumbnailMaker(DecodeMemoryGate gate, IDecodeMarker marker, IVideoProbe? video = null, object? fallback = null,
-        Func<long>? pixelLimit = null)
+        Func<long>? pixelLimit = null, Func<long>? animationWorkCap = null)
     {
         _ = fallback;
         _gate = gate;
         _marker = marker;
         _video = video;
-        _pixelLimit = pixelLimit ?? (() => DefaultPixelLimit);
+        _pixelLimit = pixelLimit ?? (() => Defaults.PixelLimit);
+        _animationWorkCap = animationWorkCap ?? (() => Defaults.AnimationWorkCap);
     }
 
     public async Task<EncodedThumb?> MakeAsync(string path, FileType type, int maxSide, long? atMs, CancellationToken ct)
@@ -69,20 +74,22 @@ public sealed class ThumbnailMaker : IThumbnailMaker
             return null;
         }
 
-        var (read, peak) = MediaAnalyzer.ImageReadPlan.Plan(header, _pixelLimit(), _gate.BudgetBytes);
+        var (read, peak) = ImageReads.ImageReadPlan.Plan(header, _pixelLimit(), _gate.BudgetBytes);
         if (!read)
         {
             return null;
         }
 
-        var page = header.IsAnimated ? FrameAt(header.DelaysMs, atMs) : 0;
+        var page = header.IsAnimated
+            ? WithinWorkCap(FrameAt(header.DelaysMs, atMs), (long)header.Width * header.Height, _animationWorkCap())
+            : 0;
         ct.ThrowIfCancellationRequested();
         using var lease = await _gate.EnterAsync(peak, ct).ConfigureAwait(false);
         try
         {
             using (_marker.Enter(path))
             {
-                using var small = ShrinkRead(path, maxSide, page);
+                using var small = ImageReads.ShrinkRead(path, maxSide, page);
                 return small is null ? null : ThumbnailEncoder.Encode(small);
             }
         }
@@ -121,7 +128,7 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         ct.ThrowIfCancellationRequested();
         try
         {
-            return await MediaAnalyzer.DecodeFrameAsync(png, path, _gate, _marker, frame =>
+            return await ImageReads.DecodeFrameAsync(png, path, _gate, _marker, frame =>
             {
                 using var fit = frame.ThumbnailImage(maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
                 return ThumbnailEncoder.Encode(fit);
@@ -134,8 +141,9 @@ public sealed class ThumbnailMaker : IThumbnailMaker
     }
 
     /// <summary>
-    /// The frame of an animation on screen at <paramref name="atMs"/>: the first whose cumulative delay ends after it; the
-    /// first frame for a null or non-positive time, the last past the end.
+    /// The frame of an animation on screen at <paramref name="atMs"/>: the first whose cumulative delay ends after it, each
+    /// delay as browsers show it (<see cref="AnimationTiming.EffectiveDelayMs"/>); the first frame for a null or
+    /// non-positive time, the last past the end.
     /// </summary>
     internal static int FrameAt(int[] delaysMs, long? atMs)
     {
@@ -147,7 +155,7 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         long end = 0;
         for (var i = 0; i < delaysMs.Length; i++)
         {
-            end += Math.Max(0, delaysMs[i]);
+            end += AnimationTiming.EffectiveDelayMs(delaysMs[i]);
             if (end > at)
             {
                 return i;
@@ -158,22 +166,13 @@ public sealed class ThumbnailMaker : IThumbnailMaker
     }
 
     /// <summary>
-    /// One shrink-on-load read of <paramref name="path"/> (page <paramref name="page"/> of an animation), fit within
-    /// <paramref name="maxSide"/> x <paramref name="maxSide"/>, never upscaled, EXIF orientation applied, copied to memory
-    /// so that its users do not decode it again. Null when the file's samples are not 8 or 16-bit unsigned (float, signed,
-    /// complex: the thumbnailer would convert them, so the file's own format is looked at first). Corrupt or truncated
-    /// files throw <see cref="VipsException"/> (fail-on error). The caller holds the gate and the marker.
+    /// Clamps <paramref name="page"/> to the animation work cap (spec §15): showing page N decodes frames 0 to N, so
+    /// (N + 1) x <paramref name="framePixels"/> must stay within <paramref name="workCap"/>. Over it, the last page within
+    /// the cap is shown instead; the first page always is (one frame is bounded by the pixel limit, as for a still).
     /// </summary>
-    internal static Image? ShrinkRead(string path, int maxSide, int page = 0)
+    internal static int WithinWorkCap(int page, long framePixels, long workCap)
     {
-        VipsSetup.EnsureInitialized();
-        using (var source = Image.NewFromFile(path, access: Enums.Access.Sequential, failOn: Enums.FailOn.Error))
-        {
-            if (source.Format is not (Enums.BandFormat.Uchar or Enums.BandFormat.Ushort)) return null;
-        }
-
-        var name = page > 0 ? $"{path}[page={page}]" : path;
-        using var lazy = Image.Thumbnail(name, maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
-        return lazy.CopyMemory();
+        var last = Math.Max(0, workCap / Math.Max(1, framePixels) - 1);
+        return (int)Math.Min(page, last);
     }
 }

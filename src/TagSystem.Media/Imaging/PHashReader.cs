@@ -7,17 +7,17 @@ public static class PHashReader
 {
     /// <summary>
     /// The pHash of the file as the analysis takes it (<see cref="MediaAnalyzer"/>): the shrink-on-load read of
-    /// <see cref="ThumbnailMaker.ShrinkRead"/> at <see cref="ThumbSpec.SmallSide"/> (auto-rotated, first frame), then
+    /// <see cref="ImageReads.ShrinkRead"/> at <see cref="ThumbSpec.SmallSide"/> (auto-rotated, first frame), then
     /// <see cref="FromThumbnail"/>. Null when the file's samples are not 8 or 16-bit unsigned (float, signed, complex), as
     /// for <see cref="PixelHashReader"/>. Corrupt or truncated files throw <see cref="VipsException"/> (fail-on error).
     /// <para>Memory: shrinking on load does not bound every decoder. Without shrink-on-load (PNG, GIF, TIFF) the thumbnail
     /// pipeline holds about a thousand rows of the full width; most decoders hold a whole frame, and a progressive JPEG
     /// every coefficient of the full-size image. <see cref="MediaAnalyzer"/> decides when this may run and takes the
-    /// <see cref="DecodeMemoryGate"/> for it (<see cref="MediaAnalyzer.DecodePeakBytes"/>).</para>
+    /// <see cref="DecodeMemoryGate"/> for it (<see cref="ImageReads.DecodePeakBytes"/>).</para>
     /// </summary>
     public static PHashResult? Compute(string path)
     {
-        using var thumb = ThumbnailMaker.ShrinkRead(path, ThumbSpec.SmallSide);
+        using var thumb = ImageReads.ShrinkRead(path, ThumbSpec.SmallSide);
         return thumb is null ? null : FromThumbnail(thumb);
     }
 

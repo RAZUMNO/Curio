@@ -22,7 +22,7 @@ namespace TagSystem.Media.Imaging;
 /// (<see cref="PixelHashReader"/>).</para>
 /// <para><see cref="Interlaced"/>: the loader reported a progressive or other multi-scan JPEG, or an interlaced PNG
 /// (libvips <c>interlaced</c> or <c>jpeg-multiscan</c>). Such a file cannot be decoded top to bottom: its decoder holds
-/// the whole image (see <see cref="MediaAnalyzer.DecodePeakBytes"/>).</para>
+/// the whole image (see <see cref="ImageReads.DecodePeakBytes"/>).</para>
 /// </summary>
 public sealed record ImageHeader(
     int Width, int Height, int Frames, int[] DelaysMs, int Orientation, string Loader, int BitDepth, bool IsAnimated, int PageCount, int Bands,

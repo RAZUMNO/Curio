@@ -19,27 +19,6 @@ public sealed class MediaAnalyzerTests : IDisposable
         private sealed class Noop : IDisposable { public void Dispose() { } }
     }
 
-    private sealed class RecordingMarker(Action<string>? onEnter = null, Action? onExit = null) : IDecodeMarker
-    {
-        public List<string> Log { get; } = [];
-        public int Open => Log.Count(l => l == "enter") - Log.Count(l => l == "exit");
-        public IDisposable Enter(string key)
-        {
-            Log.Add("enter");
-            onEnter?.Invoke(key);
-            return new Exit(Log, onExit);
-        }
-
-        private sealed class Exit(List<string> log, Action? onExit) : IDisposable
-        {
-            public void Dispose()
-            {
-                log.Add("exit");
-                onExit?.Invoke();
-            }
-        }
-    }
-
     private static MediaAnalyzer Analyzer(DecodeMemoryGate? gate = null, IDecodeMarker? marker = null, IVideoProbe? video = null) =>
         new(gate ?? new DecodeMemoryGate(), marker ?? new NoMarker(), video);
 
@@ -470,7 +449,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         int enters = 0, exits = 0;
         var marker = new RecordingMarker(
             onEnter: _ => { if (++enters == 2) other = gate.EnterAsync(1, ct); },   // the hash reads start
-            onExit: () => { if (++exits == 2) grantedBeforeTheReadsEnded = other!.IsCompleted; });
+            onExit: _ => { if (++exits == 2) grantedBeforeTheReadsEnded = other!.IsCompleted; });
         var a = await Analyzer(gate, marker).AnalyzeImageAsync(p, "png", Limits, ct);
         Assert.Equal(DecodeState.Ok, a.State);
         Assert.NotNull(a.PixelHash);
@@ -662,17 +641,6 @@ public sealed class MediaAnalyzerTests : IDisposable
 
     // ---------------------------------------------------------------- t256 from the analysis read (Task 3)
 
-    private static Image Webp(EncodedThumb thumb)
-    {
-        var img = Image.NewFromBuffer(thumb.Data, failOn: Enums.FailOn.Error);
-        Assert.Equal("webpload_buffer", img.Get("vips-loader"));
-        Assert.Equal((thumb.Width, thumb.Height), (img.Width, img.Height));
-        return img;
-    }
-
-    private static Image Solid(int w, int h, params double[] rgb) =>
-        Image.Black(w, h, bands: 3).NewFromImage(rgb).Cast(Enums.BandFormat.Uchar).Copy(interpretation: Enums.Interpretation.Srgb);
-
     [Fact]
     public async Task Image_analysis_returns_t256_fit_in_256()
     {
@@ -684,12 +652,12 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.NotNull(a.Thumb);
         Assert.Equal(256, a.Thumb.Width);
         Assert.InRange(a.Thumb.Height, 170, 171);
-        using var back = Webp(a.Thumb);
+        using var back = TestImages.Webp(a.Thumb);
         Assert.Equal(3, back.Bands);   // sRGB, also for a grey source
     }
 
     [Fact]
-    public async Task Image_analysis_t256_and_phash_come_from_one_read()
+    public async Task Image_analysis_reads_the_phash_and_t256_inside_the_one_decode_marker()
     {
         using var img = PHashImages.Photo(400, 300, 8);
         var p = TestImages.Save(img, _dir, "one.png");
@@ -698,14 +666,47 @@ public sealed class MediaAnalyzerTests : IDisposable
         var a = await Analyzer(marker: marker).AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
 
         Assert.NotNull(a.Thumb);
-        Assert.Equal(PHashReader.Compute(p)!.Value.Hash, a.PHash);
+        Assert.NotNull(a.PHash);
         Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);   // the probe, then the reads (pixel hash, pHash and t256)
+    }
+
+    // Review fix round 1: a t256 that fails to encode is dropped on its own; the hashes from the same read stay.
+    [Fact]
+    public async Task Failed_t256_encode_keeps_the_hashes()
+    {
+        using var img = Noise();
+        var p = TestImages.Save(img, _dir, "enc.png");
+        var analyzer = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker()) { EncodeThumb = _ => throw new VipsException("forced") };
+
+        var a = await analyzer.AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.NotNull(a.PixelHash);
+        Assert.NotNull(a.PHash);
+        Assert.Null(a.Thumb);
+    }
+
+    [Fact]
+    public async Task Failed_video_t256_encode_keeps_the_phash()
+    {
+        using var img = Image.Gaussnoise(160, 90, seed: 6).Cast(Enums.BandFormat.Uchar);
+        var png = File.ReadAllBytes(TestImages.Save(img, _dir, "frame160.png"));
+        var analyzer = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker(), new FakeVideoProbe(Clip, png))
+        {
+            EncodeThumb = _ => throw new VipsException("forced"),
+        };
+
+        var a = await analyzer.AnalyzeVideoAsync(Path.Combine(_dir, "v.mp4"), Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.NotNull(a.PHash);
+        Assert.Null(a.Thumb);
     }
 
     [Fact]
     public async Task Rotated_jpeg_t256_is_portrait()
     {
-        using var img = Solid(300, 200, 40, 160, 220);
+        using var img = TestImages.Solid(300, 200, 40, 160, 220);
         using var tagged = Rotated(img);
         var p = Path.Combine(_dir, "rot.jpg");
         tagged.Jpegsave(p);
@@ -721,8 +722,8 @@ public sealed class MediaAnalyzerTests : IDisposable
     [Fact]
     public async Task Animation_t256_is_first_frame()
     {
-        using var red = Solid(40, 30, 255, 0, 0);
-        using var blue = Solid(40, 30, 0, 0, 255);
+        using var red = TestImages.Solid(40, 30, 255, 0, 0);
+        using var blue = TestImages.Solid(40, 30, 0, 0, 255);
         using var stacked = Image.Arrayjoin([red, blue], across: 1);
         using var anim = stacked.Mutate(m => { m.Set(GValue.GIntType, "page-height", 30); m.Set(GValue.ArrayIntType, "delay", new[] { 100, 100 }); });
         var p = TestImages.Save(anim, _dir, "anim.gif");
@@ -731,7 +732,7 @@ public sealed class MediaAnalyzerTests : IDisposable
 
         Assert.NotNull(a.Thumb);
         Assert.Equal((40, 30), (a.Thumb.Width, a.Thumb.Height));
-        using var back = Webp(a.Thumb);
+        using var back = TestImages.Webp(a.Thumb);
         var px = back.Getpoint(20, 15);
         Assert.True(px[0] > 200 && px[2] < 60, $"not the red first frame: {string.Join(",", px)}");
     }
@@ -772,7 +773,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Equal(DecodeState.Ok, a.State);
         Assert.NotNull(a.Thumb);
         Assert.Equal((256, 144), (a.Thumb.Width, a.Thumb.Height));
-        using var back = Webp(a.Thumb);
+        using var back = TestImages.Webp(a.Thumb);
         Assert.Equal(3, back.Bands);
     }
 

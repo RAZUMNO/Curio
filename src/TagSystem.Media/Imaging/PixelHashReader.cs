@@ -20,7 +20,7 @@ namespace TagSystem.Media.Imaging;
 /// rows of the full width) and, for every decode but a baseline JPEG or a non-interlaced PNG at orientation 1, up to a
 /// whole frame or several (a still with an EXIF rotation loads for random access; an animation copies one frame to
 /// memory and rotates it). Callers first take a <see cref="DecodeMemoryGate"/> lease for the estimate
-/// (<see cref="MediaAnalyzer.DecodePeakBytes"/>).</para>
+/// (<see cref="ImageReads.DecodePeakBytes"/>).</para>
 /// <para>Errors: corrupt or truncated files surface as <see cref="VipsException"/> (libvips fail-on error); a header
 /// that does not match the reopened file as <see cref="InvalidDataException"/>; an inconsistent header as
 /// <see cref="ArgumentException"/>. Exception: libvips' GIF decoder (nsgif) does not report truncation. A frame cut

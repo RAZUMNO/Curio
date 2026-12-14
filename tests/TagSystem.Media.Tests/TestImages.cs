@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using NetVips;
+using TagSystem.Core.Thumbs;
 using TagSystem.Media.Imaging;
 
 namespace TagSystem.Media.Tests;
@@ -39,6 +40,19 @@ public static class TestImages
             void W(int at, double v) => BinaryPrimitives.WriteInt32BigEndian(icc.AsSpan(at), (int)Math.Round(v * 65536));
             W(off + 8, x); W(off + 12, y); W(off + 16, z);
         }
+    }
+
+    /// <summary>A flat sRGB uchar image with one band per value (3 for RGB, 4 for RGBA).</summary>
+    public static Image Solid(int w, int h, params double[] values) =>
+        Image.Black(w, h, bands: values.Length).NewFromImage(values).Cast(Enums.BandFormat.Uchar).Copy(interpretation: Enums.Interpretation.Srgb);
+
+    /// <summary>Decodes a thumbnail, checking that it is WebP of the size it claims.</summary>
+    public static Image Webp(EncodedThumb thumb)
+    {
+        var img = Image.NewFromBuffer(thumb.Data, failOn: Enums.FailOn.Error);
+        Assert.Equal("webpload_buffer", img.Get("vips-loader"));
+        Assert.Equal((thumb.Width, thumb.Height), (img.Width, img.Height));
+        return img;
     }
 
     public static string Save(Image img, string dir, string name)
