@@ -17,14 +17,68 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
 
 jobs:
+  # The bundled minimal LGPL ffmpeg/ffprobe (spec §9.3), built from pinned, hash-checked tarballs inside a container
+  # pinned by digest (scripts/ffmpeg/versions.sh). Rebuilt only when scripts/ffmpeg changes.
+  ffmpeg:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [win64, linux64]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Restore ffmpeg build
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: artifacts/ffmpeg/${{ matrix.target }}
+          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('scripts/ffmpeg/**') }}
+
+      - name: Build ffmpeg (${{ matrix.target }})
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          source scripts/ffmpeg/versions.sh
+          docker run --rm -v "$PWD:/src" -w /src "$BUILD_IMAGE" \
+            bash scripts/ffmpeg/build.sh ${{ matrix.target }} /src/artifacts/ffmpeg/${{ matrix.target }}
+
+      - name: Show the build
+        run: |
+          ls -l artifacts/ffmpeg/${{ matrix.target }}
+          cat artifacts/ffmpeg/${{ matrix.target }}/ffmpeg-manifest.json
+
+      - name: Upload ffmpeg build
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: artifacts/ffmpeg/${{ matrix.target }}
+          if-no-files-found: error
+
   build-test:
+    needs: ffmpeg
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # Tests run against the bundled build (TestFfmpeg); `dotnet build` embeds its manifest.
+      TAGSYSTEM_FFMPEG_DIR: ${{ github.workspace }}/artifacts/ffmpeg
     steps:
       - uses: actions/checkout@v7
+
+      - name: Download ffmpeg build
+        uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-${{ matrix.os == 'windows-latest' && 'win64' || 'linux64' }}
+          path: artifacts/ffmpeg
+
+      - name: Make ffmpeg executable
+        if: runner.os != 'Windows'
+        run: chmod +x artifacts/ffmpeg/ffmpeg artifacts/ffmpeg/ffprobe
 
       - uses: actions/setup-dotnet@v6
         with:

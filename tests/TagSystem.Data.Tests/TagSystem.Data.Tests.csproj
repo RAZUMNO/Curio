@@ -19,5 +19,6 @@
     <EmbeddedResource Include="TestMigrations\**\*.sql" />
     <Compile Include="..\TagSystem.Media.Tests\PngFiles.cs" Link="PngFiles.cs" />
     <None Include="..\fixtures\**\*" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\Shared\TestFfmpeg.cs" Link="Shared\TestFfmpeg.cs" />
   </ItemGroup>
 </Project>

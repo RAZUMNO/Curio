@@ -18,5 +18,6 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <None Include="..\fixtures\**\*" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\Shared\TestFfmpeg.cs" Link="Shared\TestFfmpeg.cs" />
   </ItemGroup>
 </Project>

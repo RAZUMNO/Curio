@@ -20,6 +20,15 @@
     <ProjectReference Include="..\TagSystem.Online\TagSystem.Online.csproj" />
     <ProjectReference Include="..\TagSystem.AI\TagSystem.AI.csproj" />
   </ItemGroup>
+  <!-- The bundled ffmpeg (Windows build only: its exes end in .exe), next to the app with its licence and source notices
+       (spec §9.3). CI downloads it to artifacts/ffmpeg before building; TagSystem.Media embeds its manifest. -->
+  <PropertyGroup>
+    <FfmpegDir>$(MSBuildThisFileDirectory)../../artifacts/ffmpeg/</FfmpegDir>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(FfmpegDir)ffmpeg.exe')">
+    <None Include="$(FfmpegDir)ffmpeg.exe;$(FfmpegDir)ffprobe.exe;$(FfmpegDir)ffmpeg-LICENSES.txt;$(FfmpegDir)ffmpeg-SOURCE.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Update="Resources\Strings.resx">
       <Generator>MSBuild:Compile</Generator>
