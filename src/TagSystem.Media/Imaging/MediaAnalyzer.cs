@@ -1,19 +1,22 @@
 using NetVips;
 using TagSystem.Core.Import;
+using TagSystem.Core.Thumbs;
 
 namespace TagSystem.Media.Imaging;
 
 /// <summary>
-/// Image analysis facade (spec §5 step 4): header probe, loader check, pixel hash, pHash. The decode marker is held
-/// only while native code parses the file (the probe, then the two hash decodes), never while waiting for the memory
-/// gate, so a file queued behind a crashing decode is not quarantined with it. Libvips and header errors become
-/// <see cref="DecodeState.Unsupported"/>; cancellation propagates and is checked between the native steps.
+/// Image analysis facade (spec §5 step 4): header probe, loader check, pixel hash, then one shrink-on-load read at
+/// <see cref="ThumbSpec.SmallSide"/> that gives both the pHash and the <c>t256</c> (<see cref="ImageAnalysis.Thumb"/>).
+/// The decode marker is held only while native code parses the file (the probe, then the decodes), never while waiting
+/// for the memory gate, so a file queued behind a crashing decode is not quarantined with it. Libvips and header errors
+/// become <see cref="DecodeState.Unsupported"/>; cancellation propagates and is checked between the native steps.
 /// <para>Memory (spec §5 step 3, §9.3): every decode takes one <see cref="DecodeMemoryGate"/> lease weighted by its
-/// estimated peak (<see cref="DecodePeakBytes"/>), held across the pixel-hash and pHash reads and released before
-/// returning. A decode whose estimate is over the gate's whole budget does not run: the image gets no pixel hash and no
-/// pHash, as over the pixel limit. Over the pixel limit there is no pixel hash, and the pHash comes only from a
-/// shrink-on-load read that does not hold the full-size image: a baseline JPEG (libjpeg scales while decoding) or WebP
-/// (it holds one RGBA canvas of at most 16383 x 16383, which the estimate counts).</para>
+/// estimated peak (<see cref="DecodePeakBytes"/>), held across the pixel-hash and small reads and released before
+/// returning. A decode whose estimate is over the gate's whole budget does not run: the image gets no pixel hash, no
+/// pHash and no <c>t256</c>, as over the pixel limit (<see cref="ImageReadPlan"/>). Over the pixel limit there is no
+/// pixel hash, and the pHash and <c>t256</c> come only from a shrink-on-load read that does not hold the full-size image:
+/// a baseline JPEG (libjpeg scales while decoding) or WebP (it holds one RGBA canvas of at most 16383 x 16383, which the
+/// estimate counts).</para>
 /// </summary>
 public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, IVideoProbe? video = null) : IMediaAnalyzer
 {
@@ -43,10 +46,8 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
         }
 
         ct.ThrowIfCancellationRequested();
-        // The pixel hash decodes nothing over the pixel limit; the pHash read is the only decode that may still run there.
-        var readPHash = (long)header.Width * header.Height <= limits.PixelLimit || ShrinksOnLoadBounded(header);
-        var peak = DecodePeakBytes(header);
-        if (!readPHash || peak > gate.BudgetBytes)
+        var (read, peak) = ImageReadPlan.Plan(header, limits.PixelLimit, gate.BudgetBytes);
+        if (!read)
         {
             return new ImageAnalysis(header.Width, header.Height, header.Frames, null, null, null, false, DecodeState.Ok);
         }
@@ -55,17 +56,18 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
         try
         {
             TagSystem.Core.Hashing.Hash256? pixel;
-            PHashResult? phash;
+            SmallRead? small;
             using (marker.Enter(path))
             {
                 pixel = PixelHashReader.Compute(path, header, limits.PixelLimit, limits.AnimationWorkCap);
                 ct.ThrowIfCancellationRequested();
-                phash = PHashReader.Compute(path);
+                using var thumb = ThumbnailMaker.ShrinkRead(path, ThumbSpec.SmallSide);
+                small = thumb is null ? null : SmallRead.From(thumb);
             }
 
             return new ImageAnalysis(header.Width, header.Height, header.Frames, pixel,
                 pixel is null ? null : PixelHashReader.DecoderId(header.Loader),
-                phash?.Hash, phash is { } p && p.Detail < limits.LowDetailFloor, DecodeState.Ok);
+                small?.PHash?.Hash, small?.PHash is { } p && p.Detail < limits.LowDetailFloor, DecodeState.Ok, Thumb: small?.Thumb);
         }
         catch (Exception e) when (e is VipsException or InvalidDataException)
         {
@@ -77,11 +79,10 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
     internal const int VideoFrameSide = 1024;
 
     /// <summary>
-    /// Video analysis (spec §5 step 4, §7.2): ffprobe, then the automatic frame as PNG from ffmpeg, then the pHash from that
-    /// frame. ffprobe and ffmpeg run out of process, so they hold neither the gate nor the marker; the PNG is native-decoded
-    /// here, so its header read and its decode each run inside the marker, and the decode under the gate, weighted like a
-    /// streaming PNG (<see cref="RowsHeld"/> rows of 4 bytes a pixel) plus one RGBA frame. No video gets a pixel hash. When
-    /// the probe or the frame fails, the video is <see cref="DecodeState.Unsupported"/>, keeping what the probe learned.
+    /// Video analysis (spec §5 step 4, §7.2): ffprobe, then the automatic frame as PNG from ffmpeg, then the pHash and the
+    /// <c>t256</c> from that frame (<see cref="DecodeFrameAsync{T}"/>: inside the marker, under the gate). ffprobe and
+    /// ffmpeg run out of process, so they hold neither the gate nor the marker. No video gets a pixel hash. When the probe
+    /// or the frame fails, the video is <see cref="DecodeState.Unsupported"/>, keeping what the probe learned.
     /// </summary>
     public async Task<ImageAnalysis> AnalyzeVideoAsync(string path, AnalysisLimits limits, CancellationToken ct)
     {
@@ -103,39 +104,83 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
         }
 
         ct.ThrowIfCancellationRequested();
-        VipsSetup.EnsureInitialized();
         try
         {
-            int width, height;
-            using (marker.Enter(path))
-            using (var header = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
+            var small = await DecodeFrameAsync(png, path, gate, marker, frame =>
             {
-                if (header.Get("vips-loader") is not "pngload_buffer")
-                {
-                    return unsupported;
-                }
-
-                (width, height) = (header.Width, header.Height);
-            }
-
-            using var lease = await gate.EnterAsync(Math.Max(1, (long)width * 4 * RowsHeld + (long)width * height * 4), ct);
-            PHashResult? phash;
-            using (marker.Enter(path))
-            using (var frame = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
+                using var thumb = frame.ThumbnailImage(ThumbSpec.SmallSide, height: ThumbSpec.SmallSide, size: Enums.Size.Down,
+                    failOn: Enums.FailOn.Error);
+                using var inMemory = thumb.CopyMemory();
+                return SmallRead.From(inMemory);
+            }, ct).ConfigureAwait(false);
+            if (small is null)
             {
-                phash = PHashReader.FromImage(frame);
+                return unsupported;
             }
 
             return unsupported with
             {
-                PHash = phash?.Hash,
-                LowDetail = phash is { } p && p.Detail < limits.LowDetailFloor,
+                PHash = small.PHash?.Hash,
+                LowDetail = small.PHash is { } p && p.Detail < limits.LowDetailFloor,
                 State = DecodeState.Ok,
+                Thumb = small.Thumb,
             };
         }
         catch (VipsException)
         {
             return unsupported;
+        }
+    }
+
+    /// <summary>The pHash and the <c>t256</c>, both from one small rendition already in memory.</summary>
+    private sealed record SmallRead(PHashResult? PHash, EncodedThumb Thumb)
+    {
+        public static SmallRead From(Image small) => new(PHashReader.FromThumbnail(small), ThumbnailEncoder.Encode(small));
+    }
+
+    /// <summary>
+    /// Decodes a frame ffmpeg wrote as PNG (a video frame) and hands it to <paramref name="use"/>, which runs inside the
+    /// marker and under a gate lease weighted like a streaming PNG (<see cref="RowsHeld"/> rows of 4 bytes a pixel) plus one
+    /// RGBA frame. The PNG header is read first, inside the marker but before the gate. Null when the bytes are not a PNG;
+    /// a corrupt PNG throws <see cref="VipsException"/>.
+    /// </summary>
+    internal static async Task<T?> DecodeFrameAsync<T>(byte[] png, string markerKey, DecodeMemoryGate gate, IDecodeMarker marker,
+        Func<Image, T> use, CancellationToken ct) where T : class
+    {
+        VipsSetup.EnsureInitialized();
+        int width, height;
+        using (marker.Enter(markerKey))
+        using (var header = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
+        {
+            if (header.Get("vips-loader") is not "pngload_buffer")
+            {
+                return null;
+            }
+
+            (width, height) = (header.Width, header.Height);
+        }
+
+        using var lease = await gate.EnterAsync(Math.Max(1, (long)width * 4 * RowsHeld + (long)width * height * 4), ct).ConfigureAwait(false);
+        using (marker.Enter(markerKey))
+        using (var frame = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
+        {
+            return use(frame);
+        }
+    }
+
+    /// <summary>
+    /// Whether an image's analysis read may run, and the gate weight it takes; <see cref="ThumbnailMaker"/> applies the same
+    /// rules. Over the pixel limit only a shrink-on-load read that does not hold the full-size image runs
+    /// (<see cref="ShrinksOnLoadBounded"/>; the pixel hash decodes nothing there); a read whose estimate
+    /// (<see cref="DecodePeakBytes"/>) is over the gate's whole budget never runs.
+    /// </summary>
+    internal static class ImageReadPlan
+    {
+        public static (bool Read, long PeakBytes) Plan(ImageHeader h, long pixelLimit, long budgetBytes)
+        {
+            var peak = DecodePeakBytes(h);
+            var read = ((long)h.Width * h.Height <= pixelLimit || ShrinksOnLoadBounded(h)) && peak <= budgetBytes;
+            return (read, peak);
         }
     }
 

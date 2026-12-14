@@ -1,4 +1,5 @@
 using TagSystem.Core.Hashing;
+using TagSystem.Core.Thumbs;
 
 namespace TagSystem.Core.Import;
 
@@ -10,10 +11,12 @@ public sealed record AnalysisLimits(long PixelLimit, long AnimationWorkCap, doub
 /// <summary>
 /// Result of analysing one image or video. A null <see cref="PixelHash"/> or <see cref="PHash"/> with <see cref="State"/> Ok
 /// means "no such hash" (unhashable sample format, over a limit); it is not an error. <see cref="DurationMs"/> and
-/// <see cref="HasAudio"/> are set for videos only; a video never has a pixel hash.
+/// <see cref="HasAudio"/> are set for videos only; a video never has a pixel hash. <see cref="Thumb"/> is the
+/// <see cref="ThumbKind.T256"/> made from the same read as the pHash (the automatic frame for a video); null when that read
+/// did not run.
 /// </summary>
 public sealed record ImageAnalysis(int? Width, int? Height, int? FrameCount, Hash256? PixelHash, string? PixelHashDecoder,
-    ulong? PHash, bool LowDetail, DecodeState State, long? DurationMs = null, bool? HasAudio = null);
+    ulong? PHash, bool LowDetail, DecodeState State, long? DurationMs = null, bool? HasAudio = null, EncodedThumb? Thumb = null);
 
 public interface IMediaAnalyzer
 {

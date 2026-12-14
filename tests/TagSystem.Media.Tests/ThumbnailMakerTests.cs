@@ -1,0 +1,311 @@
+using NetVips;
+using TagSystem.Core.Import;
+using TagSystem.Core.Thumbs;
+using TagSystem.Media.Imaging;
+using TagSystem.Media.Video;
+using TagSystem.TestSupport;
+
+namespace TagSystem.Media.Tests;
+
+public sealed class ThumbnailMakerTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("ts-tm-").FullName;
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    static ThumbnailMakerTests() => VipsSetup.EnsureInitialized();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static readonly FileType Png = new("image/png", "png", MediaKind.Image);
+    private static readonly FileType Jpg = new("image/jpeg", "jpg", MediaKind.Image);
+    private static readonly FileType Gif = new("image/gif", "gif", MediaKind.Image);
+    private static readonly FileType Tiff = new("image/tiff", "tiff", MediaKind.Image);
+    private static readonly FileType Mp4 = new("video/mp4", "mp4", MediaKind.Video);
+
+    private static readonly VideoInfo Clip = new(5000, 1920, 1080, HasAudio: true, FrameCount: 150, VideoCodec: "h264");
+
+    private sealed class RecordingMarker(Action<string>? onEnter = null, Action<string>? onExit = null) : IDecodeMarker
+    {
+        public List<string> Log { get; } = [];
+        public int Open => Log.Count(l => l == "enter") - Log.Count(l => l == "exit");
+
+        public IDisposable Enter(string key)
+        {
+            Log.Add("enter");
+            onEnter?.Invoke(key);
+            return new Exit(this, key, onExit);
+        }
+
+        private sealed class Exit(RecordingMarker owner, string key, Action<string>? onExit) : IDisposable
+        {
+            public void Dispose()
+            {
+                owner.Log.Add("exit");
+                onExit?.Invoke(key);
+            }
+        }
+    }
+
+    private static ThumbnailMaker Maker(DecodeMemoryGate? gate = null, IDecodeMarker? marker = null, IVideoProbe? video = null,
+        long? pixelLimit = null) =>
+        new(gate ?? new DecodeMemoryGate(), marker ?? new RecordingMarker(), video,
+            pixelLimit: pixelLimit is { } limit ? () => limit : null);
+
+    private static Image Webp(EncodedThumb thumb)
+    {
+        var img = Image.NewFromBuffer(thumb.Data, failOn: Enums.FailOn.Error);
+        Assert.Equal("webpload_buffer", img.Get("vips-loader"));
+        Assert.Equal((thumb.Width, thumb.Height), (img.Width, img.Height));
+        return img;
+    }
+
+    private static Image Solid(int w, int h, params double[] rgb) =>
+        Image.Black(w, h, bands: 3).NewFromImage(rgb).Cast(Enums.BandFormat.Uchar).Copy(interpretation: Enums.Interpretation.Srgb);
+
+    private string NoisePng(string name, int w, int h)
+    {
+        using var grey = Image.Gaussnoise(w, h, seed: 12).Cast(Enums.BandFormat.Uchar);
+        using var rgb = grey.Bandjoin(grey, grey).Copy(interpretation: Enums.Interpretation.Srgb);
+        var p = Path.Combine(_dir, name);
+        rgb.Pngsave(p, compression: 1);
+        return p;
+    }
+
+    [Theory]
+    [InlineData(ThumbSpec.LargeSide, 768, 576)]
+    [InlineData(ThumbSpec.SmallSide, 256, 192)]
+    public async Task Makes_768_from_a_large_image(int maxSide, int width, int height)
+    {
+        var p = NoisePng("large.png", 2000, 1500);
+
+        var thumb = await Maker().MakeAsync(p, Png, maxSide, null, Ct);
+
+        Assert.NotNull(thumb);
+        Assert.Equal((width, height), (thumb.Width, thumb.Height));
+        using var back = Webp(thumb);
+    }
+
+    [Fact]
+    public async Task Small_image_is_not_upscaled()
+    {
+        var p = NoisePng("small.png", 300, 200);
+
+        var thumb = await Maker().MakeAsync(p, Png, ThumbSpec.LargeSide, null, Ct);
+
+        Assert.Equal((300, 200), (thumb?.Width, thumb?.Height));
+    }
+
+    [Fact]
+    public async Task Orientation_is_applied()
+    {
+        using var img = Solid(300, 200, 40, 160, 220);
+        using var tagged = img.Mutate(m => m.Set(GValue.GIntType, "orientation", 6));
+        var p = Path.Combine(_dir, "rot.jpg");
+        tagged.Jpegsave(p);
+
+        var thumb = await Maker().MakeAsync(p, Jpg, ThumbSpec.SmallSide, null, Ct);
+
+        Assert.NotNull(thumb);
+        Assert.Equal(256, thumb.Height);
+        Assert.InRange(thumb.Width, 170, 171);
+    }
+
+    private string ThreeFrameGif()
+    {
+        using var red = Solid(40, 30, 255, 0, 0);
+        using var green = Solid(40, 30, 0, 255, 0);
+        using var blue = Solid(40, 30, 0, 0, 255);
+        using var stacked = Image.Arrayjoin([red, green, blue], across: 1);
+        using var anim = stacked.Mutate(m =>
+        {
+            m.Set(GValue.GIntType, "page-height", 30);
+            m.Set(GValue.ArrayIntType, "delay", new[] { 100, 200, 300 });
+        });
+        return TestImages.Save(anim, _dir, "rgb.gif");
+    }
+
+    /// <summary>0 red, 1 green, 2 blue: the channel that is lit in the middle of the thumbnail.</summary>
+    private static int FrameShown(EncodedThumb? thumb)
+    {
+        Assert.NotNull(thumb);
+        Assert.Equal((40, 30), (thumb.Width, thumb.Height));
+        using var back = Webp(thumb);
+        var px = back.Getpoint(20, 15);
+        var lit = Enumerable.Range(0, 3).Where(i => px[i] > 180).ToArray();
+        Assert.Single(lit);
+        Assert.All(Enumerable.Range(0, 3).Except(lit), i => Assert.True(px[i] < 80, string.Join(",", px)));
+        return lit[0];
+    }
+
+    // Frames end at 100, 300 and 600 ms: atMs picks the frame on screen at that time; past the end, the last frame.
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData(0L, 0)]
+    [InlineData(99L, 0)]
+    [InlineData(100L, 1)]
+    [InlineData(150L, 1)]
+    [InlineData(299L, 1)]
+    [InlineData(300L, 2)]
+    [InlineData(599L, 2)]
+    [InlineData(10_000L, 2)]
+    public async Task Animation_atMs_selects_frame(long? atMs, int frame)
+    {
+        var p = ThreeFrameGif();
+
+        var thumb = await Maker().MakeAsync(p, Gif, ThumbSpec.LargeSide, atMs, Ct);
+
+        Assert.Equal(frame, FrameShown(thumb));
+    }
+
+    [Fact]
+    public async Task Video_uses_automatic_frame_when_atMs_is_null()
+    {
+        using var img = Image.Gaussnoise(640, 360, seed: 6).Cast(Enums.BandFormat.Uchar);
+        var png = File.ReadAllBytes(TestImages.Save(img, _dir, "frame.png"));
+        var probe = new FakeVideoProbe(Clip, png);
+        var path = Path.Combine(_dir, "clip.mp4");
+
+        var automatic = await Maker(video: probe).MakeAsync(path, Mp4, ThumbSpec.LargeSide, null, Ct);
+        var chosen = await Maker(video: probe).MakeAsync(path, Mp4, ThumbSpec.SmallSide, 1234, Ct);
+
+        Assert.Equal([(path, 500L, 768), (path, 1234L, 256)], probe.FrameRequests);   // 10% of 5 s, then the chosen time
+        Assert.Equal((640, 360), (automatic?.Width, automatic?.Height));                // never upscaled
+        Assert.Equal((256, 144), (chosen?.Width, chosen?.Height));                      // fit even if the frame comes bigger
+    }
+
+    [Fact]
+    public async Task Video_without_ffmpeg_or_frame_renders_nothing()
+    {
+        var path = Path.Combine(_dir, "clip.mp4");
+        using var img = Image.Gaussnoise(64, 48, seed: 6).Cast(Enums.BandFormat.Uchar);
+        var jpeg = File.ReadAllBytes(TestImages.Save(img, _dir, "frame.jpg"));
+
+        Assert.Null(await Maker().MakeAsync(path, Mp4, ThumbSpec.SmallSide, null, Ct));
+        Assert.Null(await Maker(video: new FakeVideoProbe(null, null)).MakeAsync(path, Mp4, ThumbSpec.SmallSide, null, Ct));
+        Assert.Null(await Maker(video: new FakeVideoProbe(Clip, null)).MakeAsync(path, Mp4, ThumbSpec.SmallSide, null, Ct));
+        Assert.Null(await Maker(video: new FakeVideoProbe(Clip, jpeg)).MakeAsync(path, Mp4, ThumbSpec.SmallSide, null, Ct));   // not a PNG
+    }
+
+    [Fact]
+    public async Task Video_thumbnail_from_the_real_ffmpeg_is_upright()
+    {
+        var probe = new VideoProbe(TestFfmpeg.Require(), new ProcessRunner());
+        var path = Path.Combine(AppContext.BaseDirectory, "fixtures", "video", "rotated.mp4");
+
+        var thumb = await Maker(video: probe).MakeAsync(path, Mp4, ThumbSpec.SmallSide, null, Ct);
+
+        Assert.Equal((48, 64), (thumb?.Width, thumb?.Height));   // displayed size of the rotated fixture
+    }
+
+    // The same refusal rules as the analysis: over the pixel limit only a bounded shrink-on-load read (baseline JPEG, WebP) runs.
+    [Fact]
+    public async Task Refuses_over_the_pixel_limit()
+    {
+        var png = NoisePng("limit.png", 64, 48);
+        using var img = Solid(64, 48, 1, 2, 3);
+        var jpg = Path.Combine(_dir, "limit.jpg");
+        img.Jpegsave(jpg);
+
+        Assert.Null(await Maker(pixelLimit: 100).MakeAsync(png, Png, ThumbSpec.SmallSide, null, Ct));
+        Assert.NotNull(await Maker(pixelLimit: 100).MakeAsync(jpg, Jpg, ThumbSpec.SmallSide, null, Ct));
+        Assert.NotNull(await Maker(pixelLimit: 64 * 48).MakeAsync(png, Png, ThumbSpec.SmallSide, null, Ct));
+    }
+
+    [Fact]
+    public async Task Refuses_over_the_gate_budget()
+    {
+        var p = NoisePng("budget.png", 64, 48);
+        var marker = new RecordingMarker();
+
+        var thumb = await Maker(new DecodeMemoryGate(1000), marker).MakeAsync(p, Png, ThumbSpec.SmallSide, null, Ct);
+
+        Assert.Null(thumb);
+        Assert.Equal(["enter", "exit"], marker.Log);   // the probe only
+    }
+
+    [Fact]
+    public async Task Refuses_float_samples_wrong_loaders_and_broken_files()
+    {
+        using var grey = Image.Gaussnoise(32, 32, seed: 3);
+        using var f = grey.Cast(Enums.BandFormat.Float).Copy(interpretation: Enums.Interpretation.Bw);
+        var tif = Path.Combine(_dir, "f.tif");
+        f.Tiffsave(tif);
+        var png = NoisePng("ok.png", 32, 32);
+        var cut = Path.Combine(_dir, "cut.png");
+        File.WriteAllBytes(cut, File.ReadAllBytes(png)[..100]);
+
+        Assert.Null(await Maker().MakeAsync(tif, Tiff, ThumbSpec.SmallSide, null, Ct));
+        Assert.Null(await Maker().MakeAsync(png, Jpg, ThumbSpec.SmallSide, null, Ct));
+        Assert.Null(await Maker().MakeAsync(cut, Png, ThumbSpec.SmallSide, null, Ct));
+        Assert.Null(await Maker().MakeAsync(Path.Combine(_dir, "missing.png"), Png, ThumbSpec.SmallSide, null, Ct));
+    }
+
+    [Theory]
+    [InlineData(MediaKind.Vector)]
+    [InlineData(MediaKind.Other)]
+    public async Task Other_kinds_render_nothing_yet(MediaKind kind)
+    {
+        var p = NoisePng("any.png", 32, 32);
+
+        Assert.Null(await Maker().MakeAsync(p, Png with { Kind = kind }, ThumbSpec.SmallSide, null, Ct));
+    }
+
+    // The decode runs inside the marker: the file is overwritten as soon as the marker is left, so a pixel read that
+    // happened after it (a lazy pipeline evaluated outside) would see zeros and fail.
+    [Fact]
+    public async Task Holds_the_marker_while_decoding()
+    {
+        var p = NoisePng("held.png", 600, 400);
+        var length = new FileInfo(p).Length;
+        var exits = 0;
+        var marker = new RecordingMarker(onExit: key =>
+        {
+            Assert.Equal(p, key);
+            if (++exits == 2) File.WriteAllBytes(key, new byte[length]);
+        });
+
+        var thumb = await Maker(marker: marker).MakeAsync(p, Png, ThumbSpec.SmallSide, null, Ct);
+
+        Assert.NotNull(thumb);
+        Assert.Equal((256, 171), (thumb.Width, thumb.Height));
+        Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);   // the probe, then the decode
+    }
+
+    [Fact]
+    public async Task Waits_for_the_gate_without_holding_the_marker()
+    {
+        var p = NoisePng("wait.png", 64, 48);
+        var gate = new DecodeMemoryGate();
+        var hold = await gate.EnterAsync(gate.BudgetBytes, Ct);
+        var marker = new RecordingMarker();
+
+        var pending = Maker(gate, marker).MakeAsync(p, Png, ThumbSpec.SmallSide, null, Ct);
+        Assert.False(pending.IsCompleted);
+        Assert.Equal(0, marker.Open);
+        hold.Dispose();
+        var thumb = await pending.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.NotNull(thumb);
+        Assert.Equal(0, marker.Open);
+    }
+
+    [Fact]
+    public async Task Video_frame_decode_takes_the_gate_and_the_marker()
+    {
+        using var img = Image.Gaussnoise(160, 90, seed: 7).Cast(Enums.BandFormat.Uchar);
+        var png = File.ReadAllBytes(TestImages.Save(img, _dir, "frame.png"));
+        var gate = new DecodeMemoryGate();
+        var hold = await gate.EnterAsync(gate.BudgetBytes, Ct);
+        var marker = new RecordingMarker();
+        var path = Path.Combine(_dir, "v.mp4");
+
+        var pending = Maker(gate, marker, new FakeVideoProbe(Clip, png)).MakeAsync(path, Mp4, ThumbSpec.SmallSide, null, Ct);
+        Assert.False(pending.IsCompleted);
+        Assert.Equal(0, marker.Open);
+        hold.Dispose();
+        var thumb = await pending.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.Equal((160, 90), (thumb?.Width, thumb?.Height));
+        Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);   // the PNG header, then the decode
+    }
+}

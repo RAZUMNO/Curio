@@ -1,5 +1,6 @@
 using NetVips;
 using TagSystem.Core.Import;
+using TagSystem.Core.Thumbs;
 using TagSystem.Media.Imaging;
 using TagSystem.Media.Video;
 using TagSystem.TestSupport;
@@ -133,6 +134,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         // PHashReader also declines float and signed samples, so there is no pHash either (and LowDetail stays false).
         Assert.Null(a.PHash);
         Assert.False(a.LowDetail);
+        Assert.Null(a.Thumb);
     }
 
     [Fact]
@@ -236,6 +238,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Equal(64, a.Width);
         Assert.Null(a.PixelHash);
         Assert.Null(a.PHash);
+        Assert.Null(a.Thumb);
     }
 
     [Fact]
@@ -249,6 +252,7 @@ public sealed class MediaAnalyzerTests : IDisposable
             Assert.Equal(DecodeState.Ok, a.State);
             Assert.Null(a.PixelHash);
             Assert.NotNull(a.PHash);
+            Assert.NotNull(a.Thumb);   // the same bounded shrink-on-load read gives the t256
         }
     }
 
@@ -302,6 +306,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Equal((DecodeState.Ok, 65500, 65500), (a.State, a.Width, a.Height));
         Assert.Null(a.PixelHash);
         Assert.Null(a.PHash);
+        Assert.Null(a.Thumb);
     }
 
     /// <summary>Gate full to its default budget (1 GiB): any decode within the budget waits until it is released.</summary>
@@ -370,6 +375,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Equal(DecodeState.Ok, a.State);
         Assert.NotNull(a.PixelHash);
         Assert.NotNull(a.PHash);
+        Assert.NotNull(a.Thumb);
 
         // One byte more budget: fits beside the held byte, completes without a release.
         var roomy = new DecodeMemoryGate(weight + 1);
@@ -386,6 +392,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Null(none.PixelHash);
         Assert.Null(none.PixelHashDecoder);
         Assert.Null(none.PHash);
+        Assert.Null(none.Thumb);
         Assert.Equal(["enter", "exit"], probed.Log);   // the probe only
     }
 
@@ -539,7 +546,9 @@ public sealed class MediaAnalyzerTests : IDisposable
 
         var a = await Analyzer(video: probe).AnalyzeVideoAsync(path, Limits, TestContext.Current.CancellationToken);
 
-        Assert.Equal(new ImageAnalysis(1920, 1080, 150, null, null, phash, false, DecodeState.Ok, DurationMs: 5000, HasAudio: true), a);
+        Assert.Equal(new ImageAnalysis(1920, 1080, 150, null, null, phash, false, DecodeState.Ok, DurationMs: 5000, HasAudio: true),
+            a with { Thumb = null });
+        Assert.NotNull(a.Thumb);
         Assert.Equal([(path, 500L, 1024)], probe.FrameRequests);   // 10% of the duration, at most 1024 px
     }
 
@@ -649,5 +658,130 @@ public sealed class MediaAnalyzerTests : IDisposable
         using var hold2 = await roomy.EnterAsync(1, ct);
         var done = await Analyzer(roomy, video: new FakeVideoProbe(Clip, png)).AnalyzeVideoAsync(path, Limits, ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
         Assert.NotNull(done.PHash);
+    }
+
+    // ---------------------------------------------------------------- t256 from the analysis read (Task 3)
+
+    private static Image Webp(EncodedThumb thumb)
+    {
+        var img = Image.NewFromBuffer(thumb.Data, failOn: Enums.FailOn.Error);
+        Assert.Equal("webpload_buffer", img.Get("vips-loader"));
+        Assert.Equal((thumb.Width, thumb.Height), (img.Width, img.Height));
+        return img;
+    }
+
+    private static Image Solid(int w, int h, params double[] rgb) =>
+        Image.Black(w, h, bands: 3).NewFromImage(rgb).Cast(Enums.BandFormat.Uchar).Copy(interpretation: Enums.Interpretation.Srgb);
+
+    [Fact]
+    public async Task Image_analysis_returns_t256_fit_in_256()
+    {
+        using var grey = Image.Gaussnoise(600, 400, seed: 4).Cast(Enums.BandFormat.Uchar);
+        var p = TestImages.Save(grey, _dir, "wide.png");
+
+        var a = await Analyzer().AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(a.Thumb);
+        Assert.Equal(256, a.Thumb.Width);
+        Assert.InRange(a.Thumb.Height, 170, 171);
+        using var back = Webp(a.Thumb);
+        Assert.Equal(3, back.Bands);   // sRGB, also for a grey source
+    }
+
+    [Fact]
+    public async Task Image_analysis_t256_and_phash_come_from_one_read()
+    {
+        using var img = PHashImages.Photo(400, 300, 8);
+        var p = TestImages.Save(img, _dir, "one.png");
+        var marker = new RecordingMarker();
+
+        var a = await Analyzer(marker: marker).AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(a.Thumb);
+        Assert.Equal(PHashReader.Compute(p)!.Value.Hash, a.PHash);
+        Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);   // the probe, then the reads (pixel hash, pHash and t256)
+    }
+
+    [Fact]
+    public async Task Rotated_jpeg_t256_is_portrait()
+    {
+        using var img = Solid(300, 200, 40, 160, 220);
+        using var tagged = Rotated(img);
+        var p = Path.Combine(_dir, "rot.jpg");
+        tagged.Jpegsave(p);
+
+        var a = await Analyzer().AnalyzeImageAsync(p, "jpg", Limits, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(a.Thumb);
+        Assert.Equal(256, a.Thumb.Height);
+        Assert.InRange(a.Thumb.Width, 170, 171);
+        Assert.Equal((300, 200), (a.Width, a.Height));   // the stored size stays the file's own
+    }
+
+    [Fact]
+    public async Task Animation_t256_is_first_frame()
+    {
+        using var red = Solid(40, 30, 255, 0, 0);
+        using var blue = Solid(40, 30, 0, 0, 255);
+        using var stacked = Image.Arrayjoin([red, blue], across: 1);
+        using var anim = stacked.Mutate(m => { m.Set(GValue.GIntType, "page-height", 30); m.Set(GValue.ArrayIntType, "delay", new[] { 100, 100 }); });
+        var p = TestImages.Save(anim, _dir, "anim.gif");
+
+        var a = await Analyzer().AnalyzeImageAsync(p, "gif", Limits, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(a.Thumb);
+        Assert.Equal((40, 30), (a.Thumb.Width, a.Thumb.Height));
+        using var back = Webp(a.Thumb);
+        var px = back.Getpoint(20, 15);
+        Assert.True(px[0] > 200 && px[2] < 60, $"not the red first frame: {string.Join(",", px)}");
+    }
+
+    [Fact]
+    public async Task Small_image_is_not_upscaled()
+    {
+        using var img = Noise();
+        var p = TestImages.Save(img, _dir, "small.png");
+
+        var a = await Analyzer().AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal((64, 48), (a.Thumb?.Width, a.Thumb?.Height));
+    }
+
+    [Fact]
+    public async Task No_t256_over_the_pixel_limit()
+    {
+        using var img = Noise();
+        var p = TestImages.Save(img, _dir, "limit.gif");
+
+        var a = await Analyzer().AnalyzeImageAsync(p, "gif", Limits with { PixelLimit = 100 }, TestContext.Current.CancellationToken);
+
+        Assert.Equal((DecodeState.Ok, 64, 48), (a.State, a.Width, a.Height));
+        Assert.Null(a.PHash);
+        Assert.Null(a.Thumb);
+    }
+
+    [Fact]
+    public async Task Video_analysis_returns_t256()
+    {
+        using var img = Image.Gaussnoise(640, 360, seed: 6).Cast(Enums.BandFormat.Uchar);
+        var png = File.ReadAllBytes(TestImages.Save(img, _dir, "frame640.png"));
+
+        var a = await Analyzer(video: new FakeVideoProbe(Clip, png)).AnalyzeVideoAsync(Path.Combine(_dir, "v.mp4"), Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.NotNull(a.Thumb);
+        Assert.Equal((256, 144), (a.Thumb.Width, a.Thumb.Height));
+        using var back = Webp(a.Thumb);
+        Assert.Equal(3, back.Bands);
+    }
+
+    [Fact]
+    public async Task Video_without_frame_has_no_t256()
+    {
+        var a = await Analyzer(video: new FakeVideoProbe(Clip, null)).AnalyzeVideoAsync(Path.Combine(_dir, "v.mp4"), Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.Null(a.Thumb);
     }
 }
