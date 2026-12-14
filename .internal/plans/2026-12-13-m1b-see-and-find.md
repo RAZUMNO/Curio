@@ -27,7 +27,7 @@
 
 **Plan format (2026-12-14):** usage limits cut the plan writers off twice, so most tasks are written in a lean format: files, interfaces, acceptance criteria, the named failing tests and the design, with full code only where the design is subtle. Task 11a carries full code. Implementers write the rest test-first against the real M1a APIs (read the files; where this plan and the code disagree, the code wins and the report says so).
 
-**Task beads:** see the table in "Task list". Existing outline beads are claimed; beads marked *new* are created at execution start (`bd create -t task --parent ts-ahp`) and their ids written into this table. Put the bead id in each task's commit message.
+**Task beads:** see the table in "Task list". Existing outline beads are claimed; the new beads were created at execution start (2026-12-14) and their ids are in this table; the beads are chained in table order. Put the bead id in each task's commit message.
 
 **Windows CI checkpoints:** CI runs on every push to `claude/**`. Push the session branch after Tasks 1, 2, 5, 11, 16 and 26 (the ffmpeg build, video, the decode fallback, the App host, the grid, the smoke self-tests), and whenever a task changes Windows-only code. The PR into `main` needs the user's go-ahead.
 
@@ -144,7 +144,7 @@ docs/media-formats.md                           ffmpeg fallback column (Task 5)
 |---|---|---|---|
 | 1 | ffmpeg minimal LGPL build in CI, `FfmpegTools`, `ProcessRunner` | `ts-o51` | — |
 | 2 | Video probe, frame grab, video analysis in the pipeline | `ts-0it` | 1 |
-| 3 | Thumbnail encoder and maker; `t256` from the analysis read | *new* | 2 |
+| 3 | Thumbnail encoder and maker; `t256` from the analysis read | `ts-ahp.21` | 2 |
 | 4 | `thumbs.db`, `ThumbnailService`, cache cap, rebuild | `ts-mkv` | 3 |
 | 5 | Image decode fallback via ffmpeg (BMP, HEIC, JPEG XL) | `ts-ahp.2` | 4 |
 | 6 | SVG rendered from memory | `ts-ahp.3` | 4 |
@@ -152,23 +152,23 @@ docs/media-formats.md                           ffmpeg fallback column (Task 5)
 | 7b | Scheduler store-write failures pause the job type (`store_error`) | `ts-ahp.7` | 7a |
 | 8 | Ignored pHashes join the near-match scan | `ts-ahp.12` | — |
 | 9 | Search parser | `ts-zzc` | — |
-| 10 | SQL compiler, keyset id streaming, sort indexes | *new* | 9 |
+| 10 | SQL compiler, keyset id streaming, sort indexes | `ts-ahp.22` | 9 |
 | 11a | Host support in Core and Data: quarantine store, backup restore, start-up hooks | `ts-ls3` | 4, 10 |
 | 11b | App host: app settings, `LibraryHost`, start-up and shutdown order, maintenance | `ts-ls3` | 11a, 7b |
-| 12 | App shell: start and opening pages, library page layout, banners, toasts, dialogs | *new* | 11 |
+| 12 | App shell: start and opening pages, library page layout, banners, toasts, dialogs | `ts-ahp.23` | 11 |
 | 13 | Import sources: drag and drop, Add files/folder, Ctrl+V, import options | `ts-ces` | 12 |
-| 14 | Jobs panel, batch reports, summary toast, pause banners | *new* | 13 |
+| 14 | Jobs panel, batch reports, summary toast, pause banners | `ts-ahp.24` | 13 |
 | 15 | Search bar, result streaming, views, grid reset (closes `ts-ahp.1`) | `ts-qkr` | 12 |
-| 16 | Tiles: visible-range loading, thumbnail memory cache, badges, Del/restore | *new* | 15 |
+| 16 | Tiles: visible-range loading, thumbnail memory cache, badges, Del/restore | `ts-ahp.25` | 15 |
 | 17 | Inspector | `ts-5ij` | 16 |
 | 18 | Import review panel and the in-Trash prompt | `ts-ahp.13` | 14, 16 |
-| 19 | Library check panel | *new* | 12 |
+| 19 | Library check panel | `ts-ahp.26` | 12 |
 | 20 | Settings window | `ts-kbd` | 12 |
 | 21 | Files root unavailable: degraded open, relocate, forget an old root | `ts-ahp.15`, `ts-ahp.19` | 20 |
 | 22 | Preview loops | `ts-c3b` | 4 |
 | 23 | Grid playback | `ts-zug` | 16, 22 |
 | 24 | Make a thumbnail | `ts-i4m` | 16 |
-| 25 | M1 benchmarks | *new* | 16, 23 |
+| 25 | M1 benchmarks | `ts-ahp.27` | 16, 23 |
 | 26 | NativeAOT self-tests on the real paths, Windows smoke checklist M1 | `ts-s9p`, `ts-ahp.18` | all |
 
 Tasks run in table order (the order also satisfies the dependencies). `ts-ahp.1` closes with Task 15.
@@ -259,7 +259,7 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 
 ---
 
-### Task 3: Thumbnail encoder and maker; `t256` from the analysis read (*new bead*)
+### Task 3: Thumbnail encoder and maker; `t256` from the analysis read (`ts-ahp.21`)
 
 **Files:**
 - Create: `src/TagSystem.Core/Thumbs/Thumbs.cs`, `src/TagSystem.Media/Imaging/ThumbnailEncoder.cs`, `ThumbnailMaker.cs`
@@ -287,7 +287,7 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 - [ ] **Step 2: Run** `dotnet test tests/TagSystem.Media.Tests --filter "FullyQualifiedName~Thumbnail|FullyQualifiedName~MediaAnalyzer"` → FAIL.
 - [ ] **Step 3: Implement**, measure the pHash drift, re-pin moved golden values in `PHashTests`/`MediaAnalyzerTests` with a comment naming this task.
 - [ ] **Step 4: Run** Step 2's command → PASS; full suite → PASS (Data near-match tests included).
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "feat(ts-<new>): thumbnail encoder and maker, t256 from the analysis read (ts-<new>)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "feat(ts-ahp.21): thumbnail encoder and maker, t256 from the analysis read (ts-ahp.21)"`
 
 ---
 
@@ -536,7 +536,7 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 
 ---
 
-### Task 10: SQL compiler, keyset id streaming, sort indexes (*new bead*)
+### Task 10: SQL compiler, keyset id streaming, sort indexes (`ts-ahp.22`)
 
 **Files:**
 - Create: `src/TagSystem.Core/Search/ISearchEngine.cs`, `src/TagSystem.Data/Search/SqlCompiler.cs` (internal), `src/TagSystem.Data/Search/SearchEngine.cs`, `src/TagSystem.Data/Migrations/Library/0002_search.sql`
@@ -587,7 +587,7 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 - [ ] **Step 2: Run** `dotnet test tests/TagSystem.Data.Tests --filter "FullyQualifiedName~Search|FullyQualifiedName~SqlCompiler"` → FAIL.
 - [ ] **Step 3: Implement** the migration, the status-time writes, `ISearchEngine.cs`, `SqlCompiler`, `SearchEngine`.
 - [ ] **Step 4: Run** Step 2's command → PASS; then `dotnet test tests/TagSystem.Data.Tests --filter "Category!=Performance"` → PASS (migration tests and every existing repository test included).
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.Core/Search/ISearchEngine.cs src/TagSystem.Data tests/TagSystem.Data.Tests && git commit -m "feat(ts-<new>): search compiler, keyset id streaming and sort indexes (ts-<new>)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.Core/Search/ISearchEngine.cs src/TagSystem.Data tests/TagSystem.Data.Tests && git commit -m "feat(ts-ahp.22): search compiler, keyset id streaming and sort indexes (ts-ahp.22)"`
 
 ---
 
@@ -1370,7 +1370,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 
 ---
 
-### Task 12: App shell: start and opening pages, library page layout, banners, toasts, dialogs (*new bead*)
+### Task 12: App shell: start and opening pages, library page layout, banners, toasts, dialogs (`ts-ahp.23`)
 
 **Files:**
 - Create: `src/TagSystem.App/Services/IUiServices.cs` (`IDialogService`, `IToastService`, `ToastMessage`, `ToastAction`), `IUiDispatcher.cs` (`IUiDispatcher`, `AvaloniaUiDispatcher`, `UiContext`), `DialogService.cs`, `ToastService.cs`; `src/TagSystem.App/ViewModels/ShellViewModel.cs`, `StartPageViewModel.cs`, `OpeningPageViewModel.cs`, `LibraryPageViewModel.cs`, `RightPaneViewModel.cs`, `BannerViewModel.cs`, `ToastHostViewModel.cs`, `HostNoticeText.cs` (notice → banner text and actions); `src/TagSystem.App/Views/StartPage.axaml(.cs)`, `OpeningPage.axaml(.cs)`, `LibraryPage.axaml(.cs)`, `ConfirmDialog.axaml(.cs)`, `ToastHost.axaml(.cs)`
@@ -1403,7 +1403,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~StartPage|FullyQualifiedName~ShellViewModel|FullyQualifiedName~Banner|FullyQualifiedName~ToastHost|FullyQualifiedName~ShellSnapshot"` → FAIL.
 - [ ] **Step 3: Implement** services, view-models, views and strings; move the demo grid; delete `MainWindowViewModel`.
 - [ ] **Step 4: Run** Step 2's command → PASS; read the snapshots in `artifacts/snapshots/`; `dotnet test tests/TagSystem.App.Tests --filter "Category!=Performance"` → PASS; `dotnet test tests/TagSystem.App.Tests --filter "Category=Performance"` → the M0 grid budgets still pass.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-<new>): App shell with start, opening and library pages, banners and toasts (ts-<new>)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-ahp.23): App shell with start, opening and library pages, banners and toasts (ts-ahp.23)"`
 
 ---
 
@@ -1440,7 +1440,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 
 ---
 
-### Task 14: Jobs panel, batch reports, summary toast, pause banners (*new bead*)
+### Task 14: Jobs panel, batch reports, summary toast, pause banners (`ts-ahp.24`)
 
 **Files:**
 - Create: `src/TagSystem.App/ViewModels/JobsViewModel.cs`, `BatchViewModel.cs`, `ImportReportText.cs`, `ReasonText.cs` (reason code → sentence); `src/TagSystem.App/Views/JobsPanel.axaml(.cs)`
@@ -1471,7 +1471,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~Jobs|FullyQualifiedName~ReportText|FullyQualifiedName~ReasonText|FullyQualifiedName~PauseBanner"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** Step 2's command → PASS; App tests without Performance → PASS; read the snapshot.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-<new>): Jobs panel with batch reports, summary toast and pause banners (ts-<new>)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-ahp.24): Jobs panel with batch reports, summary toast and pause banners (ts-ahp.24)"`
 
 ---
 
@@ -1511,7 +1511,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 
 ---
 
-### Task 16: Tiles: visible-range loading, thumbnail memory cache, badges, Del and restore (*new bead*)
+### Task 16: Tiles: visible-range loading, thumbnail memory cache, badges, Del and restore (`ts-ahp.25`)
 
 **Files:**
 - Create: `src/TagSystem.Data/Queries/FileQueries.cs` (`TileInfo`, `GetTilesAsync`), `src/TagSystem.App/Services/TileLoader.cs`, `ThumbnailMemoryCache.cs`, `src/TagSystem.App/ViewModels/TileBadges.cs`, `TileCommands.cs` (trash, restore, undo)
@@ -1542,7 +1542,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - [ ] **Step 2: Run** `dotnet test --filter "FullyQualifiedName~FileQueries|FullyQualifiedName~TileLoader|FullyQualifiedName~ThumbnailMemoryCache|FullyQualifiedName~TileBadges|FullyQualifiedName~TileCommands|FullyQualifiedName~GridSnapshot"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** Step 2's command → PASS; full suite without Performance → PASS; `dotnet test tests/TagSystem.App.Tests --filter "Category=Performance"` → grid budgets pass; read the snapshot.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.Data/Queries src/TagSystem.App tests && git commit -m "feat(ts-<new>): grid tiles with thumbnails, badges, memory cache, trash and restore (ts-<new>)"`, then push the branch (Windows CI checkpoint).
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.Data/Queries src/TagSystem.App tests && git commit -m "feat(ts-ahp.25): grid tiles with thumbnails, badges, memory cache, trash and restore (ts-ahp.25)"`, then push the branch (Windows CI checkpoint).
 
 ---
 
@@ -1608,7 +1608,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 
 ---
 
-### Task 19: Library check panel (*new bead*)
+### Task 19: Library check panel (`ts-ahp.26`)
 
 **Files:**
 - Create: `src/TagSystem.App/ViewModels/LibraryCheckViewModel.cs`, `FindingGroupViewModel.cs`, `FindingText.cs`; `src/TagSystem.App/Services/RevealInFolder.cs`; `src/TagSystem.App/Views/LibraryCheckPanel.axaml(.cs)`
@@ -1635,7 +1635,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~LibraryCheckViewModel|FullyQualifiedName~FindingText|FullyQualifiedName~CheckSnapshot"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** Step 2's command → PASS; full suite without Performance → PASS; read the snapshot.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "feat(ts-<new>): Library check panel with findings, check run and reveal in folder (ts-<new>)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "feat(ts-ahp.26): Library check panel with findings, check run and reveal in folder (ts-ahp.26)"`
 
 ---
 
@@ -1791,7 +1791,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 
 ---
 
-### Task 25: M1 benchmarks (*new bead*)
+### Task 25: M1 benchmarks (`ts-ahp.27`)
 
 **Files:**
 - Create: `tests/TagSystem.Data.Tests/Performance/SyntheticLibrary.cs` (500k-row generator), `SearchBudgetTests.cs`; `tests/TagSystem.App.Tests/Performance/ColdStartTests.cs`, `IdleMemoryTests.cs`
@@ -1815,7 +1815,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - [ ] **Step 2: Run** `dotnet test -c Release --filter "Category=Performance" --logger "console;verbosity=detailed"`; record results.
 - [ ] **Step 3: Fix** what misses (indexes in 0002, query shapes, start-up order), re-running only the failing benchmark after each fix.
 - [ ] **Step 4: Write** the M1b section of `docs/benchmarks/m1-library.md` (method, machine, numbers, changes made).
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ tests docs/benchmarks src/TagSystem.Data/Migrations && git commit -m "perf(ts-<new>): M1 budgets on a 500k synthetic library (ts-<new>)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ tests docs/benchmarks src/TagSystem.Data/Migrations && git commit -m "perf(ts-ahp.27): M1 budgets on a 500k synthetic library (ts-ahp.27)"`
 
 ---
 
