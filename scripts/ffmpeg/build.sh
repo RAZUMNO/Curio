@@ -197,10 +197,19 @@ log "FFmpeg $FFMPEG_VERSION"
 # xstack graph for HEIF tile-grid stream groups (then crop to the visible size). configure's
 # ffmpeg_select adds aformat/alphamerge/anull/atrim as well.
 filters=scale,format,fps,select,trim,setpts,transpose,hflip,vflip,rotate,crop,pad,xstack,null,copy
+# Demuxers that open further files named inside the input (through the allowed file protocol),
+# checked in FFmpeg 9.1's libavformat (every demuxer that calls io_open/avformat_open_input on a
+# name taken from the input): concat (concatdec.c: the listed files), hls (hls.c: playlist
+# segments), mlv (mlvdec.c: sibling .M00/.M01... chunks), vobsub (mpeg.c: the .sub next to an
+# .idx), dash (dashdec.c), imf (imfdec.c), dvdvideo (dvdvideodec.c), sap/sdp/rtsp (network).
+# The last six are off already (libxml2, libdvdread and the network are disabled); they are named
+# so a later configure change cannot bring them back.
+no_demuxers=concat,hls,mlv,vobsub,dash,imf,dvdvideo,sap,sdp,rtsp
 common=(--disable-everything --disable-autodetect --disable-network --disable-doc --disable-debug
   --disable-ffplay --disable-avdevice
   --enable-ffmpeg --enable-ffprobe --enable-static --disable-shared --enable-pic
   --enable-decoders --enable-demuxers --enable-parsers --enable-bsfs
+  --disable-demuxer="$no_demuxers"
   --enable-protocol=file,pipe --enable-encoder=png,rawvideo --enable-muxer=image2pipe,rawvideo
   --enable-filter="$filters"
   --enable-zlib --enable-libdav1d --enable-libjxl
@@ -219,8 +228,14 @@ grep -q '^License: LGPL version 2.1 or later' "$configure_log" \
 grep -qE '#define CONFIG_(GPL|NONFREE|VERSION3) 1' "$src/ffmpeg/config.h" \
   && die "FFmpeg config.h enables GPL, nonfree or version3 code"
 for want in hevc_decoder libdav1d_decoder libjxl_decoder bmp_decoder png_encoder rawvideo_encoder \
-            image2pipe_muxer rawvideo_muxer file_protocol pipe_protocol xstack_filter; do
+            image2pipe_muxer rawvideo_muxer file_protocol pipe_protocol xstack_filter \
+            mov_demuxer matroska_demuxer avi_demuxer gif_demuxer apng_demuxer image2_demuxer \
+            image_bmp_pipe_demuxer image_jpegxl_pipe_demuxer image_webp_pipe_demuxer image_png_pipe_demuxer; do
   grep -q "^#define CONFIG_${want^^} 1" "$src/ffmpeg/config_components.h" || die "FFmpeg config lacks $want"
+done
+for unwanted in ${no_demuxers//,/ }; do
+  grep -q "^#define CONFIG_${unwanted^^}_DEMUXER 0" "$src/ffmpeg/config_components.h" \
+    || die "FFmpeg config still enables the $unwanted demuxer"
 done
 make -C "$src/ffmpeg" -j"$jobs" ffmpeg$exe ffprobe$exe
 
@@ -299,6 +314,35 @@ if [[ -f /.dockerenv ]]; then where="container $BUILD_IMAGE"; else where="native
   echo "Filter check: FFmpeg $FFMPEG_VERSION fftools/ffmpeg_filter.c inserts crop, transpose, hflip,"
   echo "vflip, rotate, scale, format and trim; fftools/ffmpeg_demux.c (istg_parse_tile_grid) builds"
   echo "an xstack graph for HEIF tile grids. All are enabled above."
+  echo
+  echo "Demuxer check: every demuxer in FFmpeg $FFMPEG_VERSION libavformat that opens further files"
+  echo "named inside its input is disabled ($no_demuxers):"
+  echo "  concat (concatdec.c, the listed files), hls (hls.c, playlist segments), mlv (mlvdec.c,"
+  echo "  sibling .M00/.M01 chunks), vobsub (mpeg.c, the .sub next to an .idx), dash (dashdec.c),"
+  echo "  imf (imfdec.c), dvdvideo (dvdvideodec.c), sap/sdp/rtsp (network)."
+  echo "Kept, with care at the call site: mov opens external data references only when the"
+  echo "enable_drefs option is set (off by default; never set it); image2 reads numbered or glob"
+  echo "sequences when the file name holds a pattern such as %d (callers pass -pattern_type none"
+  echo "or force a pipe demuxer with -f)."
+  echo
+  echo "Toolchain:"
+  {
+    echo "C compiler:   $("$cc" --version | head -n 1) ($("$cc" -dumpfullversion))"
+    echo "C++ compiler: $("$cxx" --version | head -n 1) ($("$cxx" -dumpfullversion))"
+    echo "binutils:     $("$strip_tool" --version | head -n 1)"
+    echo "make:         $(make --version | head -n 1)"
+    echo "nasm:         $(nasm -v)"
+    echo "meson:        $(meson --version)"
+    echo "ninja:        $(ninja --version)"
+    echo "cmake:        $(cmake --version | head -n 1)"
+    echo "pkg-config:   $(pkg-config --version)"
+    if command -v dpkg-query >/dev/null 2>&1; then
+      echo "Packages:"
+      # The compilers, binutils and the mingw-w64 runtime and headers that the exes link.
+      dpkg-query -W -f='  ${Package} ${Version}\n' "${packages[@]}" libc6-dev libstdc++-13-dev \
+        $([[ $target == win64 ]] && echo mingw-w64-common mingw-w64-x86-64-dev) 2>/dev/null || true
+    fi
+  } | sed 's/^/  /'
   echo
   echo "How to rebuild: check out the TagSystem commit that produced this build and run"
   echo "  docker run --rm -v \"\$PWD:/src\" -w /src $BUILD_IMAGE \\"

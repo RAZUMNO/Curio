@@ -5,8 +5,9 @@ using System.Text;
 namespace TagSystem.Media.Video;
 
 /// <summary>
-/// The outcome of one child process. <see cref="ExitCode"/> is -1 when the runner killed it (timeout or an over-long
-/// stdout); <see cref="Stdout"/> then holds at most the cap. <see cref="StderrTail"/> is the last 4 KB of stderr.
+/// The outcome of one child process. <see cref="ExitCode"/> is -1 when the output may be incomplete: the runner killed
+/// the process (timeout or an over-long stdout; <see cref="Stdout"/> then holds at most the cap), or the process exited
+/// while a descendant it left behind still held its output open. <see cref="StderrTail"/> is the last 4 KB of stderr.
 /// </summary>
 public sealed record ProcessResult(int ExitCode, byte[] Stdout, string StderrTail, bool TimedOut);
 
@@ -15,8 +16,9 @@ public interface IProcessRunner
     /// <summary>
     /// Runs <paramref name="exe"/> (a full path) with <paramref name="args"/> as an argument list, never through a shell,
     /// with stdin closed. Returns for any exit code. Kills the whole process tree when <paramref name="timeout"/> passes
-    /// (<see cref="ProcessResult.TimedOut"/>), when stdout grows past <paramref name="maxStdoutBytes"/>, and when
-    /// <paramref name="ct"/> is cancelled (then throws <see cref="OperationCanceledException"/>).
+    /// (<see cref="ProcessResult.TimedOut"/>), when stdout grows past <paramref name="maxStdoutBytes"/> (at most
+    /// <see cref="Array.MaxLength"/>), when <paramref name="ct"/> is cancelled (then throws
+    /// <see cref="OperationCanceledException"/>) and when reading its output fails (then rethrows that failure).
     /// </summary>
     Task<ProcessResult> RunAsync(string exe, IReadOnlyList<string> args, TimeSpan timeout, long maxStdoutBytes, CancellationToken ct);
 }
@@ -25,13 +27,26 @@ public sealed class ProcessRunner : IProcessRunner
 {
     internal const int StderrTailBytes = 4096;
 
-    /// <summary>How long to wait for the pipes to close after a kill (a process that escaped the kill could hold them).</summary>
+    /// <summary>
+    /// How long to wait for the pipes to close once the process has exited or been killed. A descendant that outlived
+    /// it (or escaped the kill) can hold them open; past this the run returns what was read.
+    /// </summary>
     private static readonly TimeSpan DrainGrace = TimeSpan.FromSeconds(5);
+
+    private readonly Func<Stream, Stream>? _wrapStdout;
+
+    public ProcessRunner()
+    {
+    }
+
+    /// <summary>Tests only: wraps the child's stdout pipe, to stand in for a pipe that fails.</summary>
+    internal ProcessRunner(Func<Stream, Stream> wrapStdout) => _wrapStdout = wrapStdout;
 
     public async Task<ProcessResult> RunAsync(string exe, IReadOnlyList<string> args, TimeSpan timeout, long maxStdoutBytes,
         CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxStdoutBytes);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxStdoutBytes, Array.MaxLength);
         ct.ThrowIfCancellationRequested();
 
         var info = new ProcessStartInfo
@@ -48,19 +63,42 @@ public sealed class ProcessRunner : IProcessRunner
 
         using var process = new Process { StartInfo = info };
         process.Start();
+        try
+        {
+            return await WaitAsync(process, timeout, maxStdoutBytes, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            // However the wait ended, an exception included, no process of this run is left running.
+            if (!HasExited(process))
+                KillTree(process);
+        }
+    }
+
+    private async Task<ProcessResult> WaitAsync(Process process, TimeSpan timeout, long maxStdoutBytes, CancellationToken ct)
+    {
         process.StandardInput.Close();
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         stop.CancelAfter(timeout);
         var stdout = new CappedBuffer(maxStdoutBytes);
         var stderr = new TailBuffer(StderrTailBytes);
-        var readOut = PumpAsync(process.StandardOutput.BaseStream, stdout.Write, onOverflow: () => CancelQuietly(stop));
-        var readErr = PumpAsync(process.StandardError.BaseStream, stderr.Write, onOverflow: null);
+        var stdoutPipe = process.StandardOutput.BaseStream;
+        // A reader that overflows or fails stops the wait at once; a failure is rethrown below.
+        var readOut = PumpAsync(_wrapStdout?.Invoke(stdoutPipe) ?? stdoutPipe, stdout.Write, () => CancelQuietly(stop));
+        var readErr = PumpAsync(process.StandardError.BaseStream, stderr.Write, () => CancelQuietly(stop));
+        var pumps = Task.WhenAll(readOut, readErr);
 
         try
         {
             await process.WaitForExitAsync(stop.Token).ConfigureAwait(false);
-            await Task.WhenAll(readOut, readErr).WaitAsync(stop.Token).ConfigureAwait(false);
+            if (!await DrainedAsync(pumps, stop.Token).ConfigureAwait(false))
+            {
+                // The process exited but a descendant it left behind still holds a pipe, so the output could still
+                // grow. Windows can still find that descendant through its parent; on Unix it can no longer be found.
+                KillTree(process);
+                return new ProcessResult(-1, stdout.ToArray(), stderr.ToText(), TimedOut: false);
+            }
             // A process that wrote past the cap and exited before the kill landed still has incomplete output.
             var exitCode = stdout.Overflowed ? -1 : process.ExitCode;
             return new ProcessResult(exitCode, stdout.ToArray(), stderr.ToText(), TimedOut: false);
@@ -69,16 +107,43 @@ public sealed class ProcessRunner : IProcessRunner
         {
             KillTree(process);
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            try
-            {
-                await Task.WhenAll(readOut, readErr).WaitAsync(DrainGrace, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                // A descendant outside the tree still holds a pipe; what was read so far is returned.
-            }
+            await DrainedAsync(pumps, CancellationToken.None).ConfigureAwait(false);
+            if (readOut.IsFaulted)
+                await readOut.ConfigureAwait(false);
+            if (readErr.IsFaulted)
+                await readErr.ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             return new ProcessResult(-1, stdout.ToArray(), stderr.ToText(), TimedOut: !stdout.Overflowed);
+        }
+    }
+
+    /// <summary>False when the pipes are still open after <see cref="DrainGrace"/>; rethrows a reader's failure.</summary>
+    private static async Task<bool> DrainedAsync(Task pumps, CancellationToken ct)
+    {
+        try
+        {
+            await pumps.WaitAsync(DrainGrace, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasExited(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch (InvalidOperationException)
+        {
+            return false; // Unknown: the kill below is harmless either way.
+        }
+        catch (Win32Exception)
+        {
+            return false;
         }
     }
 
@@ -107,57 +172,102 @@ public sealed class ProcessRunner : IProcessRunner
         }
         catch (Win32Exception)
         {
-            // Exiting at the same moment, or not ours to kill; WaitForExit below still settles it.
+            // Exiting at the same moment, or not ours to kill; WaitForExit still settles it.
+        }
+        catch (AggregateException)
+        {
+            // Windows: part of the tree could not be killed (exited meanwhile, or not ours); the rest was.
         }
     }
 
-    private static async Task PumpAsync(Stream source, Func<ReadOnlyMemory<byte>, bool> sink, Action? onOverflow)
+    /// <summary>Copies <paramref name="source"/> into <paramref name="sink"/>; calls <paramref name="stop"/> when the
+    /// sink refuses more (over its cap) or the read fails.</summary>
+    private static async Task PumpAsync(Stream source, Func<ReadOnlyMemory<byte>, bool> sink, Action stop)
     {
         var buffer = new byte[16 * 1024];
-        var overflowSignalled = false;
-        int read;
-        while ((read = await source.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false)) > 0)
+        var stopped = false;
+        try
         {
-            if (!sink(buffer.AsMemory(0, read)) && !overflowSignalled)
+            int read;
+            while ((read = await source.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false)) > 0)
             {
-                overflowSignalled = true;
-                onOverflow?.Invoke();
+                if (!sink(buffer.AsMemory(0, read)) && !stopped)
+                {
+                    stopped = true;
+                    stop();
+                }
             }
         }
+        catch
+        {
+            stop();
+            throw;
+        }
     }
+
+    // Both buffers are locked: a reader still held open by a leftover descendant can write while the result is built.
 
     /// <summary>Keeps up to a cap; past it, keeps nothing more and reports the overflow.</summary>
     private sealed class CappedBuffer(long cap)
     {
+        private readonly Lock _lock = new();
         private readonly MemoryStream _data = new();
+        private bool _overflowed;
 
-        public bool Overflowed { get; private set; }
+        public bool Overflowed
+        {
+            get
+            {
+                lock (_lock)
+                    return _overflowed;
+            }
+        }
 
         public bool Write(ReadOnlyMemory<byte> chunk)
         {
-            if (Overflowed)
-                return false;
-            var room = cap - _data.Length;
-            if (chunk.Length > room)
+            lock (_lock)
             {
-                _data.Write(chunk.Span[..(int)room]);
-                Overflowed = true;
-                return false;
+                if (_overflowed)
+                    return false;
+                var room = cap - _data.Length;
+                if (chunk.Length > room)
+                {
+                    _data.Write(chunk.Span[..(int)room]);
+                    _overflowed = true;
+                    return false;
+                }
+                _data.Write(chunk.Span);
+                return true;
             }
-            _data.Write(chunk.Span);
-            return true;
         }
 
-        public byte[] ToArray() => _data.ToArray();
+        public byte[] ToArray()
+        {
+            lock (_lock)
+                return _data.ToArray();
+        }
     }
 
     /// <summary>Keeps the last <c>size</c> bytes written.</summary>
     private sealed class TailBuffer(int size)
     {
+        private readonly Lock _lock = new();
         private readonly byte[] _ring = new byte[size];
         private long _written;
 
         public bool Write(ReadOnlyMemory<byte> chunk)
+        {
+            lock (_lock)
+                return WriteLocked(chunk);
+        }
+
+        public string ToText()
+        {
+            lock (_lock)
+                return ToTextLocked();
+        }
+
+        private bool WriteLocked(ReadOnlyMemory<byte> chunk)
         {
             var span = chunk.Span;
             if (span.Length > _ring.Length)
@@ -170,7 +280,7 @@ public sealed class ProcessRunner : IProcessRunner
             return true;
         }
 
-        public string ToText()
+        private string ToTextLocked()
         {
             if (_written <= _ring.Length)
                 return Encoding.UTF8.GetString(_ring, 0, (int)_written);
