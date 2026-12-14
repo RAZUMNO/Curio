@@ -15,6 +15,16 @@
 2. Near-match (`ts-ahp.12`): `ignored` pHashes join the near-match scan like `deleted` ones, so look-alikes of skipped files are held; exact skipped bytes still end `Skipped(ignored)`.
 3. Import report (`ts-ahp.9`): give the exact reason for every kept original (no Recycle Bin on the drive, Recycle Bin turned off, too big for the Recycle Bin, size unknown, recycling failed, library copy in the Trash, library copy missing, file changed after copying, inside the library). `DeletedPermanently` is never shown as kept.
 
+**Claude's calls in this plan (the user can overrule; list them in the PR body):**
+- `=` with a unit means "rounds to" (`duration:30s` finds 29.5–30.5 s, `size:2mb` finds 1.5–2.5 MB); without a unit it is exact.
+- "All files" means Inbox + Archived (not the Trash); the Trash is its own view.
+- The import options dialog opens before every import (drop, Add files/folder, Ctrl+V), with a live file count and the Recycle Bin notes.
+- Trash: Del moves to the Trash with an Undo toast; in the Trash view Ctrl+R restores (Del does nothing there).
+- Missing or changed bundled ffmpeg: the library still opens, video thumbnails and video loops are off, and a banner says to reinstall.
+- A failed daily backup shows a dismissable banner; a failed `quick_check` stops the maintenance steps that write.
+- Relocating an unreachable files root is refused while a files-root move is pending, and it never deletes or moves files.
+- `0002_search.sql` may be amended in place by Task 25 (M1b is unreleased), as 0001 was in M1a.
+
 **Plan format (2026-12-14):** usage limits cut the plan writers off twice, so most tasks are written in a lean format: files, interfaces, acceptance criteria, the named failing tests and the design, with full code only where the design is subtle. Task 11a carries full code. Implementers write the rest test-first against the real M1a APIs (read the files; where this plan and the code disagree, the code wins and the report says so).
 
 **Task beads:** see the table in "Task list". Existing outline beads are claimed; beads marked *new* are created at execution start (`bd create -t task --parent ts-ahp`) and their ids written into this table. Put the bead id in each task's commit message.
