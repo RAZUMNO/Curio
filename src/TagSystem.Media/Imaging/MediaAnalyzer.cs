@@ -80,13 +80,15 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
     /// Video analysis (spec §5 step 4, §7.2): ffprobe, then the automatic frame as PNG from ffmpeg, then the pHash from that
     /// frame. ffprobe and ffmpeg run out of process, so they hold neither the gate nor the marker; the PNG is native-decoded
     /// here, so its header read and its decode each run inside the marker, and the decode under the gate, weighted like a
-    /// streaming PNG (<see cref="RowsHeld"/> rows of 4 bytes a pixel) plus one RGBA frame. No video gets a pixel hash. Without
-    /// a probe (no usable ffmpeg), or when the probe or the frame fails, the video is <see cref="DecodeState.Unsupported"/>,
-    /// keeping what the probe learned.
+    /// streaming PNG (<see cref="RowsHeld"/> rows of 4 bytes a pixel) plus one RGBA frame. No video gets a pixel hash. When
+    /// the probe or the frame fails, the video is <see cref="DecodeState.Unsupported"/>, keeping what the probe learned.
     /// </summary>
     public async Task<ImageAnalysis> AnalyzeVideoAsync(string path, AnalysisLimits limits, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        // No probe, or a null from it, also means ffmpeg is missing or changed, not only that the file is unreadable. The
+        // video is still stored unsupported (like M1a's unreadable formats); plan Task 6b re-analyses unsupported files
+        // when the analyzer can read more (ffmpeg back, a new version).
         if (video is null || await video.ProbeAsync(path, ct).ConfigureAwait(false) is not { } info)
         {
             return new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported);

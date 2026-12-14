@@ -21,7 +21,9 @@ public interface IMediaAnalyzer
 
     /// <summary>
     /// Probes a video, then takes the pHash from its automatic frame (spec §7.2). A video that cannot be probed, or whose
-    /// frame cannot be had, is <see cref="DecodeState.Unsupported"/> (keeping whatever the probe learned).
+    /// frame cannot be had, is <see cref="DecodeState.Unsupported"/> (keeping whatever the probe learned). That includes
+    /// every video while ffmpeg is missing or changed; <c>unsupported</c> files are re-analysed in the background when the
+    /// analyzer can read more (plan Task 6b).
     /// </summary>
     Task<ImageAnalysis> AnalyzeVideoAsync(string path, AnalysisLimits limits, CancellationToken ct);
 }

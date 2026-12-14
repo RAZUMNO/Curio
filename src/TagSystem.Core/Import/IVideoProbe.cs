@@ -7,7 +7,10 @@ namespace TagSystem.Core.Import;
 /// </summary>
 public sealed record VideoInfo(long? DurationMs, int? Width, int? Height, bool HasAudio, int? FrameCount, string? VideoCodec);
 
-/// <summary>Reads videos out of process (the bundled ffprobe and ffmpeg). Null means unreadable, timed out or crashed.</summary>
+/// <summary>
+/// Reads videos out of process (the bundled ffprobe and ffmpeg). Null means the file is unreadable, the tool timed out or
+/// crashed, or the tools are not available (missing or changed): a null is not always a verdict on the file.
+/// </summary>
 public interface IVideoProbe
 {
     Task<VideoInfo?> ProbeAsync(string path, CancellationToken ct);

@@ -1,6 +1,7 @@
 using NetVips;
 using TagSystem.Core.Import;
 using TagSystem.Media.Imaging;
+using TagSystem.Media.Video;
 using TagSystem.TestSupport;
 
 namespace TagSystem.Media.Tests;
@@ -567,14 +568,30 @@ public sealed class MediaAnalyzerTests : IDisposable
     }
 
     [Fact]
-    public async Task Unreadable_video_or_no_video_probe_is_unsupported()
+    public async Task Unreadable_video_is_unsupported()
     {
+        var a = await Analyzer(video: new FakeVideoProbe(null, [1, 2, 3])).AnalyzeVideoAsync(Path.Combine(_dir, "v.mp4"), Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported), a);
+    }
+
+    [Fact]
+    public async Task Video_without_working_ffmpeg_is_unsupported()
+    {
+        // The same verdict as an unreadable file, though the file may be fine: plan Task 6b re-analyses unsupported files
+        // once ffmpeg works. Both ways the app can lack it: no probe at all, and a probe over tools that are not Ready
+        // (nothing may run: the fake runner fails the test if called).
         var unsupported = new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported);
         var ct = TestContext.Current.CancellationToken;
         var path = Path.Combine(_dir, "v.mp4");
+        var missing = FfmpegTools.Locate(_dir, expected: null);
+        Assert.Equal(FfmpegStatus.Missing, missing.Status);
+        var runner = new FakeProcessRunner();
 
-        Assert.Equal(unsupported, await Analyzer(video: new FakeVideoProbe(null, [1, 2, 3])).AnalyzeVideoAsync(path, Limits, ct));
         Assert.Equal(unsupported, await Analyzer().AnalyzeVideoAsync(path, Limits, ct));
+        Assert.Equal(unsupported, await Analyzer(video: new VideoProbe(missing, runner)).AnalyzeVideoAsync(path, Limits, ct));
+        Assert.Empty(runner.Calls);
     }
 
     [Fact]

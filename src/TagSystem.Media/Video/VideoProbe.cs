@@ -57,11 +57,13 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner) : IVide
         return result is { TimedOut: false, ExitCode: 0, Stdout.Length: > 0 } ? result.Stdout : null;
     }
 
+    /// <remarks><c>0:V:0</c> (capital V) is the first video stream that is not an attached picture: cover art is skipped
+    /// here as in <see cref="Parse"/>, even when it comes before the video.</remarks>
     private Task<ProcessResult> GrabAsync(string input, long atMs, int maxSide, CancellationToken ct) =>
         runner.RunAsync(tools.FfmpegPath,
             ["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe",
              "-ss", (atMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture), "-i", input,
-             "-map", "0:v:0", "-frames:v", "1",
+             "-map", "0:V:0", "-frames:v", "1",
              "-vf", $"scale=w='min({maxSide},iw)':h='min({maxSide},ih)':force_original_aspect_ratio=decrease",
              "-f", "image2pipe", "-c:v", "png", "-"],
             FrameTimeout, FrameStdoutCap, ct);

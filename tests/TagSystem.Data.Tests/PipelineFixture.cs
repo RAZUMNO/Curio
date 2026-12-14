@@ -102,16 +102,6 @@ public sealed class HookedAnalyzer(IMediaAnalyzer inner) : IMediaAnalyzer
     }
 }
 
-/// <summary>Collects trace output; add it to <see cref="System.Diagnostics.Trace.Listeners"/> and filter by a unique path.</summary>
-public sealed class CapturingTraceListener : System.Diagnostics.TraceListener
-{
-    public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
-
-    public override void Write(string? message) => Lines.Enqueue(message ?? "");
-
-    public override void WriteLine(string? message) => Lines.Enqueue(message ?? "");
-}
-
 public sealed class PipelineFixture : IAsyncDisposable
 {
     private readonly TempDir _tmp = new();
@@ -131,7 +121,8 @@ public sealed class PipelineFixture : IAsyncDisposable
 
     /// <param name="nearLoader">Replaces the near-match index's DB loader (to hold a load open in a test).</param>
     /// <param name="files">The session's file store (default: the real one).</param>
-    /// <param name="video">The analyzer's video probe (default: none, so every video is unsupported).</param>
+    /// <param name="video">The analyzer's video probe. The default, none, is what a missing ffmpeg gives: every video is
+    /// stored unsupported (plan Task 6b re-analyses those once ffmpeg works).</param>
     public static async Task<PipelineFixture> CreateAsync(IStagingCopier? copier = null, Func<HammingIndex>? nearLoader = null, IFileStore? files = null,
         IVideoProbe? video = null)
     {

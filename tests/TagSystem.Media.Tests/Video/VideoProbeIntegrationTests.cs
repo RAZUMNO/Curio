@@ -20,6 +20,7 @@ public sealed class VideoProbeIntegrationTests
     [InlineData("tiny.webm", 1000L, 64, 48, false, null, "vp9")]
     [InlineData("short.mp4", 400L, 64, 48, false, 4, "h264")]
     [InlineData("rotated.mp4", 400L, 48, 64, false, 4, "h264")]
+    [InlineData("cover-first.mp4", 400L, 64, 48, false, 4, "h264")]   // stream 0 is cover art
     public async Task Every_fixture_probes_as_expected(string name, long duration, int width, int height, bool audio, int? frames, string codec)
     {
         var info = await Probe().ProbeAsync(Fixture(name), Ct);
@@ -53,6 +54,19 @@ public sealed class VideoProbeIntegrationTests
         using var frame = Decode(await Probe().GrabFramePngAsync(Fixture("rotated.mp4"), 0, 1024, Ct));
 
         Assert.Equal((48, 64), (frame.Width, frame.Height));
+    }
+
+    [Fact]
+    public async Task Cover_art_before_the_video_is_neither_probed_nor_grabbed()
+    {
+        // cover-first.mp4: stream 0 is a 16x16 PNG cover (attached_pic), stream 1 the 64x48 video.
+        var probe = Probe();
+
+        var info = await probe.ProbeAsync(Fixture("cover-first.mp4"), Ct);
+        using var frame = Decode(await probe.GrabFramePngAsync(Fixture("cover-first.mp4"), 0, 1024, Ct));
+
+        Assert.Equal((64, 48), (info!.Width, info.Height));
+        Assert.Equal((64, 48), (frame.Width, frame.Height));
     }
 
     [Fact]

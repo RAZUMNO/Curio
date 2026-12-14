@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using TagSystem.Core.Import;
@@ -65,6 +64,7 @@ public sealed class VideoProbeTests : IDisposable
     [InlineData("tiny.webm", 1000L, 64, 48, false, null, "vp9")]
     [InlineData("short.mp4", 400L, 64, 48, false, 4, "h264")]
     [InlineData("rotated.mp4", 400L, 48, 64, false, 4, "h264")]
+    [InlineData("cover-first.mp4", 400L, 64, 48, false, 4, "h264")]   // stream 0 is cover art
     public async Task Probe_parses_recorded_json(string name, long duration, int width, int height, bool audio, int? frames, string codec)
     {
         _runner.Returns(Ok(Recorded(name)));
@@ -119,7 +119,7 @@ public sealed class VideoProbeTests : IDisposable
     {
         // ffmpeg's image2 demuxer reads "%d" as a sequence pattern and would open sibling files.
         var path = Video("clip%d.mp4");
-        using var trace = new TraceCapture();
+        using var trace = CapturingTraceListener.Attach();
 
         Assert.Null(await Probe().ProbeAsync(path, Ct));
         Assert.Null(await Probe().GrabFramePngAsync(path, 0, 256, Ct));
@@ -152,7 +152,7 @@ public sealed class VideoProbeTests : IDisposable
         var call = Assert.Single(_runner.Calls);
         Assert.Equal(_tools.FfmpegPath, call.Exe);
         Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-ss", "1.234",
-            "-i", "file:" + Path.GetFullPath(Video()), "-map", "0:v:0", "-frames:v", "1",
+            "-i", "file:" + Path.GetFullPath(Video()), "-map", "0:V:0", "-frames:v", "1",
             "-vf", "scale=w='min(512,iw)':h='min(512,ih)':force_original_aspect_ratio=decrease",
             "-f", "image2pipe", "-c:v", "png", "-"], call.Args);
         Assert.Equal(VideoProbe.FrameTimeout, call.Timeout);
@@ -203,24 +203,4 @@ public sealed class VideoProbeTests : IDisposable
     [InlineData(65_432L, 6_543L)]
     public void Automatic_frame_is_ten_percent_or_zero(long? duration, long expected) =>
         Assert.Equal(expected, VideoFrames.AutomaticFrameMs(duration));
-
-    /// <summary>Collects trace output while alive (trace listeners are global: filter by a unique path).</summary>
-    private sealed class TraceCapture : TraceListener
-    {
-        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _lines = new();
-
-        public TraceCapture() => Trace.Listeners.Add(this);
-
-        public IReadOnlyList<string> Lines => [.. _lines];
-
-        public override void Write(string? message) => _lines.Enqueue(message ?? "");
-
-        public override void WriteLine(string? message) => _lines.Enqueue(message ?? "");
-
-        protected override void Dispose(bool disposing)
-        {
-            Trace.Listeners.Remove(this);
-            base.Dispose(disposing);
-        }
-    }
 }
