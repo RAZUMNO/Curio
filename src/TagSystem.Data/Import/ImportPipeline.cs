@@ -504,20 +504,23 @@ public sealed class ImportPipeline : IAsyncDisposable
 
     /// <summary>
     /// Step 6: images go to the image analyzer, videos to the video analyzer (ffprobe, then the pHash of the automatic
-    /// frame), both under the CPU gate. SVG is rendered (from memory) in a later M1b task and is not analysed yet.
+    /// frame), SVGs to the vector analyzer (rendered from memory, spec §7.6), all under the CPU gate.
     /// A quarantined or unknown file keeps its decode state and has no dimensions or hashes.
     /// </summary>
     private async Task<ImageAnalysis> AnalyseAsync(FileType? type, string staged, DecodeState state, LibrarySettings settings, CancellationToken ct)
     {
-        if (type is not { Kind: MediaKind.Image or MediaKind.Video } || state != DecodeState.Ok)
+        if (type is not { Kind: MediaKind.Image or MediaKind.Video or MediaKind.Vector } || state != DecodeState.Ok)
             return new ImageAnalysis(null, null, null, null, null, null, false, state);
         await _gates.Cpu.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var limits = new AnalysisLimits(settings.PixelLimit, settings.AnimationWorkCap, settings.LowDetailFloor);
-            return type.Kind == MediaKind.Video
-                ? await _svc.Analyzer.AnalyzeVideoAsync(staged, limits, ct).ConfigureAwait(false)
-                : await _svc.Analyzer.AnalyzeImageAsync(staged, type.Ext, limits, ct).ConfigureAwait(false);
+            return type.Kind switch
+            {
+                MediaKind.Video => await _svc.Analyzer.AnalyzeVideoAsync(staged, limits, ct).ConfigureAwait(false),
+                MediaKind.Vector => await _svc.Analyzer.AnalyzeVectorAsync(staged, limits, ct).ConfigureAwait(false),
+                _ => await _svc.Analyzer.AnalyzeImageAsync(staged, type.Ext, limits, ct).ConfigureAwait(false),
+            };
         }
         finally
         {

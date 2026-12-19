@@ -29,6 +29,13 @@ public interface IMediaAnalyzer
     /// analyzer can read more (plan Task 6b).
     /// </summary>
     Task<ImageAnalysis> AnalyzeVideoAsync(string path, AnalysisLimits limits, CancellationToken ct);
+
+    /// <summary>
+    /// Renders an SVG from memory at a fixed size and takes the pHash and the <c>t256</c> from that render (spec §7.6); no
+    /// pixel hash. A file that cannot be rendered (too big, broken, too slow, over the decode memory budget) is
+    /// <see cref="DecodeState.Unsupported"/>.
+    /// </summary>
+    Task<ImageAnalysis> AnalyzeVectorAsync(string path, AnalysisLimits limits, CancellationToken ct);
 }
 
 /// <summary>Poison-file marker (spec §9.3): written before native decoding, cleared on dispose.</summary>

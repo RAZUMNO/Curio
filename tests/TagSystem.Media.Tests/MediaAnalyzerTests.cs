@@ -1110,4 +1110,113 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Equal(DecodeState.Unsupported, a.State);
         Assert.Null(a.Width);
     }
+
+    // ---------------------------------------------------------------- vector (Task 6)
+
+    private static readonly ImageAnalysis VectorUnsupported = new(null, null, null, null, null, null, false, DecodeState.Unsupported);
+
+    // Spec §7.6: one render at 1,024 px on white feeds the pHash (low-detail rule) and the t256; no pixel hash. The size is
+    // the SVG's own (libvips' header at scale 1), not the render's.
+    [Fact]
+    public async Task Vector_analysis_has_phash_and_t256_without_pixel_hash()
+    {
+        var svg = SvgFiles.Detailed(320, 240);
+        var p = SvgFiles.Save(svg, _dir, "d.svg");
+
+        var a = await Analyzer().AnalyzeVectorAsync(p, Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal((DecodeState.Ok, 320, 240, 1), (a.State, a.Width, a.Height, a.FrameCount));
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PixelHashDecoder);
+        Assert.False(a.LowDetail);
+        Assert.NotNull(a.Thumb);
+        Assert.Equal((256, 192), (a.Thumb.Width, a.Thumb.Height));
+        using var render = SvgRenderer.Render(svg, SvgRenderer.RenderSide, SvgRenderer.Timeout)!;
+        using var small = render.ThumbnailImage(256, height: 256, size: Enums.Size.Down);
+        using var mem = small.CopyMemory();
+        Assert.Equal(PHashReader.FromThumbnail(mem)!.Value.Hash, a.PHash);
+    }
+
+    [Fact]
+    public async Task Flat_vector_is_low_detail()
+    {
+        var p = SvgFiles.Save(SvgFiles.Flat(100, 100), _dir, "flat.svg");
+
+        var a = await Analyzer().AnalyzeVectorAsync(p, Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.NotNull(a.PHash);
+        Assert.True(a.LowDetail);
+    }
+
+    // The render waits for the gate without the marker, then parses and draws inside it, weighted by
+    // SvgRenderer.EstimateBytes; over the gate's whole budget nothing runs and the file is unsupported.
+    [Fact]
+    public async Task Vector_holds_marker_and_gate()
+    {
+        var svg = SvgFiles.HalfRed(200, 100);
+        var p = SvgFiles.Save(svg, _dir, "held.svg");
+        var ct = TestContext.Current.CancellationToken;
+        var weight = SvgRenderer.EstimateBytes(svg);
+
+        var tight = new DecodeMemoryGate(weight);
+        var hold = await tight.EnterAsync(1, ct);
+        var marker = new RecordingMarker(onEnter: key => Assert.Equal(p, key));
+        var waiting = Analyzer(tight, marker).AnalyzeVectorAsync(p, Limits, ct);
+        Assert.False(waiting.IsCompleted);
+        Assert.Equal(0, marker.Open);
+        hold.Dispose();
+        var a = await waiting.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.Equal(["enter", "exit"], marker.Log);
+
+        var small = new DecodeMemoryGate(weight - 1);
+        var none = new RecordingMarker();
+        Assert.Equal(VectorUnsupported, await Analyzer(small, none).AnalyzeVectorAsync(p, Limits, ct).WaitAsync(TimeSpan.FromSeconds(30), ct));
+        Assert.Empty(none.Log);
+    }
+
+    [Fact]
+    public async Task Vector_render_over_the_timeout_is_unsupported()
+    {
+        var p = SvgFiles.Save(SvgFiles.Slow(), _dir, "slow.svg");
+        var analyzer = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker()) { SvgTimeout = TimeSpan.FromMilliseconds(50) };
+
+        var a = await analyzer.AnalyzeVectorAsync(p, Limits, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(VectorUnsupported, a);
+    }
+
+    [Fact]
+    public async Task Vector_over_the_size_cap_is_unsupported_without_reading()
+    {
+        var p = Path.Combine(_dir, "big.svg");
+        using (var f = File.Create(p))
+        {
+            f.SetLength(SvgRenderer.MaxBytes + 1);
+        }
+
+        var marker = new RecordingMarker();
+        Assert.Equal(VectorUnsupported, await Analyzer(marker: marker).AnalyzeVectorAsync(p, Limits, TestContext.Current.CancellationToken));
+        Assert.Empty(marker.Log);
+    }
+
+    [Fact]
+    public async Task Broken_vector_is_unsupported()
+    {
+        var p = SvgFiles.Save("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\""u8.ToArray(), _dir, "cut.svg");
+
+        Assert.Equal(VectorUnsupported, await Analyzer().AnalyzeVectorAsync(p, Limits, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Vector_cancelled_before_any_native_work()
+    {
+        var p = SvgFiles.Save(SvgFiles.HalfRed(10, 10), _dir, "c.svg");
+        var marker = new RecordingMarker();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Analyzer(marker: marker).AnalyzeVectorAsync(p, Limits, new CancellationToken(true)));
+        Assert.Empty(marker.Log);
+    }
 }

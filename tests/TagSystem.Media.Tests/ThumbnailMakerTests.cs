@@ -241,14 +241,69 @@ public sealed class ThumbnailMakerTests : IDisposable
         Assert.Null(await Maker().MakeAsync(Path.Combine(_dir, "missing.png"), Png, ThumbSpec.SmallSide, null, Ct));
     }
 
-    [Theory]
-    [InlineData(MediaKind.Vector)]
-    [InlineData(MediaKind.Other)]
-    public async Task Other_kinds_render_nothing_yet(MediaKind kind)
+    [Fact]
+    public async Task Other_kinds_render_nothing()
     {
         var p = NoisePng("any.png", 32, 32);
 
-        Assert.Null(await Maker().MakeAsync(p, Png with { Kind = kind }, ThumbSpec.SmallSide, null, Ct));
+        Assert.Null(await Maker().MakeAsync(p, Png with { Kind = MediaKind.Other }, ThumbSpec.SmallSide, null, Ct));
+    }
+
+    // ---------------------------------------------------------------- vector (Task 6)
+
+    private static readonly FileType Svg = new("image/svg+xml", "svg", MediaKind.Vector);
+
+    // Spec §7.6: the same render as the analysis (longest side 1,024 px, transparency on white), fit in maxSide.
+    [Theory]
+    [InlineData(ThumbSpec.LargeSide, 768, 384)]
+    [InlineData(ThumbSpec.SmallSide, 256, 128)]
+    [InlineData(2048, 1024, 512)]   // never above the render's size
+    public async Task Svg_renders_fit_on_white(int maxSide, int width, int height)
+    {
+        var p = SvgFiles.Save(SvgFiles.HalfRed(200, 100), _dir, "half.svg");
+
+        var thumb = await Maker().MakeAsync(p, Svg, maxSide, null, Ct);
+
+        Assert.NotNull(thumb);
+        Assert.Equal((width, height), (thumb.Width, thumb.Height));
+        using var img = Image.NewFromBuffer(thumb.Data);
+        Assert.Equal(3, img.Bands);   // flattened: no alpha
+        Assert.All(img.Getpoint(width - 4, height / 2), v => Assert.True(v >= 250, $"{v}"));
+        var red = img.Getpoint(4, height / 2);
+        Assert.True(red[0] >= 240 && red[1] <= 20 && red[2] <= 20, string.Join(",", red));
+    }
+
+    [Fact]
+    public async Task Svg_render_waits_for_the_gate_then_holds_the_marker()
+    {
+        var p = SvgFiles.Save(SvgFiles.HalfRed(200, 100), _dir, "gate.svg");
+        var gate = new DecodeMemoryGate();
+        var hold = await gate.EnterAsync(gate.BudgetBytes, Ct);
+        var marker = new RecordingMarker(onEnter: key => Assert.Equal(p, key));
+
+        var pending = Maker(gate, marker).MakeAsync(p, Svg, ThumbSpec.LargeSide, null, Ct);
+        Assert.False(pending.IsCompleted);
+        Assert.Equal(0, marker.Open);
+        hold.Dispose();
+        var thumb = await pending.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.NotNull(thumb);
+        Assert.Equal(["enter", "exit"], marker.Log);
+    }
+
+    [Fact]
+    public async Task Svg_that_cannot_render_gives_nothing()
+    {
+        var cut = SvgFiles.Save("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\""u8.ToArray(), _dir, "cut.svg");
+        var big = Path.Combine(_dir, "big.svg");
+        using (var f = File.Create(big))
+        {
+            f.SetLength(SvgRenderer.MaxBytes + 1);
+        }
+
+        Assert.Null(await Maker().MakeAsync(cut, Svg, ThumbSpec.LargeSide, null, Ct));
+        Assert.Null(await Maker().MakeAsync(big, Svg, ThumbSpec.LargeSide, null, Ct));
+        Assert.Null(await Maker().MakeAsync(Path.Combine(_dir, "missing.svg"), Svg, ThumbSpec.LargeSide, null, Ct));
     }
 
     // The decode runs inside the marker: the file is overwritten as soon as the marker is left, so a pixel read that

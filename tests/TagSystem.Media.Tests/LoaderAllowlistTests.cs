@@ -50,15 +50,46 @@ public sealed class LoaderAllowlistTests : IDisposable
     public void Allowlist_cannot_be_edited_by_callers()
         => Assert.False((object)VipsSetup.AllowedLoaders is string[]);
 
-    // Final review D3: libvips rates its SVG reader untrusted and nothing in M1a renders SVG, so the source and buffer
-    // variants stay blocked too. M1b (bead ts-ahp.3) unblocks them for the in-memory render of spec §7.6.
+    // Spec §7.6, user decision 2026-12-13 (bead ts-ahp.3): libvips rates its SVG reader untrusted, and only the in-memory
+    // variants are unblocked. The file-path variant stays blocked, so an SVG is never loaded with a base URI that would
+    // let it reference the files beside it.
     [Fact]
-    public void Svg_from_memory_is_blocked_in_M1a()
+    public void Svg_file_loader_stays_blocked()
+    {
+        var path = Path.Combine(_dir, "blocked.svg");
+        File.WriteAllText(path, Svg);
+        Assert.Throws<VipsException>(() => { using var _ = Image.NewFromFile(path); });
+        Assert.Throws<VipsException>(() => { using var _ = Image.Svgload(path); });
+        Assert.DoesNotContain("VipsForeignLoadSvgFile", VipsSetup.AllowedLoaders);
+    }
+
+    [Fact]
+    public void Svg_buffer_loader_is_allowed()
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes(Svg);
-        Assert.Throws<VipsException>(() => { using var _ = Image.NewFromBuffer(bytes); });
+        using (var buffer = Image.SvgloadBuffer(bytes))
+        {
+            Assert.Equal((8, 8), (buffer.Width, buffer.Height));
+        }
+
+        using (var sniffed = Image.NewFromBuffer(bytes))
+        {
+            Assert.Equal("svgload_buffer", sniffed.Get("vips-loader"));
+        }
+
         using var source = Source.NewFromMemory(bytes);
-        Assert.Throws<VipsException>(() => { using var _ = Image.NewFromSource(source); });
+        using var fromSource = Image.NewFromSource(source);
+        Assert.Equal("svgload_source", fromSource.Get("vips-loader"));
+    }
+
+    // The one switch for SVG rendering (plan Task 6b reports it as an analyzer capability): on, it allows exactly the two
+    // in-memory SVG loaders.
+    [Fact]
+    public void Svg_rendering_switch_allows_exactly_the_in_memory_loaders()
+    {
+        Assert.True(VipsSetup.SvgRendering);
+        Assert.Equal(["VipsForeignLoadSvgBuffer", "VipsForeignLoadSvgSource"],
+            VipsSetup.AllowedLoaders.Where(n => n.Contains("Svg", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
     }
 
     [Theory]

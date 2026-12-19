@@ -235,17 +235,23 @@ public class ImportPipelineTests
         Assert.Single(Directory.GetFiles(f.Session.Layout.FilesRoot, "*.bin", SearchOption.AllDirectories));
     }
 
+    // Spec §7.6 (plan Task 6): an SVG is rendered from memory: pHash and t256, its own size, no pixel hash.
     [Fact]
-    public async Task Svg_is_stored_without_being_decoded()
+    public async Task Svg_imports_with_phash_and_t256()
     {
         await using var f = await PipelineFixture.CreateAsync();
         await File.WriteAllTextAsync(f.Src("logo.svg"),
-            """<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>""", Ct);
+            """<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="10" height="10" fill="red"/></svg>""", Ct);
         var o = await f.Import(f.Src("logo.svg"));
         Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
-        Assert.Equal(0, f.Analyzer.Calls);
-        Assert.Equal(1, f.Count("SELECT count(*) FROM files WHERE mime='image/svg+xml' AND ext='svg' AND phash IS NULL AND pixel_hash IS NULL"));
+        Assert.Equal(1, f.Analyzer.Calls);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files WHERE mime='image/svg+xml' AND ext='svg' AND decode_state='ok' AND width=20 AND height=10 "
+                                + "AND phash IS NOT NULL AND pixel_hash IS NULL AND pixel_hash_decoder IS NULL"));
         Assert.Equal(2, f.Count("SELECT count(*) FROM known_hashes"));   // SHA-256 and MD5, no pixel hash
+        var t256 = f.Session.Thumbs.Get(o.FileId!.Value, TagSystem.Core.Thumbs.ThumbKind.T256);
+        Assert.NotNull(t256);
+        Assert.Equal((256, 128), (t256.Width, t256.Height));
+        f.AssertConsistent();
     }
 
     [Fact]

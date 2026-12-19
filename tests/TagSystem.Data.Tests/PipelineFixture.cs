@@ -100,6 +100,13 @@ public sealed class HookedAnalyzer(IMediaAnalyzer inner) : IMediaAnalyzer
         var a = await inner.AnalyzeVideoAsync(path, limits, ct);
         return After is { } after ? await after(path, a, ct) : a;
     }
+
+    public async Task<ImageAnalysis> AnalyzeVectorAsync(string path, AnalysisLimits limits, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _calls);
+        var a = await inner.AnalyzeVectorAsync(path, limits, ct);
+        return After is { } after ? await after(path, a, ct) : a;
+    }
 }
 
 public sealed class PipelineFixture : IAsyncDisposable

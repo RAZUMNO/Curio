@@ -7,13 +7,28 @@ namespace TagSystem.Media.Imaging;
 public static class VipsSetup
 {
     /// <summary>
-    /// Loader classes allowed to run. No SVG reader: M1a renders no SVG, and libvips rates its SVG reader untrusted.
-    /// M1b (bead ts-ahp.3) unblocks only the source/buffer variants, never the file-path one (spec §7.6).
+    /// Whether SVGs are rendered (spec §7.6), from memory only: the one switch for it. On, it unblocks libvips' in-memory
+    /// SVG loaders (<see cref="AllowedLoaders"/>); <see cref="MediaAnalyzer.AnalyzeVectorAsync"/> and
+    /// <see cref="ThumbnailMaker"/> render nothing when it is off.
+    /// <para>User decision 2026-12-13 (bead ts-ahp.3, "render from memory, as planned"), made knowing that libvips rates
+    /// its SVG reader (librsvg) untrusted. The file-path loader (<c>VipsForeignLoadSvgFile</c>) stays blocked: loaded from a
+    /// buffer, librsvg has no base URI and resolves no reference to another file (measured: <c>&lt;image href&gt;</c>
+    /// relative or <c>file:///</c>, XInclude, external entities), only <c>data:</c> URIs.</para>
+    /// </summary>
+    public static bool SvgRendering => true;
+
+    /// <summary>libvips' in-memory SVG loaders, the only SVG readers <see cref="SvgRendering"/> unblocks.</summary>
+    private static readonly string[] SvgMemoryLoaders = ["VipsForeignLoadSvgBuffer", "VipsForeignLoadSvgSource"];
+
+    /// <summary>
+    /// Loader classes allowed to run: the readers of spec §9.3, and libvips' in-memory SVG loaders while
+    /// <see cref="SvgRendering"/> is on (never the file-path one).
     /// </summary>
     public static ImmutableArray<string> AllowedLoaders { get; } =
     [
         "VipsForeignLoadJpeg", "VipsForeignLoadPng", "VipsForeignLoadNsgif", "VipsForeignLoadWebp",
         "VipsForeignLoadTiff", "VipsForeignLoadHeif", "VipsForeignLoadJxl",
+        .. SvgRendering ? SvgMemoryLoaders : [],
     ];
 
     private static readonly Lazy<string> Init = new(() =>
@@ -36,8 +51,8 @@ public static class VipsSetup
         NetVips.NetVips.BlockUntrusted = true;
         Operation.Block("VipsForeignLoad", true);
         // Unblocking runs after BlockUntrusted, so an entry here overrides libvips' own untrusted flag: a new entry
-        // that libvips flags untrusted would be silently re-enabled, so add entries only after checking that (the SVG
-        // source/buffer loaders are such a case, kept out until M1b's go-ahead).
+        // that libvips flags untrusted would be silently re-enabled, so add entries only after checking that. The SVG
+        // buffer/source loaders are such a case, re-enabled on purpose (SvgRendering: the user's go-ahead).
         foreach (var name in AllowedLoaders)
         {
             Operation.Block(name, false);

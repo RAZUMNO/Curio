@@ -17,7 +17,8 @@ namespace TagSystem.Media.Imaging;
 /// <c>atMs</c> (<see cref="FrameAt"/>), or the last frame within the animation work cap when decoding up to that frame
 /// would exceed it (<see cref="WithinWorkCap"/>). A video's frame at <c>atMs</c> (or <see cref="VideoFrames.AutomaticFrameMs"/>)
 /// comes from ffmpeg as PNG and is decoded like the analysis' frame (<see cref="ImageReads.DecodeFrameAsync{T}"/>).
-/// Vectors render nothing yet (plan Task 6). Files libvips cannot open or decode render through the ffmpeg fallback when
+/// An SVG is rendered from memory as the analysis renders it (<see cref="SvgRenderer"/>: longest side
+/// <see cref="SvgRenderer.RenderSide"/> px on white, under the gate and inside the marker), then fit in <c>maxSide</c>. Files libvips cannot open or decode render through the ffmpeg fallback when
 /// one is given (<see cref="FallbackAsync"/>), first frame only.</para>
 /// </summary>
 public sealed class ThumbnailMaker : IThumbnailMaker
@@ -56,6 +57,7 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         {
             MediaKind.Image => await MakeImageAsync(path, type.Ext, maxSide, atMs, ct).ConfigureAwait(false),
             MediaKind.Video => await MakeVideoAsync(path, maxSide, atMs, ct).ConfigureAwait(false),
+            MediaKind.Vector => await MakeVectorAsync(path, maxSide, ct).ConfigureAwait(false),
             _ => null,
         };
     }
@@ -146,6 +148,20 @@ public sealed class ThumbnailMaker : IThumbnailMaker
             return ThumbnailEncoder.Encode(fit);
         }, null, ct).ConfigureAwait(false);
         return r.Value;
+    }
+
+    private async Task<EncodedThumb?> MakeVectorAsync(string path, int maxSide, CancellationToken ct)
+    {
+        if (!VipsSetup.SvgRendering || SvgRenderer.ReadCapped(path) is not { } svg)
+        {
+            return null;
+        }
+
+        return await SvgRenderer.RenderGuardedAsync(svg, path, _gate, _marker, SvgRenderer.Timeout, rendering =>
+        {
+            using var fit = rendering.Image.ThumbnailImage(maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
+            return ThumbnailEncoder.Encode(fit);
+        }, ct).ConfigureAwait(false);
     }
 
     private async Task<EncodedThumb?> MakeVideoAsync(string path, int maxSide, long? atMs, CancellationToken ct)
