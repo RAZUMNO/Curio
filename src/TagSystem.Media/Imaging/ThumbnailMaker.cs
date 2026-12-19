@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NetVips;
 using TagSystem.Core.Import;
 using TagSystem.Core.Library;
@@ -69,12 +70,13 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         }
         catch (Exception e) when (e is VipsException or InvalidDataException)
         {
-            return await FallbackAsync(path, ext, maxSide, ct).ConfigureAwait(false);
+            TraceFallback(path, ext, "cannot open it", e);
+            return await FallbackAsync(path, ext, maxSide, headerRead: false, ct).ConfigureAwait(false);
         }
 
         if (!VipsSetup.LoaderMatches(ext, header.Loader))
         {
-            return await FallbackAsync(path, ext, maxSide, ct).ConfigureAwait(false);
+            return await FallbackAsync(path, ext, maxSide, headerRead: false, ct).ConfigureAwait(false);
         }
 
         var (read, peak) = ImageReads.ImageReadPlan.Plan(header, _pixelLimit(), _gate.BudgetBytes);
@@ -100,29 +102,49 @@ public sealed class ThumbnailMaker : IThumbnailMaker
             catch (Exception e) when (e is VipsException or InvalidDataException)
             {
                 // libvips read the header but not the pixels (HEIC): the fallback may, once this lease is released.
+                TraceFallback(path, ext, "read its header but cannot decode it", e);
             }
         }
 
-        return await FallbackAsync(path, ext, maxSide, ct).ConfigureAwait(false);
+        return await FallbackAsync(path, ext, maxSide, headerRead: true, ct).ConfigureAwait(false);
+    }
+
+    private bool CanFallBack(string ext) => _fallback is not null && FfmpegImageDecoder.FallbackExts.Contains(ext);
+
+    /// <summary>Leaves the reason libvips failed in the trace when the fallback is tried, so a double failure keeps both.</summary>
+    private void TraceFallback(string path, string ext, string what, Exception e)
+    {
+        if (CanFallBack(ext))
+        {
+            Trace.TraceWarning($"Thumbnail: libvips {what} '{path}', trying the ffmpeg fallback: {e.Message}");
+        }
     }
 
     /// <summary>
     /// The ffmpeg image decode fallback, under the analysis' rules (<see cref="ImageReads.FallbackReadAsync{T}"/>): only for its
-    /// <see cref="FfmpegImageDecoder.FallbackExts"/>, the first frame, nothing over the pixel limit or the gate's budget.
+    /// <see cref="FfmpegImageDecoder.FallbackExts"/>, the first frame, nothing over the pixel limit or the gate's budget. When
+    /// libvips read the header (<paramref name="headerRead"/>: HEIC), its ICC profile is read inside the marker, as the
+    /// analysis does, so the thumbnail is converted to sRGB with it (spec §7.1).
     /// </summary>
-    private async Task<EncodedThumb?> FallbackAsync(string path, string ext, int maxSide, CancellationToken ct)
+    private async Task<EncodedThumb?> FallbackAsync(string path, string ext, int maxSide, bool headerRead, CancellationToken ct)
     {
-        if (_fallback is null || !FfmpegImageDecoder.FallbackExts.Contains(ext))
+        if (!CanFallBack(ext))
         {
             return null;
         }
 
-        // The header's ICC profile only enters the pixel hash: a thumbnail needs none.
-        var r = await ImageReads.FallbackReadAsync(_fallback, path, null, _pixelLimit(), _gate, _marker, (_, frame) =>
+        byte[]? icc = null;
+        if (headerRead)
+        {
+            using var _ = _marker.Enter(path);
+            icc = ImageProbe.ReadIcc(path);
+        }
+
+        var r = await ImageReads.FallbackReadAsync(_fallback!, path, icc, _pixelLimit(), _gate, _marker, frame =>
         {
             using var fit = frame.ThumbnailImage(maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
             return ThumbnailEncoder.Encode(fit);
-        }, ct).ConfigureAwait(false);
+        }, null, ct).ConfigureAwait(false);
         return r.Value;
     }
 

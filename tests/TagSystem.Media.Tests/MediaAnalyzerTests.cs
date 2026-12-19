@@ -986,6 +986,104 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.NotNull(done.PixelHash);
     }
 
+    // Review r1 Important 1: the pixel hash reads the whole w*h*4 frame, so it runs while the fallback's lease is held.
+    [Fact]
+    public async Task Fallback_pixel_hash_is_computed_while_the_gate_lease_is_held()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ff = new FakeFfmpeg();
+        var (rgba, _) = NoiseFrame(64, 48);
+        ff.Answers(FakeFfmpeg.Probe(64, 48), rgba);
+        var gate = new DecodeMemoryGate(FfmpegImageDecoder.DecodePeakBytes(64, 48));   // the fallback's lease fills it
+        Task<IDisposable>? other = null;
+        var enters = 0;
+        // libvips cannot open the BMP (enter 1); its shrink of ffmpeg's frame (enter 2) runs under the lease: queue behind it.
+        var marker = new RecordingMarker(onEnter: _ => { if (++enters == 2) other = gate.EnterAsync(1, ct); });
+        bool? leaseHeldWhileHashing = null;
+        var analyzer = new MediaAnalyzer(gate, marker, fallback: ff.Decoder())
+        {
+            PixelHashOf = frame =>
+            {
+                leaseHeldWhileHashing = other is { IsCompleted: false };
+                return frame.ComputePixelHash();
+            },
+        };
+
+        var a = await analyzer.AnalyzeImageAsync(CopyFixture("sample.bmp"), "bmp", Limits, ct);
+
+        Assert.NotNull(a.PixelHash);
+        Assert.True(leaseHeldWhileHashing);
+        (await other!.WaitAsync(TimeSpan.FromSeconds(5), ct)).Dispose();
+    }
+
+    // Review r1 Minor 10: HEIC's libvips lease (header read, decode failed) is released before the fallback asks for its own.
+    // The gate holds either lease alone but not both, so holding the first while asking for the second would never finish.
+    [Fact]
+    public async Task Heic_fallback_after_a_failed_libvips_decode_does_not_hold_both_leases()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ff = new FakeFfmpeg();
+        var p = Path.Combine(_dir, "tight.heic");
+        await File.WriteAllBytesAsync(p, HeifFiles.Build(crop: (16, 16)), ct);
+        var libvipsPeak = ImageReads.DecodePeakBytes(ImageProbe.Read(p));
+        var fallbackPeak = FfmpegImageDecoder.DecodePeakBytes(16, 16);
+        var gate = new DecodeMemoryGate(Math.Max(libvipsPeak, fallbackPeak));
+        var (rgba, _) = NoiseFrame(16, 16);
+        ff.Answers(FakeFfmpeg.Probe(16, 16, "hevc", nbFrames: "1"), rgba);
+
+        var a = await Analyzer(gate, fallback: ff.Decoder()).AnalyzeImageAsync(p, "heic", Limits, ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+        Assert.Equal((DecodeState.Ok, $"ffmpeg/{FakeFfmpeg.DecoderVersion}/hevc"), (a.State, a.PixelHashDecoder));
+        Assert.NotNull(a.PixelHash);
+        Assert.NotNull(a.Thumb);
+    }
+
+    // Review r1 Important 2: the header's ICC profile is attached to ffmpeg's frame, so the t256 is converted to sRGB (and the
+    // pHash taken) exactly as libvips' own path does for the same pixels in a file tagged with that profile.
+    [Fact]
+    public async Task Fallback_with_a_header_icc_converts_like_the_libvips_path()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p3 = TestImages.DisplayP3ProfileBytes();
+        var (rgba, _) = NoiseFrame(16, 16);
+        using var raw = NetVips.Image.NewFromMemory(rgba, 16, 16, 4, Enums.BandFormat.Uchar);
+        using var rgb = raw.ExtractBand(0, n: 3).Copy(interpretation: Enums.Interpretation.Srgb);
+        using var tagged = rgb.Mutate(m => m.Set(GValue.BlobType, "icc-profile-data", p3));
+        var png = Path.Combine(_dir, "p3.png");
+        tagged.Pngsave(png);
+        var viaLibvips = await Analyzer().AnalyzeImageAsync(png, "png", Limits, ct);
+
+        using var ff = new FakeFfmpeg();
+        var heic = Path.Combine(_dir, "p3.heic");
+        await File.WriteAllBytesAsync(heic, HeifFiles.Build(crop: (16, 16), icc: p3), ct);
+        ff.Answers(FakeFfmpeg.Probe(16, 16, "hevc", nbFrames: "1", frameSideData: [FakeFfmpeg.Side("ICC profile")]), rgba);
+        var viaFallback = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(heic, "heic", Limits, ct);
+
+        Assert.Equal(viaLibvips.Thumb!.Data, viaFallback.Thumb!.Data);
+        Assert.Equal(viaLibvips.PHash, viaFallback.PHash);
+        // Not the untagged pixels passed through as sRGB.
+        using var plain = new FakeFfmpeg();
+        plain.Answers(FakeFfmpeg.Probe(16, 16, "bmp"), rgba);
+        var untagged = await Analyzer(fallback: plain.Decoder()).AnalyzeImageAsync(CopyFixture("sample.bmp"), "bmp", Limits, ct);
+        Assert.NotEqual(untagged.Thumb!.Data, viaFallback.Thumb.Data);
+    }
+
+    // Review r1 Minor 1: libvips read the HEIC header, ffprobe then failed: the header's size is kept, as before the fallback.
+    [Fact]
+    public async Task Heic_ffprobe_cannot_read_keeps_the_libvips_header_size()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ff = new FakeFfmpeg();
+        var p = Path.Combine(_dir, "unprobed.heic");
+        await File.WriteAllBytesAsync(p, HeifFiles.Build(crop: (16, 16)), ct);
+        ff.Runner.Returns(new ProcessResult(1, [], "Invalid data", TimedOut: false));
+
+        var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(p, "heic", Limits, ct);
+
+        Assert.Equal((DecodeState.Unsupported, 16, 16, 1), (a.State, a.Width, a.Height, a.FrameCount));
+        Assert.Null(a.PixelHash);
+    }
+
     [Fact]
     public async Task Failed_fallback_decode_is_unsupported_and_keeps_the_probed_size()
     {

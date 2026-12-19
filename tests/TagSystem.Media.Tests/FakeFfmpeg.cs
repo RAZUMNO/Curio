@@ -26,6 +26,9 @@ internal sealed class FakeFfmpeg : IDisposable
         Assert.Equal(FfmpegStatus.Ready, Tools.Status);
     }
 
+    /// <summary>The version part of the decoder ids these tools give (<see cref="FfmpegTools.DecoderVersion"/>).</summary>
+    public const string DecoderVersion = "9.1";
+
     public string Dir { get; }
 
     public FfmpegTools Tools { get; }

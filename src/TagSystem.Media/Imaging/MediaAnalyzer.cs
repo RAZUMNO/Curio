@@ -29,6 +29,9 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
     /// <summary>Test seam: encodes the <c>t256</c> (<see cref="ThumbnailEncoder.Encode"/>).</summary>
     internal Func<Image, EncodedThumb> EncodeThumb { get; init; } = ThumbnailEncoder.Encode;
 
+    /// <summary>Test seam: the fallback's pixel hash (<see cref="DecodedFrame.ComputePixelHash"/>).</summary>
+    internal Func<DecodedFrame, TagSystem.Core.Hashing.Hash256?> PixelHashOf { get; init; } = frame => frame.ComputePixelHash();
+
     public async Task<ImageAnalysis> AnalyzeImageAsync(string path, string sniffedExt, AnalysisLimits limits, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -40,12 +43,13 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
         }
         catch (Exception e) when (e is VipsException or InvalidDataException)
         {
-            return await FallbackOrUnsupportedAsync(path, sniffedExt, headerRead: false, limits, ct).ConfigureAwait(false);
+            TraceFallback(path, sniffedExt, "cannot open it", e);
+            return await FallbackOrUnsupportedAsync(path, sniffedExt, null, limits, ct).ConfigureAwait(false);
         }
 
         if (!VipsSetup.LoaderMatches(sniffedExt, header.Loader))
         {
-            return await FallbackOrUnsupportedAsync(path, sniffedExt, headerRead: false, limits, ct).ConfigureAwait(false);
+            return await FallbackOrUnsupportedAsync(path, sniffedExt, null, limits, ct).ConfigureAwait(false);
         }
 
         ct.ThrowIfCancellationRequested();
@@ -80,23 +84,34 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
             catch (Exception e) when (e is VipsException or InvalidDataException)
             {
                 // libvips read the header but not the pixels (HEIC: no HEVC decoder): the fallback, once this lease is released.
+                TraceFallback(path, sniffedExt, "read its header but cannot decode it", e);
             }
         }
 
-        return await FallbackOrUnsupportedAsync(path, sniffedExt, headerRead: true, limits, ct).ConfigureAwait(false);
+        return await FallbackOrUnsupportedAsync(path, sniffedExt, header, limits, ct).ConfigureAwait(false);
     }
 
     private bool CanFallBack(string sniffedExt) => fallback is not null && FfmpegImageDecoder.FallbackExts.Contains(sniffedExt);
+
+    /// <summary>Leaves the reason libvips failed in the trace when the fallback is tried, so a double failure keeps both.</summary>
+    private void TraceFallback(string path, string sniffedExt, string what, Exception e)
+    {
+        if (CanFallBack(sniffedExt))
+        {
+            Trace.TraceWarning($"Analysis: libvips {what} '{path}', trying the ffmpeg fallback: {e.Message}");
+        }
+    }
 
     /// <summary>
     /// The ffmpeg image decode fallback (spec §7.5) for a file libvips cannot open, whose loader does not match, or whose
     /// pixels libvips cannot decode, when its sniffed type is one of <see cref="FfmpegImageDecoder.FallbackExts"/>; anything
     /// else is <see cref="DecodeState.Unsupported"/>. Over the pixel limit or the gate's budget the file keeps its size and
     /// gets no hashes, as on the libvips path; the pixel hash follows <see cref="DecodedFrame.ComputePixelHash"/>, with the
-    /// ICC profile libvips read from the header when <paramref name="headerRead"/>; the pHash and the <c>t256</c> come from
-    /// one shrink of the decoded frame.
+    /// ICC profile libvips read from the header when it could (<paramref name="header"/> is libvips' header when it read
+    /// one and the loader matched); the pHash and the <c>t256</c> come from one shrink of the decoded frame, carrying that
+    /// profile. When ffprobe cannot read the file, the size libvips' header gave is kept.
     /// </summary>
-    private async Task<ImageAnalysis> FallbackOrUnsupportedAsync(string path, string sniffedExt, bool headerRead, AnalysisLimits limits,
+    private async Task<ImageAnalysis> FallbackOrUnsupportedAsync(string path, string sniffedExt, ImageHeader? header, AnalysisLimits limits,
         CancellationToken ct)
     {
         if (!CanFallBack(sniffedExt))
@@ -105,22 +120,22 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
         }
 
         byte[]? icc = null;
-        if (headerRead)
+        if (header is not null)
         {
             using var _ = marker.Enter(path);
             icc = ImageProbe.ReadIcc(path);
         }
 
-        var r = await ImageReads.FallbackReadAsync(fallback!, path, icc, limits.PixelLimit, gate, marker, (_, frame) =>
+        var r = await ImageReads.FallbackReadAsync(fallback!, path, icc, limits.PixelLimit, gate, marker, frame =>
         {
             using var thumb = frame.ThumbnailImage(ThumbSpec.SmallSide, height: ThumbSpec.SmallSide, size: Enums.Size.Down,
                 failOn: Enums.FailOn.Error);
             using var inMemory = thumb.CopyMemory();
             return SmallRead.From(inMemory, EncodeThumb, path);
-        }, ct).ConfigureAwait(false);
+        }, PixelHashOf, ct).ConfigureAwait(false);
         if (r.Info is not { } info)
         {
-            return new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported);
+            return new ImageAnalysis(header?.Width, header?.Height, header?.Frames, null, null, null, false, DecodeState.Unsupported);
         }
 
         var (w, h, frames) = (info.Width, info.Height, info.FrameCount);
@@ -128,9 +143,9 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
         {
             case ImageReads.FallbackStatus.NotRead:
                 return new ImageAnalysis(w, h, frames, null, null, null, false, DecodeState.Ok);
-            case ImageReads.FallbackStatus.Read when r is { Frame: { } frame, Value: { } small }:
-                var pixel = frame.ComputePixelHash();
-                return new ImageAnalysis(w, h, frames, pixel, pixel is null ? null : frame.DecoderId, small.PHash?.Hash,
+            case ImageReads.FallbackStatus.Read when r.Value is { } small:
+                var pixel = r.PixelHash;
+                return new ImageAnalysis(w, h, frames, pixel, pixel is null ? null : r.DecoderId, small.PHash?.Hash,
                     small.PHash is { } p && p.Detail < limits.LowDetailFloor, DecodeState.Ok, Thumb: small.Thumb);
             default:
                 return new ImageAnalysis(w, h, frames, null, null, null, false, DecodeState.Unsupported);

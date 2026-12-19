@@ -58,7 +58,7 @@ public static class ImageProbe
     /// <summary>
     /// The ICC profile in the header of <paramref name="path"/> as libvips reads it (no pixels decoded); null when there is
     /// none or libvips cannot open the file. A HEIC whose HEVC pictures libvips cannot decode still has its profile read
-    /// here, for the ffmpeg fallback's pixel hash (<see cref="FfmpegImageDecoder"/>). The caller holds the decode marker.
+    /// here, for the ffmpeg fallback's pixel hash and thumbnails (<see cref="FfmpegImageDecoder"/>). The caller holds the decode marker.
     /// </summary>
     public static byte[]? ReadIcc(string path)
     {

@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using NetVips;
+using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 
 namespace TagSystem.Media.Imaging;
@@ -15,7 +17,7 @@ internal static class ImageReads
     /// Rows of the decoded width that libvips holds during the reads, whatever the image's height: its line caches and
     /// the pHash thumbnail pipeline (measured up to about 1,170 with one libvips thread; see <see cref="VipsSetup"/>).
     /// </summary>
-    private const int RowsHeld = 1280;
+    internal const int RowsHeld = 1280;
 
     /// <summary>
     /// One shrink-on-load read of <paramref name="path"/> (page <paramref name="page"/> of an animation), fit within
@@ -80,39 +82,48 @@ internal static class ImageReads
         Read,
     }
 
-    /// <summary>What <see cref="FallbackReadAsync{T}"/> learned and made: <see cref="Frame"/> and <see cref="Value"/> when read.</summary>
-    internal sealed record FallbackResult<T>(FallbackStatus Status, FfmpegImageInfo? Info, DecodedFrame? Frame, T? Value) where T : class;
+    /// <summary>
+    /// What <see cref="FallbackReadAsync{T}"/> learned and made: when read, <see cref="Value"/>, the <see cref="PixelHash"/> (when
+    /// asked for and the frame has one) and the frame's <see cref="DecoderId"/>. The frame itself is not kept: its memory is
+    /// only counted while the lease is held.
+    /// </summary>
+    internal sealed record FallbackResult<T>(FallbackStatus Status, FfmpegImageInfo? Info, T? Value = null, Hash256? PixelHash = null,
+        string? DecoderId = null) where T : class;
 
     /// <summary>
     /// The ffmpeg image decode fallback's read (spec §7.5), shared by <see cref="MediaAnalyzer"/> and <see cref="ThumbnailMaker"/>:
     /// ffprobe's header check, then (within <paramref name="pixelLimit"/> and the gate's budget) one gate lease weighted by
-    /// <see cref="FfmpegImageDecoder.DecodePeakBytes"/>, taken before ffmpeg runs because its frame arrives in this process
-    /// and held until <paramref name="use"/> returns. ffprobe and ffmpeg run out of process, outside the marker; the frame
-    /// is handed to <paramref name="use"/> as a libvips image (sRGB, 8-bit, alpha dropped when opaque) inside the marker.
+    /// <see cref="FfmpegImageDecoder.DecodePeakBytes"/>, taken before ffmpeg runs because its frame arrives in this process,
+    /// and held until everything that reads the frame is done. ffprobe and ffmpeg run out of process, outside the marker;
+    /// the frame is handed to <paramref name="use"/> as a libvips image (sRGB, 8-bit, alpha dropped when opaque, carrying
+    /// <paramref name="headerIcc"/> as its <c>icc-profile-data</c> so that thumbnails are converted to sRGB as libvips' own
+    /// reads are) inside the marker; then, still under the lease, <paramref name="pixelHash"/> reads the whole frame.
     /// <paramref name="headerIcc"/>: the ICC profile libvips read from the header, when it could.
     /// </summary>
     internal static async Task<FallbackResult<T>> FallbackReadAsync<T>(FfmpegImageDecoder fallback, string path, byte[]? headerIcc,
-        long pixelLimit, DecodeMemoryGate gate, IDecodeMarker marker, Func<DecodedFrame, Image, T?> use, CancellationToken ct) where T : class
+        long pixelLimit, DecodeMemoryGate gate, IDecodeMarker marker, Func<Image, T?> use, Func<DecodedFrame, Hash256?>? pixelHash,
+        CancellationToken ct) where T : class
     {
         if (await fallback.ProbeAsync(path, ct).ConfigureAwait(false) is not { } info)
         {
-            return new(FallbackStatus.Unreadable, null, null, null);
+            return new(FallbackStatus.Unreadable, null);
         }
 
         var peak = FfmpegImageDecoder.DecodePeakBytes(info.Width, info.Height);
         if ((long)info.Width * info.Height > pixelLimit || peak > gate.BudgetBytes)
         {
-            return new(FallbackStatus.NotRead, info, null, null);
+            return new(FallbackStatus.NotRead, info);
         }
 
         ct.ThrowIfCancellationRequested();
         using var lease = await gate.EnterAsync(peak, ct).ConfigureAwait(false);
         if (await fallback.DecodeAsync(path, info, pixelLimit, headerIcc, ct).ConfigureAwait(false) is not { } frame)
         {
-            return new(FallbackStatus.Failed, info, null, null);
+            return new(FallbackStatus.Failed, info);
         }
 
         ct.ThrowIfCancellationRequested();
+        T? value;
         try
         {
             VipsSetup.EnsureInitialized();
@@ -120,14 +131,18 @@ internal static class ImageReads
             using (var raw = Image.NewFromMemory(frame.Rgba, frame.Width, frame.Height, 4, Enums.BandFormat.Uchar))
             using (var bands = frame.OpaqueAlpha ? raw.ExtractBand(0, n: 3) : raw.Copy())
             using (var srgb = bands.Copy(interpretation: Enums.Interpretation.Srgb))
+            using (var tagged = frame.IccProfile is { } icc ? srgb.Mutate(m => m.Set(GValue.BlobType, "icc-profile-data", icc)) : srgb.Copy())
             {
-                return new(FallbackStatus.Read, info, frame, use(frame, srgb));
+                value = use(tagged);
             }
         }
-        catch (VipsException)
+        catch (VipsException e)
         {
-            return new(FallbackStatus.Failed, info, frame, null);
+            Trace.TraceWarning($"Fallback: libvips could not read ffmpeg's frame of '{path}': {e.Message}");
+            return new(FallbackStatus.Failed, info);
         }
+
+        return new(FallbackStatus.Read, info, value, pixelHash?.Invoke(frame), frame.DecoderId);
     }
 
     /// <summary>

@@ -356,6 +356,34 @@ public sealed class ThumbnailMakerTests : IDisposable
         Assert.Equal((16, 16), (thumb?.Width, thumb?.Height));
     }
 
+    // Review r1 Important 2: libvips reads the HEIC header's ICC profile (inside the marker) and the fallback's frame carries it,
+    // so the thumbnail is converted to sRGB exactly as libvips renders the same pixels from a file tagged with that profile.
+    [Fact]
+    public async Task Heic_fallback_thumbnail_is_converted_with_the_header_icc_like_libvips()
+    {
+        var p3 = TestImages.DisplayP3ProfileBytes();
+        using var grey = Image.Gaussnoise(16, 16, seed: 4).Cast(Enums.BandFormat.Uchar);
+        using var rgb = grey.Bandjoin(grey.Invert(), grey).Copy(interpretation: Enums.Interpretation.Srgb);
+        using var rgba = rgb.Bandjoin(255);
+        var pixels = rgba.WriteToMemory<byte>();
+        using var tagged = rgb.Mutate(m => m.Set(GValue.BlobType, "icc-profile-data", p3));
+        var png = Path.Combine(_dir, "p3.png");
+        tagged.Pngsave(png);
+        var viaLibvips = await Maker().MakeAsync(png, Png, ThumbSpec.LargeSide, null, Ct);
+
+        using var ff = new FakeFfmpeg();
+        var heic = Path.Combine(_dir, "p3.heic");
+        await File.WriteAllBytesAsync(heic, HeifFiles.Build(crop: (16, 16), icc: p3), Ct);
+        ff.Answers(FakeFfmpeg.Probe(16, 16, "hevc", nbFrames: "1", frameSideData: [FakeFfmpeg.Side("ICC profile")]), pixels);
+        var marker = new RecordingMarker();
+        var viaFallback = await Maker(marker: marker, fallback: ff.Decoder()).MakeAsync(heic, Heic, ThumbSpec.LargeSide, null, Ct);
+
+        Assert.Equal(viaLibvips!.Data, viaFallback!.Data);
+        Assert.Equal(0, marker.Open);
+        // libvips' header probe, its failed decode, its read of the header's profile, then its shrink of ffmpeg's frame.
+        Assert.Equal(["enter", "exit", "enter", "exit", "enter", "exit", "enter", "exit"], marker.Log);
+    }
+
     [Fact]
     public async Task Fallback_over_the_pixel_limit_renders_nothing()
     {
