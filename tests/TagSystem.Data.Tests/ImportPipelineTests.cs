@@ -11,6 +11,7 @@ using TagSystem.Data.Repositories;
 using TagSystem.Data.Sql;
 using TagSystem.Media.Files;
 using TagSystem.Media.Imaging;
+using TagSystem.Media.Video;
 using TagSystem.TestSupport;
 
 namespace TagSystem.Data.Tests;
@@ -1276,6 +1277,42 @@ public class ImportPipelineTests
         // Its own bytes stored as a file of their own (the library check adopts them so): the MD5 row goes with them.
         var own = await f.Session.Db.Writer.RunAsync((c, tx) => ImportPipeline.CommitNew(c, tx, known, "known.bin", 4), Ct);
         Assert.Equal((KnownHashStatus.InLibrary, (long?)own), Known(f, HashAlgo.Md5, md5.ToArray()));
+    }
+
+    // ---------------------------------------------------------------- ffmpeg image decode fallback (M1b Task 5)
+
+    [Theory]
+    [InlineData("sample.bmp", "image/bmp", "bmp")]
+    [InlineData("sample.jxl", "image/jxl", "jpegxl")]
+    [InlineData("sample.heic", "image/heic", "hevc")]
+    public async Task Formats_libvips_cannot_read_import_through_the_ffmpeg_fallback(string name, string mime, string codec)
+    {
+        var fallback = new FfmpegImageDecoder(TestFfmpeg.Require(7, 1), new ProcessRunner());
+        await using var f = await PipelineFixture.CreateAsync(fallback: fallback);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "formats", name), f.Src(name));
+
+        var o = await f.Import(f.Src(name));
+
+        Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
+        Assert.Equal(1, f.Count($"""
+            SELECT count(*) FROM files WHERE id={o.FileId} AND mime='{mime}' AND width=16 AND height=16 AND frame_count=1
+               AND pixel_hash IS NOT NULL AND pixel_hash_decoder LIKE 'ffmpeg/%/{codec}' AND phash IS NOT NULL AND decode_state='ok'
+            """));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM known_hashes WHERE algo='pixel' AND file_id={o.FileId} AND status='in_library'"));
+        Assert.NotNull(f.Session.Thumbs.Get(o.FileId!.Value, TagSystem.Core.Thumbs.ThumbKind.T256));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Without_the_fallback_bmp_is_stored_unsupported()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "formats", "sample.bmp"), f.Src("a.bmp"));
+
+        var o = await f.Import(f.Src("a.bmp"));
+
+        Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={o.FileId} AND decode_state='unsupported' AND pixel_hash IS NULL"));
     }
 
     // ---------------------------------------------------------------- video (M1b Task 2)

@@ -19,8 +19,9 @@ public sealed class MediaAnalyzerTests : IDisposable
         private sealed class Noop : IDisposable { public void Dispose() { } }
     }
 
-    private static MediaAnalyzer Analyzer(DecodeMemoryGate? gate = null, IDecodeMarker? marker = null, IVideoProbe? video = null) =>
-        new(gate ?? new DecodeMemoryGate(), marker ?? new NoMarker(), video);
+    private static MediaAnalyzer Analyzer(DecodeMemoryGate? gate = null, IDecodeMarker? marker = null, IVideoProbe? video = null,
+        FfmpegImageDecoder? fallback = null) =>
+        new(gate ?? new DecodeMemoryGate(), marker ?? new NoMarker(), video, fallback);
 
     private static Image Noise(int w = 64, int h = 48) => Image.Gaussnoise(w, h, seed: 2).Cast(Enums.BandFormat.Uchar);
 
@@ -784,5 +785,231 @@ public sealed class MediaAnalyzerTests : IDisposable
             TestContext.Current.CancellationToken);
 
         Assert.Null(a.Thumb);
+    }
+
+    // ---------------------------------------------------------------- ffmpeg image decode fallback (Task 5)
+
+    private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "fixtures", "formats", name);
+
+    /// <summary>Noise as ffmpeg's RGBA output (alpha <paramref name="alpha"/>), and the same pixels as an RGB(A) PNG.</summary>
+    private (byte[] Rgba, string Png) NoiseFrame(int w, int h, int alpha = 255)
+    {
+        using var grey = Image.Gaussnoise(w, h, seed: 9).Cast(Enums.BandFormat.Uchar);
+        using var rgb = grey.Bandjoin(grey.Invert(), grey).Copy(interpretation: Enums.Interpretation.Srgb);
+        using var rgba = rgb.Bandjoin(alpha);
+        var png = Path.Combine(_dir, $"same-{w}x{h}-{alpha}.png");
+        (alpha == 255 ? rgb : rgba).Pngsave(png);
+        return (rgba.WriteToMemory<byte>(), png);
+    }
+
+    private string CopyFixture(string name, string? to = null)
+    {
+        var p = Path.Combine(_dir, to ?? name);
+        File.Copy(Fixture(name), p, overwrite: true);
+        return p;
+    }
+
+    [Fact]
+    public async Task Bmp_that_libvips_cannot_open_is_decoded_by_the_ffmpeg_fallback()
+    {
+        using var ff = new FakeFfmpeg();
+        var (rgba, png) = NoiseFrame(64, 48);
+        ff.Answers(FakeFfmpeg.Probe(64, 48), rgba);
+        var p = CopyFixture("sample.bmp", "a.bmp");
+
+        var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(p, "bmp", Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal((DecodeState.Ok, 64, 48, 1), (a.State, a.Width, a.Height, a.FrameCount));
+        Assert.Equal("ffmpeg/9.1/bmp", a.PixelHashDecoder);
+        // The same pixels give the same hashes as the libvips path reading them from a PNG.
+        Assert.Equal(PixelHashReader.Compute(png, ImageProbe.Read(png), Limits.PixelLimit, Limits.AnimationWorkCap), a.PixelHash);
+        Assert.Equal(PHashReader.Compute(png)!.Value.Hash, a.PHash);
+        Assert.NotNull(a.Thumb);
+        Assert.Equal((64, 48), (a.Thumb.Width, a.Thumb.Height));
+        using var back = TestImages.Webp(a.Thumb);
+        Assert.Equal(3, back.Bands);   // an opaque alpha band is dropped
+    }
+
+    [Fact]
+    public async Task Translucent_fallback_frame_keeps_alpha_in_the_t256()
+    {
+        using var ff = new FakeFfmpeg();
+        var (rgba, _) = NoiseFrame(64, 48, alpha: 128);
+        ff.Answers(FakeFfmpeg.Probe(64, 48), rgba);
+
+        var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(CopyFixture("sample.bmp", "a.bmp"), "bmp", Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.NotNull(a.PixelHash);
+        using var back = TestImages.Webp(a.Thumb!);
+        Assert.Equal(4, back.Bands);
+    }
+
+    [Fact]
+    public async Task Without_a_fallback_bmp_is_unsupported()
+    {
+        var a = await Analyzer().AnalyzeImageAsync(CopyFixture("sample.bmp"), "bmp", Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal(DecodeState.Unsupported, a.State);
+    }
+
+    [Fact]
+    public async Task Formats_outside_the_fallback_never_reach_ffmpeg()
+    {
+        using var ff = new FakeFfmpeg();
+        using var img = Noise();
+        var p = TestImages.Save(img, _dir, "t.png");
+        var bytes = await File.ReadAllBytesAsync(p, TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(p, bytes[..100], TestContext.Current.CancellationToken);
+
+        var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal(DecodeState.Unsupported, a.State);
+        Assert.Empty(ff.Runner.Calls);
+    }
+
+    [Fact]
+    public async Task Heic_that_libvips_cannot_decode_falls_back_with_the_header_icc()
+    {
+        using var ff = new FakeFfmpeg();
+        var p3 = TestImages.DisplayP3ProfileBytes();
+        var p = Path.Combine(_dir, "p3.heic");
+        await File.WriteAllBytesAsync(p, HeifFiles.Build(crop: (16, 16), icc: p3), TestContext.Current.CancellationToken);
+        Assert.Equal("heifload", ImageProbe.Read(p).Loader);   // libvips reads the header but has no HEVC decoder
+        var (rgba, _) = NoiseFrame(16, 16);
+        ff.Answers(FakeFfmpeg.Probe(16, 16, "hevc", nbFrames: "1", frameSideData: [FakeFfmpeg.Side("ICC profile")]), rgba);
+
+        var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(p, "heic", Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal((DecodeState.Ok, "ffmpeg/9.1/hevc"), (a.State, a.PixelHashDecoder));
+        Assert.Equal(new DecodedFrame(16, 16, rgba, true, "ffmpeg/9.1/hevc", true, p3).ComputePixelHash(), a.PixelHash);
+        Assert.NotNull(a.PHash);
+        Assert.NotNull(a.Thumb);
+    }
+
+    [Fact]
+    public async Task Unknown_icc_gives_the_fallback_no_pixel_hash_but_a_phash()
+    {
+        using var ff = new FakeFfmpeg();
+        var (rgba, _) = NoiseFrame(64, 48);
+        ff.Answers(FakeFfmpeg.Probe(64, 48, "jpegxl", frameSideData: [FakeFfmpeg.Side("ICC profile")]), rgba);
+
+        var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(CopyFixture("sample.jxl"), "jxl", Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(DecodeState.Ok, a.State);
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PixelHashDecoder);
+        Assert.NotNull(a.PHash);
+        Assert.NotNull(a.Thumb);
+    }
+
+    [Fact]
+    public async Task Multi_frame_fallback_has_a_phash_and_t256_but_no_pixel_hash()
+    {
+        using var ff = new FakeFfmpeg();
+        var (rgba, _) = NoiseFrame(64, 48);
+        ff.Answers(FakeFfmpeg.Probe(64, 48, "hevc", nbFrames: "5"), rgba);
+
+        var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(CopyFixture("sample.heic"), "heic", Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((DecodeState.Ok, 5), (a.State, a.FrameCount));
+        Assert.Null(a.PixelHash);
+        Assert.NotNull(a.PHash);
+        Assert.NotNull(a.Thumb);
+    }
+
+    [Fact]
+    public async Task Fallback_over_the_pixel_limit_keeps_the_size_without_decoding()
+    {
+        using var ff = new FakeFfmpeg();
+        ff.Answers(FakeFfmpeg.Probe(640, 480));
+
+        var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(CopyFixture("sample.bmp"), "bmp", Limits with { PixelLimit = 640 * 480 - 1 },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((DecodeState.Ok, 640, 480, 1), (a.State, a.Width, a.Height, a.FrameCount));
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PHash);
+        Assert.Null(a.Thumb);
+        Assert.Single(ff.Runner.Calls);   // the probe only
+    }
+
+    [Fact]
+    public async Task Fallback_over_the_decode_memory_budget_is_not_decoded()
+    {
+        using var ff = new FakeFfmpeg();
+        ff.Answers(FakeFfmpeg.Probe(64, 48));
+        var gate = new DecodeMemoryGate(FfmpegImageDecoder.DecodePeakBytes(64, 48) - 1);
+
+        var a = await Analyzer(gate, fallback: ff.Decoder()).AnalyzeImageAsync(CopyFixture("sample.bmp"), "bmp", Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((DecodeState.Ok, 64, 48), (a.State, a.Width, a.Height));
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.PHash);
+        Assert.Single(ff.Runner.Calls);
+    }
+
+    // ffmpeg's frame arrives in this process: the decode takes the gate (DecodePeakBytes: at least the RGBA frame plus the rows
+    // libvips holds) before ffmpeg runs, and the marker only for libvips' shrink of the frame, never while waiting.
+    [Fact]
+    public async Task Fallback_decode_waits_for_the_gate_weighted_by_its_peak_without_holding_the_marker()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var weight = FfmpegImageDecoder.DecodePeakBytes(64, 48);
+        Assert.True(weight >= 64L * 48 * 4 + 64L * 4 * 1280);
+        using var ff = new FakeFfmpeg();
+        var (rgba, _) = NoiseFrame(64, 48);
+        ff.Answers(FakeFfmpeg.Probe(64, 48), rgba);
+        var p = CopyFixture("sample.bmp");
+
+        var tight = new DecodeMemoryGate(weight);
+        var hold = await tight.EnterAsync(1, ct);
+        var marker = new RecordingMarker();
+        var waiting = Analyzer(tight, marker, fallback: ff.Decoder()).AnalyzeImageAsync(p, "bmp", Limits, ct);
+        Assert.False(waiting.IsCompleted);
+        Assert.Single(ff.Runner.Calls);       // probed; ffmpeg's decode waits for the gate
+        Assert.Equal(0, marker.Open);
+        Assert.Equal(["enter", "exit"], marker.Log);   // libvips' header probe only
+        hold.Dispose();
+        var a = await waiting.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.NotNull(a.PixelHash);
+        Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);   // then libvips' shrink of the frame
+
+        // One byte more budget: fits beside the held byte.
+        var roomy = new DecodeMemoryGate(weight + 1);
+        using var hold2 = await roomy.EnterAsync(1, ct);
+        ff.Answers(FakeFfmpeg.Probe(64, 48), rgba);
+        var done = await Analyzer(roomy, fallback: ff.Decoder()).AnalyzeImageAsync(p, "bmp", Limits, ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.NotNull(done.PixelHash);
+    }
+
+    [Fact]
+    public async Task Failed_fallback_decode_is_unsupported_and_keeps_the_probed_size()
+    {
+        using var ff = new FakeFfmpeg();
+        ff.Answers(FakeFfmpeg.Probe(64, 48), new byte[10]);
+
+        var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(CopyFixture("sample.bmp"), "bmp", Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((DecodeState.Unsupported, 64, 48), (a.State, a.Width, a.Height));
+        Assert.Null(a.PixelHash);
+        Assert.Null(a.Thumb);
+    }
+
+    [Fact]
+    public async Task File_ffprobe_cannot_read_is_unsupported()
+    {
+        using var ff = new FakeFfmpeg();
+        ff.Runner.Returns(new ProcessResult(1, [], "Invalid data", TimedOut: false));
+
+        var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(CopyFixture("sample.bmp"), "bmp", Limits,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(DecodeState.Unsupported, a.State);
+        Assert.Null(a.Width);
     }
 }

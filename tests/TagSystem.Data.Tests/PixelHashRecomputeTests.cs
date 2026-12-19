@@ -17,6 +17,9 @@ public class PixelHashRecomputeTests
 
     private static string Current => VipsSetup.LibvipsVersion;
 
+    /// <summary>The running ffmpeg's version in these tests.</summary>
+    private const string CurrentFfmpeg = "9.1";
+
     /// <summary>A made-up pixel hash for <paramref name="id"/> (distinct per file, so two files can be aged at once).</summary>
     private static Hash256 Fake(long id)
     {
@@ -74,8 +77,8 @@ public class PixelHashRecomputeTests
 
     private static (string, long?) Held(PipelineFixture f, Hash256 px) => PixelRow(f, px) is { } k ? (k.Status, k.FileId) : ("none", null);
 
-    private static Task<int> RunAsync(PipelineFixture f, CancellationToken? ct = null) =>
-        new PixelHashRecompute(f.Session, f.Analyzer).RunAsync(Current, ct ?? Ct);
+    private static Task<int> RunAsync(PipelineFixture f, CancellationToken? ct = null, string? ffmpeg = CurrentFfmpeg) =>
+        new PixelHashRecompute(f.Session, f.Analyzer).RunAsync(new DecoderVersions(Current, ffmpeg), ct ?? Ct);
 
     [Fact]
     public async Task Lossy_rows_with_an_old_decoder_are_recomputed_and_lossless_rows_are_left()
@@ -101,7 +104,9 @@ public class PixelHashRecomputeTests
 
     [Theory]
     [InlineData("libvips/{current}/jpegload", "store")]   // made by the running decoder
-    [InlineData("ffmpeg/7.1/mjpeg", "store")]             // another engine (M1b): recomputed on its own version change
+    [InlineData("ffmpeg/7.1/bmp", "store")]               // the ffmpeg fallback's lossless decoder
+    [InlineData("ffmpeg/9.1/hevc", "store")]              // made by the running ffmpeg
+    [InlineData("other/0.0.0/jpegload", "store")]         // an engine nobody runs
     [InlineData("libvips/0.0.0/jpegload", "linked")]      // linked files are M11's
     [InlineData("libvips/0.0.0", "store")]                // not a decoder id
     public async Task Other_rows_are_not_candidates(string decoder, string storage)
@@ -306,6 +311,56 @@ public class PixelHashRecomputeTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(f, cts.Token));
 
         Assert.Equal(((Hash256?)Fake(jpg), OldJpeg), (Row(f, jpg).PixelHash, Row(f, jpg).PixelHashDecoder));
+    }
+
+    [Theory]
+    [InlineData("hevc")]
+    [InlineData("jpegxl")]
+    [InlineData("av1")]
+    public async Task Ffmpeg_version_change_recomputes_ffmpeg_hashes(string codec)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var file = await ImportAsync(f, "a.png", 3);
+        var real = Row(f, file).PixelHash!.Value;
+        await AgeAsync(f, file, $"ffmpeg/9.0/{codec}");
+        // Stands in for the fallback: the running ffmpeg decodes the same pixels.
+        f.Analyzer.After = (_, a, _) => Task.FromResult(a with { PixelHashDecoder = $"ffmpeg/{CurrentFfmpeg}/{codec}" });
+
+        Assert.Equal(1, await RunAsync(f));
+
+        Assert.Equal(($"ffmpeg/{CurrentFfmpeg}/{codec}", (Hash256?)real), (Row(f, file).PixelHashDecoder, Row(f, file).PixelHash));
+        Assert.Equal(("in_library", (long?)file), Held(f, real));
+        Assert.Equal("none", Held(f, Fake(file)).Item1);
+    }
+
+    [Fact]
+    public async Task Ffmpeg_hashes_are_left_while_ffmpeg_is_missing()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var file = await ImportAsync(f, "a.png", 3);
+        await AgeAsync(f, file, "ffmpeg/9.0/hevc");
+
+        Assert.Equal(0, await RunAsync(f, ffmpeg: null));
+
+        Assert.Equal(("ffmpeg/9.0/hevc", (Hash256?)Fake(file)), (Row(f, file).PixelHashDecoder, Row(f, file).PixelHash));
+        Assert.Equal(1, f.Analyzer.Calls);   // only the import analysed it
+    }
+
+    [Fact]
+    public async Task Libvips_and_ffmpeg_rows_are_recomputed_in_one_run()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var jpg = await ImportAsync(f, "a.jpg", 3);
+        var png = await ImportAsync(f, "b.png", 4);
+        await AgeAsync(f, jpg);
+        await AgeAsync(f, png, "ffmpeg/9.0/hevc");
+        f.Analyzer.After = (path, a, _) =>
+            Task.FromResult(path.EndsWith(".png", StringComparison.Ordinal) ? a with { PixelHashDecoder = $"ffmpeg/{CurrentFfmpeg}/hevc" } : a);
+
+        Assert.Equal(2, await RunAsync(f));
+
+        Assert.StartsWith($"libvips/{Current}/jpegload", Row(f, jpg).PixelHashDecoder);
+        Assert.Equal($"ffmpeg/{CurrentFfmpeg}/hevc", Row(f, png).PixelHashDecoder);
     }
 
     [Fact]

@@ -6,7 +6,8 @@ namespace TagSystem.Media.Imaging;
 /// <summary>
 /// The native reads that <see cref="MediaAnalyzer"/> and <see cref="ThumbnailMaker"/> share, and the memory rules around
 /// them: whether an image's read may run and what it weighs (<see cref="ImageReadPlan"/>, <see cref="DecodePeakBytes"/>),
-/// the shrink-on-load read (<see cref="ShrinkRead"/>) and the decode of a video frame (<see cref="DecodeFrameAsync{T}"/>).
+/// the shrink-on-load read (<see cref="ShrinkRead"/>), the decode of a video frame (<see cref="DecodeFrameAsync{T}"/>) and the
+/// ffmpeg image decode fallback's read (<see cref="FallbackReadAsync{T}"/>).
 /// </summary>
 internal static class ImageReads
 {
@@ -63,6 +64,69 @@ internal static class ImageReads
         using (var frame = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
         {
             return use(frame);
+        }
+    }
+
+    /// <summary>How the ffmpeg fallback's read of an image ended (<see cref="FallbackReadAsync{T}"/>).</summary>
+    internal enum FallbackStatus
+    {
+        /// <summary>ffprobe could not read the file (or nothing may run on it): unsupported, nothing known.</summary>
+        Unreadable,
+        /// <summary>Probed, but over the pixel limit or the gate's whole budget: not decoded, as libvips' reads.</summary>
+        NotRead,
+        /// <summary>Probed, but ffmpeg's decode or libvips' read of its frame failed: unsupported, the size known.</summary>
+        Failed,
+        /// <summary>Decoded and read.</summary>
+        Read,
+    }
+
+    /// <summary>What <see cref="FallbackReadAsync{T}"/> learned and made: <see cref="Frame"/> and <see cref="Value"/> when read.</summary>
+    internal sealed record FallbackResult<T>(FallbackStatus Status, FfmpegImageInfo? Info, DecodedFrame? Frame, T? Value) where T : class;
+
+    /// <summary>
+    /// The ffmpeg image decode fallback's read (spec §7.5), shared by <see cref="MediaAnalyzer"/> and <see cref="ThumbnailMaker"/>:
+    /// ffprobe's header check, then (within <paramref name="pixelLimit"/> and the gate's budget) one gate lease weighted by
+    /// <see cref="FfmpegImageDecoder.DecodePeakBytes"/>, taken before ffmpeg runs because its frame arrives in this process
+    /// and held until <paramref name="use"/> returns. ffprobe and ffmpeg run out of process, outside the marker; the frame
+    /// is handed to <paramref name="use"/> as a libvips image (sRGB, 8-bit, alpha dropped when opaque) inside the marker.
+    /// <paramref name="headerIcc"/>: the ICC profile libvips read from the header, when it could.
+    /// </summary>
+    internal static async Task<FallbackResult<T>> FallbackReadAsync<T>(FfmpegImageDecoder fallback, string path, byte[]? headerIcc,
+        long pixelLimit, DecodeMemoryGate gate, IDecodeMarker marker, Func<DecodedFrame, Image, T?> use, CancellationToken ct) where T : class
+    {
+        if (await fallback.ProbeAsync(path, ct).ConfigureAwait(false) is not { } info)
+        {
+            return new(FallbackStatus.Unreadable, null, null, null);
+        }
+
+        var peak = FfmpegImageDecoder.DecodePeakBytes(info.Width, info.Height);
+        if ((long)info.Width * info.Height > pixelLimit || peak > gate.BudgetBytes)
+        {
+            return new(FallbackStatus.NotRead, info, null, null);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        using var lease = await gate.EnterAsync(peak, ct).ConfigureAwait(false);
+        if (await fallback.DecodeAsync(path, info, pixelLimit, headerIcc, ct).ConfigureAwait(false) is not { } frame)
+        {
+            return new(FallbackStatus.Failed, info, null, null);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            VipsSetup.EnsureInitialized();
+            using (marker.Enter(path))
+            using (var raw = Image.NewFromMemory(frame.Rgba, frame.Width, frame.Height, 4, Enums.BandFormat.Uchar))
+            using (var bands = frame.OpaqueAlpha ? raw.ExtractBand(0, n: 3) : raw.Copy())
+            using (var srgb = bands.Copy(interpretation: Enums.Interpretation.Srgb))
+            {
+                return new(FallbackStatus.Read, info, frame, use(frame, srgb));
+            }
+        }
+        catch (VipsException)
+        {
+            return new(FallbackStatus.Failed, info, frame, null);
         }
     }
 

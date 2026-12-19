@@ -123,13 +123,14 @@ public sealed class PipelineFixture : IAsyncDisposable
     /// <param name="files">The session's file store (default: the real one).</param>
     /// <param name="video">The analyzer's video probe. The default, none, is what a missing ffmpeg gives: every video is
     /// stored unsupported (plan Task 6b re-analyses those once ffmpeg works).</param>
+    /// <param name="fallback">The analyzer's ffmpeg image decode fallback (none: BMP, JPEG XL and HEIC are stored unsupported).</param>
     public static async Task<PipelineFixture> CreateAsync(IStagingCopier? copier = null, Func<HammingIndex>? nearLoader = null, IFileStore? files = null,
-        IVideoProbe? video = null)
+        IVideoProbe? video = null, FfmpegImageDecoder? fallback = null)
     {
         var f = new PipelineFixture();
         Directory.CreateDirectory(f.SrcDir);
         f.Session = await LibrarySession.CreateAsync(Path.Combine(f._tmp.Path, "lib"), f.Clock, files ?? new FileStore());
-        f.Analyzer = new HookedAnalyzer(new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(f.Session.Layout, f.Session.Files), video));
+        f.Analyzer = new HookedAnalyzer(new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(f.Session.Layout, f.Session.Files), video, fallback));
         f._services = new ImportServices(copier ?? new StagingCopier(f.Session.Files), new FileTypeSniffer(), f.Analyzer, f.Motw, f.Bin, f.Space);
         f.NearMatch = nearLoader is null ? new NearMatchIndex(f.Session.Db, f.Session.Clock) : new NearMatchIndex(nearLoader, f.Session.Clock, 300_000);
         f.Pipeline = new ImportPipeline(f.Session, f._services, f.NearMatch, f.Quarantined);

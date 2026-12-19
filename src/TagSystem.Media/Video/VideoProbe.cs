@@ -69,14 +69,21 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner) : IVide
             FrameTimeout, FrameStdoutCap, ct);
 
     /// <summary>The <c>file:</c> input for <paramref name="path"/>, or null (with a trace line) when nothing may run on it.</summary>
-    private string? Input(string path)
+    private string? Input(string path) => FileInput(tools, path, nameof(VideoProbe));
+
+    /// <summary>
+    /// The <c>file:&lt;full path&gt;</c> input for <paramref name="path"/>, or null when nothing may run on it: the tools are
+    /// not <see cref="FfmpegStatus.Ready"/>, or the path contains <c>%</c> (traced as <paramref name="caller"/>), which the
+    /// image2 demuxer reads as an image-sequence pattern. Shared with <see cref="Imaging.FfmpegImageDecoder"/>.
+    /// </summary>
+    internal static string? FileInput(FfmpegTools tools, string path, string caller)
     {
         if (tools.Status != FfmpegStatus.Ready)
             return null;
         var full = Path.GetFullPath(path);
         if (full.Contains('%', StringComparison.Ordinal))
         {
-            Trace.TraceWarning($"VideoProbe: '{full}' is not passed to ffmpeg: a '%' in a path reads as an image-sequence pattern.");
+            Trace.TraceWarning($"{caller}: '{full}' is not passed to ffmpeg: a '%' in a path reads as an image-sequence pattern.");
             return null;
         }
         return "file:" + full;
@@ -100,10 +107,16 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner) : IVide
     }
 
     /// <summary>The display rotation in quarter turns (0–3): the display matrix's, else an old <c>rotate</c> tag's.</summary>
-    private static int QuarterTurns(FfprobeStream s)
+    private static int QuarterTurns(FfprobeStream s) => QuarterTurns(s.SideDataList, s.Tags);
+
+    /// <summary>
+    /// The display rotation in quarter turns (0–3) of a stream or stream group: its display matrix's, else an old
+    /// <c>rotate</c> tag's.
+    /// </summary>
+    internal static int QuarterTurns(IReadOnlyList<FfprobeSideData>? sideData, IReadOnlyDictionary<string, string>? tags)
     {
-        var degrees = s.SideDataList?.FirstOrDefault(d => d.SideDataType == "Display Matrix")?.Rotation;
-        if (degrees is null && s.Tags?.GetValueOrDefault("rotate") is { } tag
+        var degrees = sideData?.FirstOrDefault(d => d.SideDataType == "Display Matrix")?.Rotation;
+        if (degrees is null && tags?.GetValueOrDefault("rotate") is { } tag
             && double.TryParse(tag, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
             degrees = parsed;
         if (degrees is not { } d || !double.IsFinite(d))

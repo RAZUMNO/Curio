@@ -16,7 +16,8 @@ namespace TagSystem.Media.Imaging;
 /// <c>atMs</c> (<see cref="FrameAt"/>), or the last frame within the animation work cap when decoding up to that frame
 /// would exceed it (<see cref="WithinWorkCap"/>). A video's frame at <c>atMs</c> (or <see cref="VideoFrames.AutomaticFrameMs"/>)
 /// comes from ffmpeg as PNG and is decoded like the analysis' frame (<see cref="ImageReads.DecodeFrameAsync{T}"/>).
-/// Vectors render nothing yet (plan Task 6).</para>
+/// Vectors render nothing yet (plan Task 6). Files libvips cannot open or decode render through the ffmpeg fallback when
+/// one is given (<see cref="FallbackAsync"/>), first frame only.</para>
 /// </summary>
 public sealed class ThumbnailMaker : IThumbnailMaker
 {
@@ -25,21 +26,23 @@ public sealed class ThumbnailMaker : IThumbnailMaker
     private readonly DecodeMemoryGate _gate;
     private readonly IDecodeMarker _marker;
     private readonly IVideoProbe? _video;
+    private readonly FfmpegImageDecoder? _fallback;
     private readonly Func<long> _pixelLimit;
     private readonly Func<long> _animationWorkCap;
 
-    /// <param name="fallback">The ffmpeg image decode fallback; plan Task 5 types and uses it. Ignored until then.</param>
+    /// <param name="fallback">The ffmpeg image decode fallback (<see cref="FfmpegImageDecoder"/>); none renders nothing for the
+    /// files only it can decode.</param>
     /// <param name="pixelLimit">The library's current pixel limit (<see cref="LibrarySettings.PixelLimit"/>), read for every
     /// image; the default limit when null.</param>
     /// <param name="animationWorkCap">The library's current animation work cap (<see cref="LibrarySettings.AnimationWorkCap"/>),
     /// read for every animation; the default cap when null.</param>
-    public ThumbnailMaker(DecodeMemoryGate gate, IDecodeMarker marker, IVideoProbe? video = null, object? fallback = null,
+    public ThumbnailMaker(DecodeMemoryGate gate, IDecodeMarker marker, IVideoProbe? video = null, FfmpegImageDecoder? fallback = null,
         Func<long>? pixelLimit = null, Func<long>? animationWorkCap = null)
     {
-        _ = fallback;
         _gate = gate;
         _marker = marker;
         _video = video;
+        _fallback = fallback;
         _pixelLimit = pixelLimit ?? (() => Defaults.PixelLimit);
         _animationWorkCap = animationWorkCap ?? (() => Defaults.AnimationWorkCap);
     }
@@ -66,12 +69,12 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         }
         catch (Exception e) when (e is VipsException or InvalidDataException)
         {
-            return null;
+            return await FallbackAsync(path, ext, maxSide, ct).ConfigureAwait(false);
         }
 
         if (!VipsSetup.LoaderMatches(ext, header.Loader))
         {
-            return null;
+            return await FallbackAsync(path, ext, maxSide, ct).ConfigureAwait(false);
         }
 
         var (read, peak) = ImageReads.ImageReadPlan.Plan(header, _pixelLimit(), _gate.BudgetBytes);
@@ -84,19 +87,43 @@ public sealed class ThumbnailMaker : IThumbnailMaker
             ? WithinWorkCap(FrameAt(header.DelaysMs, atMs), (long)header.Width * header.Height, _animationWorkCap())
             : 0;
         ct.ThrowIfCancellationRequested();
-        using var lease = await _gate.EnterAsync(peak, ct).ConfigureAwait(false);
-        try
+        using (await _gate.EnterAsync(peak, ct).ConfigureAwait(false))
         {
-            using (_marker.Enter(path))
+            try
             {
-                using var small = ImageReads.ShrinkRead(path, maxSide, page);
-                return small is null ? null : ThumbnailEncoder.Encode(small);
+                using (_marker.Enter(path))
+                {
+                    using var small = ImageReads.ShrinkRead(path, maxSide, page);
+                    return small is null ? null : ThumbnailEncoder.Encode(small);
+                }
+            }
+            catch (Exception e) when (e is VipsException or InvalidDataException)
+            {
+                // libvips read the header but not the pixels (HEIC): the fallback may, once this lease is released.
             }
         }
-        catch (Exception e) when (e is VipsException or InvalidDataException)
+
+        return await FallbackAsync(path, ext, maxSide, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The ffmpeg image decode fallback, under the analysis' rules (<see cref="ImageReads.FallbackReadAsync{T}"/>): only for its
+    /// <see cref="FfmpegImageDecoder.FallbackExts"/>, the first frame, nothing over the pixel limit or the gate's budget.
+    /// </summary>
+    private async Task<EncodedThumb?> FallbackAsync(string path, string ext, int maxSide, CancellationToken ct)
+    {
+        if (_fallback is null || !FfmpegImageDecoder.FallbackExts.Contains(ext))
         {
             return null;
         }
+
+        // The header's ICC profile only enters the pixel hash: a thumbnail needs none.
+        var r = await ImageReads.FallbackReadAsync(_fallback, path, null, _pixelLimit(), _gate, _marker, (_, frame) =>
+        {
+            using var fit = frame.ThumbnailImage(maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
+            return ThumbnailEncoder.Encode(fit);
+        }, ct).ConfigureAwait(false);
+        return r.Value;
     }
 
     private async Task<EncodedThumb?> MakeVideoAsync(string path, int maxSide, long? atMs, CancellationToken ct)

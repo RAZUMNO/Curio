@@ -55,6 +55,25 @@ public static class ImageProbe
             interlaced, loader.StartsWith("pngload", StringComparison.Ordinal) && MayBeApng(path));
     }
 
+    /// <summary>
+    /// The ICC profile in the header of <paramref name="path"/> as libvips reads it (no pixels decoded); null when there is
+    /// none or libvips cannot open the file. A HEIC whose HEVC pictures libvips cannot decode still has its profile read
+    /// here, for the ffmpeg fallback's pixel hash (<see cref="FfmpegImageDecoder"/>). The caller holds the decode marker.
+    /// </summary>
+    public static byte[]? ReadIcc(string path)
+    {
+        VipsSetup.EnsureInitialized();
+        try
+        {
+            using var img = Image.NewFromFile(path, access: Enums.Access.Sequential, failOn: Enums.FailOn.None);
+            return img.Contains("icc-profile-data") ? (byte[])img.Get("icc-profile-data") : null;
+        }
+        catch (VipsException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Most chunks looked at before the first IDAT; real files have a few dozen.</summary>
     private const int MaxChunksBeforeImage = 4096;
 

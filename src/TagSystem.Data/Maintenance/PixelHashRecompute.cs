@@ -9,10 +9,11 @@ using TagSystem.Data.Sql;
 namespace TagSystem.Data.Maintenance;
 
 /// <summary>
-/// Recomputes pixel hashes made by an older lossy libvips decoder (spec §6.1). Candidates are stored or trashed files
-/// (<c>storage='store'</c>) whose <c>pixel_hash_decoder</c> is <c>libvips/&lt;other version&gt;/&lt;lossy loader&gt;</c>
-/// (<see cref="DecoderIds"/>); each is analysed again and takes whatever hash and decoder id the analysis returns. M1b
-/// schedules it as a low-priority job after start-up.
+/// Recomputes pixel hashes made by an older lossy decoder (spec §6.1). Candidates are stored or trashed files
+/// (<c>storage='store'</c>) whose <c>pixel_hash_decoder</c> is <c>libvips/&lt;other version&gt;/&lt;lossy loader&gt;</c> or
+/// <c>ffmpeg/&lt;other version&gt;/&lt;lossy codec&gt;</c> (the image decode fallback; skipped while no ffmpeg version is
+/// known), compared with <see cref="DecoderVersions"/> (<see cref="DecoderIds"/>); each is analysed again and takes whatever
+/// hash and decoder id the analysis returns. M1b schedules it as a low-priority job after start-up.
 /// <para>
 /// One file at a time under the <see cref="MaintenanceGate"/> held shared, released between files so a files-root move
 /// gets in (it swaps <see cref="LibrarySession.Layout"/>, which is read under the lease). The row is read again under the
@@ -34,8 +35,6 @@ namespace TagSystem.Data.Maintenance;
 /// </summary>
 public sealed class PixelHashRecompute
 {
-    private const string Libvips = "libvips";
-
     private readonly LibrarySession _s;
     private readonly IMediaAnalyzer _analyzer;
 
@@ -48,45 +47,60 @@ public sealed class PixelHashRecompute
     }
 
     /// <summary>Recomputes every candidate (see the summary) once.</summary>
-    /// <param name="currentLibvipsVersion">The running libvips version (<c>VipsSetup.LibvipsVersion</c>).</param>
+    /// <param name="current">The running decoders: <c>VipsSetup.LibvipsVersion</c> and the bundled ffmpeg's version (null
+    /// while it is missing or changed).</param>
     /// <returns>The number of files whose row took the new hash and decoder id.</returns>
-    public async Task<int> RunAsync(string currentLibvipsVersion, CancellationToken ct)
+    public async Task<int> RunAsync(DecoderVersions current, CancellationToken ct)
     {
-        ArgumentException.ThrowIfNullOrEmpty(currentLibvipsVersion);
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentException.ThrowIfNullOrEmpty(current.Libvips);
         var done = 0;
-        foreach (var id in Candidates(currentLibvipsVersion))
+        foreach (var id in Candidates(current))
         {
             ct.ThrowIfCancellationRequested();
-            if (await RecomputeAsync(id, currentLibvipsVersion, ct).ConfigureAwait(false)) done++;
+            if (await RecomputeAsync(id, current, ct).ConfigureAwait(false)) done++;
         }
 
         return done;
     }
 
-    private static bool IsCandidate(string? decoder, string currentLibvipsVersion) =>
-        decoder is not null && DecoderIds.TryParse(decoder, out var engine, out var version, out var loader)
-        && engine == Libvips && version != currentLibvipsVersion && DecoderIds.IsLossyLoader(loader);
+    private static bool IsCandidate(string? decoder, DecoderVersions current)
+    {
+        if (decoder is null || !DecoderIds.TryParse(decoder, out var engine, out var version, out var loader) || !DecoderIds.IsLossyLoader(loader))
+        {
+            return false;
+        }
 
-    private List<long> Candidates(string currentLibvipsVersion)
+        var running = engine switch
+        {
+            DecoderIds.Libvips => current.Libvips,
+            DecoderIds.Ffmpeg => current.Ffmpeg,
+            _ => null,
+        };
+        return running is not null && version != running;
+    }
+
+    private List<long> Candidates(DecoderVersions current)
     {
         var ids = new List<long>();
         using var c = _s.Db.OpenReader();
         using var cmd = c.Cmd("""
             SELECT id, pixel_hash_decoder FROM files
-             WHERE storage='store' AND decode_state='ok' AND pixel_hash IS NOT NULL AND pixel_hash_decoder LIKE 'libvips/%'
+             WHERE storage='store' AND decode_state='ok' AND pixel_hash IS NOT NULL
+               AND (pixel_hash_decoder LIKE 'libvips/%' OR pixel_hash_decoder LIKE 'ffmpeg/%')
              ORDER BY id
             """);
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
-            if (IsCandidate(r.GetString(1), currentLibvipsVersion)) ids.Add(r.GetInt64(0));
+            if (IsCandidate(r.GetString(1), current)) ids.Add(r.GetInt64(0));
         }
 
         return ids;
     }
 
     /// <summary>One file, under the shared gate: true when its row took the new hash.</summary>
-    private async Task<bool> RecomputeAsync(long id, string currentLibvipsVersion, CancellationToken ct)
+    private async Task<bool> RecomputeAsync(long id, DecoderVersions current, CancellationToken ct)
     {
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
         var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
@@ -94,7 +108,7 @@ public sealed class PixelHashRecompute
         FileRow? row;
         using (var c = _s.Db.OpenReader()) row = FilesRepository.GetById(c, null, id);
         // Purged, or no longer a candidate, since the scan.
-        if (row is not { PixelHash: { } oldHash, PixelHashDecoder: { } oldDecoder } || !IsCandidate(oldDecoder, currentLibvipsVersion)) return false;
+        if (row is not { PixelHash: { } oldHash, PixelHashDecoder: { } oldDecoder } || !IsCandidate(oldDecoder, current)) return false;
 
         var path = row.Status == "trashed" ? layout.TrashPath(row.Sha256, row.Ext) : layout.StoredPath(row.Sha256, row.Ext);
         if (!_s.Files.Exists(path)) return false;   // the library check reports it

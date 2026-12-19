@@ -35,6 +35,23 @@ public static class TestFfmpeg
         return null!; // unreachable: Assert.Skip throws
     }
 
+    /// <summary>
+    /// As <see cref="Require()"/>, and the version at least <paramref name="major"/>.<paramref name="minor"/> (the image decode
+    /// fallback needs 7.1: ffprobe's stream groups and HEIF items). An older ffmpeg (a system one found on <c>PATH</c>) skips,
+    /// but fails on CI, which runs the bundled build.
+    /// </summary>
+    public static FfmpegTools Require(int major, int minor)
+    {
+        var tools = Require();
+        if (VersionAtLeast(major, minor))
+            return tools;
+        var message = $"ffmpeg {tools.Version ?? "(unknown version)"} is older than {major}.{minor}: set {DirVariable} to the bundled build";
+        if (OnCi)
+            Assert.Fail(message);
+        Assert.Skip(message);
+        return null!; // unreachable: Assert.Skip throws
+    }
+
     /// <summary>True when the located ffmpeg's version is at least <paramref name="major"/>.<paramref name="minor"/>.</summary>
     public static bool VersionAtLeast(int major, int minor) => IsAtLeast(Tools?.Version, major, minor);
 

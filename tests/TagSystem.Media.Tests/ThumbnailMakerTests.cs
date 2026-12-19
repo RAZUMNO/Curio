@@ -25,8 +25,8 @@ public sealed class ThumbnailMakerTests : IDisposable
     private static readonly VideoInfo Clip = new(5000, 1920, 1080, HasAudio: true, FrameCount: 150, VideoCodec: "h264");
 
     private static ThumbnailMaker Maker(DecodeMemoryGate? gate = null, IDecodeMarker? marker = null, IVideoProbe? video = null,
-        long? pixelLimit = null, long? workCap = null) =>
-        new(gate ?? new DecodeMemoryGate(), marker ?? new RecordingMarker(), video,
+        long? pixelLimit = null, long? workCap = null, FfmpegImageDecoder? fallback = null) =>
+        new(gate ?? new DecodeMemoryGate(), marker ?? new RecordingMarker(), video, fallback,
             pixelLimit: pixelLimit is { } limit ? () => limit : null,
             animationWorkCap: workCap is { } cap ? () => cap : null);
 
@@ -308,5 +308,76 @@ public sealed class ThumbnailMakerTests : IDisposable
 
         Assert.Equal((160, 90), (thumb?.Width, thumb?.Height));
         Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);   // the PNG header, then the decode
+    }
+
+    // ---------------------------------------------------------------- ffmpeg image decode fallback (Task 5)
+
+    private static readonly FileType Bmp = new("image/bmp", "bmp", MediaKind.Image);
+    private static readonly FileType Heic = new("image/heic", "heic", MediaKind.Image);
+
+    private string Fixture(string name)
+    {
+        var p = Path.Combine(_dir, name);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "formats", name), p, overwrite: true);
+        return p;
+    }
+
+    private static byte[] NoiseRgba(int w, int h)
+    {
+        using var grey = Image.Gaussnoise(w, h, seed: 4).Cast(Enums.BandFormat.Uchar);
+        using var rgba = grey.Bandjoin(grey, grey, 255);
+        return rgba.WriteToMemory<byte>();
+    }
+
+    [Fact]
+    public async Task Bmp_renders_through_the_ffmpeg_fallback()
+    {
+        using var ff = new FakeFfmpeg();
+        ff.Answers(FakeFfmpeg.Probe(640, 480), NoiseRgba(640, 480));
+        var marker = new RecordingMarker();
+
+        var thumb = await Maker(marker: marker, fallback: ff.Decoder()).MakeAsync(Fixture("sample.bmp"), Bmp, ThumbSpec.SmallSide, null, Ct);
+
+        Assert.NotNull(thumb);
+        Assert.Equal((256, 192), (thumb.Width, thumb.Height));
+        using var back = TestImages.Webp(thumb);
+        Assert.Equal(["enter", "exit", "enter", "exit"], marker.Log);   // libvips' header probe, then its shrink of the frame
+        Assert.Equal(0, marker.Open);
+    }
+
+    [Fact]
+    public async Task Heic_libvips_cannot_decode_renders_through_the_fallback()
+    {
+        using var ff = new FakeFfmpeg();
+        ff.Answers(FakeFfmpeg.Probe(16, 16, "hevc", nbFrames: "1"), NoiseRgba(16, 16));
+
+        var thumb = await Maker(fallback: ff.Decoder()).MakeAsync(Fixture("sample.heic"), Heic, ThumbSpec.LargeSide, null, Ct);
+
+        Assert.Equal((16, 16), (thumb?.Width, thumb?.Height));
+    }
+
+    [Fact]
+    public async Task Fallback_over_the_pixel_limit_renders_nothing()
+    {
+        using var ff = new FakeFfmpeg();
+        ff.Answers(FakeFfmpeg.Probe(640, 480));
+
+        Assert.Null(await Maker(pixelLimit: 640 * 480 - 1, fallback: ff.Decoder()).MakeAsync(Fixture("sample.bmp"), Bmp, ThumbSpec.SmallSide, null, Ct));
+        Assert.Single(ff.Runner.Calls);
+    }
+
+    [Fact]
+    public async Task Failed_fallback_renders_nothing()
+    {
+        using var ff = new FakeFfmpeg();
+        ff.Answers(FakeFfmpeg.Probe(640, 480), new byte[7]);
+
+        Assert.Null(await Maker(fallback: ff.Decoder()).MakeAsync(Fixture("sample.bmp"), Bmp, ThumbSpec.SmallSide, null, Ct));
+    }
+
+    [Fact]
+    public async Task Without_a_fallback_bmp_renders_nothing()
+    {
+        Assert.Null(await Maker().MakeAsync(Fixture("sample.bmp"), Bmp, ThumbSpec.SmallSide, null, Ct));
     }
 }

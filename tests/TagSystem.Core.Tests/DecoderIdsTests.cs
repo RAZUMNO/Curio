@@ -30,4 +30,15 @@ public class DecoderIdsTests
     [InlineData("gifload", false)]
     [InlineData("tiffload", false)]
     public void Knows_lossy_loaders(string loader, bool lossy) => Assert.Equal(lossy, DecoderIds.IsLossyLoader(loader));
+
+    // The ffmpeg fallback's decoders (ffmpeg/<version>/<codec_name>, plan Task 5).
+    [Theory]
+    [InlineData("hevc", true)]
+    [InlineData("libjxl", true)]
+    [InlineData("jpegxl", true)]
+    [InlineData("av1", true)]
+    [InlineData("libdav1d", true)]
+    [InlineData("bmp", false)]
+    [InlineData("hevc_extra", false)]
+    public void Knows_lossy_ffmpeg_decoders(string codec, bool lossy) => Assert.Equal(lossy, DecoderIds.IsLossyLoader(codec));
 }
