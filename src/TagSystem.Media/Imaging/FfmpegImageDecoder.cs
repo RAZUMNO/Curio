@@ -49,7 +49,7 @@ public sealed record DecodedFrame(int Width, int Height, byte[] Rgba, bool Opaqu
 /// <summary>
 /// The image decode fallback (spec §7.5): decodes with the bundled ffmpeg the images libvips cannot (BMP and JPEG XL have no
 /// reader in the bundled libvips, HEIC has no HEVC decoder) or fails on (AVIF). An ffprobe header check first
-/// (<see cref="ProbeAsync"/>), then one frame as raw RGBA on stdout (<see cref="DecodeAsync(string, FfmpegImageInfo, long, byte[], CancellationToken)"/>),
+/// (<see cref="ProbeAsync(string, string, CancellationToken)"/>), then one frame as raw RGBA on stdout (<see cref="DecodeAsync(string, FfmpegImageInfo, long, byte[], CancellationToken)"/>),
 /// which must be exactly <c>width x height x 4</c> bytes. Both run under the rules of <see cref="VideoProbe"/>: full paths of
 /// <see cref="FfmpegTools"/> (nothing runs unless they are <see cref="FfmpegStatus.Ready"/>), an argument list, a
 /// <c>file:</c> input with only the <c>file</c> and <c>pipe</c> protocols, stdin closed, stdout capped, the process tree killed
@@ -63,29 +63,49 @@ public sealed class FfmpegImageDecoder(FfmpegTools tools, IProcessRunner runner)
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DecodeTimeout = TimeSpan.FromSeconds(20);
 
-    /// <summary>Sniffed extensions the fallback is tried for.</summary>
-    public static FrozenSet<string> FallbackExts { get; } = FrozenSet.Create(StringComparer.Ordinal, "bmp", "jxl", "heic", "avif");
+    /// <summary>
+    /// The codecs (ffprobe's <c>codec_name</c>) each sniffed extension may hold. ffmpeg picks its decoder by content, so a probe
+    /// that names any other codec (a JPEG or H.264 item in a HEIF, a PNG renamed .bmp) is not decoded: the decoder ids stay
+    /// within the codecs <see cref="DecoderIds.IsLossyLoader"/> knows, and only these decoders see untrusted files.
+    /// </summary>
+    public static FrozenDictionary<string, FrozenSet<string>> ExpectedCodecs { get; } = new Dictionary<string, FrozenSet<string>>
+    {
+        ["bmp"] = FrozenSet.Create(StringComparer.Ordinal, "bmp"),
+        ["jxl"] = FrozenSet.Create(StringComparer.Ordinal, "jpegxl", "jpegxl_anim"),
+        ["heic"] = FrozenSet.Create(StringComparer.Ordinal, "hevc"),
+        ["avif"] = FrozenSet.Create(StringComparer.Ordinal, "av1"),
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    /// <summary>Sniffed extensions the fallback is tried for (the keys of <see cref="ExpectedCodecs"/>).</summary>
+    public static FrozenSet<string> FallbackExts { get; } = ExpectedCodecs.Keys.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>Every codec of <see cref="ExpectedCodecs"/>, for a decode whose sniffed type is not given.</summary>
+    private static readonly FrozenSet<string> AnyExpectedCodec = ExpectedCodecs.Values.SelectMany(c => c).ToFrozenSet(StringComparer.Ordinal);
 
     private const long ProbeStdoutCap = 4L << 20;
-
-    /// <summary>Rows of the frame's width that libvips holds while it shrinks the frame (as <see cref="ImageReads"/> counts).</summary>
-    private const int RowsHeld = 1280;
 
     /// <summary>
     /// The gate weight of a fallback decode of a <paramref name="width"/> x <paramref name="height"/> frame: 3 RGBA frames
     /// while stdout is read (<see cref="ProcessRunner"/>'s buffer grows by doubling, then is copied out), then the frame plus
-    /// <see cref="RowsHeld"/> rows of it, which libvips holds while it shrinks the frame for the pHash and thumbnail. Saturates at
+    /// <see cref="ImageReads.RowsHeld"/> rows of it, which libvips holds while it shrinks the frame for the pHash and thumbnail. Saturates at
     /// <see cref="long.MaxValue"/>.
     /// </summary>
     public static long DecodePeakBytes(int width, int height)
     {
         var frame = (Int128)width * height * 4;
-        var total = 3 * frame + (Int128)width * 4 * RowsHeld;
+        var total = 3 * frame + (Int128)width * 4 * ImageReads.RowsHeld;
         return total > long.MaxValue ? long.MaxValue : Math.Max(1, (long)total);
     }
 
-    /// <summary>The ffprobe header check; null when ffprobe cannot read the file or it has no picture to decode.</summary>
-    public async Task<FfmpegImageInfo?> ProbeAsync(string path, CancellationToken ct)
+    /// <summary>
+    /// The ffprobe header check of a file sniffed as <paramref name="sniffedExt"/>; null when that is not one of
+    /// <see cref="FallbackExts"/>, when ffprobe cannot read the file, or when it has no picture of one of the
+    /// <see cref="ExpectedCodecs"/> to decode.
+    /// </summary>
+    public Task<FfmpegImageInfo?> ProbeAsync(string path, string sniffedExt, CancellationToken ct) =>
+        ExpectedCodecs.TryGetValue(sniffedExt, out var codecs) ? ProbeAsync(path, codecs, ct) : Task.FromResult<FfmpegImageInfo?>(null);
+
+    private async Task<FfmpegImageInfo?> ProbeAsync(string path, FrozenSet<string> codecs, CancellationToken ct)
     {
         if (VideoProbe.FileInput(tools, path, nameof(FfmpegImageDecoder)) is not { } input)
         {
@@ -104,7 +124,7 @@ public sealed class FfmpegImageDecoder(FfmpegTools tools, IProcessRunner runner)
 
         try
         {
-            return JsonSerializer.Deserialize(result.Stdout, FfprobeJsonContext.Default.FfprobeOutput) is { } output ? Parse(output) : null;
+            return JsonSerializer.Deserialize(result.Stdout, FfprobeJsonContext.Default.FfprobeOutput) is { } output ? Parse(output, codecs) : null;
         }
         catch (JsonException)
         {
@@ -112,14 +132,18 @@ public sealed class FfmpegImageDecoder(FfmpegTools tools, IProcessRunner runner)
         }
     }
 
-    /// <summary>Probes, then decodes the first frame; null when unreadable, over <paramref name="pixelLimit"/> (not decoded) or failed.</summary>
+    /// <summary>
+    /// Probes, then decodes the first frame; null when unreadable, over <paramref name="pixelLimit"/> (not decoded) or failed.
+    /// Without a sniffed type, any codec of <see cref="ExpectedCodecs"/> is accepted; the analysis and the thumbnails probe
+    /// with theirs (<see cref="ProbeAsync(string, string, CancellationToken)"/>).
+    /// </summary>
     public async Task<DecodedFrame?> DecodeAsync(string path, long pixelLimit, CancellationToken ct) =>
-        await ProbeAsync(path, ct).ConfigureAwait(false) is { } info
+        await ProbeAsync(path, AnyExpectedCodec, ct).ConfigureAwait(false) is { } info
             ? await DecodeAsync(path, info, pixelLimit, null, ct).ConfigureAwait(false)
             : null;
 
     /// <summary>
-    /// Decodes the first frame of the image <paramref name="info"/> (from <see cref="ProbeAsync"/>) describes. Null over
+    /// Decodes the first frame of the image <paramref name="info"/> (from <see cref="ProbeAsync(string, string, CancellationToken)"/>) describes. Null over
     /// <paramref name="pixelLimit"/> (nothing runs), and when ffmpeg fails, times out or outputs anything but exactly
     /// <c>width x height x 4</c> bytes. <paramref name="headerIcc"/> is the ICC profile libvips read from the header, when it
     /// could: it makes a reported profile known and enters the pixel hash.
@@ -153,13 +177,14 @@ public sealed class FfmpegImageDecoder(FfmpegTools tools, IProcessRunner runner)
             ProfileKnown: !info.HasIccProfile || headerIcc is not null, headerIcc, info.MultiFrame);
     }
 
-    private string DecoderId(string codec) => $"{DecoderIds.Ffmpeg}/{(tools.Version ?? "unknown").Replace('/', '_')}/{codec}";
+    private string DecoderId(string codec) => $"{DecoderIds.Ffmpeg}/{tools.DecoderVersion}/{codec}";
 
     /// <summary>
     /// The primary image: a HEIF tile grid marked default (composed by ffmpeg, mapped by its filter label), else the video
-    /// stream marked default (a HEIF primary item), else the first video stream that is not cover art.
+    /// stream marked default (a HEIF primary item), else the first video stream that is not cover art. Null unless its codec
+    /// (every tile's, for a grid) is one of <paramref name="codecs"/>.
     /// </summary>
-    internal static FfmpegImageInfo? Parse(FfprobeOutput output)
+    internal static FfmpegImageInfo? Parse(FfprobeOutput output, IReadOnlySet<string> codecs)
     {
         var streams = output.Streams ?? [];
         var frames = output.Frames ?? [];
@@ -170,6 +195,11 @@ public sealed class FfmpegImageDecoder(FfmpegTools tools, IProcessRunner runner)
             var component = grid.Components![0];
             var tiles = (component.Subcomponents ?? []).Select(t => t.StreamIndex).ToHashSet();
             var tileStreams = streams.Where(s => tiles.Contains(s.Index)).ToList();
+            if (tileStreams.Count == 0 || tileStreams.Any(s => s.CodecName is not { } c || !codecs.Contains(c)))
+            {
+                return null;
+            }
+
             var icc = HasIcc(grid.SideDataList) || tileStreams.Any(s => HasIcc(s.SideDataList))
                 || frames.Any(f => tiles.Contains(f.StreamIndex) && HasIcc(f.SideDataList));
             return Info(component.Width ?? 0, component.Height ?? 0, VideoProbe.QuarterTurns(grid.SideDataList, null),
@@ -177,7 +207,8 @@ public sealed class FfmpegImageDecoder(FfmpegTools tools, IProcessRunner runner)
         }
 
         var pictures = streams.Where(s => s is { CodecType: "video", Index: not null } && s.Disposition?.AttachedPic != 1).ToList();
-        if ((pictures.FirstOrDefault(s => s.Disposition?.Default == 1) ?? pictures.FirstOrDefault()) is not { } stream)
+        if ((pictures.FirstOrDefault(s => s.Disposition?.Default == 1) ?? pictures.FirstOrDefault()) is not { } stream
+            || stream.CodecName is not { } codec || !codecs.Contains(codec))
         {
             return null;
         }
@@ -193,11 +224,19 @@ public sealed class FfmpegImageDecoder(FfmpegTools tools, IProcessRunner runner)
 
         int? nbFrames = int.TryParse(stream.NbFrames, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
         var multi = nbFrames > 1 || own.Count > 1;
-        var frameCount = nbFrames ?? (multi ? null : 1);
+        // Without nb_frames, a multi-frame file counts at least the frames seen (the probe reads two).
+        var frameCount = nbFrames ?? (multi ? Math.Max(2, own.Count) : 1);
         var hasIcc = HasIcc(stream.SideDataList) || own.Any(f => HasIcc(f.SideDataList));
-        return Info(width, height, VideoProbe.QuarterTurns(stream.SideDataList, stream.Tags), stream.CodecName, frameCount, multi, hasIcc,
-            $"0:{stream.Index}");
+        // ffmpeg's autorotate turns by the decoded frame's display matrix: the container's, copied onto the frame, or the
+        // codec's own (a HEVC display-orientation SEI), which replaces it. Only without one on the frame, the stream's.
+        var turns = own.FirstOrDefault()?.SideDataList?.FirstOrDefault(d => d.SideDataType == FrameDisplayMatrix) is { } matrix
+            ? VideoProbe.QuarterTurns(matrix.Rotation)
+            : VideoProbe.QuarterTurns(stream.SideDataList, stream.Tags);
+        return Info(width, height, turns, codec, frameCount, multi, hasIcc, $"0:{stream.Index}");
     }
+
+    /// <summary>ffprobe's name for a frame's display matrix (a stream's is "Display Matrix").</summary>
+    private const string FrameDisplayMatrix = "3x3 displaymatrix";
 
     private static FfmpegImageInfo? Info(int width, int height, int quarterTurns, string? codec, int? frames, bool multi, bool icc, string map)
     {

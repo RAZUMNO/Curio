@@ -92,7 +92,7 @@ internal static class ImageReads
 
     /// <summary>
     /// The ffmpeg image decode fallback's read (spec §7.5), shared by <see cref="MediaAnalyzer"/> and <see cref="ThumbnailMaker"/>:
-    /// ffprobe's header check, then (within <paramref name="pixelLimit"/> and the gate's budget) one gate lease weighted by
+    /// ffprobe's header check (the codec must be one <paramref name="sniffedExt"/> may hold), then (within <paramref name="pixelLimit"/> and the gate's budget) one gate lease weighted by
     /// <see cref="FfmpegImageDecoder.DecodePeakBytes"/>, taken before ffmpeg runs because its frame arrives in this process,
     /// and held until everything that reads the frame is done. ffprobe and ffmpeg run out of process, outside the marker;
     /// the frame is handed to <paramref name="use"/> as a libvips image (sRGB, 8-bit, alpha dropped when opaque, carrying
@@ -100,11 +100,11 @@ internal static class ImageReads
     /// reads are) inside the marker; then, still under the lease, <paramref name="pixelHash"/> reads the whole frame.
     /// <paramref name="headerIcc"/>: the ICC profile libvips read from the header, when it could.
     /// </summary>
-    internal static async Task<FallbackResult<T>> FallbackReadAsync<T>(FfmpegImageDecoder fallback, string path, byte[]? headerIcc,
+    internal static async Task<FallbackResult<T>> FallbackReadAsync<T>(FfmpegImageDecoder fallback, string path, string sniffedExt, byte[]? headerIcc,
         long pixelLimit, DecodeMemoryGate gate, IDecodeMarker marker, Func<Image, T?> use, Func<DecodedFrame, Hash256?>? pixelHash,
         CancellationToken ct) where T : class
     {
-        if (await fallback.ProbeAsync(path, ct).ConfigureAwait(false) is not { } info)
+        if (await fallback.ProbeAsync(path, sniffedExt, ct).ConfigureAwait(false) is not { } info)
         {
             return new(FallbackStatus.Unreadable, null);
         }

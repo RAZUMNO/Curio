@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using NetVips;
+using TagSystem.Core.Import;
 using TagSystem.Media.Imaging;
 using TagSystem.Media.Video;
 using TagSystem.TestSupport;
@@ -88,7 +89,7 @@ public sealed class FfmpegImageDecoderTests : IDisposable
     public async Task A_path_with_a_percent_sign_is_not_passed_to_ffmpeg()
     {
         Assert.Null(await Decoder().DecodeAsync(Image("100%.bmp"), Limit, Ct));
-        Assert.Null(await Decoder().ProbeAsync(Image("a%d.bmp"), Ct));
+        Assert.Null(await Decoder().ProbeAsync(Image("a%d.bmp"), "bmp", Ct));
         Assert.Empty(_ff.Runner.Calls);
     }
 
@@ -111,7 +112,7 @@ public sealed class FfmpegImageDecoderTests : IDisposable
         var frame = await Decoder().DecodeAsync(Image(), Limit, Ct);
 
         Assert.NotNull(frame);
-        Assert.Equal((3, 2, true, "ffmpeg/9.1/bmp", true, false), (frame.Width, frame.Height, frame.OpaqueAlpha, frame.DecoderId,
+        Assert.Equal((3, 2, true, $"ffmpeg/{FakeFfmpeg.DecoderVersion}/bmp", true, false), (frame.Width, frame.Height, frame.OpaqueAlpha, frame.DecoderId,
             frame.ProfileKnown, frame.MultiFrame));
         Assert.Equal(px, frame.Rgba);
         Assert.Null(frame.IccProfile);
@@ -163,7 +164,7 @@ public sealed class FfmpegImageDecoderTests : IDisposable
     {
         _ff.Runner.Returns(Json(Probe(300, 200, "jpegxl")));
 
-        var info = await Decoder().ProbeAsync(Image("a.jxl"), Ct);
+        var info = await Decoder().ProbeAsync(Image("a.jxl"), "jxl", Ct);
 
         Assert.Equal(new FfmpegImageInfo(300, 200, "jpegxl", 1, MultiFrame: false, HasIccProfile: false, Map: "0:0"), info);
     }
@@ -199,7 +200,7 @@ public sealed class FfmpegImageDecoderTests : IDisposable
         var p3 = TestImages.DisplayP3ProfileBytes();
         var decoder = Decoder();
         _ff.Runner.Returns(Json(Probe(3, 2, "hevc", frameSideData: icc)));
-        var info = await decoder.ProbeAsync(Image("a.heic"), Ct);
+        var info = await decoder.ProbeAsync(Image("a.heic"), "heic", Ct);
         Assert.True(info!.HasIccProfile);
         _ff.Runner.Returns(Ok(Rgba(3, 2))).Returns(Ok(Rgba(3, 2)));
 
@@ -299,10 +300,9 @@ public sealed class FfmpegImageDecoderTests : IDisposable
         Assert.Equal("0:1", _ff.Runner.Calls[1].Args[_ff.Runner.Calls[1].Args.ToList().IndexOf("-map") + 1]);
     }
 
-    [Fact]
-    public async Task A_tile_grid_is_decoded_whole_and_turned()
+    /// <summary>Two 64x64 HEVC tiles composed into a 100x50 grid (the primary item) turned a quarter.</summary>
+    private static JsonObject GridProbe()
     {
-        // Two 64x64 tiles composed into a 100x50 grid (the primary item) with a quarter turn: ffmpeg outputs 50x100.
         var json = Probe(64, 64, "hevc", nbFrames: "1");
         var tile2 = json["streams"]![0]!.DeepClone();
         tile2["index"] = 1;
@@ -319,13 +319,111 @@ public sealed class FfmpegImageDecoderTests : IDisposable
             ["disposition"] = new JsonObject { ["default"] = 1 },
             ["side_data_list"] = new JsonArray(Side("Display Matrix", ("rotation", -90))),
         });
+        return json;
+    }
+
+    [Fact]
+    public async Task A_tile_grid_is_decoded_whole_and_turned()
+    {
+        // Two 64x64 tiles composed into a 100x50 grid (the primary item) with a quarter turn: ffmpeg outputs 50x100.
+        var json = GridProbe();
         _ff.Runner.Returns(Json(json)).Returns(Ok(Rgba(50, 100)));
 
         var frame = await Decoder().DecodeAsync(Image("a.heic"), Limit, Ct);
 
-        Assert.Equal((50, 100, false, "ffmpeg/9.1/hevc"), (frame?.Width, frame?.Height, frame?.MultiFrame, frame?.DecoderId));
+        Assert.Equal((50, 100, false, $"ffmpeg/{FakeFfmpeg.DecoderVersion}/hevc"), (frame?.Width, frame?.Height, frame?.MultiFrame, frame?.DecoderId));
         var args = _ff.Runner.Calls[1].Args.ToList();
         Assert.Equal("[0:g:0]", args[args.IndexOf("-map") + 1]);
+    }
+
+    // Review r1 Minor 2: ffmpeg picks its decoder by content, so the probe's codec must be one the sniffed format uses.
+    [Theory]
+    [InlineData("bmp", "bmp", true)]
+    [InlineData("jxl", "jpegxl", true)]
+    [InlineData("jxl", "jpegxl_anim", true)]
+    [InlineData("heic", "hevc", true)]
+    [InlineData("avif", "av1", true)]
+    [InlineData("heic", "mjpeg", false)]   // a JPEG item in a HEIF
+    [InlineData("heic", "h264", false)]
+    [InlineData("heic", "av1", false)]
+    [InlineData("jxl", "mjpeg", false)]
+    [InlineData("bmp", "png", false)]
+    [InlineData("avif", "hevc", false)]
+    [InlineData("png", "png", false)]      // not a fallback format at all
+    public async Task Only_the_sniffed_formats_codecs_are_decoded(string ext, string codec, bool decoded)
+    {
+        _ff.Runner.Returns(Json(Probe(3, 2, codec)));
+
+        var info = await Decoder().ProbeAsync(Image("a." + ext), ext, Ct);
+
+        Assert.Equal(decoded, info is not null);
+    }
+
+    [Fact]
+    public void Expected_codecs_cover_every_fallback_format_and_the_lossy_ones_are_recomputed()
+    {
+        Assert.Equal(FfmpegImageDecoder.FallbackExts.Order(StringComparer.Ordinal),
+            FfmpegImageDecoder.ExpectedCodecs.Keys.Order(StringComparer.Ordinal));
+        foreach (var (ext, codecs) in FfmpegImageDecoder.ExpectedCodecs)
+        {
+            foreach (var codec in codecs)
+            {
+                Assert.Equal(ext != "bmp", DecoderIds.IsLossyLoader(codec));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_tile_grid_with_a_tile_of_another_codec_is_not_decoded()
+    {
+        var json = GridProbe();
+        json["streams"]![1]!["codec_name"] = "mjpeg";
+        _ff.Runner.Returns(Json(json));
+
+        Assert.Null(await Decoder().ProbeAsync(Image("a.heic"), "heic", Ct));
+    }
+
+    // Review r1 Minor 3: ffmpeg's autorotate turns by the decoded frame's display matrix (the container's, copied onto the
+    // frame, or the codec's own, e.g. a HEVC display-orientation SEI, which replaces it).
+    [Theory]
+    [InlineData(null, 90, 2, 3)]   // only the frame has a matrix (SEI): a quarter turn swaps the size
+    [InlineData(90, 0, 3, 2)]      // the frame's matrix wins over the stream's
+    [InlineData(90, null, 2, 3)]   // no frame matrix: the stream's
+    public async Task The_first_frames_display_matrix_sets_the_output_size(int? streamRotation, int? frameRotation, int width, int height)
+    {
+        var json = Probe(3, 2, "hevc", nbFrames: "1",
+            streamSideData: streamRotation is { } s ? [Side("Display Matrix", ("rotation", s))] : null,
+            frameSideData: frameRotation is { } f ? [Side("3x3 displaymatrix", ("rotation", f))] : null);
+        _ff.Runner.Returns(Json(json)).Returns(Ok(Rgba(width, height)));
+
+        var frame = await Decoder().DecodeAsync(Image("a.heic"), Limit, Ct);
+
+        Assert.Equal((width, height), (frame?.Width, frame?.Height));
+    }
+
+    // Review r1 Minor 5: a multi-frame file without nb_frames still records a frame count (at least the frames seen).
+    [Fact]
+    public async Task Multi_frame_without_nb_frames_counts_the_frames_seen()
+    {
+        _ff.Runner.Returns(Json(Probe(3, 2, "jpegxl_anim", frames: 2)));
+
+        var info = await Decoder().ProbeAsync(Image("a.jxl"), "jxl", Ct);
+
+        Assert.Equal((2, true), (info?.FrameCount, info?.MultiFrame));
+    }
+
+    // Review r1 Minor 4: the decoder id's version is the one DecoderVersions.Ffmpeg is built from, so the recompute
+    // (PixelHashRecompute) leaves ids made by the running ffmpeg alone.
+    [Fact]
+    public async Task Decoder_id_version_is_the_tools_decoder_version()
+    {
+        _ff.Runner.Returns(Json(Probe(3, 2))).Returns(Ok(Rgba(3, 2)));
+
+        var frame = await Decoder().DecodeAsync(Image(), Limit, Ct);
+
+        Assert.True(DecoderIds.TryParse(frame!.DecoderId, out var engine, out var version, out var codec));
+        Assert.Equal((DecoderIds.Ffmpeg, _ff.Tools.DecoderVersion, "bmp"), (engine, version, codec));
+        Assert.Equal(FakeFfmpeg.DecoderVersion, version);
     }
 
     [Fact]

@@ -126,7 +126,7 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
             icc = ImageProbe.ReadIcc(path);
         }
 
-        var r = await ImageReads.FallbackReadAsync(fallback!, path, icc, limits.PixelLimit, gate, marker, frame =>
+        var r = await ImageReads.FallbackReadAsync(fallback!, path, sniffedExt, icc, limits.PixelLimit, gate, marker, frame =>
         {
             using var thumb = frame.ThumbnailImage(ThumbSpec.SmallSide, height: ThumbSpec.SmallSide, size: Enums.Size.Down,
                 failOn: Enums.FailOn.Error);

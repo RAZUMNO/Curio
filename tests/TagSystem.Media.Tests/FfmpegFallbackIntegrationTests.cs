@@ -71,7 +71,6 @@ public sealed class FfmpegFallbackIntegrationTests : IDisposable
     [Fact]
     public async Task Heic_imports_with_hashes_and_t256()
     {
-
         // 64x64 coded, cropped to 16x16 by the container (clap), as heif-enc writes small images.
         await AssertImportsWithHashesAndT256(Fixture("sample.heic"), "heic", 16, 16, "hevc");
     }

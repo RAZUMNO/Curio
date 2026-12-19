@@ -820,7 +820,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(p, "bmp", Limits, TestContext.Current.CancellationToken);
 
         Assert.Equal((DecodeState.Ok, 64, 48, 1), (a.State, a.Width, a.Height, a.FrameCount));
-        Assert.Equal("ffmpeg/9.1/bmp", a.PixelHashDecoder);
+        Assert.Equal($"ffmpeg/{FakeFfmpeg.DecoderVersion}/bmp", a.PixelHashDecoder);
         // The same pixels give the same hashes as the libvips path reading them from a PNG.
         Assert.Equal(PixelHashReader.Compute(png, ImageProbe.Read(png), Limits.PixelLimit, Limits.AnimationWorkCap), a.PixelHash);
         Assert.Equal(PHashReader.Compute(png)!.Value.Hash, a.PHash);
@@ -881,8 +881,8 @@ public sealed class MediaAnalyzerTests : IDisposable
 
         var a = await Analyzer(fallback: ff.Decoder()).AnalyzeImageAsync(p, "heic", Limits, TestContext.Current.CancellationToken);
 
-        Assert.Equal((DecodeState.Ok, "ffmpeg/9.1/hevc"), (a.State, a.PixelHashDecoder));
-        Assert.Equal(new DecodedFrame(16, 16, rgba, true, "ffmpeg/9.1/hevc", true, p3).ComputePixelHash(), a.PixelHash);
+        Assert.Equal((DecodeState.Ok, $"ffmpeg/{FakeFfmpeg.DecoderVersion}/hevc"), (a.State, a.PixelHashDecoder));
+        Assert.Equal(new DecodedFrame(16, 16, rgba, true, $"ffmpeg/{FakeFfmpeg.DecoderVersion}/hevc", true, p3).ComputePixelHash(), a.PixelHash);
         Assert.NotNull(a.PHash);
         Assert.NotNull(a.Thumb);
     }

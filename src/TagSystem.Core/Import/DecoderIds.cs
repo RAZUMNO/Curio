@@ -2,7 +2,8 @@ namespace TagSystem.Core.Import;
 
 /// <summary>
 /// Pixel-hash decoder ids: <c>engine/version/loader</c>, e.g. <c>libvips/8.18.8/jpegload_source</c> (spec §6.1), or
-/// <c>ffmpeg/9.1/hevc</c> for the ffmpeg image decode fallback (the loader part is ffprobe's <c>codec_name</c>).
+/// <c>ffmpeg/9.1+65d3f1c0/hevc</c> for the ffmpeg image decode fallback (the version part is the FFmpeg release and its build
+/// recipe's hash, the loader part ffprobe's <c>codec_name</c>).
 /// </summary>
 public static class DecoderIds
 {
@@ -26,7 +27,7 @@ public static class DecoderIds
     /// <summary>
     /// Loaders whose output may change between decoder versions, so their pixel hashes are recomputed (spec §6.1). All WebP
     /// counts as lossy (lossless WebP only costs a recompute). TIFF always counts as lossless, JPEG-compressed TIFF included:
-    /// the loader name does not show the compression. Of the ffmpeg fallback's codecs, HEVC, JPEG XL and AV1 count as lossy
+    /// the loader name does not show the compression. Of the ffmpeg fallback's codecs, HEVC, JPEG XL (still or animated) and AV1 count as lossy
     /// (lossless JPEG XL only costs a recompute) and BMP as lossless.
     /// </summary>
     public static bool IsLossyLoader(string loader)
@@ -34,7 +35,7 @@ public static class DecoderIds
         ArgumentNullException.ThrowIfNull(loader);
         return loader.StartsWith("jpegload", StringComparison.Ordinal) || loader.StartsWith("heifload", StringComparison.Ordinal)
             || loader.StartsWith("jxlload", StringComparison.Ordinal) || loader.StartsWith("webpload", StringComparison.Ordinal)
-            || loader is "hevc" or "libjxl" or "jpegxl" or "av1" or "libdav1d";
+            || loader is "hevc" or "libjxl" or "jpegxl" or "jpegxl_anim" or "av1" or "libdav1d";
     }
 }
 

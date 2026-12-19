@@ -22,12 +22,13 @@ public sealed class FfmpegTools
 {
     private static readonly TimeSpan VersionTimeout = TimeSpan.FromSeconds(10);
 
-    private FfmpegTools(FfmpegStatus status, string ffmpegPath, string ffprobePath, string? version)
+    private FfmpegTools(FfmpegStatus status, string ffmpegPath, string ffprobePath, string? version, string? configHash = null)
     {
         Status = status;
         FfmpegPath = ffmpegPath;
         FfprobePath = ffprobePath;
         Version = version;
+        DecoderVersion = DecoderVersionOf(version, configHash);
     }
 
     public FfmpegStatus Status { get; }
@@ -40,6 +41,12 @@ public sealed class FfmpegTools
 
     /// <summary>The manifest's version, or (without a manifest) what <c>ffmpeg -version</c> reports; null when unknown.</summary>
     public string? Version { get; }
+
+    /// <summary>
+    /// The version part of the ffmpeg image decode fallback's pixel-hash decoder ids (<c>ffmpeg/&lt;this&gt;/&lt;codec&gt;</c>), and
+    /// the value to compare stored ids with (<c>DecoderVersions.Ffmpeg</c>): see <see cref="DecoderVersionOf"/>.
+    /// </summary>
+    public string DecoderVersion { get; }
 
     /// <summary>
     /// Looks for ffmpeg and ffprobe in <paramref name="folder"/> only. With <paramref name="expected"/> both exes are hashed
@@ -59,10 +66,29 @@ public sealed class FfmpegTools
         if (expected is not null)
         {
             var intact = HashMatches(ffmpeg, expected.FfmpegSha256) && HashMatches(ffprobe, expected.FfprobeSha256);
-            return new FfmpegTools(intact ? FfmpegStatus.Ready : FfmpegStatus.Tampered, ffmpeg, ffprobe, expected.Version);
+            return new FfmpegTools(intact ? FfmpegStatus.Ready : FfmpegStatus.Tampered, ffmpeg, ffprobe, expected.Version,
+                expected.ConfigHash);
         }
 
         return new FfmpegTools(FfmpegStatus.Ready, ffmpeg, ffprobe, ReadVersion(ffmpeg));
+    }
+
+    /// <summary>
+    /// <paramref name="version"/> (<c>unknown</c> when null), followed, when the tools come from a manifest, by <c>+</c> and the
+    /// first 8 characters of its <see cref="FfmpegManifest.ConfigHash"/> in lowercase: that hash covers the build recipe and
+    /// every dependency pin (<c>scripts/ffmpeg/versions.sh</c>, <c>build.sh</c>), so a new libjxl or dav1d under the same FFmpeg
+    /// release changes the decoder ids and the lossy ones are recomputed (spec §6.1). Any <c>/</c> becomes <c>_</c>, as the id
+    /// separates its parts with <c>/</c>. E.g. <c>9.1+65d3f1c0</c>; <c>9.1</c> without a manifest.
+    /// </summary>
+    internal static string DecoderVersionOf(string? version, string? configHash)
+    {
+        var value = version ?? "unknown";
+        if (!string.IsNullOrEmpty(configHash))
+        {
+            value += "+" + configHash[..Math.Min(8, configHash.Length)].ToLowerInvariant();
+        }
+
+        return value.Replace('/', '_');
     }
 
     /// <summary>The version word of <c>ffmpeg -version</c>'s first line ("ffmpeg version 9.1 Copyright …" → "9.1").</summary>

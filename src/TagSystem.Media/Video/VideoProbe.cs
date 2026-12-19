@@ -119,6 +119,12 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner) : IVide
         if (degrees is null && tags?.GetValueOrDefault("rotate") is { } tag
             && double.TryParse(tag, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
             degrees = parsed;
+        return QuarterTurns(degrees);
+    }
+
+    /// <summary>A display rotation in degrees (counter-clockwise) as quarter turns (0–3); 0 when unknown or not finite.</summary>
+    internal static int QuarterTurns(double? degrees)
+    {
         if (degrees is not { } d || !double.IsFinite(d))
             return 0;
         var turns = (long)Math.Round(d / 90.0) % 4;

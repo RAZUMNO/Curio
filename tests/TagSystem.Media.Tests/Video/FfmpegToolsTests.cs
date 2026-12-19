@@ -84,6 +84,39 @@ public sealed class FfmpegToolsTests : IDisposable
     public void Version_is_read_from_the_first_line_of_ffmpeg_version(string output, string? expected)
         => Assert.Equal(expected, FfmpegTools.ParseVersion(output));
 
+    // Review r1 Minors 4 and 8: one value names the running decoders in pixel-hash ids and in DecoderVersions. With a
+    // manifest it carries the build recipe's hash (versions.sh and build.sh: every dependency pin), so a new libjxl or dav1d
+    // under the same FFmpeg release recomputes the lossy ffmpeg hashes; without one (tests) it is the plain version.
+    [Theory]
+    [InlineData("9.1", "65d3f1c0f6426e20ef364b5984e2bb6029f7305231c675b81dc58f8767f9b9b1", "9.1+65d3f1c0")]
+    [InlineData("9.1", "65D3F1C0F6426E20", "9.1+65d3f1c0")]
+    [InlineData("9.1", null, "9.1")]
+    [InlineData("9.1", "", "9.1")]
+    [InlineData("N-1/2", null, "N-1_2")]
+    [InlineData(null, null, "unknown")]
+    [InlineData(null, "abc/def0123", "unknown+abc_def0")]
+    public void Decoder_version_is_the_version_and_the_recipe_hash(string? version, string? configHash, string expected)
+        => Assert.Equal(expected, FfmpegTools.DecoderVersionOf(version, configHash));
+
+    [Fact]
+    public void Decoder_version_of_located_tools_follows_the_manifest()
+    {
+        Fake("ffmpeg", "fake ffmpeg");
+        Fake("ffprobe", "fake ffprobe");
+        var manifest = ManifestOfFakes() with { ConfigHash = new string('3', 64) };
+
+        Assert.Equal("9.1+33333333", FfmpegTools.Locate(_dir, manifest).DecoderVersion);
+        Assert.Equal("unknown", FfmpegTools.Locate(Path.Combine(_dir, "none"), expected: null).DecoderVersion);
+    }
+
+    [Fact]
+    public void Decoder_version_without_a_manifest_is_the_plain_version()
+    {
+        var tools = TestFfmpeg.Require();
+
+        Assert.Equal(tools.Version, tools.DecoderVersion);
+    }
+
     [Fact]
     public void Manifest_round_trips_json()
     {

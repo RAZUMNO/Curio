@@ -140,7 +140,7 @@ public sealed class ThumbnailMaker : IThumbnailMaker
             icc = ImageProbe.ReadIcc(path);
         }
 
-        var r = await ImageReads.FallbackReadAsync(_fallback!, path, icc, _pixelLimit(), _gate, _marker, frame =>
+        var r = await ImageReads.FallbackReadAsync(_fallback!, path, ext, icc, _pixelLimit(), _gate, _marker, frame =>
         {
             using var fit = frame.ThumbnailImage(maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
             return ThumbnailEncoder.Encode(fit);

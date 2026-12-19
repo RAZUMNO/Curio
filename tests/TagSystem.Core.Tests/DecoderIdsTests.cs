@@ -36,6 +36,7 @@ public class DecoderIdsTests
     [InlineData("hevc", true)]
     [InlineData("libjxl", true)]
     [InlineData("jpegxl", true)]
+    [InlineData("jpegxl_anim", true)]
     [InlineData("av1", true)]
     [InlineData("libdav1d", true)]
     [InlineData("bmp", false)]

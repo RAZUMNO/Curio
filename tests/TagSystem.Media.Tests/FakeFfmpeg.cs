@@ -22,12 +22,12 @@ internal sealed class FakeFfmpeg : IDisposable
         var ffprobe = Path.Combine(Dir, "ffprobe" + Ext);
         File.WriteAllText(ffmpeg, "fake ffmpeg");
         File.WriteAllText(ffprobe, "fake ffprobe");
-        Tools = FfmpegTools.Locate(Dir, new FfmpegManifest("9.1", Sha(ffmpeg), Sha(ffprobe), "cfg"));
+        Tools = FfmpegTools.Locate(Dir, new FfmpegManifest("9.1", Sha(ffmpeg), Sha(ffprobe), "1a2b3c4d" + new string('0', 56)));
         Assert.Equal(FfmpegStatus.Ready, Tools.Status);
     }
 
     /// <summary>The version part of the decoder ids these tools give (<see cref="FfmpegTools.DecoderVersion"/>).</summary>
-    public const string DecoderVersion = "9.1";
+    public const string DecoderVersion = "9.1+1a2b3c4d";
 
     public string Dir { get; }
 
