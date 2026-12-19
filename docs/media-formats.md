@@ -35,3 +35,21 @@ multi-frame files (frame 0 still gives the pHash and the `t256`). Without ffmpeg
 unsupported. The fallback column was measured on Linux against a local build of the pinned configuration by
 `FfmpegFallbackIntegrationTests` and `ImportPipelineTests.Formats_libvips_cannot_read_import_through_the_ffmpeg_fallback`;
 CI runs the same tests against its bundled build on Linux and Windows.
+
+## SVG (M1b Task 6, spec §7.6)
+
+SVGs are rendered by libvips' `svgload_buffer` (librsvg 2.63.4 in NetVips.Native 8.18.8), from memory only: the user
+approved unblocking the buffer and source loaders on 2026-12-13 knowing libvips rates librsvg untrusted, and the file-path
+loader stays blocked (`VipsSetup.SvgRendering` is the one switch). Loaded from a buffer, librsvg has no base URI, so it
+loads no other file: `<image href>` (relative, absolute path or `file:///`), XInclude and external entities are all
+ignored or refused (tested by `SvgRendererTests`); only `data:` URIs are drawn. One render, longest side 1,024 px,
+transparency on white, feeds the pHash and every thumbnail; no pixel hash. Files over 64 MiB, broken ones, ones whose
+memory estimate is over the decode gate's budget, and ones that do not render within 10 s are unsupported.
+
+libvips cannot interrupt librsvg (its kill flag is read between tiles, and librsvg draws the whole 1,024 px picture in one
+call), so a render past 10 s is abandoned, not stopped: it keeps running on its own thread, with its gate lease and its
+quarantine marker, until librsvg returns. At most `max(2, cores / 2)` renders run at once, abandoned ones included.
+Measured peak memory at 1,024 px: 100k `<rect>` (5.6 MB) 210 MB, 300k (16.8 MB) 619 MB, 500k empty `<g/>` (1.9 MB)
+637 MB, one path of 1M segments (8.4 MB) 207 MB; the gate estimate is 2 KiB per element plus 32 bytes per file byte
+(five times that with entity declarations) plus 80 MiB. A single `<text>` of 100k characters took more than 100 s,
+and 5M characters ran a 16 GB machine out of memory: such files are abandoned at 10 s, and a crash quarantines them.

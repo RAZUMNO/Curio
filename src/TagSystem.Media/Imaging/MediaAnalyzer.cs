@@ -229,16 +229,23 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
             return unsupported;
         }
 
-        var analysis = await SvgRenderer.RenderGuardedAsync(svg, path, gate, marker, SvgTimeout, rendering =>
+        try
         {
-            using var thumb = rendering.Image.ThumbnailImage(ThumbSpec.SmallSide, height: ThumbSpec.SmallSide, size: Enums.Size.Down,
-                failOn: Enums.FailOn.Error);
-            using var inMemory = thumb.CopyMemory();
-            var small = SmallRead.From(inMemory, EncodeThumb, path);
-            return new ImageAnalysis(rendering.Width, rendering.Height, 1, null, null, small.PHash?.Hash,
-                small.PHash is { } p && p.Detail < limits.LowDetailFloor, DecodeState.Ok, Thumb: small.Thumb);
-        }, ct).ConfigureAwait(false);
-        return analysis ?? unsupported;
+            var analysis = await SvgRenderer.RenderGuardedAsync(svg, path, gate, marker, SvgTimeout, rendering =>
+            {
+                using var thumb = rendering.Image.ThumbnailImage(ThumbSpec.SmallSide, height: ThumbSpec.SmallSide, size: Enums.Size.Down,
+                    failOn: Enums.FailOn.Error);
+                using var inMemory = thumb.CopyMemory();
+                var small = SmallRead.From(inMemory, EncodeThumb, path);
+                return new ImageAnalysis(rendering.Width, rendering.Height, 1, null, null, small.PHash?.Hash,
+                    small.PHash is { } p && p.Detail < limits.LowDetailFloor, DecodeState.Ok, Thumb: small.Thumb);
+            }, ct).ConfigureAwait(false);
+            return analysis ?? unsupported;
+        }
+        catch (VipsException)
+        {
+            return unsupported;
+        }
     }
 
     /// <summary>
