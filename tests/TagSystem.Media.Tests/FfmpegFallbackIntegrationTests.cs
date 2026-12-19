@@ -58,6 +58,17 @@ public sealed class FfmpegFallbackIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Avif_decodes_when_asked()
+    {
+        // libvips reads AVIF itself, so the analysis only falls back when libvips fails; the decoder reads it all the same.
+        var frame = await Decoder().DecodeAsync(Fixture("sample.avif"), Limits.PixelLimit, Ct);
+
+        Assert.Equal((16, 16, false), (frame?.Width, frame?.Height, frame?.MultiFrame));
+        Assert.Matches("^ffmpeg/[^/]+/av1$", frame!.DecoderId);
+        Assert.NotNull(frame.ComputePixelHash());
+    }
+
+    [Fact]
     public async Task Heic_imports_with_hashes_and_t256()
     {
 
