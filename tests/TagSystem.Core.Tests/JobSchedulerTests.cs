@@ -835,6 +835,238 @@ public class JobSchedulerTests
         await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
         Assert.Equal(JobState.Done, store.Get(queued).State);   // no hold is left behind
     }
+
+    [Fact]
+    public async Task Running_write_failure_pauses_and_requeues()
+    {
+        var store = new FlakyJobStore(new MemoryJobStore()).FailOn(JobState.Running, nth: 1);
+        await using var s = new JobScheduler(store, 1);
+        var events = new SchedulerEvents(s);
+        var order = new ConcurrentQueue<string>();
+        s.Register("t", (job, _, _) => { order.Enqueue(job.Payload); return Task.FromResult<string?>("ok"); });
+        s.Pause("t", "manual");   // both jobs are queued before the first one starts
+        var a = await s.EnqueueAsync("t", "a");
+        var b = await s.EnqueueAsync("t", "b");
+        s.Resume("t");
+
+        await events.WaitForStoreErrorPauseAsync(1);
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.IsPaused("t"));
+        Assert.Empty(order);   // not run
+        Assert.DoesNotContain(events.States, e => e.State is JobState.Failed or JobState.Running);   // not reported Failed
+        Assert.Equal(JobState.Queued, store.Inner.Get(a).State);
+        Assert.Equal(0, store.Inner.Get(a).Attempts);
+        Assert.Equal(JobState.Queued, store.Inner.Get(b).State);
+        events.AssertStoreHoldsWhatWasReported(store.Inner, a, b);
+
+        s.Resume("t");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { "a", "b" }, order.ToArray());   // the failed job went back to the front of its queue
+        Assert.Equal(JobState.Done, store.Inner.Get(a).State);
+        Assert.Equal(1, store.Inner.Get(a).Attempts);
+        Assert.Equal(JobState.Done, store.Inner.Get(b).State);
+        events.AssertStoreHoldsWhatWasReported(store.Inner, a, b);
+    }
+
+    [Fact]
+    public async Task Final_write_failure_keeps_outcome_and_pauses()
+    {
+        var store = new FlakyJobStore(new MemoryJobStore()).FailOn(JobState.Done, nth: 1);
+        await using var s = new JobScheduler(store, 1);
+        var events = new SchedulerEvents(s);
+        var runs = 0;
+        s.Register("t", (_, _, _) => Task.FromResult<string?>($"outcome-{Interlocked.Increment(ref runs)}"));
+        var id = await s.EnqueueAsync("t", "a");
+
+        await events.WaitForStoreErrorPauseAsync(1);
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.IsPaused("t"));
+        Assert.Equal(1, runs);
+        Assert.Equal(JobState.Running, store.Inner.Get(id).State);
+        Assert.DoesNotContain(events.States, e => e.State is JobState.Done or JobState.Failed);   // Done only once saved
+        Assert.False(s.Cancel(id));   // it has finished: nothing left to cancel
+        events.AssertStoreHoldsWhatWasReported(store.Inner, id);
+
+        s.Resume("t");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(1, runs);   // the final write is retried, not the handler
+        Assert.Equal(JobState.Done, store.Inner.Get(id).State);
+        Assert.Equal("outcome-1", store.Inner.Get(id).Outcome);
+        Assert.Equal(new[] { (id, JobState.Done, (string?)"outcome-1") }, events.States.Where(e => e.State == JobState.Done).ToArray());
+        events.AssertStoreHoldsWhatWasReported(store.Inner, id);
+    }
+
+    [Fact]
+    public async Task Pause_path_write_failure_still_pauses()
+    {
+        var store = new FlakyJobStore(new MemoryJobStore()).FailOn(JobState.Queued, nth: 1);
+        await using var s = new JobScheduler(store, 1);
+        var events = new SchedulerEvents(s);
+        var runs = 0;
+        s.Register("t", (_, _, _) => Interlocked.Increment(ref runs) == 1
+            ? throw new PauseQueueException("disk_full")
+            : Task.FromResult<string?>("ok"));
+        var id = await s.EnqueueAsync("t", "a");
+
+        await events.WaitForStoreErrorPauseAsync(1);
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.IsPaused("t"));
+        Assert.Equal(new[] { ("t", (string?)JobScheduler.StoreErrorReason) }, events.Pauses.ToArray());
+        Assert.DoesNotContain(events.States, e => e.State == JobState.Failed);
+        Assert.Equal(JobState.Running, store.Inner.Get(id).State);   // unsaved; an interrupted job resumes next start
+
+        s.Resume("t");   // the job stayed queued in memory
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(2, runs);
+        Assert.Equal(JobState.Done, store.Inner.Get(id).State);
+    }
+
+    [Fact]
+    public async Task Resume_after_recovery_runs_each_job_once()
+    {
+        var store = new FlakyJobStore(new MemoryJobStore());
+        store.Break(JobState.Done);
+        await using var s = new JobScheduler(store, 3);
+        var events = new SchedulerEvents(s);
+        var runs = new ConcurrentDictionary<string, int>();
+        s.Register("t", (job, _, _) => { runs.AddOrUpdate(job.Payload, 1, (_, n) => n + 1); return Task.FromResult<string?>($"out-{job.Payload}"); });
+        var ids = await s.EnqueueManyAsync("t", [.. Enumerable.Range(0, 20).Select(i => $"{i}")]);
+
+        await events.WaitForStoreErrorPauseAsync(1);
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.IsPaused("t"));
+        events.AssertStoreHoldsWhatWasReported(store.Inner, [.. ids]);
+
+        s.Resume("t");   // still broken: the retried final writes fail and pause the type again
+        await events.WaitForStoreErrorPauseAsync(2);
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.IsPaused("t"));
+        events.AssertStoreHoldsWhatWasReported(store.Inner, [.. ids]);
+
+        store.Recover();
+        s.Resume("t");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.False(s.IsPaused("t"));
+        Assert.Equal(20, runs.Count);
+        Assert.All(runs.Values, n => Assert.Equal(1, n));
+        Assert.All(ids, id => Assert.Equal(JobState.Done, store.Inner.Get(id).State));
+        Assert.Equal(ids.Order(), events.States.Where(e => e.State == JobState.Done).Select(e => e.Id).Order());
+        Assert.All(ids, id => Assert.Equal($"out-{store.Inner.Get(id).Payload}", store.Inner.Get(id).Outcome));
+        events.AssertStoreHoldsWhatWasReported(store.Inner, [.. ids]);
+    }
+
+    [Fact]
+    public async Task Store_error_raises_pause_changed()
+    {
+        using var listener = new CapturingTraceListener();
+        Trace.Listeners.Add(listener);
+        try
+        {
+            var store = new FlakyJobStore(new MemoryJobStore()).FailOn(JobState.Running, nth: 1);
+            await using var s = new JobScheduler(store, 1);
+            var events = new SchedulerEvents(s);
+            s.Register("t", (_, _, _) => Task.FromResult<string?>("ok"));
+            await s.EnqueueAsync("t", "a");
+            await events.WaitForStoreErrorPauseAsync(1);
+            await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+            s.Resume("t");
+            await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+
+            Assert.Equal("store_error", JobScheduler.StoreErrorReason);
+            Assert.Equal(new[] { ("t", (string?)"store_error"), ("t", (string?)null) }, events.Pauses.ToArray());
+            Assert.Contains(listener.Lines, l => l.Contains(FlakyJobStore.FailureMessage, StringComparison.Ordinal));
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+    }
+
+    [Fact]
+    public async Task Cancel_during_a_failed_running_write_ends_the_job_cancelled_and_still_pauses()
+    {
+        var store = new FlakyJobStore(new MemoryJobStore()).FailOn(JobState.Running, nth: 1);
+        await using var s = new JobScheduler(store, 1);
+        var events = new SchedulerEvents(s);
+        var runs = 0;
+        s.Register("t", (_, _, _) => { Interlocked.Increment(ref runs); return Task.FromResult<string?>("ok"); });
+        var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.BeforeFailing = (id, _) => cancelled.TrySetResult(s.Cancel(id));   // the user cancels while the write fails
+        var job = await s.EnqueueAsync("t", "a");
+
+        Assert.True(await cancelled.Task.WaitAsync(Limit, TestContext.Current.CancellationToken));
+        await events.WaitForStoreErrorPauseAsync(1);
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Cancelled, store.Inner.Get(job).State);
+        Assert.True(s.IsPaused("t"));
+        s.Resume("t");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(0, runs);
+        events.AssertStoreHoldsWhatWasReported(store.Inner, job);
+    }
+
+    [Fact]
+    public async Task Cancelled_write_failure_of_a_queued_job_pauses_and_is_retried_on_resume()
+    {
+        var store = new FlakyJobStore(new MemoryJobStore()).FailOn(JobState.Cancelled, nth: 1);
+        await using var s = new JobScheduler(store, 1);
+        var events = new SchedulerEvents(s);
+        var runs = 0;
+        s.Register("t", (_, _, _) => { Interlocked.Increment(ref runs); return Task.FromResult<string?>("ok"); });
+        s.Pause("t", "manual");
+        var job = await s.EnqueueAsync("t", "a");
+        Assert.True(s.Cancel(job));
+
+        await events.WaitForStoreErrorPauseAsync(1);
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Queued, store.Inner.Get(job).State);
+        Assert.DoesNotContain(events.States, e => e.Id == job);   // neither Cancelled (unsaved) nor Failed
+        Assert.False(s.Cancel(job));
+
+        s.Resume("t");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Cancelled, store.Inner.Get(job).State);
+        Assert.Equal(0, runs);
+        Assert.Equal(new[] { (job, JobState.Cancelled, (string?)null) }, events.States.ToArray());
+    }
+
+    /// <summary>Records the scheduler's events and lets a test wait for the n-th store-error pause.</summary>
+    private sealed class SchedulerEvents
+    {
+        private readonly SemaphoreSlim _storeErrorPauses = new(0);
+
+        public SchedulerEvents(JobScheduler s)
+        {
+            s.StateChanged += (id, state, detail) => States.Enqueue((id, state, detail));
+            s.PauseChanged += (type, reason) =>
+            {
+                Pauses.Enqueue((type, reason));
+                if (reason == JobScheduler.StoreErrorReason) _storeErrorPauses.Release();
+            };
+        }
+
+        public ConcurrentQueue<(long Id, JobState State, string? Detail)> States { get; } = new();
+
+        public ConcurrentQueue<(string Type, string? Reason)> Pauses { get; } = new();
+
+        private int _awaited;
+
+        public async Task WaitForStoreErrorPauseAsync(int n)
+        {
+            while (_awaited < n)
+            {
+                Assert.True(await _storeErrorPauses.WaitAsync(Limit, TestContext.Current.CancellationToken), $"store-error pause {_awaited + 1} was not raised");
+                _awaited++;
+            }
+        }
+
+        /// <summary>Each job's last reported state is the one the store holds (a job never reported is Queued there).</summary>
+        public void AssertStoreHoldsWhatWasReported(MemoryJobStore store, params long[] ids)
+        {
+            var last = States.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.Last().State);
+            Assert.All(ids, id => Assert.Equal(last.GetValueOrDefault(id, JobState.Queued), store.Get(id).State));
+        }
+    }
 }
 
 public sealed class MemoryJobStore : IJobStore
@@ -915,4 +1147,60 @@ public sealed class CapturingTraceListener : TraceListener
     public override void Write(string? message) => Lines.Enqueue(message ?? "");
 
     public override void WriteLine(string? message) => Lines.Enqueue(message ?? "");
+}
+
+/// <summary>Delegates to a <see cref="MemoryJobStore"/>; chosen <see cref="SetStateAsync"/> calls throw, like a full disk (SQLITE_FULL).</summary>
+public sealed class FlakyJobStore(MemoryJobStore inner) : IJobStore
+{
+    public const string FailureMessage = "database or disk is full (flaky store 7b)";
+
+    private readonly object _gate = new();
+    private readonly Dictionary<JobState, int> _calls = [];
+    private readonly HashSet<(JobState State, int Nth)> _failOn = [];
+    private readonly HashSet<JobState> _broken = [];
+
+    public MemoryJobStore Inner => inner;
+
+    /// <summary>Called on the failing call's thread before it throws.</summary>
+    public Action<long, JobState>? BeforeFailing { get; set; }
+
+    /// <summary>The <paramref name="nth"/> (1-based, counted per state) <see cref="SetStateAsync"/> call to <paramref name="state"/> throws.</summary>
+    public FlakyJobStore FailOn(JobState state, int nth)
+    {
+        lock (_gate) _failOn.Add((state, nth));
+        return this;
+    }
+
+    /// <summary>Every write of <paramref name="state"/> throws until <see cref="Recover"/>.</summary>
+    public void Break(JobState state)
+    {
+        lock (_gate) _broken.Add(state);
+    }
+
+    public void Recover()
+    {
+        lock (_gate) { _broken.Clear(); _failOn.Clear(); }
+    }
+
+    public Task<long> AddAsync(string type, string payload, int priority, long? batchId) => inner.AddAsync(type, payload, priority, batchId);
+
+    public Task<IReadOnlyList<long>> AddManyAsync(string type, IReadOnlyList<string> payloads, int priority, long? batchId) => inner.AddManyAsync(type, payloads, priority, batchId);
+
+    public Task SetStateAsync(long id, JobState state, string? outcome = null, string? error = null)
+    {
+        bool fail;
+        lock (_gate)
+        {
+            var n = _calls[state] = _calls.GetValueOrDefault(state) + 1;
+            fail = _broken.Contains(state) || _failOn.Contains((state, n));
+        }
+
+        if (!fail) return inner.SetStateAsync(id, state, outcome, error);
+        BeforeFailing?.Invoke(id, state);
+        return Task.FromException(new IOException(FailureMessage));
+    }
+
+    public Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync() => inner.LoadUnfinishedAsync();
+
+    public Task DeleteBatchAsync(long batchId) => inner.DeleteBatchAsync(batchId);
 }
