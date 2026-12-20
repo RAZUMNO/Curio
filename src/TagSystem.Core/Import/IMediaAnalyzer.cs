@@ -23,6 +23,13 @@ public sealed record ImageAnalysis(int? Width, int? Height, int? FrameCount, Has
 
 public interface IMediaAnalyzer
 {
+    /// <summary>
+    /// What the analyzer can read (engines, versions, optional readers, rules), as one string that changes whenever it may
+    /// read a file it could not before. The background re-analysis of <c>unsupported</c> files (plan Task 6b) runs when it
+    /// differs from the one stored after the last full pass.
+    /// </summary>
+    string Capability { get; }
+
     Task<ImageAnalysis> AnalyzeImageAsync(string path, string sniffedExt, AnalysisLimits limits, CancellationToken ct);
 
     /// <summary>

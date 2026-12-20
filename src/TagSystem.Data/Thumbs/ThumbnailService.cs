@@ -224,14 +224,16 @@ public sealed class ThumbnailService
     /// </summary>
     internal static long EvictionMargin(long cap) => Math.Min(cap / 10, 32L << 20);
 
-    /// <summary>The media kind as the sniffer named it, from the stored MIME type.</summary>
-    private static FileType TypeOf(ThumbSource src)
+    private static FileType TypeOf(ThumbSource src) => TypeOf(src.Mime, src.Ext);
+
+    /// <summary>The media kind as the sniffer named it, from the stored MIME type (also the re-analysis', plan Task 6b).</summary>
+    internal static FileType TypeOf(string mime, string ext)
     {
-        var kind = src.Mime == "image/svg+xml" ? MediaKind.Vector
-            : src.Mime.StartsWith("video/", StringComparison.Ordinal) ? MediaKind.Video
-            : src.Mime.StartsWith("image/", StringComparison.Ordinal) ? MediaKind.Image
+        var kind = mime == "image/svg+xml" ? MediaKind.Vector
+            : mime.StartsWith("video/", StringComparison.Ordinal) ? MediaKind.Video
+            : mime.StartsWith("image/", StringComparison.Ordinal) ? MediaKind.Image
             : MediaKind.Other;
-        return new FileType(src.Mime, src.Ext, kind);
+        return new FileType(mime, ext, kind);
     }
 
     private sealed class Render

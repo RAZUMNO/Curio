@@ -82,6 +82,29 @@ public static class FilesRepository
             .P("$lo", lo).P("$hi", hi));
     }
 
+    /// <summary>
+    /// Stores the analysis of a file stored <c>unsupported</c> that now reads (plan Task 6b): its size, duration, frame count,
+    /// audio, pHash and pixel hash with its decoder, and <c>decode_state = 'ok'</c>. Only while the row is still
+    /// <c>unsupported</c> with status <paramref name="status"/> (the file the analysis read); false when it is not, or gone.
+    /// The hash rows are the caller's.
+    /// </summary>
+    public static bool SetAnalysis(SqliteConnection c, SqliteTransaction? tx, long id, string status, ImageAnalysis a)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        if (a.State != DecodeState.Ok) throw new ArgumentException("Only an analysis that read the file is stored.", nameof(a));
+        using var cmd = c.Cmd("""
+            UPDATE files SET width=$w, height=$h, duration_ms=$dur, frame_count=$fc, has_audio=$audio, phash=$ph,
+                             pixel_hash=$px, pixel_hash_decoder=$pxd, decode_state='ok'
+             WHERE id=$id AND decode_state='unsupported' AND status=$status
+            """, tx)
+            .P("$w", a.Width).P("$h", a.Height).P("$dur", a.DurationMs).P("$fc", a.FrameCount)
+            .P("$audio", a.HasAudio is null ? null : a.HasAudio.Value ? 1 : 0)
+            .P("$ph", a.PHash is null ? null : unchecked((long)a.PHash.Value))
+            .P("$px", a.PixelHash?.ToArray()).P("$pxd", a.PixelHash is null ? null : a.PixelHashDecoder)
+            .P("$id", id).P("$status", status);
+        return cmd.ExecuteNonQuery() == 1;
+    }
+
     public static void UpdateDiskMtime(SqliteConnection c, SqliteTransaction? tx, long id, long mtime)
     {
         using var cmd = c.Cmd("UPDATE files SET disk_mtime=$m WHERE id=$id", tx).P("$m", mtime).P("$id", id);

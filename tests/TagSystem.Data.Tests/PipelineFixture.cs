@@ -87,6 +87,11 @@ public sealed class HookedAnalyzer(IMediaAnalyzer inner) : IMediaAnalyzer
 
     public Func<string, ImageAnalysis, CancellationToken, Task<ImageAnalysis>>? After { get; set; }
 
+    /// <summary>Replaces the inner analyzer's <see cref="Capability"/> while set.</summary>
+    public string? CapabilityOverride { get; set; }
+
+    public string Capability => CapabilityOverride ?? inner.Capability;
+
     public async Task<ImageAnalysis> AnalyzeImageAsync(string path, string sniffedExt, AnalysisLimits limits, CancellationToken ct)
     {
         Interlocked.Increment(ref _calls);

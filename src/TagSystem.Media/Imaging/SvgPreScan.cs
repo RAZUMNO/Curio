@@ -53,6 +53,14 @@ internal sealed record SvgScan(string? Refusal, long Elements = 0, int Depth = 0
 internal static class SvgPreScan
 {
     /// <summary>
+    /// The version of the refusal rules and caps below (and of <see cref="SvgMarkupCheck"/>'s), part of
+    /// <see cref="MediaAnalyzer.Capability"/>: SVGs the scan refused are stored <c>unsupported</c>, and the background
+    /// re-analysis (plan Task 6b) looks at them again only when the capability changes. Bump it with every change to a
+    /// refusal rule, a cap, a cost rate, <see cref="MaxPredictedSeconds"/> or the scan's time limit.
+    /// </summary>
+    internal const int RulesVersion = 1;
+
+    /// <summary>
     /// Element nesting, the root being level 1. Measured at 64 levels: plain groups 0.04 s / 45 MiB, group opacity 0.22 s /
     /// 50 MiB, masks 0.68 s / 63 MiB, filters 0.29 s / 59 MiB, clip paths with opacity 0.34 s / 50 MiB; masks at 250 levels
     /// 2.8 s. libxml2 itself stops at 256.

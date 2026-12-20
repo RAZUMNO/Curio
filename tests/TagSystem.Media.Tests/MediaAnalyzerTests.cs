@@ -1282,4 +1282,30 @@ public sealed class MediaAnalyzerTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Analyzer(marker: marker).AnalyzeVectorAsync(p, Limits, new CancellationToken(true)));
         Assert.Empty(marker.Log);
     }
+
+    // ---------------------------------------------------------------- capability (M1b Task 6b)
+
+    [Fact]
+    public void Capability_names_engines_and_versions()
+    {
+        using var ff = new FakeFfmpeg();
+        var svg = $"svg/on/{SvgPreScan.RulesVersion}";
+        var lib = $"{ThumbSpec.GeneratorVersion}|libvips/{VipsSetup.LibvipsVersion}";
+        var probe = new FakeVideoProbe(null, null);
+
+        var full = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker(), probe, ff.Decoder(), ff.Tools);
+        Assert.Equal($"{lib}|ffmpeg/{FakeFfmpeg.DecoderVersion}|video/on|fallback/on|{svg}", full.Capability);
+
+        // Task 11b passes no probe and no fallback while ffmpeg is missing or changed: none of it counts.
+        var none = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker());
+        Assert.Equal($"{lib}|ffmpeg/none|video/off|fallback/off|{svg}", none.Capability);
+
+        var missing = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker(), ffmpeg: FfmpegTools.Locate(_dir, expected: null));
+        Assert.Equal(none.Capability, missing.Capability);
+        var tampered = FfmpegTools.Locate(ff.Dir, new FfmpegManifest("9.1", "00", "00", "cfg"));
+        Assert.Equal(none.Capability, new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker(), ffmpeg: tampered).Capability);
+
+        // A probe without tools (tests) reads videos all the same, so it changes the capability.
+        Assert.Equal($"{lib}|ffmpeg/none|video/on|fallback/off|{svg}", new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker(), probe).Capability);
+    }
 }
