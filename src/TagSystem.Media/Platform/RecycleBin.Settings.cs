@@ -1,3 +1,5 @@
+using TagSystem.Core.Files;
+
 namespace TagSystem.Media.Platform;
 
 /// <summary>What the Recycle Bin settings for a volume say about recycling one file there.</summary>
@@ -98,8 +100,7 @@ internal static class RecycleBinSettings
         object? nukeOnDelete, object? maxCapacityMb, long? fileSize, long? volumeSize, RecycleBinPolicies policies = default,
         bool settingsUnreadable = false)
     {
-        var offByPolicy = Policy(policies.MachineNoRecycleFiles, policies.UserNoRecycleFiles) is > 0u;
-        if (offByPolicy || nukeOnDelete is int nuke && nuke != 0) return RecycleBinSettingsVerdict.BinTurnedOff;
+        if (TurnedOff(nukeOnDelete, policies)) return RecycleBinSettingsVerdict.BinTurnedOff;
         if (fileSize is not long size || settingsUnreadable) return RecycleBinSettingsVerdict.SizeUnknown;
 
         // A DWORD is unsigned: (uint) keeps 0xFFFFFFFF a size, and the long product cannot overflow.
@@ -111,6 +112,35 @@ internal static class RecycleBinSettings
         if (limit is not long bytes) return RecycleBinSettingsVerdict.SizeUnknown;
         return size > bytes ? RecycleBinSettingsVerdict.FileTooBig : RecycleBinSettingsVerdict.MayRecycle;
     }
+
+    /// <summary>
+    /// What the volume's settings say about its bin, before any file is asked about: turned off (by policy or
+    /// <c>NukeOnDelete</c>, as <see cref="Judge"/> reads them), else <see cref="RecycleVolumeState.Unknown"/> when a settings
+    /// or policy key could not be read, else <see cref="RecycleVolumeState.Available"/>.
+    /// </summary>
+    public static RecycleVolumeState JudgeVolume(object? nukeOnDelete, RecycleBinPolicies policies = default, bool settingsUnreadable = false) =>
+        TurnedOff(nukeOnDelete, policies) ? RecycleVolumeState.TurnedOff
+        : settingsUnreadable ? RecycleVolumeState.Unknown
+        : RecycleVolumeState.Available;
+
+    /// <summary>The result of a file the settings keep (each cause its own), or null when they allow recycling it.</summary>
+    public static RecycleResult? KeptFor(RecycleBinSettingsVerdict verdict) => verdict switch
+    {
+        RecycleBinSettingsVerdict.BinTurnedOff => RecycleResult.RecycleBinOff,
+        RecycleBinSettingsVerdict.FileTooBig => RecycleResult.TooBigForRecycleBin,
+        RecycleBinSettingsVerdict.SizeUnknown => RecycleResult.SizeUnknown,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The result of a delete the progress sink's guard cancelled, by what the volume's bin can do now: a bin turned off
+    /// meanwhile is <see cref="RecycleResult.RecycleBinOff"/>; anything else is taken as no Recycle Bin.
+    /// </summary>
+    public static RecycleResult RefusedResult(RecycleVolumeState now) =>
+        now == RecycleVolumeState.TurnedOff ? RecycleResult.RecycleBinOff : RecycleResult.NoRecycleBin;
+
+    private static bool TurnedOff(object? nukeOnDelete, RecycleBinPolicies policies) =>
+        Policy(policies.MachineNoRecycleFiles, policies.UserNoRecycleFiles) is > 0u || nukeOnDelete is int nuke && nuke != 0;
 
     // The value of a policy that counts: HKLM's when it is a DWORD, else HKCU's; null when neither is. A DWORD is unsigned.
     private static uint? Policy(object? machine, object? user) => machine is int m ? (uint)m : user is int u ? (uint)u : null;

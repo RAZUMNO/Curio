@@ -8,5 +8,6 @@ public sealed record ImportJobPayload(string SourcePath, string ArrivalName, boo
 public sealed record ThumbRebuildPayload(long AfterId);
 
 [JsonSerializable(typeof(ImportJobPayload))]
+[JsonSerializable(typeof(ImportJobResult))]
 [JsonSerializable(typeof(ThumbRebuildPayload))]
 public sealed partial class JobJson : JsonSerializerContext;

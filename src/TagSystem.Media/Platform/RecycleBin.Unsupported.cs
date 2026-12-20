@@ -7,5 +7,5 @@ public sealed class UnsupportedRecycleBin : IRecycleBin
 {
     public RecycleResult TryRecycle(string path) => RecycleResult.NoRecycleBin;
 
-    public bool CanRecycleVolume(string path) => false;
+    public RecycleVolumeState ProbeVolume(string path) => RecycleVolumeState.NoRecycleBin;
 }

@@ -19,7 +19,7 @@ public sealed class FakeMotw : IMarkOfTheWeb
 
 /// <summary>
 /// Records every request; "recycles" by deleting the file only when <see cref="Result"/> is Recycled (or
-/// DeletedPermanently, which deletes it without recording it as recycled).
+/// DeletedPermanently, which deletes it without recording it as recycled). Throws <see cref="Throws"/> when it is set.
 /// </summary>
 public sealed class FakeRecycleBin : IRecycleBin
 {
@@ -27,6 +27,8 @@ public sealed class FakeRecycleBin : IRecycleBin
     private readonly List<string> _recycled = [];
 
     public RecycleResult Result { get; set; } = RecycleResult.Recycled;
+
+    public Exception? Throws { get; set; }
 
     public IReadOnlyList<string> Requests { get { lock (_requests) return [.. _requests]; } }
     public IReadOnlyList<string> Recycled { get { lock (_requests) return [.. _recycled]; } }
@@ -36,6 +38,7 @@ public sealed class FakeRecycleBin : IRecycleBin
         lock (_requests)
         {
             _requests.Add(path);
+            if (Throws is { } e) throw e;
             if (Result is not (RecycleResult.Recycled or RecycleResult.DeletedPermanently)) return Result;
             if (Result == RecycleResult.Recycled) _recycled.Add(path);
             File.Delete(path);
@@ -43,7 +46,13 @@ public sealed class FakeRecycleBin : IRecycleBin
         }
     }
 
-    public bool CanRecycleVolume(string path) => Result == RecycleResult.Recycled;
+    /// <summary>The volume state that goes with <see cref="Result"/>.</summary>
+    public RecycleVolumeState ProbeVolume(string path) => Result switch
+    {
+        RecycleResult.NoRecycleBin => RecycleVolumeState.NoRecycleBin,
+        RecycleResult.RecycleBinOff => RecycleVolumeState.TurnedOff,
+        _ => RecycleVolumeState.Available,
+    };
 }
 
 /// <summary>Reports <see cref="Bytes"/> for every directory unless <see cref="ByDirectory"/> names it.</summary>

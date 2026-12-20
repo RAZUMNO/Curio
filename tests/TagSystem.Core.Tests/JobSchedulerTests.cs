@@ -864,7 +864,7 @@ public sealed class MemoryJobStore : IJobStore
         Task.FromResult<IReadOnlyList<JobRecord>>(_jobs.Values.Where(j => j.State is JobState.Queued or JobState.Running).OrderBy(j => j.Id).ToList());
     public Task DeleteBatchAsync(long batchId)
     {
-        foreach (var j in _jobs.Values.Where(j => j.BatchId == batchId && j.State == JobState.Done)) _jobs.TryRemove(j.Id, out _);
+        foreach (var j in _jobs.Values.Where(j => j.BatchId == batchId && j.State is JobState.Done or JobState.Failed or JobState.Cancelled)) _jobs.TryRemove(j.Id, out _);
         return Task.CompletedTask;
     }
 }

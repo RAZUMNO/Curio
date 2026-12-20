@@ -10,8 +10,23 @@ public enum OriginalAction
 
     Recycled,
 
-    /// <summary>The volume has no Recycle Bin, or recycling failed: the original stays where it is.</summary>
+    /// <summary>The original's drive has no Recycle Bin (a network path, a removable drive without one): it stays where it is.</summary>
     KeptNoRecycleBin,
+
+    /// <summary>The Recycle Bin is turned off for the original's drive (by this user or by Group Policy): it stays where it is.</summary>
+    KeptRecycleBinOff,
+
+    /// <summary>The original is larger than its drive's Recycle Bin may hold, which would delete it permanently: it stays where it is.</summary>
+    KeptTooBigForRecycleBin,
+
+    /// <summary>
+    /// Whether the original fits its drive's Recycle Bin cannot be told (its size, the bin's size or the bin's settings
+    /// could not be read): it stays where it is.
+    /// </summary>
+    KeptRecycleSizeUnknown,
+
+    /// <summary>The Recycle Bin was asked and failed (or threw): the original stays where it is.</summary>
+    KeptRecycleFailed,
 
     /// <summary>The "original" is inside the library folder or the files root (a stored, staged or trashed file): never recycled.</summary>
     KeptInsideLibrary,
@@ -51,7 +66,8 @@ public enum OriginalAction
 /// <c>in_trash</c> hold (null when that file was purged before the hold committed: the review item then names its
 /// SHA-256), and the committed file for a Failed outcome whose <see cref="Reason"/> starts with
 /// <see cref="StoredMovePendingPrefix"/>. An import whose trashed match was restored before the hold committed is no
-/// hold: it resolves as AlreadyInLibrary or SamePixels against that file.
+/// hold: it resolves as AlreadyInLibrary or SamePixels against that file. <see cref="Reason"/> is an
+/// <see cref="ImportReasons"/> code, optionally followed by <see cref="ImportReasons.DetailSeparator"/> and a detail.
 /// </summary>
 public sealed record ImportOutcome(ImportOutcomeKind Kind, long? FileId = null, string? Reason = null, OriginalAction Original = OriginalAction.None)
 {
@@ -60,7 +76,7 @@ public sealed record ImportOutcome(ImportOutcomeKind Kind, long? FileId = null, 
     /// failed (the error message follows). The staged file is kept and start-up repair finishes the move (spec §8); a
     /// re-import meanwhile resolves as AlreadyInLibrary.
     /// </summary>
-    public const string StoredMovePendingPrefix = "stored_move_pending: ";
+    public const string StoredMovePendingPrefix = ImportReasons.StoredMovePending + ImportReasons.DetailSeparator;
 }
 
 public sealed record ImportRequest(string SourcePath, string ArrivalName, bool DeleteOriginal);

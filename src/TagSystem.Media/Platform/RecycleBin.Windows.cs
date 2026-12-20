@@ -11,15 +11,18 @@ namespace TagSystem.Media.Platform;
 /// <summary>
 /// Sends a file to the Windows Recycle Bin and never deletes it permanently (ST-M1-3). One <c>IFileOperation</c> per file on
 /// a dedicated STA thread, with no UI and <c>FOFX_RECYCLEONDELETE</c>. That flag does not make the shell fail rather than
-/// delete when the file cannot go to the bin, so two guards keep the original, and each answers
-/// <see cref="RecycleResult.NoRecycleBin"/>:
+/// delete when the file cannot go to the bin, so two guards keep the original, each answering with the cause:
 /// <list type="bullet">
-/// <item>Pre-checks, before the shell is asked: the volume's answer to <c>SHQueryRecycleBinW</c>
-/// (<see cref="CanRecycleVolume"/>, cached per volume root for <see cref="VolumeAnswerTtlMs"/>), and the Recycle Bin
-/// settings for the volume (<see cref="SettingsVerdict(string)"/>, <see cref="RecycleBinSettings"/>): the bin turned off by
-/// Group Policy or by this user, or the file larger than the bin. <c>SHQueryRecycleBinW</c> shows neither.</item>
+/// <item>Pre-checks, before the shell is asked: the volume's answer to <c>SHQueryRecycleBinW</c> (cached per volume root
+/// for <see cref="VolumeAnswerTtlMs"/>; no answer, a UNC or device path: <see cref="RecycleResult.NoRecycleBin"/>), and the
+/// Recycle Bin settings for the volume (<see cref="SettingsVerdict(string)"/>, <see cref="RecycleBinSettings"/>): the bin
+/// turned off by Group Policy or by this user (<see cref="RecycleResult.RecycleBinOff"/>), the file larger than the bin
+/// (<see cref="RecycleResult.TooBigForRecycleBin"/>), or that question unanswerable (<see cref="RecycleResult.SizeUnknown"/>).
+/// <c>SHQueryRecycleBinW</c> shows none of these.</item>
 /// <item>A progress sink, which cancels any delete that the shell announces without <c>TSF_DELETE_RECYCLE_IF_POSSIBLE</c>.
-/// It covers a path without a Recycle Bin and a bin that is turned off (Windows CI).</item>
+/// It covers a path without a Recycle Bin and a bin that is turned off (Windows CI). The cancelled delete answers
+/// <see cref="RecycleResult.RecycleBinOff"/> when the volume's settings now say its bin is off, else
+/// <see cref="RecycleResult.NoRecycleBin"/> (<see cref="RecycleBinSettings.RefusedResult"/>).</item>
 /// </list>
 /// The sink does not cover a file too big for the bin: Windows CI showed that the shell announces that delete as a recycle
 /// and then deletes the file permanently. Such a file is kept only by the settings pre-check, which judges it against the
@@ -60,19 +63,18 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
     private readonly RecycleBinVolumeCache _volumes = new(QueryRecycleBin, () => Environment.TickCount64, VolumeAnswerTtlMs);
 
     /// <summary>
-    /// True when the path is on a drive whose Recycle Bin answers <c>SHQueryRecycleBinW</c> (asked at most once per
-    /// <see cref="VolumeAnswerTtlMs"/> per drive) and is not turned off by Group Policy or this user's settings; UNC paths
-    /// never are.
+    /// <see cref="RecycleVolumeState.NoRecycleBin"/> for a UNC or device path, or a drive whose Recycle Bin does not answer
+    /// <c>SHQueryRecycleBinW</c> (asked at most once per <see cref="VolumeAnswerTtlMs"/> per drive); else what this user's
+    /// settings and Group Policy say (<see cref="RecycleBinSettings.JudgeVolume"/>): turned off, available, or unknown when
+    /// they cannot be read. Never throws.
     /// </summary>
-    public bool CanRecycleVolume(string path) =>
-        FullPathIfVolumeAnswers(path) is { } full
-        && SettingsVerdict(full, fileSize: null) != RecycleBinSettingsVerdict.BinTurnedOff;
+    public RecycleVolumeState ProbeVolume(string path) => Probe(path, _volumes.CanRecycle);
 
     public RecycleResult TryRecycle(string path)
     {
-        if (FullPathIfVolumeAnswers(path) is not { } full) return RecycleResult.NoRecycleBin;
+        if (FullPathIfVolumeAnswers(path, _volumes.CanRecycle) is not { } full) return RecycleResult.NoRecycleBin;
         var verdict = SettingsVerdict(full);
-        if (verdict != RecycleBinSettingsVerdict.MayRecycle)
+        if (RecycleBinSettings.KeptFor(verdict) is { } kept)
         {
             var why = verdict switch
             {
@@ -81,7 +83,7 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
                 _ => "whether it fits its volume's Recycle Bin cannot be told",
             };
             Trace.TraceInformation($"Recycle Bin: '{full}' is kept, not recycled: {why}.");
-            return RecycleResult.NoRecycleBin;
+            return kept;
         }
 
         return RecycleWithoutPreChecks(full);
@@ -96,10 +98,7 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
     /// read, or a key could not be read, the verdict is <see cref="RecycleBinSettingsVerdict.SizeUnknown"/> and the
     /// original is kept: the sink does not see the shell deleting a file too big for the bin.
     /// </summary>
-    internal static RecycleBinSettingsVerdict SettingsVerdict(string fullPath) => SettingsVerdict(fullPath, FileSize(fullPath));
-
-    // fileSize null: only the volume's settings count (the size limit is not checked).
-    private static RecycleBinSettingsVerdict SettingsVerdict(string fullPath, long? fileSize)
+    internal static RecycleBinSettingsVerdict SettingsVerdict(string fullPath)
     {
         try
         {
@@ -108,12 +107,29 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
             var volumeSize = mount is null ? null : VolumeSize(mount);
             var (policies, policiesUnreadable) = ReadPolicies();
             return RecycleBinSettings.Judge(
-                nukeOnDelete, maxCapacityMb, fileSize, volumeSize, policies, volumeUnreadable || policiesUnreadable);
+                nukeOnDelete, maxCapacityMb, FileSize(fullPath), volumeSize, policies, volumeUnreadable || policiesUnreadable);
         }
         catch (Exception e)
         {
             Trace.TraceWarning($"Recycle Bin: the Recycle Bin settings for '{fullPath}' could not be checked: {e.Message}");
             return RecycleBinSettingsVerdict.SizeUnknown;
+        }
+    }
+
+    // ProbeVolume, with the volume's SHQueryRecycleBinW answer from volumeAnswers (the cache, or a fresh query).
+    private static RecycleVolumeState Probe(string path, Func<string, bool> volumeAnswers)
+    {
+        if (FullPathIfVolumeAnswers(path, volumeAnswers) is not { } full) return RecycleVolumeState.NoRecycleBin;
+        try
+        {
+            var (nukeOnDelete, _, volumeUnreadable) = ReadSettings(full, VolumeMountPoint(full));
+            var (policies, policiesUnreadable) = ReadPolicies();
+            return RecycleBinSettings.JudgeVolume(nukeOnDelete, policies, volumeUnreadable || policiesUnreadable);
+        }
+        catch (Exception e)
+        {
+            Trace.TraceWarning($"Recycle Bin: the Recycle Bin settings for '{full}' could not be checked: {e.Message}");
+            return RecycleVolumeState.Unknown;
         }
     }
 
@@ -214,10 +230,10 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
         GetDiskFreeSpaceExW(mountPoint, out _, out var total, out _) ? (long)Math.Min(total, long.MaxValue) : null;
 
     /// <summary>
-    /// The full path when it is on a drive whose Recycle Bin answers <c>SHQueryRecycleBinW</c> (cached per drive root);
-    /// null for any other path, UNC and device paths included.
+    /// The full path when it is on a drive whose Recycle Bin answers <c>SHQueryRecycleBinW</c> (<paramref name="volumeAnswers"/>,
+    /// asked with the drive root); null for any other path, UNC and device paths included.
     /// </summary>
-    private string? FullPathIfVolumeAnswers(string path)
+    private static string? FullPathIfVolumeAnswers(string path, Func<string, bool> volumeAnswers)
     {
         string full;
         try
@@ -231,7 +247,7 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
 
         var root = Path.GetPathRoot(full);
         if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal)) return null;   // UNC and device paths
-        return _volumes.CanRecycle(root) ? full : null;
+        return volumeAnswers(root) ? full : null;
     }
 
     /// <summary>
@@ -338,7 +354,8 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
     // What the operation reported; Delete then checks whether the file is still there.
     private static RecycleResult Outcome(IFileOperation op, GuardSink sink, int hr, string path)
     {
-        if (sink.RefusedPermanentDelete) return RecycleResult.NoRecycleBin;   // the sink cancelled the delete
+        // The sink cancelled the delete: named by what the volume's bin can do now (asked afresh, past any cached answer).
+        if (sink.RefusedPermanentDelete) return RecycleBinSettings.RefusedResult(Probe(path, QueryRecycleBin));
         if (hr < 0)
         {
             Trace.TraceWarning($"Recycle Bin: IFileOperation.PerformOperations failed with 0x{hr:X8} for '{path}'.");

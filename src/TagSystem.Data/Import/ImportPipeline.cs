@@ -37,7 +37,7 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// (<see cref="AlreadyHeld"/>), since the trashed copy is purged after the trash period (spec §8) and Discard drops the
     /// held one.
     /// </summary>
-    internal const string InTrash = "in_trash";
+    internal const string InTrash = ImportReasons.InTrash;
 
     /// <summary>The job type <see cref="AsJobHandler"/> is registered under. Start-up repair keeps staged copies while such jobs wait (spec §8).</summary>
     public const string JobType = "import";
@@ -58,12 +58,12 @@ public sealed class ImportPipeline : IAsyncDisposable
     internal const string StagedCopyExists = "staged_copy_exists";
 
     /// <summary>Reason of an adoption whose bytes are held in Import review: their held copy is there (Skipped), or was restored from the stored file (HeldForReview).</summary>
-    internal const string AlreadyHeld = "already_held";
+    internal const string AlreadyHeld = ImportReasons.AlreadyHeld;
 
     /// <summary>Reason of a Skipped adoption: the hold whose missing copy it would restore ended meanwhile (Skip or Import anyway); the next check looks again.</summary>
     internal const string HoldGone = "hold_gone";
 
-    private const string PreviouslyDeleted = "previously_deleted";
+    private const string PreviouslyDeleted = ImportReasons.PreviouslyDeleted;
 
     private readonly LibrarySession _s;
     private readonly ImportServices _svc;
@@ -92,7 +92,7 @@ public sealed class ImportPipeline : IAsyncDisposable
         _batcher = new CommitBatcher(session.Db.Writer);
     }
 
-    /// <summary>The <c>import</c> job handler: the job's outcome is the <see cref="ImportOutcomeKind"/> name.</summary>
+    /// <summary>The <c>import</c> job handler: the job's outcome is the <see cref="ImportJobResult"/> JSON of the import's outcome.</summary>
     public JobHandler AsJobHandler() => async (job, _, ct) =>
     {
         var p = JsonSerializer.Deserialize(job.Payload, JobJson.Default.ImportJobPayload)
@@ -102,9 +102,13 @@ public sealed class ImportPipeline : IAsyncDisposable
         // Accepted: a job that was paused (disk full) or cancelled at shutdown also counts as "ran before", so if the user
         // removed its source meanwhile it ends Skipped rather than Failed. Nothing can be imported without the source either
         // way; any staged copy it kept is removed by the library check (spec §8).
-        if (job.Attempts > 1 && !_s.Files.Exists(p.SourcePath)) return ImportOutcomeKind.Skipped.ToString();
+        if (job.Attempts > 1 && !_s.Files.Exists(p.SourcePath))
+        {
+            return new ImportJobResult(nameof(ImportOutcomeKind.Skipped), ImportReasons.OriginalRemoved, null, nameof(OriginalAction.None)).ToJson();
+        }
+
         var o = await ImportAsync(new ImportRequest(p.SourcePath, p.ArrivalName, p.DeleteOriginal), ct).ConfigureAwait(false);
-        return o.Kind.ToString();
+        return ImportJobResult.From(o).ToJson();
     };
 
     /// <summary>
@@ -148,9 +152,9 @@ public sealed class ImportPipeline : IAsyncDisposable
             }
             catch (Exception e)
             {
-                // The job keeps only the outcome kind; the reason goes to the trace until outcomes are structured (M1b).
-                Trace.TraceWarning($"Import of '{req.SourcePath}' failed: {e}");
-                outcome = new ImportOutcome(ImportOutcomeKind.Failed, Reason: e.Message);
+                var reason = ImportReasons.ForFailure(e, req.SourcePath);
+                Trace.TraceWarning($"Import of '{req.SourcePath}' failed ({reason}): {e}");
+                outcome = new ImportOutcome(ImportOutcomeKind.Failed, Reason: reason);
             }
             finally
             {
@@ -246,10 +250,10 @@ public sealed class ImportPipeline : IAsyncDisposable
             if (hit is { } h)
             {
                 await _batcher.CommitAsync((c, tx) => ImportReviewRepository.Add(c, tx,
-                    new ReviewItem(0, "near_match", Path.GetFileName(staged), file, req.ArrivalName, req.SourcePath,
+                    new ReviewItem(0, ImportReasons.NearMatch, Path.GetFileName(staged), file, req.ArrivalName, req.SourcePath,
                         h.Ref.FileId, h.Ref.Sha256?.ToArray(), h.Distance), _s.Clock.NowMs)).ConfigureAwait(false);
                 a.Held();
-                return new ImportOutcome(ImportOutcomeKind.HeldForReview, h.Ref.FileId, "near_match");
+                return new ImportOutcome(ImportOutcomeKind.HeldForReview, h.Ref.FileId, ImportReasons.NearMatch);
             }
         }
 
@@ -263,8 +267,14 @@ public sealed class ImportPipeline : IAsyncDisposable
         catch (SqliteException e) when (e.SqliteErrorCode == SqliteConstraint)
         {
             // Stored meanwhile by another writer: a duplicate after all, never a failed batch (spec §5 step 1).
-            return await ResolveKnownAsync(req, copy, staged, ext, mime, zone, a, () => Task.FromResult(analysis), ct).ConfigureAwait(false)
-                   ?? new ImportOutcome(ImportOutcomeKind.Failed, Reason: e.Message);
+            if (await ResolveKnownAsync(req, copy, staged, ext, mime, zone, a, () => Task.FromResult(analysis), ct).ConfigureAwait(false) is { } resolved)
+            {
+                return resolved;
+            }
+
+            var conflict = ImportReasons.WithDetail(ImportReasons.CommitConflict, e.Message);
+            Trace.TraceWarning($"Import of '{req.SourcePath}' failed ({conflict}): no stored row explains the conflict.");
+            return new ImportOutcome(ImportOutcomeKind.Failed, Reason: conflict);
         }
 
         a.KeepStaged();                    // the row needs these bytes until the rename (start-up repair finishes it)
@@ -611,7 +621,7 @@ public sealed class ImportPipeline : IAsyncDisposable
                 a.KeepStaged();
             }
 
-            return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: "already_held");
+            return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: AlreadyHeld);
         }
 
         if (k is null) return null;
@@ -640,12 +650,12 @@ public sealed class ImportPipeline : IAsyncDisposable
                 var file = NewFileFrom(copy, ext, mime, analysis, zone) with { PHash = analysis.PHash ?? k.PHash };
                 if (file.PHash is { } ph) await JoinNearIndexAsync(copy.Sha256, ph, null, a, ct).ConfigureAwait(false);
                 await _batcher.CommitAsync((c, tx) => ImportReviewRepository.Add(c, tx,
-                    new ReviewItem(0, "previously_deleted", Path.GetFileName(staged), file, req.ArrivalName, req.SourcePath, null, sha, 0), now))
+                    new ReviewItem(0, PreviouslyDeleted, Path.GetFileName(staged), file, req.ArrivalName, req.SourcePath, null, sha, 0), now))
                     .ConfigureAwait(false);
                 a.Held();
-                return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: "previously_deleted");
+                return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: PreviouslyDeleted);
             case KnownHashStatus.Ignored:
-                return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: "ignored");
+                return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: ImportReasons.Ignored);
             default:
                 return null;   // deleted without do-not-reimport, or its file is gone: import it again
         }
@@ -821,7 +831,8 @@ public sealed class ImportPipeline : IAsyncDisposable
 
     /// <summary>
     /// Step 10: only when the library keeps the exact bytes or identical pixels, and only through the Recycle Bin
-    /// (ST-M1-3). A bin that cannot take the file (or throws) leaves the original where it is. A source inside the
+    /// (ST-M1-3). A bin that cannot take the file (or throws) leaves the original where it is, and the outcome says why
+    /// (<see cref="OriginalFor"/>). A source inside the
     /// library folder or the files root is never recycled, whatever the job asked: it may be the library's own copy
     /// (a stored, staged or trashed file), and this is the last guard before the Recycle Bin. Nor is an original whose
     /// import an <see cref="InTrash"/> hold keeps waiting (<see cref="ImportState.LibraryCopyInTrash"/>), or whose library
@@ -866,17 +877,28 @@ public sealed class ImportPipeline : IAsyncDisposable
             r = RecycleResult.Failed;
         }
 
-        switch (r)
+        if (r == RecycleResult.DeletedPermanently)
         {
-            case RecycleResult.Recycled:
-                return o with { Original = OriginalAction.Recycled };
-            case RecycleResult.DeletedPermanently:
-                Trace.TraceError($"Import: '{req.SourcePath}' was deleted permanently instead of going to the Recycle Bin (ST-M1-3).");
-                return o with { Original = OriginalAction.DeletedPermanently };
-            default:
-                return o with { Original = OriginalAction.KeptNoRecycleBin };
+            Trace.TraceError($"Import: '{req.SourcePath}' was deleted permanently instead of going to the Recycle Bin (ST-M1-3).");
         }
+
+        return o with { Original = OriginalFor(r) };
     }
+
+    /// <summary>
+    /// What the Recycle Bin's answer means for the original, each cause its own action. <see cref="RecycleResult.DeletedPermanently"/>
+    /// stays <see cref="OriginalAction.DeletedPermanently"/>: never reported as kept.
+    /// </summary>
+    internal static OriginalAction OriginalFor(RecycleResult result) => result switch
+    {
+        RecycleResult.Recycled => OriginalAction.Recycled,
+        RecycleResult.DeletedPermanently => OriginalAction.DeletedPermanently,
+        RecycleResult.NoRecycleBin => OriginalAction.KeptNoRecycleBin,
+        RecycleResult.RecycleBinOff => OriginalAction.KeptRecycleBinOff,
+        RecycleResult.TooBigForRecycleBin => OriginalAction.KeptTooBigForRecycleBin,
+        RecycleResult.SizeUnknown => OriginalAction.KeptRecycleSizeUnknown,
+        _ => OriginalAction.KeptRecycleFailed,
+    };
 
     /// <summary>
     /// Why the original must stay although the outcome names a library file whose bytes or pixels it has (spec §5 step 8:

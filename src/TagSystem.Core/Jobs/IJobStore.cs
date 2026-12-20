@@ -13,6 +13,6 @@ public interface IJobStore
     /// <summary>Jobs in state Queued or Running, by id.</summary>
     Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync();
 
-    /// <summary>Deletes the batch's Done jobs (its report was dismissed); Failed, Cancelled and unfinished jobs stay.</summary>
+    /// <summary>Deletes the batch's finished jobs (Done, Failed and Cancelled: its report was dismissed); Queued and Running jobs stay (spec §4).</summary>
     Task DeleteBatchAsync(long batchId);
 }

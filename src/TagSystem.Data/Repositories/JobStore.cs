@@ -1,3 +1,4 @@
+using System.Globalization;
 using TagSystem.Core.Jobs;
 using TagSystem.Core.Time;
 using TagSystem.Data.Sql;
@@ -72,11 +73,59 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
         return cmd.ExecuteNonQuery();
     });
 
-    public Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync()
+    private const string Columns = "id,type,payload,state,outcome,priority,attempts,last_error,batch_id";
+
+    /// <summary>The <c>settings</c> row that holds the last batch id handed out, so an id is never reused.</summary>
+    internal const string LastBatchIdKey = "jobs_last_batch_id";
+
+    public Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync() =>
+        Task.FromResult(Read($"SELECT {Columns} FROM jobs WHERE state IN ('queued','running') ORDER BY id", null));
+
+    /// <summary>
+    /// A new batch id (one per import the user starts): above every id handed out before, also after its jobs were deleted
+    /// or the library reopened, and above any <c>batch_id</c> in <c>jobs</c>. The writer serializes concurrent calls.
+    /// </summary>
+    public Task<long> NextBatchIdAsync() => db.Writer.RunAsync((c, tx) =>
+    {
+        using var next = c.Cmd("""
+            SELECT max(coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key=$k), 0),
+                       coalesce((SELECT max(batch_id) FROM jobs), 0)) + 1
+            """, tx).P("$k", LastBatchIdKey);
+        var id = (long)next.ExecuteScalar()!;
+        using var save = c.Cmd("INSERT INTO settings(key,value) VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
+            .P("$k", LastBatchIdKey).P("$v", id.ToString(CultureInfo.InvariantCulture));
+        save.ExecuteNonQuery();
+        return id;
+    });
+
+    /// <summary>The batch's jobs in any state, by id.</summary>
+    public Task<IReadOnlyList<JobRecord>> ListBatchAsync(long batchId) =>
+        Task.FromResult(Read($"SELECT {Columns} FROM jobs WHERE batch_id=$b ORDER BY id", batchId));
+
+    /// <summary>The ids of the batches that still have jobs (their report is not dismissed, or jobs still wait), ascending.</summary>
+    public Task<IReadOnlyList<long>> ListOpenBatchIdsAsync()
+    {
+        var ids = new List<long>();
+        using var c = db.OpenReader();
+        using var cmd = c.Cmd("SELECT DISTINCT batch_id FROM jobs WHERE batch_id IS NOT NULL ORDER BY batch_id");
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) ids.Add(r.GetInt64(0));
+        return Task.FromResult<IReadOnlyList<long>>(ids);
+    }
+
+    public Task DeleteBatchAsync(long batchId) => db.Writer.RunAsync((c, tx) =>
+    {
+        using var cmd = c.Cmd("DELETE FROM jobs WHERE batch_id=$b AND state IN ('done','failed','cancelled')", tx).P("$b", batchId);
+        return cmd.ExecuteNonQuery();
+    });
+
+    // batchId: bound as $b when the query names it.
+    private IReadOnlyList<JobRecord> Read(string sql, long? batchId)
     {
         var list = new List<JobRecord>();
         using var c = db.OpenReader();
-        using var cmd = c.Cmd("SELECT id,type,payload,state,outcome,priority,attempts,last_error,batch_id FROM jobs WHERE state IN ('queued','running') ORDER BY id");
+        using var cmd = c.Cmd(sql);
+        if (batchId is long b) cmd.P("$b", b);
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
@@ -84,12 +133,6 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
                 r.GetStringOrNull(4), r.GetInt32(5), r.GetInt32(6), r.GetStringOrNull(7), r.GetInt64OrNull(8)));
         }
 
-        return Task.FromResult<IReadOnlyList<JobRecord>>(list);
+        return list;
     }
-
-    public Task DeleteBatchAsync(long batchId) => db.Writer.RunAsync((c, tx) =>
-    {
-        using var cmd = c.Cmd("DELETE FROM jobs WHERE batch_id=$b AND state='done'", tx).P("$b", batchId);
-        return cmd.ExecuteNonQuery();
-    });
 }

@@ -1,3 +1,4 @@
+using TagSystem.Core.Files;
 using TagSystem.Media.Platform;
 using static TagSystem.Media.Platform.RecycleBinSettingsVerdict;
 
@@ -237,4 +238,44 @@ public sealed class RecycleBinSettingsTests
         Assert.Null(RecycleBinSettings.VolumeKeyName(@"\\?\Volume\"));
         Assert.Null(RecycleBinSettings.VolumeKeyName(@"\\server\share\Volume{a1b2c3d4-0000-1111-2222-333344445555}\"));
     }
+    [Fact]
+    public void Each_verdict_that_keeps_a_file_names_its_own_result()
+    {
+        Assert.Null(RecycleBinSettings.KeptFor(MayRecycle));
+        Assert.Equal(RecycleResult.RecycleBinOff, RecycleBinSettings.KeptFor(BinTurnedOff));
+        Assert.Equal(RecycleResult.TooBigForRecycleBin, RecycleBinSettings.KeptFor(FileTooBig));
+        Assert.Equal(RecycleResult.SizeUnknown, RecycleBinSettings.KeptFor(SizeUnknown));
+    }
+
+    [Fact]
+    public void A_volume_whose_bin_is_turned_off_is_turned_off()
+    {
+        Assert.Equal(RecycleVolumeState.TurnedOff, RecycleBinSettings.JudgeVolume(nukeOnDelete: 1));
+        Assert.Equal(RecycleVolumeState.TurnedOff, RecycleBinSettings.JudgeVolume(nukeOnDelete: 2));
+        Assert.Equal(RecycleVolumeState.TurnedOff, RecycleBinSettings.JudgeVolume(nukeOnDelete: 0, new RecycleBinPolicies { UserNoRecycleFiles = 1 }));
+        Assert.Equal(RecycleVolumeState.TurnedOff, RecycleBinSettings.JudgeVolume(nukeOnDelete: null, new RecycleBinPolicies { MachineNoRecycleFiles = 1, UserNoRecycleFiles = 0 }));
+        Assert.Equal(RecycleVolumeState.TurnedOff, RecycleBinSettings.JudgeVolume(nukeOnDelete: 1, settingsUnreadable: true));   // what was read says off
+    }
+
+    [Fact]
+    public void A_volume_whose_bin_is_on_is_available()
+    {
+        Assert.Equal(RecycleVolumeState.Available, RecycleBinSettings.JudgeVolume(nukeOnDelete: null));
+        Assert.Equal(RecycleVolumeState.Available, RecycleBinSettings.JudgeVolume(nukeOnDelete: 0));
+        Assert.Equal(RecycleVolumeState.Available, RecycleBinSettings.JudgeVolume(nukeOnDelete: "1"));   // not a DWORD: absent
+        Assert.Equal(RecycleVolumeState.Available, RecycleBinSettings.JudgeVolume(nukeOnDelete: 0, new RecycleBinPolicies { MachineNoRecycleFiles = 0, UserNoRecycleFiles = 1 }));   // HKLM counts first
+        Assert.Equal(RecycleVolumeState.Available, RecycleBinSettings.JudgeVolume(nukeOnDelete: 0, new RecycleBinPolicies { UserRecycleBinSize = 0 }));   // size is not this question
+    }
+
+    [Fact]
+    public void A_volume_whose_settings_cannot_be_read_is_unknown() =>
+        Assert.Equal(RecycleVolumeState.Unknown, RecycleBinSettings.JudgeVolume(nukeOnDelete: null, settingsUnreadable: true));
+
+    [Theory]
+    [InlineData(RecycleVolumeState.TurnedOff, RecycleResult.RecycleBinOff)]
+    [InlineData(RecycleVolumeState.Available, RecycleResult.NoRecycleBin)]
+    [InlineData(RecycleVolumeState.NoRecycleBin, RecycleResult.NoRecycleBin)]
+    [InlineData(RecycleVolumeState.Unknown, RecycleResult.NoRecycleBin)]
+    public void A_delete_the_guard_refused_is_named_by_the_volume_now(RecycleVolumeState now, RecycleResult expected) =>
+        Assert.Equal(expected, RecycleBinSettings.RefusedResult(now));
 }

@@ -26,7 +26,7 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
         var p = NewFile("a.txt", "x");
         var bin = RecycleBinFactory.Create();
         Assert.IsType<UnsupportedRecycleBin>(bin);
-        Assert.False(bin.CanRecycleVolume(p));
+        Assert.Equal(RecycleVolumeState.NoRecycleBin, bin.ProbeVolume(p));
         Assert.Equal(RecycleResult.NoRecycleBin, bin.TryRecycle(p));
         Assert.True(File.Exists(p));
     }
@@ -36,7 +36,7 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
     {
         var p = NewFile("b.txt", "x");
         var bin = new UnsupportedRecycleBin();
-        Assert.False(bin.CanRecycleVolume(p));
+        Assert.Equal(RecycleVolumeState.NoRecycleBin, bin.ProbeVolume(p));
         Assert.Equal(RecycleResult.NoRecycleBin, bin.TryRecycle(p));
         Assert.True(File.Exists(p));
     }
@@ -47,7 +47,7 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
         var bin = RecycleBinFactory.Create();
         var local = NewFile("local.txt", "x");
-        Assert.True(bin.CanRecycleVolume(local));
+        Assert.Equal(RecycleVolumeState.Available, bin.ProbeVolume(local));
         Assert.Equal(RecycleResult.Recycled, bin.TryRecycle(local));
         Assert.False(File.Exists(local));
     }
@@ -70,7 +70,7 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
         var unc = UncPathOrSkip(kept);
 
         var bin = RecycleBinFactory.Create();
-        Assert.False(bin.CanRecycleVolume(unc));
+        Assert.Equal(RecycleVolumeState.NoRecycleBin, bin.ProbeVolume(unc));
         Assert.Equal(RecycleResult.NoRecycleBin, bin.TryRecycle(unc));
         Assert.True(File.Exists(kept));
     }
@@ -102,7 +102,7 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
 
     /// <summary>
     /// "Don't move files to the Recycle Bin" on the temp folder's volume. <c>SHQueryRecycleBinW</c> still answers there, so it
-    /// is the settings check that keeps the file, and the volume says it cannot recycle.
+    /// is the settings check that keeps the file, and the volume says its bin is turned off.
     /// </summary>
     [Fact]
     public void Windows_keeps_a_file_on_a_volume_whose_bin_is_turned_off()
@@ -115,14 +115,15 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
 
         var bin = RecycleBinFactory.Create();
         Assert.Equal(RecycleBinSettingsVerdict.BinTurnedOff, WindowsRecycleBin.SettingsVerdict(kept));
-        Assert.False(bin.CanRecycleVolume(kept));
-        Assert.Equal(RecycleResult.NoRecycleBin, bin.TryRecycle(kept));
+        Assert.Equal(RecycleVolumeState.TurnedOff, bin.ProbeVolume(kept));
+        Assert.Equal(RecycleResult.RecycleBinOff, bin.TryRecycle(kept));
         Assert.True(File.Exists(kept));
     }
 
     /// <summary>
     /// The same volume, past the settings check: the shell would delete without recycling, and the progress sink's guard must
-    /// cancel that (<see cref="AssertNeverDeletedPermanently"/>).
+    /// cancel that (<see cref="AssertNeverDeletedPermanently"/>). The cancelled delete is named by the volume's settings now:
+    /// RecycleBinOff (Failed is accepted for a shell that refuses before it asks the sink).
     /// </summary>
     [Fact]
     public void Windows_never_deletes_a_file_on_a_volume_whose_bin_is_turned_off_even_past_the_pre_checks()
@@ -133,12 +134,15 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
         var kept = NewFile("bin-off-guarded.txt", "n");
         using var binOff = RegistryValueOverride.ForVolumeOf(_dir, "NukeOnDelete", 1);
 
-        AssertNeverDeletedPermanently(WindowsRecycleBin.RecycleWithoutPreChecks(kept), kept);
+        var result = WindowsRecycleBin.RecycleWithoutPreChecks(kept);
+
+        AssertNeverDeletedPermanently(result, kept);
+        Assert.Contains(result, (RecycleResult[])[RecycleResult.RecycleBinOff, RecycleResult.Failed]);
     }
 
     /// <summary>
     /// A 3 MB file and a Recycle Bin of 1 MB on its volume: the bin is on, so the volume can recycle, but the settings check
-    /// keeps this file.
+    /// keeps this file as too big for the bin.
     /// </summary>
     [Fact]
     public void Windows_keeps_a_file_larger_than_the_bins_maximum_size()
@@ -151,8 +155,8 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
 
         var bin = RecycleBinFactory.Create();
         Assert.Equal(RecycleBinSettingsVerdict.FileTooBig, WindowsRecycleBin.SettingsVerdict(big));
-        Assert.True(bin.CanRecycleVolume(big));
-        Assert.Equal(RecycleResult.NoRecycleBin, bin.TryRecycle(big));
+        Assert.Equal(RecycleVolumeState.Available, bin.ProbeVolume(big));
+        Assert.Equal(RecycleResult.TooBigForRecycleBin, bin.TryRecycle(big));
         Assert.True(File.Exists(big));
     }
 
@@ -192,7 +196,7 @@ public sealed partial class RecycleBinTests(ITestOutputHelper output) : IDisposa
     /// is accepted: the shell put the file in the Recycle Bin after all (it may still use the settings it read before the
     /// test changed them), so nothing is lost, but the sink's guard was not exercised. The test then ends skipped with that
     /// reason, because CI's test log lists skipped tests by name and never shows a passing test's output. Any other result
-    /// (NoRecycleBin when the sink cancels, Failed for a shell that refuses first) leaves the file where it was.
+    /// (NoRecycleBin or RecycleBinOff when the sink cancels, Failed for a shell that refuses first) leaves the file where it was.
     /// </summary>
     private void AssertNeverDeletedPermanently(RecycleResult result, string path)
     {

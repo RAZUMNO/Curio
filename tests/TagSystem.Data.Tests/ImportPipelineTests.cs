@@ -329,7 +329,7 @@ public class ImportPipelineTests
         f.Bin.Result = RecycleResult.Failed;
         await File.WriteAllTextAsync(f.Src("c.txt"), "in use", Ct);
         var c = await f.Import(f.Src("c.txt"), deleteOriginal: true);
-        Assert.Equal((ImportOutcomeKind.Imported, OriginalAction.KeptNoRecycleBin), (c.Kind, c.Original));
+        Assert.Equal((ImportOutcomeKind.Imported, OriginalAction.KeptRecycleFailed), (c.Kind, c.Original));
         Assert.True(File.Exists(f.Src("c.txt")));
 
         f.Bin.Result = RecycleResult.Recycled;
@@ -663,7 +663,7 @@ public class ImportPipelineTests
     }
 
     [Fact]
-    public async Task A_resumed_job_whose_original_is_gone_is_skipped()
+    public async Task Resumed_job_without_original_is_skipped_original_removed()
     {
         await using var f = await PipelineFixture.CreateAsync();
         var store = new JobStore(f.Session.Db, f.Session.Clock);
@@ -678,10 +678,172 @@ public class ImportPipelineTests
         var fresh = await jobs.EnqueueAsync("import", payload);          // never started: a missing source is a failure
         await jobs.WhenIdleAsync().WaitAsync(Timeout, Ct);
 
+        Assert.Equal(new ImportJobResult("Skipped", "original_removed", null, "None"), ImportJobResult.Parse(JobOutcome(f, interrupted)));
+        Assert.Equal(new ImportJobResult("Failed", "source_missing", null, "None"), ImportJobResult.Parse(JobOutcome(f, fresh)));
+    }
+
+    private static string? JobOutcome(PipelineFixture f, long jobId)
+    {
         using var c = f.Session.Db.OpenReader();
-        string Outcome(long id) => (string)c.Cmd("SELECT outcome FROM jobs WHERE id=$id").P("$id", id).RunScalar()!;
-        Assert.Equal("Skipped", Outcome(interrupted));
-        Assert.Equal("Failed", Outcome(fresh));
+        return (string?)c.Cmd("SELECT outcome FROM jobs WHERE id=$id").P("$id", jobId).RunScalar();
+    }
+
+    private static string Payload(string path, bool deleteOriginal) =>
+        JsonSerializer.Serialize(new ImportJobPayload(path, Path.GetFileName(path), deleteOriginal), JobJson.Default.ImportJobPayload);
+
+    [Fact]
+    public async Task Job_outcome_is_import_job_result_json()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "job result", Ct);
+        var store = new JobStore(f.Session.Db, f.Session.Clock);
+        await using var jobs = new JobScheduler(store, 1);
+        jobs.Register("import", f.Pipeline.AsJobHandler());
+        var reported = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        jobs.StateChanged += (_, state, detail) => { if (state == JobState.Done) reported.TrySetResult(detail); };
+
+        var id = await jobs.EnqueueAsync("import", Payload(f.Src("a.txt"), deleteOriginal: true));
+        await jobs.WhenIdleAsync().WaitAsync(Timeout, Ct);
+
+        var fileId = f.Count("SELECT id FROM files");
+        var expected = $$"""{"Kind":"Imported","Reason":null,"FileId":{{fileId}},"Original":"Recycled"}""";
+        Assert.Equal(expected, JobOutcome(f, id));
+        Assert.Equal(expected, await reported.Task.WaitAsync(Timeout, Ct));
+    }
+
+    [Fact]
+    public async Task In_trash_hold_result_has_trashed_file_id()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "trashed later", Ct);
+        var a = await f.Import(f.Src("a.txt"));
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(a.FileId!.Value);
+        await File.WriteAllTextAsync(f.Src("a copy.txt"), "trashed later", Ct);
+        var store = new JobStore(f.Session.Db, f.Session.Clock);
+        await using var jobs = new JobScheduler(store, 1);
+        jobs.Register("import", f.Pipeline.AsJobHandler());
+
+        var id = await jobs.EnqueueAsync("import", Payload(f.Src("a copy.txt"), deleteOriginal: true));
+        await jobs.WhenIdleAsync().WaitAsync(Timeout, Ct);
+
+        Assert.Equal(new ImportJobResult("HeldForReview", "in_trash", a.FileId, "KeptLibraryCopyInTrash"), ImportJobResult.Parse(JobOutcome(f, id)));
+        Assert.True(File.Exists(f.Src("a copy.txt")));
+    }
+
+    [Fact]
+    public async Task Failure_reason_codes()
+    {
+        await using (var f = await PipelineFixture.CreateAsync())
+        {
+            Assert.Equal((ImportOutcomeKind.Failed, "source_missing"), Of(await f.Import(f.Src("nowhere.txt"))));
+        }
+
+        var changed = new FailingCopier(src => new SourceChangedException(src));
+        await using (var f = await PipelineFixture.CreateAsync(changed))
+        {
+            await File.WriteAllTextAsync(f.Src("a.txt"), "edited meanwhile", Ct);
+            Assert.Equal((ImportOutcomeKind.Failed, "source_changed"), Of(await f.Import(f.Src("a.txt"))));
+        }
+
+        var denied = new FailingCopier(_ => new UnauthorizedAccessException("no entry"));
+        await using (var f = await PipelineFixture.CreateAsync(denied))
+        {
+            await File.WriteAllTextAsync(f.Src("a.txt"), "locked away", Ct);
+            Assert.Equal((ImportOutcomeKind.Failed, "access_denied: no entry"), Of(await f.Import(f.Src("a.txt"))));
+        }
+
+        var faulty = new MoveFaultStore((_, to) => Path.GetFileName(Path.GetDirectoryName(to)) == ".staging" ? new IOException("sharing violation") : null);
+        await using (var f = await PipelineFixture.CreateAsync(files: faulty))
+        {
+            await File.WriteAllTextAsync(f.Src("a.txt"), "cannot stage", Ct);
+            Assert.Equal((ImportOutcomeKind.Failed, "io_error: sharing violation"), Of(await f.Import(f.Src("a.txt"))));
+        }
+
+        await using (var f = await PipelineFixture.CreateAsync())
+        {
+            await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER boom BEFORE INSERT ON files BEGIN INSERT INTO no_such_table VALUES(1); END;", tx).RunNonQuery(), Ct);
+            await File.WriteAllTextAsync(f.Src("a.txt"), "no table", Ct);
+            var o = await f.Import(f.Src("a.txt"));
+            Assert.Equal((ImportOutcomeKind.Failed, "error"), (o.Kind, ImportReasons.Code(o.Reason)));
+            Assert.Contains("no_such_table", ImportReasons.Detail(o.Reason));
+        }
+
+        static (ImportOutcomeKind, string?) Of(ImportOutcome o) => (o.Kind, o.Reason);
+    }
+
+    [Fact]
+    public async Task A_failure_is_traced_with_its_source_path_and_reason()
+    {
+        using var trace = CapturingTraceListener.Attach();
+        await using var f = await PipelineFixture.CreateAsync();
+        var missing = f.Src("traced-missing-7a.txt");
+
+        await f.Import(missing);
+
+        Assert.Contains(trace.Lines, l => l.Contains($"'{missing}'", StringComparison.Ordinal) && l.Contains("(source_missing)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Commit_conflict_without_row_is_traced()
+    {
+        using var trace = CapturingTraceListener.Attach();
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("vetoed-7a.txt"), "vetoed", Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TRIGGER veto BEFORE INSERT ON files BEGIN SELECT RAISE(ABORT, 'vetoed by test'); END;", tx).RunNonQuery(), Ct);
+
+        var o = await f.Import(f.Src("vetoed-7a.txt"));
+
+        Assert.Equal((ImportOutcomeKind.Failed, "commit_conflict"), (o.Kind, ImportReasons.Code(o.Reason)));
+        Assert.Contains("vetoed by test", ImportReasons.Detail(o.Reason));
+        Assert.Contains(trace.Lines, l => l.Contains($"'{f.Src("vetoed-7a.txt")}'", StringComparison.Ordinal) && l.Contains("commit_conflict", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(RecycleResult.Recycled, OriginalAction.Recycled)]
+    [InlineData(RecycleResult.NoRecycleBin, OriginalAction.KeptNoRecycleBin)]
+    [InlineData(RecycleResult.RecycleBinOff, OriginalAction.KeptRecycleBinOff)]
+    [InlineData(RecycleResult.TooBigForRecycleBin, OriginalAction.KeptTooBigForRecycleBin)]
+    [InlineData(RecycleResult.SizeUnknown, OriginalAction.KeptRecycleSizeUnknown)]
+    [InlineData(RecycleResult.Failed, OriginalAction.KeptRecycleFailed)]
+    [InlineData(RecycleResult.DeletedPermanently, OriginalAction.DeletedPermanently)]
+    public async Task Each_recycle_result_maps_to_its_original_action(RecycleResult result, OriginalAction expected)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        f.Bin.Result = result;
+        await File.WriteAllTextAsync(f.Src("a.txt"), "recycle me", Ct);
+
+        var o = await f.Import(f.Src("a.txt"), deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.Imported, expected), (o.Kind, o.Original));
+        Assert.Equal(expected, ImportPipeline.OriginalFor(result));
+    }
+
+    [Fact]
+    public void Every_recycle_result_has_its_own_original_action()
+    {
+        var actions = Enum.GetValues<RecycleResult>().Select(ImportPipeline.OriginalFor).ToList();
+
+        Assert.Equal(actions.Count, actions.Distinct().Count());
+        Assert.DoesNotContain(OriginalAction.None, actions);
+    }
+
+    [Fact]
+    public async Task Throwing_bin_keeps_original_as_recycle_failed()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        f.Bin.Throws = new InvalidOperationException("shell exploded");
+        await File.WriteAllTextAsync(f.Src("a.txt"), "keep me", Ct);
+
+        var o = await f.Import(f.Src("a.txt"), deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.Imported, OriginalAction.KeptRecycleFailed), (o.Kind, o.Original));
+        Assert.True(File.Exists(f.Src("a.txt")));
+    }
+
+    /// <summary>Fails every copy with the exception <paramref name="fault"/> makes for the source path.</summary>
+    private sealed class FailingCopier(Func<string, Exception> fault) : IStagingCopier
+    {
+        public Task<StagedCopy> CopyAndHashAsync(string sourcePath, string tempPath, CancellationToken ct) => Task.FromException<StagedCopy>(fault(sourcePath));
     }
 
     [Fact]
