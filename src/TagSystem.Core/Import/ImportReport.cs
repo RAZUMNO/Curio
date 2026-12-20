@@ -37,11 +37,12 @@ public sealed record ImportReport(
         var originals = new Dictionary<OriginalAction, int>();
         var problems = new List<ImportReportLine>();
         var inTrash = new List<long>();
+        var inTrashSeen = new HashSet<long>();   // beside the list, which keeps the input order
         foreach (var (path, result) in results)
         {
             total++;
-            var kind = Parse(result.Kind, ImportOutcomeKind.Failed);
-            var original = Parse(result.Original, OriginalAction.None);
+            var kind = ExactEnumName.TryParse<ImportOutcomeKind>(result.Kind, out var k) ? k : ImportOutcomeKind.Failed;
+            var original = ExactEnumName.TryParse<OriginalAction>(result.Original, out var a) ? a : OriginalAction.None;
             byKind[kind] = byKind.GetValueOrDefault(kind) + 1;
             if (original != OriginalAction.None) originals[original] = originals.GetValueOrDefault(original) + 1;
 
@@ -51,7 +52,7 @@ public sealed record ImportReport(
 
             var waitsForTrash = ImportReasons.Code(result.Reason) == ImportReasons.InTrash
                                 || (kind == ImportOutcomeKind.HeldForReview && original == OriginalAction.KeptLibraryCopyInTrash);
-            if (waitsForTrash && result.FileId is long id && !inTrash.Contains(id)) inTrash.Add(id);
+            if (waitsForTrash && result.FileId is long id && inTrashSeen.Add(id)) inTrash.Add(id);
         }
 
         return new ImportReport(total, byKind, originals, problems, inTrash);
@@ -81,7 +82,4 @@ public sealed record ImportReport(
             return "";
         }
     }
-
-    private static T Parse<T>(string? name, T fallback) where T : struct, Enum =>
-        name is not null && Array.IndexOf(Enum.GetNames<T>(), name) >= 0 ? Enum.Parse<T>(name) : fallback;
 }

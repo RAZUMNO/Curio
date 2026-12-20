@@ -94,6 +94,20 @@ public class ImportReportTests
     }
 
     [Fact]
+    public void A_large_trashed_reimport_lists_each_file_id_once_in_first_seen_order()
+    {
+        // Ids in descending order, each seen twice: once early, once again after all of them.
+        const int n = 20_000;
+        var ids = Enumerable.Range(1, n).Select(i => (long)(n + 1 - i)).ToArray();
+        var results = ids.Concat(ids).Select(id => R($"p{id}", "HeldForReview", "in_trash", id, "KeptLibraryCopyInTrash"));
+
+        var report = ImportReport.Build(results);
+
+        Assert.Equal(2 * n, report.Total);
+        Assert.Equal(ids, report.InTrashFileIds);
+    }
+
+    [Fact]
     public void An_empty_batch_is_an_empty_report()
     {
         var report = ImportReport.Build([]);

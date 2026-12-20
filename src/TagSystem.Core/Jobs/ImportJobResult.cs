@@ -29,7 +29,7 @@ public sealed record ImportJobResult(string Kind, string? Reason, long? FileId, 
     {
         if (string.IsNullOrWhiteSpace(outcome)) return NoOutcome;
         var text = outcome.Trim();
-        if (!text.StartsWith('{')) return IsName<ImportOutcomeKind>(text) ? new(text, null, null, nameof(OriginalAction.None)) : NoOutcome;
+        if (!text.StartsWith('{')) return ExactEnumName.IsName<ImportOutcomeKind>(text) ? new(text, null, null, nameof(OriginalAction.None)) : NoOutcome;
 
         ImportJobResult? read;
         try
@@ -41,8 +41,8 @@ public sealed record ImportJobResult(string Kind, string? Reason, long? FileId, 
             return NoOutcome;
         }
 
-        if (read is null || !IsName<ImportOutcomeKind>(read.Kind)) return NoOutcome;
-        return IsName<OriginalAction>(read.Original) ? read : read with { Original = nameof(OriginalAction.None) };
+        if (read is null || !ExactEnumName.IsName<ImportOutcomeKind>(read.Kind)) return NoOutcome;
+        return ExactEnumName.IsName<OriginalAction>(read.Original) ? read : read with { Original = nameof(OriginalAction.None) };
     }
 
     /// <summary>
@@ -61,8 +61,4 @@ public sealed record ImportJobResult(string Kind, string? Reason, long? FileId, 
             _ => null,
         };
     }
-
-    // An enum member's exact name: no numbers, no other casing.
-    private static bool IsName<T>(string? text) where T : struct, Enum =>
-        text is not null && Array.IndexOf(Enum.GetNames<T>(), text) >= 0;
 }
