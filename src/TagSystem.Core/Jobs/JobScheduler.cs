@@ -8,8 +8,10 @@ namespace TagSystem.Core.Jobs;
 /// All mutable state is guarded by one lock that is never held across an await, a store call,
 /// a handler or an event, so subscribers may call back into the scheduler freely.
 /// When the store refuses one of the scheduler's own state writes (such as SQLITE_FULL), the job's type pauses with
-/// <see cref="StoreErrorReason"/> instead of failing the job: an unsaved start puts the job back unrun, an unsaved final
-/// state is kept in memory and saved again by <see cref="Resume"/>, so nothing reported claims a state the store does not hold.
+/// <see cref="StoreErrorReason"/> instead of failing the job: an unsaved start puts the job back unrun, and an unsaved final
+/// state is kept in memory, saved again by <see cref="Resume"/> and reported only once saved. One exception: a job whose
+/// handler paused its type (<see cref="PauseQueueException"/>) is reported Queued even when that write is refused, so its row
+/// may still read Running, which the store also treats as "resume next start".
 /// </summary>
 public sealed class JobScheduler : IAsyncDisposable
 {
@@ -399,13 +401,15 @@ public sealed class JobScheduler : IAsyncDisposable
         bool cancelRequested;
         lock (_lock) cancelRequested = run.CancelRequested;
         var interrupted = final == JobState.Cancelled && !cancelRequested && _shutdown.IsCancellationRequested;
-        if (!interrupted && await TrySaveFinalAsync(job.Id, job.Type, final, outcome, error).ConfigureAwait(false))
-            Raise(job.Id, final, outcome ?? error);
+        var save = interrupted ? Saved.Dropped : await TrySaveFinalAsync(job.Id, job.Type, final, outcome, error).ConfigureAwait(false);
+        if (save == Saved.Yes) Raise(job.Id, final, outcome ?? error);
 
         lock (_lock)
         {
             Release(job.Id);
-            if (!_pendingFinal.ContainsKey(job.Id)) Forget(job.Id);   // a pending final state keeps the job known until saved
+            // A pending final state keeps the job known (also once a replay has taken it): only its successful save, or a
+            // drop at shutdown, forgets it, so ResumeAsync cannot queue it again meanwhile.
+            if (save != Saved.Pending) Forget(job.Id);
             Pump();
         }
     }
@@ -451,6 +455,7 @@ public sealed class JobScheduler : IAsyncDisposable
             catch (Exception e)
             {
                 // The job stays Running in the store, which also resumes next start; the type pauses for the store instead.
+                // The row may read Running while the job is reported Queued below (Task 14's Jobs list reads job rows).
                 storeRefused = true;
                 PauseForStoreError(job.Type, job.Id, JobState.Queued, e);
             }
@@ -459,7 +464,7 @@ public sealed class JobScheduler : IAsyncDisposable
         // Pause first, requeue after the events: WhenIdleAsync must not complete before subscribers heard about it.
         if (!storeRefused && TryPause(job.Type, reason)) RaisePause(job.Type, reason);
         if (cancelled) return false;
-        Raise(job.Id, JobState.Queued, null);
+        Raise(job.Id, JobState.Queued, null);   // also after a refused write: queued in memory, still Running in the store
         lock (_lock)
         {
             if (run.CancelRequested) return false;   // Cancel arrived while the events ran
@@ -509,34 +514,35 @@ public sealed class JobScheduler : IAsyncDisposable
 
     private async Task FinishCancelledAsync(long id, string type)
     {
-        if (await TrySaveFinalAsync(id, type, JobState.Cancelled, null, null).ConfigureAwait(false)) Raise(id, JobState.Cancelled, null);
+        var save = await TrySaveFinalAsync(id, type, JobState.Cancelled, null, null).ConfigureAwait(false);
+        if (save == Saved.Yes) Raise(id, JobState.Cancelled, null);
         lock (_lock)
         {
             _cancelling.Remove(id);
-            if (!_pendingFinal.ContainsKey(id)) Forget(id);
+            if (save != Saved.Pending) Forget(id);
             UpdateIdle();
         }
     }
 
-    // Saves a final state; false when the store refused it. Then the state is kept in memory as pending, the type pauses
-    // (store_error) and Resume saves it again; StateChanged reports it only once saved. While the scheduler shuts down the
-    // state is dropped instead: the store still holds the job Queued or Running, so it resumes next start.
-    private async Task<bool> TrySaveFinalAsync(long id, string type, JobState final, string? outcome, string? error)
+    // Saves a final state. When the store refuses it, the state is kept in memory as pending (Saved.Pending), the type
+    // pauses (store_error) and Resume saves it again; StateChanged reports it only once saved. While the scheduler shuts down
+    // the state is dropped instead (Saved.Dropped): the store still holds the job Queued or Running, so it resumes next start.
+    private async Task<Saved> TrySaveFinalAsync(long id, string type, JobState final, string? outcome, string? error)
     {
         try
         {
             await _store.SetStateAsync(id, final, outcome, error).ConfigureAwait(false);
-            return true;
+            return Saved.Yes;
         }
         catch (Exception e)
         {
-            PauseForStoreError(type, id, final, e, new PendingFinal(type, final, outcome, error));
-            return false;
+            return PauseForStoreError(type, id, final, e, new PendingFinal(type, final, outcome, error)) ? Saved.Pending : Saved.Dropped;
         }
     }
 
-    // Saves the type's pending final states one by one, oldest job first, then lets its queue run. A refusal keeps the rest
-    // pending and pauses the type again (reported before the queue unblocks, so WhenIdleAsync never completes first).
+    // Saves the type's pending final states one by one, oldest job first, then lets its queue run. A refusal re-records the
+    // state, pauses the type again and ends this replay under one lock, then reports outside it: WhenIdleAsync never completes
+    // before the pause is visible, and a Resume that sees the pause (a PauseChanged subscriber, say) starts a fresh replay.
     private async Task SavePendingFinalsAsync(string type, Task go)
     {
         await go.ConfigureAwait(false);
@@ -560,13 +566,7 @@ public sealed class JobScheduler : IAsyncDisposable
             }
             catch (Exception e)
             {
-                PauseForStoreError(type, id, pending.State, e, pending);
-                lock (_lock)
-                {
-                    _replaying.Remove(type);
-                    Pump();
-                }
-
+                PauseForStoreError(type, id, pending.State, e, pending, endsReplay: true);
                 return;
             }
 
@@ -590,26 +590,35 @@ public sealed class JobScheduler : IAsyncDisposable
         return true;
     }
 
-    // The store refused the write of `state` for job `id`: unless the scheduler shuts down, records the pending final state
-    // (if any) and pauses the type with store_error, both under one lock, then reports outside it.
-    private void PauseForStoreError(string type, long id, JobState state, Exception e, PendingFinal? pending = null)
+    // The store refused the write of `state` for job `id`. Under one lock: ends the type's replay (endsReplay, called by
+    // the replay itself) and, unless the scheduler shuts down, records the pending final state (if any) and pauses the type
+    // with store_error; then reports outside it. False when shutting down: nothing is recorded, a dropped final state forgets
+    // its job, and the store's row resumes it next start.
+    private bool PauseForStoreError(string type, long id, JobState state, Exception e, PendingFinal? pending = null, bool endsReplay = false)
     {
         bool raise = false, paused;
         lock (_lock)
         {
+            if (endsReplay) _replaying.Remove(type);
             paused = !_disposed;
             if (paused)
             {
                 if (pending is not null) _pendingFinal[id] = pending;
                 raise = !_paused.TryGetValue(type, out var reason) || reason != StoreErrorReason;
                 _paused[type] = StoreErrorReason;
-                UpdateIdle();
             }
+            else if (pending is not null)
+            {
+                Forget(id);
+            }
+
+            UpdateIdle();
         }
 
         var effect = paused ? $"job type '{type}' pauses ({StoreErrorReason})" : "shutting down: it resumes next start";
         Trace.TraceError($"JobScheduler: the store refused to save job {id} as {state}; {effect}: {e}");
         if (raise) RaisePause(type, StoreErrorReason);
+        return paused;
     }
 
     // Caller holds _lock. A job that finished while ResumeAsync holds an older snapshot must not run again.
@@ -650,6 +659,8 @@ public sealed class JobScheduler : IAsyncDisposable
     }
 
     private enum Start { Running, Requeued, Cancelled }
+
+    private enum Saved { Yes, Pending, Dropped }
 
     private sealed record PendingFinal(string Type, JobState State, string? Outcome, string? Error);
 
