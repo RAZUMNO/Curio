@@ -38,6 +38,9 @@ public sealed class ThumbnailMaker : IThumbnailMaker
     /// <summary>Test seam: the SVG render slots (<see cref="SvgRenderer.SharedSlots"/>).</summary>
     internal SemaphoreSlim SvgSlots { get; init; } = SvgRenderer.SharedSlots;
 
+    /// <summary>Test seam: the font warm-up SVG renders wait for (<see cref="SvgFontWarmUp.Shared"/>).</summary>
+    internal SvgFontWarmUp SvgWarmUp { get; init; } = SvgFontWarmUp.Shared;
+
     /// <summary>Test seam: how long an SVG render (and the wait for its slot) may take (<see cref="SvgRenderer.Timeout"/>).</summary>
     internal TimeSpan SvgTimeout { get; init; } = SvgRenderer.Timeout;
 
@@ -169,7 +172,7 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         try
         {
             var r = await SvgRenderer.RenderGuardedAsync(() => SvgRenderer.ReadCapped(path), path, _gate, _marker, SvgSlots, SvgTimeout,
-                SvgScanLimits.Default, rendering =>
+                SvgScanLimits.Default, SvgWarmUp, rendering =>
                 {
                     using var fit = rendering.Image.ThumbnailImage(maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
                     return ThumbnailEncoder.Encode(fit);

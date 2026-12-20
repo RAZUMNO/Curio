@@ -38,6 +38,9 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
     /// <summary>Test seam: the SVG render slots (<see cref="SvgRenderer.SharedSlots"/>).</summary>
     internal SemaphoreSlim SvgSlots { get; init; } = SvgRenderer.SharedSlots;
 
+    /// <summary>Test seam: the font warm-up SVG renders wait for (<see cref="SvgFontWarmUp.Shared"/>).</summary>
+    internal SvgFontWarmUp SvgWarmUp { get; init; } = SvgFontWarmUp.Shared;
+
     /// <summary>Test seam: the fallback's pixel hash (<see cref="DecodedFrame.ComputePixelHash"/>).</summary>
     internal Func<DecodedFrame, TagSystem.Core.Hashing.Hash256?> PixelHashOf { get; init; } = frame => frame.ComputePixelHash();
 
@@ -219,9 +222,18 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
     }
 
     /// <summary>
+    /// Starts the process' SVG font warm-up (<see cref="SvgFontWarmUp"/>) with this analyzer's gate and render slots, if no
+    /// SVG render has started it yet, and completes when it is done or past its cap (ts-ahp.31). For the App to call in the
+    /// background at library open, so the first imported SVG with text does not wait for the font cache. Cancelling stops the
+    /// wait, not the warm-up. Nothing to do while <see cref="VipsSetup.SvgRendering"/> is off.
+    /// </summary>
+    public Task WarmUpSvgFontsAsync(CancellationToken ct) =>
+        VipsSetup.SvgRendering ? SvgWarmUp.WhenReady(gate, SvgSlots).WaitAsync(ct) : Task.CompletedTask;
+
+    /// <summary>
     /// Vector analysis (spec §7.6): once it has a render slot, an SVG of at most <see cref="SvgRenderer.MaxBytes"/> is read
     /// into memory, pre-scanned (<see cref="SvgPreScan"/>) and rendered once, longest side <see cref="SvgRenderer.RenderSide"/>
-    /// px on white, under the gate and inside the marker (<see cref="SvgRenderer.RenderGuardedAsync{T}(Func{byte[]?}, string, DecodeMemoryGate, IDecodeMarker, SemaphoreSlim, TimeSpan, SvgScanLimits, Func{SvgRenderer.SvgRendering, T?}, CancellationToken)"/>);
+    /// px on white, under the gate and inside the marker (<see cref="SvgRenderer.RenderGuardedAsync{T}(Func{byte[]?}, string, DecodeMemoryGate, IDecodeMarker, SemaphoreSlim, TimeSpan, SvgScanLimits, SvgFontWarmUp, Func{SvgRenderer.SvgRendering, T?}, CancellationToken)"/>);
     /// the pHash (low-detail rule) and the <c>t256</c> come from one shrink of that render. No pixel hash. The size is the
     /// SVG's own (libvips' header at scale 1: its width and height, else its viewBox, else the extent of what it draws). Too
     /// big, refused by the pre-scan, broken, over the gate's budget or not rendered within the timeout (abandoned):
@@ -239,7 +251,7 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
 
         try
         {
-            var r = await SvgRenderer.RenderGuardedAsync(() => SvgRenderer.ReadCapped(path), path, gate, marker, SvgSlots, SvgTimeout, SvgLimits, rendering =>
+            var r = await SvgRenderer.RenderGuardedAsync(() => SvgRenderer.ReadCapped(path), path, gate, marker, SvgSlots, SvgTimeout, SvgLimits, SvgWarmUp, rendering =>
             {
                 using var thumb = rendering.Image.ThumbnailImage(ThumbSpec.SmallSide, height: ThumbSpec.SmallSide, size: Enums.Size.Down,
                     failOn: Enums.FailOn.Error);

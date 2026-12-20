@@ -29,7 +29,7 @@ public sealed class SvgRendererTests : IDisposable
     private static Task<SvgRenderer.Guarded<string>> Guarded(byte[] svg, DecodeMemoryGate gate, IDecodeMarker marker, SemaphoreSlim? slots = null,
         TimeSpan? timeout = null, SvgScanLimits? limits = null, Func<SvgRenderer.SvgRendering, string?>? use = null, CancellationToken? ct = null) =>
         SvgRenderer.RenderGuardedAsync(() => svg, "k.svg", gate, marker, slots ?? new SemaphoreSlim(2, 2), timeout ?? SvgRenderer.Timeout,
-            limits ?? SvgScanLimits.Default, use ?? (r => $"{r.Width}x{r.Height}"), ct ?? Ct);
+            limits ?? SvgScanLimits.Default, SvgFontWarmUp.Shared, use ?? (r => $"{r.Width}x{r.Height}"), ct ?? Ct);
 
     /// <summary>Whether the gate's whole budget can be had at once: no lease is held. Takes and gives back the lease.</summary>
     private static async Task<bool> GateIsFree(DecodeMemoryGate gate, TimeSpan wait)
@@ -216,7 +216,7 @@ public sealed class SvgRendererTests : IDisposable
         var reads = 0;
 
         var r = await SvgRenderer.RenderGuardedAsync(() => { reads++; return SvgFiles.HalfRed(10, 10); }, "k.svg", gate, marker,
-            new SemaphoreSlim(0, 1), TimeSpan.FromMilliseconds(50), SvgScanLimits.Default, _ => "rendered", Ct);
+            new SemaphoreSlim(0, 1), TimeSpan.FromMilliseconds(50), SvgScanLimits.Default, SvgFontWarmUp.Shared, _ => "rendered", Ct);
 
         Assert.Equal((null, true), (r.Value, r.Busy));
         Assert.Equal((0, 0), (reads, marker.Entered));
@@ -233,7 +233,7 @@ public sealed class SvgRendererTests : IDisposable
         var reads = 0;
 
         var pending = SvgRenderer.RenderGuardedAsync(() => { Interlocked.Increment(ref reads); return SvgFiles.HalfRed(10, 10); }, "k.svg", gate,
-            marker, slots, TimeSpan.FromSeconds(60), SvgScanLimits.Default, r => $"{r.Width}x{r.Height}", Ct);
+            marker, slots, TimeSpan.FromSeconds(60), SvgScanLimits.Default, SvgFontWarmUp.Shared, r => $"{r.Width}x{r.Height}", Ct);
         await Task.Delay(100, Ct);
 
         Assert.False(pending.IsCompleted);
@@ -300,7 +300,7 @@ public sealed class SvgRendererTests : IDisposable
         {
             cts.Cancel();   // lands after the slot is taken and the bytes are read, before the scan
             return refused;
-        }, "k.svg", gate, marker, slots, SvgRenderer.Timeout, SvgScanLimits.Default, _ => "rendered", cts.Token));
+        }, "k.svg", gate, marker, slots, SvgRenderer.Timeout, SvgScanLimits.Default, SvgFontWarmUp.Shared, _ => "rendered", cts.Token));
 
         Assert.Equal((0, 1), (marker.Entered, slots.CurrentCount));
         Assert.True(await GateIsFree(gate, TimeSpan.Zero));
@@ -330,7 +330,7 @@ public sealed class SvgRendererTests : IDisposable
         var marker = new ThrowingMarker();
 
         var r = await SvgRenderer.RenderGuardedAsync(() => SvgFiles.Slow(), marker.Key, gate, marker, new SemaphoreSlim(1, 1),
-            TimeSpan.FromMilliseconds(50), SvgScanLimits.None, _ => "rendered", Ct);
+            TimeSpan.FromMilliseconds(50), SvgScanLimits.None, SvgFontWarmUp.Shared, _ => "rendered", Ct);
 
         Assert.Null(r.Value);
         Assert.True(await GateIsFree(gate, TimeSpan.FromSeconds(120)));

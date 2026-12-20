@@ -1192,6 +1192,40 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.Equal(VectorUnsupported, a);
     }
 
+    // ts-ahp.31: the analysis waits for the font warm-up before its render timeout starts, and the App can start the
+    // warm-up itself (at library open), with the analyzer's gate and slots.
+    [Fact]
+    public async Task Vector_analysis_waits_for_the_font_warm_up_before_its_timeout_starts()
+    {
+        var p = SvgFiles.Save(SvgFiles.HalfRed(20, 10), _dir, "after-warm-up.svg");
+        var warmUp = new SvgFontWarmUp($"warm-up-{Guid.NewGuid():N}", TimeSpan.FromSeconds(60), SvgFiles.Slow());
+        var slots = new SemaphoreSlim(1, 1);
+        var analyzer = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker()) { SvgTimeout = TimeSpan.FromMilliseconds(300), SvgSlots = slots, SvgWarmUp = warmUp };
+        _ = warmUp.WhenReady(new DecodeMemoryGate(), slots);   // under way, holding the only slot for about 2 s
+
+        var a = await analyzer.AnalyzeVectorAsync(p, Limits, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(120),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((DecodeState.Ok, 20, 10), (a.State, a.Width, a.Height));
+    }
+
+    [Fact]
+    public async Task WarmUpSvgFontsAsync_runs_the_warm_up_with_the_analyzer_slots()
+    {
+        var slots = new SemaphoreSlim(1, 1);
+        var warmUp = new SvgFontWarmUp($"warm-up-{Guid.NewGuid():N}", TimeSpan.FromSeconds(60), SvgFiles.Slow());
+        var analyzer = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker()) { SvgSlots = slots, SvgWarmUp = warmUp };
+
+        var warming = analyzer.WarmUpSvgFontsAsync(TestContext.Current.CancellationToken);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (slots.CurrentCount == 1 && !warming.IsCompleted && sw.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(5, TestContext.Current.CancellationToken);
+        Assert.Equal(0, slots.CurrentCount);
+
+        await warming.WaitAsync(TimeSpan.FromSeconds(120), TestContext.Current.CancellationToken);
+        Assert.True(warmUp.WhenReady(new DecodeMemoryGate(), slots).IsCompletedSuccessfully);
+        Assert.Equal(1, slots.CurrentCount);
+    }
+
     // Fix round 1, I2: no render slot within the timeout is a distinct outcome: unsupported for now, analysed again later.
     [Fact]
     public async Task Vector_without_a_free_render_slot_is_busy()

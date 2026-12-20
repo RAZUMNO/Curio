@@ -18,6 +18,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <None Include="..\fixtures\**\*" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
   </ItemGroup>
 </Project>

@@ -306,6 +306,19 @@ public sealed class ThumbnailMakerTests : IDisposable
         Assert.Null(await Maker().MakeAsync(Path.Combine(_dir, "missing.svg"), Svg, ThumbSpec.LargeSide, null, Ct));
     }
 
+    // ts-ahp.31: the thumbnail's render waits for the font warm-up before its timeout starts.
+    [Fact]
+    public async Task Svg_thumbnail_waits_for_the_font_warm_up_before_its_timeout_starts()
+    {
+        var p = SvgFiles.Save(SvgFiles.HalfRed(200, 100), _dir, "after-warm-up.svg");
+        var warmUp = new SvgFontWarmUp($"warm-up-{Guid.NewGuid():N}", TimeSpan.FromSeconds(60), SvgFiles.Slow());
+        var slots = new SemaphoreSlim(1, 1);
+        var maker = new ThumbnailMaker(new DecodeMemoryGate(), new RecordingMarker()) { SvgSlots = slots, SvgTimeout = TimeSpan.FromMilliseconds(300), SvgWarmUp = warmUp };
+        _ = warmUp.WhenReady(new DecodeMemoryGate(), slots);   // under way, holding the only slot for about 2 s
+
+        Assert.NotNull(await maker.MakeAsync(p, Svg, ThumbSpec.LargeSide, null, Ct).WaitAsync(TimeSpan.FromSeconds(120), Ct));
+    }
+
     // Fix round 1, I2: no render slot free within the timeout is "no thumbnail now", not a failure: the next request renders.
     [Fact]
     public async Task Svg_without_a_free_render_slot_gives_nothing_now_and_renders_later()

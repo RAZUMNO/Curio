@@ -17,6 +17,9 @@ namespace TagSystem.Media.Imaging;
 /// time linear in the file and stops at <see cref="SvgScanLimits.MaxScanTime"/> (the file is then unsupported too). The scan
 /// narrows the risk; it does not remove it: a file it lets through can still run long or, at worst, run the process out of
 /// memory.</para>
+/// <para>Fonts: every render first waits for the process' font warm-up (<see cref="SvgFontWarmUp"/>), one untimed text
+/// render that builds fontconfig's cache on a machine that has none yet, so the first SVGs with text are not abandoned at
+/// the timeout while the cache is built (ts-ahp.31).</para>
 /// <para>Time: the render runs on its own thread, and the caller stops waiting after the timeout (<see cref="Timeout"/>);
 /// the file is then unsupported. The render is abandoned, not stopped: libvips cannot interrupt librsvg (its kill flag is
 /// looked at between tiles, and librsvg draws the whole picture in one call; measured with libvips 8.18.8 and librsvg 2.63,
@@ -59,7 +62,8 @@ public static class SvgRenderer
     /// Renders <paramref name="svg"/> with its longest side <paramref name="longestSide"/> px, flattened onto white (3 bands,
     /// 8-bit sRGB, in memory), for tests only: no gate, no marker and no slot. Null when it cannot be rendered: over
     /// <see cref="MaxBytes"/>, refused by the pre-scan under <paramref name="limits"/> (the default caps when null), broken,
-    /// zero-sized, or not done within <paramref name="timeout"/> (the render is then abandoned, see the class remarks).
+    /// zero-sized, or not done within <paramref name="timeout"/> (the render is then abandoned, see the class remarks). Like
+    /// the guarded render, it waits for the process' font warm-up (<see cref="SvgFontWarmUp.Shared"/>) before its clock starts.
     /// </summary>
     internal static Image? Render(byte[] svg, int longestSide, TimeSpan timeout, SvgScanLimits? limits = null)
     {
@@ -70,6 +74,7 @@ public static class SvgRenderer
             return null;
         }
 
+        SvgFontWarmUp.Shared.WhenReady(new DecodeMemoryGate(), new SemaphoreSlim(1, 1)).GetAwaiter().GetResult();
         var job = RenderJob.Start(svg, longestSide, "", hold: null, slots: null);
         if (!job.Done.Task.Wait(timeout) && job.TryAbandon())
         {
@@ -84,6 +89,9 @@ public static class SvgRenderer
     /// The render under the analysis' rules (spec §9.3), shared by <see cref="MediaAnalyzer"/> and <see cref="ThumbnailMaker"/>,
     /// in this order, never holding the marker while waiting:
     /// <list type="number">
+    /// <item>the font warm-up (<paramref name="warmUp"/>, started with <paramref name="gate"/> and <paramref name="slots"/> if no
+    /// one has started it yet), waited for holding nothing and with no timeout of its own (the warm-up has its cap), so the
+    /// render's clock starts only after it;</item>
     /// <item>a slot of <paramref name="slots"/>, waited for at most <paramref name="timeout"/>; none: busy, nothing read;</item>
     /// <item><paramref name="read"/> gives the bytes (null: unsupported);</item>
     /// <item>the pre-scan under <paramref name="limits"/> on the caller's thread, still holding the slot (refused, or over its
@@ -99,9 +107,11 @@ public static class SvgRenderer
     /// marker is released before the lease, and the lease (and the slot) even when releasing the marker throws.
     /// </summary>
     internal static async Task<Guarded<T>> RenderGuardedAsync<T>(Func<byte[]?> read, string markerKey, DecodeMemoryGate gate, IDecodeMarker marker,
-        SemaphoreSlim slots, TimeSpan timeout, SvgScanLimits limits, Func<SvgRendering, T?> use, CancellationToken ct) where T : class
+        SemaphoreSlim slots, TimeSpan timeout, SvgScanLimits limits, SvgFontWarmUp warmUp, Func<SvgRendering, T?> use, CancellationToken ct) where T : class
     {
+        ArgumentNullException.ThrowIfNull(warmUp);
         ct.ThrowIfCancellationRequested();
+        await warmUp.WhenReady(gate, slots).WaitAsync(ct).ConfigureAwait(false);
         if (!await slots.WaitAsync(timeout, ct).ConfigureAwait(false))
         {
             Trace.TraceWarning($"SVG: no render slot freed within {timeout.TotalSeconds:0.#} s for '{markerKey}' (renders past their timeout are still running); analysed again later");
@@ -184,10 +194,10 @@ public static class SvgRenderer
         }
     }
 
-    /// <summary>The guarded render of bytes already in memory (<see cref="RenderGuardedAsync{T}(Func{byte[]?}, string, DecodeMemoryGate, IDecodeMarker, SemaphoreSlim, TimeSpan, SvgScanLimits, Func{SvgRendering, T?}, CancellationToken)"/>).</summary>
+    /// <summary>The guarded render of bytes already in memory (<see cref="RenderGuardedAsync{T}(Func{byte[]?}, string, DecodeMemoryGate, IDecodeMarker, SemaphoreSlim, TimeSpan, SvgScanLimits, SvgFontWarmUp, Func{SvgRendering, T?}, CancellationToken)"/>).</summary>
     internal static Task<Guarded<T>> RenderGuardedAsync<T>(byte[] svg, string markerKey, DecodeMemoryGate gate, IDecodeMarker marker,
-        SemaphoreSlim slots, TimeSpan timeout, SvgScanLimits limits, Func<SvgRendering, T?> use, CancellationToken ct) where T : class =>
-        RenderGuardedAsync(() => svg, markerKey, gate, marker, slots, timeout, limits, use, ct);
+        SemaphoreSlim slots, TimeSpan timeout, SvgScanLimits limits, SvgFontWarmUp warmUp, Func<SvgRendering, T?> use, CancellationToken ct) where T : class =>
+        RenderGuardedAsync(() => svg, markerKey, gate, marker, slots, timeout, limits, warmUp, use, ct);
 
     /// <summary>
     /// The file's bytes when it is at most <see cref="MaxBytes"/> long, else null (nothing is read); null too when it cannot
@@ -257,7 +267,7 @@ public static class SvgRenderer
     /// The marker (once entered) and the gate lease of a render, released in that order, once; the lease is released even
     /// when releasing the marker throws (deleting a marker file can fail on Windows), and that exception then propagates.
     /// </summary>
-    private sealed class Hold(IDisposable lease) : IDisposable
+    internal sealed class Hold(IDisposable lease) : IDisposable
     {
         public IDisposable? Marker { get; set; }
 
@@ -281,7 +291,7 @@ public static class SvgRenderer
     /// ends after being abandoned disposes the render and the hold itself, and traces anything that throws there instead of
     /// ending the process.
     /// </summary>
-    private sealed class RenderJob
+    internal sealed class RenderJob
     {
         private const int Running = 0, Finished = 1, Abandoned = 2;
 
