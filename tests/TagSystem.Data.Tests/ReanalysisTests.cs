@@ -426,6 +426,29 @@ public class ReanalysisTests
     }
 
     [Fact]
+    public async Task Svg_the_import_found_busy_is_rendered_by_the_next_pass()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        Assert.Equal(0, await RunAsync(f, f.Analyzer));   // the capability is stored: only the due flag starts the next pass
+        await File.WriteAllTextAsync(f.Src("logo.svg"),
+            """<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="10" height="10" fill="red"/></svg>""", Ct);
+        f.Analyzer.After = (_, _, _) => Task.FromResult(Unreadable with { Busy = true });   // no SVG render slot free
+        var id = await ImportAsync(f, "logo.svg");
+        f.Analyzer.After = null;
+        Assert.Equal("1", Setting(f, SettingsRepository.ReanalysisDueKey));
+
+        Assert.Equal(1, await RunAsync(f, f.Analyzer));
+
+        Assert.Equal(1, f.Count($"""
+            SELECT count(*) FROM files WHERE id={id} AND decode_state='ok' AND width=20 AND height=10 AND phash IS NOT NULL
+               AND pixel_hash IS NULL
+            """));
+        Assert.NotNull(f.Session.Thumbs.Get(id, ThumbKind.T256));
+        Assert.Null(Setting(f, SettingsRepository.ReanalysisDueKey));
+        f.AssertConsistent();
+    }
+
+    [Fact]
     public async Task Busy_again_leaves_reanalysis_due()
     {
         await using var f = await PipelineFixture.CreateAsync();
