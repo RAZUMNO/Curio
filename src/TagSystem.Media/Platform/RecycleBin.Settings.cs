@@ -123,13 +123,18 @@ internal static class RecycleBinSettings
         : settingsUnreadable ? RecycleVolumeState.Unknown
         : RecycleVolumeState.Available;
 
-    /// <summary>The result of a file the settings keep (each cause its own), or null when they allow recycling it.</summary>
+    /// <summary>
+    /// The result of a file the settings keep (each cause its own), or null when they allow recycling it. Fails safe
+    /// (ST-M1-3): only <see cref="RecycleBinSettingsVerdict.MayRecycle"/> is null; a verdict not named here keeps the file
+    /// as <see cref="RecycleResult.SizeUnknown"/>, so it never reaches <c>IFileOperation</c>, which deletes a file too big
+    /// for the bin permanently.
+    /// </summary>
     public static RecycleResult? KeptFor(RecycleBinSettingsVerdict verdict) => verdict switch
     {
+        RecycleBinSettingsVerdict.MayRecycle => null,
         RecycleBinSettingsVerdict.BinTurnedOff => RecycleResult.RecycleBinOff,
         RecycleBinSettingsVerdict.FileTooBig => RecycleResult.TooBigForRecycleBin,
-        RecycleBinSettingsVerdict.SizeUnknown => RecycleResult.SizeUnknown,
-        _ => null,
+        _ => RecycleResult.SizeUnknown,
     };
 
     /// <summary>

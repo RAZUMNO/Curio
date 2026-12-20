@@ -238,6 +238,7 @@ public sealed class RecycleBinSettingsTests
         Assert.Null(RecycleBinSettings.VolumeKeyName(@"\\?\Volume\"));
         Assert.Null(RecycleBinSettings.VolumeKeyName(@"\\server\share\Volume{a1b2c3d4-0000-1111-2222-333344445555}\"));
     }
+
     [Fact]
     public void Each_verdict_that_keeps_a_file_names_its_own_result()
     {
@@ -245,6 +246,16 @@ public sealed class RecycleBinSettingsTests
         Assert.Equal(RecycleResult.RecycleBinOff, RecycleBinSettings.KeptFor(BinTurnedOff));
         Assert.Equal(RecycleResult.TooBigForRecycleBin, RecycleBinSettings.KeptFor(FileTooBig));
         Assert.Equal(RecycleResult.SizeUnknown, RecycleBinSettings.KeptFor(SizeUnknown));
+    }
+
+    [Fact]
+    public void Only_may_recycle_lets_a_file_reach_the_bin()
+    {
+        // Fail safe (ST-M1-3): a verdict KeptFor does not name, such as one added later, keeps the file rather than let
+        // IFileOperation delete a file too big for the bin permanently.
+        foreach (var verdict in Enum.GetValues<RecycleBinSettingsVerdict>().Where(v => v != MayRecycle))
+            Assert.NotNull(RecycleBinSettings.KeptFor(verdict));
+        Assert.Equal(RecycleResult.SizeUnknown, RecycleBinSettings.KeptFor((RecycleBinSettingsVerdict)99));
     }
 
     [Fact]
