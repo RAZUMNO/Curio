@@ -728,6 +728,18 @@ public sealed class SvgPreScanTests : IDisposable
         Assert.Equal(5, scan.TextChars);
     }
 
+    // The check takes its encoding only from an XML declaration at the very start, spelled "<?xml" and followed by whitespace,
+    // as XmlReader and libxml2 do. Anything else that looks like one is refused by XmlReader, so no encoding can be named where
+    // the check does not read it.
+    [Theory]
+    [InlineData("<?XML version=\"1.0\" encoding=\"windows-1252\"?>")]
+    [InlineData("<?Xml version=\"1.0\" encoding=\"ISO-8859-1\"?>")]
+    [InlineData(" <?xml version=\"1.0\" encoding=\"windows-1252\"?>")]
+    [InlineData("<!-- c --><?xml version=\"1.0\" encoding=\"windows-1252\"?>")]
+    [InlineData("<?xml encoding=\"UTF-8\"?>")]
+    public void A_declaration_the_check_does_not_read_is_malformed(string prolog) =>
+        Refused(SvgPreScan.Malformed, Encoding.UTF8.GetBytes(prolog + Open + "<rect/></svg>"));
+
     [Fact]
     public void Utf8_text_counts_characters_not_bytes()
     {

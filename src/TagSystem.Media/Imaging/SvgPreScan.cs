@@ -33,9 +33,11 @@ internal sealed record SvgScan(string? Refusal, long Elements = 0, int Depth = 0
 
 /// <summary>
 /// The managed pre-scan every SVG passes before librsvg sees it (user decision 2026-12-19, "Pre-scan, then draw in app"):
-/// first <see cref="SvgMarkupCheck"/>, one linear pass over the decoded characters that refuses an internal DTD subset, an
-/// encoding it cannot check, a whitespace run over <see cref="MaxWhitespaceRun"/> and more than <see cref="MaxAttributes"/>
-/// attributes on one element (fix round 3); then one streaming <see cref="XmlReader"/> pass that never processes a DTD
+/// first <see cref="SvgMarkupCheck"/>, which decodes the bytes once, strictly (fix round 4), and makes one linear pass over those
+/// characters that refuses an internal DTD subset, an encoding it cannot check or bytes it cannot decode, a whitespace run over
+/// <see cref="MaxWhitespaceRun"/>, more than <see cref="MaxAttributes"/> attributes on one element (fix round 3) and a reference
+/// longer than <see cref="MaxReferenceLength"/> (fix round 4); then one streaming <see cref="XmlReader"/> pass over the same
+/// characters, fed by <see cref="SvgChunkedReader"/> (the budget and the token looked at on every refill), that never processes a DTD
 /// (<see cref="DtdProcessing.Ignore"/>), never resolves anything (<see cref="XmlReaderSettings.XmlResolver"/> null) and touches
 /// neither the disk nor the network. It refuses the shapes that were measured to take librsvg far past the render's time or
 /// memory: malformed XML, deep nesting, too many elements, too much drawn through <c>&lt;use&gt;</c>, long text runs, too
@@ -155,6 +157,13 @@ internal static class SvgPreScan
     internal const string OutOfResources = "scan_out_of_resources";
     internal const string Undecodable = "undecodable_bytes";
     internal const string ReferenceTooLong = "reference_too_long";
+
+    /// <summary>
+    /// Characters between the <c>&amp;</c> and the <c>;</c> of a character or entity reference, in text or an attribute value
+    /// (fix round 4). XmlReader rescans a numeric reference's digits from its start on every buffer refill, so leading zeros take
+    /// time that grows with their square inside one Read (reviewer, plain UTF-8: 4 MB 1.7 s, 8 MB 6.0 s, 16 MB 25.1 s). The
+    /// longest real reference, <c>#x10FFFF</c>, has 8; with no DTD only the five predefined entities exist.
+    /// </summary>
     internal const int MaxReferenceLength = 32;
 
     /// <summary>
@@ -179,9 +188,10 @@ internal static class SvgPreScan
     /// 64 MB files (one path, one style sheet, character data) 0.3 to 0.7 s. Fix round 3 (no DTD processing, the markup check):
     /// every 60 MB shape tried (one token, comments, processing instructions, character references, 1,024 attributes on every
     /// element, 60,000-character whitespace runs) 0.2 to 1.2 s; the review's DTD content models are refused in 4 ms. The budget
-    /// bounds the scan anyway, well inside
-    /// <see cref="SvgRenderer.Timeout"/>, on a slower machine or a shape no measurement covered; a scan that runs past it
-    /// refuses the file.
+    /// bounds the scan anyway, well inside <see cref="SvgRenderer.Timeout"/>, on a slower machine or a shape no measurement
+    /// covered; a scan that runs past it refuses the file. Fix round 4: it is looked at on every refill of XmlReader too
+    /// (<see cref="SvgChunkedReader"/>), so it also stops work inside one Read: with the whitespace, attribute and reference caps
+    /// off, a 60 MB whitespace run in a tag or reference of leading zeros stopped at 2.01 s.
     /// </summary>
     internal static readonly TimeSpan MaxScanTime = TimeSpan.FromSeconds(2);
 
@@ -216,8 +226,9 @@ internal static class SvgPreScan
     /// <see cref="SvgScanLimits.MaxScanTime"/> (then refused, <see cref="ScanTooSlow"/>); never throws for bad input. A file over
     /// <see cref="SvgRenderer.MaxBytes"/> is refused unread.
     /// </summary>
-    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled (looked at between nodes, and every
-    /// 64 Ki characters of the markup check).</exception>
+    /// <param name="clock">The clock of the budget (<see cref="TimeProvider.System"/> when null; tests pass their own).</param>
+    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled (looked at every 1 MiB decoded, every
+    /// 64 Ki characters of the markup check, between nodes and on every refill of XmlReader).</exception>
     public static SvgScan Scan(byte[] svg, SvgScanLimits limits, CancellationToken ct, TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(svg);

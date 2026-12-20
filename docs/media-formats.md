@@ -49,9 +49,12 @@ broken ones, ones whose memory estimate is over the decode gate's budget, and on
 loader by name, never by sniffing, so no other bytes reach librsvg.
 
 **Pre-scan** (user decision 2026-12-19, "Pre-scan, then draw in app"): before librsvg sees an SVG, a managed scan
-(`SvgPreScan`) refuses the shapes measured to take librsvg far past its time or memory. It has two passes: a markup check
-over the decoded characters (`SvgMarkupCheck`), then an `XmlReader` pass that never processes a DTD and has no resolver,
-so no DTD or entity is read from disk or network. A refused file is unsupported and no native code
+(`SvgPreScan`) refuses the shapes measured to take librsvg far past its time or memory. It decodes the bytes to characters
+once, with a strict decoder, and both of its passes read those same characters: a markup check (`SvgMarkupCheck`), then an
+`XmlReader` pass that never processes a DTD and has no resolver, so no DTD or entity is read from disk or network. The two
+passes therefore cannot see different markup. libxml2 decodes the accepted encodings to the same characters: valid UTF-8
+and UTF-16 have one decoding, ISO-8859-1 maps each byte to its own code point, and US-ASCII without high bytes is ASCII.
+A refused file is unsupported and no native code
 parses it. The caps, each measured in its own memory-capped process on the 4-core development container (an empty render
 takes 0.03 s and 45 MiB):
 
@@ -59,8 +62,10 @@ takes 0.03 s and 45 MiB):
 |---|---|---|
 | any internal DTD subset (a `[…]` part of the DOCTYPE, whatever it declares; a plain public or system DOCTYPE passes, also with a `[` inside its quoted identifiers), or malformed XML | — | with DTD processing, `XmlReader` took 66 s and 1.1 GB for a 549 KB content model and overflowed its stack on 32 KB of nested groups; now refused in 4 ms, before `XmlReader` starts |
 | an encoding the scan cannot check: anything but UTF-8 (with or without a byte order mark), UTF-16 with a byte order mark, or declared US-ASCII or ISO-8859-1 | — | — |
+| bytes the declared encoding cannot decode: invalid or overlong UTF-8, encoded surrogates, a lone UTF-16 surrogate or odd byte, any byte at or above 0x80 in US-ASCII (a gzipped SVG is refused here) | — | — |
 | a whitespace run in text or between the parts of a tag | 65,536 characters | inside one tag `XmlReader` rescans the run on every buffer refill: 2 MB 1.3 s, 4 MB 5.4 s, 16 MB over 60 s |
 | attributes (namespace declarations included) of one element | 1,024 | `XmlReader` holds them all at once: 2,000,000 attributes 774 MiB |
+| characters between the `&` and the `;` of a character or entity reference, in text or an attribute value | 32 | `XmlReader` rescans leading zeros on every buffer refill: 4 MB 1.7 s, 16 MB 25 s inside one read |
 | element nesting deeper than | 64 | 64 nested masks 0.68 s, 63 MiB |
 | elements in the document | 200,000 | 200,000 `<rect>` 2.5 s, 466 MiB |
 | elements drawn through `<use>` (uses of uses multiplied; cycles refused) | 100,000 | 100,000 uses 1.6 s, 232 MiB; a chain drawing 111,110 3.9 s |
@@ -77,11 +82,16 @@ once (the elements that share an id form one entry whose weight, the heaviest of
 element, use and filter reference is visited a bounded number of times. Measured in its own process: crafted 2.7 to 4 MB
 files (a million `url(` in a filter value or a style, 99,999 duplicate ids used or filtered 99,999 times) scan in 0.05 to
 0.15 s, and 60 MB files (one token, comments, character references, 1,024 attributes on every element, whitespace runs just
-under the cap) 0.2 to 1.2 s. `XmlReader` never parses a DTD, since its DTD parser runs inside one read, out of reach of the
-time budget. A file over 64 MiB is refused unread. The scan runs inside the render slot, honours cancellation between nodes
-and every 64 Ki characters of the markup check, and a scan that runs past 2 s anyway refuses the file (unsupported). Its
-memory is linear but not small: one 60 MB attribute value, name or CDATA section needs more than 384 MiB while it is read
-(a scan that runs out of memory refuses the file).
+under the cap) 0.2 to 1.2 s. `XmlReader` never parses a DTD, since its DTD parser runs inside one read. A file over 64 MiB
+is refused unread. The scan runs inside the render slot and looks at its 2 s budget and the cancellation token every 1 MiB
+decoded, every 64 Ki characters of the markup check, between nodes, and on every refill of `XmlReader`, which reads through
+a reader that hands out at most 4 Ki characters per call. So whatever makes `XmlReader` slow while it consumes input, even
+inside one read, it is stopped at the budget plus one refill; measured with the whitespace, attribute and reference caps
+turned off, a 60 MB whitespace run in a tag or reference of leading zeros stops at 2.01 s. A scan past the budget refuses the
+file (unsupported). What `XmlReader` does with a token once it holds all of it is bounded only by the caps above, which the
+check applies to the decoded characters. Its memory is linear but not small: the decoded characters (up to 128 MiB for a
+64 MiB file) are kept for both passes, and one 60 MB attribute value, name or CDATA section needs more than 384 MiB while it
+is read (a scan that runs out of memory refuses the file).
 
 The scan narrows the risk; it does not remove it. Shapes it does not follow (markers drawn at every vertex, patterns,
 style-sheet cascades beyond "every element may be filtered", the fonts a run falls back to) can still make a render slow
