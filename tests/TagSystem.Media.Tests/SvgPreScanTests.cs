@@ -557,8 +557,8 @@ public sealed class SvgPreScanTests : IDisposable
     // Fix round 2 (C1-r2): the scan's own run time is linear in the file. Round 1 searched the rest of a filter value for
     // every "url(" and walked every element of a duplicate id once per <use> or filtered element; the reviewer measured
     // 49.7 s for 1 MB of "url(" and 66 s for 99,999 duplicate ids used 99,999 times. Each crafted file below scans in well
-    // under a second here; the assertions are generous against a slow runner, and the time of an eighth of the file bounds
-    // the growth (a quadratic scan takes 64 times as long for 8 times the file).
+    // under a second here; the assertions are generous against a slow runner, and the time of eight scans of an eighth of the file
+    // bounds the growth (a quadratic scan of the whole takes 8 times as long as those).
     public static TheoryData<string> CraftedKinds => new()
     {
         "filter_url_attribute", "filter_url_style", "style_filter_words", "duplicate_id_uses", "duplicate_id_filters", "whitespace_runs",
@@ -583,34 +583,45 @@ public sealed class SvgPreScanTests : IDisposable
         _ => 64,
     };
 
-    /// <summary>The scan's own time, best of three; its time budget is raised so that it measures the scan, not the budget.</summary>
-    private static TimeSpan ScanTime(byte[] svg)
+    /// <summary>Time of <paramref name="times"/> scans; the time budget is raised so that it measures the scan, not the budget.</summary>
+    private static TimeSpan TimeScans(byte[] svg, int times)
     {
         var limits = SvgScanLimits.Default with { MaxScanTime = TimeSpan.FromSeconds(10) };
-        var best = TimeSpan.MaxValue;
-        for (var i = 0; i < 3; i++)
-        {
-            var sw = Stopwatch.StartNew();
-            Assert.NotEqual(SvgPreScan.ScanTooSlow, Scan(svg, limits).Refusal);
-            best = sw.Elapsed < best ? sw.Elapsed : best;
-        }
-
-        return best;
+        var sw = Stopwatch.StartNew();
+        for (var i = 0; i < times; i++) Assert.NotEqual(SvgPreScan.ScanTooSlow, Scan(svg, limits).Refusal);
+        return sw.Elapsed;
     }
+
+    // ts-ahp.33: the first version timed the whole file and its eighth in turn (three runs of the one, then three of the
+    // other) and bounded the first by 20 times the second. On a loaded machine (CI runs four test assemblies at once on four
+    // cores) the load changes between the two measurements, and a scan of an eighth is short enough to find a quiet moment
+    // that the whole one, eight times as long, does not; that failed now and then.
+    // Now each sample is the same amount of work: eight scans of an eighth against one scan of the whole file. Linear means
+    // the same time (measured 0.8 to 1.1), quadratic eight times as long. The two are taken one after the other, five times
+    // over, and the best of each is compared, so a stall must cover every sample to move the result.
+    private const int Eighths = 8, Samples = 5;
 
     [Theory]
     [MemberData(nameof(CraftedKinds))]
     public void Crafted_files_scan_in_linear_time(string kind)
     {
         var full = Crafted(kind, FullUnits(kind));
-        var eighth = Crafted(kind, FullUnits(kind) / 8);
-        Scan(eighth);   // warm up
+        var eighth = Crafted(kind, FullUnits(kind) / Eighths);
+        TimeScans(eighth, 1);   // warm up
+        TimeScans(full, 1);
 
-        var fullTime = ScanTime(full);
-        var eighthTime = ScanTime(eighth);
+        var bestFull = TimeSpan.MaxValue;
+        var bestEighths = TimeSpan.MaxValue;
+        for (var i = 0; i < Samples; i++)
+        {
+            var eighths = TimeScans(eighth, Eighths);
+            var whole = TimeScans(full, 1);
+            bestEighths = eighths < bestEighths ? eighths : bestEighths;
+            bestFull = whole < bestFull ? whole : bestFull;
+        }
 
-        Assert.True(fullTime < TimeSpan.FromSeconds(3), $"{full.Length:N0} bytes took {fullTime}");
-        Assert.True(fullTime < eighthTime * 20 + TimeSpan.FromMilliseconds(250), $"full {fullTime}, an eighth {eighthTime}");
+        Assert.True(bestFull < TimeSpan.FromSeconds(3), $"{full.Length:N0} bytes took {bestFull}");
+        Assert.True(bestFull < bestEighths * 4 + TimeSpan.FromMilliseconds(100), $"full {bestFull}, {Eighths} scans of an eighth {bestEighths}");
     }
 
     [Fact]
