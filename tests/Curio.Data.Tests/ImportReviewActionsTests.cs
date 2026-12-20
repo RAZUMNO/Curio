@@ -399,7 +399,7 @@ public class ImportReviewActionsTests
     }
 
     [Fact]
-    public async Task Skip_of_a_previously_deleted_file_ignores_it_and_drops_its_index_entry()
+    public async Task Skip_of_previously_deleted_keeps_phash()
     {
         var (f, item) = await PreviouslyDeletedAsync();
         await using var _ = f;
@@ -407,13 +407,81 @@ public class ImportReviewActionsTests
 
         await Actions(f).SkipAsync(item.Id);
 
-        Assert.Equal(1, f.Count("SELECT count(*) FROM known_hashes WHERE algo='sha256' AND status='ignored' AND do_not_reimport=0"));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM known_hashes WHERE algo='sha256' AND status='ignored' AND do_not_reimport=0 AND phash IS NOT NULL"));
         Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='deleted'"));
-        Assert.Equal(0, (await f.NearMatch.GetAsync()).Count);
+        var index = await f.NearMatch.GetAsync();
+        Assert.Equal(1, index.Count);
+        Assert.Equal((new PHashRef(null, item.File.Sha256), 0), index.FindNearest(item.File.PHash!.Value, 0));
         await AssertIndexLikeReloadAsync(f, item.File.Sha256);
         Assert.Empty(f.Staging());
         var again = await f.Import(f.Src("x.png"));
         Assert.Equal((ImportOutcomeKind.Skipped, "ignored"), (again.Kind, again.Reason));
+    }
+
+    [Fact]
+    public async Task Skip_keeps_hash_only_entry()
+    {
+        var (f, item) = await HeldAsync();
+        await using var _ = f;
+        Assert.Equal(2, (await f.NearMatch.GetAsync()).Count);   // orig.png's file entry and the held newcomer's hash-only entry
+
+        await Actions(f).SkipAsync(item.Id);
+
+        var index = await f.NearMatch.GetAsync();   // the index loaded before the Skip: no restart, no reload
+        Assert.Equal(2, index.Count);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM known_hashes WHERE algo='sha256' AND status='ignored' AND phash IS NOT NULL"));
+        await AssertIndexMatchesReloadAsync(f);
+        // A hash-only entry under the skipped SHA-256 (FindNearest cannot show it: orig.png's file entry wins a tie).
+        Assert.True(index.Remove(item.File.Sha256));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Near_copy_of_skipped_file_is_held(bool reopen)
+    {
+        // An empty library: the skipped x.png's pHash is the only entry a look-alike can match.
+        var (f, item) = await PreviouslyDeletedAsync();
+        await using var _ = f;
+        await Actions(f).SkipAsync(item.Id);
+        if (reopen)
+        {
+            await f.ReopenAndRepairAsync();
+            Assert.False(f.NearMatch.IsLoaded);
+        }
+
+        using (var x = NetVips.Image.NewFromFile(f.Src("x.png"))) x.Jpegsave(f.Src("x-copy.jpg"), q: 85);
+        var near = await f.Import(f.Src("x-copy.jpg"));
+
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "near_match", (long?)null), (near.Kind, near.Reason, near.FileId));
+        using var r = f.Session.Db.OpenReader();
+        var held = Assert.Single(ImportReviewRepository.List(r));
+        Assert.Equal("near_match", held.Kind);
+        Assert.Null(held.MatchFileId);
+        Assert.Equal(item.File.Sha256.ToArray(), held.MatchHash);
+        Assert.InRange(held.Distance!.Value, 0, 8);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Exact_skipped_bytes_are_skipped_not_held(bool reopen)
+    {
+        var (f, item) = await HeldAsync();
+        await using var _ = f;
+        await Actions(f).SkipAsync(item.Id);
+        if (reopen) await f.ReopenAndRepairAsync();
+
+        File.Copy(f.Src("small.jpg"), f.Src("again.jpg"));
+        var again = await f.Import(f.Src("again.jpg"));
+
+        Assert.Equal((ImportOutcomeKind.Skipped, "ignored"), (again.Kind, again.Reason));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Empty(f.Staging());
+        // The skipped pHash stays in the scan: the exact bytes never joined the index or replaced its entry.
+        if (!f.NearMatch.IsLoaded) await f.NearMatch.GetAsync();
+        await AssertIndexMatchesReloadAsync(f);
+        Assert.Equal(2, (await f.NearMatch.GetAsync()).Count);
     }
 
     [Fact]

@@ -290,8 +290,9 @@ public class RepositoriesTests
         Assert.True(k.DoNotReimport);
         Assert.Equal(100L, (long)r.Cmd("SELECT first_seen FROM known_hashes WHERE hash=$h").P("$h", h).RunScalar()!);
         var loaded = KnownHashesRepository.LoadPHashes(r).ToList();
-        Assert.Equal(2, loaded.Count);
+        Assert.Equal(3, loaded.Count);
         Assert.Contains(loaded, e => e.PHash == 5UL && e.Ref == new PHashRef(null, Hash256.FromBytes(h)));
+        Assert.Contains(loaded, e => e.PHash == 6UL && e.Ref == new PHashRef(null, Hash256.FromBytes(g)));   // skipped files stay in the scan
         Assert.Contains(loaded, e => e.PHash == 0xF0F0UL && e.Ref == new PHashRef(null, held.Sha256));
         Assert.Equal("held.png", ImportReviewRepository.HeldStagedName(r, null, held.Sha256.ToArray()));
         Assert.Null(ImportReviewRepository.HeldStagedName(r, null, g));
@@ -320,13 +321,14 @@ public class RepositoriesTests
             new ReviewItem(0, "near_match", "no-phash", Sample(30, null, null), "x.png", null, null, null, null), 1));
         using var r = s.Db.OpenReader();
         var loaded = KnownHashesRepository.LoadPHashes(r).ToList();
-        Assert.Equal(2, loaded.Count);
+        Assert.Equal(3, loaded.Count);
         Assert.Contains(loaded, e => e.PHash == 0xAAUL && e.Ref == new PHashRef(fileId, null));
         Assert.Contains(loaded, e => e.PHash == 0xBBUL && e.Ref == new PHashRef(null, Hash256.FromBytes(B(2))));
+        Assert.Contains(loaded, e => e.PHash == 0xEEUL && e.Ref == new PHashRef(null, Hash256.FromBytes(B(5))));
 
         using var index = new HammingIndex();
         index.Load(KnownHashesRepository.LoadPHashes(r));
-        Assert.Equal(2, index.Count);
+        Assert.Equal(3, index.Count);
     }
 
     [Fact]

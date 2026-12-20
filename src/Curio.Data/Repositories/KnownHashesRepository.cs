@@ -117,15 +117,16 @@ public static class KnownHashesRepository
 
     /// <summary>
     /// Streams every pHash the near-match index needs, in the shape <c>HammingIndex.Load</c> takes: stored files
-    /// (<c>in_library</c> sha256 rows with a file id) as file entries; <c>deleted</c> sha256 rows and pending
-    /// Import-review newcomers as hash-only entries. The caller must keep the connection open while enumerating.
+    /// (<c>in_library</c> sha256 rows with a file id) as file entries; <c>deleted</c> and <c>ignored</c> (skipped in Import
+    /// review) sha256 rows and pending Import-review newcomers as hash-only entries, so look-alikes of deleted or skipped
+    /// files are held (M1b decision 2; exact skipped bytes still end Skipped at the known-SHA step). The caller must keep the connection open while enumerating.
     /// </summary>
     public static IEnumerable<(ulong PHash, PHashRef Ref)> LoadPHashes(SqliteConnection c)
     {
         using var cmd = c.Cmd("""
             SELECT phash, CASE status WHEN 'in_library' THEN file_id END, hash FROM known_hashes
              WHERE algo='sha256' AND phash IS NOT NULL
-               AND ((status='in_library' AND file_id IS NOT NULL) OR status='deleted')
+               AND ((status='in_library' AND file_id IS NOT NULL) OR status IN ('deleted','ignored'))
             UNION ALL
             SELECT phash, NULL, sha256 FROM import_review WHERE phash IS NOT NULL
             """);

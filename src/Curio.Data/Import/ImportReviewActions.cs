@@ -246,12 +246,22 @@ public sealed class ImportReviewActions
 
     /// <summary>
     /// Makes the near-match index hold for these bytes what a reload from the DB would, now that their review row is gone
-    /// (<see cref="KnownHashesRepository.LoadPHashes"/>): a stored file's entry, a remembered deletion's hash-only entry, or nothing.
+    /// (<see cref="KnownHashesRepository.LoadPHashes"/>): a stored file's entry, a hash-only entry under the remembered pHash
+    /// of a deleted or skipped (<c>ignored</c>) file, or nothing.
     /// </summary>
     private void MirrorIndex(Hash256 sha, KnownHash? k)
     {
         if (k is { Status: KnownHashStatus.InLibrary, FileId: long id, PHash: not null }) _near.IfLoaded(i => i.Promote(sha, id));
-        else if (k is not { Status: KnownHashStatus.Deleted, PHash: not null }) _near.IfLoaded(i => i.Remove(sha));
+        else if (k is { Status: KnownHashStatus.Deleted or KnownHashStatus.Ignored, PHash: ulong ph })
+        {
+            // The held newcomer's entry may carry another pHash than the row (a remembered deletion keeps its own).
+            _near.IfLoaded(i =>
+            {
+                i.Remove(sha);
+                i.Add(ph, new PHashRef(null, sha));
+            });
+        }
+        else _near.IfLoaded(i => i.Remove(sha));
     }
 
     /// <summary>

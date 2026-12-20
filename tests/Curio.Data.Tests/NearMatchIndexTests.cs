@@ -1,6 +1,7 @@
 using Curio.Core.Hashing;
 using Curio.Core.Import;
 using Curio.Data.Import;
+using Curio.Data.Repositories;
 using Curio.Data.Sql;
 
 namespace Curio.Data.Tests;
@@ -261,5 +262,26 @@ public class NearMatchIndexTests
 
         var index = await f.NearMatch.GetAsync();
         Assert.Equal(2, index.Count);                    // the stored file and the held newcomer, read back from the DB
+    }
+
+    [Fact]
+    public async Task Load_includes_ignored_phashes()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        static byte[] Sha(byte b) { var x = new byte[32]; x[0] = b; return x; }
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            // A file skipped in Import review, and one whose deletion is remembered: both hash-only entries.
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, Sha(1), KnownHashStatus.Ignored, null, null, 0xF0UL, false), 1);
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, Sha(2), KnownHashStatus.Deleted, null, null, 0xF0F0_0000UL, false), 1);
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, Sha(3), KnownHashStatus.Ignored, null, null, null, false), 1);
+            return 0;
+        }, Ct);
+
+        var index = await f.NearMatch.GetAsync();
+
+        Assert.Equal(2, index.Count);   // the ignored row without a pHash has nothing to scan
+        Assert.Equal((new PHashRef(null, Hash256.FromBytes(Sha(1))), 1), index.FindNearest(0xF1UL, 8));
+        Assert.Equal((new PHashRef(null, Hash256.FromBytes(Sha(2))), 0), index.FindNearest(0xF0F0_0000UL, 0));
     }
 }
