@@ -9,10 +9,18 @@ namespace TagSystem.Data.Repositories;
 /// A file to store. <paramref name="ReanalysisDue"/>: its analysis should be done again later (it found no render capacity
 /// free, <see cref="ImageAnalysis.Busy"/>), so the commit that stores it also sets the library's
 /// <see cref="TagSystem.Data.Library.SettingsRepository.ReanalysisDueKey"/> (plan Task 6b). Not kept in Import review.
+/// A file made from an analysis is built with <see cref="FromAnalysis"/>, which carries the Busy bit over, so no path that
+/// stores an analysis can leave it behind.
 /// </summary>
 public sealed record NewFile(Hash256 Sha256, Md5Hash Md5, string Ext, long Size, string Mime, int? Width, int? Height,
     long? DurationMs, int? FrameCount, bool? HasAudio, ulong? PHash, Hash256? PixelHash, string? PixelHashDecoder,
-    DecodeState DecodeState, long DiskMtime, int? MotwZone, bool ReanalysisDue = false);
+    DecodeState DecodeState, long DiskMtime, int? MotwZone, bool ReanalysisDue = false)
+{
+    /// <summary>The file to store for these bytes and their analysis: its columns, and <see cref="ReanalysisDue"/> when the analysis was Busy.</summary>
+    public static NewFile FromAnalysis(Hash256 sha256, Md5Hash md5, string ext, long size, string mime, ImageAnalysis a, long diskMtime, int? motwZone) =>
+        new(sha256, md5, ext, size, mime, a.Width, a.Height, a.DurationMs, a.FrameCount, a.HasAudio, a.PHash, a.PixelHash,
+            a.PixelHashDecoder, a.State, diskMtime, motwZone, ReanalysisDue: a.Busy);
+}
 
 public sealed record FileRow(long Id, Hash256 Sha256, string Ext, long Size, string Status, string? RestoreStatus, long? TrashedAt,
     long DiskMtime, Hash256? PixelHash, string? PixelHashDecoder, ulong? PHash);

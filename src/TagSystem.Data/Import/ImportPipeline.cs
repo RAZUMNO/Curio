@@ -375,9 +375,8 @@ public sealed class ImportPipeline : IAsyncDisposable
                 : type is null ? DecodeState.Unsupported
                 : DecodeState.Ok;
             var analysis = await AnalyseAsync(type, storedPath, state, settings, ct).ConfigureAwait(false);
-            var file = new NewFile(sha, md5, ext, size, type?.Mime ?? "application/octet-stream", analysis.Width, analysis.Height,
-                analysis.DurationMs, analysis.FrameCount, analysis.HasAudio, hold ? analysis.PHash ?? k!.PHash : analysis.PHash, analysis.PixelHash,
-                analysis.PixelHashDecoder, analysis.State, before.LastWriteMs, null);
+            var file = NewFile.FromAnalysis(sha, md5, ext, size, type?.Mime ?? "application/octet-stream", analysis, before.LastWriteMs, null)
+                with { PHash = hold ? analysis.PHash ?? k!.PHash : analysis.PHash };
             outcome = CommitAdoption(storedPath, before, file, name, hold);
             thumb = analysis.Thumb;
         }
@@ -507,9 +506,12 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// frame), SVGs to the vector analyzer (rendered from memory, spec §7.6), all under the CPU gate.
     /// A quarantined or unknown file keeps its decode state and has no dimensions or hashes. An analysis that found no
     /// capacity free (<see cref="ImageAnalysis.Busy"/>) is stored <c>unsupported</c> like any other, with
-    /// <see cref="NewFile.ReanalysisDue"/> set (<see cref="NewFileFrom"/>): the commit that stores its row also sets the
-    /// library's <see cref="SettingsRepository.ReanalysisDueKey"/>, so the background re-analysis (plan Task 6b) looks at it
-    /// again. Set any earlier, a pass could clear the flag before the row exists and never see the file.
+    /// <see cref="NewFile.ReanalysisDue"/> set: every caller (the import and the adoption of a stored file) builds its
+    /// <see cref="NewFile"/> with <see cref="NewFile.FromAnalysis"/>, and <see cref="CommitNew"/> then sets the library's
+    /// <see cref="SettingsRepository.ReanalysisDueKey"/> in the transaction that stores the row, so the background re-analysis
+    /// (plan Task 6b) looks at it again. Set any earlier, a pass could clear the flag before the row exists and never see the
+    /// file. An analysis held in Import review keeps no Busy bit: Import anyway sets the flag for every held SVG it stores
+    /// <c>unsupported</c>.
     /// </summary>
     private async Task<ImageAnalysis> AnalyseAsync(FileType? type, string staged, DecodeState state, LibrarySettings settings, CancellationToken ct)
     {
@@ -536,8 +538,7 @@ public sealed class ImportPipeline : IAsyncDisposable
     }
 
     private static NewFile NewFileFrom(StagedCopy copy, string ext, string mime, ImageAnalysis a, int? zone) =>
-        new(copy.Sha256, copy.Md5, ext, copy.Size, mime, a.Width, a.Height, a.DurationMs, a.FrameCount, a.HasAudio, a.PHash, a.PixelHash,
-            a.PixelHashDecoder, a.State, 0, zone, ReanalysisDue: a.Busy);
+        NewFile.FromAnalysis(copy.Sha256, copy.Md5, ext, copy.Size, mime, a, 0, zone);
 
     /// <summary>
     /// Adds this import's hash-only entry to the near-match index, first looking for the nearest entry within

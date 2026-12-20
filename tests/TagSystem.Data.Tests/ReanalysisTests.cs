@@ -674,4 +674,59 @@ public class ReanalysisTests
         Assert.Equal(1, await RunAsync(f, analyzer));   // from .trash this time
         Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={id} AND status='trashed' AND decode_state='ok'"));
     }
+    [Fact]
+    public async Task Busy_svg_adopted_by_the_library_check_is_rendered_by_the_next_pass()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        Assert.Equal(0, await RunAsync(f, f.Analyzer));   // the capability is stored: only the due flag starts a pass
+        await File.WriteAllTextAsync(f.Src("logo.svg"), Logo, Ct);
+        var sha = Sha(f.Src("logo.svg"));
+        var stored = f.Session.Layout.StoredPath(sha, "svg");
+        Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
+        File.Copy(f.Src("logo.svg"), stored);   // in the store with no row: the check adopts it
+        f.Analyzer.After = (_, _, _) => Task.FromResult(Unreadable with { Busy = true });   // no SVG render slot free
+
+        await new LibraryCheck(f.Session, f.Pipeline).CheckShardAsync((byte)(sha.A >> 56), Ct);
+
+        f.Analyzer.After = null;
+        var id = f.Count($"SELECT id FROM files WHERE sha256=x'{sha.ToHex()}'");
+        Assert.Equal("unsupported", StateOf(f, id));
+        Assert.Equal("1", Setting(f, SettingsRepository.ReanalysisDueKey));
+
+        Assert.Equal(1, await RunAsync(f, f.Analyzer));
+
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={id} AND decode_state='ok' AND width=20 AND height=10 AND phash IS NOT NULL"));
+        Assert.Null(Setting(f, SettingsRepository.ReanalysisDueKey));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Trash_move_landing_between_the_place_checks_is_retried()
+    {
+        Action<string>? beforeExists = null;
+        await using var f = await PipelineFixture.CreateAsync(files: new ExistsHookStore(p => beforeExists?.Invoke(p)));
+        var id = await UnsupportedPngAsync(f, "a.png", 1);
+        f.Session.Crash = new CrashAt(CrashPoint.TrashAfterDb);   // the row says trashed, the file is still in the store
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => new TrashService(f.Session, f.NearMatch).TrashAsync(id));
+        f.Session.Crash = NoCrashPoints.Instance;
+        var sha = Sha(f.Src("a.png"));
+        var (stored, trashed) = (f.Session.Layout.StoredPath(sha, "png"), f.Session.Layout.TrashPath(sha, "png"));
+        var moved = 0;
+        // The trash's move lands after the pass has looked in .trash and before it looks in the store.
+        beforeExists = p =>
+        {
+            if (p == stored && Interlocked.Exchange(ref moved, 1) == 0) File.Move(stored, trashed);
+        };
+        var analyzer = Fresh(f);
+
+        Assert.Equal(0, await RunAsync(f, analyzer));
+
+        Assert.Equal(1, moved);
+        Assert.Equal("unsupported", StateOf(f, id));
+        Assert.Equal("1", Setting(f, SettingsRepository.ReanalysisDueKey));   // not taken for missing: looked at again next time
+        beforeExists = null;
+        Assert.Equal(1, await RunAsync(f, analyzer));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={id} AND status='trashed' AND decode_state='ok'"));
+        Assert.Null(Setting(f, SettingsRepository.ReanalysisDueKey));
+    }
 }

@@ -176,7 +176,15 @@ public sealed class Reanalysis
         {
             // A trash or restore commits before it moves the file, and a new file's row before its move into the store:
             // caught in between, the file is looked at again next pass. Anywhere else, the library check reports it.
-            return _s.Files.Exists(other) || _s.Files.Exists(layout.StagedPath(f.Sha256, f.Ext)) ? Step.Retry : Step.Unchanged;
+            // Order matters. Each of those moves is one same-volume rename (IFileStore.MoveAtomic) from a source (the other
+            // place, the staged copy) to `path`. The look above missed `path`, so no such move had finished then; the
+            // sources are looked at after it, and `path` once more after them. A file found in no source has left it, so its
+            // rename had happened by then and the last look sees it: a file mid-move is never taken for missing.
+            // (Not sources first for every file: a stray copy left at a source, such as a staged leftover of a crash, would
+            // then hold back a file that is in its place.)
+            return _s.Files.Exists(other) || _s.Files.Exists(layout.StagedPath(f.Sha256, f.Ext)) || _s.Files.Exists(path)
+                ? Step.Retry
+                : Step.Unchanged;
         }
 
         ImageAnalysis a;

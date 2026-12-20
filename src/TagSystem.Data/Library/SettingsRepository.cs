@@ -40,8 +40,10 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// <summary>
     /// Raw row, due whatever its value: files stored <c>unsupported</c> are to be analysed again even though the analyzer's
     /// capability has not changed (plan Task 6b), because their analysis found no capacity free in time
-    /// (<see cref="TagSystem.Core.Import.ImageAnalysis.Busy"/>; the commit that stores such a file writes <c>1</c>) or a
-    /// re-analysis pass could not look at them. A pass rewrites it as <c>pass</c> when it starts
+    /// (<see cref="TagSystem.Core.Import.ImageAnalysis.Busy"/>) or a re-analysis pass could not look at them. Every commit
+    /// that stores such a file writes <c>1</c> in the same transaction (<c>ImportPipeline.CommitNew</c>, from
+    /// <see cref="TagSystem.Data.Repositories.NewFile.ReanalysisDue"/>): an import, the library check's adoption of a stored file, and Import
+    /// anyway (which sets it for every held SVG stored <c>unsupported</c>, as Import review keeps no Busy bit). A pass rewrites it as <c>pass</c> when it starts
     /// (<see cref="Maintenance.Reanalysis"/>), writes <c>1</c> at its end when a file needs another look, and otherwise removes
     /// the row only while it still holds <c>pass</c>: a <c>1</c> written meanwhile survives, and a pass that does not finish
     /// leaves the row due.
