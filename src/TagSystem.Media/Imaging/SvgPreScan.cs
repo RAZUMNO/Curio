@@ -34,8 +34,9 @@ internal sealed record SvgScan(string? Refusal, long Elements = 0, int Depth = 0
 /// <para>It narrows the crash risk; it does not remove it. Shapes it does not follow (markers drawn at every vertex,
 /// patterns, one costly primitive such as a huge blur, the font a run falls back to) can still make a render slow, which
 /// is then abandoned at <see cref="SvgRenderer.Timeout"/>, or large, which can still end the process.</para>
-/// <para>Caps, each measured with libvips 8.18.8 and librsvg 2.63.4 at 1,024 px on the 4-core development container (one
-/// process per case, peak resident memory; an empty render takes 45 MiB and 0.03 s):</para>
+/// <para>Each cap below gives its measurement, with libvips 8.18.8 and librsvg 2.63.4 at 1,024 px on the 4-core
+/// development container (one memory-capped process per case, peak resident memory; an empty render takes 45 MiB and
+/// 0.03 s). On top of them, the counts share one budget of predicted time (<see cref="MaxPredictedSeconds"/>).</para>
 /// </summary>
 internal static class SvgPreScan
 {

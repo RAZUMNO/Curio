@@ -43,13 +43,45 @@ approved unblocking the buffer and source loaders on 2026-12-13 knowing libvips 
 loader stays blocked (`VipsSetup.SvgRendering` is the one switch). Loaded from a buffer, librsvg has no base URI, so it
 loads no other file: `<image href>` (relative, absolute path or `file:///`), XInclude and external entities are all
 ignored or refused (tested by `SvgRendererTests`); only `data:` URIs are drawn. One render, longest side 1,024 px,
-transparency on white, feeds the pHash and every thumbnail; no pixel hash. Files over 64 MiB, broken ones, ones whose
-memory estimate is over the decode gate's budget, and ones that do not render within 10 s are unsupported.
+transparency on white, feeds the pHash and every thumbnail; no pixel hash. Files over 64 MiB, ones the pre-scan refuses,
+broken ones, ones whose memory estimate is over the decode gate's budget, and ones that do not render within 10 s
+(abandoned, see below) are unsupported. The ffmpeg frames that video thumbnails decode are loaded with libvips' PNG
+loader by name, never by sniffing, so no other bytes reach librsvg.
 
-libvips cannot interrupt librsvg (its kill flag is read between tiles, and librsvg draws the whole 1,024 px picture in one
-call), so a render past 10 s is abandoned, not stopped: it keeps running on its own thread, with its gate lease and its
-quarantine marker, until librsvg returns. At most `max(2, cores / 2)` renders run at once, abandoned ones included.
-Measured peak memory at 1,024 px: 100k `<rect>` (5.6 MB) 210 MB, 300k (16.8 MB) 619 MB, 500k empty `<g/>` (1.9 MB)
-637 MB, one path of 1M segments (8.4 MB) 207 MB; the gate estimate is 2 KiB per element plus 32 bytes per file byte
-(five times that with entity declarations) plus 80 MiB. A single `<text>` of 100k characters took more than 100 s,
-and 5M characters ran a 16 GB machine out of memory: such files are abandoned at 10 s, and a crash quarantines them.
+**Pre-scan** (user decision 2026-12-19, "Pre-scan, then draw in app"): before librsvg sees an SVG, a managed
+`XmlReader` pass over its bytes (`SvgPreScan`; no resolver, so no external DTD or entity is read from disk or network)
+refuses the shapes measured to take librsvg far past its time or memory. A refused file is unsupported and no native code
+parses it. The caps, each measured in its own memory-capped process on the 4-core development container (an empty render
+takes 0.03 s and 45 MiB):
+
+| Refused when | Cap | Measured near the cap |
+|---|---|---|
+| any entity declaration in an internal DTD subset (a plain public DOCTYPE passes), or malformed XML | — | — |
+| element nesting deeper than | 64 | 64 nested masks 0.68 s, 63 MiB |
+| elements in the document | 200,000 | 200,000 `<rect>` 2.5 s, 466 MiB |
+| elements drawn through `<use>` (uses of uses multiplied; cycles refused) | 100,000 | 100,000 uses 1.6 s, 232 MiB; a chain drawing 111,110 3.9 s |
+| characters in one text run (character data between two element boundaries; comments do not split it) | 2,000 | 2,000 `x` 0.34 s; 4,000 2.0 s; 10,000 24 s |
+| text characters in all | 100,000 | in 20-character runs 1.3 s, 59 MiB |
+| sum of the runs' squared lengths | 4 × 2,000² | four full runs about 1.3 s |
+| filter primitives | 32 | 32 named results kept for one merge 3.3 s, 186 MiB |
+| filter work (each filtered element runs its filter again; primitives weighted by measured cost, feMorphology the most) | 48 units | 2.3 to 4.5 s for every primitive mix tried on a full canvas |
+| the time the counts predict together | 5 s | a file at every cap at once took 22.6 s |
+
+The scan narrows the risk; it does not remove it. Shapes it does not follow (markers drawn at every vertex, patterns,
+style-sheet cascades beyond "every element may be filtered", the fonts a run falls back to) can still make a render slow
+or large, and the user accepted on 2026-12-19 that such a file can still crash the app.
+
+**Time.** libvips cannot interrupt librsvg (its kill flag is read between tiles, and librsvg draws the whole 1,024 px
+picture in one call), so a render past 10 s is abandoned, not stopped: the file is unsupported, and the render keeps
+running on its own thread, with its gate lease, its quarantine marker and its render slot, until librsvg returns; a crash
+it causes then quarantines the file on the next start. At most `max(2, cores / 2)` renders run at once, abandoned ones
+included. The slot is taken before the file is read and before the gate lease, so an SVG waiting for one holds no budget;
+one that finds no slot within 10 s is stored `unsupported` for now and the library's `reanalysis_due` setting asks the
+background re-analysis (Task 6b) to try it again; a thumbnail request in that case gets nothing now and the next request
+renders it.
+
+**Memory.** Measured peak memory at 1,024 px: 100k `<rect>` (5.6 MB) 210 MB, 200k 466 MB, 500k empty `<g/>` (1.9 MB)
+637 MB, one path of 1M segments (8.4 MB) 207 MB. The gate estimate is 80 MiB plus 2 KiB per element, 32 bytes per file
+byte, 5 MiB per filter primitive, 8 KiB per character of the longest text run and 256 bytes per text character. Round 0
+measured a single `<text>` of 100k characters at more than 100 s, and one of 5M characters ran a 16 GB machine out of
+memory; the pre-scan refuses both.
