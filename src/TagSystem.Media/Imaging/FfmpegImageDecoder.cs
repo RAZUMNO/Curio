@@ -60,6 +60,9 @@ public sealed record DecodedFrame(int Width, int Height, byte[] Rgba, bool Opaqu
 /// </summary>
 public sealed class FfmpegImageDecoder(FfmpegTools tools, IProcessRunner runner)
 {
+    /// <summary>The tools this decoder runs (<see cref="MediaAnalyzer.Capability"/> names their build).</summary>
+    internal FfmpegTools Tools => tools;
+
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DecodeTimeout = TimeSpan.FromSeconds(20);
 

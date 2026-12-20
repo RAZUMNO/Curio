@@ -1291,21 +1291,46 @@ public sealed class MediaAnalyzerTests : IDisposable
         using var ff = new FakeFfmpeg();
         var svg = $"svg/on/{SvgPreScan.RulesVersion}";
         var lib = $"{ThumbSpec.GeneratorVersion}|libvips/{VipsSetup.LibvipsVersion}";
-        var probe = new FakeVideoProbe(null, null);
+        var gate = new DecodeMemoryGate();
 
-        var full = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker(), probe, ff.Decoder(), ff.Tools);
+        // The ffmpeg build comes from the tools the probe and the fallback run.
+        var full = new MediaAnalyzer(gate, new NoMarker(), new VideoProbe(ff.Tools, ff.Runner), ff.Decoder());
         Assert.Equal($"{lib}|ffmpeg/{FakeFfmpeg.DecoderVersion}|video/on|fallback/on|{svg}", full.Capability);
+        Assert.Equal($"{lib}|ffmpeg/{FakeFfmpeg.DecoderVersion}|video/off|fallback/on|{svg}",
+            new MediaAnalyzer(gate, new NoMarker(), fallback: ff.Decoder()).Capability);
+        Assert.Equal($"{lib}|ffmpeg/{FakeFfmpeg.DecoderVersion}|video/on|fallback/off|{svg}",
+            new MediaAnalyzer(gate, new NoMarker(), new VideoProbe(ff.Tools, ff.Runner)).Capability);
 
         // Task 11b passes no probe and no fallback while ffmpeg is missing or changed: none of it counts.
-        var none = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker());
+        var none = new MediaAnalyzer(gate, new NoMarker());
         Assert.Equal($"{lib}|ffmpeg/none|video/off|fallback/off|{svg}", none.Capability);
 
-        var missing = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker(), ffmpeg: FfmpegTools.Locate(_dir, expected: null));
-        Assert.Equal(none.Capability, missing.Capability);
+        // Tools that are not Ready run nothing, so they name no build.
         var tampered = FfmpegTools.Locate(ff.Dir, new FfmpegManifest("9.1", "00", "00", "cfg"));
-        Assert.Equal(none.Capability, new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker(), ffmpeg: tampered).Capability);
+        Assert.Equal($"{lib}|ffmpeg/none|video/off|fallback/on|{svg}",
+            new MediaAnalyzer(gate, new NoMarker(), fallback: new FfmpegImageDecoder(tampered, ff.Runner)).Capability);
 
         // A probe without tools (tests) reads videos all the same, so it changes the capability.
-        Assert.Equal($"{lib}|ffmpeg/none|video/on|fallback/off|{svg}", new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker(), probe).Capability);
+        Assert.Equal($"{lib}|ffmpeg/none|video/on|fallback/off|{svg}",
+            new MediaAnalyzer(gate, new NoMarker(), new FakeVideoProbe(null, null)).Capability);
+    }
+
+    [Fact]
+    public void Capability_is_computed_when_first_read()
+    {
+        var reads = 0;
+        var analyzer = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker())
+        {
+            LibvipsVersionOf = () =>
+            {
+                reads++;
+                return "x.y.z";
+            },
+        };
+        Assert.Equal(0, reads);   // building an analyzer does not load libvips
+
+        Assert.Contains("|libvips/x.y.z|", analyzer.Capability, StringComparison.Ordinal);
+        Assert.Equal(analyzer.Capability, analyzer.Capability);
+        Assert.Equal(1, reads);
     }
 }

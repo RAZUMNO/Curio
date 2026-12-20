@@ -15,6 +15,9 @@ namespace TagSystem.Media.Video;
 /// </summary>
 public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner) : IVideoProbe
 {
+    /// <summary>The tools this probe runs (<see cref="Imaging.MediaAnalyzer.Capability"/> names their build).</summary>
+    internal FfmpegTools Tools => tools;
+
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(20);
 

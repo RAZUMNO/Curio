@@ -199,7 +199,10 @@ public sealed class ImportReviewActions
 
         // Never a row pointing at nothing. A held item keeps no mtime; a rename keeps the staged file's.
         if (_s.Files.Stat(staged) is not { } stat) return new AnywayResult(AnywayStep.StagedMissing, f.Sha256, staged, stored, 0, null, null);
-        var id = ImportPipeline.CommitNew(c, tx, f with { DiskMtime = stat.LastWriteMs }, item.ArrivalName, now);
+        // Import review keeps no Busy bit (ImageAnalysis.Busy): an SVG held unrendered may have found no render slot, so it
+        // is analysed again (plan Task 6b). At worst one needless pass for an SVG the pre-scan refused or that timed out.
+        var due = f.DecodeState == DecodeState.Unsupported && FileType.FromStored(f.Mime, f.Ext).Kind == MediaKind.Vector;
+        var id = ImportPipeline.CommitNew(c, tx, f with { DiskMtime = stat.LastWriteMs, ReanalysisDue = due }, item.ArrivalName, now);
         ImportReviewRepository.Delete(c, tx, item.Id);
         return new AnywayResult(AnywayStep.Committed, f.Sha256, staged, stored, id, null, null);
     }

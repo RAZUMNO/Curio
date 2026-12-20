@@ -506,9 +506,10 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// Step 6: images go to the image analyzer, videos to the video analyzer (ffprobe, then the pHash of the automatic
     /// frame), SVGs to the vector analyzer (rendered from memory, spec §7.6), all under the CPU gate.
     /// A quarantined or unknown file keeps its decode state and has no dimensions or hashes. An analysis that found no
-    /// capacity free (<see cref="ImageAnalysis.Busy"/>) is stored <c>unsupported</c> like any other, after this sets the
-    /// library's <see cref="SettingsRepository.ReanalysisDueKey"/> so the background re-analysis (plan Task 6b) looks at it
-    /// again. The flag is committed before the file's row: a flag without a row costs one needless pass, never a lost retry.
+    /// capacity free (<see cref="ImageAnalysis.Busy"/>) is stored <c>unsupported</c> like any other, with
+    /// <see cref="NewFile.ReanalysisDue"/> set (<see cref="NewFileFrom"/>): the commit that stores its row also sets the
+    /// library's <see cref="SettingsRepository.ReanalysisDueKey"/>, so the background re-analysis (plan Task 6b) looks at it
+    /// again. Set any earlier, a pass could clear the flag before the row exists and never see the file.
     /// </summary>
     private async Task<ImageAnalysis> AnalyseAsync(FileType? type, string staged, DecodeState state, LibrarySettings settings, CancellationToken ct)
     {
@@ -531,21 +532,12 @@ public sealed class ImportPipeline : IAsyncDisposable
             _gates.Cpu.Release();
         }
 
-        if (analysis.Busy)
-        {
-            await _s.Db.Writer.RunAsync((c, tx) =>
-            {
-                SettingsRepository.Put(c, tx, SettingsRepository.ReanalysisDueKey, "1");
-                return true;
-            }, ct).ConfigureAwait(false);
-        }
-
         return analysis;
     }
 
     private static NewFile NewFileFrom(StagedCopy copy, string ext, string mime, ImageAnalysis a, int? zone) =>
         new(copy.Sha256, copy.Md5, ext, copy.Size, mime, a.Width, a.Height, a.DurationMs, a.FrameCount, a.HasAudio, a.PHash, a.PixelHash,
-            a.PixelHashDecoder, a.State, 0, zone);
+            a.PixelHashDecoder, a.State, 0, zone, ReanalysisDue: a.Busy);
 
     /// <summary>
     /// Adds this import's hash-only entry to the near-match index, first looking for the nearest entry within
@@ -809,11 +801,14 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// hash as <c>in_library</c>; an MD5 recorded for other bytes keeps its row (<see cref="KnownHashesRepository.UpsertMd5"/>).
     /// Shared with Import anyway (Task 14), so both store a file the same way. The pixel hash row stays with a live file that
     /// already holds it: the pipeline never gets here then (step 7), but Import anyway skips the same-pixels step, and the
-    /// new file still records its pixel hash in <c>files</c>.
+    /// new file still records its pixel hash in <c>files</c>. A file whose analysis is due again
+    /// (<see cref="NewFile.ReanalysisDue"/>) sets <see cref="SettingsRepository.ReanalysisDueKey"/> in the same transaction,
+    /// so a re-analysis pass that clears the flag has seen the row.
     /// </summary>
     internal static long CommitNew(SqliteConnection c, SqliteTransaction tx, NewFile f, string arrivalName, long now)
     {
         var id = FilesRepository.Insert(c, tx, f, now);
+        if (f.ReanalysisDue) SettingsRepository.Put(c, tx, SettingsRepository.ReanalysisDueKey, "1");
         FileNamesRepository.Add(c, tx, id, arrivalName, "import", now);
         // MD5 first: UpsertMd5 tells these bytes' own row (a same_pixels SHA-256 taken over) from a collision by the SHA-256 row as it was.
         KnownHashesRepository.UpsertMd5(c, tx, new KnownHash(HashAlgo.Md5, f.Md5.ToArray(), KnownHashStatus.InLibrary, id, null, null, false), f.Sha256, now);

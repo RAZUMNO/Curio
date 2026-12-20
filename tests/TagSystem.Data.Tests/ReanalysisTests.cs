@@ -1,8 +1,11 @@
+using System.Numerics;
 using System.Security.Cryptography;
 using NetVips;
+using TagSystem.Core.Files;
 using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 using TagSystem.Core.Thumbs;
+using TagSystem.Data.Import;
 using TagSystem.Data.Library;
 using TagSystem.Data.Maintenance;
 using TagSystem.Data.Repositories;
@@ -293,7 +296,7 @@ public class ReanalysisTests
         await using var f = await PipelineFixture.CreateAsync();
         using var img = PipelineFixture.Photoish(400, 300, 4);
         img.WriteToFile(f.Src("orig.png"));
-        await ImportAsync(f, "orig.png");
+        var orig = await ImportAsync(f, "orig.png");
         // A near twin of a stored file: an import would hold it; once stored, the re-analysis never does.
         var small = await ImportUnsupportedAsync(f, "small.jpg", p =>
         {
@@ -304,6 +307,8 @@ public class ReanalysisTests
         Assert.Equal(1, await RunAsync(f, Fresh(f)));
 
         Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={small} AND decode_state='ok' AND status='inbox' AND phash IS NOT NULL"));
+        // The pair is near enough that an import would have held it.
+        Assert.InRange(BitOperations.PopCount(Row(f, orig).PHash!.Value ^ Row(f, small).PHash!.Value), 0, f.Session.Settings.NearMatchDistance);
         Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
         f.AssertConsistent();
     }
@@ -545,5 +550,128 @@ public class ReanalysisTests
 
         Assert.Equal(("unsupported", "ok"), (StateOf(f, broken), StateOf(f, fine)));
         Assert.Equal(analyzer.Capability, Setting(f, Reanalysis.CapabilityKey));
+    }
+
+    private sealed class CrashAt(string point) : ICrashPoints
+    {
+        public void Hit(string p)
+        {
+            if (p == point) throw new SimulatedCrashException(p);
+        }
+    }
+
+    /// <summary>Runs <paramref name="action"/> once when the code passes <paramref name="point"/>, then lets it go on.</summary>
+    private sealed class HookAt(string point, Action action) : ICrashPoints
+    {
+        private int _done;
+
+        public void Hit(string p)
+        {
+            if (p == point && Interlocked.Exchange(ref _done, 1) == 0) action();
+        }
+    }
+
+    private const string Logo = """<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="10" height="10" fill="red"/></svg>""";
+
+    [Fact]
+    public async Task Busy_svg_held_for_review_is_rendered_after_import_anyway()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        Assert.Equal(0, await RunAsync(f, f.Analyzer));   // the capability is stored: only the due flag starts a pass
+        await File.WriteAllTextAsync(f.Src("logo.svg"), Logo, Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, Sha(f.Src("logo.svg")).ToArray(), KnownHashStatus.Deleted, null, null, null, true), 1);
+            return 0;
+        }, Ct);
+        f.Analyzer.After = (_, _, _) => Task.FromResult(Unreadable with { Busy = true });   // no SVG render slot free
+        var held = await f.Import(f.Src("logo.svg"));
+        f.Analyzer.After = null;
+        Assert.Equal((ImportOutcomeKind.HeldForReview, "previously_deleted"), (held.Kind, held.Reason));
+
+        await RunAsync(f, f.Analyzer);   // while it is held: there is no file to look at yet
+        long reviewId;
+        using (var c = f.Session.Db.OpenReader()) reviewId = Assert.Single(ImportReviewRepository.List(c)).Id;
+        var o = await new ImportReviewActions(f.Session, f.NearMatch).ImportAnywayAsync(reviewId);
+        Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
+        var id = o.FileId!.Value;
+        Assert.Equal("unsupported", StateOf(f, id));
+        Assert.NotNull(Setting(f, SettingsRepository.ReanalysisDueKey));
+
+        Assert.Equal(1, await RunAsync(f, f.Analyzer));
+
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={id} AND decode_state='ok' AND width=20 AND height=10 AND phash IS NOT NULL"));
+        Assert.Null(Setting(f, SettingsRepository.ReanalysisDueKey));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Busy_import_seen_before_its_move_into_the_store_is_retried()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        Assert.Equal(0, await RunAsync(f, f.Analyzer));   // the capability is stored: only the due flag starts a pass
+        await File.WriteAllTextAsync(f.Src("logo.svg"), Logo, Ct);
+        f.Analyzer.After = (_, _, _) => Task.FromResult(Unreadable with { Busy = true });   // no SVG render slot free
+        var inMove = -1;
+        // A pass between the import's commit and its move into the store: the row is there, the stored copy is not yet.
+        f.Session.Crash = new HookAt(CrashPoint.ImportAfterCommit, () =>
+        {
+            f.Analyzer.After = null;
+            inMove = RunAsync(f, f.Analyzer).GetAwaiter().GetResult();
+        });
+        var id = await ImportAsync(f, "logo.svg");
+        f.Session.Crash = NoCrashPoints.Instance;
+        Assert.Equal(0, inMove);
+        Assert.Equal("unsupported", StateOf(f, id));
+        Assert.NotNull(Setting(f, SettingsRepository.ReanalysisDueKey));
+
+        Assert.Equal(1, await RunAsync(f, f.Analyzer));
+
+        Assert.Equal("ok", StateOf(f, id));
+        Assert.Null(Setting(f, SettingsRepository.ReanalysisDueKey));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Trash_caught_mid_move_is_retried()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var id = await UnsupportedPngAsync(f, "a.png", 1);
+        f.Session.Crash = new CrashAt(CrashPoint.TrashAfterDb);   // the row says trashed, the file is still in the store
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => new TrashService(f.Session, f.NearMatch).TrashAsync(id));
+        f.Session.Crash = NoCrashPoints.Instance;
+        var analyzer = Fresh(f);
+
+        Assert.Equal(0, await RunAsync(f, analyzer));
+
+        Assert.Equal("unsupported", StateOf(f, id));
+        Assert.Equal("1", Setting(f, SettingsRepository.ReanalysisDueKey));   // not reported missing: looked at again next time
+
+        var sha = Sha(f.Src("a.png"));
+        File.Move(f.Session.Layout.StoredPath(sha, "png"), f.Session.Layout.TrashPath(sha, "png"));   // the move finishes
+        Assert.Equal(1, await RunAsync(f, analyzer));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={id} AND status='trashed' AND decode_state='ok'"));
+        Assert.Null(Setting(f, SettingsRepository.ReanalysisDueKey));
+    }
+
+    [Fact]
+    public async Task A_failed_analysis_of_a_file_trashed_meanwhile_is_retried()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var id = await UnsupportedPngAsync(f, "a.png", 1);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        var analyzer = Fresh(f);
+        analyzer.After = async (_, _, _) =>
+        {
+            analyzer.After = null;
+            await trash.TrashAsync(id);   // moved away while it was being read
+            throw new IOException("the file went away");
+        };
+
+        Assert.Equal(0, await RunAsync(f, analyzer));
+
+        Assert.Equal("1", Setting(f, SettingsRepository.ReanalysisDueKey));
+        Assert.Equal(1, await RunAsync(f, analyzer));   // from .trash this time
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={id} AND status='trashed' AND decode_state='ok'"));
     }
 }

@@ -24,26 +24,30 @@ namespace TagSystem.Media.Imaging;
 /// fails) is decoded by ffmpeg instead (<see cref="ImageReads.FallbackReadAsync{T}"/>); its pixel hash carries the decoder id
 /// <c>ffmpeg/&lt;version&gt;/&lt;codec&gt;</c>.</para>
 /// </summary>
-/// <param name="ffmpeg">The bundled ffmpeg, for <see cref="Capability"/> only (its <see cref="FfmpegTools.DecoderVersion"/> when
-/// <see cref="FfmpegStatus.Ready"/>): the App passes it whatever its status, and passes <paramref name="video"/> and
-/// <paramref name="fallback"/> only while it is Ready.</param>
 public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, IVideoProbe? video = null,
-    FfmpegImageDecoder? fallback = null, FfmpegTools? ffmpeg = null) : IMediaAnalyzer
+    FfmpegImageDecoder? fallback = null) : IMediaAnalyzer
 {
+    private string? _capability;
+
     /// <summary>
     /// What this analyzer can read (plan Task 6b), as
     /// <c>&lt;ThumbSpec.GeneratorVersion&gt;|libvips/&lt;version&gt;|ffmpeg/&lt;DecoderVersion or none&gt;|video/&lt;on|off&gt;|fallback/&lt;on|off&gt;|svg/&lt;on|off&gt;/&lt;SvgPreScan.RulesVersion&gt;</c>:
-    /// the libvips version, the ffmpeg build (<see cref="FfmpegTools.DecoderVersion"/> of Ready tools, so a new recipe under
-    /// the same release counts), whether videos are probed, whether the ffmpeg image decode fallback is there (BMP, JPEG XL
-    /// and HEIC), whether SVGs are rendered (<see cref="VipsSetup.SvgRendering"/>) and under which pre-scan rules.
+    /// the libvips version, the ffmpeg build (<see cref="FfmpegTools.DecoderVersion"/> of the Ready tools the fallback or the
+    /// <see cref="VideoProbe"/> runs, so a new recipe under the same release counts; <c>none</c> without them), whether videos
+    /// are probed, whether the ffmpeg image decode fallback is there (BMP, JPEG XL and HEIC), whether SVGs are rendered
+    /// (<see cref="VipsSetup.SvgRendering"/>) and under which pre-scan rules. Worked out when first read (it loads libvips),
+    /// not when the analyzer is built.
     /// </summary>
-    public string Capability { get; } = string.Join('|',
+    public string Capability => _capability ??= string.Join('|',
         ThumbSpec.GeneratorVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        $"libvips/{VipsSetup.LibvipsVersion}",
-        $"ffmpeg/{(ffmpeg is { Status: FfmpegStatus.Ready } ? ffmpeg.DecoderVersion : "none")}",
+        $"libvips/{LibvipsVersionOf()}",
+        $"ffmpeg/{((fallback?.Tools ?? (video as VideoProbe)?.Tools) is { Status: FfmpegStatus.Ready } tools ? tools.DecoderVersion : "none")}",
         $"video/{(video is null ? "off" : "on")}",
         $"fallback/{(fallback is null ? "off" : "on")}",
         $"svg/{(VipsSetup.SvgRendering ? "on" : "off")}/{SvgPreScan.RulesVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+
+    /// <summary>Test seam: the libvips version <see cref="Capability"/> names (<see cref="VipsSetup.LibvipsVersion"/>).</summary>
+    internal Func<string> LibvipsVersionOf { get; init; } = () => VipsSetup.LibvipsVersion;
 
     /// <summary>Test seam: encodes the <c>t256</c> (<see cref="ThumbnailEncoder.Encode"/>).</summary>
     internal Func<Image, EncodedThumb> EncodeThumb { get; init; } = ThumbnailEncoder.Encode;

@@ -7,7 +7,6 @@ using TagSystem.Data.Import;
 using TagSystem.Data.Library;
 using TagSystem.Data.Repositories;
 using TagSystem.Data.Sql;
-using TagSystem.Data.Thumbs;
 
 namespace TagSystem.Data.Maintenance;
 
@@ -33,8 +32,10 @@ namespace TagSystem.Data.Maintenance;
 /// are not merged after the fact); then its pHash joins the near-match index and its <c>t256</c> goes to <c>thumbs.db</c>.
 /// It is never held in Import review. A file that still does not read, whose copy is missing (the library check reports
 /// it), or whose analysis fails stays as it is. A file is analysed again by the next pass, whatever the capability, when
-/// its analysis was <see cref="ImageAnalysis.Busy"/> again or it was trashed or restored while being analysed (the trash
-/// wins; the result is dropped): the pass leaves the due flag set for it. A purge meanwhile wins too.
+/// its analysis was <see cref="ImageAnalysis.Busy"/> again, when it was trashed or restored while being analysed (the
+/// trash wins; the result is dropped), or when its copy is not where its row says yet (a trash or restore commits before
+/// it moves the file, a new file's row is committed before its move out of staging): the pass leaves the due flag set for
+/// it. A purge meanwhile wins.
 /// </para>
 /// <para>
 /// One file at a time under the <see cref="MaintenanceGate"/> held shared (as the pixel-hash recompute), released between
@@ -166,10 +167,17 @@ public sealed class Reanalysis
         var settings = _s.Settings;
         // Read again under the gate: purged, quarantined or already analysed since the page was read.
         if (Read(id) is not { DecodeState: "unsupported" } f) return Step.Unchanged;
-        var type = ThumbnailService.TypeOf(f.Mime, f.Ext);
+        var type = FileType.FromStored(f.Mime, f.Ext);
         if (type.Kind == MediaKind.Other) return Step.Unchanged;
-        var path = f.Status == "trashed" ? layout.TrashPath(f.Sha256, f.Ext) : layout.StoredPath(f.Sha256, f.Ext);
-        if (!_s.Files.Exists(path)) return Step.Unchanged;   // the library check reports it
+        var stored = layout.StoredPath(f.Sha256, f.Ext);
+        var trashed = layout.TrashPath(f.Sha256, f.Ext);
+        var (path, other) = f.Status == "trashed" ? (trashed, stored) : (stored, trashed);
+        if (!_s.Files.Exists(path))
+        {
+            // A trash or restore commits before it moves the file, and a new file's row before its move into the store:
+            // caught in between, the file is looked at again next pass. Anywhere else, the library check reports it.
+            return _s.Files.Exists(other) || _s.Files.Exists(layout.StagedPath(f.Sha256, f.Ext)) ? Step.Retry : Step.Unchanged;
+        }
 
         ImageAnalysis a;
         try
@@ -184,6 +192,8 @@ public sealed class Reanalysis
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
+            // Moved by a trash or restore while it was read: looked at again next pass, from its new place.
+            if (StatusChanged(id, f.Status)) return Step.Retry;
             Trace.TraceWarning($"Re-analysis: file {id} stays unsupported, its analysis failed: {e.Message}");
             return Step.Unchanged;
         }
