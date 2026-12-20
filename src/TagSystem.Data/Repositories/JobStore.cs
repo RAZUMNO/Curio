@@ -1,6 +1,8 @@
 using System.Globalization;
+using Microsoft.Data.Sqlite;
 using TagSystem.Core.Jobs;
 using TagSystem.Core.Time;
+using TagSystem.Data.Library;
 using TagSystem.Data.Sql;
 
 namespace TagSystem.Data.Repositories;
@@ -79,7 +81,7 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
     internal const string LastBatchIdKey = "jobs_last_batch_id";
 
     public Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync() =>
-        Task.FromResult(Read($"SELECT {Columns} FROM jobs WHERE state IN ('queued','running') ORDER BY id", null));
+        Task.FromResult(Read($"SELECT {Columns} FROM jobs WHERE state IN ('queued','running') ORDER BY id"));
 
     /// <summary>
     /// A new batch id (one per import the user starts): above every id handed out before, also after its jobs were deleted
@@ -87,22 +89,24 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
     /// </summary>
     public Task<long> NextBatchIdAsync() => db.Writer.RunAsync((c, tx) =>
     {
-        using var next = c.Cmd("""
-            SELECT max(coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key=$k), 0),
-                       coalesce((SELECT max(batch_id) FROM jobs), 0)) + 1
-            """, tx).P("$k", LastBatchIdKey);
-        var id = (long)next.ExecuteScalar()!;
-        using var save = c.Cmd("INSERT INTO settings(key,value) VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", tx)
-            .P("$k", LastBatchIdKey).P("$v", id.ToString(CultureInfo.InvariantCulture));
-        save.ExecuteNonQuery();
+        // One writer turn: the read, the max and the write cannot interleave with another call.
+        var stored = long.TryParse(SettingsRepository.Read(c, tx, LastBatchIdKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var last)
+            ? last
+            : 0;
+        using var maxInJobs = c.Cmd("SELECT coalesce(max(batch_id), 0) FROM jobs", tx);
+        var id = Math.Max(stored, (long)maxInJobs.ExecuteScalar()!) + 1;
+        SettingsRepository.Put(c, tx, LastBatchIdKey, id.ToString(CultureInfo.InvariantCulture));
         return id;
     });
 
-    /// <summary>The batch's jobs in any state, by id.</summary>
+    /// <summary>The batch's jobs in any state, by id. Reads synchronously: call it off the UI thread.</summary>
     public Task<IReadOnlyList<JobRecord>> ListBatchAsync(long batchId) =>
-        Task.FromResult(Read($"SELECT {Columns} FROM jobs WHERE batch_id=$b ORDER BY id", batchId));
+        Task.FromResult(Read($"SELECT {Columns} FROM jobs WHERE batch_id=$b ORDER BY id", cmd => cmd.P("$b", batchId)));
 
-    /// <summary>The ids of the batches that still have jobs (their report is not dismissed, or jobs still wait), ascending.</summary>
+    /// <summary>
+    /// The ids of the batches that still have jobs (their report is not dismissed, or jobs still wait), ascending. Reads
+    /// synchronously: call it off the UI thread.
+    /// </summary>
     public Task<IReadOnlyList<long>> ListOpenBatchIdsAsync()
     {
         var ids = new List<long>();
@@ -119,13 +123,13 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
         return cmd.ExecuteNonQuery();
     });
 
-    // batchId: bound as $b when the query names it.
-    private IReadOnlyList<JobRecord> Read(string sql, long? batchId)
+    // bind: binds the parameters the query names.
+    private IReadOnlyList<JobRecord> Read(string sql, Action<SqliteCommand>? bind = null)
     {
         var list = new List<JobRecord>();
         using var c = db.OpenReader();
         using var cmd = c.Cmd(sql);
-        if (batchId is long b) cmd.P("$b", b);
+        bind?.Invoke(cmd);
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
