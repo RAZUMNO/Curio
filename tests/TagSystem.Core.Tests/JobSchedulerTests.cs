@@ -527,19 +527,20 @@ public class JobSchedulerTests
     }
 
     // Runs batches of jobs until `jobs` have ended or the budget is spent: a loaded machine gets through fewer jobs,
-    // but then each one is cancelled many more times while it ends.
+    // but then each one is cancelled many more times while it ends. Small batches keep the run near the budget there.
     private static async Task EndJobsWhileCancellingThemAsync(int jobs, int cancellers, TimeSpan budget)
     {
-        const int Batch = 100;
+        const int Batch = 10;
         var store = new MemoryJobStore();
         await using var s = new JobScheduler(store, 1);
-        long current = 0;
+        long current = 0, ended = 0;
         s.Register("t", async (job, _, ct) =>
         {
             Volatile.Write(ref current, job.Id);
             await Task.Delay(Timeout.Infinite, ct);   // ends when a canceller reaches it; the others keep cancelling
             return "x";
         });
+        s.StateChanged += (_, state, _) => { if (state == JobState.Cancelled) Interlocked.Increment(ref ended); };
         using var stop = new CancellationTokenSource();
         var threads = Enumerable.Range(0, cancellers).Select(_ => Task.Factory.StartNew(
             () =>
@@ -556,10 +557,10 @@ public class JobSchedulerTests
         try
         {
             var clock = Stopwatch.StartNew();
-            for (var ended = 0; ended < jobs && clock.Elapsed < budget; ended += Batch)
+            for (var queued = 0; queued < jobs && clock.Elapsed < budget; queued += Batch)
             {
-                var ids = await s.EnqueueManyAsync("t", [.. Enumerable.Range(ended, Batch).Select(i => $"{i}")]);
-                await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+                var ids = await s.EnqueueManyAsync("t", [.. Enumerable.Range(queued, Batch).Select(i => $"{i}")]);
+                await WhenIdleWhileJobsEndAsync(s, () => Interlocked.Read(ref ended));
                 Assert.All(ids, id => Assert.Equal(JobState.Cancelled, store.Get(id).State));
             }
         }
@@ -567,6 +568,27 @@ public class JobSchedulerTests
         {
             await stop.CancelAsync();
             await Task.WhenAll(threads).WaitAsync(Limit, TestContext.Current.CancellationToken);
+        }
+    }
+
+    // Times out only when no job ended for a whole Limit, so a job that is never cancelled still fails the test. The
+    // three spinning cancellers starve the jobs' thread-pool hops on a loaded machine (a batch of 100 took 12.5 s on
+    // one core with 30 busy loops, every job still ending within 0.5 s; ts-ahp.32), so the wait does not budget throughput.
+    private static async Task WhenIdleWhileJobsEndAsync(JobScheduler s, Func<long> ended)
+    {
+        var idle = s.WhenIdleAsync();
+        var seen = ended();
+        while (true)
+        {
+            try
+            {
+                await idle.WaitAsync(Limit, TestContext.Current.CancellationToken);
+                return;
+            }
+            catch (TimeoutException) when (ended() != seen)
+            {
+                seen = ended();
+            }
         }
     }
 
