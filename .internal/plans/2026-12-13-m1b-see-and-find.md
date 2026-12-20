@@ -486,6 +486,7 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 
 **Files:**
 - Modify: `src/TagSystem.Core/Jobs/JobScheduler.cs`
+- Create: `src/TagSystem.Core/Jobs/JobScheduler.StoreErrors.cs` (as built: partial file holding the pending final writes, `PauseForStoreError` and the replay)
 - Test: `tests/TagSystem.Core.Tests/JobSchedulerTests.cs`
 
 **Interfaces:**
