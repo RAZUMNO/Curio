@@ -82,6 +82,29 @@ public sealed class LoaderAllowlistTests : IDisposable
         Assert.Equal("svgload_source", fromSource.Get("vips-loader"));
     }
 
+    // Generic sniffing of a buffer (or a source) now reaches librsvg when the bytes look like SVG (as the test above
+    // shows), so production code names the exact loader for the bytes it expects (fix round 1, M1).
+    [Fact]
+    public void No_production_code_sniffs_a_buffer_or_source()
+    {
+        var src = Path.Combine(RepoRoot(), "src");
+        var sniffing = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .SelectMany(f => File.ReadLines(f).Select((line, i) => (f, i, line)))
+            .Where(x => x.line.Contains("NewFromBuffer(", StringComparison.Ordinal) || x.line.Contains("NewFromSource(", StringComparison.Ordinal)
+                        || x.line.Contains("NewFromStream(", StringComparison.Ordinal))
+            .Select(x => $"{Path.GetRelativePath(src, x.f)}:{x.i + 1}")
+            .ToList();
+        Assert.Empty(sniffing);
+    }
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "TagSystem.slnx"))) dir = dir.Parent;
+        return dir?.FullName ?? throw new DirectoryNotFoundException("TagSystem.slnx not found above the test folder.");
+    }
+
     // The one switch for SVG rendering (plan Task 6b reports it as an analyzer capability): on, it allows exactly the two
     // in-memory SVG loaders.
     [Fact]

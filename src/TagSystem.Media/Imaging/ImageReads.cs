@@ -39,6 +39,9 @@ internal static class ImageReads
         return lazy.CopyMemory();
     }
 
+    /// <summary>The eight bytes every PNG starts with.</summary>
+    private static ReadOnlySpan<byte> PngSignature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
     /// <summary>
     /// Decodes a frame ffmpeg wrote as PNG (a video frame) and hands it to <paramref name="use"/>, which runs inside the
     /// marker and under a gate lease weighted like a streaming PNG (<see cref="RowsHeld"/> rows of 4 bytes a pixel) plus one
@@ -49,21 +52,23 @@ internal static class ImageReads
         Func<Image, T> use, CancellationToken ct) where T : class
     {
         VipsSetup.EnsureInitialized();
+        // The PNG loader by name, never libvips' sniffing: sniffed bytes could reach another reader (librsvg, since SVG
+        // rendering is on).
+        if (!png.AsSpan().StartsWith(PngSignature))
+        {
+            return null;
+        }
+
         int width, height;
         using (marker.Enter(markerKey))
-        using (var header = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
+        using (var header = Image.PngloadBuffer(png, failOn: Enums.FailOn.Error))
         {
-            if (header.Get("vips-loader") is not "pngload_buffer")
-            {
-                return null;
-            }
-
             (width, height) = (header.Width, header.Height);
         }
 
         using var lease = await gate.EnterAsync(Math.Max(1, (long)width * 4 * RowsHeld + (long)width * height * 4), ct).ConfigureAwait(false);
         using (marker.Enter(markerKey))
-        using (var frame = Image.NewFromBuffer(png, failOn: Enums.FailOn.Error))
+        using (var frame = Image.PngloadBuffer(png, failOn: Enums.FailOn.Error))
         {
             return use(frame);
         }
