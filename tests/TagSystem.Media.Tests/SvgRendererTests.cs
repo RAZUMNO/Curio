@@ -23,7 +23,7 @@ public sealed class SvgRendererTests : IDisposable
         return img;
     }
 
-    private static long Estimate(byte[] svg) => SvgRenderer.EstimateBytes(svg, SvgPreScan.Scan(svg, SvgScanLimits.Default));
+    private static long Estimate(byte[] svg) => SvgRenderer.EstimateBytes(svg, SvgPreScan.Scan(svg, SvgScanLimits.Default, Ct));
 
     /// <summary>The guarded render with its own slots (none shared with other tests), the default caps and the timeout.</summary>
     private static Task<SvgRenderer.Guarded<string>> Guarded(byte[] svg, DecodeMemoryGate gate, IDecodeMarker marker, SemaphoreSlim? slots = null,
@@ -133,7 +133,7 @@ public sealed class SvgRendererTests : IDisposable
         var entity = $"<?xml version=\"1.0\"?><!DOCTYPE svg [<!ENTITY x SYSTEM \"{new Uri(secret).AbsoluteUri}\">]>"
                      + "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"20\"><text x=\"0\" y=\"15\">&x;</text></svg>";
         Assert.Null(SvgRenderer.Render(Encoding.UTF8.GetBytes(entity), 1024, SvgRenderer.Timeout));
-        Assert.Equal(SvgPreScan.Entity, SvgPreScan.Scan(Encoding.UTF8.GetBytes(entity), SvgScanLimits.Default).Refusal);   // never reaches librsvg
+        Assert.Equal(SvgPreScan.Entity, SvgPreScan.Scan(Encoding.UTF8.GetBytes(entity), SvgScanLimits.Default, Ct).Refusal);   // never reaches librsvg
     }
 
     // libvips' kill flag is only looked at between tiles, and librsvg draws the whole 1,024 px picture in one call
@@ -269,6 +269,43 @@ public sealed class SvgRendererTests : IDisposable
         Assert.Equal((0, 1), (marker.Open, slots.CurrentCount));
     }
 
+    // Fix round 2 (C1-r2): the pre-scan runs inside the slot and is bounded: over its time budget the file is unsupported
+    // (not busy) without native work, and a cancellation that lands while it scans throws (nothing is recorded as
+    // unsupported) and gives the slot back.
+    [Fact]
+    public async Task A_scan_over_its_time_budget_reaches_no_native_code()
+    {
+        var gate = new DecodeMemoryGate();
+        var marker = new CountingMarker();
+        var slots = new SemaphoreSlim(1, 1);
+
+        var r = await Guarded(SvgFiles.HalfRed(10, 10), gate, marker, slots, limits: SvgScanLimits.Default with { MaxScanTime = TimeSpan.Zero });
+
+        Assert.Equal((null, false), (r.Value, r.Busy));
+        Assert.Equal((0, 1), (marker.Entered, slots.CurrentCount));
+        Assert.True(await GateIsFree(gate, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Cancelled_while_scanning_throws_and_gives_the_slot_back_without_native_work()
+    {
+        var gate = new DecodeMemoryGate();
+        var marker = new CountingMarker();
+        var slots = new SemaphoreSlim(1, 1);
+        using var cts = new CancellationTokenSource();
+        // A file the scan would refuse: without the cancellation it would come back unsupported, not throw.
+        var refused = Encoding.UTF8.GetBytes(Small("<g>"));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SvgRenderer.RenderGuardedAsync(() =>
+        {
+            cts.Cancel();   // lands after the slot is taken and the bytes are read, before the scan
+            return refused;
+        }, "k.svg", gate, marker, slots, SvgRenderer.Timeout, SvgScanLimits.Default, _ => "rendered", cts.Token));
+
+        Assert.Equal((0, 1), (marker.Entered, slots.CurrentCount));
+        Assert.True(await GateIsFree(gate, TimeSpan.Zero));
+    }
+
     // Fix round 1, I1: a marker whose release throws (File.Delete can throw on Windows) still lets the gate lease and the
     // slot go.
     [Fact]
@@ -308,7 +345,9 @@ public sealed class SvgRendererTests : IDisposable
     public static TheoryData<string, string, string> Refusals => new()
     {
         { SvgPreScan.Entity, "<!DOCTYPE svg [<!ENTITY a \"b\">]><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\"/></svg>",
-            "<!DOCTYPE svg [<!ATTLIST svg version CDATA \"1.1\">]><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\"/></svg>" },
+            "<!DOCTYPE svg [<!ELEMENT svg ANY>]><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\"/></svg>" },
+        { SvgPreScan.AttributeDeclaration, "<!DOCTYPE svg [<!ATTLIST svg version CDATA \"1.1\">]>" + Small("<rect width=\"5\" height=\"5\"/>"),
+            "<!DOCTYPE svg [<!ELEMENT svg ANY>]>" + Small("<rect width=\"5\" height=\"5\"/>") },
         { SvgPreScan.Malformed, Small("<g>"), Small("<g/>") },
         { SvgPreScan.Depth, Small("<g><g><g><g/></g></g></g>"), Small("<g><g><g/></g></g>") },
         { SvgPreScan.Elements, Small(string.Concat(Enumerable.Repeat("<rect/>", 8))), Small(string.Concat(Enumerable.Repeat("<rect/>", 7))) },
@@ -331,7 +370,7 @@ public sealed class SvgRendererTests : IDisposable
     [MemberData(nameof(Refusals))]
     public async Task A_refused_svg_reaches_no_native_code_and_one_just_under_the_cap_renders(string rule, string over, string under)
     {
-        Assert.Equal(rule, SvgPreScan.Scan(Encoding.UTF8.GetBytes(over), SmallCaps).Refusal);
+        Assert.Equal(rule, SvgPreScan.Scan(Encoding.UTF8.GetBytes(over), SmallCaps, Ct).Refusal);
         var gate = new DecodeMemoryGate();
         var marker = new CountingMarker();
         var slots = new SemaphoreSlim(1, 1);
@@ -409,7 +448,7 @@ public sealed class SvgRendererTests : IDisposable
                                         + string.Concat(Enumerable.Range(0, count).Select(i => $" L{i % 997} {i % 991}")) + "\"/></svg>"),
         };
 
-        var scan = SvgPreScan.Scan(svg, SvgScanLimits.Default);
+        var scan = SvgPreScan.Scan(svg, SvgScanLimits.Default, Ct);
         Assert.Null(scan.Refusal);
         var estimate = SvgRenderer.EstimateBytes(svg, scan);
         Assert.True(estimate >= measuredMiB << 20, $"{estimate >> 20} MiB");

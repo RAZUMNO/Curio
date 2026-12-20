@@ -20,7 +20,7 @@ public sealed class SvgPreScanTests : IDisposable
 
     private static string Repeat(string s, int n) => string.Concat(Enumerable.Repeat(s, n));
 
-    private static SvgScan Scan(byte[] svg, SvgScanLimits? limits = null) => SvgPreScan.Scan(svg, limits ?? SvgScanLimits.Default);
+    private static SvgScan Scan(byte[] svg, SvgScanLimits? limits = null) => SvgPreScan.Scan(svg, limits ?? SvgScanLimits.Default, TestContext.Current.CancellationToken);
 
     private static void Passes(byte[] svg, SvgScanLimits? limits = null)
     {
@@ -74,8 +74,18 @@ public sealed class SvgPreScanTests : IDisposable
     }
 
     [Fact]
-    public void Internal_subset_without_entities_passes() =>
-        Passes(Svg("<rect width=\"1\" height=\"1\"/>", "<!DOCTYPE svg [<!ATTLIST svg version CDATA \"1.1\">]>"));
+    public void Internal_subset_without_entities_or_attribute_declarations_passes() =>
+        Passes(Svg("<rect width=\"1\" height=\"1\"/>", "<!DOCTYPE svg [<!ELEMENT svg ANY><!-- a comment --><!NOTATION n SYSTEM \"n\">]>"));
+
+    // Fix round 2: XmlReader adds every attribute default an internal subset declares to every element of that name, so its
+    // work is declarations x elements (measured: 4,000 declarations and 1,000 elements 5.4 s). Any <!ATTLIST is refused
+    // before the first element is read.
+    [Theory]
+    [InlineData("<!DOCTYPE svg [<!ATTLIST svg version CDATA \"1.1\">]>")]
+    [InlineData("<!DOCTYPE svg [<!ATTLIST rect filter CDATA #IMPLIED>]>")]
+    [InlineData("<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [<!ATTLIST svg a CDATA \"b\">]>")]
+    public void Attribute_declaration_is_refused(string doctype) =>
+        Refused(SvgPreScan.AttributeDeclaration, Svg("<rect width=\"1\" height=\"1\"/>", doctype));
 
     [Theory]
     [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\"")]
@@ -322,5 +332,111 @@ public sealed class SvgPreScanTests : IDisposable
         var limits = SvgScanLimits.Default with { MaxUseDrawn = 100 };
         Refused(SvgPreScan.UseDrawn,
             Svg("<g id=\"x\"/><g id=\"x\">" + Repeat("<rect/>", 60) + "</g><use href=\"#x\"/><use href=\"#x\"/>"), limits);
+    }
+
+    // Fix round 2 (C1-r2): the scan's own run time is linear in the file. Round 1 searched the rest of a filter value for
+    // every "url(" and walked every element of a duplicate id once per <use> or filtered element; the reviewer measured
+    // 49.7 s for 1 MB of "url(" and 66 s for 99,999 duplicate ids used 99,999 times. Each crafted file below scans in well
+    // under a second here; the assertions are generous against a slow runner, and the time of an eighth of the file bounds
+    // the growth (a quadratic scan takes 64 times as long for 8 times the file).
+    public static TheoryData<string> CraftedKinds => new()
+    {
+        "filter_url_attribute", "filter_url_style", "style_filter_words", "duplicate_id_uses", "duplicate_id_filters", "attribute_defaults",
+    };
+
+    /// <summary>A crafted file of <paramref name="units"/> repeated pieces; the full size is about 4 MB (2.7 MB to 3.5 MB for the id cases).</summary>
+    private static byte[] Crafted(string kind, int units) => kind switch
+    {
+        "filter_url_attribute" => Svg("<rect filter=\"" + Repeat("url(", units) + "\"/>"),
+        "filter_url_style" => Svg("<rect style=\"filter:" + Repeat("url(", units) + "\"/>"),
+        "style_filter_words" => Svg("<rect style=\"" + Repeat("filter", units) + "\"/>"),
+        "duplicate_id_uses" => Svg(Repeat("<g id=\"x\"/>", units) + Repeat("<use href=\"#x\"/>", units)),
+        "duplicate_id_filters" => Svg(Repeat("<g id=\"x\"/>", units) + Repeat("<rect filter=\"url(#x)\"/>", units)),
+        _ => Svg(Repeat("<rect/>", units / 4),
+            "<!DOCTYPE svg [" + string.Concat(Enumerable.Range(0, units).Select(i => $"<!ATTLIST rect a{i} CDATA \"v\">")) + "]>"),
+    };
+
+    private static int FullUnits(string kind) => kind switch
+    {
+        "filter_url_attribute" or "filter_url_style" => 1_000_000,
+        "style_filter_words" => 650_000,
+        "duplicate_id_uses" or "duplicate_id_filters" => 99_999,
+        _ => 8_000,
+    };
+
+    /// <summary>The scan's own time, best of three; its time budget is raised so that it measures the scan, not the budget.</summary>
+    private static TimeSpan ScanTime(byte[] svg)
+    {
+        var limits = SvgScanLimits.Default with { MaxScanTime = TimeSpan.FromSeconds(10) };
+        var best = TimeSpan.MaxValue;
+        for (var i = 0; i < 3; i++)
+        {
+            var sw = Stopwatch.StartNew();
+            Assert.NotEqual(SvgPreScan.ScanTooSlow, Scan(svg, limits).Refusal);
+            best = sw.Elapsed < best ? sw.Elapsed : best;
+        }
+
+        return best;
+    }
+
+    [Theory]
+    [MemberData(nameof(CraftedKinds))]
+    public void Crafted_files_scan_in_linear_time(string kind)
+    {
+        var full = Crafted(kind, FullUnits(kind));
+        var eighth = Crafted(kind, FullUnits(kind) / 8);
+        Scan(eighth);   // warm up
+
+        var fullTime = ScanTime(full);
+        var eighthTime = ScanTime(eighth);
+
+        Assert.True(fullTime < TimeSpan.FromSeconds(3), $"{full.Length:N0} bytes took {fullTime}");
+        Assert.True(fullTime < eighthTime * 20 + TimeSpan.FromMilliseconds(250), $"full {fullTime}, an eighth {eighthTime}");
+    }
+
+    [Fact]
+    public void Crafted_files_keep_their_refusals()
+    {
+        Assert.Equal(SvgPreScan.AttributeDeclaration, Scan(Crafted("attribute_defaults", 8_000)).Refusal);
+        Assert.Equal(SvgPreScan.TooSlow, Scan(Crafted("duplicate_id_uses", 99_999)).Refusal);   // 99,999 drawn by uses, 200,000 elements
+    }
+
+    // A style attribute is searched for every "filter" in each of its declarations, so a filter declaration after a word
+    // that contains "filter" (an id, a comment) still counts. Round 1 looked only at the first "filter" of the whole value.
+    [Fact]
+    public void Every_filter_declaration_of_a_style_attribute_counts()
+    {
+        var limits = SvgScanLimits.Default with { MaxFilterWork = 10 };
+        const string Heavy = "<filter id=\"heavy\"><feMorphology radius=\"20\"/></filter>";
+        Refused(SvgPreScan.FilterWork, Svg(Heavy + "<rect style=\"fill:url(#filterX);filter:url(#heavy)\"/>"), limits);
+        Refused(SvgPreScan.FilterWork, Svg(Heavy + "<rect style=\"/*a;b:c*/filter:url(#heavy)\"/>"), limits);
+        Passes(Svg(Heavy + "<rect style=\"fill:url(#filterX)\"/>"), limits);
+    }
+
+    // The scan is bounded whatever the file: it stops at SvgScanLimits.MaxScanTime (the file is then refused) and honours
+    // cancellation between nodes.
+    [Fact]
+    public void A_scan_over_its_time_budget_is_refused()
+    {
+        Assert.True(SvgPreScan.MaxScanTime > TimeSpan.Zero && SvgPreScan.MaxScanTime <= TimeSpan.FromSeconds(2));
+        Assert.Equal(SvgPreScan.MaxScanTime, SvgScanLimits.Default.MaxScanTime);
+        Assert.Equal(SvgPreScan.MaxScanTime, SvgScanLimits.None.MaxScanTime);
+        Refused(SvgPreScan.ScanTooSlow, Svg("<rect/>"), SvgScanLimits.Default with { MaxScanTime = TimeSpan.Zero });
+    }
+
+    [Fact]
+    public void A_cancelled_token_stops_the_scan()
+    {
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.Throws<OperationCanceledException>(() => SvgPreScan.Scan(Svg("<rect/>"), SvgScanLimits.Default, cancelled.Token));
+
+        // 3,000,000 elements under no caps: the scan runs for a while, and a cancellation stops it promptly.
+        var big = Svg(Repeat("<g/>", 3_000_000));
+        using var later = new CancellationTokenSource();
+        var sw = Stopwatch.StartNew();
+        later.CancelAfter(TimeSpan.FromMilliseconds(20));
+        Assert.Throws<OperationCanceledException>(() => SvgPreScan.Scan(big, SvgScanLimits.None with { MaxScanTime = TimeSpan.MaxValue }, later.Token));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"took {sw.Elapsed}");
     }
 }

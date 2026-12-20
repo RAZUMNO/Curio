@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Xml;
 
 namespace TagSystem.Media.Imaging;
@@ -6,10 +7,16 @@ namespace TagSystem.Media.Imaging;
 internal sealed record SvgScanLimits(int MaxDepth, int MaxElements, long MaxUseDrawn, int MaxTextRun, long MaxTextChars, long MaxTextWork,
     int MaxFilterPrimitives, long MaxFilterWork, double MaxPredictedSeconds)
 {
+    /// <summary>How long the scan itself may run before the file is refused (<see cref="SvgPreScan.ScanTooSlow"/>).</summary>
+    public TimeSpan MaxScanTime { get; init; } = SvgPreScan.MaxScanTime;
+
     public static SvgScanLimits Default { get; } = new(SvgPreScan.MaxDepth, SvgPreScan.MaxElements, SvgPreScan.MaxUseDrawn, SvgPreScan.MaxTextRun,
         SvgPreScan.MaxTextChars, SvgPreScan.MaxTextWork, SvgPreScan.MaxFilterPrimitives, SvgPreScan.MaxFilterWork, SvgPreScan.MaxPredictedSeconds);
 
-    /// <summary>Caps no file reaches: only malformed XML, entity declarations and use cycles are refused (tests of slow renders).</summary>
+    /// <summary>
+    /// Caps no file reaches: only malformed XML, entity and attribute declarations and use cycles are refused (tests of slow
+    /// renders). The scan's own time budget stays <see cref="SvgPreScan.MaxScanTime"/>.
+    /// </summary>
     public static SvgScanLimits None { get; } = new(int.MaxValue, int.MaxValue, long.MaxValue, int.MaxValue, long.MaxValue, long.MaxValue,
         int.MaxValue, long.MaxValue, double.PositiveInfinity);
 }
@@ -28,9 +35,11 @@ internal sealed record SvgScan(string? Refusal, long Elements = 0, int Depth = 0
 /// The managed pre-scan every SVG passes before librsvg sees it (user decision 2026-12-19, "Pre-scan, then draw in app"):
 /// one streaming <see cref="XmlReader"/> pass over the bytes given, which never resolves an external DTD or entity
 /// (<see cref="XmlReaderSettings.XmlResolver"/> null) and touches neither the disk nor the network. It refuses the shapes
-/// that were measured to take librsvg far past the render's time or memory: an entity declaration, malformed XML, deep
+/// that were measured to take librsvg far past the render's time or memory: an entity declaration, an attribute declaration
+/// (whose defaults <see cref="XmlReader"/> would add to every element, a cost of declarations times elements), malformed XML, deep
 /// nesting, too many elements, too much drawn through <c>&lt;use&gt;</c>, long text runs, too much text, too many filter
-/// primitives or filter applications. A refused SVG is unsupported and is never parsed by native code.
+/// primitives or filter applications. A refused SVG is unsupported and is never parsed by native code. The scan's own time is
+/// linear in the file and bounded by <see cref="SvgScanLimits.MaxScanTime"/> (fix round 2).
 /// <para>It narrows the crash risk; it does not remove it. Shapes it does not follow (markers drawn at every vertex,
 /// patterns, one costly primitive such as a huge blur, the font a run falls back to) can still make a render slow, which
 /// is then abandoned at <see cref="SvgRenderer.Timeout"/>, or large, which can still end the process.</para>
@@ -137,6 +146,18 @@ internal static class SvgPreScan
     internal const string FilterPrimitives = "too_many_filter_primitives";
     internal const string FilterWork = "too_much_filter_work";
     internal const string TooSlow = "predicted_too_slow";
+    internal const string AttributeDeclaration = "attribute_declaration";
+    internal const string ScanTooSlow = "scan_too_slow";
+
+    /// <summary>
+    /// How long the scan may run (fix round 2). The scan is linear in the file: measured on the development container (one
+    /// process per file), every crafted 2.7 to 4 MB file of the review (a million "url(" in a filter value or a style, 99,999
+    /// duplicate ids used or filtered 99,999 times) scans in 0.05 to 0.15 s, where round 1 took 50 s to 66 s for 1 to 2.7 MB;
+    /// 64 MB files (one path, one style sheet, character data) 0.3 to 0.7 s. The budget bounds the scan anyway, well inside
+    /// <see cref="SvgRenderer.Timeout"/>, on a slower machine or a shape no measurement covered; a scan that runs past it
+    /// refuses the file.
+    /// </summary>
+    internal static readonly TimeSpan MaxScanTime = TimeSpan.FromSeconds(2);
 
     private const string XlinkNs = "http://www.w3.org/1999/xlink";
 
@@ -157,20 +178,31 @@ internal static class SvgPreScan
         CloseInput = true,
     };
 
-    /// <summary>Scans <paramref name="svg"/> under <paramref name="limits"/>. Managed code only; never throws for bad input.</summary>
-    public static SvgScan Scan(byte[] svg, SvgScanLimits limits)
+    /// <summary>
+    /// Scans <paramref name="svg"/> under <paramref name="limits"/>. Managed code only, in time linear in the file and at most
+    /// <see cref="SvgScanLimits.MaxScanTime"/> (then refused, <see cref="ScanTooSlow"/>); never throws for bad input.
+    /// </summary>
+    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled (looked at between nodes).</exception>
+    public static SvgScan Scan(byte[] svg, SvgScanLimits limits, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(svg);
         ArgumentNullException.ThrowIfNull(limits);
         try
         {
-            return new Scanner(limits).Run(svg);
+            return new Scanner(limits, ct).Run(svg);
         }
         catch (XmlException)
         {
             return new SvgScan(Malformed);
         }
+        catch (OverBudgetException)
+        {
+            return new SvgScan(ScanTooSlow);
+        }
     }
+
+    /// <summary>The scan ran past <see cref="SvgScanLimits.MaxScanTime"/>; caught in <see cref="Scan"/>.</summary>
+    private sealed class OverBudgetException : Exception;
 
     /// <summary>Additive counts of one element, then of its subtree with what its uses draw.</summary>
     private struct Weight
@@ -196,14 +228,26 @@ internal static class SvgPreScan
         private static long Sat(long a, long b) => a > Saturated - b ? Saturated : a + b;
     }
 
-    private sealed class Scanner(SvgScanLimits limits)
+    /// <summary>
+    /// One pass over the XML, then two passes over what it recorded, each linear: every element, id, use and filter reference
+    /// is visited a bounded number of times (fix round 2). An id names a slot; the elements that share it are linked from the
+    /// slot, and a use or filter reference resolves to the slot, whose weight (the heaviest of its elements) is computed once.
+    /// </summary>
+    private sealed class Scanner(SvgScanLimits limits, CancellationToken ct)
     {
+        /// <summary>Loop turns between two looks at the clock and the token in the passes after the XML.</summary>
+        private const int CheckEvery = 1024;
+
         // One entry per element, in document order. Children are linked (first child, next sibling).
         private readonly List<Weight> _own = [];
         private readonly List<int> _firstChild = [];
         private readonly List<int> _nextSibling = [];
         private readonly List<string?> _useTarget = [];
-        private readonly Dictionary<string, List<int>> _ids = new(StringComparer.Ordinal);
+        private readonly List<int> _nextSameId = [];                                   // the next element with this element's id
+        private readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);   // id -> slot
+        private readonly List<int> _slotFirst = [];                                    // slot -> its last-seen element (list head)
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private int _turns;
         private readonly Stack<(int Index, string Name)> _open = new();
         private readonly char[] _chunk = new char[4096];
         private readonly System.Text.StringBuilder _css = new();
@@ -220,12 +264,15 @@ internal static class SvgPreScan
         public SvgScan Run(byte[] svg)
         {
             using var reader = XmlReader.Create(new MemoryStream(svg, writable: false), Settings);
-            while (reader.Read())
+            while (Check() && reader.Read())
             {
                 switch (reader.NodeType)
                 {
                     case XmlNodeType.DocumentType:
-                        if (reader.Value.Contains("<!ENTITY", StringComparison.Ordinal)) return new SvgScan(Entity);
+                        var subset = reader.Value;
+                        if (subset.Contains("<!ENTITY", StringComparison.Ordinal)) return new SvgScan(Entity);
+                        // XmlReader would add each declared default to every element of that name: declarations x elements.
+                        if (subset.Contains("<!ATTLIST", StringComparison.Ordinal)) return new SvgScan(AttributeDeclaration);
                         break;
                     case XmlNodeType.Element:
                         if (EndRun() is { } longRun) return longRun;
@@ -276,10 +323,19 @@ internal static class SvgPreScan
                 _firstChild[parent.Index] = index;
             }
 
+            _nextSameId.Add(-1);
             if (reader.GetAttribute("id") is { Length: > 0 } id)
             {
-                if (!_ids.TryGetValue(id, out var same)) _ids[id] = same = [];
-                same.Add(index);
+                if (_ids.TryGetValue(id, out var slot))
+                {
+                    _nextSameId[index] = _slotFirst[slot];
+                    _slotFirst[slot] = index;
+                }
+                else
+                {
+                    _ids[id] = _slotFirst.Count;
+                    _slotFirst.Add(index);
+                }
             }
 
             if (reader.IsEmptyElement) return null;
@@ -342,6 +398,7 @@ internal static class SvgPreScan
             if (_own.Count == 0) return new SvgScan(Malformed);
             WeighFilteredElements();
             if (Expand() is not { } all) return new SvgScan(UseCycle);
+            Check();
 
             long elements = _own.Count;
             var useDrawn = all.Elements - elements;
@@ -366,17 +423,28 @@ internal static class SvgPreScan
 
         /// <summary>
         /// Each filtered element's own filter work, now that every filter is known (one may be named before it is defined):
-        /// the weight of each filter it names (the heaviest element of a duplicate id; nothing for an id that is no filter)
-        /// and <see cref="FilterFunctionWeight"/> for each filter function.
+        /// the weight of each filter it names (the heaviest element of a duplicate id, computed once per id; nothing for an id
+        /// that is no filter) and <see cref="FilterFunctionWeight"/> for each filter function.
         /// </summary>
         private void WeighFilteredElements()
         {
+            var slotWeight = new long[_slotFirst.Count];
+            Array.Fill(slotWeight, -1);
             foreach (var (index, ids, functions) in _filtered)
             {
                 long work = (long)functions * FilterFunctionWeight;
                 foreach (var id in ids)
                 {
-                    if (_ids.TryGetValue(id, out var named)) work += named.Max(i => _filterWeight.GetValueOrDefault(i));
+                    Turn();
+                    if (!_ids.TryGetValue(id, out var slot)) continue;
+                    if (slotWeight[slot] < 0)
+                    {
+                        long heaviest = 0;
+                        for (var e = _slotFirst[slot]; e >= 0; e = _nextSameId[e]) heaviest = Math.Max(heaviest, _filterWeight.GetValueOrDefault(e));
+                        slotWeight[slot] = heaviest;
+                    }
+
+                    work = Math.Min(Saturated, work + slotWeight[slot]);
                 }
 
                 var w = _own[index];
@@ -387,25 +455,46 @@ internal static class SvgPreScan
 
         /// <summary>
         /// The root's weight with every use's target counted again (the heaviest element of a duplicate id), computed
-        /// without recursion; null when a use reaches itself.
+        /// without recursion; null when a use reaches itself. The graph has a node per element (its children and its use's
+        /// slot) and a node per id slot (its elements), so it has as many edges as elements plus uses, each followed once.
         /// </summary>
         private Weight? Expand()
         {
             var count = _own.Count;
-            var state = new byte[count];            // 0 not seen, 1 open, 2 done
-            var expanded = new Weight[count];
+            var useSlot = new int[count];
+            for (var i = 0; i < count; i++)
+            {
+                Turn();
+                useSlot[i] = _useTarget[i] is { } id && _ids.TryGetValue(id, out var slot) ? count + slot : -1;
+            }
+
+            var nodes = count + _slotFirst.Count;
+            var state = new byte[nodes];            // 0 not seen, 1 open, 2 done
+            var expanded = new Weight[nodes];
             var stack = new Stack<int>();
             stack.Push(0);
             while (stack.Count > 0)
             {
+                Turn();
                 var i = stack.Peek();
                 if (state[i] == 0)
                 {
                     state[i] = 1;
-                    foreach (var d in Dependencies(i))
+                    if (i < count)
                     {
-                        if (state[d] == 1) return null;
-                        if (state[d] == 0) stack.Push(d);
+                        for (var c = _firstChild[i]; c >= 0; c = _nextSibling[c])
+                        {
+                            if (!Push(c)) return null;
+                        }
+
+                        if (useSlot[i] >= 0 && !Push(useSlot[i])) return null;
+                    }
+                    else
+                    {
+                        for (var e = _slotFirst[i - count]; e >= 0; e = _nextSameId[e])
+                        {
+                            if (!Push(e)) return null;
+                        }
                     }
 
                     continue;
@@ -413,13 +502,17 @@ internal static class SvgPreScan
 
                 stack.Pop();
                 if (state[i] == 2) continue;
-                var w = _own[i];
-                for (var c = _firstChild[i]; c >= 0; c = _nextSibling[c]) w.Add(expanded[c]);
-                if (Targets(i) is { } targets)
+                Weight w;
+                if (i < count)
                 {
-                    var heaviest = default(Weight);
-                    foreach (var t in targets) heaviest = Weight.Max(heaviest, expanded[t]);
-                    w.Add(heaviest);
+                    w = _own[i];
+                    for (var c = _firstChild[i]; c >= 0; c = _nextSibling[c]) w.Add(expanded[c]);
+                    if (useSlot[i] >= 0) w.Add(expanded[useSlot[i]]);
+                }
+                else
+                {
+                    w = default;
+                    for (var e = _slotFirst[i - count]; e >= 0; e = _nextSameId[e]) w = Weight.Max(w, expanded[e]);
                 }
 
                 expanded[i] = w;
@@ -427,18 +520,28 @@ internal static class SvgPreScan
             }
 
             return expanded[0];
-        }
 
-        private IEnumerable<int> Dependencies(int i)
-        {
-            for (var c = _firstChild[i]; c >= 0; c = _nextSibling[c]) yield return c;
-            if (Targets(i) is { } targets)
+            // False when the node is open: it is on the path to this one, so a use reaches itself.
+            bool Push(int node)
             {
-                foreach (var t in targets) yield return t;
+                if (state[node] == 1) return false;
+                if (state[node] == 0) stack.Push(node);
+                return true;
             }
         }
 
-        private List<int>? Targets(int i) => _useTarget[i] is { } id && _ids.TryGetValue(id, out var targets) ? targets : null;
+        /// <summary>Looks at the token and the clock between XML nodes; true to go on.</summary>
+        private bool Check()
+        {
+            ct.ThrowIfCancellationRequested();
+            return _clock.Elapsed < limits.MaxScanTime ? true : throw new OverBudgetException();
+        }
+
+        /// <summary>One turn of a loop after the XML pass: every <see cref="CheckEvery"/> turns, <see cref="Check"/>.</summary>
+        private void Turn()
+        {
+            if (++_turns % CheckEvery == 0) Check();
+        }
 
         /// <summary>An href's element id when it names one in this document (<c>#id</c>); librsvg loads nothing outside it.</summary>
         private static string? LocalTarget(string? href)
@@ -448,39 +551,56 @@ internal static class SvgPreScan
         }
 
         /// <summary>
-        /// The element's filter value: its <c>filter</c> attribute and the <c>filter</c> declaration of its <c>style</c>
-        /// attribute, joined; null when it sets none (or <c>none</c>).
+        /// The element's filter value: its <c>filter</c> attribute and, for each declaration of its <c>style</c> attribute
+        /// (split at <c>;</c>) that holds the word <c>filter</c>, what follows the first <c>filter</c> in it, joined; null when
+        /// it sets none (or <c>none</c>). Every declaration counts, so one after a word that holds "filter" (an id, a comment)
+        /// is not missed. One pass: each search starts where the last one ended.
         /// </summary>
         private static string? FilterValue(string? attribute, string? style)
         {
-            var value = attribute?.Trim() is { Length: > 0 } a && a != "none" ? a : "";
-            var at = style?.IndexOf("filter", StringComparison.OrdinalIgnoreCase) ?? -1;
-            if (at >= 0)
+            var value = new System.Text.StringBuilder(attribute?.Trim() is { Length: > 0 } a && a != "none" ? a : "");
+            if (style is not null)
             {
-                var declaration = style![(at + "filter".Length)..];
-                var end = declaration.IndexOf(';');
-                value += " " + (end >= 0 ? declaration[..end] : declaration).TrimStart(' ', ':');
+                for (var at = style.IndexOf("filter", StringComparison.OrdinalIgnoreCase); at >= 0;)
+                {
+                    var from = at + "filter".Length;
+                    var end = style.IndexOf(';', from);
+                    if (end < 0) end = style.Length;
+                    value.Append(' ').Append(style.AsSpan(from, end - from).TrimStart(" :"));
+                    at = end < style.Length ? style.IndexOf("filter", end, StringComparison.OrdinalIgnoreCase) : -1;
+                }
             }
 
-            return value.Trim() is { Length: > 0 } v && v != "none" ? v : null;
+            return value.ToString().Trim() is { Length: > 0 } v && v != "none" ? v : null;
         }
 
-        /// <summary>The ids a filter value names (<c>url(#id)</c>) and how many filter functions it holds besides.</summary>
+        /// <summary>
+        /// The ids a filter value names (<c>url(#id)</c>) and how many filter functions it holds besides, in one pass: a
+        /// <c>url(</c> takes everything to its <c>)</c> (or to the end when none follows), and the pass goes on after it.
+        /// </summary>
         private static (List<string> Ids, int Functions) ParseFilter(string value)
         {
             var ids = new List<string>();
-            var calls = value.Count('(');
+            var functions = 0;
             var urls = 0;
-            for (var at = value.IndexOf("url(", StringComparison.OrdinalIgnoreCase); at >= 0;
-                 at = value.IndexOf("url(", at + 4, StringComparison.OrdinalIgnoreCase))
+            for (var i = 0; i < value.Length; i++)
             {
+                if (value[i] != '(') continue;
+                if (i < 3 || !value.AsSpan(i - 3, 3).Equals("url", StringComparison.OrdinalIgnoreCase))
+                {
+                    functions++;
+                    continue;
+                }
+
                 urls++;
-                var close = value.IndexOf(')', at);
-                var target = (close < 0 ? value[(at + 4)..] : value[(at + 4)..close]).Trim().Trim('"', '\'').Trim();
-                if (LocalTarget(target) is { } id) ids.Add(id);
+                var close = value.IndexOf(')', i + 1);
+                var end = close < 0 ? value.Length : close;
+                var target = value.AsSpan(i + 1, end - i - 1).Trim().Trim("\"'").Trim();
+                if (target is { Length: > 1 } && target[0] == '#') ids.Add(target[1..].ToString());
+                i = end;
             }
 
-            return (ids, Math.Max(0, calls - urls) + (urls == 0 && calls == 0 ? 1 : 0));
+            return (ids, functions + (urls == 0 && functions == 0 ? 1 : 0));
         }
     }
 }

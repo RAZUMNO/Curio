@@ -57,6 +57,7 @@ takes 0.03 s and 45 MiB):
 | Refused when | Cap | Measured near the cap |
 |---|---|---|
 | any entity declaration in an internal DTD subset (a plain public DOCTYPE passes), or malformed XML | — | — |
+| any attribute declaration (`<!ATTLIST`) in an internal DTD subset: `XmlReader` would add each declared default to every element of that name | — | 4,000 declarations and 1,000 elements: 5.4 s of scanning |
 | element nesting deeper than | 64 | 64 nested masks 0.68 s, 63 MiB |
 | elements in the document | 200,000 | 200,000 `<rect>` 2.5 s, 466 MiB |
 | elements drawn through `<use>` (uses of uses multiplied; cycles refused) | 100,000 | 100,000 uses 1.6 s, 232 MiB; a chain drawing 111,110 3.9 s |
@@ -66,6 +67,14 @@ takes 0.03 s and 45 MiB):
 | filter primitives | 32 | 32 named results kept for one merge 3.3 s, 186 MiB |
 | filter work (each filtered element runs its filter again; primitives weighted by measured cost, feMorphology the most) | 48 units | 2.3 to 4.5 s for every primitive mix tried on a full canvas |
 | the time the counts predict together | 5 s | a file at every cap at once took 22.6 s |
+| the scan's own run time | 2 s | see below |
+
+The scan itself runs in time linear in the file: each attribute and style value is read in one pass, an id is resolved
+once (the elements that share an id form one entry whose weight, the heaviest of them, is computed once), and every
+element, use and filter reference is visited a bounded number of times. Measured in its own process: crafted 2.7 to 4 MB
+files (a million `url(` in a filter value or a style, 99,999 duplicate ids used or filtered 99,999 times) scan in 0.05 to
+0.15 s, and 64 MB files 0.3 to 0.7 s. It runs inside the render slot, honours cancellation between nodes, and a scan that
+runs past 2 s anyway refuses the file (unsupported).
 
 The scan narrows the risk; it does not remove it. Shapes it does not follow (markers drawn at every vertex, patterns,
 style-sheet cascades beyond "every element may be filtered", the fonts a run falls back to) can still make a render slow

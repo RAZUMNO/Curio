@@ -13,7 +13,8 @@ namespace TagSystem.Media.Imaging;
 /// <see cref="ThumbnailMaker"/> use.
 /// <para>Pre-scan (user decision 2026-12-19, "Pre-scan, then draw in app"): before any native call, <see cref="SvgPreScan"/>
 /// refuses the SVG shapes measured to take librsvg far past the timeout or the memory budget (entity declarations, deep
-/// nesting, long text runs, too many elements, filters or uses, malformed XML); the file is then unsupported. The scan
+/// nesting, long text runs, too many elements, filters or uses, malformed XML); the file is then unsupported. The scan runs in
+/// time linear in the file and stops at <see cref="SvgScanLimits.MaxScanTime"/> (the file is then unsupported too). The scan
 /// narrows the risk; it does not remove it: a file it lets through can still run long or, at worst, run the process out of
 /// memory.</para>
 /// <para>Time: the render runs on its own thread, and the caller stops waiting after the timeout (<see cref="Timeout"/>);
@@ -64,7 +65,7 @@ public static class SvgRenderer
     {
         ArgumentNullException.ThrowIfNull(svg);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(longestSide);
-        if (svg.Length > MaxBytes || SvgPreScan.Scan(svg, limits ?? SvgScanLimits.Default).Refusal is not null)
+        if (svg.Length > MaxBytes || SvgPreScan.Scan(svg, limits ?? SvgScanLimits.Default, CancellationToken.None).Refusal is not null)
         {
             return null;
         }
@@ -85,7 +86,8 @@ public static class SvgRenderer
     /// <list type="number">
     /// <item>a slot of <paramref name="slots"/>, waited for at most <paramref name="timeout"/>; none: busy, nothing read;</item>
     /// <item><paramref name="read"/> gives the bytes (null: unsupported);</item>
-    /// <item>the pre-scan under <paramref name="limits"/> (refused: unsupported, no native call);</item>
+    /// <item>the pre-scan under <paramref name="limits"/> on the caller's thread, still holding the slot (refused, or over its
+    /// <see cref="SvgScanLimits.MaxScanTime"/>: unsupported, no native call; <paramref name="ct"/> cancels it);</item>
     /// <item>one <see cref="DecodeMemoryGate"/> lease weighted by <see cref="EstimateBytes"/> (over the gate's whole budget:
     /// unsupported);</item>
     /// <item>the marker for <paramref name="markerKey"/>, and the render on its own thread, waited for at most
@@ -115,7 +117,7 @@ public static class SvgRenderer
                 return default;
             }
 
-            var scan = SvgPreScan.Scan(svg, limits);
+            var scan = SvgPreScan.Scan(svg, limits, ct);
             if (scan.Refusal is { } refusal)
             {
                 Trace.TraceWarning($"SVG: '{markerKey}' is not rendered: the pre-scan refused it ({refusal})");

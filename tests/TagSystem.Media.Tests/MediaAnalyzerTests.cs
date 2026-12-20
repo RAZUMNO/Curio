@@ -1158,7 +1158,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         var svg = SvgFiles.HalfRed(200, 100);
         var p = SvgFiles.Save(svg, _dir, "held.svg");
         var ct = TestContext.Current.CancellationToken;
-        var weight = SvgRenderer.EstimateBytes(svg, SvgPreScan.Scan(svg, SvgScanLimits.Default));
+        var weight = SvgRenderer.EstimateBytes(svg, SvgPreScan.Scan(svg, SvgScanLimits.Default, TestContext.Current.CancellationToken));
 
         var tight = new DecodeMemoryGate(weight);
         var hold = await tight.EnterAsync(1, ct);
