@@ -40,6 +40,9 @@ internal sealed class SvgFontWarmUp
 
     public string Name { get; }
 
+    /// <summary>Test seam: called with the render when the cap fires, just before the warm-up abandons it.</summary>
+    internal Action<SvgRenderer.RenderJob>? CapFired { get; init; }
+
     /// <summary>How the warm-up ended: <see cref="Ready"/> when the SVG rendered within the cap, and how long it took.</summary>
     public readonly record struct Result(bool Ready, TimeSpan Elapsed);
 
@@ -72,14 +75,11 @@ internal sealed class SvgFontWarmUp
             hold = new SvgRenderer.Hold(await gate.EnterAsync(peak, cap.Token).ConfigureAwait(false));
             var job = SvgRenderer.RenderJob.Start(_svg, SvgRenderer.RenderSide, Name, hold, slots);
             slotHeld = false;
-            try
-            {
-                await job.Done.Task.WaitAsync(cap.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (job.TryAbandon())
+            var rest = _cap - clock.Elapsed;
+            if (!await job.WaitOrAbandonAsync(rest > TimeSpan.Zero ? rest : TimeSpan.Zero, CancellationToken.None, CapFired).ConfigureAwait(false))
             {
                 hold = null;   // the render thread releases it when it ends
-                return Traced(false, clock, _ => $"SVG: {Name} still running after its {_cap.TotalSeconds:0.#} s cap; renders go ahead (it runs on until librsvg returns)");
+                return Traced(false, clock, s => $"SVG: {Name} still running after {s:0.0} s (its cap is {_cap.TotalSeconds:0.#} s); renders go ahead (it runs on until librsvg returns)");
             }
 
             using var rendering = job.Take();
@@ -89,7 +89,7 @@ internal sealed class SvgFontWarmUp
         }
         catch (OperationCanceledException)
         {
-            return Traced(false, clock, _ => $"SVG: {Name} found no free render slot or gate lease within its {_cap.TotalSeconds:0.#} s cap; renders go ahead");
+            return Traced(false, clock, s => $"SVG: {Name} found no free render slot or gate lease after {s:0.0} s (its cap is {_cap.TotalSeconds:0.#} s); renders go ahead");
         }
         catch (Exception e)
         {

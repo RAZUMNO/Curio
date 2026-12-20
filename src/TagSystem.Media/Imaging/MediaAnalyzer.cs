@@ -239,6 +239,10 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
     /// big, refused by the pre-scan, broken, over the gate's budget or not rendered within the timeout (abandoned):
     /// <see cref="DecodeState.Unsupported"/>. No render slot free within the timeout: unsupported with
     /// <see cref="ImageAnalysis.Busy"/>, to be analysed again later.
+    /// <para>Before all that, the first call in a process may wait for the font warm-up (<see cref="SvgFontWarmUp"/>, up to its
+    /// <see cref="SvgFontWarmUp.Cap"/>) before its render clock (slot wait and timeout) starts; the caller keeps whatever it
+    /// holds meanwhile (the import pipeline: a CPU-gate slot). The App starts the warm-up at library open
+    /// (<see cref="WarmUpSvgFontsAsync"/>), so imports do not stall on it.</para>
     /// </summary>
     public async Task<ImageAnalysis> AnalyzeVectorAsync(string path, AnalysisLimits limits, CancellationToken ct)
     {

@@ -15,6 +15,10 @@ public sealed class SvgFontWarmUpTests
 
     private static SvgFontWarmUp WarmUp(byte[] svg, TimeSpan? cap = null) => new($"warm-up-{Guid.NewGuid():N}", cap ?? TimeSpan.FromSeconds(60), svg);
 
+    // The trace line names the warm-up and gives the measured time right after the outcome ("done in 2.5 s").
+    private static bool TracedWithDuration(CapturingTraceListener trace, SvgFontWarmUp warmUp, SvgFontWarmUp.Result result, string outcome) =>
+        trace.Lines.Any(l => l.Contains(warmUp.Name, StringComparison.Ordinal) && l.Contains($"{outcome} {result.Elapsed.TotalSeconds:0.0} s", StringComparison.Ordinal));
+
     private static Task<SvgRenderer.Guarded<string>> Render(SvgFontWarmUp warmUp, SemaphoreSlim slots, TimeSpan timeout, Func<SvgRenderer.SvgRendering, string?>? use = null,
         DecodeMemoryGate? gate = null, CancellationToken? ct = null) =>
         SvgRenderer.RenderGuardedAsync(() => SvgFiles.HalfRed(10, 10), "k.svg", gate ?? new DecodeMemoryGate(), new RecordingMarker(), slots, timeout,
@@ -73,7 +77,10 @@ public sealed class SvgFontWarmUpTests
         var slots = new SemaphoreSlim(1, 1);
 
         var ready = warmUp.WhenReady(gate, slots);
-        await Until(() => slots.CurrentCount == 0, TimeSpan.FromSeconds(30));
+        // The slot comes first, the lease after the pre-scan: wait until the gate is held too.
+        var sw = Stopwatch.StartNew();
+        while (await GateIsFree(gate, TimeSpan.Zero) && sw.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(5, Ct);
+        Assert.Equal(0, slots.CurrentCount);
         Assert.False(await GateIsFree(gate, TimeSpan.Zero));
         Assert.False(ready.IsCompleted);
 
@@ -150,7 +157,7 @@ public sealed class SvgFontWarmUpTests
 
         Assert.False(result.Ready);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1.5), $"took {sw.Elapsed}");
-        Assert.Contains(trace.Lines, l => l.Contains(warmUp.Name, StringComparison.Ordinal) && l.Contains("cap", StringComparison.Ordinal));
+        Assert.True(TracedWithDuration(trace, warmUp, result, "still running after"), string.Join("\n", trace.Lines));
         var r = await Render(warmUp, slots, SvgRenderer.Timeout, gate: gate).WaitAsync(TimeSpan.FromSeconds(30), Ct);
         Assert.Equal(("10x10", false), (r.Value, r.Busy));
         Assert.True(await GateIsFree(gate, TimeSpan.FromSeconds(120)));
@@ -160,6 +167,7 @@ public sealed class SvgFontWarmUpTests
     [Fact]
     public async Task A_warm_up_with_no_free_slot_within_its_cap_does_not_block_renders_forever()
     {
+        using var trace = CapturingTraceListener.Attach();
         var warmUp = WarmUp(SvgFontWarmUp.TextSvg, cap: TimeSpan.FromMilliseconds(100));
         var slots = new SemaphoreSlim(0, 1);
 
@@ -167,8 +175,59 @@ public sealed class SvgFontWarmUpTests
         var r = await Render(warmUp, slots, TimeSpan.FromMilliseconds(50)).WaitAsync(TimeSpan.FromSeconds(30), Ct);
 
         Assert.False(result.Ready);
+        Assert.True(TracedWithDuration(trace, warmUp, result, "gate lease after"), string.Join("\n", trace.Lines));
         Assert.Equal((null, true), (r.Value, r.Busy));
         Assert.Equal(0, slots.CurrentCount);
+    }
+
+    // The render finishes exactly when the cap fires (the seam lets the job finish before the warm-up tries to abandon it):
+    // the render is the warm-up's, so it counts as ready, is disposed, and the slot and the lease come back.
+    [Fact]
+    public async Task A_warm_up_that_finishes_as_its_cap_fires_is_ready_and_gives_its_slot_and_lease_back()
+    {
+        using var trace = CapturingTraceListener.Attach();
+        var capFired = 0;
+        var warmUp = new SvgFontWarmUp($"warm-up-{Guid.NewGuid():N}", TimeSpan.FromMilliseconds(100), SvgFiles.Slow())
+        {
+            CapFired = job =>
+            {
+                capFired++;
+                job.Done.Task.Wait(TimeSpan.FromSeconds(120));
+            },
+        };
+        var gate = new DecodeMemoryGate();
+        var slots = new SemaphoreSlim(1, 1);
+
+        var result = await warmUp.WhenReady(gate, slots).WaitAsync(TimeSpan.FromSeconds(150), Ct);
+
+        Assert.Equal(1, capFired);
+        Assert.True(result.Ready, $"{result}; {string.Join("\n", trace.Lines)}");
+        Assert.True(TracedWithDuration(trace, warmUp, result, "done in"), string.Join("\n", trace.Lines));
+        Assert.DoesNotContain(trace.Lines, l => l.Contains(warmUp.Name, StringComparison.Ordinal)
+            && (l.Contains("no free render slot", StringComparison.Ordinal) || l.Contains("abandoned", StringComparison.Ordinal)));
+        Assert.Equal(1, slots.CurrentCount);
+        Assert.True(await GateIsFree(gate, TimeSpan.Zero));
+    }
+
+    // Anything else that goes wrong (here: the slots the first caller passed are already disposed) is traced with its
+    // duration, and renders go ahead.
+    [Fact]
+    public async Task A_warm_up_that_throws_is_traced_and_renders_go_ahead()
+    {
+        using var trace = CapturingTraceListener.Attach();
+        var warmUp = WarmUp(SvgFontWarmUp.TextSvg);
+        var disposed = new SemaphoreSlim(1, 1);
+        disposed.Dispose();
+
+        var result = await warmUp.WhenReady(new DecodeMemoryGate(), disposed).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        var slots = new SemaphoreSlim(1, 1);
+        var r = await Render(warmUp, slots, SvgRenderer.Timeout).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.False(result.Ready);
+        Assert.True(TracedWithDuration(trace, warmUp, result, "failed after"), string.Join("\n", trace.Lines));
+        Assert.Contains(trace.Lines, l => l.Contains(warmUp.Name, StringComparison.Ordinal) && l.Contains(nameof(ObjectDisposedException), StringComparison.Ordinal));
+        Assert.Equal(("10x10", false), (r.Value, r.Busy));
+        Assert.Equal(1, slots.CurrentCount);
     }
 
     // The real warm-up (the process' shared one, run by SvgFontWarmUpFixture before any test): the text renders within

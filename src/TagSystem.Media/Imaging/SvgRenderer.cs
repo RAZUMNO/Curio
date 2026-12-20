@@ -145,37 +145,16 @@ public static class SvgRenderer
             var job = RenderJob.Start(svg, RenderSide, markerKey, hold, slots);
             slotHeld = false;
 
-            var finished = true;
-            try
+            if (!await job.WaitOrAbandonAsync(timeout, ct).ConfigureAwait(false))
             {
-                await job.Done.Task.WaitAsync(timeout, ct).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                finished = false;
-            }
-            catch (OperationCanceledException)
-            {
-                if (job.TryAbandon())
-                {
-                    hold = null;   // the render thread releases it when it ends
-                }
-                else
-                {
-                    job.Take()?.Dispose();
-                }
-
-                throw;
-            }
-
-            if (!finished && job.TryAbandon())
-            {
-                hold = null;
+                hold = null;   // the render thread releases it when it ends
+                ct.ThrowIfCancellationRequested();
                 Trace.TraceWarning($"SVG: '{markerKey}' did not render within {timeout.TotalSeconds:0.#} s; abandoned (it runs on until librsvg returns)");
                 return default;
             }
 
             using var rendering = job.Take();
+            ct.ThrowIfCancellationRequested();
             return new Guarded<T>(rendering is null ? null : use(rendering), Busy: false);
         }
         finally
@@ -324,6 +303,28 @@ public static class SvgRenderer
 
         /// <summary>Gives the render up; false when the thread has already finished (its render is then the caller's).</summary>
         public bool TryAbandon() => Interlocked.CompareExchange(ref _state, Abandoned, Running) == Running;
+
+        /// <summary>
+        /// Waits at most <paramref name="timeout"/> for the thread, and abandons the job if it is still running then, or when
+        /// <paramref name="ct"/> is cancelled first (the caller checks <paramref name="ct"/>; nothing is thrown). True when the
+        /// thread finished, in time or just as the wait ended: its render (<see cref="Take"/>) and the hold are then the
+        /// caller's to dispose. False when the job was abandoned: the thread now owns the hold and the render, and releases
+        /// them, and its slot, when native code returns. <paramref name="beforeAbandon"/> is a test seam, called when the wait
+        /// has ended unfinished, just before the job is abandoned.
+        /// </summary>
+        public async Task<bool> WaitOrAbandonAsync(TimeSpan timeout, CancellationToken ct, Action<RenderJob>? beforeAbandon = null)
+        {
+            try
+            {
+                await Done.Task.WaitAsync(timeout, ct).ConfigureAwait(false);
+                return true;
+            }
+            catch (Exception e) when (e is TimeoutException or OperationCanceledException)
+            {
+                beforeAbandon?.Invoke(this);
+                return !TryAbandon();
+            }
+        }
 
         private void Run()
         {

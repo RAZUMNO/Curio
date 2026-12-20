@@ -38,6 +38,10 @@ public interface IMediaAnalyzer
     /// pixel hash. A file that cannot be rendered (too big, refused by the pre-scan, broken, too slow, over the decode memory
     /// budget) is <see cref="DecodeState.Unsupported"/>; one that found no free render slot in time is unsupported with
     /// <see cref="ImageAnalysis.Busy"/> set.
+    /// <para>The first call in a process may first wait for the font warm-up (one untimed text render that builds the font
+    /// cache, capped at 2 minutes; ts-ahp.31) before its own render clock starts, and the caller keeps whatever it holds
+    /// meanwhile (the import pipeline: a CPU slot). The App starts the warm-up in the background at library open, so imports
+    /// do not stall on it.</para>
     /// </summary>
     Task<ImageAnalysis> AnalyzeVectorAsync(string path, AnalysisLimits limits, CancellationToken ct);
 }
