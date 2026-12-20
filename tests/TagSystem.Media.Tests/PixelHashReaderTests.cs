@@ -3,6 +3,8 @@ using TagSystem.Media.Imaging;
 
 namespace TagSystem.Media.Tests;
 
+/// <summary>Runs alone: <see cref="Long_animation_stays_within_coarse_memory_guard"/> measures the whole process's GC heap.</summary>
+[Collection(nameof(ProcessMemoryCollection))]
 public sealed class PixelHashReaderTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("ts-px-").FullName;

@@ -350,25 +350,25 @@ public sealed class SvgRendererTests : IDisposable
             "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>" + Small("<rect width=\"5\" height=\"5\"/>") },
         { SvgPreScan.WhitespaceRun, Small("<rect width=\"5\" height=\"5\"" + new string(' ', SvgPreScan.MaxWhitespaceRun + 1) + "/>"),
             Small("<rect width=\"5\" height=\"5\"" + new string(' ', SvgPreScan.MaxWhitespaceRun) + "/>") },
-        { SvgPreScan.Attributes, Small("<rect width=\"5\" height=\"5\"" + string.Concat(Enumerable.Range(0, SvgPreScan.MaxAttributes - 1).Select(i => $" a{i}=\"\"")) + "/>"),
-            Small("<rect width=\"5\" height=\"5\"" + string.Concat(Enumerable.Range(0, SvgPreScan.MaxAttributes - 2).Select(i => $" a{i}=\"\"")) + "/>") },
+        { SvgPreScan.Attributes, Small("<rect width=\"5\" height=\"5\"" + TestText.Join(SvgPreScan.MaxAttributes - 1, i => $" a{i}=\"\"") + "/>"),
+            Small("<rect width=\"5\" height=\"5\"" + TestText.Join(SvgPreScan.MaxAttributes - 2, i => $" a{i}=\"\"") + "/>") },
         { SvgPreScan.Undecodable, "<?xml version=\"1.0\" encoding=\"US-ASCII\"?>" + Small("<desc>\u00e9</desc>"), Small("<desc>\u00e9</desc>") },
         { SvgPreScan.ReferenceTooLong, Small("<desc>&#" + new string('0', SvgPreScan.MaxReferenceLength - 2) + "65;</desc>"),
             Small("<desc>&#" + new string('0', SvgPreScan.MaxReferenceLength - 3) + "65;</desc>") },
         { SvgPreScan.Malformed, Small("<g>"), Small("<g/>") },
         { SvgPreScan.Depth, Small("<g><g><g><g/></g></g></g>"), Small("<g><g><g/></g></g>") },
-        { SvgPreScan.Elements, Small(string.Concat(Enumerable.Repeat("<rect/>", 8))), Small(string.Concat(Enumerable.Repeat("<rect/>", 7))) },
+        { SvgPreScan.Elements, Small(TestText.Repeat("<rect/>", 8)), Small(TestText.Repeat("<rect/>", 7)) },
         { SvgPreScan.UseDrawn, Small("<defs><rect id=\"r\" width=\"5\" height=\"5\"/></defs><use href=\"#r\"/><use href=\"#r\"/><use href=\"#r\"/>"),
             Small("<defs><rect id=\"r\" width=\"5\" height=\"5\"/></defs><use href=\"#r\"/><use href=\"#r\"/>") },
         { SvgPreScan.UseCycle, Small("<g id=\"a\"><use href=\"#a\"/></g>"), Small("<g id=\"a\"/><use href=\"#a\"/>") },
         { SvgPreScan.TextRun, Small("<text y=\"9\">0123456789x</text>"), Small("<text y=\"9\">0123456789</text>") },
         { SvgPreScan.TextChars, Small("<text y=\"9\">01234</text><text>56789</text><text>x</text>"), Small("<text y=\"9\">01234</text><text>56789</text>") },
         { SvgPreScan.FilterPrimitives, Small("<filter id=\"f\"><feOffset/><feOffset/><feOffset/></filter>"), Small("<filter id=\"f\"><feOffset/><feOffset/></filter>") },
-        { SvgPreScan.FilterWork, Small("<filter id=\"f\"><feOffset/></filter>" + string.Concat(Enumerable.Repeat("<rect width=\"5\" height=\"5\" filter=\"url(#f)\"/>", 3))),
-            Small("<filter id=\"f\"><feOffset/></filter>" + string.Concat(Enumerable.Repeat("<rect width=\"5\" height=\"5\" filter=\"url(#f)\"/>", 2))) },
+        { SvgPreScan.FilterWork, Small("<filter id=\"f\"><feOffset/></filter>" + TestText.Repeat("<rect width=\"5\" height=\"5\" filter=\"url(#f)\"/>", 3)),
+            Small("<filter id=\"f\"><feOffset/></filter>" + TestText.Repeat("<rect width=\"5\" height=\"5\" filter=\"url(#f)\"/>", 2)) },
     };
 
-    private static string Small(string body) => $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">{body}</svg>";
+    private static string Small(string body) => "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">" + body + "</svg>";   // no interpolation: see TestText
 
     private static readonly SvgScanLimits SmallCaps = new(MaxDepth: 4, MaxElements: 8, MaxUseDrawn: 2, MaxTextRun: 10, MaxTextChars: 10,
         MaxTextWork: 1_000, MaxFilterPrimitives: 2, MaxFilterWork: 2, MaxPredictedSeconds: 5);
@@ -399,7 +399,7 @@ public sealed class SvgRendererTests : IDisposable
     public async Task Measured_worst_text_cases_reach_no_native_code(int chars)
     {
         var marker = new CountingMarker();
-        var svg = Encoding.UTF8.GetBytes(Small($"<text x=\"0\" y=\"9\">{new string('x', chars)}</text>"));
+        var svg = Encoding.UTF8.GetBytes(Small("<text x=\"0\" y=\"9\">" + new string('x', chars) + "</text>"));
 
         var r = await Guarded(svg, new DecodeMemoryGate(), marker);
 
@@ -444,15 +444,15 @@ public sealed class SvgRendererTests : IDisposable
         {
             "rect" => SvgFiles.ManyElements(count),
             "use" => Encoding.UTF8.GetBytes(Small("<defs><rect id=\"r\" width=\"5\" height=\"5\"/></defs>"
-                                                  + string.Concat(Enumerable.Range(0, count).Select(i => $"<use href=\"#r\" x=\"{i % 1000}\" y=\"{i / 1000 % 1000}\"/>")))),
+                                                  + TestText.Join(count, i => $"<use href=\"#r\" x=\"{i % 1000}\" y=\"{i / 1000 % 1000}\"/>"))),
             "filter" => Encoding.UTF8.GetBytes(Small("<filter id=\"f\" x=\"-1\" y=\"-1\" width=\"3\" height=\"3\">"
-                                                     + string.Concat(Enumerable.Range(0, count).Select(i => $"<feOffset dx=\"{i % 7}\" result=\"r{i}\"/>"))
-                                                     + "<feMerge>" + string.Concat(Enumerable.Range(0, count).Select(i => $"<feMergeNode in=\"r{i}\"/>"))
+                                                     + TestText.Join(count, i => $"<feOffset dx=\"{i % 7}\" result=\"r{i}\"/>")
+                                                     + "<feMerge>" + TestText.Join(count, i => $"<feMergeNode in=\"r{i}\"/>")
                                                      + "</feMerge></filter><rect width=\"10\" height=\"10\" filter=\"url(#f)\"/>")),
-            "run" => Encoding.UTF8.GetBytes(Small($"<text>{new string('x', count)}</text>")),
-            "text" => Encoding.UTF8.GetBytes(Small(string.Concat(Enumerable.Repeat("<text>lorem ipsum dolor si</text>", count)))),
+            "run" => Encoding.UTF8.GetBytes(Small("<text>" + new string('x', count) + "</text>")),
+            "text" => Encoding.UTF8.GetBytes(Small(TestText.Repeat("<text>lorem ipsum dolor si</text>", count))),
             _ => Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1000\" height=\"1000\"><path d=\"M0 0"
-                                        + string.Concat(Enumerable.Range(0, count).Select(i => $" L{i % 997} {i % 991}")) + "\"/></svg>"),
+                                        + TestText.Join(count, i => $" L{i % 997} {i % 991}") + "\"/></svg>"),
         };
 
         var scan = SvgPreScan.Scan(svg, SvgScanLimits.Default, Ct);
@@ -471,7 +471,7 @@ public sealed class SvgRendererTests : IDisposable
     {
         var none = Encoding.UTF8.GetBytes(Small("<text>a</text>"));
         var one = Encoding.UTF8.GetBytes(Small($"<text>{new string('x', 2_000)}</text>"));
-        var many = Encoding.UTF8.GetBytes(Small(string.Concat(Enumerable.Repeat("<text>0123456789</text>", 200))));
+        var many = Encoding.UTF8.GetBytes(Small(TestText.Repeat("<text>0123456789</text>", 200)));
 
         Assert.True(Estimate(one) - Estimate(none) >= 2_000L * 8 * 1024);
         Assert.True(Estimate(many) - Estimate(none) >= 2_000L * 256 + 200L * 2048);

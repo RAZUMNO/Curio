@@ -3,6 +3,8 @@ using TagSystem.Core.Hashing;
 
 namespace TagSystem.Core.Tests;
 
+/// <summary>Runs alone: <see cref="Mixed_file_and_hash_only_entries_report_honest_memory"/> measures the whole process's GC heap.</summary>
+[Collection(nameof(ProcessMemoryCollection))]
 public class HammingIndexTests
 {
     private static Hash256 Sha(int i) => new((ulong)i, 0, 0, 0);

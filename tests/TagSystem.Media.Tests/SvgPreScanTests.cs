@@ -18,7 +18,7 @@ public sealed class SvgPreScanTests : IDisposable
 
     private static byte[] Svg(string body, string prolog = "") => Encoding.UTF8.GetBytes(prolog + Open + body + "</svg>");
 
-    private static string Repeat(string s, int n) => string.Concat(Enumerable.Repeat(s, n));
+    private static string Repeat(string s, int n) => TestText.Repeat(s, n);
 
     private static SvgScan Scan(byte[] svg, SvgScanLimits? limits = null) => SvgPreScan.Scan(svg, limits ?? SvgScanLimits.Default, TestContext.Current.CancellationToken);
 
@@ -273,7 +273,7 @@ public sealed class SvgPreScanTests : IDisposable
     public void Whitespace_runs_split_by_attributes_or_inside_values_pass()
     {
         var cap = SvgPreScan.MaxWhitespaceRun;
-        Passes(Encoding.UTF8.GetBytes(Open + "<rect" + string.Concat(Enumerable.Range(0, 8).Select(i => new string(' ', cap) + $"a{i}=\"1\"")) + "/></svg>"));
+        Passes(Encoding.UTF8.GetBytes(Open + "<rect" + TestText.Join(8, i => new string(' ', cap) + $"a{i}=\"1\"") + "/></svg>"));
         Passes(Encoding.UTF8.GetBytes(Open + "<rect d=\"" + new string(' ', cap * 2) + "\"/></svg>"));
         Passes(Encoding.UTF8.GetBytes(Open + "<!--" + new string(' ', cap * 2) + "--><style><![CDATA[" + new string(' ', cap * 2) + "]]></style></svg>"));
     }
@@ -290,13 +290,13 @@ public sealed class SvgPreScanTests : IDisposable
     [Fact]
     public void Attributes_over_the_cap_on_one_element_are_refused_and_at_the_cap_pass()
     {
-        string Rect(int n) => "<rect " + string.Concat(Enumerable.Range(0, n).Select(i => $"a{i}=\"v\" ")) + "/>";
+        string Rect(int n) => "<rect " + TestText.Join(n, i => $"a{i}=\"v\" ") + "/>";
         Passes(Svg(Rect(SvgPreScan.MaxAttributes)));
         Passes(Svg(Repeat(Rect(SvgPreScan.MaxAttributes), 4)));
         Refused(SvgPreScan.Attributes, Svg(Rect(SvgPreScan.MaxAttributes + 1)));
         // The root's own namespace declarations count too.
         Refused(SvgPreScan.Attributes, Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\" "
-            + string.Concat(Enumerable.Range(0, SvgPreScan.MaxAttributes).Select(i => $"xmlns:p{i}=\"urn:{i}\" ")) + "/>"));
+            + TestText.Join(SvgPreScan.MaxAttributes, i => $"xmlns:p{i}=\"urn:{i}\" ") + "/>"));
     }
 
     // "=" and ">" inside a quoted value are part of it: they neither count as attributes nor end the tag.
@@ -410,7 +410,7 @@ public sealed class SvgPreScanTests : IDisposable
     [InlineData(100_000)]
     public void Measured_worst_text_cases_are_refused(int chars)
     {
-        var svg = Svg($"<text x=\"0\" y=\"20\">{new string('x', chars)}</text>");
+        var svg = Svg("<text x=\"0\" y=\"20\">" + new string('x', chars) + "</text>");
         Assert.NotNull(Scan(svg).Refusal);
     }
 
@@ -470,7 +470,7 @@ public sealed class SvgPreScanTests : IDisposable
     public void An_element_counts_only_the_filter_it_names()
     {
         var limits = SvgScanLimits.Default with { MaxFilterWork = 10 };
-        var body = string.Concat(Enumerable.Range(0, 10).Select(i => $"<filter id=\"f{i}\"><feOffset/></filter><rect filter=\"url(#f{i})\"/>"));
+        var body = TestText.Join(10, i => $"<filter id=\"f{i}\"><feOffset/></filter><rect filter=\"url(#f{i})\"/>");
         Assert.Equal(10, Scan(Svg(body), limits).FilterWork);
         Passes(Svg(body), limits);
     }
@@ -694,9 +694,9 @@ public sealed class SvgPreScanTests : IDisposable
         // The reviewer's round-4 files: a "<?a \x80>" before what round 3's check then missed.
         var hidden = kind switch
         {
-            "internal_subset" => "<!DOCTYPE svg [<!ELEMENT svg (" + string.Concat(Enumerable.Range(0, 200_000).Select(i => $"e{i}|")) + "z)*>]>" + Open + "<rect/></svg>",
+            "internal_subset" => "<!DOCTYPE svg [<!ELEMENT svg (" + TestText.Join(200_000, i => $"e{i}|") + "z)*>]>" + Open + "<rect/></svg>",
             "whitespace_run_in_a_tag" => Open + "<rect" + new string(' ', 4_000_000) + "/></svg>",
-            _ => Open + "<rect " + string.Concat(Enumerable.Range(0, 200_000).Select(i => $"a{i}=\"\" ")) + "/></svg>",
+            _ => Open + "<rect " + TestText.Join(200_000, i => $"a{i}=\"\" ") + "/></svg>",
         };
         var svg = Bytes(AsciiDecl, "<?a ", new byte[] { 0x80 }, ">", hidden);
         var sw = Stopwatch.StartNew();
@@ -870,21 +870,25 @@ public sealed class SvgPreScanTests : IDisposable
         }
     }
 
-    /// <summary>One 8 MB comment: the markup check walks it with a checkpoint every 64 Ki characters, XmlReader in 2,048 refills.</summary>
-    private static byte[] OneLongComment() => Svg("<!--" + new string('x', 8 << 20) + "-->");
+    /// <summary>
+    /// One 2 MiB comment: the markup check walks it with a checkpoint every 64 Ki characters, XmlReader in 512 refills; about
+    /// 555 clock reads in all, about 45 of them before XmlReader starts. Small on purpose (fix round 5): the size only has to
+    /// leave room for a stop well inside the comment, and an 8 MB comment put about 121 MiB on the shared test-process heap.
+    /// </summary>
+    private static byte[] OneLongComment() => Svg("<!--" + new string('x', 2 << 20) + "-->");
 
     [Fact]
     public void A_scan_stops_mid_token_once_the_clock_passes_the_budget()
     {
         var svg = OneLongComment();
         var clock = new SteppingClock(TimeSpan.FromMilliseconds(1));
-        var limits = SvgScanLimits.None with { MaxScanTime = TimeSpan.FromMilliseconds(500) };
+        var limits = SvgScanLimits.None with { MaxScanTime = TimeSpan.FromMilliseconds(250) };
 
         Assert.Equal(SvgPreScan.ScanTooSlow, SvgPreScan.Scan(svg, limits, TestContext.Current.CancellationToken, clock).Refusal);
 
-        // The markup check took about 130 reads; XmlReader then stopped at the first refill past the budget, about 370
-        // refills into the comment's 2,048.
-        Assert.InRange(clock.Reads, 500, 503);
+        // The markup check took about 45 reads; XmlReader then stopped at the first refill past the budget, about 205
+        // refills into the comment's 512.
+        Assert.InRange(clock.Reads, 250, 253);
     }
 
     [Fact]
@@ -894,7 +898,7 @@ public sealed class SvgPreScanTests : IDisposable
         using var cts = new CancellationTokenSource();
         var clock = new SteppingClock(TimeSpan.Zero, reads =>
         {
-            if (reads == 300) cts.Cancel();
+            if (reads == 300) cts.Cancel();   // about 255 refills into the comment's 512
         });
 
         Assert.Throws<OperationCanceledException>(() => SvgPreScan.Scan(svg, SvgScanLimits.None with { MaxScanTime = TimeSpan.MaxValue }, cts.Token, clock));
