@@ -6,6 +6,7 @@ using TagSystem.Core.Hashing;
 using TagSystem.Core.Import;
 using TagSystem.Core.Jobs;
 using TagSystem.Data.Import;
+using TagSystem.Data.Library;
 using TagSystem.Data.Maintenance;
 using TagSystem.Data.Repositories;
 using TagSystem.Data.Sql;
@@ -252,6 +253,35 @@ public class ImportPipelineTests
         Assert.NotNull(t256);
         Assert.Equal((256, 128), (t256.Width, t256.Height));
         f.AssertConsistent();
+    }
+
+    // Task 6 fix round 1, I2: an SVG that found no free render slot is stored unsupported for now, and the library's
+    // reanalysis_due flag asks Task 6b's background pass to analyse it again.
+    [Fact]
+    public async Task Busy_vector_analysis_is_stored_unsupported_and_sets_reanalysis_due()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("logo.svg"), """<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>""", Ct);
+        f.Analyzer.After = (_, _, _) => Task.FromResult(new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported, Busy: true));
+
+        var o = await f.Import(f.Src("logo.svg"));
+
+        Assert.Equal(ImportOutcomeKind.Imported, o.Kind);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files WHERE ext='svg' AND decode_state='unsupported'"));
+        Assert.Equal(1, f.Count($"SELECT count(*) FROM settings WHERE key='{SettingsRepository.ReanalysisDueKey}' AND value='1'"));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Analysis_that_ran_leaves_reanalysis_due_unset()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("logo.svg"), """<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>""", Ct);
+        f.Analyzer.After = (_, _, _) => Task.FromResult(new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported));
+
+        await f.Import(f.Src("logo.svg"));
+
+        Assert.Equal(0, f.Count($"SELECT count(*) FROM settings WHERE key='{SettingsRepository.ReanalysisDueKey}'"));
     }
 
     [Fact]

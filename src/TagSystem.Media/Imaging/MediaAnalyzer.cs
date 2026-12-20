@@ -29,8 +29,14 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
     /// <summary>Test seam: encodes the <c>t256</c> (<see cref="ThumbnailEncoder.Encode"/>).</summary>
     internal Func<Image, EncodedThumb> EncodeThumb { get; init; } = ThumbnailEncoder.Encode;
 
-    /// <summary>Test seam: how long an SVG render may take (<see cref="SvgRenderer.Timeout"/>).</summary>
+    /// <summary>Test seam: how long an SVG render (and the wait for its slot) may take (<see cref="SvgRenderer.Timeout"/>).</summary>
     internal TimeSpan SvgTimeout { get; init; } = SvgRenderer.Timeout;
+
+    /// <summary>Test seam: the SVG pre-scan's caps (<see cref="SvgScanLimits.Default"/>).</summary>
+    internal SvgScanLimits SvgLimits { get; init; } = SvgScanLimits.Default;
+
+    /// <summary>Test seam: the SVG render slots (<see cref="SvgRenderer.SharedSlots"/>).</summary>
+    internal SemaphoreSlim SvgSlots { get; init; } = SvgRenderer.SharedSlots;
 
     /// <summary>Test seam: the fallback's pixel hash (<see cref="DecodedFrame.ComputePixelHash"/>).</summary>
     internal Func<DecodedFrame, TagSystem.Core.Hashing.Hash256?> PixelHashOf { get; init; } = frame => frame.ComputePixelHash();
@@ -213,25 +219,27 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
     }
 
     /// <summary>
-    /// Vector analysis (spec §7.6): an SVG of at most <see cref="SvgRenderer.MaxBytes"/> is read into memory and rendered
-    /// once, longest side <see cref="SvgRenderer.RenderSide"/> px on white, under the gate and inside the marker
-    /// (<see cref="SvgRenderer.RenderGuardedAsync{T}"/>); the pHash (low-detail rule) and the <c>t256</c> come from one shrink
-    /// of that render. No pixel hash. The size is the SVG's own (libvips' header at scale 1: its width and height, else its
-    /// viewBox, else the extent of what it draws). Too big, broken, over the gate's budget or not rendered within the
-    /// timeout: <see cref="DecodeState.Unsupported"/>.
+    /// Vector analysis (spec §7.6): once it has a render slot, an SVG of at most <see cref="SvgRenderer.MaxBytes"/> is read
+    /// into memory, pre-scanned (<see cref="SvgPreScan"/>) and rendered once, longest side <see cref="SvgRenderer.RenderSide"/>
+    /// px on white, under the gate and inside the marker (<see cref="SvgRenderer.RenderGuardedAsync{T}(Func{byte[]?}, string, DecodeMemoryGate, IDecodeMarker, SemaphoreSlim, TimeSpan, SvgScanLimits, Func{SvgRenderer.SvgRendering, T?}, CancellationToken)"/>);
+    /// the pHash (low-detail rule) and the <c>t256</c> come from one shrink of that render. No pixel hash. The size is the
+    /// SVG's own (libvips' header at scale 1: its width and height, else its viewBox, else the extent of what it draws). Too
+    /// big, refused by the pre-scan, broken, over the gate's budget or not rendered within the timeout (abandoned):
+    /// <see cref="DecodeState.Unsupported"/>. No render slot free within the timeout: unsupported with
+    /// <see cref="ImageAnalysis.Busy"/>, to be analysed again later.
     /// </summary>
     public async Task<ImageAnalysis> AnalyzeVectorAsync(string path, AnalysisLimits limits, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var unsupported = new ImageAnalysis(null, null, null, null, null, null, false, DecodeState.Unsupported);
-        if (!VipsSetup.SvgRendering || SvgRenderer.ReadCapped(path) is not { } svg)
+        if (!VipsSetup.SvgRendering)
         {
             return unsupported;
         }
 
         try
         {
-            var analysis = await SvgRenderer.RenderGuardedAsync(svg, path, gate, marker, SvgTimeout, rendering =>
+            var r = await SvgRenderer.RenderGuardedAsync(() => SvgRenderer.ReadCapped(path), path, gate, marker, SvgSlots, SvgTimeout, SvgLimits, rendering =>
             {
                 using var thumb = rendering.Image.ThumbnailImage(ThumbSpec.SmallSide, height: ThumbSpec.SmallSide, size: Enums.Size.Down,
                     failOn: Enums.FailOn.Error);
@@ -240,7 +248,7 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
                 return new ImageAnalysis(rendering.Width, rendering.Height, 1, null, null, small.PHash?.Hash,
                     small.PHash is { } p && p.Detail < limits.LowDetailFloor, DecodeState.Ok, Thumb: small.Thumb);
             }, ct).ConfigureAwait(false);
-            return analysis ?? unsupported;
+            return r.Value ?? unsupported with { Busy = r.Busy };
         }
         catch (VipsException)
         {

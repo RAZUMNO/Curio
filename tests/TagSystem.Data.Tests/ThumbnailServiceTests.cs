@@ -237,6 +237,35 @@ public class ThumbnailServiceTests
         Assert.Equal(s.Layout.TrashPath(sha, "png"), maker.Calls.Single().Path);
     }
 
+    // Task 6 fix round 1, I2: a maker that gives nothing now (an SVG with no free render slot) is asked again next time:
+    // the service stores and remembers nothing for it.
+    [Fact]
+    public async Task A_render_that_gives_nothing_is_tried_again_on_the_next_request()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new NothingFirstMaker();
+        var svc = new ThumbnailService(s, maker);
+        var (id, _) = await AddFileAsync(s, [1, 2, 3], "image/svg+xml", "svg");
+
+        Assert.Null(await svc.GetAsync(id, ThumbKind.T768, Ct));
+        Assert.Null(s.Thumbs.Get(id, ThumbKind.T768));
+        var later = await svc.GetAsync(id, ThumbKind.T768, Ct);
+
+        Assert.NotNull(later);
+        Assert.Equal(2, maker.Calls);
+        Assert.NotNull(s.Thumbs.Get(id, ThumbKind.T768));
+    }
+
+    private sealed class NothingFirstMaker : IThumbnailMaker
+    {
+        private int _calls;
+        public int Calls => Volatile.Read(ref _calls);
+
+        public Task<EncodedThumb?> MakeAsync(string path, FileType type, int maxSide, long? atMs, CancellationToken ct) =>
+            Task.FromResult(Interlocked.Increment(ref _calls) == 1 ? null : new EncodedThumb([9], maxSide, maxSide));
+    }
+
     [Fact]
     public async Task Missing_file_returns_null()
     {

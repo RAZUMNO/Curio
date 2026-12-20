@@ -17,8 +17,10 @@ namespace TagSystem.Media.Imaging;
 /// <c>atMs</c> (<see cref="FrameAt"/>), or the last frame within the animation work cap when decoding up to that frame
 /// would exceed it (<see cref="WithinWorkCap"/>). A video's frame at <c>atMs</c> (or <see cref="VideoFrames.AutomaticFrameMs"/>)
 /// comes from ffmpeg as PNG and is decoded like the analysis' frame (<see cref="ImageReads.DecodeFrameAsync{T}"/>).
-/// An SVG is rendered from memory as the analysis renders it (<see cref="SvgRenderer"/>: longest side
-/// <see cref="SvgRenderer.RenderSide"/> px on white, under the gate and inside the marker), then fit in <c>maxSide</c>.
+/// An SVG is rendered from memory as the analysis renders it (<see cref="SvgRenderer"/>: pre-scanned, longest side
+/// <see cref="SvgRenderer.RenderSide"/> px on white, under the gate and inside the marker), then fit in <c>maxSide</c>; when no
+/// render slot frees within the timeout there is no thumbnail now (null), and nothing remembers that, so the next request
+/// renders it.
 /// Files libvips cannot open or decode render through the ffmpeg fallback when one is given (<see cref="FallbackAsync"/>),
 /// first frame only.</para>
 /// </summary>
@@ -32,6 +34,12 @@ public sealed class ThumbnailMaker : IThumbnailMaker
     private readonly FfmpegImageDecoder? _fallback;
     private readonly Func<long> _pixelLimit;
     private readonly Func<long> _animationWorkCap;
+
+    /// <summary>Test seam: the SVG render slots (<see cref="SvgRenderer.SharedSlots"/>).</summary>
+    internal SemaphoreSlim SvgSlots { get; init; } = SvgRenderer.SharedSlots;
+
+    /// <summary>Test seam: how long an SVG render (and the wait for its slot) may take (<see cref="SvgRenderer.Timeout"/>).</summary>
+    internal TimeSpan SvgTimeout { get; init; } = SvgRenderer.Timeout;
 
     /// <param name="fallback">The ffmpeg image decode fallback (<see cref="FfmpegImageDecoder"/>); none renders nothing for the
     /// files only it can decode.</param>
@@ -153,18 +161,20 @@ public sealed class ThumbnailMaker : IThumbnailMaker
 
     private async Task<EncodedThumb?> MakeVectorAsync(string path, int maxSide, CancellationToken ct)
     {
-        if (!VipsSetup.SvgRendering || SvgRenderer.ReadCapped(path) is not { } svg)
+        if (!VipsSetup.SvgRendering)
         {
             return null;
         }
 
         try
         {
-            return await SvgRenderer.RenderGuardedAsync(svg, path, _gate, _marker, SvgRenderer.Timeout, rendering =>
-            {
-                using var fit = rendering.Image.ThumbnailImage(maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
-                return ThumbnailEncoder.Encode(fit);
-            }, ct).ConfigureAwait(false);
+            var r = await SvgRenderer.RenderGuardedAsync(() => SvgRenderer.ReadCapped(path), path, _gate, _marker, SvgSlots, SvgTimeout,
+                SvgScanLimits.Default, rendering =>
+                {
+                    using var fit = rendering.Image.ThumbnailImage(maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
+                    return ThumbnailEncoder.Encode(fit);
+                }, ct).ConfigureAwait(false);
+            return r.Value;   // busy: no thumbnail now; the caller stores nothing, so a later request renders it
         }
         catch (VipsException)
         {

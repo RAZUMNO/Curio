@@ -13,10 +13,13 @@ public sealed record AnalysisLimits(long PixelLimit, long AnimationWorkCap, doub
 /// means "no such hash" (unhashable sample format, over a limit); it is not an error. <see cref="DurationMs"/> and
 /// <see cref="HasAudio"/> are set for videos only; a video never has a pixel hash. <see cref="Thumb"/> is the
 /// <see cref="ThumbKind.T256"/> made from the same read as the pHash (the automatic frame for a video); null when that read
-/// did not run.
+/// did not run. <see cref="Busy"/>: the analysis did not run because no render capacity freed in time (an SVG waiting behind
+/// renders that ran past their timeout); <see cref="State"/> is then <see cref="DecodeState.Unsupported"/> for now, and the
+/// file should be analysed again later (the import pipeline sets the library's <c>reanalysis_due</c> flag, plan Task 6b).
 /// </summary>
 public sealed record ImageAnalysis(int? Width, int? Height, int? FrameCount, Hash256? PixelHash, string? PixelHashDecoder,
-    ulong? PHash, bool LowDetail, DecodeState State, long? DurationMs = null, bool? HasAudio = null, EncodedThumb? Thumb = null);
+    ulong? PHash, bool LowDetail, DecodeState State, long? DurationMs = null, bool? HasAudio = null, EncodedThumb? Thumb = null,
+    bool Busy = false);
 
 public interface IMediaAnalyzer
 {
@@ -32,8 +35,9 @@ public interface IMediaAnalyzer
 
     /// <summary>
     /// Renders an SVG from memory at a fixed size and takes the pHash and the <c>t256</c> from that render (spec §7.6); no
-    /// pixel hash. A file that cannot be rendered (too big, broken, too slow, over the decode memory budget) is
-    /// <see cref="DecodeState.Unsupported"/>.
+    /// pixel hash. A file that cannot be rendered (too big, refused by the pre-scan, broken, too slow, over the decode memory
+    /// budget) is <see cref="DecodeState.Unsupported"/>; one that found no free render slot in time is unsupported with
+    /// <see cref="ImageAnalysis.Busy"/> set.
     /// </summary>
     Task<ImageAnalysis> AnalyzeVectorAsync(string path, AnalysisLimits limits, CancellationToken ct);
 }

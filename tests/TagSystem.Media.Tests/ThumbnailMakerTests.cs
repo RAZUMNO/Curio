@@ -28,7 +28,7 @@ public sealed class ThumbnailMakerTests : IDisposable
         long? pixelLimit = null, long? workCap = null, FfmpegImageDecoder? fallback = null) =>
         new(gate ?? new DecodeMemoryGate(), marker ?? new RecordingMarker(), video, fallback,
             pixelLimit: pixelLimit is { } limit ? () => limit : null,
-            animationWorkCap: workCap is { } cap ? () => cap : null);
+            animationWorkCap: workCap is { } cap ? () => cap : null) { SvgSlots = new SemaphoreSlim(2, 2) };   // no slot shared with other tests
 
     private string NoisePng(string name, int w, int h)
     {
@@ -304,6 +304,33 @@ public sealed class ThumbnailMakerTests : IDisposable
         Assert.Null(await Maker().MakeAsync(cut, Svg, ThumbSpec.LargeSide, null, Ct));
         Assert.Null(await Maker().MakeAsync(big, Svg, ThumbSpec.LargeSide, null, Ct));
         Assert.Null(await Maker().MakeAsync(Path.Combine(_dir, "missing.svg"), Svg, ThumbSpec.LargeSide, null, Ct));
+    }
+
+    // Fix round 1, I2: no render slot free within the timeout is "no thumbnail now", not a failure: the next request renders.
+    [Fact]
+    public async Task Svg_without_a_free_render_slot_gives_nothing_now_and_renders_later()
+    {
+        var p = SvgFiles.Save(SvgFiles.HalfRed(200, 100), _dir, "busy.svg");
+        var slots = new SemaphoreSlim(0, 1);
+        var marker = new RecordingMarker();
+        var maker = new ThumbnailMaker(new DecodeMemoryGate(), marker) { SvgSlots = slots, SvgTimeout = TimeSpan.FromMilliseconds(50) };
+
+        Assert.Null(await maker.MakeAsync(p, Svg, ThumbSpec.LargeSide, null, Ct));
+        Assert.Empty(marker.Log);
+        slots.Release();
+        Assert.NotNull(await maker.MakeAsync(p, Svg, ThumbSpec.LargeSide, null, Ct));
+    }
+
+    // Fix round 1, C1: what the pre-scan refuses gets no thumbnail and reaches no native code.
+    [Fact]
+    public async Task Svg_the_pre_scan_refuses_gives_nothing_without_native_work()
+    {
+        var p = SvgFiles.Save(System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE svg [<!ENTITY a \"b\">]><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>"),
+            _dir, "entity.svg");
+        var marker = new RecordingMarker();
+
+        Assert.Null(await Maker(marker: marker).MakeAsync(p, Svg, ThumbSpec.LargeSide, null, Ct));
+        Assert.Empty(marker.Log);
     }
 
     // The decode runs inside the marker: the file is overwritten as soon as the marker is left, so a pixel read that

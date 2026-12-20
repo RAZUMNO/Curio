@@ -1,3 +1,4 @@
+using System.Text;
 using NetVips;
 using TagSystem.Core.Import;
 using TagSystem.Core.Thumbs;
@@ -21,7 +22,7 @@ public sealed class MediaAnalyzerTests : IDisposable
 
     private static MediaAnalyzer Analyzer(DecodeMemoryGate? gate = null, IDecodeMarker? marker = null, IVideoProbe? video = null,
         FfmpegImageDecoder? fallback = null) =>
-        new(gate ?? new DecodeMemoryGate(), marker ?? new NoMarker(), video, fallback);
+        new(gate ?? new DecodeMemoryGate(), marker ?? new NoMarker(), video, fallback) { SvgSlots = new SemaphoreSlim(2, 2) };   // no slot shared with other tests
 
     private static Image Noise(int w = 64, int h = 48) => Image.Gaussnoise(w, h, seed: 2).Cast(Enums.BandFormat.Uchar);
 
@@ -1157,7 +1158,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         var svg = SvgFiles.HalfRed(200, 100);
         var p = SvgFiles.Save(svg, _dir, "held.svg");
         var ct = TestContext.Current.CancellationToken;
-        var weight = SvgRenderer.EstimateBytes(svg);
+        var weight = SvgRenderer.EstimateBytes(svg, SvgPreScan.Scan(svg, SvgScanLimits.Default));
 
         var tight = new DecodeMemoryGate(weight);
         var hold = await tight.EnterAsync(1, ct);
@@ -1180,12 +1181,40 @@ public sealed class MediaAnalyzerTests : IDisposable
     public async Task Vector_render_over_the_timeout_is_unsupported()
     {
         var p = SvgFiles.Save(SvgFiles.Slow(), _dir, "slow.svg");
-        var analyzer = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker()) { SvgTimeout = TimeSpan.FromMilliseconds(50) };
+        var analyzer = new MediaAnalyzer(new DecodeMemoryGate(), new NoMarker())
+        {
+            SvgTimeout = TimeSpan.FromMilliseconds(50), SvgLimits = SvgScanLimits.None, SvgSlots = new SemaphoreSlim(1, 1),
+        };
 
         var a = await analyzer.AnalyzeVectorAsync(p, Limits, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(VectorUnsupported, a);
+    }
+
+    // Fix round 1, I2: no render slot within the timeout is a distinct outcome: unsupported for now, analysed again later.
+    [Fact]
+    public async Task Vector_without_a_free_render_slot_is_busy()
+    {
+        var p = SvgFiles.Save(SvgFiles.HalfRed(10, 10), _dir, "busy.svg");
+        var marker = new RecordingMarker();
+        var analyzer = new MediaAnalyzer(new DecodeMemoryGate(), marker) { SvgTimeout = TimeSpan.FromMilliseconds(50), SvgSlots = new SemaphoreSlim(0, 1) };
+
+        var a = await analyzer.AnalyzeVectorAsync(p, Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal(VectorUnsupported with { Busy = true }, a);
+        Assert.Empty(marker.Log);
+    }
+
+    // Fix round 1, C1: an SVG the pre-scan refuses is unsupported, not busy, and native code never sees it.
+    [Fact]
+    public async Task Vector_the_pre_scan_refuses_is_unsupported_without_native_work()
+    {
+        var p = SvgFiles.Save(Encoding.UTF8.GetBytes($"<svg xmlns=\"http://www.w3.org/2000/svg\"><text>{new string('x', 100_000)}</text></svg>"), _dir, "long.svg");
+        var marker = new RecordingMarker();
+
+        Assert.Equal(VectorUnsupported, await Analyzer(marker: marker).AnalyzeVectorAsync(p, Limits, TestContext.Current.CancellationToken));
+        Assert.Empty(marker.Log);
     }
 
     [Fact]

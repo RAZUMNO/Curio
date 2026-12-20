@@ -37,6 +37,13 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// <summary>Raw row: the old root of a files-root move that switched but has old copies left to delete.</summary>
     internal const string MoveCleanupKey = "files_root_move_cleanup";
 
+    /// <summary>
+    /// Raw row, <c>1</c> when set: files were stored <c>unsupported</c> only because the analysis found no capacity free in
+    /// time (<see cref="TagSystem.Core.Import.ImageAnalysis.Busy"/>), so the background re-analysis of <c>unsupported</c> files
+    /// (plan Task 6b) runs even though the analyzer's capability has not changed, and clears this row after a full pass.
+    /// </summary>
+    public const string ReanalysisDueKey = "reanalysis_due";
+
     /// <summary>Smallest thumbnail cache cap kept (<see cref="LibrarySettings.ThumbCacheCapBytes"/>).</summary>
     public const long MinThumbCacheCapBytes = 256L << 20;
 

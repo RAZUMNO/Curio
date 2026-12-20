@@ -505,17 +505,21 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// <summary>
     /// Step 6: images go to the image analyzer, videos to the video analyzer (ffprobe, then the pHash of the automatic
     /// frame), SVGs to the vector analyzer (rendered from memory, spec §7.6), all under the CPU gate.
-    /// A quarantined or unknown file keeps its decode state and has no dimensions or hashes.
+    /// A quarantined or unknown file keeps its decode state and has no dimensions or hashes. An analysis that found no
+    /// capacity free (<see cref="ImageAnalysis.Busy"/>) is stored <c>unsupported</c> like any other, after this sets the
+    /// library's <see cref="SettingsRepository.ReanalysisDueKey"/> so the background re-analysis (plan Task 6b) looks at it
+    /// again. The flag is committed before the file's row: a flag without a row costs one needless pass, never a lost retry.
     /// </summary>
     private async Task<ImageAnalysis> AnalyseAsync(FileType? type, string staged, DecodeState state, LibrarySettings settings, CancellationToken ct)
     {
         if (type is not { Kind: MediaKind.Image or MediaKind.Video or MediaKind.Vector } || state != DecodeState.Ok)
             return new ImageAnalysis(null, null, null, null, null, null, false, state);
+        ImageAnalysis analysis;
         await _gates.Cpu.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var limits = new AnalysisLimits(settings.PixelLimit, settings.AnimationWorkCap, settings.LowDetailFloor);
-            return type.Kind switch
+            analysis = type.Kind switch
             {
                 MediaKind.Video => await _svc.Analyzer.AnalyzeVideoAsync(staged, limits, ct).ConfigureAwait(false),
                 MediaKind.Vector => await _svc.Analyzer.AnalyzeVectorAsync(staged, limits, ct).ConfigureAwait(false),
@@ -526,6 +530,17 @@ public sealed class ImportPipeline : IAsyncDisposable
         {
             _gates.Cpu.Release();
         }
+
+        if (analysis.Busy)
+        {
+            await _s.Db.Writer.RunAsync((c, tx) =>
+            {
+                SettingsRepository.Put(c, tx, SettingsRepository.ReanalysisDueKey, "1");
+                return true;
+            }, ct).ConfigureAwait(false);
+        }
+
+        return analysis;
     }
 
     private static NewFile NewFileFrom(StagedCopy copy, string ext, string mime, ImageAnalysis a, int? zone) =>
