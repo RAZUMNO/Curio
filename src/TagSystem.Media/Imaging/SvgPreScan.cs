@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Xml;
 
 namespace TagSystem.Media.Imaging;
@@ -154,6 +153,9 @@ internal static class SvgPreScan
     internal const string Attributes = "too_many_attributes";
     internal const string TooLarge = "too_large";
     internal const string OutOfResources = "scan_out_of_resources";
+    internal const string Undecodable = "undecodable_bytes";
+    internal const string ReferenceTooLong = "reference_too_long";
+    internal const int MaxReferenceLength = 32;
 
     /// <summary>
     /// Whitespace characters in one run, in text or between the parts of a tag (fix round 3). Inside one tag, XmlReader scans a
@@ -216,15 +218,17 @@ internal static class SvgPreScan
     /// </summary>
     /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled (looked at between nodes, and every
     /// 64 Ki characters of the markup check).</exception>
-    public static SvgScan Scan(byte[] svg, SvgScanLimits limits, CancellationToken ct)
+    public static SvgScan Scan(byte[] svg, SvgScanLimits limits, CancellationToken ct, TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(svg);
         ArgumentNullException.ThrowIfNull(limits);
         if (svg.Length > SvgRenderer.MaxBytes) return new SvgScan(TooLarge);
         try
         {
-            var scanner = new Scanner(limits, ct);
-            return SvgMarkupCheck.Check(svg, scanner.Checkpoint) is { } refusal ? new SvgScan(refusal) : scanner.Run(svg);
+            var scanner = new Scanner(limits, ct, clock ?? TimeProvider.System);
+            return SvgMarkupCheck.Check(svg, scanner.Checkpoint, out var chars, out var length) is { } refusal
+                ? new SvgScan(refusal)
+                : scanner.Run(chars, length);
         }
         catch (XmlException)
         {
@@ -274,7 +278,7 @@ internal static class SvgPreScan
     /// is visited a bounded number of times (fix round 2). An id names a slot; the elements that share it are linked from the
     /// slot, and a use or filter reference resolves to the slot, whose weight (the heaviest of its elements) is computed once.
     /// </summary>
-    private sealed class Scanner(SvgScanLimits limits, CancellationToken ct)
+    private sealed class Scanner(SvgScanLimits limits, CancellationToken ct, TimeProvider clock)
     {
         /// <summary>Loop turns between two looks at the clock and the token in the passes after the XML.</summary>
         private const int CheckEvery = 1024;
@@ -287,7 +291,7 @@ internal static class SvgPreScan
         private readonly List<int> _nextSameId = [];                                   // the next element with this element's id
         private readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);   // id -> slot
         private readonly List<int> _slotFirst = [];                                    // slot -> its last-seen element (list head)
-        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private readonly long _start = clock.GetTimestamp();
         private int _turns;
         private readonly Stack<(int Index, string Name)> _open = new();
         private readonly char[] _chunk = new char[4096];
@@ -302,9 +306,10 @@ internal static class SvgPreScan
         private readonly Dictionary<int, long> _filterWeight = [];   // filter element -> the sum of its primitives' weights
         private readonly List<(int Index, List<string> Ids, int Functions)> _filtered = [];
 
-        public SvgScan Run(byte[] svg)
+        /// <summary>The XML pass over the characters the markup check read, fed in chunks that each run <see cref="Checkpoint"/>.</summary>
+        public SvgScan Run(char[] chars, int length)
         {
-            using var reader = XmlReader.Create(new MemoryStream(svg, writable: false), ReaderSettings);
+            using var reader = XmlReader.Create(new SvgChunkedReader(chars, length, Checkpoint), ReaderSettings);
             while (Check() && reader.Read())
             {
                 switch (reader.NodeType)
@@ -565,14 +570,14 @@ internal static class SvgPreScan
             }
         }
 
-        /// <summary>The markup check's checkpoint: <see cref="Check"/>.</summary>
+        /// <summary>The checkpoint of the markup check and of every refill of the XML pass: <see cref="Check"/>.</summary>
         public void Checkpoint() => Check();
 
         /// <summary>Looks at the token and the clock between XML nodes; true to go on.</summary>
         private bool Check()
         {
             ct.ThrowIfCancellationRequested();
-            return _clock.Elapsed < limits.MaxScanTime ? true : throw new OverBudgetException();
+            return clock.GetElapsedTime(_start) < limits.MaxScanTime ? true : throw new OverBudgetException();
         }
 
         /// <summary>One turn of a loop after the XML pass: every <see cref="CheckEvery"/> turns, <see cref="Check"/>.</summary>

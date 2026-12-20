@@ -316,8 +316,8 @@ public sealed class SvgPreScanTests : IDisposable
     public void Malformed_xml_is_refused(string text) => Refused(SvgPreScan.Malformed, Encoding.UTF8.GetBytes(text));
 
     [Fact]
-    public void Gzipped_svg_is_refused_as_malformed() =>
-        Refused(SvgPreScan.Malformed, [0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03]);
+    public void Gzipped_svg_is_refused_as_undecodable() =>   // round 4: its bytes are no UTF-8 (rounds 1-3: malformed)
+        Refused(SvgPreScan.Undecodable, [0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03]);
 
     // The scan reads only the bytes it is given: an external DTD (a file that exists, a URL) is never loaded. A loaded DTD
     // would declare the entity the body uses and the document would pass; unloaded, the entity is undeclared.
@@ -670,5 +670,222 @@ public sealed class SvgPreScanTests : IDisposable
         later.CancelAfter(TimeSpan.FromMilliseconds(20));
         Assert.Throws<OperationCanceledException>(() => SvgPreScan.Scan(big, SvgScanLimits.None with { MaxScanTime = TimeSpan.MaxValue }, later.Token));
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"took {sw.Elapsed}");
+    }
+    // Fix round 4 (C1-r4a): the scan decodes the bytes once, itself, with a strict decoder, and both the markup check and
+    // XmlReader read those characters, so the two cannot disagree. Round 3's check read the raw bytes and took every byte at or
+    // above 0x80 for "not markup", while .NET's ASCII decoder (the one XmlReader used for a declared US-ASCII) turned each into
+    // "?": "<?a \x80>" closed a processing instruction for XmlReader but not for the check, which then hid an internal subset
+    // (12 MB passed), an uncapped whitespace run in a tag (8 MB 22.5 s inside one Read) and 2,000,000 attributes (627 MiB).
+    private static byte[] Bytes(params object[] parts)
+    {
+        var all = new List<byte>();
+        foreach (var part in parts) all.AddRange(part is string text ? Encoding.UTF8.GetBytes(text) : (byte[])part);
+        return [.. all];
+    }
+
+    private const string AsciiDecl = "<?xml version=\"1.0\" encoding=\"US-ASCII\"?>";
+
+    public static TheoryData<string> AsciiHighByteCases => new() { "internal_subset", "whitespace_run_in_a_tag", "attributes" };
+
+    [Theory]
+    [MemberData(nameof(AsciiHighByteCases))]
+    public void Declared_us_ascii_with_a_high_byte_is_refused_quickly(string kind)
+    {
+        // The reviewer's round-4 files: a "<?a \x80>" before what round 3's check then missed.
+        var hidden = kind switch
+        {
+            "internal_subset" => "<!DOCTYPE svg [<!ELEMENT svg (" + string.Concat(Enumerable.Range(0, 200_000).Select(i => $"e{i}|")) + "z)*>]>" + Open + "<rect/></svg>",
+            "whitespace_run_in_a_tag" => Open + "<rect" + new string(' ', 4_000_000) + "/></svg>",
+            _ => Open + "<rect " + string.Concat(Enumerable.Range(0, 200_000).Select(i => $"a{i}=\"\" ")) + "/></svg>",
+        };
+        var svg = Bytes(AsciiDecl, "<?a ", new byte[] { 0x80 }, ">", hidden);
+        var sw = Stopwatch.StartNew();
+        Refused(SvgPreScan.Undecodable, svg);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"{svg.Length:N0} bytes took {sw.Elapsed}");
+    }
+
+    [Fact]
+    public void Declared_us_ascii_passes_only_without_high_bytes()
+    {
+        Passes(Bytes(AsciiDecl, Open, "<desc>plain</desc></svg>"));
+        Refused(SvgPreScan.Undecodable, Bytes(AsciiDecl, Open, "<desc>", new byte[] { 0xE9 }, "</desc></svg>"));
+    }
+
+    // ISO-8859-1 maps every byte to one character, so high bytes are Latin-1 letters and the markup around them is still
+    // checked: a "<?a \x80\xe9>" before an internal subset closes where XmlReader and libxml2 close it, and the subset is found.
+    [Fact]
+    public void Declared_iso_8859_1_is_decoded_as_latin_1_and_still_checked()
+    {
+        const string Latin1Decl = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>";
+        Refused(SvgPreScan.InternalSubset, Bytes(Latin1Decl, "<?a ", new byte[] { 0x80, 0xE9 }, "?>", "<!DOCTYPE svg [<!ENTITY a \"b\">]>", Open, "<rect/></svg>"));
+        Refused(SvgPreScan.WhitespaceRun, Bytes(Latin1Decl, "<?a ", new byte[] { 0x80 }, "?>", Open, "<rect" + new string(' ', SvgPreScan.MaxWhitespaceRun + 1) + "/></svg>"));
+        // "\x80>" is no "?>" in Latin-1 (it was for .NET's ASCII decoder): the instruction runs on, and the file is malformed.
+        Refused(SvgPreScan.Malformed, Bytes(Latin1Decl, "<?a ", new byte[] { 0x80 }, ">", "<!DOCTYPE svg [<!ENTITY a \"b\">]>", Open, "<rect/></svg>"));
+
+        // Five Latin-1 bytes are five text characters (as UTF-8 they would be invalid).
+        var scan = Scan(Bytes(Latin1Decl, Open, "<text>", new byte[] { 0xE9, 0xE8, 0xE0, 0xFC, 0xF6 }, "</text></svg>"));
+        Assert.Null(scan.Refusal);
+        Assert.Equal(5, scan.TextChars);
+    }
+
+    [Fact]
+    public void Utf8_text_counts_characters_not_bytes()
+    {
+        var scan = Scan(Svg("<text>\u00e9\u00e8\u20ac</text>"));
+        Assert.Null(scan.Refusal);
+        Assert.Equal(3, scan.TextChars);
+    }
+
+    public static TheoryData<string> InvalidSequences => new()
+    {
+        "lone_continuation", "overlong", "truncated_at_end", "encoded_surrogate", "above_u10ffff", "utf16_lone_surrogate", "utf16_odd_byte",
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidSequences))]
+    public void Invalid_byte_sequences_are_refused(string kind)
+    {
+        byte[] svg = kind switch
+        {
+            "lone_continuation" => Bytes(Open, "<desc>", new byte[] { 0x80 }, "</desc></svg>"),
+            "overlong" => Bytes(Open, "<desc>", new byte[] { 0xC0, 0xBC }, "</desc></svg>"),   // an overlong "<"
+            "truncated_at_end" => Bytes(Open, "</svg>", new byte[] { 0xE2, 0x82 }),
+            "encoded_surrogate" => Bytes(Open, "<desc>", new byte[] { 0xED, 0xA0, 0x80 }, "</desc></svg>"),
+            "above_u10ffff" => Bytes(Open, "<desc>", new byte[] { 0xF4, 0x90, 0x80, 0x80 }, "</desc></svg>"),
+            "utf16_lone_surrogate" => Encoded(Encoding.Unicode, Open + "<desc>", bom: true).Concat(new byte[] { 0x00, 0xD8 }).Concat(Encoding.Unicode.GetBytes("</desc></svg>")).ToArray(),
+            _ => Encoded(Encoding.Unicode, Open + "</svg>", bom: true).Concat(new byte[] { 0x20 }).ToArray(),
+        };
+        Refused(SvgPreScan.Undecodable, svg);
+    }
+
+    // Fix round 4 (C1-r4b): a numeric character reference with many leading zeros is quadratic inside one XmlReader.Read()
+    // (reviewer, plain UTF-8: 4 MB 1.7 s, 8 MB 6.0 s, 16 MB 25.1 s; an attribute value 5.1 s at 8 MB). Every reference, in
+    // text and in attribute values, may hold at most MaxReferenceLength characters between "&" and ";".
+    public static TheoryData<string> ReferencePlaces => new() { "text_decimal", "attribute_hex", "text_entity_name" };
+
+    private static byte[] WithReference(string place, int length) => place switch
+    {
+        "text_decimal" => Svg("<desc>&#" + new string('0', length - 3) + "65;</desc>"),
+        "attribute_hex" => Svg("<rect id=\"&#x" + new string('0', length - 4) + "41;\"/>"),
+        _ => Svg("<desc>&" + new string('a', length - 3) + "amp;</desc>"),   // the length between "&" and ";"
+    };
+
+    [Theory]
+    [MemberData(nameof(ReferencePlaces))]
+    public void A_reference_over_the_cap_is_refused_and_at_the_cap_passes_the_check(string place)
+    {
+        Assert.Equal(SvgPreScan.ReferenceTooLong, Scan(WithReference(place, SvgPreScan.MaxReferenceLength + 1)).Refusal);
+        var atCap = Scan(WithReference(place, SvgPreScan.MaxReferenceLength)).Refusal;
+        Assert.True(place == "text_entity_name" ? atCap == SvgPreScan.Malformed : atCap is null, $"{place}: {atCap}");   // an undeclared entity is malformed
+    }
+
+    [Theory]
+    [InlineData("text_decimal")]
+    [InlineData("attribute_hex")]
+    public void Leading_zero_references_are_refused_quickly(string place)
+    {
+        // 4 MB took XmlReader 1.7 s in one Read(); a regression shows as a slow or a scan_too_slow result here.
+        var svg = WithReference(place, 4_000_000);
+        var sw = Stopwatch.StartNew();
+        Refused(SvgPreScan.ReferenceTooLong, svg);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"took {sw.Elapsed}");
+    }
+
+    // "&" is plain text in comments, processing instructions, CDATA sections and DOCTYPE literals: nothing there is counted.
+    [Fact]
+    public void Ampersands_outside_text_and_attribute_values_are_not_references()
+    {
+        var run = "&" + new string('0', SvgPreScan.MaxReferenceLength * 4);
+        Passes(Svg("<!--" + run + "--><?pi " + run + "?><style><![CDATA[" + run + "]]></style>", $"<!DOCTYPE svg SYSTEM \"{run}\">"));
+        Passes(Svg("<desc>&amp;&lt;&#x1F600;&#128512;</desc><rect id=\"a&amp;b&#65;\"/>"));
+    }
+
+    // Fix round 4: XmlReader reads through a reader that hands out at most SvgChunkedReader.MaxChunk characters per call and
+    // looks at the clock and the token on every call. Whatever shape makes XmlReader slow while it consumes input, it is then
+    // stopped at the budget plus the work of one refill.
+    [Fact]
+    public void The_chunked_reader_hands_out_small_chunks_and_checks_on_every_call()
+    {
+        var text = new string('x', 3 * SvgChunkedReader.MaxChunk + 5).ToCharArray();
+        var checks = 0;
+        using var reader = new SvgChunkedReader(text, text.Length, () => checks++);
+        var buffer = new char[text.Length * 2];
+        var total = 0;
+        int n;
+        while ((n = reader.Read(buffer, total, buffer.Length - total)) > 0)
+        {
+            Assert.True(n <= SvgChunkedReader.MaxChunk, $"{n} characters in one call");
+            total += n;
+        }
+
+        Assert.Equal(text.Length, total);
+        Assert.Equal(new string(text), new string(buffer, 0, total));
+        Assert.Equal(5, checks);   // four chunks and the call that found the end
+        Assert.Equal(-1, reader.Read());
+        Assert.Equal(6, checks);
+    }
+
+    // XmlReader stays inside one Read() for a whole comment (comments are skipped), and the checkpoint still stops it there.
+    [Fact]
+    public void The_chunked_reader_stops_xml_reader_inside_one_read()
+    {
+        var text = (Open + "<!--" + new string('x', 1_000_000) + "--></svg>").ToCharArray();
+        var checks = 0;
+        using var reader = new SvgChunkedReader(text, text.Length, () =>
+        {
+            if (++checks > 10) throw new TimeoutException("stopped");
+        });
+        using var xml = System.Xml.XmlReader.Create(reader, SvgPreScan.ReaderSettings);
+        Assert.True(xml.Read());   // the root element
+        Assert.Throws<TimeoutException>(() => xml.Read());
+        Assert.Equal(11, checks);
+    }
+
+    /// <summary>A clock that moves on by <paramref name="step"/> every time it is read, and runs <paramref name="onRead"/>.</summary>
+    private sealed class SteppingClock(TimeSpan step, Action<int>? onRead = null) : TimeProvider
+    {
+        private long _now;
+
+        public int Reads { get; private set; }
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp()
+        {
+            Reads++;
+            onRead?.Invoke(Reads);
+            return _now += step.Ticks;
+        }
+    }
+
+    /// <summary>One 8 MB comment: the markup check walks it with a checkpoint every 64 Ki characters, XmlReader in 2,048 refills.</summary>
+    private static byte[] OneLongComment() => Svg("<!--" + new string('x', 8 << 20) + "-->");
+
+    [Fact]
+    public void A_scan_stops_mid_token_once_the_clock_passes_the_budget()
+    {
+        var svg = OneLongComment();
+        var clock = new SteppingClock(TimeSpan.FromMilliseconds(1));
+        var limits = SvgScanLimits.None with { MaxScanTime = TimeSpan.FromMilliseconds(500) };
+
+        Assert.Equal(SvgPreScan.ScanTooSlow, SvgPreScan.Scan(svg, limits, TestContext.Current.CancellationToken, clock).Refusal);
+
+        // The markup check took about 130 reads; XmlReader then stopped at the first refill past the budget, about 370
+        // refills into the comment's 2,048.
+        Assert.InRange(clock.Reads, 500, 503);
+    }
+
+    [Fact]
+    public void A_cancelled_token_stops_a_scan_mid_token()
+    {
+        var svg = OneLongComment();
+        using var cts = new CancellationTokenSource();
+        var clock = new SteppingClock(TimeSpan.Zero, reads =>
+        {
+            if (reads == 300) cts.Cancel();
+        });
+
+        Assert.Throws<OperationCanceledException>(() => SvgPreScan.Scan(svg, SvgScanLimits.None with { MaxScanTime = TimeSpan.MaxValue }, cts.Token, clock));
+        Assert.InRange(clock.Reads, 300, 301);
     }
 }
