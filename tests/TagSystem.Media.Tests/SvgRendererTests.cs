@@ -133,7 +133,7 @@ public sealed class SvgRendererTests : IDisposable
         var entity = $"<?xml version=\"1.0\"?><!DOCTYPE svg [<!ENTITY x SYSTEM \"{new Uri(secret).AbsoluteUri}\">]>"
                      + "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"20\"><text x=\"0\" y=\"15\">&x;</text></svg>";
         Assert.Null(SvgRenderer.Render(Encoding.UTF8.GetBytes(entity), 1024, SvgRenderer.Timeout));
-        Assert.Equal(SvgPreScan.Entity, SvgPreScan.Scan(Encoding.UTF8.GetBytes(entity), SvgScanLimits.Default, Ct).Refusal);   // never reaches librsvg
+        Assert.Equal(SvgPreScan.InternalSubset, SvgPreScan.Scan(Encoding.UTF8.GetBytes(entity), SvgScanLimits.Default, Ct).Refusal);   // never reaches librsvg
     }
 
     // libvips' kill flag is only looked at between tiles, and librsvg draws the whole 1,024 px picture in one call
@@ -344,10 +344,14 @@ public sealed class SvgRendererTests : IDisposable
     // lease, no marker. One case per rule, with small caps; the same files just under the caps render.
     public static TheoryData<string, string, string> Refusals => new()
     {
-        { SvgPreScan.Entity, "<!DOCTYPE svg [<!ENTITY a \"b\">]><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\"/></svg>",
-            "<!DOCTYPE svg [<!ELEMENT svg ANY>]><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\"/></svg>" },
-        { SvgPreScan.AttributeDeclaration, "<!DOCTYPE svg [<!ATTLIST svg version CDATA \"1.1\">]>" + Small("<rect width=\"5\" height=\"5\"/>"),
-            "<!DOCTYPE svg [<!ELEMENT svg ANY>]>" + Small("<rect width=\"5\" height=\"5\"/>") },
+        { SvgPreScan.InternalSubset, "<!DOCTYPE svg [<!ENTITY a \"b\">]><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\"/></svg>",
+            "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"svg11[1].dtd\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\"/></svg>" },
+        { SvgPreScan.UncheckedEncoding, "<?xml version=\"1.0\" encoding=\"windows-1252\"?>" + Small("<rect width=\"5\" height=\"5\"/>"),
+            "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>" + Small("<rect width=\"5\" height=\"5\"/>") },
+        { SvgPreScan.WhitespaceRun, Small("<rect width=\"5\" height=\"5\"" + new string(' ', SvgPreScan.MaxWhitespaceRun + 1) + "/>"),
+            Small("<rect width=\"5\" height=\"5\"" + new string(' ', SvgPreScan.MaxWhitespaceRun) + "/>") },
+        { SvgPreScan.Attributes, Small("<rect width=\"5\" height=\"5\"" + string.Concat(Enumerable.Range(0, SvgPreScan.MaxAttributes - 1).Select(i => $" a{i}=\"\"")) + "/>"),
+            Small("<rect width=\"5\" height=\"5\"" + string.Concat(Enumerable.Range(0, SvgPreScan.MaxAttributes - 2).Select(i => $" a{i}=\"\"")) + "/>") },
         { SvgPreScan.Malformed, Small("<g>"), Small("<g/>") },
         { SvgPreScan.Depth, Small("<g><g><g><g/></g></g></g>"), Small("<g><g><g/></g></g>") },
         { SvgPreScan.Elements, Small(string.Concat(Enumerable.Repeat("<rect/>", 8))), Small(string.Concat(Enumerable.Repeat("<rect/>", 7))) },

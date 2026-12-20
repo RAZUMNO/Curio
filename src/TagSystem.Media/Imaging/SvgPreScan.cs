@@ -14,8 +14,9 @@ internal sealed record SvgScanLimits(int MaxDepth, int MaxElements, long MaxUseD
         SvgPreScan.MaxTextChars, SvgPreScan.MaxTextWork, SvgPreScan.MaxFilterPrimitives, SvgPreScan.MaxFilterWork, SvgPreScan.MaxPredictedSeconds);
 
     /// <summary>
-    /// Caps no file reaches: only malformed XML, entity and attribute declarations and use cycles are refused (tests of slow
-    /// renders). The scan's own time budget stays <see cref="SvgPreScan.MaxScanTime"/>.
+    /// Caps no file reaches: only malformed XML, use cycles and what <see cref="SvgMarkupCheck"/> refuses (an internal DTD subset,
+    /// an unchecked encoding, a long whitespace run, too many attributes on one element) are refused (tests of slow renders).
+    /// The scan's own time budget stays <see cref="SvgPreScan.MaxScanTime"/>.
     /// </summary>
     public static SvgScanLimits None { get; } = new(int.MaxValue, int.MaxValue, long.MaxValue, int.MaxValue, long.MaxValue, long.MaxValue,
         int.MaxValue, long.MaxValue, double.PositiveInfinity);
@@ -33,13 +34,14 @@ internal sealed record SvgScan(string? Refusal, long Elements = 0, int Depth = 0
 
 /// <summary>
 /// The managed pre-scan every SVG passes before librsvg sees it (user decision 2026-12-19, "Pre-scan, then draw in app"):
-/// one streaming <see cref="XmlReader"/> pass over the bytes given, which never resolves an external DTD or entity
-/// (<see cref="XmlReaderSettings.XmlResolver"/> null) and touches neither the disk nor the network. It refuses the shapes
-/// that were measured to take librsvg far past the render's time or memory: an entity declaration, an attribute declaration
-/// (whose defaults <see cref="XmlReader"/> would add to every element, a cost of declarations times elements), malformed XML, deep
-/// nesting, too many elements, too much drawn through <c>&lt;use&gt;</c>, long text runs, too much text, too many filter
-/// primitives or filter applications. A refused SVG is unsupported and is never parsed by native code. The scan's own time is
-/// linear in the file and bounded by <see cref="SvgScanLimits.MaxScanTime"/> (fix round 2).
+/// first <see cref="SvgMarkupCheck"/>, one linear pass over the decoded characters that refuses an internal DTD subset, an
+/// encoding it cannot check, a whitespace run over <see cref="MaxWhitespaceRun"/> and more than <see cref="MaxAttributes"/>
+/// attributes on one element (fix round 3); then one streaming <see cref="XmlReader"/> pass that never processes a DTD
+/// (<see cref="DtdProcessing.Ignore"/>), never resolves anything (<see cref="XmlReaderSettings.XmlResolver"/> null) and touches
+/// neither the disk nor the network. It refuses the shapes that were measured to take librsvg far past the render's time or
+/// memory: malformed XML, deep nesting, too many elements, too much drawn through <c>&lt;use&gt;</c>, long text runs, too
+/// much text, too many filter primitives or filter applications. A refused SVG is unsupported and is never parsed by native
+/// code. The scan's own time is linear in the file (fix rounds 2 and 3) and bounded by <see cref="SvgScanLimits.MaxScanTime"/>.
 /// <para>It narrows the crash risk; it does not remove it. Shapes it does not follow (markers drawn at every vertex,
 /// patterns, one costly primitive such as a huge blur, the font a run falls back to) can still make a render slow, which
 /// is then abandoned at <see cref="SvgRenderer.Timeout"/>, or large, which can still end the process.</para>
@@ -134,7 +136,6 @@ internal static class SvgPreScan
     };
 
     // Refusal rules (SvgScan.Refusal), stable strings for traces and tests.
-    internal const string Entity = "entity_declaration";
     internal const string Malformed = "malformed_xml";
     internal const string Depth = "nesting_too_deep";
     internal const string Elements = "too_many_elements";
@@ -146,14 +147,37 @@ internal static class SvgPreScan
     internal const string FilterPrimitives = "too_many_filter_primitives";
     internal const string FilterWork = "too_much_filter_work";
     internal const string TooSlow = "predicted_too_slow";
-    internal const string AttributeDeclaration = "attribute_declaration";
     internal const string ScanTooSlow = "scan_too_slow";
+    internal const string InternalSubset = "internal_subset";
+    internal const string UncheckedEncoding = "unchecked_encoding";
+    internal const string WhitespaceRun = "whitespace_run_too_long";
+    internal const string Attributes = "too_many_attributes";
+    internal const string TooLarge = "too_large";
+    internal const string OutOfResources = "scan_out_of_resources";
+
+    /// <summary>
+    /// Whitespace characters in one run, in text or between the parts of a tag (fix round 3). Inside one tag, XmlReader scans a
+    /// whitespace run again from its start on every buffer refill, in time that grows with the run's square: measured in its own
+    /// process (no DTD), 1 MB 0.34 s, 2 MB 1.3 s, 4 MB 5.4 s, 16 MB over 60 s; 64 Ki 0.01 s. Runs split by attributes, and
+    /// whitespace inside values, comments and CDATA sections, are read once (measured linear) and are not counted.
+    /// </summary>
+    internal const int MaxWhitespaceRun = 65_536;
+
+    /// <summary>
+    /// Attributes (namespace declarations included) of one element (fix round 3). XmlReader holds every attribute of an element at
+    /// once, inside the one Read that returns it: measured 2,000,000 attributes (23 MB) 2.3 s and 774 MiB, 100,000 0.07 s and
+    /// 74 MiB. Real SVGs use tens.
+    /// </summary>
+    internal const int MaxAttributes = 1_024;
 
     /// <summary>
     /// How long the scan may run (fix round 2). The scan is linear in the file: measured on the development container (one
     /// process per file), every crafted 2.7 to 4 MB file of the review (a million "url(" in a filter value or a style, 99,999
     /// duplicate ids used or filtered 99,999 times) scans in 0.05 to 0.15 s, where round 1 took 50 s to 66 s for 1 to 2.7 MB;
-    /// 64 MB files (one path, one style sheet, character data) 0.3 to 0.7 s. The budget bounds the scan anyway, well inside
+    /// 64 MB files (one path, one style sheet, character data) 0.3 to 0.7 s. Fix round 3 (no DTD processing, the markup check):
+    /// every 60 MB shape tried (one token, comments, processing instructions, character references, 1,024 attributes on every
+    /// element, 60,000-character whitespace runs) 0.2 to 1.2 s; the review's DTD content models are refused in 4 ms. The budget
+    /// bounds the scan anyway, well inside
     /// <see cref="SvgRenderer.Timeout"/>, on a slower machine or a shape no measurement covered; a scan that runs past it
     /// refuses the file.
     /// </summary>
@@ -161,16 +185,23 @@ internal static class SvgPreScan
 
     private const string XlinkNs = "http://www.w3.org/1999/xlink";
 
-    /// <summary>The chain of entity text the DTD parser may expand before the scan sees the DOCTYPE (parameter entities).</summary>
+    /// <summary>Entity text the reader may expand: with no DTD only the five predefined entities exist, so a little.</summary>
     private const int MaxEntityChars = 1024;
 
     /// <summary>A count that has grown past every cap; additions saturate here instead of overflowing.</summary>
     private const long Saturated = 1L << 60;
 
-    private static readonly XmlReaderSettings Settings = new()
+    /// <summary>
+    /// The reader's settings. It never processes a DTD (fix round 3): with <see cref="DtdProcessing.Parse"/>, an internal subset's
+    /// content models took the DTD parser quadratic time and memory inside one Read (549 KB 66 s and 1.1 GB) or overflowed its
+    /// stack (nested groups, 32 KB on a 1 MiB stack), out of reach of the budget and the token. <see cref="SvgMarkupCheck"/>
+    /// refuses every internal subset before the reader starts, so the reader only ever skips a plain DOCTYPE.
+    /// </summary>
+    internal static XmlReaderSettings ReaderSettings { get; } = new()
     {
-        DtdProcessing = DtdProcessing.Parse,      // to see an internal subset's declarations; nothing external is resolved
+        DtdProcessing = DtdProcessing.Ignore,
         XmlResolver = null,
+        MaxCharactersInDocument = SvgRenderer.MaxBytes,
         MaxCharactersFromEntities = MaxEntityChars,
         IgnoreComments = true,
         IgnoreProcessingInstructions = true,
@@ -180,16 +211,20 @@ internal static class SvgPreScan
 
     /// <summary>
     /// Scans <paramref name="svg"/> under <paramref name="limits"/>. Managed code only, in time linear in the file and at most
-    /// <see cref="SvgScanLimits.MaxScanTime"/> (then refused, <see cref="ScanTooSlow"/>); never throws for bad input.
+    /// <see cref="SvgScanLimits.MaxScanTime"/> (then refused, <see cref="ScanTooSlow"/>); never throws for bad input. A file over
+    /// <see cref="SvgRenderer.MaxBytes"/> is refused unread.
     /// </summary>
-    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled (looked at between nodes).</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled (looked at between nodes, and every
+    /// 64 Ki characters of the markup check).</exception>
     public static SvgScan Scan(byte[] svg, SvgScanLimits limits, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(svg);
         ArgumentNullException.ThrowIfNull(limits);
+        if (svg.Length > SvgRenderer.MaxBytes) return new SvgScan(TooLarge);
         try
         {
-            return new Scanner(limits, ct).Run(svg);
+            var scanner = new Scanner(limits, ct);
+            return SvgMarkupCheck.Check(svg, scanner.Checkpoint) is { } refusal ? new SvgScan(refusal) : scanner.Run(svg);
         }
         catch (XmlException)
         {
@@ -198,6 +233,12 @@ internal static class SvgPreScan
         catch (OverBudgetException)
         {
             return new SvgScan(ScanTooSlow);
+        }
+        catch (Exception e) when (e is OutOfMemoryException or InsufficientExecutionStackException)
+        {
+            // A last resort, not the defence: the markup check refuses every shape measured to need much memory or stack. Safe to
+            // catch here: the scan's state is its own and is dropped, and nothing shared was being changed.
+            return new SvgScan(OutOfResources);
         }
     }
 
@@ -263,17 +304,11 @@ internal static class SvgPreScan
 
         public SvgScan Run(byte[] svg)
         {
-            using var reader = XmlReader.Create(new MemoryStream(svg, writable: false), Settings);
+            using var reader = XmlReader.Create(new MemoryStream(svg, writable: false), ReaderSettings);
             while (Check() && reader.Read())
             {
                 switch (reader.NodeType)
                 {
-                    case XmlNodeType.DocumentType:
-                        var subset = reader.Value;
-                        if (subset.Contains("<!ENTITY", StringComparison.Ordinal)) return new SvgScan(Entity);
-                        // XmlReader would add each declared default to every element of that name: declarations x elements.
-                        if (subset.Contains("<!ATTLIST", StringComparison.Ordinal)) return new SvgScan(AttributeDeclaration);
-                        break;
                     case XmlNodeType.Element:
                         if (EndRun() is { } longRun) return longRun;
                         if (StartElement(reader) is { } refused) return refused;
@@ -529,6 +564,9 @@ internal static class SvgPreScan
                 return true;
             }
         }
+
+        /// <summary>The markup check's checkpoint: <see cref="Check"/>.</summary>
+        public void Checkpoint() => Check();
 
         /// <summary>Looks at the token and the clock between XML nodes; true to go on.</summary>
         private bool Check()

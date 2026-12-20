@@ -45,13 +45,25 @@ public sealed class SvgPreScanTests : IDisposable
         Assert.Equal(0, scan.FilterPrimitives);
     }
 
-    // Spec §9.3 hardening: any entity declaration is refused, used or not, general or parameter entity.
+    // Fix round 3 (C1-r3): every internal DTD subset is refused before XmlReader runs, whatever it declares. Entity
+    // declarations (spec §9.3: refused used or not, general or parameter), attribute declarations (round 2: XmlReader adds each
+    // default to every element) and element declarations (round 3: content models that take XmlReader quadratic time and
+    // memory, or overflow its stack) all live in the subset; librsvg's libxml2 would apply what XmlReader does not see.
     [Theory]
     [InlineData("<!DOCTYPE svg [<!ENTITY a \"b\">]>")]
     [InlineData("<!DOCTYPE svg [<!ENTITY a \"b\"><!ENTITY c \"&a;&a;\">]>")]
     [InlineData("<!DOCTYPE svg [<!ENTITY % p \"x\">]>")]
     [InlineData("<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [<!ENTITY a \"b\">]>")]
-    public void Entity_declaration_is_refused(string doctype) => Refused(SvgPreScan.Entity, Svg("<rect width=\"1\" height=\"1\"/>", doctype));
+    [InlineData("<!DOCTYPE svg [<!ATTLIST svg version CDATA \"1.1\">]>")]
+    [InlineData("<!DOCTYPE svg [<!ATTLIST rect filter CDATA #IMPLIED>]>")]
+    [InlineData("<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [<!ATTLIST svg a CDATA \"b\">]>")]
+    [InlineData("<!DOCTYPE svg [<!ELEMENT svg ANY><!-- a comment --><!NOTATION n SYSTEM \"n\">]>")]
+    [InlineData("<!DOCTYPE svg []>")]
+    [InlineData("<!DOCTYPE svg[]>")]
+    [InlineData("<!DOCTYPE svg SYSTEM \"x.dtd\"[]>")]
+    [InlineData("<!DOCTYPE svg SYSTEM 'x.dtd' \n [ ]>")]
+    [InlineData("<?xml version=\"1.0\"?><!-- c --><?pi x?>\n<!DOCTYPE svg [<!ELEMENT svg ANY>]>")]
+    public void Every_internal_subset_is_refused(string doctype) => Refused(SvgPreScan.InternalSubset, Svg("<rect width=\"1\" height=\"1\"/>", doctype));
 
     [Fact]
     public void Billion_laughs_is_refused()
@@ -59,7 +71,7 @@ public sealed class SvgPreScanTests : IDisposable
         var sb = new StringBuilder("<!DOCTYPE svg [<!ENTITY l0 \"ha\">");
         for (var i = 1; i < 10; i++) sb.Append(CultureInfo.InvariantCulture, $"<!ENTITY l{i} \"{Repeat($"&l{i - 1};", 10)}\">");
         sb.Append("]>");
-        Refused(SvgPreScan.Entity, Svg("<text>&l9;</text>", sb.ToString()));
+        Refused(SvgPreScan.InternalSubset, Svg("<text>&l9;</text>", sb.ToString()));
     }
 
     // Illustrator writes a public DOCTYPE without an internal subset: it passes, and its DTD is not fetched.
@@ -73,19 +85,227 @@ public sealed class SvgPreScanTests : IDisposable
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"took {sw.Elapsed}");
     }
 
-    [Fact]
-    public void Internal_subset_without_entities_or_attribute_declarations_passes() =>
-        Passes(Svg("<rect width=\"1\" height=\"1\"/>", "<!DOCTYPE svg [<!ELEMENT svg ANY><!-- a comment --><!NOTATION n SYSTEM \"n\">]>"));
-
-    // Fix round 2: XmlReader adds every attribute default an internal subset declares to every element of that name, so its
-    // work is declarations x elements (measured: 4,000 declarations and 1,000 elements 5.4 s). Any <!ATTLIST is refused
-    // before the first element is read.
+    // The DOCTYPE's quoted identifiers are read as literals: a "[" (or the other quote) inside one is no internal subset.
     [Theory]
-    [InlineData("<!DOCTYPE svg [<!ATTLIST svg version CDATA \"1.1\">]>")]
-    [InlineData("<!DOCTYPE svg [<!ATTLIST rect filter CDATA #IMPLIED>]>")]
-    [InlineData("<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [<!ATTLIST svg a CDATA \"b\">]>")]
-    public void Attribute_declaration_is_refused(string doctype) =>
-        Refused(SvgPreScan.AttributeDeclaration, Svg("<rect width=\"1\" height=\"1\"/>", doctype));
+    [InlineData("<!DOCTYPE svg PUBLIC \"-//X//DTD [odd]//EN\" \"http://example.invalid/a[1].dtd\">")]
+    [InlineData("<!DOCTYPE svg PUBLIC '-//X//DTD \"[\"//EN' 'b[.dtd'>")]
+    [InlineData("<!DOCTYPE svg SYSTEM \"[\">")]
+    [InlineData("<!DOCTYPE svg>")]
+    [InlineData("<!DOCTYPE  svg  SYSTEM  \"s.dtd\"  >")]
+    [InlineData("<!-- <!DOCTYPE svg [<!ENTITY a \"b\">]> --><!DOCTYPE svg>")]
+    public void Bracket_inside_a_quoted_identifier_is_no_internal_subset(string doctype) => Passes(Svg("<rect width=\"1\" height=\"1\"/>", doctype));
+
+    // A DOCTYPE the scan cannot read strictly as name and identifiers, or one in the wrong place, is refused before XmlReader.
+    [Theory]
+    [InlineData("<!DOCTYPE svg PUBLIC \"only-public\">")]
+    [InlineData("<!DOCTYPE svg SYSTEM \"unterminated>")]
+    [InlineData("<!DOCTYPE svg SYSTEM \"s\" junk>")]
+    [InlineData("<!DOCTYPE>")]
+    [InlineData("<!DOCTYPE sv'g [<!ENTITY a \"b\">]>")]
+    [InlineData("<!DOCTYPE svg><!DOCTYPE svg>")]
+    [InlineData("<!doctype svg [<!ENTITY a \"b\">]>")]
+    [InlineData("<!DOCTYPE svg")]
+    public void Unreadable_or_misplaced_doctype_is_refused(string doctype)
+    {
+        var scan = Scan(Svg("<rect width=\"1\" height=\"1\"/>", doctype));
+        Assert.Contains(scan.Refusal, new[] { SvgPreScan.Malformed, SvgPreScan.InternalSubset });
+    }
+
+    [Fact]
+    public void Doctype_after_the_root_element_is_refused() =>
+        Refused(SvgPreScan.Malformed, Encoding.UTF8.GetBytes(Open + "</svg><!DOCTYPE svg [<!ENTITY a \"b\">]>"));
+
+    // The reviewer's round-3 cases: content models in an internal subset that took XmlReader's DTD parser quadratic time and
+    // memory (129 KB 3.9 s; 549 KB 65.7 s and 1.1 GB; a 1.49 MB sequence ran out of memory) or overflowed its stack (nested
+    // groups: 32 KB on a 1 MiB stack). They are refused when the scan reaches the "[", before XmlReader starts. Scaled down to
+    // sizes DTD parsing takes 0.05 to 2 s for here (nested groups 4 KB), so that a regression fails the assertion instead of
+    // running for minutes or ending the test host; Reader_never_processes_a_dtd guards the setting itself.
+    public static TheoryData<string, int> DtdModels => new()
+    {
+        { "choice", 58_000 }, { "optional_sequence", 34_000 }, { "sequence", 59_000 }, { "nested_groups", 4_000 },
+    };
+
+    private static byte[] DtdModel(string kind, int bytes)
+    {
+        var model = new StringBuilder("<!DOCTYPE svg [<!ELEMENT svg ");
+        var n = 0;
+        switch (kind)
+        {
+            case "choice":
+                model.Append('(');
+                while (model.Length < bytes) model.Append(CultureInfo.InvariantCulture, $"e{n++}|");
+                model.Append("z)*");
+                break;
+            case "optional_sequence":
+                model.Append('(');
+                while (model.Length < bytes) model.Append(CultureInfo.InvariantCulture, $"e{n++}?,");
+                model.Append("z)*");
+                break;
+            case "sequence":
+                model.Append('(');
+                while (model.Length < bytes) model.Append(CultureInfo.InvariantCulture, $"e{n++},");
+                model.Append("z)");
+                break;
+            default:
+                while (model.Length < bytes) model.Append(CultureInfo.InvariantCulture, $"(e{n}{(n++ % 2 == 0 ? '|' : ',')}");
+                model.Append('z').Append(')', n);
+                break;
+        }
+
+        return Svg("<rect/>", model.Append(">]>").ToString());
+    }
+
+    [Theory]
+    [MemberData(nameof(DtdModels))]
+    public void Dtd_content_models_are_refused_before_xml_reader_runs(string kind, int bytes)
+    {
+        var svg = DtdModel(kind, bytes);
+        var sw = Stopwatch.StartNew();
+        Refused(SvgPreScan.InternalSubset, svg);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"{svg.Length:N0} bytes took {sw.Elapsed}");
+    }
+
+    // XmlReader never parses a DTD (round 3): with DtdProcessing.Parse its DTD parser ran inside one Read(), out of reach of
+    // the budget and the token, and could overflow the stack. It never reads more characters than the renderer accepts bytes.
+    [Fact]
+    public void Reader_never_processes_a_dtd()
+    {
+        Assert.Equal(System.Xml.DtdProcessing.Ignore, SvgPreScan.ReaderSettings.DtdProcessing);
+        Assert.Equal(SvgRenderer.MaxBytes, SvgPreScan.ReaderSettings.MaxCharactersInDocument);
+    }
+
+    [Fact]
+    public void A_file_over_the_renderer_byte_cap_is_refused_unread()
+    {
+        var sw = Stopwatch.StartNew();
+        Refused(SvgPreScan.TooLarge, new byte[SvgRenderer.MaxBytes + 1]);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"took {sw.Elapsed}");
+    }
+
+    // The scan decodes the bytes as XmlReader and libxml2 will, so an internal subset cannot hide behind an encoding: UTF-8
+    // (with or without a byte order mark), UTF-16 with a byte order mark, and declared US-ASCII or ISO-8859-1 are read; any
+    // other encoding is refused unread.
+    private static byte[] Encoded(Encoding encoding, string text, bool bom) => [.. bom ? encoding.GetPreamble() : [], .. encoding.GetBytes(text)];
+
+    public static TheoryData<string> Utf16Kinds => new() { "le", "be" };
+
+    private static Encoding Utf16(string kind) => kind == "le" ? Encoding.Unicode : Encoding.BigEndianUnicode;
+
+    [Theory]
+    [MemberData(nameof(Utf16Kinds))]
+    public void Utf16_svg_with_an_internal_subset_is_refused_and_without_one_passes(string kind)
+    {
+        const string Body = "<rect width=\"1\" height=\"1\"/></svg>";
+        Refused(SvgPreScan.InternalSubset, Encoded(Utf16(kind), "<?xml version=\"1.0\" encoding=\"UTF-16\"?><!DOCTYPE svg [<!ENTITY a \"b\">]>" + Open + Body, bom: true));
+        Refused(SvgPreScan.InternalSubset, Encoded(Utf16(kind), "<!DOCTYPE svg [<!ELEMENT svg ANY>]>" + Open + Body, bom: true));
+        Passes(Encoded(Utf16(kind), "<?xml version=\"1.0\" encoding=\"utf-16\"?><!DOCTYPE svg PUBLIC \"p\" \"s[\">" + Open + Body, bom: true));
+        Passes(Encoded(Utf16(kind), Open + Body, bom: true));
+    }
+
+    [Theory]
+    [InlineData("utf16_no_bom")]
+    [InlineData("utf16be_no_bom")]
+    [InlineData("utf32le")]
+    [InlineData("utf32be")]
+    [InlineData("ebcdic")]
+    [InlineData("declared_shift_jis")]
+    [InlineData("declared_utf7")]
+    [InlineData("declared_windows_1252")]
+    [InlineData("utf8_bom_declares_latin1")]
+    [InlineData("utf16_bom_declares_utf8")]
+    [InlineData("8bit_declares_utf16")]
+    public void Encodings_the_scan_cannot_check_are_refused(string kind)
+    {
+        const string Doc = "<!DOCTYPE svg [<!ENTITY a \"b\">]>" + Open + "<rect/></svg>";
+        static string Decl(string e) => $"<?xml version=\"1.0\" encoding=\"{e}\"?>";
+        byte[] svg = kind switch
+        {
+            "utf16_no_bom" => Encoded(Encoding.Unicode, "<?xml version=\"1.0\"?>" + Doc, bom: false),
+            "utf16be_no_bom" => Encoded(Encoding.BigEndianUnicode, "<?xml version=\"1.0\"?>" + Doc, bom: false),
+            "utf32le" => Encoded(new UTF32Encoding(bigEndian: false, byteOrderMark: true), Doc, bom: true),
+            "utf32be" => Encoded(new UTF32Encoding(bigEndian: true, byteOrderMark: true), Doc, bom: true),
+            "ebcdic" => [0x4C, 0x6F, 0xA7, 0x94, 0x93, 0x40],
+            "declared_shift_jis" => Encoding.ASCII.GetBytes(Decl("Shift_JIS") + Doc),
+            "declared_utf7" => Encoding.ASCII.GetBytes(Decl("UTF-7") + Doc),
+            "declared_windows_1252" => Encoding.ASCII.GetBytes(Decl("windows-1252") + Doc),
+            "utf8_bom_declares_latin1" => Encoded(new UTF8Encoding(true), Decl("ISO-8859-1") + Doc, bom: true),
+            "utf16_bom_declares_utf8" => Encoded(Encoding.Unicode, Decl("UTF-8") + Doc, bom: true),
+            _ => Encoding.ASCII.GetBytes(Decl("UTF-16") + Doc),
+        };
+        Refused(SvgPreScan.UncheckedEncoding, svg);
+    }
+
+    [Theory]
+    [InlineData("UTF-8", true)]
+    [InlineData("utf-8", false)]
+    [InlineData("US-ASCII", false)]
+    [InlineData("ISO-8859-1", false)]
+    [InlineData("iso-8859-1", false)]
+    public void Encodings_the_scan_checks_pass_without_a_subset_and_are_refused_with_one(string encoding, bool bom)
+    {
+        var decl = $"<?xml version=\"1.0\" encoding=\"{encoding}\" standalone=\"no\"?>";
+        Passes(Encoded(new UTF8Encoding(false), decl + Open + "<rect/></svg>", bom));
+        Refused(SvgPreScan.InternalSubset, Encoded(new UTF8Encoding(false), decl + "<!DOCTYPE svg [<!ATTLIST rect filter CDATA \"url(#f)\">]>" + Open + "<rect/></svg>", bom));
+    }
+
+    // XmlReader with no DTD (round 3 audit): a run of whitespace inside one tag is rescanned on every buffer refill (measured
+    // in its own process: 2 MB 1.3 s, 4 MB 5.4 s, 16 MB over 60 s), and every attribute of one element is held at once
+    // (2,000,000 attributes 774 MiB). Both are capped before XmlReader runs.
+    [Theory]
+    [InlineData("start_tag")]
+    [InlineData("before_attribute")]
+    [InlineData("end_tag")]
+    [InlineData("text")]
+    public void Whitespace_run_over_the_cap_is_refused_and_at_the_cap_passes(string where)
+    {
+        string Doc(int n) => where switch
+        {
+            "start_tag" => Open + "<rect" + new string(' ', n) + "/></svg>",
+            "before_attribute" => Open + "<rect" + new string('\n', n) + "width=\"1\"/></svg>",
+            "end_tag" => Open + "<g></g" + new string('\t', n) + "></svg>",
+            _ => Open + "<desc>" + new string(' ', n - 1) + "\r</desc></svg>",
+        };
+        Passes(Encoding.UTF8.GetBytes(Doc(SvgPreScan.MaxWhitespaceRun)));
+        Refused(SvgPreScan.WhitespaceRun, Encoding.UTF8.GetBytes(Doc(SvgPreScan.MaxWhitespaceRun + 1)));
+    }
+
+    [Fact]
+    public void Whitespace_runs_split_by_attributes_or_inside_values_pass()
+    {
+        var cap = SvgPreScan.MaxWhitespaceRun;
+        Passes(Encoding.UTF8.GetBytes(Open + "<rect" + string.Concat(Enumerable.Range(0, 8).Select(i => new string(' ', cap) + $"a{i}=\"1\"")) + "/></svg>"));
+        Passes(Encoding.UTF8.GetBytes(Open + "<rect d=\"" + new string(' ', cap * 2) + "\"/></svg>"));
+        Passes(Encoding.UTF8.GetBytes(Open + "<!--" + new string(' ', cap * 2) + "--><style><![CDATA[" + new string(' ', cap * 2) + "]]></style></svg>"));
+    }
+
+    [Fact]
+    public void Whitespace_run_in_a_tag_is_refused_quickly()
+    {
+        var svg = Encoding.UTF8.GetBytes(Open + "<rect" + new string(' ', 4_000_000) + "/></svg>");   // 5.4 s inside XmlReader
+        var sw = Stopwatch.StartNew();
+        Refused(SvgPreScan.WhitespaceRun, svg);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"took {sw.Elapsed}");
+    }
+
+    [Fact]
+    public void Attributes_over_the_cap_on_one_element_are_refused_and_at_the_cap_pass()
+    {
+        string Rect(int n) => "<rect " + string.Concat(Enumerable.Range(0, n).Select(i => $"a{i}=\"v\" ")) + "/>";
+        Passes(Svg(Rect(SvgPreScan.MaxAttributes)));
+        Passes(Svg(Repeat(Rect(SvgPreScan.MaxAttributes), 4)));
+        Refused(SvgPreScan.Attributes, Svg(Rect(SvgPreScan.MaxAttributes + 1)));
+        // The root's own namespace declarations count too.
+        Refused(SvgPreScan.Attributes, Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\" "
+            + string.Concat(Enumerable.Range(0, SvgPreScan.MaxAttributes).Select(i => $"xmlns:p{i}=\"urn:{i}\" ")) + "/>"));
+    }
+
+    // "=" and ">" inside a quoted value are part of it: they neither count as attributes nor end the tag.
+    [Fact]
+    public void Equals_and_angle_brackets_inside_values_are_not_markup()
+    {
+        Passes(Svg("<rect style=\"" + Repeat("a=b;", SvgPreScan.MaxAttributes * 2) + "\" title='x > y = z'/>"));
+        Passes(Svg("<desc>" + Repeat("a=b ", SvgPreScan.MaxAttributes * 2) + "&gt; > </desc>"));
+    }
 
     [Theory]
     [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\"")]
@@ -341,7 +561,7 @@ public sealed class SvgPreScanTests : IDisposable
     // the growth (a quadratic scan takes 64 times as long for 8 times the file).
     public static TheoryData<string> CraftedKinds => new()
     {
-        "filter_url_attribute", "filter_url_style", "style_filter_words", "duplicate_id_uses", "duplicate_id_filters", "attribute_defaults",
+        "filter_url_attribute", "filter_url_style", "style_filter_words", "duplicate_id_uses", "duplicate_id_filters", "whitespace_runs",
     };
 
     /// <summary>A crafted file of <paramref name="units"/> repeated pieces; the full size is about 4 MB (2.7 MB to 3.5 MB for the id cases).</summary>
@@ -352,8 +572,7 @@ public sealed class SvgPreScanTests : IDisposable
         "style_filter_words" => Svg("<rect style=\"" + Repeat("filter", units) + "\"/>"),
         "duplicate_id_uses" => Svg(Repeat("<g id=\"x\"/>", units) + Repeat("<use href=\"#x\"/>", units)),
         "duplicate_id_filters" => Svg(Repeat("<g id=\"x\"/>", units) + Repeat("<rect filter=\"url(#x)\"/>", units)),
-        _ => Svg(Repeat("<rect/>", units / 4),
-            "<!DOCTYPE svg [" + string.Concat(Enumerable.Range(0, units).Select(i => $"<!ATTLIST rect a{i} CDATA \"v\">")) + "]>"),
+        _ => Svg(Repeat("<rect" + new string(' ', 60_000) + "/>", units)),
     };
 
     private static int FullUnits(string kind) => kind switch
@@ -361,7 +580,7 @@ public sealed class SvgPreScanTests : IDisposable
         "filter_url_attribute" or "filter_url_style" => 1_000_000,
         "style_filter_words" => 650_000,
         "duplicate_id_uses" or "duplicate_id_filters" => 99_999,
-        _ => 8_000,
+        _ => 64,
     };
 
     /// <summary>The scan's own time, best of three; its time budget is raised so that it measures the scan, not the budget.</summary>
@@ -397,7 +616,7 @@ public sealed class SvgPreScanTests : IDisposable
     [Fact]
     public void Crafted_files_keep_their_refusals()
     {
-        Assert.Equal(SvgPreScan.AttributeDeclaration, Scan(Crafted("attribute_defaults", 8_000)).Refusal);
+        Assert.Equal(SvgPreScan.InternalSubset, Scan(DtdModel("choice", 58_000)).Refusal);
         Assert.Equal(SvgPreScan.TooSlow, Scan(Crafted("duplicate_id_uses", 99_999)).Refusal);   // 99,999 drawn by uses, 200,000 elements
     }
 
@@ -422,6 +641,19 @@ public sealed class SvgPreScanTests : IDisposable
         Assert.Equal(SvgPreScan.MaxScanTime, SvgScanLimits.Default.MaxScanTime);
         Assert.Equal(SvgPreScan.MaxScanTime, SvgScanLimits.None.MaxScanTime);
         Refused(SvgPreScan.ScanTooSlow, Svg("<rect/>"), SvgScanLimits.Default with { MaxScanTime = TimeSpan.Zero });
+    }
+
+    // The markup check before XmlReader is bounded too: 200,000 empty comments before an internal subset are walked with the
+    // budget and the token looked at, so the scan stops there instead of reaching the subset.
+    [Fact]
+    public void The_markup_check_honours_the_budget_and_the_token()
+    {
+        var svg = Svg("<rect/>", Repeat("<!---->", 200_000) + "<!DOCTYPE svg [<!ELEMENT svg ANY>]>");
+        Refused(SvgPreScan.InternalSubset, svg);
+        Refused(SvgPreScan.ScanTooSlow, svg, SvgScanLimits.Default with { MaxScanTime = TimeSpan.Zero });
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.Throws<OperationCanceledException>(() => SvgPreScan.Scan(svg, SvgScanLimits.Default, cancelled.Token));
     }
 
     [Fact]

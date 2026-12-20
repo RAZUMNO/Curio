@@ -48,16 +48,19 @@ broken ones, ones whose memory estimate is over the decode gate's budget, and on
 (abandoned, see below) are unsupported. The ffmpeg frames that video thumbnails decode are loaded with libvips' PNG
 loader by name, never by sniffing, so no other bytes reach librsvg.
 
-**Pre-scan** (user decision 2026-12-19, "Pre-scan, then draw in app"): before librsvg sees an SVG, a managed
-`XmlReader` pass over its bytes (`SvgPreScan`; no resolver, so no external DTD or entity is read from disk or network)
-refuses the shapes measured to take librsvg far past its time or memory. A refused file is unsupported and no native code
+**Pre-scan** (user decision 2026-12-19, "Pre-scan, then draw in app"): before librsvg sees an SVG, a managed scan
+(`SvgPreScan`) refuses the shapes measured to take librsvg far past its time or memory. It has two passes: a markup check
+over the decoded characters (`SvgMarkupCheck`), then an `XmlReader` pass that never processes a DTD and has no resolver,
+so no DTD or entity is read from disk or network. A refused file is unsupported and no native code
 parses it. The caps, each measured in its own memory-capped process on the 4-core development container (an empty render
 takes 0.03 s and 45 MiB):
 
 | Refused when | Cap | Measured near the cap |
 |---|---|---|
-| any entity declaration in an internal DTD subset (a plain public DOCTYPE passes), or malformed XML | — | — |
-| any attribute declaration (`<!ATTLIST`) in an internal DTD subset: `XmlReader` would add each declared default to every element of that name | — | 4,000 declarations and 1,000 elements: 5.4 s of scanning |
+| any internal DTD subset (a `[…]` part of the DOCTYPE, whatever it declares; a plain public or system DOCTYPE passes, also with a `[` inside its quoted identifiers), or malformed XML | — | with DTD processing, `XmlReader` took 66 s and 1.1 GB for a 549 KB content model and overflowed its stack on 32 KB of nested groups; now refused in 4 ms, before `XmlReader` starts |
+| an encoding the scan cannot check: anything but UTF-8 (with or without a byte order mark), UTF-16 with a byte order mark, or declared US-ASCII or ISO-8859-1 | — | — |
+| a whitespace run in text or between the parts of a tag | 65,536 characters | inside one tag `XmlReader` rescans the run on every buffer refill: 2 MB 1.3 s, 4 MB 5.4 s, 16 MB over 60 s |
+| attributes (namespace declarations included) of one element | 1,024 | `XmlReader` holds them all at once: 2,000,000 attributes 774 MiB |
 | element nesting deeper than | 64 | 64 nested masks 0.68 s, 63 MiB |
 | elements in the document | 200,000 | 200,000 `<rect>` 2.5 s, 466 MiB |
 | elements drawn through `<use>` (uses of uses multiplied; cycles refused) | 100,000 | 100,000 uses 1.6 s, 232 MiB; a chain drawing 111,110 3.9 s |
@@ -73,8 +76,12 @@ The scan itself runs in time linear in the file: each attribute and style value 
 once (the elements that share an id form one entry whose weight, the heaviest of them, is computed once), and every
 element, use and filter reference is visited a bounded number of times. Measured in its own process: crafted 2.7 to 4 MB
 files (a million `url(` in a filter value or a style, 99,999 duplicate ids used or filtered 99,999 times) scan in 0.05 to
-0.15 s, and 64 MB files 0.3 to 0.7 s. It runs inside the render slot, honours cancellation between nodes, and a scan that
-runs past 2 s anyway refuses the file (unsupported).
+0.15 s, and 60 MB files (one token, comments, character references, 1,024 attributes on every element, whitespace runs just
+under the cap) 0.2 to 1.2 s. `XmlReader` never parses a DTD, since its DTD parser runs inside one read, out of reach of the
+time budget. A file over 64 MiB is refused unread. The scan runs inside the render slot, honours cancellation between nodes
+and every 64 Ki characters of the markup check, and a scan that runs past 2 s anyway refuses the file (unsupported). Its
+memory is linear but not small: one 60 MB attribute value, name or CDATA section needs more than 384 MiB while it is read
+(a scan that runs out of memory refuses the file).
 
 The scan narrows the risk; it does not remove it. Shapes it does not follow (markers drawn at every vertex, patterns,
 style-sheet cascades beyond "every element may be filtered", the fonts a run falls back to) can still make a render slow

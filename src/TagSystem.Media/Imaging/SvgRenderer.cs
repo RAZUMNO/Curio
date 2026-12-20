@@ -12,7 +12,7 @@ namespace TagSystem.Media.Imaging;
 /// code is the guarded render (<see cref="RenderGuardedAsync{T}"/>), which <see cref="MediaAnalyzer"/> and
 /// <see cref="ThumbnailMaker"/> use.
 /// <para>Pre-scan (user decision 2026-12-19, "Pre-scan, then draw in app"): before any native call, <see cref="SvgPreScan"/>
-/// refuses the SVG shapes measured to take librsvg far past the timeout or the memory budget (entity declarations, deep
+/// refuses the SVG shapes measured to take librsvg far past the timeout or the memory budget (any internal DTD subset, deep
 /// nesting, long text runs, too many elements, filters or uses, malformed XML); the file is then unsupported. The scan runs in
 /// time linear in the file and stops at <see cref="SvgScanLimits.MaxScanTime"/> (the file is then unsupported too). The scan
 /// narrows the risk; it does not remove it: a file it lets through can still run long or, at worst, run the process out of
