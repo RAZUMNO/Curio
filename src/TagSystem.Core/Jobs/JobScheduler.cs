@@ -594,10 +594,11 @@ public sealed class JobScheduler : IAsyncDisposable
     // (if any) and pauses the type with store_error, both under one lock, then reports outside it.
     private void PauseForStoreError(string type, long id, JobState state, Exception e, PendingFinal? pending = null)
     {
-        var raise = false;
+        bool raise = false, paused;
         lock (_lock)
         {
-            if (!_disposed)
+            paused = !_disposed;
+            if (paused)
             {
                 if (pending is not null) _pendingFinal[id] = pending;
                 raise = !_paused.TryGetValue(type, out var reason) || reason != StoreErrorReason;
@@ -606,7 +607,8 @@ public sealed class JobScheduler : IAsyncDisposable
             }
         }
 
-        Trace.TraceError($"JobScheduler: the store refused to save job {id} as {state}; job type '{type}' pauses ({StoreErrorReason}): {e}");
+        var effect = paused ? $"job type '{type}' pauses ({StoreErrorReason})" : "shutting down: it resumes next start";
+        Trace.TraceError($"JobScheduler: the store refused to save job {id} as {state}; {effect}: {e}");
         if (raise) RaisePause(type, StoreErrorReason);
     }
 
