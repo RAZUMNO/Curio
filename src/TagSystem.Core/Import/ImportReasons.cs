@@ -84,16 +84,19 @@ public static class ImportReasons
 
     /// <summary>
     /// The reason of an import that failed with <paramref name="e"/>. A missing file is <see cref="SourceMissing"/> when it
-    /// is the source (or the exception names no file; a missing folder names none); a missing file the exception names
-    /// otherwise (a staged copy, say) is an <see cref="IoError"/>.
+    /// is the source (or the exception names no file); a missing file the exception names otherwise (a staged copy, say) is
+    /// an <see cref="IoError"/>. A missing folder names no path: it is <see cref="SourceMissing"/> only when
+    /// <paramref name="sourceGone"/> says the source file (or its folder) no longer exists, else an <see cref="IoError"/>
+    /// (most likely a library folder, as the import checks the source is there before it starts).
     /// </summary>
-    public static string ForFailure(Exception e, string sourcePath)
+    /// <param name="sourceGone">Asked only for a <see cref="DirectoryNotFoundException"/>; none means the source is there.</param>
+    public static string ForFailure(Exception e, string sourcePath, Func<bool>? sourceGone = null)
     {
         ArgumentNullException.ThrowIfNull(e);
         return e switch
         {
             FileNotFoundException f when f.FileName is null || SamePath(f.FileName, sourcePath) => SourceMissing,
-            DirectoryNotFoundException => SourceMissing,
+            DirectoryNotFoundException when sourceGone?.Invoke() == true => SourceMissing,
             SourceChangedException => SourceChanged,
             UnauthorizedAccessException => WithDetail(AccessDenied, e.Message),
             IOException => WithDetail(IoError, e.Message),

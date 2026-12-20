@@ -772,6 +772,35 @@ public class ImportPipelineTests
     }
 
     [Fact]
+    public async Task A_missing_folder_is_source_missing_only_when_the_source_is_gone()
+    {
+        // The source's folder vanishes while it is copied: the source really is missing.
+        var vanishing = new FailingCopier(src =>
+        {
+            Directory.Delete(Path.GetDirectoryName(src)!, recursive: true);
+            return new DirectoryNotFoundException("Could not find a part of the path.");
+        });
+        await using (var f = await PipelineFixture.CreateAsync(vanishing))
+        {
+            var src = f.Src(Path.Combine("vanishing-7a", "a.txt"));
+            Directory.CreateDirectory(Path.GetDirectoryName(src)!);
+            await File.WriteAllTextAsync(src, "folder goes", Ct);
+            var o = await f.Import(src);
+            Assert.Equal((ImportOutcomeKind.Failed, "source_missing"), (o.Kind, o.Reason));
+        }
+
+        // A library-side folder is missing (.staging removed) while the source is still there.
+        var noStaging = new MoveFaultStore((_, to) => Path.GetFileName(Path.GetDirectoryName(to)) == ".staging" ? new DirectoryNotFoundException("staging gone") : null);
+        await using (var f = await PipelineFixture.CreateAsync(files: noStaging))
+        {
+            await File.WriteAllTextAsync(f.Src("a.txt"), "staging gone", Ct);
+            var o = await f.Import(f.Src("a.txt"));
+            Assert.Equal((ImportOutcomeKind.Failed, "io_error: staging gone"), (o.Kind, o.Reason));
+            Assert.True(File.Exists(f.Src("a.txt")));
+        }
+    }
+
+    [Fact]
     public async Task A_failure_is_traced_with_its_source_path_and_reason()
     {
         using var trace = CapturingTraceListener.Attach();

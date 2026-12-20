@@ -12,7 +12,27 @@ public class ImportReasonsTests
     {
         Assert.Equal("source_missing", ImportReasons.ForFailure(new FileNotFoundException("gone", Source), Source));
         Assert.Equal("source_missing", ImportReasons.ForFailure(new FileNotFoundException("gone"), Source));
-        Assert.Equal("source_missing", ImportReasons.ForFailure(new DirectoryNotFoundException("no folder"), Source));
+        Assert.Equal("source_missing", ImportReasons.ForFailure(new DirectoryNotFoundException("no folder"), Source, sourceGone: () => true));
+    }
+
+    [Fact]
+    public void A_missing_folder_is_an_io_error_while_the_source_is_still_there()
+    {
+        // Step 0 already reports a missing source; a later missing folder is most likely the library's (.staging, files root).
+        var e = new DirectoryNotFoundException("staging folder gone");
+        Assert.Equal("io_error: staging folder gone", ImportReasons.ForFailure(e, Source, sourceGone: () => false));
+        Assert.Equal("io_error: staging folder gone", ImportReasons.ForFailure(e, Source));
+    }
+
+    [Fact]
+    public void Only_a_missing_folder_asks_whether_the_source_is_gone()
+    {
+        var asked = 0;
+        bool Gone() { asked++; return true; }
+        ImportReasons.ForFailure(new IOException("busy"), Source, Gone);
+        ImportReasons.ForFailure(new FileNotFoundException("gone", Source), Source, Gone);
+        ImportReasons.ForFailure(new UnauthorizedAccessException("denied"), Source, Gone);
+        Assert.Equal(0, asked);
     }
 
     [Fact]

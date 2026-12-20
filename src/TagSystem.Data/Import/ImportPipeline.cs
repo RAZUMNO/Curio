@@ -152,7 +152,8 @@ public sealed class ImportPipeline : IAsyncDisposable
             }
             catch (Exception e)
             {
-                var reason = ImportReasons.ForFailure(e, req.SourcePath);
+                // A missing folder is the source's only when the source really is gone now (step 0 found it there).
+                var reason = ImportReasons.ForFailure(e, req.SourcePath, sourceGone: () => !_s.Files.Exists(req.SourcePath));
                 Trace.TraceWarning($"Import of '{req.SourcePath}' failed ({reason}): {e}");
                 outcome = new ImportOutcome(ImportOutcomeKind.Failed, Reason: reason);
             }
