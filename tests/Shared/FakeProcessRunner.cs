@@ -1,6 +1,6 @@
-using TagSystem.Media.Video;
+using Curio.Media.Video;
 
-namespace TagSystem.TestSupport;
+namespace Curio.TestSupport;
 
 /// <summary>Records every run and answers each with the next queued result (fails the test when none is left).</summary>
 public sealed class FakeProcessRunner : IProcessRunner

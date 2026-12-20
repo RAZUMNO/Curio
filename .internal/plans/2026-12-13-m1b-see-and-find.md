@@ -8,7 +8,7 @@
 
 **Tech Stack:** .NET SDK 10.0.405 · Avalonia 12.2.1 (+ SkiaSharp via Avalonia.Skia) · CommunityToolkit.Mvvm 8.4.2 · Microsoft.Data.Sqlite 10.0.16 · NetVips 3.2.0 + NetVips.Native 8.18.8 · FFmpeg (pinned release ≥ 7.1, LGPL, built in CI) · System.Text.Json source generation · xunit.v3 3.2.2 + Avalonia.Headless.XUnit 12.2.1.
 
-**Spec:** `.internal/specs/2026-12-10-m1-library-core-design.md` (§3, §5, §7, §9–§13, §15, Build amendments). Frame: `.internal/specs/2026-12-09-tag-system-architecture-design.md` (§3–§9). **Epic:** `ts-ahp`. Previous phase: `.internal/plans/2026-12-10-m1a-store-and-import.md` (merged in PR #7).
+**Spec:** `.internal/specs/2026-12-10-m1-library-core-design.md` (§3, §5, §7, §9–§13, §15, Build amendments). Frame: `.internal/specs/2026-12-09-curio-architecture-design.md` (§3–§9). **Epic:** `ts-ahp`. Previous phase: `.internal/plans/2026-12-10-m1a-store-and-import.md` (merged in PR #7).
 
 **User decisions for this phase (2026-12-13, thread "Build M1b thumbnails, grid and import UI"):**
 1. SVG (`ts-ahp.3`): render from memory as planned, knowing libvips rates its SVG reader untrusted. Only `svgload_buffer`/`svgload_source` are unblocked; the file-path SVG reader stays blocked.
@@ -38,14 +38,14 @@
 
 - SDK `10.0.405` (`global.json`), `net10.0`, `Nullable` enable, `TreatWarningsAsErrors` true. No `NoWarn`, no `#pragma` suppressions (CLAUDE.md).
 - Every non-test project is `IsAotCompatible`. No reflection: source-generated JSON (`JsonSerializerContext`), `[LibraryImport]`/`[GeneratedComInterface]` for native interop, compiled bindings with `x:DataType` in every `.axaml` (`AvaloniaUseCompiledBindingsByDefault` is on), CommunityToolkit.Mvvm source generators (`[ObservableProperty]`, `[RelayCommand]`).
-- Dependency direction: Core references no TagSystem project; Data and Media reference only Core; App references all; `ArchitectureTests` stay green. App-only services live in `src/TagSystem.App/Services/`.
+- Dependency direction: Core references no Curio project; Data and Media reference only Core; App references all; `ArchitectureTests` stay green. App-only services live in `src/Curio.App/Services/`.
 - Data access is hand-written ADO.NET over `Microsoft.Data.Sqlite` (spec B8). Values are always bound as parameters, never concatenated into SQL (spec §11).
 - Times are UTC Unix milliseconds (`long`); the UI formats them in local time. Hashes are raw bytes in SQLite; lowercase hex only for display and search input.
 - Write order (spec §9.2): staging → flush → commit → atomic rename. Deletion: mark in DB, then move. Never a permanent delete of a user's original (ST-M1-3).
 - Windows path rules apply on every OS (frame ST-2). All file access to the library goes through `IFileStore`.
 - **ffmpeg/ffprobe** (spec §9.3): started by full path from the app folder (never `PATH`), SHA-256 checked against hashes embedded in the app at build time, arguments passed as an argument list (no shell), inputs prefixed `file:` with `-protocol_whitelist file,pipe`, `-nostdin`, process tree killed on timeout (probe 10 s, frame 20 s). Tests may point `FfmpegTools` at another folder; the app never does.
 - **Untrusted files** (spec §9.3): every native decode (libvips, including decoding an ffmpeg frame) takes the `DecodeMemoryGate` weighted by its estimate and runs inside the quarantine marker (`IDecodeMarker`), never holding the marker while waiting on the gate. Exception (ts-ahp.31): the once-per-process SVG font warm-up renders the app's own constant SVG under a render slot and the gate but no marker (there is no library file to quarantine).
-- **UI rules** (spec §10, frame §9): all user-visible text in `src/TagSystem.App/Resources/Strings.resx` (`LocalizationTests` flags literals); colours, sizes and spacing from `Themes/Tokens.axaml` (`ThemeTokenTests`); 4 px spacing grid; no gradients, shadows-as-cards or emoji; motion ≤ 150 ms and only where it means something; never block the UI thread (no `.Result`/`.Wait()` on the UI thread, no modal spinners); keyboard-first. Displayed arrival names go through `DisplayText.SanitizeName` (Task 17) and show the real extension separately.
+- **UI rules** (spec §10, frame §9): all user-visible text in `src/Curio.App/Resources/Strings.resx` (`LocalizationTests` flags literals); colours, sizes and spacing from `Themes/Tokens.axaml` (`ThemeTokenTests`); 4 px spacing grid; no gradients, shadows-as-cards or emoji; motion ≤ 150 ms and only where it means something; never block the UI thread (no `.Result`/`.Wait()` on the UI thread, no modal spinners); keyboard-first. Displayed arrival names go through `DisplayText.SanitizeName` (Task 17) and show the real extension separately.
 - **Strings.resx key naming:** PascalCase with an area prefix: `Start…`, `Open…`, `Banner…`, `Toast…`, `Import…`, `Jobs…`, `Report…`, `Search…`, `Grid…`, `Inspector…`, `Review…`, `Check…`, `Settings…`, `Thumb…`, `Common…` (OK, Cancel, Close, Retry). Format strings use `{0}`-style placeholders and are formatted with `CultureInfo.CurrentCulture`.
 - **Headless UI tests:** `[AvaloniaFact]`/`[AvaloniaTheory]`; snapshots via `Snapshots.Capture(topLevel, name)` into `artifacts/snapshots/*.png` (read them to check visual changes); see the `avalonia12-gotchas` beads memory (`bd recall avalonia12-gotchas`).
 - No live network in tests. Test media is generated in the test (NetVips) except files under `tests/fixtures/`. Tests that need a real ffmpeg use `TestFfmpeg` (Task 1): they skip with a message when none is found, and fail instead of skipping when the `CI` environment variable is `true`.
@@ -56,7 +56,7 @@
 
 Every task uses these names and signatures exactly. A task that finds one unworkable stops and reports it (the controller updates this section and every task that uses it).
 
-**Core (`src/TagSystem.Core`)**
+**Core (`src/Curio.Core`)**
 - `Import/ImageAnalysis` (existing record) gains trailing optional members: `long? DurationMs = null, bool? HasAudio = null, EncodedThumb? Thumb = null` (Task 2 adds the first two, Task 3 the third). `Thumb` is the `t256` made from the analysis read.
 - `Import/IMediaAnalyzer` (existing) gains `Task<ImageAnalysis> AnalyzeVideoAsync(string path, AnalysisLimits limits, CancellationToken ct)` (Task 2) and `Task<ImageAnalysis> AnalyzeVectorAsync(string path, AnalysisLimits limits, CancellationToken ct)` (Task 6). `AnalyzeImageAsync` keeps its signature.
 - `Import/IVideoProbe.cs` (Task 2): `sealed record VideoInfo(long? DurationMs, int? Width, int? Height, bool HasAudio, int? FrameCount, string? VideoCodec)` (width/height as displayed, after the rotation in the display matrix); `interface IVideoProbe { Task<VideoInfo?> ProbeAsync(string path, CancellationToken ct); Task<byte[]?> GrabFramePngAsync(string path, long atMs, int maxSide, CancellationToken ct); }` (null = unreadable, timeout or crash). `static class VideoFrames { static long AutomaticFrameMs(long? durationMs) }` → 10% of the duration, 0 when unknown or under 1 s.
@@ -69,8 +69,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - `Search/ISearchEngine.cs` (Task 10): `enum LibraryView { Inbox, All, Trash }`; `enum SortKey { Imported, Size, Resolution, Duration }`; `sealed record SortOrder(SortKey Key, bool Descending)` with `static SortOrder Default` = imported, newest first; `sealed record SearchRequest(SearchNode? Query, LibraryView View, SortOrder Sort)`; `sealed record DeletedHashNotice(HashAlgoFilter Algo, bool Skipped, long? AtMs)` (`Skipped` = the row is `ignored`; `AtMs` = `known_hashes.status_changed_at`, null for rows older than 0002); `interface ISearchEngine { IAsyncEnumerable<long[]> StreamIdsAsync(SearchRequest request, CancellationToken ct); Task<IReadOnlyList<DeletedHashNotice>> DeletedHashesAsync(SearchNode? query, CancellationToken ct); }` — the first chunk is small (`SearchEngine.FirstChunk` = 512 ids) so it paints at once, later chunks are `SearchEngine.Chunk` = 32,768 ids, in keyset order (`(sort_key, id)` seek, never `OFFSET`).
 - `Text/DisplayText.cs` (Task 17): `static string SanitizeName(string name)` (strips C0/C1 controls and U+202A–U+202E, U+2066–U+2069, U+200E/U+200F), `static (string Stem, string Extension) SplitName(string sanitized)`.
 
-**Data (`src/TagSystem.Data`)**
-- `Thumbs/ThumbnailStore` (Task 4) over `thumbs.db` (own migrations, embedded under `src/TagSystem.Data/Migrations/Thumbs/`, resource prefix `TagSystem.Data.Migrations.Thumbs.`): `sealed record ThumbRow(long FileId, ThumbKind Kind, byte[] Data, int Width, int Height, string SourceKey)`; `ThumbRow? Get(long fileId, ThumbKind kind)`; `Task PutAsync(long fileId, ThumbKind kind, EncodedThumb thumb, string sourceKey)`; `Task DeleteFilesAsync(IReadOnlyCollection<long> fileIds)`; `void Touch(long fileId, ThumbKind kind)` (batched: flushed at most every 5 s and on dispose); `ThumbCacheSize Size()` = `sealed record ThumbCacheSize(long SmallBytes, long CachedBytes, long FileBytes)` (`t256` bytes, `t768`+`loop` bytes, `thumbs.db` + WAL on disk); `Task<int> EvictToCapAsync(long capBytes)` (oldest `last_access` first, only `t768` and `loop`); `Task ClearAsync()`; built by `static Task<ThumbnailStore> OpenAsync(string path, IClock clock, IFileStore files)`; also `Task DeleteAsync(long fileId, IReadOnlyCollection<ThumbKind> kinds)` and `long CachedBytes` (Task 4; a `thumb_totals` table kept by triggers holds the byte totals). `FilesRepository.GetThumbSource` returns a `ThumbSource` record (Task 4). `ThumbnailService.GetAsync` reads synchronously before rendering: call it off the UI thread. `LibrarySession.Thumbs` (new property) owns it; a `thumbs.db` that fails to open or migrate is deleted and recreated (it is disposable); disposed before `Db`.
+**Data (`src/Curio.Data`)**
+- `Thumbs/ThumbnailStore` (Task 4) over `thumbs.db` (own migrations, embedded under `src/Curio.Data/Migrations/Thumbs/`, resource prefix `Curio.Data.Migrations.Thumbs.`): `sealed record ThumbRow(long FileId, ThumbKind Kind, byte[] Data, int Width, int Height, string SourceKey)`; `ThumbRow? Get(long fileId, ThumbKind kind)`; `Task PutAsync(long fileId, ThumbKind kind, EncodedThumb thumb, string sourceKey)`; `Task DeleteFilesAsync(IReadOnlyCollection<long> fileIds)`; `void Touch(long fileId, ThumbKind kind)` (batched: flushed at most every 5 s and on dispose); `ThumbCacheSize Size()` = `sealed record ThumbCacheSize(long SmallBytes, long CachedBytes, long FileBytes)` (`t256` bytes, `t768`+`loop` bytes, `thumbs.db` + WAL on disk); `Task<int> EvictToCapAsync(long capBytes)` (oldest `last_access` first, only `t768` and `loop`); `Task ClearAsync()`; built by `static Task<ThumbnailStore> OpenAsync(string path, IClock clock, IFileStore files)`; also `Task DeleteAsync(long fileId, IReadOnlyCollection<ThumbKind> kinds)` and `long CachedBytes` (Task 4; a `thumb_totals` table kept by triggers holds the byte totals). `FilesRepository.GetThumbSource` returns a `ThumbSource` record (Task 4). `ThumbnailService.GetAsync` reads synchronously before rendering: call it off the UI thread. `LibrarySession.Thumbs` (new property) owns it; a `thumbs.db` that fails to open or migrate is deleted and recreated (it is disposable); disposed before `Db`.
 - `Thumbs/ThumbnailService` (Task 4): `ThumbnailService(LibrarySession session, IThumbnailMaker maker)`; `Task<EncodedThumb?> GetAsync(long fileId, ThumbKind kind, CancellationToken ct)` (stored row when its source key is current, else regenerated from the stored file, stored, cap enforced; concurrent requests for one key share one render; null for trashed-and-gone, unsupported or quarantined files); `Task<EncodedThumb?> RenderStagedAsync(string stagedPath, FileType type, int maxSide, CancellationToken ct)` (Import review peek; memory only); `Task InvalidateAsync(long fileId)` (after "Make a thumbnail"); job type `ThumbnailService.RebuildJobType = "thumbs_rebuild"` with `JobHandler AsRebuildHandler()`.
 - `LibrarySettings` (Core record) gains `long ThumbCacheCapBytes { get; init; } = 2L << 30;` (Task 4).
 - `Repositories/JobStore` (Task 7): `Task<long> NextBatchIdAsync()`; `Task<IReadOnlyList<JobRecord>> ListBatchAsync(long batchId)`; `Task<IReadOnlyList<long>> ListOpenBatchIdsAsync()` (batches with jobs not yet dismissed).
@@ -78,8 +78,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - `Thumbs/PreviewLoopJob` (Task 22): `const string JobType = "preview_loop"`, `static JobHandler Handler(ThumbnailService thumbs)`, `static string Payload(long fileId)`; `ImportPipeline.OnImported` (`Action<long, FileType>?`, set by the host; called after commit and rename, outside locks) enqueues it.
 - `Queries/FileQueries` (Tasks 16–17): `static Task<IReadOnlyList<TileInfo>> GetTilesAsync(SqliteDatabase db, IReadOnlyList<long> ids, CancellationToken ct)` with `sealed record TileInfo(long Id, string Mime, string Ext, int? Width, int? Height, long? DurationMs, int? FrameCount, DecodeState State, string Status)`; `static Task<FileDetails?> GetDetailsAsync(SqliteDatabase db, long id, CancellationToken ct)` (Task 17 defines `FileDetails`).
 
-**Media (`src/TagSystem.Media`)**
-- `Video/FfmpegTools` (Task 1): `enum FfmpegStatus { Ready, Missing, Tampered }`; `sealed record FfmpegManifest(string Version, string FfmpegSha256, string FfprobeSha256, string ConfigHash)` (source-generated JSON); `sealed class FfmpegTools { static FfmpegTools Locate(string folder, FfmpegManifest? expected); FfmpegStatus Status; string FfmpegPath; string FfprobePath; string? Version; }` (`expected` null = test mode: no hash check, version read from `ffmpeg -version`); `static FfmpegManifest? FfmpegManifest.Embedded` reads the manifest the build embedded into `TagSystem.Media` (null in a build without one).
+**Media (`src/Curio.Media`)**
+- `Video/FfmpegTools` (Task 1): `enum FfmpegStatus { Ready, Missing, Tampered }`; `sealed record FfmpegManifest(string Version, string FfmpegSha256, string FfprobeSha256, string ConfigHash)` (source-generated JSON); `sealed class FfmpegTools { static FfmpegTools Locate(string folder, FfmpegManifest? expected); FfmpegStatus Status; string FfmpegPath; string FfprobePath; string? Version; }` (`expected` null = test mode: no hash check, version read from `ffmpeg -version`); `static FfmpegManifest? FfmpegManifest.Embedded` reads the manifest the build embedded into `Curio.Media` (null in a build without one).
 - `Video/ProcessRunner` (Task 1): `sealed record ProcessResult(int ExitCode, byte[] Stdout, string StderrTail, bool TimedOut)`; `interface IProcessRunner { Task<ProcessResult> RunAsync(string exe, IReadOnlyList<string> args, TimeSpan timeout, long maxStdoutBytes, CancellationToken ct); }`; `sealed class ProcessRunner : IProcessRunner` (kills the process tree on timeout, cancellation or an over-long stdout).
 - `Video/VideoProbe : IVideoProbe` (Task 2): `VideoProbe(FfmpegTools tools, IProcessRunner runner)`.
 - `Imaging/ThumbnailEncoder` (Task 3): `static EncodedThumb Encode(NetVips.Image image)` (sRGB 8-bit, alpha kept, metadata stripped, WebP q80); `Imaging/ThumbnailMaker : IThumbnailMaker` (Task 3): `ThumbnailMaker(DecodeMemoryGate gate, IDecodeMarker marker, IVideoProbe? video, FfmpegImageDecoder? fallback, Func<long>? pixelLimit = null)` (Task 3 typed `fallback` as `object?` until Task 5 changes it; `pixelLimit` null = 268 MP; a further trailing `Func<long>? animationWorkCap = null`; Task 11b passes both from the library settings). The read-plan helpers (`ImageReadPlan`, `DecodePeakBytes`, `ShrinkRead`, `DecodeFrameAsync`) live in the internal static class `Imaging/ImageReads` (Task 3). Animation frame timing everywhere (Tasks 3, 22, 23, 24) uses `Core/Thumbs/AnimationTiming.EffectiveDelayMs(int rawMs)` (raw ≤ 10 ms → 100 ms).
@@ -88,12 +88,12 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - `MediaAnalyzer` (existing) constructor becomes `MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, IVideoProbe? video = null, FfmpegImageDecoder? fallback = null)`.
 - `Previews/PreviewLoopMaker` (Task 22): `PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker, FfmpegTools? tools, IProcessRunner runner)`; `Task<EncodedThumb?> MakeAsync(string path, FileType type, int? frameCount, long? durationMs, CancellationToken ct)`.
 
-**App (`src/TagSystem.App`)**
-- `Services/AppSettings.cs` (Task 11): `sealed record AppSettings { string? LastLibraryPath; bool DeleteOriginals; PlayInGrid? PlayInGrid; }` (null `PlayInGrid` = follow Windows animation effects); `enum PlayInGrid { Off, GifsOnly, GifsAndVideos }`; `sealed class AppSettingsStore(string path) { AppSettings Load(); void Save(AppSettings s); static string DefaultPath(); }` (`%LOCALAPPDATA%\TagSystem\settings.json`; `$XDG_DATA_HOME` or `~/.local/share/TagSystem/settings.json` elsewhere; atomic write; a corrupt file loads defaults).
+**App (`src/Curio.App`)**
+- `Services/AppSettings.cs` (Task 11): `sealed record AppSettings { string? LastLibraryPath; bool DeleteOriginals; PlayInGrid? PlayInGrid; }` (null `PlayInGrid` = follow Windows animation effects); `enum PlayInGrid { Off, GifsOnly, GifsAndVideos }`; `sealed class AppSettingsStore(string path) { AppSettings Load(); void Save(AppSettings s); static string DefaultPath(); }` (`%LOCALAPPDATA%\Curio\settings.json`; `$XDG_DATA_HOME` or `~/.local/share/Curio/settings.json` elsewhere; atomic write; a corrupt file loads defaults).
 - `Services/LibraryHost.cs` (Task 11): `sealed class LibraryHost : IAsyncDisposable` exposing `LibrarySession Session`, `JobScheduler Scheduler`, `JobStore Jobs`, `ImportPipeline Pipeline`, `ImportReviewActions Review`, `TrashService Trash`, `LibraryCheck Check`, `MoveFilesRoot Move`, `ThumbnailService Thumbs`, `ISearchEngine Search`, `MediaServices Media`, `IRecycleBin RecycleBin`, `ISyncFolderDetector SyncDetector`, `MaintenanceRunner Maintenance`; `event Action<HostNotice>? Notice` (raised on a worker thread); `event Action? SettingsChanged` (Task 20, after a settings save); `Task<bool> RecheckFilesRootAsync()` (Task 21); `static Task<LibraryHost> OpenAsync(HostOpenRequest request, PlatformServices platform, IProgress<OpenStage> progress, CancellationToken ct)`; `enum OpenStage { Locking, Migrating, Repairing, Ready }`; `sealed class LibraryOpenException(OpenFailure failure, string? detail)`, `enum OpenFailure { Locked, TooNew, NotALibrary, AlreadyExists, Unreadable }`; `abstract record HostNotice` with `SyncFolderNotice(SyncFolderHit Hit, SyncTarget Target)` (`enum SyncTarget { Database, FilesRoot }`), `IntegrityNotice(string Detail)`, `MovePendingNotice(string Target, string Error)`, `FilesRootUnavailableNotice(string FilesRoot)` (Task 21), `PauseNotice(string JobType, string? Reason)`, `BackupFailedNotice(string Detail)`, `FfmpegNotice(FfmpegStatus Status)`; `IReadOnlyList<HostNotice> StartupNotices` (found while opening); `sealed record HostOpenRequest(string Root, bool Create)`; `static Task<string> RestoreNewestBackupAsync(string root, PlatformServices platform)`; `static class PlatformFactory { static PlatformServices CreateDefault(); static MediaServices CreateMedia(LibrarySession session, PlatformServices platform, out FfmpegStatus ffmpeg); }`; `sealed record MediaServices(MediaAnalyzer Analyzer, IThumbnailMaker Thumbnails, IVideoProbe? Video, FfmpegTools? Ffmpeg, PreviewLoopMaker? Loops)`; `sealed record PlatformServices(IClock Clock, IFileStore Files, IRecycleBin RecycleBin, ISyncFolderDetector SyncDetector, IFreeSpace FreeSpace, string AppFolder)`.
 - `Services/MaintenanceRunner.cs` (Task 11): the delayed low-priority start-up work (daily backup + `Rotate(7)`, `quick_check`, start-up check slices, trash purge, pixel-hash recompute, re-analysis of `unsupported` files (Task 6b), thumbnail cache eviction, near-match index idle drop), sequential, starting `MaintenanceRunner.StartDelay` (5 s) after the first grid paint, yielding between slices while imports run or a search streams. `bool IsBusy`, `event Action? BusyChanged`.
 - `Services/IUiServices.cs` (Task 12): `interface IDialogService { Task<bool> ConfirmAsync(string title, string message, string confirmText); Task<IReadOnlyList<string>> PickFilesAsync(); Task<string?> PickFolderAsync(string title); }`; `interface IToastService { void Show(ToastMessage toast); }` with `sealed record ToastMessage(string Text, IReadOnlyList<ToastAction> Actions)`, `sealed record ToastAction(string Label, Func<Task> Run)`; `BannerViewModel`s live in `ShellViewModel.Banners` (`ObservableCollection<BannerViewModel>`, each with `Text`, `Actions`, `Dismissable`).
-- `Services/IUiDispatcher.cs` (Task 12): `interface IUiDispatcher { void Post(Action action); }`, `AvaloniaUiDispatcher` (posts to `Dispatcher.UIThread`); tests use `tests/TagSystem.App.Tests/ImmediateUiDispatcher.cs` (runs inline). `sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs, IToastService Toasts, AppSettingsStore AppSettings)`. Every library view-model takes `(LibraryHost host, UiContext ui, …)` and posts UI-bound state changes through `ui.Dispatcher`; long work runs with `Task.Run` (or the scheduler) and never on the UI thread.
+- `Services/IUiDispatcher.cs` (Task 12): `interface IUiDispatcher { void Post(Action action); }`, `AvaloniaUiDispatcher` (posts to `Dispatcher.UIThread`); tests use `tests/Curio.App.Tests/ImmediateUiDispatcher.cs` (runs inline). `sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs, IToastService Toasts, AppSettingsStore AppSettings)`. Every library view-model takes `(LibraryHost host, UiContext ui, …)` and posts UI-bound state changes through `ui.Dispatcher`; long work runs with `Task.Run` (or the scheduler) and never on the UI thread.
 - `Views/LibraryPage.axaml` (Task 12) has named slots that later tasks fill with their own `UserControl` (bound with `DataContext="{Binding <Child>}"`): `SidebarCommands` (a `StackPanel` above the navigation list; Task 13 adds "Add files…" / "Add folder…"), `SearchSlot` (15), `GridSlot` (15/16), `InspectorSlot` (17), `JobsSlot` (14), `ReviewSlot` (18), `CheckSlot` (19). Until filled, a slot is an empty `ContentControl`. `LibraryPageViewModel` creates its children in its constructor; each task adds its child there. The tile context menu is defined by Task 16 (Trash / Restore); Task 24 adds "Make a thumbnail…". The sidebar header has a "Library" menu button (Task 12) with Close library, Open another library…, and Settings… (disabled until Task 20).
 - `ViewModels/ShellViewModel` (Task 12) replaces `MainWindowViewModel`: `object? CurrentPage` = `StartPageViewModel` | `OpeningPageViewModel` | `LibraryPageViewModel`. `LibraryPageViewModel` (Task 12) holds `NavItem` views (Inbox, All files, Trash; Folders, Smart folders, Downloads stay disabled placeholders), `SearchBarViewModel Search` (Task 15), `GridViewModel Grid` (Tasks 15–16), `RightPaneViewModel RightPane` with `enum RightPaneTab { Info, Jobs, Review, Check }` and `InspectorViewModel Inspector` (17), `JobsViewModel Jobs` (14), `ImportReviewViewModel Review` (18), `LibraryCheckViewModel CheckPanel` (19), and the status bar (`StatusText`, `ActivityText`). Settings open in a separate `SettingsWindow` (Task 20); "Make a thumbnail…" in `MakeThumbnailWindow` (Task 24).
 
@@ -104,14 +104,14 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 scripts/ffmpeg/versions.sh, build.sh, LICENSES/  pinned sources + SHA-256, cross build (win64) and native build (linux64) (Task 1)
 scripts/make-video-fixtures.sh                 regenerates tests/fixtures/video/ (Task 2)
 tests/fixtures/video/                          tiny videos + recorded ffprobe JSON (Task 2)
-src/TagSystem.Core/
+src/Curio.Core/
   Import/IVideoProbe.cs (2), ImportReport.cs (7); ImageAnalysis/IMediaAnalyzer/ImportOutcome changes (2, 3, 6, 7)
   Thumbs/Thumbs.cs (3)
   Jobs/ImportJobResult.cs (7); JobScheduler store-error pause (7)
   Files/IRecycleBin.cs changes (7)
   Search/SearchAst.cs, SearchParser.cs (9), ISearchEngine.cs (10)
   Text/DisplayText.cs (17)
-src/TagSystem.Data/
+src/Curio.Data/
   Migrations/Thumbs/0001_thumbs.sql, Thumbs/ThumbnailStore.cs, Thumbs/ThumbnailService.cs (4)
   Migrations/Library/0002_search.sql (10), Migrations/Library/0003_quarantine.sql (11a)
   Library/LibrarySession.cs (thumbs.db 4; start-up hooks 11a; degraded open 21), Library/LibraryRestore.cs (11a)
@@ -119,12 +119,12 @@ src/TagSystem.Data/
   Queries/FileQueries.cs (16, 17)
   Maintenance/QuarantineStore.cs (11), RelocateFilesRoot.cs (21), PreviewLoopJob.cs (22)
   Import/ImportPipeline.cs (2, 3, 4, 7), NearMatchIndex + KnownHashesRepository (8)
-src/TagSystem.Media/
+src/Curio.Media/
   Video/FfmpegTools.cs, FfmpegManifest.cs, ProcessRunner.cs (1), FfprobeJson.cs, VideoProbe.cs (2)
   Imaging/ThumbnailEncoder.cs, ThumbnailMaker.cs (3), FfmpegImageDecoder.cs (5), SvgRenderer.cs (6); MediaAnalyzer, VipsSetup changes
   Previews/PreviewLoopMaker.cs (22)
   Platform/RecycleBin.* (7), AnimationSettings.Windows.cs (23)
-src/TagSystem.App/
+src/Curio.App/
   Services/AppSettings.cs, AppSettingsStore.cs, LibraryHost.cs, MaintenanceRunner.cs (11), IUiServices.cs, DialogService.cs, ToastService.cs (12),
            ImportSources.cs, FolderWalker.cs (13), TileLoader.cs, ThumbnailMemoryCache.cs (16), PreviewPlayer.cs (23)
   ViewModels/ShellViewModel.cs, StartPageViewModel.cs, OpeningPageViewModel.cs, LibraryPageViewModel.cs, BannerViewModel.cs (12),
@@ -181,9 +181,9 @@ Tasks run in table order (the order also satisfies the dependencies). `ts-ahp.1`
 
 **Files:**
 - Create: `scripts/ffmpeg/versions.sh`, `scripts/ffmpeg/build.sh`, `scripts/ffmpeg/LICENSES/` (licence texts of FFmpeg LGPL-2.1, dav1d, libjxl, highway, brotli, zlib, copied from the pinned tarballs by `build.sh`, not committed)
-- Modify: `.github/workflows/ci.yml` (new `ffmpeg` job; `build-test` needs it), `src/TagSystem.Media/TagSystem.Media.csproj` (embed the manifest), `src/TagSystem.App/TagSystem.App.csproj` (copy the exes and notices to publish)
-- Create: `src/TagSystem.Media/Video/FfmpegManifest.cs`, `FfmpegTools.cs`, `ProcessRunner.cs`
-- Test: `tests/TagSystem.Media.Tests/Video/ProcessRunnerTests.cs`, `FfmpegToolsTests.cs`, `tests/Shared/TestFfmpeg.cs` (linked into Media.Tests and Data.Tests with `<Compile Include="..\Shared\TestFfmpeg.cs" />`)
+- Modify: `.github/workflows/ci.yml` (new `ffmpeg` job; `build-test` needs it), `src/Curio.Media/Curio.Media.csproj` (embed the manifest), `src/Curio.App/Curio.App.csproj` (copy the exes and notices to publish)
+- Create: `src/Curio.Media/Video/FfmpegManifest.cs`, `FfmpegTools.cs`, `ProcessRunner.cs`
+- Test: `tests/Curio.Media.Tests/Video/ProcessRunnerTests.cs`, `FfmpegToolsTests.cs`, `tests/Shared/TestFfmpeg.cs` (linked into Media.Tests and Data.Tests with `<Compile Include="..\Shared\TestFfmpeg.cs" />`)
 
 **Interfaces:**
 - Consumes: nothing from M1b.
@@ -192,7 +192,7 @@ Tasks run in table order (the order also satisfies the dependencies). `ts-ahp.1`
 **Acceptance Criteria:**
 - `scripts/ffmpeg/build.sh win64 <out>` and `build.sh linux64 <out>` build FFmpeg (pinned release ≥ 7.1) and ffprobe from tarballs verified by SHA-256 in `versions.sh`, LGPL only (no `--enable-gpl`/`--enable-nonfree`), with dav1d, libjxl and zlib, protocols `file` and `pipe` only, encoders `png`/`rawvideo`, muxers `image2pipe`/`rawvideo`, no network and no autodetect; the win64 exes import no DLL outside Windows' own (checked with `objdump -p` in the script).
 - The output folder holds `ffmpeg(.exe)`, `ffprobe(.exe)`, `ffmpeg-manifest.json`, `ffmpeg-LICENSES.txt`, `ffmpeg-SOURCE.txt` (tarball URLs + SHA-256, the configure line, the container digest, how to rebuild).
-- CI builds both targets in a container pinned by digest, caches the result by `hashFiles('scripts/ffmpeg/**')`, uploads `ffmpeg-win64`/`ffmpeg-linux64`; the test jobs get `TAGSYSTEM_FFMPEG_DIR`; the Windows publish folder contains the exes and notices and still passes the 120 MB size check.
+- CI builds both targets in a container pinned by digest, caches the result by `hashFiles('scripts/ffmpeg/**')`, uploads `ffmpeg-win64`/`ffmpeg-linux64`; the test jobs get `CURIO_FFMPEG_DIR`; the Windows publish folder contains the exes and notices and still passes the 120 MB size check.
 - `FfmpegTools.Locate` never looks at `PATH`: with a manifest it answers Missing (an exe absent), Tampered (a SHA-256 differs) or Ready; without one (tests) Ready when both exist, version from `ffmpeg -version`.
 - `ProcessRunner` passes arguments as a list (no shell), kills the whole process tree on timeout, on cancellation and when stdout exceeds its cap, keeps the last 4 KB of stderr, and returns (does not throw) for a non-zero exit.
 
@@ -212,28 +212,28 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 ```
 
   Check the pinned FFmpeg's `fftools/` source (e.g. `ffmpeg_demux.c`/`ffmpeg_filter.c` stream-group handling) for the filters its CLI inserts for HEIF tile grids and autorotation, and add any missing one to the list; record the check in `ffmpeg-SOURCE.txt`. Verify LGPL: `./configure` output says `License: LGPL version 2.1 or later`. Write `ConfigHash` = `sha256sum scripts/ffmpeg/versions.sh scripts/ffmpeg/build.sh | sha256sum`.
-- CI: the `ffmpeg` job (ubuntu-latest, `permissions: contents: read`, no secrets) restores the cache, builds when missing, uploads both folders. `build-test` gets `needs: ffmpeg`, downloads its OS's folder to `artifacts/ffmpeg/` and sets `TAGSYSTEM_FFMPEG_DIR` (bash: `echo "TAGSYSTEM_FFMPEG_DIR=$PWD/artifacts/ffmpeg" >> $GITHUB_ENV`). `dotnet build` then embeds the manifest (Media csproj: `<EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ffmpeg/ffmpeg-manifest.json" LogicalName="ffmpeg-manifest.json" Condition="Exists(...)" />`), and the App csproj copies `ffmpeg.exe`, `ffprobe.exe`, `ffmpeg-LICENSES.txt`, `ffmpeg-SOURCE.txt` with `CopyToPublishDirectory="PreserveNewest"` when they exist (Windows only).
+- CI: the `ffmpeg` job (ubuntu-latest, `permissions: contents: read`, no secrets) restores the cache, builds when missing, uploads both folders. `build-test` gets `needs: ffmpeg`, downloads its OS's folder to `artifacts/ffmpeg/` and sets `CURIO_FFMPEG_DIR` (bash: `echo "CURIO_FFMPEG_DIR=$PWD/artifacts/ffmpeg" >> $GITHUB_ENV`). `dotnet build` then embeds the manifest (Media csproj: `<EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ffmpeg/ffmpeg-manifest.json" LogicalName="ffmpeg-manifest.json" Condition="Exists(...)" />`), and the App csproj copies `ffmpeg.exe`, `ffprobe.exe`, `ffmpeg-LICENSES.txt`, `ffmpeg-SOURCE.txt` with `CopyToPublishDirectory="PreserveNewest"` when they exist (Windows only).
 - `FfmpegTools` file names: `ffmpeg.exe`/`ffprobe.exe` on Windows, `ffmpeg`/`ffprobe` elsewhere. Hashing streams the file (`SHA256.HashDataAsync`) — `Locate` is synchronous but documented as "call on a worker thread" (25 MB ≈ 20 ms).
 - `ProcessRunner.RunAsync`: `ProcessStartInfo { FileName = exe, UseShellExecute = false, RedirectStandardOutput/Error = true, RedirectStandardInput = true, CreateNoWindow = true }` + `ArgumentList`; close stdin at once; read stdout into a `MemoryStream` with a cap (over it → kill), stderr through a 4 KB ring; `using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct); timer.CancelAfter(timeout)`; on cancel: `process.Kill(entireProcessTree: true)` then `WaitForExitAsync(CancellationToken.None)`; rethrow `OperationCanceledException` only when `ct` itself was cancelled, else return `TimedOut = true`.
 
 - [ ] **Step 1: Write the failing tests** — `ProcessRunnerTests`: `Captures_stdout_and_exit_code` (run `dotnet --version`: exit 0, stdout starts with a digit), `Kills_on_timeout` (Linux: `/bin/sh -c "sleep 30 & sleep 30"`; Windows: `powershell -NoProfile -Command "Start-Sleep 30"`; timeout 500 ms → `TimedOut`, returns in < 5 s, and on Linux the child `sleep` is gone: check `/proc` for a `sleep 30` whose parent was the shell), `Stops_at_the_stdout_cap` (`dotnet --info` with a 16-byte cap → killed, `Stdout.Length <= 16`), `Cancellation_throws_and_kills`, `Nonzero_exit_is_returned` (`dotnet nosuchcommand`). `FfmpegToolsTests`: fake exe files in a temp dir — `Missing_when_an_exe_is_absent`, `Tampered_when_a_hash_differs`, `Ready_when_hashes_match` (manifest built from the files' real hashes), `Never_uses_PATH` (folder empty, PATH has a fake `ffmpeg` → Missing), `Manifest_round_trips_json`. Integration: `Ffprobe_runs_from_the_located_folder` (`TestFfmpeg.Require()`; `ffprobe -version` exit 0).
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Media.Tests --filter "FullyQualifiedName~Video"` → FAIL (types missing).
-- [ ] **Step 3: Implement** `FfmpegManifest`, `FfmpegTools`, `ProcessRunner`, `TestFfmpeg` (env `TAGSYSTEM_FFMPEG_DIR`, else the folder of `ffmpeg` on `PATH` — tests only — else `Assert.Skip("no ffmpeg: set TAGSYSTEM_FFMPEG_DIR")`, but `Assert.Fail` when env `CI` is `true`).
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Media.Tests --filter "FullyQualifiedName~Video"` → FAIL (types missing).
+- [ ] **Step 3: Implement** `FfmpegManifest`, `FfmpegTools`, `ProcessRunner`, `TestFfmpeg` (env `CURIO_FFMPEG_DIR`, else the folder of `ffmpeg` on `PATH` — tests only — else `Assert.Skip("no ffmpeg: set CURIO_FFMPEG_DIR")`, but `Assert.Fail` when env `CI` is `true`).
 - [ ] **Step 4: Run** Step 2's command → PASS (locally the integration test uses `/usr/bin` ffmpeg 6.1).
 - [ ] **Step 5: Write the build scripts and CI**, then check them: `bash -n scripts/ffmpeg/*.sh`; run `bash scripts/ffmpeg/build.sh linux64 /tmp/ffm` locally in Docker if available, otherwise natively with the same steps, at least once (record the time and sizes in the report). Push the branch (checkpoint) and watch the `ffmpeg` job; fix until green on both targets and the Windows size check passes. Record the win64 exe sizes and the cold/cached CI times in the task report.
 - [ ] **Step 6: Full suite** `dotnet build` (0 warnings) and `dotnet test --filter "Category!=Performance"` → PASS.
-- [ ] **Step 7: Commit** — `bash scripts/bd-save.sh && git add scripts/ffmpeg .github/workflows/ci.yml src/TagSystem.Media src/TagSystem.App/TagSystem.App.csproj tests/Shared tests/TagSystem.Media.Tests .beads/ && git commit -m "feat(ts-o51): minimal LGPL ffmpeg built in CI, FfmpegTools and ProcessRunner (ts-o51)"`
+- [ ] **Step 7: Commit** — `bash scripts/bd-save.sh && git add scripts/ffmpeg .github/workflows/ci.yml src/Curio.Media src/Curio.App/Curio.App.csproj tests/Shared tests/Curio.Media.Tests .beads/ && git commit -m "feat(ts-o51): minimal LGPL ffmpeg built in CI, FfmpegTools and ProcessRunner (ts-o51)"`
 
 ---
 
 ### Task 2: Video probe, frame grab, video analysis in the pipeline (`ts-0it`)
 
 **Files:**
-- Create: `src/TagSystem.Core/Import/IVideoProbe.cs` (`VideoInfo`, `IVideoProbe`, `VideoFrames`)
-- Create: `src/TagSystem.Media/Video/FfprobeJson.cs`, `VideoProbe.cs`
-- Modify: `src/TagSystem.Core/Import/IMediaAnalyzer.cs` (`ImageAnalysis` + `DurationMs`, `HasAudio`; `AnalyzeVideoAsync`), `src/TagSystem.Media/Imaging/MediaAnalyzer.cs` (constructor + `AnalyzeVideoAsync`), `src/TagSystem.Data/Import/ImportPipeline.cs` (`AnalyseAsync` dispatch on `MediaKind`, `NewFileFrom` maps duration/audio)
+- Create: `src/Curio.Core/Import/IVideoProbe.cs` (`VideoInfo`, `IVideoProbe`, `VideoFrames`)
+- Create: `src/Curio.Media/Video/FfprobeJson.cs`, `VideoProbe.cs`
+- Modify: `src/Curio.Core/Import/IMediaAnalyzer.cs` (`ImageAnalysis` + `DurationMs`, `HasAudio`; `AnalyzeVideoAsync`), `src/Curio.Media/Imaging/MediaAnalyzer.cs` (constructor + `AnalyzeVideoAsync`), `src/Curio.Data/Import/ImportPipeline.cs` (`AnalyseAsync` dispatch on `MediaKind`, `NewFileFrom` maps duration/audio)
 - Create: `scripts/make-video-fixtures.sh`, `tests/fixtures/video/tiny.mp4`, `tiny.webm`, `short.mp4`, `rotated.mp4`, `broken.mkv`, `tests/fixtures/video/probe/*.json`
-- Test: `tests/TagSystem.Media.Tests/Video/VideoProbeTests.cs`, `VideoProbeIntegrationTests.cs`, `tests/TagSystem.Media.Tests/MediaAnalyzerTests.cs` (video cases), `tests/TagSystem.Data.Tests/ImportPipelineTests.cs` (video import), `tests/Shared/FakeProcessRunner.cs`
+- Test: `tests/Curio.Media.Tests/Video/VideoProbeTests.cs`, `VideoProbeIntegrationTests.cs`, `tests/Curio.Media.Tests/MediaAnalyzerTests.cs` (video cases), `tests/Curio.Data.Tests/ImportPipelineTests.cs` (video import), `tests/Shared/FakeProcessRunner.cs`
 
 **Interfaces:**
 - Consumes: Task 1 `FfmpegTools`, `IProcessRunner`, `TestFfmpeg`; M1a `MediaAnalyzer`, `DecodeMemoryGate.EnterAsync`, `IDecodeMarker.Enter`, `PHashReader`, `ImportPipeline.AnalyseAsync`/`NewFileFrom`, `FileType`/`MediaKind`, the pipeline's `ResourceGates.Cpu`.
@@ -254,19 +254,19 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 - Fixtures (`scripts/make-video-fixtures.sh`, system ffmpeg; commit outputs, each < 60 KB): `tiny.mp4` (H.264 64×48, 1 s, 10 fps, silent AAC track), `tiny.webm` (VP9 64×48, 1 s, no audio), `short.mp4` (0.4 s), `rotated.mp4` (`-display_rotation 90` or `-metadata:s:v rotate=90`, so displayed 48×64), `broken.mkv` (a valid header followed by random bytes); `probe/<name>.json` = recorded ffprobe output for the fake-runner tests.
 
 - [ ] **Step 1: Write the failing tests** — `VideoProbeTests` (fake runner): `Probe_args_use_full_path_whitelist_and_file_prefix`, `Probe_parses_recorded_json` (theory over each recorded JSON: duration, size, rotation swap, audio, frames), `Probe_returns_null_on_timeout_or_nonzero_exit`, `Probe_returns_null_without_a_video_stream` (audio-only JSON, attached-pic-only JSON), `Frame_args_seek_and_scale`, `Frame_retries_at_zero_when_seek_returns_nothing`, `Automatic_frame_is_ten_percent_or_zero`. `VideoProbeIntegrationTests` (`TestFfmpeg.Require()`): every fixture probes as expected; `rotated.mp4`'s frame PNG is portrait; `broken.mkv` → null or a null frame. `MediaAnalyzerTests`: `Video_analysis_fills_duration_audio_and_phash` (fake probe returning a generated PNG), `Video_without_frame_is_unsupported`. `ImportPipelineTests`: `Importing_a_video_records_duration_audio_and_phash_without_pixel_hash` (fixture `tiny.mp4` with a fake probe), `Unreadable_video_is_stored_unsupported`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Media.Tests --filter "FullyQualifiedName~Video"` and `dotnet test tests/TagSystem.Data.Tests --filter "FullyQualifiedName~video"` → FAIL (types missing).
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Media.Tests --filter "FullyQualifiedName~Video"` and `dotnet test tests/Curio.Data.Tests --filter "FullyQualifiedName~video"` → FAIL (types missing).
 - [ ] **Step 3: Implement** Core types, `FfprobeJson`, `VideoProbe`, `MediaAnalyzer.AnalyzeVideoAsync` (+ `PHashReader.FromImage`), the pipeline dispatch, the fixtures script and fixtures.
 - [ ] **Step 4: Run** Step 2's commands → PASS; full suite → PASS (existing pHash golden values unchanged: `FromImage` is a pure refactor for images).
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add src/TagSystem.Core/Import src/TagSystem.Media src/TagSystem.Data/Import/ImportPipeline.cs scripts/make-video-fixtures.sh tests/fixtures/video tests/Shared tests/TagSystem.Media.Tests tests/TagSystem.Data.Tests .beads/ && git commit -m "feat(ts-0it): video probe, frame grab and video analysis in imports (ts-0it)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add src/Curio.Core/Import src/Curio.Media src/Curio.Data/Import/ImportPipeline.cs scripts/make-video-fixtures.sh tests/fixtures/video tests/Shared tests/Curio.Media.Tests tests/Curio.Data.Tests .beads/ && git commit -m "feat(ts-0it): video probe, frame grab and video analysis in imports (ts-0it)"`
 
 ---
 
 ### Task 3: Thumbnail encoder and maker; `t256` from the analysis read (`ts-ahp.21`)
 
 **Files:**
-- Create: `src/TagSystem.Core/Thumbs/Thumbs.cs`, `src/TagSystem.Media/Imaging/ThumbnailEncoder.cs`, `ThumbnailMaker.cs`
-- Modify: `src/TagSystem.Core/Import/IMediaAnalyzer.cs` (`ImageAnalysis.Thumb`), `src/TagSystem.Media/Imaging/MediaAnalyzer.cs` (one shrink read for pHash + `t256`; video `t256`), `PHashReader.cs` (`FromThumbnail`)
-- Test: `tests/TagSystem.Media.Tests/ThumbnailEncoderTests.cs`, `ThumbnailMakerTests.cs`, `MediaAnalyzerTests.cs`, `PHashTests.cs` (re-pinned values if they move)
+- Create: `src/Curio.Core/Thumbs/Thumbs.cs`, `src/Curio.Media/Imaging/ThumbnailEncoder.cs`, `ThumbnailMaker.cs`
+- Modify: `src/Curio.Core/Import/IMediaAnalyzer.cs` (`ImageAnalysis.Thumb`), `src/Curio.Media/Imaging/MediaAnalyzer.cs` (one shrink read for pHash + `t256`; video `t256`), `PHashReader.cs` (`FromThumbnail`)
+- Test: `tests/Curio.Media.Tests/ThumbnailEncoderTests.cs`, `ThumbnailMakerTests.cs`, `MediaAnalyzerTests.cs`, `PHashTests.cs` (re-pinned values if they move)
 
 **Interfaces:**
 - Consumes: Task 2 `IVideoProbe`, `VideoFrames`, `MediaAnalyzer` (video path); M1a `ImageProbe.Read`, `ImageReads.DecodePeakBytes` (was `MediaAnalyzer.DecodePeakBytes`), `ShrinksOnLoadBounded`, `DecodeMemoryGate`, `VipsSetup.LoaderMatches`.
@@ -286,7 +286,7 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 - `ThumbnailMaker`: images reuse `ImageReadPlan.Plan` (refactor `MediaAnalyzer`'s `readPHash`/`peak` logic into it; no copy); the read is `Image.Thumbnail(path, maxSide, height: maxSide, size: Down, option_string "[page=N]"` for an animation frame — find N from `ImageProbe`'s frame delays: first frame whose cumulative delay end > `atMs`). Video → `video.GrabFramePngAsync(path, atMs ?? AutomaticFrameMs(probe.DurationMs), maxSide)` → `Image.ThumbnailBuffer(png, maxSide)` under the gate/marker → encode. `MediaKind.Vector` and the ffmpeg fallback return null until Tasks 5–6.
 
 - [ ] **Step 1: Write the failing tests** — `ThumbnailEncoderTests`: `Encodes_webp_with_alpha`, `Converts_display_p3_to_srgb` (P3 red → sRGB pixel values differ from the raw values; use `TestImages.DisplayP3ProfileBytes`), `Sixteen_bit_becomes_eight_bit`. `MediaAnalyzerTests`: `Image_analysis_returns_t256_fit_in_256`, `Rotated_jpeg_t256_is_portrait`, `Animation_t256_is_first_frame`, `Small_image_is_not_upscaled`, `No_t256_over_the_pixel_limit`, `Video_analysis_returns_t256` (fake probe). `ThumbnailMakerTests`: `Makes_768_from_a_large_image`, `Animation_atMs_selects_frame` (3-frame GIF with distinct colours and delays 100/200/300 ms: atMs 150 → frame 1), `Video_uses_automatic_frame_when_atMs_is_null` (fake probe records the time), `Refuses_over_the_pixel_limit`, `Holds_the_marker_while_decoding` (recording marker).
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Media.Tests --filter "FullyQualifiedName~Thumbnail|FullyQualifiedName~MediaAnalyzer"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Media.Tests --filter "FullyQualifiedName~Thumbnail|FullyQualifiedName~MediaAnalyzer"` → FAIL.
 - [ ] **Step 3: Implement**, measure the pHash drift, re-pin moved golden values in `PHashTests`/`MediaAnalyzerTests` with a comment naming this task.
 - [ ] **Step 4: Run** Step 2's command → PASS; full suite → PASS (Data near-match tests included).
 - [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "feat(ts-ahp.21): thumbnail encoder and maker, t256 from the analysis read (ts-ahp.21)"`
@@ -296,9 +296,9 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 ### Task 4: `thumbs.db`, `ThumbnailService`, cache cap, rebuild (`ts-mkv`)
 
 **Files:**
-- Create: `src/TagSystem.Data/Migrations/Thumbs/0001_thumbs.sql`, `src/TagSystem.Data/Thumbs/ThumbnailStore.cs`, `ThumbnailService.cs`
-- Modify: `src/TagSystem.Data/TagSystem.Data.csproj` (embed the thumbs migrations), `src/TagSystem.Data/Library/LibrarySession.cs` (open `thumbs.db`, `Thumbs` property, dispose order), `src/TagSystem.Core/Library/LibrarySettings.cs` (`ThumbCacheCapBytes`), `src/TagSystem.Data/Library/SettingsRepository.cs` (load/save/normalize it), `src/TagSystem.Data/Import/ImportPipeline.cs` (write `t256` after commit + rename; adopt path), `src/TagSystem.Data/Maintenance/TrashService.cs` (purge deletes rows)
-- Test: `tests/TagSystem.Data.Tests/ThumbnailStoreTests.cs`, `ThumbnailServiceTests.cs`, `LibrarySessionTests.cs`, `ImportPipelineTests.cs`, `TrashServiceTests.cs`, `RepositoriesTests.cs` (settings)
+- Create: `src/Curio.Data/Migrations/Thumbs/0001_thumbs.sql`, `src/Curio.Data/Thumbs/ThumbnailStore.cs`, `ThumbnailService.cs`
+- Modify: `src/Curio.Data/Curio.Data.csproj` (embed the thumbs migrations), `src/Curio.Data/Library/LibrarySession.cs` (open `thumbs.db`, `Thumbs` property, dispose order), `src/Curio.Core/Library/LibrarySettings.cs` (`ThumbCacheCapBytes`), `src/Curio.Data/Library/SettingsRepository.cs` (load/save/normalize it), `src/Curio.Data/Import/ImportPipeline.cs` (write `t256` after commit + rename; adopt path), `src/Curio.Data/Maintenance/TrashService.cs` (purge deletes rows)
+- Test: `tests/Curio.Data.Tests/ThumbnailStoreTests.cs`, `ThumbnailServiceTests.cs`, `LibrarySessionTests.cs`, `ImportPipelineTests.cs`, `TrashServiceTests.cs`, `RepositoriesTests.cs` (settings)
 
 **Interfaces:**
 - Consumes: Task 3 `ThumbKind`, `EncodedThumb`, `ThumbSpec`, `IThumbnailMaker`; M1a `SqliteDatabase`, `Migrator.Migrate(conn, asm, prefix, hook)`, `LibraryLayout.StoredPath/TrashPath`, `FilesRepository.GetById`, `JobHandler`, `JobJson`.
@@ -314,14 +314,14 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 - `ThumbCacheCapBytes` loads, saves and falls back to 2 GB outside 256 MB … 64 GB.
 
 **Design:**
-- Migration resource prefix `TagSystem.Data.Migrations.Thumbs.`; `LibrarySession.OpenCoreAsync` opens `new SqliteDatabase(layout.ThumbsDb)` after `library.db`'s migrations and runs its migrations; on `SqliteException`/`DatabaseTooNewException` → dispose, delete `thumbs.db`, `-wal`, `-shm`, retry once (trace). Thumbs DB is never backed up. `DisposeAsync`: `await Thumbs.DisposeAsync()` (flush touches) before `Db`.
+- Migration resource prefix `Curio.Data.Migrations.Thumbs.`; `LibrarySession.OpenCoreAsync` opens `new SqliteDatabase(layout.ThumbsDb)` after `library.db`'s migrations and runs its migrations; on `SqliteException`/`DatabaseTooNewException` → dispose, delete `thumbs.db`, `-wal`, `-shm`, retry once (trace). Thumbs DB is never backed up. `DisposeAsync`: `await Thumbs.DisposeAsync()` (flush touches) before `Db`.
 - `ThumbnailStore`: `Get` via a reader (`SELECT data,width,height,source_key FROM thumbs WHERE file_id=$f AND kind=$k`); writes through the thumbs DB's writer queue; `Touch` adds to a `ConcurrentDictionary<(long,ThumbKind), long>`, a `Timer` flushes every 5 s in one transaction; cached total kept in a field (`SUM(length(data)) WHERE kind IN ('t768','loop')` at open, adjusted on put/delete/evict); `Size()` adds the file sizes of `thumbs.db`(+`-wal`).
 - `ThumbnailService.GetAsync`: read `FileRow` (+ `thumb_time_ms` and `decode_state`: add `FilesRepository.GetThumbSource(c, tx, id)` returning `(Hash256 Sha, string Ext, string Status, string DecodeState, long? ThumbTimeMs, string Mime)`); key = `ThumbSpec.SourceKey(sha, kind == Loop ? null : thumbTimeMs)`; row matches → `Touch`, return; else path = status `trashed` ? `TrashPath` : `StoredPath`; missing → null; `FileType` from mime/ext (sniff kind from mime prefix: `image/svg+xml` → Vector, `video/` → Video, else Image); render through a `ConcurrentDictionary<(long,ThumbKind), Lazy<Task<EncodedThumb?>>>` (removed when done); `T256` → `SmallSide`, `T768` → `LargeSide`, `Loop` → Task 22's maker (until then null).
 - Pipeline: after the `Imported` rename and in the adopt path, `if (analysis.Thumb is { } t) await _s.Thumbs.PutAsync(id, ThumbKind.T256, t, ThumbSpec.SourceKey(sha, null))` inside a try/catch that traces (best effort; never changes the outcome).
 - Rebuild job: payload `{"AfterId":n}`; loop `SELECT id FROM files WHERE id > $after ORDER BY id LIMIT 200`, `GetAsync(id, T256)` each (after `ClearAsync` on the first run only, `AfterId == 0`), update the payload via a progress-reporting store write every slice (add `IJobStore.UpdatePayloadAsync(long id, string payload)` if missing, or keep the last id in a `settings` key `thumbs_rebuild_after` — choose the settings key: no `IJobStore` change), report progress `done / total`.
 
 - [ ] **Step 1: Write the failing tests** — `ThumbnailStoreTests`: `Creates_schema`, `Put_get_round_trip`, `Touch_is_batched` (count writes via a counting hook or `total_changes()`), `Evicts_oldest_t768_and_loop_never_t256`, `Size_reports_kinds_and_file`, `Clear_empties`. `LibrarySessionTests`: `Corrupt_thumbs_db_is_recreated` (write garbage to `thumbs.db` before open). `ThumbnailServiceTests` (real `ThumbnailMaker` on generated images, plus a counting fake maker): `Returns_stored_when_key_matches`, `Regenerates_when_missing_or_stale`, `Concurrent_requests_render_once`, `Trashed_file_renders_from_trash`, `Missing_file_returns_null`, `Unsupported_file_returns_null`, `Invalidate_changes_key_for_t256_and_t768_not_loop`, `Rebuild_regenerates_and_resumes`. `ImportPipelineTests`: `Import_writes_t256`. `TrashServiceTests`: `Purge_deletes_thumbnails`. Settings: `Thumb_cache_cap_defaults_and_bounds`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Data.Tests --filter "FullyQualifiedName~Thumb|FullyQualifiedName~Corrupt_thumbs|FullyQualifiedName~Import_writes_t256|FullyQualifiedName~Purge_deletes_thumbnails"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Data.Tests --filter "FullyQualifiedName~Thumb|FullyQualifiedName~Corrupt_thumbs|FullyQualifiedName~Import_writes_t256|FullyQualifiedName~Purge_deletes_thumbnails"` → FAIL.
 - [ ] **Step 3: Implement** the migration, store, session wiring, settings, service, rebuild job, pipeline and purge hooks.
 - [ ] **Step 4: Run** Step 2's command → PASS; full suite → PASS.
 - [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "feat(ts-mkv): thumbs.db, ThumbnailService, cache cap and rebuild (ts-mkv)"`
@@ -331,9 +331,9 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 ### Task 5: Image decode fallback via ffmpeg (`ts-ahp.2`)
 
 **Files:**
-- Create: `src/TagSystem.Media/Imaging/FfmpegImageDecoder.cs`
-- Modify: `src/TagSystem.Media/Imaging/MediaAnalyzer.cs` (fallback), `ThumbnailMaker.cs` (fallback), `src/TagSystem.Core/Import/DecoderIds.cs` (ffmpeg decoders), `src/TagSystem.Data/Maintenance/PixelHashRecompute.cs` (ffmpeg version), `docs/media-formats.md`
-- Test: `tests/TagSystem.Media.Tests/FfmpegImageDecoderTests.cs`, `FfmpegFallbackIntegrationTests.cs`, `tests/TagSystem.Core.Tests/DecoderIdsTests.cs`, `tests/TagSystem.Data.Tests/PixelHashRecomputeTests.cs`, `ImportPipelineTests.cs`
+- Create: `src/Curio.Media/Imaging/FfmpegImageDecoder.cs`
+- Modify: `src/Curio.Media/Imaging/MediaAnalyzer.cs` (fallback), `ThumbnailMaker.cs` (fallback), `src/Curio.Core/Import/DecoderIds.cs` (ffmpeg decoders), `src/Curio.Data/Maintenance/PixelHashRecompute.cs` (ffmpeg version), `docs/media-formats.md`
+- Test: `tests/Curio.Media.Tests/FfmpegImageDecoderTests.cs`, `FfmpegFallbackIntegrationTests.cs`, `tests/Curio.Core.Tests/DecoderIdsTests.cs`, `tests/Curio.Data.Tests/PixelHashRecomputeTests.cs`, `ImportPipelineTests.cs`
 
 **Interfaces:**
 - Consumes: Tasks 1–3 (`FfmpegTools`, `IProcessRunner`, `ThumbnailEncoder`, `PHashReader.FromThumbnail`), M1a `PixelHasher` (the pixel-hash builder: read it), `ImageProbe`, `SrgbProfile`, `PixelHashRecompute.RunAsync`.
@@ -353,7 +353,7 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 - `PixelHashRecompute`: today it compares `libvips/<version>`; extend to compare the engine of each stored decoder id with `DecoderVersions` (`libvips` → `Libvips`, `ffmpeg` → `Ffmpeg`; null ffmpeg = skip those rows). Callers (tests; Task 11b's maintenance) pass both.
 
 - [ ] **Step 1: Write the failing tests** — `FfmpegImageDecoderTests` (fake runner): `Args_are_safe`, `Parses_rawvideo_frame`, `Refuses_over_pixel_limit_without_decoding`, `Unknown_icc_means_profile_unknown`, `Wrong_length_output_is_unsupported`, `Multi_frame_has_no_pixel_hash`. `DecoderIdsTests`: lossy/lossless for ffmpeg names. `FfmpegFallbackIntegrationTests` (`TestFfmpeg.Require()`): `Bmp_imports_with_hashes_and_t256`, `Jxl_imports_with_hashes_and_t256`, `Heic_imports_with_hashes_and_t256` (skips with a message when `!TestFfmpeg.VersionAtLeast(7,1)` and `CI` is not `true`). `PixelHashRecomputeTests`: `Ffmpeg_version_change_recomputes_ffmpeg_hashes`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Media.Tests --filter "FullyQualifiedName~Ffmpeg"` and the Core/Data filters → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Media.Tests --filter "FullyQualifiedName~Ffmpeg"` and the Core/Data filters → FAIL.
 - [ ] **Step 3: Implement**; update `docs/media-formats.md`.
 - [ ] **Step 4: Run** → PASS; full suite → PASS. Push the branch (checkpoint): CI's pinned ffmpeg runs the HEIC test on both OSes.
 - [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "feat(ts-ahp.2): decode BMP, JPEG XL and HEIC through ffmpeg (ts-ahp.2)"`
@@ -363,9 +363,9 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 ### Task 6: SVG rendered from memory (`ts-ahp.3`)
 
 **Files:**
-- Create: `src/TagSystem.Media/Imaging/SvgRenderer.cs`
-- Modify: `src/TagSystem.Media/Imaging/VipsSetup.cs` (allow the SVG buffer/source loaders), `MediaAnalyzer.cs` (`AnalyzeVectorAsync`), `ThumbnailMaker.cs` (vector), `src/TagSystem.Core/Import/IMediaAnalyzer.cs`, `src/TagSystem.Data/Import/ImportPipeline.cs` (dispatch `MediaKind.Vector`)
-- Test: `tests/TagSystem.Media.Tests/SvgRendererTests.cs`, `LoaderAllowlistTests.cs`, `MediaAnalyzerTests.cs`, `tests/TagSystem.Data.Tests/ImportPipelineTests.cs`
+- Create: `src/Curio.Media/Imaging/SvgRenderer.cs`
+- Modify: `src/Curio.Media/Imaging/VipsSetup.cs` (allow the SVG buffer/source loaders), `MediaAnalyzer.cs` (`AnalyzeVectorAsync`), `ThumbnailMaker.cs` (vector), `src/Curio.Core/Import/IMediaAnalyzer.cs`, `src/Curio.Data/Import/ImportPipeline.cs` (dispatch `MediaKind.Vector`)
+- Test: `tests/Curio.Media.Tests/SvgRendererTests.cs`, `LoaderAllowlistTests.cs`, `MediaAnalyzerTests.cs`, `tests/Curio.Data.Tests/ImportPipelineTests.cs`
 
 **Interfaces:**
 - Consumes: Task 3 `ThumbnailEncoder`, `PHashReader.FromThumbnail`; M1a `VipsSetup`, `DecodeMemoryGate`, `IDecodeMarker`, `FileTypeSniffer` (SVG → `MediaKind.Vector`).
@@ -384,7 +384,7 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 - `AnalyzeVectorAsync`: size check, read bytes (`File.ReadAllBytes` after the size check), gate estimate `1024*1024*4*4 + 64 MiB`, marker key = path, render → `thumb = rendered.ThumbnailImage(256)` → pHash + `t256`; returns `ImageAnalysis(w, h, 1, null, null, phash, lowDetail, Ok, Thumb: t256)` where `w`/`h` are the SVG's intrinsic size when it has one (else null), not the render size.
 
 - [ ] **Step 1: Write the failing tests** — `LoaderAllowlistTests`: `Svg_file_loader_stays_blocked`, `Svg_buffer_loader_is_allowed`. `SvgRendererTests`: `Renders_longest_side_1024_on_white`, `External_image_is_not_loaded` (compare renders with and without `beside.png` present; also check the PNG's red is absent), `Absolute_file_uri_is_not_loaded`, `Slow_render_is_killed` (a 100k-element SVG with heavy filters and a 50 ms timeout → null in < 5 s), `Over_size_cap_is_unsupported`. `MediaAnalyzerTests`: `Vector_analysis_has_phash_and_t256_without_pixel_hash`, `Vector_holds_marker_and_gate`. `ImportPipelineTests`: `Svg_imports_with_phash_and_t256`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Media.Tests --filter "FullyQualifiedName~Svg"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Media.Tests --filter "FullyQualifiedName~Svg"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** → PASS; full suite → PASS.
 - [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "feat(ts-ahp.3): render SVG from memory for pHash and thumbnails (ts-ahp.3)"`
@@ -396,9 +396,9 @@ common=(--disable-everything --disable-autodetect --disable-network --disable-do
 Added 2026-12-14 from Task 2's review: files stored `decode_state = unsupported` because the analyzer could not read them at the time (M1a stored BMP, JPEG XL, HEIC and SVG that way, spec §7.5 "Until M1b…"; a video imported while the bundled ffmpeg was missing or changed is stored that way too) must get their analysis once the analyzer can read them, or they never get thumbnails, a pHash or a duration.
 
 **Files:**
-- Create: `src/TagSystem.Data/Maintenance/Reanalysis.cs`
-- Modify: `src/TagSystem.Media/Imaging/MediaAnalyzer.cs` (`string Capability { get; }`), `src/TagSystem.Core/Import/IMediaAnalyzer.cs` (the property), `src/TagSystem.Data/Repositories/FilesRepository.cs` (an update of the analysis columns for one row, if none exists)
-- Test: `tests/TagSystem.Data.Tests/ReanalysisTests.cs`, `tests/TagSystem.Media.Tests/MediaAnalyzerTests.cs` (capability)
+- Create: `src/Curio.Data/Maintenance/Reanalysis.cs`
+- Modify: `src/Curio.Media/Imaging/MediaAnalyzer.cs` (`string Capability { get; }`), `src/Curio.Core/Import/IMediaAnalyzer.cs` (the property), `src/Curio.Data/Repositories/FilesRepository.cs` (an update of the analysis columns for one row, if none exists)
+- Test: `tests/Curio.Data.Tests/ReanalysisTests.cs`, `tests/Curio.Media.Tests/MediaAnalyzerTests.cs` (capability)
 
 **Interfaces:**
 - Consumes: Tasks 2, 3, 5, 6 (`MediaAnalyzer` with video probe, fallback decoder and SVG; `ImageAnalysis.Thumb`); Task 4 `LibrarySession.Thumbs.PutAsync`, `ThumbSpec.SourceKey`; M1a `KnownHashesRepository.UpsertUnlessHeld`, `Upsert`, `NearMatchIndex` (invalidate or add the new pHash), `LibraryLayout.StoredPath`, `TrashPlacement` paths, `SettingsRepository`, `MaintenanceGate` (shared mode, as trash does).
@@ -429,24 +429,24 @@ Added 2026-12-14 from Task 2's review: files stored `decode_state = unsupported`
 Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle Bin reasons, batch ids) and 7b (`ts-ahp.7`, the scheduler's `store_error` pause). They touch different files and are reviewed separately.
 
 **Files:**
-- Create: `src/TagSystem.Core/Import/ImportReasons.cs`
-- Create: `src/TagSystem.Core/Import/ImportReport.cs`
-- Create: `src/TagSystem.Core/Jobs/ImportJobResult.cs`
-- Modify: `src/TagSystem.Core/Jobs/JobJson.cs` (`ImportJobResult` joins the context)
-- Modify: `src/TagSystem.Core/Import/ImportOutcome.cs` (`OriginalAction` values, `StoredMovePendingPrefix` from `ImportReasons`)
-- Modify: `src/TagSystem.Core/Files/IRecycleBin.cs` (`RecycleResult` values, `RecycleVolumeState`, `ProbeVolume`)
-- Modify: `src/TagSystem.Core/Jobs/IJobStore.cs` (`DeleteBatchAsync` deletes every finished job of the batch)
-- Modify: `src/TagSystem.Media/Platform/RecycleBin.Settings.cs`, `src/TagSystem.Media/Platform/RecycleBin.Windows.cs`, `src/TagSystem.Media/Platform/RecycleBin.Unsupported.cs`
-- Modify: `src/TagSystem.Data/Import/ImportPipeline.cs` (job result JSON, failure reasons, `OriginalFor`)
-- Modify: `src/TagSystem.Data/Repositories/JobStore.cs` (batch ids, batch listing, dismissal)
-- Test: `tests/TagSystem.Core.Tests/ImportReasonsTests.cs` (new), `tests/TagSystem.Core.Tests/ImportJobResultTests.cs` (new), `tests/TagSystem.Core.Tests/ImportReportTests.cs` (new), `tests/TagSystem.Core.Tests/JobSchedulerTests.cs` (`MemoryJobStore.DeleteBatchAsync`), `tests/TagSystem.Media.Tests/RecycleBinTests.cs`, `tests/TagSystem.Media.Tests/RecycleBinSettingsTests.cs`, `tests/TagSystem.Data.Tests/PipelineFixture.cs` (`FakeRecycleBin`), `tests/TagSystem.Data.Tests/ImportPipelineTests.cs`, `tests/TagSystem.Data.Tests/JobStoreTests.cs`
+- Create: `src/Curio.Core/Import/ImportReasons.cs`
+- Create: `src/Curio.Core/Import/ImportReport.cs`
+- Create: `src/Curio.Core/Jobs/ImportJobResult.cs`
+- Modify: `src/Curio.Core/Jobs/JobJson.cs` (`ImportJobResult` joins the context)
+- Modify: `src/Curio.Core/Import/ImportOutcome.cs` (`OriginalAction` values, `StoredMovePendingPrefix` from `ImportReasons`)
+- Modify: `src/Curio.Core/Files/IRecycleBin.cs` (`RecycleResult` values, `RecycleVolumeState`, `ProbeVolume`)
+- Modify: `src/Curio.Core/Jobs/IJobStore.cs` (`DeleteBatchAsync` deletes every finished job of the batch)
+- Modify: `src/Curio.Media/Platform/RecycleBin.Settings.cs`, `src/Curio.Media/Platform/RecycleBin.Windows.cs`, `src/Curio.Media/Platform/RecycleBin.Unsupported.cs`
+- Modify: `src/Curio.Data/Import/ImportPipeline.cs` (job result JSON, failure reasons, `OriginalFor`)
+- Modify: `src/Curio.Data/Repositories/JobStore.cs` (batch ids, batch listing, dismissal)
+- Test: `tests/Curio.Core.Tests/ImportReasonsTests.cs` (new), `tests/Curio.Core.Tests/ImportJobResultTests.cs` (new), `tests/Curio.Core.Tests/ImportReportTests.cs` (new), `tests/Curio.Core.Tests/JobSchedulerTests.cs` (`MemoryJobStore.DeleteBatchAsync`), `tests/Curio.Media.Tests/RecycleBinTests.cs`, `tests/Curio.Media.Tests/RecycleBinSettingsTests.cs`, `tests/Curio.Data.Tests/PipelineFixture.cs` (`FakeRecycleBin`), `tests/Curio.Data.Tests/ImportPipelineTests.cs`, `tests/Curio.Data.Tests/JobStoreTests.cs`
 
 **Interfaces:**
-- Consumes (real M1a code): `ImportOutcome(Kind, FileId, Reason, Original)` and `ImportOutcome.StoredMovePendingPrefix`; `ImportPipeline.AsJobHandler()`, `ImportPipeline.ImportAsync`, `RecycleOriginal` (step 10) and its reason constants (`InTrash`, `AlreadyHeld`, private `PreviouslyDeleted`); `SourceChangedException` (`TagSystem.Core.Import`); `JobJson` (source-generated, default options: PascalCase names, nulls written); `JobRecord`, `JobState`, `IJobStore`; `JobStore(SqliteDatabase db, IClock clock)` and `db.Writer.RunAsync`, `db.OpenReader()`, `SqlHelpers.Cmd/P/GetStringOrNull/GetInt64OrNull`; `settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)`; `WindowsRecycleBin` (`FullPathIfVolumeAnswers`, `SettingsVerdict`, `ReadSettings`, `ReadPolicies`, `VolumeMountPoint`, `Outcome`), `RecycleBinSettings.Judge`, `RecycleBinSettingsVerdict`; test helpers `PipelineFixture` (`Bin`, `Src`, `Import`, `Count`), `FakeRecycleBin`, `TempDir`, `FakeClock`, `LibrarySession.CreateAsync`, `TrashService(session, nearMatch).TrashAsync(id)`, `CapturingTraceListener` (Data.Tests).
+- Consumes (real M1a code): `ImportOutcome(Kind, FileId, Reason, Original)` and `ImportOutcome.StoredMovePendingPrefix`; `ImportPipeline.AsJobHandler()`, `ImportPipeline.ImportAsync`, `RecycleOriginal` (step 10) and its reason constants (`InTrash`, `AlreadyHeld`, private `PreviouslyDeleted`); `SourceChangedException` (`Curio.Core.Import`); `JobJson` (source-generated, default options: PascalCase names, nulls written); `JobRecord`, `JobState`, `IJobStore`; `JobStore(SqliteDatabase db, IClock clock)` and `db.Writer.RunAsync`, `db.OpenReader()`, `SqlHelpers.Cmd/P/GetStringOrNull/GetInt64OrNull`; `settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)`; `WindowsRecycleBin` (`FullPathIfVolumeAnswers`, `SettingsVerdict`, `ReadSettings`, `ReadPolicies`, `VolumeMountPoint`, `Outcome`), `RecycleBinSettings.Judge`, `RecycleBinSettingsVerdict`; test helpers `PipelineFixture` (`Bin`, `Src`, `Import`, `Count`), `FakeRecycleBin`, `TempDir`, `FakeClock`, `LibrarySession.CreateAsync`, `TrashService(session, nearMatch).TrashAsync(id)`, `CapturingTraceListener` (Data.Tests).
 - Produces:
-  - `public static class ImportReasons` (Core, `TagSystem.Core.Import`): `const string DetailSeparator = ": "`; reason codes `NearMatch = "near_match"`, `PreviouslyDeleted = "previously_deleted"`, `InTrash = "in_trash"`, `AlreadyHeld = "already_held"`, `Ignored = "ignored"`, `OriginalRemoved = "original_removed"`, `Cancelled = "cancelled"`, `SourceMissing = "source_missing"`, `SourceChanged = "source_changed"`, `AccessDenied = "access_denied"`, `IoError = "io_error"`, `CommitConflict = "commit_conflict"`, `StoredMovePending = "stored_move_pending"`, `Error = "error"`, `NoOutcome = "no_outcome"`; `static IReadOnlyList<string> All`; `static string WithDetail(string code, string? detail)`; `static string? Code(string? reason)`; `static string? Detail(string? reason)`; `static string ForFailure(Exception e, string sourcePath, Func<bool>? sourceGone = null)` (as built).
-  - `public sealed record ImportJobResult(string Kind, string? Reason, long? FileId, string Original)` (`TagSystem.Core.Jobs`) with `static ImportJobResult From(ImportOutcome outcome)`, `string ToJson()`, `static ImportJobResult Parse(string? outcome)`, `static ImportJobResult? FromJob(JobRecord job)`; `JobJson.Default.ImportJobResult`.
-  - `public sealed record ImportReport(int Total, IReadOnlyDictionary<ImportOutcomeKind, int> ByKind, IReadOnlyDictionary<OriginalAction, int> Originals, IReadOnlyList<ImportReportLine> Problems, IReadOnlyList<long> InTrashFileIds)` with `static ImportReport Build(IEnumerable<(string SourcePath, ImportJobResult Result)> results)` and `static ImportReport FromJobs(IEnumerable<JobRecord> jobs)`; `public sealed record ImportReportLine(string SourcePath, string Kind, string? Reason, string Original)` (`TagSystem.Core.Import`).
+  - `public static class ImportReasons` (Core, `Curio.Core.Import`): `const string DetailSeparator = ": "`; reason codes `NearMatch = "near_match"`, `PreviouslyDeleted = "previously_deleted"`, `InTrash = "in_trash"`, `AlreadyHeld = "already_held"`, `Ignored = "ignored"`, `OriginalRemoved = "original_removed"`, `Cancelled = "cancelled"`, `SourceMissing = "source_missing"`, `SourceChanged = "source_changed"`, `AccessDenied = "access_denied"`, `IoError = "io_error"`, `CommitConflict = "commit_conflict"`, `StoredMovePending = "stored_move_pending"`, `Error = "error"`, `NoOutcome = "no_outcome"`; `static IReadOnlyList<string> All`; `static string WithDetail(string code, string? detail)`; `static string? Code(string? reason)`; `static string? Detail(string? reason)`; `static string ForFailure(Exception e, string sourcePath, Func<bool>? sourceGone = null)` (as built).
+  - `public sealed record ImportJobResult(string Kind, string? Reason, long? FileId, string Original)` (`Curio.Core.Jobs`) with `static ImportJobResult From(ImportOutcome outcome)`, `string ToJson()`, `static ImportJobResult Parse(string? outcome)`, `static ImportJobResult? FromJob(JobRecord job)`; `JobJson.Default.ImportJobResult`.
+  - `public sealed record ImportReport(int Total, IReadOnlyDictionary<ImportOutcomeKind, int> ByKind, IReadOnlyDictionary<OriginalAction, int> Originals, IReadOnlyList<ImportReportLine> Problems, IReadOnlyList<long> InTrashFileIds)` with `static ImportReport Build(IEnumerable<(string SourcePath, ImportJobResult Result)> results)` and `static ImportReport FromJobs(IEnumerable<JobRecord> jobs)`; `public sealed record ImportReportLine(string SourcePath, string Kind, string? Reason, string Original)` (`Curio.Core.Import`).
   - `OriginalAction` gains `KeptRecycleBinOff`, `KeptTooBigForRecycleBin`, `KeptRecycleSizeUnknown`, `KeptRecycleFailed` (after `KeptNoRecycleBin`, which now means only "this drive has no Recycle Bin"); `ImportOutcome.StoredMovePendingPrefix` stays `"stored_move_pending: "`.
   - `RecycleResult` gains `RecycleBinOff`, `TooBigForRecycleBin`, `SizeUnknown` (appended); `public enum RecycleVolumeState { Available, NoRecycleBin, TurnedOff, Unknown }`; `IRecycleBin.CanRecycleVolume(string)` is replaced by `RecycleVolumeState ProbeVolume(string path)`.
   - `internal static OriginalAction ImportPipeline.OriginalFor(RecycleResult result)`.
@@ -475,19 +475,19 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 - `ImportReport.Build`: counts `ByKind` for every result (parse `Kind` with `Enum.TryParse`; unknown → Failed), `Originals` for every `Original` other than `None`, `Problems` = every Failed/Skipped/HeldForReview result plus every result whose original is a `Kept…` value or `DeletedPermanently`, in input order; `InTrashFileIds` = distinct `FileId`s of results with `Reason` code `in_trash` (or original `KeptLibraryCopyInTrash` with a HeldForReview kind). `FromJobs` uses `FromJob` and the payload's `SourcePath`.
 
 - [ ] **Step 1: Write the failing tests** — `ImportReasonsTests` (`ForFailure` per exception type; `Code`/`Detail` split; `All` contains every constant), `ImportJobResultTests` (JSON round trip; M1a plain kind; null/blank/unknown/bad JSON → Failed `no_outcome`; unknown original → None; `FromJob` per state), `ImportReportTests` (every kind and original counted; problems list and order; in-trash ids once each; `DeletedPermanently` never in a Kept count). `RecycleBinSettingsTests`: `KeptFor` per verdict, `JudgeVolume`, `RefusedResult`. `RecycleBinTests` (Windows-only, as the existing ones are guarded): bin turned off → `RecycleBinOff` + `ProbeVolume == TurnedOff`; file larger than the bin (explicit tiny `MaxCapacity` in a test volume key, as the M1a tests do) → `TooBigForRecycleBin`; UNC → `NoRecycleBin`. `ImportPipelineTests`: `Job_outcome_is_import_job_result_json`, `In_trash_hold_result_has_trashed_file_id`, `Resumed_job_without_original_is_skipped_original_removed`, `Failure_reason_codes` (missing source → `source_missing`, changed source → `source_changed`, faulty store → `io_error: …`), `Each_recycle_result_maps_to_its_original_action` (theory over `FakeRecycleBin` results), `Throwing_bin_keeps_original_as_recycle_failed`, `Commit_conflict_without_row_is_traced`. `JobStoreTests`: `Batch_ids_increase_and_survive_reopen_and_deletion`, `Concurrent_batch_ids_are_unique`, `List_batch_and_open_batches`, `Delete_batch_keeps_unfinished_jobs`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Core.Tests --filter "FullyQualifiedName~ImportReasons|FullyQualifiedName~ImportJobResult|FullyQualifiedName~ImportReport"`, `dotnet test tests/TagSystem.Media.Tests --filter "FullyQualifiedName~RecycleBin"`, `dotnet test tests/TagSystem.Data.Tests --filter "FullyQualifiedName~ImportPipelineTests|FullyQualifiedName~JobStoreTests"` → FAIL (compile errors).
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Core.Tests --filter "FullyQualifiedName~ImportReasons|FullyQualifiedName~ImportJobResult|FullyQualifiedName~ImportReport"`, `dotnet test tests/Curio.Media.Tests --filter "FullyQualifiedName~RecycleBin"`, `dotnet test tests/Curio.Data.Tests --filter "FullyQualifiedName~ImportPipelineTests|FullyQualifiedName~JobStoreTests"` → FAIL (compile errors).
 - [ ] **Step 3: Implement** Core (`ImportReasons`, `ImportJobResult`, `ImportReport`, enum values, `IRecycleBin` changes), Media (settings verdict split, `ProbeVolume`, unsupported bin), Data (`AsJobHandler`, failure reasons, `OriginalFor`, `JobStore` batch methods), and fix every `CanRecycleVolume` caller and test.
 - [ ] **Step 4: Run** Step 2's commands → PASS; full suite → PASS. Push the branch so Windows CI runs the Recycle Bin tests.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add src/TagSystem.Core src/TagSystem.Media/Platform src/TagSystem.Data/Import/ImportPipeline.cs src/TagSystem.Data/Repositories/JobStore.cs tests .beads/ && git commit -m "feat(ts-ahp.9): structured import results, batch reports and exact reasons for kept originals (ts-ahp.9)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add src/Curio.Core src/Curio.Media/Platform src/Curio.Data/Import/ImportPipeline.cs src/Curio.Data/Repositories/JobStore.cs tests .beads/ && git commit -m "feat(ts-ahp.9): structured import results, batch reports and exact reasons for kept originals (ts-ahp.9)"`
 
 ---
 
 ### Task 7b: Scheduler store-write failures pause the job type (`ts-ahp.7`)
 
 **Files:**
-- Modify: `src/TagSystem.Core/Jobs/JobScheduler.cs`
-- Create: `src/TagSystem.Core/Jobs/JobScheduler.StoreErrors.cs` (as built: partial file holding the pending final writes, `PauseForStoreError` and the replay)
-- Test: `tests/TagSystem.Core.Tests/JobSchedulerTests.cs`
+- Modify: `src/Curio.Core/Jobs/JobScheduler.cs`
+- Create: `src/Curio.Core/Jobs/JobScheduler.StoreErrors.cs` (as built: partial file holding the pending final writes, `PauseForStoreError` and the replay)
+- Test: `tests/Curio.Core.Tests/JobSchedulerTests.cs`
 
 **Interfaces:**
 - Consumes: M1a `JobScheduler` (`Pause`, `Resume`, `PauseChanged`, the Running/final/pause store writes), `IJobStore`.
@@ -502,7 +502,7 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 **Design:** read `JobScheduler` fully first. Wrap each of the three `_store.SetStateAsync` calls; on failure (any exception except `OperationCanceledException` during shutdown) call a private `PauseForStoreError(type, job, pendingFinal: (state, outcome, error)?)`: under the lock, push the job back (or remember the pending final write in a `Dictionary<long, PendingFinal>`), set `_paused[type] = StoreErrorReason`, then raise `PauseChanged` outside the lock and trace the exception. `Resume(type)` first replays pending final writes for that type (on a worker; a new failure pauses again), then lets queued jobs run. Keep the lock discipline in the class comment (never held across an await, store call, handler or event).
 
 - [ ] **Step 1: Write the failing tests** with a `FlakyJobStore` (wraps `MemoryJobStore`, fails the N-th `SetStateAsync` for a given state): `Running_write_failure_pauses_and_requeues`, `Final_write_failure_keeps_outcome_and_pauses`, `Pause_path_write_failure_still_pauses`, `Resume_after_recovery_runs_each_job_once`, `Store_error_raises_pause_changed`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Core.Tests --filter "FullyQualifiedName~JobSchedulerTests"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Core.Tests --filter "FullyQualifiedName~JobSchedulerTests"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** → PASS; full suite → PASS.
 - [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "fix(ts-ahp.7): pause a job type on scheduler store-write failures (ts-ahp.7)"`
@@ -512,8 +512,8 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 ### Task 8: Ignored pHashes join the near-match scan (`ts-ahp.12`)
 
 **Files:**
-- Modify: `src/TagSystem.Data/Repositories/KnownHashesRepository.cs` (`LoadPHashes`), and wherever the index entry of a skipped hold is dropped (`src/TagSystem.Data/Import/ImportReviewActions.cs`, `NearMatchIndex.cs`; read them)
-- Test: `tests/TagSystem.Data.Tests/NearMatchIndexTests.cs`, `ImportReviewActionsTests.cs`
+- Modify: `src/Curio.Data/Repositories/KnownHashesRepository.cs` (`LoadPHashes`), and wherever the index entry of a skipped hold is dropped (`src/Curio.Data/Import/ImportReviewActions.cs`, `NearMatchIndex.cs`; read them)
+- Test: `tests/Curio.Data.Tests/NearMatchIndexTests.cs`, `ImportReviewActionsTests.cs`
 
 **Interfaces:**
 - Consumes: M1a `KnownHashesRepository.LoadPHashes`, `NearMatchIndex.IfLoaded`, `HammingIndex.Add/Remove/Promote/Demote`, `ImportReviewActions.SkipAsync`/`EndHoldAsync`, `ImportPipeline.JoinNearIndexAsync` ("remembered" entries).
@@ -529,7 +529,7 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 **Design:** in `LoadPHashes` change the status filter from `('in_library','deleted')` to `('in_library','deleted','ignored')` (hash-only for the latter two; read the current SQL). In `EndHoldAsync(ignore: true)`, after the commit, make the index hold a hash-only entry for the SHA-256 (`IfLoaded(i => { i.Remove(sha); i.Add(phash, new PHashRef(null, sha)); })`) instead of removing it; `ignore: false` (Discard) keeps today's behaviour. The pipeline's "remembered" logic already replaces a hash-only entry for the same SHA-256 and the known-SHA step resolves exact bytes before the near-match step — keep both, and test them.
 
 - [ ] **Step 1: Write the failing tests** — `Load_includes_ignored_phashes`, `Skip_keeps_hash_only_entry`, `Near_copy_of_skipped_file_is_held` (same session; reopen), `Exact_skipped_bytes_are_skipped_not_held`, `Skip_of_previously_deleted_keeps_phash`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Data.Tests --filter "FullyQualifiedName~NearMatchIndexTests|FullyQualifiedName~ImportReviewActionsTests"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Data.Tests --filter "FullyQualifiedName~NearMatchIndexTests|FullyQualifiedName~ImportReviewActionsTests"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** → PASS; full suite → PASS.
 - [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "feat(ts-ahp.12): skipped files' pHashes stay in the near-match scan (ts-ahp.12)"`
@@ -539,11 +539,11 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 ### Task 9: Search parser (`ts-zzc`)
 
 **Files:**
-- Create: `src/TagSystem.Core/Search/SearchAst.cs` (nodes, predicates, enums, `SearchChip`, `ParseResult`), `src/TagSystem.Core/Search/SearchParser.cs`, `src/TagSystem.Core/Search/SearchErrors.cs` (the error-code constants)
-- Test: `tests/TagSystem.Core.Tests/SearchParserTests.cs`
+- Create: `src/Curio.Core/Search/SearchAst.cs` (nodes, predicates, enums, `SearchChip`, `ParseResult`), `src/Curio.Core/Search/SearchParser.cs`, `src/Curio.Core/Search/SearchErrors.cs` (the error-code constants)
+- Test: `tests/Curio.Core.Tests/SearchParserTests.cs`
 
 **Interfaces:**
-- Consumes: nothing from M1b. M1a `TagSystem.Core.Hashing` (hex parsing helpers if present; otherwise `Convert.FromHexString`).
+- Consumes: nothing from M1b. M1a `Curio.Core.Hashing` (hex parsing helpers if present; otherwise `Convert.FromHexString`).
 - Produces (shared interfaces, Core `Search/`): `SearchNode`, `AndNode`, `OrNode`, `NotNode`, `PredicateNode`, `Predicate`, `TypePredicate(TypeFilter Filter, string? Format)`, `ComparePredicate(CompareField Field, CompareOp Op, long Value, long Unit)`, `StatusPredicate(FileStatusFilter Status)`, `ImportedPredicate(long FromMs, long ToMs)`, `HashPredicate(HashAlgoFilter Algo, byte[] Hash)`, `NamePredicate(string Text)`, `BareWordPredicate(string Word)`, `TypeFilter`, `CompareField`, `CompareOp`, `FileStatusFilter`, `HashAlgoFilter`, `SearchChip(int Start, int Length, string Text, string? ErrorCode)`, `ParseResult(SearchNode? Query, IReadOnlyList<SearchChip> Chips, bool HasBareWords)`, `static ParseResult SearchParser.Parse(string text, DateTimeOffset now, TimeZoneInfo zone)`; `static class SearchErrors` with the codes `unknown_predicate`, `bad_value`, `bad_operator`, `bad_hash`, `bad_date`, `unbalanced_group`, `unbalanced_quote`, `empty_group`, `too_complex`. `HashPredicate` overrides equality to compare the bytes (records compare arrays by reference).
 
 **Acceptance Criteria:**
@@ -565,19 +565,19 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 - Chip text is the raw input slice (not the unescaped value). The App colours chips by `ErrorCode`; the error texts live in the App (`Search…` keys).
 
 - [ ] **Step 1: Write the failing tests** — `SearchParserTests` (table-driven `[Theory]` with `MemberData`): `Parses_valid_queries` (≥ 40 rows: every predicate, every unit, every operator, keywords in mixed case, `-term`, `-( a | b )`, nested groups, touching parens, quoted names with `\"`, `( a b )` collapsing, `type:JPEG` → `jpg`), `Reports_each_error_code` (one row per code, asserting the chip span and that `Query` is null), `Chips_cover_top_level_terms` (spans for `type:video ( a | b ) -inbox`), `Bare_word_is_valid_and_flagged`, `Empty_text_matches_everything`, `Imported_day_is_a_local_range` (custom zone made with `TimeZoneInfo.CreateCustomTimeZone` with a DST rule so the test runs the same on Windows and Linux: a normal day = 24 h, the spring-forward day = 23 h, the fall-back day = 25 h), `Imported_relative_spans` (fixed `now`: `7d`, `2w`, `3m` across a month end, `1y`, `>7d`), `Size_and_duration_units` (`1.5mb` = 1,572,864; `90` s = 90,000 ms; `250ms`), `Overflow_is_bad_value` (`size:99999999999gb`), `Hash_lengths` (31/32/33 hex for md5; uppercase accepted), `Too_complex_input` (5,000 chars; 300 terms; 20-deep nesting; each returns one `too_complex` chip), `Parses_long_input_quickly` (4,096 random printable characters from a fixed seed, under 50 ms after one warm-up call), `Hash_predicates_compare_by_bytes`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Core.Tests --filter "FullyQualifiedName~SearchParser"` → FAIL (types missing).
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Core.Tests --filter "FullyQualifiedName~SearchParser"` → FAIL (types missing).
 - [ ] **Step 3: Implement** `SearchAst.cs`, `SearchErrors.cs`, `SearchParser.cs` per the design.
-- [ ] **Step 4: Run** Step 2's command → PASS; `dotnet test tests/TagSystem.Core.Tests` → PASS.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.Core/Search tests/TagSystem.Core.Tests/SearchParserTests.cs && git commit -m "feat(ts-zzc): search parser for system predicates and names (ts-zzc)"`
+- [ ] **Step 4: Run** Step 2's command → PASS; `dotnet test tests/Curio.Core.Tests` → PASS.
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.Core/Search tests/Curio.Core.Tests/SearchParserTests.cs && git commit -m "feat(ts-zzc): search parser for system predicates and names (ts-zzc)"`
 
 ---
 
 ### Task 10: SQL compiler, keyset id streaming, sort indexes (`ts-ahp.22`)
 
 **Files:**
-- Create: `src/TagSystem.Core/Search/ISearchEngine.cs`, `src/TagSystem.Data/Search/SqlCompiler.cs` (internal), `src/TagSystem.Data/Search/SearchEngine.cs`, `src/TagSystem.Data/Migrations/Library/0002_search.sql`
-- Modify: `src/TagSystem.Data/Repositories/KnownHashesRepository.cs` (`status_changed_at` in the upserts), `src/TagSystem.Data/Maintenance/TrashService.cs` (the two `UPDATE known_hashes SET status='deleted'` statements set it), any other `known_hashes` status write found by `grep -rn "known_hashes" src/TagSystem.Data --include=*.cs`
-- Test: `tests/TagSystem.Data.Tests/SearchSeed.cs` (helper), `SqlCompilerTests.cs`, `SearchEngineTests.cs`, `RepositoriesTests.cs` and `TrashServiceTests.cs` (status_changed_at), `MigratorTests.cs` (0002 applies to an M1a library)
+- Create: `src/Curio.Core/Search/ISearchEngine.cs`, `src/Curio.Data/Search/SqlCompiler.cs` (internal), `src/Curio.Data/Search/SearchEngine.cs`, `src/Curio.Data/Migrations/Library/0002_search.sql`
+- Modify: `src/Curio.Data/Repositories/KnownHashesRepository.cs` (`status_changed_at` in the upserts), `src/Curio.Data/Maintenance/TrashService.cs` (the two `UPDATE known_hashes SET status='deleted'` statements set it), any other `known_hashes` status write found by `grep -rn "known_hashes" src/Curio.Data --include=*.cs`
+- Test: `tests/Curio.Data.Tests/SearchSeed.cs` (helper), `SqlCompilerTests.cs`, `SearchEngineTests.cs`, `RepositoriesTests.cs` and `TrashServiceTests.cs` (status_changed_at), `MigratorTests.cs` (0002 applies to an M1a library)
 
 **Interfaces:**
 - Consumes: Task 9 AST and `SearchParser`; M1a `SqliteDatabase.OpenReader()`, `SqlHelpers` (`Cmd`, `P`), `KnownHashesRepository`, `LibrarySession.Db`.
@@ -620,10 +620,10 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 - `SearchSeed` (tests): `static long Insert(SqliteDatabase db, Action<SeedFile>? edit = null)` inserting a `files` row with defaults (random sha256/md5, `image/png`, `png`, 100×100, size 1,000, `inbox`, `imported_at` increasing per call) and optional names (`file_names` row with `source='import'`); `static void KnownHash(SqliteDatabase db, string algo, byte[] hash, string status, long? fileId, long? replacedBy, long? changedAt)`.
 
 - [ ] **Step 1: Write the failing tests** — `SqlCompilerTests`: `Values_are_parameters` (compile every predicate kind; assert no parameter value appears in the SQL text), `Views_and_status_intersect`, `Unit_equality_is_a_range`. `SearchEngineTests` (seeded temp library via `LibrarySession.CreateAsync`): `Each_predicate_matches_expected_ids` (theory over ≥ 25 queries parsed with `SearchParser`), `Hash_predicates_follow_known_hashes` (in_library, same_pixels → kept copy, replaced → replacement, pixel hash shared by two files finds both, deleted/ignored match nothing), `Deleted_hashes_report_date_and_skip`, `Name_search_fts_and_like` (3+ chars, 1–2 chars, case-insensitive ASCII, quotes and wildcards literal), `Injection_attempts_are_inert` (the files table still has its rows afterwards), `Keyset_order_matches_full_sort` (theory: 3 views × 4 keys × 2 directions over 2,000 seeded rows with many ties and nulls; collect all chunks and compare with `SELECT id … ORDER BY …` run directly), `Chunk_sizes_are_512_then_32768` (40,000 rows; seeding inside one transaction), `Query_plans_use_indexes` (theory: 3 views × 4 keys × 2 directions, first and seek statements), `Cancel_stops_between_chunks`, `Bare_word_matches_nothing`. `RepositoriesTests`: `Upsert_sets_status_changed_at_only_when_status_changes`. `TrashServiceTests`: `Purge_sets_status_changed_at`. `MigratorTests`: `Migrates_m1a_library_to_0002`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Data.Tests --filter "FullyQualifiedName~Search|FullyQualifiedName~SqlCompiler"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Data.Tests --filter "FullyQualifiedName~Search|FullyQualifiedName~SqlCompiler"` → FAIL.
 - [ ] **Step 3: Implement** the migration, the status-time writes, `ISearchEngine.cs`, `SqlCompiler`, `SearchEngine`.
-- [ ] **Step 4: Run** Step 2's command → PASS; then `dotnet test tests/TagSystem.Data.Tests --filter "Category!=Performance"` → PASS (migration tests and every existing repository test included).
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.Core/Search/ISearchEngine.cs src/TagSystem.Data tests/TagSystem.Data.Tests && git commit -m "feat(ts-ahp.22): search compiler, keyset id streaming and sort indexes (ts-ahp.22)"`
+- [ ] **Step 4: Run** Step 2's command → PASS; then `dotnet test tests/Curio.Data.Tests --filter "Category!=Performance"` → PASS (migration tests and every existing repository test included).
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.Core/Search/ISearchEngine.cs src/Curio.Data tests/Curio.Data.Tests && git commit -m "feat(ts-ahp.22): search compiler, keyset id streaming and sort indexes (ts-ahp.22)"`
 
 ---
 
@@ -632,14 +632,14 @@ Task 7 is split along its two beads: 7a (`ts-ahp.9`, outcomes, reports, Recycle 
 Task 11 is split in two (11a here, 11b next) because together they are over 2,000 lines: 11a adds the Core and Data pieces the App host needs and tests them where they live; 11b builds the App host on top. Both commit under `ts-ls3`; the bead closes with 11b.
 
 **Files:**
-- Modify: `src/TagSystem.Core/Jobs/JobScheduler.cs` (`IsActive`)
-- Modify: `src/TagSystem.Data/Library/LibrarySession.cs` (a callback when a migration is about to run)
-- Modify: `src/TagSystem.Data/Library/BackupService.cs` (`NewestIn`)
-- Modify: `src/TagSystem.Data/Maintenance/LibraryCheck.cs` (`RunStartupSlicesAsync` overload that yields between slices)
-- Create: `src/TagSystem.Data/Migrations/Library/0003_quarantine.sql`
-- Create: `src/TagSystem.Data/Maintenance/QuarantineStore.cs`
-- Create: `src/TagSystem.Data/Library/LibraryRestore.cs`
-- Test: `tests/TagSystem.Core.Tests/JobSchedulerTests.cs`, `tests/TagSystem.Data.Tests/LibrarySessionTests.cs`, `tests/TagSystem.Data.Tests/BackupServiceTests.cs`, `tests/TagSystem.Data.Tests/LibraryCheckTests.cs`, `tests/TagSystem.Data.Tests/MigratorTests.cs`, `tests/TagSystem.Data.Tests/QuarantineStoreTests.cs` (new), `tests/TagSystem.Data.Tests/LibraryRestoreTests.cs` (new)
+- Modify: `src/Curio.Core/Jobs/JobScheduler.cs` (`IsActive`)
+- Modify: `src/Curio.Data/Library/LibrarySession.cs` (a callback when a migration is about to run)
+- Modify: `src/Curio.Data/Library/BackupService.cs` (`NewestIn`)
+- Modify: `src/Curio.Data/Maintenance/LibraryCheck.cs` (`RunStartupSlicesAsync` overload that yields between slices)
+- Create: `src/Curio.Data/Migrations/Library/0003_quarantine.sql`
+- Create: `src/Curio.Data/Maintenance/QuarantineStore.cs`
+- Create: `src/Curio.Data/Library/LibraryRestore.cs`
+- Test: `tests/Curio.Core.Tests/JobSchedulerTests.cs`, `tests/Curio.Data.Tests/LibrarySessionTests.cs`, `tests/Curio.Data.Tests/BackupServiceTests.cs`, `tests/Curio.Data.Tests/LibraryCheckTests.cs`, `tests/Curio.Data.Tests/MigratorTests.cs`, `tests/Curio.Data.Tests/QuarantineStoreTests.cs` (new), `tests/Curio.Data.Tests/LibraryRestoreTests.cs` (new)
 
 **Interfaces:**
 - Consumes (real M1a code): `JobScheduler` (lock-guarded `_runningByType`, `_queues`, `IsBlocked`), `LibrarySession.OpenCoreAsync` and its migrate hook, `BackupService` (`BackupName()` regex, `SortKey`), `LibraryCheck.CheckShardAsync/CheckTrashAsync/CheckReviewAsync/ForgetOtherFilesRootsAsync/CheckDatabaseAsync`, `QuarantineMarkers` keys (the path given to `IDecodeMarker.Enter`: a staged, stored or trashed `<sha256>.<ext>`), `LibraryLayout.TryParseStoreName/StagedPath/StoredPath`, `FilesRepository.GetBySha`, `TrashPlacement.PixelHolder/LiveTwin/HandOver`, `SettingsRepository.ReadBackupFolder`, `LibraryPaths.DefaultLayout`, `LibraryLock.Acquire`, Task 4's `LibrarySession.Thumbs.DeleteFilesAsync`.
@@ -666,7 +666,7 @@ Task 11 is split in two (11a here, 11b next) because together they are over 2,00
 
 - [ ] **Step 1: Write the failing Core test**
 
-Append to `tests/TagSystem.Core.Tests/JobSchedulerTests.cs`, inside `public class JobSchedulerTests` (it already has `Limit` and `MemoryJobStore`):
+Append to `tests/Curio.Core.Tests/JobSchedulerTests.cs`, inside `public class JobSchedulerTests` (it already has `Limit` and `MemoryJobStore`):
 
 ```csharp
     [Fact]
@@ -702,11 +702,11 @@ Append to `tests/TagSystem.Core.Tests/JobSchedulerTests.cs`, inside `public clas
     }
 ```
 
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Core.Tests --filter "FullyQualifiedName~JobSchedulerTests.IsActive"` → FAIL (compile error: `JobScheduler` has no `IsActive`).
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Core.Tests --filter "FullyQualifiedName~JobSchedulerTests.IsActive"` → FAIL (compile error: `JobScheduler` has no `IsActive`).
 
 - [ ] **Step 3: Implement `IsActive`**
 
-In `src/TagSystem.Core/Jobs/JobScheduler.cs`, add after `public bool IsPaused(string type)`:
+In `src/Curio.Core/Jobs/JobScheduler.cs`, add after `public bool IsPaused(string type)`:
 
 ```csharp
     /// <summary>
@@ -729,7 +729,7 @@ In `src/TagSystem.Core/Jobs/JobScheduler.cs`, add after `public bool IsPaused(st
 
 - [ ] **Step 5: Write the failing Data tests for the small hooks**
 
-Append to `tests/TagSystem.Data.Tests/LibrarySessionTests.cs`, inside `public class LibrarySessionTests`:
+Append to `tests/Curio.Data.Tests/LibrarySessionTests.cs`, inside `public class LibrarySessionTests`:
 
 ```csharp
     [Fact]
@@ -764,7 +764,7 @@ Append to `tests/TagSystem.Data.Tests/LibrarySessionTests.cs`, inside `public cl
     }
 ```
 
-Append to `tests/TagSystem.Data.Tests/BackupServiceTests.cs`, inside `public class BackupServiceTests`:
+Append to `tests/Curio.Data.Tests/BackupServiceTests.cs`, inside `public class BackupServiceTests`:
 
 ```csharp
     [Fact]
@@ -787,7 +787,7 @@ Append to `tests/TagSystem.Data.Tests/BackupServiceTests.cs`, inside `public cla
     }
 ```
 
-Append to `tests/TagSystem.Data.Tests/LibraryCheckTests.cs`, inside its test class (it already uses `PipelineFixture`):
+Append to `tests/Curio.Data.Tests/LibraryCheckTests.cs`, inside its test class (it already uses `PipelineFixture`):
 
 ```csharp
     [Fact]
@@ -815,7 +815,7 @@ Append to `tests/TagSystem.Data.Tests/LibraryCheckTests.cs`, inside its test cla
     }
 ```
 
-In `tests/TagSystem.Data.Tests/MigratorTests.cs`, the test that migrates an empty database (`Empty_db_gets_all_tables_and_version_1`; Task 10 may have renamed it and set the expected version to 2) now expects the latest version 3 in both `Assert.Equal(…, Migrator.Migrate(…))` lines, and `"quarantined"` joins the array of expected table names:
+In `tests/Curio.Data.Tests/MigratorTests.cs`, the test that migrates an empty database (`Empty_db_gets_all_tables_and_version_1`; Task 10 may have renamed it and set the expected version to 2) now expects the latest version 3 in both `Assert.Equal(…, Migrator.Migrate(…))` lines, and `"quarantined"` joins the array of expected table names:
 
 ```csharp
             Assert.Equal(3, Migrator.Migrate(c, Prefix, () => called = true));
@@ -829,11 +829,11 @@ In `tests/TagSystem.Data.Tests/MigratorTests.cs`, the test that migrates an empt
             Assert.Equal(3, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
 ```
 
-- [ ] **Step 6: Run** `dotnet test tests/TagSystem.Data.Tests --filter "FullyQualifiedName~Open_reports_a_pending_migration|FullyQualifiedName~Open_without_pending_migrations|FullyQualifiedName~NewestIn_finds|FullyQualifiedName~Startup_slices_call_back|FullyQualifiedName~MigratorTests"` → FAIL (compile errors: no `OpenAsync(…, Action)`, no `BackupService.NewestIn`, no `RunStartupSlicesAsync(Func<…>, …)`).
+- [ ] **Step 6: Run** `dotnet test tests/Curio.Data.Tests --filter "FullyQualifiedName~Open_reports_a_pending_migration|FullyQualifiedName~Open_without_pending_migrations|FullyQualifiedName~NewestIn_finds|FullyQualifiedName~Startup_slices_call_back|FullyQualifiedName~MigratorTests"` → FAIL (compile errors: no `OpenAsync(…, Action)`, no `BackupService.NewestIn`, no `RunStartupSlicesAsync(Func<…>, …)`).
 
 - [ ] **Step 7: Implement the hooks and the migration**
 
-In `src/TagSystem.Data/Library/LibrarySession.cs`, replace the two `OpenAsync` overloads and the `CreateAsync` body so every path reaches `OpenCoreAsync` with an `onMigrating` argument:
+In `src/Curio.Data/Library/LibrarySession.cs`, replace the two `OpenAsync` overloads and the `CreateAsync` body so every path reaches `OpenCoreAsync` with an `onMigrating` argument:
 
 ```csharp
     /// <summary>Creates a new library; the task faults with <see cref="InvalidOperationException"/> if <c>library.db</c> exists.</summary>
@@ -878,7 +878,7 @@ and, inside it, replace the line `step(c, () => backups.Create("before migration
                 });
 ```
 
-In `src/TagSystem.Data/Library/BackupService.cs`, add after `Rotate`:
+In `src/Curio.Data/Library/BackupService.cs`, add after `Rotate`:
 
 ```csharp
     /// <summary>
@@ -898,7 +898,7 @@ In `src/TagSystem.Data/Library/BackupService.cs`, add after `Rotate`:
     }
 ```
 
-In `src/TagSystem.Data/Maintenance/LibraryCheck.cs`, replace `RunStartupSlicesAsync(CancellationToken ct)` with the two overloads:
+In `src/Curio.Data/Maintenance/LibraryCheck.cs`, replace `RunStartupSlicesAsync(CancellationToken ct)` with the two overloads:
 
 ```csharp
     /// <summary>
@@ -932,7 +932,7 @@ In `src/TagSystem.Data/Maintenance/LibraryCheck.cs`, replace `RunStartupSlicesAs
     }
 ```
 
-Create `src/TagSystem.Data/Migrations/Library/0003_quarantine.sql`:
+Create `src/Curio.Data/Migrations/Library/0003_quarantine.sql`:
 
 ```sql
 -- Decode crashes found at start-up (spec §9.3): the library file name <sha256>.<ext> of bytes whose decode a crashed
@@ -948,14 +948,14 @@ CREATE TABLE quarantined (
 - [ ] **Step 9: Write the failing quarantine and restore tests**
 
 ```csharp
-// tests/TagSystem.Data.Tests/QuarantineStoreTests.cs
+// tests/Curio.Data.Tests/QuarantineStoreTests.cs
 using System.Security.Cryptography;
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Core.Thumbs;
-using TagSystem.Data.Maintenance;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Core.Thumbs;
+using Curio.Data.Maintenance;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class QuarantineStoreTests
 {
@@ -1030,13 +1030,13 @@ public class QuarantineStoreTests
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/LibraryRestoreTests.cs
+// tests/Curio.Data.Tests/LibraryRestoreTests.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Data.Library;
-using TagSystem.Data.Sql;
-using TagSystem.Media.Files;
+using Curio.Data.Library;
+using Curio.Data.Sql;
+using Curio.Media.Files;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class LibraryRestoreTests
 {
@@ -1112,20 +1112,20 @@ public class LibraryRestoreTests
 }
 ```
 
-- [ ] **Step 10: Run** `dotnet test tests/TagSystem.Data.Tests --filter "FullyQualifiedName~QuarantineStoreTests|FullyQualifiedName~LibraryRestoreTests"` → FAIL (compile errors: `QuarantineStore`, `LibraryRestore` do not exist).
+- [ ] **Step 10: Run** `dotnet test tests/Curio.Data.Tests --filter "FullyQualifiedName~QuarantineStoreTests|FullyQualifiedName~LibraryRestoreTests"` → FAIL (compile errors: `QuarantineStore`, `LibraryRestore` do not exist).
 
 - [ ] **Step 11: Implement `QuarantineStore`**
 
 ```csharp
-// src/TagSystem.Data/Maintenance/QuarantineStore.cs
+// src/Curio.Data/Maintenance/QuarantineStore.cs
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
-using TagSystem.Core.Library;
-using TagSystem.Data.Library;
-using TagSystem.Data.Repositories;
-using TagSystem.Data.Sql;
+using Curio.Core.Library;
+using Curio.Data.Library;
+using Curio.Data.Repositories;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Maintenance;
+namespace Curio.Data.Maintenance;
 
 /// <summary>
 /// Start-up quarantine collection (spec §9.3, M1a Task 19). The App reads the keys of the decode markers a crashed process
@@ -1257,15 +1257,15 @@ public sealed class QuarantineStore(LibrarySession session)
 - [ ] **Step 12: Implement `LibraryRestore`**
 
 ```csharp
-// src/TagSystem.Data/Library/LibraryRestore.cs
+// src/Curio.Data/Library/LibraryRestore.cs
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
-using TagSystem.Core.Files;
-using TagSystem.Core.Library;
-using TagSystem.Core.Time;
+using Curio.Core.Files;
+using Curio.Core.Library;
+using Curio.Core.Time;
 
-namespace TagSystem.Data.Library;
+namespace Curio.Data.Library;
 
 /// <summary>
 /// Restores the newest backup over a damaged library database (spec §9.1: offered when <c>PRAGMA quick_check</c> fails).
@@ -1351,17 +1351,17 @@ public static class LibraryRestore
 }
 ```
 
-- [ ] **Step 13: Run** the Step 10 command, then the whole Data and Core suites: `dotnet test tests/TagSystem.Data.Tests --filter "Category!=Performance"` and `dotnet test tests/TagSystem.Core.Tests` → PASS.
+- [ ] **Step 13: Run** the Step 10 command, then the whole Data and Core suites: `dotnet test tests/Curio.Data.Tests --filter "Category!=Performance"` and `dotnet test tests/Curio.Core.Tests` → PASS.
 
 - [ ] **Step 14: Commit**
 
 ```bash
-bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/TagSystem.Data/Library/LibrarySession.cs \
-  src/TagSystem.Data/Library/BackupService.cs src/TagSystem.Data/Library/LibraryRestore.cs src/TagSystem.Data/Maintenance/LibraryCheck.cs \
-  src/TagSystem.Data/Maintenance/QuarantineStore.cs src/TagSystem.Data/Migrations/Library/0003_quarantine.sql \
-  tests/TagSystem.Core.Tests/JobSchedulerTests.cs tests/TagSystem.Data.Tests/LibrarySessionTests.cs tests/TagSystem.Data.Tests/BackupServiceTests.cs \
-  tests/TagSystem.Data.Tests/LibraryCheckTests.cs tests/TagSystem.Data.Tests/MigratorTests.cs tests/TagSystem.Data.Tests/QuarantineStoreTests.cs \
-  tests/TagSystem.Data.Tests/LibraryRestoreTests.cs .beads/ \
+bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio.Data/Library/LibrarySession.cs \
+  src/Curio.Data/Library/BackupService.cs src/Curio.Data/Library/LibraryRestore.cs src/Curio.Data/Maintenance/LibraryCheck.cs \
+  src/Curio.Data/Maintenance/QuarantineStore.cs src/Curio.Data/Migrations/Library/0003_quarantine.sql \
+  tests/Curio.Core.Tests/JobSchedulerTests.cs tests/Curio.Data.Tests/LibrarySessionTests.cs tests/Curio.Data.Tests/BackupServiceTests.cs \
+  tests/Curio.Data.Tests/LibraryCheckTests.cs tests/Curio.Data.Tests/MigratorTests.cs tests/Curio.Data.Tests/QuarantineStoreTests.cs \
+  tests/Curio.Data.Tests/LibraryRestoreTests.cs .beads/ \
   && git commit -m "feat(ts-ls3): quarantine store, backup restore and start-up hooks for the App host (ts-ls3)"
 ```
 
@@ -1370,16 +1370,16 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 ### Task 11b: App host: app settings, `LibraryHost`, start-up and shutdown order, maintenance (`ts-ls3`)
 
 **Files:**
-- Create: `src/TagSystem.App/Services/AppSettings.cs` (`AppSettings`, `PlayInGrid`, `AppJson` source-generated context), `AppSettingsStore.cs`, `HostModels.cs` (`HostOpenRequest`, `OpenStage`, `OpenFailure`, `LibraryOpenException`, `HostNotice` and its records, `SyncTarget`, `PlatformServices`, `MediaServices`), `PlatformFactory.cs`, `LibraryHost.cs`, `MaintenanceRunner.cs`
-- Modify: `tests/TagSystem.App.Tests/TagSystem.App.Tests.csproj` (link `..\TagSystem.Data.Tests\TempDir.cs` and `..\Shared\*.cs`)
-- Test: `tests/TagSystem.App.Tests/AppSettingsStoreTests.cs`, `LibraryHostTests.cs`, `MaintenanceRunnerTests.cs`, `HostFakes.cs` (fake clock, sync detector, recycle bin; recording hooks)
+- Create: `src/Curio.App/Services/AppSettings.cs` (`AppSettings`, `PlayInGrid`, `AppJson` source-generated context), `AppSettingsStore.cs`, `HostModels.cs` (`HostOpenRequest`, `OpenStage`, `OpenFailure`, `LibraryOpenException`, `HostNotice` and its records, `SyncTarget`, `PlatformServices`, `MediaServices`), `PlatformFactory.cs`, `LibraryHost.cs`, `MaintenanceRunner.cs`
+- Modify: `tests/Curio.App.Tests/Curio.App.Tests.csproj` (link `..\Curio.Data.Tests\TempDir.cs` and `..\Shared\*.cs`)
+- Test: `tests/Curio.App.Tests/AppSettingsStoreTests.cs`, `LibraryHostTests.cs`, `MaintenanceRunnerTests.cs`, `HostFakes.cs` (fake clock, sync detector, recycle bin; recording hooks)
 
 **Interfaces:**
 - Consumes: Task 11a (`QuarantineStore`, `LibraryRestore`, `LibrarySession.OpenAsync(…, onMigrating)`, `JobScheduler.IsActive`, `LibraryCheck.RunStartupSlicesAsync(betweenSlices, ct)`), Task 7a/7b (job results, `store_error` pause events), Task 4 (`ThumbnailService`, `LibrarySession.Thumbs`), Task 10 (`SearchEngine`), Tasks 1–6 (`FfmpegTools`, `VideoProbe`, `ThumbnailMaker`, `FfmpegImageDecoder`, `MediaAnalyzer` constructor). M1a: `LibrarySession.CreateAsync/OpenAsync`, `LibraryInUseException`, `DatabaseTooNewException`, `QuarantineMarkers.ReadLeftovers/ClearLeftovers`, `MoveFilesRoot.ResumePendingAsync/AbandonPendingAsync`, `LibraryCheck.RepairStagingAsync`, `ImportPipeline(session, services, nearMatch, quarantinedPaths)`, `ImportPipeline.JobType`, `JobScheduler(store, maxConcurrency)`, `ResumeAsync`, `NearMatchIndex.DropIfIdle`, `BackupService.IsDailyDue/CreateAsync/Rotate`, `TrashService.PurgeAsync`, `PixelHashRecompute.RunAsync`, `LibraryPaths.Normalize`, `ISyncFolderDetector.Detect`, `RecycleBinFactory`, `SyncFolderDetector`, `FreeSpace`, `FileStore`, `SystemClock`.
 - Produces (shared interfaces, App `Services/`): `AppSettings`, `PlayInGrid`, `AppSettingsStore`; `LibraryHost` with the members listed in the shared interfaces plus `IReadOnlyList<HostNotice> StartupNotices` (notices found while opening, before anyone could subscribe) and `static Task<string> RestoreNewestBackupAsync(string root, PlatformServices platform)`; `HostOpenRequest(string Root, bool Create)`; `OpenStage`, `OpenFailure`, `LibraryOpenException`; `HostNotice` records `SyncFolderNotice`, `IntegrityNotice`, `MovePendingNotice`, `PauseNotice`, `BackupFailedNotice(string Detail)`, `FfmpegNotice(FfmpegStatus Status)` (and `FilesRootUnavailableNotice` from Task 21); `PlatformServices`, `MediaServices`; `static class PlatformFactory { static PlatformServices CreateDefault(); static MediaServices CreateMedia(LibrarySession session, PlatformServices platform, out FfmpegStatus ffmpeg); }`; `MaintenanceRunner` with `static readonly TimeSpan StartDelay` (5 s), `void Start()`, `void SearchStarted()`, `void SearchEnded()`, `bool IsBusy`, `event Action? BusyChanged`, `ValueTask DisposeAsync()`; test constructor `MaintenanceRunner(IReadOnlyList<MaintenanceStep> steps, Func<bool> mustYield, Func<TimeSpan, CancellationToken, Task> delay)` with `sealed record MaintenanceStep(string Name, Func<Func<CancellationToken, Task>, CancellationToken, Task> Run, bool Writes)`.
 
 **Acceptance Criteria:**
-- `AppSettingsStore` stores JSON at `Environment.SpecialFolder.LocalApplicationData/TagSystem/settings.json` (Windows `%LOCALAPPDATA%`, Linux `~/.local/share`), writes atomically (temp file + replace), loads defaults when the file is missing, and when it is corrupt loads defaults and keeps the bad file as `settings.corrupt.json`.
+- `AppSettingsStore` stores JSON at `Environment.SpecialFolder.LocalApplicationData/Curio/settings.json` (Windows `%LOCALAPPDATA%`, Linux `~/.local/share`), writes atomically (temp file + replace), loads defaults when the file is missing, and when it is corrupt loads defaults and keeps the bad file as `settings.corrupt.json`.
 - `LibraryHost.OpenAsync` runs entirely off the calling thread and reports `Locking`, then `Migrating` (only when a migration runs), then `Repairing`, then `Ready`.
 - Failures map to `LibraryOpenException`: lock held → `Locked`; newer schema → `TooNew`; no `library.db` (open) → `NotALibrary`; `library.db` present (create) → `AlreadyExists`; a SQLite error or an unreadable file → `Unreadable` with the message as detail. Anything opened before the failure is disposed, and the lock is released.
 - Start-up order, each step before the next: open (lock, migrations with the pre-migration backup) → quarantine markers read → persisted (`QuarantineStore.PersistAsync`, committed) → markers cleared → pending files-root move resumed (an `IOException`/`ArgumentException` becomes a `MovePendingNotice` and opening continues) → import pipeline built with the quarantine set from `QuarantineStore.QuarantinedPaths()` → staging repair → job handlers registered (`import`, `thumbs_rebuild`, and later tasks' types) → `Scheduler.ResumeAsync()` → sync-folder check of the database folder and the files root (both `LibraryPaths.Normalize`d) → `Ready`. No decode starts before the markers are persisted.
@@ -1392,26 +1392,26 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 
 **Design:**
 - `OpenAsync` body is `await Task.Run(() => OpenCoreAsync(...), CancellationToken.None)`; `ct` is checked between steps (never during a migration). Collect built parts in a local `Stack<IAsyncDisposable>`; on failure unwind it.
-- Media: `PlatformFactory.CreateMedia`: `var tools = FfmpegTools.Locate(Path.Combine(platform.AppFolder, "ffmpeg"), FfmpegManifest.Embedded)`; a build without a manifest (developer runs) uses test mode only when the `TAGSYSTEM_FFMPEG_DIR` environment variable names a folder (document this in the code; the shipped app always has a manifest). `video = tools.Status == Ready ? new VideoProbe(tools, new ProcessRunner()) : null`; `fallback` likewise; `marker = new QuarantineMarkers(session.Layout, platform.Files)`; one `DecodeMemoryGate` shared by analyzer, maker and loop maker.
+- Media: `PlatformFactory.CreateMedia`: `var tools = FfmpegTools.Locate(Path.Combine(platform.AppFolder, "ffmpeg"), FfmpegManifest.Embedded)`; a build without a manifest (developer runs) uses test mode only when the `CURIO_FFMPEG_DIR` environment variable names a folder (document this in the code; the shipped app always has a manifest). `video = tools.Status == Ready ? new VideoProbe(tools, new ProcessRunner()) : null`; `fallback` likewise; `marker = new QuarantineMarkers(session.Layout, platform.Files)`; one `DecodeMemoryGate` shared by analyzer, maker and loop maker.
 - Scheduler concurrency: the value the M1a import benchmark used (read `ImportThroughputTests`); note it in the code.
 - `PauseNotice` comes from `JobScheduler.PauseChanged` (M1a event; Task 7b adds the `store_error` reason); map the reason string unchanged.
 - `MaintenanceRunner` steps are built by `LibraryHost` with closures over its parts; `mustYield = () => Scheduler.IsActive(ImportPipeline.JobType) || Volatile.Read(ref _searches) > 0`. The check-slice step passes the runner's `WaitWhileBusyAsync` as `betweenSlices`.
 - Tests use real temp libraries (`TempDir`), `FileStore`, a fake clock, a fake sync detector returning a configured hit, `UnsupportedRecycleBin` or the fake from Data tests, the real `MediaAnalyzer` with no ffmpeg. Order is checked with recording wrappers where a seam exists (`onMigrating`, `PlatformServices` fakes, `IProgress`), otherwise with observable effects: a quarantine marker file left in the folder before opening becomes a `quarantined` row and is gone after open; a `.part` staging file from a queued import job survives repair and the job completes after open; a pending move's target missing yields `MovePendingNotice`.
 
 - [ ] **Step 1: Write the failing tests** — `AppSettingsStoreTests`: `Missing_file_loads_defaults`, `Round_trips`, `Corrupt_file_loads_defaults_and_keeps_a_copy`, `Write_is_atomic` (a pre-existing file survives a save that throws mid-write via a read-only temp path). `LibraryHostTests`: `Creates_and_opens`, `Create_over_existing_is_AlreadyExists`, `Open_missing_is_NotALibrary`, `Second_open_is_Locked`, `Too_new_is_TooNew` (set `user_version` high), `Garbage_db_is_Unreadable_and_releases_the_lock`, `Reports_stages_in_order` (`Migrating` only with a pending migration: open an M1a-schema library built from `TestMigrations`), `Quarantine_markers_are_persisted_then_cleared`, `Unreadable_quarantine_folder_does_not_block_open` (Linux: chmod 000; skip on Windows), `Staging_repair_runs_before_jobs_resume`, `Pending_move_failure_becomes_a_notice`, `Sync_folder_hits_become_notices`, `Missing_ffmpeg_becomes_a_notice`, `Dispose_commits_pending_batch_and_job_resumes_next_open`, `Dispose_continues_after_a_failing_step`, `Restore_newest_backup_after_close`. `MaintenanceRunnerTests`: `Waits_start_delay_then_runs_steps_in_order`, `Yields_while_busy`, `Integrity_failure_skips_writing_steps`, `Failing_step_does_not_stop_the_rest`, `Start_twice_runs_once`, `Dispose_cancels_running_step`, `Daily_backup_rotates_to_seven` (host-level test with a fake clock over 9 days).
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~AppSettingsStore|FullyQualifiedName~LibraryHost|FullyQualifiedName~MaintenanceRunner"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.App.Tests --filter "FullyQualifiedName~AppSettingsStore|FullyQualifiedName~LibraryHost|FullyQualifiedName~MaintenanceRunner"` → FAIL.
 - [ ] **Step 3: Implement** per the design.
-- [ ] **Step 4: Run** Step 2's command → PASS; `dotnet test --filter "Category!=Performance"` → PASS; `dotnet publish src/TagSystem.App -c Release -r linux-x64` shows no AOT/trim warnings for the new code (warnings are errors).
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-ls3): App host with start-up and shutdown order, maintenance and app settings (ts-ls3)"`, then `bd close ts-ls3`, and push the branch (Windows CI checkpoint).
+- [ ] **Step 4: Run** Step 2's command → PASS; `dotnet test --filter "Category!=Performance"` → PASS; `dotnet publish src/Curio.App -c Release -r linux-x64` shows no AOT/trim warnings for the new code (warnings are errors).
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.App tests/Curio.App.Tests && git commit -m "feat(ts-ls3): App host with start-up and shutdown order, maintenance and app settings (ts-ls3)"`, then `bd close ts-ls3`, and push the branch (Windows CI checkpoint).
 
 ---
 
 ### Task 12: App shell: start and opening pages, library page layout, banners, toasts, dialogs (`ts-ahp.23`)
 
 **Files:**
-- Create: `src/TagSystem.App/Services/IUiServices.cs` (`IDialogService`, `IToastService`, `ToastMessage`, `ToastAction`), `IUiDispatcher.cs` (`IUiDispatcher`, `AvaloniaUiDispatcher`, `UiContext`), `DialogService.cs`, `ToastService.cs`; `src/TagSystem.App/ViewModels/ShellViewModel.cs`, `StartPageViewModel.cs`, `OpeningPageViewModel.cs`, `LibraryPageViewModel.cs`, `RightPaneViewModel.cs`, `BannerViewModel.cs`, `ToastHostViewModel.cs`, `HostNoticeText.cs` (notice → banner text and actions); `src/TagSystem.App/Views/StartPage.axaml(.cs)`, `OpeningPage.axaml(.cs)`, `LibraryPage.axaml(.cs)`, `ConfirmDialog.axaml(.cs)`, `ToastHost.axaml(.cs)`
-- Modify: `src/TagSystem.App/App.axaml.cs` (shell, real platform services, demo mode), `src/TagSystem.App/Views/MainWindow.axaml(.cs)` (hosts `CurrentPage` with `DataTemplate`s; close awaits the host's dispose), `src/TagSystem.App/ViewModels/NavItem.cs`, `src/TagSystem.App/Resources/Strings.resx`; delete `MainWindowViewModel.cs` after moving its demo behaviour into `LibraryPageViewModel`
-- Test: `tests/TagSystem.App.Tests/ImmediateUiDispatcher.cs`, `FakeDialogService.cs`, `ShellViewModelTests.cs`, `StartPageViewModelTests.cs`, `BannerTests.cs`, `ToastHostTests.cs`, `ShellSnapshotTests.cs`; update `MainWindowTests.cs` and `GridPerformanceTests.cs` to the new view-models (demo mode keeps the M0 grid benchmark working unchanged)
+- Create: `src/Curio.App/Services/IUiServices.cs` (`IDialogService`, `IToastService`, `ToastMessage`, `ToastAction`), `IUiDispatcher.cs` (`IUiDispatcher`, `AvaloniaUiDispatcher`, `UiContext`), `DialogService.cs`, `ToastService.cs`; `src/Curio.App/ViewModels/ShellViewModel.cs`, `StartPageViewModel.cs`, `OpeningPageViewModel.cs`, `LibraryPageViewModel.cs`, `RightPaneViewModel.cs`, `BannerViewModel.cs`, `ToastHostViewModel.cs`, `HostNoticeText.cs` (notice → banner text and actions); `src/Curio.App/Views/StartPage.axaml(.cs)`, `OpeningPage.axaml(.cs)`, `LibraryPage.axaml(.cs)`, `ConfirmDialog.axaml(.cs)`, `ToastHost.axaml(.cs)`
+- Modify: `src/Curio.App/App.axaml.cs` (shell, real platform services, demo mode), `src/Curio.App/Views/MainWindow.axaml(.cs)` (hosts `CurrentPage` with `DataTemplate`s; close awaits the host's dispose), `src/Curio.App/ViewModels/NavItem.cs`, `src/Curio.App/Resources/Strings.resx`; delete `MainWindowViewModel.cs` after moving its demo behaviour into `LibraryPageViewModel`
+- Test: `tests/Curio.App.Tests/ImmediateUiDispatcher.cs`, `FakeDialogService.cs`, `ShellViewModelTests.cs`, `StartPageViewModelTests.cs`, `BannerTests.cs`, `ToastHostTests.cs`, `ShellSnapshotTests.cs`; update `MainWindowTests.cs` and `GridPerformanceTests.cs` to the new view-models (demo mode keeps the M0 grid benchmark working unchanged)
 
 **Interfaces:**
 - Consumes: Task 11b `LibraryHost`, `HostOpenRequest`, `OpenStage`, `OpenFailure`, `LibraryOpenException`, `HostNotice` records, `AppSettingsStore`, `PlatformFactory`, `LibraryHost.RestoreNewestBackupAsync`, `MaintenanceRunner.Start`; M1a `SyncFolderHit`/`SyncHitKind`, `MoveFilesRoot.AbandonPendingAsync`; M0 `FileGrid`/`VirtualizingUniformGrid`, `StartupOptions`.
@@ -1420,9 +1420,9 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 **Acceptance Criteria:**
 - With no library remembered, the window shows the start page with "Create library…" and "Open library…"; each picks a folder (`IDialogService.PickFolderAsync`) and opens it through `ShellViewModel.OpenLibraryAsync`. The last library path in `AppSettings` opens automatically at launch; a failed auto-open shows the start page with the error.
 - While opening, the opening page shows the current stage ("Opening library…", "Updating the library database. Don't close the app.", "Checking unfinished imports…") and an indeterminate progress bar; there is no Cancel during `Migrating`.
-- Each `OpenFailure` has its own sentence on the start page (locked: open in another window or another app instance; too new: made by a newer Tag-System; not a library; already exists; unreadable with the detail); the remembered path is cleared only for `NotALibrary`.
+- Each `OpenFailure` has its own sentence on the start page (locked: open in another window or another app instance; too new: made by a newer Curio; not a library; already exists; unreadable with the detail); the remembered path is cleared only for `NotALibrary`.
 - The library page lays out: sidebar (header with a "Library" menu button: Close library, Open another library…, Settings… disabled until Task 20; navigation Inbox, All files, Trash; Folders, Smart folders, Downloads shown disabled with the tooltip "Arrives in a later version"), a top bar with the search slot, the banner area, the grid slot, a right pane with tabs Info, Jobs, Review, Check, and a status bar (item count, activity text). Empty slots render nothing.
-- Banners from `HostNotice`: sync folder (database = Warning tone, files root = Info tone) with a sentence per `SyncHitKind` and the provider name only inside the sentence for known clients and Cloud Files roots, never "Network" or "Cloud Files" shown as a name; integrity → Error tone with "Restore newest backup…" (confirm → close library → restore → reopen → toast naming the backup; a missing backup shows a sentence instead); move pending → Warning with "Try again" and "Abandon the move" (confirm); backup failed → Warning, dismissable; ffmpeg missing/tampered → Warning, dismissable ("Video thumbnails are off: the bundled video tools are missing or were changed. Reinstall Tag-System."). Pause notices are Task 14's.
+- Banners from `HostNotice`: sync folder (database = Warning tone, files root = Info tone) with a sentence per `SyncHitKind` and the provider name only inside the sentence for known clients and Cloud Files roots, never "Network" or "Cloud Files" shown as a name; integrity → Error tone with "Restore newest backup…" (confirm → close library → restore → reopen → toast naming the backup; a missing backup shows a sentence instead); move pending → Warning with "Try again" and "Abandon the move" (confirm); backup failed → Warning, dismissable; ffmpeg missing/tampered → Warning, dismissable ("Video thumbnails are off: the bundled video tools are missing or were changed. Reinstall Curio."). Pause notices are Task 14's.
 - Toasts appear bottom-right, one at a time in order; a toast without actions hides after 6 s, a toast with actions stays until acted on or closed; toasts never take keyboard focus.
 - Closing the window while a library is open cancels the close, awaits `LibraryHost.DisposeAsync` (the window shows "Closing…" in the status bar), then closes; a second close request while disposing is ignored. "Close library" returns to the start page; "Open another library…" closes the current one first.
 - `--demo-items N` shows the library page with N placeholder tiles and no library (the M0 grid benchmarks pass unchanged).
@@ -1436,19 +1436,19 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - Demo mode: `LibraryPageViewModel(null, ui, n)` fills the grid slot with the M0 placeholder grid (the existing `FileGrid` setup moved from `MainWindowViewModel`); `GridPerformanceTests` construct it the same way.
 
 - [ ] **Step 1: Write the failing tests** — `StartPageViewModelTests`: `Create_picks_folder_and_opens`, `Open_picks_folder_and_opens`, `Cancelled_picker_does_nothing`, `Shows_text_for_each_open_failure` (theory over `OpenFailure`), `Clears_remembered_path_only_for_not_a_library`. `ShellViewModelTests`: `Auto_opens_last_library`, `Failed_auto_open_shows_start_page_with_error`, `Opening_page_follows_stages`, `Close_library_returns_to_start`, `Request_close_disposes_host_once`, `Open_another_closes_current_first`, `Demo_mode_shows_library_page_without_host`. `BannerTests`: `Sync_banner_text_per_kind` (theory over `SyncHitKind` × `SyncTarget`; asserts "Network" and "Cloud Files" never appear as names), `Integrity_banner_restores_and_reopens` (fake dialogs confirm; real temp library with a backup), `Integrity_banner_without_backup_says_so`, `Move_pending_banner_retry_and_abandon`, `Duplicate_notices_show_once`, `Ffmpeg_banner`. `ToastHostTests`: `Shows_one_at_a_time_in_order`, `Hides_plain_toast_after_6s` (injected delay), `Keeps_toast_with_actions`. `ShellSnapshotTests` (`[AvaloniaFact]`): the five snapshots in the acceptance criteria.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~StartPage|FullyQualifiedName~ShellViewModel|FullyQualifiedName~Banner|FullyQualifiedName~ToastHost|FullyQualifiedName~ShellSnapshot"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.App.Tests --filter "FullyQualifiedName~StartPage|FullyQualifiedName~ShellViewModel|FullyQualifiedName~Banner|FullyQualifiedName~ToastHost|FullyQualifiedName~ShellSnapshot"` → FAIL.
 - [ ] **Step 3: Implement** services, view-models, views and strings; move the demo grid; delete `MainWindowViewModel`.
-- [ ] **Step 4: Run** Step 2's command → PASS; read the snapshots in `artifacts/snapshots/`; `dotnet test tests/TagSystem.App.Tests --filter "Category!=Performance"` → PASS; `dotnet test tests/TagSystem.App.Tests --filter "Category=Performance"` → the M0 grid budgets still pass.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-ahp.23): App shell with start, opening and library pages, banners and toasts (ts-ahp.23)"`
+- [ ] **Step 4: Run** Step 2's command → PASS; read the snapshots in `artifacts/snapshots/`; `dotnet test tests/Curio.App.Tests --filter "Category!=Performance"` → PASS; `dotnet test tests/Curio.App.Tests --filter "Category=Performance"` → the M0 grid budgets still pass.
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.App tests/Curio.App.Tests && git commit -m "feat(ts-ahp.23): App shell with start, opening and library pages, banners and toasts (ts-ahp.23)"`
 
 ---
 
 ### Task 13: Import sources: drag and drop, Add files/folder, Ctrl+V, import options (`ts-ces`)
 
 **Files:**
-- Create: `src/TagSystem.App/Services/FolderWalker.cs`, `ImportSources.cs`, `IClipboardFiles.cs` (+ `AvaloniaClipboardFiles`); `src/TagSystem.App/ViewModels/ImportCommandsViewModel.cs`, `ImportOptionsViewModel.cs`; `src/TagSystem.App/Views/ImportCommands.axaml(.cs)`, `ImportOptionsDialog.axaml(.cs)`
-- Modify: `src/TagSystem.App/Services/IUiServices.cs` (`IDialogService.ShowImportOptionsAsync`), `DialogService.cs`, `src/TagSystem.App/Services/AppSettings.cs` (nothing new: `DeleteOriginals` exists), `ViewModels/LibraryPageViewModel.cs` (`Import` child, drop handling), `Views/LibraryPage.axaml(.cs)` (drop target, key bindings), `Resources/Strings.resx`
-- Test: `tests/TagSystem.App.Tests/FolderWalkerTests.cs`, `ImportSourcesTests.cs`, `ImportOptionsViewModelTests.cs`, `ImportCommandsTests.cs`, `FakeClipboardFiles.cs`; extend `FakeDialogService`
+- Create: `src/Curio.App/Services/FolderWalker.cs`, `ImportSources.cs`, `IClipboardFiles.cs` (+ `AvaloniaClipboardFiles`); `src/Curio.App/ViewModels/ImportCommandsViewModel.cs`, `ImportOptionsViewModel.cs`; `src/Curio.App/Views/ImportCommands.axaml(.cs)`, `ImportOptionsDialog.axaml(.cs)`
+- Modify: `src/Curio.App/Services/IUiServices.cs` (`IDialogService.ShowImportOptionsAsync`), `DialogService.cs`, `src/Curio.App/Services/AppSettings.cs` (nothing new: `DeleteOriginals` exists), `ViewModels/LibraryPageViewModel.cs` (`Import` child, drop handling), `Views/LibraryPage.axaml(.cs)` (drop target, key bindings), `Resources/Strings.resx`
+- Test: `tests/Curio.App.Tests/FolderWalkerTests.cs`, `ImportSourcesTests.cs`, `ImportOptionsViewModelTests.cs`, `ImportCommandsTests.cs`, `FakeClipboardFiles.cs`; extend `FakeDialogService`
 
 **Interfaces:**
 - Consumes: Task 12 `LibraryPageViewModel`, `UiContext`, `IDialogService`, `IToastService`; Task 11b `LibraryHost` (`Scheduler`, `Jobs`, `Session`, `RecycleBin`), `AppSettingsStore`; Task 7a `JobStore.NextBatchIdAsync`, `RecycleVolumeState`, `IRecycleBin.ProbeVolume`; M1a `ImportJobPayload`, `JobJson`, `ImportPipeline.JobType`, `JobScheduler.EnqueueManyAsync(type, payloads, priority, batchId)`, `LibraryPaths.Normalize`, `WindowsPathRules`.
@@ -1469,19 +1469,19 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - The dialog's view-model receives scan progress through `IProgress<int>` created on the UI thread (`Progress<T>` captures the dispatcher context); the scan's `CancellationTokenSource` is cancelled on Cancel or close.
 
 - [ ] **Step 1: Write the failing tests** — `FolderWalkerTests`: `Recurses_in_name_order`, `Skips_hidden_and_dot_entries`, `Skips_system_entries` (Windows only), `Does_not_follow_symlinks` (Linux `File.CreateSymbolicLink`/`Directory.CreateSymbolicLink`; skip when creation throws), `Skips_excluded_folders`, `Reports_unreadable_folder_and_continues` (Linux chmod 000; skip on Windows), `Stops_on_cancel`. `ImportSourcesTests` (temp library through `LibraryHost`): `Mixed_files_and_folders_expand`, `Duplicates_dropped`, `Paths_inside_library_are_counted_and_dropped`, `Volume_states_counted_per_root` (fake recycle bin), `Enqueue_makes_one_batch_with_payloads`. `ImportOptionsViewModelTests`: `Remembers_delete_originals`, `Notes_only_when_ticked_and_state_not_available`, `Import_disabled_while_scanning_or_empty`, `Cancel_cancels_scan`. `ImportCommandsTests`: `Add_files_opens_dialog_and_enqueues`, `Add_folder_scans_recursively`, `Paste_with_files_imports`, `Paste_without_files_does_nothing`, `Picker_items_without_local_path_toast`, `Drop_enqueues_one_batch` (`[AvaloniaFact]`: raise a drop on the page with a fake data transfer if Avalonia 12 allows constructing one; otherwise call the page's drop handler method directly).
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~FolderWalker|FullyQualifiedName~ImportSources|FullyQualifiedName~ImportOptions|FullyQualifiedName~ImportCommands"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.App.Tests --filter "FullyQualifiedName~FolderWalker|FullyQualifiedName~ImportSources|FullyQualifiedName~ImportOptions|FullyQualifiedName~ImportCommands"` → FAIL.
 - [ ] **Step 3: Implement**; add the dialog and the sidebar buttons ("Add files…", "Add folder…") to the `SidebarCommands` slot.
 - [ ] **Step 4: Run** Step 2's command → PASS; App tests without Performance → PASS; snapshot `import-options-dialog` read and checked.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-ces): import by drag and drop, Add files/folder, Ctrl+V and the import options dialog (ts-ces)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.App tests/Curio.App.Tests && git commit -m "feat(ts-ces): import by drag and drop, Add files/folder, Ctrl+V and the import options dialog (ts-ces)"`
 
 ---
 
 ### Task 14: Jobs panel, batch reports, summary toast, pause banners (`ts-ahp.24`)
 
 **Files:**
-- Create: `src/TagSystem.App/ViewModels/JobsViewModel.cs`, `BatchViewModel.cs`, `ImportReportText.cs`, `ReasonText.cs` (reason code → sentence); `src/TagSystem.App/Views/JobsPanel.axaml(.cs)`
+- Create: `src/Curio.App/ViewModels/JobsViewModel.cs`, `BatchViewModel.cs`, `ImportReportText.cs`, `ReasonText.cs` (reason code → sentence); `src/Curio.App/Views/JobsPanel.axaml(.cs)`
 - Modify: `ViewModels/LibraryPageViewModel.cs` (`Jobs` child, status bar activity), `ViewModels/HostNoticeText.cs` (pause banners), `Views/LibraryPage.axaml` (`JobsSlot`), `Resources/Strings.resx`
-- Test: `tests/TagSystem.App.Tests/JobsViewModelTests.cs`, `ImportReportTextTests.cs`, `ReasonTextTests.cs`, `PauseBannerTests.cs`, `JobsSnapshotTests.cs`
+- Test: `tests/Curio.App.Tests/JobsViewModelTests.cs`, `ImportReportTextTests.cs`, `ReasonTextTests.cs`, `PauseBannerTests.cs`, `JobsSnapshotTests.cs`
 
 **Interfaces:**
 - Consumes: Task 7a `ImportJobResult.FromJob`, `ImportReport.Build`, `ImportReportLine`, `ImportReasons` (all codes), `OriginalAction` values, `JobStore.ListBatchAsync/ListOpenBatchIdsAsync/DeleteBatchAsync`; Task 7b pause reasons (`store_error`); M1a `JobScheduler.StateChanged`, `PauseChanged`, `Cancel(long id)`, `Resume(string type)`, `IsPaused`; Task 12 banners and toasts; Task 13 (batches exist).
@@ -1504,19 +1504,19 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - Report lines use `DisplayText.SanitizeName` if Task 17 has landed; until then `Path.GetFileName` (Task 17 replaces it and its test asserts the report too).
 
 - [ ] **Step 1: Write the failing tests** — `ReasonTextTests`: `Every_reason_code_has_text` (iterate `ImportReasons.All`; assert the resx key exists and is not the generic one), `Unknown_code_uses_generic_text`. `ImportReportTextTests`: `Headline_counts_per_kind`, `Kept_originals_one_line_per_reason` (theory over every `OriginalAction`), `Deleted_permanently_is_never_kept`, `Toast_text`. `JobsViewModelTests` (temp library + real scheduler with a fake import handler that returns `ImportJobResult` JSON): `Lists_open_batches_at_open`, `Progress_is_throttled` (1,000 instant jobs → ≤ 12 UI posts recorded by a counting dispatcher), `Cancel_cancels_queued_jobs`, `Finished_batch_has_report_and_toast`, `Dismiss_deletes_batch`, `Activity_text_sums_running_batches`. `PauseBannerTests`: `Disk_full_banner_resumes`, `Store_error_banner_resumes`, `Banner_goes_when_resumed_elsewhere`. `JobsSnapshotTests`: `jobs-panel-report`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~Jobs|FullyQualifiedName~ReportText|FullyQualifiedName~ReasonText|FullyQualifiedName~PauseBanner"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.App.Tests --filter "FullyQualifiedName~Jobs|FullyQualifiedName~ReportText|FullyQualifiedName~ReasonText|FullyQualifiedName~PauseBanner"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** Step 2's command → PASS; App tests without Performance → PASS; read the snapshot.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-ahp.24): Jobs panel with batch reports, summary toast and pause banners (ts-ahp.24)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.App tests/Curio.App.Tests && git commit -m "feat(ts-ahp.24): Jobs panel with batch reports, summary toast and pause banners (ts-ahp.24)"`
 
 ---
 
 ### Task 15: Search bar, result streaming, views, grid reset (`ts-qkr`; closes `ts-ahp.1`)
 
 **Files:**
-- Create: `src/TagSystem.App/ViewModels/SearchBarViewModel.cs`, `ChipViewModel.cs`, `GridViewModel.cs`, `ResultList.cs`, `FileTile.cs`; `src/TagSystem.App/Views/SearchBar.axaml(.cs)`, `ResultsGrid.axaml(.cs)`
-- Modify: `ViewModels/LibraryPageViewModel.cs` (`Search`, `Grid`; view selection → `LibraryView`; first paint → `Maintenance.Start()`), `Views/LibraryPage.axaml` (`SearchSlot`, `GridSlot`), `src/TagSystem.App/Controls/VirtualizingUniformGrid.cs` (only if the Reset test shows it keeps a stale End), `Resources/Strings.resx`
-- Test: `tests/TagSystem.App.Tests/SearchBarViewModelTests.cs`, `ResultListTests.cs`, `GridViewModelTests.cs`, `GridResetTests.cs`, `SearchSnapshotTests.cs`
+- Create: `src/Curio.App/ViewModels/SearchBarViewModel.cs`, `ChipViewModel.cs`, `GridViewModel.cs`, `ResultList.cs`, `FileTile.cs`; `src/Curio.App/Views/SearchBar.axaml(.cs)`, `ResultsGrid.axaml(.cs)`
+- Modify: `ViewModels/LibraryPageViewModel.cs` (`Search`, `Grid`; view selection → `LibraryView`; first paint → `Maintenance.Start()`), `Views/LibraryPage.axaml` (`SearchSlot`, `GridSlot`), `src/Curio.App/Controls/VirtualizingUniformGrid.cs` (only if the Reset test shows it keeps a stale End), `Resources/Strings.resx`
+- Test: `tests/Curio.App.Tests/SearchBarViewModelTests.cs`, `ResultListTests.cs`, `GridViewModelTests.cs`, `GridResetTests.cs`, `SearchSnapshotTests.cs`
 
 **Interfaces:**
 - Consumes: Tasks 9–10 (`SearchParser.Parse(text, now, zone)`, `ParseResult`, `SearchErrors`, `ISearchEngine`, `SearchRequest`, `SortOrder`, `LibraryView`, `DeletedHashNotice`), Task 11b (`LibraryHost.Search`, `Maintenance.SearchStarted/SearchEnded/Start`), Task 12 page and dispatcher; M0 `VirtualizingUniformGrid`, `FileGrid`.
@@ -1540,19 +1540,19 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - Grid reset regression test: follow `VirtualizingUniformGridResizeTests`: fill 10,000 items, press End, then `Reset` with 50 items, then resize; the first visible index is 0 and no exception is thrown. If it fails, fix `VirtualizingUniformGrid` (forget the anchored End on Reset) and close `ts-ahp.1` with this commit.
 
 - [ ] **Step 1: Write the failing tests** — `SearchBarViewModelTests`: `Chips_follow_text`, `Debounces_250ms` (injected delay), `Enter_searches_at_once`, `Error_chip_blocks_search` (theory over every `SearchErrors` code: text exists in resx), `Bare_word_hint`, `Deleted_and_skipped_messages`, `Sort_change_searches`. `ResultListTests`: `Reset_then_append_raises_events_in_order`, `Same_tile_instance_for_same_id`, `Append_event_has_start_index`. `GridViewModelTests` (temp library seeded with Data's `SearchSeed`-style inserts through SQL): `First_chunk_posts_before_stream_ends`, `New_search_cancels_previous`, `Count_text_while_streaming_and_done`, `Search_hooks_bracket_stream` (also on cancel), `Search_failure_shows_message`, `View_switch_searches`, `First_paint_starts_maintenance_once`. `GridResetTests` (`[AvaloniaFact]`): `Reset_after_End_scrolls_to_top` (`ts-ahp.1`). `SearchSnapshotTests`: `search-bar-chips`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~SearchBar|FullyQualifiedName~ResultList|FullyQualifiedName~GridViewModel|FullyQualifiedName~GridReset|FullyQualifiedName~SearchSnapshot"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.App.Tests --filter "FullyQualifiedName~SearchBar|FullyQualifiedName~ResultList|FullyQualifiedName~GridViewModel|FullyQualifiedName~GridReset|FullyQualifiedName~SearchSnapshot"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** Step 2's command → PASS; App tests without Performance → PASS; `Category=Performance` grid budgets still pass; read the snapshot.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-qkr): search bar, streamed results, views and grid reset (ts-qkr, ts-ahp.1)"`, then `bd close ts-qkr ts-ahp.1`.
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.App tests/Curio.App.Tests && git commit -m "feat(ts-qkr): search bar, streamed results, views and grid reset (ts-qkr, ts-ahp.1)"`, then `bd close ts-qkr ts-ahp.1`.
 
 ---
 
 ### Task 16: Tiles: visible-range loading, thumbnail memory cache, badges, Del and restore (`ts-ahp.25`)
 
 **Files:**
-- Create: `src/TagSystem.Data/Queries/FileQueries.cs` (`TileInfo`, `GetTilesAsync`), `src/TagSystem.App/Services/TileLoader.cs`, `ThumbnailMemoryCache.cs`, `src/TagSystem.App/ViewModels/TileBadges.cs`, `TileCommands.cs` (trash, restore, undo)
-- Modify: `src/TagSystem.App/ViewModels/FileTile.cs` (thumbnail, badge, state, placeholder kind), `GridViewModel.cs` (selection, commands, removal of trashed/restored ids), `ResultList.cs` (`RemoveIds`), `src/TagSystem.App/Views/ResultsGrid.axaml(.cs)` (tile template, `ContainerPrepared`/`ContainerClearing` hooks, context menu, key bindings), `Resources/Strings.resx`, `Themes/Tokens.axaml` (badge colours/sizes if missing)
-- Test: `tests/TagSystem.Data.Tests/FileQueriesTests.cs`, `tests/TagSystem.App.Tests/TileLoaderTests.cs`, `ThumbnailMemoryCacheTests.cs`, `TileBadgesTests.cs`, `TileCommandsTests.cs`, `GridSnapshotTests.cs`
+- Create: `src/Curio.Data/Queries/FileQueries.cs` (`TileInfo`, `GetTilesAsync`), `src/Curio.App/Services/TileLoader.cs`, `ThumbnailMemoryCache.cs`, `src/Curio.App/ViewModels/TileBadges.cs`, `TileCommands.cs` (trash, restore, undo)
+- Modify: `src/Curio.App/ViewModels/FileTile.cs` (thumbnail, badge, state, placeholder kind), `GridViewModel.cs` (selection, commands, removal of trashed/restored ids), `ResultList.cs` (`RemoveIds`), `src/Curio.App/Views/ResultsGrid.axaml(.cs)` (tile template, `ContainerPrepared`/`ContainerClearing` hooks, context menu, key bindings), `Resources/Strings.resx`, `Themes/Tokens.axaml` (badge colours/sizes if missing)
+- Test: `tests/Curio.Data.Tests/FileQueriesTests.cs`, `tests/Curio.App.Tests/TileLoaderTests.cs`, `ThumbnailMemoryCacheTests.cs`, `TileBadgesTests.cs`, `TileCommandsTests.cs`, `GridSnapshotTests.cs`
 
 **Interfaces:**
 - Consumes: Task 4 `ThumbnailService.GetAsync(fileId, kind, ct)`, `ThumbKind`; Task 15 `GridViewModel`, `ResultList`, `FileTile`; Task 11b `LibraryHost.Trash`, `Thumbs`; M1a `TrashService.TrashAsync/RestoreAsync`, `LibraryBusyException`, `DecodeState`.
@@ -1577,17 +1577,17 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - [ ] **Step 1: Write the failing tests** — `FileQueriesTests`: `Returns_rows_in_requested_order`, `Skips_missing_ids`, `Chunks_over_500_ids`. `TileLoaderTests` (fake thumbnail source through a small `ITileSource` seam over `ThumbnailService` + `FileQueries`): `Batches_info_requests`, `Chooses_kind_by_tile_size`, `Cleared_tile_cancels_and_ignores_late_result`, `Decodes_off_ui_thread` (records the thread). `ThumbnailMemoryCacheTests`: `Evicts_lru_over_cap`, `Pinned_bitmap_not_disposed`, `Evicted_unpinned_disposed`. `TileBadgesTests`: theory over durations (59 s, 61 s, 3,600 s), GIF vs WebP animation, unsupported, quarantined, plain image (null). `TileCommandsTests` (temp library): `Del_trashes_selection_and_moves_focus`, `Undo_restores`, `Busy_library_shows_toast`, `Trash_view_restore`, `Del_in_trash_view_does_nothing`. `GridSnapshotTests`: `grid-thumbnails`.
 - [ ] **Step 2: Run** `dotnet test --filter "FullyQualifiedName~FileQueries|FullyQualifiedName~TileLoader|FullyQualifiedName~ThumbnailMemoryCache|FullyQualifiedName~TileBadges|FullyQualifiedName~TileCommands|FullyQualifiedName~GridSnapshot"` → FAIL.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** Step 2's command → PASS; full suite without Performance → PASS; `dotnet test tests/TagSystem.App.Tests --filter "Category=Performance"` → grid budgets pass; read the snapshot.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.Data/Queries src/TagSystem.App tests && git commit -m "feat(ts-ahp.25): grid tiles with thumbnails, badges, memory cache, trash and restore (ts-ahp.25)"`, then push the branch (Windows CI checkpoint).
+- [ ] **Step 4: Run** Step 2's command → PASS; full suite without Performance → PASS; `dotnet test tests/Curio.App.Tests --filter "Category=Performance"` → grid budgets pass; read the snapshot.
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.Data/Queries src/Curio.App tests && git commit -m "feat(ts-ahp.25): grid tiles with thumbnails, badges, memory cache, trash and restore (ts-ahp.25)"`, then push the branch (Windows CI checkpoint).
 
 ---
 
 ### Task 17: Inspector (`ts-5ij`)
 
 **Files:**
-- Create: `src/TagSystem.Core/Text/DisplayText.cs`, `src/TagSystem.App/ViewModels/InspectorViewModel.cs`, `src/TagSystem.App/Views/InspectorPanel.axaml(.cs)`
-- Modify: `src/TagSystem.Data/Queries/FileQueries.cs` (`FileDetails`, `GetDetailsAsync`), `src/TagSystem.App/ViewModels/LibraryPageViewModel.cs` (`RightPane.Inspector`, focus/selection wiring), `ViewModels/BatchViewModel.cs` and `ImportReportText.cs` (sanitized names), `Views/LibraryPage.axaml` (`InspectorSlot`), `Resources/Strings.resx`
-- Test: `tests/TagSystem.Core.Tests/DisplayTextTests.cs`, `tests/TagSystem.Data.Tests/FileQueriesTests.cs`, `tests/TagSystem.App.Tests/InspectorViewModelTests.cs`, `InspectorSnapshotTests.cs`, `ImportReportTextTests.cs` (sanitized name case)
+- Create: `src/Curio.Core/Text/DisplayText.cs`, `src/Curio.App/ViewModels/InspectorViewModel.cs`, `src/Curio.App/Views/InspectorPanel.axaml(.cs)`
+- Modify: `src/Curio.Data/Queries/FileQueries.cs` (`FileDetails`, `GetDetailsAsync`), `src/Curio.App/ViewModels/LibraryPageViewModel.cs` (`RightPane.Inspector`, focus/selection wiring), `ViewModels/BatchViewModel.cs` and `ImportReportText.cs` (sanitized names), `Views/LibraryPage.axaml` (`InspectorSlot`), `Resources/Strings.resx`
+- Test: `tests/Curio.Core.Tests/DisplayTextTests.cs`, `tests/Curio.Data.Tests/FileQueriesTests.cs`, `tests/Curio.App.Tests/InspectorViewModelTests.cs`, `InspectorSnapshotTests.cs`, `ImportReportTextTests.cs` (sanitized name case)
 
 **Interfaces:**
 - Consumes: Task 16 `FileQueries`, grid selection and focus (`GridViewModel.FocusedId`, `SelectedIds` — add them in this task if Task 16 did not); M1a schema (`files`, `file_names`, `known_hashes`).
@@ -1596,7 +1596,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 **Acceptance Criteria:**
 - `SanitizeName` removes C0 and C1 control characters, U+202A–U+202E, U+2066–U+2069, U+200E and U+200F; a name that is only such characters becomes "(no name)" (from `Strings.resx` through the App; Core returns an empty string and the App substitutes). `SplitName` splits at the last dot that is not the first character.
 - `GetDetailsAsync` returns the file's columns, every arrival name (oldest first), and every `known_hashes` row with `file_id = id` (its own and same-pixels hashes) or `replaced_by_file_id = id` (`IsReplacement = true`).
-- The inspector shows for the focused file: type (format and kind), dimensions, size (KB/MB/GB with one decimal, current culture), duration, frame count, audio yes/no, imported and modified in local time, status (Inbox, Archived, In Trash), decode state explained (unsupported: "Tag-System can't show this format yet"; quarantined: "This file crashed the image decoder; it is not opened again"), every arrival name sanitized with the real extension shown separately when it differs from the name's, and every known hash as algorithm, short hex (first 12 characters with the full value in a tooltip) and status in words, each with a copy button (copies the full hex to the clipboard).
+- The inspector shows for the focused file: type (format and kind), dimensions, size (KB/MB/GB with one decimal, current culture), duration, frame count, audio yes/no, imported and modified in local time, status (Inbox, Archived, In Trash), decode state explained (unsupported: "Curio can't show this format yet"; quarantined: "This file crashed the image decoder; it is not opened again"), every arrival name sanitized with the real extension shown separately when it differs from the name's, and every known hash as algorithm, short hex (first 12 characters with the full value in a tooltip) and status in words, each with a copy button (copies the full hex to the clipboard).
 - Several selected → "N files selected" and their total size; nothing selected → the empty text. Loads run off the UI thread; a newer focus cancels an older load and a late result never shows.
 - Batch report problem rows show sanitized names (a name with U+202E shows without it).
 - Snapshot `inspector-file` with a name containing U+202E and two known hashes.
@@ -1616,9 +1616,9 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 ### Task 18: Import review panel and the in-Trash prompt (`ts-ahp.13`)
 
 **Files:**
-- Create: `src/TagSystem.App/ViewModels/ImportReviewViewModel.cs`, `ReviewItemViewModel.cs`, `ReviewPeekViewModel.cs`, `InTrashPrompt.cs`; `src/TagSystem.App/Views/ImportReviewPanel.axaml(.cs)`, `ReviewPeekWindow.axaml(.cs)`
-- Modify: `src/TagSystem.App/ViewModels/LibraryPageViewModel.cs` (`RightPane.Review`, tab badge count), `JobsViewModel.cs` (batch finished → in-Trash prompt; "Review" links), `Views/LibraryPage.axaml` (`ReviewSlot`), `Resources/Strings.resx`
-- Test: `tests/TagSystem.App.Tests/ImportReviewViewModelTests.cs`, `InTrashPromptTests.cs`, `ReviewSnapshotTests.cs`
+- Create: `src/Curio.App/ViewModels/ImportReviewViewModel.cs`, `ReviewItemViewModel.cs`, `ReviewPeekViewModel.cs`, `InTrashPrompt.cs`; `src/Curio.App/Views/ImportReviewPanel.axaml(.cs)`, `ReviewPeekWindow.axaml(.cs)`
+- Modify: `src/Curio.App/ViewModels/LibraryPageViewModel.cs` (`RightPane.Review`, tab badge count), `JobsViewModel.cs` (batch finished → in-Trash prompt; "Review" links), `Views/LibraryPage.axaml` (`ReviewSlot`), `Resources/Strings.resx`
+- Test: `tests/Curio.App.Tests/ImportReviewViewModelTests.cs`, `InTrashPromptTests.cs`, `ReviewSnapshotTests.cs`
 
 **Interfaces:**
 - Consumes: M1a `ImportReviewRepository.List`, `ReviewItem` (`Kind`: `near_match`, `previously_deleted`, `in_trash`, and `already_held` results), `ImportReviewActions.SkipAsync/ImportAnywayAsync/RestoreFromTrashAsync/DiscardAsync`, `LibraryBusyException`, `LibraryLayout.StagedPath`; Task 4 `ThumbnailService.RenderStagedAsync/GetAsync`; Task 14 `JobsViewModel.BatchFinished`, `ImportReport.InTrashFileIds`; Task 17 `DisplayText`; Task 12 toasts and dialogs.
@@ -1637,19 +1637,19 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - The prompt keys on the batch's held `in_trash` items: Task 7a records the trashed file's id in `ImportJobResult.FileId` and `ImportReport.InTrashFileIds` lists them, so take the review rows of kind `in_trash` whose `match_file_id` is in that list (and whose `SourcePath` is one of the batch's sources, since an older hold may name the same trashed file).
 
 - [ ] **Step 1: Write the failing tests** — `ImportReviewViewModelTests` (temp library; create held items by importing look-alikes, a deleted file's bytes, and a trashed file's bytes through the real pipeline): `Lists_held_items_by_kind`, `Skip_removes_and_marks_ignored`, `Import_anyway_imports`, `Restore_now_restores_trashed_file`, `Discard_drops_hold`, `Busy_library_keeps_item`, `Explanations_per_kind` (incl. the library-check variant), `Peek_renders_both_sides` (fake thumbnail source), `Peek_match_gone`. `InTrashPromptTests`: `One_item_shows_toast_with_three_actions`, `Several_items_open_filtered_tab`, `Later_keeps_item`. `ReviewSnapshotTests`: `review-near-match`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~ImportReview|FullyQualifiedName~InTrashPrompt|FullyQualifiedName~ReviewSnapshot"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.App.Tests --filter "FullyQualifiedName~ImportReview|FullyQualifiedName~InTrashPrompt|FullyQualifiedName~ReviewSnapshot"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** Step 2's command → PASS; App tests without Performance → PASS; read the snapshot.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-ahp.13): Import review panel, peek and the in-Trash prompt (ts-ahp.13)"`, then `bd close ts-ahp.13`.
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.App tests/Curio.App.Tests && git commit -m "feat(ts-ahp.13): Import review panel, peek and the in-Trash prompt (ts-ahp.13)"`, then `bd close ts-ahp.13`.
 
 ---
 
 ### Task 19: Library check panel (`ts-ahp.26`)
 
 **Files:**
-- Create: `src/TagSystem.App/ViewModels/LibraryCheckViewModel.cs`, `FindingGroupViewModel.cs`, `FindingText.cs`; `src/TagSystem.App/Services/RevealInFolder.cs`; `src/TagSystem.App/Views/LibraryCheckPanel.axaml(.cs)`
-- Modify: `src/TagSystem.Data/Maintenance/LibraryCheck.cs` (make the finding kind and detail constants public: `Missing`, `HashMismatch`, `UnknownInTrash`, `CheckFailed`, `Trashed`, `StagedUnderAnotherExtension`, `DuplicateOf`, `FilesRootUnreachable`), `MoveFilesRoot.cs` (`LeftoversFinding` public), `ViewModels/LibraryPageViewModel.cs` (`RightPane.CheckPanel`, tab count), `Views/LibraryPage.axaml` (`CheckSlot`), `Resources/Strings.resx`
-- Test: `tests/TagSystem.App.Tests/LibraryCheckViewModelTests.cs`, `FindingTextTests.cs`, `CheckSnapshotTests.cs`
+- Create: `src/Curio.App/ViewModels/LibraryCheckViewModel.cs`, `FindingGroupViewModel.cs`, `FindingText.cs`; `src/Curio.App/Services/RevealInFolder.cs`; `src/Curio.App/Views/LibraryCheckPanel.axaml(.cs)`
+- Modify: `src/Curio.Data/Maintenance/LibraryCheck.cs` (make the finding kind and detail constants public: `Missing`, `HashMismatch`, `UnknownInTrash`, `CheckFailed`, `Trashed`, `StagedUnderAnotherExtension`, `DuplicateOf`, `FilesRootUnreachable`), `MoveFilesRoot.cs` (`LeftoversFinding` public), `ViewModels/LibraryPageViewModel.cs` (`RightPane.CheckPanel`, tab count), `Views/LibraryPage.axaml` (`CheckSlot`), `Resources/Strings.resx`
+- Test: `tests/Curio.App.Tests/LibraryCheckViewModelTests.cs`, `FindingTextTests.cs`, `CheckSnapshotTests.cs`
 
 **Interfaces:**
 - Consumes: M1a `FindingsRepository.List`, `Finding(Id, Kind, FileId, Path, Detail)`, `LibraryCheck.VerifyAllAsync(IProgress<double>, ct)`, `MoveFilesRoot` cleanup finding; Task 11b `MaintenanceRunner` (refresh after the start-up slices: add `event Action? StartupChecksFinished` to `MaintenanceRunner` in this task), `LibraryHost.Check`; Task 12 toasts.
@@ -1668,7 +1668,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - `explorer.exe /select,<path>` needs `/select,` and the path as separate list items in `ProcessStartInfo.ArgumentList` (Explorer parses the joined command line); document why.
 
 - [ ] **Step 1: Write the failing tests** — `FindingTextTests`: `Every_kind_has_text`, `Check_failed_details`, `Move_leftovers_cleanup_text`. `LibraryCheckViewModelTests` (temp library; delete a stored file to make `missing`; overwrite one to make `hash_mismatch`): `Groups_findings_by_kind`, `Check_runs_and_refreshes`, `Progress_is_throttled`, `Cancel_stops_check`, `Refreshes_after_startup_slices`. `CheckSnapshotTests`: `check-panel`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~LibraryCheckViewModel|FullyQualifiedName~FindingText|FullyQualifiedName~CheckSnapshot"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.App.Tests --filter "FullyQualifiedName~LibraryCheckViewModel|FullyQualifiedName~FindingText|FullyQualifiedName~CheckSnapshot"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** Step 2's command → PASS; full suite without Performance → PASS; read the snapshot.
 - [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src tests && git commit -m "feat(ts-ahp.26): Library check panel with findings, check run and reveal in folder (ts-ahp.26)"`
@@ -1678,9 +1678,9 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 ### Task 20: Settings window (`ts-kbd`)
 
 **Files:**
-- Create: `src/TagSystem.App/ViewModels/SettingsViewModel.cs`, `MoveFilesRootViewModel.cs`; `src/TagSystem.App/Views/SettingsWindow.axaml(.cs)`, `MoveFilesRootDialog.axaml(.cs)`
+- Create: `src/Curio.App/ViewModels/SettingsViewModel.cs`, `MoveFilesRootViewModel.cs`; `src/Curio.App/Views/SettingsWindow.axaml(.cs)`, `MoveFilesRootDialog.axaml(.cs)`
 - Modify: `ViewModels/LibraryPageViewModel.cs` (enable "Settings…"), `Services/IUiServices.cs` (`ShowSettingsAsync`, `ShowMoveProgressAsync`), `DialogService.cs`, `Resources/Strings.resx`
-- Test: `tests/TagSystem.App.Tests/SettingsViewModelTests.cs`, `MoveFilesRootViewModelTests.cs`, `SettingsSnapshotTests.cs`
+- Test: `tests/Curio.App.Tests/SettingsViewModelTests.cs`, `MoveFilesRootViewModelTests.cs`, `SettingsSnapshotTests.cs`
 
 **Interfaces:**
 - Consumes: M1a `LibrarySettings`, `LibrarySession.SaveSettingsAsync` (throws `LibraryBusyException`, `ArgumentException` with keys), `SettingsRepository.ValidateBackupFolder`, `MoveFilesRoot.RunAsync(newRoot, progress, ct)` and its `MoveResult`/`move_files_root.*` keys, `ISyncFolderDetector`; Task 4 `ThumbnailStore.Size()`, `ThumbnailService.RebuildJobType`, `LibrarySettings.ThumbCacheCapBytes`; Task 11b `AppSettings`, `PlayInGrid`, `AppSettingsStore`; Task 23 reads `PlayInGrid` (null = follow Windows).
@@ -1689,7 +1689,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 **Acceptance Criteria:**
 - The window shows the files root (read-only path, "Move files root…"), backup folder (folder picker; validated with `ValidateBackupFolder` before saving; a sync-folder hit shows as information, never blocks), trash days (1–3650), remember deleted files, near-match threshold (0–20, "Lower finds fewer look-alikes"), pixel limit in megapixels (1–2000), thumbnail cache cap in GB (0.25–100) with the current sizes ("Small thumbnails 120 MB · cached 1.4 GB · database file 1.6 GB"), "Rebuild thumbnails" (enqueues `thumbs_rebuild`; disabled while one is queued), and Play in grid (Off, GIFs only, GIFs and videos, Follow Windows animation setting = null).
 - Invalid values show an inline error beside the field and Save stays disabled; Save writes library settings with `SaveSettingsAsync` (a `LibraryBusyException` shows "The library is busy; try again in a moment", an `ArgumentException` maps its key to the field's error) and app settings with `AppSettingsStore`, then raises `SettingsChanged`.
-- Move files root: folder picker → confirm dialog ("Tag-System copies every file to the new folder and checks it before switching. It needs room for a full copy, even on the same drive. Imports wait until the move ends.") → progress dialog with Cancel → result text per `MoveResult` and per `move_files_root.*` key (every key has text; a test enumerates them). The files root shown updates after success.
+- Move files root: folder picker → confirm dialog ("Curio copies every file to the new folder and checks it before switching. It needs room for a full copy, even on the same drive. Imports wait until the move ends.") → progress dialog with Cancel → result text per `MoveResult` and per `move_files_root.*` key (every key has text; a test enumerates them). The files root shown updates after success.
 - Keyboard: Esc closes (asks to discard unsaved changes), Enter saves when valid, every control reachable with Tab in visual order.
 - Snapshot `settings-window`.
 
@@ -1698,19 +1698,19 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - Cache sizes are read off the UI thread when the window opens and after a rebuild is queued.
 
 - [ ] **Step 1: Write the failing tests** — `SettingsViewModelTests` (temp library): `Loads_current_values`, `Range_validation_per_field` (theory), `Backup_folder_validated_before_save`, `Sync_folder_backup_is_info_only`, `Save_writes_library_and_app_settings`, `Busy_library_message`, `Argument_key_maps_to_field`, `Rebuild_enqueues_once`, `Escape_with_changes_asks`. `MoveFilesRootViewModelTests`: `Confirm_then_move_succeeds` (temp library, real move to a sibling folder), `Cancel_during_move`, `Every_move_key_has_text`, `Refused_target_shows_reason` (nested target). `SettingsSnapshotTests`: `settings-window`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~Settings|FullyQualifiedName~MoveFilesRootViewModel"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.App.Tests --filter "FullyQualifiedName~Settings|FullyQualifiedName~MoveFilesRootViewModel"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** Step 2's command → PASS; App tests without Performance → PASS; read the snapshot.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-kbd): settings window with files-root move and thumbnail cache controls (ts-kbd)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.App tests/Curio.App.Tests && git commit -m "feat(ts-kbd): settings window with files-root move and thumbnail cache controls (ts-kbd)"`
 
 ---
 
 ### Task 21: Files root unavailable: degraded open, relocate, forget an old root (`ts-ahp.15`, `ts-ahp.19`)
 
 **Files:**
-- Create: `src/TagSystem.Data/Maintenance/RelocateFilesRoot.cs`; `src/TagSystem.App/ViewModels/RelocateViewModel.cs`
-- Modify: `src/TagSystem.Data/Library/LibrarySession.cs` (degraded open: `FilesRootAvailable`; the `EnsureDirectory` calls for `.staging`/`.trash`/`.decoding` are skipped), `src/TagSystem.Data/Library/BackupService.cs` (pre-migration backup falls back to the default folder when the configured one is unreachable), `src/TagSystem.Data/Maintenance/MoveFilesRoot.cs` (`ForgetPendingCleanupAsync`), `src/TagSystem.Data/Repositories/FindingsRepository.cs` (`MovePathsUnder` if absent), `src/TagSystem.App/Services/LibraryHost.cs` (notice, pause, skip file-touching maintenance, `RecheckFilesRootAsync`), `ViewModels/HostNoticeText.cs` (banner), `LibraryCheckViewModel.cs` and `SettingsViewModel.cs` ("Forget the old files folder"), `Resources/Strings.resx`
-- Test: `tests/TagSystem.Data.Tests/LibrarySessionTests.cs`, `RelocateFilesRootTests.cs`, `MoveFilesRootTests.cs`, `BackupServiceTests.cs`; `tests/TagSystem.App.Tests/LibraryHostTests.cs`, `FilesRootBannerTests.cs`
+- Create: `src/Curio.Data/Maintenance/RelocateFilesRoot.cs`; `src/Curio.App/ViewModels/RelocateViewModel.cs`
+- Modify: `src/Curio.Data/Library/LibrarySession.cs` (degraded open: `FilesRootAvailable`; the `EnsureDirectory` calls for `.staging`/`.trash`/`.decoding` are skipped), `src/Curio.Data/Library/BackupService.cs` (pre-migration backup falls back to the default folder when the configured one is unreachable), `src/Curio.Data/Maintenance/MoveFilesRoot.cs` (`ForgetPendingCleanupAsync`), `src/Curio.Data/Repositories/FindingsRepository.cs` (`MovePathsUnder` if absent), `src/Curio.App/Services/LibraryHost.cs` (notice, pause, skip file-touching maintenance, `RecheckFilesRootAsync`), `ViewModels/HostNoticeText.cs` (banner), `LibraryCheckViewModel.cs` and `SettingsViewModel.cs` ("Forget the old files folder"), `Resources/Strings.resx`
+- Test: `tests/Curio.Data.Tests/LibrarySessionTests.cs`, `RelocateFilesRootTests.cs`, `MoveFilesRootTests.cs`, `BackupServiceTests.cs`; `tests/Curio.App.Tests/LibraryHostTests.cs`, `FilesRootBannerTests.cs`
 
 **Interfaces:**
 - Consumes: M1a `LibraryPaths.CanReachFilesRoot(IFileStore, string)`, `LibrarySession` start-up (`EnsureDirectory` of `.staging`/`.trash`), `MoveFilesRoot` keys and cleanup state, `FindingsRepository`, `LibraryCheck.Sha256Async`; Task 11b host and `MaintenanceRunner` steps (`Writes`/file-touching flags); Task 19/20 panels.
@@ -1721,7 +1721,7 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - A pre-migration backup whose configured backup folder is unreachable is written to the default backup folder instead (traced), so a migration never fails for that reason.
 - The banner "The files folder <path> is not available. Imports are paused." offers "Try again" (re-checks; when reachable it creates the folders, resumes imports and removes the banner) and "Locate folder…" (relocate flow).
 - `RelocateFilesRoot.RunAsync` refuses while a move is pending (`MovePending`), refuses an unreachable folder, checks that every stored row's file exists at the new root with its size (`MissingFiles` with counts otherwise), then hashes a sample of 64 files spread by id (or every file when `verifyAll`) and refuses on any mismatch (`NotThisLibrary`); only then switches `files_root` in one transaction, rewriting path findings under the old root; it never deletes or moves a file.
-- `ForgetPendingCleanupAsync` (after the user confirms "The old copies stay where they are; Tag-System stops reminding you") removes the cleanup key and the `move_leftovers` findings; the panel and settings offer it only while a cleanup is pending.
+- `ForgetPendingCleanupAsync` (after the user confirms "The old copies stay where they are; Curio stops reminding you") removes the cleanup key and the `move_leftovers` findings; the panel and settings offer it only while a cleanup is pending.
 - The grid and inspector still work in degraded mode from `thumbs.db` (thumbnails that need the files show placeholders).
 
 **Design:**
@@ -1740,9 +1740,9 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 ### Task 22: Preview loops (`ts-c3b`)
 
 **Files:**
-- Create: `src/TagSystem.Media/Previews/PreviewLoopMaker.cs`, `src/TagSystem.Data/Thumbs/PreviewLoopJob.cs`
-- Modify: `src/TagSystem.Data/Import/ImportPipeline.cs` (enqueue a loop job after an `Imported` commit of an animation or video, through a callback the host sets: the pipeline has no scheduler), `src/TagSystem.Data/Thumbs/ThumbnailService.cs` (`Loop` kind: source key ignores `thumb_time_ms`; regenerate on demand), `src/TagSystem.App/Services/LibraryHost.cs` and `PlatformFactory.cs` (create the maker, register the job type)
-- Test: `tests/TagSystem.Media.Tests/Previews/PreviewLoopMakerTests.cs`, `PreviewLoopIntegrationTests.cs`, `tests/TagSystem.Data.Tests/PreviewLoopJobTests.cs`, `ThumbnailServiceTests.cs`
+- Create: `src/Curio.Media/Previews/PreviewLoopMaker.cs`, `src/Curio.Data/Thumbs/PreviewLoopJob.cs`
+- Modify: `src/Curio.Data/Import/ImportPipeline.cs` (enqueue a loop job after an `Imported` commit of an animation or video, through a callback the host sets: the pipeline has no scheduler), `src/Curio.Data/Thumbs/ThumbnailService.cs` (`Loop` kind: source key ignores `thumb_time_ms`; regenerate on demand), `src/Curio.App/Services/LibraryHost.cs` and `PlatformFactory.cs` (create the maker, register the job type)
+- Test: `tests/Curio.Media.Tests/Previews/PreviewLoopMakerTests.cs`, `PreviewLoopIntegrationTests.cs`, `tests/Curio.Data.Tests/PreviewLoopJobTests.cs`, `ThumbnailServiceTests.cs`
 
 **Interfaces:**
 - Consumes: Task 1 `FfmpegTools`, `IProcessRunner`; Task 2 `IVideoProbe`, `VideoInfo`; Task 3 `ThumbSpec`, `ThumbnailEncoder` (sRGB conversion), `EncodedThumb`; Task 4 `ThumbnailStore.PutAsync`, `ThumbnailService`; M1a `DecodeMemoryGate`, `IDecodeMarker`, `ImageProbe` (frame delays, APNG flag), `JobScheduler.Register/EnqueueAsync(type, payload, priority)`.
@@ -1772,9 +1772,9 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 ### Task 23: Grid playback (`ts-zug`)
 
 **Files:**
-- Create: `src/TagSystem.App/Services/PreviewPlayer.cs`, `AnimationSettings.cs` (+ `AnimationSettings.Windows.cs` with `[LibraryImport]` of `SystemParametersInfoW`), `WebpFrameDecoder.cs` (SkiaSharp `SKCodec`)
-- Modify: `src/TagSystem.App/Services/TileLoader.cs` (visible tiles, scroll activity), `ViewModels/FileTile.cs` (`PreviewFrame`), `Views/ResultsGrid.axaml(.cs)` (show `PreviewFrame` over the thumbnail; scroll offset events), `Views/MainWindow.axaml.cs` (window state → player), `Services/LibraryHost.cs` (`SettingsChanged` → player filter)
-- Test: `tests/TagSystem.App.Tests/PreviewPlayerTests.cs`, `AnimationSettingsTests.cs`, `WebpFrameDecoderTests.cs`
+- Create: `src/Curio.App/Services/PreviewPlayer.cs`, `AnimationSettings.cs` (+ `AnimationSettings.Windows.cs` with `[LibraryImport]` of `SystemParametersInfoW`), `WebpFrameDecoder.cs` (SkiaSharp `SKCodec`)
+- Modify: `src/Curio.App/Services/TileLoader.cs` (visible tiles, scroll activity), `ViewModels/FileTile.cs` (`PreviewFrame`), `Views/ResultsGrid.axaml(.cs)` (show `PreviewFrame` over the thumbnail; scroll offset events), `Views/MainWindow.axaml.cs` (window state → player), `Services/LibraryHost.cs` (`SettingsChanged` → player filter)
+- Test: `tests/Curio.App.Tests/PreviewPlayerTests.cs`, `AnimationSettingsTests.cs`, `WebpFrameDecoderTests.cs`
 
 **Interfaces:**
 - Consumes: Task 22 loops via `ThumbnailService.GetAsync(id, ThumbKind.Loop, ct)`; Task 16 `TileLoader`, `FileTile`, `TileInfo`; Task 20 `PlayInGrid` and `SettingsChanged`; Task 11b `AppSettings`.
@@ -1794,19 +1794,19 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - Tests use a fake clock with manual ticks and a fake loop source producing small generated WebP animations (NetVips in the test).
 
 - [ ] **Step 1: Write the failing tests** — `PreviewPlayerTests`: `Plays_only_visible_tiles`, `Mode_filters_kinds` (theory over modes), `Shared_timer_advances_frames`, `Skips_late_frames`, `Still_while_scrolling_then_resumes`, `Stops_when_minimized`, `Budget_caps_decoded_bytes` (300 tiles), `Hidden_tile_releases_buffer`, `Mode_change_applies_live`. `AnimationSettingsTests`: `Effective_mode_follows_system_when_null` (inject the system value through an internal seam), `Windows_query_does_not_throw` (Windows only). `WebpFrameDecoderTests`: `Reads_frame_count_and_delays`, `Decodes_each_frame`.
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.App.Tests --filter "FullyQualifiedName~PreviewPlayer|FullyQualifiedName~AnimationSettings|FullyQualifiedName~WebpFrameDecoder"` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.App.Tests --filter "FullyQualifiedName~PreviewPlayer|FullyQualifiedName~AnimationSettings|FullyQualifiedName~WebpFrameDecoder"` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** Step 2's command → PASS; App tests without Performance → PASS; grid performance budgets with playback on still pass.
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App tests/TagSystem.App.Tests && git commit -m "feat(ts-zug): grid playback of preview loops with a shared timer and a 64 MB frame budget (ts-zug)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ src/Curio.App tests/Curio.App.Tests && git commit -m "feat(ts-zug): grid playback of preview loops with a shared timer and a 64 MB frame budget (ts-zug)"`
 
 ---
 
 ### Task 24: Make a thumbnail (`ts-i4m`)
 
 **Files:**
-- Create: `src/TagSystem.App/ViewModels/MakeThumbnailViewModel.cs`, `src/TagSystem.App/Views/MakeThumbnailWindow.axaml(.cs)`
-- Modify: `src/TagSystem.Data/Repositories/FilesRepository.cs` (`SetThumbTimeAsync`), `src/TagSystem.Data/Thumbs/ThumbnailService.cs` (`InvalidateAsync` regenerates `t256` and drops `t768`), `src/TagSystem.App/Views/ResultsGrid.axaml` (context menu item for videos and animations), `Services/IUiServices.cs` (`ShowMakeThumbnailAsync`), `Resources/Strings.resx`
-- Test: `tests/TagSystem.Data.Tests/RepositoriesTests.cs`, `ThumbnailServiceTests.cs`, `tests/TagSystem.App.Tests/MakeThumbnailViewModelTests.cs`, `MakeThumbnailSnapshotTests.cs`
+- Create: `src/Curio.App/ViewModels/MakeThumbnailViewModel.cs`, `src/Curio.App/Views/MakeThumbnailWindow.axaml(.cs)`
+- Modify: `src/Curio.Data/Repositories/FilesRepository.cs` (`SetThumbTimeAsync`), `src/Curio.Data/Thumbs/ThumbnailService.cs` (`InvalidateAsync` regenerates `t256` and drops `t768`), `src/Curio.App/Views/ResultsGrid.axaml` (context menu item for videos and animations), `Services/IUiServices.cs` (`ShowMakeThumbnailAsync`), `Resources/Strings.resx`
+- Test: `tests/Curio.Data.Tests/RepositoriesTests.cs`, `ThumbnailServiceTests.cs`, `tests/Curio.App.Tests/MakeThumbnailViewModelTests.cs`, `MakeThumbnailSnapshotTests.cs`
 
 **Interfaces:**
 - Consumes: Task 2 `IVideoProbe.GrabFramePngAsync`; Task 3 `IThumbnailMaker.MakeAsync(path, type, 768, atMs)`, `ThumbSpec.SourceKey`; Task 4 `ThumbnailService.InvalidateAsync`; Task 16 tiles and context menu; M1a `files.thumb_time_ms`, `LibraryLayout.StoredPath`.
@@ -1830,8 +1830,8 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 ### Task 25: M1 benchmarks (`ts-ahp.27`)
 
 **Files:**
-- Create: `tests/TagSystem.Data.Tests/Performance/SyntheticLibrary.cs` (500k-row generator), `SearchBudgetTests.cs`; `tests/TagSystem.App.Tests/Performance/ColdStartTests.cs`, `IdleMemoryTests.cs`
-- Modify: `docs/benchmarks/m1-library.md` (M1b section), `src/TagSystem.Data/Migrations/Library/0002_search.sql` only if a budget misses (indexes; M1b is unreleased, so 0002 may be amended in place, as 0001 was in M1a; say so in the doc)
+- Create: `tests/Curio.Data.Tests/Performance/SyntheticLibrary.cs` (500k-row generator), `SearchBudgetTests.cs`; `tests/Curio.App.Tests/Performance/ColdStartTests.cs`, `IdleMemoryTests.cs`
+- Modify: `docs/benchmarks/m1-library.md` (M1b section), `src/Curio.Data/Migrations/Library/0002_search.sql` only if a budget misses (indexes; M1b is unreleased, so 0002 may be amended in place, as 0001 was in M1a; say so in the doc)
 - Test: the files above (`[Trait("Category", "Performance")]`)
 
 **Interfaces:**
@@ -1851,16 +1851,16 @@ bash scripts/bd-save.sh && git add src/TagSystem.Core/Jobs/JobScheduler.cs src/T
 - [ ] **Step 2: Run** `dotnet test -c Release --filter "Category=Performance" --logger "console;verbosity=detailed"`; record results.
 - [ ] **Step 3: Fix** what misses (indexes in 0002, query shapes, start-up order), re-running only the failing benchmark after each fix.
 - [ ] **Step 4: Write** the M1b section of `docs/benchmarks/m1-library.md` (method, machine, numbers, changes made).
-- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ tests docs/benchmarks src/TagSystem.Data/Migrations && git commit -m "perf(ts-ahp.27): M1 budgets on a 500k synthetic library (ts-ahp.27)"`
+- [ ] **Step 5: Commit** — `bash scripts/bd-save.sh && git add .beads/ tests docs/benchmarks src/Curio.Data/Migrations && git commit -m "perf(ts-ahp.27): M1 budgets on a 500k synthetic library (ts-ahp.27)"`
 
 ---
 
 ### Task 26: NativeAOT self-tests on the real paths, Windows smoke checklist M1 (`ts-s9p`, `ts-ahp.18`)
 
 **Files:**
-- Modify: `src/TagSystem.Media/Imaging/SelfTest.cs` (media self-test runs `MediaAnalyzer`), `src/TagSystem.App/Program.cs` (`--self-test-video <dir>`, `--self-test-thumbs`, `--self-test-recycle`), `.github/workflows/ci.yml` (Windows steps after publish for each self-test, with expected values), `tests/fixtures/aot-sample.png` (unchanged unless the pinned values need a new sample)
-- Create: `docs/windows-smoke/M1.md`, `src/TagSystem.App/SelfTests.cs` (the App-level self-tests), `tests/TagSystem.App.Tests/SelfTestsTests.cs`
-- Test: `tests/TagSystem.Media.Tests/SelfTestTests.cs`, `tests/TagSystem.App.Tests/SelfTestsTests.cs`
+- Modify: `src/Curio.Media/Imaging/SelfTest.cs` (media self-test runs `MediaAnalyzer`), `src/Curio.App/Program.cs` (`--self-test-video <dir>`, `--self-test-thumbs`, `--self-test-recycle`), `.github/workflows/ci.yml` (Windows steps after publish for each self-test, with expected values), `tests/fixtures/aot-sample.png` (unchanged unless the pinned values need a new sample)
+- Create: `docs/windows-smoke/M1.md`, `src/Curio.App/SelfTests.cs` (the App-level self-tests), `tests/Curio.App.Tests/SelfTestsTests.cs`
+- Test: `tests/Curio.Media.Tests/SelfTestTests.cs`, `tests/Curio.App.Tests/SelfTestsTests.cs`
 
 **Interfaces:**
 - Consumes: Tasks 1–6 (`FfmpegTools`, `VideoProbe`, `MediaAnalyzer`, `ThumbnailEncoder`), Task 23 `WebpFrameDecoder`, Task 7a `IRecycleBin.ProbeVolume`, M1a `WindowsRecycleBin`.

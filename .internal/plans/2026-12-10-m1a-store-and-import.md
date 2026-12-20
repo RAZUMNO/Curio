@@ -4,7 +4,7 @@
 
 **Goal:** A headless library core: create/open a library (lock, migrations, backups), import any file through a crash-safe, resumable pipeline that computes SHA-256, MD5, the strict pixel hash and the pHash, remembers every hash, holds near-matches for review, and repairs itself on start, all tested on Linux and published with NativeAOT on Windows.
 
-**Architecture:** Pure logic and interfaces in `TagSystem.Core`; SQLite (hand-written ADO.NET, single writer queue) in `TagSystem.Data`; file IO, sniffing and NetVips analysis in `TagSystem.Media`. An `ImportPipeline` in Data orchestrates Media services behind Core interfaces. No UI in M1a (M1b wires it into the App).
+**Architecture:** Pure logic and interfaces in `Curio.Core`; SQLite (hand-written ADO.NET, single writer queue) in `Curio.Data`; file IO, sniffing and NetVips analysis in `Curio.Media`. An `ImportPipeline` in Data orchestrates Media services behind Core interfaces. No UI in M1a (M1b wires it into the App).
 
 **Tech Stack:** .NET SDK 10.0.405 · Microsoft.Data.Sqlite 10.0.16 · NetVips 3.2.0 + NetVips.Native 8.18.8 · System.Text.Json source generation · xunit.v3 3.2.2.
 
@@ -24,7 +24,7 @@
 
 - SDK `10.0.405` (`global.json`), `net10.0`, `Nullable` enable, `TreatWarningsAsErrors` true. No `NoWarn`, no `#pragma` suppressions (CLAUDE.md).
 - Every non-test project is `IsAotCompatible` (Directory.Build.props). No reflection: source-generated JSON (`JsonSerializerContext`), `[LibraryImport]` and `[GeneratedComInterface]` for native interop.
-- Dependency direction: Core references no TagSystem project; Data and Media reference only Core; `ArchitectureTests` must stay green.
+- Dependency direction: Core references no Curio project; Data and Media reference only Core; `ArchitectureTests` must stay green.
 - Data access is hand-written ADO.NET over `Microsoft.Data.Sqlite` (spec B8). No Dapper.
 - Times are UTC Unix milliseconds (`long`). Hashes are raw bytes in SQLite; lowercase hex only for display and search input.
 - Write order (spec §9.2): staging → flush → commit → atomic rename. Deletion: mark in DB, then move. Never a permanent delete of a user's original (ST-M1-3).
@@ -37,9 +37,9 @@
 
 ```
 Directory.Packages.props                      + Microsoft.Data.Sqlite, NetVips, NetVips.Native
-TagSystem.slnx                                + three test projects
+Curio.slnx                                + three test projects
 .github/workflows/ci.yml                      + Windows AOT self-test and format-matrix steps (Task 1)
-src/TagSystem.Core/
+src/Curio.Core/
   Hashing/Hash256.cs, Md5Hash.cs, HammingIndex.cs
   Library/LibraryLayout.cs, ExtensionPolicy.cs, LibrarySettings.cs
   Files/WindowsPathRules.cs, IFileStore.cs, IRecycleBin.cs, IFreeSpace.cs, CrashPoints.cs,
@@ -47,7 +47,7 @@ src/TagSystem.Core/
   Import/ImportOutcome.cs, KnownHash.cs, FileType.cs, IImportIo.cs, IMediaAnalyzer.cs, DecoderIds.cs
   Jobs/JobScheduler.cs, IJobStore.cs, JobRecord.cs, JobJson.cs, PauseQueueException.cs
   Time/IClock.cs
-src/TagSystem.Data/
+src/Curio.Data/
   Sql/SqliteDatabase.cs, WriteQueue.cs, SqlHelpers.cs
   Migrations/Migrator.cs, Library/0001_initial.sql
   Library/LibrarySession.cs, LibraryLock.cs, BackupService.cs, SettingsRepository.cs,
@@ -58,15 +58,15 @@ src/TagSystem.Data/
          NearMatchIndex.cs, ImportReviewActions.cs
   Maintenance/TrashService.cs, LibraryCheck.cs, MoveFilesRoot.cs, PixelHashRecompute.cs,
               QuarantineMarkers.cs
-src/TagSystem.Media/
+src/Curio.Media/
   Files/FileStore.cs, StagingCopier.cs, FileTypeSniffer.cs, MarkOfTheWeb.cs, FreeSpace.cs
   Imaging/VipsSetup.cs, SelfTest.cs, ImageProbe.cs, PixelHasher.cs, PixelHashReader.cs,
           DecodeMemoryGate.cs, SrgbProfile.cs, PHash.cs, PHashReader.cs, MediaAnalyzer.cs
   Platform/RecycleBin.Windows.cs, RecycleBin.Unsupported.cs, RecycleBinFactory.cs,
            SyncFolderDetector.cs, SyncFolderDetector.Windows.cs, KnownClientRoots.cs
-src/TagSystem.App/Program.cs                  + --self-test-media, --self-test-formats (Task 1)
-tests/TagSystem.Core.Tests/ …   tests/TagSystem.Data.Tests/ …   tests/TagSystem.Media.Tests/ …
-tests/TagSystem.Media.Tests/TestImages.cs     NetVips-generated fixtures
+src/Curio.App/Program.cs                  + --self-test-media, --self-test-formats (Task 1)
+tests/Curio.Core.Tests/ …   tests/Curio.Data.Tests/ …   tests/Curio.Media.Tests/ …
+tests/Curio.Media.Tests/TestImages.cs     NetVips-generated fixtures
 tests/fixtures/aot-sample.png                 tiny PNG for the AOT self-test
 tests/fixtures/formats/                       one sample per format for the Task 1 matrix
 scripts/make-format-fixtures.sh               regenerates tests/fixtures/formats/
@@ -79,8 +79,8 @@ docs/benchmarks/m1-library.md                 import throughput, index load (Tas
 ### Task 1: Test projects, packages and the NetVips NativeAOT proof (ST-M1-4)
 
 **Files:**
-- Modify: `Directory.Packages.props`, `TagSystem.slnx`, `src/TagSystem.Media/TagSystem.Media.csproj`, `src/TagSystem.Data/TagSystem.Data.csproj`, `src/TagSystem.App/TagSystem.App.csproj`, `src/TagSystem.App/Program.cs`, `.github/workflows/ci.yml`
-- Create: `tests/TagSystem.{Core,Data,Media}.Tests/*.csproj`, `src/TagSystem.Media/Imaging/VipsSetup.cs`, `src/TagSystem.Media/Imaging/SelfTest.cs`, `tests/TagSystem.Media.Tests/SelfTestTests.cs`, `tests/TagSystem.Media.Tests/FormatMatrixTests.cs`, `tests/TagSystem.Media.Tests/LoaderAllowlistTests.cs`, `tests/fixtures/aot-sample.png`, `tests/fixtures/formats/sample.{jpg,png,gif,webp,tif,avif,heic,jxl,bmp}`, `scripts/make-format-fixtures.sh`, `docs/media-formats.md`
+- Modify: `Directory.Packages.props`, `Curio.slnx`, `src/Curio.Media/Curio.Media.csproj`, `src/Curio.Data/Curio.Data.csproj`, `src/Curio.App/Curio.App.csproj`, `src/Curio.App/Program.cs`, `.github/workflows/ci.yml`
+- Create: `tests/Curio.{Core,Data,Media}.Tests/*.csproj`, `src/Curio.Media/Imaging/VipsSetup.cs`, `src/Curio.Media/Imaging/SelfTest.cs`, `tests/Curio.Media.Tests/SelfTestTests.cs`, `tests/Curio.Media.Tests/FormatMatrixTests.cs`, `tests/Curio.Media.Tests/LoaderAllowlistTests.cs`, `tests/fixtures/aot-sample.png`, `tests/fixtures/formats/sample.{jpg,png,gif,webp,tif,avif,heic,jxl,bmp}`, `scripts/make-format-fixtures.sh`, `docs/media-formats.md`
 
 **Interfaces:**
 - Produces: `VipsSetup.EnsureInitialized()` (idempotent; disables the libvips operation cache; blocks operations libvips marks untrusted and every loader except the allowlist in `VipsSetup.AllowedLoaders`, spec §9.3); `VipsSetup.AllowedLoaders` (`VipsForeignLoadJpeg`, `VipsForeignLoadPng`, `VipsForeignLoadNsgif`, `VipsForeignLoadWebp`, `VipsForeignLoadTiff`, `VipsForeignLoadHeif`, `VipsForeignLoadSvgSource`, `VipsForeignLoadSvgBuffer`, plus `VipsForeignLoadJxl` which is a no-op when the build lacks it); `static bool VipsSetup.LoaderMatches(string sniffedExt, string loader)`; `VipsSetup.LibvipsVersion` (`"8.18.x"`); `SelfTest.Run(string imagePath) → string` (hex SHA-256 of the decoded pixels); App flag `--self-test-media <path>` that prints that hex and exits 0, or prints the error and exits 1; `SelfTest.Formats(string dir) → IReadOnlyList<FormatResult>` with `sealed record FormatResult(string File, bool Decodes, string? Loader, string? Error)` (tries every `sample.*` in `dir`: header + `Avg()` forces a full decode); App flag `--self-test-formats <dir>` prints one line per file (`sample.heic: ok heifload` / `sample.bmp: unsupported <error>`) and exits 0.
@@ -89,7 +89,7 @@ docs/benchmarks/m1-library.md                 import throughput, index load (Tas
 - `dotnet test` discovers the three new test projects (empty-but-one-test is fine for Core/Data).
 - `SelfTestTests` decodes `tests/fixtures/aot-sample.png` and gets a stable 64-char hex.
 - `LoaderAllowlistTests`: after `EnsureInitialized`, a CSV file, a `.vips` file and an SVG **file path** all fail to load (`VipsException`), while `Image.NewFromBuffer` of the same SVG succeeds (the in-memory SVG reader stays allowed for M1b, spec §7.6). `LoaderMatches("jpg", "jpegload")` is true, `LoaderMatches("png", "tiffload")` is false.
-- Windows CI publishes NativeAOT and runs `TagSystem.App.exe --self-test-media tests/fixtures/aot-sample.png`; the step fails the job on a non-zero exit. No AOT/trim warnings.
+- Windows CI publishes NativeAOT and runs `Curio.App.exe --self-test-media tests/fixtures/aot-sample.png`; the step fails the job on a non-zero exit. No AOT/trim warnings.
 - `FormatMatrixTests` requires JPEG, PNG, GIF, WebP and TIFF to decode and prints the result for AVIF, HEIC, JPEG XL and BMP without asserting it (the bundled NetVips.Native 8.18.8 has no BMP or JPEG XL reader, and HEIC depends on whether its HEIF reader has an HEVC decoder). Windows CI runs `--self-test-formats tests/fixtures/formats` after the media self-test; its output is copied into `docs/media-formats.md` (one table: format, Linux, Windows NativeAOT) and into a `bd note` on the M1b decode-fallback bead (`ts-ahp.2`, spec §7.5).
 - If the AOT step cannot be made green, stop and ask the user about the SkiaSharp fallback (spec §12) before any later task.
 
@@ -101,16 +101,16 @@ docs/benchmarks/m1-library.md                 import throughput, index load (Tas
     <PackageVersion Include="NetVips.Native" Version="8.18.8" />
 ```
 
-- [ ] **Step 2: Reference them.** `src/TagSystem.Media/TagSystem.Media.csproj`:
+- [ ] **Step 2: Reference them.** `src/Curio.Media/Curio.Media.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <RootNamespace>TagSystem.Media</RootNamespace>
+    <RootNamespace>Curio.Media</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\TagSystem.Core\TagSystem.Core.csproj" />
+    <ProjectReference Include="..\Curio.Core\Curio.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="NetVips" />
@@ -119,9 +119,9 @@ docs/benchmarks/m1-library.md                 import throughput, index load (Tas
 </Project>
 ```
 
-`src/TagSystem.Data/TagSystem.Data.csproj` adds `<PackageReference Include="Microsoft.Data.Sqlite" />` and
-`<EmbeddedResource Include="Migrations\**\*.sql" />`. `src/TagSystem.App/TagSystem.App.csproj` adds
-`<ProjectReference Include="..\TagSystem.Media\TagSystem.Media.csproj" />` and `..\TagSystem.Data\TagSystem.Data.csproj` if not present.
+`src/Curio.Data/Curio.Data.csproj` adds `<PackageReference Include="Microsoft.Data.Sqlite" />` and
+`<EmbeddedResource Include="Migrations\**\*.sql" />`. `src/Curio.App/Curio.App.csproj` adds
+`<ProjectReference Include="..\Curio.Media\Curio.Media.csproj" />` and `..\Curio.Data\Curio.Data.csproj` if not present.
 
 - [ ] **Step 3: Create the three test projects**, each like this (name varies):
 
@@ -131,7 +131,7 @@ docs/benchmarks/m1-library.md                 import throughput, index load (Tas
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <RootNamespace>TagSystem.Media.Tests</RootNamespace>
+    <RootNamespace>Curio.Media.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
@@ -139,7 +139,7 @@ docs/benchmarks/m1-library.md                 import throughput, index load (Tas
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\TagSystem.Media\TagSystem.Media.csproj" />
+    <ProjectReference Include="..\..\src\Curio.Media\Curio.Media.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\fixtures\**\*" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
@@ -147,7 +147,7 @@ docs/benchmarks/m1-library.md                 import throughput, index load (Tas
 </Project>
 ```
 
-Core.Tests references Core; Data.Tests references Data **and Media** (pipeline tests use real analyzers). Add all three to `TagSystem.slnx` under `/tests/`.
+Core.Tests references Core; Data.Tests references Data **and Media** (pipeline tests use real analyzers). Add all three to `Curio.slnx` under `/tests/`.
 
 - [ ] **Step 4: Add the fixture.** Generate a 4×3 RGB PNG once and commit it:
 
@@ -188,12 +188,12 @@ cjxl -q 90 "$out/sample.png" "$out/sample.jxl" >/dev/null 2>&1
 ls -la "$out"
 ```
 
-- [ ] **Step 5: Write the failing test** `tests/TagSystem.Media.Tests/SelfTestTests.cs`:
+- [ ] **Step 5: Write the failing test** `tests/Curio.Media.Tests/SelfTestTests.cs`:
 
 ```csharp
-using TagSystem.Media.Imaging;
+using Curio.Media.Imaging;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public class SelfTestTests
 {
@@ -217,10 +217,10 @@ public class SelfTestTests
 ```
 
 ```csharp
-// tests/TagSystem.Media.Tests/FormatMatrixTests.cs
-using TagSystem.Media.Imaging;
+// tests/Curio.Media.Tests/FormatMatrixTests.cs
+using Curio.Media.Imaging;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public class FormatMatrixTests(ITestOutputHelper output)
 {
@@ -246,11 +246,11 @@ public class FormatMatrixTests(ITestOutputHelper output)
 ```
 
 ```csharp
-// tests/TagSystem.Media.Tests/LoaderAllowlistTests.cs
+// tests/Curio.Media.Tests/LoaderAllowlistTests.cs
 using NetVips;
-using TagSystem.Media.Imaging;
+using Curio.Media.Imaging;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public sealed class LoaderAllowlistTests : IDisposable
 {
@@ -296,14 +296,14 @@ public sealed class LoaderAllowlistTests : IDisposable
 }
 ```
 
-- [ ] **Step 6: Run** `dotnet test tests/TagSystem.Media.Tests` → FAIL (types missing).
+- [ ] **Step 6: Run** `dotnet test tests/Curio.Media.Tests` → FAIL (types missing).
 
-- [ ] **Step 7: Implement** `src/TagSystem.Media/Imaging/VipsSetup.cs`:
+- [ ] **Step 7: Implement** `src/Curio.Media/Imaging/VipsSetup.cs`:
 
 ```csharp
 using NetVips;
 
-namespace TagSystem.Media.Imaging;
+namespace Curio.Media.Imaging;
 
 /// <summary>One-time libvips configuration: no operation cache (untrusted input, bounded memory).</summary>
 public static class VipsSetup
@@ -359,13 +359,13 @@ public static class VipsSetup
 }
 ```
 
-`src/TagSystem.Media/Imaging/SelfTest.cs`:
+`src/Curio.Media/Imaging/SelfTest.cs`:
 
 ```csharp
 using System.Security.Cryptography;
 using NetVips;
 
-namespace TagSystem.Media.Imaging;
+namespace Curio.Media.Imaging;
 
 /// <summary>NativeAOT proof (ST-M1-4): decode an image and hash its pixels.</summary>
 public static class SelfTest
@@ -405,14 +405,14 @@ public static class SelfTest
 public sealed record FormatResult(string File, bool Decodes, string? Loader, string? Error);
 ```
 
-- [ ] **Step 8: Wire the App flag.** In `src/TagSystem.App/Program.cs`, at the very top of `Main` before Avalonia starts:
+- [ ] **Step 8: Wire the App flag.** In `src/Curio.App/Program.cs`, at the very top of `Main` before Avalonia starts:
 
 ```csharp
         if (args.Length == 2 && args[0] == "--self-test-media")
         {
             try
             {
-                Console.WriteLine(TagSystem.Media.Imaging.SelfTest.Run(args[1]));
+                Console.WriteLine(Curio.Media.Imaging.SelfTest.Run(args[1]));
                 return 0;
             }
             catch (Exception e)
@@ -424,7 +424,7 @@ public sealed record FormatResult(string File, bool Decodes, string? Loader, str
 
         if (args.Length == 2 && args[0] == "--self-test-formats")
         {
-            foreach (var r in TagSystem.Media.Imaging.SelfTest.Formats(args[1]))
+            foreach (var r in Curio.Media.Imaging.SelfTest.Formats(args[1]))
             {
                 Console.WriteLine($"{r.File}: {(r.Decodes ? "ok " + r.Loader : "unsupported " + r.Error)}");
             }
@@ -442,7 +442,7 @@ public sealed record FormatResult(string File, bool Decodes, string? Loader, str
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $out = & artifacts/publish/win-x64/TagSystem.App.exe --self-test-media tests/fixtures/aot-sample.png | Out-String
+          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-media tests/fixtures/aot-sample.png | Out-String
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
           if ($out.Trim() -notmatch '^[0-9a-f]{64}$') { throw "unexpected output: $out" }
 
@@ -450,13 +450,13 @@ public sealed record FormatResult(string File, bool Decodes, string? Loader, str
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          & artifacts/publish/win-x64/TagSystem.App.exe --self-test-formats tests/fixtures/formats | Out-String | Write-Output
+          & artifacts/publish/win-x64/Curio.App.exe --self-test-formats tests/fixtures/formats | Out-String | Write-Output
           if ($LASTEXITCODE -ne 0) { throw "format matrix failed" }
 ```
 
 After the first green run, write `docs/media-formats.md` from the Linux test output and this step's log, and add the same table as a `bd note` on `ts-ahp.2`.
 
-`TagSystem.App` is a WinExe; `Console.WriteLine` output is still captured when piped. If it is not, write the hash to a file passed as a third argument instead and read it in the step.
+`Curio.App` is a WinExe; `Console.WriteLine` output is still captured when piped. If it is not, write the hash to a file passed as a third argument instead and read it in the step.
 
 - [ ] **Step 10: Run** `dotnet build && dotnet test --filter "Category!=Performance"` → PASS. **CI checkpoint 1 of 3:** push the session branch and confirm the Windows job is green (pushes at the three checkpoints need the user's one-time approval at the start of execution; no PR until M1a is done).
 
@@ -467,8 +467,8 @@ After the first green run, write `docs/media-formats.md` from the Linux test out
 ### Task 2: Core value types and the library layout
 
 **Files:**
-- Create: `src/TagSystem.Core/Hashing/Hash256.cs`, `Md5Hash.cs`, `src/TagSystem.Core/Library/LibraryLayout.cs`, `ExtensionPolicy.cs`, `src/TagSystem.Core/Time/IClock.cs`
-- Test: `tests/TagSystem.Core.Tests/Hash256Tests.cs`, `LibraryLayoutTests.cs`, `ExtensionPolicyTests.cs`
+- Create: `src/Curio.Core/Hashing/Hash256.cs`, `Md5Hash.cs`, `src/Curio.Core/Library/LibraryLayout.cs`, `ExtensionPolicy.cs`, `src/Curio.Core/Time/IClock.cs`
+- Test: `tests/Curio.Core.Tests/Hash256Tests.cs`, `LibraryLayoutTests.cs`, `ExtensionPolicyTests.cs`
 
 **Interfaces:**
 - Produces:
@@ -486,10 +486,10 @@ After the first green run, write `docs/media-formats.md` from the Linux test out
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Core.Tests/Hash256Tests.cs
-using TagSystem.Core.Hashing;
+// tests/Curio.Core.Tests/Hash256Tests.cs
+using Curio.Core.Hashing;
 
-namespace TagSystem.Core.Tests;
+namespace Curio.Core.Tests;
 
 public class Hash256Tests
 {
@@ -520,11 +520,11 @@ public class Hash256Tests
 ```
 
 ```csharp
-// tests/TagSystem.Core.Tests/LibraryLayoutTests.cs
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Library;
+// tests/Curio.Core.Tests/LibraryLayoutTests.cs
+using Curio.Core.Hashing;
+using Curio.Core.Library;
 
-namespace TagSystem.Core.Tests;
+namespace Curio.Core.Tests;
 
 public class LibraryLayoutTests
 {
@@ -544,10 +544,10 @@ public class LibraryLayoutTests
 ```
 
 ```csharp
-// tests/TagSystem.Core.Tests/ExtensionPolicyTests.cs
-using TagSystem.Core.Library;
+// tests/Curio.Core.Tests/ExtensionPolicyTests.cs
+using Curio.Core.Library;
 
-namespace TagSystem.Core.Tests;
+namespace Curio.Core.Tests;
 
 public class ExtensionPolicyTests
 {
@@ -566,15 +566,15 @@ public class ExtensionPolicyTests
 }
 ```
 
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Core.Tests` → FAIL (types missing).
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Core.Tests` → FAIL (types missing).
 
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Core/Hashing/Hash256.cs
+// src/Curio.Core/Hashing/Hash256.cs
 using System.Buffers.Binary;
 
-namespace TagSystem.Core.Hashing;
+namespace Curio.Core.Hashing;
 
 /// <summary>A 32-byte hash (SHA-256 or pixel hash) with value equality and no allocations.</summary>
 public readonly record struct Hash256(ulong A, ulong B, ulong C, ulong D)
@@ -625,10 +625,10 @@ public readonly record struct Hash256(ulong A, ulong B, ulong C, ulong D)
 ```
 
 ```csharp
-// src/TagSystem.Core/Hashing/Md5Hash.cs
+// src/Curio.Core/Hashing/Md5Hash.cs
 using System.Buffers.Binary;
 
-namespace TagSystem.Core.Hashing;
+namespace Curio.Core.Hashing;
 
 public readonly record struct Md5Hash(ulong A, ulong B)
 {
@@ -671,10 +671,10 @@ public readonly record struct Md5Hash(ulong A, ulong B)
 ```
 
 ```csharp
-// src/TagSystem.Core/Library/LibraryLayout.cs
-using TagSystem.Core.Hashing;
+// src/Curio.Core/Library/LibraryLayout.cs
+using Curio.Core.Hashing;
 
-namespace TagSystem.Core.Library;
+namespace Curio.Core.Library;
 
 /// <summary>Every on-disk location of a library (spec §3, frame §5). Pure: no file access.</summary>
 public sealed class LibraryLayout(string libraryRoot, string filesRoot, string backupFolder)
@@ -704,8 +704,8 @@ public sealed class LibraryLayout(string libraryRoot, string filesRoot, string b
 ```
 
 ```csharp
-// src/TagSystem.Core/Library/ExtensionPolicy.cs
-namespace TagSystem.Core.Library;
+// src/Curio.Core/Library/ExtensionPolicy.cs
+namespace Curio.Core.Library;
 
 /// <summary>On-disk extension rules (spec §5 step 3, ST-M1-10).</summary>
 public static class ExtensionPolicy
@@ -735,8 +735,8 @@ public static class ExtensionPolicy
 ```
 
 ```csharp
-// src/TagSystem.Core/Time/IClock.cs
-namespace TagSystem.Core.Time;
+// src/Curio.Core/Time/IClock.cs
+namespace Curio.Core.Time;
 
 public interface IClock { long NowMs { get; } }
 
@@ -747,7 +747,7 @@ public sealed class SystemClock : IClock
 }
 ```
 
-- [ ] **Step 4: Run** `dotnet test tests/TagSystem.Core.Tests` → PASS.
+- [ ] **Step 4: Run** `dotnet test tests/Curio.Core.Tests` → PASS.
 
 - [ ] **Step 5: Commit** (`bd-save`, bead ID in message).
 
@@ -756,8 +756,8 @@ public sealed class SystemClock : IClock
 ### Task 3: Windows path rules and the file store (frame ST-2)
 
 **Files:**
-- Create: `src/TagSystem.Core/Files/WindowsPathRules.cs`, `IFileStore.cs`, `src/TagSystem.Media/Files/FileStore.cs`
-- Test: `tests/TagSystem.Core.Tests/WindowsPathRulesTests.cs`, `tests/TagSystem.Media.Tests/FileStoreTests.cs`
+- Create: `src/Curio.Core/Files/WindowsPathRules.cs`, `IFileStore.cs`, `src/Curio.Media/Files/FileStore.cs`
+- Test: `tests/Curio.Core.Tests/WindowsPathRulesTests.cs`, `tests/Curio.Media.Tests/FileStoreTests.cs`
 
 **Interfaces:**
 - Produces:
@@ -775,10 +775,10 @@ public sealed class SystemClock : IClock
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Core.Tests/WindowsPathRulesTests.cs
-using TagSystem.Core.Files;
+// tests/Curio.Core.Tests/WindowsPathRulesTests.cs
+using Curio.Core.Files;
 
-namespace TagSystem.Core.Tests;
+namespace Curio.Core.Tests;
 
 public class WindowsPathRulesTests
 {
@@ -805,10 +805,10 @@ public class WindowsPathRulesTests
 ```
 
 ```csharp
-// tests/TagSystem.Media.Tests/FileStoreTests.cs
-using TagSystem.Media.Files;
+// tests/Curio.Media.Tests/FileStoreTests.cs
+using Curio.Media.Files;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public sealed class FileStoreTests : IDisposable
 {
@@ -853,8 +853,8 @@ public sealed class FileStoreTests : IDisposable
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Core/Files/WindowsPathRules.cs
-namespace TagSystem.Core.Files;
+// src/Curio.Core/Files/WindowsPathRules.cs
+namespace Curio.Core.Files;
 
 /// <summary>Windows file-name rules, enforced on every OS (frame ST-2).</summary>
 public static class WindowsPathRules
@@ -895,8 +895,8 @@ public static class WindowsPathRules
 ```
 
 ```csharp
-// src/TagSystem.Core/Files/IFileStore.cs
-namespace TagSystem.Core.Files;
+// src/Curio.Core/Files/IFileStore.cs
+namespace Curio.Core.Files;
 
 public readonly record struct FileStat(string Path, long Size, long LastWriteMs);
 
@@ -916,10 +916,10 @@ public interface IFileStore
 ```
 
 ```csharp
-// src/TagSystem.Media/Files/FileStore.cs
-using TagSystem.Core.Files;
+// src/Curio.Media/Files/FileStore.cs
+using Curio.Core.Files;
 
-namespace TagSystem.Media.Files;
+namespace Curio.Media.Files;
 
 public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
 {
@@ -996,8 +996,8 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
 ### Task 4: SQLite database, writer queue and migrations
 
 **Files:**
-- Create: `src/TagSystem.Data/Sql/SqliteDatabase.cs`, `WriteQueue.cs`, `SqlHelpers.cs`, `src/TagSystem.Data/Migrations/Migrator.cs`, `src/TagSystem.Data/Migrations/Library/0001_initial.sql`
-- Test: `tests/TagSystem.Data.Tests/MigratorTests.cs`, `WriteQueueTests.cs`, `tests/TagSystem.Data.Tests/TempDir.cs`
+- Create: `src/Curio.Data/Sql/SqliteDatabase.cs`, `WriteQueue.cs`, `SqlHelpers.cs`, `src/Curio.Data/Migrations/Migrator.cs`, `src/Curio.Data/Migrations/Library/0001_initial.sql`
+- Test: `tests/Curio.Data.Tests/MigratorTests.cs`, `WriteQueueTests.cs`, `tests/Curio.Data.Tests/TempDir.cs`
 
 **Interfaces:**
 - Produces:
@@ -1005,7 +1005,7 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
   - `sealed class WriteQueue` with `Task<T> RunAsync<T>(Func<SqliteConnection, SqliteTransaction, T> work, CancellationToken ct = default)` — one dedicated writer connection, work items run one at a time, each in its own transaction (commit on success, rollback on exception, exception rethrown to the caller).
   - `static class Migrator` with `int Migrate(SqliteConnection conn, string resourcePrefix, Action? beforeFirstMigration)` → returns new version; throws `DatabaseTooNewException(int dbVersion, int appVersion)`.
   - `static class SqlHelpers` with `SqliteCommand Cmd(this SqliteConnection c, string sql, SqliteTransaction? tx = null)`, `SqliteCommand P(this SqliteCommand cmd, string name, object? value)` (null → `DBNull.Value`), `long? GetInt64OrNull(this SqliteDataReader r, int i)`, `byte[]? GetBlobOrNull(...)`, `string? GetStringOrNull(...)`.
-  - Migration resource naming: `TagSystem.Data.Migrations.Library.0001_initial.sql` (prefix `TagSystem.Data.Migrations.Library.`).
+  - Migration resource naming: `Curio.Data.Migrations.Library.0001_initial.sql` (prefix `Curio.Data.Migrations.Library.`).
 
 **Acceptance Criteria:**
 - Migrating an empty DB creates every table from spec §4 (including `motw_zone`, FTS triggers) and sets `user_version` = 1; running again is a no-op.
@@ -1014,7 +1014,7 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
 - Connections use WAL, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`, `temp_store=MEMORY`.
 - Two concurrent `RunAsync` calls never overlap (test with a shared counter); a throwing work item rolls back and does not stop the queue.
 
-- [ ] **Step 1: Write the schema** `src/TagSystem.Data/Migrations/Library/0001_initial.sql` — copy spec §4 verbatim (the `settings`, `files` with `motw_zone`, indexes, `file_names`, `file_names_fts`, `known_hashes`, `import_review` with `ix_import_review_sha`, `jobs` blocks; not `findings`, which Task 16 appends) and add the FTS triggers:
+- [ ] **Step 1: Write the schema** `src/Curio.Data/Migrations/Library/0001_initial.sql` — copy spec §4 verbatim (the `settings`, `files` with `motw_zone`, indexes, `file_names`, `file_names_fts`, `known_hashes`, `import_review` with `ix_import_review_sha`, `jobs` blocks; not `findings`, which Task 16 appends) and add the FTS triggers:
 
 ```sql
 CREATE TRIGGER file_names_ai AFTER INSERT ON file_names BEGIN
@@ -1028,8 +1028,8 @@ END;
 - [ ] **Step 2: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Data.Tests/TempDir.cs
-namespace TagSystem.Data.Tests;
+// tests/Curio.Data.Tests/TempDir.cs
+namespace Curio.Data.Tests;
 
 public sealed class TempDir : IDisposable
 {
@@ -1044,16 +1044,16 @@ public sealed class TempDir : IDisposable
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/MigratorTests.cs
+// tests/Curio.Data.Tests/MigratorTests.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Data.Migrations;
-using TagSystem.Data.Sql;
+using Curio.Data.Migrations;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class MigratorTests
 {
-    private const string Prefix = "TagSystem.Data.Migrations.Library.";
+    private const string Prefix = "Curio.Data.Migrations.Library.";
 
     [Fact]
     public void Empty_db_gets_all_tables_and_version_1()
@@ -1099,10 +1099,10 @@ public class MigratorTests
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/WriteQueueTests.cs
-using TagSystem.Data.Sql;
+// tests/Curio.Data.Tests/WriteQueueTests.cs
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class WriteQueueTests
 {
@@ -1132,15 +1132,15 @@ public class WriteQueueTests
 }
 ```
 
-- [ ] **Step 3: Run** `dotnet test tests/TagSystem.Data.Tests` → FAIL.
+- [ ] **Step 3: Run** `dotnet test tests/Curio.Data.Tests` → FAIL.
 
 - [ ] **Step 4: Implement.**
 
 ```csharp
-// src/TagSystem.Data/Sql/SqlHelpers.cs
+// src/Curio.Data/Sql/SqlHelpers.cs
 using Microsoft.Data.Sqlite;
 
-namespace TagSystem.Data.Sql;
+namespace Curio.Data.Sql;
 
 public static class SqlHelpers
 {
@@ -1166,10 +1166,10 @@ public static class SqlHelpers
 ```
 
 ```csharp
-// src/TagSystem.Data/Sql/SqliteDatabase.cs
+// src/Curio.Data/Sql/SqliteDatabase.cs
 using Microsoft.Data.Sqlite;
 
-namespace TagSystem.Data.Sql;
+namespace Curio.Data.Sql;
 
 /// <summary>One SQLite file: a single writer (via <see cref="Writer"/>) and pooled readers (spec §4).</summary>
 public sealed class SqliteDatabase : IAsyncDisposable
@@ -1201,11 +1201,11 @@ public sealed class SqliteDatabase : IAsyncDisposable
 ```
 
 ```csharp
-// src/TagSystem.Data/Sql/WriteQueue.cs
+// src/Curio.Data/Sql/WriteQueue.cs
 using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 
-namespace TagSystem.Data.Sql;
+namespace Curio.Data.Sql;
 
 /// <summary>The single DB writer (frame §3): work items run one at a time, each in its own transaction.</summary>
 public sealed class WriteQueue : IAsyncDisposable
@@ -1271,11 +1271,11 @@ public sealed class WriteQueue : IAsyncDisposable
 ```
 
 ```csharp
-// src/TagSystem.Data/Migrations/Migrator.cs
+// src/Curio.Data/Migrations/Migrator.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Data.Sql;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Migrations;
+namespace Curio.Data.Migrations;
 
 public sealed class DatabaseTooNewException(int databaseVersion, int appVersion)
     : Exception($"The database is version {databaseVersion}; this app understands up to {appVersion}.")
@@ -1329,8 +1329,8 @@ public static class Migrator
 ### Task 5: Library session: create/open, lock, settings, backups, start-up order (spec §3, ST-M1-8)
 
 **Files:**
-- Create: `src/TagSystem.Core/Library/LibrarySettings.cs`, `src/TagSystem.Data/Library/LibraryLock.cs`, `LibrarySession.cs`, `SettingsRepository.cs`, `BackupService.cs`
-- Test: `tests/TagSystem.Data.Tests/LibrarySessionTests.cs`, `BackupServiceTests.cs`
+- Create: `src/Curio.Core/Library/LibrarySettings.cs`, `src/Curio.Data/Library/LibraryLock.cs`, `LibrarySession.cs`, `SettingsRepository.cs`, `BackupService.cs`
+- Test: `tests/Curio.Data.Tests/LibrarySessionTests.cs`, `BackupServiceTests.cs`
 
 **Interfaces:**
 - Consumes: `LibraryLayout`, `SqliteDatabase`, `Migrator`, `IClock`, `IFileStore`.
@@ -1351,11 +1351,11 @@ public static class Migrator
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Data.Tests/LibrarySessionTests.cs
-using TagSystem.Data.Library;
-using TagSystem.Media.Files;
+// tests/Curio.Data.Tests/LibrarySessionTests.cs
+using Curio.Data.Library;
+using Curio.Media.Files;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class LibrarySessionTests
 {
@@ -1384,18 +1384,18 @@ public class LibrarySessionTests
     }
 }
 
-public sealed class FakeClock(long now) : TagSystem.Core.Time.IClock
+public sealed class FakeClock(long now) : Curio.Core.Time.IClock
 {
     public long NowMs { get; set; } = now;
 }
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/BackupServiceTests.cs
-using TagSystem.Data.Library;
-using TagSystem.Media.Files;
+// tests/Curio.Data.Tests/BackupServiceTests.cs
+using Curio.Data.Library;
+using Curio.Media.Files;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class BackupServiceTests
 {
@@ -1429,8 +1429,8 @@ public class BackupServiceTests
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Core/Library/LibrarySettings.cs
-namespace TagSystem.Core.Library;
+// src/Curio.Core/Library/LibrarySettings.cs
+namespace Curio.Core.Library;
 
 /// <summary>Per-library settings (spec §15). Null locations mean the default under the library root.</summary>
 public sealed record LibrarySettings
@@ -1448,12 +1448,12 @@ public sealed record LibrarySettings
 ```
 
 ```csharp
-// src/TagSystem.Data/Library/SettingsRepository.cs
+// src/Curio.Data/Library/SettingsRepository.cs
 using System.Globalization;
-using TagSystem.Core.Library;
-using TagSystem.Data.Sql;
+using Curio.Core.Library;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Library;
+namespace Curio.Data.Library;
 
 public sealed class SettingsRepository(SqliteDatabase db)
 {
@@ -1507,8 +1507,8 @@ public sealed class SettingsRepository(SqliteDatabase db)
 ```
 
 ```csharp
-// src/TagSystem.Data/Library/LibraryLock.cs
-namespace TagSystem.Data.Library;
+// src/Curio.Data/Library/LibraryLock.cs
+namespace Curio.Data.Library;
 
 public sealed class LibraryInUseException(string root) : Exception($"The library at {root} is already open.");
 
@@ -1537,14 +1537,14 @@ public sealed class LibraryLock : IDisposable
 On Linux `FileShare.None` is advisory via `flock` in .NET and works between .NET processes, which is what the test needs.
 
 ```csharp
-// src/TagSystem.Data/Library/BackupService.cs
+// src/Curio.Data/Library/BackupService.cs
 using System.Globalization;
-using TagSystem.Core.Files;
-using TagSystem.Core.Library;
-using TagSystem.Core.Time;
-using TagSystem.Data.Sql;
+using Curio.Core.Files;
+using Curio.Core.Library;
+using Curio.Core.Time;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Library;
+namespace Curio.Data.Library;
 
 /// <summary>Rolling VACUUM INTO backups written outside sync folders first (spec §3, ST-M1-8).</summary>
 public sealed class BackupService(LibraryLayout layout, SqliteDatabase db, IClock clock, IFileStore files)
@@ -1610,19 +1610,19 @@ public sealed class BackupService(LibraryLayout layout, SqliteDatabase db, ICloc
 ```
 
 ```csharp
-// src/TagSystem.Data/Library/LibrarySession.cs
+// src/Curio.Data/Library/LibrarySession.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Core.Files;
-using TagSystem.Core.Library;
-using TagSystem.Core.Time;
-using TagSystem.Data.Migrations;
-using TagSystem.Data.Sql;
+using Curio.Core.Files;
+using Curio.Core.Library;
+using Curio.Core.Time;
+using Curio.Data.Migrations;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Library;
+namespace Curio.Data.Library;
 
 public sealed class LibrarySession : IAsyncDisposable
 {
-    private const string LibraryMigrations = "TagSystem.Data.Migrations.Library.";
+    private const string LibraryMigrations = "Curio.Data.Migrations.Library.";
     private readonly LibraryLock _lock;
     private readonly SettingsRepository _settingsRepo;
 
@@ -1718,9 +1718,9 @@ Note: `SaveSettingsAsync` changing `FilesRoot` directly is only for tests and fi
 ### Task 6: Job scheduler and job store (frame §7)
 
 **Files:**
-- Create: `src/TagSystem.Core/Jobs/JobRecord.cs`, `IJobStore.cs`, `JobScheduler.cs`, `JobJson.cs`, `PauseQueueException.cs`, `src/TagSystem.Data/Repositories/JobStore.cs`
-- Modify: `src/TagSystem.Data/TagSystem.Data.csproj` (`<InternalsVisibleTo Include="TagSystem.Data.Tests" />` if not present)
-- Test: `tests/TagSystem.Core.Tests/JobSchedulerTests.cs`, `tests/TagSystem.Data.Tests/JobStoreTests.cs`
+- Create: `src/Curio.Core/Jobs/JobRecord.cs`, `IJobStore.cs`, `JobScheduler.cs`, `JobJson.cs`, `PauseQueueException.cs`, `src/Curio.Data/Repositories/JobStore.cs`
+- Modify: `src/Curio.Data/Curio.Data.csproj` (`<InternalsVisibleTo Include="Curio.Data.Tests" />` if not present)
+- Test: `tests/Curio.Core.Tests/JobSchedulerTests.cs`, `tests/Curio.Data.Tests/JobStoreTests.cs`
 
 **Interfaces:**
 - Produces:
@@ -1743,11 +1743,11 @@ Note: `SaveSettingsAsync` changing `FilesRoot` directly is only for tests and fi
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Core.Tests/JobSchedulerTests.cs
+// tests/Curio.Core.Tests/JobSchedulerTests.cs
 using System.Collections.Concurrent;
-using TagSystem.Core.Jobs;
+using Curio.Core.Jobs;
 
-namespace TagSystem.Core.Tests;
+namespace Curio.Core.Tests;
 
 public class JobSchedulerTests
 {
@@ -1876,13 +1876,13 @@ public sealed class MemoryJobStore : IJobStore
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/JobStoreTests.cs
-using TagSystem.Core.Jobs;
-using TagSystem.Data.Repositories;
-using TagSystem.Data.Library;
-using TagSystem.Media.Files;
+// tests/Curio.Data.Tests/JobStoreTests.cs
+using Curio.Core.Jobs;
+using Curio.Data.Repositories;
+using Curio.Data.Library;
+using Curio.Media.Files;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class JobStoreTests
 {
@@ -1930,8 +1930,8 @@ public class JobStoreTests
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Core/Jobs/JobRecord.cs
-namespace TagSystem.Core.Jobs;
+// src/Curio.Core/Jobs/JobRecord.cs
+namespace Curio.Core.Jobs;
 
 public enum JobState { Queued, Running, Done, Failed, Cancelled }
 
@@ -1942,8 +1942,8 @@ public delegate Task<string?> JobHandler(JobRecord job, IProgress<double> progre
 ```
 
 ```csharp
-// src/TagSystem.Core/Jobs/IJobStore.cs
-namespace TagSystem.Core.Jobs;
+// src/Curio.Core/Jobs/IJobStore.cs
+namespace Curio.Core.Jobs;
 
 public interface IJobStore
 {
@@ -1956,10 +1956,10 @@ public interface IJobStore
 ```
 
 ```csharp
-// src/TagSystem.Core/Jobs/JobJson.cs
+// src/Curio.Core/Jobs/JobJson.cs
 using System.Text.Json.Serialization;
 
-namespace TagSystem.Core.Jobs;
+namespace Curio.Core.Jobs;
 
 public sealed record ImportJobPayload(string SourcePath, string ArrivalName, bool DeleteOriginal);
 
@@ -1968,8 +1968,8 @@ public sealed partial class JobJson : JsonSerializerContext;
 ```
 
 ```csharp
-// src/TagSystem.Core/Jobs/PauseQueueException.cs
-namespace TagSystem.Core.Jobs;
+// src/Curio.Core/Jobs/PauseQueueException.cs
+namespace Curio.Core.Jobs;
 
 /// <summary>Thrown by a job handler to requeue its job and pause its job type (spec §9.1: disk full).</summary>
 public sealed class PauseQueueException(string reason) : Exception(reason)
@@ -1979,8 +1979,8 @@ public sealed class PauseQueueException(string reason) : Exception(reason)
 ```
 
 ```csharp
-// src/TagSystem.Core/Jobs/JobScheduler.cs
-namespace TagSystem.Core.Jobs;
+// src/Curio.Core/Jobs/JobScheduler.cs
+namespace Curio.Core.Jobs;
 
 /// <summary>Persistent, prioritized, bounded job runner (frame §7). The UI thread never runs jobs.</summary>
 public sealed class JobScheduler : IAsyncDisposable
@@ -2173,12 +2173,12 @@ public sealed class JobScheduler : IAsyncDisposable
 ```
 
 ```csharp
-// src/TagSystem.Data/Repositories/JobStore.cs
-using TagSystem.Core.Jobs;
-using TagSystem.Core.Time;
-using TagSystem.Data.Sql;
+// src/Curio.Data/Repositories/JobStore.cs
+using Curio.Core.Jobs;
+using Curio.Core.Time;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Repositories;
+namespace Curio.Data.Repositories;
 
 public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
 {
@@ -2259,8 +2259,8 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
 ### Task 7: Type sniffing, staging copy with hashing, Mark of the Web
 
 **Files:**
-- Create: `src/TagSystem.Core/Import/FileType.cs`, `IImportIo.cs`, `src/TagSystem.Media/Files/FileTypeSniffer.cs`, `StagingCopier.cs`, `MarkOfTheWeb.cs`
-- Test: `tests/TagSystem.Media.Tests/FileTypeSnifferTests.cs`, `StagingCopierTests.cs`
+- Create: `src/Curio.Core/Import/FileType.cs`, `IImportIo.cs`, `src/Curio.Media/Files/FileTypeSniffer.cs`, `StagingCopier.cs`, `MarkOfTheWeb.cs`
+- Test: `tests/Curio.Media.Tests/FileTypeSnifferTests.cs`, `StagingCopierTests.cs`
 
 **Interfaces:**
 - Produces (Core):
@@ -2279,11 +2279,11 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Media.Tests/FileTypeSnifferTests.cs
-using TagSystem.Core.Import;
-using TagSystem.Media.Files;
+// tests/Curio.Media.Tests/FileTypeSnifferTests.cs
+using Curio.Core.Import;
+using Curio.Media.Files;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public class FileTypeSnifferTests
 {
@@ -2328,11 +2328,11 @@ public class FileTypeSnifferTests
 WebM vs MKV share EBML; both are stored as `mkv` unless the DocType `webm` appears in the head, then `webm`. Add `{ B(0x1A,0x45,0xDF,0xA3, ... "webm" ...), "webm", Video }` by building the head with `A("\u001aEß£....webm")` if convenient.
 
 ```csharp
-// tests/TagSystem.Media.Tests/StagingCopierTests.cs
+// tests/Curio.Media.Tests/StagingCopierTests.cs
 using System.Security.Cryptography;
-using TagSystem.Media.Files;
+using Curio.Media.Files;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public sealed class StagingCopierTests : IDisposable
 {
@@ -2361,7 +2361,7 @@ public sealed class StagingCopierTests : IDisposable
         await File.WriteAllBytesAsync(src, new byte[200_000]);
         var temp = Path.Combine(_dir, ".staging", "y.part");
         var copier = new StagingCopier(new FileStore()) { AfterChunkForTests = () => File.AppendAllText(src, "x") };
-        await Assert.ThrowsAsync<TagSystem.Core.Import.SourceChangedException>(() => copier.CopyAndHashAsync(src, temp, default));
+        await Assert.ThrowsAsync<Curio.Core.Import.SourceChangedException>(() => copier.CopyAndHashAsync(src, temp, default));
         Assert.False(File.Exists(temp));
     }
 }
@@ -2372,10 +2372,10 @@ public sealed class StagingCopierTests : IDisposable
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Core/Import/FileType.cs
-using TagSystem.Core.Hashing;
+// src/Curio.Core/Import/FileType.cs
+using Curio.Core.Hashing;
 
-namespace TagSystem.Core.Import;
+namespace Curio.Core.Import;
 
 public enum MediaKind { Image, Video, Vector, Other }
 
@@ -2387,8 +2387,8 @@ public sealed class SourceChangedException(string path) : IOException($"The file
 ```
 
 ```csharp
-// src/TagSystem.Core/Import/IImportIo.cs
-namespace TagSystem.Core.Import;
+// src/Curio.Core/Import/IImportIo.cs
+namespace Curio.Core.Import;
 
 public interface IFileTypeSniffer { FileType? Sniff(ReadOnlySpan<byte> head); }
 
@@ -2398,10 +2398,10 @@ public interface IMarkOfTheWeb { int? ReadZone(string path); }
 ```
 
 ```csharp
-// src/TagSystem.Media/Files/FileTypeSniffer.cs
-using TagSystem.Core.Import;
+// src/Curio.Media/Files/FileTypeSniffer.cs
+using Curio.Core.Import;
 
-namespace TagSystem.Media.Files;
+namespace Curio.Media.Files;
 
 /// <summary>Magic-byte sniffing (spec §5 step 3). Extensions never decide the type.</summary>
 public sealed class FileTypeSniffer : IFileTypeSniffer
@@ -2454,13 +2454,13 @@ public sealed class FileTypeSniffer : IFileTypeSniffer
 ```
 
 ```csharp
-// src/TagSystem.Media/Files/StagingCopier.cs
+// src/Curio.Media/Files/StagingCopier.cs
 using System.Security.Cryptography;
-using TagSystem.Core.Files;
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
+using Curio.Core.Files;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
 
-namespace TagSystem.Media.Files;
+namespace Curio.Media.Files;
 
 /// <summary>Copies a source into staging while computing SHA-256 and MD5 in the same read (spec §5 step 1).</summary>
 public sealed class StagingCopier(IFileStore files) : IStagingCopier
@@ -2517,13 +2517,13 @@ public sealed class StagingCopier(IFileStore files) : IStagingCopier
 }
 ```
 
-The test helper property is `internal`; add `<InternalsVisibleTo Include="TagSystem.Media.Tests" />` to the Media csproj (and likewise `TagSystem.Data.Tests` for Data internals used later).
+The test helper property is `internal`; add `<InternalsVisibleTo Include="Curio.Media.Tests" />` to the Media csproj (and likewise `Curio.Data.Tests` for Data internals used later).
 
 ```csharp
-// src/TagSystem.Media/Files/MarkOfTheWeb.cs
-using TagSystem.Core.Import;
+// src/Curio.Media/Files/MarkOfTheWeb.cs
+using Curio.Core.Import;
 
-namespace TagSystem.Media.Files;
+namespace Curio.Media.Files;
 
 /// <summary>Reads the Zone.Identifier stream Windows attaches to downloaded files (ST-M1-10).</summary>
 public sealed class MarkOfTheWeb : IMarkOfTheWeb
@@ -2555,8 +2555,8 @@ A Windows-only test (`[Fact(Skip = …)]` is not allowed to hide work; use `Asse
 ### Task 8: Pixel-hash builder and sRGB profile detection (pure, spec §6.1, ST-M1-7)
 
 **Files:**
-- Create: `src/TagSystem.Media/Imaging/PixelHasher.cs`, `SrgbProfile.cs`
-- Test: `tests/TagSystem.Media.Tests/PixelHasherTests.cs`, `SrgbProfileTests.cs`
+- Create: `src/Curio.Media/Imaging/PixelHasher.cs`, `SrgbProfile.cs`
+- Test: `tests/Curio.Media.Tests/PixelHasherTests.cs`, `SrgbProfileTests.cs`
 
 **Interfaces:**
 - Produces:
@@ -2573,10 +2573,10 @@ A Windows-only test (`[Fact(Skip = …)]` is not allowed to hide work; use `Asse
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Media.Tests/PixelHasherTests.cs
-using TagSystem.Media.Imaging;
+// tests/Curio.Media.Tests/PixelHasherTests.cs
+using Curio.Media.Imaging;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public class PixelHasherTests
 {
@@ -2609,10 +2609,10 @@ public class PixelHasherTests
 ```
 
 ```csharp
-// tests/TagSystem.Media.Tests/SrgbProfileTests.cs
-using TagSystem.Media.Imaging;
+// tests/Curio.Media.Tests/SrgbProfileTests.cs
+using Curio.Media.Imaging;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public class SrgbProfileTests
 {
@@ -2622,13 +2622,13 @@ public class SrgbProfileTests
 }
 ```
 
-`TestImages` (new file `tests/TagSystem.Media.Tests/TestImages.cs`) provides:
+`TestImages` (new file `tests/Curio.Media.Tests/TestImages.cs`) provides:
 
 ```csharp
 using NetVips;
-using TagSystem.Media.Imaging;
+using Curio.Media.Imaging;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 /// <summary>Test media generated with libvips (no binary fixtures except tests/fixtures).</summary>
 public static class TestImages
@@ -2680,10 +2680,10 @@ public static class TestImages
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Media/Imaging/SrgbProfile.cs
+// src/Curio.Media/Imaging/SrgbProfile.cs
 using System.Buffers.Binary;
 
-namespace TagSystem.Media.Imaging;
+namespace Curio.Media.Imaging;
 
 /// <summary>Recognizes a standard sRGB ICC profile by its colorimetry, not its bytes (ST-M1-7).</summary>
 public static class SrgbProfile
@@ -2783,12 +2783,12 @@ public static class SrgbProfile
 ```
 
 ```csharp
-// src/TagSystem.Media/Imaging/PixelHasher.cs
+// src/Curio.Media/Imaging/PixelHasher.cs
 using System.Buffers.Binary;
 using System.Security.Cryptography;
-using TagSystem.Core.Hashing;
+using Curio.Core.Hashing;
 
-namespace TagSystem.Media.Imaging;
+namespace Curio.Media.Imaging;
 
 /// <summary>Streaming "as displayed" pixel hash (spec §6.1, ST-M1-5, ST-M1-7).</summary>
 public sealed class PixelHasher : IDisposable
@@ -2873,8 +2873,8 @@ public sealed class PixelHasher : IDisposable
 ### Task 9: Image probe and streaming pixel-hash reader (NetVips, ST-M1-5)
 
 **Files:**
-- Create: `src/TagSystem.Media/Imaging/ImageProbe.cs`, `PixelHashReader.cs`, `DecodeMemoryGate.cs`
-- Test: `tests/TagSystem.Media.Tests/PixelHashReaderTests.cs`
+- Create: `src/Curio.Media/Imaging/ImageProbe.cs`, `PixelHashReader.cs`, `DecodeMemoryGate.cs`
+- Test: `tests/Curio.Media.Tests/PixelHashReaderTests.cs`
 
 **Interfaces:**
 - Consumes: `PixelHasher`, `VipsSetup`.
@@ -2894,11 +2894,11 @@ public sealed class PixelHasher : IDisposable
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Media.Tests/PixelHashReaderTests.cs
+// tests/Curio.Media.Tests/PixelHashReaderTests.cs
 using NetVips;
-using TagSystem.Media.Imaging;
+using Curio.Media.Imaging;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public sealed class PixelHashReaderTests : IDisposable
 {
@@ -2982,10 +2982,10 @@ PNG writes the `orientation` value as EXIF only when libvips is built with libex
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Media/Imaging/ImageProbe.cs
+// src/Curio.Media/Imaging/ImageProbe.cs
 using NetVips;
 
-namespace TagSystem.Media.Imaging;
+namespace Curio.Media.Imaging;
 
 public sealed record ImageHeader(int Width, int Height, int Frames, int[] DelaysMs, int Orientation, string Loader, int BitDepth, bool IsAnimated);
 
@@ -3006,8 +3006,8 @@ public static class ImageProbe
 ```
 
 ```csharp
-// src/TagSystem.Media/Imaging/DecodeMemoryGate.cs
-namespace TagSystem.Media.Imaging;
+// src/Curio.Media/Imaging/DecodeMemoryGate.cs
+namespace Curio.Media.Imaging;
 
 /// <summary>Weighted gate bounding concurrent in-memory decodes (rotated images).</summary>
 public sealed class DecodeMemoryGate(long budgetBytes = 1L << 30)
@@ -3054,11 +3054,11 @@ public sealed class DecodeMemoryGate(long budgetBytes = 1L << 30)
 ```
 
 ```csharp
-// src/TagSystem.Media/Imaging/PixelHashReader.cs
+// src/Curio.Media/Imaging/PixelHashReader.cs
 using NetVips;
-using TagSystem.Core.Hashing;
+using Curio.Core.Hashing;
 
-namespace TagSystem.Media.Imaging;
+namespace Curio.Media.Imaging;
 
 /// <summary>Decodes an image (all frames) in strips and feeds the pixel hash (spec §6.1, ST-M1-5).</summary>
 public static class PixelHashReader
@@ -3127,8 +3127,8 @@ public static class PixelHashReader
 ### Task 10: pHash, low-detail measure and the Hamming index (spec §6.2, ST-M1-6)
 
 **Files:**
-- Create: `src/TagSystem.Media/Imaging/PHash.cs`, `PHashReader.cs`, `src/TagSystem.Core/Hashing/HammingIndex.cs`
-- Test: `tests/TagSystem.Media.Tests/PHashTests.cs`, `tests/TagSystem.Core.Tests/HammingIndexTests.cs`
+- Create: `src/Curio.Media/Imaging/PHash.cs`, `PHashReader.cs`, `src/Curio.Core/Hashing/HammingIndex.cs`
+- Test: `tests/Curio.Media.Tests/PHashTests.cs`, `tests/Curio.Core.Tests/HammingIndexTests.cs`
 
 **Interfaces:**
 - Produces:
@@ -3145,12 +3145,12 @@ public static class PixelHashReader
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Media.Tests/PHashTests.cs
+// tests/Curio.Media.Tests/PHashTests.cs
 using System.Numerics;
 using NetVips;
-using TagSystem.Media.Imaging;
+using Curio.Media.Imaging;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public sealed class PHashTests : IDisposable
 {
@@ -3196,11 +3196,11 @@ public sealed class PHashTests : IDisposable
 ```
 
 ```csharp
-// tests/TagSystem.Core.Tests/HammingIndexTests.cs
+// tests/Curio.Core.Tests/HammingIndexTests.cs
 using System.Diagnostics;
-using TagSystem.Core.Hashing;
+using Curio.Core.Hashing;
 
-namespace TagSystem.Core.Tests;
+namespace Curio.Core.Tests;
 
 public class HammingIndexTests
 {
@@ -3262,8 +3262,8 @@ public class HammingIndexTests
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Media/Imaging/PHash.cs
-namespace TagSystem.Media.Imaging;
+// src/Curio.Media/Imaging/PHash.cs
+namespace Curio.Media.Imaging;
 
 public readonly record struct PHashResult(ulong Hash, double Detail);
 
@@ -3321,10 +3321,10 @@ public static class PHash
 The `Detail` normalization constant (`N*N*255/4`) is a starting point; Step 4 pins it against the flat/photo test. Keep whatever makes "flat < 0.02 ≤ photo-like" true with margin, and write the chosen constant into a comment with the measured values.
 
 ```csharp
-// src/TagSystem.Media/Imaging/PHashReader.cs
+// src/Curio.Media/Imaging/PHashReader.cs
 using NetVips;
 
-namespace TagSystem.Media.Imaging;
+namespace Curio.Media.Imaging;
 
 public static class PHashReader
 {
@@ -3342,10 +3342,10 @@ public static class PHashReader
 ```
 
 ```csharp
-// src/TagSystem.Core/Hashing/HammingIndex.cs
+// src/Curio.Core/Hashing/HammingIndex.cs
 using System.Numerics;
 
-namespace TagSystem.Core.Hashing;
+namespace Curio.Core.Hashing;
 
 /// <summary>A pHash owner: a stored file, or a hash without a file (deleted, held, or not yet committed).</summary>
 public readonly record struct PHashRef(long? FileId, Hash256? Sha256);
@@ -3481,8 +3481,8 @@ public sealed class HammingIndex(int capacity = 1024)
 ### Task 11: Media analyzer facade and poison-file quarantine (spec §5 step 4, §9.3)
 
 **Files:**
-- Create: `src/TagSystem.Core/Import/IMediaAnalyzer.cs`, `src/TagSystem.Media/Imaging/MediaAnalyzer.cs`, `src/TagSystem.Data/Maintenance/QuarantineMarkers.cs`
-- Test: `tests/TagSystem.Media.Tests/MediaAnalyzerTests.cs`, `tests/TagSystem.Data.Tests/QuarantineMarkersTests.cs`
+- Create: `src/Curio.Core/Import/IMediaAnalyzer.cs`, `src/Curio.Media/Imaging/MediaAnalyzer.cs`, `src/Curio.Data/Maintenance/QuarantineMarkers.cs`
+- Test: `tests/Curio.Media.Tests/MediaAnalyzerTests.cs`, `tests/Curio.Data.Tests/QuarantineMarkersTests.cs`
 
 **Interfaces:**
 - Produces (Core):
@@ -3503,12 +3503,12 @@ public sealed class HammingIndex(int capacity = 1024)
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Media.Tests/MediaAnalyzerTests.cs
+// tests/Curio.Media.Tests/MediaAnalyzerTests.cs
 using NetVips;
-using TagSystem.Core.Import;
-using TagSystem.Media.Imaging;
+using Curio.Core.Import;
+using Curio.Media.Imaging;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public sealed class MediaAnalyzerTests : IDisposable
 {
@@ -3561,11 +3561,11 @@ public sealed class MediaAnalyzerTests : IDisposable
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/QuarantineMarkersTests.cs
-using TagSystem.Core.Library;
-using TagSystem.Data.Maintenance;
+// tests/Curio.Data.Tests/QuarantineMarkersTests.cs
+using Curio.Core.Library;
+using Curio.Data.Maintenance;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class QuarantineMarkersTests
 {
@@ -3588,10 +3588,10 @@ public class QuarantineMarkersTests
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Core/Import/IMediaAnalyzer.cs
-using TagSystem.Core.Hashing;
+// src/Curio.Core/Import/IMediaAnalyzer.cs
+using Curio.Core.Hashing;
 
-namespace TagSystem.Core.Import;
+namespace Curio.Core.Import;
 
 public enum DecodeState { Ok, Unsupported, Quarantined }
 
@@ -3612,11 +3612,11 @@ public interface IDecodeMarker
 ```
 
 ```csharp
-// src/TagSystem.Media/Imaging/MediaAnalyzer.cs
+// src/Curio.Media/Imaging/MediaAnalyzer.cs
 using NetVips;
-using TagSystem.Core.Import;
+using Curio.Core.Import;
 
-namespace TagSystem.Media.Imaging;
+namespace Curio.Media.Imaging;
 
 public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) : IMediaAnalyzer
 {
@@ -3667,11 +3667,11 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker) :
 (Over-limit images get a pHash only when libvips can shrink on load: JPEG via `shrink`, matching spec §5 step 3; WebP also shrinks on load, add `webpload` to the condition.)
 
 ```csharp
-// src/TagSystem.Data/Maintenance/QuarantineMarkers.cs
-using TagSystem.Core.Import;
-using TagSystem.Core.Library;
+// src/Curio.Data/Maintenance/QuarantineMarkers.cs
+using Curio.Core.Import;
+using Curio.Core.Library;
 
-namespace TagSystem.Data.Maintenance;
+namespace Curio.Data.Maintenance;
 
 /// <summary>Poison-file markers (spec §9.3): a process crash leaves the file behind; no fsync needed.</summary>
 public sealed class QuarantineMarkers(LibraryLayout layout) : IDecodeMarker
@@ -3714,8 +3714,8 @@ Marker keys are the staged file path (`MediaAnalyzer` passes the path it decodes
 ### Task 12: Repositories for files, names, known hashes and Import review
 
 **Files:**
-- Create: `src/TagSystem.Data/Repositories/FilesRepository.cs`, `FileNamesRepository.cs`, `KnownHashesRepository.cs`, `ImportReviewRepository.cs`, `src/TagSystem.Core/Import/KnownHash.cs`
-- Test: `tests/TagSystem.Data.Tests/RepositoriesTests.cs`
+- Create: `src/Curio.Data/Repositories/FilesRepository.cs`, `FileNamesRepository.cs`, `KnownHashesRepository.cs`, `ImportReviewRepository.cs`, `src/Curio.Core/Import/KnownHash.cs`
+- Test: `tests/Curio.Data.Tests/RepositoriesTests.cs`
 
 **Interfaces:**
 - Produces (Core): `enum HashAlgo { Sha256, Md5, Pixel }`; `enum KnownHashStatus { InLibrary, Replaced, SamePixels, Deleted, Ignored }`; `sealed record KnownHash(HashAlgo Algo, byte[] Hash, KnownHashStatus Status, long? FileId, long? ReplacedByFileId, ulong? PHash, bool DoNotReimport)`.
@@ -3740,16 +3740,16 @@ Marker keys are the staged file path (`MediaAnalyzer` passes the path it decodes
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Data.Tests/RepositoriesTests.cs
+// tests/Curio.Data.Tests/RepositoriesTests.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Data.Library;
-using TagSystem.Data.Repositories;
-using TagSystem.Data.Sql;
-using TagSystem.Media.Files;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Data.Library;
+using Curio.Data.Repositories;
+using Curio.Data.Sql;
+using Curio.Media.Files;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class RepositoriesTests
 {
@@ -3830,8 +3830,8 @@ public class RepositoriesTests
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Core/Import/KnownHash.cs
-namespace TagSystem.Core.Import;
+// src/Curio.Core/Import/KnownHash.cs
+namespace Curio.Core.Import;
 
 public enum HashAlgo { Sha256, Md5, Pixel }
 
@@ -3841,13 +3841,13 @@ public sealed record KnownHash(HashAlgo Algo, byte[] Hash, KnownHashStatus Statu
 ```
 
 ```csharp
-// src/TagSystem.Data/Repositories/FilesRepository.cs
+// src/Curio.Data/Repositories/FilesRepository.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Data.Sql;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Repositories;
+namespace Curio.Data.Repositories;
 
 public sealed record NewFile(Hash256 Sha256, Md5Hash Md5, string Ext, long Size, string Mime, int? Width, int? Height,
     long? DurationMs, int? FrameCount, bool? HasAudio, ulong? PHash, Hash256? PixelHash, string? PixelHashDecoder,
@@ -3924,11 +3924,11 @@ public static class FilesRepository
 ```
 
 ```csharp
-// src/TagSystem.Data/Repositories/FileNamesRepository.cs
+// src/Curio.Data/Repositories/FileNamesRepository.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Data.Sql;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Repositories;
+namespace Curio.Data.Repositories;
 
 public static class FileNamesRepository
 {
@@ -3946,13 +3946,13 @@ public static class FileNamesRepository
 `INSERT OR IGNORE` skips the FTS trigger for ignored rows (no row inserted), so the FTS index stays consistent.
 
 ```csharp
-// src/TagSystem.Data/Repositories/KnownHashesRepository.cs
+// src/Curio.Data/Repositories/KnownHashesRepository.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Data.Sql;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Repositories;
+namespace Curio.Data.Repositories;
 
 public static class KnownHashesRepository
 {
@@ -4014,13 +4014,13 @@ public static class KnownHashesRepository
 ```
 
 ```csharp
-// src/TagSystem.Data/Repositories/ImportReviewRepository.cs
+// src/Curio.Data/Repositories/ImportReviewRepository.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Data.Sql;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Repositories;
+namespace Curio.Data.Repositories;
 
 public sealed record ReviewItem(long Id, string Kind, string StagedName, NewFile File, string ArrivalName, string? SourcePath,
     long? MatchFileId, byte[]? MatchHash, int? Distance);
@@ -4097,8 +4097,8 @@ public static class ImportReviewRepository
 ### Task 13: The import pipeline (spec §5, ST-M1-1, ST-M1-2, ST-M1-6)
 
 **Files:**
-- Create: `src/TagSystem.Core/Import/ImportOutcome.cs`, `src/TagSystem.Core/Files/IRecycleBin.cs`, `src/TagSystem.Core/Files/IFreeSpace.cs`, `src/TagSystem.Core/Files/CrashPoints.cs`, `src/TagSystem.Media/Files/FreeSpace.cs`, `src/TagSystem.Data/Import/ImportPipeline.cs`, `InFlightSet.cs`, `CommitBatcher.cs`, `ImportServices.cs`, `DiskFull.cs`, `NearMatchIndex.cs`
-- Test: `tests/TagSystem.Data.Tests/ImportPipelineTests.cs`, `CommitBatcherTests.cs`, `NearMatchIndexTests.cs`, `tests/TagSystem.Data.Tests/PipelineFixture.cs`
+- Create: `src/Curio.Core/Import/ImportOutcome.cs`, `src/Curio.Core/Files/IRecycleBin.cs`, `src/Curio.Core/Files/IFreeSpace.cs`, `src/Curio.Core/Files/CrashPoints.cs`, `src/Curio.Media/Files/FreeSpace.cs`, `src/Curio.Data/Import/ImportPipeline.cs`, `InFlightSet.cs`, `CommitBatcher.cs`, `ImportServices.cs`, `DiskFull.cs`, `NearMatchIndex.cs`
+- Test: `tests/Curio.Data.Tests/ImportPipelineTests.cs`, `CommitBatcherTests.cs`, `NearMatchIndexTests.cs`, `tests/Curio.Data.Tests/PipelineFixture.cs`
 
 **Interfaces:**
 - Consumes: everything from Tasks 2–12.
@@ -4149,21 +4149,21 @@ public static class ImportReviewRepository
 - `NearMatchIndex`: after an import it is loaded; `DropIfIdle()` is false right away and true after the fake clock moves 5 minutes; `GetAsync()` then reloads it from the DB with the same entry count; a held newcomer is still in the reloaded index.
 - `CommitBatcher`: one failing item among 10 faults only that item; all others committed in a single transaction (assert one `WriteQueue` call via a counter).
 
-- [ ] **Step 1: Write `PipelineFixture`** (`tests/TagSystem.Data.Tests/PipelineFixture.cs`): creates a `LibrarySession` in a `TempDir`, real `StagingCopier`, `FileTypeSniffer`, `MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(layout))`, a `FakeMotw` (returns a configurable zone), a `FakeRecycleBin` (records paths; configurable `RecycleResult`), creates a `NearMatchIndex`, and exposes `Pipeline`, `NearMatch`, `Session`, `Bin`, `Motw`, `Src(string name)` (a source folder path) and `Count(string sql)`. Image helpers reuse NetVips generation (`Photoish` from Task 10; copy the method into the fixture).
+- [ ] **Step 1: Write `PipelineFixture`** (`tests/Curio.Data.Tests/PipelineFixture.cs`): creates a `LibrarySession` in a `TempDir`, real `StagingCopier`, `FileTypeSniffer`, `MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(layout))`, a `FakeMotw` (returns a configurable zone), a `FakeRecycleBin` (records paths; configurable `RecycleResult`), creates a `NearMatchIndex`, and exposes `Pipeline`, `NearMatch`, `Session`, `Bin`, `Motw`, `Src(string name)` (a source folder path) and `Count(string sql)`. Image helpers reuse NetVips generation (`Photoish` from Task 10; copy the method into the fixture).
 
 ```csharp
-// tests/TagSystem.Data.Tests/PipelineFixture.cs
+// tests/Curio.Data.Tests/PipelineFixture.cs
 using NetVips;
-using TagSystem.Core.Files;
-using TagSystem.Core.Import;
-using TagSystem.Data.Import;
-using TagSystem.Data.Library;
-using TagSystem.Data.Maintenance;
-using TagSystem.Data.Sql;
-using TagSystem.Media.Files;
-using TagSystem.Media.Imaging;
+using Curio.Core.Files;
+using Curio.Core.Import;
+using Curio.Data.Import;
+using Curio.Data.Library;
+using Curio.Data.Maintenance;
+using Curio.Data.Sql;
+using Curio.Media.Files;
+using Curio.Media.Imaging;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public sealed class FakeMotw : IMarkOfTheWeb { public int? Zone { get; set; } public int? ReadZone(string path) => Zone; }
 
@@ -4244,15 +4244,15 @@ public sealed class PipelineFixture : IAsyncDisposable
 - [ ] **Step 2: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Data.Tests/ImportPipelineTests.cs
+// tests/Curio.Data.Tests/ImportPipelineTests.cs
 using NetVips;
-using TagSystem.Core.Files;
-using TagSystem.Core.Import;
-using TagSystem.Core.Jobs;
-using TagSystem.Data.Repositories;
-using TagSystem.Data.Sql;
+using Curio.Core.Files;
+using Curio.Core.Import;
+using Curio.Core.Jobs;
+using Curio.Data.Repositories;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class ImportPipelineTests
 {
@@ -4437,11 +4437,11 @@ public class ImportPipelineTests
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/CommitBatcherTests.cs
-using TagSystem.Data.Import;
-using TagSystem.Data.Sql;
+// tests/Curio.Data.Tests/CommitBatcherTests.cs
+using Curio.Data.Import;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class CommitBatcherTests
 {
@@ -4467,8 +4467,8 @@ public class CommitBatcherTests
 - [ ] **Step 4: Implement.**
 
 ```csharp
-// src/TagSystem.Core/Import/ImportOutcome.cs
-namespace TagSystem.Core.Import;
+// src/Curio.Core/Import/ImportOutcome.cs
+namespace Curio.Core.Import;
 
 public enum ImportOutcomeKind { Imported, AlreadyInLibrary, SamePixels, OriginalExists, HeldForReview, Skipped, Failed }
 
@@ -4480,8 +4480,8 @@ public sealed record ImportRequest(string SourcePath, string ArrivalName, bool D
 ```
 
 ```csharp
-// src/TagSystem.Core/Files/IRecycleBin.cs
-namespace TagSystem.Core.Files;
+// src/Curio.Core/Files/IRecycleBin.cs
+namespace Curio.Core.Files;
 
 public enum RecycleResult { Recycled, NoRecycleBin, Failed }
 
@@ -4494,10 +4494,10 @@ public interface IRecycleBin
 ```
 
 ```csharp
-// src/TagSystem.Data/Import/InFlightSet.cs
+// src/Curio.Data/Import/InFlightSet.cs
 using System.Collections.Concurrent;
 
-namespace TagSystem.Data.Import;
+namespace Curio.Data.Import;
 
 /// <summary>Hashes currently being imported (ST-M1-2). A second claimant waits for the first to finish.</summary>
 public sealed class InFlightSet<TKey> where TKey : notnull
@@ -4520,12 +4520,12 @@ public sealed class InFlightSet<TKey> where TKey : notnull
 ```
 
 ```csharp
-// src/TagSystem.Data/Import/CommitBatcher.cs
+// src/Curio.Data/Import/CommitBatcher.cs
 using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
-using TagSystem.Data.Sql;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Import;
+namespace Curio.Data.Import;
 
 /// <summary>Groups commits (up to N items or T ms) into one transaction; each item has its own savepoint (spec §5 step 7).</summary>
 public sealed class CommitBatcher : IAsyncDisposable
@@ -4608,18 +4608,18 @@ public sealed class CommitBatcher : IAsyncDisposable
 If the outer transaction itself fails (disk full), `RunAsync` throws; wrap the `await _writer.RunAsync` in `try/catch` and fault every item's task with that exception (track the `TaskCompletionSource`s alongside the actions: store `(Action<…> Run, Action<Exception> Fail)` pairs instead of bare actions). Write the test `Outer_failure_faults_every_item` by closing the DB file's directory permissions — or simpler, by making one item call `c.Cmd("SELECT RAISE(FAIL,'x')")` outside a savepoint is not possible; instead inject `Func<Exception?> FailOuterForTests`.
 
 ```csharp
-// src/TagSystem.Data/Import/ImportServices.cs
-using TagSystem.Core.Files;
-using TagSystem.Core.Import;
+// src/Curio.Data/Import/ImportServices.cs
+using Curio.Core.Files;
+using Curio.Core.Import;
 
-namespace TagSystem.Data.Import;
+namespace Curio.Data.Import;
 
 public sealed record ImportServices(IStagingCopier Copier, IFileTypeSniffer Sniffer, IMediaAnalyzer Analyzer, IMarkOfTheWeb Motw, IRecycleBin RecycleBin, IFreeSpace FreeSpace);
 ```
 
 ```csharp
-// src/TagSystem.Core/Files/CrashPoints.cs
-namespace TagSystem.Core.Files;
+// src/Curio.Core/Files/CrashPoints.cs
+namespace Curio.Core.Files;
 
 /// <summary>Named points between write steps where tests simulate a crash (spec §9.2).</summary>
 public interface ICrashPoints
@@ -4654,8 +4654,8 @@ public static class CrashPoint
 ```
 
 ```csharp
-// src/TagSystem.Core/Files/IFreeSpace.cs
-namespace TagSystem.Core.Files;
+// src/Curio.Core/Files/IFreeSpace.cs
+namespace Curio.Core.Files;
 
 public interface IFreeSpace
 {
@@ -4664,11 +4664,11 @@ public interface IFreeSpace
 ```
 
 ```csharp
-// src/TagSystem.Media/Files/FreeSpace.cs
+// src/Curio.Media/Files/FreeSpace.cs
 using System.Runtime.InteropServices;
-using TagSystem.Core.Files;
+using Curio.Core.Files;
 
-namespace TagSystem.Media.Files;
+namespace Curio.Media.Files;
 
 /// <summary>Free bytes available to the user on the volume holding <c>directory</c> (spec §9.1).</summary>
 public sealed partial class FreeSpace : IFreeSpace
@@ -4690,10 +4690,10 @@ public sealed partial class FreeSpace : IFreeSpace
 ```
 
 ```csharp
-// src/TagSystem.Data/Import/DiskFull.cs
+// src/Curio.Data/Import/DiskFull.cs
 using Microsoft.Data.Sqlite;
 
-namespace TagSystem.Data.Import;
+namespace Curio.Data.Import;
 
 /// <summary>Recognises "the disk is full" across Windows, Linux and SQLite (spec §9.1).</summary>
 public static class DiskFull
@@ -4710,13 +4710,13 @@ public static class DiskFull
 ```
 
 ```csharp
-// src/TagSystem.Data/Import/NearMatchIndex.cs
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Time;
-using TagSystem.Data.Repositories;
-using TagSystem.Data.Sql;
+// src/Curio.Data/Import/NearMatchIndex.cs
+using Curio.Core.Hashing;
+using Curio.Core.Time;
+using Curio.Data.Repositories;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Import;
+namespace Curio.Data.Import;
 
 /// <summary>
 /// Owns the near-match index only while imports need it (plan stress-test: no idle RAM). A lease starts a background
@@ -4819,10 +4819,10 @@ public sealed class NearMatchIndex(SqliteDatabase db, IClock clock, long idleDro
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/NearMatchIndexTests.cs
-using TagSystem.Core.Import;
+// tests/Curio.Data.Tests/NearMatchIndexTests.cs
+using Curio.Core.Import;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class NearMatchIndexTests
 {
@@ -4849,18 +4849,18 @@ public class NearMatchIndexTests
 ```
 
 ```csharp
-// src/TagSystem.Data/Import/ImportPipeline.cs
+// src/Curio.Data/Import/ImportPipeline.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Core.Files;
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Core.Jobs;
-using TagSystem.Core.Library;
-using TagSystem.Data.Library;
-using TagSystem.Data.Repositories;
-using TagSystem.Data.Sql;
+using Curio.Core.Files;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Core.Jobs;
+using Curio.Core.Library;
+using Curio.Data.Library;
+using Curio.Data.Repositories;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Import;
+namespace Curio.Data.Import;
 
 /// <summary>Spec §5: copy+hash → known? → sniff → analyze → same pixels? → near-match? → commit → rename → recycle.</summary>
 public sealed class ImportPipeline : IAsyncDisposable
@@ -5117,15 +5117,15 @@ Notes for the implementer:
 - A file already waiting in Import review keeps its first arrival name; the second name is not recorded (one name per review row). "Import anyway" in M1b records that first name.
 - The quarantine set holds **staged paths**; `QuarantineMarkers` keys are the paths `MediaAnalyzer` decoded, which are the staged paths, so they match after a restart.
 
-- [ ] **Step 5: Run** `dotnet test tests/TagSystem.Data.Tests` → PASS. **Step 6: Commit.**
+- [ ] **Step 5: Run** `dotnet test tests/Curio.Data.Tests` → PASS. **Step 6: Commit.**
 
 ---
 
 ### Task 14: Import review actions and the Recycle Bin (spec §5, ST-M1-3)
 
 **Files:**
-- Create: `src/TagSystem.Data/Import/ImportReviewActions.cs`, `src/TagSystem.Media/Platform/RecycleBin.Windows.cs`, `RecycleBin.Unsupported.cs`, `RecycleBinFactory.cs`
-- Test: `tests/TagSystem.Data.Tests/ImportReviewActionsTests.cs`, `tests/TagSystem.Media.Tests/RecycleBinTests.cs`
+- Create: `src/Curio.Data/Import/ImportReviewActions.cs`, `src/Curio.Media/Platform/RecycleBin.Windows.cs`, `RecycleBin.Unsupported.cs`, `RecycleBinFactory.cs`
+- Test: `tests/Curio.Data.Tests/ImportReviewActionsTests.cs`, `tests/Curio.Media.Tests/RecycleBinTests.cs`
 
 **Interfaces:**
 - Produces:
@@ -5142,12 +5142,12 @@ Notes for the implementer:
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Data.Tests/ImportReviewActionsTests.cs
-using TagSystem.Core.Import;
-using TagSystem.Data.Import;
-using TagSystem.Data.Repositories;
+// tests/Curio.Data.Tests/ImportReviewActionsTests.cs
+using Curio.Core.Import;
+using Curio.Data.Import;
+using Curio.Data.Repositories;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class ImportReviewActionsTests
 {
@@ -5189,11 +5189,11 @@ public class ImportReviewActionsTests
 ```
 
 ```csharp
-// tests/TagSystem.Media.Tests/RecycleBinTests.cs
-using TagSystem.Core.Files;
-using TagSystem.Media.Platform;
+// tests/Curio.Media.Tests/RecycleBinTests.cs
+using Curio.Core.Files;
+using Curio.Media.Platform;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public sealed class RecycleBinTests : IDisposable
 {
@@ -5232,13 +5232,13 @@ public sealed class RecycleBinTests : IDisposable
 - [ ] **Step 3: Implement `ImportReviewActions`.**
 
 ```csharp
-// src/TagSystem.Data/Import/ImportReviewActions.cs
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Data.Library;
-using TagSystem.Data.Repositories;
+// src/Curio.Data/Import/ImportReviewActions.cs
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Data.Library;
+using Curio.Data.Repositories;
 
-namespace TagSystem.Data.Import;
+namespace Curio.Data.Import;
 
 public sealed class ImportReviewActions(LibrarySession session, NearMatchIndex nearMatch)
 {
@@ -5290,10 +5290,10 @@ public sealed class ImportReviewActions(LibrarySession session, NearMatchIndex n
 - [ ] **Step 4: Implement the Recycle Bin.**
 
 ```csharp
-// src/TagSystem.Media/Platform/RecycleBinFactory.cs
-using TagSystem.Core.Files;
+// src/Curio.Media/Platform/RecycleBinFactory.cs
+using Curio.Core.Files;
 
-namespace TagSystem.Media.Platform;
+namespace Curio.Media.Platform;
 
 public static class RecycleBinFactory
 {
@@ -5308,13 +5308,13 @@ public sealed class UnsupportedRecycleBin : IRecycleBin
 ```
 
 ```csharp
-// src/TagSystem.Media/Platform/RecycleBin.Windows.cs
+// src/Curio.Media/Platform/RecycleBin.Windows.cs
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using System.Runtime.Versioning;
-using TagSystem.Core.Files;
+using Curio.Core.Files;
 
-namespace TagSystem.Media.Platform;
+namespace Curio.Media.Platform;
 
 [SupportedOSPlatform("windows")]
 public sealed partial class WindowsRecycleBin : IRecycleBin
@@ -5473,9 +5473,9 @@ The Windows CI job is the only place this compiles against real behaviour; if `S
 ### Task 15: Trash, restore and purge (spec §8)
 
 **Files:**
-- Create: `src/TagSystem.Data/Maintenance/TrashService.cs`, `src/TagSystem.Data/Library/MaintenanceGate.cs`
-- Modify: `src/TagSystem.Data/Library/LibrarySession.cs` (add `public MaintenanceGate Maintenance { get; } = new();`)
-- Test: `tests/TagSystem.Data.Tests/TrashServiceTests.cs`
+- Create: `src/Curio.Data/Maintenance/TrashService.cs`, `src/Curio.Data/Library/MaintenanceGate.cs`
+- Modify: `src/Curio.Data/Library/LibrarySession.cs` (add `public MaintenanceGate Maintenance { get; } = new();`)
+- Test: `tests/Curio.Data.Tests/TrashServiceTests.cs`
 
 **Interfaces:**
 - Produces:
@@ -5493,15 +5493,15 @@ The Windows CI job is the only place this compiles against real behaviour; if `S
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Data.Tests/TrashServiceTests.cs
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Data.Import;
-using TagSystem.Data.Library;
-using TagSystem.Data.Maintenance;
-using TagSystem.Data.Repositories;
+// tests/Curio.Data.Tests/TrashServiceTests.cs
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Data.Import;
+using Curio.Data.Library;
+using Curio.Data.Maintenance;
+using Curio.Data.Repositories;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class TrashServiceTests
 {
@@ -5573,8 +5573,8 @@ public class TrashServiceTests
 - [ ] **Step 3: Implement.**
 
 ```csharp
-// src/TagSystem.Data/Library/MaintenanceGate.cs
-namespace TagSystem.Data.Library;
+// src/Curio.Data/Library/MaintenanceGate.cs
+namespace Curio.Data.Library;
 
 public sealed class LibraryBusyException() : Exception("The library is busy moving its files.");
 
@@ -5616,14 +5616,14 @@ public sealed class MaintenanceGate
 ```
 
 ```csharp
-// src/TagSystem.Data/Maintenance/TrashService.cs
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Data.Library;
-using TagSystem.Data.Repositories;
-using TagSystem.Data.Sql;
+// src/Curio.Data/Maintenance/TrashService.cs
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Data.Library;
+using Curio.Data.Repositories;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Maintenance;
+namespace Curio.Data.Maintenance;
 
 public sealed class TrashService(LibrarySession session, NearMatchIndex nearMatch)
 {
@@ -5699,9 +5699,9 @@ public sealed class TrashService(LibrarySession session, NearMatchIndex nearMatc
 ### Task 16: Library check, start-up repair and crash tests (spec §8, §9.2, ST-M1-1)
 
 **Files:**
-- Modify: `src/TagSystem.Data/Migrations/Library/0001_initial.sql` (append the `findings` table from spec §4; nothing has shipped, so no second migration), `src/TagSystem.Data/Import/ImportPipeline.cs` (add `AdoptStoredAsync`), `src/TagSystem.Data/TagSystem.Data.csproj` (`<InternalsVisibleTo Include="TagSystem.Data.Tests" />` if not present), `tests/TagSystem.Data.Tests/PipelineFixture.cs` (`Clock`, `ReopenAndRepairAsync`, `AssertConsistent`)
-- Create: `src/TagSystem.Data/Repositories/FindingsRepository.cs`, `src/TagSystem.Data/Maintenance/LibraryCheck.cs`
-- Test: `tests/TagSystem.Data.Tests/LibraryCheckTests.cs`, `tests/TagSystem.Data.Tests/CrashSafetyTests.cs`
+- Modify: `src/Curio.Data/Migrations/Library/0001_initial.sql` (append the `findings` table from spec §4; nothing has shipped, so no second migration), `src/Curio.Data/Import/ImportPipeline.cs` (add `AdoptStoredAsync`), `src/Curio.Data/Curio.Data.csproj` (`<InternalsVisibleTo Include="Curio.Data.Tests" />` if not present), `tests/Curio.Data.Tests/PipelineFixture.cs` (`Clock`, `ReopenAndRepairAsync`, `AssertConsistent`)
+- Create: `src/Curio.Data/Repositories/FindingsRepository.cs`, `src/Curio.Data/Maintenance/LibraryCheck.cs`
+- Test: `tests/Curio.Data.Tests/LibraryCheckTests.cs`, `tests/Curio.Data.Tests/CrashSafetyTests.cs`
 
 **Interfaces:**
 - Consumes: `LibrarySession` (`Layout`, `Db`, `Files`, `Clock`, `Maintenance`, `Crash`), `ImportPipeline`, `FilesRepository.GetBySha/ListShard/UpdateDiskMtime`, `KnownHashesRepository.Get`, `TrashService`, `ImportReviewActions`, `CrashPoint` constants (Task 13).
@@ -5789,20 +5789,20 @@ Extend `MigratorTests`' table list with `findings`.
     }
 ```
 
-In `CreateAsync`, use `f.Clock` instead of `new FakeClock(1_000)`, set `f._copier = copier`, and pass `f.BuildServices()` to the pipeline. Add `using TagSystem.Core.Hashing;` and `using TagSystem.Data.Maintenance;`.
+In `CreateAsync`, use `f.Clock` instead of `new FakeClock(1_000)`, set `f._copier = copier`, and pass `f.BuildServices()` to the pipeline. Add `using Curio.Core.Hashing;` and `using Curio.Data.Maintenance;`.
 
 - [ ] **Step 3: Write the failing hand-built tests**
 
 ```csharp
-// tests/TagSystem.Data.Tests/LibraryCheckTests.cs
+// tests/Curio.Data.Tests/LibraryCheckTests.cs
 using System.Security.Cryptography;
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Data.Maintenance;
-using TagSystem.Data.Repositories;
-using TagSystem.Data.Sql;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Data.Maintenance;
+using Curio.Data.Repositories;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class LibraryCheckTests
 {
@@ -5949,13 +5949,13 @@ public class LibraryCheckTests
 - [ ] **Step 4: Write the failing crash tests**
 
 ```csharp
-// tests/TagSystem.Data.Tests/CrashSafetyTests.cs
-using TagSystem.Core.Files;
-using TagSystem.Core.Import;
-using TagSystem.Data.Import;
-using TagSystem.Data.Maintenance;
+// tests/Curio.Data.Tests/CrashSafetyTests.cs
+using Curio.Core.Files;
+using Curio.Core.Import;
+using Curio.Data.Import;
+using Curio.Data.Maintenance;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 /// <summary>Stops the real code dead at one point, like a power cut (spec §9.2).</summary>
 public sealed class CrashAt(string point) : ICrashPoints
@@ -6035,16 +6035,16 @@ public class CrashSafetyTests
 }
 ```
 
-- [ ] **Step 5: Run** `dotnet test tests/TagSystem.Data.Tests --filter "FullyQualifiedName~LibraryCheck|FullyQualifiedName~CrashSafety"` → FAIL (types missing).
+- [ ] **Step 5: Run** `dotnet test tests/Curio.Data.Tests --filter "FullyQualifiedName~LibraryCheck|FullyQualifiedName~CrashSafety"` → FAIL (types missing).
 
 - [ ] **Step 6: Implement `FindingsRepository`**
 
 ```csharp
-// src/TagSystem.Data/Repositories/FindingsRepository.cs
+// src/Curio.Data/Repositories/FindingsRepository.cs
 using Microsoft.Data.Sqlite;
-using TagSystem.Data.Sql;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Repositories;
+namespace Curio.Data.Repositories;
 
 public sealed record Finding(long Id, string Kind, long? FileId, string? Path, string? Detail);
 
@@ -6081,17 +6081,17 @@ public static class FindingsRepository
 - [ ] **Step 7: Implement `LibraryCheck`**
 
 ```csharp
-// src/TagSystem.Data/Maintenance/LibraryCheck.cs
+// src/Curio.Data/Maintenance/LibraryCheck.cs
 using System.Security.Cryptography;
-using TagSystem.Core.Files;
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Data.Import;
-using TagSystem.Data.Library;
-using TagSystem.Data.Repositories;
-using TagSystem.Data.Sql;
+using Curio.Core.Files;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Data.Import;
+using Curio.Data.Library;
+using Curio.Data.Repositories;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Maintenance;
+namespace Curio.Data.Maintenance;
 
 public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
 
@@ -6329,7 +6329,7 @@ public sealed class LibraryCheck(LibrarySession session, ImportPipeline pipeline
     }
 ```
 
-- [ ] **Step 9: Run** the Step 5 command → PASS. Then the whole Data suite: `dotnet test tests/TagSystem.Data.Tests --filter "Category!=Performance"` → PASS.
+- [ ] **Step 9: Run** the Step 5 command → PASS. Then the whole Data suite: `dotnet test tests/Curio.Data.Tests --filter "Category!=Performance"` → PASS.
 
 - [ ] **Step 10: Commit** — `bash scripts/bd-save.sh && git add -A && git commit -m "M1a: library check, start-up repair, crash tests (ts-4oq)"`
 
@@ -6338,9 +6338,9 @@ public sealed class LibraryCheck(LibrarySession session, ImportPipeline pipeline
 ### Task 17: Move files root (spec §3, ST-M1-11)
 
 **Files:**
-- Create: `src/TagSystem.Core/Files/ISyncFolderDetector.cs` (the interface lives here so this task does not wait for Task 18), `src/TagSystem.Data/Maintenance/MoveFilesRoot.cs`
-- Modify: `src/TagSystem.Core/Jobs/JobScheduler.cs` (add `HoldAsync`), `src/TagSystem.Data/Library/LibrarySession.cs` (add `SwitchFilesRoot`)
-- Test: `tests/TagSystem.Data.Tests/MoveFilesRootTests.cs`, `tests/TagSystem.Core.Tests/JobSchedulerTests.cs` (hold test)
+- Create: `src/Curio.Core/Files/ISyncFolderDetector.cs` (the interface lives here so this task does not wait for Task 18), `src/Curio.Data/Maintenance/MoveFilesRoot.cs`
+- Modify: `src/Curio.Core/Jobs/JobScheduler.cs` (add `HoldAsync`), `src/Curio.Data/Library/LibrarySession.cs` (add `SwitchFilesRoot`)
+- Test: `tests/Curio.Data.Tests/MoveFilesRootTests.cs`, `tests/Curio.Core.Tests/JobSchedulerTests.cs` (hold test)
 
 **Interfaces:**
 - Produces:
@@ -6360,7 +6360,7 @@ public sealed class LibraryCheck(LibrarySession session, ImportPipeline pipeline
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Core.Tests/JobSchedulerTests.cs — add to the class
+// tests/Curio.Core.Tests/JobSchedulerTests.cs — add to the class
     [Fact]
     public async Task Hold_keeps_jobs_queued_until_released()
     {
@@ -6379,14 +6379,14 @@ public sealed class LibraryCheck(LibrarySession session, ImportPipeline pipeline
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/MoveFilesRootTests.cs
-using TagSystem.Core.Files;
-using TagSystem.Core.Jobs;
-using TagSystem.Data.Import;
-using TagSystem.Data.Maintenance;
-using TagSystem.Data.Repositories;
+// tests/Curio.Data.Tests/MoveFilesRootTests.cs
+using Curio.Core.Files;
+using Curio.Core.Jobs;
+using Curio.Data.Import;
+using Curio.Data.Maintenance;
+using Curio.Data.Repositories;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class MoveFilesRootTests
 {
@@ -6510,8 +6510,8 @@ public class MoveFilesRootTests
 - [ ] **Step 3: Implement the detector interface**
 
 ```csharp
-// src/TagSystem.Core/Files/ISyncFolderDetector.cs
-namespace TagSystem.Core.Files;
+// src/Curio.Core/Files/ISyncFolderDetector.cs
+namespace Curio.Core.Files;
 
 public enum SyncHitKind { CloudFilesSyncRoot, KnownClient, NetworkDrive, FolderName }
 
@@ -6590,14 +6590,14 @@ public interface ISyncFolderDetector
 - [ ] **Step 6: Implement `MoveFilesRoot`**
 
 ```csharp
-// src/TagSystem.Data/Maintenance/MoveFilesRoot.cs
+// src/Curio.Data/Maintenance/MoveFilesRoot.cs
 using System.Security.Cryptography;
-using TagSystem.Core.Files;
-using TagSystem.Core.Jobs;
-using TagSystem.Data.Library;
-using TagSystem.Data.Sql;
+using Curio.Core.Files;
+using Curio.Core.Jobs;
+using Curio.Data.Library;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Maintenance;
+namespace Curio.Data.Maintenance;
 
 /// <summary>Copy-verify-switch-delete move of the files root, resumable at every step (spec §3, ST-M1-11).</summary>
 public sealed class MoveFilesRoot(LibrarySession session, JobScheduler scheduler, ISyncFolderDetector detector)
@@ -6755,8 +6755,8 @@ Removing the emptied shard folders uses `Directory.Delete` on empty directories 
 ### Task 18: Sync-folder and network detection (spec §3)
 
 **Files:**
-- Create: `src/TagSystem.Media/Platform/SyncFolderDetector.cs`, `src/TagSystem.Media/Platform/SyncFolderDetector.Windows.cs`, `src/TagSystem.Media/Platform/KnownClientRoots.cs`
-- Test: `tests/TagSystem.Media.Tests/SyncFolderDetectorTests.cs`
+- Create: `src/Curio.Media/Platform/SyncFolderDetector.cs`, `src/Curio.Media/Platform/SyncFolderDetector.Windows.cs`, `src/Curio.Media/Platform/KnownClientRoots.cs`
+- Test: `tests/Curio.Media.Tests/SyncFolderDetectorTests.cs`
 
 **Interfaces:**
 - Consumes: `ISyncFolderDetector`, `SyncFolderHit`, `SyncHitKind` (Task 17).
@@ -6775,11 +6775,11 @@ Removing the emptied shard folders uses `Directory.Delete` on empty directories 
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Media.Tests/SyncFolderDetectorTests.cs
-using TagSystem.Core.Files;
-using TagSystem.Media.Platform;
+// tests/Curio.Media.Tests/SyncFolderDetectorTests.cs
+using Curio.Core.Files;
+using Curio.Media.Platform;
 
-namespace TagSystem.Media.Tests;
+namespace Curio.Media.Tests;
 
 public class SyncFolderDetectorTests
 {
@@ -6826,13 +6826,13 @@ public class SyncFolderDetectorTests
 }
 ```
 
-- [ ] **Step 2: Run** `dotnet test tests/TagSystem.Media.Tests --filter FullyQualifiedName~SyncFolderDetector` → FAIL.
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Media.Tests --filter FullyQualifiedName~SyncFolderDetector` → FAIL.
 
 - [ ] **Step 3: Implement**
 
 ```csharp
-// src/TagSystem.Media/Platform/KnownClientRoots.cs
-namespace TagSystem.Media.Platform;
+// src/Curio.Media/Platform/KnownClientRoots.cs
+namespace Curio.Media.Platform;
 
 public interface IKnownClientRoots
 {
@@ -6876,10 +6876,10 @@ public sealed class WindowsKnownClientRoots : IKnownClientRoots
 ```
 
 ```csharp
-// src/TagSystem.Media/Platform/SyncFolderDetector.cs
-using TagSystem.Core.Files;
+// src/Curio.Media/Platform/SyncFolderDetector.cs
+using Curio.Core.Files;
 
-namespace TagSystem.Media.Platform;
+namespace Curio.Media.Platform;
 
 /// <summary>Layered sync-folder and network detection (spec §3). First hit wins.</summary>
 public sealed partial class SyncFolderDetector(IKnownClientRoots? knownClients = null) : ISyncFolderDetector
@@ -6935,11 +6935,11 @@ public sealed partial class SyncFolderDetector(IKnownClientRoots? knownClients =
 ```
 
 ```csharp
-// src/TagSystem.Media/Platform/SyncFolderDetector.Windows.cs
+// src/Curio.Media/Platform/SyncFolderDetector.Windows.cs
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace TagSystem.Media.Platform;
+namespace Curio.Media.Platform;
 
 public sealed partial class SyncFolderDetector
 {
@@ -7001,9 +7001,9 @@ public sealed partial class SyncFolderDetector
 ### Task 19: Pixel-hash recompute on decoder change, and the M1a benchmarks
 
 **Files:**
-- Create: `src/TagSystem.Core/Import/DecoderIds.cs`, `src/TagSystem.Data/Maintenance/PixelHashRecompute.cs`, `docs/benchmarks/m1-library.md`
-- Modify: `src/TagSystem.Media/Imaging/PixelHashReader.cs` (`IsLossyLoader` delegates to `DecoderIds.IsLossyLoader`, so the rule lives in one place)
-- Test: `tests/TagSystem.Core.Tests/DecoderIdsTests.cs`, `tests/TagSystem.Data.Tests/PixelHashRecomputeTests.cs`, `tests/TagSystem.Data.Tests/ImportThroughputTests.cs`, `tests/TagSystem.Data.Tests/NearMatchIndexLoadTests.cs`
+- Create: `src/Curio.Core/Import/DecoderIds.cs`, `src/Curio.Data/Maintenance/PixelHashRecompute.cs`, `docs/benchmarks/m1-library.md`
+- Modify: `src/Curio.Media/Imaging/PixelHashReader.cs` (`IsLossyLoader` delegates to `DecoderIds.IsLossyLoader`, so the rule lives in one place)
+- Test: `tests/Curio.Core.Tests/DecoderIdsTests.cs`, `tests/Curio.Data.Tests/PixelHashRecomputeTests.cs`, `tests/Curio.Data.Tests/ImportThroughputTests.cs`, `tests/Curio.Data.Tests/NearMatchIndexLoadTests.cs`
 
 **Interfaces:**
 - Consumes: `IMediaAnalyzer.AnalyzeImageAsync(path, sniffedExt, limits, ct)` (Task 11), `KnownHashesRepository.Upsert` (Task 12), `NearMatchIndex` (Task 13).
@@ -7019,10 +7019,10 @@ public sealed partial class SyncFolderDetector
 - [ ] **Step 1: Write the failing tests**
 
 ```csharp
-// tests/TagSystem.Core.Tests/DecoderIdsTests.cs
-using TagSystem.Core.Import;
+// tests/Curio.Core.Tests/DecoderIdsTests.cs
+using Curio.Core.Import;
 
-namespace TagSystem.Core.Tests;
+namespace Curio.Core.Tests;
 
 public class DecoderIdsTests
 {
@@ -7046,13 +7046,13 @@ public class DecoderIdsTests
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/PixelHashRecomputeTests.cs
+// tests/Curio.Data.Tests/PixelHashRecomputeTests.cs
 using NetVips;
-using TagSystem.Data.Maintenance;
-using TagSystem.Data.Sql;
-using TagSystem.Media.Imaging;
+using Curio.Data.Maintenance;
+using Curio.Data.Sql;
+using Curio.Media.Imaging;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class PixelHashRecomputeTests
 {
@@ -7091,10 +7091,10 @@ public class PixelHashRecomputeTests
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/ImportThroughputTests.cs
+// tests/Curio.Data.Tests/ImportThroughputTests.cs
 using System.Diagnostics;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class ImportThroughputTests(ITestOutputHelper output)
 {
@@ -7128,12 +7128,12 @@ public class ImportThroughputTests(ITestOutputHelper output)
 ```
 
 ```csharp
-// tests/TagSystem.Data.Tests/NearMatchIndexLoadTests.cs
+// tests/Curio.Data.Tests/NearMatchIndexLoadTests.cs
 using System.Diagnostics;
-using TagSystem.Data.Import;
-using TagSystem.Data.Sql;
+using Curio.Data.Import;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Tests;
+namespace Curio.Data.Tests;
 
 public class NearMatchIndexLoadTests(ITestOutputHelper output)
 {
@@ -7186,8 +7186,8 @@ public class NearMatchIndexLoadTests(ITestOutputHelper output)
 - [ ] **Step 3: Implement**
 
 ```csharp
-// src/TagSystem.Core/Import/DecoderIds.cs
-namespace TagSystem.Core.Import;
+// src/Curio.Core/Import/DecoderIds.cs
+namespace Curio.Core.Import;
 
 /// <summary>Pixel-hash decoder ids: <c>engine/version/loader</c>, e.g. <c>libvips/8.18.8/jpegload_source</c> (spec §6.1).</summary>
 public static class DecoderIds
@@ -7208,17 +7208,17 @@ public static class DecoderIds
 }
 ```
 
-In `PixelHashReader`, replace the body of `IsLossyLoader` with `=> TagSystem.Core.Import.DecoderIds.IsLossyLoader(loader);`.
+In `PixelHashReader`, replace the body of `IsLossyLoader` with `=> Curio.Core.Import.DecoderIds.IsLossyLoader(loader);`.
 
 ```csharp
-// src/TagSystem.Data/Maintenance/PixelHashRecompute.cs
-using TagSystem.Core.Hashing;
-using TagSystem.Core.Import;
-using TagSystem.Data.Library;
-using TagSystem.Data.Repositories;
-using TagSystem.Data.Sql;
+// src/Curio.Data/Maintenance/PixelHashRecompute.cs
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Data.Library;
+using Curio.Data.Repositories;
+using Curio.Data.Sql;
 
-namespace TagSystem.Data.Maintenance;
+namespace Curio.Data.Maintenance;
 
 /// <summary>Recomputes pixel hashes made by an older lossy libvips decoder (spec §6.1).</summary>
 public sealed class PixelHashRecompute(LibrarySession session, IMediaAnalyzer analyzer)

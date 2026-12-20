@@ -1,16 +1,16 @@
-using TagSystem.Media.Video;
+using Curio.Media.Video;
 
-namespace TagSystem.TestSupport;
+namespace Curio.TestSupport;
 
 /// <summary>
-/// The ffmpeg/ffprobe that tests run against. <c>TAGSYSTEM_FFMPEG_DIR</c> (set by CI to the bundled build) wins;
+/// The ffmpeg/ffprobe that tests run against. <c>CURIO_FFMPEG_DIR</c> (set by CI to the bundled build) wins;
 /// otherwise the folder of an <c>ffmpeg</c> on <c>PATH</c> (tests only: the app never looks at <c>PATH</c>).
 /// Tests that need one call <see cref="Require"/>: it skips when none is found, but fails on CI (<c>CI=true</c>),
 /// where a missing ffmpeg means the pipeline is broken.
 /// </summary>
 public static class TestFfmpeg
 {
-    public const string DirVariable = "TAGSYSTEM_FFMPEG_DIR";
+    public const string DirVariable = "CURIO_FFMPEG_DIR";
 
     private static readonly Lazy<FfmpegTools?> Found = new(Find);
 

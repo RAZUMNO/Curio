@@ -1,6 +1,6 @@
-using TagSystem.Core.Import;
+using Curio.Core.Import;
 
-namespace TagSystem.TestSupport;
+namespace Curio.TestSupport;
 
 /// <summary>A video probe that answers every file with <see cref="Info"/> and <see cref="Frame"/>, recording the requests.</summary>
 public sealed class FakeVideoProbe(VideoInfo? info, byte[]? frame) : IVideoProbe

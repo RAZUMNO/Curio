@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the minimal LGPL FFmpeg (ffmpeg + ffprobe) that TagSystem bundles (Task 1, spec §9.3).
+# Builds the minimal LGPL FFmpeg (ffmpeg + ffprobe) that Curio bundles (Task 1, spec §9.3).
 #
 # Usage: scripts/ffmpeg/build.sh <win64|linux64> <out-dir>
 #
@@ -13,7 +13,7 @@
 #
 # The output folder holds ffmpeg(.exe), ffprobe(.exe), ffmpeg-manifest.json (version, SHA-256
 # of both exes, ConfigHash), ffmpeg-LICENSES.txt and ffmpeg-SOURCE.txt (how it was built).
-# Environment: FFMPEG_WORK_DIR (scratch folder, default /tmp/tagsystem-ffmpeg-<target>), JOBS.
+# Environment: FFMPEG_WORK_DIR (scratch folder, default /tmp/curio-ffmpeg-<target>), JOBS.
 set -euo pipefail
 
 target=${1:?usage: build.sh <win64|linux64> <out-dir>}
@@ -28,7 +28,7 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$script_dir/versions.sh"
 
 jobs=${JOBS:-$(nproc)}
-work=${FFMPEG_WORK_DIR:-/tmp/tagsystem-ffmpeg-$target}
+work=${FFMPEG_WORK_DIR:-/tmp/curio-ffmpeg-$target}
 prefix="$work/prefix"
 dl="$work/dl"
 src="$work/src"
@@ -189,7 +189,7 @@ sed -i 's/^Libs.private:.*/& -lstdc++ -lpthread/' "$prefix/lib/pkgconfig/libjxl_
 
 # ---------------------------------------------------------------- FFmpeg
 log "FFmpeg $FFMPEG_VERSION"
-# Filters: what TagSystem asks for (scale, format, fps, select, trim, setpts, pad, crop, xstack,
+# Filters: what Curio asks for (scale, format, fps, select, trim, setpts, pad, crop, xstack,
 # null, copy) plus every filter the ffmpeg CLI inserts by itself. Checked in FFmpeg 9.1's
 # fftools: ffmpeg_filter.c inserts crop (container cropping), transpose/hflip/vflip/rotate
 # (autorotate from the display matrix), scale and format (output conversion), trim (-ss/-t)
@@ -280,7 +280,7 @@ licence() { # title, files...
   local f; for f in "$@"; do printf '\n--- %s\n\n' "$(basename "$f")"; cat "$f"; done
 }
 {
-  echo "Third-party licences for ffmpeg$exe and ffprobe$exe bundled with TagSystem."
+  echo "Third-party licences for ffmpeg$exe and ffprobe$exe bundled with Curio."
   echo "FFmpeg is licensed under the GNU Lesser General Public License version 2.1 or later;"
   echo "the source code and build instructions are listed in ffmpeg-SOURCE.txt."
   licence "FFmpeg $FFMPEG_VERSION (LGPL 2.1 or later)" "$src/ffmpeg/LICENSE.md" "$src/ffmpeg/COPYING.LGPLv2.1"
@@ -294,7 +294,7 @@ licence() { # title, files...
 
 if [[ -f /.dockerenv ]]; then where="container $BUILD_IMAGE"; else where="native host ($(. /etc/os-release && echo "$PRETTY_NAME"))"; fi
 {
-  echo "Source of ffmpeg$exe and ffprobe$exe bundled with TagSystem"
+  echo "Source of ffmpeg$exe and ffprobe$exe bundled with Curio"
   echo
   echo "Target:       $target"
   echo "Built:        $(date -u +%Y-%m-%dT%H:%M:%SZ) on $where"
@@ -344,7 +344,7 @@ if [[ -f /.dockerenv ]]; then where="container $BUILD_IMAGE"; else where="native
     fi
   } | sed 's/^/  /'
   echo
-  echo "How to rebuild: check out the TagSystem commit that produced this build and run"
+  echo "How to rebuild: check out the Curio commit that produced this build and run"
   echo "  docker run --rm -v \"\$PWD:/src\" -w /src $BUILD_IMAGE \\"
   echo "    bash scripts/ffmpeg/build.sh $target /src/artifacts/ffmpeg/$target"
   echo "scripts/ffmpeg/versions.sh pins every tarball above; build.sh is the complete recipe."

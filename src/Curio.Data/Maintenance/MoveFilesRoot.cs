@@ -1,0 +1,800 @@
+using System.Buffers;
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+using Curio.Core.Files;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Core.Jobs;
+using Curio.Core.Library;
+using Curio.Data.Import;
+using Curio.Data.Library;
+using Curio.Data.Repositories;
+using Curio.Data.Sql;
+
+namespace Curio.Data.Maintenance;
+
+/// <summary>How a files-root move (or its resume) ended.</summary>
+public enum MoveOutcome
+{
+    /// <summary><see cref="MoveFilesRoot.ResumePendingAsync"/> found nothing to finish.</summary>
+    NothingPending,
+
+    /// <summary>The library is at the new root and no old copy is left.</summary>
+    Moved,
+
+    /// <summary>
+    /// The library is at the new root, but old copies are left in <see cref="MoveResult.PendingCleanupRoot"/>: the cleanup was
+    /// cancelled, or kept files it could not prove are copied (a <c>move_leftovers</c> finding names the root). The next
+    /// <see cref="MoveFilesRoot.ResumePendingAsync"/> tries again.
+    /// </summary>
+    MovedCleanupPending,
+}
+
+/// <param name="KeptCount">Files left in the old root's library folders (kept, or not reached before a cancellation).</param>
+/// <param name="PendingCleanupRoot">The old root whose cleanup is pending, or null.</param>
+public sealed record MoveResult(MoveOutcome Outcome, int KeptCount, string? PendingCleanupRoot)
+{
+    internal static readonly MoveResult NothingPending = new(MoveOutcome.NothingPending, 0, null);
+    internal static readonly MoveResult Moved = new(MoveOutcome.Moved, 0, null);
+}
+
+/// <summary>
+/// Move files root (spec §3, ST-M1-11): copy every library file to the new root and verify it, switch the setting in one
+/// transaction, then delete the old copies. Only what the library owns moves: the shard folders <c>00</c>–<c>ff</c>,
+/// <c>.staging</c> and <c>.trash</c> (their files, whatever their names); anything else in the old root stays.
+/// <para>
+/// Every file is copied, also on the same volume (a rename would leave the library split between two roots until the
+/// switch): to a temporary name in <c>&lt;new root&gt;/.move-tmp</c>, hashed while it is read, flushed, read back and
+/// compared, and only then renamed to its final name, so a half-written or unverified copy never has a library name. The
+/// whole move holds import jobs (<see cref="JobScheduler.HoldAsync"/>: queued, not refused) and then the
+/// <see cref="MaintenanceGate"/> exclusively (trash, restore, purge, Import review actions, the library check and settings
+/// saves are refused or wait); the hold is always taken first. Before the switch the old root is scanned again for late
+/// arrivals.
+/// </para>
+/// <para>
+/// Crash safety: the DB says at every moment which root is the library's, and that root is whole. Before anything is
+/// copied, <c>files_root_move_pending</c> names the target; the old root stays the files root until the switch, so a
+/// crash leaves the old root whole and partial copies at the target (a resumed copy drops those whose files left their
+/// place meanwhile; <see cref="AbandonPendingAsync"/> removes them). The switch transaction sets <c>files_root</c> to the
+/// target, records the old root in <c>files_root_move_cleanup</c>, drops the pending key, and moves the findings' paths
+/// with the files; from then on the new root is whole, and only a move changes <c>files_root</c> (settings saves keep
+/// it). An old copy is deleted only after the switch, never in the committed files root or a folder nested with it, and
+/// only once its bytes are verified (size and SHA-256) under the files root the DB has committed: its copy (by this run,
+/// or again after a restart), or those bytes where the DB now says they are, unless the file is named after bytes the library has purged
+/// (<c>known_hashes</c> says <c>deleted</c>, and no row or review item holds them). Anything else is kept: the cleanup key
+/// stays, a <c>move_leftovers</c> finding names the old root, and no new move starts until it is dealt with.
+/// <see cref="ResumePendingAsync"/> finishes whichever step was interrupted; call it first at start-up.
+/// </para>
+/// </summary>
+public sealed class MoveFilesRoot
+{
+    /// <summary><see cref="ArgumentException"/> message key: the target is not a fully qualified path.</summary>
+    public const string InvalidTarget = "move_files_root.invalid";
+
+    /// <summary>Message key: the target is the files root, lies inside it, or holds it.</summary>
+    public const string NestedTarget = "move_files_root.nested";
+
+    /// <summary>Message key: the target is the library folder or holds it, is or holds the backup folder (the default one too, even while a custom one is set), or lies in <c>.backup-tmp</c>.</summary>
+    public const string ReservedTarget = "move_files_root.reserved";
+
+    /// <summary>Message key: the target is on a network drive (<see cref="ISyncFolderDetector"/>).</summary>
+    public const string NetworkTarget = "move_files_root.network";
+
+    /// <summary>Message key: the target is not empty (and not the target of this library's unfinished move).</summary>
+    public const string NonEmptyTarget = "move_files_root.not_empty";
+
+    /// <summary>Message key: the target's volume lacks room for the files plus <see cref="DiskFull.ReserveBytes"/>.</summary>
+    public const string NoSpaceAtTarget = "move_files_root.no_space";
+
+    /// <summary>
+    /// Message key: an earlier move's cleanup keeps old copies it cannot prove are copied (see <see cref="PendingCleanupRoot"/>
+    /// and the <c>move_leftovers</c> finding); a new move would forget them. Deal with those files first.
+    /// </summary>
+    public const string CleanupPending = "move_files_root.cleanup_pending";
+
+    /// <summary>
+    /// <see cref="InvalidOperationException"/> message key: the files root cannot be reached (it lists neither <c>.staging</c>
+    /// nor <c>.trash</c>, which opening a library creates: a drive unplugged, a share dropped, the folder renamed away). Its
+    /// folders would look empty, so nothing is moved; reconnect it and try again.
+    /// </summary>
+    public const string UnreachableRoot = "move_files_root.unreachable";
+
+    /// <summary>
+    /// <see cref="InvalidOperationException"/> message key: a library folder of the files root (a shard folder, <c>.staging</c>
+    /// or <c>.trash</c>) is, or holds, a link or another reparse point, to a file or to a folder
+    /// (<see cref="IFileStore.IsReparsePoint"/>). What lies behind a link is not the library's to copy or to delete. Replace
+    /// each such link with what it points to first.
+    /// </summary>
+    public const string LinkedFiles = "move_files_root.linked_files";
+
+    /// <summary>
+    /// <see cref="InvalidOperationException"/> message key from <see cref="AbandonPendingAsync"/>: the move has switched, so
+    /// there is nothing to give up; its cleanup is left (<see cref="ResumePendingAsync"/>).
+    /// </summary>
+    public const string AlreadySwitched = "move_files_root.already_switched";
+
+    /// <summary>The finding kind (no file, no path, detail = the old root) while a cleanup has old copies left.</summary>
+    internal const string LeftoversFinding = "move_leftovers";
+
+    private const string PendingKey = SettingsRepository.MovePendingKey;
+    private const string CleanupKey = SettingsRepository.MoveCleanupKey;
+    private const string TempFolder = ".move-tmp";
+    private const int BufferSize = 1 << 20;
+    private const double CopyShare = 0.95;   // of the progress; deleting the old copies takes the rest
+
+    private const string Staging = LibraryPaths.StagingFolder;
+    private const string Trash = LibraryPaths.TrashFolder;
+
+    /// <summary>The folders Windows keeps at every volume root (compared ignoring case).</summary>
+    private static readonly string[] VolumeRootSystemFolders = ["System Volume Information", "$RECYCLE.BIN"];
+
+    /// <summary>The folders the library owns under a files root, named as <see cref="LibraryLayout"/> names them.</summary>
+    private static readonly string[] OwnedFolders =
+        [.. Enumerable.Range(0, 256).Select(i => i.ToString("x2", CultureInfo.InvariantCulture)), Staging, Trash];
+
+    private readonly LibrarySession _s;
+    private readonly JobScheduler _scheduler;
+    private readonly ISyncFolderDetector _detector;
+    private readonly IFreeSpace _space;
+
+    public MoveFilesRoot(LibrarySession session, JobScheduler scheduler, ISyncFolderDetector detector, IFreeSpace freeSpace)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(detector);
+        ArgumentNullException.ThrowIfNull(freeSpace);
+        _s = session;
+        _scheduler = scheduler;
+        _detector = detector;
+        _space = freeSpace;
+    }
+
+    /// <summary>Test hook: after this many files were copied (not found copied already) the run fails with an <see cref="IOException"/>; −1 is off.</summary>
+    internal int ThrowAfterFilesForTests { get; set; } = -1;
+
+    /// <summary>Test hook: runs once the import hold and the exclusive gate are held, before anything else.</summary>
+    internal Func<Task>? WhileHeldForTests { get; init; }
+
+    /// <summary>
+    /// Moves the files root to <paramref name="newRoot"/>, reporting progress from 0 to 1 (by bytes while copying). Waits for
+    /// running imports and for the maintenance gate first. Before the switch, cancellation, an I/O error or a crash leave
+    /// the move pending: the old root stays the library's, and <see cref="ResumePendingAsync"/> (or this method with the
+    /// same target) goes on from there. Once the switch committed the move is done: a cancellation only stops the cleanup,
+    /// and the result says <see cref="MoveOutcome.MovedCleanupPending"/>. A different target replaces an unfinished move;
+    /// that move's copies stay where they are (<see cref="AbandonPendingAsync"/> first removes them).
+    /// </summary>
+    /// <exception cref="ArgumentException">The target is refused before this move writes anything; the message is one of the
+    /// <c>move_files_root.*</c> keys above (followed by the parameter name), for M1b to localize. Only an earlier move's
+    /// pending cleanup may have run (verified old copies deleted) before a <see cref="CleanupPending"/> or
+    /// <see cref="NonEmptyTarget"/> refusal.</exception>
+    /// <exception cref="InvalidOperationException">Refused before anything is written or deleted (the message is the key):
+    /// <see cref="UnreachableRoot"/> (the files root cannot be reached) or <see cref="LinkedFiles"/> (a library folder is or
+    /// holds a link). Found only by the re-scan for late arrivals, they leave the move pending instead.</exception>
+    /// <exception cref="IOException">A file or a library folder could not be read, listed, copied or verified (also
+    /// <see cref="UnauthorizedAccessException"/>); nothing was switched.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled before the switch; the move stays pending.</exception>
+    public async Task<MoveResult> RunAsync(string newRoot, IProgress<double> progress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(newRoot);
+        ArgumentNullException.ThrowIfNull(progress);
+        var target = LibraryPaths.Normalize(newRoot) ?? throw new ArgumentException(InvalidTarget, nameof(newRoot));
+        var report = new MoveProgress(progress, CopyShare);
+        MoveResult result;
+        var hold = await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
+        await using (hold.ConfigureAwait(false))
+        using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
+        {
+            if (WhileHeldForTests is { } hook) await hook().ConfigureAwait(false);
+            var oldRoot = _s.Layout.FilesRoot;   // fixed while the gate is held
+            var pending = ReadSetting(PendingKey);
+            Validate(oldRoot, target, nameof(newRoot));
+            var sources = Scan(oldRoot);
+            if (_space.AvailableBytes(target) < BytesToCopy(sources, target) + DiskFull.ReserveBytes)
+                throw new ArgumentException(NoSpaceAtTarget, nameof(newRoot));
+
+            // An earlier move's cleanup is finished first (after the checks, so a refused target deletes nothing; before the
+            // emptiness check, so moving back to that root works). While it keeps old copies, no new move starts: its key
+            // would be replaced and those copies forgotten.
+            if (ReadSetting(CleanupKey) is { } leftover
+                && await CleanUpAsync(leftover, oldRoot, null, new MoveProgress(NoProgress.Instance, 0), ct).ConfigureAwait(false) is
+                    { Outcome: MoveOutcome.MovedCleanupPending })
+            {
+                ct.ThrowIfCancellationRequested();
+                throw new ArgumentException(CleanupPending, nameof(newRoot));
+            }
+
+            ValidateEmpty(target, pending, nameof(newRoot));
+            if (pending is not null && !LibraryPaths.SamePath(pending, target))
+                Trace.TraceWarning($"Move files root: the unfinished move to '{pending}' is replaced by a move to '{target}'; its copies stay there.");
+
+            await WriteSettingAsync(PendingKey, target, ct).ConfigureAwait(false);
+            _s.Crash.Hit(CrashPoint.MoveAfterPending);
+            var verified = await CopyAllAsync(oldRoot, target, sources, report, ct).ConfigureAwait(false);
+            DropStaleCopies(target, verified, ct);
+            await SwitchAsync(oldRoot, target, ct).ConfigureAwait(false);   // commits fully, or not at all if cancelled while queued
+            _s.SwitchFilesRoot(target);
+            _s.Crash.Hit(CrashPoint.MoveAfterSwitch);
+            result = await CleanUpAsync(oldRoot, target, verified, report, ct).ConfigureAwait(false);   // a cancellation stops only this
+        }
+
+        report.Finish();
+        return result;
+    }
+
+    /// <summary>The old root of a switched move whose old copies are not all deleted yet (M1b can show it), or null.</summary>
+    public string? PendingCleanupRoot => ReadSetting(CleanupKey);
+
+    /// <summary>The target of a move that is not switched yet (to resume or abandon), or null.</summary>
+    public string? PendingTarget => ReadSetting(PendingKey);
+
+    /// <summary>
+    /// Finishes an interrupted move: an unfinished copy goes on (<see cref="RunAsync"/> with the pending target), and after
+    /// a switch the old copies whose bytes are verified under the files root are deleted. A cancellation of the cleanup
+    /// returns <see cref="MoveOutcome.MovedCleanupPending"/>.
+    /// <para>
+    /// Start-up order (M1b): open the library, call this first, then <see cref="LibraryCheck.RepairStagingAsync"/>, then
+    /// <see cref="LibraryCheck.RunStartupSlicesAsync"/>, and only then let import jobs run. Resuming first means repair and
+    /// the check look at the root the move ends on; either root is whole if the order is broken (the tests cover repair
+    /// first), but a cleanup after repair has to account for every staged copy repair consumed by its bytes.
+    /// </para>
+    /// </summary>
+    /// <exception cref="ArgumentException">A pending target is refused now (say, it became a network drive), as by
+    /// <see cref="RunAsync"/>; <see cref="AbandonPendingAsync"/> gives that move up.</exception>
+    public async Task<MoveResult> ResumePendingAsync(IProgress<double> progress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+        if (ReadSetting(PendingKey) is { } pending) return await RunAsync(pending, progress, ct).ConfigureAwait(false);
+        if (ReadSetting(CleanupKey) is null) return MoveResult.NothingPending;
+        var report = new MoveProgress(progress, 0);
+        MoveResult result;
+        using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
+        {
+            result = ReadSetting(CleanupKey) is { } oldRoot
+                ? await CleanUpAsync(oldRoot, _s.Layout.FilesRoot, null, report, ct).ConfigureAwait(false)
+                : MoveResult.NothingPending;
+        }
+
+        report.Finish();
+        return result;
+    }
+
+    /// <summary>
+    /// Gives up an unfinished (not yet switched) move. Under the import hold and the exclusive gate, as a move: each file
+    /// in the target's library folders whose twin at the same place in the files root verifies (size and SHA-256) is
+    /// deleted, the move's temporary folder is emptied, emptied library folders go, and the pending target is forgotten.
+    /// The files root is never touched, and a target file without a verified twin stays (it is not provably the move's
+    /// copy of a library file). Does nothing when no move is pending; cancellation leaves the move pending.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><see cref="AlreadySwitched"/>: only the switched move's cleanup is left.</exception>
+    public async Task AbandonPendingAsync(CancellationToken ct)
+    {
+        var files = _s.Files;
+        var hold = await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
+        await using (hold.ConfigureAwait(false))
+        using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
+        {
+            if (ReadSetting(PendingKey) is not { } pending)
+            {
+                if (ReadSetting(CleanupKey) is not null) throw new InvalidOperationException(AlreadySwitched);
+                return;
+            }
+
+            var root = _s.Layout.FilesRoot;
+            if (LibraryPaths.Normalize(pending) is { } target && !LibraryPaths.AreNested(target, root))
+            {
+                foreach (var folder in OwnedFolders)
+                {
+                    foreach (var st in files.Enumerate(Path.Combine(target, folder)).ToList())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var twin = Path.Combine(root, folder, Path.GetFileName(st.Path));
+                        try
+                        {
+                            if (files.Stat(twin) is { } t && t.Size == st.Size
+                                && await LibraryCheck.Sha256Async(files, twin, ct).ConfigureAwait(false) == await LibraryCheck.Sha256Async(files, st.Path, ct).ConfigureAwait(false))
+                                files.Delete(st.Path);
+                            else
+                                Trace.TraceWarning($"Move files root: '{st.Path}' stays: the files root has no file with its bytes at '{twin}'.");
+                        }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                        {
+                            Trace.TraceWarning($"Move files root: '{st.Path}' stays: {e.Message}");
+                        }
+                    }
+
+                    TryRemoveEmptyFolder(Path.Combine(target, folder));
+                }
+
+                var tempDir = Path.Combine(target, TempFolder);
+                foreach (var temp in files.Enumerate(tempDir).ToList()) TryDelete(temp.Path);   // the move's unverified or unrenamed copies
+                TryRemoveEmptyFolder(tempDir);
+            }
+
+            await _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Remove(c, tx, PendingKey); return 0; }, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Refuses a target before anything is written (see the message keys); <see cref="ValidateEmpty"/> comes later.</summary>
+    private void Validate(string oldRoot, string target, string paramName)
+    {
+        var layout = _s.Layout;
+        if (LibraryPaths.IsSameOrInside(layout.LibraryRoot, target)
+            || LibraryPaths.IsSameOrInside(layout.BackupFolder, target)   // the backup folder would lie in the files root
+            || LibraryPaths.IsSameOrInside(LibraryPaths.DefaultLayout(layout.LibraryRoot).BackupFolder, target)   // so would the default one, once a custom folder is reset
+            || LibraryPaths.IsSameOrInside(target, layout.BackupTempDir))
+        {
+            throw new ArgumentException(ReservedTarget, paramName);
+        }
+
+        if (LibraryPaths.IsSameOrInside(target, oldRoot) || LibraryPaths.IsSameOrInside(oldRoot, target))
+            throw new ArgumentException(NestedTarget, paramName);
+        if (_detector.Detect(target) is { Kind: SyncHitKind.NetworkDrive })
+            throw new ArgumentException(NetworkTarget, paramName);
+    }
+
+    /// <summary>
+    /// True when <paramref name="folder"/> (normalised) holds nothing, or does not exist. At a volume root (<c>E:\</c>) the
+    /// two folders Windows keeps on every drive, <c>System Volume Information</c> and <c>$RECYCLE.BIN</c> (any case), do not
+    /// count, so an empty drive can be a target; anywhere else they do.
+    /// </summary>
+    internal static bool IsEmptyFolder(IFileStore files, string folder)
+    {
+        var atVolumeRoot = LibraryPaths.SamePath(Path.GetPathRoot(folder) ?? "", folder);
+        return !files.EnumerateEntries(folder)
+            .Any(e => !(atVolumeRoot && VolumeRootSystemFolders.Contains(Path.GetFileName(e), StringComparer.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>Refuses a target that holds anything, unless it is this library's unfinished move's target.</summary>
+    private void ValidateEmpty(string target, string? pending, string paramName)
+    {
+        var pendingHere = pending is not null && LibraryPaths.SamePath(pending, target);
+        if (!pendingHere && (_s.Files.Exists(target) || !IsEmptyFolder(_s.Files, target)))
+            throw new ArgumentException(NonEmptyTarget, paramName);
+    }
+
+    /// <summary>The bytes still to copy: an earlier run's copy of the same size is likely kept (it is verified when reached).</summary>
+    private long BytesToCopy(List<Source> sources, string target)
+    {
+        long bytes = 0;
+        foreach (var src in sources)
+        {
+            if (_s.Files.Stat(Path.Combine(target, src.Relative)) is not { } copy || copy.Size != src.Size) bytes += src.Size;
+        }
+
+        return bytes;
+    }
+
+    /// <summary>
+    /// Copies every owned file of <paramref name="oldRoot"/> to the same place under <paramref name="target"/>, then scans the
+    /// old root again until a scan finds nothing new (while the hold and the gate are held nothing should add files; this
+    /// is the spec's re-scan for late arrivals). Returns the relative paths whose copies are verified.
+    /// </summary>
+    private async Task<HashSet<string>> CopyAllAsync(string oldRoot, string target, List<Source> sources, MoveProgress report, CancellationToken ct)
+    {
+        var tempDir = Path.Combine(target, TempFolder);
+        foreach (var stale in _s.Files.Enumerate(tempDir).ToList()) _s.Files.Delete(stale.Path);   // an interrupted run's copies
+        var verified = new HashSet<string>(StringComparer.Ordinal);
+        var copied = 0;
+        for (var batch = sources; batch.Count > 0; batch = [.. Scan(oldRoot).Where(s => !verified.Contains(s.Relative))])
+        {
+            report.AddTotal(batch.Sum(s => s.Size));
+            foreach (var src in batch)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (await CopyVerifiedAsync(src, Path.Combine(target, src.Relative), tempDir, report, ct).ConfigureAwait(false)) copied++;
+                verified.Add(src.Relative);
+                _s.Crash.Hit(CrashPoint.MoveAfterFile);
+                if (ThrowAfterFilesForTests >= 0 && copied >= ThrowAfterFilesForTests) throw new IOException("test: move interrupted");
+            }
+        }
+
+        TryRemoveEmptyFolder(tempDir);
+        return verified;
+    }
+
+    /// <summary>
+    /// Before the switch: deletes the copies under <paramref name="target"/> that an earlier, interrupted run made of files
+    /// that have left that place since (trashed, restored or purged, a held item resolved), so they do not come back under
+    /// the new root. Everything in the target's library folders is this move's own (the target was empty, or this move's
+    /// target, when it began), and only files named as the library names them there are touched: a store name in the shard
+    /// its hash names, in <c>.trash</c> or in <c>.staging</c>. A copy stays when a row expects its bytes at that place, or an
+    /// Import review item holds it there: the old root lost them meanwhile, and this copy makes the library whole.
+    /// A staged copy also stays for a row of the same SHA-256 and extension whose own file is not verified under the target:
+    /// start-up repair will place it.
+    /// </summary>
+    private void DropStaleCopies(string target, HashSet<string> verified, CancellationToken ct)
+    {
+        var files = _s.Files;
+        using var c = _s.Db.OpenReader();   // the rows hold still: imports are held and the gate is held exclusively
+        var held = ImportReviewRepository.StagedNames(c);
+        foreach (var folder in OwnedFolders)
+        {
+            foreach (var st in files.Enumerate(Path.Combine(target, folder)).ToList())
+            {
+                ct.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(st.Path);
+                if (verified.Contains(Path.Combine(folder, name)) || !LibraryLayout.TryParseStoreName(name, out var sha, out var ext)) continue;
+                var expected = folder switch
+                {
+                    Staging => held.Contains(name)
+                        || (FilesRepository.GetBySha(c, null, sha) is { } staged && SameExt(staged, ext)
+                            && !verified.Contains(Path.Combine(staged.Status == "trashed" ? Trash : LibraryLayout.Shard(sha), name))),   // start-up repair's: the row's file is not placed
+                    Trash => FilesRepository.GetBySha(c, null, sha) is { } row && IsRowAt(row, ext, trashed: true),
+                    _ when LibraryLayout.Shard(sha) == folder => FilesRepository.GetBySha(c, null, sha) is { } row && IsRowAt(row, ext, trashed: false),
+                    _ => true,   // a store name in another shard: not one of the move's copies of a library file
+                };
+                if (expected) continue;
+                files.Delete(st.Path);
+                Trace.TraceInformation($"Move files root: '{st.Path}' is gone: its file left that place after it was copied.");
+            }
+        }
+
+        static bool SameExt(FileRow row, string ext) => string.Equals(row.Ext, ext, StringComparison.OrdinalIgnoreCase);
+
+        static bool IsRowAt(FileRow row, string ext, bool trashed) => SameExt(row, ext) && (row.Status == "trashed") == trashed;
+    }
+
+    /// <summary>
+    /// Puts a verified copy of <paramref name="src"/> at <paramref name="dest"/>; false when a good copy was there already (an
+    /// earlier run's). Another file under that name can only be an earlier run's copy (the target was empty, or this move's):
+    /// it is replaced.
+    /// </summary>
+    /// <exception cref="IOException">The copy does not read back the bytes that were read; it is deleted.</exception>
+    private async Task<bool> CopyVerifiedAsync(Source src, string dest, string tempDir, MoveProgress report, CancellationToken ct)
+    {
+        var files = _s.Files;
+        if (files.Exists(dest))
+        {
+            if (await IsGoodCopyAsync(src.Path, dest, ct).ConfigureAwait(false))
+            {
+                report.Copied(src.Size);
+                return false;
+            }
+
+            files.Delete(dest);
+        }
+
+        var temp = Path.Combine(tempDir, Guid.NewGuid().ToString("N"));
+        try
+        {
+            var read = await CopyAsync(src.Path, temp, report, ct).ConfigureAwait(false);
+            if (await LibraryCheck.Sha256Async(files, temp, ct).ConfigureAwait(false) != read)
+                throw new IOException($"The copy of '{src.Path}' under the new files root does not read back the same bytes.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            TryDelete(temp);
+            throw;
+        }
+
+        _s.Crash.Hit(CrashPoint.MoveAfterTemp);
+        files.MoveAtomic(temp, dest);
+        return true;
+    }
+
+    /// <summary>Copies through <see cref="IFileStore"/> (any volume) and returns the SHA-256 of the bytes read; the copy is flushed to disk.</summary>
+    private async Task<Hash256> CopyAsync(string from, string to, MoveProgress report, CancellationToken ct)
+    {
+        var files = _s.Files;
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+        try
+        {
+            var source = files.OpenRead(from);
+            await using (source.ConfigureAwait(false))
+            {
+                var dest = files.CreateNew(to);
+                await using (dest.ConfigureAwait(false))
+                {
+                    int n;
+                    while ((n = await source.ReadAsync(buffer.AsMemory(0, BufferSize), ct).ConfigureAwait(false)) > 0)
+                    {
+                        sha.AppendData(buffer, 0, n);
+                        await dest.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
+                        report.Copied(n);
+                    }
+
+                    files.Flush(dest);
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        return Hash256.FromBytes(sha.GetHashAndReset());
+    }
+
+    /// <summary>
+    /// True when <paramref name="copy"/> holds the bytes its library name says (its SHA-256 is the name's, so it is also the
+    /// row's bytes and size), or else the same size and SHA-256 as <paramref name="original"/> (a file named otherwise, or
+    /// an original that already did not hold the bytes of its name: the library check reports that under either root).
+    /// </summary>
+    private async Task<bool> IsGoodCopyAsync(string original, string copy, CancellationToken ct)
+    {
+        var files = _s.Files;
+        if (files.Stat(copy) is not { } c) return false;
+        var copySha = await LibraryCheck.Sha256Async(files, copy, ct).ConfigureAwait(false);
+        if (LibraryLayout.TryParseStoreName(Path.GetFileName(copy), out var named, out _) && copySha == named) return true;
+        return files.Stat(original) is { } o && o.Size == c.Size && await LibraryCheck.Sha256Async(files, original, ct).ConfigureAwait(false) == copySha;
+    }
+
+    /// <summary>The one transaction that makes <paramref name="target"/> the files root (see the class summary).</summary>
+    private Task SwitchAsync(string oldRoot, string target, CancellationToken ct)
+    {
+        var layout = _s.Layout.WithFilesRoot(target);
+        _s.Files.EnsureDirectory(layout.StagingDir);
+        _s.Files.EnsureDirectory(layout.TrashDir);
+        return _s.Db.Writer.RunAsync((c, tx) =>
+        {
+            SettingsRepository.Put(c, tx, SettingsRepository.FilesRootKey, target);
+            SettingsRepository.Put(c, tx, CleanupKey, oldRoot);
+            SettingsRepository.Remove(c, tx, PendingKey);
+            FindingsRepository.MovePathsUnder(c, tx, LibraryPaths.WithSeparator(oldRoot), LibraryPaths.WithSeparator(target));
+            FindingsRepository.ForgetPathsOutside(c, tx, LibraryPaths.WithSeparator(target));
+            return 0;
+        }, ct);
+    }
+
+    /// <summary>
+    /// After the switch: deletes every owned file of <paramref name="oldRoot"/> whose copy under <paramref name="newRoot"/> is
+    /// verified (after a restart also one whose bytes are accounted for elsewhere there, <see cref="IsAccountedForAsync"/>),
+    /// then the emptied library folders and the old root itself when nothing else is left in it (<c>.staging</c>,
+    /// <c>.trash</c> and the root only after the key is gone). An old root that cannot be reached or listed, or whose
+    /// library folders are or hold links, is not taken for an empty one: the key stays, as for a kept file. Nothing is
+    /// deleted when the old root is the files root or nested with it (the key goes), or when the DB's committed files root
+    /// is not <paramref name="newRoot"/>. Once no old file is left the cleanup key and the <c>move_leftovers</c> finding go;
+    /// otherwise (a file kept: its copy missing or other bytes, an I/O error; or a cancellation, which stops the cleanup
+    /// without throwing) the key stays, the finding names the old root, and the next <see cref="ResumePendingAsync"/> tries again.
+    /// </summary>
+    /// <param name="verified">The relative paths this run copied and verified while holding the gate, or null after a
+    /// restart: then each copy is verified again.</param>
+    private async Task<MoveResult> CleanUpAsync(string oldRoot, string newRoot, HashSet<string>? verified, MoveProgress report, CancellationToken ct)
+    {
+        var files = _s.Files;
+        if (LibraryPaths.Normalize(oldRoot) is not { } normalised || LibraryPaths.AreNested(normalised, newRoot))
+        {
+            // The files root itself (or a folder nested with it, or no full path): its files are the library's, not old copies.
+            Trace.TraceWarning($"Move files root: the cleanup of '{oldRoot}' is dropped and nothing there is deleted: it is not an old root apart from the files root '{newRoot}'.");
+            await EndCleanupAsync(null).ConfigureAwait(false);
+            return MoveResult.Moved;
+        }
+
+        oldRoot = normalised;
+        List<Source> old;
+        try
+        {
+            old = Scan(oldRoot);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException || IsScanRefusal(e))
+        {
+            // Not "nothing left": the old copies may be all there, out of sight (perhaps the only good copy of a file).
+            Trace.TraceWarning($"Move files root: the old root '{oldRoot}' could not be listed; its copies are deleted next time: {e.Message}");
+            return await EndCleanupAsync(oldRoot, 0).ConfigureAwait(false);
+        }
+
+        string committed;
+        using (var c = _s.Db.OpenReader()) committed = SettingsRepository.CommittedFilesRoot(c, null, _s.Layout.LibraryRoot);
+        if (!LibraryPaths.SamePath(committed, newRoot))
+        {
+            // Copies count only under the files root the DB has committed; the key stays for a run that sees them agree.
+            Trace.TraceWarning($"Move files root: nothing in '{oldRoot}' is deleted: the library's files root is '{committed}', not '{newRoot}'.");
+            return await EndCleanupAsync(oldRoot, old.Count).ConfigureAwait(false);
+        }
+
+        var left = 0;
+        for (var i = 0; i < old.Count; i++)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                left += old.Count - i;
+                break;
+            }
+
+            var src = old[i];
+            var copy = Path.Combine(newRoot, src.Relative);
+            try
+            {
+                var good = verified is not null && verified.Contains(src.Relative)
+                    ? files.Exists(copy)
+                    : await IsGoodCopyAsync(src.Path, copy, ct).ConfigureAwait(false)
+                      || await IsAccountedForAsync(src, newRoot, ct).ConfigureAwait(false);
+                if (good)
+                {
+                    files.Delete(src.Path);
+                    _s.Crash.Hit(CrashPoint.MoveAfterDelete);
+                }
+                else
+                {
+                    left++;
+                    Trace.TraceWarning($"Move files root: '{src.Path}' is kept: its copy '{copy}' is missing or holds other bytes, and nothing else accounts for its bytes.");
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                left += old.Count - i;
+                break;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                left++;
+                Trace.TraceWarning($"Move files root: '{src.Path}' is kept for now: {e.Message}");
+            }
+
+            report.Cleaned(i + 1, old.Count);
+        }
+
+        // .staging and .trash go only after the key: while it stays they show that the old root can be reached (Scan).
+        foreach (var folder in OwnedFolders)
+        {
+            if (folder is not (Staging or Trash)) TryRemoveEmptyFolder(Path.Combine(oldRoot, folder));
+        }
+
+        var result = await EndCleanupAsync(left == 0 ? null : oldRoot, left).ConfigureAwait(false);
+        if (left == 0)
+        {
+            TryRemoveEmptyFolder(Path.Combine(oldRoot, Staging));
+            TryRemoveEmptyFolder(Path.Combine(oldRoot, Trash));
+            TryRemoveEmptyFolder(oldRoot);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// For an old file without a good copy at its own place (after a restart): true when the library has let its bytes go or
+    /// holds them verified (size and SHA-256) where the DB now says, under <paramref name="newRoot"/>. Between the switch
+    /// and the cleanup the library goes on at the new root: a file is trashed, restored or purged there, or start-up repair
+    /// finishes or drops a staged copy. Its bytes are accounted for by the row with that SHA-256 (its file where its status
+    /// says), else by the Import review item holding them (its staged copy), else, with neither and for a file named after
+    /// those bytes, by a purge (<c>known_hashes</c> says <c>deleted</c>). A staged file whose own review item names it
+    /// stays: its copy is missing, so it may be the only one. Anything else stays too: no bytes nothing accounts for are deleted.
+    /// </summary>
+    private async Task<bool> IsAccountedForAsync(Source src, string newRoot, CancellationToken ct)
+    {
+        var files = _s.Files;
+        var layout = _s.Layout.WithFilesRoot(newRoot);
+        var name = Path.GetFileName(src.Path);
+        using var c = _s.Db.OpenReader();
+        if (Path.GetDirectoryName(src.Relative) == Staging && ImportReviewRepository.StagedNames(c).Contains(name)) return false;
+        var sha = await LibraryCheck.Sha256Async(files, src.Path, ct).ConfigureAwait(false);
+        string at;
+        if (FilesRepository.GetBySha(c, null, sha) is { } row)
+            at = row.Status == "trashed" ? layout.TrashPath(row.Sha256, row.Ext) : layout.StoredPath(row.Sha256, row.Ext);
+        else if (ImportReviewRepository.HeldStagedName(c, null, sha.ToArray()) is { } staged)
+            at = Path.Combine(layout.StagingDir, staged);
+        else
+            return LibraryLayout.TryParseStoreName(name, out var named, out _) && named == sha   // the library's own copy of them
+                   && KnownHashesRepository.Get(c, null, HashAlgo.Sha256, sha.ToArray()) is { Status: KnownHashStatus.Deleted };
+
+        return files.Stat(at) is { } st && st.Size == src.Size && await LibraryCheck.Sha256Async(files, at, ct).ConfigureAwait(false) == sha;
+    }
+
+    /// <summary>
+    /// Records how a cleanup ended, whatever the caller's token says (the switch has committed): with
+    /// <paramref name="leftIn"/> null the key and the <c>move_leftovers</c> finding go; else both name that root.
+    /// </summary>
+    private async Task<MoveResult> EndCleanupAsync(string? leftIn, int left = 0)
+    {
+        var now = _s.Clock.NowMs;
+        await _s.Db.Writer.RunAsync((c, tx) =>
+        {
+            if (leftIn is null) SettingsRepository.Remove(c, tx, CleanupKey);
+            FindingsRepository.SetLibrary(c, tx, LeftoversFinding, leftIn, now);
+            return 0;
+        }, CancellationToken.None).ConfigureAwait(false);
+        return leftIn is null ? MoveResult.Moved : new MoveResult(MoveOutcome.MovedCleanupPending, left, leftIn);
+    }
+
+    /// <summary>
+    /// The files in the owned folders of <paramref name="root"/>, folder by folder, each in name order. Never takes a folder
+    /// it cannot see for an empty one: a root that cannot be reached (<see cref="LibraryPaths.CanReachFilesRoot"/>), a
+    /// folder that cannot be listed, or an owned folder that is or holds a reparse point (a link, to a file or a folder)
+    /// stops the scan.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><see cref="UnreachableRoot"/> or <see cref="LinkedFiles"/>.</exception>
+    /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: the root or a folder exists but cannot be listed.</exception>
+    private List<Source> Scan(string root)
+    {
+        var files = _s.Files;
+        if (!LibraryPaths.CanReachFilesRoot(files, root)) throw new InvalidOperationException(UnreachableRoot);
+        var list = new List<Source>();
+        foreach (var folder in OwnedFolders)
+        {
+            var dir = Path.Combine(root, folder);
+            // A folder link's files live elsewhere (the listing follows it): not the library's to copy, nor to delete after.
+            if (files.IsReparsePoint(dir)) throw new InvalidOperationException(LinkedFiles);
+            var listed = files.Enumerate(dir).OrderBy(st => st.Path, StringComparer.Ordinal).ToList();
+            var names = listed.Select(st => Path.GetFileName(st.Path)).ToHashSet(StringComparer.Ordinal);
+            // An entry the file listing skipped (a folder, or a reparse point) that is a reparse point: a link to a file or a folder.
+            if (files.EnumerateEntries(dir).Any(e => !names.Contains(Path.GetFileName(e)) && files.IsReparsePoint(e)))
+                throw new InvalidOperationException(LinkedFiles);
+            foreach (var st in listed) list.Add(new Source(Path.Combine(folder, Path.GetFileName(st.Path)), st.Path, st.Size));
+        }
+
+        return list;
+    }
+
+    /// <summary>True for the refusals <see cref="Scan"/> throws as <see cref="InvalidOperationException"/>.</summary>
+    private static bool IsScanRefusal(Exception e) => e is InvalidOperationException { Message: UnreachableRoot or LinkedFiles };
+
+    // Only empty folders go; IFileStore covers files, and no file is deleted here.
+    private static void TryRemoveEmptyFolder(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"Move files root: the empty folder '{folder}' stays: {e.Message}");
+        }
+    }
+
+    private void TryDelete(string path)
+    {
+        try
+        {
+            if (_s.Files.Exists(path)) _s.Files.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"Move files root: '{path}' stays; the next run removes it: {e.Message}");
+        }
+    }
+
+    private string? ReadSetting(string key)
+    {
+        using var c = _s.Db.OpenReader();
+        return SettingsRepository.Read(c, null, key);
+    }
+
+    private Task WriteSettingAsync(string key, string value, CancellationToken ct) =>
+        _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Put(c, tx, key, value); return 0; }, ct);
+
+    /// <summary>A file in an owned folder: its path relative to the files root, its full path and its size.</summary>
+    private sealed record Source(string Relative, string Path, long Size);
+
+    /// <summary>
+    /// Progress that only rises and ends at 1: the copy takes the first <c>copyShare</c> by bytes, deleting the old copies the
+    /// rest by files. Reports closer than 0.1% are dropped. Used by one move at a time, so not thread-safe.
+    /// </summary>
+    private sealed class MoveProgress(IProgress<double> target, double copyShare)
+    {
+        private const double MinStep = 0.001;
+        private double _last = -1;
+        private long _total;
+        private long _done;
+
+        public void AddTotal(long bytes) => _total += bytes;
+
+        public void Copied(long bytes)
+        {
+            _done += bytes;
+            Report(copyShare * (_total == 0 ? 1 : Math.Min(1, (double)_done / _total)));
+        }
+
+        public void Cleaned(int files, int of) => Report(copyShare + (1 - copyShare) * files / of);
+
+        public void Finish() => Report(1);
+
+        private void Report(double value)
+        {
+            if (value <= _last || (value < 1 && value - _last < MinStep)) return;
+            _last = value;
+            target.Report(value);
+        }
+    }
+
+    private sealed class NoProgress : IProgress<double>
+    {
+        public static readonly NoProgress Instance = new();
+
+        public void Report(double value)
+        {
+        }
+    }
+}

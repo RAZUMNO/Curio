@@ -9,7 +9,7 @@
 
 It remembers that place through a drag until the user scrolls. The rules are in the spec, `.internal/specs/2026-12-10-grid-resize-place-design.md`.
 
-**Architecture:** All changes live in `src/TagSystem.App/Controls/VirtualizingUniformGrid.cs`. Today the grid anchors on a tile plus the fraction of its row scrolled past. That anchor becomes a `Place`: either the row of tile N at the top, or the end.
+**Architecture:** All changes live in `src/Curio.App/Controls/VirtualizingUniformGrid.cs`. Today the grid anchors on a tile plus the fraction of its row scrolled past. That anchor becomes a `Place`: either the row of tile N at the top, or the end.
 - `MeasureOverride` decides the place, from the old layout, when the width or the tile size changes.
 - `OnEffectiveViewportChanged` decides it when only the viewport height changes.
 - `LayoutUpdated` applies it, after the panel is arranged at its measured width, then records it.
@@ -22,7 +22,7 @@ It remembers that place through a drag until the user scrolls. The rules are in 
 ## Global Constraints
 
 - Warnings are errors. No `NoWarn` and no `#pragma` suppressions. Non-test projects stay AOT-compatible: no reflection in `src/`. Tests may use reflection, as `FileGrid.ResizeLikeUser` already does.
-- No user-visible text is added. If any were, it would go in `src/TagSystem.App/Resources/Strings.resx`.
+- No user-visible text is added. If any were, it would go in `src/Curio.App/Resources/Strings.resx`.
 - Resize tests go through `FileGrid.ResizeLikeUser` (the platform resize path), not `Window.Width`. Exception: the tests that need a resize to stay pending already set `Window.Width` on purpose.
 - Before every commit, run `bash scripts/bd-save.sh` and then `git add .beads/`. Put the task's bead ID in the commit message. End the message with:
   ```
@@ -42,14 +42,14 @@ It remembers that place through a drag until the user scrolls. The rules are in 
 
 ## File Structure
 
-- `src/TagSystem.App/Controls/VirtualizingUniformGrid.cs`: the panel. Tasks 1–3 change only its "keep the place" members:
+- `src/Curio.App/Controls/VirtualizingUniformGrid.cs`: the panel. Tasks 1–3 change only its "keep the place" members:
   - fields `_layoutWidth`, `_layoutItemSize`, `_anchor`, `_settled`;
   - the head of `MeasureOverride`, `ScrollIntoView`, the tail of `OnItemsChanged` and `OnEffectiveViewportChanged`;
   - `KeepPlace` (renamed from `AnchorTopRow`), `ApplyPlace` (renamed from `ScrollToAnchor`), `RowTop` (replaces `AnchorTop`), `ClearAnchor`, `OnLayoutUpdated`;
   - a new nested `Place` record struct;
   - the class summary.
-- `tests/TagSystem.App.Tests/VirtualizingUniformGridResizeTests.cs`: Task 1 rewrites the whole file. Tasks 2 and 3 add or replace tests in it.
-- `tests/TagSystem.App.Tests/FileGrid.cs`: in Task 3, `ResizeLikeUser` gains an optional height.
+- `tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs`: Task 1 rewrites the whole file. Tasks 2 and 3 add or replace tests in it.
+- `tests/Curio.App.Tests/FileGrid.cs`: in Task 3, `ResizeLikeUser` gains an optional height.
 - `docs/windows-smoke/M0.md`: Task 3 changes step 7.
 
 ---
@@ -57,8 +57,8 @@ It remembers that place through a drag until the user scrolls. The rules are in 
 ### Task 1: Decide the place (top, end, top-left tile) and snap the tile's row to the top
 
 **Files:**
-- Modify: `src/TagSystem.App/Controls/VirtualizingUniformGrid.cs`
-- Test: `tests/TagSystem.App.Tests/VirtualizingUniformGridResizeTests.cs` (rewrite)
+- Modify: `src/Curio.App/Controls/VirtualizingUniformGrid.cs`
+- Test: `tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs` (rewrite)
 
 **Interfaces:**
 - Consumes:
@@ -87,7 +87,7 @@ It remembers that place through a drag until the user scrolls. The rules are in 
 
 - [ ] **Step 1: Rewrite the resize tests for the new rules**
 
-Replace the whole of `tests/TagSystem.App.Tests/VirtualizingUniformGridResizeTests.cs` with:
+Replace the whole of `tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs` with:
 
 ```csharp
 using System.Collections.ObjectModel;
@@ -97,7 +97,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Xunit;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 /// <summary>
 /// Resizing the window changes the grid's columns and (because tiles stretch to fill each
@@ -424,7 +424,7 @@ Expected, against today's code, which keeps the fraction and reacts only to widt
 
 - [ ] **Step 3: Implement the place decision in the panel**
 
-In `src/TagSystem.App/Controls/VirtualizingUniformGrid.cs`:
+In `src/Curio.App/Controls/VirtualizingUniformGrid.cs`:
 
 (a) Replace the last two sentences of the class `<summary>` ("A width change re-flows the rows, … where it was instead.") with:
 
@@ -613,7 +613,7 @@ Run: `dotnet build` and expect 0 warnings and 0 errors. Then run `dotnet test --
 - [ ] **Step 7: Commit**
 
 ```bash
-bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App/Controls/VirtualizingUniformGrid.cs tests/TagSystem.App.Tests/VirtualizingUniformGridResizeTests.cs
+bash scripts/bd-save.sh && git add .beads/ src/Curio.App/Controls/VirtualizingUniformGrid.cs tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs
 git commit -m "Grid: on resize keep the top, the end or the top-left tile's row at the top (<task-1 bead id>)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: (link removed)"
 ```
@@ -625,8 +625,8 @@ Do not push yet. Until Task 2 lands, the "pushed to an edge, then narrowed" case
 ### Task 2: Remember the place through forced edges and item changes after it
 
 **Files:**
-- Modify: `src/TagSystem.App/Controls/VirtualizingUniformGrid.cs` (`ApplyPlace`, `OnItemsChanged`)
-- Test: `tests/TagSystem.App.Tests/VirtualizingUniformGridResizeTests.cs`
+- Modify: `src/Curio.App/Controls/VirtualizingUniformGrid.cs` (`ApplyPlace`, `OnItemsChanged`)
+- Test: `tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs`
 
 **Interfaces:**
 - Consumes:
@@ -834,7 +834,7 @@ Run: `dotnet build` and expect 0 warnings. Then run `dotnet test --filter "Categ
 - [ ] **Step 7: Commit**
 
 ```bash
-bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App/Controls/VirtualizingUniformGrid.cs tests/TagSystem.App.Tests/VirtualizingUniformGridResizeTests.cs
+bash scripts/bd-save.sh && git add .beads/ src/Curio.App/Controls/VirtualizingUniformGrid.cs tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs
 git commit -m "Grid: remember the resize place through forced edges and appends (<task-2 bead id>)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: (link removed)"
 ```
@@ -844,10 +844,10 @@ Claude-Session: (link removed)"
 ### Task 3: Keep the end (or the remembered place) on a height-only resize
 
 **Files:**
-- Modify: `src/TagSystem.App/Controls/VirtualizingUniformGrid.cs` (`KeepPlace`, `MeasureOverride`, `OnEffectiveViewportChanged`, class summary)
-- Modify: `tests/TagSystem.App.Tests/FileGrid.cs` (`ResizeLikeUser`)
+- Modify: `src/Curio.App/Controls/VirtualizingUniformGrid.cs` (`KeepPlace`, `MeasureOverride`, `OnEffectiveViewportChanged`, class summary)
+- Modify: `tests/Curio.App.Tests/FileGrid.cs` (`ResizeLikeUser`)
 - Modify: `docs/windows-smoke/M0.md` (step 7)
-- Test: `tests/TagSystem.App.Tests/VirtualizingUniformGridResizeTests.cs`
+- Test: `tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs`
 
 **Interfaces:**
 - Consumes:
@@ -869,7 +869,7 @@ Claude-Session: (link removed)"
 
 - [ ] **Step 1: Let tests resize the height**
 
-In `tests/TagSystem.App.Tests/FileGrid.cs`, replace `ResizeLikeUser` with the version below, keeping its doc comment and adding the `<param>`:
+In `tests/Curio.App.Tests/FileGrid.cs`, replace `ResizeLikeUser` with the version below, keeping its doc comment and adding the `<param>`:
 
 ```csharp
     /// <param name="height">The new client height; the current one when null.</param>
@@ -1104,7 +1104,7 @@ Run: `dotnet build` and expect 0 warnings. Then run `dotnet test --filter "Categ
 - [ ] **Step 9: Commit**
 
 ```bash
-bash scripts/bd-save.sh && git add .beads/ src/TagSystem.App/Controls/VirtualizingUniformGrid.cs tests/TagSystem.App.Tests/FileGrid.cs tests/TagSystem.App.Tests/VirtualizingUniformGridResizeTests.cs docs/windows-smoke/M0.md
+bash scripts/bd-save.sh && git add .beads/ src/Curio.App/Controls/VirtualizingUniformGrid.cs tests/Curio.App.Tests/FileGrid.cs tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs docs/windows-smoke/M0.md
 git commit -m "Grid: keep the end on a height-only resize; checklist step 7 (<task-3 bead id>)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: (link removed)"
 ```
@@ -1115,8 +1115,8 @@ Claude-Session: (link removed)"
 
 1. Have a reviewer check all three commits against the spec.
 2. Push to `claude/exciting-ritchie-va7irq` and wait for CI to pass on Linux and Windows.
-3. Update the PR [RAZUMNO/Tag-System#1](https://github.com/RAZUMNO/Tag-System/pull/1) description (`gh api -X PATCH repos/RAZUMNO/Tag-System/pulls/1 -F body=@<file>`). Describe the new rules, the test count and the updated step 7. Keep the attribution footer.
-4. Ask the user to re-run step 7 on the new `TagSystem-win-x64` artifact. The M0 epic `ts-i9e` closes after they confirm.
+3. Update the PR [RAZUMNO/Curio#1](https://github.com/RAZUMNO/Curio/pull/1) description (`gh api -X PATCH repos/RAZUMNO/Curio/pulls/1 -F body=@<file>`). Describe the new rules, the test count and the updated step 7. Keep the attribution footer.
+4. Ask the user to re-run step 7 on the new `Curio-win-x64` artifact. The M0 epic `ts-i9e` closes after they confirm.
 
 ## Stress Test Results: grid resize place plan (`ts-brd`)
 

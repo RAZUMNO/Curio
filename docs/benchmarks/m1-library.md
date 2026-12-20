@@ -32,7 +32,7 @@ numbers still apply.
 
 ### How each number is measured
 
-- **Import throughput:** `tests/TagSystem.Data.Tests/ImportThroughputTests.cs`. It covers
+- **Import throughput:** `tests/Curio.Data.Tests/ImportThroughputTests.cs`. It covers
   the whole import pipeline from source file to committed, renamed library file: free-space
   check, copy and hash, sniff, analysis (images only), the same-pixels and near-match checks,
   commit, rename. The Mark of the Web, Recycle Bin and free-space services are fakes, and no
@@ -45,18 +45,18 @@ numbers still apply.
   11 of 200 files were held as near matches, and it measured 171–198 PNG files/s. The blended
   images are a heavier decode, so the lower rate is the workload change, not load (the same
   comparison back to back under equal load gave about 129–151 against 188–209 files/s).
-  Command: `dotnet test tests/TagSystem.Data.Tests -c Release --filter "Category=Performance&FullyQualifiedName~ImportThroughput" --logger "console;verbosity=detailed"`.
-- **Near-match index load:** `tests/TagSystem.Data.Tests/NearMatchIndexLoadTests.cs`. It
+  Command: `dotnet test tests/Curio.Data.Tests -c Release --filter "Category=Performance&FullyQualifiedName~ImportThroughput" --logger "console;verbosity=detailed"`.
+- **Near-match index load:** `tests/Curio.Data.Tests/NearMatchIndexLoadTests.cs`. It
   fills a library with 500,000 stored files, each with a random pHash and its `in_library`
   SHA-256 row. Then it times `NearMatchIndex.GetAsync` on a fresh index, which streams
   `KnownHashesRepository.LoadPHashes` from SQLite into a `HammingIndex`. The size is the
   index's own `ApproxBytes`: 16 bytes per stored-file entry. Same command with
   `FullyQualifiedName~NearMatchIndexLoad`.
 - **Near-match scan:** `HammingIndexTests.Scans_500k_quickly` (Task 10,
-  `tests/TagSystem.Core.Tests`). It averages 20 `FindNearest` queries (distance ≤ 8) over
+  `tests/Curio.Core.Tests`). It averages 20 `FindNearest` queries (distance ≤ 8) over
   500,000 file entries and asserts < 5 ms per query and ≤ 9 MB. It reports through xunit
   diagnostic messages, so add `-- xUnit.DiagnosticMessages=true` to see them. Command:
-  `dotnet test tests/TagSystem.Core.Tests -c Release --filter "Category=Performance&FullyQualifiedName~Scans_500k_quickly" -- xUnit.DiagnosticMessages=true`.
+  `dotnet test tests/Curio.Core.Tests -c Release --filter "Category=Performance&FullyQualifiedName~Scans_500k_quickly" -- xUnit.DiagnosticMessages=true`.
   It prints `HammingIndex 500k scan: 0.59 ms, 7.6 MB` (runs 2 and 3: 0.42 ms and 0.79 ms; size 7.6 MB each). Its companion
   test with 400,000 files plus 100,000 hash-only entries (purged files) reported
   `ApproxBytes 19.4 MB, measured 19.4 MB` in all three runs.

@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 
-namespace TagSystem.TestSupport;
+namespace Curio.TestSupport;
 
 /// <summary>
 /// Collects trace output. Trace listeners are global, so tests running in parallel see each other's lines: filter by

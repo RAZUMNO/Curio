@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AppTitle" xml:space="preserve"><value>Curio</value></data>
+  <data name="NavInbox" xml:space="preserve"><value>Inbox</value></data>
+  <data name="NavAllFiles" xml:space="preserve"><value>All files</value></data>
+  <data name="NavFolders" xml:space="preserve"><value>Folders</value></data>
+  <data name="NavSmartFolders" xml:space="preserve"><value>Smart folders</value></data>
+  <data name="NavDownloads" xml:space="preserve"><value>Downloads</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Search tags, e.g. artist:name -sketch</value></data>
+  <data name="EmptyLibrary" xml:space="preserve"><value>No files yet. Drop files here to import them.</value></data>
+  <data name="InspectorEmpty" xml:space="preserve"><value>Select a file to see its details.</value></data>
+  <data name="StatusItemCount" xml:space="preserve"><value>{0:N0} files</value></data>
+</root>

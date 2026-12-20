@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Curio.Media</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Curio.Core\Curio.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Curio.Media.Tests" />
+  </ItemGroup>
+  <!-- The bundled ffmpeg's manifest (scripts/ffmpeg/build.sh; CI downloads the build to artifacts/ffmpeg first).
+       FfmpegManifest.Embedded reads it; a build without that folder embeds none. -->
+  <PropertyGroup>
+    <FfmpegManifestPath>$(MSBuildThisFileDirectory)../../artifacts/ffmpeg/ffmpeg-manifest.json</FfmpegManifestPath>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(FfmpegManifestPath)')">
+    <EmbeddedResource Include="$(FfmpegManifestPath)" LogicalName="ffmpeg-manifest.json" Visible="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NetVips" />
+    <PackageReference Include="NetVips.Native" />
+  </ItemGroup>
+</Project>

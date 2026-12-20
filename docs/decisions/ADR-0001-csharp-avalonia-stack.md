@@ -1,11 +1,11 @@
 # ADR-0001: C# / .NET 10 + Avalonia 12 + SQLite as the application stack
 
 - **Status:** Accepted (2026-12-09) · **Beads:** `ts-bx2` (brainstorm), `ts-ivh` (stress-test)
-- **Spec:** `.internal/specs/2026-12-09-tag-system-architecture-design.md` §3
+- **Spec:** `.internal/specs/2026-12-09-curio-architecture-design.md` §3
 
 ## Context
 
-Tag-System is a Windows 11-only desktop media tagger that must be fast, small and
+Curio is a Windows 11-only desktop media tagger that must be fast, small and
 native-looking (no Electron). The user allowed C# or Rust. All AI development
 happens in **Linux cloud sessions**, so code must build, run and be tested on Linux
 while shipping for Windows. The app needs a virtualized thumbnail grid, tag

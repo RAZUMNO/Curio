@@ -2,13 +2,13 @@
 # Regenerates tests/fixtures/video/ (M1b Task 2, spec §7.2). Run once; outputs are committed (each under 60 KB).
 # The videos are encoded with the system ffmpeg (it needs libx264, libvpx-vp9 and aac, which the bundled minimal
 # build lacks). The recorded ffprobe JSON (probe/*.json, for the fake-runner tests) comes from $FFPROBE, by default
-# the bundled build in $TAGSYSTEM_FFMPEG_DIR when that is set, with the exact arguments VideoProbe passes.
+# the bundled build in $CURIO_FFMPEG_DIR when that is set, with the exact arguments VideoProbe passes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FFMPEG=${FFMPEG:-ffmpeg}
-if [ -n "${TAGSYSTEM_FFMPEG_DIR:-}" ]; then
-  FFPROBE=${FFPROBE:-$TAGSYSTEM_FFMPEG_DIR/ffprobe}
+if [ -n "${CURIO_FFMPEG_DIR:-}" ]; then
+  FFPROBE=${FFPROBE:-$CURIO_FFMPEG_DIR/ffprobe}
 else
   FFPROBE=${FFPROBE:-ffprobe}
 fi
