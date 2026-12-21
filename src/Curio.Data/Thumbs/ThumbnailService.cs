@@ -245,9 +245,12 @@ public sealed class ThumbnailService : IAsyncDisposable
             {
                 await task.ConfigureAwait(false);
             }
-            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SqliteException or IOException)
+            catch (Exception e)
             {
-                // Ended by the cancellation, or by a library that closed under it: nothing is left to do.
+                // Whatever ended this render (the cancellation, a library that closed under it, or a fault nobody listed, such as
+                // a decoder's own exception type): the others must still be waited for, or the session closes under them.
+                if (e is not (OperationCanceledException or ObjectDisposedException or SqliteException or IOException))
+                    Trace.TraceWarning($"Thumbnails: a render ended in {e.GetType().Name} while closing: {e.Message}");
             }
         }
     }

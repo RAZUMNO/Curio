@@ -658,4 +658,80 @@ public class ThumbnailServiceTests
         await svc.DisposeAsync();   // twice is fine
         Assert.Null(s.Thumbs.Get(id, ThumbKind.T256));   // nothing was stored after the library could close
     }
+
+    /// <summary>Two renders that ignore cancellation (like a native decode) until released; the first throws a non-I/O exception, the second succeeds.</summary>
+    private sealed class FaultThenFineMaker : IThumbnailMaker
+    {
+        private readonly TaskCompletionSource _releaseFault = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseFine = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+
+        public TaskCompletionSource BothStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Faulted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FineEnded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ReleaseFault() => _releaseFault.TrySetResult();
+        public void ReleaseFine() => _releaseFine.TrySetResult();
+
+        public async Task<EncodedThumb?> MakeAsync(string path, FileType type, int maxSide, long? atMs, CancellationToken ct)
+        {
+            var mine = Interlocked.Increment(ref _calls);
+            if (mine == 2) BothStarted.TrySetResult();
+            if (mine == 1)
+            {
+                await _releaseFault.Task;
+                try
+                {
+                    throw new InvalidOperationException("the decoder failed in a way nobody listed");
+                }
+                finally
+                {
+                    Faulted.TrySetResult();
+                }
+            }
+
+            await _releaseFine.Task;
+            FineEnded.TrySetResult();
+            return new EncodedThumb([1, 2, 3], maxSide, maxSide / 2);
+        }
+    }
+
+    private static async Task<Exception?> Observe(Task<EncodedThumb?> render)
+    {
+        try
+        {
+            await render;
+            return null;
+        }
+        catch (Exception e)
+        {
+            return e;
+        }
+    }
+
+    [Fact]
+    public async Task Dispose_waits_for_every_render_even_when_one_ends_in_an_unexpected_exception()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new FaultThenFineMaker();
+        var svc = new ThumbnailService(s, maker);
+        var (a, _) = await AddFileAsync(s, Png(64, 48, 1));
+        var (b, _) = await AddFileAsync(s, Png(64, 48, 2));
+        var first = svc.GetAsync(a, ThumbKind.T256, Ct);
+        var second = svc.GetAsync(b, ThumbKind.T256, Ct);
+        await maker.BothStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        var dispose = svc.DisposeAsync().AsTask();
+        maker.ReleaseFault();
+        await maker.Faulted.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        maker.ReleaseFine();
+        await dispose.WaitAsync(TimeSpan.FromSeconds(30), Ct);   // does not throw, and does not return before the other render ended
+
+        Assert.True(maker.FineEnded.Task.IsCompleted);
+        // The maker's first call fails and its second succeeds, whichever file asked first: one waiter heard of the failure.
+        var outcomes = await Task.WhenAll(Observe(first), Observe(second));
+        Assert.Single(outcomes, o => o is InvalidOperationException);
+        Assert.Single(outcomes, o => o is null);
+    }
 }
