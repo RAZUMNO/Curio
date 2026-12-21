@@ -68,15 +68,27 @@ public sealed class LibrarySession : IAsyncDisposable
 
     /// <summary>Creates a new library; the task faults with <see cref="InvalidOperationException"/> if <c>library.db</c> exists.</summary>
     public static Task<LibrarySession> CreateAsync(string root, IClock clock, IFileStore files)
-        => OpenCoreAsync(root, clock, files, create: true, null);
+        => OpenCoreAsync(root, clock, files, create: true, null, null);
 
     /// <summary>Opens an existing library; the task faults with <see cref="FileNotFoundException"/> if <c>library.db</c> is missing.</summary>
     public static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files)
-        => OpenCoreAsync(root, clock, files, create: false, null);
+        => OpenCoreAsync(root, clock, files, create: false, null, null);
+
+    /// <summary>
+    /// Opens an existing library like <see cref="OpenAsync(string, IClock, IFileStore)"/>, calling <paramref name="onMigrating"/>
+    /// on the opening thread just before the pre-migration backup, only when migrations are pending on a non-empty
+    /// database: the App switches its opening screen to "updating" then (spec §3 ST-M1-8). This method runs the backup and
+    /// the migrations synchronously on the caller: call it off the UI thread.
+    /// </summary>
+    public static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files, Action onMigrating)
+    {
+        ArgumentNullException.ThrowIfNull(onMigrating);
+        return OpenCoreAsync(root, clock, files, create: false, null, onMigrating);
+    }
 
     /// <summary>Open with a replaceable migration step (tests use it to simulate a pending migration).</summary>
-    internal static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files, MigrateStep migrate)
-        => OpenCoreAsync(root, clock, files, create: false, migrate);
+    internal static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files, MigrateStep migrate, Action? onMigrating = null)
+        => OpenCoreAsync(root, clock, files, create: false, migrate, onMigrating);
 
     internal delegate int MigrateStep(SqliteConnection connection, Action beforeFirstMigration);
 
@@ -86,7 +98,8 @@ public sealed class LibrarySession : IAsyncDisposable
         return d.WithFilesRoot(s.FilesRoot ?? d.FilesRoot).WithBackupFolder(s.BackupFolder ?? d.BackupFolder);
     }
 
-    private static async Task<LibrarySession> OpenCoreAsync(string root, IClock clock, IFileStore files, bool create, MigrateStep? migrate)
+    private static async Task<LibrarySession> OpenCoreAsync(string root, IClock clock, IFileStore files, bool create, MigrateStep? migrate,
+        Action? onMigrating)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));   // locations derive from it and are compared as normalised paths
         var defaults = LibraryPaths.DefaultLayout(root);
@@ -116,7 +129,11 @@ public sealed class LibrarySession : IAsyncDisposable
                 var backupLayout = defaults.WithBackupFolder(SettingsRepository.ReadBackupFolder(c, root) ?? defaults.BackupFolder);
                 var backups = new BackupService(backupLayout, db, clock, files);
                 var step = migrate ?? ((conn, hook) => Migrator.Migrate(conn, LibraryMigrations, hook));
-                step(c, () => backups.Create("before migration"));
+                step(c, () =>
+                {
+                    onMigrating?.Invoke();   // only when migrations are pending on a non-empty DB (Migrator's hook)
+                    backups.Create("before migration");
+                });
             }
 
             var settings = await new SettingsRepository(db, root).LoadAsync();

@@ -163,6 +163,22 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
             files.Delete(old);
     }
 
+    /// <summary>
+    /// The newest backup in <paramref name="folder"/>: the latest stamp in its name, then the highest <c>-N</c> suffix, as
+    /// <see cref="Rotate"/> orders them. Null when the folder holds none or does not exist. Used to restore one (M1b).
+    /// </summary>
+    /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: the folder exists but cannot be listed.</exception>
+    public static string? NewestIn(IFileStore files, string folder)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(folder);
+        return files.Enumerate(folder)
+            .Select(f => f.Path)
+            .Where(p => BackupName().IsMatch(Path.GetFileName(p)))
+            .OrderByDescending(SortKey)
+            .FirstOrDefault();
+    }
+
     private IEnumerable<string> Backups() =>
         files.Enumerate(layout.BackupFolder).Select(f => f.Path).Where(p => BackupName().IsMatch(Path.GetFileName(p))).ToList();
 

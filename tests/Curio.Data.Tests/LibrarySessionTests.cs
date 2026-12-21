@@ -122,6 +122,37 @@ public class LibrarySessionTests
         Assert.NotNull(again.Thumbs.Get(2, Curio.Core.Thumbs.ThumbKind.T256));
     }
 
+    [Fact]
+    public async Task Open_reports_a_pending_migration_before_the_pre_migration_backup()
+    {
+        using var tmp = new TempDir();
+        await using (await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore())) { }
+
+        var backups = Path.Combine(tmp.Path, "backups");
+        var reported = 0;
+        var backupsWhenReported = -1;
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore(),
+            (_, beforeFirstMigration) => { beforeFirstMigration(); return 2; },
+            () =>
+            {
+                reported++;
+                backupsWhenReported = Directory.Exists(backups) ? Directory.GetFiles(backups).Length : 0;
+            });
+        Assert.Equal(1, reported);
+        Assert.Equal(0, backupsWhenReported);            // reported first, then the backup is written
+        Assert.Single(Directory.GetFiles(backups));
+    }
+
+    [Fact]
+    public async Task Open_without_pending_migrations_does_not_report_migrating()
+    {
+        using var tmp = new TempDir();
+        await using (await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore())) { }
+        var reported = 0;
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore(), () => reported++);
+        Assert.Equal(0, reported);
+    }
+
     /// <summary>
     /// Overwrites the root pages of <paramref name="table"/> and of its indexes with bytes no page type has, so reading them
     /// fails with SQLITE_CORRUPT while the rest of the file opens. The database must be closed (its WAL checkpointed).

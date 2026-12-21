@@ -16,7 +16,7 @@ public class MigratorTests
         using (var c = Connect(tmp, "library.db"))
         {
             c.Open();
-            Assert.Equal(2, Migrator.Migrate(c, Prefix, () => called = true));
+            Assert.Equal(3, Migrator.Migrate(c, Prefix, () => called = true));
             Assert.False(called);   // empty DB: no backup needed
             var tables = new List<string>();
             using (var cmd = c.Cmd("SELECT name FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY name"))
@@ -25,9 +25,9 @@ public class MigratorTests
                 while (r.Read()) tables.Add(r.GetString(0));
             }
 
-            foreach (var t in new[] { "files", "file_names", "file_names_fts", "known_hashes", "import_review", "jobs", "settings", "findings", "file_names_ai", "file_names_ad" })
+            foreach (var t in new[] { "files", "file_names", "file_names_fts", "known_hashes", "import_review", "jobs", "settings", "findings", "quarantined", "file_names_ai", "file_names_ad" })
                 Assert.Contains(t, tables);
-            Assert.Equal(2, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
+            Assert.Equal(3, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
             Assert.False(called);
         }
     }
@@ -69,9 +69,9 @@ public class MigratorTests
         c.Open();
         c.Cmd("CREATE TABLE legacy(x INTEGER)").RunNonQuery();
         var calls = 0;
-        Assert.Equal(2, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(3, Migrator.Migrate(c, Prefix, () => calls++));
         Assert.Equal(1, calls);
-        Assert.Equal(2, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(3, Migrator.Migrate(c, Prefix, () => calls++));
         Assert.Equal(1, calls);
     }
 
@@ -126,7 +126,7 @@ public class MigratorTests
     }
 
     [Fact]
-    public async Task Migrates_m1a_library_to_0002()
+    public async Task Migrates_m1a_library_to_the_latest_version()
     {
         using var tmp = new TempDir();
         // An M1a library: only 0001 applied (user_version 1), with a file and a remembered deletion in it.
@@ -143,7 +143,7 @@ public class MigratorTests
 
         await using var s = await Curio.Data.Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new Curio.Media.Files.FileStore());
 
-        Assert.Equal(2, s.Db.UserVersion);
+        Assert.Equal(3, s.Db.UserVersion);
         using (var c = s.Db.OpenReader())
         {
             Assert.Equal(7L, (long)c.Cmd("SELECT id FROM files").RunScalar()!);

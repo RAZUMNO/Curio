@@ -18,6 +18,30 @@ public class LibraryCheckTests
 
     private static Hash256 ShaOf(byte[] bytes) => Hash256.FromBytes(SHA256.HashData(bytes));
 
+    [Fact]
+    public async Task Startup_slices_call_back_between_slices_and_stop_when_the_callback_cancels()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var check = new LibraryCheck(f.Session, f.Pipeline);
+        var calls = 0;
+        await check.RunStartupSlicesAsync(_ =>
+        {
+            calls++;
+            return Task.CompletedTask;
+        }, Ct);
+        Assert.Equal(257, calls);   // after each of the 256 shards and after .trash
+
+        using var cts = new CancellationTokenSource();
+        var seen = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => check.RunStartupSlicesAsync(ct =>
+        {
+            if (++seen == 3) cts.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }, cts.Token));
+        Assert.Equal(3, seen);
+    }
+
     private static Hash256 ShaOf(string text) => ShaOf(Encoding.UTF8.GetBytes(text));
 
     private static byte Shard(Hash256 sha) => (byte)(sha.A >> 56);

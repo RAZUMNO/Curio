@@ -211,15 +211,25 @@ public sealed class LibraryCheck
     /// panel can offer Skip), then findings about paths outside the current files root go (found before a files-root move),
     /// then <c>PRAGMA quick_check</c> (a failure is a <c>check_failed</c> finding without file or path).
     /// </summary>
-    public async Task RunStartupSlicesAsync(CancellationToken ct)
+    public Task RunStartupSlicesAsync(CancellationToken ct) => RunStartupSlicesAsync(static _ => Task.CompletedTask, ct);
+
+    /// <summary>
+    /// <see cref="RunStartupSlicesAsync(CancellationToken)"/>, awaiting <paramref name="betweenSlices"/> after each shard
+    /// slice and after <c>.trash</c> (257 times), outside the maintenance gate: the App's maintenance waits there while
+    /// imports run or a search streams. A cancellation it throws stops the check.
+    /// </summary>
+    public async Task RunStartupSlicesAsync(Func<CancellationToken, Task> betweenSlices, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(betweenSlices);
         for (var shard = 0; shard < 256; shard++)
         {
             await CheckShardAsync((byte)shard, ct).ConfigureAwait(false);
             await Task.Yield();
+            await betweenSlices(ct).ConfigureAwait(false);
         }
 
         await CheckTrashAsync(ct).ConfigureAwait(false);
+        await betweenSlices(ct).ConfigureAwait(false);
         await CheckReviewAsync(ct).ConfigureAwait(false);
         await ForgetOtherFilesRootsAsync(ct).ConfigureAwait(false);
         await CheckDatabaseAsync(ct).ConfigureAwait(false);

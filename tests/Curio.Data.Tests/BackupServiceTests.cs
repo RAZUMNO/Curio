@@ -153,4 +153,23 @@ public class BackupServiceTests
         Assert.True(File.Exists(Path.Combine(s.Layout.BackupFolder, "library-garbage.db")));
         Assert.True(s.Backups.IsDailyDue());
     }
+
+    [Fact]
+    public async Task NewestIn_finds_the_latest_stamp_and_suffix_and_null_when_there_is_none()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(1_700_000_000_000);
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        Assert.Null(BackupService.NewestIn(s.Files, s.Layout.BackupFolder));                 // folder not there yet
+        Assert.Null(BackupService.NewestIn(s.Files, Path.Combine(tmp.Path, "nowhere")));
+
+        await s.Backups.CreateAsync("a");
+        clock.NowMs += 1000;
+        await s.Backups.CreateAsync("b");
+        var sameSecond = await s.Backups.CreateAsync("c");                                   // library-<stamp>-1.db
+        File.WriteAllText(Path.Combine(s.Layout.BackupFolder, "library-99991231-235959.db.partial"), "x");
+        File.WriteAllText(Path.Combine(s.Layout.BackupFolder, "notes.txt"), "x");
+
+        Assert.Equal(sameSecond, BackupService.NewestIn(s.Files, s.Layout.BackupFolder));
+    }
 }
