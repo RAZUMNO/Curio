@@ -1190,6 +1190,94 @@ public class JobSchedulerTests
         Assert.False(s.IsPaused("t"));
     }
 
+    [Fact]
+    public async Task IsActive_follows_running_and_runnable_jobs_of_a_type()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, 2);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Register("import", async (_, _, _) =>
+        {
+            started.TrySetResult();
+            await finish.Task;
+            return "ok";
+        });
+        Assert.False(s.IsActive("import"));
+
+        await s.EnqueueAsync("import", "a");
+        await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.IsActive("import"));
+        Assert.False(s.IsActive("other"));
+
+        finish.SetResult();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.False(s.IsActive("import"));
+
+        s.Pause("import", "disk_full");
+        var queued = await s.EnqueueAsync("import", "b");
+        Assert.False(s.IsActive("import"));   // queued, but nothing will run until it is resumed
+        s.Resume("import");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(JobState.Done, store.Get(queued).State);
+    }
+
+    [Fact]
+    public async Task IsActive_is_false_for_a_held_type_and_true_for_a_running_job_while_the_type_is_paused()
+    {
+        await using var s = new JobScheduler(new MemoryJobStore(), 2);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Register("t", async (_, _, _) =>
+        {
+            started.TrySetResult();
+            await finish.Task;
+            return "ok";
+        });
+
+        await using (await s.HoldAsync("t", TestContext.Current.CancellationToken))
+        {
+            await s.EnqueueAsync("t", "a");
+            Assert.False(s.IsActive("t"));   // queued under a hold: nothing runs until it is released
+        }
+
+        await started.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        s.Pause("t", "manual");              // a running job keeps going: the type is still doing work
+        Assert.True(s.IsActive("t"));
+        finish.SetResult();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.False(s.IsActive("t"));
+    }
+
+    [Fact]
+    public async Task IsActive_counts_a_type_that_is_replaying_pending_final_writes()
+    {
+        var store = new FlakyJobStore(new MemoryJobStore()).FailOn(JobState.Done, nth: 1);
+        await using var s = new JobScheduler(store, 1);
+        var events = new SchedulerEvents(s);
+        s.Register("t", (_, _, _) => Task.FromResult<string?>("ok"));
+        var a = await s.EnqueueAsync("t", "a");
+        await events.WaitForStoreErrorPauseAsync(1);
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.False(s.IsActive("t"));   // paused (store_error), nothing queued or running
+
+        var inStore = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.BeforeWriting = (id, state) =>
+        {
+            if (id != a || state != JobState.Done) return;
+            inStore.TrySetResult();
+            Assert.True(release.Task.Wait(Limit));
+        };
+        s.Resume("t");
+        await inStore.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(s.IsActive("t"));    // the replay is work in flight, as WhenIdleAsync counts it
+        release.SetResult();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.False(s.IsActive("t"));
+        Assert.Equal(JobState.Done, store.Inner.Get(a).State);
+    }
+
     /// <summary>Records the scheduler's events and lets a test wait for the n-th store-error pause.</summary>
     private sealed class SchedulerEvents
     {

@@ -175,6 +175,24 @@ public sealed partial class JobScheduler : IAsyncDisposable
         lock (_lock) return _paused.ContainsKey(type);
     }
 
+    /// <summary>
+    /// True while a job of <paramref name="type"/> runs, or work of it is about to run: a job is queued, or Resume is still
+    /// saving the type's pending final states (its queue follows), and the type is neither paused nor held. Low-priority work
+    /// (the App's start-up maintenance) waits while it is true; a paused or held type with nothing running does not keep it
+    /// waiting. A running job counts even when its type is paused or held after it started. Same notion of busy as
+    /// <see cref="WhenIdleAsync"/>, per type.
+    /// </summary>
+    public bool IsActive(string type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        lock (_lock)
+        {
+            if (_runningByType.GetValueOrDefault(type) > 0) return true;
+            if (_paused.ContainsKey(type) || _holds.ContainsKey(type)) return false;
+            return _replaying.ContainsKey(type) || (_queues.TryGetValue(type, out var q) && q.Count > 0);
+        }
+    }
+
     public void Pause(string type, string reason)
     {
         if (TryPause(type, reason)) RaisePause(type, reason);
