@@ -1578,6 +1578,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - Scrolling through 100,000 tiles keeps the M0 grid budgets (frame time measured by the existing performance tests with tiles bound to a fake loader that answers from memory).
 - Snapshot `grid-thumbnails` of a temp library with real imported images, a video (fake probe), an animation, an unsupported file and a quarantined file.
 
+**As built:** The tile is one self-drawing control, `src/Curio.App/Controls/TileView.cs` (a XAML template missed the page budget). `IToastTracker` (`IsPending`, `Withdraw`) sits beside `IToastService`; a newer Del's Undo toast replaces the older one and Ctrl+Z works while it waits. `ResultList` holds tiles weakly. Controller's addition: F5 re-runs the search, and a finished import with a new file re-runs it when the grid is empty or at the top with nothing selected.
+
 **Design:**
 - Hook realization with `ListBox.ContainerPrepared`/`ContainerClearing` (Avalonia 12 names; check the XML docs) in `ResultsGrid.axaml.cs`, calling `TileLoader.Realized/Cleared` with the container's `DataContext` tile.
 - `TileLoader` keeps a pending-info set flushed by `IUiDispatcher.Post` once per frame (or a 16 ms timer), a `CancellationTokenSource` per tile id, and a 4-wide `SemaphoreSlim` for thumbnail loads. Decoding: `using var ms = new MemoryStream(webp); new Bitmap(ms)` on a worker (Avalonia's Skia decoder reads WebP); for `T768` on small screens use `Bitmap.DecodeToWidth` to the tile's pixel width.
