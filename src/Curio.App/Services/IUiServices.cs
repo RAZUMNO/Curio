@@ -23,7 +23,11 @@ public interface IDialogService
 public sealed record ToastAction(string Label, Func<Task> Run);
 
 /// <summary>A short message in the bottom-right corner. Toasts with actions stay until acted on or closed.</summary>
-public sealed record ToastMessage(string Text, IReadOnlyList<ToastAction> Actions);
+public sealed record ToastMessage(string Text, IReadOnlyList<ToastAction> Actions)
+{
+    /// <summary>A finished import's report: it waits for Undo and failure toasts, and a newer report replaces it.</summary>
+    public bool IsReport { get; init; }
+}
 
 /// <summary>Shows toasts. May be called from any thread.</summary>
 public interface IToastService

@@ -43,6 +43,8 @@ public sealed partial class ToastItemViewModel : ObservableObject
 
     public bool HasActions => Actions.Count > 0;
 
+    internal ToastMessage Message => _message;
+
     internal Task RunAsync(ToastAction action) => _service.RunAsync(_message, action);
 
     [RelayCommand]
@@ -51,7 +53,7 @@ public sealed partial class ToastItemViewModel : ObservableObject
 
 /// <summary>
 /// The bottom-right toast host of the main window. It shows what a <see cref="ToastService"/> holds: one toast at a time,
-/// in order; a plain toast hides after six seconds, one with actions stays until an action ran or it was closed. Nothing
+/// in the service's order (a plain toast hides after six seconds, one with actions stays until acted on). Nothing
 /// here takes keyboard focus.
 /// </summary>
 public sealed partial class ToastHostViewModel : ObservableObject, IToastService, IToastTracker, IDisposable
@@ -89,6 +91,7 @@ public sealed partial class ToastHostViewModel : ObservableObject, IToastService
     {
         try
         {
+            if (message is not null && ReferenceEquals(Current?.Message, message)) return;
             Current = message is null ? null : new ToastItemViewModel(message, _service);
         }
         catch (Exception e) when (e is not OutOfMemoryException)

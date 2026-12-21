@@ -29,7 +29,8 @@ public class ToastHostTests
             lock (_spans) _spans.Add(span);
             lock (_waiting) _waiting.Enqueue(tcs);
             _waitingSignal.Release();
-            await tcs.Task.WaitAsync(ct);
+            using var cancel = ct.Register(() => tcs.TrySetCanceled(ct));
+            await tcs.Task;
         }
 
         /// <summary>Waits until the host asked for a delay.</summary>
@@ -37,9 +38,14 @@ public class ToastHostTests
 
         public void Release()
         {
-            TaskCompletionSource? next;
-            lock (_waiting) next = _waiting.Count > 0 ? _waiting.Dequeue() : null;
-            next?.TrySetResult();
+            lock (_waiting)
+            {
+                // Waits whose toast left the screen were cancelled: the oldest one still waiting is released.
+                while (_waiting.Count > 0)
+                {
+                    if (_waiting.Dequeue().TrySetResult()) return;
+                }
+            }
         }
     }
 
@@ -62,7 +68,7 @@ public class ToastHostTests
         host.Show(new ToastMessage("first", []));
         Assert.Equal("first", host.Current!.Text);
         Assert.Equal(TimeSpan.FromSeconds(6), Assert.Single(delay.Spans));
-        host.Show(new ToastMessage("second", [new ToastAction("Go", () => Task.CompletedTask)]));
+        host.Show(new ToastMessage("second", []));
         host.Show(new ToastMessage("third", []));
         Assert.Equal("first", host.Current!.Text);
 
@@ -162,5 +168,95 @@ public class ToastHostTests
         await running;
 
         Assert.Equal("next", host.Current!.Text);  // the action's end did not close the next toast
+    }
+
+    private static ToastMessage Undo(string text) => new(text, [new ToastAction("Undo", () => Task.CompletedTask)]);
+
+    private static ToastMessage Report(string text) => new(text, [new ToastAction("Show report", () => Task.CompletedTask)]) { IsReport = true };
+
+    [Fact]
+    public void An_undo_toast_takes_the_screen_from_a_report_which_comes_back()
+    {
+        var host = new ToastHostViewModel(ImmediateUiDispatcher.Instance, new ControlledDelay().WaitAsync);
+        host.Show(Report("report"));
+
+        host.Show(Undo("undo"));
+
+        Assert.Equal("undo", host.Current!.Text);
+        host.Current.CloseCommand.Execute(null);
+        Assert.Equal("report", host.Current!.Text);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_plain_toast_takes_the_screen_from_a_sticky_one(bool report)
+    {
+        var host = new ToastHostViewModel(ImmediateUiDispatcher.Instance, new ControlledDelay().WaitAsync);
+        host.Show(report ? Report("sticky") : Undo("sticky"));
+
+        host.Show(new ToastMessage("failed", []));
+
+        Assert.Equal("failed", host.Current!.Text);
+        host.Current.CloseCommand.Execute(null);
+        Assert.Equal("sticky", host.Current!.Text);
+    }
+
+    [Fact]
+    public async Task A_report_waiting_behind_an_undo_gets_its_turn_after_six_seconds()
+    {
+        var delay = new ControlledDelay();
+        var host = new ToastHostViewModel(ImmediateUiDispatcher.Instance, delay.WaitAsync);
+        var undo = Undo("undo");
+        host.Show(undo);
+        Assert.Empty(delay.Spans);   // nothing waits: it stays
+
+        host.Show(Report("report"));
+        Assert.Equal("undo", host.Current!.Text);
+        delay.Release();
+
+        await WaitUntilAsync(() => host.Current?.Text == "report");
+        Assert.True(host.IsPending(undo));
+        host.Current!.CloseCommand.Execute(null);
+        Assert.Equal("undo", host.Current!.Text);
+    }
+
+    [Fact]
+    public void Only_the_newest_report_is_kept()
+    {
+        var host = new ToastHostViewModel(ImmediateUiDispatcher.Instance, new ControlledDelay().WaitAsync);
+        var first = Report("first");
+        host.Show(first);
+        host.Show(Report("second"));
+
+        Assert.Equal("second", host.Current!.Text);
+        Assert.False(host.IsPending(first));
+        host.Current.CloseCommand.Execute(null);
+        Assert.Null(host.Current);
+    }
+
+    [Fact]
+    public void A_late_post_shows_what_is_current_now()
+    {
+        var ui = new ReversingUiDispatcher();
+        var host = new ToastHostViewModel(ui, new ControlledDelay().WaitAsync);
+        host.Show(Report("first"));
+        host.Show(Undo("second"));
+
+        ui.RunNewestFirst();   // two threads posted in the other order than they changed the queue
+
+        Assert.Equal("second", host.Current!.Text);
+    }
+
+    private sealed class ReversingUiDispatcher : IUiDispatcher
+    {
+        private readonly Stack<Action> _posted = new();
+
+        public void Post(Action action) => _posted.Push(action);
+
+        public void RunNewestFirst()
+        {
+            while (_posted.TryPop(out var action)) action();
+        }
     }
 }

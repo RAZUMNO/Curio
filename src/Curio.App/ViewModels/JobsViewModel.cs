@@ -299,7 +299,7 @@ public sealed partial class JobsViewModel : ObservableObject
         {
             BatchFinished?.Invoke(batch.BatchId);
             _ui.Toasts.Show(new ToastMessage(ImportReportText.Toast(batch.Report!),
-                [new ToastAction(Strings.ToastShowReport, () => ShowReport(batch))]));
+                [new ToastAction(Strings.ToastShowReport, () => ShowReport(batch))]) { IsReport = true });
         }
     }
 
