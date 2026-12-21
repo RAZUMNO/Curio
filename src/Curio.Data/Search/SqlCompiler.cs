@@ -19,13 +19,30 @@ namespace Curio.Data.Search;
 /// </summary>
 internal static class SqlCompiler
 {
-    /// <summary>The view's filter exactly as the partial indexes of migration 0002 are declared.</summary>
-    private static string ViewFilter(LibraryView view) => view switch
+    /// <summary>
+    /// The view's filter exactly as the partial indexes of migration 0002 are declared. <paramref name="hashDriven"/> writes
+    /// <c>+status</c>: the unary plus keeps SQLite from using the status indexes for the term. Without statistics SQLite takes
+    /// <c>status = ?</c> for a very selective constraint and walks the whole view in sort order, probing the hash for each row,
+    /// where the hash index would find the few files at once.
+    /// </summary>
+    private static string ViewFilter(LibraryView view, bool hashDriven)
     {
-        LibraryView.Inbox => "status = 'inbox'",
-        LibraryView.All => "status <> 'trashed'",
-        LibraryView.Trash => "status = 'trashed'",
-        _ => throw new ArgumentOutOfRangeException(nameof(view), view, "Unknown library view."),
+        var status = hashDriven ? "+status" : "status";
+        return view switch
+        {
+            LibraryView.Inbox => status + " = 'inbox'",
+            LibraryView.All => status + " <> 'trashed'",
+            LibraryView.Trash => status + " = 'trashed'",
+            _ => throw new ArgumentOutOfRangeException(nameof(view), view, "Unknown library view."),
+        };
+    }
+
+    /// <summary>True when every match must have a hash (a hash predicate alone or as an AND term): the hash index then drives the search.</summary>
+    private static bool RequiresHash(SearchNode node) => node switch
+    {
+        PredicateNode { Predicate: HashPredicate } => true,
+        AndNode and => and.Terms.Any(RequiresHash),
+        _ => false,
     };
 
     /// <summary>
@@ -34,8 +51,9 @@ internal static class SqlCompiler
     /// </summary>
     public static (string Where, IReadOnlyList<SqliteParameter> Parameters) Compile(SearchNode? query, LibraryView view)
     {
-        var writer = new Writer();
-        writer.Sql.Append(ViewFilter(view));
+        var hashDriven = query is not null && RequiresHash(query);
+        var writer = new Writer(hashDriven);
+        writer.Sql.Append(ViewFilter(view, hashDriven));
         if (query is not null)
         {
             writer.Sql.Append(" AND ");
@@ -68,6 +86,22 @@ internal static class SqlCompiler
         _ => throw new ArgumentOutOfRangeException(nameof(algo), algo, "Unknown hash algorithm."),
     };
 
+    /// <summary>
+    /// The ids of the files whose own hash column equals <paramref name="parameter"/>, each branch written so that SQLite
+    /// seeks an index: <c>md5</c> has <c>ix_files_md5</c>; <c>sha256</c> has one partial index per storage (<c>store</c>,
+    /// <c>linked</c>), which a query uses only when it names the storage by a constant; <c>pixel_hash</c> is nullable and has
+    /// a partial index <c>WHERE pixel_hash IS NOT NULL</c>, which <c>= $p</c> alone does not prove (the parameter could be NULL)
+    /// and <c>IS $p</c> never uses. Neither the column name nor the algorithm comes from the query.
+    /// </summary>
+    internal static string OwnHashIds(HashAlgoFilter algo, string parameter) => algo switch
+    {
+        HashAlgoFilter.Md5 => $"SELECT id FROM files WHERE md5 = {parameter}",
+        HashAlgoFilter.Sha256 =>
+            $"SELECT id FROM files WHERE sha256 = {parameter} AND storage = 'store' UNION SELECT id FROM files WHERE sha256 = {parameter} AND storage = 'linked'",
+        HashAlgoFilter.Pixel => $"SELECT id FROM files WHERE pixel_hash IS NOT NULL AND pixel_hash = {parameter}",
+        _ => throw new ArgumentOutOfRangeException(nameof(algo), algo, "Unknown hash algorithm."),
+    };
+
     /// <summary><c>LIKE</c> treats <c>%</c>, <c>_</c> and the escape character itself as special; <c>ESCAPE '\'</c> makes them literal.</summary>
     internal static string EscapeLike(string text) =>
         text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
@@ -75,10 +109,13 @@ internal static class SqlCompiler
     /// <summary>One FTS5 string literal: the text in double quotes, quotes inside doubled, so no FTS operator in it is live.</summary>
     internal static string QuoteFts(string text) => "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
-    private sealed class Writer
+    private sealed class Writer(bool hashDriven)
     {
         public StringBuilder Sql { get; } = new();
         public List<SqliteParameter> Parameters { get; } = [];
+
+        /// <summary>The status column; see <see cref="ViewFilter"/> for the plus.</summary>
+        private string Status => hashDriven ? "+status" : "status";
 
         private string Bind(object value)
         {
@@ -130,9 +167,9 @@ internal static class SqlCompiler
                 case StatusPredicate s:
                     Sql.Append(s.Status switch
                     {
-                        FileStatusFilter.Inbox => "status = 'inbox'",
-                        FileStatusFilter.Archived => "status = 'archived'",
-                        FileStatusFilter.Trashed => "status = 'trashed'",
+                        FileStatusFilter.Inbox => Status + " = 'inbox'",
+                        FileStatusFilter.Archived => Status + " = 'archived'",
+                        FileStatusFilter.Trashed => Status + " = 'trashed'",
                         _ => throw new ArgumentOutOfRangeException(nameof(predicate), s.Status, "Unknown status filter."),
                     });
                     break;
@@ -218,17 +255,19 @@ internal static class SqlCompiler
 
         /// <summary>
         /// The file whose own column holds the hash, or the file a remembered row names: a kept or replaced file's older bytes
-        /// still find it. <c>deleted</c> and <c>ignored</c> rows name no file and match nothing. <c>IS</c> and the null
-        /// filter keep the predicate two-valued (a file with no pixel hash, or a purged row with no file).
+        /// still find it. <c>deleted</c> and <c>ignored</c> rows name no file and match nothing. It is one <c>files.id IN (…)</c>
+        /// over the ids found by index (<see cref="OwnHashIds"/> and the <c>known_hashes</c> primary key), so it seeks in every
+        /// view and keeps the predicate two-valued: the list holds no NULL (a purged row with no file is filtered out), so
+        /// <c>NOT</c> of it matches every file that does not have the hash.
         /// </summary>
         private void Hash(HashPredicate h)
         {
-            var (column, algo) = HashSource(h.Algo);
+            var (_, algo) = HashSource(h.Algo);
             var p = Bind(h.Hash);
-            Sql.Append("(files.").Append(column).Append(" IS ").Append(p)
-                .Append(" OR files.id IN (SELECT CASE status WHEN 'replaced' THEN replaced_by_file_id ELSE file_id END FROM known_hashes WHERE algo = '")
+            Sql.Append("files.id IN (").Append(OwnHashIds(h.Algo, p))
+                .Append(" UNION SELECT CASE status WHEN 'replaced' THEN replaced_by_file_id ELSE file_id END FROM known_hashes WHERE algo = '")
                 .Append(algo).Append("' AND hash = ").Append(p)
-                .Append(" AND status IN ('in_library', 'same_pixels', 'replaced') AND CASE status WHEN 'replaced' THEN replaced_by_file_id ELSE file_id END IS NOT NULL))");
+                .Append(" AND status IN ('in_library', 'same_pixels', 'replaced') AND CASE status WHEN 'replaced' THEN replaced_by_file_id ELSE file_id END IS NOT NULL)");
         }
 
         /// <summary>

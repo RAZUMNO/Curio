@@ -18,6 +18,7 @@ public sealed class SeedFile
     public long? FrameCount { get; set; }
     public long Size { get; set; } = 1_000;
     public string Status { get; set; } = "inbox";
+    public string Storage { get; set; } = "store";
     public long ImportedAt { get; set; }
 
     /// <summary>Arrival names (<c>file_names</c> rows with source <c>import</c>).</summary>
@@ -54,10 +55,10 @@ public static class SearchSeed
     {
         long id;
         using (var cmd = c.Cmd("""
-            INSERT INTO files(sha256, ext, md5, size, mime, width, height, duration_ms, frame_count, pixel_hash, status, imported_at, modified_at, disk_mtime)
-            VALUES($sha, $ext, $md5, $size, $mime, $w, $h, $d, $fc, $px, $st, $imp, $imp, $imp) RETURNING id
+            INSERT INTO files(sha256, storage, ext, md5, size, mime, width, height, duration_ms, frame_count, pixel_hash, status, imported_at, modified_at, disk_mtime)
+            VALUES($sha, $storage, $ext, $md5, $size, $mime, $w, $h, $d, $fc, $px, $st, $imp, $imp, $imp) RETURNING id
             """, tx)
-            .P("$sha", f.Sha256).P("$ext", f.Ext).P("$md5", f.Md5).P("$size", f.Size).P("$mime", f.Mime).P("$w", f.Width).P("$h", f.Height)
+            .P("$sha", f.Sha256).P("$storage", f.Storage).P("$ext", f.Ext).P("$md5", f.Md5).P("$size", f.Size).P("$mime", f.Mime).P("$w", f.Width).P("$h", f.Height)
             .P("$d", f.DurationMs).P("$fc", f.FrameCount).P("$px", f.PixelHash).P("$st", f.Status).P("$imp", f.ImportedAt))
             id = (long)cmd.ExecuteScalar()!;
 

@@ -175,7 +175,7 @@ public sealed class PixelHashRecompute
         }
 
         KnownHashesRepository.UpsertUnlessHeld(c, tx,
-            new KnownHash(HashAlgo.Pixel, newHash.ToArray(), KnownHashStatus.InLibrary, id, null, null, false), firstSeen ?? now);
+            new KnownHash(HashAlgo.Pixel, newHash.ToArray(), KnownHashStatus.InLibrary, id, null, null, false), now, firstSeen);
         return true;
     }
 }

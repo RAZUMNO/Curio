@@ -57,7 +57,7 @@ public static class KnownHashesRepository
 
     private const string UpsertSql = """
         INSERT INTO known_hashes(algo, hash, status, file_id, replaced_by_file_id, phash, do_not_reimport, first_seen, status_changed_at)
-        VALUES($a, $h, $s, $f, $rb, $ph, $dn, $now, $now)
+        VALUES($a, $h, $s, $f, $rb, $ph, $dn, $first, $now)
         ON CONFLICT(algo, hash) DO UPDATE SET status=excluded.status, file_id=excluded.file_id,
             replaced_by_file_id=excluded.replaced_by_file_id, phash=coalesce(excluded.phash, known_hashes.phash),
             do_not_reimport=excluded.do_not_reimport,
@@ -75,8 +75,12 @@ public static class KnownHashesRepository
     /// hash several files may carry (the pixel hash: <c>files.pixel_hash</c> is not unique, but one row names its holder), so
     /// a new file never takes it from the file that holds it.
     /// </summary>
-    public static void UpsertUnlessHeld(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs) =>
-        Write(c, tx, k, nowMs, UpsertSql + "\nWHERE known_hashes.status <> 'in_library' OR known_hashes.file_id IS NULL");
+    /// <param name="firstSeenMs">
+    /// The <c>first_seen</c> of a row this call inserts, when it is older than <paramref name="nowMs"/> (a row that replaces
+    /// an older one for the same file); an update keeps the row's own. <c>status_changed_at</c> is always <paramref name="nowMs"/>.
+    /// </param>
+    public static void UpsertUnlessHeld(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs, long? firstSeenMs = null) =>
+        Write(c, tx, k, nowMs, UpsertSql + "\nWHERE known_hashes.status <> 'in_library' OR known_hashes.file_id IS NULL", firstSeenMs);
 
     /// <summary>
     /// <see cref="Upsert"/> for the MD5 row <paramref name="k"/> of the bytes <paramref name="sha256"/>, except that a row
@@ -111,11 +115,11 @@ public static class KnownHashesRepository
         _ => false,
     };
 
-    private static void Write(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs, string sql)
+    private static void Write(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs, string sql, long? firstSeenMs = null)
     {
         using var cmd = c.Cmd(sql, tx)
             .P("$a", ToDb(k.Algo)).P("$h", k.Hash).P("$s", ToDb(k.Status)).P("$f", k.FileId).P("$rb", k.ReplacedByFileId)
-            .P("$ph", k.PHash is null ? null : unchecked((long)k.PHash.Value)).P("$dn", k.DoNotReimport ? 1 : 0).P("$now", nowMs);
+            .P("$ph", k.PHash is null ? null : unchecked((long)k.PHash.Value)).P("$dn", k.DoNotReimport ? 1 : 0).P("$first", firstSeenMs ?? nowMs).P("$now", nowMs);
         cmd.ExecuteNonQuery();
     }
 

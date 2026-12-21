@@ -212,6 +212,28 @@ public class SearchEngineLibraryTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task A_decimal_in_a_size_or_duration_matches_at_the_typed_precision()
+    {
+        using var tmp = new TempDir();
+        await using var s = await SearchTestKit.NewLibrary(tmp);
+        const long Mb = 1L << 20;
+        long At(double mb) => (long)(mb * Mb);
+        var near = SearchSeed.Insert(s.Db, f => { f.Size = At(1.52); f.DurationMs = 1_254; });     // 1.52 MB, 1.254 s
+        var exact = SearchSeed.Insert(s.Db, f => { f.Size = At(1.5); f.DurationMs = 1_250; });
+        var far = SearchSeed.Insert(s.Db, f => { f.Size = At(1.9); f.DurationMs = 1_900; });
+        var whole = SearchSeed.Insert(s.Db, f => { f.Size = At(2.0); f.DurationMs = 2_000; });
+        var engine = new SearchEngine(s.Db);
+
+        async Task<List<long>> Find(string query) => (await SearchTestKit.Collect(engine, query, LibraryView.All, Ct)).Order().ToList();
+        Assert.Equal([near, exact], await Find("size:1.5mb"));                       // 1.5 ± 0.05 MB: not 1.9, not 2.0
+        Assert.Equal([exact], await Find("size:1.50mb"));                            // ± 0.005 MB
+        Assert.Equal([near, exact, far, whole], await Find("size:2mb"));             // a whole number keeps the unit: 1.5 up to 2.5 MB
+        Assert.Equal([near, exact], await Find("duration:1.25s"));                   // 1.25 ± 0.005 s
+        Assert.Equal([far], await Find("duration:1.9s"));
+        Assert.Equal([far, whole], await Find("duration:2s"));                      // a whole number: 1.5 up to 2.5 s
+    }
+
+    [Fact]
     public async Task Hash_predicates_follow_known_hashes()
     {
         using var tmp = new TempDir();

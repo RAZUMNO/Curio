@@ -13,3 +13,7 @@ CREATE INDEX ix_files_live_imported ON files(imported_at, id)                  W
 CREATE INDEX ix_files_live_size     ON files(size, id)                         WHERE status <> 'trashed';
 CREATE INDEX ix_files_live_res      ON files(coalesce(width * height, -1), id) WHERE status <> 'trashed';
 CREATE INDEX ix_files_live_duration ON files(coalesce(duration_ms, -1), id)    WHERE status <> 'trashed';
+
+-- sha256 search: ux_files_sha256_store (0001) covers storage = 'store' only; this one covers the linked files, so that
+-- `sha256:` seeks in every view (SqlCompiler.OwnHashIds asks for each storage value by its constant).
+CREATE INDEX ix_files_sha256_linked ON files(sha256) WHERE storage = 'linked';

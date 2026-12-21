@@ -155,6 +155,47 @@ public class PixelHashRecomputeTests
         Assert.Equal(("in_library", (long?)jpg, ImportedAt), PixelRow(f, real));
     }
 
+    /// <summary><c>status_changed_at</c> of the pixel row of <paramref name="px"/>; null when the row or the value is missing.</summary>
+    private static long? StatusChangedAt(PipelineFixture f, Hash256 px)
+    {
+        using var c = f.Session.Db.OpenReader();
+        using var cmd = c.Cmd("SELECT status_changed_at FROM known_hashes WHERE algo='pixel' AND hash=$h").P("$h", px.ToArray());
+        return cmd.ExecuteScalar() is long v ? v : null;
+    }
+
+    [Fact]
+    public async Task A_new_pixel_row_is_dated_by_the_clock_not_by_the_old_rows_first_seen()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var jpg = await ImportAsync(f, "a.jpg", 3);
+        var real = Row(f, jpg).PixelHash!.Value;
+        await AgeAsync(f, jpg);
+        f.Clock.NowMs = 50_000;
+
+        Assert.Equal(1, await RunAsync(f));
+
+        Assert.Equal(("in_library", (long?)jpg, ImportedAt), PixelRow(f, real));   // first_seen is the old row's
+        Assert.Equal(50_000, StatusChangedAt(f, real));                            // the status was written now
+    }
+
+    [Fact]
+    public async Task A_status_change_of_an_existing_pixel_row_is_dated_by_the_clock()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var jpg = await ImportAsync(f, "a.jpg", 3);
+        var real = Row(f, jpg).PixelHash!.Value;
+        await AgeAsync(f, jpg);
+        // The pixels the new decoder gives were once deleted; this file now holds them (the row changes status).
+        await SqlAsync(f, "INSERT INTO known_hashes(algo, hash, status, do_not_reimport, first_seen, status_changed_at) VALUES('pixel', $px, 'deleted', 0, 7, 8)",
+            ("$px", real.ToArray()));
+        f.Clock.NowMs = 50_000;
+
+        Assert.Equal(1, await RunAsync(f));
+
+        Assert.Equal(("in_library", (long?)jpg, 7L), PixelRow(f, real));   // an update keeps the row's first_seen
+        Assert.Equal(50_000, StatusChangedAt(f, real));
+    }
+
     [Fact]
     public async Task A_live_twin_with_the_old_hash_takes_the_old_row()
     {

@@ -111,18 +111,24 @@ public sealed class SearchEngine(SqliteDatabase db) : ISearchEngine
             foreach (var h in hashes)
             {
                 ct.ThrowIfCancellationRequested();
-                var (column, algo) = SqlCompiler.HashSource(h.Algo);   // from the enum
-                using var cmd = c.Cmd($"""
-                    SELECT status, status_changed_at FROM known_hashes
-                     WHERE algo = '{algo}' AND hash = $h AND status IN ('deleted', 'ignored')
-                       AND NOT EXISTS (SELECT 1 FROM files WHERE files.{column} = $h)
-                    """).P("$h", h.Hash);
+                using var cmd = c.Cmd(DeletedHashSql(h.Algo)).P("$h", h.Hash);
                 using var r = cmd.ExecuteReader();
                 if (r.Read()) notices.Add(new DeletedHashNotice(h.Algo, r.GetString(0) == "ignored", r.GetInt64OrNull(1)));
             }
 
             return notices;
         }, ct);
+    }
+
+    /// <summary>The remembered-hash lookup of one algorithm, with the hash as <c>$h</c>. The text comes from the enum, never from the query.</summary>
+    internal static string DeletedHashSql(HashAlgoFilter algo)
+    {
+        var (_, name) = SqlCompiler.HashSource(algo);
+        return $"""
+            SELECT status, status_changed_at FROM known_hashes
+             WHERE algo = '{name}' AND hash = $h AND status IN ('deleted', 'ignored')
+               AND NOT EXISTS ({SqlCompiler.OwnHashIds(algo, "$h")})
+            """;
     }
 
     private static void CollectHashes(SearchNode node, List<HashPredicate> into)

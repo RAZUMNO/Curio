@@ -105,6 +105,11 @@ public class SqlCompilerTests
         Assert.Contains("(size >= $p0 AND size < $p1)", where);
         Assert.Equal([1_572_864L, 2_621_440L], ps.Select(p => (long)p.Value!));
 
+        // A decimal sets the precision: size:1.5mb rounds to 1.5 MiB ± 0.05 MiB (Unit 104,858 → half is 52,429).
+        (where, ps) = Compile("size:1.5mb");
+        Assert.Contains("(size >= $p0 AND size < $p1)", where);
+        Assert.Equal([1_572_864L - 52_429, 1_572_864L + 52_429], ps.Select(p => (long)p.Value!));
+
         // Without a unit (or with one byte/px/ms) it is exact.
         (where, ps) = Compile("width:800");
         Assert.Contains("(width IS NOT NULL AND width = $p0)", where);
@@ -200,13 +205,15 @@ public class SqlCompilerTests
     public void Hashes_match_the_files_own_column_or_the_known_hashes_row()
     {
         var (where, ps) = Compile("md5:0123456789abcdef0123456789abcdef");
-        Assert.Contains("files.md5 IS $p0", where);
+        Assert.Contains("files.id IN (SELECT id FROM files WHERE md5 = $p0 UNION SELECT CASE status", where);
         Assert.Contains("algo = 'md5' AND hash = $p0 AND status IN ('in_library', 'same_pixels', 'replaced')", where);
         Assert.Contains("CASE status WHEN 'replaced' THEN replaced_by_file_id ELSE file_id END", where);
         Assert.Contains("IS NOT NULL", where);   // a NULL in the IN list would turn "not in" into NULL, and NOT of it would match nothing
         Assert.Single(ps);
-        Assert.Contains("files.sha256 IS $p0", Compile("sha256:" + Sha).Where);
-        Assert.Contains("files.pixel_hash IS $p0", Compile("pixel:" + Sha).Where);
+        Assert.Contains("sha256 = $p0 AND storage = 'store'", Compile("sha256:" + Sha).Where);   // each storage by a constant: its partial index
+        Assert.Contains("sha256 = $p0 AND storage = 'linked'", Compile("sha256:" + Sha).Where);
+        // pixel_hash is nullable: `= $p` alone does not prove the partial index's condition and `IS $p` never uses it.
+        Assert.Contains("pixel_hash IS NOT NULL AND pixel_hash = $p0", Compile("pixel:" + Sha).Where);
         Assert.Contains("algo = 'pixel'", Compile("pixel:" + Sha).Where);
     }
 
