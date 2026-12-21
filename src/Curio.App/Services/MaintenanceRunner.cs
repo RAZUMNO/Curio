@@ -71,11 +71,17 @@ public sealed class MaintenanceRunner : IAsyncDisposable
 
     internal IReadOnlyList<string> StepNames => [.. _steps.Select(s => s.Name)];
 
-    /// <summary>Starts the delay and then the steps; the first call only.</summary>
+    /// <summary>Starts the delay and then the steps; the first call only. After <see cref="DisposeAsync"/> it does nothing.</summary>
     public void Start()
     {
-        if (Interlocked.Exchange(ref _started, 1) != 0 || _cts.IsCancellationRequested) return;
-        _run = Task.Run(() => RunAsync(_cts.Token));
+        // Under the lock DisposeAsync takes to begin disposing: the source is not disposed while its token is read, and a start
+        // that comes after the dispose began never creates a task nobody waits for.
+        lock (_cts)
+        {
+            if (_disposing is not null || Interlocked.Exchange(ref _started, 1) != 0) return;
+            var token = _cts.Token;
+            _run = Task.Run(() => RunAsync(token));
+        }
     }
 
     /// <summary>A search began streaming ids: the steps wait until it ends. Calls nest.</summary>

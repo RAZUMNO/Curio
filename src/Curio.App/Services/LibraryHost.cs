@@ -378,13 +378,37 @@ public sealed class LibraryHost : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// <see cref="QuickCheck(SqliteConnection)"/> on the reader <paramref name="openReader"/> opens. A reader that cannot be
+    /// opened (the header is damaged) is a failed check too, not a step that merely failed: the writing steps must not run on it.
+    /// </summary>
+    internal static string? QuickCheck(Func<SqliteConnection> openReader)
+    {
+        try
+        {
+            using var c = openReader();
+            return QuickCheck(c);
+        }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            return e.Message;
+        }
+    }
+
     private static MaintenanceRunner BuildMaintenance(LibrarySession session, JobScheduler scheduler, NearMatchIndex near, MediaServices media,
         LibraryCheck check, TrashService trash, NoticeHub notices, HostOptions options)
     {
-        // Writes: the step changes the library's database or files, so a failed quick_check skips it. The backup only adds a
-        // copy and the thumbnail eviction only touches thumbs.db.
+        // quick_check runs first and a failed one skips every step that Writes: the backup (a copy of the damage, then Rotate
+        // could remove the good ones) as well as the repairs. Only the thumbnail eviction, which touches thumbs.db alone, goes on.
         MaintenanceStep[] steps =
         [
+            new("quick_check", async (_, ct) =>
+            {
+                var problem = await Task.Run(() => QuickCheck(session.Db.OpenReader), ct).ConfigureAwait(false);
+                if (problem is null) return;
+                notices.Add(new IntegrityNotice(problem));
+                throw new MaintenanceWritesBlockedException();
+            }, Writes: false),
             new("backup", async (_, _) =>
             {
                 try
@@ -399,18 +423,7 @@ public sealed class LibraryHost : IAsyncDisposable
                     Trace.TraceWarning($"The daily backup failed: {e.Message}");
                     notices.Add(new BackupFailedNotice(e.Message));
                 }
-            }, Writes: false),
-            new("quick_check", async (_, ct) =>
-            {
-                var problem = await Task.Run(() =>
-                {
-                    using var c = session.Db.OpenReader();
-                    return QuickCheck(c);
-                }, ct).ConfigureAwait(false);
-                if (problem is null) return;
-                notices.Add(new IntegrityNotice(problem));
-                throw new MaintenanceWritesBlockedException();
-            }, Writes: false),
+            }, Writes: true),
             new("check", (between, ct) => check.RunStartupSlicesAsync(between, ct), Writes: true),
             new("trash_purge", async (_, ct) => await trash.PurgeAsync(ct).ConfigureAwait(false), Writes: true),
             new("pixel_hash_recompute", async (_, ct) =>

@@ -254,4 +254,39 @@ public class MaintenanceRunnerTests
         Assert.Equal(TimeSpan.FromSeconds(60), MaintenanceRunner.IdleDropInterval);
         Assert.Equal(MaintenanceRunner.StartDelay, intervals.First());
     }
+
+    [Fact]
+    public async Task Start_racing_dispose_is_a_no_op_and_faults_no_task()
+    {
+        // Start used to read the token from the source Dispose had already disposed, inside a task nobody awaits.
+        var unobserved = new ConcurrentQueue<Exception>();
+        void Record(object? _, UnobservedTaskExceptionEventArgs e) => unobserved.Enqueue(e.Exception);
+        TaskScheduler.UnobservedTaskException += Record;
+        try
+        {
+            var ran = 0;
+            for (var i = 0; i < 3_000; i++)
+            {
+                var runner = new MaintenanceRunner([Step("a", () => Interlocked.Increment(ref ran))], () => false, (_, ct) => Task.Delay(Timeout, ct));
+                var start = Task.Run(runner.Start, Ct);
+                var dispose = Task.Run(() => runner.DisposeAsync().AsTask(), Ct);
+                await Task.WhenAll(start, dispose).WaitAsync(Timeout, Ct);
+                runner.Start();   // after the dispose: nothing
+            }
+
+            Assert.Equal(0, ran);   // the start delay never ends: no step ran
+            await Task.Delay(50, Ct);
+            for (var i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+
+            Assert.Empty(unobserved);
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Record;
+        }
+    }
 }

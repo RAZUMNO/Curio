@@ -590,7 +590,7 @@ public class LibraryHostTests
         using var f = new HostFixture();
         await using var host = await f.OpenAsync(create: true);
 
-        Assert.Equal(["backup", "quick_check", "check", "trash_purge", "pixel_hash_recompute", "reanalysis", "thumbnail_eviction"], host.Maintenance.StepNames);
+        Assert.Equal(["quick_check", "backup", "check", "trash_purge", "pixel_hash_recompute", "reanalysis", "thumbnail_eviction"], host.Maintenance.StepNames);
     }
 
     private HostOptions Quick(HostFixture f) => f.Options() with
@@ -640,7 +640,7 @@ public class LibraryHostTests
 
         var notice = Assert.Single(notices.OfType<BackupFailedNotice>());
         Assert.False(string.IsNullOrWhiteSpace(notice.Detail));
-        Assert.Empty(notices.OfType<IntegrityNotice>());   // quick_check, the step after the backup, ran and found nothing
+        Assert.Empty(notices.OfType<IntegrityNotice>());   // quick_check, the step before the backup, ran and found nothing
         Assert.False(host.Maintenance.IsBusy);
     }
 
@@ -656,6 +656,71 @@ public class LibraryHostTests
         await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
 
         Assert.Empty(notices.OfType<IntegrityNotice>());
+    }
+
+    /// <summary>Adds a table with an index to the closed library and zeroes a page of its rows: <c>quick_check</c> reports it, the library still opens.</summary>
+    private static void DamageLibrary(HostFixture f)
+    {
+        f.Sql("CREATE TABLE junk(id INTEGER PRIMARY KEY, v TEXT); CREATE INDEX ix_junk ON junk(v);" +
+              "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 5000) INSERT INTO junk(v) SELECT hex(randomblob(16)) FROM n");
+        var path = Path.Combine(f.Root, "library.db");
+        Assert.False(File.Exists(path + "-wal") && new FileInfo(path + "-wal").Length > 0, "the rows must be in the database file");
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite);
+        fs.Position = fs.Length - 4096 * 3;
+        fs.Write(new byte[4096]);
+    }
+
+    [Fact]
+    public async Task A_damaged_database_takes_no_backup_and_rotates_nothing()
+    {
+        using var f = new HostFixture();
+        await using (var host = await f.OpenAsync(create: true))
+        {
+            for (var i = 0; i < 7; i++)
+            {
+                await host.Session.Backups.CreateAsync("good");
+                f.Clock.Advance(TimeSpan.FromMinutes(1));
+            }
+        }
+
+        var before = Directory.GetFiles(Path.Combine(f.Root, "backups")).Select(Path.GetFileName).Order().ToList();
+        Assert.Equal(7, before.Count);
+        DamageLibrary(f);
+        f.Clock.Advance(TimeSpan.FromHours(25));   // a daily backup is due, and Rotate(7) would drop the oldest good one
+
+        await using (var host = await f.OpenAsync(options: Quick(f)))
+        {
+            var notices = new ConcurrentQueue<HostNotice>();
+            host.Notice += notices.Enqueue;
+            host.Maintenance.Start();
+            await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+
+            Assert.Single(notices.OfType<IntegrityNotice>());
+            Assert.Empty(notices.OfType<BackupFailedNotice>());
+        }
+
+        Assert.Equal(before, Directory.GetFiles(Path.Combine(f.Root, "backups")).Select(Path.GetFileName).Order().ToList());   // no copy of the damage, no good one gone
+    }
+
+    [Fact]
+    public void A_quick_check_that_cannot_open_its_reader_is_an_integrity_failure()
+    {
+        // A header that SQLite cannot read fails when the reader opens, before any pragma runs.
+        Assert.Equal("file is not a database", LibraryHost.QuickCheck(() => throw new SqliteException("file is not a database", 26)));
+        Assert.Equal("denied", LibraryHost.QuickCheck(() => throw new UnauthorizedAccessException("denied")));
+        Assert.Equal("gone", LibraryHost.QuickCheck(() => throw new IOException("gone")));
+        // A reader that opens but whose pragma fails is reported by the same check, as before.
+        using var tmp = new Curio.Data.Tests.TempDir();
+        var path = Path.Combine(tmp.Path, "not-a-database.db");
+        File.WriteAllBytes(path, Enumerable.Repeat((byte)0x5A, 8192).ToArray());
+        Assert.False(string.IsNullOrEmpty(LibraryHost.QuickCheck(() =>
+        {
+            var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+            c.Open();
+            return c;
+        })));
+        // Anything else is a bug, not damage.
+        Assert.Throws<InvalidOperationException>(() => LibraryHost.QuickCheck(() => throw new InvalidOperationException("bug")));
     }
 
     [Fact]
