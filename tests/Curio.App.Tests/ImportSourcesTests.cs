@@ -1,0 +1,195 @@
+using System.Text.Json;
+using Curio.App.Services;
+using Curio.Core.Files;
+using Curio.Core.Jobs;
+using Curio.Data.Import;
+using Xunit;
+
+namespace Curio.App.Tests;
+
+/// <summary>A Recycle Bin that only answers about volumes, and records what it was asked.</summary>
+internal sealed class FakeVolumeRecycleBin(RecycleVolumeState state) : IRecycleBin
+{
+    private readonly List<string> _probed = [];
+
+    public IReadOnlyList<string> Probed
+    {
+        get
+        {
+            lock (_probed) return [.. _probed];
+        }
+    }
+
+    public RecycleResult TryRecycle(string path) => RecycleResult.NoRecycleBin;
+
+    public RecycleVolumeState ProbeVolume(string path)
+    {
+        lock (_probed) _probed.Add(path);
+        return state;
+    }
+}
+
+internal sealed class CountProgress : IProgress<int>
+{
+    private readonly List<int> _reports = [];
+
+    public IReadOnlyList<int> Reports
+    {
+        get
+        {
+            lock (_reports) return [.. _reports];
+        }
+    }
+
+    public void Report(int value)
+    {
+        lock (_reports) _reports.Add(value);
+    }
+}
+
+public class ImportSourcesTests
+{
+    private static string Write(string root, string relative)
+    {
+        var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, relative);
+        return path;
+    }
+
+    private static Task<ImportScan> Scan(LibraryHost host, params string[] paths) =>
+        new ImportSources(host).ScanAsync(paths, new CountProgress(), TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task Mixed_files_and_folders_expand()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var src = Path.Combine(f.Tmp.Path, "src");
+        var one = Write(f.Tmp.Path, "one.png");
+        var hidden = Write(f.Tmp.Path, ".given.png");   // a file the user picked is kept as given
+        var a = Write(src, "a.png");
+        var b = Write(src, "sub/b.png");
+        var progress = new CountProgress();
+
+        var scan = await new ImportSources(host).ScanAsync([one, src, hidden], progress, TestContext.Current.CancellationToken);
+
+        Assert.Equal([one, a, b, hidden], scan.Files);
+        Assert.Equal(0, scan.InsideLibrary);
+        Assert.Equal(0, scan.UnreadableFolders);
+        Assert.Equal(4, progress.Reports[^1]);
+    }
+
+    [Fact]
+    public async Task Duplicates_dropped()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var src = Path.Combine(f.Tmp.Path, "src");
+        var a = Write(src, "a.png");
+
+        var scan = await Scan(host, a, src, Path.Combine(src, ".", "a.png"), src + Path.DirectorySeparatorChar);
+
+        Assert.Equal([a], scan.Files);
+    }
+
+    [Fact]
+    public async Task Symbolic_link_given_as_a_file_is_refused()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var target = Write(f.Tmp.Path, "target.png");
+        var link = Path.Combine(f.Tmp.Path, "link.png");
+        try
+        {
+            File.CreateSymbolicLink(link, target);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip($"Links cannot be created here: {e.Message}");
+        }
+
+        var scan = await Scan(host, link);
+
+        Assert.Empty(scan.Files);
+    }
+
+    [Fact]
+    public async Task Paths_inside_library_are_counted_and_dropped()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var stored = Write(f.FilesRoot, "ab/stored.png");
+        var loose = Write(f.Root, "loose.png");
+        var outside = Write(f.Tmp.Path, "outside.png");
+
+        var direct = await Scan(host, stored, loose, outside);
+        var folder = await Scan(host, Path.Combine(f.FilesRoot, "ab"));
+        var parent = await Scan(host, f.Tmp.Path);
+
+        Assert.Equal([outside], direct.Files);
+        Assert.Equal(2, direct.InsideLibrary);
+        Assert.Empty(folder.Files);
+        Assert.Equal(1, folder.InsideLibrary);
+        Assert.Equal([outside], parent.Files);   // the library inside a dropped folder is passed over
+    }
+
+    [Fact]
+    public async Task Files_reached_through_a_link_into_the_library_are_dropped()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        Write(f.FilesRoot, "ab/stored.png");
+        var alias = Path.Combine(f.Tmp.Path, "alias");
+        try
+        {
+            Directory.CreateSymbolicLink(alias, f.Root);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip($"Links cannot be created here: {e.Message}");
+        }
+
+        var scan = await Scan(host, Path.Combine(alias, "files", "ab", "stored.png"), Path.Combine(alias, "files"));
+
+        Assert.Empty(scan.Files);
+        Assert.True(scan.InsideLibrary > 0);
+    }
+
+    [Fact]
+    public async Task Volume_states_counted_per_root()
+    {
+        using var f = new HostFixture();
+        var bin = new FakeVolumeRecycleBin(RecycleVolumeState.TurnedOff);
+        await using var host = await LibraryHost.OpenAsync(new HostOpenRequest(f.Root, true), f.Platform() with { RecycleBin = bin },
+            new RecordingProgress(), TestContext.Current.CancellationToken, f.Options());
+        var a = Write(f.Tmp.Path, "a.png");
+        var b = Write(f.Tmp.Path, "sub/b.png");
+
+        var scan = await Scan(host, a, b);
+
+        Assert.Equal([Path.GetPathRoot(a)!], bin.Probed);
+        Assert.Equal(1, Assert.Single(scan.VolumeStates).Value);
+        Assert.Equal(RecycleVolumeState.TurnedOff, Assert.Single(scan.VolumeStates).Key);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Enqueue_makes_one_batch_with_payloads(bool deleteOriginals)
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var a = Write(f.Tmp.Path, "a.png");
+        var b = Write(f.Tmp.Path, "b.png");
+        var sources = new ImportSources(host);
+
+        var batch = await sources.EnqueueAsync(await Scan(host, a, b), deleteOriginals);
+
+        var jobs = await host.Jobs.ListBatchAsync(batch);
+        Assert.All(jobs, j => Assert.Equal(ImportPipeline.JobType, j.Type));
+        Assert.Equal([new ImportJobPayload(a, "a.png", deleteOriginals), new ImportJobPayload(b, "b.png", deleteOriginals)],
+            jobs.Select(j => JsonSerializer.Deserialize(j.Payload, JobJson.Default.ImportJobPayload)!));
+        Assert.Equal([batch], await host.Jobs.ListOpenBatchIdsAsync());
+    }
+}

@@ -79,4 +79,23 @@
   <data name="ConfirmAbandonMoveMessage" xml:space="preserve"><value>The files folder stays where it is and the copies the move already made in the new folder are deleted. Abandon the move?</value></data>
   <data name="ConfirmAbandonMoveButton" xml:space="preserve"><value>Abandon the move</value></data>
   <data name="ToastActionFailed" xml:space="preserve"><value>The action could not be done: {0}</value></data>
+  <data name="ImportAddFiles" xml:space="preserve"><value>Add files…</value></data>
+  <data name="ImportAddFolder" xml:space="preserve"><value>Add folder…</value></data>
+  <data name="ImportFolderTitle" xml:space="preserve"><value>Choose a folder to add</value></data>
+  <data name="ImportDialogTitle" xml:space="preserve"><value>Import files</value></data>
+  <data name="ImportScanning" xml:space="preserve"><value>Scanning… {0:N0} files</value></data>
+  <data name="ImportFound" xml:space="preserve"><value>{0:N0} files</value></data>
+  <data name="ImportFoundOne" xml:space="preserve"><value>1 file</value></data>
+  <data name="ImportDeleteOriginals" xml:space="preserve"><value>Send originals to the Recycle Bin after import</value></data>
+  <data name="ImportConfirm" xml:space="preserve"><value>Import</value></data>
+  <data name="ImportNoteNoRecycleBin" xml:space="preserve"><value>Some files are on a drive without a Recycle Bin; those originals stay where they are.</value></data>
+  <data name="ImportNoteRecycleBinOff" xml:space="preserve"><value>Some files are on a drive where the Recycle Bin is turned off; those originals stay where they are.</value></data>
+  <data name="ImportNoteRecycleUnknown" xml:space="preserve"><value>Curio could not check the Recycle Bin of some drives; originals that cannot go there stay where they are.</value></data>
+  <data name="ImportUnreadable" xml:space="preserve"><value>{0:N0} folders could not be read</value></data>
+  <data name="ImportUnreadableOne" xml:space="preserve"><value>1 folder could not be read</value></data>
+  <data name="ImportInsideLibrary" xml:space="preserve"><value>{0:N0} files are already inside the library folder</value></data>
+  <data name="ImportInsideLibraryOne" xml:space="preserve"><value>1 file is already inside the library folder</value></data>
+  <data name="ImportScanFailed" xml:space="preserve"><value>The files could not be listed: {0}</value></data>
+  <data name="ToastImportFailed" xml:space="preserve"><value>The import could not start: {0}</value></data>
+  <data name="ToastFileSkippedOne" xml:space="preserve"><value>1 item has no local file path and was skipped.</value></data>
 </root>

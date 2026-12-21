@@ -37,6 +37,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         _lastEnabled = NavItems[0];
         SelectedView = _lastEnabled;
         RightPane = new RightPaneViewModel();
+        Import = host is null ? null : new ImportCommandsViewModel(host, ui, RightPane);
         Items = demoItemCount > 0 ? Enumerable.Range(0, demoItemCount).ToArray() : [];
         StatusText = string.Format(CultureInfo.CurrentCulture, Strings.StatusItemCount, Items.Count);
         ActivityText = "";
@@ -60,8 +61,11 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     [ObservableProperty]
     public partial ObservableCollection<BannerViewModel>? Banners { get; set; }
 
-    /// <summary>Slot above the navigation list (Task 13: Add files… / Add folder…).</summary>
-    public object? SidebarCommands => null;
+    /// <summary>The ways to import; null in demo mode, where there is no library to import into.</summary>
+    public ImportCommandsViewModel? Import { get; }
+
+    /// <summary>Slot above the navigation list: Add files… / Add folder….</summary>
+    public object? SidebarCommands => Import;
 
     /// <summary>Slot of the search bar in the top bar (Task 15).</summary>
     public object? Search => null;

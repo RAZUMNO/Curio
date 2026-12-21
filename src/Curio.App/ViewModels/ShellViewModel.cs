@@ -32,14 +32,14 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     /// <param name="demoItemCount">Null opens the last library; a count shows the demo library page with that many tiles.</param>
     public ShellViewModel(IUiDispatcher dispatcher, IDialogService dialogs, AppSettingsStore settings, PlatformServices platform,
-        IToastService? toasts = null, int? demoItemCount = null)
+        IToastService? toasts = null, int? demoItemCount = null, IClipboardFiles? clipboard = null)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(dialogs);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(platform);
         ToastHost = new ToastHostViewModel(toasts as ToastService ?? new ToastService(dispatcher));
-        _ui = new UiContext(dispatcher, dialogs, toasts ?? ToastHost, settings);
+        _ui = new UiContext(dispatcher, dialogs, toasts ?? ToastHost, settings) { Clipboard = clipboard ?? NoClipboardFiles.Instance };
         _platform = platform;
         _demoItemCount = demoItemCount;
         _noticeActions = new HostNoticeActions(RestoreBackupAsync, RetryMoveAsync, AbandonMoveAsync);
@@ -248,6 +248,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     private Task CloseHostAsync()
     {
+        // Before anything is torn down: an open import dialog is cancelled and no new import starts.
+        var imports = (CurrentPage as LibraryPageViewModel)?.Import?.CloseAsync() ?? Task.CompletedTask;
         var host = _host;
         _host = null;
         if (host is not null && _noticeHandler is not null) host.Notice -= _noticeHandler;
@@ -255,12 +257,12 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _seenNotices.Clear();
         _bannerNotices.Clear();
         Banners.Clear();
-        return host is null ? Task.CompletedTask : DisposeHostAsync(host);
+        return host is null ? Task.CompletedTask : DisposeHostAsync(host, imports);
     }
 
-    private async Task DisposeHostAsync(LibraryHost host)
+    private async Task DisposeHostAsync(LibraryHost host, Task imports)
     {
-        var disposing = DisposeCoreAsync(host);
+        var disposing = DisposeCoreAsync(host, imports);
         _disposing = disposing;
         try
         {
@@ -272,8 +274,9 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
     }
 
-    private static async Task DisposeCoreAsync(LibraryHost host)
+    private static async Task DisposeCoreAsync(LibraryHost host, Task imports)
     {
+        await WaitForAsync(imports);   // a batch being enqueued goes in whole
         try
         {
             await host.DisposeAsync();

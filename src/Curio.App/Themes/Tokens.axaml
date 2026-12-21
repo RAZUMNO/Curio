@@ -12,6 +12,7 @@
       <SolidColorBrush x:Key="BannerInfoBrush" Color="#FF223244" />
       <SolidColorBrush x:Key="BannerWarningBrush" Color="#FF44361D" />
       <SolidColorBrush x:Key="BannerErrorBrush" Color="#FF4A2427" />
+      <SolidColorBrush x:Key="DropHighlightBrush" Color="#FF4C9AE8" />
       <SolidColorBrush x:Key="NamespaceArtistBrush" Color="#FFD98A80" />
       <SolidColorBrush x:Key="NamespaceCharacterBrush" Color="#FF8CC196" />
       <SolidColorBrush x:Key="NamespaceCopyrightBrush" Color="#FFB89BD6" />
@@ -28,6 +29,7 @@
       <SolidColorBrush x:Key="BannerInfoBrush" Color="#FFE8F1FB" />
       <SolidColorBrush x:Key="BannerWarningBrush" Color="#FFFFF3DF" />
       <SolidColorBrush x:Key="BannerErrorBrush" Color="#FFFBE8E8" />
+      <SolidColorBrush x:Key="DropHighlightBrush" Color="#FF1F6FD1" />
       <SolidColorBrush x:Key="NamespaceArtistBrush" Color="#FFA8473B" />
       <SolidColorBrush x:Key="NamespaceCharacterBrush" Color="#FF3E7D4B" />
       <SolidColorBrush x:Key="NamespaceCopyrightBrush" Color="#FF7350A0" />
@@ -48,6 +50,7 @@
   <Thickness x:Key="StatusBarBorderThickness">0,1,0,0</Thickness>
   <Thickness x:Key="HairlineBorderThickness">1</Thickness>
   <Thickness x:Key="NoBorderThickness">0</Thickness>
+  <Thickness x:Key="DropBorderThickness">2</Thickness>
   <Thickness x:Key="BannerPadding">12,8</Thickness>
   <Thickness x:Key="BannerMargin">12,8,12,0</Thickness>
   <Thickness x:Key="GridPadding">8,0,8,8</Thickness>

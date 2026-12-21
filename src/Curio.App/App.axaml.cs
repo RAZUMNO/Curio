@@ -27,7 +27,8 @@ public partial class App : Application
             var toasts = new ToastService(dispatcher);
             MainWindow? window = null;
             var dialogs = new DialogService(() => window, toasts);
-            var shell = new ShellViewModel(dispatcher, dialogs, settings, platform, toasts, demoItems);
+            var shell = new ShellViewModel(dispatcher, dialogs, settings, platform, toasts, demoItems,
+                new AvaloniaClipboardFiles(() => window));
             window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;
             window.Opened += (_, _) => _ = shell.StartAsync();

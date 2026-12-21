@@ -24,4 +24,7 @@ public sealed class AvaloniaUiDispatcher : IUiDispatcher
 /// What every library view-model needs from the shell: the dispatcher, the dialogs, the toasts and the app settings. Built
 /// once by <c>ShellViewModel</c> and handed to the pages.
 /// </summary>
-public sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs, IToastService Toasts, AppSettingsStore AppSettings);
+public sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs, IToastService Toasts, AppSettingsStore AppSettings)
+{
+    public IClipboardFiles Clipboard { get; init; } = NoClipboardFiles.Instance;
+}

@@ -1,16 +1,22 @@
 namespace Curio.App.Services;
 
-/// <summary>The dialogs the app asks the user: one confirmation and the file and folder pickers.</summary>
+/// <summary>The dialogs the app asks the user: a confirmation, the file and folder pickers and the import options.</summary>
 public interface IDialogService
 {
     /// <summary>Asks a yes/no question; true when the user confirmed.</summary>
     Task<bool> ConfirmAsync(string title, string message, string confirmText);
 
-    /// <summary>The local paths of the picked files (an empty list when cancelled or nothing was picked).</summary>
+    /// <summary>
+    /// The local paths of the picked files (an empty list when cancelled or nothing was picked). An item without a local
+    /// path is an empty string, so that the caller can say how many were skipped.
+    /// </summary>
     Task<IReadOnlyList<string>> PickFilesAsync();
 
     /// <summary>The local path of the picked folder, or null when cancelled.</summary>
     Task<string?> PickFolderAsync(string title);
+
+    /// <summary>The import options dialog; true when the user chose Import.</summary>
+    Task<bool> ShowImportOptionsAsync(ViewModels.ImportOptionsViewModel vm);
 }
 
 /// <summary>One button of a toast: <see cref="Run"/> runs when it is pressed, and the toast closes after it.</summary>

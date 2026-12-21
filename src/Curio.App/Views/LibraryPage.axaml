@@ -5,7 +5,13 @@
              xmlns:ctl="using:Curio.App.Controls"
              xmlns:sys="using:System"
              x:Class="Curio.App.Views.LibraryPage"
+             xmlns:views="using:Curio.App.Views"
              x:DataType="vm:LibraryPageViewModel">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:ImportCommandsViewModel" x:DataType="vm:ImportCommandsViewModel">
+      <views:ImportCommands />
+    </DataTemplate>
+  </UserControl.DataTemplates>
   <UserControl.Styles>
     <Style Selector="Border#Sidebar">
       <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
@@ -148,6 +154,10 @@
                      IsVisible="{Binding IsEmpty}"
                      HorizontalAlignment="Center" VerticalAlignment="Center"
                      Foreground="{DynamicResource TextSecondaryBrush}" />
+          <Border x:Name="DropHighlight" IsVisible="False" IsHitTestVisible="False"
+                  Margin="{StaticResource PanePadding}" CornerRadius="{StaticResource TileRadius}"
+                  BorderThickness="{StaticResource DropBorderThickness}"
+                  BorderBrush="{DynamicResource DropHighlightBrush}" />
         </Panel>
       </DockPanel>
 

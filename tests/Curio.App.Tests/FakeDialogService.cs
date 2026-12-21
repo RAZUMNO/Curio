@@ -1,4 +1,5 @@
 using Curio.App.Services;
+using Curio.App.ViewModels;
 
 namespace Curio.App.Tests;
 
@@ -19,6 +20,22 @@ public sealed class FakeDialogService : IDialogService
     public IReadOnlyList<(string Title, string Message, string ConfirmText)> Confirms => _confirms;
 
     public int FilePicks { get; private set; }
+
+    /// <summary>What the import options dialog answers once the scan finished (false: cancelled).</summary>
+    public bool ImportAnswer { get; set; }
+
+    /// <summary>Runs instead of the default "wait for the scan, answer <see cref="ImportAnswer"/>".</summary>
+    public Func<ImportOptionsViewModel, Task<bool>>? ImportDialog { get; set; }
+
+    public List<ImportOptionsViewModel> ImportDialogs { get; } = [];
+
+    public async Task<bool> ShowImportOptionsAsync(ImportOptionsViewModel vm)
+    {
+        ImportDialogs.Add(vm);
+        if (ImportDialog is { } dialog) return await dialog(vm);
+        await vm.ScanFinished;
+        return ImportAnswer;
+    }
 
     public Task<bool> ConfirmAsync(string title, string message, string confirmText)
     {

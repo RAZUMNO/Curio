@@ -1,15 +1,14 @@
-using System.Diagnostics;
-using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Curio.App.Resources;
+using Curio.App.ViewModels;
 using Curio.App.Views;
 
 namespace Curio.App.Services;
 
 /// <summary>
-/// The real <see cref="IDialogService"/>: Avalonia's storage provider for the pickers and <see cref="ConfirmDialog"/> for
-/// questions. The owner window is read when a dialog opens (the shell builds this before the window exists).
+/// The real <see cref="IDialogService"/>: Avalonia's storage provider for the pickers, <see cref="ConfirmDialog"/> for
+/// questions and <see cref="ImportOptionsDialog"/> before an import. The owner window is read when a dialog opens (the shell builds this before the window exists).
 /// </summary>
 public sealed class DialogService(Func<Window?> owner, IToastService? toasts = null) : IDialogService
 {
@@ -30,20 +29,7 @@ public sealed class DialogService(Func<Window?> owner, IToastService? toasts = n
             Title = Strings.PickFilesTitle,
             AllowMultiple = true,
         });
-        var paths = new List<string>(items.Count);
-        var skipped = 0;
-        foreach (var item in items)
-        {
-            if (LocalPath(item) is { } path) paths.Add(path);
-            else skipped++;
-        }
-
-        if (skipped > 0)
-        {
-            toasts?.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, Strings.ToastFilesSkipped, skipped), []));
-        }
-
-        return paths;
+        return [.. items.Select(AvaloniaClipboardFiles.LocalPath)];
     }
 
     public async Task<string?> PickFolderAsync(string title)
@@ -55,20 +41,17 @@ public sealed class DialogService(Func<Window?> owner, IToastService? toasts = n
             Title = title,
             AllowMultiple = false,
         });
-        return folders.Count == 0 ? null : LocalPath(folders[0]);
+        if (folders.Count == 0) return null;
+        if (AvaloniaClipboardFiles.LocalPath(folders[0]) is { Length: > 0 } path) return path;
+        toasts?.Show(new ToastMessage(Strings.ToastFileSkippedOne, []));
+        return null;
     }
 
-    // Only items on the local file system have a path the library can use (cloud placeholders, virtual folders have none).
-    private static string? LocalPath(IStorageItem item)
+    public async Task<bool> ShowImportOptionsAsync(ImportOptionsViewModel vm)
     {
-        try
-        {
-            return item.TryGetLocalPath() is { Length: > 0 } path ? path : null;
-        }
-        catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
-        {
-            Trace.TraceWarning($"The picked item has no local path: {e.Message}");
-            return null;
-        }
+        var window = owner();
+        if (window is null || vm.IsCancelled) return false;
+        var dialog = new ImportOptionsDialog { DataContext = vm };
+        return await dialog.ShowDialog<bool>(window);
     }
 }
