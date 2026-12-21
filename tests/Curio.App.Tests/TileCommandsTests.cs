@@ -257,7 +257,69 @@ public sealed class TileCommandsTests : IAsyncDisposable
 
         Assert.Equal([3L, 5], WithStatus("trashed"));
         Assert.Equal([4L, 2, 1], Shown(grid));
-        Assert.Equal(2, _toasts.Shown.Count);
+        Assert.Single(_toasts.Shown);                                    // only the newest Del is offered
+    }
+
+    [AvaloniaFact]
+    public async Task Undo_during_a_second_del_undoes_that_del_not_the_first()
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 1);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        var firstOffer = _toasts.Shown[^1];
+        Select(grid, 2);
+        Task second, undo;
+        await using (await HoldWriterAsync())
+        {
+            second = grid.Commands.TrashSelectedAsync();
+            Assert.False(_toasts.IsPending(firstOffer));            // not on offer while a newer Del runs
+            Assert.True(grid.Commands.UndoCommand.CanExecute(null));
+            undo = grid.Commands.UndoAsync();
+        }
+
+        await Settled(Task.WhenAll(second, undo));
+
+        Assert.Equal([1L], WithStatus("trashed"));
+        Assert.Equal([3L, 2], Shown(grid));
+        Assert.False(grid.Commands.CanUndo);
+    }
+
+    [AvaloniaFact]
+    public async Task A_del_that_moves_nothing_puts_the_earlier_undo_back()
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 1);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        Select(grid, 2);
+
+        using (await _host.Session.Maintenance.EnterExclusiveAsync(Ct))
+        {
+            await Settled(grid.Commands.TrashSelectedAsync());      // refused: the library is busy
+        }
+
+        Assert.True(grid.Commands.CanUndo);
+        Assert.Equal(Format(Strings.ToastTrashedOne, 1), _toasts.Shown.Last(t => t.Actions.Count > 0).Text);
+        await Settled(grid.Commands.UndoAsync());
+        Assert.Empty(WithStatus("trashed"));
+    }
+
+    [AvaloniaFact]
+    public async Task Only_the_newest_of_two_queued_dels_is_offered()
+    {
+        var grid = await OpenAsync(4);
+        Task first, second;
+        await using (await HoldWriterAsync())
+        {
+            Select(grid, 1);
+            first = grid.Commands.TrashSelectedAsync();
+            Select(grid, 2);
+            second = grid.Commands.TrashSelectedAsync();
+        }
+
+        await Settled(Task.WhenAll(first, second));
+        await Settled(grid.Commands.UndoAsync());
+
+        Assert.Equal([1L], WithStatus("trashed"));
     }
 
     [AvaloniaFact]
