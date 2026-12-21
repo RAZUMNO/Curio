@@ -1,0 +1,76 @@
+using Curio.App.Services;
+using Curio.Data.Tests;
+
+namespace Curio.App.Tests;
+
+public class AppSettingsStoreTests
+{
+    [Fact]
+    public void Missing_file_loads_defaults()
+    {
+        using var tmp = new TempDir();
+        var settings = new AppSettingsStore(Path.Combine(tmp.Path, "Curio", "settings.json")).Load();
+
+        Assert.Equal(new AppSettings(), settings);
+        Assert.Null(settings.LastLibraryPath);
+        Assert.False(settings.DeleteOriginals);
+        Assert.Null(settings.PlayInGrid);   // null follows the Windows animation setting
+    }
+
+    [Fact]
+    public void Round_trips()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "Curio", "settings.json");   // the folder is made on the first save
+        var store = new AppSettingsStore(path);
+        var saved = new AppSettings { LastLibraryPath = @"D:\Pictures\Curio library", DeleteOriginals = true, PlayInGrid = PlayInGrid.GifsAndVideos };
+
+        store.Save(saved);
+
+        Assert.Equal(saved, new AppSettingsStore(path).Load());
+        Assert.Equal([path], Directory.GetFiles(Path.GetDirectoryName(path)!));   // no temp file stays
+
+        store.Save(saved with { PlayInGrid = null });
+        Assert.Null(store.Load().PlayInGrid);
+    }
+
+    [Fact]
+    public void Corrupt_file_loads_defaults_and_keeps_a_copy()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        File.WriteAllText(path, "{ \"LastLibraryPath\": ");   // cut off in the middle
+        var store = new AppSettingsStore(path);
+
+        Assert.Equal(new AppSettings(), store.Load());
+
+        Assert.Equal("{ \"LastLibraryPath\": ", File.ReadAllText(Path.Combine(tmp.Path, "settings.corrupt.json")));
+        store.Save(new AppSettings { DeleteOriginals = true });   // the next save writes a fresh file
+        Assert.True(store.Load().DeleteOriginals);
+        Assert.True(File.Exists(Path.Combine(tmp.Path, "settings.corrupt.json")));
+    }
+
+    [Fact]
+    public void Write_is_atomic()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        var store = new AppSettingsStore(path);
+        var before = new AppSettings { LastLibraryPath = @"C:\Library", DeleteOriginals = true };
+        store.Save(before);
+
+        // The temp file cannot be written (a folder is in its place), so the save throws before it touches settings.json.
+        Directory.CreateDirectory(path + ".tmp");
+        Assert.ThrowsAny<Exception>(() => store.Save(before with { LastLibraryPath = @"C:\Other" }));
+
+        Assert.Equal(before, store.Load());
+    }
+
+    [Fact]
+    public void Default_path_is_under_the_local_application_data_folder()
+    {
+        var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Curio", "settings.json");
+
+        Assert.Equal(expected, AppSettingsStore.DefaultPath());
+    }
+}

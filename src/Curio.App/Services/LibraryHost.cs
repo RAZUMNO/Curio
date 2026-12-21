@@ -1,0 +1,539 @@
+using System.Diagnostics;
+using Microsoft.Data.Sqlite;
+using Curio.Core.Files;
+using Curio.Core.Import;
+using Curio.Core.Jobs;
+using Curio.Core.Search;
+using Curio.Data.Import;
+using Curio.Data.Library;
+using Curio.Data.Maintenance;
+using Curio.Data.Migrations;
+using Curio.Data.Repositories;
+using Curio.Data.Search;
+using Curio.Data.Sql;
+using Curio.Data.Thumbs;
+using Curio.Media.Files;
+using Curio.Media.Imaging;
+using Curio.Media.Video;
+
+namespace Curio.App.Services;
+
+/// <summary>
+/// The composition root of one open library: it builds the library session, the job scheduler, the import pipeline and the
+/// services around them in the order the library's safety needs, and takes them down in the opposite one. The UI holds one
+/// host at a time and never touches a library part before <see cref="OpenAsync(HostOpenRequest, PlatformServices, IProgress{OpenStage}, CancellationToken)"/>
+/// returned.
+/// <para>
+/// Start-up (each step before the next; no decode starts before the quarantine markers are saved and cleared): open (lock,
+/// migrations, with the pre-migration backup) → read the decode markers a crash left → save them in the database and commit →
+/// delete them → resume an unfinished files-root move (a failure becomes a <see cref="MovePendingNotice"/>) → build the media
+/// services and the import pipeline, whose quarantine set is built from the database after the move resumed → repair
+/// <c>.staging</c> → register the job handlers → resume the saved jobs → check the two library folders for sync clients. A
+/// failure at any step closes whatever was opened and lets go of the library lock.
+/// </para>
+/// <para>
+/// Shutdown (<see cref="DisposeAsync"/>): maintenance → job scheduler (drains: running jobs stop) → import pipeline (its
+/// commit batcher commits what is pending, so that import's job resumes at the next open instead of failing) → near-match
+/// index → thumbnail service (its renders stop) → library session (<c>thumbs.db</c>, then <c>library.db</c>). A step that
+/// fails does not skip the next; the exceptions are thrown together at the end.
+/// </para>
+/// <para>Threads: nothing here may be called on the UI thread with a wait. <see cref="Notice"/> is raised on whatever worker
+/// thread found the cause; post to the UI from the handler.</para>
+/// </summary>
+public sealed class LibraryHost : IAsyncDisposable
+{
+    /// <summary>
+    /// Jobs that run at once. The M1a import benchmark (<c>ImportThroughputTests</c>) starts every import at once and lets the
+    /// pipeline's own gates decide (two disk slots, one decode slot per core), so the scheduler must never be what holds
+    /// imports back: one slot per core (at least two) matches the widest of those gates.
+    /// </summary>
+    private static readonly int SchedulerConcurrency = Math.Max(2, Environment.ProcessorCount);
+
+    private readonly Parts _parts;
+    private readonly NoticeHub _notices;
+    private readonly HostOptions _options;
+    private readonly object _disposeLock = new();
+    private Task? _disposing;
+
+    private LibraryHost(Parts parts, NoticeHub notices, HostOptions options, MaintenanceRunner maintenance, MediaServices media, PlatformServices platform,
+        JobStore jobs, ImportReviewActions review, TrashService trash, LibraryCheck check, MoveFilesRoot move, ISearchEngine search,
+        IReadOnlyList<HostNotice> startupNotices)
+    {
+        _parts = parts;
+        _notices = notices;
+        _options = options;
+        Session = parts.Session!;
+        Scheduler = parts.Scheduler!;
+        Pipeline = parts.Pipeline!;
+        Thumbs = parts.Thumbs!;
+        Maintenance = maintenance;
+        Media = media;
+        RecycleBin = platform.RecycleBin;
+        SyncDetector = platform.SyncDetector;
+        Jobs = jobs;
+        Review = review;
+        Trash = trash;
+        Check = check;
+        Move = move;
+        Search = search;
+        StartupNotices = startupNotices;
+    }
+
+    public LibrarySession Session { get; }
+
+    public JobScheduler Scheduler { get; }
+
+    public JobStore Jobs { get; }
+
+    public ImportPipeline Pipeline { get; }
+
+    public ImportReviewActions Review { get; }
+
+    public TrashService Trash { get; }
+
+    public LibraryCheck Check { get; }
+
+    public MoveFilesRoot Move { get; }
+
+    /// <summary>Its <see cref="ThumbnailService.GetAsync"/> reads <c>thumbs.db</c> before it renders: call it off the UI thread.</summary>
+    public ThumbnailService Thumbs { get; }
+
+    public ISearchEngine Search { get; }
+
+    public MediaServices Media { get; }
+
+    public IRecycleBin RecycleBin { get; }
+
+    public ISyncFolderDetector SyncDetector { get; }
+
+    public MaintenanceRunner Maintenance { get; }
+
+    /// <summary>What was found while opening, before anyone could subscribe to <see cref="Notice"/>.</summary>
+    public IReadOnlyList<HostNotice> StartupNotices { get; }
+
+    /// <summary>A notice found after opening (a pause, a failed backup, a failed integrity check). Raised on a worker thread.</summary>
+    public event Action<HostNotice>? Notice
+    {
+        add => _notices.Raised += value;
+        remove => _notices.Raised -= value;
+    }
+
+    /// <summary>
+    /// Opens or creates the library, entirely off the calling thread (migrations and repairs block), reporting the stage
+    /// as it goes: <see cref="OpenStage.Locking"/>, <see cref="OpenStage.Migrating"/> (only when a migration runs),
+    /// <see cref="OpenStage.Repairing"/>, <see cref="OpenStage.Ready"/>. <paramref name="progress"/> is called on the
+    /// worker thread. Cancelling stops between steps, never inside a migration, and closes what was opened.
+    /// </summary>
+    /// <exception cref="LibraryOpenException">The library did not open (see <see cref="OpenFailure"/>); nothing stays open.</exception>
+    public static Task<LibraryHost> OpenAsync(HostOpenRequest request, PlatformServices platform, IProgress<OpenStage> progress, CancellationToken ct) =>
+        OpenAsync(request, platform, progress, ct, new HostOptions());
+
+    internal static Task<LibraryHost> OpenAsync(HostOpenRequest request, PlatformServices platform, IProgress<OpenStage> progress, CancellationToken ct,
+        HostOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(platform);
+        ArgumentNullException.ThrowIfNull(progress);
+        ArgumentNullException.ThrowIfNull(options);
+        return Task.Run(() => OpenCoreAsync(request, platform, progress, ct, options), CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Restores the newest backup over a library that is not open (<see cref="LibraryRestore"/>: the damaged database stays
+    /// beside it as <c>library-damaged-…</c>) and returns the backup's file name.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">There is no backup (<see cref="LibraryRestore.NoBackup"/>).</exception>
+    /// <exception cref="LibraryInUseException">The library is open.</exception>
+    public static async Task<string> RestoreNewestBackupAsync(string root, PlatformServices platform)
+    {
+        ArgumentNullException.ThrowIfNull(platform);
+        var normalized = LibraryPaths.Normalize(root) ?? throw new ArgumentException("The library folder is not a full path.", nameof(root));
+        return await Task.Run(() => LibraryRestore.RestoreNewestAsync(normalized, platform.Files, platform.Clock)).ConfigureAwait(false);
+    }
+
+    /// <summary>Closes the library in the order described on the class; throws what failed, after every step ran.</summary>
+    public ValueTask DisposeAsync()
+    {
+        lock (_disposeLock)
+        {
+            if (_disposing is not null) return new ValueTask(WaitForCloseAsync(_disposing));   // later calls wait, but the failure is told once
+            _disposing = _parts.DisposeAsync(_options.Step, rethrow: true);
+            return new ValueTask(_disposing);
+        }
+    }
+
+    private static async Task WaitForCloseAsync(Task closing)
+    {
+        try
+        {
+            await closing.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Thrown to the call that closed the host.
+        }
+    }
+
+    // ---- opening
+
+    private static async Task<LibraryHost> OpenCoreAsync(HostOpenRequest request, PlatformServices platform, IProgress<OpenStage> progress,
+        CancellationToken ct, HostOptions options)
+    {
+        var root = LibraryPaths.Normalize(request.Root)
+                   ?? throw new LibraryOpenException(request.Create ? OpenFailure.Unreadable : OpenFailure.NotALibrary, "The library folder is not a full path.");
+        var parts = new Parts();
+        var notices = new NoticeHub();
+        var inSessionOpen = true;
+        try
+        {
+            void Done(string step)
+            {
+                options.Step?.Invoke(step);
+                ct.ThrowIfCancellationRequested();
+            }
+
+            progress.Report(OpenStage.Locking);
+            ct.ThrowIfCancellationRequested();
+            var files = platform.Files;
+            var session = request.Create
+                ? await CreateSessionAsync(root, platform).ConfigureAwait(false)
+                : await LibrarySession.OpenAsync(root, platform.Clock, files, () => progress.Report(OpenStage.Migrating)).ConfigureAwait(false);
+            parts.Session = session;
+            inSessionOpen = false;
+            ct.ThrowIfCancellationRequested();
+            progress.Report(OpenStage.Repairing);
+
+            // 1. Decode markers a crash left: read, save in the database and commit, only then delete. All before anything decodes.
+            var markers = new QuarantineMarkers(session.Layout, files);
+            var quarantine = new QuarantineStore(session);
+            IReadOnlyList<string>? leftovers = null;
+            try
+            {
+                leftovers = markers.ReadLeftovers();
+                Done("quarantine.read");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The markers stay where they are and are read at the next start; the library opens without them.
+                Trace.TraceWarning($"Quarantine: the decode markers in '{session.Layout.DecodingDir}' cannot be read, they are left in place: {e.Message}");
+                Done("quarantine.unreadable");
+            }
+
+            if (leftovers is not null)
+            {
+                await quarantine.PersistAsync(leftovers).ConfigureAwait(false);
+                Done("quarantine.persisted");
+                try
+                {
+                    markers.ClearLeftovers();
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Saved already: the next start reads them again and saving a name twice changes nothing.
+                    Trace.TraceWarning($"Quarantine: the decode markers in '{session.Layout.DecodingDir}' could not all be deleted: {e.Message}");
+                }
+
+                Done("quarantine.cleared");
+            }
+
+            // 2. An unfinished files-root move resumes before anything looks at the files (repair, check, jobs).
+            var jobs = new JobStore(session.Db, session.Clock);
+            var scheduler = new JobScheduler(jobs, SchedulerConcurrency);
+            parts.Scheduler = scheduler;
+            scheduler.PauseChanged += (type, reason) => notices.Add(new PauseNotice(type, reason));   // the reason as the scheduler gives it
+            var near = new NearMatchIndex(session.Db, session.Clock);
+            parts.Near = near;
+            var move = new MoveFilesRoot(session, scheduler, platform.SyncDetector, platform.FreeSpace);
+            try
+            {
+                await move.ResumePendingAsync(NoProgress.Instance, ct).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is IOException or ArgumentException)
+            {
+                notices.Add(new MovePendingNotice(move.PendingTarget ?? move.PendingCleanupRoot ?? "", e.Message));
+            }
+
+            Done("move.resumed");
+
+            // 3. Media services and the pipeline. Its quarantine set holds absolute paths, so it is built after the move resumed.
+            FfmpegStatus ffmpeg;
+            var media = options.Ffmpeg is { } tools
+                ? PlatformFactory.CreateMedia(session, platform, tools, out ffmpeg)
+                : PlatformFactory.CreateMedia(session, platform, out ffmpeg);
+            if (ffmpeg != FfmpegStatus.Ready) notices.Add(new FfmpegNotice(ffmpeg));
+            var quarantined = new HashSet<string>(quarantine.QuarantinedPaths(), StringComparer.OrdinalIgnoreCase);
+            var analyzer = options.WrapAnalyzer?.Invoke(session, media.Analyzer) ?? media.Analyzer;
+            var services = new ImportServices(new StagingCopier(files), new FileTypeSniffer(), analyzer, new MarkOfTheWeb(), platform.RecycleBin,
+                platform.FreeSpace);
+            var pipeline = new ImportPipeline(session, services, near, quarantined);
+            parts.Pipeline = pipeline;
+            parts.Thumbs = new ThumbnailService(session, media.Thumbnails);
+            parts.Closing = new CancellationTokenSource();
+            _ = WarmUpAsync(media.Analyzer, parts.Closing.Token);   // the first SVG import should not wait for the font cache
+            Done("pipeline.built");
+
+            // 4. Staging repair before any job resumes: a resumed import's temp copy would be deleted by it.
+            var check = new LibraryCheck(session, pipeline);
+            await check.RepairStagingAsync().ConfigureAwait(false);
+            Done("staging.repaired");
+
+            scheduler.Register(ImportPipeline.JobType, pipeline.AsJobHandler());
+            scheduler.Register(ThumbnailService.RebuildJobType, parts.Thumbs.AsRebuildHandler());
+            // Later tasks register their job types (previews, ...) here too.
+            Done("handlers.registered");
+
+            await scheduler.ResumeAsync().ConfigureAwait(false);
+            Done("jobs.resumed");
+
+            CheckSyncFolder(platform, notices, session.Layout.LibraryRoot, SyncTarget.Database);
+            CheckSyncFolder(platform, notices, session.Layout.FilesRoot, SyncTarget.FilesRoot);
+            Done("sync.checked");
+
+            var maintenance = BuildMaintenance(session, scheduler, near, media, check, new TrashService(session, near), notices, options);
+            parts.Maintenance = maintenance;
+            progress.Report(OpenStage.Ready);
+            return new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, new ImportReviewActions(session, near),
+                new TrashService(session, near), check, move, new SearchEngine(session.Db), notices.Complete());
+        }
+        catch (Exception e)
+        {
+            await parts.DisposeAsync(options.Step, rethrow: false).ConfigureAwait(false);   // the open's own failure wins
+            if (e is OperationCanceledException or LibraryOpenException) throw;
+            if (MapFailure(e, request.Create, inSessionOpen) is { } mapped) throw mapped;
+            throw;
+        }
+    }
+
+    private static async Task<LibrarySession> CreateSessionAsync(string root, PlatformServices platform)
+    {
+        if (platform.Files.Exists(LibraryPaths.DefaultLayout(root).LibraryDb)) throw new LibraryOpenException(OpenFailure.AlreadyExists, null);
+        try
+        {
+            return await LibrarySession.CreateAsync(root, platform.Clock, platform.Files).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new LibraryOpenException(OpenFailure.AlreadyExists, e.Message, e);   // made by someone else since the check above
+        }
+    }
+
+    private static LibraryOpenException? MapFailure(Exception e, bool create, bool inSessionOpen) => e switch
+    {
+        LibraryInUseException => new LibraryOpenException(OpenFailure.Locked, null, e),
+        DatabaseTooNewException => new LibraryOpenException(OpenFailure.TooNew, e.Message, e),
+        FileNotFoundException when inSessionOpen && !create => new LibraryOpenException(OpenFailure.NotALibrary, e.Message, e),
+        SqliteException or IOException or UnauthorizedAccessException => new LibraryOpenException(OpenFailure.Unreadable, e.Message, e),
+        _ => null,
+    };
+
+    private static void CheckSyncFolder(PlatformServices platform, NoticeHub notices, string folder, SyncTarget target)
+    {
+        if (LibraryPaths.Normalize(folder) is not { } normalized) return;
+        try
+        {
+            if (platform.SyncDetector.Detect(normalized) is { } hit) notices.Add(new SyncFolderNotice(hit, target));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Trace.TraceWarning($"Sync folder check of '{normalized}' failed, no notice: {e.Message}");   // advisory only
+        }
+    }
+
+    private static async Task WarmUpAsync(MediaAnalyzer analyzer, CancellationToken ct)
+    {
+        try
+        {
+            await analyzer.WarmUpSvgFontsAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The library closed first.
+        }
+        catch (Exception e)
+        {
+            Trace.TraceWarning($"The SVG font warm-up failed, the first SVG renders without it: {e.Message}");
+        }
+    }
+
+    // ---- maintenance
+
+    /// <summary>
+    /// <c>PRAGMA quick_check</c> on <paramref name="c"/>: null when the database says <c>ok</c>, else what it said (at most ten
+    /// problems; the message of the error when it cannot even read its pages).
+    /// </summary>
+    internal static string? QuickCheck(SqliteConnection c)
+    {
+        try
+        {
+            using var cmd = c.Cmd("PRAGMA quick_check(10)");
+            using var r = cmd.ExecuteReader();
+            var problems = new List<string>();
+            while (r.Read()) problems.Add(r.GetString(0));
+            return problems is ["ok"] ? null : string.Join("; ", problems);
+        }
+        catch (SqliteException e)
+        {
+            return e.Message;
+        }
+    }
+
+    private static MaintenanceRunner BuildMaintenance(LibrarySession session, JobScheduler scheduler, NearMatchIndex near, MediaServices media,
+        LibraryCheck check, TrashService trash, NoticeHub notices, HostOptions options)
+    {
+        // Writes: the step changes the library's database or files, so a failed quick_check skips it. The backup only adds a
+        // copy and the thumbnail eviction only touches thumbs.db.
+        MaintenanceStep[] steps =
+        [
+            new("backup", async (_, _) =>
+            {
+                try
+                {
+                    var backups = session.Backups;   // replaced when the backup folder setting changes: read it fresh
+                    if (!backups.IsDailyDue()) return;
+                    await backups.CreateAsync("daily").ConfigureAwait(false);
+                    backups.Rotate(7);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    Trace.TraceWarning($"The daily backup failed: {e.Message}");
+                    notices.Add(new BackupFailedNotice(e.Message));
+                }
+            }, Writes: false),
+            new("quick_check", async (_, ct) =>
+            {
+                var problem = await Task.Run(() =>
+                {
+                    using var c = session.Db.OpenReader();
+                    return QuickCheck(c);
+                }, ct).ConfigureAwait(false);
+                if (problem is null) return;
+                notices.Add(new IntegrityNotice(problem));
+                throw new MaintenanceWritesBlockedException();
+            }, Writes: false),
+            new("check", (between, ct) => check.RunStartupSlicesAsync(between, ct), Writes: true),
+            new("trash_purge", async (_, ct) => await trash.PurgeAsync(ct).ConfigureAwait(false), Writes: true),
+            new("pixel_hash_recompute", async (_, ct) =>
+            {
+                // media.Ffmpeg is null unless the tools are Ready; DecoderVersion (not Version) is what the stored ids carry.
+                var current = new DecoderVersions(VipsSetup.LibvipsVersion, media.Ffmpeg?.DecoderVersion);
+                await new PixelHashRecompute(session, media.Analyzer).RunAsync(current, ct).ConfigureAwait(false);
+            }, Writes: true),
+            new("reanalysis", async (between, ct) =>
+                await new Reanalysis(session, media.Analyzer, near).RunAsync(between, ct).ConfigureAwait(false), Writes: true),
+            new("thumbnail_eviction", async (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                await session.Thumbs.EvictToCapAsync(session.Settings.ThumbCacheCapBytes).ConfigureAwait(false);
+            }, Writes: false),
+        ];
+        return new MaintenanceRunner(steps, () => scheduler.IsActive(ImportPipeline.JobType),
+            options.MaintenanceDelay ?? ((span, ct) => Task.Delay(span, ct)), periodic: () => near.DropIfIdle());
+    }
+
+    // ---- parts and notices
+
+    /// <summary>What is open so far, and the one place that closes it (also after a failed open).</summary>
+    private sealed class Parts
+    {
+        public LibrarySession? Session { get; set; }
+
+        public JobScheduler? Scheduler { get; set; }
+
+        public NearMatchIndex? Near { get; set; }
+
+        public ImportPipeline? Pipeline { get; set; }
+
+        public ThumbnailService? Thumbs { get; set; }
+
+        public MaintenanceRunner? Maintenance { get; set; }
+
+        public CancellationTokenSource? Closing { get; set; }
+
+        public Task DisposeAsync(Action<string>? step, bool rethrow) => CloseAsync(step, rethrow);
+
+        private async Task CloseAsync(Action<string>? step, bool rethrow)
+        {
+            var errors = new List<Exception>();
+            Closing?.Cancel();   // the SVG font warm-up's wait; it holds nothing of the library
+            await Close("dispose.maintenance", Maintenance is null ? null : Maintenance.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.scheduler", Scheduler is null ? null : Scheduler.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.pipeline", Pipeline is null ? null : Pipeline.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.near_match", Near is null ? null : Near.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.thumbnails", Thumbs is null ? null : Thumbs.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.library", Session is null ? null : Session.DisposeAsync).ConfigureAwait(false);
+            Closing?.Dispose();
+            if (errors.Count == 0) return;
+            if (!rethrow)
+            {
+                foreach (var e in errors) Trace.TraceWarning($"Closing after a failed open: {e.Message}");
+                return;
+            }
+
+            if (errors.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+            throw new AggregateException("Closing the library failed.", errors);
+
+            async Task Close(string name, Func<ValueTask>? dispose)
+            {
+                if (dispose is null) return;
+                try
+                {
+                    await dispose().ConfigureAwait(false);
+                    step?.Invoke(name);
+                }
+                catch (Exception e)
+                {
+                    errors.Add(e);
+                }
+            }
+        }
+    }
+
+    /// <summary>Collects notices until the open is complete (they are the host's startup notices), then raises them.</summary>
+    private sealed class NoticeHub
+    {
+        private readonly object _lock = new();
+        private List<HostNotice>? _startup = [];
+
+        public event Action<HostNotice>? Raised;
+
+        public void Add(HostNotice notice)
+        {
+            lock (_lock)
+            {
+                if (_startup is not null)
+                {
+                    _startup.Add(notice);
+                    return;
+                }
+            }
+
+            try
+            {
+                Raised?.Invoke(notice);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Trace.TraceWarning($"A handler of the notice {notice} failed: {e.Message}");   // never into the scheduler or the maintenance
+            }
+        }
+
+        public IReadOnlyList<HostNotice> Complete()
+        {
+            lock (_lock)
+            {
+                var startup = _startup ?? [];
+                _startup = null;
+                return startup;
+            }
+        }
+    }
+
+    private sealed class NoProgress : IProgress<double>
+    {
+        public static readonly NoProgress Instance = new();
+
+        public void Report(double value)
+        {
+        }
+    }
+}

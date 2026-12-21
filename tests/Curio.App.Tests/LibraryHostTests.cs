@@ -1,0 +1,713 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Curio.App.Services;
+using Curio.Core.Files;
+using Curio.Core.Jobs;
+using Curio.Data.Import;
+using Curio.Data.Library;
+using Curio.Data.Tests;
+using Curio.Media.Tests;
+using Curio.Media.Video;
+using Curio.TestSupport;
+
+namespace Curio.App.Tests;
+
+public class LibraryHostTests
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<LibraryOpenException> FailsAsync(Task<LibraryHost> open)
+    {
+        var e = await Assert.ThrowsAsync<LibraryOpenException>(() => open);
+        return e;
+    }
+
+    private static void AssertLockIsFree(string root) => LibraryLock.Acquire(Path.Combine(root, "library.lock")).Dispose();
+
+    private static string ImportPayload(string source) =>
+        JsonSerializer.Serialize(new ImportJobPayload(source, Path.GetFileName(source), false), JobJson.Default.ImportJobPayload);
+
+    // ---- opening, creating and refusing
+
+    [Fact]
+    public async Task Creates_and_opens()
+    {
+        using var f = new HostFixture();
+
+        await using (var host = await f.OpenAsync(create: true))
+        {
+            Assert.True(File.Exists(Path.Combine(f.Root, "library.db")));
+            Assert.Equal(f.Root, host.Session.Layout.LibraryRoot);
+            Assert.NotNull(host.Scheduler);
+            Assert.NotNull(host.Jobs);
+            Assert.NotNull(host.Pipeline);
+            Assert.NotNull(host.Review);
+            Assert.NotNull(host.Trash);
+            Assert.NotNull(host.Check);
+            Assert.NotNull(host.Move);
+            Assert.NotNull(host.Thumbs);
+            Assert.NotNull(host.Search);
+            Assert.NotNull(host.Media);
+            Assert.NotNull(host.RecycleBin);
+            Assert.NotNull(host.SyncDetector);
+            Assert.NotNull(host.Maintenance);
+            Assert.Equal([new FfmpegNotice(FfmpegStatus.Missing)], host.StartupNotices);   // the fixture has no ffmpeg; nothing else to tell
+        }
+
+        await using var again = await f.OpenAsync();   // closed properly: the lock is free and the library opens
+        Assert.Equal(f.Root, again.Session.Layout.LibraryRoot);
+    }
+
+    [Fact]
+    public async Task Create_over_existing_is_AlreadyExists()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+
+        var e = await FailsAsync(f.OpenAsync(create: true));
+
+        Assert.Equal(OpenFailure.AlreadyExists, e.Failure);
+        await using var host = await f.OpenAsync();   // the library that was there is untouched
+    }
+
+    [Fact]
+    public async Task Open_missing_is_NotALibrary()
+    {
+        using var f = new HostFixture();
+        Directory.CreateDirectory(f.Root);
+
+        var e = await FailsAsync(f.OpenAsync());
+
+        Assert.Equal(OpenFailure.NotALibrary, e.Failure);
+        Assert.Equal(OpenFailure.NotALibrary, (await FailsAsync(LibraryHost.OpenAsync(new HostOpenRequest(Path.Combine(f.Tmp.Path, "nothing"), false),
+            f.Platform(), new RecordingProgress(), Ct, f.Options()))).Failure);
+    }
+
+    [Fact]
+    public async Task Second_open_is_Locked()
+    {
+        using var f = new HostFixture();
+        await using (var first = await f.OpenAsync(create: true))
+        {
+            var e = await FailsAsync(f.OpenAsync());
+
+            Assert.Equal(OpenFailure.Locked, e.Failure);
+            Assert.Equal(f.Root, first.Session.Layout.LibraryRoot);   // the first stays open and usable
+        }
+
+        await using var third = await f.OpenAsync();
+    }
+
+    [Fact]
+    public async Task Too_new_is_TooNew()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        f.Sql("PRAGMA user_version = 999");
+
+        var e = await FailsAsync(f.OpenAsync());
+
+        Assert.Equal(OpenFailure.TooNew, e.Failure);
+        AssertLockIsFree(f.Root);
+    }
+
+    [Fact]
+    public async Task Garbage_db_is_Unreadable_and_releases_the_lock()
+    {
+        using var f = new HostFixture();
+        Directory.CreateDirectory(f.Root);
+        await File.WriteAllBytesAsync(Path.Combine(f.Root, "library.db"), Enumerable.Repeat((byte)0x5A, 8192).ToArray(), Ct);
+
+        var e = await FailsAsync(f.OpenAsync());
+
+        Assert.Equal(OpenFailure.Unreadable, e.Failure);
+        Assert.False(string.IsNullOrWhiteSpace(e.Detail));
+        AssertLockIsFree(f.Root);
+        Assert.Equal(8192, new FileInfo(Path.Combine(f.Root, "library.db")).Length);   // the file stays as it was
+    }
+
+    [Fact]
+    public async Task A_failure_after_the_library_opened_unwinds_it_and_releases_the_lock()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        var steps = new StepLog();
+        steps.At("pipeline.built", () => throw new IOException("disk went away"));
+
+        var e = await FailsAsync(f.OpenAsync(options: f.Options(steps)));
+
+        Assert.Equal(OpenFailure.Unreadable, e.Failure);
+        Assert.Contains("disk went away", e.Detail, StringComparison.Ordinal);
+        AssertLockIsFree(f.Root);
+
+        var other = new StepLog();
+        other.At("staging.repaired", () => throw new InvalidOperationException("a bug"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.OpenAsync(options: f.Options(other)));   // not an open failure: passes through
+        AssertLockIsFree(f.Root);
+        await using var host = await f.OpenAsync();
+    }
+
+    [Fact]
+    public async Task Open_runs_off_the_calling_thread()
+    {
+        using var f = new HostFixture();
+        var progress = new RecordingProgress();
+        var callerThread = 0;
+        LibraryHost? host = null;
+        var caller = new Thread(() =>
+        {
+            callerThread = Environment.CurrentManagedThreadId;
+            host = f.OpenAsync(create: true, progress: progress).GetAwaiter().GetResult();   // this thread is no UI thread: it may wait
+        });
+
+        caller.Start();
+        Assert.True(caller.Join(Timeout));
+
+        Assert.NotNull(host);
+        await using var _ = host;
+        Assert.NotEmpty(progress.Threads);
+        Assert.DoesNotContain(callerThread, progress.Threads);
+    }
+
+    [Fact]
+    public async Task Reports_stages_in_order()
+    {
+        using var f = new HostFixture();
+        var created = new RecordingProgress();
+        await using (var host = await f.OpenAsync(create: true, progress: created)) { }
+        Assert.Equal([OpenStage.Locking, OpenStage.Repairing, OpenStage.Ready], created.Stages);   // nothing to migrate: no Migrating
+
+        var plain = new RecordingProgress();
+        await using (var host = await f.OpenAsync(progress: plain)) { }
+        Assert.Equal([OpenStage.Locking, OpenStage.Repairing, OpenStage.Ready], plain.Stages);
+
+        f.Sql("DROP TABLE quarantined; PRAGMA user_version = 2");   // a library from before migration 0003
+        var migrating = new RecordingProgress();
+        await using (var host = await f.OpenAsync(progress: migrating))
+        {
+            Assert.Equal(3, host.Session.Db.UserVersion);
+        }
+
+        Assert.Equal([OpenStage.Locking, OpenStage.Migrating, OpenStage.Repairing, OpenStage.Ready], migrating.Stages);
+        Assert.NotEmpty(Directory.GetFiles(Path.Combine(f.Root, "backups"), "library-*.db"));   // the pre-migration backup
+    }
+
+    [Fact]
+    public async Task A_cancelled_open_is_cancelled_and_unwinds()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        using var cts = new CancellationTokenSource();
+        var steps = new StepLog();
+        steps.At("quarantine.cleared", () => cts.Cancel());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            LibraryHost.OpenAsync(new HostOpenRequest(f.Root, false), f.Platform(), new RecordingProgress(), cts.Token, f.Options(steps)));
+
+        AssertLockIsFree(f.Root);
+    }
+
+    // ---- start-up order
+
+    [Fact]
+    public async Task Start_up_steps_run_in_the_documented_order()
+    {
+        using var f = new HostFixture();
+        var steps = new StepLog();
+
+        await using var host = await f.OpenAsync(create: true, f.Options(steps));
+
+        Assert.Equal(
+            [
+                "quarantine.read", "quarantine.persisted", "quarantine.cleared", "move.resumed", "pipeline.built", "staging.repaired",
+                "handlers.registered", "jobs.resumed", "sync.checked",
+            ],
+            steps.Steps);
+    }
+
+    [Fact]
+    public async Task Quarantine_markers_are_persisted_then_cleared()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        var name = new string('a', 64) + ".png";
+        Directory.CreateDirectory(f.DecodingDir);
+        var marker = Path.Combine(f.DecodingDir, "7-aaaa.marker");
+        await File.WriteAllTextAsync(marker, Path.Combine(f.FilesRoot, ".staging", name), Ct);
+
+        var steps = new StepLog();
+        var seen = new ConcurrentQueue<string>();
+        steps.At("quarantine.persisted", () => seen.Enqueue($"persisted: marker {(File.Exists(marker) ? "there" : "gone")}, row {string.Join(',', f.Rows("SELECT name FROM quarantined"))}"));
+        steps.At("quarantine.cleared", () => seen.Enqueue($"cleared: marker {(File.Exists(marker) ? "there" : "gone")}"));
+        await using (var host = await f.OpenAsync(options: f.Options(steps))) { }
+
+        Assert.Equal([$"persisted: marker there, row {name}", "cleared: marker gone"], seen);   // saved and committed first, deleted second
+        Assert.Equal([name], f.Rows("SELECT name FROM quarantined"));
+        Assert.Empty(Directory.GetFiles(f.DecodingDir));
+    }
+
+    [Fact]
+    public async Task Unreadable_quarantine_folder_does_not_block_open()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        Directory.CreateDirectory(f.DecodingDir);
+        var marker = Path.Combine(f.DecodingDir, "7-bbbb.marker");
+        await File.WriteAllTextAsync(marker, Path.Combine(f.FilesRoot, ".staging", new string('b', 64) + ".png"), Ct);
+        // Listing the folder fails, as for a folder this process may not read (chmod 000 does nothing to root, so the store throws).
+        var files = new EnumerateHookStore(dir => { if (dir.EndsWith(".decoding", StringComparison.Ordinal)) throw new UnauthorizedAccessException("no access to " + dir); });
+        using var trace = CapturingTraceListener.Attach();
+        var steps = new StepLog();
+
+        await using (var host = await f.OpenAsync(options: f.Options(steps), files: files))
+        {
+            Assert.NotNull(host.Pipeline);
+        }
+
+        Assert.True(File.Exists(marker));                                  // the markers stay where they were
+        Assert.Empty(f.Rows("SELECT name FROM quarantined"));
+        Assert.Contains(trace.Lines, l => l.Contains(f.DecodingDir, StringComparison.Ordinal) && l.Contains("marker", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("move.resumed", steps.Steps);                     // and opening went on
+    }
+
+    [Fact]
+    public async Task Staging_repair_runs_before_jobs_resume()
+    {
+        using var f = new HostFixture();
+        string source;
+        await using (var host = await f.OpenAsync(create: true))
+        {
+            source = Path.Combine(f.Tmp.Path, "photo.txt");
+            await File.WriteAllTextAsync(source, "a queued import", Ct);
+            host.Scheduler.Pause(ImportPipeline.JobType, "test");   // the job is saved and waits
+            await host.Scheduler.EnqueueAsync(ImportPipeline.JobType, ImportPayload(source));
+        }
+
+        var leftover = Path.Combine(f.FilesRoot, ".staging", Guid.NewGuid().ToString("N") + ".part");   // what a crashed copy leaves
+        await File.WriteAllTextAsync(leftover, "half a copy", Ct);
+        var steps = new StepLog();
+        var leftoverAt = new ConcurrentQueue<string>();
+        steps.At("jobs.resumed", () => leftoverAt.Enqueue(File.Exists(leftover) ? "still there" : "gone"));
+        var jobsBeforeRepair = new ConcurrentQueue<string>();
+        steps.At("staging.repaired", () => jobsBeforeRepair.Enqueue(string.Join(',', f.Rows("SELECT state FROM jobs"))));
+
+        await using (var host = await f.OpenAsync(options: f.Options(steps)))
+        {
+            await host.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
+
+            Assert.Equal(["gone"], leftoverAt);                          // repair was done when the jobs resumed
+            Assert.Equal(["queued"], jobsBeforeRepair);                  // and no job had run yet
+            Assert.Equal(["done"], f.Rows("SELECT state FROM jobs"));
+            Assert.Equal(["1"], f.Rows("SELECT count(*) FROM files"));
+        }
+    }
+
+    [Fact]
+    public async Task Pending_move_failure_becomes_a_notice()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        f.Sql("INSERT INTO settings(key, value) VALUES ('files_root_move_pending', 'not/an/absolute/path')");
+        var steps = new StepLog();
+
+        await using var host = await f.OpenAsync(options: f.Options(steps));
+
+        var notice = Assert.Single(host.StartupNotices.OfType<MovePendingNotice>());
+        Assert.Equal("not/an/absolute/path", notice.Target);
+        Assert.Contains("move_files_root.invalid", notice.Error, StringComparison.Ordinal);
+        Assert.Contains("sync.checked", steps.Steps);   // opening continued past the failed resume
+    }
+
+    [Fact]
+    public async Task Sync_folder_hits_become_notices()
+    {
+        using var f = new HostFixture();
+        var database = new SyncFolderHit(SyncHitKind.KnownClient, "Dropbox");
+        var filesRoot = new SyncFolderHit(SyncHitKind.NetworkDrive, "Network");
+        f.Sync.Hits[f.Root] = database;
+        f.Sync.Hits[f.FilesRoot] = filesRoot;
+
+        await using var host = await f.OpenAsync(create: true);
+
+        Assert.Equal([f.Root, f.FilesRoot], f.Sync.Asked);   // both normalised
+        Assert.Contains(new SyncFolderNotice(database, SyncTarget.Database), host.StartupNotices);
+        Assert.Contains(new SyncFolderNotice(filesRoot, SyncTarget.FilesRoot), host.StartupNotices);
+    }
+
+    [Fact]
+    public async Task No_sync_hits_no_sync_notices()
+    {
+        using var f = new HostFixture();
+
+        await using var host = await f.OpenAsync(create: true);
+
+        Assert.Empty(host.StartupNotices.OfType<SyncFolderNotice>());
+    }
+
+    [Fact]
+    public async Task The_sync_check_looks_at_the_configured_files_root()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        var elsewhere = Path.Combine(f.Tmp.Path, "elsewhere");
+        f.Sql($"INSERT INTO settings(key, value) VALUES ('files_root', '{elsewhere.Replace("'", "''")}')");
+        Directory.CreateDirectory(Path.Combine(elsewhere, ".staging"));
+
+        await using var host = await f.OpenAsync();
+
+        Assert.Equal([f.Root, elsewhere], f.Sync.Asked.TakeLast(2));   // the first two are the open that created the library
+    }
+
+    // ---- media
+
+    [Fact]
+    public async Task Missing_ffmpeg_becomes_a_notice()
+    {
+        using var f = new HostFixture();
+
+        await using var host = await f.OpenAsync(create: true);
+
+        Assert.Null(host.Media.Video);
+        Assert.Null(host.Media.Ffmpeg);
+        Assert.Contains(new FfmpegNotice(FfmpegStatus.Missing), host.StartupNotices);
+        Assert.Contains("ffmpeg/none", host.Media.Analyzer.Capability, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Tampered_ffmpeg_is_not_used()
+    {
+        using var f = new HostFixture();
+        var exe = OperatingSystem.IsWindows() ? ".exe" : "";
+        var folder = Path.Combine(f.Tmp.Path, "tampered");
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, "ffmpeg" + exe), "not ffmpeg", Ct);
+        await File.WriteAllTextAsync(Path.Combine(folder, "ffprobe" + exe), "not ffprobe", Ct);
+        var tools = FfmpegTools.Locate(folder, new FfmpegManifest("9.1", new string('0', 64), new string('0', 64), "cfg"));
+        Assert.Equal(FfmpegStatus.Tampered, tools.Status);
+
+        await using var host = await f.OpenAsync(create: true, new HostOptions { Ffmpeg = tools });
+
+        Assert.Null(host.Media.Video);
+        Assert.Null(host.Media.Ffmpeg);
+        Assert.Contains(new FfmpegNotice(FfmpegStatus.Tampered), host.StartupNotices);
+    }
+
+    [Fact]
+    public async Task Ready_ffmpeg_is_shared_by_the_analyzer_and_the_thumbnail_maker()
+    {
+        using var f = new HostFixture();
+        var tools = TestFfmpeg.Require();
+
+        await using var host = await f.OpenAsync(create: true, new HostOptions { Ffmpeg = tools });
+
+        Assert.Same(tools, host.Media.Ffmpeg);
+        Assert.NotNull(host.Media.Video);
+        Assert.DoesNotContain(host.StartupNotices, n => n is FfmpegNotice);
+        Assert.Contains($"ffmpeg/{tools.DecoderVersion}", host.Media.Analyzer.Capability, StringComparison.Ordinal);
+        Assert.Contains("fallback/on", host.Media.Analyzer.Capability, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Without_an_embedded_manifest_ffmpeg_counts_as_missing()
+    {
+        using var f = new HostFixture();
+        var exe = OperatingSystem.IsWindows() ? ".exe" : "";
+        File.WriteAllText(Path.Combine(f.AppFolder, "ffmpeg" + exe), "an unchecked file next to the app");
+        File.WriteAllText(Path.Combine(f.AppFolder, "ffprobe" + exe), "an unchecked file next to the app");
+
+        // A shipped app always embeds a manifest; a build without one never runs an exe it cannot check.
+        Assert.Equal(FfmpegStatus.Missing, PlatformFactory.LocateFfmpeg(f.AppFolder, embedded: null, developerFolder: null).Status);
+        Assert.Equal(FfmpegStatus.Missing, PlatformFactory.LocateFfmpeg(f.AppFolder, embedded: null, developerFolder: "").Status);
+
+        // With a manifest the exes next to the app are hash-checked: these are not what it names.
+        var tampered = PlatformFactory.LocateFfmpeg(f.AppFolder, new FfmpegManifest("9.1", new string('0', 64), new string('0', 64), "cfg"), developerFolder: null);
+        Assert.Equal(FfmpegStatus.Tampered, tampered.Status);
+        Assert.Equal(Path.Combine(f.AppFolder, "ffmpeg" + exe), tampered.FfmpegPath);   // next to the app, where the build copies them
+
+        // A manifest wins over the developer folder: the shipped app never looks elsewhere.
+        var shipped = PlatformFactory.LocateFfmpeg(f.AppFolder, new FfmpegManifest("9.1", new string('0', 64), new string('0', 64), "cfg"), developerFolder: f.EmptyFfmpegFolder);
+        Assert.Equal(Path.Combine(f.AppFolder, "ffmpeg" + exe), shipped.FfmpegPath);
+    }
+
+    [Fact]
+    public void Without_an_embedded_manifest_a_named_developer_folder_is_used_unchecked()
+    {
+        using var f = new HostFixture();
+        var ready = TestFfmpeg.Require();
+
+        var named = PlatformFactory.LocateFfmpeg(f.AppFolder, embedded: null, developerFolder: Path.GetDirectoryName(ready.FfmpegPath));
+
+        Assert.Equal(FfmpegStatus.Ready, named.Status);
+        Assert.Equal(ready.FfmpegPath, named.FfmpegPath);
+    }
+
+    // ---- notices
+
+    [Fact]
+    public async Task Pause_changes_become_notices()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var notices = new ConcurrentQueue<HostNotice>();
+        host.Notice += notices.Enqueue;
+
+        host.Scheduler.Pause("import", "disk_full");
+        host.Scheduler.Resume("import");
+
+        Assert.Equal([new PauseNotice("import", "disk_full"), new PauseNotice("import", null)], notices);
+    }
+
+    // ---- shutdown
+
+    [Fact]
+    public async Task Dispose_runs_the_steps_in_order()
+    {
+        using var f = new HostFixture();
+        var steps = new StepLog();
+        var host = await f.OpenAsync(create: true, f.Options(steps));
+
+        await host.DisposeAsync();
+        await host.DisposeAsync();   // a second dispose does nothing
+
+        Assert.Equal(
+            ["dispose.maintenance", "dispose.scheduler", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.library"],
+            steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));
+        AssertLockIsFree(f.Root);
+    }
+
+    [Fact]
+    public async Task Dispose_continues_after_a_failing_step()
+    {
+        using var f = new HostFixture();
+        var steps = new StepLog();
+        steps.At("dispose.scheduler", () => throw new InvalidOperationException("scheduler would not stop"));
+        steps.At("dispose.near_match", () => throw new IOException("index would not close"));
+        var host = await f.OpenAsync(create: true, f.Options(steps));
+
+        var e = await Assert.ThrowsAsync<AggregateException>(() => host.DisposeAsync().AsTask());
+
+        Assert.Equal(2, e.InnerExceptions.Count);
+        Assert.Contains(e.InnerExceptions, x => x is InvalidOperationException);
+        Assert.Contains(e.InnerExceptions, x => x is IOException);
+        Assert.Equal(
+            ["dispose.maintenance", "dispose.scheduler", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.library"],
+            steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));   // the later steps still ran
+        AssertLockIsFree(f.Root);   // the library closed and let go of its lock
+        await host.DisposeAsync();  // nothing is retried
+    }
+
+    [Fact]
+    public async Task One_failing_step_rethrows_that_exception()
+    {
+        using var f = new HostFixture();
+        var steps = new StepLog();
+        steps.At("dispose.pipeline", () => throw new InvalidOperationException("pipeline would not stop"));
+        var host = await f.OpenAsync(create: true, f.Options(steps));
+
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => host.DisposeAsync().AsTask());
+
+        Assert.Equal("pipeline would not stop", e.Message);
+        AssertLockIsFree(f.Root);
+    }
+
+    [Fact]
+    public async Task Dispose_commits_pending_batch_and_job_resumes_next_open()
+    {
+        using var f = new HostFixture();
+        var source = PngFiles.ZeroPng(f.Tmp.Path, "pending.png", 64, 64, 8, 2);   // an image goes through the analyzer
+        var writerBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseWriter = new ManualResetEventSlim();
+        // After the analysis the import's commit waits in the batcher; a blocker on the writer thread keeps it pending until released.
+        var options = f.Options() with
+        {
+            WrapAnalyzer = (session, inner) => new AfterAnalysisAnalyzer(inner, () =>
+            {
+                _ = session.Db.Writer.RunAsync((_, _) =>
+                {
+                    writerBlocked.TrySetResult();
+                    releaseWriter.Wait(Timeout);
+                    return 0;
+                });
+            }),
+        };
+
+        var host = await f.OpenAsync(create: true, options);
+        await host.Scheduler.EnqueueAsync(ImportPipeline.JobType, ImportPayload(source));
+        await writerBlocked.Task.WaitAsync(Timeout, Ct);
+        await Task.Delay(500, Ct);   // lets the import reach its commit; the result holds whether or not it got there in time
+
+        var dispose = host.DisposeAsync().AsTask();
+        releaseWriter.Set();
+        await dispose.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["1"], f.Rows("SELECT count(*) FROM files"));        // the batch was committed, not dropped
+        Assert.DoesNotContain("failed", f.Rows("SELECT state FROM jobs")); // and its job did not end Failed
+
+        await using var reopened = await f.OpenAsync();
+        await reopened.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
+        Assert.Equal(["done"], f.Rows("SELECT state FROM jobs"));
+        Assert.Equal(["1"], f.Rows("SELECT count(*) FROM files"));        // the resumed job did not import it twice
+    }
+
+    [Fact]
+    public async Task Restore_newest_backup_after_close()
+    {
+        using var f = new HostFixture();
+        string backup;
+        await using (var host = await f.OpenAsync(create: true))
+        {
+            backup = Path.GetFileName(await host.Session.Backups.CreateAsync("test"));
+        }
+
+        var restored = await LibraryHost.RestoreNewestBackupAsync(f.Root, f.Platform());
+
+        Assert.Equal(backup, restored);
+        Assert.NotEmpty(Directory.GetFiles(f.Root, "library-damaged-*.db"));
+        await using var again = await f.OpenAsync();   // the restored copy opens
+    }
+
+    [Fact]
+    public async Task Restore_without_a_backup_says_so()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        var backups = Path.Combine(f.Root, "backups");
+        if (Directory.Exists(backups)) Directory.Delete(backups, recursive: true);
+
+        var e = await Assert.ThrowsAsync<FileNotFoundException>(() => LibraryHost.RestoreNewestBackupAsync(f.Root, f.Platform()));
+
+        Assert.Equal(LibraryRestore.NoBackup, e.Message);
+    }
+
+    // ---- maintenance, wired by the host
+
+    [Fact]
+    public async Task Maintenance_runs_the_steps_the_brief_lists_in_order()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+
+        Assert.Equal(["backup", "quick_check", "check", "trash_purge", "pixel_hash_recompute", "reanalysis", "thumbnail_eviction"], host.Maintenance.StepNames);
+    }
+
+    private HostOptions Quick(HostFixture f) => f.Options() with
+    {
+        // The start delay passes at once; the polls of a busy runner come quickly; the periodic drop waits for the dispose.
+        MaintenanceDelay = (span, ct) =>
+            span == MaintenanceRunner.StartDelay ? Task.CompletedTask
+            : span == MaintenanceRunner.IdleDropInterval ? Task.Delay(System.Threading.Timeout.Infinite, ct)
+            : Task.Delay(5, ct),
+    };
+
+    [Fact]
+    public async Task Daily_backup_rotates_to_seven()
+    {
+        using var f = new HostFixture();
+        for (var day = 0; day < 9; day++)
+        {
+            await using var host = await f.OpenAsync(create: day == 0, Quick(f));
+            host.Maintenance.Start();
+            await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+            Assert.DoesNotContain(host.StartupNotices, n => n is IntegrityNotice or BackupFailedNotice);
+            f.Clock.Advance(TimeSpan.FromHours(25));   // the next run is a day later: a backup is due again
+        }
+
+        var backups = Directory.GetFiles(Path.Combine(f.Root, "backups"), "library-*.db").Select(p => Path.GetFileName(p)!).Order().ToList();
+        Assert.Equal(7, backups.Count);
+        // Days 0 to 8 each made one; the two oldest were rotated away.
+        var stamps = Enumerable.Range(0, 9).Select(d => DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000 + d * 25L * 3600 * 1000).UtcDateTime
+            .ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)).Skip(2).Select(s => $"library-{s}.db").ToList();
+        Assert.Equal(stamps, backups);
+    }
+
+    [Fact]
+    public async Task A_failing_backup_raises_a_notice_and_the_next_step_runs()
+    {
+        using var f = new HostFixture();
+        var armed = false;
+        var files = new EnsureDirectoryFaultStore(dir => Volatile.Read(ref armed) && dir.EndsWith("backups", StringComparison.Ordinal));
+        await using var host = await f.OpenAsync(create: true, Quick(f), files);
+        var notices = new ConcurrentQueue<HostNotice>();
+        host.Notice += notices.Enqueue;
+        Volatile.Write(ref armed, true);
+        f.Clock.Advance(TimeSpan.FromHours(25));   // a backup is due
+
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+
+        var notice = Assert.Single(notices.OfType<BackupFailedNotice>());
+        Assert.False(string.IsNullOrWhiteSpace(notice.Detail));
+        Assert.Empty(notices.OfType<IntegrityNotice>());   // quick_check, the step after the backup, ran and found nothing
+        Assert.False(host.Maintenance.IsBusy);
+    }
+
+    [Fact]
+    public async Task Quick_check_finds_nothing_wrong_in_a_healthy_library()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true, Quick(f));
+        var notices = new ConcurrentQueue<HostNotice>();
+        host.Notice += notices.Enqueue;
+
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+
+        Assert.Empty(notices.OfType<IntegrityNotice>());
+    }
+
+    [Fact]
+    public void A_damaged_database_fails_the_quick_check()
+    {
+        using var tmp = new Curio.Data.Tests.TempDir();
+        var path = Path.Combine(tmp.Path, "damaged.db");
+        var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+        using (var c = new SqliteConnection(cs))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT); CREATE INDEX ix ON t(v);";
+            cmd.ExecuteNonQuery();
+            cmd.CommandText = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 5000) INSERT INTO t(v) SELECT hex(randomblob(16)) FROM n";
+            cmd.ExecuteNonQuery();
+        }
+
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite))
+        {
+            fs.Position = 4096 * 5;
+            fs.Write(new byte[4096]);   // a page of zeros
+        }
+
+        using var reader = new SqliteConnection(cs);
+        reader.Open();
+        Assert.False(string.IsNullOrEmpty(LibraryHost.QuickCheck(reader)));
+    }
+
+    private sealed class AfterAnalysisAnalyzer(Curio.Core.Import.IMediaAnalyzer inner, Action after) : Curio.Core.Import.IMediaAnalyzer
+    {
+        public string Capability => inner.Capability;
+
+        public async Task<Curio.Core.Import.ImageAnalysis> AnalyzeImageAsync(string path, string sniffedExt, Curio.Core.Import.AnalysisLimits limits, CancellationToken ct)
+        {
+            var a = await inner.AnalyzeImageAsync(path, sniffedExt, limits, ct);
+            after();
+            return a;
+        }
+
+        public async Task<Curio.Core.Import.ImageAnalysis> AnalyzeVideoAsync(string path, Curio.Core.Import.AnalysisLimits limits, CancellationToken ct)
+        {
+            var a = await inner.AnalyzeVideoAsync(path, limits, ct);
+            after();
+            return a;
+        }
+
+        public async Task<Curio.Core.Import.ImageAnalysis> AnalyzeVectorAsync(string path, Curio.Core.Import.AnalysisLimits limits, CancellationToken ct)
+        {
+            var a = await inner.AnalyzeVectorAsync(path, limits, ct);
+            after();
+            return a;
+        }
+    }
+}
