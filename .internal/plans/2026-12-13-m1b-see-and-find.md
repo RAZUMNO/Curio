@@ -1466,6 +1466,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - Import enqueues one batch: `NextBatchIdAsync()`, then `EnqueueManyAsync(ImportPipeline.JobType, payloads, batchId: id)` with `ImportJobPayload(path, Path.GetFileName(path), deleteOriginals)` serialized with `JobJson`. The right pane switches to the Jobs tab.
 - Paths from pickers and drops without a local path are skipped and a toast says how many.
 
+**As built:** `UiContext` has an init property `Clipboard` (`IClipboardFiles`); `ShellViewModel` a trailing optional `IClipboardFiles? clipboard`. `IDialogService.PickFilesAsync` returns "" for an item without a local path; `ImportCommandsViewModel` counts and toasts those. `ImportOptionsViewModel(AppSettingsStore)` saves the checkbox only in `Remember()` after Import, and that value goes into the payloads. `ShellViewModel.CloseHostAsync` calls `Import.CloseAsync()` (cancels an open dialog, turns the entry points off, lets a batch being enqueued finish) before the host is disposed: later children that hold host work do the same there. The scan also resolves links above a given path and excludes a pending move's folders.
+
 **Design:**
 - Attributes: `File.GetAttributes`/`FileSystemInfo.Attributes`; a link is `(attr & ReparsePoint) != 0 || info.LinkTarget != null`. Use `new DirectoryInfo(dir).EnumerateFileSystemInfos()` with `EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = false, AttributesToSkip = 0, ReturnSpecialDirectories = false }`, catching `UnauthorizedAccessException`/`IOException`/`DirectoryNotFoundException` per folder.
 - Volume probe: `Path.GetPathRoot(path)` groups files; probe once per root with `host.RecycleBin.ProbeVolume(root)`.
