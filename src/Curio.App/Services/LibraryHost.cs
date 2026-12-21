@@ -111,10 +111,14 @@ public sealed class LibraryHost : IAsyncDisposable
     /// <summary>What was found while opening, before anyone could subscribe to <see cref="Notice"/>.</summary>
     public IReadOnlyList<HostNotice> StartupNotices { get; }
 
-    /// <summary>A notice found after opening (a pause, a failed backup, a failed integrity check). Raised on a worker thread.</summary>
+    /// <summary>
+    /// A notice found after opening (a pause, a failed backup, a failed integrity check). Raised on a worker thread. What was
+    /// raised after the open and before the first subscriber (the shell subscribes after a thread hop, while resumed imports
+    /// already run) is handed to that first subscriber, in order, as it subscribes (on its thread), before anything newer.
+    /// </summary>
     public event Action<HostNotice>? Notice
     {
-        add => _notices.Raised += value;
+        add => _notices.Subscribe(value ?? throw new ArgumentNullException(nameof(value)));
         remove => _notices.Raised -= value;
     }
 
@@ -248,8 +252,11 @@ public sealed class LibraryHost : IAsyncDisposable
             {
                 await move.ResumePendingAsync(NoProgress.Instance, ct).ConfigureAwait(false);
             }
-            catch (Exception e) when (e is IOException or ArgumentException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+                                          or InvalidOperationException { Message: MoveFilesRoot.UnreachableRoot or MoveFilesRoot.LinkedFiles })
             {
+                // The move stays pending (the old root is still the library's): an unplugged drive, a folder that cannot be
+                // listed or a link must not make the library impossible to open, or Abandon (which needs it open) could never run.
                 notices.Add(new MovePendingNotice(move.PendingTarget ?? move.PendingCleanupRoot ?? "", e.Message));
             }
 
@@ -502,11 +509,19 @@ public sealed class LibraryHost : IAsyncDisposable
         }
     }
 
-    /// <summary>Collects notices until the open is complete (they are the host's startup notices), then raises them.</summary>
+    /// <summary>
+    /// Collects notices until the open is complete (they are the host's startup notices), then keeps collecting until the first
+    /// subscriber arrives, hands it the collected ones in order, and from then on raises each notice as it comes. The
+    /// collection after the open holds the last <see cref="LateLimit"/> notices.
+    /// </summary>
     private sealed class NoticeHub
     {
+        private const int LateLimit = 256;
         private readonly object _lock = new();
         private List<HostNotice>? _startup = [];
+        private readonly List<HostNotice> _late = [];
+        private bool _handingOver;
+        private bool _live;
 
         public event Action<HostNotice>? Raised;
 
@@ -519,11 +534,53 @@ public sealed class LibraryHost : IAsyncDisposable
                     _startup.Add(notice);
                     return;
                 }
+
+                if (!_live)
+                {
+                    if (_late.Count == LateLimit) _late.RemoveAt(0);
+                    _late.Add(notice);
+                    return;
+                }
             }
 
+            Deliver(Raised, notice);
+        }
+
+        /// <summary>Adds <paramref name="handler"/>; the first one also gets the notices that came while nobody listened.</summary>
+        public void Subscribe(Action<HostNotice> handler)
+        {
+            lock (_lock)
+            {
+                Raised += handler;
+                if (_live || _handingOver) return;
+                _handingOver = true;
+            }
+
+            while (true)
+            {
+                HostNotice[] batch;
+                lock (_lock)
+                {
+                    if (_late.Count == 0)
+                    {
+                        _live = true;   // nothing newer waits: from here on Add raises
+                        _handingOver = false;
+                        return;
+                    }
+
+                    batch = [.. _late];
+                    _late.Clear();
+                }
+
+                foreach (var notice in batch) Deliver(handler, notice);   // outside the lock: a handler may do anything
+            }
+        }
+
+        private static void Deliver(Action<HostNotice>? handler, HostNotice notice)
+        {
             try
             {
-                Raised?.Invoke(notice);
+                handler?.Invoke(notice);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {

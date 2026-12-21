@@ -20,6 +20,7 @@ public sealed class CommitBatcher : IAsyncDisposable
     private readonly Channel<IItem> _channel = Channel.CreateUnbounded<IItem>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _loop;
     private int _transactions;
+    private int _pending;
 
     public CommitBatcher(WriteQueue writer, int maxItems = 64, int maxDelayMs = 200)
     {
@@ -32,6 +33,9 @@ public sealed class CommitBatcher : IAsyncDisposable
         _loop = Task.Run(LoopAsync);
     }
 
+    /// <summary>Commits asked for and not yet finished (queued, in the open batch, or in its transaction).</summary>
+    public int Pending => Volatile.Read(ref _pending);
+
     /// <summary>Writer transactions started so far.</summary>
     internal int TransactionsForTests => Volatile.Read(ref _transactions);
 
@@ -43,7 +47,13 @@ public sealed class CommitBatcher : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(work);
         var item = new Item<T>(work);
-        if (!_channel.Writer.TryWrite(item)) item.Fail(new ObjectDisposedException(nameof(CommitBatcher)));
+        Interlocked.Increment(ref _pending);
+        if (!_channel.Writer.TryWrite(item))
+        {
+            item.Fail(new ObjectDisposedException(nameof(CommitBatcher)));
+            Interlocked.Decrement(ref _pending);
+        }
+
         return item.Task;
     }
 
@@ -100,10 +110,12 @@ public sealed class CommitBatcher : IAsyncDisposable
         catch (Exception e)
         {
             foreach (var item in batch) item.Fail(e);
+            Interlocked.Add(ref _pending, -batch.Count);
             return;
         }
 
         foreach (var item in batch) item.Publish();
+        Interlocked.Add(ref _pending, -batch.Count);
     }
 
     private interface IItem

@@ -42,6 +42,37 @@ public class CommitBatcherTests
     }
 
     [Fact]
+    public async Task Pending_counts_commits_from_the_call_until_the_batch_finishes()
+    {
+        using var tmp = new TempDir();
+        await using var db = new SqliteDatabase(tmp.File("b.db"));
+        await db.Writer.RunAsync((c, tx) => c.Cmd("CREATE TABLE t(x INTEGER)", tx).RunNonQuery(), Ct);
+        await using var batcher = new CommitBatcher(db.Writer, maxItems: 2, maxDelayMs: 600_000);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var blocker = db.Writer.RunAsync((_, _) =>
+        {
+            started.TrySetResult();
+            release.Wait(Timeout);
+            return 0;
+        }, Ct);
+        await started.Task.WaitAsync(Timeout, Ct);
+        Assert.Equal(0, batcher.Pending);
+
+        var first = batcher.CommitAsync((c, tx) => c.Cmd("INSERT INTO t VALUES(1)", tx).RunNonQuery());
+        Assert.Equal(1, batcher.Pending);                       // counted at once: the batch window is still open
+        var second = batcher.CommitAsync((c, tx) => c.Cmd("INSERT INTO t VALUES(2)", tx).RunNonQuery());
+        Assert.Equal(2, batcher.Pending);                       // now the batch is full and waits behind the blocker
+        release.Set();
+        await Task.WhenAll(first, second, blocker).WaitAsync(Timeout, Ct);
+        Assert.Equal(0, batcher.Pending);
+
+        await batcher.DisposeAsync();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => batcher.CommitAsync((_, _) => 0).WaitAsync(Timeout, Ct));
+        Assert.Equal(0, batcher.Pending);                       // a refused commit is not pending
+    }
+
+    [Fact]
     public async Task A_failed_commit_faults_every_item_and_the_batcher_keeps_working()
     {
         using var tmp = new TempDir();

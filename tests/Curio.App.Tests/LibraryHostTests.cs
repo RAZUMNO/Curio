@@ -6,7 +6,9 @@ using Curio.Core.Files;
 using Curio.Core.Jobs;
 using Curio.Data.Import;
 using Curio.Data.Library;
+using Curio.Data.Maintenance;
 using Curio.Data.Tests;
+using Curio.Media.Files;
 using Curio.Media.Tests;
 using Curio.Media.Video;
 using Curio.TestSupport;
@@ -321,6 +323,63 @@ public class LibraryHostTests
         Assert.Contains("sync.checked", steps.Steps);   // opening continued past the failed resume
     }
 
+    /// <summary>Sets a pending files-root move to a target that is not refused by itself.</summary>
+    private static void SetPendingMove(HostFixture f, string target) =>
+        f.Sql($"INSERT INTO settings(key, value) VALUES ('files_root_move_pending', '{target.Replace("'", "''", StringComparison.Ordinal)}')");
+
+    /// <summary>
+    /// Fails what the move's scan asks of the files root while <see cref="Armed"/>: one folder unreadable or a link, or the whole
+    /// root listing nothing (an unplugged drive: neither <c>.staging</c> nor <c>.trash</c> is there).
+    /// </summary>
+    private sealed class ScanFaultStore(string folder, bool unreadable, bool linked, bool unplugged = false) : IFileStore
+    {
+        private readonly FileStore _inner = new();
+
+        public bool Armed { get; set; }
+
+        private bool Hit(string path) => Armed && string.Equals(path, folder, StringComparison.Ordinal);
+
+        public Stream OpenRead(string path) => _inner.OpenRead(path);
+        public Stream CreateNew(string path) => _inner.CreateNew(path);
+        public void Flush(Stream stream) => _inner.Flush(stream);
+        public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+        public void Delete(string path) => _inner.Delete(path);
+        public bool Exists(string path) => _inner.Exists(path);
+        public FileStat? Stat(string path) => _inner.Stat(path);
+        public IEnumerable<string> EnumerateEntries(string directory) =>
+            unplugged && Armed && string.Equals(directory, Path.GetDirectoryName(folder), StringComparison.Ordinal) ? [] : _inner.EnumerateEntries(directory);
+        public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+        public bool IsReparsePoint(string path) => (linked && Hit(path)) || _inner.IsReparsePoint(path);
+
+        public IEnumerable<FileStat> Enumerate(string directory) =>
+            unreadable && Hit(directory) ? throw new UnauthorizedAccessException("Access to the path is denied.") : _inner.Enumerate(directory);
+    }
+
+    [Theory]
+    [InlineData(true, false, false, "denied")]                                  // the folder cannot be listed
+    [InlineData(false, true, false, MoveFilesRoot.LinkedFiles)]                 // a library folder is a link
+    [InlineData(false, false, true, MoveFilesRoot.UnreachableRoot)]             // the drive is not there
+    public async Task A_pending_move_that_cannot_scan_the_current_root_becomes_a_notice_and_the_library_opens(bool unreadable, bool linked, bool unplugged,
+        string expected)
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        var target = Path.Combine(f.Tmp.Path, "new-root");
+        SetPendingMove(f, target);
+        var store = new ScanFaultStore(Path.Combine(f.FilesRoot, "00"), unreadable, linked, unplugged);
+        var steps = new StepLog();
+        steps.At("quarantine.read", () => store.Armed = true);   // only the resume of the move meets the fault
+        steps.At("move.resumed", () => store.Armed = false);
+
+        await using var host = await f.OpenAsync(options: f.Options(steps), files: store);
+
+        var notice = Assert.Single(host.StartupNotices.OfType<MovePendingNotice>());
+        Assert.Equal(target, notice.Target);
+        Assert.Contains(expected, notice.Error, StringComparison.Ordinal);
+        Assert.Contains("sync.checked", steps.Steps);
+        Assert.Equal(target, host.Move.PendingTarget);   // still pending: the next open tries again, and AbandonPendingAsync can end it
+    }
+
     [Fact]
     public async Task Sync_folder_hits_become_notices()
     {
@@ -460,6 +519,31 @@ public class LibraryHostTests
         Assert.Equal([new PauseNotice("import", "disk_full"), new PauseNotice("import", null)], notices);
     }
 
+    [Fact]
+    public async Task Notices_raised_before_anyone_subscribes_go_to_the_first_subscriber_in_order()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        // The shell subscribes after a thread hop: resumed imports can pause in the gap, and the banner must not be lost.
+        host.Scheduler.Pause("import", "disk_full");
+        host.Scheduler.Resume("import");
+        host.Scheduler.Pause("thumbs_rebuild", "store_error");
+
+        var notices = new ConcurrentQueue<HostNotice>();
+        host.Notice += notices.Enqueue;
+        host.Scheduler.Resume("thumbs_rebuild");   // after the subscription: delivered live, after the buffered ones
+
+        Assert.Equal(
+            [new PauseNotice("import", "disk_full"), new PauseNotice("import", null), new PauseNotice("thumbs_rebuild", "store_error"),
+                new PauseNotice("thumbs_rebuild", null)],
+            notices);
+
+        // A later subscriber starts with what happens from then on: the buffer was handed over once.
+        var second = new ConcurrentQueue<HostNotice>();
+        host.Notice += second.Enqueue;
+        Assert.Empty(second);
+    }
+
     // ---- shutdown
 
     [Fact]
@@ -537,7 +621,12 @@ public class LibraryHostTests
         var host = await f.OpenAsync(create: true, options);
         await host.Scheduler.EnqueueAsync(ImportPipeline.JobType, ImportPayload(source));
         await writerBlocked.Task.WaitAsync(Timeout, Ct);
-        await Task.Delay(500, Ct);   // lets the import reach its commit; the result holds whether or not it got there in time
+        // The import has asked for its commit (it waits in the batcher behind the blocked writer): only now may the host close.
+        using (var giveUp = CancellationTokenSource.CreateLinkedTokenSource(Ct))
+        {
+            giveUp.CancelAfter(Timeout);
+            while (host.Pipeline.PendingCommits == 0) await Task.Delay(10, giveUp.Token);   // polls a state, never a pass condition by time
+        }
 
         var dispose = host.DisposeAsync().AsTask();
         releaseWriter.Set();

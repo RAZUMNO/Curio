@@ -78,6 +78,9 @@ public sealed class ImportPipeline : IAsyncDisposable
     private readonly ResourceGates _gates = new();
     private readonly CommitBatcher _batcher;
 
+    /// <summary>Commits the pipeline asked for that are not finished yet (waiting for or inside their batch transaction).</summary>
+    public int PendingCommits => _batcher.Pending;
+
     /// <param name="quarantinedPaths">Staged paths whose decode crashed the app before (spec §9.3); stored without decoding.</param>
     public ImportPipeline(LibrarySession session, ImportServices services, NearMatchIndex nearMatch, IReadOnlySet<string> quarantinedPaths)
     {
