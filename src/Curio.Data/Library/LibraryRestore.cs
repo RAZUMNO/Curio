@@ -1,0 +1,117 @@
+using System.Diagnostics;
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+using Curio.Core.Files;
+using Curio.Core.Library;
+using Curio.Core.Time;
+
+namespace Curio.Data.Library;
+
+/// <summary>
+/// Restores the newest backup over a damaged library database (spec §9.1: offered when <c>PRAGMA quick_check</c> fails).
+/// Run it with the library closed: it takes the library lock itself. The newest backup in the backup folder (the one the
+/// damaged database names when it can still be read, else the default <c>backups</c>) is copied beside <c>library.db</c> and
+/// flushed; then <c>library.db</c> and its <c>-wal</c> and <c>-shm</c> are renamed to <c>library-damaged-&lt;UTC stamp&gt;.db</c>
+/// (and <c>.db-wal</c>, <c>.db-shm</c>) beside it, never deleted; then the copy is renamed to <c>library.db</c>. Nothing else
+/// changes: start-up repair and the library check bring the files and the restored rows together when it opens, and
+/// <c>thumbs.db</c> regenerates what no longer matches.
+/// </summary>
+public static class LibraryRestore
+{
+    /// <summary><see cref="FileNotFoundException"/> message: the backup folder holds no backup; nothing was changed.</summary>
+    public const string NoBackup = "restore.no_backup";
+
+    private const string TempSuffix = ".restore-tmp";
+
+    /// <summary>Restores (see the class remarks) and returns the restored backup's file name.</summary>
+    /// <exception cref="LibraryInUseException">The library is open; nothing was changed.</exception>
+    /// <exception cref="FileNotFoundException"><see cref="NoBackup"/>: there is no backup; nothing was changed.</exception>
+    /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: copying or renaming failed. A failure before the
+    /// renames leaves <c>library.db</c> as it was; a failure of the last rename puts the damaged database back. The temporary
+    /// copy is removed or replaced by the next attempt.</exception>
+    public static Task<string> RestoreNewestAsync(string libraryRoot, IFileStore files, IClock clock)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(libraryRoot);
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(clock);
+        return Task.Run(() => Restore(libraryRoot, files, clock));
+    }
+
+    private static string Restore(string libraryRoot, IFileStore files, IClock clock)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(libraryRoot));
+        var layout = LibraryPaths.DefaultLayout(root);
+        using var lck = LibraryLock.Acquire(layout.LockFile);
+        var backup = BackupService.NewestIn(files, ConfiguredBackupFolder(root, layout)) ?? throw new FileNotFoundException(NoBackup);
+
+        var temp = layout.LibraryDb + TempSuffix;
+        if (files.Exists(temp)) files.Delete(temp);
+        using (var src = files.OpenRead(backup))
+        using (var dst = files.CreateNew(temp))
+        {
+            src.CopyTo(dst);
+            files.Flush(dst);
+        }
+
+        var damaged = FreeDamagedName(files, root, clock);
+        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        {
+            if (files.Exists(layout.LibraryDb + suffix)) files.MoveAtomic(layout.LibraryDb + suffix, damaged + suffix);
+        }
+
+        try
+        {
+            files.MoveAtomic(temp, layout.LibraryDb);
+        }
+        catch
+        {
+            PutBack(files, layout.LibraryDb, damaged);   // never leave the library without its database
+            throw;
+        }
+
+        return Path.GetFileName(backup);
+    }
+
+    // Best effort: the damaged database and its journal files go back where they were; the temporary copy stays for the next attempt.
+    private static void PutBack(IFileStore files, string libraryDb, string damaged)
+    {
+        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        {
+            try
+            {
+                if (files.Exists(damaged + suffix) && !files.Exists(libraryDb + suffix)) files.MoveAtomic(damaged + suffix, libraryDb + suffix);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceError($"Restore: could not put '{damaged + suffix}' back: {e.Message}");
+            }
+        }
+    }
+
+    // The damaged database may not open: then the default folder is where its backups are.
+    private static string ConfiguredBackupFolder(string root, LibraryLayout defaults)
+    {
+        try
+        {
+            var cs = new SqliteConnectionStringBuilder { DataSource = defaults.LibraryDb, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
+            using var c = new SqliteConnection(cs.ToString());
+            c.Open();
+            return SettingsRepository.ReadBackupFolder(c, root) ?? defaults.BackupFolder;
+        }
+        catch (SqliteException e)
+        {
+            Trace.TraceWarning($"Restore: the damaged database's settings cannot be read ({e.Message}); using the default backup folder.");
+            return defaults.BackupFolder;
+        }
+    }
+
+    private static string FreeDamagedName(IFileStore files, string root, IClock clock)
+    {
+        var stamp = DateTimeOffset.FromUnixTimeMilliseconds(clock.NowMs).UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        for (var n = 0; ; n++)
+        {
+            var name = Path.Combine(root, n == 0 ? $"library-damaged-{stamp}.db" : $"library-damaged-{stamp}-{n}.db");
+            if (!files.Exists(name) && !files.Exists(name + "-wal") && !files.Exists(name + "-shm")) return name;
+        }
+    }
+}
