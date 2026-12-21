@@ -217,7 +217,8 @@ public class ShellViewModelTests
         Assert.Null(page.Host);
         Assert.Equal(250, page.Items.Count);
         Assert.Equal(string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.StatusItemCount, 250), page.StatusText);
-        Assert.Null(page.FirstPaint);
+        Assert.Null(page.Grid);
+        Assert.Null(page.Search);
     }
 
     [Fact]

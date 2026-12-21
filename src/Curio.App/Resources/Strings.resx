@@ -20,7 +20,7 @@
   <data name="RightPaneJobs" xml:space="preserve"><value>Jobs</value></data>
   <data name="RightPaneReview" xml:space="preserve"><value>Review</value></data>
   <data name="RightPaneCheck" xml:space="preserve"><value>Check</value></data>
-  <data name="SearchPlaceholder" xml:space="preserve"><value>Search tags, e.g. artist:name -sketch</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Search, e.g. name:holiday type:video size:&gt;2mb</value></data>
   <data name="EmptyLibrary" xml:space="preserve"><value>No files yet. Drop files here to import them.</value></data>
   <data name="InspectorEmpty" xml:space="preserve"><value>Select a file to see its details.</value></data>
   <data name="StatusItemCount" xml:space="preserve"><value>{0:N0} files</value></data>
@@ -159,4 +159,28 @@
   <data name="ReasonKindSkipped" xml:space="preserve"><value>Skipped.</value></data>
   <data name="ReasonKindHeld" xml:space="preserve"><value>Held for review.</value></data>
   <data name="ReasonKindOther" xml:space="preserve"><value>Imported.</value></data>
+  <data name="StatusItemCountStreaming" xml:space="preserve"><value>{0:N0} files…</value></data>
+  <data name="SearchBareWordHint" xml:space="preserve"><value>Tag search arrives in M2; use name: to search file names</value></data>
+  <data name="SearchDeletedOn" xml:space="preserve"><value>You deleted this file on {0}</value></data>
+  <data name="SearchSkippedOn" xml:space="preserve"><value>You skipped this file on {0}</value></data>
+  <data name="SearchDeleted" xml:space="preserve"><value>You deleted this file</value></data>
+  <data name="SearchSkipped" xml:space="preserve"><value>You skipped this file</value></data>
+  <data name="SearchFailed" xml:space="preserve"><value>Search failed: {0}</value></data>
+  <data name="SearchErrorUnknownPredicate" xml:space="preserve"><value>There is no search term with this name.</value></data>
+  <data name="SearchErrorBadValue" xml:space="preserve"><value>The value after the colon is missing or not valid.</value></data>
+  <data name="SearchErrorBadOperator" xml:space="preserve"><value>This search term does not take &lt;, &gt; or =.</value></data>
+  <data name="SearchErrorBadHash" xml:space="preserve"><value>A hash is 32 (MD5) or 64 (SHA-256, pixel) hex digits.</value></data>
+  <data name="SearchErrorBadDate" xml:space="preserve"><value>Use a date like 2026-12-31, or a span like 7d or 3m.</value></data>
+  <data name="SearchErrorUnbalancedGroup" xml:space="preserve"><value>A bracket or | does not have its partner.</value></data>
+  <data name="SearchErrorUnbalancedQuote" xml:space="preserve"><value>A quote is not closed.</value></data>
+  <data name="SearchErrorEmptyGroup" xml:space="preserve"><value>A bracket group or one of its choices is empty.</value></data>
+  <data name="SearchErrorTooComplex" xml:space="preserve"><value>The search is too long or too deeply nested.</value></data>
+  <data name="SearchSortLabel" xml:space="preserve"><value>Sort by</value></data>
+  <data name="SearchSortImported" xml:space="preserve"><value>Imported</value></data>
+  <data name="SearchSortSize" xml:space="preserve"><value>Size</value></data>
+  <data name="SearchSortResolution" xml:space="preserve"><value>Resolution</value></data>
+  <data name="SearchSortDuration" xml:space="preserve"><value>Duration</value></data>
+  <data name="SearchDirectionLabel" xml:space="preserve"><value>Sort direction</value></data>
+  <data name="SearchDescending" xml:space="preserve"><value>Descending</value></data>
+  <data name="SearchAscending" xml:space="preserve"><value>Ascending</value></data>
 </root>

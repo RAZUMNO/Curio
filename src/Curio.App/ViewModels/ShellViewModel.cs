@@ -278,7 +278,9 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         // Before anything is torn down: an open import dialog is cancelled, no new import starts, and the Jobs panel stops
         // listening to the scheduler and touching the screen.
         var page = CurrentPage as LibraryPageViewModel;
-        var imports = Task.WhenAll(page?.Import?.CloseAsync() ?? Task.CompletedTask, page?.Jobs?.CloseAsync() ?? Task.CompletedTask);
+        // A running search is cancelled and awaited too: it reads the database the host is about to close.
+        var imports = Task.WhenAll(page?.Import?.CloseAsync() ?? Task.CompletedTask, page?.Jobs?.CloseAsync() ?? Task.CompletedTask,
+            page?.CloseSearchAsync() ?? Task.CompletedTask);
         var host = _host;
         _host = null;
         if (host is not null && _noticeHandler is not null) host.Notice -= _noticeHandler;

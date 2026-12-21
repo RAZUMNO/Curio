@@ -62,6 +62,10 @@
   <Thickness x:Key="SidebarMenuMargin">0,0,0,8</Thickness>
   <Thickness x:Key="BannerDismissMargin">8,0,0,0</Thickness>
   <Thickness x:Key="TilePadding">4</Thickness>
+  <Thickness x:Key="ChipPadding">8,4</Thickness>
+  <Thickness x:Key="ChipMargin">0,0,4,4</Thickness>
+  <Thickness x:Key="SortPickersMargin">8,0,0,0</Thickness>
+  <x:Double x:Key="ChipMaxWidth">240</x:Double>
   <Thickness x:Key="TabHeaderPadding">8,4</Thickness>
   <Thickness x:Key="BatchBorderThickness">0,0,0,1</Thickness>
   <Thickness x:Key="BatchPadding">0,8,0,12</Thickness>

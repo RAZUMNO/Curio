@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:ctl="using:Curio.App.Controls"
+             x:Class="Curio.App.Views.ResultsGrid"
+             x:DataType="vm:GridViewModel">
+  <UserControl.Styles>
+    <Style Selector="ListBox#Tiles > ListBoxItem">
+      <Setter Property="Padding" Value="{StaticResource TilePadding}" />
+    </Style>
+  </UserControl.Styles>
+
+  <ListBox x:Name="Tiles" ItemsSource="{Binding Items}" Background="Transparent" SelectionMode="Multiple"
+           Padding="{StaticResource GridPadding}">
+    <ListBox.ItemsPanel>
+      <ItemsPanelTemplate>
+        <ctl:VirtualizingUniformGrid ItemWidth="{StaticResource TileSize}" ItemHeight="{StaticResource TileSize}" />
+      </ItemsPanelTemplate>
+    </ListBox.ItemsPanel>
+    <ListBox.ItemTemplate>
+      <DataTemplate x:DataType="vm:FileTile">
+        <Border Background="{DynamicResource TilePlaceholderBrush}" CornerRadius="{StaticResource TileRadius}" />
+      </DataTemplate>
+    </ListBox.ItemTemplate>
+  </ListBox>
+</UserControl>

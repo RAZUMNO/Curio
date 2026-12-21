@@ -11,6 +11,12 @@
     <DataTemplate DataType="vm:ImportCommandsViewModel" x:DataType="vm:ImportCommandsViewModel">
       <views:ImportCommands />
     </DataTemplate>
+    <DataTemplate DataType="vm:SearchBarViewModel" x:DataType="vm:SearchBarViewModel">
+      <views:SearchBar />
+    </DataTemplate>
+    <DataTemplate DataType="vm:GridViewModel" x:DataType="vm:GridViewModel">
+      <views:ResultsGrid />
+    </DataTemplate>
     <DataTemplate DataType="vm:JobsViewModel" x:DataType="vm:JobsViewModel">
       <views:JobsPanel />
     </DataTemplate>

@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.Core.Search;
 
 namespace Curio.App.ViewModels;
 
@@ -43,8 +44,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         Items = demoItemCount > 0 ? Enumerable.Range(0, demoItemCount).ToArray() : [];
         StatusText = string.Format(CultureInfo.CurrentCulture, Strings.StatusItemCount, Items.Count);
         ActivityText = "";
-        FirstPaint = host is null ? null : host.Maintenance.Start;
         if (Jobs is not null) Jobs.PropertyChanged += OnJobsChanged;
+        if (host is not null) (Search, Grid) = StartSearch(host, ui);
     }
 
     /// <summary>The open library, or null in demo mode.</summary>
@@ -70,11 +71,11 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     /// <summary>Slot above the navigation list: Add files… / Add folder….</summary>
     public object? SidebarCommands => Import;
 
-    /// <summary>Slot of the search bar in the top bar (Task 15).</summary>
-    public object? Search => null;
+    /// <summary>The search bar in the top bar; null in demo mode.</summary>
+    public SearchBarViewModel? Search { get; }
 
-    /// <summary>Slot of the file grid (Tasks 15–16).</summary>
-    public object? Grid => null;
+    /// <summary>The grid of the search result; null in demo mode (the placeholder tiles show instead).</summary>
+    public GridViewModel? Grid { get; }
 
     /// <summary>Slot of the Info tab (Task 17).</summary>
     public object? Inspector => null;
@@ -93,24 +94,26 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     public bool IsPlaceholderGrid => Host is null && Items.Count > 0;
 
-    public bool IsEmpty => Grid is null && Items.Count == 0;
+    /// <summary>
+    /// Nothing to show: an empty demo library, or a library whose Inbox or "All files" holds nothing (not a search that
+    /// found nothing, and not an empty Trash).
+    /// </summary>
+    public bool IsEmpty => Grid is null
+        ? Items.Count == 0
+        : Grid.FoundNothing && string.IsNullOrWhiteSpace(Search!.Text) && Search.View != LibraryView.Trash;
 
     /// <summary>False until Task 17 fills the Info tab (the view shows a hint instead).</summary>
     public bool HasInspector => Inspector is not null;
 
-    public string StatusText { get; }
+    /// <summary>The status bar's file count.</summary>
+    [ObservableProperty]
+    public partial string StatusText { get; private set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasActivity))]
     public partial string ActivityText { get; set; }
 
     public bool HasActivity => !string.IsNullOrEmpty(ActivityText);
-
-    /// <summary>
-    /// Called once after the first grid paint: starts the delayed maintenance (Task 11b's <c>MaintenanceRunner</c>). Null
-    /// in demo mode.
-    /// </summary>
-    public Action? FirstPaint { get; }
 
     /// <summary>The shell's "Close library" (null in demo mode).</summary>
     public Func<Task>? CloseLibraryRequested { get; set; }
@@ -123,6 +126,41 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     [RelayCommand]
     private Task OpenAnother() => OpenAnotherRequested?.Invoke() ?? Task.CompletedTask;
+
+    /// <summary>The library is closing: stops the search bar and waits for the running search to let go of the library.</summary>
+    internal Task CloseSearchAsync()
+    {
+        Search?.Close();
+        return Grid?.CloseAsync() ?? Task.CompletedTask;
+    }
+
+    // Wires the bar, the grid and the sidebar together and shows the first view.
+    private (SearchBarViewModel, GridViewModel) StartSearch(LibraryHost host, UiContext ui)
+    {
+        var search = new SearchBarViewModel(ui.Dispatcher);
+        var grid = new GridViewModel(host, ui);
+        // The delayed maintenance (backup, check, trash purge) starts after the first grid paint, never before it.
+        grid.FirstPaint += host.Maintenance.Start;
+        grid.Failed += search.ShowFailure;
+        grid.DeletedFound += search.ShowDeleted;
+        grid.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(GridViewModel.CountText)) StatusText = grid.CountText;
+            if (e.PropertyName == nameof(GridViewModel.FoundNothing)) OnPropertyChanged(nameof(IsEmpty));
+        };
+        search.SearchRequested += request => _ = grid.RunAsync(request);
+        search.SubmitNow();
+        StatusText = grid.CountText;
+        return (search, grid);
+    }
+
+    private static LibraryView? ViewOf(NavItem item) => item.Key switch
+    {
+        "inbox" => LibraryView.Inbox,
+        "all" => LibraryView.All,
+        "trash" => LibraryView.Trash,
+        _ => null,
+    };
 
     private void OnJobsChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -145,6 +183,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             return;
         }
 
-        if (value is not null) _lastEnabled = value;
+        if (value is null) return;
+        _lastEnabled = value;
+        if (Search is not null && ViewOf(value) is { } view) Search.View = view;
     }
 }

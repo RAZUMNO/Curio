@@ -90,6 +90,9 @@ public sealed class MaintenanceRunner : IAsyncDisposable
     /// <summary>The search that called <see cref="SearchStarted"/> ended (also cancelled or failed).</summary>
     public void SearchEnded() => Interlocked.Decrement(ref _searches);
 
+    /// <summary>Test seam: searches that started and have not ended.</summary>
+    internal int ActiveSearches => Volatile.Read(ref _searches);
+
     public ValueTask DisposeAsync()
     {
         lock (_cts) _disposing ??= DisposeCoreAsync();

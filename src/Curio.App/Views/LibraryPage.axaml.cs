@@ -20,8 +20,6 @@ public partial class LibraryPage : UserControl
     public LibraryPage()
     {
         InitializeComponent();
-        // The delayed maintenance (backup, check, trash purge) starts after the first grid paint, never before it.
-        FileGrid.LayoutUpdated += OnGridLayoutUpdated;
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragEnterEvent, OnDragOver);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
@@ -82,12 +80,5 @@ public partial class LibraryPage : UserControl
         // The data is readable only during the drop; the dialog opens after the drag source got its answer.
         string[] paths = [.. items.Select(AvaloniaClipboardFiles.LocalPath)];
         Dispatcher.UIThread.Post(() => _ = import.ImportPathsAsync(paths));
-    }
-
-    private void OnGridLayoutUpdated(object? sender, EventArgs e)
-    {
-        if (DataContext is not LibraryPageViewModel page || page.FirstPaint is not { } firstPaint) return;
-        FileGrid.LayoutUpdated -= OnGridLayoutUpdated;
-        firstPaint();
     }
 }
