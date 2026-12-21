@@ -21,6 +21,37 @@ public class RepositoriesTests
         s.Db.Writer.RunAsync(work, TestContext.Current.CancellationToken);
 
     [Fact]
+    public async Task Upsert_sets_status_changed_at_only_when_status_changes()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var h = new byte[32];
+        h[0] = 9;
+        KnownHash Row(KnownHashStatus st) => new(HashAlgo.Sha256, h, st, null, null, null, false);
+        long? ChangedAt()
+        {
+            using var c = s.Db.OpenReader();
+            return c.Cmd("SELECT status_changed_at FROM known_hashes WHERE algo='sha256' AND hash=$h").P("$h", h).RunScalar() is long v ? v : null;
+        }
+
+        await Run(s, (c, tx) => { KnownHashesRepository.Upsert(c, tx, Row(KnownHashStatus.InLibrary), 100); return 0; });
+        Assert.Equal(100L, ChangedAt());                                   // insert
+        await Run(s, (c, tx) => { KnownHashesRepository.Upsert(c, tx, Row(KnownHashStatus.InLibrary), 200); return 0; });
+        Assert.Equal(100L, ChangedAt());                                   // same status: the old time stays
+        await Run(s, (c, tx) => { KnownHashesRepository.Upsert(c, tx, Row(KnownHashStatus.Deleted), 300); return 0; });
+        Assert.Equal(300L, ChangedAt());                                   // new status
+        await Run(s, (c, tx) => { KnownHashesRepository.UpsertUnlessHeld(c, tx, Row(KnownHashStatus.Deleted), 400); return 0; });
+        Assert.Equal(300L, ChangedAt());                                   // same status through the other upsert
+        await Run(s, (c, tx) => { KnownHashesRepository.UpsertUnlessHeld(c, tx, Row(KnownHashStatus.Ignored), 500); return 0; });
+        Assert.Equal(500L, ChangedAt());
+
+        // A row written before 0002 (no time) that keeps its status keeps "unknown".
+        await Run(s, (c, tx) => c.Cmd("UPDATE known_hashes SET status_changed_at = NULL", tx).RunNonQuery());
+        await Run(s, (c, tx) => { KnownHashesRepository.Upsert(c, tx, Row(KnownHashStatus.Ignored), 600); return 0; });
+        Assert.Null(ChangedAt());
+    }
+
+    [Fact]
     public async Task Files_round_trip_and_unique_sha()
     {
         using var tmp = new TempDir();

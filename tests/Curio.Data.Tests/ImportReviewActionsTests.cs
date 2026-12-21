@@ -208,6 +208,18 @@ public class ImportReviewActionsTests
     }
 
     [Fact]
+    public async Task Skip_sets_status_changed_at()
+    {
+        var (f, item) = await HeldAsync();
+        await using var _ = f;
+        f.Clock.NowMs = 4_321;
+
+        await Actions(f).SkipAsync(item.Id);
+
+        Assert.Equal(1, f.Count("SELECT count(*) FROM known_hashes WHERE algo='sha256' AND status='ignored' AND status_changed_at=4321"));
+    }
+
+    [Fact]
     public async Task Skip_keeps_the_first_seen_time_of_a_known_hash()
     {
         var (f, item) = await HeldAsync();

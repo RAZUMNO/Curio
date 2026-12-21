@@ -595,6 +595,28 @@ public class TrashServiceTests
     }
 
     [Fact]
+    public async Task Purge_sets_status_changed_at()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using var img = PipelineFixture.Photoish(160, 120, 39);
+        img.WriteToFile(f.Src("p.png"));
+        var id = (await f.Import(f.Src("p.png"))).FileId!.Value;
+        img.Pngsave(f.Src("q.png"), compression: 1);
+        Assert.Equal(ImportOutcomeKind.SamePixels, (await f.Import(f.Src("q.png"))).Kind);
+        Assert.Equal(5, f.Count("SELECT count(*) FROM known_hashes WHERE status_changed_at = 1000"));   // written by the imports
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(id);
+        f.Clock.NowMs += 31 * Day;
+        var purgedAt = f.Clock.NowMs;
+
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+
+        // The file's own sha256, md5 and pixel rows (Forget) and the other bytes' sha256 and md5 rows (ForgetSamePixels).
+        Assert.Equal(5, f.Count($"SELECT count(*) FROM known_hashes WHERE status = 'deleted' AND status_changed_at = {purgedAt}"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status <> 'deleted'"));
+    }
+
+    [Fact]
     public async Task Same_pixels_rows_follow_the_pixel_row_to_a_live_twin()
     {
         await using var f = await PipelineFixture.CreateAsync();

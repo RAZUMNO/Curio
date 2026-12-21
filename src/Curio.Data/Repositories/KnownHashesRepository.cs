@@ -56,14 +56,18 @@ public static class KnownHashesRepository
     }
 
     private const string UpsertSql = """
-        INSERT INTO known_hashes(algo, hash, status, file_id, replaced_by_file_id, phash, do_not_reimport, first_seen)
-        VALUES($a, $h, $s, $f, $rb, $ph, $dn, $now)
+        INSERT INTO known_hashes(algo, hash, status, file_id, replaced_by_file_id, phash, do_not_reimport, first_seen, status_changed_at)
+        VALUES($a, $h, $s, $f, $rb, $ph, $dn, $now, $now)
         ON CONFLICT(algo, hash) DO UPDATE SET status=excluded.status, file_id=excluded.file_id,
             replaced_by_file_id=excluded.replaced_by_file_id, phash=coalesce(excluded.phash, known_hashes.phash),
-            do_not_reimport=excluded.do_not_reimport
+            do_not_reimport=excluded.do_not_reimport,
+            status_changed_at=CASE WHEN known_hashes.status IS excluded.status THEN known_hashes.status_changed_at ELSE excluded.status_changed_at END
         """;
 
-    /// <summary>Inserts or updates by (algo, hash). An update keeps <c>first_seen</c> and an existing pHash when the new one is null.</summary>
+    /// <summary>
+    /// Inserts or updates by (algo, hash). An update keeps <c>first_seen</c> and an existing pHash when the new one is null.
+    /// <c>status_changed_at</c> is <paramref name="nowMs"/> for an insert or a new status; an update that keeps the status keeps the old time.
+    /// </summary>
     public static void Upsert(SqliteConnection c, SqliteTransaction? tx, KnownHash k, long nowMs) => Write(c, tx, k, nowMs, UpsertSql);
 
     /// <summary>

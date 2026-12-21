@@ -9,14 +9,14 @@ public class MigratorTests
     private const string Prefix = "Curio.Data.Migrations.Library.";
 
     [Fact]
-    public void Empty_db_gets_all_tables_and_version_1()
+    public void Empty_db_gets_all_tables_and_the_latest_version()
     {
         using var tmp = new TempDir();
         var called = false;
         using (var c = Connect(tmp, "library.db"))
         {
             c.Open();
-            Assert.Equal(1, Migrator.Migrate(c, Prefix, () => called = true));
+            Assert.Equal(2, Migrator.Migrate(c, Prefix, () => called = true));
             Assert.False(called);   // empty DB: no backup needed
             var tables = new List<string>();
             using (var cmd = c.Cmd("SELECT name FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY name"))
@@ -27,7 +27,7 @@ public class MigratorTests
 
             foreach (var t in new[] { "files", "file_names", "file_names_fts", "known_hashes", "import_review", "jobs", "settings", "findings", "file_names_ai", "file_names_ad" })
                 Assert.Contains(t, tables);
-            Assert.Equal(1, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
+            Assert.Equal(2, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
             Assert.False(called);
         }
     }
@@ -69,9 +69,9 @@ public class MigratorTests
         c.Open();
         c.Cmd("CREATE TABLE legacy(x INTEGER)").RunNonQuery();
         var calls = 0;
-        Assert.Equal(1, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(2, Migrator.Migrate(c, Prefix, () => calls++));
         Assert.Equal(1, calls);
-        Assert.Equal(1, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(2, Migrator.Migrate(c, Prefix, () => calls++));
         Assert.Equal(1, calls);
     }
 
@@ -123,6 +123,48 @@ public class MigratorTests
         c.Open();
         Assert.Throws<InvalidOperationException>(() => Migrator.Migrate(c, typeof(MigratorTests).Assembly, "Curio.Data.Tests.TestMigrations.Duplicate.", null));
         Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE type = 'table'").RunScalar()!);
+    }
+
+    [Fact]
+    public async Task Migrates_m1a_library_to_0002()
+    {
+        using var tmp = new TempDir();
+        // An M1a library: only 0001 applied (user_version 1), with a file and a remembered deletion in it.
+        using (var c = Connect(tmp, "library.db"))
+        {
+            c.Open();
+            using (var stream = typeof(Migrator).Assembly.GetManifestResourceStream(Prefix + "0001_initial.sql")!)
+            using (var reader = new StreamReader(stream))
+                c.Cmd(reader.ReadToEnd()).RunNonQuery();
+            c.Cmd("PRAGMA user_version = 1").RunNonQuery();
+            c.Cmd("INSERT INTO files(id, sha256, ext, md5, size, mime, imported_at, modified_at, disk_mtime) VALUES (7, zeroblob(32), 'png', zeroblob(16), 5, 'image/png', 11, 11, 11)").RunNonQuery();
+            c.Cmd("INSERT INTO known_hashes(algo, hash, status, file_id, first_seen) VALUES ('sha256', zeroblob(32), 'deleted', NULL, 3)").RunNonQuery();
+        }
+
+        await using var s = await Curio.Data.Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new Curio.Media.Files.FileStore());
+
+        Assert.Equal(2, s.Db.UserVersion);
+        using (var c = s.Db.OpenReader())
+        {
+            Assert.Equal(7L, (long)c.Cmd("SELECT id FROM files").RunScalar()!);
+            Assert.Equal(DBNull.Value, c.Cmd("SELECT status_changed_at FROM known_hashes WHERE status = 'deleted'").RunScalar());   // written before 0002: unknown
+            Assert.Equal(3L, (long)c.Cmd("SELECT first_seen FROM known_hashes").RunScalar()!);
+            var indexes = new List<string>();
+            using (var cmd = c.Cmd("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'ix_files_%' ORDER BY name"))
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read()) indexes.Add(r.GetString(0));
+            }
+
+            foreach (var name in new[] { "ix_files_status_size", "ix_files_status_res", "ix_files_status_duration", "ix_files_live_imported", "ix_files_live_size", "ix_files_live_res", "ix_files_live_duration" })
+                Assert.Contains(name, indexes);
+        }
+
+        // The pre-migration backup was taken, at version 1.
+        var backup = Assert.Single(Directory.GetFiles(s.Layout.BackupFolder));
+        using var b = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = backup, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString());
+        b.Open();
+        Assert.Equal(1L, (long)b.Cmd("PRAGMA user_version").RunScalar()!);
     }
 
     /// <summary>An unpooled connection: closing it lets go of the file, as the folder's teardown checks (<see cref="TempDir"/>).</summary>

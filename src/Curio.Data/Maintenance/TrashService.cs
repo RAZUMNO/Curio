@@ -32,7 +32,7 @@ public sealed class TrashService
 
     // Hash rows found by the file they name: ix_known_hashes_file keeps these off a scan of known_hashes.
     internal const string ForgetSamePixelsSql =
-        "UPDATE known_hashes SET status='deleted', do_not_reimport=$dn WHERE file_id=$id AND status='same_pixels' RETURNING algo, hash, phash";
+        "UPDATE known_hashes SET status='deleted', do_not_reimport=$dn, status_changed_at=$now WHERE file_id=$id AND status='same_pixels' RETURNING algo, hash, phash";
 
     private readonly LibrarySession _s;
     private readonly NearMatchIndex _near;
@@ -108,7 +108,7 @@ public sealed class TrashService
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var batch = await _s.Db.Writer.RunAsync((c, tx) => PurgeBatch(c, tx, cutoff, dn), ct).ConfigureAwait(false);
+            var batch = await _s.Db.Writer.RunAsync((c, tx) => PurgeBatch(c, tx, cutoff, dn, _s.Clock.NowMs), ct).ConfigureAwait(false);
             if (batch.Files.Count == 0) return total;
             total += batch.Files.Count;
             _near.IfLoaded(i =>
@@ -143,7 +143,7 @@ public sealed class TrashService
     private static KeyNotFoundException NotFound(long fileId) => new($"File {fileId} is not in the library.");
 
     // Writer thread.
-    private PurgedBatch PurgeBatch(SqliteConnection c, SqliteTransaction tx, long cutoff, int dn)
+    private PurgedBatch PurgeBatch(SqliteConnection c, SqliteTransaction tx, long cutoff, int dn, long now)
     {
         var rows = new List<(PurgedFile File, byte[] Md5, Hash256? Pixel)>();
         using (var cmd = c.Cmd("SELECT id, sha256, ext, md5, pixel_hash FROM files WHERE status='trashed' AND trashed_at < $cut ORDER BY id LIMIT $n", tx)
@@ -164,12 +164,12 @@ public sealed class TrashService
             if (pixel is { } px)
             {
                 if (TrashPlacement.LiveTwin(c, tx, px, f.Id) is long twin) TrashPlacement.HandOver(c, tx, f.Id, twin, px);
-                else ForgetSamePixels(c, tx, f.Id, dn, forgotten);
-                Forget(c, tx, HashAlgo.Pixel, px.ToArray(), f.Id, dn);   // a no-op once handed over
+                else ForgetSamePixels(c, tx, f.Id, dn, now, forgotten);
+                Forget(c, tx, HashAlgo.Pixel, px.ToArray(), f.Id, dn, now);   // a no-op once handed over
             }
 
-            Forget(c, tx, HashAlgo.Sha256, f.Sha256.ToArray(), f.Id, dn);
-            Forget(c, tx, HashAlgo.Md5, md5, f.Id, dn);
+            Forget(c, tx, HashAlgo.Sha256, f.Sha256.ToArray(), f.Id, dn, now);
+            Forget(c, tx, HashAlgo.Md5, md5, f.Id, dn, now);
             // A held near match of this file now matches its deleted hash, as one arriving after the purge would.
             using (var cmd = c.Cmd("UPDATE import_review SET match_hash=$sha WHERE match_file_id=$id", tx).P("$sha", f.Sha256.ToArray()).P("$id", f.Id))
                 cmd.ExecuteNonQuery();
@@ -180,11 +180,11 @@ public sealed class TrashService
         return new PurgedBatch([.. rows.Select(x => x.File)], forgotten);
     }
 
-    /// <summary>The <c>in_library</c> row of a hash held by this file becomes <c>deleted</c>; <c>first_seen</c> stays.</summary>
-    private static void Forget(SqliteConnection c, SqliteTransaction tx, HashAlgo algo, byte[] hash, long fileId, int dn)
+    /// <summary>The <c>in_library</c> row of a hash held by this file becomes <c>deleted</c> (at <paramref name="now"/>); <c>first_seen</c> stays.</summary>
+    private static void Forget(SqliteConnection c, SqliteTransaction tx, HashAlgo algo, byte[] hash, long fileId, int dn, long now)
     {
-        using var cmd = c.Cmd("UPDATE known_hashes SET status='deleted', do_not_reimport=$dn WHERE algo=$a AND hash=$h AND file_id=$id AND status='in_library'", tx)
-            .P("$dn", dn).P("$a", KnownHashesRepository.ToDb(algo)).P("$h", hash).P("$id", fileId);
+        using var cmd = c.Cmd("UPDATE known_hashes SET status='deleted', do_not_reimport=$dn, status_changed_at=$now WHERE algo=$a AND hash=$h AND file_id=$id AND status='in_library'", tx)
+            .P("$now", now).P("$dn", dn).P("$a", KnownHashesRepository.ToDb(algo)).P("$h", hash).P("$id", fileId);
         cmd.ExecuteNonQuery();
     }
 
@@ -192,9 +192,9 @@ public sealed class TrashService
     /// Other bytes with this file's pixels become <c>deleted</c> too, so "you deleted this" holds for every version of it.
     /// Their pHashes join <paramref name="forgotten"/>: a reload has them as hash-only entries now.
     /// </summary>
-    private static void ForgetSamePixels(SqliteConnection c, SqliteTransaction tx, long fileId, int dn, List<(ulong, Hash256)> forgotten)
+    private static void ForgetSamePixels(SqliteConnection c, SqliteTransaction tx, long fileId, int dn, long now, List<(ulong, Hash256)> forgotten)
     {
-        using var cmd = c.Cmd(ForgetSamePixelsSql, tx).P("$dn", dn).P("$id", fileId);
+        using var cmd = c.Cmd(ForgetSamePixelsSql, tx).P("$dn", dn).P("$now", now).P("$id", fileId);
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
