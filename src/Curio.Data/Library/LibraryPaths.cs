@@ -8,7 +8,7 @@ namespace Curio.Data.Library;
 /// full paths, because findings record paths and are matched by prefix (spec §8). Comparisons follow Windows path rules on
 /// every OS (frame ST-2): case is ignored.
 /// </summary>
-internal static class LibraryPaths
+public static class LibraryPaths
 {
     /// <summary>The folder names <see cref="LibraryLayout.StagingDir"/> and <see cref="LibraryLayout.TrashDir"/> use under a files root.</summary>
     public const string StagingFolder = ".staging";

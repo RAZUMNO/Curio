@@ -18,7 +18,7 @@ namespace Curio.Data.Thumbs;
 /// <see cref="Core.Library.LibrarySettings.ThumbCacheCapBytes"/>, it is evicted a little below it
 /// (<see cref="EvictionMargin"/>). Call it from worker threads: it reads the databases synchronously.
 /// </summary>
-public sealed class ThumbnailService
+public sealed class ThumbnailService : IAsyncDisposable
 {
     /// <summary>The job type <see cref="AsRebuildHandler"/> is registered under ("Rebuild thumbnails", ST-M1-11).</summary>
     public const string RebuildJobType = "thumbs_rebuild";
@@ -26,6 +26,8 @@ public sealed class ThumbnailService
     private readonly LibrarySession _s;
     private readonly IThumbnailMaker _maker;
     private readonly Dictionary<(long FileId, ThumbKind Kind, string Key), Render> _renders = [];
+    private readonly HashSet<Task> _running = [];   // every render task not yet ended, also one whose waiters all left
+    private volatile bool _disposed;
 
     public ThumbnailService(LibrarySession session, IThumbnailMaker maker)
     {
@@ -49,6 +51,7 @@ public sealed class ThumbnailService
     /// </summary>
     public async Task<EncodedThumb?> GetAsync(long fileId, ThumbKind kind, CancellationToken ct)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ct.ThrowIfCancellationRequested();
         ThumbSource? src;
         using (var c = _s.Db.OpenReader()) src = FilesRepository.GetThumbSource(c, null, fileId);
@@ -150,18 +153,21 @@ public sealed class ThumbnailService
         Render render;
         lock (_renders)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_renders.TryGetValue(id, out render!))
             {
                 render = new Render();
                 _renders[id] = render;
                 var r = render;
                 r.Task = Task.Run(() => RenderAsync(id, src, r.Cts.Token), CancellationToken.None);
+                _running.Add(r.Task);
                 _ = r.Task.ContinueWith(t =>
                 {
                     _ = t.Exception;   // observed: a render whose waiters all left may still fail
                     lock (_renders)
                     {
                         if (_renders.TryGetValue(id, out var current) && current == r) _renders.Remove(id);
+                        _running.Remove(t);
                         r.Cts.Dispose();
                     }
                 }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -215,6 +221,35 @@ public sealed class ThumbnailService
         }
 
         return thumb;
+    }
+
+    /// <summary>
+    /// Stops the renders still running (their waiters get <see cref="OperationCanceledException"/>) and returns once they ended,
+    /// so none writes to <c>thumbs.db</c> after the library closes. Later <see cref="GetAsync"/> calls throw
+    /// <see cref="ObjectDisposedException"/>. The host calls it after the callers that load thumbnails have stopped and
+    /// before it disposes the <see cref="LibrarySession"/>. Disposing twice is fine.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        Task[] running;
+        lock (_renders)
+        {
+            _disposed = true;
+            foreach (var render in _renders.Values) render.Cts.Cancel();   // a render's source is disposed only after it left _renders
+            running = [.. _running];
+        }
+
+        foreach (var task in running)
+        {
+            try
+            {
+                await task.ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SqliteException or IOException)
+            {
+                // Ended by the cancellation, or by a library that closed under it: nothing is left to do.
+            }
+        }
     }
 
     /// <summary>

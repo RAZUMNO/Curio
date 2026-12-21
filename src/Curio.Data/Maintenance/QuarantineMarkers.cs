@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using Curio.Core.Files;
@@ -11,13 +12,29 @@ public sealed class QuarantineMarkers(LibraryLayout layout, IFileStore files) : 
 {
     private const string Extension = ".marker";
 
+    /// <summary>
+    /// The markers of decodes running in this process, by path, with the instance that entered each. A decode that outlives its
+    /// library session (an abandoned SVG render, which cannot be stopped) keeps its marker until it returns; a session opened
+    /// meanwhile in the same process (<see cref="ReadLeftovers"/>, <see cref="ClearLeftovers"/>) must take that marker for what
+    /// it is, not for a crash's leftover. Another instance's live marker is therefore left alone; a marker file nobody in this
+    /// process holds, or one this very instance entered and never disposed (a crash, in a test), is a leftover.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, QuarantineMarkers> Live = new(StringComparer.OrdinalIgnoreCase);
+
     public IDisposable Enter(string key)
     {
         files.EnsureDirectory(layout.DecodingDir);
         var path = Path.Combine(layout.DecodingDir, $"{Environment.CurrentManagedThreadId}-{Guid.NewGuid():N}{Extension}");
-        using (var stream = files.CreateNew(path))
+        Live[path] = this;
+        try
         {
+            using var stream = files.CreateNew(path);
             stream.Write(Encoding.UTF8.GetBytes(key));
+        }
+        catch
+        {
+            Live.TryRemove(path, out _);
+            throw;
         }
 
         return new Marker(files, path);
@@ -56,10 +73,22 @@ public sealed class QuarantineMarkers(LibraryLayout layout, IFileStore files) : 
     }
 
     private List<FileStat> Markers() =>
-        files.Enumerate(layout.DecodingDir).Where(f => f.Path.EndsWith(Extension, StringComparison.Ordinal)).ToList();
+        files.Enumerate(layout.DecodingDir)
+            .Where(f => f.Path.EndsWith(Extension, StringComparison.Ordinal) && !(Live.TryGetValue(f.Path, out var owner) && !ReferenceEquals(owner, this)))
+            .ToList();
 
     private sealed class Marker(IFileStore files, string path) : IDisposable
     {
-        public void Dispose() => files.Delete(path);   // IFileStore.Delete promises no missing-file tolerance; FileStore.Delete (File.Delete) tolerates it
+        public void Dispose()
+        {
+            try
+            {
+                files.Delete(path);   // IFileStore.Delete promises no missing-file tolerance; FileStore.Delete (File.Delete) tolerates it
+            }
+            finally
+            {
+                Live.TryRemove(path, out _);
+            }
+        }
     }
 }

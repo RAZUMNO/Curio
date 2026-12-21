@@ -75,6 +75,20 @@ public sealed class FfmpegToolsTests : IDisposable
         Assert.Null(tools.Version);
     }
 
+    [Fact]
+    public void Unavailable_is_missing_even_when_exes_are_there_and_runs_nothing()
+    {
+        File.WriteAllText(Path.Combine(_dir, "ffmpeg" + Ext), "x");   // present, but nothing can check it
+        File.WriteAllText(Path.Combine(_dir, "ffprobe" + Ext), "x");
+
+        var tools = FfmpegTools.Unavailable(_dir);
+
+        Assert.Equal(FfmpegStatus.Missing, tools.Status);
+        Assert.Equal(Path.Combine(_dir, "ffmpeg" + Ext), tools.FfmpegPath);
+        Assert.Equal(Path.Combine(_dir, "ffprobe" + Ext), tools.FfprobePath);
+        Assert.Null(tools.Version);
+    }
+
     [Theory]
     [InlineData("ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers\nbuilt with gcc", "6.1.1-3ubuntu5")]
     [InlineData("ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers", "9.1")]

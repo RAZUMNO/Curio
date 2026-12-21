@@ -72,4 +72,36 @@ public class QuarantineMarkersTests
         Assert.Empty(m.ReadLeftovers());
         m.ClearLeftovers();
     }
+
+    [Fact]
+    public void A_live_marker_of_another_instance_is_no_leftover()
+    {
+        // An abandoned SVG render keeps its marker until libvips returns, maybe after the library was closed and opened again
+        // in this process: the new session must neither report that marker as a crash leftover nor delete it.
+        using var tmp = new TempDir();
+        var layout = Layout(tmp);
+        var closedSession = Markers(tmp);
+        var live = closedSession.Enter("staged:live");
+        File.WriteAllText(Path.Combine(layout.DecodingDir, "99-crashed.marker"), "staged:crashed");   // a real leftover, as a crash leaves it
+
+        var reopened = Markers(tmp);
+        Assert.Equal(["staged:crashed"], reopened.ReadLeftovers());
+        reopened.ClearLeftovers();
+        Assert.Single(Directory.GetFiles(layout.DecodingDir));            // only the leftover went
+
+        live.Dispose();                                                  // the render returned: its marker goes
+        Assert.Empty(Directory.GetFiles(layout.DecodingDir));
+        Assert.Empty(Markers(tmp).ReadLeftovers());
+    }
+
+    [Fact]
+    public void A_marker_file_nobody_in_this_process_holds_is_a_leftover()
+    {
+        using var tmp = new TempDir();
+        var layout = Layout(tmp);
+        Directory.CreateDirectory(layout.DecodingDir);
+        File.WriteAllText(Path.Combine(layout.DecodingDir, "99-crashed.marker"), "staged:crashed");
+
+        Assert.Equal(["staged:crashed"], Markers(tmp).ReadLeftovers());
+    }
 }

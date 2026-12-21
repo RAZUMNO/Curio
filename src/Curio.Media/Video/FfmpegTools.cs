@@ -74,6 +74,17 @@ public sealed class FfmpegTools
     }
 
     /// <summary>
+    /// Tools that are not to be used, <see cref="FfmpegStatus.Missing"/>, whatever is in <paramref name="folder"/>: for a build
+    /// that embeds no manifest, where nothing can be hash-checked (<c>PlatformFactory</c>). Runs nothing and reads no file.
+    /// </summary>
+    public static FfmpegTools Unavailable(string folder)
+    {
+        var dir = Path.GetFullPath(folder);
+        var exe = OperatingSystem.IsWindows() ? ".exe" : "";
+        return new FfmpegTools(FfmpegStatus.Missing, Path.Combine(dir, "ffmpeg" + exe), Path.Combine(dir, "ffprobe" + exe), null);
+    }
+
+    /// <summary>
     /// <paramref name="version"/> (<c>unknown</c> when null), followed, when the tools come from a manifest, by <c>+</c> and the
     /// first 8 characters of its <see cref="FfmpegManifest.ConfigHash"/> in lowercase: that hash covers the build recipe and
     /// every dependency pin (<c>scripts/ffmpeg/versions.sh</c>, <c>build.sh</c>), so a new libjxl or dav1d under the same FFmpeg

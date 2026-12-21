@@ -638,4 +638,24 @@ public class ThumbnailServiceTests
         using var c = s.Db.OpenReader();
         Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM settings WHERE key LIKE 'thumbs%'").RunScalar()!);
     }
+
+    [Fact]
+    public async Task Dispose_cancels_renders_in_flight_and_refuses_new_requests()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var maker = new CountingMaker { Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), OnCall = _ => started.TrySetResult() };
+        var svc = new ThumbnailService(s, maker);
+        var (id, _) = await AddFileAsync(s, Png(64, 48, 1));
+        var pending = svc.GetAsync(id, ThumbKind.T256, Ct);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        await svc.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct);   // returns once the render has ended
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => svc.GetAsync(id, ThumbKind.T256, Ct));
+        await svc.DisposeAsync();   // twice is fine
+        Assert.Null(s.Thumbs.Get(id, ThumbKind.T256));   // nothing was stored after the library could close
+    }
 }
