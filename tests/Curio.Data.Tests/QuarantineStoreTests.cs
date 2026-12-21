@@ -40,6 +40,24 @@ public class QuarantineStoreTests
     }
 
     [Fact]
+    public async Task A_key_whose_name_is_not_lowercase_is_not_a_library_file_and_records_nothing()
+    {
+        // Library file names are lowercase hex and a lowercase extension (LibraryLayout.TryParseStoreName), so two keys for
+        // the same bytes can never differ only in case: the case-sensitive PRIMARY KEY of `quarantined` cannot hold two rows
+        // for one file, whatever import_review.staged_name's NOCASE comparison does.
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(120, 80, 1)) img.WriteToFile(f.Src("a.png"));
+        var sha = Sha(f.Src("a.png"));
+        var store = new QuarantineStore(f.Session);
+
+        await store.PersistAsync([f.Session.Layout.StoredPath(sha, "png")[..^3] + "PNG", f.Session.Layout.StoredPath(sha, "png").ToUpperInvariant()]);
+        Assert.Equal(0, f.Count("SELECT count(*) FROM quarantined"));
+
+        await store.PersistAsync([f.Session.Layout.StoredPath(sha, "png"), f.Session.Layout.StagedPath(sha, "png")]);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM quarantined"));
+    }
+
+    [Fact]
     public async Task A_marker_on_a_held_copy_quarantines_its_review_item_and_not_its_match()
     {
         await using var f = await PipelineFixture.CreateAsync();

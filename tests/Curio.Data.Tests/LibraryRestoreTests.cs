@@ -129,4 +129,53 @@ public class LibraryRestoreTests
         await using var again = await LibrarySession.OpenAsync(tmp.Path, clock, new FileStore());
         Assert.Equal(13, again.Settings.TrashDays);
     }
+
+    [Theory]
+    [InlineData("-wal")]
+    [InlineData("-shm")]
+    public async Task A_failure_to_move_a_journal_file_puts_every_file_back_and_deletes_nothing(string failing)
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(1_700_000_000_000);
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore()))
+            await s.Backups.CreateAsync("good");
+
+        var garbage = new byte[8192];
+        Array.Fill(garbage, (byte)0x5A);
+        var db = Path.Combine(tmp.Path, "library.db");
+        File.WriteAllBytes(db, garbage);
+        File.WriteAllText(db + "-wal", "wal");
+        File.WriteAllText(db + "-shm", "shm");
+
+        // library.db has moved to library-damaged-*.db when the journal file's move fails (an antivirus scan holds it).
+        var files = new MoveFaultStore((_, to) => Path.GetFileName(to).StartsWith("library-damaged-", StringComparison.Ordinal)
+            && to.EndsWith(".db" + failing, StringComparison.Ordinal) ? new IOException("injected") : null);
+        await Assert.ThrowsAsync<IOException>(() => LibraryRestore.RestoreNewestAsync(tmp.Path, files, clock));
+
+        Assert.Equal(garbage, File.ReadAllBytes(db));
+        Assert.Equal("wal", File.ReadAllText(db + "-wal"));
+        Assert.True(File.Exists(db + "-shm"));   // SQLite may rewrite the shared-memory index while the settings are read
+        Assert.Empty(Directory.GetFiles(tmp.Path, "library-damaged-*"));
+    }
+
+    [Fact]
+    public async Task No_backup_names_the_folder_it_looked_in()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(1_700_000_000_000);
+        var custom = Path.Combine(tmp.Path, "elsewhere");
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore()))
+            await s.SaveSettingsAsync(s.Settings with { BackupFolder = custom });
+
+        var e = await Assert.ThrowsAsync<FileNotFoundException>(() => LibraryRestore.RestoreNewestAsync(tmp.Path, new FileStore(), clock));
+        Assert.Equal(LibraryRestore.NoBackup, e.Message);
+        Assert.Equal(custom, e.FileName);
+
+        var defaults = await Assert.ThrowsAsync<FileNotFoundException>(async () =>
+        {
+            File.WriteAllBytes(Path.Combine(tmp.Path, "library.db"), new byte[8192]);   // unreadable: the default folder
+            await LibraryRestore.RestoreNewestAsync(tmp.Path, new FileStore(), clock);
+        });
+        Assert.Equal(Path.Combine(tmp.Path, "backups"), defaults.FileName);
+    }
 }

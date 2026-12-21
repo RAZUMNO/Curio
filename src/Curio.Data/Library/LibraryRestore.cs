@@ -25,9 +25,12 @@ public static class LibraryRestore
 
     /// <summary>Restores (see the class remarks) and returns the restored backup's file name.</summary>
     /// <exception cref="LibraryInUseException">The library is open; nothing was changed.</exception>
-    /// <exception cref="FileNotFoundException"><see cref="NoBackup"/>: there is no backup; nothing was changed.</exception>
+    /// <exception cref="FileNotFoundException"><see cref="NoBackup"/>: there is no backup in the folder it looked in, which is the
+    /// exception's <see cref="FileNotFoundException.FileName"/> (the damaged database's configured backup folder, or the default
+    /// <c>backups</c> when that cannot be read; a configured folder on a missing drive is not replaced by the default); nothing
+    /// was changed.</exception>
     /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: copying or renaming failed. A failure before the
-    /// renames leaves <c>library.db</c> as it was; a failure of the last rename puts the damaged database back. The temporary
+    /// renames leaves <c>library.db</c> as it was; a failure of any rename puts back what had moved. The temporary
     /// copy is removed or replaced by the next attempt.</exception>
     public static Task<string> RestoreNewestAsync(string libraryRoot, IFileStore files, IClock clock)
     {
@@ -42,7 +45,8 @@ public static class LibraryRestore
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(libraryRoot));
         var layout = LibraryPaths.DefaultLayout(root);
         using var lck = LibraryLock.Acquire(layout.LockFile);
-        var backup = BackupService.NewestIn(files, ConfiguredBackupFolder(root, layout)) ?? throw new FileNotFoundException(NoBackup);
+        var folder = ConfiguredBackupFolder(root, layout);
+        var backup = BackupService.NewestIn(files, folder) ?? throw new FileNotFoundException(NoBackup, folder);
 
         var temp = layout.LibraryDb + TempSuffix;
         if (files.Exists(temp)) files.Delete(temp);
@@ -54,13 +58,15 @@ public static class LibraryRestore
         }
 
         var damaged = FreeDamagedName(files, root, clock);
-        foreach (var suffix in new[] { "", "-wal", "-shm" })
-        {
-            if (files.Exists(layout.LibraryDb + suffix)) files.MoveAtomic(layout.LibraryDb + suffix, damaged + suffix);
-        }
-
         try
         {
+            // A rename that fails after another succeeded (an antivirus or indexer holds the -wal) leaves the database split
+            // from its journal: PutBack moves back whatever did move, so none of the three stays under the damaged name.
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                if (files.Exists(layout.LibraryDb + suffix)) files.MoveAtomic(layout.LibraryDb + suffix, damaged + suffix);
+            }
+
             files.MoveAtomic(temp, layout.LibraryDb);
         }
         catch
