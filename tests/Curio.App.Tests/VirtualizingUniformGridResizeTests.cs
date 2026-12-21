@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Xunit;
@@ -22,6 +23,25 @@ namespace Curio.App.Tests;
 public class VirtualizingUniformGridResizeTests
 {
     private const int ItemCount = 10_000;
+
+    /// <summary>The demo window: the library page with N placeholder tiles and no library (Task 12's demo mode).</summary>
+    private static MainWindow DemoWindow(int demoItems)
+    {
+        var ui = new UiContext(new ImmediateUiDispatcher(), new FakeDialogService(), new RecordingToastService(),
+            new InMemorySettingsStore());
+        var shell = new ShellViewModel(ui, new NoHostFactory());
+        shell.StartDemo(demoItems);
+        var window = new MainWindow();
+        window.Bind(shell, new ToastHostViewModel(new FakeToastService()));
+        return window;
+    }
+
+    /// <summary>Never opens a library.</summary>
+    private sealed class NoHostFactory : ILibraryHostFactory
+    {
+        public Task<Curio.App.Services.LibraryHost> OpenAsync(Curio.App.Services.HostOpenRequest request,
+            IProgress<Curio.App.Services.OpenStage> progress, CancellationToken ct) => throw new NotSupportedException();
+    }
 
     [AvaloniaFact]
     public void Narrowing_the_window_keeps_the_top_left_tile_at_the_top()
@@ -188,27 +208,33 @@ public class VirtualizingUniformGridResizeTests
     /// can round to the same arranged width. Avalonia then measures the grid at the new width
     /// but arranges nothing, so the ScrollViewer would keep the old extent and the end would
     /// stop short of the last row. The window sizes are whole device pixels, as on Windows.
+    ///
+    /// Task 12's library page puts the grid 921 device pixels in from the window's left edge at
+    /// 175% (sidebar 385, splitter 11, right pane 525, all rounded to whole device pixels), so
+    /// the grid's arranged width follows the window one device pixel at a time and the arranged
+    /// width never collides: 1831 px is the narrowest window with three columns and 1830 px the
+    /// widest with two. The resize below is the column change at 175% in the real layout.
     /// </summary>
     [AvaloniaFact]
     public void Resizing_the_main_window_at_the_end_at_175_percent_stays_at_the_end()
     {
         const double scaling = 1.75;
-        var window = new MainWindow { DataContext = new MainWindowViewModel(ItemCount) };
+        var window = DemoWindow(ItemCount);
         window.Show();
         window.SetRenderScaling(scaling);
         Dispatcher.UIThread.RunJobs();
-        var grid = new FileGrid(window, window.FindControl<ListBox>("FileGrid")!, null);
-        Resize(grid, 1824 / scaling);
+        var grid = new FileGrid(window, TestTree.Named<ListBox>(window, "FileGrid"), null);
+        Resize(grid, 1831 / scaling);
         grid.ScrollTo(MaxOffset(grid));
         var viewportWidth = grid.Scroll.Viewport.Width;
         Assert.Equal(3, grid.Panel.Columns);
         var painted = CheckEachPaintedStep(grid, () => AssertAtEnd(grid));
 
-        Resize(grid, 1823 / scaling);
+        Resize(grid, 1830 / scaling);
 
-        // The arranged width did not change (the rounding collision this test needs) while the columns did.
+        // The columns changed, and with them the arranged width by a single device pixel.
         Assert.Equal(2, grid.Panel.Columns);
-        Assert.Equal(viewportWidth, grid.Scroll.Viewport.Width);
+        Assert.Equal(viewportWidth - 1 / scaling, grid.Scroll.Viewport.Width, 0.001);
         AssertAtEnd(grid);
         painted.AssertAllShowedThePlace(1);
         window.Close();

@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:svc="using:Curio.App.Services"
+             xmlns:res="using:Curio.App.Resources"
+             x:DataType="vm:ToastHostViewModel"
+             x:Class="Curio.App.Views.ToastHost">
+  <UserControl.Styles>
+    <Style Selector="Border.toast">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="{StaticResource PanePadding}" />
+      <Setter Property="CornerRadius" Value="{StaticResource TileRadius}" />
+      <Setter Property="Margin" Value="{StaticResource Space2}" />
+    </Style>
+  </UserControl.Styles>
+
+  <!-- Bottom-right, one at a time. A toast never takes the keyboard focus: the user closes it with its own button. -->
+  <Panel HorizontalAlignment="Right" VerticalAlignment="Bottom">
+    <Border Classes="toast" IsVisible="{Binding HasToast}">
+      <StackPanel MaxWidth="{StaticResource ToastWidth}" Spacing="8">
+        <TextBlock Text="{Binding Text}"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextPrimaryBrush}" />
+        <StackPanel Orientation="Horizontal" Spacing="8"
+                    IsVisible="{Binding HasActions}">
+          <ItemsControl ItemsSource="{Binding Actions}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="svc:ToastAction">
+                <Button Content="{Binding Label}"
+                        Command="{Binding $parent[ItemsControl].DataContext.RunActionCommand}"
+                        CommandParameter="{Binding}"
+                        Focusable="False" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="{x:Static res:Strings.CommonClose}" Command="{Binding DismissCommand}" Focusable="False" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Panel>
+</UserControl>

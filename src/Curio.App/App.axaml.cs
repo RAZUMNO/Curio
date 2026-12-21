@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 
@@ -15,10 +16,25 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var options = StartupOptions.Parse(desktop.Args ?? []);
-            desktop.MainWindow = new MainWindow
+
+            // The real services: the platform's pickers, toasts on the UI thread, and the settings file that remembers the
+            // last library. The platform services the library host needs are built with it.
+            var dialogs = new DialogService();
+            var toasts = new ToastService(new AvaloniaUiDispatcher());
+            var host = new ToastHostViewModel(toasts);
+            var settings = new AppSettingsStore(AppSettingsStore.DefaultPath());
+            var ui = new UiContext(new AvaloniaUiDispatcher(), dialogs, toasts, settings)
             {
-                DataContext = new MainWindowViewModel(options.DemoItemCount),
+                Platform = PlatformFactory.CreateDefault(),
             };
+
+            var shell = new ShellViewModel(ui, new PlatformHostFactory(ui));
+            var window = new MainWindow();
+            window.Bind(shell, host);
+            desktop.MainWindow = window;
+
+            if (options.DemoItemCount > 0) shell.StartDemo(options.DemoItemCount);
+            else _ = shell.StartAsync();
         }
 
         base.OnFrameworkInitializationCompleted();

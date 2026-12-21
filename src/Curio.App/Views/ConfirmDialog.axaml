@@ -1,0 +1,20 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Curio.App.ViewModels"
+        xmlns:res="using:Curio.App.Resources"
+        x:Class="Curio.App.Views.ConfirmDialog"
+        x:DataType="vm:ConfirmDialogViewModel"
+        Width="420"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False"
+        ShowInTaskbar="False"
+        Background="{DynamicResource SurfaceBaseBrush}">
+  <StackPanel Margin="{StaticResource Space4}" Spacing="{StaticResource Space4}">
+    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" HorizontalAlignment="Right">
+      <Button Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}" IsCancel="True" />
+      <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsDefault="True" />
+    </StackPanel>
+  </StackPanel>
+</Window>

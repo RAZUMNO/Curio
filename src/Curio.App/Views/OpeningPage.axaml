@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             x:DataType="vm:OpeningPageViewModel"
+             x:Class="Curio.App.Views.OpeningPage"
+             Focusable="False">
+  <Panel>
+    <StackPanel HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="{StaticResource Gap4}"
+                MinWidth="{StaticResource OpeningWidth}">
+      <TextBlock Text="{Binding StageText}"
+                 FontSize="{StaticResource FontSizeBody}"
+                 HorizontalAlignment="Center" />
+      <ProgressBar IsIndeterminate="True"
+                   Height="{StaticResource ProgressBarHeight}" />
+    </StackPanel>
+  </Panel>
+</UserControl>

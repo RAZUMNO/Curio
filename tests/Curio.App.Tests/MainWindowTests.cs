@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Curio.App.Controls;
+using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Xunit;
@@ -13,12 +14,25 @@ namespace Curio.App.Tests;
 
 public class MainWindowTests
 {
+    private static UiContext Ui() =>
+        new(new ImmediateUiDispatcher(), new FakeDialogService(), new RecordingToastService(), new InMemorySettingsStore());
+
     private static MainWindow ShowWindow(int demoItems)
     {
-        var window = new MainWindow { DataContext = new MainWindowViewModel(demoItems) };
+        var shell = new ShellViewModel(Ui(), new NoHostFactory());
+        shell.StartDemo(demoItems);
+        var window = new MainWindow();
+        window.Bind(shell, new ToastHostViewModel(new FakeToastService()));
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
+    }
+
+    /// <summary>Never opens a library: the pages here are set by <see cref="ShellViewModel.StartDemo"/>.</summary>
+    private sealed class NoHostFactory : ILibraryHostFactory
+    {
+        public Task<LibraryHost> OpenAsync(HostOpenRequest request, IProgress<OpenStage> progress, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private static Color TokenColor(MainWindow window, string key)
@@ -27,9 +41,9 @@ public class MainWindowTests
         return Assert.IsAssignableFrom<ISolidColorBrush>(value).Color;
     }
 
-    private static Color BackgroundOf(Border border)
+    private static Color BackgroundOf(Panel panel)
     {
-        var brush = Assert.IsAssignableFrom<ISolidColorBrush>(border.Background);
+        var brush = Assert.IsAssignableFrom<ISolidColorBrush>(panel.Background);
         return brush.Color;
     }
 
@@ -52,11 +66,11 @@ public class MainWindowTests
         {
             window = ShowWindow(1000);
 
-            Assert.Equal(220, window.FindControl<Border>("Sidebar")!.Bounds.Width, 0.5);
-            Assert.Equal(300, window.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
-            Assert.Equal(5, window.FindControl<ListBox>("NavigationList")!.ItemCount);
-            Assert.False(window.FindControl<TextBlock>("EmptyState")!.IsVisible);
-            var grid = (VirtualizingUniformGrid)window.FindControl<ListBox>("FileGrid")!.ItemsPanelRoot!;
+            Assert.Equal(220, TestTree.Named<DockPanel>(window, "Sidebar").Bounds.Width, 0.5);
+            Assert.Equal(300, TestTree.Named<DockPanel>(window, "Inspector").Bounds.Width, 0.5);
+            Assert.Equal(6, TestTree.Named<ListBox>(window, "NavList").ItemCount);
+            Assert.False(TestTree.Named<TextBlock>(window, "EmptyState").IsVisible);
+            var grid = (VirtualizingUniformGrid)TestTree.Named<ListBox>(window, "FileGrid").ItemsPanelRoot!;
             Assert.True(grid.RealizedCount > 0);
 
             var frame = Snapshots.Capture(window, $"main-window-{variant}");
@@ -75,7 +89,7 @@ public class MainWindowTests
         var window = ShowWindow(0);
         try
         {
-            Assert.True(window.FindControl<TextBlock>("EmptyState")!.IsVisible);
+            Assert.True(TestTree.Named<TextBlock>(window, "EmptyState").IsVisible);
         }
         finally
         {
@@ -99,7 +113,7 @@ public class MainWindowTests
             var token = TokenColor(window, "SurfaceRaisedBrush");
             Assert.NotEqual(Colors.Transparent, token);
             Assert.Equal(token, BackgroundOf(window));
-            Assert.Equal(token, BackgroundOf(window.FindControl<Border>("Sidebar")!));
+            Assert.Equal(token, BackgroundOf(TestTree.Named<DockPanel>(window, "Sidebar")));
         }
         finally
         {
@@ -117,7 +131,7 @@ public class MainWindowTests
             window.Classes.Add("mica");   // MainWindow adds this only when Windows 11 grants Mica
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(Colors.Transparent, BackgroundOf(window));
-            Assert.Equal(Colors.Transparent, BackgroundOf(window.FindControl<Border>("Sidebar")!));
+            Assert.Equal(Colors.Transparent, BackgroundOf(TestTree.Named<DockPanel>(window, "Sidebar")));
         }
         finally
         {

@@ -1,0 +1,185 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sys="using:System"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             xmlns:controls="using:Curio.App.Controls"
+             x:DataType="vm:LibraryPageViewModel"
+             x:Class="Curio.App.Views.LibraryPage"
+             Focusable="False">
+  <UserControl.Styles>
+    <Style Selector="Border.banner">
+      <Setter Property="Padding" Value="{StaticResource PanePadding}" />
+      <Setter Property="CornerRadius" Value="{StaticResource TileRadius}" />
+      <Setter Property="Margin" Value="{StaticResource Space1}" />
+    </Style>
+    <Style Selector="Border.banner.info">
+      <Setter Property="Background" Value="{DynamicResource InfoBrush}" />
+      <Setter Property="Opacity" Value="0.18" />
+    </Style>
+    <Style Selector="Border.banner.warning">
+      <Setter Property="Background" Value="{DynamicResource WarningBrush}" />
+      <Setter Property="Opacity" Value="0.18" />
+    </Style>
+    <Style Selector="Border.banner.error">
+      <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+      <Setter Property="Opacity" Value="0.18" />
+    </Style>
+    <Style Selector="ListBox#NavList > ListBoxItem">
+      <Setter Property="Padding" Value="{StaticResource Space2}" />
+    </Style>
+
+    <!--
+      The panes are solid by default and let the Windows 11 backdrop through when the window carries the mica class.
+      Both are styles, not local values, so the mica rule can win.
+    -->
+    <Style Selector="DockPanel#Sidebar">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    </Style>
+    <Style Selector="Window.mica DockPanel#Sidebar">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="*,Auto" ColumnDefinitions="Auto,*">
+    <!-- Sidebar: the Library menu, the slot a later task fills above the list, and the navigation. -->
+    <DockPanel x:Name="Sidebar" Grid.Column="0" Grid.Row="0" Width="{StaticResource SidebarWidth}">
+      <Menu DockPanel.Dock="Top" Margin="{StaticResource Space2}">
+        <MenuItem Header="{x:Static res:Strings.CommonLibraryMenu}">
+          <MenuItem Header="{x:Static res:Strings.CommonCloseLibrary}"
+                    Command="{Binding CloseLibraryCommand}"
+                    IsVisible="{Binding HasHost}" />
+          <MenuItem Header="{x:Static res:Strings.CommonOpenAnotherLibrary}"
+                    Command="{Binding OpenAnotherCommand}"
+                    IsVisible="{Binding HasHost}" />
+          <MenuItem Header="{x:Static res:Strings.CommonSettings}"
+                    IsEnabled="{Binding SettingsEnabled}" />
+        </MenuItem>
+      </Menu>
+      <ContentControl DockPanel.Dock="Top" Content="{Binding SidebarCommands}" />
+      <ListBox x:Name="NavList" ItemsSource="{Binding NavItems}"
+               SelectedItem="{Binding SelectedView, Mode=TwoWay}"
+               Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:NavItem">
+            <TextBlock Text="{Binding Header}"
+                       ToolTip.Tip="{Binding Tooltip}"
+                       IsEnabled="{Binding Enabled}"
+                       Foreground="{DynamicResource TextPrimaryBrush}" />
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+
+    <!-- Top bar, banners, the grid slot and the right pane. -->
+    <Grid Grid.Column="1" Grid.Row="0" RowDefinitions="Auto,Auto,*">
+      <ContentControl Grid.Row="0" Content="{Binding SearchSlot}" />
+
+      <ItemsControl Grid.Row="1" ItemsSource="{Binding Banners}" Margin="{StaticResource Space2}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:BannerViewModel">
+            <Border Classes="banner"
+                    Classes.info="{Binding IsInfo}"
+                    Classes.warning="{Binding IsWarning}"
+                    Classes.error="{Binding IsError}">
+              <StackPanel Orientation="Horizontal" Spacing="{StaticResource Gap2}">
+                <TextBlock Text="{Binding Text}"
+                           Margin="{StaticResource Space2}"
+                           TextWrapping="Wrap"
+                           MaxWidth="{StaticResource ToastWidth}"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <ItemsControl ItemsSource="{Binding Actions}" VerticalAlignment="Center">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="{StaticResource Gap2}" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:BannerAction">
+                      <Button Content="{Binding Label}" Command="{Binding RunCommand}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Content="{x:Static res:Strings.CommonClose}"
+                        Command="{Binding DismissCommand}"
+                        IsVisible="{Binding Dismissable}"
+                        VerticalAlignment="Center" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto">
+        <Panel Grid.Column="0">
+          <ContentControl Content="{Binding GridSlot}" />
+          <!--
+            The M0 placeholder grid: what the demo mode's N placeholder tiles are, and what an empty library shows until
+            Task 15 fills the grid slot. An empty slot renders nothing, so this is only up while GridSlot is null.
+          -->
+          <ListBox x:Name="FileGrid"
+                   IsVisible="{Binding ShowsPlaceholderGrid}"
+                   ItemsSource="{Binding Tiles}"
+                   SelectionMode="Multiple"
+                   Background="Transparent"
+                   Padding="{StaticResource Space2}">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <controls:VirtualizingUniformGrid ItemWidth="{StaticResource TileSize}"
+                                                  ItemHeight="{StaticResource TileSize}" />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="sys:Int32">
+                <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                        Margin="{StaticResource Space1}"
+                        CornerRadius="{StaticResource TileRadius}" />
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock x:Name="EmptyState"
+                     Text="{x:Static res:Strings.EmptyLibrary}"
+                     IsVisible="{Binding IsEmpty}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+        </Panel>
+        <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
+        <DockPanel Grid.Column="2" x:Name="Inspector" Width="{StaticResource InspectorWidth}"
+                   Background="{DynamicResource SurfaceRaisedBrush}">
+          <ListBox DockPanel.Dock="Top" x:Name="PaneTabs"
+                   SelectedIndex="{Binding RightPane.SelectedTab}"
+                   Background="Transparent"
+                   Margin="{StaticResource Space2}">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource Gap2}" />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBoxItem Content="{x:Static res:Strings.PaneInfo}" />
+            <ListBoxItem Content="{x:Static res:Strings.PaneJobs}" />
+            <ListBoxItem Content="{x:Static res:Strings.PaneReview}" />
+            <ListBoxItem Content="{x:Static res:Strings.PaneCheck}" />
+          </ListBox>
+          <Grid>
+            <ContentControl Content="{Binding InspectorSlot}" />
+            <ContentControl Content="{Binding JobsSlot}" />
+            <ContentControl Content="{Binding ReviewSlot}" />
+            <ContentControl Content="{Binding CheckSlot}" />
+          </Grid>
+        </DockPanel>
+      </Grid>
+    </Grid>
+
+    <!-- Status bar: the item count and the activity line. -->
+    <Border Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="1"
+            Background="{DynamicResource SurfaceRaisedBrush}"
+            Padding="{StaticResource Space2}">
+      <StackPanel Orientation="Horizontal" Spacing="{StaticResource Gap4}">
+        <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource TextSecondaryBrush}" />
+        <TextBlock Text="{Binding ActivityText}" IsVisible="{Binding HasActivity}"
+                   Foreground="{DynamicResource TextSecondaryBrush}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

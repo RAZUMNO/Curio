@@ -5,13 +5,79 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <data name="AppTitle" xml:space="preserve"><value>Curio</value></data>
+
+  <!-- Common -->
+  <data name="CommonOk" xml:space="preserve"><value>OK</value></data>
+  <data name="CommonCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="CommonClose" xml:space="preserve"><value>Close</value></data>
+  <data name="CommonRetry" xml:space="preserve"><value>Try again</value></data>
+  <data name="CommonCloseLibrary" xml:space="preserve"><value>Close library</value></data>
+  <data name="CommonRestore" xml:space="preserve"><value>Restore</value></data>
+  <data name="CommonClosing" xml:space="preserve"><value>Closing…</value></data>
+  <data name="CommonSettings" xml:space="preserve"><value>Settings…</value></data>
+  <data name="CommonOpenAnotherLibrary" xml:space="preserve"><value>Open another library…</value></data>
+  <data name="CommonLibraryMenu" xml:space="preserve"><value>Library</value></data>
+
+  <!-- Start page -->
+  <data name="StartTitle" xml:space="preserve"><value>Your libraries live in one folder</value></data>
+  <data name="StartIntro" xml:space="preserve"><value>A library holds your files and the tags Curio works out for them. Create one in a folder you choose, or open a library you already have.</value></data>
+  <data name="StartCreate" xml:space="preserve"><value>Create library…</value></data>
+  <data name="StartOpen" xml:space="preserve"><value>Open library…</value></data>
+  <data name="StartPickNewFolder" xml:space="preserve"><value>Choose the folder for your new library</value></data>
+  <data name="StartPickLibraryFolder" xml:space="preserve"><value>Choose the folder of your library</value></data>
+
+  <!-- Opening a library -->
+  <data name="OpenFailedLocked" xml:space="preserve"><value>This library is open in another window or another copy of Curio. Close it there, then try again.</value></data>
+  <data name="OpenFailedTooNew" xml:space="preserve"><value>This library was made by a newer version of Curio. Update Curio to open it.</value></data>
+  <data name="OpenFailedNotALibrary" xml:space="preserve"><value>There is no Curio library in this folder. Choose a folder you made into a library with Curio.</value></data>
+  <data name="OpenFailedAlreadyExists" xml:space="preserve"><value>This library already exists. Open the library instead of creating one here.</value></data>
+  <data name="OpenFailedUnreadable" xml:space="preserve"><value>Curio could not open this library.</value></data>
+  <data name="OpenFailedUnreadableDetail" xml:space="preserve"><value>Curio could not open this library: {0}</value></data>
+
+  <!-- Opening page -->
+  <data name="OpenStageLocking" xml:space="preserve"><value>Opening library…</value></data>
+  <data name="OpenStageMigrating" xml:space="preserve"><value>Updating the library database. Don't close the app.</value></data>
+  <data name="OpenStageRepairing" xml:space="preserve"><value>Repairing the library database. Don't close the app.</value></data>
+  <data name="OpenStageChecking" xml:space="preserve"><value>Checking unfinished imports…</value></data>
+
+  <!-- Sidebar navigation -->
   <data name="NavInbox" xml:space="preserve"><value>Inbox</value></data>
   <data name="NavAllFiles" xml:space="preserve"><value>All files</value></data>
+  <data name="NavTrash" xml:space="preserve"><value>Trash</value></data>
   <data name="NavFolders" xml:space="preserve"><value>Folders</value></data>
   <data name="NavSmartFolders" xml:space="preserve"><value>Smart folders</value></data>
   <data name="NavDownloads" xml:space="preserve"><value>Downloads</value></data>
+  <data name="NavLater" xml:space="preserve"><value>Arrives in a later version</value></data>
+
+  <!-- Right pane tabs -->
+  <data name="PaneInfo" xml:space="preserve"><value>Info</value></data>
+  <data name="PaneJobs" xml:space="preserve"><value>Jobs</value></data>
+  <data name="PaneReview" xml:space="preserve"><value>Review</value></data>
+  <data name="PaneCheck" xml:space="preserve"><value>Check</value></data>
+
+  <!-- Status bar -->
   <data name="SearchPlaceholder" xml:space="preserve"><value>Search tags, e.g. artist:name -sketch</value></data>
   <data name="EmptyLibrary" xml:space="preserve"><value>No files yet. Drop files here to import them.</value></data>
   <data name="InspectorEmpty" xml:space="preserve"><value>Select a file to see its details.</value></data>
-  <data name="StatusItemCount" xml:space="preserve"><value>{0:N0} files</value></data>
+  <data name="GridItemCount" xml:space="preserve"><value>{0:N0} files</value></data>
+  <data name="CommonNoWindow" xml:space="preserve"><value>Curio has no window to work in.</value></data>
+  <data name="OpenFilesTitle" xml:space="preserve"><value>Choose files</value></data>
+
+  <!-- Banners -->
+  <data name="BannerSyncDatabaseWarning" xml:space="preserve"><value>This library's database is on {0}, which other computers can change at the same time. Curio may refuse to write to it. Move the library to a folder on this computer.</value></data>
+  <data name="BannerSyncFilesRootInfo" xml:space="preserve"><value>Your files are on {0}. Curio works with them over the network, so imports and moves are slower.</value></data>
+  <data name="BannerIntegrity" xml:space="preserve"><value>Something in this library's database does not match your files. Restore the newest backup to keep going.</value></data>
+  <data name="BannerRestoreBackup" xml:space="preserve"><value>Restore newest backup…</value></data>
+  <data name="BannerRestoreConfirm" xml:space="preserve"><value>Restore the newest backup of this library? Curio closes the library, puts the database back the way it was, and opens it again. Changes made since that backup are lost.</value></data>
+  <data name="BannerNoBackup" xml:space="preserve"><value>There is no backup of this library in {0} to restore.</value></data>
+  <data name="BannerNoBackupDetail" xml:space="preserve"><value>{0} Curio keeps backups of the library's database in a "backups" folder next to it.</value></data>
+  <data name="BannerMovePending" xml:space="preserve"><value>Curio could not finish moving your files to {0}: {1} The move is unfinished and the library still works.</value></data>
+  <data name="BannerAbandonMove" xml:space="preserve"><value>Abandon the move</value></data>
+  <data name="BannerAbandonConfirm" xml:space="preserve"><value>Abandon the move of your files to {0}? Curio stops trying and leaves your files where they are. You can move them again later from Settings.</value></data>
+  <data name="BannerBackupFailed" xml:space="preserve"><value>Curio could not back up this library's database: {0} Your files are safe; only the backup is missing.</value></data>
+  <data name="BannerFfmpeg" xml:space="preserve"><value>Video thumbnails are off: the bundled video tools are missing or were changed. Reinstall Curio.</value></data>
+
+  <!-- Toasts -->
+  <data name="ToastRestored" xml:space="preserve"><value>Restored the backup {0}.</value></data>
+  <data name="ToastSkippedItems" xml:space="preserve"><value>{0:N0} of the items you picked could not be used.</value></data>
 </root>
