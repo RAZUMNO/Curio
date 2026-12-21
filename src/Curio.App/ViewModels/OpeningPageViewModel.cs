@@ -13,6 +13,7 @@ public sealed partial class OpeningPageViewModel : ObservableObject
 {
     private readonly IUiDispatcher _ui;
     private readonly Action _cancel;
+    private bool _closing;
 
     public OpeningPageViewModel(IUiDispatcher ui, Action cancel)
     {
@@ -33,11 +34,27 @@ public sealed partial class OpeningPageViewModel : ObservableObject
     /// <summary>Reports a stage; may be called from the worker thread that opens the library.</summary>
     public void Report(OpenStage stage) => _ui.Post(() => Apply(stage));
 
+    /// <summary>The library is closed and its backup is being restored (UI thread).</summary>
+    internal void ShowRestoring()
+    {
+        StageText = Strings.OpenStageRestoring;
+        CanCancel = false;
+    }
+
+    /// <summary>The window is closing: the page says so, whatever stage still arrives (UI thread).</summary>
+    internal void ShowClosing()
+    {
+        _closing = true;
+        StageText = Strings.StatusClosing;
+        CanCancel = false;
+    }
+
     [RelayCommand]
     private void Cancel() => _cancel();
 
     private void Apply(OpenStage stage)
     {
+        if (_closing) return;
         StageText = stage switch
         {
             OpenStage.Locking => Strings.OpenStageOpening,

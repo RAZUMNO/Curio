@@ -21,7 +21,7 @@ public static class HostNoticeText
     {
         SyncFolderNotice sync => SyncText(sync.Hit, sync.Target),
         IntegrityNotice integrity => string.Format(CultureInfo.CurrentCulture, Strings.BannerIntegrity, integrity.Detail),
-        MovePendingNotice move => string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, move.Error),
+        MovePendingNotice move => string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, MoveErrorText.For(move.Error)),
         BackupFailedNotice backup => string.Format(CultureInfo.CurrentCulture, Strings.BannerBackupFailed, backup.Detail),
         FfmpegNotice => Strings.BannerFfmpeg,
         PauseNotice { JobType: ImportPipeline.JobType, Reason: "disk_full" } => Strings.BannerPauseDiskFull,

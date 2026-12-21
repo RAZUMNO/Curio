@@ -37,6 +37,9 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// <summary>Raw row: the old root of a files-root move that switched but has old copies left to delete.</summary>
     internal const string MoveCleanupKey = "files_root_move_cleanup";
 
+    /// <summary>Raw row: the user gave the unfinished move up; set until <c>MoveFilesRoot.AbandonPendingAsync</c> finished.</summary>
+    internal const string MoveAbandonKey = "files_root_move_abandon";
+
     /// <summary>
     /// Raw row, due whatever its value: files stored <c>unsupported</c> are to be analysed again even though the analyzer's
     /// capability has not changed (plan Task 6b), because their analysis found no capacity free in time

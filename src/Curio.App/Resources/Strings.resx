@@ -55,6 +55,18 @@
   <data name="BannerSyncFilesRootNetwork" xml:space="preserve"><value>The library's files are on a network drive. The files need a local disk: move the files folder to a local drive.</value></data>
   <data name="BannerSyncDatabaseFolderName" xml:space="preserve"><value>This library is inside a folder named like a synced folder ({0}). Sync apps can corrupt the library database: move the library out of it.</value></data>
   <data name="BannerSyncFilesRootFolderName" xml:space="preserve"><value>The library's files are inside a folder named like a synced folder ({0}). Sync apps can remove files from the disk: move the files folder out of it.</value></data>
+  <data name="MoveErrorInvalid" xml:space="preserve"><value>The new folder is not a full path.</value></data>
+  <data name="MoveErrorNested" xml:space="preserve"><value>The new folder and the current files folder must not be inside one another.</value></data>
+  <data name="MoveErrorReserved" xml:space="preserve"><value>The new folder overlaps the library folder or its backup folder. Choose another folder.</value></data>
+  <data name="MoveErrorNetwork" xml:space="preserve"><value>The new folder is on a network drive. Choose a folder on a local drive.</value></data>
+  <data name="MoveErrorNotEmpty" xml:space="preserve"><value>The new folder is not empty. Choose an empty folder.</value></data>
+  <data name="MoveErrorNoSpace" xml:space="preserve"><value>There is not enough free space on the new drive.</value></data>
+  <data name="MoveErrorCleanupPending" xml:space="preserve"><value>Files from an earlier move are still in an old folder. Deal with them before moving again.</value></data>
+  <data name="MoveErrorUnreachable" xml:space="preserve"><value>The current files folder cannot be reached. Reconnect the drive it is on and try again.</value></data>
+  <data name="MoveErrorLinkedFiles" xml:space="preserve"><value>The files folder contains a link to another place. Replace the link with the files it points to and try again.</value></data>
+  <data name="MoveErrorAlreadySwitched" xml:space="preserve"><value>The library already uses the new folder, so the move cannot be abandoned.</value></data>
+  <data name="MoveErrorOther" xml:space="preserve"><value>The files folder cannot be moved.</value></data>
+  <data name="OpenStageRestoring" xml:space="preserve"><value>Restoring the backup…</value></data>
   <data name="BannerIntegrity" xml:space="preserve"><value>The library database failed its integrity check: {0}. Restore the newest backup to replace the damaged database.</value></data>
   <data name="BannerRestoreBackup" xml:space="preserve"><value>Restore newest backup…</value></data>
   <data name="BannerMovePending" xml:space="preserve"><value>An unfinished files folder move could not continue: {0}</value></data>
@@ -137,6 +149,7 @@
   <data name="RowKeptCopyInTrash" xml:space="preserve"><value>Original kept: the library copy is in the Trash.</value></data>
   <data name="RowKeptCopyMissing" xml:space="preserve"><value>Original kept: the library copy is missing.</value></data>
   <data name="RowKeptSourceChanged" xml:space="preserve"><value>Original kept: it changed after copying.</value></data>
+  <data name="RowOriginalUnknown" xml:space="preserve"><value>Curio cannot tell what happened to the original.</value></data>
   <data name="RowDeletedPermanently" xml:space="preserve"><value>The original was deleted permanently. Please report this.</value></data>
   <data name="ReasonNearMatch" xml:space="preserve"><value>Looks almost the same as a file you already have or deleted.</value></data>
   <data name="ReasonPreviouslyDeleted" xml:space="preserve"><value>You deleted this file before and chose not to import it again.</value></data>

@@ -120,6 +120,7 @@ public sealed class MoveFilesRoot
 
     private const string PendingKey = SettingsRepository.MovePendingKey;
     private const string CleanupKey = SettingsRepository.MoveCleanupKey;
+    private const string AbandonKey = SettingsRepository.MoveAbandonKey;
     private const string TempFolder = ".move-tmp";
     private const int BufferSize = 1 << 20;
     private const double CopyShare = 0.95;   // of the progress; deleting the old copies takes the rest
@@ -209,7 +210,12 @@ public sealed class MoveFilesRoot
             if (pending is not null && !LibraryPaths.SamePath(pending, target))
                 Trace.TraceWarning($"Move files root: the unfinished move to '{pending}' is replaced by a move to '{target}'; its copies stay there.");
 
-            await WriteSettingAsync(PendingKey, target, ct).ConfigureAwait(false);
+            await _s.Db.Writer.RunAsync((c, tx) =>
+            {
+                SettingsRepository.Put(c, tx, PendingKey, target);
+                SettingsRepository.Remove(c, tx, AbandonKey);
+                return 0;
+            }, ct).ConfigureAwait(false);
             _s.Crash.Hit(CrashPoint.MoveAfterPending);
             var verified = await CopyAllAsync(oldRoot, target, sources, report, ct).ConfigureAwait(false);
             DropStaleCopies(target, verified, ct);
@@ -230,6 +236,12 @@ public sealed class MoveFilesRoot
     public string? PendingTarget => ReadSetting(PendingKey);
 
     /// <summary>
+    /// True when <see cref="AbandonPendingAsync"/> was asked for and did not finish (cancelled, a failure, a crash): at the
+    /// next open call it again instead of <see cref="ResumePendingAsync"/>, which would run the move the user gave up.
+    /// </summary>
+    public bool AbandonRequested => PendingTarget is not null && ReadSetting(AbandonKey) is not null;
+
+    /// <summary>
     /// Finishes an interrupted move: an unfinished copy goes on (<see cref="RunAsync"/> with the pending target), and after
     /// a switch the old copies whose bytes are verified under the files root are deleted. A cancellation of the cleanup
     /// returns <see cref="MoveOutcome.MovedCleanupPending"/>.
@@ -245,6 +257,9 @@ public sealed class MoveFilesRoot
     public async Task<MoveResult> ResumePendingAsync(IProgress<double> progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
+        // Resuming is asking for the move: an earlier abandon that did not finish is off.
+        if (ReadSetting(AbandonKey) is not null)
+            await _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Remove(c, tx, AbandonKey); return 0; }, CancellationToken.None).ConfigureAwait(false);
         if (ReadSetting(PendingKey) is { } pending) return await RunAsync(pending, progress, ct).ConfigureAwait(false);
         if (ReadSetting(CleanupKey) is null) return MoveResult.NothingPending;
         var report = new MoveProgress(progress, 0);
@@ -271,6 +286,9 @@ public sealed class MoveFilesRoot
     public async Task AbandonPendingAsync(CancellationToken ct)
     {
         var files = _s.Files;
+        // Remembered first, whatever the token says: cut short, it is finished at the next open.
+        if (ReadSetting(PendingKey) is not null)
+            await _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Put(c, tx, AbandonKey, "1"); return 0; }, CancellationToken.None).ConfigureAwait(false);
         var hold = await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
         await using (hold.ConfigureAwait(false))
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
@@ -312,7 +330,12 @@ public sealed class MoveFilesRoot
                 TryRemoveEmptyFolder(tempDir);
             }
 
-            await _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Remove(c, tx, PendingKey); return 0; }, ct).ConfigureAwait(false);
+            await _s.Db.Writer.RunAsync((c, tx) =>
+            {
+                SettingsRepository.Remove(c, tx, PendingKey);
+                SettingsRepository.Remove(c, tx, AbandonKey);
+                return 0;
+            }, ct).ConfigureAwait(false);
         }
     }
 
@@ -751,9 +774,6 @@ public sealed class MoveFilesRoot
         using var c = _s.Db.OpenReader();
         return SettingsRepository.Read(c, null, key);
     }
-
-    private Task WriteSettingAsync(string key, string value, CancellationToken ct) =>
-        _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Put(c, tx, key, value); return 0; }, ct);
 
     /// <summary>A file in an owned folder: its path relative to the files root, its full path and its size.</summary>
     private sealed record Source(string Relative, string Path, long Size);

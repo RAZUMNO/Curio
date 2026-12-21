@@ -16,7 +16,6 @@ public sealed partial class FileTile(long id) : ObservableObject
     public partial Bitmap? Thumbnail { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasBadge))]
     public partial string? Badge { get; set; }
 
     [ObservableProperty]
@@ -27,8 +26,6 @@ public sealed partial class FileTile(long id) : ObservableObject
 
     /// <summary><see cref="TilePlaceholder.None"/> while a thumbnail shows, or before anything is known.</summary>
     public TilePlaceholder Placeholder => Thumbnail is not null || Info is null ? TilePlaceholder.None : TileBadges.PlaceholderFor(Info);
-
-    public bool HasBadge => Badge is not null;
 
     public string? Tooltip => State == DecodeState.Quarantined ? Strings.GridQuarantinedTooltip : null;
 }

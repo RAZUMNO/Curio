@@ -60,12 +60,24 @@ public class ShellViewModelTests
         using var f = new HostFixture();
         using var tmp = new TempDir();
         var shell = UiTestHarness.Shell(TempSettings(tmp), f.Platform());
+        var seen = new List<string>();
+        shell.OpenForTests = (r, progress, ct) =>
+        {
+            var opening = (OpeningPageViewModel)shell.CurrentPage!;
+            seen.Add(opening.StageText);
+            foreach (var stage in new[] { OpenStage.Migrating, OpenStage.Repairing, OpenStage.Ready })
+            {
+                progress.Report(stage);   // the test's dispatcher runs the post at once
+                seen.Add(opening.StageText);
+            }
+
+            return LibraryHost.OpenAsync(r, f.Platform(), new RecordingProgress(), ct, f.Options());
+        };
         try
         {
-            var open = shell.OpenLibraryAsync(new HostOpenRequest(f.Root, true));
-            var opening = Assert.IsType<OpeningPageViewModel>(shell.CurrentPage);
-            Assert.Equal(Strings.OpenStageOpening, opening.StageText);
-            await open;
+            await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, true));
+
+            Assert.Equal([Strings.OpenStageOpening, Strings.OpenStageMigrating, Strings.OpenStageRepairing, Strings.OpenStageReady], seen);
             Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
         }
         finally
@@ -98,27 +110,119 @@ public class ShellViewModelTests
     public async Task Cancel_while_opening_cancels_the_open_and_returns_to_the_start_page()
     {
         using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
         using var tmp = new TempDir();
         var shell = UiTestHarness.Shell(TempSettings(tmp), f.Platform());
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = false;
+        shell.OpenForTests = async (r, progress, ct) =>
+        {
+            progress.Report(OpenStage.Repairing);
+            await gate.Task;
+            cancelled = ct.IsCancellationRequested;
+            return await LibraryHost.OpenAsync(r, f.Platform(), progress, ct, f.Options());   // opens unless Cancel reached the token
+        };
+        try
+        {
+            var open = shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
+            var opening = Assert.IsType<OpeningPageViewModel>(shell.CurrentPage);
+            Assert.True(opening.CanCancel);
+            opening.CancelCommand.Execute(null);
+            gate.TrySetResult();
+            await open;
+
+            Assert.True(cancelled);
+            Assert.IsType<StartPageViewModel>(shell.CurrentPage);
+            Assert.False(shell.HasLibrary);
+        }
+        finally
+        {
+            await shell.CloseLibraryAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Closing_the_window_while_opening_says_so_on_the_opening_page()
+    {
+        using var f = new HostFixture();
+        using var tmp = new TempDir();
+        var shell = UiTestHarness.Shell(TempSettings(tmp), f.Platform());
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        IProgress<OpenStage>? stages = null;
         shell.OpenForTests = async (_, progress, ct) =>
         {
-            progress.Report(OpenStage.Migrating);
-            await gate.Task.WaitAsync(ct);
+            stages = progress;
+            await gate.Task;
             throw new OperationCanceledException(ct);
         };
-
         var open = shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
         var opening = Assert.IsType<OpeningPageViewModel>(shell.CurrentPage);
-        Assert.False(opening.CanCancel);                       // no Cancel during Migrating
-        Assert.Equal(Strings.OpenStageMigrating, opening.StageText);
-        await Task.Delay(1, TestContext.Current.CancellationToken);   // the stage was reported
-        opening.CancelCommand.Execute(null);
+
+        var close = shell.RequestCloseAsync();
+
+        Assert.Equal(Strings.StatusClosing, opening.StageText);
+        Assert.False(opening.CanCancel);
+        stages!.Report(OpenStage.Repairing);   // a late stage does not take it back
+        Assert.Equal(Strings.StatusClosing, opening.StageText);
         gate.TrySetResult();
         await open;
+        Assert.True(await close);
+    }
 
-        Assert.IsType<StartPageViewModel>(shell.CurrentPage);
-        Assert.False(shell.HasLibrary);
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Closing_the_library_to_open_another_or_restore_is_shown(bool restore)
+    {
+        using var f = new HostFixture();
+        using var tmp = new TempDir();
+        var dialogs = new FakeDialogService();
+        var shell = UiTestHarness.Shell(TempSettings(tmp), f.Platform(), dialogs);
+        var steps = new StepLog();
+        shell.OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, f.Platform(), p, ct, f.Options(steps));
+        var restoring = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        shell.RestoreForTests = (_, _) => restoring.Task;
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, true));
+        var page = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
+        string? atDispose = null;
+        using var calling = new ThreadLocal<bool>();   // true only while the call that closes is on the stack
+        var disposedInline = true;
+        steps.At("dispose.maintenance", () =>
+        {
+            atDispose = page.ActivityText;
+            disposedInline = calling.Value;
+        });
+        try
+        {
+            Task running;
+            if (restore)
+            {
+                shell.AddBanner(new IntegrityNotice("damaged"));
+                calling.Value = true;
+                running = shell.Banners.Single(b => b.Tone == BannerTone.Error).Actions[0].RunCommand.ExecuteAsync(null);
+                calling.Value = false;
+                await JobsFixture.WaitAsync(() => shell.CurrentPage is OpeningPageViewModel, "the restoring page");
+                var waiting = (OpeningPageViewModel)shell.CurrentPage!;
+                Assert.Equal(Strings.OpenStageRestoring, waiting.StageText);
+                Assert.False(waiting.CanCancel);
+                restoring.SetResult("backup.db");
+            }
+            else
+            {
+                calling.Value = true;
+                running = shell.OpenLibraryAsync(new HostOpenRequest(Path.Combine(tmp.Path, "second"), true));
+                calling.Value = false;
+            }
+
+            await running;
+
+            Assert.Equal(Strings.StatusClosing, atDispose);
+            Assert.False(disposedInline, "the host's dispose started on the UI thread");
+        }
+        finally
+        {
+            await shell.CloseLibraryAsync();
+        }
     }
 
     [Fact]

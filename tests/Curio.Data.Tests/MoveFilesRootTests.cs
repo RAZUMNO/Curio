@@ -975,6 +975,27 @@ public class MoveFilesRootTests
         f.AssertConsistent();
     }
 
+    /// <summary>An abandon that was cut short is remembered, so that the next open finishes it and does not run the move.</summary>
+    [Fact]
+    public async Task A_cancelled_abandon_stays_requested_until_the_move_is_resumed_on_purpose()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        move.ThrowAfterFilesForTests = 2;
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        move.ThrowAfterFilesForTests = -1;
+        Assert.False(move.AbandonRequested);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => move.AbandonPendingAsync(new CancellationToken(canceled: true)));
+        Assert.True(move.AbandonRequested);
+        Assert.NotNull(move.PendingTarget);
+
+        Assert.Equal(MoveOutcome.Moved, (await move.ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
+        Assert.False(move.AbandonRequested);
+    }
+
     /// <summary>Minor 6: a copy whose twin in the files root does not verify (here: its file was purged meanwhile) is not the abandon's to delete.</summary>
     [Fact]
     public async Task Abandoning_keeps_target_files_without_a_verified_twin_in_the_files_root()

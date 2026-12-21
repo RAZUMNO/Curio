@@ -250,7 +250,9 @@ public sealed class LibraryHost : IAsyncDisposable
             var move = new MoveFilesRoot(session, scheduler, platform.SyncDetector, platform.FreeSpace);
             try
             {
-                await move.ResumePendingAsync(NoProgress.Instance, ct).ConfigureAwait(false);
+                // A move the user gave up is never run: its abandon, cut short, is finished instead.
+                if (move.AbandonRequested) await move.AbandonPendingAsync(ct).ConfigureAwait(false);
+                else await move.ResumePendingAsync(NoProgress.Instance, ct).ConfigureAwait(false);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
                                           or InvalidOperationException { Message: MoveFilesRoot.UnreachableRoot or MoveFilesRoot.LinkedFiles })
@@ -599,12 +601,4 @@ public sealed class LibraryHost : IAsyncDisposable
         }
     }
 
-    private sealed class NoProgress : IProgress<double>
-    {
-        public static readonly NoProgress Instance = new();
-
-        public void Report(double value)
-        {
-        }
-    }
 }

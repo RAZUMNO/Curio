@@ -27,6 +27,9 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private Task? _openTask;
     private Task? _disposing;
     private Task? _restoring;
+    private Task _move = Task.CompletedTask;          // "Try again" or "Abandon the move", on a worker
+    private CancellationTokenSource? _moveCancel;
+    private LibraryToasts? _toasts;                   // the open library's
     private bool _opening;
     private bool _closing;
 
@@ -97,7 +100,6 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     public async Task CloseLibraryAsync()
     {
         if (Busy) return;
-        if (CurrentPage is LibraryPageViewModel page) page.ActivityText = Strings.StatusClosing;
         await CloseHostAsync();
         if (CurrentPage is LibraryPageViewModel) CurrentPage = NewStartPage();
     }
@@ -113,7 +115,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _closing = true;
         try
         {
-            if (CurrentPage is LibraryPageViewModel page) page.ActivityText = Strings.StatusClosing;
+            ShowClosing();
             CancelOpen();
             await WaitForAsync(_openTask);
             while (true)
@@ -273,14 +275,25 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     // ---- closing
 
+    private void ShowClosing()
+    {
+        if (CurrentPage is LibraryPageViewModel page) page.ActivityText = Strings.StatusClosing;
+        else if (CurrentPage is OpeningPageViewModel opening) opening.ShowClosing();
+    }
+
     private Task CloseHostAsync()
     {
         // Before anything is torn down: an open import dialog is cancelled, no new import starts, and the Jobs panel stops
         // listening to the scheduler and touching the screen.
         var page = CurrentPage as LibraryPageViewModel;
+        if (page is not null) page.ActivityText = Strings.StatusClosing;
+        // Nothing of this library stays on screen or comes later: not its toasts, and a running move is cancelled.
+        _toasts?.Close();
+        _toasts = null;
+        _moveCancel?.Cancel();
         // A running search is cancelled and awaited too: it reads the database the host is about to close.
         var imports = Task.WhenAll(page?.Import?.CloseAsync() ?? Task.CompletedTask, page?.Jobs?.CloseAsync() ?? Task.CompletedTask,
-            page?.CloseSearchAsync() ?? Task.CompletedTask);
+            page?.CloseSearchAsync() ?? Task.CompletedTask, _move);
         var host = _host;
         _host = null;
         if (host is not null && _noticeHandler is not null) host.Notice -= _noticeHandler;
@@ -307,10 +320,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     private static async Task DisposeCoreAsync(LibraryHost host, Task imports)
     {
-        await WaitForAsync(imports);   // a batch being enqueued goes in whole
+        await WaitForAsync(imports);   // a batch being enqueued goes in whole; a move lets go of the files
         try
         {
-            await host.DisposeAsync();
+            await Task.Run(() => host.DisposeAsync().AsTask());   // its first steps may block: not on the UI thread
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -325,6 +338,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         {
             await task;
         }
+        catch (OperationCanceledException)
+        {
+            // cancelled by this close
+        }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceWarning($"Waiting while closing failed: {e.Message}");
@@ -333,13 +350,16 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     private StartPageViewModel NewStartPage() => new(_ui.Dialogs, OpenLibraryAsync);
 
-    private LibraryPageViewModel NewLibraryPage(LibraryHost? host, int demoItemCount = 0) =>
-        new(host, _ui, demoItemCount)
+    private LibraryPageViewModel NewLibraryPage(LibraryHost? host, int demoItemCount = 0)
+    {
+        _toasts = new LibraryToasts(_ui.Toasts);
+        return new(host, _ui with { Toasts = _toasts }, demoItemCount)
         {
             CloseLibraryRequested = CloseLibraryAsync,
             OpenAnotherRequested = OpenAnotherLibraryAsync,
             Banners = Banners,
         };
+    }
 
     // ---- settings
 
@@ -425,6 +445,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private async Task RestoreCoreAsync(string root)
     {
         await CloseHostAsync();
+        var restoring = new OpeningPageViewModel(_ui.Dispatcher, () => { });
+        restoring.ShowRestoring();
+        if (_closing) restoring.ShowClosing();
+        CurrentPage = restoring;
         try
         {
             var restore = RestoreForTests ?? LibraryHost.RestoreNewestBackupAsync;
@@ -444,20 +468,11 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         await OpenLibraryAsync(new HostOpenRequest(root, Create: false));
     }
 
-    private async Task RetryMoveAsync()
+    private Task RetryMoveAsync()
     {
-        if (Busy) return;
-        if (_host is not { } host) return;
-        try
-        {
-            var result = await host.Move.ResumePendingAsync(NoProgress.Instance, CancellationToken.None);
-            RemoveNoticeBanner<MovePendingNotice>();
-            Toast(MoveResumedText(result));
-        }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
-        {
-            Toast(string.Format(CultureInfo.CurrentCulture, Strings.ToastMoveStillPending, e.Message));
-        }
+        if (Busy || _host is not { } host) return Task.CompletedTask;
+        return RunMoveAsync(host, async ct => MoveResumedText(await host.Move.ResumePendingAsync(NoProgress.Instance, ct)),
+            Strings.ToastMoveStillPending);
     }
 
     private async Task AbandonMoveAsync()
@@ -466,16 +481,43 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (_host is not { } host) return;
         if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmAbandonMoveTitle, Strings.ConfirmAbandonMoveMessage, Strings.ConfirmAbandonMoveButton)) return;
         if (Busy || !ReferenceEquals(_host, host)) return;
+        await RunMoveAsync(host, async ct =>
+        {
+            await host.Move.AbandonPendingAsync(ct);
+            return Strings.ToastMoveAbandoned;
+        }, Strings.ToastMoveAbandonFailed);
+    }
+
+    // One move operation at a time, on a worker (it lists and hashes files), with a token that CloseHostAsync cancels before
+    // it waits for the task. The worker never needs the UI thread, so that wait cannot deadlock.
+    private async Task RunMoveAsync(LibraryHost host, Func<CancellationToken, Task<string>> work, string failed)
+    {
+        if (!_move.IsCompleted) return;
+        using var cancel = new CancellationTokenSource();
+        var token = cancel.Token;
+        var move = Task.Run(() => work(token), CancellationToken.None);
+        _move = move;
+        _moveCancel = cancel;
+        string text;
+        var done = false;
         try
         {
-            await host.Move.AbandonPendingAsync(CancellationToken.None);
-            RemoveNoticeBanner<MovePendingNotice>();
-            Toast(Strings.ToastMoveAbandoned);
+            text = await move;
+            done = true;
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
-            Toast(string.Format(CultureInfo.CurrentCulture, Strings.ToastMoveAbandonFailed, e.Message));
+            Trace.TraceWarning($"The files folder move did not finish: {e.Message}");
+            text = string.Format(CultureInfo.CurrentCulture, failed, MoveErrorText.For(e.Message));
         }
+        finally
+        {
+            if (ReferenceEquals(_moveCancel, cancel)) _moveCancel = null;
+        }
+
+        if (!ReferenceEquals(_host, host)) return;   // the library was closed meanwhile: nothing of it is told any more
+        if (done) RemoveNoticeBanner<MovePendingNotice>();
+        _toasts?.Show(new ToastMessage(text, []));
     }
 
     /// <summary>Reports the open stages to the opening page (from the worker thread that opens the library).</summary>
@@ -484,12 +526,4 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         public void Report(OpenStage value) => page.Report(value);
     }
 
-    private sealed class NoProgress : IProgress<double>
-    {
-        public static readonly NoProgress Instance = new();
-
-        public void Report(double value)
-        {
-        }
-    }
 }

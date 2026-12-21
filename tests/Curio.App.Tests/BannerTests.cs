@@ -1,3 +1,4 @@
+using System.Globalization;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
@@ -183,7 +184,7 @@ public class BannerTests
             await shell.Banners.Single(b => b.Tone == BannerTone.Error).Actions[0].RunCommand.ExecuteAsync(null);
 
             var toast = Assert.Single(toasts.Shown);
-            Assert.Contains("backup", toast.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.ToastBackupMissing, backups), toast.Text);
             Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);   // reopened all the same
         }
         finally
@@ -212,7 +213,7 @@ public class BannerTests
             Assert.Equal("not/an/absolute/path", page.Host!.Move.PendingTarget);
 
             await banner.Actions[0].RunCommand.ExecuteAsync(null);   // Try again: the target is not a path
-            Assert.Single(toasts.Shown);
+            Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.ToastMoveStillPending, Strings.MoveErrorInvalid), Assert.Single(toasts.Shown).Text);
             Assert.Contains(banner, shell.Banners);                 // the banner stays
 
             await banner.Actions[1].RunCommand.ExecuteAsync(null);   // Abandon the move (confirmed)
