@@ -51,6 +51,13 @@ public sealed partial class BatchViewModel : ObservableObject
     [ObservableProperty]
     public partial IReadOnlyList<string> KeptLines { get; set; } = [];
 
+    /// <summary>The permanently deleted originals, when there are any: it stands out from <see cref="KeptLines"/>.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWarning))]
+    public partial string? Warning { get; set; }
+
+    public bool HasWarning => Warning is not null;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasProblems))]
     [NotifyPropertyChangedFor(nameof(ProblemsHeader))]

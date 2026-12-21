@@ -158,6 +158,9 @@ public class MigratorTests
 
             foreach (var name in new[] { "ix_files_status_size", "ix_files_status_res", "ix_files_status_duration", "ix_files_live_imported", "ix_files_live_size", "ix_files_live_res", "ix_files_live_duration" })
                 Assert.Contains(name, indexes);
+            // The Jobs panel counts and lists a batch up to ten times a second (JobStore.CountBatchAsync).
+            Assert.Equal(["SEARCH jobs USING COVERING INDEX ix_jobs_batch (batch_id=?)"],
+                QueryPlan(c, "SELECT count(*), count(*) FILTER (WHERE state IN ('done','failed','cancelled')) FROM jobs WHERE batch_id=$b"));
         }
 
         // The pre-migration backup was taken, at version 1.

@@ -72,6 +72,20 @@ public class ImportReportTextTests
         Assert.Contains(string.Format(Strings.ReportKeptRecycleFailed, 1), lines);
     }
 
+    [Theory]
+    [MemberData(nameof(Actions))]
+    public void Every_action_but_none_and_recycled_has_a_row_text(OriginalAction action)
+    {
+        var text = ImportReportText.RowOriginal(action.ToString());
+
+        if (action is OriginalAction.None or OriginalAction.Recycled) Assert.Null(text);
+        else Assert.False(string.IsNullOrWhiteSpace(text) || text == Strings.RowOriginalUnknown);
+    }
+
+    [Fact]
+    public void An_unknown_row_action_says_so() =>
+        Assert.Equal(Strings.RowOriginalUnknown, ImportReportText.RowOriginal("SomethingNew"));
+
     [Fact]
     public void Toast_text()
     {

@@ -10,6 +10,10 @@
       <Setter Property="BorderThickness" Value="{StaticResource BatchBorderThickness}" />
       <Setter Property="Padding" Value="{StaticResource BatchPadding}" />
     </Style>
+    <Style Selector="Border.warning">
+      <Setter Property="Background" Value="{DynamicResource BannerErrorBrush}" />
+      <Setter Property="Padding" Value="{StaticResource BannerPadding}" />
+    </Style>
     <Style Selector="TextBlock">
       <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
       <Setter Property="TextWrapping" Value="Wrap" />
@@ -49,6 +53,9 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
+                  <Border Classes="warning" IsVisible="{Binding HasWarning}">
+                    <TextBlock Text="{Binding Warning}" />
+                  </Border>
                   <Expander IsVisible="{Binding HasProblems}" IsExpanded="{Binding IsExpanded}"
                             Header="{Binding ProblemsHeader}" HorizontalAlignment="Stretch">
                     <!-- A ListBox virtualizes its rows: a batch of thousands of problem files stays cheap. -->

@@ -19,7 +19,8 @@ namespace Curio.App.ViewModels;
 /// </para>
 /// <para>
 /// A batch whose jobs are still being added (<see cref="TrackEnqueue"/>) is never finished, however many of them ended.
-/// <see cref="CloseAsync"/> (the library is closing) stops everything; nothing of this panel changes after it.
+/// <see cref="CloseAsync"/> (the library is closing) stops the reading, and nothing of this panel changes after it; a cancel
+/// the user asked for is still finished, so that it is not undone at the next open.
 /// Properties and <see cref="Batches"/> change on the UI thread only.
 /// </para>
 /// </summary>
@@ -33,20 +34,23 @@ public sealed partial class JobsViewModel : ObservableObject
     private readonly CancellationTokenSource _closing = new();
     private readonly Task _loop;
     private readonly Dictionary<long, BatchViewModel> _byId = [];   // UI thread
+    private readonly HashSet<long> _announced = [];                 // UI thread
 
-    private readonly object _lock = new();   // the five below and _operations
+    private readonly object _lock = new();   // everything down to _firstLookDone
     private readonly Dictionary<long, int> _enqueuing = [];   // batch -> the jobs it will have
     private readonly HashSet<long> _tracked = [];             // batches added in this session: their end is news
-    private readonly HashSet<long> _cancelWhenEnqueued = [];
+    private readonly Dictionary<long, TaskCompletionSource> _cancelWhenEnqueued = [];   // done once the repeat cancel started
     private readonly HashSet<long> _dismissed = [];
-    private readonly HashSet<long> _ended = [];               // jobs that ended while the panel was listening
+    private readonly HashSet<long> _ended = [];               // jobs that ended before the first look was over
     private readonly List<Task> _operations = [];             // cancels and dismissals that use the library
     private int _generation;                                  // counts every start and end of an enqueue
+    private bool _firstLookDone;
 
     private readonly Dictionary<long, Known> _known = [];     // worker loop only
     private string? _postedActivity;                          // worker loop only
     private int _dirty = 1;
     private volatile bool _closed;
+    private Task? _closingTask;
 
     /// <param name="firstLook">Test seam: the first read of the store waits for it.</param>
     internal JobsViewModel(LibraryHost host, UiContext ui, RightPaneViewModel rightPane, Task? firstLook)
@@ -69,6 +73,18 @@ public sealed partial class JobsViewModel : ObservableObject
     public JobsViewModel(LibraryHost host, UiContext ui, RightPaneViewModel rightPane)
         : this(host, ui, rightPane, null)
     {
+    }
+
+    /// <summary>Test seam: called on a worker before a store step of a batch ("read", "report", "cancel", "dismiss").</summary>
+    internal Action<string, long>? StoreStepForTests { get; set; }
+
+    /// <summary>Test seam: how many ended job ids are held.</summary>
+    internal int RememberedEndedJobs
+    {
+        get
+        {
+            lock (_lock) return _ended.Count;
+        }
     }
 
     /// <summary>True from <see cref="CloseAsync"/> on.</summary>
@@ -104,20 +120,44 @@ public sealed partial class JobsViewModel : ObservableObject
         return new Enqueue(this, batchId);
     }
 
-    /// <summary>Stops listening, the worker and the running cancels and dismissals; completes when they let go of the library.</summary>
+    /// <summary>
+    /// Stops listening and reading; completes when the running cancels and dismissals let go of the library, among them the
+    /// repeat cancel of a batch that was cancelled while it was still being added.
+    /// </summary>
     public Task CloseAsync()
     {
+        if (_closingTask is not null) return _closingTask;
         _closed = true;
         _host.Scheduler.StateChanged -= OnStateChanged;
         _closing.Cancel();
-        lock (_lock) return Task.WhenAll([_loop, .. _operations]);
+        return _closingTask = FinishAsync();
+    }
+
+    // Waits for nothing that needs the UI thread, so it may be awaited from there.
+    private async Task FinishAsync()
+    {
+        await _loop.ConfigureAwait(false);
+        while (true)
+        {
+            Task[] pending;
+            lock (_lock)
+            {
+                pending = [.. _operations.Where(t => !t.IsCompleted), .. _cancelWhenEnqueued.Values.Select(c => c.Task)];
+            }
+
+            if (pending.Length == 0) return;
+            await Task.WhenAll(pending).ConfigureAwait(false);
+        }
     }
 
     private void OnStateChanged(long id, JobState state, string? detail)
     {
         if (state is JobState.Done or JobState.Failed or JobState.Cancelled)
         {
-            lock (_lock) _ended.Add(id);
+            lock (_lock)
+            {
+                if (!_firstLookDone) _ended.Add(id);   // only the first look asks
+            }
         }
 
         MarkDirty();
@@ -136,8 +176,16 @@ public sealed partial class JobsViewModel : ObservableObject
             {
                 try
                 {
-                    await RefreshAsync(first, ct).ConfigureAwait(false);
-                    first = false;
+                    // The first look lasts until every batch could be read once.
+                    if (await RefreshAsync(first, ct).ConfigureAwait(false) && first)
+                    {
+                        first = false;
+                        lock (_lock)
+                        {
+                            _firstLookDone = true;
+                            _ended.Clear();
+                        }
+                    }
                 }
                 catch (OperationCanceledException)
                 {
@@ -161,7 +209,8 @@ public sealed partial class JobsViewModel : ObservableObject
         }
     }
 
-    private async Task RefreshAsync(bool first, CancellationToken ct)
+    // False when a batch could not be read (it is read again on the next turn; the others are up to date).
+    private async Task<bool> RefreshAsync(bool first, CancellationToken ct)
     {
         int generation;
         Dictionary<long, int> enqueuing;
@@ -179,65 +228,83 @@ public sealed partial class JobsViewModel : ObservableObject
         ids.UnionWith(_known.Keys);
 
         var changes = new List<Change>();
+        var clean = true;
         foreach (var id in ids)
         {
             ct.ThrowIfCancellationRequested();
-            var seen = _known.TryGetValue(id, out var known);
             if (dismissed.Contains(id))
             {
                 _known.Remove(id);
                 continue;
             }
 
-            if (seen && known.Finished) continue;
-            var (total, done) = await _host.Jobs.CountBatchAsync(id).ConfigureAwait(false);
-            var adding = enqueuing.TryGetValue(id, out var expected);
-            if (total == 0 && !adding)
+            // One batch that cannot be read holds back none of the others: _known changes only along with a change to post.
+            try
             {
-                if (_known.Remove(id)) changes.Add(new Change(id, 0, 0, Removed: true));
-                continue;
+                if (await ReadBatchAsync(id, first, generation, enqueuing, tracked).ConfigureAwait(false) is { } change) changes.Add(change);
             }
-
-            if (adding) total = Math.Max(total, expected);
-            var finished = !adding && done == total;
-            if (finished)
+            catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
             {
-                // A slice may have been added between the count and here: only a turn without an enqueue can end a batch.
-                lock (_lock) finished = generation == _generation;
-                if (!finished) MarkDirty();
+                Trace.TraceWarning($"Jobs: batch {id} could not be read, trying again: {e.Message}");
+                clean = false;
+                MarkDirty();
             }
-
-            var next = new Known(done, total, finished);
-            if (seen && known == next) continue;
-            var change = new Change(id, done, total);
-            if (finished)
-            {
-                var jobs = await _host.Jobs.ListBatchAsync(id).ConfigureAwait(false);
-                var report = ImportReport.FromJobs(jobs);
-                bool ran;
-                lock (_lock) ran = jobs.Any(j => _ended.Contains(j.Id));
-                change = change with
-                {
-                    Report = report,
-                    Headline = ImportReportText.Headline(report),
-                    KeptLines = ImportReportText.Originals(report),
-                    Problems = Rows(report),
-                    // What had ended before the panel existed is old news.
-                    Announce = !first || tracked.Contains(id) || ran,
-                };
-            }
-
-            _known[id] = next;
-            changes.Add(change);
         }
 
         var running = _known.Values.Where(k => !k.Finished).ToList();
         var activity = running.Count == 0
             ? null
             : string.Format(CultureInfo.CurrentCulture, Strings.StatusImporting, running.Sum(k => k.Done), running.Sum(k => k.Total));
-        if (changes.Count == 0 && activity == _postedActivity) return;
+        if (changes.Count == 0 && activity == _postedActivity) return clean;
         _postedActivity = activity;
         _ui.Dispatcher.Post(() => Apply(changes, activity));
+        return clean;
+    }
+
+    // What to tell the UI about one batch, or null when nothing changed.
+    private async Task<Change?> ReadBatchAsync(long id, bool first, int generation, Dictionary<long, int> enqueuing, HashSet<long> tracked)
+    {
+        var seen = _known.TryGetValue(id, out var known);
+        if (seen && known.Finished) return null;
+        StoreStepForTests?.Invoke("read", id);
+        var (total, done) = await _host.Jobs.CountBatchAsync(id).ConfigureAwait(false);
+        var adding = enqueuing.TryGetValue(id, out var expected);
+        if (total == 0 && !adding) return _known.Remove(id) ? new Change(id, 0, 0, Removed: true) : null;
+
+        if (adding) total = Math.Max(total, expected);
+        var finished = !adding && done == total;
+        if (finished)
+        {
+            // A slice may have been added between the count and here: only a turn without an enqueue can end a batch.
+            lock (_lock) finished = generation == _generation;
+            if (!finished) MarkDirty();
+        }
+
+        var next = new Known(done, total, finished);
+        if (seen && known == next) return null;
+        var change = new Change(id, done, total);
+        if (finished)
+        {
+            StoreStepForTests?.Invoke("report", id);
+            var jobs = await _host.Jobs.ListBatchAsync(id).ConfigureAwait(false);
+            var report = ImportReport.FromJobs(jobs);
+            bool ran;
+            lock (_lock) ran = jobs.Any(j => _ended.Contains(j.Id));
+            var deleted = ImportReportText.DeletedWarning(report);
+            change = change with
+            {
+                Report = report,
+                Headline = ImportReportText.Headline(report),
+                KeptLines = [.. ImportReportText.Originals(report).Where(l => l != deleted)],
+                Warning = deleted,
+                Problems = Rows(report),
+                // What had ended before the panel existed is old news.
+                Announce = !first || tracked.Contains(id) || ran,
+            };
+        }
+
+        _known[id] = next;
+        return change;
     }
 
     private IReadOnlyList<ReportProblemRow> Rows(ImportReport report)
@@ -288,9 +355,11 @@ public sealed partial class JobsViewModel : ObservableObject
             batch.Report = change.Report;
             batch.Headline = change.Headline;
             batch.KeptLines = change.KeptLines;
+            batch.Warning = change.Warning;
             batch.Problems = change.Problems;
             batch.Finished = true;
-            if (change.Announce) finished.Add(batch);
+            // A batch whose dismissal failed is read again: it was announced already.
+            if (change.Announce && _announced.Add(change.BatchId)) finished.Add(batch);
         }
 
         ActivityText = activity;
@@ -319,17 +388,21 @@ public sealed partial class JobsViewModel : ObservableObject
     {
         lock (_lock)
         {
-            if (_enqueuing.ContainsKey(batchId)) _cancelWhenEnqueued.Add(batchId);   // the slices still to come, too
+            // The slices still to come, too.
+            if (_enqueuing.ContainsKey(batchId) && !_cancelWhenEnqueued.ContainsKey(batchId))
+                _cancelWhenEnqueued[batchId] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
         return Run(() => CancelJobsAsync(batchId), "cancelled");
     }
 
+    // Runs to its end also while the panel closes: a job left queued would be imported at the next open.
     private async Task CancelJobsAsync(long batchId)
     {
+        StoreStepForTests?.Invoke("cancel", batchId);
         var jobs = await _host.Jobs.ListBatchAsync(batchId).ConfigureAwait(false);
         // Last first: queued jobs leave the queue before a free slot reaches them.
-        for (var i = jobs.Count - 1; i >= 0 && !_closed; i--)
+        for (var i = jobs.Count - 1; i >= 0; i--)
         {
             if (jobs[i].State is JobState.Queued or JobState.Running) _host.Scheduler.Cancel(jobs[i].Id);
         }
@@ -343,6 +416,7 @@ public sealed partial class JobsViewModel : ObservableObject
         var deleted = false;
         await Run(async () =>
         {
+            StoreStepForTests?.Invoke("dismiss", batch.BatchId);
             await _host.Jobs.DeleteBatchAsync(batch.BatchId).ConfigureAwait(false);
             deleted = true;
         }, "dismissed");
@@ -361,11 +435,11 @@ public sealed partial class JobsViewModel : ObservableObject
     }
 
     // Runs library work off the UI thread, remembered so that closing waits for it; a failure is told in a toast.
-    private Task Run(Func<Task> work, string what)
+    private Task Run(Func<Task> work, string what, bool evenWhenClosed = false)
     {
         lock (_lock)
         {
-            if (_closed) return Task.CompletedTask;
+            if (_closed && !evenWhenClosed) return Task.CompletedTask;
             _operations.RemoveAll(t => t.IsCompleted);
             var task = Task.Run(async () =>
             {
@@ -394,6 +468,8 @@ public sealed partial class JobsViewModel : ObservableObject
 
         public IReadOnlyList<string> KeptLines { get; init; } = [];
 
+        public string? Warning { get; init; }
+
         public IReadOnlyList<ReportProblemRow> Problems { get; init; } = [];
 
         public bool Announce { get; init; }
@@ -403,16 +479,19 @@ public sealed partial class JobsViewModel : ObservableObject
     {
         public void Dispose()
         {
-            bool cancel;
             lock (owner._lock)
             {
                 owner._enqueuing.Remove(batchId);
-                cancel = owner._cancelWhenEnqueued.Remove(batchId);
                 owner._generation++;
+                if (owner._cancelWhenEnqueued.Remove(batchId, out var waited))
+                {
+                    // Listed among the operations before the close stops waiting for this enqueue.
+                    _ = owner.Run(() => owner.CancelJobsAsync(batchId), "cancelled", evenWhenClosed: true);
+                    waited.SetResult();
+                }
             }
 
             owner.MarkDirty();
-            if (cancel) _ = owner.CancelAsync(batchId);
         }
     }
 }

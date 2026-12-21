@@ -55,7 +55,9 @@ internal sealed class JobsFixture : IAsyncDisposable
             if (p.SourcePath.Contains("hold", StringComparison.Ordinal)) await f.Release.Task.WaitAsync(ct);
             var result = p.SourcePath.Contains("bad", StringComparison.Ordinal)
                 ? new ImportJobResult("Failed", ImportReasons.SourceMissing, null, "None")
-                : p.SourcePath.Contains("near", StringComparison.Ordinal)
+                : p.SourcePath.Contains("gone", StringComparison.Ordinal)
+                    ? new ImportJobResult("Imported", null, 1, "DeletedPermanently")
+                    : p.SourcePath.Contains("near", StringComparison.Ordinal)
                     ? new ImportJobResult("HeldForReview", ImportReasons.NearMatch, null, "None")
                     : p.SourcePath.Contains("kept", StringComparison.Ordinal)
                         ? new ImportJobResult("Imported", null, 1, "KeptNoRecycleBin")
@@ -76,6 +78,13 @@ internal sealed class JobsFixture : IAsyncDisposable
 
     public static string Payload(string path) =>
         JsonSerializer.Serialize(new ImportJobPayload(path, Path.GetFileName(path), false), JobJson.Default.ImportJobPayload);
+
+    /// <summary>The first column of every row of <paramref name="sql"/>, once the library is closed.</summary>
+    public async Task<List<string>> RowsAfterCloseAsync(string sql)
+    {
+        await Host.DisposeAsync();
+        return _fixture.Rows(sql);
+    }
 
     public async Task<long> EnqueueAsync(params string[] names)
     {
@@ -202,6 +211,7 @@ public class JobsViewModelTests
         await FinishedAsync(panel, id);
 
         Assert.Equal([string.Format(Strings.ReportImported, 3)], Find(panel, id)!.Headline);
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count > 0, "the toast");
         Assert.Single(f.Toasts.Shown);
     }
 
@@ -259,11 +269,18 @@ public class JobsViewModelTests
     {
         await using var f = new ImportFixture();
         await f.OpenAsync();
-        var jobs = f.Page.Jobs!;
+        var page = f.Page;
+        var jobs = page.Jobs!;
+        await f.Import.ImportPathsAsync([f.Write("a.png")]);
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count == 1, "the report toast");
+        var report = f.Toasts.Shown[0];
 
         await f.Shell.CloseLibraryAsync();
 
         Assert.True(jobs.IsClosed);
+        Assert.False(f.Toasts.IsPending(report));
+        await report.Actions[0].Run();   // a click that was on its way: nothing of the closed library moves
+        Assert.NotEqual(RightPaneTab.Review, page.RightPane.SelectedTab);
     }
 
     [Fact]
@@ -313,6 +330,130 @@ public class JobsViewModelTests
         Assert.Equal(posts, f.Dispatcher.Posts);
         Assert.False(Find(panel, id)!.Finished);
         Assert.Empty(f.Toasts.Shown);
+    }
+
+    [Fact]
+    public async Task A_failed_read_of_one_batch_does_not_lose_another_batchs_end()
+    {
+        await using var f = await JobsFixture.CreateAsync();
+        var look = new TaskCompletionSource();
+        var panel = f.Panel(firstLook: look.Task);
+        var finishedIds = new List<long>();
+        panel.BatchFinished += finishedIds.Add;
+        var first = await f.EnqueueAsync("a");
+        var second = await f.EnqueueAsync("b");
+        await f.Host.Scheduler.WhenIdleAsync();
+        var failures = 0;
+        panel.StoreStepForTests = (step, id) =>
+        {
+            if (step == "report" && id == second && failures++ == 0) throw new IOException("test: read failed");
+        };
+
+        look.SetResult();
+        await FinishedAsync(panel, second);
+        await FinishedAsync(panel, first);
+
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count == 2, "both toasts");
+        Assert.Equal([first, second], finishedIds.Order());
+    }
+
+    [Fact]
+    public async Task A_failed_dismiss_does_not_announce_the_batch_again()
+    {
+        await using var f = await JobsFixture.CreateAsync();
+        var panel = f.Panel();
+        var finishedIds = new List<long>();
+        panel.BatchFinished += finishedIds.Add;
+        var id = await f.EnqueueAsync("a");
+        await FinishedAsync(panel, id);
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count == 1, "the toast");
+        long other = 0;
+        panel.StoreStepForTests = (step, _) =>
+        {
+            if (step != "dismiss") return;
+            other = f.EnqueueAsync("b").GetAwaiter().GetResult();   // the panel reads while the batch counts as dismissed
+            JobsFixture.WaitAsync(() => Find(panel, other) is { Finished: true }, "the other batch").GetAwaiter().GetResult();
+            throw new IOException("test: delete failed");
+        };
+
+        await Find(panel, id)!.DismissCommand.ExecuteAsync(null);
+        var after = await f.EnqueueAsync("c");
+        await FinishedAsync(panel, after);
+
+        Assert.Contains(f.Toasts.Shown, t => t.Text.Contains("delete failed", StringComparison.Ordinal));
+        Assert.Equal([id, other, after], finishedIds);
+        Assert.NotNull(Find(panel, id));
+    }
+
+    [Fact]
+    public async Task Jobs_that_end_after_the_first_look_are_not_remembered()
+    {
+        await using var f = await JobsFixture.CreateAsync();
+        var panel = f.Panel();
+        var warmUp = await f.EnqueueAsync("a");
+        await FinishedAsync(panel, warmUp);
+
+        var id = await f.EnqueueAsync("b", "c");
+        await FinishedAsync(panel, id);
+
+        Assert.Equal(0, panel.RememberedEndedJobs);
+    }
+
+    [Fact]
+    public async Task A_cancel_is_finished_even_when_the_library_closes_right_after()
+    {
+        await using var f = await JobsFixture.CreateAsync();
+        var panel = f.Panel();
+        var id = await f.EnqueueAsync([.. Enumerable.Range(0, 500).Select(i => "hold" + i)]);
+        await JobsFixture.WaitAsync(() => Find(panel, id) is { Total: 500 }, "the batch");
+        using var hold = new ManualResetEventSlim();
+        panel.StoreStepForTests = (step, _) =>
+        {
+            if (step == "cancel") hold.Wait(TimeSpan.FromSeconds(30));
+        };
+
+        var cancel = Find(panel, id)!.CancelCommand.ExecuteAsync(null);
+        var closing = panel.CloseAsync();
+        hold.Set();
+        await closing;
+        await cancel;
+
+        Assert.Equal(["cancelled"], (await f.RowsAfterCloseAsync("SELECT DISTINCT state FROM jobs")));
+    }
+
+    [Fact]
+    public async Task A_cancel_during_an_enqueue_holds_the_close_until_every_slice_is_cancelled()
+    {
+        await using var f = await JobsFixture.CreateAsync();
+        var panel = f.Panel();
+        var id = await f.Host.Jobs.NextBatchIdAsync();
+        var enqueuing = panel.TrackEnqueue(id, 2);
+        await f.Host.Scheduler.EnqueueManyAsync(ImportPipeline.JobType, [JobsFixture.Payload("/in/hold1")], batchId: id);
+        await JobsFixture.WaitAsync(() => Find(panel, id) is not null, "the batch");
+        await Find(panel, id)!.CancelCommand.ExecuteAsync(null);
+
+        var closing = panel.CloseAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(closing.IsCompleted, "the close did not wait for the slices still to come");
+        await f.Host.Scheduler.EnqueueManyAsync(ImportPipeline.JobType, [JobsFixture.Payload("/in/hold2")], batchId: id);
+        enqueuing.Dispose();
+        await closing;
+
+        Assert.Equal(["cancelled"], (await f.RowsAfterCloseAsync("SELECT DISTINCT state FROM jobs")));
+    }
+
+    [Fact]
+    public async Task A_permanently_deleted_original_is_a_warning_of_its_own()
+    {
+        await using var f = await JobsFixture.CreateAsync();
+        var panel = f.Panel();
+
+        var id = await f.EnqueueAsync("gone", "kept");
+        await FinishedAsync(panel, id);
+
+        var batch = Find(panel, id)!;
+        Assert.Equal(Strings.ReportDeletedPermanentlyOne, batch.Warning);
+        Assert.Equal([string.Format(Strings.ReportKeptNoRecycleBin, 1)], batch.KeptLines);
     }
 
     [Fact]

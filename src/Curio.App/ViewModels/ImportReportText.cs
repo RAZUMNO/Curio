@@ -32,6 +32,14 @@ public static class ImportReportText
             .Select(a => OriginalLine(a, r.Originals[a]))];
     }
 
+    /// <summary>The line of <see cref="Originals"/> about permanently deleted originals, or null: it is shown as a warning.</summary>
+    public static string? DeletedWarning(ImportReport r)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        var count = r.Originals.GetValueOrDefault(OriginalAction.DeletedPermanently);
+        return count > 0 ? OriginalLine(OriginalAction.DeletedPermanently, count) : null;
+    }
+
     /// <summary>The batch's headline on one line.</summary>
     public static string Toast(ImportReport r) => string.Join(Strings.ReportSeparator, Headline(r));
 
@@ -48,7 +56,8 @@ public static class ImportReportText
         nameof(OriginalAction.KeptLibraryCopyMissing) => Strings.RowKeptCopyMissing,
         nameof(OriginalAction.KeptSourceChanged) => Strings.RowKeptSourceChanged,
         nameof(OriginalAction.DeletedPermanently) => Strings.RowDeletedPermanently,
-        _ => null,
+        nameof(OriginalAction.None) or nameof(OriginalAction.Recycled) => null,
+        _ => Strings.RowOriginalUnknown,
     };
 
     private static string KindFormat(ImportOutcomeKind kind) => kind switch
