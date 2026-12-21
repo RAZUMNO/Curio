@@ -1,5 +1,4 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using Curio.App.Services;
 
 namespace Curio.App.ViewModels;
 
@@ -21,7 +20,8 @@ public sealed record RightPaneTabItem(RightPaneTab Key, string Title)
 
 /// <summary>
 /// The right pane's tab strip. The panes themselves (Inspector, Jobs, Import review, Library check) are later tasks'
-/// view-models, dropped into the slots the page lays out; this holds only which one is showing.
+/// view-models, dropped into the slots the page lays out; this holds which one is showing, and the page shows only that
+/// slot — four panes stacked on top of each other would all be up at once.
 /// </summary>
 public sealed partial class RightPaneViewModel : ObservableObject
 {
@@ -44,5 +44,27 @@ public sealed partial class RightPaneViewModel : ObservableObject
     {
         get => Selected.Key;
         set => Selected = Tabs.First(t => t.Key == value);
+    }
+
+    /// <summary>The page binds each slot's visibility to the one that matches <see cref="SelectedTab"/>.</summary>
+    public bool IsInfo => SelectedTab == RightPaneTab.Info;
+
+    public bool IsJobs => SelectedTab == RightPaneTab.Jobs;
+
+    public bool IsReview => SelectedTab == RightPaneTab.Review;
+
+    public bool IsCheck => SelectedTab == RightPaneTab.Check;
+
+    /// <summary>
+    /// <see cref="SelectedTab"/> and the four <c>Is*</c> flags are computed from <see cref="Selected"/>, so they all have to
+    /// be raised when it changes: without this the pane never follows the tab strip.
+    /// </summary>
+    partial void OnSelectedChanged(RightPaneTabItem value)
+    {
+        OnPropertyChanged(nameof(SelectedTab));
+        OnPropertyChanged(nameof(IsInfo));
+        OnPropertyChanged(nameof(IsJobs));
+        OnPropertyChanged(nameof(IsReview));
+        OnPropertyChanged(nameof(IsCheck));
     }
 }

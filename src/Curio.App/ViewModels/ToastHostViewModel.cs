@@ -22,7 +22,17 @@ public sealed partial class ToastHostViewModel : ObservableObject
     [ObservableProperty]
     private bool _visible;
 
-    partial void OnCurrentChanged(ToastMessage? value) => OnPropertyChanged(nameof(HasToast));
+    /// <summary>
+    /// A second toast replaces the first one, so every bound member has to notify: with only <see cref="HasToast"/> raised the
+    /// new toast would show the previous one's text and buttons.
+    /// </summary>
+    partial void OnCurrentChanged(ToastMessage? value)
+    {
+        OnPropertyChanged(nameof(HasToast));
+        OnPropertyChanged(nameof(Text));
+        OnPropertyChanged(nameof(Actions));
+        OnPropertyChanged(nameof(HasActions));
+    }
 
     public ToastHostViewModel(IToastService toasts)
         : this(toasts, (span, ct) => Task.Delay(span, ct))

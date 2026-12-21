@@ -14,7 +14,21 @@ namespace Curio.App.Views;
 public partial class MainWindow : Window
 {
     private ShellViewModel? _shell;
-    private bool _closeRequested;
+
+    /// <summary>Where the close flow is. See <see cref="OnClosing"/>.</summary>
+    private CloseState _close = CloseState.Open;
+
+    private enum CloseState
+    {
+        /// <summary>No close has been asked for yet.</summary>
+        Open,
+
+        /// <summary>The library's dispose is running: every close request is cancelled until it finishes.</summary>
+        Disposing,
+
+        /// <summary>The dispose finished: the next close goes through.</summary>
+        Done,
+    }
 
     public MainWindow()
     {
@@ -33,18 +47,45 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The window's close request. With a library open the first request is cancelled and the host is disposed in the
-    /// background; the second one closes. A request that arrives while that dispose runs is ignored.
+    /// The window's close request, as a state machine.
+    /// <list type="bullet">
+    /// <item>No library open: the window closes on its own.</item>
+    /// <item>First request with a library open: cancelled, and the host is disposed in the background.</item>
+    /// <item>Any request while that dispose runs (the user clicked the X twice): cancelled — the window stays open until
+    /// the library is really gone.</item>
+    /// <item>Once the dispose finished: the window closes.</item>
+    /// </list>
+    /// This is <c>async void</c> because the close event cannot be awaited, so a failure of the dispose is caught here
+    /// rather than tearing the process down: the window closes either way.
     /// </summary>
     protected override async void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
         var shell = _shell;
-        if (shell is null || _closeRequested || shell.Host is null) return;
+        if (shell is null || _close == CloseState.Done) return;
+        if (_close == CloseState.Disposing)
+        {
+            e.Cancel = true;   // the library is still being disposed: the window stays open
+            return;
+        }
+
+        if (shell.Host is null) return;   // no library: nothing to dispose, the window closes
 
         e.Cancel = true;
-        _closeRequested = true;
-        if (await shell.RequestCloseAsync()) Close();
+        _close = CloseState.Disposing;
+        try
+        {
+            await shell.RequestCloseAsync();
+        }
+        catch (Exception)
+        {
+            // A dispose that failed must not take the app down with it.
+        }
+        finally
+        {
+            _close = CloseState.Done;
+            Close();
+        }
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)

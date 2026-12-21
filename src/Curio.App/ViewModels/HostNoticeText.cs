@@ -25,14 +25,31 @@ public static class HostNoticeText
     };
 
     /// <summary>
-    /// The sentence a <see cref="SyncFolderNotice"/> gets. The provider's own name is only ever inside it: the words that name
-    /// a kind of place on their own ("Network", "Cloud Files") are never shown as a name.
+    /// The sentence a <see cref="SyncFolderNotice"/> gets, one per <see cref="SyncHitKind"/>. The provider's own name is only
+    /// ever inside it, and only when there is a name to give: a network drive and an unnamed cloud sync root get a sentence
+    /// that says what the place is without naming it, so "Network" and "Cloud Files" are never shown as if they were a name.
     /// </summary>
-    public static string SyncSentence(SyncFolderHit hit, SyncTarget target) => target switch
+    public static string SyncSentence(SyncFolderHit hit, SyncTarget target)
     {
-        SyncTarget.Database => string.Format(CultureInfo.CurrentCulture, Strings.BannerSyncDatabaseWarning, hit.Provider),
-        _ => string.Format(CultureInfo.CurrentCulture, Strings.BannerSyncFilesRootInfo, hit.Provider),
-    };
+        var database = target == SyncTarget.Database;
+        return hit.Kind switch
+        {
+            SyncHitKind.NetworkDrive => database ? Strings.BannerSyncNetworkDatabaseWarning : Strings.BannerSyncNetworkFilesRootInfo,
+            SyncHitKind.FolderName => string.Format(CultureInfo.CurrentCulture,
+                database ? Strings.BannerSyncFolderDatabaseWarning : Strings.BannerSyncFolderFilesRootInfo, hit.Provider),
+            SyncHitKind.CloudFilesSyncRoot when !HasName(hit.Provider) =>
+                database ? Strings.BannerSyncCloudDatabaseWarning : Strings.BannerSyncCloudFilesRootInfo,
+            _ => string.Format(CultureInfo.CurrentCulture,
+                database ? Strings.BannerSyncDatabaseWarning : Strings.BannerSyncFilesRootInfo, hit.Provider),
+        };
+    }
+
+    /// <summary>
+    /// False for the placeholder names the detector hands out when it knows the place but not its product ("Cloud Files", or
+    /// nothing at all): those name a kind of place, not a provider, so they never go into a sentence as a name.
+    /// </summary>
+    private static bool HasName(string provider) =>
+        !string.IsNullOrWhiteSpace(provider) && !provider.Equals("Cloud Files", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The toast after a backup was restored and the library reopened, naming the backup.</summary>
     public static string RestoredToast(string backupName) => string.Format(CultureInfo.CurrentCulture, Strings.ToastRestored, backupName);

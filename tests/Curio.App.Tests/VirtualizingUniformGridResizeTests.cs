@@ -209,11 +209,10 @@ public class VirtualizingUniformGridResizeTests
     /// but arranges nothing, so the ScrollViewer would keep the old extent and the end would
     /// stop short of the last row. The window sizes are whole device pixels, as on Windows.
     ///
-    /// Task 12's library page puts the grid 921 device pixels in from the window's left edge at
-    /// 175% (sidebar 385, splitter 11, right pane 525, all rounded to whole device pixels), so
-    /// the grid's arranged width follows the window one device pixel at a time and the arranged
-    /// width never collides: 1831 px is the narrowest window with three columns and 1830 px the
-    /// widest with two. The resize below is the column change at 175% in the real layout.
+    /// The library page keeps M0's column layout — sidebar 220, a one-pixel splitter column, the
+    /// grid, another one-pixel splitter column, the 300-wide right pane — so the fixed part is
+    /// 913.5 device pixels at 175% and the grid's measure width is 910.5 device pixels at 1824
+    /// and 909.5 at 1823. Both round to the same arranged width, which is the collision below.
     /// </summary>
     [AvaloniaFact]
     public void Resizing_the_main_window_at_the_end_at_175_percent_stays_at_the_end()
@@ -224,17 +223,17 @@ public class VirtualizingUniformGridResizeTests
         window.SetRenderScaling(scaling);
         Dispatcher.UIThread.RunJobs();
         var grid = new FileGrid(window, TestTree.Named<ListBox>(window, "FileGrid"), null);
-        Resize(grid, 1831 / scaling);
+        Resize(grid, 1824 / scaling);
         grid.ScrollTo(MaxOffset(grid));
         var viewportWidth = grid.Scroll.Viewport.Width;
         Assert.Equal(3, grid.Panel.Columns);
         var painted = CheckEachPaintedStep(grid, () => AssertAtEnd(grid));
 
-        Resize(grid, 1830 / scaling);
+        Resize(grid, 1823 / scaling);
 
-        // The columns changed, and with them the arranged width by a single device pixel.
+        // The arranged width did not change (the rounding collision this test needs) while the columns did.
         Assert.Equal(2, grid.Panel.Columns);
-        Assert.Equal(viewportWidth - 1 / scaling, grid.Scroll.Viewport.Width, 0.001);
+        Assert.Equal(viewportWidth, grid.Scroll.Viewport.Width);
         AssertAtEnd(grid);
         painted.AssertAllShowedThePlace(1);
         window.Close();

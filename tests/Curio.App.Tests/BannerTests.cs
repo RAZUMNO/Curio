@@ -29,43 +29,64 @@ public class BannerTests
     private static ShellViewModel Shell(HostFixture f, UiContext ui, HostOptions? options = null) =>
         new(ui, new AppHostFactory(f, options));
 
+    /// <summary>
+    /// A kind that has a provider's own name puts it inside the sentence; the detector's real values are the ones the app sees,
+    /// so the test uses them rather than a made-up name for every kind.
+    /// </summary>
     [Theory]
-    [InlineData(SyncHitKind.CloudFilesSyncRoot, SyncTarget.Database)]
-    [InlineData(SyncHitKind.CloudFilesSyncRoot, SyncTarget.FilesRoot)]
-    [InlineData(SyncHitKind.KnownClient, SyncTarget.Database)]
-    [InlineData(SyncHitKind.KnownClient, SyncTarget.FilesRoot)]
-    [InlineData(SyncHitKind.NetworkDrive, SyncTarget.Database)]
-    [InlineData(SyncHitKind.NetworkDrive, SyncTarget.FilesRoot)]
-    [InlineData(SyncHitKind.FolderName, SyncTarget.Database)]
-    [InlineData(SyncHitKind.FolderName, SyncTarget.FilesRoot)]
-    public void Sync_banner_text_per_kind(SyncHitKind kind, SyncTarget target)
+    [InlineData(SyncHitKind.KnownClient, "Dropbox")]
+    [InlineData(SyncHitKind.CloudFilesSyncRoot, "OneDrive")]
+    [InlineData(SyncHitKind.FolderName, "Dropbox")]
+    public void A_sync_banner_names_the_provider_when_there_is_one(SyncHitKind kind, string provider)
     {
-        var hit = new SyncFolderHit(kind, "Dropbox");
+        foreach (var target in new[] { SyncTarget.Database, SyncTarget.FilesRoot })
+        {
+            var banner = Assert.IsType<BannerViewModel>(BannerViewModel.For(new SyncFolderHit(kind, provider), target));
 
-        var banner = Assert.IsType<BannerViewModel>(BannerViewModel.For(hit, target));
-
-        Assert.Contains("Dropbox", banner.Text, StringComparison.Ordinal);   // the name is inside the sentence
-        Assert.Equal(target == SyncTarget.Database ? BannerTone.Warning : BannerTone.Info, banner.Tone);
-        Assert.False(banner.Dismissable);
-        Assert.Empty(banner.Actions);
-        Assert.Equal(HostNoticeText.SyncSentence(hit, target), banner.Text);
+            Assert.Contains(provider, banner.Text, StringComparison.Ordinal);   // the name is inside the sentence
+            Assert.DoesNotContain("Network", banner.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Cloud Files", banner.Text, StringComparison.Ordinal);
+            Assert.Equal(target == SyncTarget.Database ? BannerTone.Warning : BannerTone.Info, banner.Tone);
+            Assert.False(banner.Dismissable);
+            Assert.Empty(banner.Actions);
+        }
     }
 
-    /// <summary>The words that name a kind of place on their own ("Network", "Cloud Files") are never the banner: the
-    /// provider's own name may be one of them, but the sentence always says what happened.</summary>
+    /// <summary>
+    /// The words that name a kind of place on their own ("Network", "Cloud Files") are never shown as if they were a name:
+    /// the detector hands them out exactly that way, so the sentence says what the place is instead.
+    /// </summary>
     [Theory]
-    [InlineData(SyncHitKind.CloudFilesSyncRoot)]
-    [InlineData(SyncHitKind.NetworkDrive)]
-    [InlineData(SyncHitKind.FolderName)]
-    public void A_sync_banner_never_shows_a_kind_as_a_name(SyncHitKind kind)
+    [InlineData(SyncHitKind.NetworkDrive, "Network")]
+    [InlineData(SyncHitKind.CloudFilesSyncRoot, "Cloud Files")]
+    [InlineData(SyncHitKind.CloudFilesSyncRoot, "")]
+    public void A_sync_banner_never_shows_a_kind_as_a_name(SyncHitKind kind, string provider)
     {
-        var hit = new SyncFolderHit(kind, "Dropbox");
+        foreach (var target in new[] { SyncTarget.Database, SyncTarget.FilesRoot })
+        {
+            var banner = Assert.IsType<BannerViewModel>(BannerViewModel.For(new SyncFolderHit(kind, provider), target));
 
-        var banner = Assert.IsType<BannerViewModel>(BannerViewModel.For(hit, SyncTarget.Database));
+            Assert.False(string.IsNullOrWhiteSpace(banner.Text));
+            Assert.DoesNotContain("Network", banner.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Cloud Files", banner.Text, StringComparison.Ordinal);
+            Assert.Equal(target == SyncTarget.Database ? BannerTone.Warning : BannerTone.Info, banner.Tone);
+            Assert.False(banner.Dismissable);
+            Assert.Empty(banner.Actions);
+        }
+    }
 
-        Assert.False(string.IsNullOrWhiteSpace(banner.Text));
-        Assert.Contains("Dropbox", banner.Text, StringComparison.Ordinal);
-        Assert.Equal(HostNoticeText.SyncSentence(hit, SyncTarget.Database), banner.Text);
+    /// <summary>A network drive and an unnamed cloud root are not the same sentence, and neither is a folder that only looks
+    /// like a sync folder.</summary>
+    [Fact]
+    public void Every_sync_kind_gets_its_own_sentence()
+    {
+        var network = HostNoticeText.SyncSentence(new SyncFolderHit(SyncHitKind.NetworkDrive, "Network"), SyncTarget.Database);
+        var cloud = HostNoticeText.SyncSentence(new SyncFolderHit(SyncHitKind.CloudFilesSyncRoot, "Cloud Files"), SyncTarget.Database);
+        var folder = HostNoticeText.SyncSentence(new SyncFolderHit(SyncHitKind.FolderName, "Dropbox"), SyncTarget.Database);
+        var client = HostNoticeText.SyncSentence(new SyncFolderHit(SyncHitKind.KnownClient, "Dropbox"), SyncTarget.Database);
+
+        Assert.Equal(4, new[] { network, cloud, folder, client }.Distinct(StringComparer.Ordinal).Count());
+        Assert.Contains("Dropbox", folder, StringComparison.Ordinal);   // a folder name may appear as a folder name
     }
 
     [Fact]
@@ -103,21 +124,23 @@ public class BannerTests
     }
 
     [Fact]
-    public async Task Integrity_banner_without_backup_says_so()
+    public async Task Integrity_banner_without_backup_says_so_and_reopens_the_library()
     {
         using var f = new HostFixture();
         await f.CreateAndCloseAsync();
         Damage(f);
         var dialogs = new FakeDialogService();
         dialogs.ConfirmAnswers.Enqueue(true);
-        var shell = Shell(f, WithPlatform(Ui(dialogs), f), FastMaintenance(f));
+        var toasts = new RecordingToastService();
+        var shell = Shell(f, WithPlatform(Ui(dialogs, toasts), f), FastMaintenance(f));
 
         await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, Create: false));
         await RunMaintenanceAsync(shell);
         await Assert.Single(Banner<IntegrityNotice>(shell).Actions).Run();
 
         Assert.Equal([Strings.CommonCloseLibrary, Strings.BannerNoBackup], dialogs.ConfirmTitles);
-        Assert.IsType<StartPageViewModel>(shell.CurrentPage);   // there was nothing to restore: the library stays closed
+        Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);   // the library was open when the user pressed the button
+        Assert.Empty(toasts.Shown);                               // and there is nothing to tell them but the sentence
         await shell.CloseLibraryAsync();
     }
 
@@ -160,6 +183,30 @@ public class BannerTests
         Assert.Equal(Strings.BannerAbandonMove, dialogs.ConfirmTitles.Single());
         Assert.DoesNotContain(Library(shell).Banners, (BannerViewModel b) => b.Notice is MovePendingNotice);
         Assert.Null(Setting(f, "files_root_move_pending"));
+        await shell.CloseLibraryAsync();
+    }
+
+    /// <summary>
+    /// "Try again" on a move that still cannot run: the user is told why, and the banner stays — swallowing the failure would
+    /// leave them pressing a button that does nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_retry_that_cannot_run_yet_tells_the_user_and_keeps_the_banner()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        f.Sql("INSERT INTO settings(key, value) VALUES ('files_root_move_pending', 'not/an/absolute/path')");
+        var toasts = new RecordingToastService();
+        var shell = Shell(f, WithPlatform(Ui(new FakeDialogService(), toasts), f));
+
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, Create: false));
+        var banner = Banner<MovePendingNotice>(shell);
+
+        await banner.Actions[0].Run();   // "Try again": the pending target is refused
+
+        Assert.NotEmpty(toasts.Shown);
+        Assert.Contains(banner, Library(shell).Banners);
+        Assert.Equal("not/an/absolute/path", Setting(f, "files_root_move_pending"));
         await shell.CloseLibraryAsync();
     }
 

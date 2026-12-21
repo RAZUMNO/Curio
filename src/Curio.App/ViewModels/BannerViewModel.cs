@@ -61,7 +61,7 @@ public sealed partial class BannerViewModel : ObservableObject
             MovePendingNotice pending => Create(ui, page,
                 string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, pending.Target, pending.Error),
                 [
-                    new BannerAction(Strings.CommonRetry, () => RetryAsync(pending, page)),
+                    new BannerAction(Strings.CommonRetry, () => RetryAsync(pending, ui, page)),
                     new BannerAction(Strings.BannerAbandonMove, () => AbandonAsync(pending, ui, page)),
                 ],
                 false, BannerTone.Warning, notice),
@@ -146,7 +146,8 @@ public sealed partial class BannerViewModel : ObservableObject
 
     /// <summary>
     /// "Restore newest backup…": confirm, close the library, restore, reopen, and tell the user which backup came back. With
-    /// no backup to restore it says so instead.
+    /// no backup to restore it says so instead, and with any other failure it says so in a toast — either way the library
+    /// comes back open, because the user's library was open when they pressed the button.
     /// </summary>
     private static async Task RestoreAsync(IntegrityNotice notice, UiContext? ui, LibraryPageViewModel? page)
     {
@@ -157,24 +158,34 @@ public sealed partial class BannerViewModel : ObservableObject
         var platform = page.Platform;
         if (root is null || platform is null) return;
         await page.Shell!.CloseLibraryAsync();
-        string backup;
         try
         {
-            backup = await LibraryHost.RestoreNewestBackupAsync(root, platform);
+            var backup = await LibraryHost.RestoreNewestBackupAsync(root, platform);
+            await ReopenAsync(page, root);
+            ui.Toasts.Show(new ToastMessage(HostNoticeText.RestoredToast(backup), []));
         }
         catch (FileNotFoundException)
         {
             await ui.Dialogs.ConfirmAsync(Strings.BannerNoBackup,
                 string.Format(CultureInfo.CurrentCulture, Strings.BannerNoBackupDetail, root), Strings.CommonOk);
-            return;
+            await ReopenAsync(page, root);
         }
-
-        await page.Shell.OpenLibraryAsync(new HostOpenRequest(root, Create: false));
-        ui.Toasts.Show(new ToastMessage(HostNoticeText.RestoredToast(backup), []));
+        catch (Exception e)
+        {
+            await ReopenAsync(page, root);
+            ui.Toasts.Show(new ToastMessage(e.Message, []));
+        }
     }
 
-    /// <summary>"Try again": runs the unfinished move's resume; the banner stays when it cannot run.</summary>
-    private static async Task RetryAsync(MovePendingNotice notice, LibraryPageViewModel? page)
+    /// <summary>Opens the library again after a restore that did not happen or did not finish.</summary>
+    private static Task ReopenAsync(LibraryPageViewModel page, string root) =>
+        page.Shell!.OpenLibraryAsync(new HostOpenRequest(root, Create: false));
+
+    /// <summary>
+    /// "Try again": runs the unfinished move's resume. The banner stays when the move cannot run yet, and the user is told
+    /// why — swallowing the failure would leave them pressing a button that does nothing.
+    /// </summary>
+    private static async Task RetryAsync(MovePendingNotice notice, UiContext? ui, LibraryPageViewModel? page)
     {
         if (page?.Host is null) return;
         page.Busy = true;
@@ -183,9 +194,9 @@ public sealed partial class BannerViewModel : ObservableObject
             await page.Host.Move.ResumePendingAsync(new Progress<double>(), CancellationToken.None);
             page.Remove(page.Banners.FirstOrDefault(b => b.Notice is MovePendingNotice));
         }
-        catch (Exception)
+        catch (Exception e)
         {
-            // The banner stays: the user can try again or abandon the move.
+            ui?.Toasts.Show(new ToastMessage(e.Message, []));
         }
         finally
         {

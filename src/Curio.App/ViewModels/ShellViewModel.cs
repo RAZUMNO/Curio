@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
@@ -37,9 +36,6 @@ public sealed partial class ShellViewModel : ObservableObject, ILibraryOpener
 
     [ObservableProperty]
     private object? _currentPage;
-
-    /// <summary>The banners of the library page; the start page never shows them.</summary>
-    public ObservableCollection<BannerViewModel> Banners { get; } = [];
 
     /// <summary>The page shown when nothing is open, with its error.</summary>
     public StartPageViewModel Start { get; }
@@ -115,8 +111,13 @@ public sealed partial class ShellViewModel : ObservableObject, ILibraryOpener
         }
         catch (LibraryOpenException e)
         {
-            Start.Fail(e.Failure, e.Detail);
-            Fail(e);
+            Fail(e.Failure, e.Detail);
+        }
+        catch (Exception e)
+        {
+            // Anything else the platform threw (an IOException, an UnauthorizedAccessException, …): the opening page would
+            // otherwise stay up for good, so the start page comes back with the message as the detail.
+            Fail(OpenFailure.Unreadable, e.Message);
         }
         finally
         {
@@ -140,12 +141,12 @@ public sealed partial class ShellViewModel : ObservableObject, ILibraryOpener
         if (Library is { } page) page.AddNotice(notice);
     }
 
-    private void Fail(LibraryOpenException failure)
+    /// <summary>Puts the start page back after a failed open, with its sentence and nothing of the old library left.</summary>
+    private void Fail(OpenFailure failure, string? detail)
     {
         Host = null;
         Library = null;
-        Banners.Clear();
-        Start.ShowError(failure.Failure, failure.Detail);
+        Start.Fail(failure, detail);
         CurrentPage = Start;
     }
 
@@ -160,7 +161,6 @@ public sealed partial class ShellViewModel : ObservableObject, ILibraryOpener
         IsClosing = true;
         Host = null;
         Library = null;
-        Banners.Clear();
         try
         {
             if (host is not null) await host.DisposeAsync();
@@ -173,14 +173,19 @@ public sealed partial class ShellViewModel : ObservableObject, ILibraryOpener
         CurrentPage = Start;
     }
 
-    /// <summary>"Open another library…": closes the current library first, then shows the start page.</summary>
+    /// <summary>
+    /// "Open another library…": closes the current library first, then asks for a folder and opens it. A cancelled picker
+    /// leaves the user on the start page.
+    /// </summary>
     [RelayCommand]
     private Task OpenAnotherAsync() => OpenAnotherLibraryAsync();
 
     public async Task OpenAnotherLibraryAsync()
     {
         await CloseLibraryAsync();
-        CurrentPage = Start;
+        var folder = await _ui.Dialogs.PickFolderAsync(Strings.StartPickLibraryFolder);
+        if (folder is null) return;   // cancelled: CloseLibraryAsync already put the start page up
+        await OpenAsync(new HostOpenRequest(folder, Create: false));
     }
 
     /// <summary>The "Library" menu's "Close library" entry.</summary>
@@ -204,7 +209,6 @@ public sealed partial class ShellViewModel : ObservableObject, ILibraryOpener
         Library?.Detach();
         Host = null;
         Library = null;
-        Banners.Clear();
         try
         {
             await host.DisposeAsync();

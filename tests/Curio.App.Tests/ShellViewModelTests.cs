@@ -111,7 +111,8 @@ public class ShellViewModelTests
         await shell.CloseLibraryAsync();
 
         Assert.IsType<StartPageViewModel>(shell.CurrentPage);
-        Assert.Empty(shell.Banners);
+        Assert.Null(shell.Library);
+        Assert.Null(shell.Host);
     }
 
     [Fact]
@@ -119,7 +120,8 @@ public class ShellViewModelTests
     {
         using var f = new HostFixture();
         await f.CreateAndCloseAsync();
-        var ui = Ui(platform: f.Platform());
+        var dialogs = new FakeDialogService().PickFolder(f.Root);
+        var ui = Ui(dialogs, platform: f.Platform());
         var shell = new ShellViewModel(ui, new AppHostFactory(f.Platform()));
 
         await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, Create: false));
@@ -128,9 +130,43 @@ public class ShellViewModelTests
 
         await shell.OpenAnotherLibraryAsync();
 
+        Assert.Null(first.Host);                                   // the first library is closed before anything else happens
+        Assert.Equal([Strings.StartPickLibraryFolder], dialogs.FolderTitles);
+        var second = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
+        Assert.NotNull(second.Host);                               // and the one the picker answered with is open
+        Assert.NotSame(first, second);
+        await shell.CloseLibraryAsync();
+    }
+
+    [Fact]
+    public async Task Open_another_with_a_cancelled_picker_stays_on_the_start_page()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        var dialogs = new FakeDialogService();                     // nothing queued: the user cancelled
+        var ui = Ui(dialogs, platform: f.Platform());
+        var shell = new ShellViewModel(ui, new AppHostFactory(f.Platform()));
+
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, Create: false));
+        await shell.OpenAnotherLibraryAsync();
+
         Assert.IsType<StartPageViewModel>(shell.CurrentPage);
-        Assert.Null(first.Host);
         Assert.Null(shell.Host);
+    }
+
+    [Fact]
+    public async Task Any_other_open_failure_shows_the_start_page_with_the_message()
+    {
+        using var dir = new TempDir();
+        var ui = Ui();
+        Remember(dir.Path, ui);
+        var shell = Shell(ui, _ => throw new IOException("the disk is not there"));
+
+        await shell.StartAsync();
+
+        var start = Assert.IsType<StartPageViewModel>(shell.CurrentPage);
+        Assert.Contains("the disk is not there", start.ErrorText, StringComparison.Ordinal);
+        Assert.Equal(dir.Path, ui.AppSettings.Load().LastLibraryPath);   // not a "not a library": the path stays remembered
     }
 
     [Fact]

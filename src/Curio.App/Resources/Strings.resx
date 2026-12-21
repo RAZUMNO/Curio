@@ -66,6 +66,12 @@
   <!-- Banners -->
   <data name="BannerSyncDatabaseWarning" xml:space="preserve"><value>This library's database is on {0}, which other computers can change at the same time. Curio may refuse to write to it. Move the library to a folder on this computer.</value></data>
   <data name="BannerSyncFilesRootInfo" xml:space="preserve"><value>Your files are on {0}. Curio works with them over the network, so imports and moves are slower.</value></data>
+  <data name="BannerSyncNetworkDatabaseWarning" xml:space="preserve"><value>This library's database is on a network drive, which other computers can change at the same time. Curio may refuse to write to it. Move the library to a folder on this computer.</value></data>
+  <data name="BannerSyncNetworkFilesRootInfo" xml:space="preserve"><value>Your files are on a network drive. Curio works with them over the network, so imports and moves are slower.</value></data>
+  <data name="BannerSyncFolderDatabaseWarning" xml:space="preserve"><value>This library's database is in a folder named {0}, which looks like a sync folder. Other computers can change it at the same time and Curio may refuse to write to it. Move the library to a folder on this computer.</value></data>
+  <data name="BannerSyncFolderFilesRootInfo" xml:space="preserve"><value>Your files are in a folder named {0}, which looks like a sync folder. Curio works with them over the network, so imports and moves are slower.</value></data>
+  <data name="BannerSyncCloudDatabaseWarning" xml:space="preserve"><value>This library's database is in a cloud sync folder, which other computers can change at the same time. Curio may refuse to write to it. Move the library to a folder on this computer.</value></data>
+  <data name="BannerSyncCloudFilesRootInfo" xml:space="preserve"><value>Your files are in a cloud sync folder. Curio works with them over the network, so imports and moves are slower.</value></data>
   <data name="BannerIntegrity" xml:space="preserve"><value>Something in this library's database does not match your files. Restore the newest backup to keep going.</value></data>
   <data name="BannerRestoreBackup" xml:space="preserve"><value>Restore newest backup…</value></data>
   <data name="BannerRestoreConfirm" xml:space="preserve"><value>Restore the newest backup of this library? Curio closes the library, puts the database back the way it was, and opens it again. Changes made since that backup are lost.</value></data>
