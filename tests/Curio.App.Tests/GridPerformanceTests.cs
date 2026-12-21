@@ -3,6 +3,12 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Curio.App.Services;
+using Curio.App.ViewModels;
+using Curio.App.Views;
+using Curio.Core.Import;
+using Curio.Data.Queries;
 using Xunit;
 
 namespace Curio.App.Tests;
@@ -27,6 +33,53 @@ public class GridPerformanceTests(ITestOutputHelper output)
         var avg = AverageStepMs(host.ScrollTo, stepPx);
         output.WriteLine($"VirtualizingUniformGrid {stepPx}px step: {avg:F2} ms");
         Assert.True(avg < budgetMs, $"avg {avg:F2} ms per {stepPx}px step (budget {budgetMs} ms)");
+    }
+
+    // The grid of search results with its real tile template and loader; the tiles' information and thumbnails (small WebPs,
+    // decoded as in the app) are answered from memory.
+    [AvaloniaTheory]
+    [InlineData(120.0, 8.0)]
+    [InlineData(800.0, 16.0)]
+    public async Task Scroll_step_with_thumbnail_tiles_stays_under_budget(double stepPx, double budgetMs)
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var source = new FakeTileSource
+        {
+            Info = id => new TileInfo(id, id % 3 == 0 ? "video/mp4" : "image/png", "png", 64, 48, 61_000, 1, DecodeState.Ok, "inbox"),
+        };
+        var vm = new GridViewModel(host, SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, f.Tmp.Path), new FakeSearchEngine(), source);
+        var view = new ResultsGrid { DataContext = vm };
+        var window = new Window { Width = 1280, Height = 800, Content = view };
+        window.Show();
+        try
+        {
+            vm.Items.Append([.. Enumerable.Range(1, 100_000).Select(i => (long)i)]);
+            Dispatcher.UIThread.RunJobs();
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().First();
+            // A first pass, not measured, lets the JIT compile the load and draw paths (the shipped app is compiled ahead of
+            // time); the measured pass then scrolls through files no tile has shown.
+            var from = 0.0;
+            void ScrollTo(double y)
+            {
+                scroll.Offset = new Avalonia.Vector(0, from + y);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            AverageStepMs(ScrollTo, stepPx);
+            from = 130 * stepPx;
+            var warmed = source.ThumbCalls.Count;
+            var avg = AverageStepMs(ScrollTo, stepPx);
+            Assert.True(source.ThumbCalls.Count > warmed, "the measured pass loaded no thumbnail");
+            output.WriteLine($"Thumbnail tiles {stepPx}px step: {avg:F2} ms ({source.InfoCalls.Count} info batches, {source.ThumbCalls.Count} thumbnails)");
+            Assert.NotEmpty(source.ThumbCalls);
+            Assert.True(avg < budgetMs, $"avg {avg:F2} ms per {stepPx}px step (budget {budgetMs} ms)");
+        }
+        finally
+        {
+            await vm.CloseAsync();
+            window.Close();
+        }
     }
 
     [AvaloniaFact]

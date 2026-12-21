@@ -57,8 +57,20 @@ public sealed class FakeDialogService : IDialogService
 }
 
 /// <summary>Records every toast the app shows (the real host is a view-model the shell owns).</summary>
-public sealed class FakeToastService : IToastService
+public sealed class FakeToastService : IToastService, IToastTracker
 {
+    private readonly HashSet<ToastMessage> _withdrawn = new(ReferenceEqualityComparer.Instance);
+
+    public bool IsPending(ToastMessage toast)
+    {
+        lock (_lock) return _shown.Any(t => ReferenceEquals(t, toast)) && !_withdrawn.Contains(toast);
+    }
+
+    public void Withdraw(ToastMessage toast)
+    {
+        lock (_lock) _withdrawn.Add(toast);
+    }
+
     private readonly List<ToastMessage> _shown = [];
     private readonly object _lock = new();
 

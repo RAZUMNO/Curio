@@ -10,7 +10,7 @@ namespace Curio.App.Services;
 /// worker threads, and <see cref="Changed"/> is raised through the UI dispatcher. The view-model
 /// <c>ToastHostViewModel</c> shows what <see cref="Current"/> holds.
 /// </summary>
-public sealed class ToastService : IToastService, IDisposable
+public sealed class ToastService : IToastService, IToastTracker, IDisposable
 {
     /// <summary>How long a toast without actions stays.</summary>
     public static readonly TimeSpan PlainDuration = TimeSpan.FromSeconds(6);
@@ -53,6 +53,26 @@ public sealed class ToastService : IToastService, IDisposable
         }
 
         Raise(current);
+    }
+
+    public bool IsPending(ToastMessage toast)
+    {
+        lock (_lock) return ReferenceEquals(_current, toast) || _queue.Any(t => ReferenceEquals(t, toast));
+    }
+
+    public void Withdraw(ToastMessage toast)
+    {
+        ArgumentNullException.ThrowIfNull(toast);
+        lock (_lock)
+        {
+            for (var i = _queue.Count; i > 0; i--)
+            {
+                var queued = _queue.Dequeue();
+                if (!ReferenceEquals(queued, toast)) _queue.Enqueue(queued);
+            }
+        }
+
+        Close(toast);
     }
 
     /// <summary>

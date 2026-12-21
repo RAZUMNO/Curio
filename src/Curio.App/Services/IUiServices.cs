@@ -30,3 +30,15 @@ public interface IToastService
 {
     void Show(ToastMessage toast);
 }
+
+/// <summary>
+/// A toast service that can say whether a toast is still to be seen, and take it away: for an offer (Undo) that is only good
+/// while its toast is.
+/// </summary>
+public interface IToastTracker
+{
+    /// <summary>True while the toast is on screen or waits for its turn.</summary>
+    bool IsPending(ToastMessage toast);
+
+    void Withdraw(ToastMessage toast);
+}

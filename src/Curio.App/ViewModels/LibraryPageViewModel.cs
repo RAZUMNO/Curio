@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.Core.Import;
 using Curio.Core.Search;
 
 namespace Curio.App.ViewModels;
@@ -46,6 +47,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         ActivityText = "";
         if (Jobs is not null) Jobs.PropertyChanged += OnJobsChanged;
         if (host is not null) (Search, Grid) = StartSearch(host, ui);
+        if (Jobs is not null) Jobs.BatchFinished += OnBatchFinished;
     }
 
     /// <summary>The open library, or null in demo mode.</summary>
@@ -161,6 +163,13 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         "trash" => LibraryView.Trash,
         _ => null,
     };
+
+    // New files do not show by themselves: the grid reads its search again when that loses nothing of the user's.
+    private void OnBatchFinished(long batchId)
+    {
+        var report = Jobs!.Batches.FirstOrDefault(b => b.BatchId == batchId)?.Report;
+        if (report?.ByKind.GetValueOrDefault(ImportOutcomeKind.Imported) > 0) Grid?.RefreshIfUndisturbed();
+    }
 
     private void OnJobsChanged(object? sender, PropertyChangedEventArgs e)
     {

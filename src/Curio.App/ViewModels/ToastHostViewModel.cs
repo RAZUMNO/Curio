@@ -54,7 +54,7 @@ public sealed partial class ToastItemViewModel : ObservableObject
 /// in order; a plain toast hides after six seconds, one with actions stays until an action ran or it was closed. Nothing
 /// here takes keyboard focus.
 /// </summary>
-public sealed partial class ToastHostViewModel : ObservableObject, IToastService, IDisposable
+public sealed partial class ToastHostViewModel : ObservableObject, IToastService, IToastTracker, IDisposable
 {
     private readonly ToastService _service;
 
@@ -78,6 +78,10 @@ public sealed partial class ToastHostViewModel : ObservableObject, IToastService
 
     /// <summary>Queues a toast (any thread).</summary>
     public void Show(ToastMessage toast) => _service.Show(toast);
+
+    public bool IsPending(ToastMessage toast) => _service.IsPending(toast);
+
+    public void Withdraw(ToastMessage toast) => _service.Withdraw(toast);
 
     public void Dispose() => _service.Changed -= OnChanged;
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Avalonia.Controls.Selection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Curio.App.Resources;
 using Curio.App.Services;
@@ -8,18 +9,29 @@ using Curio.Core.Search;
 namespace Curio.App.ViewModels;
 
 /// <summary>
-/// The grid of one library: runs a search and streams its ids into <see cref="Items"/>. One search streams at a time: a new
-/// one cancels the one before and waits for it. Everything a search posts to the UI carries its number and is dropped there
-/// when a newer search (or <see cref="CloseAsync"/>) has taken over. Public members are for the UI thread.
+/// The grid of one library: runs a search and streams its ids into <see cref="Items"/>, holds the selection, loads what the
+/// visible tiles show (<see cref="Tiles"/>) and trashes and restores (<see cref="Commands"/>). One search streams at a time:
+/// a new one cancels the one before and waits for it. Everything a search posts to the UI carries its number and is dropped
+/// there when a newer search (or <see cref="CloseAsync"/>) has taken over. A search can also be read again in place
+/// (<see cref="RefreshAsync"/>): the result replaces the list in one step, keeping the scroll position and the selection.
+/// Public members are for the UI thread.
 /// </summary>
 public sealed partial class GridViewModel : ObservableObject
 {
     private readonly LibraryHost _host;
     private readonly UiContext _ui;
     private readonly ISearchEngine _search;
+
+    // Ids trashed or restored here that a stream which read the database before may still bring: left out of the views
+    // they no longer belong to. Forgotten by the next search once no such work runs.
+    private readonly HashSet<long> _trashed = [];
+    private readonly HashSet<long> _restored = [];
     private CancellationTokenSource? _cts;
     private Task _run = Task.CompletedTask;
+    private SearchRequest? _request;
     private int _current;   // the number of the latest search; written on the UI thread
+    private bool _streaming;
+    private bool _refreshPending;
     private bool _painted;
     private bool _closed;
 
@@ -28,7 +40,7 @@ public sealed partial class GridViewModel : ObservableObject
     {
     }
 
-    internal GridViewModel(LibraryHost host, UiContext ui, ISearchEngine search)
+    internal GridViewModel(LibraryHost host, UiContext ui, ISearchEngine search, ITileSource? tiles = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(ui);
@@ -36,10 +48,25 @@ public sealed partial class GridViewModel : ObservableObject
         _host = host;
         _ui = ui;
         _search = search;
+        var cache = new ThumbnailMemoryCache(ThumbnailMemoryCache.DefaultCapBytes);
+        Tiles = tiles is null ? new TileLoader(host, cache, ui.Dispatcher) : new TileLoader(tiles, cache, ui.Dispatcher);
+        Selection = new SelectionModel<FileTile> { SingleSelect = false };
+        Commands = new TileCommands(this, host, ui);
+        Selection.SelectionChanged += (_, _) => Commands.NotifyCanExecuteChanged();
         CountText = Count(Strings.StatusItemCount, 0);
     }
 
     public ResultList Items { get; } = new();
+
+    /// <summary>
+    /// The selected tiles, by index into <see cref="Items"/>. Read ids with <see cref="SelectedIds"/>: the model's selected
+    /// items make a tile each. The view gives the model its source, on the UI thread (Avalonia subscribes to it there).
+    /// </summary>
+    public SelectionModel<FileTile> Selection { get; }
+
+    public TileLoader Tiles { get; }
+
+    public TileCommands Commands { get; }
 
     /// <summary>"1,234 files…" while ids stream in, "1,234 files" when they are all there.</summary>
     [ObservableProperty]
@@ -49,6 +76,13 @@ public sealed partial class GridViewModel : ObservableObject
     [ObservableProperty]
     public partial bool FoundNothing { get; private set; }
 
+    /// <summary>True while the grid shows the Trash.</summary>
+    [ObservableProperty]
+    public partial bool IsTrashView { get; private set; }
+
+    /// <summary>Set by the view: the grid is scrolled to its top.</summary>
+    public bool AtTop { get; set; } = true;
+
     /// <summary>Raised once, after the grid was first laid out.</summary>
     public event Action? FirstPaint;
 
@@ -57,19 +91,40 @@ public sealed partial class GridViewModel : ObservableObject
 
     public event Action<IReadOnlyList<DeletedHashNotice>>? DeletedFound;
 
+    /// <summary>The tile at this index should get the keyboard focus (not the selection).</summary>
+    public event Action<int>? FocusRequested;
+
+    /// <summary>The ids of the selected tiles, in the grid's order. Makes no tiles.</summary>
+    public IReadOnlyList<long> SelectedIds()
+    {
+        var ids = new List<long>(Selection.Count);
+        foreach (var index in Selection.SelectedIndexes)
+        {
+            if (index >= 0 && index < Items.Count) ids.Add(Items.IdAt(index));
+        }
+
+        return ids;
+    }
+
     /// <summary>Replaces the grid's content with the result of <paramref name="request"/>; completes when the stream ended.</summary>
     public Task RunAsync(SearchRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (_closed) return Task.CompletedTask;
-        var previous = (Task: _run, Cts: _cts);
-        previous.Cts?.Cancel();
-        var cts = _cts = new CancellationTokenSource();
-        var number = ++_current;
-        Items.Reset();
-        FoundNothing = false;
-        CountText = Count(Strings.StatusItemCountStreaming, 0);
-        return _run = RunCoreAsync(request, number, previous.Task, previous.Cts, cts.Token);
+        return Start(request, Mode.New);
+    }
+
+    /// <summary>Reads the current search again, in place.</summary>
+    public Task RefreshAsync() => _request is null ? Task.CompletedTask : Start(_request, Mode.InPlace);
+
+    /// <summary>
+    /// New files arrived: reads the search again in place, but only when nothing of the user's would be lost, that is the
+    /// grid is empty, or at its top with nothing selected. While a search still streams, decided once it ended.
+    /// </summary>
+    public void RefreshIfUndisturbed()
+    {
+        if (_closed || _request is null) return;
+        if (_streaming) _refreshPending = true;
+        else if (Undisturbed) _ = Start(_request, Mode.InPlaceIfUndisturbed);
     }
 
     public void Painted()
@@ -79,17 +134,101 @@ public sealed partial class GridViewModel : ObservableObject
         FirstPaint?.Invoke();
     }
 
-    /// <summary>The library is closing: cancels the running search and completes when it let go of the library.</summary>
+    /// <summary>
+    /// The library is closing: cancels the running search, the tile loads and the trash work, and completes when all of them
+    /// let go of the library.
+    /// </summary>
     public Task CloseAsync()
     {
         _closed = true;
         _current++;
         _cts?.Cancel();
-        return _run;
+        return Task.WhenAll(_run, Tiles.CloseAsync(), Commands.CloseAsync());
+    }
+
+    /// <summary>The files are in the Trash now: their tiles leave this view, which is not the Trash.</summary>
+    internal void RemoveTrashed(IReadOnlyCollection<long> ids) => Remove(ids);
+
+    /// <summary>The files are restored: their tiles leave the Trash view.</summary>
+    internal void RemoveRestored(IReadOnlyCollection<long> ids) => Remove(ids);
+
+    /// <summary>Remembers which way the files went, for the streams that may still bring them.</summary>
+    internal void Moved(IReadOnlyCollection<long> ids, bool toTrash)
+    {
+        var (add, remove) = toTrash ? (_trashed, _restored) : (_restored, _trashed);
+        foreach (var id in ids)
+        {
+            add.Add(id);
+            remove.Remove(id);
+        }
+    }
+
+    internal void RequestFocus(int index) => FocusRequested?.Invoke(index);
+
+    private bool Undisturbed => Items.Count == 0 || (AtTop && Selection.Count == 0);
+
+    private void Remove(IReadOnlyCollection<long> ids)
+    {
+        // Above a thousand the list announces one Reset, which empties the selection: it is put back.
+        if (ids.Count > 1_000) KeepingSelection(() => Items.RemoveIds(ids));
+        else Items.RemoveIds(ids);
+        CountText = Count(_streaming ? Strings.StatusItemCountStreaming : Strings.StatusItemCount, Items.Count);
+        if (!_streaming) FoundNothing = Items.Count == 0;
+        Commands.NotifyCanExecuteChanged();
+    }
+
+    private void KeepingSelection(Action change)
+    {
+        var selected = SelectedIds().ToHashSet();
+        Selection.Clear();
+        change();
+        if (selected.Count == 0) return;
+        Selection.BeginBatchUpdate();
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (selected.Contains(Items.IdAt(i))) Selection.Select(i);
+        }
+
+        Selection.EndBatchUpdate();
+    }
+
+    private long[] Belonging(long[] ids)
+    {
+        var gone = IsTrashView ? _restored : _trashed;
+        return gone.Count == 0 ? ids : [.. ids.Where(id => !gone.Contains(id))];
+    }
+
+    private Task Start(SearchRequest request, Mode mode)
+    {
+        if (_closed) return Task.CompletedTask;
+        var previous = (Task: _run, Cts: _cts);
+        previous.Cts?.Cancel();
+        var cts = _cts = new CancellationTokenSource();
+        var number = ++_current;
+        _request = request;
+        _streaming = true;
+        _refreshPending = false;
+        if (!Commands.IsWorking)
+        {
+            _trashed.Clear();
+            _restored.Clear();
+        }
+
+        if (mode == Mode.New)
+        {
+            Selection.Clear();
+            Items.Reset();
+            IsTrashView = request.View == LibraryView.Trash;
+            FoundNothing = false;
+            CountText = Count(Strings.StatusItemCountStreaming, 0);
+            Commands.NotifyCanExecuteChanged();
+        }
+
+        return _run = RunCoreAsync(request, mode, number, previous.Task, previous.Cts, cts.Token);
     }
 
     // Never throws: a failure is posted to the UI, a cancellation ends quietly.
-    private async Task RunCoreAsync(SearchRequest request, int number, Task previous, CancellationTokenSource? previousCts,
+    private async Task RunCoreAsync(SearchRequest request, Mode mode, int number, Task previous, CancellationTokenSource? previousCts,
         CancellationToken ct)
     {
         await previous.ConfigureAwait(false);
@@ -98,25 +237,28 @@ public sealed partial class GridViewModel : ObservableObject
         _host.Maintenance.SearchStarted();
         try
         {
-            var notices = NotifyDeletedAsync(request, number, ct);
+            var notices = mode == Mode.New ? NotifyDeletedAsync(request, number, ct) : Task.CompletedTask;
             try
             {
+                var all = new List<long>();
                 await Task.Run(async () =>
                 {
                     await foreach (var chunk in _search.StreamIdsAsync(request, ct).WithCancellation(ct).ConfigureAwait(false))
                     {
+                        if (mode != Mode.New)
+                        {
+                            all.AddRange(chunk);
+                            continue;
+                        }
+
                         Post(number, () =>
                         {
-                            Items.Append(chunk);
+                            Items.Append(Belonging(chunk));
                             CountText = Count(Strings.StatusItemCountStreaming, Items.Count);
                         });
                     }
                 }, ct).ConfigureAwait(false);
-                Post(number, () =>
-                {
-                    CountText = Count(Strings.StatusItemCount, Items.Count);
-                    FoundNothing = Items.Count == 0;
-                });
+                Post(number, () => Finished(mode, all));
             }
             finally
             {
@@ -132,8 +274,9 @@ public sealed partial class GridViewModel : ObservableObject
             Trace.TraceWarning($"Search failed: {e}");
             Post(number, () =>
             {
-                Items.Reset();
-                CountText = Count(Strings.StatusItemCount, 0);
+                _streaming = false;
+                if (mode == Mode.New) Items.Reset();   // a failed reading in place leaves what is shown
+                CountText = Count(Strings.StatusItemCount, Items.Count);
                 Failed?.Invoke(e.Message);
             });
         }
@@ -141,6 +284,23 @@ public sealed partial class GridViewModel : ObservableObject
         {
             _host.Maintenance.SearchEnded();
         }
+    }
+
+    private void Finished(Mode mode, List<long> all)
+    {
+        _streaming = false;
+        if (mode == Mode.InPlace || (mode == Mode.InPlaceIfUndisturbed && Undisturbed))
+        {
+            long[] ids = Belonging([.. all]);
+            KeepingSelection(() => Items.Replace(ids));
+        }
+
+        CountText = Count(Strings.StatusItemCount, Items.Count);
+        FoundNothing = Items.Count == 0;
+        Commands.NotifyCanExecuteChanged();
+        if (!_refreshPending) return;
+        _refreshPending = false;
+        RefreshIfUndisturbed();
     }
 
     // The "you deleted this file" lines are extra: their failure does not fail the search.
@@ -166,4 +326,6 @@ public sealed partial class GridViewModel : ObservableObject
     });
 
     private static string Count(string format, int count) => string.Format(CultureInfo.CurrentCulture, format, count);
+
+    private enum Mode { New, InPlace, InPlaceIfUndisturbed }
 }

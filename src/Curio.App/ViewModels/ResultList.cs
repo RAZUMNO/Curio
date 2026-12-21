@@ -6,20 +6,33 @@ namespace Curio.App.ViewModels;
 /// <summary>
 /// The grid's items: the ids of the search result, in order, and a <see cref="FileTile"/> per id made only when something
 /// asks for it (the grid asks for the visible ones). Appending a chunk and announcing it costs nothing per item. A tile is the
-/// same instance until <see cref="Reset"/>. UI thread only.
+/// same instance for as long as anything holds it, until <see cref="Reset"/>; a tile nobody holds is let go (selecting
+/// everything makes a tile per id, which must not stay). UI thread only.
 /// </summary>
 public sealed class ResultList : IReadOnlyList<FileTile>, IList, INotifyCollectionChanged
 {
-    private readonly Dictionary<long, FileTile> _tiles = [];
+    private const int RemovalResetAbove = 1_000;
+
+    private readonly Dictionary<long, WeakReference<FileTile>> _tiles = [];
+    private int _pruneAt = 1_024;
     private long[] _ids = [];
     private int _count;
 
     public event NotifyCollectionChangedEventHandler? CollectionChanged;
 
+    /// <summary>Raised before a change that keeps the place, while the old content is still there.</summary>
+    public event Action? Replacing;
+
     public int Count => _count;
 
-    /// <summary>Tiles made so far (tests).</summary>
-    internal int MaterializedCount => _tiles.Count;
+    /// <summary>Tiles alive now (tests).</summary>
+    internal int MaterializedCount => _tiles.Values.Count(t => t.TryGetTarget(out _));
+
+    /// <summary>
+    /// True while a <c>Reset</c> is announced that is not a new result (many files removed, or the same search read
+    /// again): the grid keeps its scroll position.
+    /// </summary>
+    public bool IsKeepingPlace { get; private set; }
 
     public FileTile this[int index] => Tile(IdAt(index));
 
@@ -45,6 +58,62 @@ public sealed class ResultList : IReadOnlyList<FileTile>, IList, INotifyCollecti
             new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, new Range(this, start, ids.Length), start));
     }
 
+    /// <summary>
+    /// Removes the given ids (others are ignored): a <c>Remove</c> per contiguous run, from the end, or one <c>Reset</c>
+    /// above 1,000 removals (<see cref="IsKeepingPlace"/>).
+    /// </summary>
+    public void RemoveIds(IReadOnlyCollection<long> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var gone = ids as IReadOnlySet<long> ?? ids.ToHashSet();
+        var runs = new List<(int Start, int Count)>();
+        var total = 0;
+        for (var i = 0; i < _count; i++)
+        {
+            if (!gone.Contains(_ids[i])) continue;
+            if (runs.Count > 0 && runs[^1].Start + runs[^1].Count == i) runs[^1] = (runs[^1].Start, runs[^1].Count + 1);
+            else runs.Add((i, 1));
+            total++;
+        }
+
+        if (total == 0) return;
+        if (total > RemovalResetAbove)
+        {
+            Replacing?.Invoke();
+            var kept = 0;
+            for (var i = 0; i < _count; i++)
+            {
+                if (gone.Contains(_ids[i])) _tiles.Remove(_ids[i]);
+                else _ids[kept++] = _ids[i];
+            }
+
+            _count = kept;
+            KeepingPlaceReset();
+            return;
+        }
+
+        for (var r = runs.Count - 1; r >= 0; r--)
+        {
+            var (start, count) = runs[r];
+            var removed = new FileTile[count];
+            for (var i = 0; i < count; i++) removed[i] = this[start + i];
+            Array.Copy(_ids, start + count, _ids, start, _count - start - count);
+            _count -= count;
+            foreach (var tile in removed) _tiles.Remove(tile.Id);
+            CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, removed, start));
+        }
+    }
+
+    /// <summary>The same search read again: the new ids, one <c>Reset</c> that keeps the place; tiles stay the same instances.</summary>
+    public void Replace(long[] ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        Replacing?.Invoke();
+        _ids = ids;
+        _count = ids.Length;
+        KeepingPlaceReset();
+    }
+
     public long IdAt(int index)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
@@ -61,8 +130,34 @@ public sealed class ResultList : IReadOnlyList<FileTile>, IList, INotifyCollecti
 
     private FileTile Tile(long id)
     {
-        if (!_tiles.TryGetValue(id, out var tile)) _tiles[id] = tile = new FileTile(id);
+        if (_tiles.TryGetValue(id, out var held) && held.TryGetTarget(out var tile)) return tile;
+        tile = new FileTile(id);
+        _tiles[id] = new WeakReference<FileTile>(tile);
+        if (_tiles.Count >= _pruneAt) Prune();
         return tile;
+    }
+
+    private void Prune()
+    {
+        foreach (var (id, held) in _tiles)
+        {
+            if (!held.TryGetTarget(out _)) _tiles.Remove(id);
+        }
+
+        _pruneAt = Math.Max(1_024, _tiles.Count * 2);
+    }
+
+    private void KeepingPlaceReset()
+    {
+        IsKeepingPlace = true;
+        try
+        {
+            CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
+        finally
+        {
+            IsKeepingPlace = false;
+        }
     }
 
     private int IndexOf(object? value) => value is FileTile tile ? Array.IndexOf(_ids, tile.Id, 0, _count) : -1;

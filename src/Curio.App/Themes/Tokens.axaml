@@ -13,6 +13,8 @@
       <SolidColorBrush x:Key="BannerWarningBrush" Color="#FF44361D" />
       <SolidColorBrush x:Key="BannerErrorBrush" Color="#FF4A2427" />
       <SolidColorBrush x:Key="DropHighlightBrush" Color="#FF4C9AE8" />
+      <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#CC1B1B1C" />
+      <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFEDEDEF" />
       <SolidColorBrush x:Key="NamespaceArtistBrush" Color="#FFD98A80" />
       <SolidColorBrush x:Key="NamespaceCharacterBrush" Color="#FF8CC196" />
       <SolidColorBrush x:Key="NamespaceCopyrightBrush" Color="#FFB89BD6" />
@@ -30,6 +32,8 @@
       <SolidColorBrush x:Key="BannerWarningBrush" Color="#FFFFF3DF" />
       <SolidColorBrush x:Key="BannerErrorBrush" Color="#FFFBE8E8" />
       <SolidColorBrush x:Key="DropHighlightBrush" Color="#FF1F6FD1" />
+      <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#CC1B1B1C" />
+      <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFFAFAFA" />
       <SolidColorBrush x:Key="NamespaceArtistBrush" Color="#FFA8473B" />
       <SolidColorBrush x:Key="NamespaceCharacterBrush" Color="#FF3E7D4B" />
       <SolidColorBrush x:Key="NamespaceCopyrightBrush" Color="#FF7350A0" />
@@ -87,6 +91,20 @@
   <x:Double x:Key="FontSizeHeading">16</x:Double>
   <x:Double x:Key="FontSizeTitle">24</x:Double>
   <x:Double x:Key="FontSizeTabHeader">12</x:Double>
+
+  <Thickness x:Key="BadgeMargin">4</Thickness>
+  <Thickness x:Key="BadgePadding">4,0</Thickness>
+  <Thickness x:Key="TrashBarPadding">12,0,12,8</Thickness>
+  <x:Double x:Key="PlaceholderIconSize">32</x:Double>
+
+  <!-- What a tile draws when it has no thumbnail (24 x 24 outlines, filled with the secondary text brush). -->
+  <StreamGeometry x:Key="PlaceholderImageGeometry">F0 M3,4 H21 V20 H3 Z M5,6 V18 H19 V6 Z M6,17 L10,11 L13,15 L15,13 L18,17 Z</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderVideoGeometry">M7,4 L20,12 L7,20 Z</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderAnimationGeometry">F0 M3,3 H16 V7 H21 V21 H8 V16 H3 Z M5,5 V14 H14 V5 Z M10,16 V19 H19 V9 H16 V16 Z</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderVectorGeometry">M3,17 H7 V21 H3 Z M17,3 H21 V7 H17 Z M5,17 C5,9 9,5 17,4 L17,6 C10,7 7,10 7,17 Z</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderOtherGeometry">F0 M5,2 H15 L20,7 V22 H5 Z M7,4 V20 H18 V8 H14 V4 Z</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderUnsupportedGeometry">F0 M5,2 H15 L20,7 V22 H5 Z M7,4 V20 H18 V8 H14 V4 Z</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderQuarantinedGeometry">F0 M12,2 L23,21 H1 Z M11,9 V15 H13 V9 Z M11,16.5 V18.5 H13 V16.5 Z</StreamGeometry>
 
   <!-- Segoe UI Variable on Windows; bundled Inter everywhere else (and in tests). -->
   <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable Text, Segoe UI, avares://Avalonia.Fonts.Inter/Assets#Inter</FontFamily>

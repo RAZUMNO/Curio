@@ -11,7 +11,7 @@ public class ThemeTokenTests
     [
         "SurfaceBaseBrush", "SurfaceRaisedBrush", "SeparatorBrush", "TextPrimaryBrush", "TextSecondaryBrush",
         "TilePlaceholderBrush", "NamespaceArtistBrush", "NamespaceCharacterBrush", "NamespaceCopyrightBrush",
-        "NamespaceGeneralBrush", "NamespaceMetaBrush",
+        "NamespaceGeneralBrush", "NamespaceMetaBrush", "BadgeBackgroundBrush", "BadgeTextBrush",
     ];
 
     private static readonly string[] SharedKeys =

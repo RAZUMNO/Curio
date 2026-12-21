@@ -183,4 +183,19 @@
   <data name="SearchDirectionLabel" xml:space="preserve"><value>Sort direction</value></data>
   <data name="SearchDescending" xml:space="preserve"><value>Descending</value></data>
   <data name="SearchAscending" xml:space="preserve"><value>Ascending</value></data>
+  <data name="GridBadgeGif" xml:space="preserve"><value>GIF</value></data>
+  <data name="GridBadgeAnimated" xml:space="preserve"><value>Animated</value></data>
+  <data name="GridBadgeDuration" xml:space="preserve"><value>{0}:{1:00}</value></data>
+  <data name="GridBadgeDurationHours" xml:space="preserve"><value>{0}:{1:00}:{2:00}</value></data>
+  <data name="GridQuarantinedTooltip" xml:space="preserve"><value>This file crashed the image decoder; it is not opened again</value></data>
+  <data name="GridMoveToTrash" xml:space="preserve"><value>Move to Trash</value></data>
+  <data name="GridRestore" xml:space="preserve"><value>Restore</value></data>
+  <data name="ToastTrashedOne" xml:space="preserve"><value>Moved 1 file to the Trash</value></data>
+  <data name="ToastTrashedMany" xml:space="preserve"><value>Moved {0} files to the Trash</value></data>
+  <data name="ToastUndo" xml:space="preserve"><value>Undo</value></data>
+  <data name="ToastLibraryBusy" xml:space="preserve"><value>The library is moving its files; try again when it finishes</value></data>
+  <data name="ToastTrashFailedOne" xml:space="preserve"><value>1 file could not be moved to the Trash</value></data>
+  <data name="ToastTrashFailedMany" xml:space="preserve"><value>{0} files could not be moved to the Trash</value></data>
+  <data name="ToastNotRestoredOne" xml:space="preserve"><value>1 file could not be restored</value></data>
+  <data name="ToastNotRestoredMany" xml:space="preserve"><value>{0} files could not be restored</value></data>
 </root>

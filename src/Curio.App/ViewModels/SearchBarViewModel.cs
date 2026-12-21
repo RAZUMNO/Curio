@@ -83,6 +83,9 @@ public sealed partial class SearchBarViewModel : ObservableObject
         if (Parse().Query is { } query) Request(query);
     }
 
+    /// <summary>F5: reads the current search again.</summary>
+    public void Refresh() => SearchAgain();
+
     public void ShowFailure(string message)
     {
         _failure = string.Format(CultureInfo.CurrentCulture, Strings.SearchFailed, message);
