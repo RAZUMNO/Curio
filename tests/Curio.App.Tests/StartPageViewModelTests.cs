@@ -6,73 +6,58 @@ using Xunit;
 
 namespace Curio.App.Tests;
 
-/// <summary>
-/// The start page: the two ways in, the folder picker, and the sentence for each way an open can fail.
-/// </summary>
 public class StartPageViewModelTests
 {
-    private static UiContext Ui(FakeDialogService? dialogs = null, RecordingToastService? toasts = null) =>
-        new(new ImmediateUiDispatcher(), dialogs ?? new FakeDialogService(), toasts ?? new RecordingToastService(),
-            new InMemorySettingsStore());
-
-    private static StartPageViewModel Page(UiContext ui, Func<HostOpenRequest, Task>? opened = null) =>
-        new(ui, new DelegateOpener(opened ?? (_ => Task.CompletedTask)));
-
-    private static string Text(OpenFailure failure) => StartPageViewModel.FailureText(failure, "detail");
+    private static (StartPageViewModel Page, FakeDialogService Dialogs, List<HostOpenRequest> Opens) Make()
+    {
+        var dialogs = new FakeDialogService();
+        var opens = new List<HostOpenRequest>();
+        var page = new StartPageViewModel(dialogs, request =>
+        {
+            opens.Add(request);
+            return Task.CompletedTask;
+        });
+        return (page, dialogs, opens);
+    }
 
     [Fact]
-    public async Task Create_picks_a_folder_and_opens_it()
+    public async Task Create_picks_folder_and_opens()
     {
-        var dialogs = new FakeDialogService().PickFolder("/tmp/my-library");
-        var opened = new List<HostOpenRequest>();
-        var page = Page(Ui(dialogs), async r =>
-        {
-            opened.Add(r);
-            await Task.CompletedTask;
-        });
+        var (page, dialogs, opens) = Make();
+        var folder = Path.Combine(Path.GetTempPath(), "curio-create");
+        dialogs.FolderAnswers.Enqueue(folder);
 
         await page.CreateCommand.ExecuteAsync(null);
 
-        var pick = Assert.Single(opened);
-        Assert.Equal("/tmp/my-library", pick.Root);
-        Assert.True(pick.Create);
-        Assert.Equal([Strings.StartPickNewFolder], dialogs.FolderTitles);
+        Assert.Equal([new HostOpenRequest(folder, true)], opens);
+        Assert.Equal([Strings.StartCreateTitle], dialogs.FolderTitles);
+        Assert.False(page.HasError);
     }
 
     [Fact]
-    public async Task Open_picks_a_folder_and_opens_it()
+    public async Task Open_picks_folder_and_opens()
     {
-        var dialogs = new FakeDialogService().PickFolder("/tmp/old-library");
-        var opened = new List<HostOpenRequest>();
-        var page = Page(Ui(dialogs), async r =>
-        {
-            opened.Add(r);
-            await Task.CompletedTask;
-        });
+        var (page, dialogs, opens) = Make();
+        var folder = Path.Combine(Path.GetTempPath(), "curio-open");
+        dialogs.FolderAnswers.Enqueue(folder);
 
         await page.OpenCommand.ExecuteAsync(null);
 
-        var pick = Assert.Single(opened);
-        Assert.Equal("/tmp/old-library", pick.Root);
-        Assert.False(pick.Create);
-        Assert.Equal([Strings.StartPickLibraryFolder], dialogs.FolderTitles);
+        Assert.Equal([new HostOpenRequest(folder, false)], opens);
+        Assert.Equal([Strings.StartOpenTitle], dialogs.FolderTitles);
     }
 
     [Fact]
-    public async Task A_cancelled_picker_does_nothing()
+    public async Task Cancelled_picker_does_nothing()
     {
-        var opened = new List<HostOpenRequest>();
-        var page = Page(Ui(new FakeDialogService()), async r =>
-        {
-            opened.Add(r);
-            await Task.CompletedTask;
-        });
+        var (page, dialogs, opens) = Make();
+        dialogs.FolderAnswers.Enqueue(null);
 
         await page.CreateCommand.ExecuteAsync(null);
         await page.OpenCommand.ExecuteAsync(null);
 
-        Assert.Empty(opened);
-        Assert.Null(page.ErrorText);
+        Assert.Empty(opens);
+        Assert.Equal(2, dialogs.FolderTitles.Count);
     }
 
     [Theory]
@@ -83,72 +68,42 @@ public class StartPageViewModelTests
     [InlineData(OpenFailure.Unreadable)]
     public void Shows_text_for_each_open_failure(OpenFailure failure)
     {
-        var text = Text(failure);
+        var (page, _, _) = Make();
 
-        Assert.False(string.IsNullOrWhiteSpace(text));
-        Assert.DoesNotContain("OpenFailure", text, StringComparison.Ordinal);
-        switch (failure)
-        {
-            case OpenFailure.Locked:
-                Assert.Contains("another window", text, StringComparison.OrdinalIgnoreCase);
-                break;
-            case OpenFailure.TooNew:
-                Assert.Contains("newer", text, StringComparison.OrdinalIgnoreCase);
-                break;
-            case OpenFailure.NotALibrary:
-                Assert.Contains("library", text, StringComparison.OrdinalIgnoreCase);
-                break;
-            case OpenFailure.AlreadyExists:
-                Assert.Contains("already", text, StringComparison.OrdinalIgnoreCase);
-                break;
-            case OpenFailure.Unreadable:
-                Assert.Contains("detail", text, StringComparison.Ordinal);   // the detail is part of the sentence
-                break;
-        }
+        page.ShowFailure(failure, "the database is locked");
+
+        Assert.True(page.HasError);
+        Assert.False(string.IsNullOrWhiteSpace(page.ErrorText));
+        if (failure == OpenFailure.Unreadable) Assert.Contains("the database is locked", page.ErrorText, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void The_five_sentences_are_different()
+    public void Every_open_failure_has_its_own_sentence()
     {
-        var texts = new[] { OpenFailure.Locked, OpenFailure.TooNew, OpenFailure.NotALibrary, OpenFailure.AlreadyExists, OpenFailure.Unreadable }
-            .Select(Text).ToArray();
+        var sentences = Enum.GetValues<OpenFailure>().Select(f => StartPageViewModel.Text(f, "detail")).ToList();
 
-        Assert.Equal(5, texts.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(sentences.Count, sentences.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(sentences, s => Assert.False(string.IsNullOrWhiteSpace(s)));
     }
 
     [Theory]
-    [InlineData(OpenFailure.NotALibrary, true)]
     [InlineData(OpenFailure.Locked, false)]
     [InlineData(OpenFailure.TooNew, false)]
+    [InlineData(OpenFailure.NotALibrary, true)]
     [InlineData(OpenFailure.AlreadyExists, false)]
     [InlineData(OpenFailure.Unreadable, false)]
-    public async Task Clears_the_remembered_path_only_for_not_a_library(OpenFailure failure, bool cleared)
+    public async Task Clears_remembered_path_only_for_not_a_library(OpenFailure failure, bool cleared)
     {
-        var settings = new InMemorySettingsStore();
-        settings.Save(new AppSettings { LastLibraryPath = "/tmp/library" });
-        var page = Page(Ui(), _ => throw new LibraryOpenException(failure, "detail"));
-        page.RememberedPath = settings;
+        using var tmp = new TempDir();
+        using var f = new HostFixture();
+        var store = new AppSettingsStore(Path.Combine(tmp.Path, "settings.json"));
+        store.Save(new AppSettings { LastLibraryPath = f.Root });
+        var shell = UiTestHarness.Shell(store, f.Platform());
+        shell.OpenForTests = (_, _, _) => Task.FromException<LibraryHost>(new LibraryOpenException(failure, "detail"));
 
-        await Assert.ThrowsAsync<LibraryOpenException>(() => page.OpenAsync(new HostOpenRequest("/tmp/library", Create: false)));
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
 
-        Assert.Equal(cleared ? null : "/tmp/library", settings.Load().LastLibraryPath);
-        Assert.Equal(Text(failure), page.ErrorText);
-    }
-
-    [Fact]
-    public async Task A_successful_open_clears_the_error()
-    {
-        var page = Page(Ui());
-        page.ShowError(OpenFailure.Locked, "detail");
-        Assert.NotNull(page.ErrorText);
-
-        await page.OpenAsync(new HostOpenRequest("/tmp/library", Create: false));
-
-        Assert.Null(page.ErrorText);
-    }
-
-    private sealed class DelegateOpener(Func<HostOpenRequest, Task> open) : ILibraryOpener
-    {
-        public Task OpenAsync(HostOpenRequest request) => open(request);
+        Assert.IsType<StartPageViewModel>(shell.CurrentPage);
+        Assert.Equal(cleared ? null : f.Root, store.Load().LastLibraryPath);
     }
 }

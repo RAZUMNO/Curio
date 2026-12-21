@@ -1,47 +1,47 @@
-using System.Collections.Concurrent;
 using Curio.App.Services;
 
 namespace Curio.App.Tests;
 
-/// <summary>
-/// An <see cref="IUiDispatcher"/> that runs what it is given at once, on the calling thread. The app posts to the UI thread;
-/// a test that drives a view-model from its own thread needs no dispatcher pump, and a posted action that throws fails the
-/// test where it was posted (the app's dispatcher would put it on the UI thread's unhandled-exception path).
-/// </summary>
+/// <summary>Runs every posted action inline on the calling thread: view-model tests need no dispatcher loop.</summary>
 public sealed class ImmediateUiDispatcher : IUiDispatcher
 {
-    private readonly ConcurrentQueue<Action> _posted = new();
+    public static readonly ImmediateUiDispatcher Instance = new();
 
-    /// <summary>How many actions were posted (a count, so a test can tell "nothing happened" from "nothing yet").</summary>
-    public int Posted => _posted.Count;
+    public int Posts { get; private set; }
 
     public void Post(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        _posted.Enqueue(action);
+        Posts++;
         action();
     }
 }
 
-/// <summary>
-/// A dispatcher that keeps what it is given until <see cref="RunPosted"/> runs it: a test that checks what a view-model does
-/// on a worker thread's notice before the UI thread picks it up.
-/// </summary>
+/// <summary>Queues every posted action until <see cref="RunAll"/> runs them (the test decides when the UI catches up).</summary>
 public sealed class QueuedUiDispatcher : IUiDispatcher
 {
-    private readonly ConcurrentQueue<Action> _posted = new();
-
-    public int Posted => _posted.Count;
+    private readonly object _lock = new();
+    private readonly Queue<Action> _queue = new();
 
     public void Post(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        _posted.Enqueue(action);
+        lock (_lock) _queue.Enqueue(action);
     }
 
-    /// <summary>Runs everything posted so far, in order. Actions posted while this runs are left for the next call.</summary>
-    public void RunPosted()
+    /// <summary>Runs what was posted, including what those actions post.</summary>
+    public void RunAll()
     {
-        while (_posted.TryDequeue(out var action)) action();
+        while (true)
+        {
+            Action next;
+            lock (_lock)
+            {
+                if (_queue.Count == 0) return;
+                next = _queue.Dequeue();
+            }
+
+            next();
+        }
     }
 }

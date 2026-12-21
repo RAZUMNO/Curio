@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Curio.App.Resources;
@@ -6,63 +8,67 @@ using Curio.App.Views;
 namespace Curio.App.Services;
 
 /// <summary>
-/// The app's <see cref="IDialogService"/>: the platform's folder and file pickers, and the small confirm window
-/// <see cref="ConfirmDialog"/>. Paths come from <see cref="IStorageItem.TryGetLocalPath"/>; an item without one (a cloud
-/// placeholder that cannot be resolved) is skipped and counted in <see cref="Skipped"/>, and the caller turns that count into
-/// a toast.
+/// The real <see cref="IDialogService"/>: Avalonia's storage provider for the pickers and <see cref="ConfirmDialog"/> for
+/// questions. The owner window is read when a dialog opens (the shell builds this before the window exists).
 /// </summary>
-public sealed class DialogService : IDialogService
+public sealed class DialogService(Func<Window?> owner, IToastService? toasts = null) : IDialogService
 {
-    /// <summary>How many of the picked items had no local path and were skipped.</summary>
-    public int Skipped { get; private set; }
-
-    /// <summary>
-    /// Asks in a small window that is modal to the main window, so nothing behind it can be pressed twice while it is up.
-    /// </summary>
     public async Task<bool> ConfirmAsync(string title, string message, string confirmText)
     {
-        var owner = CurrentWindow() ?? throw new InvalidOperationException(Strings.CommonNoWindow);
-        return await ConfirmDialog.AskAsync(owner, title, message, confirmText);
+        var window = owner();
+        if (window is null) return false;
+        var dialog = new ConfirmDialog(title, message, confirmText);
+        return await dialog.ShowDialog<bool>(window);
     }
 
     public async Task<IReadOnlyList<string>> PickFilesAsync()
     {
-        var storage = Storage();
-        var items = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        var provider = owner()?.StorageProvider;
+        if (provider is null) return [];
+        var items = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = Strings.OpenFilesTitle,
+            Title = Strings.PickFilesTitle,
             AllowMultiple = true,
         });
-        return LocalPaths(items);
-    }
-
-    public async Task<string?> PickFolderAsync(string title)
-    {
-        var storage = Storage();
-        var items = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });
-        return LocalPaths(items).FirstOrDefault();
-    }
-
-    private IStorageProvider Storage() =>
-        (TopLevel.GetTopLevel(CurrentWindow() ?? throw new InvalidOperationException(Strings.CommonNoWindow))
-            ?? throw new InvalidOperationException(Strings.CommonNoWindow)).StorageProvider;
-
-    private IReadOnlyList<string> LocalPaths(IReadOnlyList<IStorageItem> items)
-    {
         var paths = new List<string>(items.Count);
         var skipped = 0;
         foreach (var item in items)
         {
-            if (item.TryGetLocalPath() is { } path) paths.Add(path);
+            if (LocalPath(item) is { } path) paths.Add(path);
             else skipped++;
         }
 
-        Skipped = skipped;
+        if (skipped > 0)
+        {
+            toasts?.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, Strings.ToastFilesSkipped, skipped), []));
+        }
+
         return paths;
     }
 
-    private static Window? CurrentWindow() =>
-        Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop
-            ? desktop.MainWindow
-            : null;
+    public async Task<string?> PickFolderAsync(string title)
+    {
+        var provider = owner()?.StorageProvider;
+        if (provider is null) return null;
+        var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+        });
+        return folders.Count == 0 ? null : LocalPath(folders[0]);
+    }
+
+    // Only items on the local file system have a path the library can use (cloud placeholders, virtual folders have none).
+    private static string? LocalPath(IStorageItem item)
+    {
+        try
+        {
+            return item.TryGetLocalPath() is { Length: > 0 } path ? path : null;
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
+        {
+            Trace.TraceWarning($"The picked item has no local path: {e.Message}");
+            return null;
+        }
+    }
 }

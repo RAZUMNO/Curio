@@ -10,7 +10,7 @@ public partial class LocalizationTests
     public void Generated_strings_class_resolves_values()
     {
         Assert.Equal("Curio", Strings.AppTitle);
-        Assert.Equal("1,234 files", string.Format(System.Globalization.CultureInfo.InvariantCulture, Strings.GridItemCount, 1234));
+        Assert.Equal("1,234 files", string.Format(System.Globalization.CultureInfo.InvariantCulture, Strings.StatusItemCount, 1234));
     }
 
     // User-visible attributes must come from Strings.resx ({x:Static res:Strings.X}) or a binding.

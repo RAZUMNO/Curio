@@ -6,7 +6,6 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
-using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Xunit;
@@ -23,25 +22,6 @@ namespace Curio.App.Tests;
 public class VirtualizingUniformGridResizeTests
 {
     private const int ItemCount = 10_000;
-
-    /// <summary>The demo window: the library page with N placeholder tiles and no library (Task 12's demo mode).</summary>
-    private static MainWindow DemoWindow(int demoItems)
-    {
-        var ui = new UiContext(new ImmediateUiDispatcher(), new FakeDialogService(), new RecordingToastService(),
-            new InMemorySettingsStore());
-        var shell = new ShellViewModel(ui, new NoHostFactory());
-        shell.StartDemo(demoItems);
-        var window = new MainWindow();
-        window.Bind(shell, new ToastHostViewModel(new FakeToastService()));
-        return window;
-    }
-
-    /// <summary>Never opens a library.</summary>
-    private sealed class NoHostFactory : ILibraryHostFactory
-    {
-        public Task<Curio.App.Services.LibraryHost> OpenAsync(Curio.App.Services.HostOpenRequest request,
-            IProgress<Curio.App.Services.OpenStage> progress, CancellationToken ct) => throw new NotSupportedException();
-    }
 
     [AvaloniaFact]
     public void Narrowing_the_window_keeps_the_top_left_tile_at_the_top()
@@ -208,21 +188,16 @@ public class VirtualizingUniformGridResizeTests
     /// can round to the same arranged width. Avalonia then measures the grid at the new width
     /// but arranges nothing, so the ScrollViewer would keep the old extent and the end would
     /// stop short of the last row. The window sizes are whole device pixels, as on Windows.
-    ///
-    /// The library page keeps M0's column layout — sidebar 220, a one-pixel splitter column, the
-    /// grid, another one-pixel splitter column, the 300-wide right pane — so the fixed part is
-    /// 913.5 device pixels at 175% and the grid's measure width is 910.5 device pixels at 1824
-    /// and 909.5 at 1823. Both round to the same arranged width, which is the collision below.
     /// </summary>
     [AvaloniaFact]
     public void Resizing_the_main_window_at_the_end_at_175_percent_stays_at_the_end()
     {
         const double scaling = 1.75;
-        var window = DemoWindow(ItemCount);
+        var window = new MainWindow { DataContext = UiTestHarness.DemoShell(ItemCount) };
         window.Show();
         window.SetRenderScaling(scaling);
         Dispatcher.UIThread.RunJobs();
-        var grid = new FileGrid(window, TestTree.Named<ListBox>(window, "FileGrid"), null);
+        var grid = new FileGrid(window, UiTestHarness.LibraryPageOf(window).FindControl<ListBox>("FileGrid")!, null);
         Resize(grid, 1824 / scaling);
         grid.ScrollTo(MaxOffset(grid));
         var viewportWidth = grid.Scroll.Viewport.Width;

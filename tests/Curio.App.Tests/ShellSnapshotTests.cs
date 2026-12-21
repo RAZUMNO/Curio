@@ -8,144 +8,47 @@ using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Core.Files;
+using Curio.Data.Tests;
 using Xunit;
 
 namespace Curio.App.Tests;
 
-/// <summary>
-/// The shell's five looks: the start page, the start page with an error, the opening page while the database is updated,
-/// the library page of an empty library, and the library page with a sync-folder banner and a toast.
-/// <para>
-/// Every one of them asserts through the visual tree what its name promises, not only that something was drawn: a window
-/// showing nothing but a fallback <c>ToString()</c> passes a colour count just as well as the real page.
-/// </para>
-/// </summary>
 public class ShellSnapshotTests
 {
-    private static UiContext Ui => new(new ImmediateUiDispatcher(), new FakeDialogService(), new RecordingToastService(),
-        new InMemorySettingsStore());
+    private const string ToastText = "Imported 12 files.";
 
-    /// <summary>A toast host whose plain toasts are hidden by a delay the test controls.</summary>
-    private static ToastHostViewModel Toasts(out ToastService service)
+    private static (MainWindow Window, ShellViewModel Shell) Show(AppSettingsStore settings, PlatformServices? platform = null,
+        FakeDialogService? dialogs = null, int? demo = null)
     {
-        service = new ToastService(new ImmediateUiDispatcher());
-        return new ToastHostViewModel(service, (span, ct) => Task.Delay(span, ct));
-    }
-
-    /// <summary>A start page that failed to open, the way the acceptance criteria describes it.</summary>
-    private static StartPageViewModel StartWithError()
-    {
-        var start = new StartPageViewModel(Ui, new NoOpener());
-        start.ShowError(OpenFailure.Locked, "C:\\Pictures");
-        return start;
-    }
-
-    [AvaloniaFact]
-    public void Start_page()
-    {
-        Show(new StartPageViewModel(Ui, new NoOpener()), window =>
-        {
-            AssertVisibleButton(window, Strings.StartCreate);
-            AssertVisibleButton(window, Strings.StartOpen);
-            Capture(window, "shell-start");
-        });
-    }
-
-    [AvaloniaFact]
-    public void Start_page_with_an_error()
-    {
-        var start = StartWithError();
-
-        Show(start, window =>
-        {
-            Assert.Contains(Strings.OpenFailedLocked, start.ErrorText!, StringComparison.Ordinal);
-            AssertVisibleText(window, start.ErrorText!);
-            AssertVisibleButton(window, Strings.StartCreate);
-            Capture(window, "shell-start-error");
-        });
-    }
-
-    [AvaloniaFact]
-    public void Opening_page_migrating()
-    {
-        var opening = new OpeningPageViewModel();
-        opening.StageChanged(OpenStage.Migrating);
-
-        Show(opening, window =>
-        {
-            Assert.Equal(Strings.OpenStageMigrating, opening.StageText);
-            AssertVisibleText(window, Strings.OpenStageMigrating);
-            var bars = window.GetVisualDescendants().OfType<ProgressBar>().Where(p => p.IsVisible).ToList();
-            Assert.Single(bars);
-            Assert.True(bars[0].IsIndeterminate);
-            Capture(window, "shell-opening");
-        });
-    }
-
-    [AvaloniaFact]
-    public void Library_page_empty()
-    {
-        var page = new LibraryPageViewModel(null, Ui);
-
-        Show(page, window =>
-        {
-            Assert.Equal(6, page.NavItems.Count);
-            var nav = TestTree.Named<ListBox>(window, "NavList");
-            Assert.Equal(6, nav.ItemCount);
-            foreach (var item in page.NavItems) AssertVisibleText(window, item.Header);
-
-            var tabs = TestTree.Named<ListBox>(window, "PaneTabs");
-            Assert.Equal(4, tabs.ItemCount);
-            AssertVisibleText(window, Strings.PaneInfo);
-            AssertVisibleText(window, Strings.PaneJobs);
-            AssertVisibleText(window, Strings.PaneReview);
-            AssertVisibleText(window, Strings.PaneCheck);
-
-            AssertVisibleText(window, page.StatusText);
-            Capture(window, "shell-library");
-        });
-    }
-
-    /// <summary>
-    /// The library page with a sync-folder banner and a toast, in the real window: the shell hosts the page and the toast
-    /// host's data context is the toast host view-model, so both sentences really are on screen.
-    /// </summary>
-    [AvaloniaFact]
-    public void Library_page_with_a_banner_and_a_toast()
-    {
-        var ui = Ui;
-        var toasts = new ToastService(new ImmediateUiDispatcher());
-        var host = new ToastHostViewModel(toasts);
-        var page = new LibraryPageViewModel(null, ui);
-        var hit = new SyncFolderHit(SyncHitKind.KnownClient, "Dropbox");
-        page.AddNotice(new SyncFolderNotice(hit, SyncTarget.Database));
-        var sentence = HostNoticeText.SyncSentence(hit, SyncTarget.Database);
-        var toastText = HostNoticeText.RestoredToast("library-20261221-101112.db");
-        toasts.Show(new ToastMessage(toastText, []));
-
-        var shell = new ShellViewModel(ui with { Toasts = toasts }, new NoHostFactory()) { CurrentPage = page };
-        Show(shell, host, window =>
-        {
-            AssertVisibleText(window, sentence);
-            AssertVisibleText(window, toastText);
-            Assert.True(TestTree.Named<Border>(window, "Toast").IsVisible);
-            Capture(window, "shell-library-banner-toast");
-        });
-    }
-
-    /// <summary>Shows <paramref name="page"/> in the real window, runs <paramref name="check"/>, and closes it again.</summary>
-    private static void Show(object page, Action<MainWindow> check) =>
-        Show(new ShellViewModel(Ui, new NoHostFactory()) { CurrentPage = page }, Toasts(out _), check);
-
-    private static void Show(ShellViewModel shell, ToastHostViewModel toasts, Action<MainWindow> check)
-    {
-        var window = new MainWindow();
-        window.Bind(shell, toasts);
+        var shell = UiTestHarness.Shell(settings, platform, dialogs, null, demo);
+        var window = new MainWindow { DataContext = shell };
         window.Show();
         Dispatcher.UIThread.RunJobs();
+        return (window, shell);
+    }
+
+    private static void Settle() => Dispatcher.UIThread.RunJobs();
+
+    /// <summary>What the user can see of <typeparamref name="T"/> in <paramref name="root"/>.</summary>
+    private static IReadOnlyList<T> Visible<T>(Visual root) where T : Visual =>
+        [.. root.GetVisualDescendants().OfType<T>().Where(v => v.IsEffectivelyVisible)];
+
+    private static bool ShowsText(Visual root, string? text) => Visible<TextBlock>(root).Any(t => t.Text == text);
+
+    private static bool ShowsButton(Visual root, string label) => Visible<Button>(root).Any(b => b.Content as string == label);
+
+    [AvaloniaFact]
+    public void Start_page_snapshot()
+    {
+        using var tmp = new TempDir();
+        var (window, _) = Show(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")));
         try
         {
-            check(window);
+            Assert.IsType<StartPageViewModel>(window.DataContext is ShellViewModel s ? s.CurrentPage : null);
+            Assert.True(ShowsButton(window, Strings.StartCreate));
+            Assert.True(ShowsButton(window, Strings.StartOpen));
+            var frame = Snapshots.Capture(window, "shell-start");
+            Assert.True(Snapshots.DistinctColors(frame) >= 3);
         }
         finally
         {
@@ -153,34 +56,106 @@ public class ShellSnapshotTests
         }
     }
 
-    private static void Capture(MainWindow window, string name) =>
-        Assert.True(Snapshots.DistinctColors(Snapshots.Capture(window, name)) >= 2, $"{name} drew nothing.");
-
-    /// <summary>Fails unless a visible TextBlock under the window shows exactly <paramref name="text"/>.</summary>
-    private static void AssertVisibleText(MainWindow window, string text)
+    [AvaloniaFact]
+    public void Start_page_with_an_error_snapshot()
     {
-        var shown = window.GetVisualDescendants().OfType<TextBlock>()
-            .Any(t => t.IsVisible && string.Equals(t.Text, text, StringComparison.Ordinal));
-        Assert.True(shown, $"Nothing on screen shows \"{text}\".");
+        using var tmp = new TempDir();
+        var (window, shell) = Show(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")));
+        try
+        {
+            var start = Assert.IsType<StartPageViewModel>(shell.CurrentPage);
+            start.ShowFailure(OpenFailure.Unreadable, "database disk image is malformed");
+            Settle();
+
+            Assert.True(start.HasError);
+            Assert.True(ShowsText(window, start.ErrorText));
+            var frame = Snapshots.Capture(window, "shell-start-error");
+            Assert.True(Snapshots.DistinctColors(frame) >= 3);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
-    /// <summary>Fails unless a visible button under the window is labelled <paramref name="content"/>.</summary>
-    private static void AssertVisibleButton(MainWindow window, string content)
+    [AvaloniaFact]
+    public async Task Opening_page_snapshot()
     {
-        var shown = window.GetVisualDescendants().OfType<Button>()
-            .Any(b => b.IsVisible && string.Equals(b.Content as string, content, StringComparison.Ordinal));
-        Assert.True(shown, $"No visible button says \"{content}\".");
+        using var f = new HostFixture();
+        using var tmp = new TempDir();
+        var (window, shell) = Show(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")), f.Platform());
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        shell.OpenForTests = async (_, progress, ct) =>
+        {
+            progress.Report(OpenStage.Migrating);
+            await gate.Task.WaitAsync(ct);
+            throw new OperationCanceledException(ct);
+        };
+        try
+        {
+            var open = shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
+            Settle();
+
+            var opening = Assert.IsType<OpeningPageViewModel>(shell.CurrentPage);
+            Assert.Equal(Strings.OpenStageMigrating, opening.StageText);
+            Assert.True(ShowsText(window, Strings.OpenStageMigrating));
+            var bar = Assert.Single(Visible<ProgressBar>(window));
+            Assert.True(bar.IsIndeterminate);
+            Assert.False(ShowsButton(window, Strings.CommonCancel));   // no Cancel during Migrating
+            var frame = Snapshots.Capture(window, "shell-opening-migrating");
+            Assert.True(Snapshots.DistinctColors(frame) >= 3);
+
+            gate.TrySetResult();
+            await open;
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
-    /// <summary>Never opens anything: the pages here are set by hand.</summary>
-    private sealed class NoHostFactory : ILibraryHostFactory
+    [AvaloniaFact]
+    public void Library_page_empty_snapshot()
     {
-        public Task<LibraryHost> OpenAsync(HostOpenRequest request, IProgress<OpenStage> progress, CancellationToken ct) =>
-            throw new NotSupportedException();
+        using var tmp = new TempDir();
+        var (window, shell) = Show(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")), demo: 0);
+        try
+        {
+            var library = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
+            var page = UiTestHarness.LibraryPageOf(window);
+            Assert.Equal(6, Visible<ListBoxItem>(page.FindControl<ListBox>("NavigationList")!).Count);
+            Assert.Equal(4, Visible<TabItem>(page.FindControl<TabControl>("RightTabs")!).Count);
+            Assert.True(ShowsText(page, library.StatusText));
+            var frame = Snapshots.Capture(window, "shell-library-empty");
+            Assert.True(Snapshots.DistinctColors(frame) >= 4);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
-    private sealed class NoOpener : ILibraryOpener
+    [AvaloniaFact]
+    public void Library_page_with_banner_and_toast_snapshot()
     {
-        public Task OpenAsync(HostOpenRequest request) => Task.CompletedTask;
+        using var tmp = new TempDir();
+        var (window, shell) = Show(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")), demo: 600);
+        try
+        {
+            shell.AddBanner(new SyncFolderNotice(new SyncFolderHit(SyncHitKind.KnownClient, "Dropbox"), SyncTarget.FilesRoot));
+            shell.ToastHost.Show(new ToastMessage(ToastText, []));
+            Settle();
+
+            var banner = Assert.Single(shell.Banners);
+            Assert.NotNull(shell.ToastHost.Current);
+            Assert.True(ShowsText(window, banner.Text));
+            Assert.True(ShowsText(window, ToastText));
+            var frame = Snapshots.Capture(window, "shell-library-banner-toast");
+            Assert.True(Snapshots.DistinctColors(frame) >= 4);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 }

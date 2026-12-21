@@ -9,7 +9,7 @@ namespace Curio.App.Services;
 /// nothing is lost silently. A save writes a temporary file, flushes it and replaces the settings file with it, so the
 /// file is always the old settings or the new, never half of either.
 /// </summary>
-public sealed class AppSettingsStore(string path) : IAppSettingsStore
+public sealed class AppSettingsStore(string path)
 {
     private readonly object _lock = new();
 

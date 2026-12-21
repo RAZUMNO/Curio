@@ -1,51 +1,46 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
-             xmlns:svc="using:Curio.App.Services"
              xmlns:res="using:Curio.App.Resources"
+             x:Class="Curio.App.Views.ToastHost"
              x:DataType="vm:ToastHostViewModel"
-             x:Class="Curio.App.Views.ToastHost">
-  <UserControl.Styles>
-    <Style Selector="Border.toast">
-      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
-      <Setter Property="BorderThickness" Value="{StaticResource HairlineBorder}" />
-      <Setter Property="Padding" Value="{StaticResource PanePadding}" />
-      <Setter Property="CornerRadius" Value="{StaticResource TileRadius}" />
-      <Setter Property="Margin" Value="{StaticResource Space2}" />
-    </Style>
-  </UserControl.Styles>
-
-  <!-- Bottom-right, one at a time. A toast never takes the keyboard focus: the user closes it with its own button. -->
-  <Panel HorizontalAlignment="Right" VerticalAlignment="Bottom">
-    <Border x:Name="Toast" Classes="toast" IsVisible="{Binding HasToast}">
-      <StackPanel MaxWidth="{StaticResource ToastWidth}" Spacing="{StaticResource Gap2}">
-        <TextBlock x:Name="ToastText"
-                   Text="{Binding Text}"
-                   TextWrapping="Wrap"
-                   Foreground="{DynamicResource TextPrimaryBrush}" />
-        <StackPanel x:Name="ToastActions"
-                    Orientation="Horizontal"
-                    Spacing="{StaticResource Gap2}"
-                    IsVisible="{Binding HasActions}">
-          <ItemsControl ItemsSource="{Binding Actions}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" Spacing="{StaticResource Gap2}" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="svc:ToastAction">
-                <Button Content="{Binding Label}"
-                        Command="{Binding $parent[ItemsControl].DataContext.RunActionCommand}"
-                        CommandParameter="{Binding}"
-                        Focusable="False" />
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <Button Content="{x:Static res:Strings.CommonClose}" Command="{Binding DismissCommand}" Focusable="False" />
-        </StackPanel>
-      </StackPanel>
-    </Border>
-  </Panel>
+             Focusable="False" IsTabStop="False">
+  <ContentControl x:Name="ToastArea" Content="{Binding Current}"
+                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  Margin="{StaticResource ToastMargin}"
+                  Focusable="False" IsTabStop="False">
+    <ContentControl.ContentTemplate>
+      <DataTemplate x:DataType="vm:ToastItemViewModel">
+        <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource HairlineBorderThickness}"
+                CornerRadius="{StaticResource TileRadius}"
+                Padding="{StaticResource BannerPadding}" Width="{StaticResource ToastWidth}"
+                Focusable="False">
+          <StackPanel Spacing="{StaticResource Space2}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="{x:Static res:Strings.CommonClose}"
+                      Command="{Binding CloseCommand}" IsTabStop="False" Focusable="False"
+                      Background="Transparent" BorderThickness="{StaticResource NoBorderThickness}" Padding="{StaticResource TilePadding}" />
+              <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"
+                         FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
+            </DockPanel>
+            <ItemsControl ItemsSource="{Binding Actions}" IsVisible="{Binding HasActions}"
+                          Margin="{StaticResource ToastActionsMargin}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ToastActionViewModel">
+                  <Button Content="{Binding Label}" Command="{Binding RunCommand}"
+                          IsTabStop="False" Focusable="False" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </DataTemplate>
+    </ContentControl.ContentTemplate>
+  </ContentControl>
 </UserControl>

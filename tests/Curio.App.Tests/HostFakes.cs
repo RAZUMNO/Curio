@@ -95,15 +95,8 @@ internal sealed class HostFixture : IDisposable
 
     public string DecodingDir => Path.Combine(Root, ".decoding");
 
-    /// <summary>
-    /// The platform services this fixture's hosts are built on. Built once and handed out again: a host's restore and reopen go
-    /// through the very same file store, recycle bin and sync detector, so nothing in the folder is opened twice.
-    /// </summary>
-    private PlatformServices? _platform;
-
     public PlatformServices Platform(IFileStore? files = null) =>
-        files is null ? _platform ??= new PlatformServices(Clock, new FileStore(), new UnsupportedRecycleBin(), Sync, new FreeSpace(), AppFolder)
-            : new PlatformServices(Clock, files, new UnsupportedRecycleBin(), Sync, new FreeSpace(), AppFolder);
+        new(Clock, files ?? new FileStore(), new UnsupportedRecycleBin(), Sync, new FreeSpace(), AppFolder);
 
     /// <summary>ffmpeg that is not there (<see cref="FfmpegStatus.Missing"/>): no test depends on the machine's ffmpeg unless it asks.</summary>
     public FfmpegTools NoFfmpeg() => FfmpegTools.Locate(EmptyFfmpegFolder, null);
@@ -119,15 +112,6 @@ internal sealed class HostFixture : IDisposable
     {
         await using var host = await OpenAsync(create: true, options);
     }
-
-    /// <summary>Opens the library without creating it; the caller disposes it.</summary>
-    public Task<LibraryHost> Open(HostOpenRequest request, IProgress<OpenStage>? progress = null) =>
-        LibraryHost.OpenAsync(request, Platform(), progress ?? new RecordingProgress(),
-            TestContext.Current.CancellationToken, Options());
-
-    /// <summary>Opens this fixture's library through a request the shell built.</summary>
-    public Task<LibraryHost> OpenAsync(HostOpenRequest request, IProgress<OpenStage>? progress = null) =>
-        Open(request, progress);
 
     /// <summary>Runs <paramref name="sql"/> on the closed library's database (no pooling: nothing stays open).</summary>
     public void Sql(string sql)

@@ -1,41 +1,51 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
 
 namespace Curio.App.ViewModels;
 
 /// <summary>
-/// What the user sees while a library opens: the current stage, an indeterminate progress bar, and whether a Cancel button
-/// means anything. The host reports stages from its opening thread, so the shell posts each one here.
+/// Shown while a library opens: the stage sentence and an indeterminate progress bar. There is no Cancel while a
+/// migration runs (<see cref="OpenStage.Migrating"/>): stopping in the middle of it would leave the database half moved.
 /// </summary>
 public sealed partial class OpeningPageViewModel : ObservableObject
 {
-    [ObservableProperty]
-    private OpenStage _stage = OpenStage.Locking;
+    private readonly IUiDispatcher _ui;
+    private readonly Action _cancel;
 
-    /// <summary>The sentence for <see cref="Stage"/>; the opening page shows it over the progress bar.</summary>
-    public string StageText => StringsFor(Stage);
-
-    /// <summary>
-    /// True while the database is being updated. Cancelling then would leave the library half migrated, so there is no Cancel
-    /// button (spec §3, ST-M1-8).
-    /// </summary>
-    public bool CanCancel => Stage != OpenStage.Migrating;
-
-    /// <summary>Called by the shell for each stage the host reports (it posts to the UI thread first).</summary>
-    public void StageChanged(OpenStage stage) => Stage = stage;
-
-    partial void OnStageChanged(OpenStage value)
+    public OpeningPageViewModel(IUiDispatcher ui, Action cancel)
     {
-        OnPropertyChanged(nameof(StageText));
-        OnPropertyChanged(nameof(CanCancel));
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(cancel);
+        _ui = ui;
+        _cancel = cancel;
+        StageText = Strings.OpenStageOpening;
+        CanCancel = true;
     }
 
-    private static string StringsFor(OpenStage stage) => stage switch
+    [ObservableProperty]
+    public partial string StageText { get; private set; }
+
+    [ObservableProperty]
+    public partial bool CanCancel { get; private set; }
+
+    /// <summary>Reports a stage; may be called from the worker thread that opens the library.</summary>
+    public void Report(OpenStage stage) => _ui.Post(() => Apply(stage));
+
+    [RelayCommand]
+    private void Cancel() => _cancel();
+
+    private void Apply(OpenStage stage)
     {
-        OpenStage.Locking => Strings.OpenStageLocking,
-        OpenStage.Migrating => Strings.OpenStageMigrating,
-        OpenStage.Repairing => Strings.OpenStageRepairing,
-        _ => Strings.OpenStageChecking,
-    };
+        StageText = stage switch
+        {
+            OpenStage.Locking => Strings.OpenStageOpening,
+            OpenStage.Migrating => Strings.OpenStageMigrating,
+            OpenStage.Repairing => Strings.OpenStageRepairing,
+            OpenStage.Ready => Strings.OpenStageReady,
+            _ => Strings.OpenStageOpening,
+        };
+        CanCancel = stage != OpenStage.Migrating;
+    }
 }

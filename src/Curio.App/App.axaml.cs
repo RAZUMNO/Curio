@@ -15,26 +15,22 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var options = StartupOptions.Parse(desktop.Args ?? []);
+            var args = desktop.Args ?? [];
+            var options = StartupOptions.Parse(args);
+            var demoItems = options.DemoItemCount > 0 ? options.DemoItemCount
+                : args.Contains("--demo-items", StringComparer.Ordinal) ? 0
+                : (int?)null;
 
-            // The real services: the platform's pickers, toasts on the UI thread, and the settings file that remembers the
-            // last library. The platform services the library host needs are built with it.
-            var dialogs = new DialogService();
-            var toasts = new ToastService(new AvaloniaUiDispatcher());
-            var host = new ToastHostViewModel(toasts);
+            var dispatcher = AvaloniaUiDispatcher.Instance;
+            var platform = PlatformFactory.CreateDefault();
             var settings = new AppSettingsStore(AppSettingsStore.DefaultPath());
-            var ui = new UiContext(new AvaloniaUiDispatcher(), dialogs, toasts, settings)
-            {
-                Platform = PlatformFactory.CreateDefault(),
-            };
-
-            var shell = new ShellViewModel(ui, new PlatformHostFactory(ui));
-            var window = new MainWindow();
-            window.Bind(shell, host);
+            var toasts = new ToastService(dispatcher);
+            MainWindow? window = null;
+            var dialogs = new DialogService(() => window, toasts);
+            var shell = new ShellViewModel(dispatcher, dialogs, settings, platform, toasts, demoItems);
+            window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;
-
-            if (options.DemoItemCount > 0) shell.StartDemo(options.DemoItemCount);
-            else _ = shell.StartAsync();
+            window.Opened += (_, _) => _ = shell.StartAsync();
         }
 
         base.OnFrameworkInitializationCompleted();

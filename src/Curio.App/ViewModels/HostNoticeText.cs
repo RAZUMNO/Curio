@@ -5,56 +5,79 @@ using Curio.Core.Files;
 
 namespace Curio.App.ViewModels;
 
+/// <summary>What the shell does when a banner's action is pressed.</summary>
+public sealed record HostNoticeActions(Func<Task> RestoreBackup, Func<Task> RetryMove, Func<Task> AbandonMove);
+
 /// <summary>
-/// The sentence a failed open gets on the start page, one per <see cref="OpenFailure"/>. Each says what happened and what
-/// the user can do; the unreadable one carries the detail the host found.
+/// A <see cref="HostNotice"/> as the banner the user sees: the sentence, the tone, whether it can be dismissed and its
+/// actions. A notice without a sentence (the pause notices, which are Task 14's) makes no banner.
 /// </summary>
 public static class HostNoticeText
 {
-    /// <summary>The start page's error for <paramref name="failure"/>, or null when there is nothing to say.</summary>
-    public static string? For(OpenFailure failure, string? detail) => failure switch
+    public static string? Text(HostNotice notice) => notice switch
     {
-        OpenFailure.Locked => Strings.OpenFailedLocked,
-        OpenFailure.TooNew => Strings.OpenFailedTooNew,
-        OpenFailure.NotALibrary => Strings.OpenFailedNotALibrary,
-        OpenFailure.AlreadyExists => Strings.OpenFailedAlreadyExists,
-        OpenFailure.Unreadable => string.IsNullOrEmpty(detail)
-            ? Strings.OpenFailedUnreadable
-            : string.Format(CultureInfo.CurrentCulture, Strings.OpenFailedUnreadableDetail, detail),
+        SyncFolderNotice sync => SyncText(sync.Hit, sync.Target),
+        IntegrityNotice integrity => string.Format(CultureInfo.CurrentCulture, Strings.BannerIntegrity, integrity.Detail),
+        MovePendingNotice move => string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, move.Error),
+        BackupFailedNotice backup => string.Format(CultureInfo.CurrentCulture, Strings.BannerBackupFailed, backup.Detail),
+        FfmpegNotice => Strings.BannerFfmpeg,
         _ => null,
     };
 
-    /// <summary>
-    /// The sentence a <see cref="SyncFolderNotice"/> gets, one per <see cref="SyncHitKind"/>. The provider's own name is only
-    /// ever inside it, and only when there is a name to give: a network drive and an unnamed cloud sync root get a sentence
-    /// that says what the place is without naming it, so "Network" and "Cloud Files" are never shown as if they were a name.
-    /// </summary>
-    public static string SyncSentence(SyncFolderHit hit, SyncTarget target)
+    public static BannerTone Tone(HostNotice notice) => notice switch
+    {
+        SyncFolderNotice { Target: SyncTarget.Database } => BannerTone.Warning,
+        SyncFolderNotice => BannerTone.Info,
+        IntegrityNotice => BannerTone.Error,
+        MovePendingNotice or BackupFailedNotice or FfmpegNotice => BannerTone.Warning,
+        _ => BannerTone.Info,
+    };
+
+    public static bool Dismissable(HostNotice notice) => notice is BackupFailedNotice or FfmpegNotice;
+
+    public static IReadOnlyList<BannerAction> Actions(HostNotice notice, HostNoticeActions actions)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        return notice switch
+        {
+            IntegrityNotice => [new BannerAction(Strings.BannerRestoreBackup, actions.RestoreBackup)],
+            MovePendingNotice =>
+            [
+                new BannerAction(Strings.BannerMoveRetry, actions.RetryMove),
+                new BannerAction(Strings.BannerMoveAbandon, actions.AbandonMove),
+            ],
+            _ => [],
+        };
+    }
+
+    /// <summary>What makes two notices the same one (type and payload): equal notices are shown once.</summary>
+    public static string Key(HostNotice notice) => notice.ToString() ?? notice.GetType().Name;
+
+    private static string SyncText(SyncFolderHit hit, SyncTarget target)
     {
         var database = target == SyncTarget.Database;
         return hit.Kind switch
         {
-            SyncHitKind.NetworkDrive => database ? Strings.BannerSyncNetworkDatabaseWarning : Strings.BannerSyncNetworkFilesRootInfo,
-            SyncHitKind.FolderName => string.Format(CultureInfo.CurrentCulture,
-                database ? Strings.BannerSyncFolderDatabaseWarning : Strings.BannerSyncFolderFilesRootInfo, hit.Provider),
-            SyncHitKind.CloudFilesSyncRoot when !HasName(hit.Provider) =>
-                database ? Strings.BannerSyncCloudDatabaseWarning : Strings.BannerSyncCloudFilesRootInfo,
-            _ => string.Format(CultureInfo.CurrentCulture,
-                database ? Strings.BannerSyncDatabaseWarning : Strings.BannerSyncFilesRootInfo, hit.Provider),
+            SyncHitKind.CloudFilesSyncRoot => Named(hit.Provider) is { } cloud
+                ? Format(database ? Strings.BannerSyncDatabaseCloudFiles : Strings.BannerSyncFilesRootCloudFiles, cloud)
+                : database ? Strings.BannerSyncDatabaseCloudFilesUnnamed : Strings.BannerSyncFilesRootCloudFilesUnnamed,
+            SyncHitKind.KnownClient => Named(hit.Provider) is { } client
+                ? Format(database ? Strings.BannerSyncDatabaseClient : Strings.BannerSyncFilesRootClient, client)
+                : database ? Strings.BannerSyncDatabaseClientUnnamed : Strings.BannerSyncFilesRootClientUnnamed,
+            SyncHitKind.NetworkDrive => database ? Strings.BannerSyncDatabaseNetwork : Strings.BannerSyncFilesRootNetwork,
+            SyncHitKind.FolderName => Format(database ? Strings.BannerSyncDatabaseFolderName : Strings.BannerSyncFilesRootFolderName, hit.Provider),
+            _ => database ? Strings.BannerSyncDatabaseNetwork : Strings.BannerSyncFilesRootNetwork,
         };
     }
 
-    /// <summary>
-    /// False for the placeholder names the detector hands out when it knows the place but not its product ("Cloud Files", or
-    /// nothing at all): those name a kind of place, not a provider, so they never go into a sentence as a name.
-    /// </summary>
-    private static bool HasName(string provider) =>
-        !string.IsNullOrWhiteSpace(provider) && !provider.Equals("Cloud Files", StringComparison.OrdinalIgnoreCase);
+    private static string Format(string format, string value) => string.Format(CultureInfo.CurrentCulture, format, value);
 
-    /// <summary>The toast after a backup was restored and the library reopened, naming the backup.</summary>
-    public static string RestoredToast(string backupName) => string.Format(CultureInfo.CurrentCulture, Strings.ToastRestored, backupName);
-
-    /// <summary>The sentence a failed backup gets, with the host's detail in it.</summary>
-    public static string BackupFailedSentence(string detail) =>
-        string.Format(CultureInfo.CurrentCulture, Strings.BannerBackupFailed, detail);
+    // "Network" and "Cloud Files" are the detector's fallback names, not names a user would recognise: a sentence without a
+    // name is better than one that calls the sync app "Network".
+    private static string? Named(string? provider) =>
+        string.IsNullOrWhiteSpace(provider)
+        || provider.Equals("Network", StringComparison.OrdinalIgnoreCase)
+        || provider.Equals("Cloud Files", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : provider;
 }

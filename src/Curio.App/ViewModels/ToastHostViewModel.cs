@@ -1,147 +1,95 @@
-using System.Collections.Concurrent;
+using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Services;
 
 namespace Curio.App.ViewModels;
 
-/// <summary>
-/// One toast at a time, bottom-right, in the order they were shown. A toast without actions hides after six seconds; one with
-/// actions stays until it is acted on or closed. Showing a toast never takes the keyboard focus.
-/// </summary>
-public sealed partial class ToastHostViewModel : ObservableObject
+/// <summary>One button of the toast on screen.</summary>
+public sealed partial class ToastActionViewModel : ObservableObject
 {
-    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
-    private readonly ConcurrentQueue<ToastMessage> _queue = new();
-    private CancellationTokenSource? _timer;
-    private Task? _arm;
+    private readonly ToastAction _action;
+    private readonly ToastItemViewModel _owner;
 
-    [ObservableProperty]
-    private ToastMessage? _current;
-
-    [ObservableProperty]
-    private bool _visible;
-
-    /// <summary>
-    /// A second toast replaces the first one, so every bound member has to notify: with only <see cref="HasToast"/> raised the
-    /// new toast would show the previous one's text and buttons.
-    /// </summary>
-    partial void OnCurrentChanged(ToastMessage? value)
+    internal ToastActionViewModel(ToastAction action, ToastItemViewModel owner)
     {
-        OnPropertyChanged(nameof(HasToast));
-        OnPropertyChanged(nameof(Text));
-        OnPropertyChanged(nameof(Actions));
-        OnPropertyChanged(nameof(HasActions));
+        _action = action;
+        _owner = owner;
     }
 
-    public ToastHostViewModel(IToastService toasts)
-        : this(toasts, (span, ct) => Task.Delay(span, ct))
+    public string Label => _action.Label;
+
+    [RelayCommand]
+    private Task RunAsync() => _owner.RunAsync(_action);
+}
+
+/// <summary>The toast on screen: its text, its actions and its close button.</summary>
+public sealed partial class ToastItemViewModel : ObservableObject
+{
+    private readonly ToastMessage _message;
+    private readonly ToastService _service;
+
+    internal ToastItemViewModel(ToastMessage message, ToastService service)
     {
+        _message = message;
+        _service = service;
+        Text = message.Text;
+        Actions = [.. message.Actions.Select(a => new ToastActionViewModel(a, this))];
     }
 
-    /// <param name="toasts">Told when the user closes a toast, so the next one can show.</param>
-    /// <param name="delay">Waits before hiding a plain toast; the tests control time.</param>
-    public ToastHostViewModel(IToastService toasts, Func<TimeSpan, CancellationToken, Task> delay)
-    {
-        ArgumentNullException.ThrowIfNull(toasts);
-        ArgumentNullException.ThrowIfNull(delay);
-        _delay = delay;
-        RunActionCommand = new AsyncRelayCommand<ToastAction?>(RunAsync);
-        DismissCommand = new RelayCommand(Dismiss);
-        toasts.ToastShown += Enqueue;
-    }
+    public string Text { get; }
 
-    /// <summary>Everything waiting behind <see cref="Current"/>, in order.</summary>
-    public IReadOnlyList<ToastMessage> Toasts => [.. _queue];
+    public IReadOnlyList<ToastActionViewModel> Actions { get; }
 
-    /// <summary>True while a toast is showing.</summary>
-    public bool HasToast => Current is not null;
-
-    /// <summary>The sentence the showing toast carries.</summary>
-    public string Text => Current?.Text ?? "";
-
-    /// <summary>What the showing toast offers; empty for a plain toast.</summary>
-    public IReadOnlyList<ToastAction> Actions => Current?.Actions ?? [];
-
-    /// <summary>True while the showing toast has buttons.</summary>
     public bool HasActions => Actions.Count > 0;
 
-    /// <summary>The close button: hides the showing toast and shows the next one.</summary>
-    public IRelayCommand DismissCommand { get; }
+    internal Task RunAsync(ToastAction action) => _service.RunAsync(_message, action);
 
-    /// <summary>Runs one of the showing toast's actions.</summary>
-    public IAsyncRelayCommand<ToastAction> RunActionCommand { get; }
+    [RelayCommand]
+    private void Close() => _service.Close(_message);
+}
 
-    /// <summary>Queues <paramref name="toast"/> and shows it when nothing else is up. The tests call this directly; the app
-    /// never does — toasts reach the host through <see cref="IToastService.Show"/>, and a toast shown twice would show twice.</summary>
-    public Task Show(ToastMessage toast)
+/// <summary>
+/// The bottom-right toast host of the main window. It shows what a <see cref="ToastService"/> holds: one toast at a time,
+/// in order; a plain toast hides after six seconds, one with actions stays until an action ran or it was closed. Nothing
+/// here takes keyboard focus.
+/// </summary>
+public sealed partial class ToastHostViewModel : ObservableObject, IToastService, IDisposable
+{
+    private readonly ToastService _service;
+
+    public ToastHostViewModel(IUiDispatcher ui, Func<TimeSpan, CancellationToken, Task>? delay = null)
+        : this(new ToastService(ui, delay))
     {
-        ArgumentNullException.ThrowIfNull(toast);
-        _queue.Enqueue(toast);
-        return ShowNextAsync();
     }
 
-    /// <summary>Hides <see cref="Current"/> and shows the next one.</summary>
-    public void Hide()
+    public ToastHostViewModel(ToastService service)
     {
-        _timer?.Cancel();
-        Current = null;
-        Visible = false;
-        _arm = ShowNextAsync();
+        ArgumentNullException.ThrowIfNull(service);
+        _service = service;
+        _service.Changed += OnChanged;
     }
 
-    /// <summary>The dismiss button: hides and tells the service, so the next toast shows.</summary>
-    public void Dismiss()
-    {
-        Hide();
-    }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCurrent))]
+    public partial ToastItemViewModel? Current { get; private set; }
 
-    /// <summary>Runs the toast's action and hides it.</summary>
-    public Task RunAsync(ToastAction? action)
-    {
-        ArgumentNullException.ThrowIfNull(action);
-        Hide();
-        return action.Run();
-    }
+    public bool HasCurrent => Current is not null;
 
-    /// <summary>Runs until every toast's hiding timer has finished; the tests await it.</summary>
-    public Task Idle => _arm ?? Task.CompletedTask;
+    /// <summary>Queues a toast (any thread).</summary>
+    public void Show(ToastMessage toast) => _service.Show(toast);
 
-    private void Enqueue(ToastMessage toast)
-    {
-        _queue.Enqueue(toast);
-        _arm = ShowNextAsync();
-    }
+    public void Dispose() => _service.Changed -= OnChanged;
 
-    private async Task ShowNextAsync()
-    {
-        if (Current is not null || _queue.IsEmpty) return;
-        if (!_queue.TryDequeue(out var toast)) return;
-        Current = toast;
-        Visible = true;
-        if (toast.Actions.Count > 0) return;   // it stays until it is acted on or closed: no timer at all
-
-        _timer?.Cancel();
-        var timer = new CancellationTokenSource();
-        _timer = timer;
-        _arm = ArmAsync(toast, timer);
-        await _arm;
-    }
-
-    private async Task ArmAsync(ToastMessage toast, CancellationTokenSource timer)
+    private void OnChanged(ToastMessage? message)
     {
         try
         {
-            await _delay(ToastService.PlainLifetime, timer.Token);
-            if (Current == toast) Hide();
+            Current = message is null ? null : new ToastItemViewModel(message, _service);
         }
-        catch (OperationCanceledException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
-            // The user closed it, or another toast replaced it.
-        }
-        finally
-        {
-            timer.Dispose();
+            Trace.TraceWarning($"A toast could not be shown: {e.Message}");
         }
     }
 }

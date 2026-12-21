@@ -8,209 +8,127 @@ using Curio.App.Services;
 namespace Curio.App.ViewModels;
 
 /// <summary>
-/// The library page: the sidebar with its navigation and the "Library" menu, the top bar's slots, the grid slot, the right
-/// pane and the status bar. It owns the banners and the host's notices, and it is the only page that shows them — the start
-/// page never does.
-/// <para>
-/// <paramref name="host"/> is null in demo mode (<c>--demo-items N</c>) and in the snapshot tests: the grid slot then holds
-/// the M0 placeholder grid and nothing else is live.
-/// </para>
+/// The library page: sidebar (the Library menu and the navigation views), the top bar with the search slot, the banner
+/// area, the grid slot, the right pane with its four tabs and the status bar. Later tasks fill the empty slots
+/// (<see cref="SidebarCommands"/>, <see cref="Search"/>, <see cref="Grid"/>, <see cref="Inspector"/>, <see cref="Jobs"/>,
+/// <see cref="Review"/>, <see cref="CheckPanel"/>); a null slot renders nothing. With a null host and
+/// <c>demoItemCount</c> &gt; 0 the page is the demo library: placeholder tiles and no library behind them.
 /// </summary>
 public sealed partial class LibraryPageViewModel : ObservableObject
 {
-    private readonly UiContext _ui;
-    private LibraryHost? _host;
-    private readonly HashSet<string> _shown = new(StringComparer.Ordinal);
-    private Task? _maintenance;
-
-    /// <summary>The shell, so a banner's action can close and reopen the library.</summary>
-    internal ShellViewModel? Shell { get; set; }
-
-    /// <summary>The platform the host was built on; restoring a backup needs it.</summary>
-    internal PlatformServices? Platform { get; set; }
-
-    /// <summary>The library's folder, or null in demo mode.</summary>
-    internal string? Root { get; set; }
-
-    /// <summary>The open host, or null in demo mode.</summary>
-    public LibraryHost? Host => _host;
-
-    /// <summary>
-    /// Drops the host: the page is going away (the shell disposes it), so nothing here may use it any more. The banner's
-    /// actions check this before they act.
-    /// </summary>
-    internal void Detach() => _host = null;
-
-    private NavItem _selectedView;
-
-    /// <summary>
-    /// Which view the sidebar shows (Inbox, All files, Trash). The view binds it two ways; the setter is what the compiled
-    /// binding needs.
-    /// </summary>
-    public NavItem SelectedView
-    {
-        get => _selectedView;
-        set => SetProperty(ref _selectedView, value);
-    }
-
-    [ObservableProperty]
-    private string _statusText;
-
-    [ObservableProperty]
-    private string? _activityText;
-
-    /// <summary>True while the library is closing: the status bar says so and the menu commands do nothing.</summary>
-    [ObservableProperty]
-    private bool _closing;
-
-    /// <summary>True while a banner's action runs: the banner's buttons are disabled.</summary>
-    [ObservableProperty]
-    private bool _busy;
-
-    /// <summary>True when a real host is open (demo mode has a page and no host).</summary>
-    public bool HasHost => _host is not null;
-
-    /// <summary>True when the grid has nothing to show (an empty library, or no host and no demo tiles).</summary>
-    public bool IsEmpty => Tiles.Count == 0;
-
-    /// <summary>True when the activity line has something to say.</summary>
-    public bool HasActivity => !string.IsNullOrEmpty(ActivityText);
-
-    /// <summary>Settings open in their own window from Task 20; until then the menu entry is disabled.</summary>
-    public bool SettingsEnabled { get; set; }
-
-    /// <summary>What the sidebar's "Library" menu asks the shell to do.</summary>
-    public IAsyncRelayCommand CloseLibraryCommand { get; set; } = null!;
-
-    public IAsyncRelayCommand OpenAnotherCommand { get; set; } = null!;
-
-    /// <summary>The sidebar's navigation entries; the disabled ones are placeholders for later versions.</summary>
-    public IReadOnlyList<NavItem> NavItems { get; } =
-    [
-        NavItem.Of("inbox", Strings.NavInbox),
-        NavItem.Of("all", Strings.NavAllFiles),
-        NavItem.Of("trash", Strings.NavTrash),
-        NavItem.Later("folders", Strings.NavFolders, Strings.NavLater),
-        NavItem.Later("smart", Strings.NavSmartFolders, Strings.NavLater),
-        NavItem.Later("downloads", Strings.NavDownloads, Strings.NavLater),
-    ];
-
-    /// <summary>The right pane's tab strip.</summary>
-    public RightPaneViewModel RightPane { get; } = new();
-
-    /// <summary>The banners shown over the grid.</summary>
-    public ObservableCollection<BannerViewModel> Banners { get; } = [];
-
-    /// <summary>The grid's items: the demo placeholders in demo mode, else the file ids a search streams (Task 15).</summary>
-    public ObservableCollection<int> Tiles { get; } = [];
-
-    /// <summary>The slots later tasks fill; an empty one renders nothing.</summary>
-    public object? SidebarCommands { get; set; }
-
-    public object? SearchSlot { get; set; }
-
-    private object? _gridSlot;
-
-    /// <summary>
-    /// The grid slot. Task 15 fills it with the real grid; while it is null the page shows
-    /// <see cref="ShowsPlaceholderGrid"/> instead.
-    /// </summary>
-    public object? GridSlot
-    {
-        get => _gridSlot;
-        set
-        {
-            if (SetProperty(ref _gridSlot, value))
-            {
-                OnPropertyChanged(nameof(ShowsPlaceholderGrid));
-            }
-        }
-    }
-
-    /// <summary>
-    /// True while nothing has filled <see cref="GridSlot"/>: the page shows the M0 placeholder grid, which
-    /// <c>--demo-items N</c> fills, instead.
-    /// </summary>
-    public bool ShowsPlaceholderGrid => _gridSlot is null;
-
-    public object? InspectorSlot { get; set; }
-
-    public object? JobsSlot { get; set; }
-
-    public object? ReviewSlot { get; set; }
-
-    public object? CheckSlot { get; set; }
-
-    /// <summary>
-    /// Runs once, after the grid's first paint, and starts the host's start-up maintenance. The shell sets it to
-    /// <c>host.Maintenance.Start</c>.
-    /// </summary>
-    public Action? FirstPaint { get; set; }
-
-    /// <summary>The placeholder tile count in demo mode; 0 with a real host.</summary>
-    public int DemoItemCount { get; }
+    private NavItem _lastEnabled;
+    private bool _reverting;
 
     public LibraryPageViewModel(LibraryHost? host, UiContext ui, int demoItemCount = 0)
     {
         ArgumentNullException.ThrowIfNull(ui);
-        _host = host;
-        _ui = ui;
-        _selectedView = NavItems[0];
-        _statusText = string.Format(CultureInfo.CurrentCulture, Strings.GridItemCount, 0);
-        DemoItemCount = demoItemCount;
-        foreach (var index in Enumerable.Range(0, demoItemCount)) Tiles.Add(index);
-        if (host is not null) host.Notice += n => ui.Dispatcher.Post(() => AddNotice(n));
+        ArgumentOutOfRangeException.ThrowIfNegative(demoItemCount);
+        Host = host;
+        Ui = ui;
+        NavItems =
+        [
+            new NavItem("inbox", Strings.NavInbox),
+            new NavItem("all", Strings.NavAllFiles),
+            new NavItem("trash", Strings.NavTrash),
+            new NavItem("folders", Strings.NavFolders, false, Strings.NavLaterTooltip),
+            new NavItem("smart", Strings.NavSmartFolders, false, Strings.NavLaterTooltip),
+            new NavItem("downloads", Strings.NavDownloads, false, Strings.NavLaterTooltip),
+        ];
+        _lastEnabled = NavItems[0];
+        SelectedView = _lastEnabled;
+        RightPane = new RightPaneViewModel();
+        Items = demoItemCount > 0 ? Enumerable.Range(0, demoItemCount).ToArray() : [];
+        StatusText = string.Format(CultureInfo.CurrentCulture, Strings.StatusItemCount, Items.Count);
+        ActivityText = "";
+        FirstPaint = host is null ? null : host.Maintenance.Start;
     }
 
-    /// <summary>Shows <paramref name="notice"/> as a banner. Equal notices (same type and payload) are shown once.</summary>
-    public void AddNotice(HostNotice notice)
-    {
-        var banner = BannerViewModel.For(notice, _ui, this);
-        if (banner is null) return;
-        if (!_shown.Add(banner.NoticeKey)) return;
-        Banners.Add(banner);
-    }
+    /// <summary>The open library, or null in demo mode.</summary>
+    public LibraryHost? Host { get; }
 
-    /// <summary>Shows the notices the host found while it opened, once the page is up.</summary>
-    public void AddStartupNotices()
-    {
-        if (_host is null) return;
-        foreach (var notice in _host.StartupNotices) AddNotice(notice);
-    }
+    /// <summary>The services the page and its children share.</summary>
+    public UiContext Ui { get; }
 
-    /// <summary>Removes <paramref name="banner"/> (its dismiss button, or the code that acted on it).</summary>
-    public void Remove(BannerViewModel? banner)
-    {
-        if (banner is null) return;
-        Banners.Remove(banner);
-        _shown.Remove(banner.NoticeKey);
-    }
+    public IReadOnlyList<NavItem> NavItems { get; }
 
-    /// <summary>The status bar's item count.</summary>
-    public void SetItemCount(int count) => StatusText = string.Format(CultureInfo.CurrentCulture, Strings.GridItemCount, count);
+    [ObservableProperty]
+    public partial NavItem? SelectedView { get; set; }
 
-    /// <summary>The status bar's activity line ("Opening library…", "Closing…", or an import's progress).</summary>
-    public void SetActivity(string? text)
-    {
-        ActivityText = text;
-        OnPropertyChanged(nameof(HasActivity));
-    }
+    public RightPaneViewModel RightPane { get; }
 
-    /// <summary>"Close library" and "Open another library…" go through here: the page says it is closing.</summary>
-    public void SetClosing(bool value)
-    {
-        Closing = value;
-        SetActivity(value ? Strings.CommonClosing : null);
-    }
+    /// <summary>The shell's banners (bound by the view); null while no shell set them.</summary>
+    [ObservableProperty]
+    public partial ObservableCollection<BannerViewModel>? Banners { get; set; }
+
+    /// <summary>Slot above the navigation list (Task 13: Add files… / Add folder…).</summary>
+    public object? SidebarCommands => null;
+
+    /// <summary>Slot of the search bar in the top bar (Task 15).</summary>
+    public object? Search => null;
+
+    /// <summary>Slot of the file grid (Tasks 15–16).</summary>
+    public object? Grid => null;
+
+    /// <summary>Slot of the Info tab (Task 17).</summary>
+    public object? Inspector => null;
+
+    /// <summary>Slot of the Jobs tab (Task 14).</summary>
+    public object? Jobs => null;
+
+    /// <summary>Slot of the Review tab (Task 18).</summary>
+    public object? Review => null;
+
+    /// <summary>Slot of the Check tab (Task 19).</summary>
+    public object? CheckPanel => null;
+
+    /// <summary>The demo placeholder tiles (indices): empty while a real library is open.</summary>
+    public IReadOnlyList<int> Items { get; }
+
+    public bool IsPlaceholderGrid => Host is null && Items.Count > 0;
+
+    public bool IsEmpty => Grid is null && Items.Count == 0;
+
+    /// <summary>False until Task 17 fills the Info tab (the view shows a hint instead).</summary>
+    public bool HasInspector => Inspector is not null;
+
+    public string StatusText { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActivity))]
+    public partial string ActivityText { get; set; }
+
+    public bool HasActivity => !string.IsNullOrEmpty(ActivityText);
 
     /// <summary>
-    /// Starts the host's start-up maintenance once, after the grid's first paint (Task 11b: the host does not start it, the UI
-    /// does).
+    /// Called once after the first grid paint: starts the delayed maintenance (Task 11b's <c>MaintenanceRunner</c>). Null
+    /// in demo mode.
     /// </summary>
-    public void RunFirstPaint()
+    public Action? FirstPaint { get; }
+
+    /// <summary>The shell's "Close library" (null in demo mode).</summary>
+    public Func<Task>? CloseLibraryRequested { get; set; }
+
+    /// <summary>The shell's "Open another library…" (null in demo mode).</summary>
+    public Func<Task>? OpenAnotherRequested { get; set; }
+
+    [RelayCommand]
+    private Task CloseLibrary() => CloseLibraryRequested?.Invoke() ?? Task.CompletedTask;
+
+    [RelayCommand]
+    private Task OpenAnother() => OpenAnotherRequested?.Invoke() ?? Task.CompletedTask;
+
+    partial void OnSelectedViewChanged(NavItem? value)
     {
-        if (_maintenance is not null || _host is null) return;
-        _maintenance = Task.CompletedTask;
-        FirstPaint?.Invoke();
+        if (_reverting) return;
+        if (value is { IsEnabled: false })
+        {
+            // The views that arrive in a later version cannot be selected: put the previous one back.
+            _reverting = true;
+            SelectedView = _lastEnabled;
+            _reverting = false;
+            return;
+        }
+
+        if (value is not null) _lastEnabled = value;
     }
 }

@@ -2,36 +2,30 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:res="using:Curio.App.Resources"
-             x:DataType="vm:StartPageViewModel"
              x:Class="Curio.App.Views.StartPage"
-             Focusable="False">
-  <Panel>
-    <StackPanel HorizontalAlignment="Center"
-                VerticalAlignment="Center"
-                Spacing="{StaticResource Gap6}"
-                MaxWidth="{StaticResource StartWidth}">
-      <TextBlock Text="{x:Static res:Strings.StartTitle}"
-                 FontSize="{StaticResource FontSizeTitle}"
-                 FontWeight="SemiBold" />
-      <TextBlock Text="{x:Static res:Strings.StartIntro}"
-                 FontSize="{StaticResource FontSizeBody}"
-                 Foreground="{DynamicResource TextSecondaryBrush}"
-                 TextWrapping="Wrap" />
-      <StackPanel Spacing="{StaticResource Gap2}">
-        <Button Content="{x:Static res:Strings.StartCreate}"
-                Command="{Binding CreateCommand}"
-                IsEnabled="{Binding !Busy}"
-                HorizontalAlignment="Stretch" />
-        <Button Content="{x:Static res:Strings.StartOpen}"
-                Command="{Binding OpenCommand}"
-                IsEnabled="{Binding !Busy}"
-                HorizontalAlignment="Stretch" />
-      </StackPanel>
-      <TextBlock Text="{Binding Error}"
-                 IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"
-                 FontSize="{StaticResource FontSizeBody}"
-                 Foreground="{DynamicResource DangerBrush}"
-                 TextWrapping="Wrap" />
+             x:DataType="vm:StartPageViewModel">
+  <UserControl.Styles>
+    <Style Selector="StackPanel#StartColumn > Button">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border Background="{DynamicResource SurfaceBaseBrush}">
+    <StackPanel x:Name="StartColumn" Width="{StaticResource StartPageWidth}"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                Spacing="{StaticResource Space3}">
+      <TextBlock Text="{x:Static res:Strings.AppTitle}" FontSize="{StaticResource FontSizeTitle}"
+                 HorizontalAlignment="Center" />
+      <TextBlock Text="{x:Static res:Strings.StartIntro}" TextWrapping="Wrap" TextAlignment="Center"
+                 FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" />
+      <Button x:Name="CreateButton" Content="{x:Static res:Strings.StartCreate}"
+              Command="{Binding CreateCommand}" IsDefault="True" />
+      <Button x:Name="OpenButton" Content="{x:Static res:Strings.StartOpen}"
+              Command="{Binding OpenCommand}" />
+      <TextBlock x:Name="ErrorText" Text="{Binding ErrorText}" IsVisible="{Binding HasError}"
+                 TextWrapping="Wrap" TextAlignment="Center" FontSize="{StaticResource FontSizeBody}"
+                 Foreground="{DynamicResource TextPrimaryBrush}" />
     </StackPanel>
-  </Panel>
+  </Border>
 </UserControl>

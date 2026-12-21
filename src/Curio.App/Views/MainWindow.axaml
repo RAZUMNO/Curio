@@ -1,40 +1,49 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Curio.App.ViewModels"
-        xmlns:res="using:Curio.App.Resources"
         xmlns:views="using:Curio.App.Views"
+        xmlns:res="using:Curio.App.Resources"
         x:Class="Curio.App.Views.MainWindow"
         x:DataType="vm:ShellViewModel"
         Title="{x:Static res:Strings.AppTitle}"
-        Width="{StaticResource WindowWidth}" Height="{StaticResource WindowHeight}"
-        MinWidth="{StaticResource WindowMinWidth}" MinHeight="{StaticResource WindowMinHeight}"
+        Width="1280" Height="800" MinWidth="900" MinHeight="560"
         TransparencyLevelHint="Mica">
   <Window.Styles>
     <!-- Solid by default, set via styles (not local values) so the mica overrides below can win.
-         With Mica the window lets the backdrop through. -->
+         With Mica the window and sidebar let the backdrop through. -->
     <Style Selector="Window">
       <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
     </Style>
     <Style Selector="Window.mica">
       <Setter Property="Background" Value="Transparent" />
     </Style>
+    <Style Selector="Window.mica Border#Sidebar">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
   </Window.Styles>
 
   <Window.DataTemplates>
-    <!-- One template per page view-model; the shell shows exactly one at a time. -->
-    <DataTemplate DataType="vm:StartPageViewModel">
+    <DataTemplate DataType="vm:StartPageViewModel" x:DataType="vm:StartPageViewModel">
       <views:StartPage />
     </DataTemplate>
-    <DataTemplate DataType="vm:OpeningPageViewModel">
+    <DataTemplate DataType="vm:OpeningPageViewModel" x:DataType="vm:OpeningPageViewModel">
       <views:OpeningPage />
     </DataTemplate>
-    <DataTemplate DataType="vm:LibraryPageViewModel">
+    <DataTemplate DataType="vm:LibraryPageViewModel" x:DataType="vm:LibraryPageViewModel">
       <views:LibraryPage />
     </DataTemplate>
   </Window.DataTemplates>
 
   <Panel>
-    <ContentControl Content="{Binding CurrentPage}" />
-    <views:ToastHost x:Name="Toasts" Focusable="False" />
+    <ContentControl x:Name="PageHost" Content="{Binding CurrentPage}" />
+    <ContentControl x:Name="ToastArea" Content="{Binding ToastHost}"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Focusable="False" IsTabStop="False">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:ToastHostViewModel">
+          <views:ToastHost />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
   </Panel>
 </Window>
