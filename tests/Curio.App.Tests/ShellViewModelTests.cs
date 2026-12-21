@@ -262,11 +262,14 @@ public class ShellViewModelTests
             Assert.Empty(shell.Banners);
 
             f.Sync.Hits.Clear();
+            f.Sync.Hits[f.Root] = new SyncFolderHit(SyncHitKind.KnownClient, "OneDrive");
             await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
             dispatcher.RunAll();
 
-            var banner = Assert.Single(shell.Banners);
-            Assert.Equal(Strings.BannerFfmpeg, banner.Text);   // nothing from the closed library landed here
+            // The second library's own notice shows and nothing from the closed one landed here. (An ffmpeg banner may
+            // show too: that depends on whether the machine running the tests has the bundled ffmpeg.)
+            Assert.Single(shell.Banners, b => b.Text.Contains("OneDrive", StringComparison.Ordinal));
+            Assert.DoesNotContain(shell.Banners, b => b.Text.Contains("Dropbox", StringComparison.Ordinal));
         }
         finally
         {
