@@ -1504,6 +1504,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - Status bar activity: "Importing 34 of 120…" summed over running batches; empty when idle.
 - Snapshot `jobs-panel-report` of a finished batch with kept originals and problems.
 
+**As built:** `JobsViewModel` counts from the store (`JobStore.CountBatchAsync`); `Scheduler.StateChanged` only marks it dirty and a worker reads at most every 100 ms. `ImportSources.EnqueueAsync` takes an optional callback and `JobsViewModel.TrackEnqueue` keeps a batch unfinished until all slices are in. `HostNoticeActions` gained `ResumeJobs`; pause notices bypass the shown-once set and are checked against `Scheduler.IsPaused`; pause banners cover the import type only (Task 20 adds a rebuild type). The panel is closed in `ShellViewModel.CloseHostAsync` like `Import`. File names use `Path.GetFileName` and details are raw exception messages until Task 17 sanitizes them.
+
 **Design:**
 - Counting: per batch keep a dictionary job id → state; `StateChanged(id, state, outcome)` updates it (map ids to batches with `ListBatchAsync` when a new batch appears, and by `JobRecord.BatchId` from enqueue results). Mark the batch dirty; a `DispatcherTimer`-like 100 ms tick (through `IUiDispatcher` plus a `PeriodicTimer` on a worker) pushes dirty batches to the UI.
 - When a batch's jobs are all done/failed/cancelled: load `ListBatchAsync` off the UI thread, `ImportReport.Build(jobs.Select(j => (payload.SourcePath, ImportJobResult.FromJob(j))))`, then post.
