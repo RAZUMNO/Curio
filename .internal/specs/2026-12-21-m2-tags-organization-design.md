@@ -1,7 +1,7 @@
 # M2 Tags & organization (design spec)
 
-- **Date:** 2026-12-21 · **Status:** design approved in three parts in brainstorm `ts-793`;
-  this document awaits the user's review
+- **Date:** 2026-12-21 · **Status:** approved by the user (brainstorm `ts-793`) and stress-tested
+  (`ts-6lt`, results at the end)
 - **Epic:** `ts-uee` (M2). Frame: the architecture spec
   (`.internal/specs/2026-12-09-curio-architecture-design.md` on the M1b branch, still named
   `…-tag-system-architecture-design.md` on `main`), §6–§9 and §12 row M2. §15 lists every
@@ -12,7 +12,9 @@
   - **M2a – tags:** schema, rules, tag index, tag search, suggestions, tagging one file or
     many, rating, archive, undo, Tags page.
   - **M2b – organize:** folders, smart folders, folder import, export.
-  - The Windows smoke checklist `docs/windows-smoke/M2.md` runs once, after M2b.
+  - The user runs a short Windows checklist **after each phase**: `docs/windows-smoke/M2a.md`
+    and `docs/windows-smoke/M2b.md`. Feedback on tagging from the first is handled before M2b
+    builds on it (ST-M2-2).
 
 ## 1. Decisions
 
@@ -27,6 +29,8 @@ Taken by the user in this brainstorm:
 | T5 | **Rating is a property** of the file with one value or none, not a tag | a `rating:` tag group |
 | T6 | Renaming or merging a tag **drops the old name** and updates smart folders that used it; "Keep the old name as a synonym" is a tick box, off by default | keeping the old name by default |
 | T7 | The Ctrl+K command palette is **not in M2**; proposed for M10 | — |
+| T8 | Besides the 7 newest backups, Curio keeps **4 weekly** ones (ST-M2-1) | only the 7 newest |
+| T9 | The user tries M2 on Windows **after each phase** (ST-M2-2) | once, after M2b |
 
 Claude's own calls are marked **(C)** where they appear, so the user can overrule them in review.
 
@@ -61,7 +65,8 @@ parser are pure; `TagIndex` and `TagService` need only a database file.
 - **Canonical form** (matching and uniqueness): NFKC → control and bidi characters removed
   (`WindowsPathRules.SanitizeForDisplay`) → invariant lowercase → each run of whitespace
   and underscores becomes one `_` → leading and trailing `_` trimmed. If only underscores
-  were typed they are kept. 1 to 200 characters. The **display form** is what was typed
+  were typed they are kept. 1 to 200 characters. Commas are allowed; the tag box needs quotes
+  for them (`"a, b"`). The **display form** is what was typed
   first, sanitized; the user can change it without changing the tag.
 - A tag is unique by (group, canonical form): `character:saber` and `series:saber` differ.
 
@@ -71,6 +76,8 @@ parser are pure; `TagIndex` and `TagService` need only a database file.
   can have several origins on a file.
 - Removing a tag removes all its origins. If one of them was not manual, the pair is kept in
   `tag_rejections`, and later site or AI writes skip it. Adding the tag by hand clears it.
+  The comparison is by preferred tag: after `fgo` is removed, a site that sends
+  `fate/grand_order` does not bring it back (ST-M2-3).
 - **Rating** is `files.rating`: none, general, sensitive, questionable or explicit. Later
   sources (M5) may only fill an empty rating.
 - `files.tag_count` counts the distinct tags given to the file; tags added by rules are not
@@ -84,6 +91,8 @@ parser are pure; `TagIndex` and `TagService` need only a database file.
   can have parents.
 - A rule that would close a loop is refused, and the message names the loop
   (`saber → fate → saber`). The check resolves synonyms first and covers both rule types.
+- The parents of a synonym count as parents of its preferred tag for as long as the synonym
+  rule exists.
 - `TagGraph` is an immutable snapshot built when the library opens and replaced after each
   rule change:
   - `Resolve(tag)` → the preferred tag.
@@ -243,7 +252,7 @@ CREATE TABLE export_items (
 |---|---|
 | `saber`, `character:saber` | files that show the tag. Without a group, the name matches in every group **(C)** |
 | `tag:"type:soul"` | always a tag, for names that look like a search word |
-| `blue_*`, `*_eyes`, `artist:*` | any tag that fits; `*` works anywhere in the name. A bare `*` is an error |
+| `blue_*`, `*_eyes`, `artist:*` | any tag that fits; `*` works anywhere in the name and is an ordinary character in quotes. A bare `*` is an error |
 | `tags:0`, `tags:<5` | number of tags given to the file |
 | `rating:g` / `s` / `q` / `e`, `rating:general` …, `rating:none` | the file's rating |
 | `folder:Fate/Saber`, `folder:none` | in that folder or below; in no folder (M2b) |
@@ -298,11 +307,16 @@ prototype numbers; the M2a benchmark (§11) replaces them.
 - **Compiling.** Each largest part of the query made only of tag and folder terms becomes one
   `FileSet`. Everything else stays the SQL that M1b builds, with its sorts, views and keyset
   chunks. The set joins the SQL in one of two ways:
-  - small set (up to about 10,000 files): `files.id IN (SELECT value FROM json_each($ids))`;
+  - up to about 50,000 files: `files.id IN (SELECT value FROM json_each($ids))` (13 ms at
+    30,000 files, 35 ms at 100,000 in the prototype);
   - larger: a function `in_set(slot, files.id)` registered on that connection, evaluated while
     SQLite walks the sort index.
   The threshold comes from the benchmark. The function is registered for one statement and
   replaced with a refusing one before the pooled connection is reused.
+- **Worst case (ST-M2-4):** when every match sits at the far end of the sort, the walk passes
+  all other files first. The prototype took 65 to 85 ms for that at 500,000 files. The benchmark
+  includes this case. If it or the function callback under NativeAOT fails, the fallback is a
+  cached array of file ids per view and sort, tested against the `FileSet` without SQL.
 - File ids above `int` range are refused at load with a clear error, never truncated.
 
 ### 5.4 Saved text and renames
@@ -327,6 +341,10 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
   `fgo → fate/grand_order`. Typing `artist:wl` limits them to that group.
 - Start-of-name matches use `ix_tags_name`; contains-matches use the trigram table from three
   characters on. One or two non-ASCII characters (Japanese) fall back to a `LIKE` scan.
+- **Mistyped groups:** for `artits:wlop` the "new" line says "new general tag artits:wlop" and,
+  when a group name is close, offers `artist:wlop` first (ST-M2-5).
+- Tags with no files are suggested only when they have a rule or match exactly. Undoing the edit
+  that created a tag removes the tag again if nothing else uses it.
 - Recently used tags show while the box is empty.
 - Alt+Left / Alt+Right move to the previous or next file and keep the focus in the box.
 - Ctrl+Shift+C copies the given tags of the file as text, one per line; Ctrl+Shift+V adds
@@ -340,7 +358,8 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
 - Several files: each tag shows "all 40" or "12 of 40", with "add to all" and remove. Tags
   from rules show "from rules".
 - Rating is a small picker under the tags; a mixed selection shows "mixed".
-- Click a tag to search for it. The context menu can add it to the search, exclude it,
+- Click a tag to search for it in the current view. When All files has more matches than the
+  current view, the status bar shows "12 more in All files" as a link **(C)**. The context menu can add it to the search, exclude it,
   rename it, or add a synonym or parent.
 
 ### 6.3 Many files
@@ -354,6 +373,8 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
 
 - `A` archives the selection; Shift+A returns it to the Inbox. In the Inbox view, archived
   tiles leave and the focus moves to the next file, as Del does in M1b.
+- Every archive step shows "Archived 3 files" with Undo in the status bar, so an accidental `A`
+  is noticed (ST-M2-6).
 - Neither works in the Trash view.
 
 ### 6.5 Undo
@@ -474,6 +495,14 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
 | Unknown tag or folder in a search | warning chip, search still runs |
 | Search text of a smart folder no longer valid | it opens with the error chip; nothing is deleted |
 
+- **Backups (T8):** `BackupService.Rotate` keeps the 7 newest backups. Of the ISO weeks whose
+  newest backup is not one of those 7, it also keeps the newest backup of the 4 latest. Weeks
+  follow the UTC stamp in the file name. Files it does not recognize are left alone, as today.
+- **Restoring an older backup:** M1b restores only the newest one, and only when the library does
+  not open. M2a adds "Restore a backup…" to the library menu: a list of backups with their dates
+  and a warning that later tagging is lost. It closes the library and uses M1b's
+  `LibraryRestore`, which keeps the replaced database beside it. Files imported after that
+  backup are picked up again by the start-up check (M1 spec §8), without their tags.
 - Every value from the user reaches SQL as a parameter. FTS and `LIKE` text is escaped as in
   M1's `SqlCompiler`.
 - Tag, folder and file names shown on screen are sanitized (bidi and control characters).
@@ -495,7 +524,8 @@ Group colour is never the only sign: the group heading is always shown.
 - **Data:** migration from every earlier version; counts after random edit sequences equal a
   recount; search results equal a naive evaluation of the same query on random libraries;
   index versus concurrent writes; undo restores the exact rows; folder import through every
-  import outcome; export resume at each crash point, collisions, junction in the target.
+  import outcome; export resume at each crash point, collisions, junction in the target;
+  backup rotation over weeks with gaps, and pre-migration backups between daily ones.
 - **App:** view-model tests and snapshots: `tags-one-file`, `tags-many-files`,
   `tag-suggestions`, `tags-page`, `folder-tree`, `export-dialog`.
 - **Benchmarks** (`Category=Performance`; 500,000 files, 15 million tag rows):
@@ -507,6 +537,7 @@ Group colour is never the only sign: the group heading is always shown.
 | add one tag to 10,000 files | < 1 s |
 | cold start to first grid paint | < 1.0 s, unchanged |
 | idle RAM after warm-up, playback off | < 150 MB, unchanged |
+| the same, all matches at the far end of the sort | < 30 ms, else the §5.3 fallback |
 | first use of a tag, cold | reported at 50,000 and 500,000 files |
 
 - **NativeAOT:** the SQLite function callback (`in_set`) runs in the published build's
@@ -516,10 +547,11 @@ Group colour is never the only sign: the group heading is always shown.
 
 - **M2a:** schema and tag types; `TagGraph`; `FileSet` and `TagIndex` with the AOT proof;
   `TagService` with counts and rejections; parser and compiler; suggestions; undo; tag box and
-  panel; rating; bulk edits; archive; search suggestions and warnings; Tags page; benchmarks.
+  panel; rating; bulk edits; archive; search suggestions and warnings; Tags page; weekly
+  backups and "Restore a backup…" (built first, before any tag can be lost); benchmarks; Windows smoke M2a.
 - **M2b:** folder schema and service; sidebar tree, picker, drag and drop, own order; folder
   scope and `folder:`; smart folders and the rewriter for them; folder import; name patterns;
-  export job; export dialog; Windows smoke M2.
+  export job; export dialog; Windows smoke M2b.
 - `QueryRewriter` is built in M2b with smart folders; M2a renames have nothing to rewrite.
 
 ## 13. Out of scope for M2
@@ -530,6 +562,7 @@ linked folders and mirrors (M11).
 
 ## 14. Re-check when M1b is finished
 
+- `BackupService.Rotate` and the restore screen, for the weekly backups.
 - Migration numbers (M1b is at 0003 now) and any change to `files` or `import_review`.
 - `SearchParser`, `SqlCompiler` and `SearchEngine` as merged; parser tests that expect a
   bracket inside a word to open a group.
@@ -544,9 +577,45 @@ linked folders and mirrors (M11).
 
 To apply to the frame after M1b is merged, because M1b renames that file:
 
+- §5: `backups/` keeps 7 newest plus 4 weekly (T8).
 - §6: `namespaces` → `tag_groups`; `tag_implications` → `tag_parents`; `tag_counts` → columns
   on `tags`; new `tag_rejections`, `files.rating`, `files.tag_count`; rules apply live (T1).
 - §7: the in-memory tag index is needed, not optional (§5.2).
 - §8.1: folder import recreates folders (T3).
 - §9: Ctrl+K moves out of M2 (T7); `rating:` is a file property (T5).
 - §12: M2 delivers rating; M10 gains the command palette.
+
+## Stress Test Results: M2 tags and organization (`ts-6lt`)
+
+### Resolved Decisions
+- **ST-M2-1 Tagging work is irreplaceable** (user): 4 weekly backups besides the 7 newest. Undo
+  ends when Curio closes, and a merge or delete cannot be reversed after that. The review also
+  found that nothing let the user pick an older backup, so M2a adds "Restore a backup…" (§9).
+- **ST-M2-2 Late feedback on tagging** (user): a Windows checklist after each phase.
+- **ST-M2-3 Removed site tags coming back through a synonym:** rejections compare preferred tags.
+- **ST-M2-4 Index worst case:** matches clustered at the end of the sort made the row-by-row walk
+  miss the budget. Threshold raised, case added to the benchmark, fallback named.
+- **ST-M2-5 Typos in a group name** would have created general tags unnoticed: the new-tag line
+  says which group it goes to and suggests the close one.
+- **ST-M2-6 Single-key archive** can be hit by accident: visible message with Undo.
+- **Scope of a clicked tag:** stays in the current view and says when All files has more.
+- **Security:** user and site text reaches SQL only as parameters; export values cannot create
+  folders or leave the target; Mark of the Web is restored; types stored as `.bin` stay `.bin`.
+  Residual risk: another program could swap a target subfolder for a junction between the check and
+  the write. Accepted, because it needs a hostile program already running as the user.
+- **Scale:** memory is capped (64 MB sets, 64 MB undo); backups grow with the tag rows (§4).
+
+### Changes Made
+- §1 T8, T9; delivery and §12 (checklists, backups first); §3.1 commas; §3.2 rejections; §3.3
+  parents of synonyms; §5.1 quoted `*`; §5.3 threshold, worst case, fallback; §6.1 group typos,
+  unused tags; §6.2 scope hint; §6.4 archive message; §9 backups; §11 tests and budget; §14; §15.
+
+### Deferred / Parking Lot
+- Purging a trashed file loses its tags. Importing it again starts without them.
+- Undo that survives a restart.
+
+### Confidence Assessment
+- Overall: **High** for the data model, rules and folders; **Medium** for the tag index until the
+  function callback is proven under NativeAOT and the benchmark runs in .NET.
+- Areas of concern: M1b Tasks 16–26 are not built yet, so the App parts of this spec rest on their
+  plan (§14).
