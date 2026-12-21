@@ -43,8 +43,9 @@ public sealed record TypePredicate(TypeFilter Filter, string? Format) : Predicat
 
 /// <summary>
 /// <c>width:</c>, <c>height:</c>, <c>size:</c>, <c>duration:</c>. <see cref="Value"/> is in base units (px, bytes, ms);
-/// <see cref="Unit"/> is the size of the unit that was typed (1 for px, bytes and ms). <see cref="CompareOp.Eq"/> with
-/// <c>Unit &gt; 1</c> means "rounds to this value in that unit".
+/// <see cref="Unit"/> is the precision of an equality: the size of the unit that was typed (1 for px, bytes and ms), divided
+/// by ten for each decimal digit typed (<c>1.5mb</c> is 0.1 MB, <c>1.25s</c> is 10 ms), never below 1.
+/// <see cref="CompareOp.Eq"/> with <c>Unit &gt; 1</c> means "rounds to this value at that precision".
 /// </summary>
 public sealed record ComparePredicate(CompareField Field, CompareOp Op, long Value, long Unit) : Predicate;
 

@@ -489,7 +489,21 @@ public static class SearchParser
                 return null;
             }
 
-            return new ComparePredicate(field, op, (long)scaled, unit);
+            return new ComparePredicate(field, op, (long)scaled, TypedPrecision(unit, number));
+        }
+
+        /// <summary>
+        /// The precision of an equality: the unit's size for a whole number (<c>size:2mb</c> rounds to the megabyte), and for
+        /// a number with decimals the unit's size divided by ten for each decimal digit typed (<c>size:1.5mb</c> rounds to
+        /// 0.1 MB: 104,858 bytes; <c>duration:1.25s</c> to 10 ms), never below 1 (which compares exactly).
+        /// </summary>
+        private static long TypedPrecision(long unit, ReadOnlySpan<char> number)
+        {
+            var point = number.IndexOf('.');
+            if (point < 0) return unit;
+            var precision = (decimal)unit;
+            for (var digits = number.Length - point - 1; digits > 0 && precision >= 1; digits--) precision /= 10;
+            return Math.Max(1, (long)Math.Round(precision, MidpointRounding.AwayFromZero));
         }
 
         private static long UnitOf(ReadOnlySpan<char> suffix, params (string Name, long Size)[] units)
