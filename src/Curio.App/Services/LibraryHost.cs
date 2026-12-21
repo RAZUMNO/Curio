@@ -289,11 +289,12 @@ public sealed class LibraryHost : IAsyncDisposable
             CheckSyncFolder(platform, notices, session.Layout.FilesRoot, SyncTarget.FilesRoot);
             Done("sync.checked");
 
-            var maintenance = BuildMaintenance(session, scheduler, near, media, check, new TrashService(session, near), notices, options);
+            var trash = new TrashService(session, near);
+            var maintenance = BuildMaintenance(session, scheduler, near, media, check, trash, notices, options);
             parts.Maintenance = maintenance;
             progress.Report(OpenStage.Ready);
-            return new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, new ImportReviewActions(session, near),
-                new TrashService(session, near), check, move, new SearchEngine(session.Db), notices.Complete());
+            return new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, new ImportReviewActions(session, near), trash,
+                check, move, new SearchEngine(session.Db), notices.Complete());
         }
         catch (Exception e)
         {
