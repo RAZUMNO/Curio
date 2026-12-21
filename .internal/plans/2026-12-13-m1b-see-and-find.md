@@ -1541,6 +1541,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - A search that throws (SQLite error) shows "Search failed: <message>" in the hint line and leaves the grid empty; it does not crash.
 - Snapshot `search-bar-chips` with a valid chip, an error chip and the bare-word hint.
 
+**As built:** `ResultsGrid` scrolls to the top on a reset (`ts-ahp.1`; `VirtualizingUniformGrid` unchanged). `Maintenance.Start` has one caller, the grid's first layout. A view or sort change while the box holds an error runs the last valid query in the new view. The grid is closed (stream cancelled and awaited) in `ShellViewModel.CloseHostAsync`. Avalonia's selection-changed event copies the whole selection, so Ctrl+A creates every tile (100,000 tiles: 122 ms).
+
 **Design:**
 - `ResultList` holds `long[] _ids` (grow ×2) and `int _count`; `FileTile` instances live in a `Dictionary<long, FileTile>` that Task 16 trims when containers are cleared; the indexer creates on demand. Raise `NotifyCollectionChangedEventArgs(Reset)` and `Add` with `(IList newItems, int startIndex)` where `newItems` is a lightweight `IList` view over the appended range (not materialized tiles).
 - `GridViewModel.RunAsync`: cancel + await the previous run; `Items.Reset()`; `host.Maintenance.SearchStarted()`; `await foreach (var chunk in host.Search.StreamIdsAsync(req, ct).WithCancellation(ct))` on a worker (`Task.Run`), posting `Items.Append(chunk)` through the dispatcher; `finally SearchEnded()`. Deleted notices: `DeletedHashesAsync` in parallel, posted to the bar.
