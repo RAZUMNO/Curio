@@ -117,6 +117,20 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
         return Task.FromResult<IReadOnlyList<long>>(ids);
     }
 
+    /// <summary>
+    /// How many jobs the batch has and how many of them are finished (Done, Failed or Cancelled): the Jobs panel's progress,
+    /// without reading the jobs themselves. Reads synchronously: call it off the UI thread.
+    /// </summary>
+    public Task<(int Total, int Finished)> CountBatchAsync(long batchId)
+    {
+        using var c = db.OpenReader();
+        using var cmd = c.Cmd("SELECT count(*), count(*) FILTER (WHERE state IN ('done','failed','cancelled')) FROM jobs WHERE batch_id=$b")
+            .P("$b", batchId);
+        using var r = cmd.ExecuteReader();
+        r.Read();
+        return Task.FromResult((r.GetInt32(0), r.GetInt32(1)));
+    }
+
     public Task DeleteBatchAsync(long batchId) => db.Writer.RunAsync((c, tx) =>
     {
         using var cmd = c.Cmd("DELETE FROM jobs WHERE batch_id=$b AND state IN ('done','failed','cancelled')", tx).P("$b", batchId);

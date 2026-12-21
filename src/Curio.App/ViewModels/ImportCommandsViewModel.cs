@@ -17,12 +17,13 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
     private readonly UiContext _ui;
     private readonly RightPaneViewModel _rightPane;
     private readonly ImportSources _sources;
+    private readonly JobsViewModel? _jobs;
     private ImportOptionsViewModel? _options;
     private Task _enqueuing = Task.CompletedTask;
     private bool _choosing;
     private bool _closed;
 
-    public ImportCommandsViewModel(LibraryHost host, UiContext ui, RightPaneViewModel rightPane)
+    public ImportCommandsViewModel(LibraryHost host, UiContext ui, RightPaneViewModel rightPane, JobsViewModel? jobs = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(ui);
@@ -30,6 +31,7 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
         _ui = ui;
         _rightPane = rightPane;
         _sources = new ImportSources(host);
+        _jobs = jobs;
     }
 
     [RelayCommand]
@@ -131,7 +133,7 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
     {
         try
         {
-            await _sources.EnqueueAsync(scan, delete);
+            await _sources.EnqueueAsync(scan, delete, _jobs is null ? null : _jobs.TrackEnqueue);
             _rightPane.SelectedTab = RightPaneTab.Jobs;
         }
         catch (Exception e) when (e is not OutOfMemoryException)

@@ -93,9 +93,9 @@ public class BannerTests
     }
 
     [Fact]
-    public void Pause_notices_are_not_a_banner_yet()
+    public void Pauses_of_the_files_root_have_no_banner_here()
     {
-        Assert.Null(HostNoticeText.Text(new PauseNotice("import", "disk_full")));
+        Assert.Null(HostNoticeText.Text(new PauseNotice("import", "files_root_unavailable")));   // Task 21's
     }
 
     [Fact]
@@ -292,5 +292,5 @@ public class BannerTests
         }
     }
 
-    private static HostNoticeActions Actions() => new(() => Task.CompletedTask, () => Task.CompletedTask, () => Task.CompletedTask);
+    private static HostNoticeActions Actions() => new(() => Task.CompletedTask, () => Task.CompletedTask, () => Task.CompletedTask, _ => Task.CompletedTask);
 }

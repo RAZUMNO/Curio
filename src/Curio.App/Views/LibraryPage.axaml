@@ -11,6 +11,9 @@
     <DataTemplate DataType="vm:ImportCommandsViewModel" x:DataType="vm:ImportCommandsViewModel">
       <views:ImportCommands />
     </DataTemplate>
+    <DataTemplate DataType="vm:JobsViewModel" x:DataType="vm:JobsViewModel">
+      <views:JobsPanel />
+    </DataTemplate>
   </UserControl.DataTemplates>
   <UserControl.Styles>
     <Style Selector="Border#Sidebar">

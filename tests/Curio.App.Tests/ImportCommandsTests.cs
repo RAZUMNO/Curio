@@ -23,10 +23,10 @@ internal sealed class ImportFixture : IAsyncDisposable
 {
     private readonly HostFixture _host = new();
 
-    public ImportFixture()
+    public ImportFixture(IUiDispatcher? dispatcher = null)
     {
         Settings = new AppSettingsStore(Path.Combine(_host.Tmp.Path, "settings.json"));
-        Shell = new ShellViewModel(ImmediateUiDispatcher.Instance, Dialogs, Settings, _host.Platform(), Toasts, clipboard: Clipboard)
+        Shell = new ShellViewModel(dispatcher ?? ImmediateUiDispatcher.Instance, Dialogs, Settings, _host.Platform(), Toasts, clipboard: Clipboard)
         {
             OpenForTests = (r, progress, ct) => LibraryHost.OpenAsync(r, _host.Platform(), progress, ct, _host.Options()),
         };
@@ -253,7 +253,7 @@ public class ImportCommandsTests
     [AvaloniaFact]
     public async Task Drop_enqueues_one_batch()
     {
-        await using var f = new ImportFixture();
+        await using var f = new ImportFixture(AvaloniaUiDispatcher.Instance);   // the Jobs panel posts from a worker
         var window = await ShowAsync(f);
         try
         {
@@ -287,7 +287,7 @@ public class ImportCommandsTests
     [AvaloniaFact]
     public async Task Keys_import_and_leave_text_boxes_alone()
     {
-        await using var f = new ImportFixture();
+        await using var f = new ImportFixture(AvaloniaUiDispatcher.Instance);   // the Jobs panel posts from a worker
         var window = await ShowAsync(f);
         try
         {

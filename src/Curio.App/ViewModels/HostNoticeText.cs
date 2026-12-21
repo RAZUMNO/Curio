@@ -2,15 +2,18 @@ using System.Globalization;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.Core.Files;
+using Curio.Core.Jobs;
+using Curio.Data.Import;
 
 namespace Curio.App.ViewModels;
 
 /// <summary>What the shell does when a banner's action is pressed.</summary>
-public sealed record HostNoticeActions(Func<Task> RestoreBackup, Func<Task> RetryMove, Func<Task> AbandonMove);
+public sealed record HostNoticeActions(Func<Task> RestoreBackup, Func<Task> RetryMove, Func<Task> AbandonMove, Func<string, Task> ResumeJobs);
 
 /// <summary>
 /// A <see cref="HostNotice"/> as the banner the user sees: the sentence, the tone, whether it can be dismissed and its
-/// actions. A notice without a sentence (the pause notices, which are Task 14's) makes no banner.
+/// actions. A notice without a sentence makes no banner: a resume, and the pauses that have their own handling
+/// (<c>files_root_unavailable</c> is Task 21's) or no user-facing job type.
 /// </summary>
 public static class HostNoticeText
 {
@@ -21,6 +24,8 @@ public static class HostNoticeText
         MovePendingNotice move => string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, move.Error),
         BackupFailedNotice backup => string.Format(CultureInfo.CurrentCulture, Strings.BannerBackupFailed, backup.Detail),
         FfmpegNotice => Strings.BannerFfmpeg,
+        PauseNotice { JobType: ImportPipeline.JobType, Reason: "disk_full" } => Strings.BannerPauseDiskFull,
+        PauseNotice { JobType: ImportPipeline.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseStoreError,
         _ => null,
     };
 
@@ -29,7 +34,7 @@ public static class HostNoticeText
         SyncFolderNotice { Target: SyncTarget.Database } => BannerTone.Warning,
         SyncFolderNotice => BannerTone.Info,
         IntegrityNotice => BannerTone.Error,
-        MovePendingNotice or BackupFailedNotice or FfmpegNotice => BannerTone.Warning,
+        MovePendingNotice or BackupFailedNotice or FfmpegNotice or PauseNotice => BannerTone.Warning,
         _ => BannerTone.Info,
     };
 
@@ -46,6 +51,7 @@ public static class HostNoticeText
                 new BannerAction(Strings.BannerMoveRetry, actions.RetryMove),
                 new BannerAction(Strings.BannerMoveAbandon, actions.AbandonMove),
             ],
+            PauseNotice pause => [new BannerAction(Strings.BannerResume, () => actions.ResumeJobs(pause.JobType))],
             _ => [],
         };
     }

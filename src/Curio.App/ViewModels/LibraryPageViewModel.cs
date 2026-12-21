@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -37,11 +38,13 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         _lastEnabled = NavItems[0];
         SelectedView = _lastEnabled;
         RightPane = new RightPaneViewModel();
-        Import = host is null ? null : new ImportCommandsViewModel(host, ui, RightPane);
+        Jobs = host is null ? null : new JobsViewModel(host, ui, RightPane);
+        Import = host is null ? null : new ImportCommandsViewModel(host, ui, RightPane, Jobs);
         Items = demoItemCount > 0 ? Enumerable.Range(0, demoItemCount).ToArray() : [];
         StatusText = string.Format(CultureInfo.CurrentCulture, Strings.StatusItemCount, Items.Count);
         ActivityText = "";
         FirstPaint = host is null ? null : host.Maintenance.Start;
+        if (Jobs is not null) Jobs.PropertyChanged += OnJobsChanged;
     }
 
     /// <summary>The open library, or null in demo mode.</summary>
@@ -76,8 +79,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     /// <summary>Slot of the Info tab (Task 17).</summary>
     public object? Inspector => null;
 
-    /// <summary>Slot of the Jobs tab (Task 14).</summary>
-    public object? Jobs => null;
+    /// <summary>The Jobs tab: batches, their progress and reports; null in demo mode.</summary>
+    public JobsViewModel? Jobs { get; }
 
     /// <summary>Slot of the Review tab (Task 18).</summary>
     public object? Review => null;
@@ -120,6 +123,15 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     [RelayCommand]
     private Task OpenAnother() => OpenAnotherRequested?.Invoke() ?? Task.CompletedTask;
+
+    private void OnJobsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // "Closing…" stays once the library is being let go.
+        if (e.PropertyName == nameof(JobsViewModel.ActivityText) && ActivityText != Strings.StatusClosing)
+        {
+            ActivityText = Jobs!.ActivityText ?? "";
+        }
+    }
 
     partial void OnSelectedViewChanged(NavItem? value)
     {

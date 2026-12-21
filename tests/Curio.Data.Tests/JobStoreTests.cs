@@ -78,6 +78,21 @@ public class JobStoreTests
     }
 
     [Fact]
+    public async Task Count_batch_counts_all_and_finished_jobs()
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(5), new FileStore());
+        var store = new JobStore(s.Db, s.Clock);
+        var states = new[] { JobState.Done, JobState.Failed, JobState.Cancelled, JobState.Running, JobState.Queued };
+        foreach (var state in states) await store.SetStateAsync(await store.AddAsync("import", "{}", 0, 7), state);
+        await store.AddAsync("import", "{}", 0, 8);
+
+        Assert.Equal((5, 3), await store.CountBatchAsync(7));
+        Assert.Equal((1, 0), await store.CountBatchAsync(8));
+        Assert.Equal((0, 0), await store.CountBatchAsync(9));
+    }
+
+    [Fact]
     public async Task Delete_batch_keeps_unfinished_jobs()
     {
         using var tmp = new TempDir();

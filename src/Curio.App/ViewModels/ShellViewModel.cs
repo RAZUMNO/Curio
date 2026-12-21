@@ -42,7 +42,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _ui = new UiContext(dispatcher, dialogs, toasts ?? ToastHost, settings) { Clipboard = clipboard ?? NoClipboardFiles.Instance };
         _platform = platform;
         _demoItemCount = demoItemCount;
-        _noticeActions = new HostNoticeActions(RestoreBackupAsync, RetryMoveAsync, AbandonMoveAsync);
+        _noticeActions = new HostNoticeActions(RestoreBackupAsync, RetryMoveAsync, AbandonMoveAsync, ResumeJobsAsync);
         CurrentPage = demoItemCount is { } count ? NewLibraryPage(null, count) : NewStartPage();
     }
 
@@ -136,8 +136,35 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     public void AddBanner(HostNotice notice)
     {
         ArgumentNullException.ThrowIfNull(notice);
+        if (notice is PauseNotice pause)
+        {
+            ApplyPause(pause);
+            return;
+        }
+
         if (HostNoticeText.Text(notice) is not { } text) return;
         if (!_seenNotices.Add(HostNoticeText.Key(notice))) return;
+        ShowBanner(notice, text);
+    }
+
+    // A pause comes and goes, so it is not one of the notices shown once. A notice that no longer matches the scheduler
+    // (the startup list can be shown after a later resume) is dropped; one for a new reason replaces the banner.
+    private void ApplyPause(PauseNotice notice)
+    {
+        if (_host is { } host && host.Scheduler.IsPaused(notice.JobType) == (notice.Reason is null)) return;
+        var text = HostNoticeText.Text(notice);
+        var current = _bannerNotices.FirstOrDefault(p => p.Value is PauseNotice shown && shown.JobType == notice.JobType).Key;
+        if (current is not null)
+        {
+            if (current.Text == text) return;
+            RemoveBanner(current);
+        }
+
+        if (text is not null) ShowBanner(notice, text);
+    }
+
+    private void ShowBanner(HostNotice notice, string text)
+    {
         var banner = new BannerViewModel(text, HostNoticeText.Actions(notice, _noticeActions), HostNoticeText.Dismissable(notice),
             HostNoticeText.Tone(notice), RemoveBanner);
         _bannerNotices[banner] = notice;
@@ -248,8 +275,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     private Task CloseHostAsync()
     {
-        // Before anything is torn down: an open import dialog is cancelled and no new import starts.
-        var imports = (CurrentPage as LibraryPageViewModel)?.Import?.CloseAsync() ?? Task.CompletedTask;
+        // Before anything is torn down: an open import dialog is cancelled, no new import starts, and the Jobs panel stops
+        // listening to the scheduler and touching the screen.
+        var page = CurrentPage as LibraryPageViewModel;
+        var imports = Task.WhenAll(page?.Import?.CloseAsync() ?? Task.CompletedTask, page?.Jobs?.CloseAsync() ?? Task.CompletedTask);
         var host = _host;
         _host = null;
         if (host is not null && _noticeHandler is not null) host.Notice -= _noticeHandler;
@@ -364,6 +393,13 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         result.Outcome == MoveOutcome.MovedCleanupPending
             ? string.Format(CultureInfo.CurrentCulture, Strings.ToastMoveCleanupPending, result.PendingCleanupRoot ?? "")
             : Strings.ToastMoveResumed;
+
+    // The banner goes when the scheduler says the type runs again (its own notice), not here.
+    private Task ResumeJobsAsync(string type)
+    {
+        _host?.Scheduler.Resume(type);
+        return Task.CompletedTask;
+    }
 
     private async Task RestoreBackupAsync()
     {

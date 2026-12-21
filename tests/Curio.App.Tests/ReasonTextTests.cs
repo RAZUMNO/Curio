@@ -1,0 +1,52 @@
+using Curio.App.Resources;
+using Curio.App.ViewModels;
+using Curio.Core.Import;
+using Xunit;
+
+namespace Curio.App.Tests;
+
+public class ReasonTextTests
+{
+    private const string Unknown = "some_new_code";
+
+    [Fact]
+    public void Every_reason_code_has_text()
+    {
+        var texts = ImportReasons.All.Select(code => ReasonText.For("Failed", code)).ToList();
+
+        Assert.All(texts, t => Assert.False(string.IsNullOrWhiteSpace(t)));
+        Assert.Equal(texts.Count, texts.Distinct().Count());
+        for (var i = 0; i < texts.Count; i++)
+        {
+            var code = ImportReasons.All[i];
+            Assert.NotEqual(string.Format(Strings.ReasonUnknown, code), texts[i]);
+            Assert.DoesNotContain(code, texts[i], StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Unknown_code_uses_generic_text()
+    {
+        var text = ReasonText.For("Failed", Unknown);
+
+        Assert.Equal(string.Format(Strings.ReasonUnknown, Unknown), text);
+        Assert.Contains(Unknown, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_detail_follows_the_sentence()
+    {
+        var text = ReasonText.For("Failed", ImportReasons.WithDetail(ImportReasons.IoError, "the drive went away"));
+
+        Assert.StartsWith(ReasonText.For("Failed", ImportReasons.IoError), text, StringComparison.Ordinal);
+        Assert.Contains("the drive went away", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Failed")]
+    [InlineData("Skipped")]
+    [InlineData("HeldForReview")]
+    [InlineData("Imported")]
+    public void A_missing_reason_still_reads_as_a_sentence(string kind) =>
+        Assert.False(string.IsNullOrWhiteSpace(ReasonText.For(kind, null)));
+}

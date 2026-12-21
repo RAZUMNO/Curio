@@ -28,14 +28,19 @@ public sealed class ImportSources(LibraryHost host)
         return Task.Run(() => Scan(paths, found, ct), ct);
     }
 
-    /// <summary>One batch of import jobs for <paramref name="scan"/>'s files; returns the batch id.</summary>
-    public async Task<long> EnqueueAsync(ImportScan scan, bool deleteOriginals)
+    /// <summary>
+    /// One batch of import jobs for <paramref name="scan"/>'s files; returns the batch id. <paramref name="enqueuing"/> is told
+    /// the batch and its size before the first job is added and disposed when the last one is in (or adding failed): jobs
+    /// go in slices, so until then the batch is not complete.
+    /// </summary>
+    public async Task<long> EnqueueAsync(ImportScan scan, bool deleteOriginals, Func<long, int, IDisposable>? enqueuing = null)
     {
         ArgumentNullException.ThrowIfNull(scan);
         var payloads = await Task.Run(() => scan.Files
             .Select(f => JsonSerializer.Serialize(new ImportJobPayload(f, Path.GetFileName(f), deleteOriginals), JobJson.Default.ImportJobPayload))
             .ToArray()).ConfigureAwait(false);
         var batch = await host.Jobs.NextBatchIdAsync().ConfigureAwait(false);
+        using var tracked = enqueuing?.Invoke(batch, payloads.Length);
         await host.Scheduler.EnqueueManyAsync(ImportPipeline.JobType, payloads, batchId: batch).ConfigureAwait(false);
         return batch;
     }

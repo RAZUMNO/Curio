@@ -63,6 +63,8 @@
   <Thickness x:Key="BannerDismissMargin">8,0,0,0</Thickness>
   <Thickness x:Key="TilePadding">4</Thickness>
   <Thickness x:Key="TabHeaderPadding">8,4</Thickness>
+  <Thickness x:Key="BatchBorderThickness">0,0,0,1</Thickness>
+  <Thickness x:Key="BatchPadding">0,8,0,12</Thickness>
   <x:Double x:Key="GridSplitterWidth">1</x:Double>
   <GridLength x:Key="SplitterColumnWidth">1</GridLength>
   <CornerRadius x:Key="TileRadius">4</CornerRadius>
@@ -75,6 +77,7 @@
   <x:Double x:Key="StartPageWidth">420</x:Double>
   <x:Double x:Key="DialogWidth">440</x:Double>
   <x:Double x:Key="ProgressBarHeight">4</x:Double>
+  <x:Double x:Key="ReportListMaxHeight">240</x:Double>
   <x:Double x:Key="FontSizeSmall">12</x:Double>
   <x:Double x:Key="FontSizeBody">13</x:Double>
   <x:Double x:Key="FontSizeHeading">16</x:Double>
