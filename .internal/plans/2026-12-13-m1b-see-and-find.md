@@ -1875,6 +1875,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - Import throughput for images and videos is reported (no budget), next to the M1a numbers.
 - Every budget that misses is either fixed (index, query, start-up order) or listed in the doc with its measured value and a follow-up bead; the doc records the final numbers.
 
+**As built:** `SyntheticLibrary.CreateAsync` has an extra overload with `storedFiles`. The app benchmarks drive the built NativeAOT app under Xvfb (`CURIO_BENCH_APP`), else they skip. `FilesRootProbe` now seeks its 16 sampled rows. `0002_search.sql` is amended in place again: the sort indexes carry the predicate columns. The id-chunk seek continues inside equal sort keys by id. `MaintenanceRunner` takes an optional `settled` action (one compacting GC). Idle memory missed on Linux (188 MB against 150 MB): ts-ahp.38. Other follow-ups: ts-ahp.39, ts-ahp.40, ts-ahp.41.
+
 - [ ] **Step 1: Write the benchmark tests** with the budgets as assertions (they run with `--filter "Category=Performance"`, not in the CI gate).
 - [ ] **Step 2: Run** `dotnet test -c Release --filter "Category=Performance" --logger "console;verbosity=detailed"`; record results.
 - [ ] **Step 3: Fix** what misses (indexes in 0002, query shapes, start-up order), re-running only the failing benchmark after each fix.
