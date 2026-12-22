@@ -146,6 +146,9 @@ public sealed class LibraryHost : IAsyncDisposable
     /// <summary>The file sets the search reads; <see cref="Tags"/> keeps it current.</summary>
     public TagIndex TagIndex { get; }
 
+    /// <summary>Suggestions for the tag box and the search box.</summary>
+    public TagSuggest Suggest => field ??= new TagSuggest(Session.Db, Tags);
+
     public MediaServices Media { get; }
 
     public IRecycleBin RecycleBin { get; }
