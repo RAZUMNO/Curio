@@ -34,6 +34,13 @@
     <None Include="$(FfmpegDir)ffmpeg.exe;$(FfmpegDir)ffprobe.exe;$(FfmpegDir)ffmpeg-LICENSES.txt;$(FfmpegDir)ffmpeg-SOURCE.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
+  <!-- ts-ahp.36: a published Windows app must not run in developer mode (ffmpeg unchecked, from CURIO_FFMPEG_DIR), which is
+       what a build without the embedded manifest does, nor without the exes. Builds and tests work without artifacts/ffmpeg,
+       and so does a Linux publish (development and benchmarks only; it is not shipped). -->
+  <Target Name="RequireBundledFfmpegForPublish" BeforeTargets="PrepareForPublish" Condition="$(RuntimeIdentifier.StartsWith('win'))">
+    <Error Condition="!Exists('$(FfmpegDir)ffmpeg-manifest.json') Or !Exists('$(FfmpegDir)ffmpeg.exe') Or !Exists('$(FfmpegDir)ffprobe.exe')"
+           Text="Publishing for Windows needs the bundled ffmpeg in artifacts/ffmpeg: ffmpeg.exe, ffprobe.exe and ffmpeg-manifest.json (scripts/ffmpeg)." />
+  </Target>
   <ItemGroup>
     <EmbeddedResource Update="Resources\Strings.resx">
       <Generator>MSBuild:Compile</Generator>

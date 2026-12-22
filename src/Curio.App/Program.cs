@@ -7,36 +7,10 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Length == 2 && args[0] == "--self-test-media")
+        if (SelfTests.Handles(args))
         {
-            try
-            {
-                Console.WriteLine(Curio.Media.Imaging.SelfTest.Run(args[1]));
-                return 0;
-            }
-            catch (Exception e)
-            {
-                Console.Error.WriteLine(e);
-                return 1;
-            }
-        }
-
-        if (args.Length == 2 && args[0] == "--self-test-formats")
-        {
-            try
-            {
-                foreach (var r in Curio.Media.Imaging.SelfTest.Formats(args[1]))
-                {
-                    Console.WriteLine(r.ToLine());
-                }
-
-                return 0;
-            }
-            catch (Exception e)
-            {
-                Console.Error.WriteLine(e);
-                return 1;
-            }
+            // Before Avalonia starts: no display, no window. There is no synchronisation context to deadlock on.
+            return SelfTests.RunAsync(args, Console.Out, Console.Error, CancellationToken.None).GetAwaiter().GetResult();
         }
 
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

@@ -4,17 +4,43 @@ namespace Curio.Media.Tests;
 
 public class SelfTestTests
 {
-    // The PNG is lossless, so a correct decode always gives this hash (also pinned in .github/workflows/ci.yml).
-    private const string ExpectedHash = "ed63ac7bf7c5e79ebc1341931facb708d4f06db98e0cde30101c76d2dfefbd1e";
+    // The PNG is lossless, so a correct decode always gives these values (also pinned in .github/workflows/ci.yml).
+    private const string ExpectedMedia =
+        "pixel=f8ac24e2effb97abc010297b8678a3cf8e281925db39981278228e3a5b026e67 phash=70e0a3de8319bcb5 t256=4x3 blocked=ok";
 
     [Fact]
-    public void Self_test_hashes_the_sample_png_deterministically()
+    public async Task Media_self_test_prints_pinned_values()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "fixtures", "aot-sample.png");
-        var first = SelfTest.Run(path);
-        var second = SelfTest.Run(path);
-        Assert.Equal(ExpectedHash, first);
+        var first = await SelfTest.MediaAsync(path, TestContext.Current.CancellationToken);
+        var second = await SelfTest.MediaAsync(path, TestContext.Current.CancellationToken);
+        Assert.Equal(ExpectedMedia, first);
         Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public async Task Media_self_test_fails_on_a_file_the_analyzer_cannot_read()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "not a picture");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => SelfTest.MediaAsync(path, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Blocked_loaders_are_refused()
+    {
+        SelfTest.ConfirmBlockedLoaders();
+        // The check itself must be able to fail: a readable picture is not "refused".
+        var png = Path.Combine(AppContext.BaseDirectory, "fixtures", "aot-sample.png");
+        var e = Assert.Throws<InvalidOperationException>(() => SelfTest.RequireRefused("the sample", () => NetVips.Image.NewFromFile(png)));
+        Assert.Contains("the sample", e.Message);
     }
 
     [Fact]
