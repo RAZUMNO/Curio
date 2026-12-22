@@ -2,6 +2,8 @@
 
 Budgets from the M2 spec (`2026-12-21-m2-tags-organization-design.md` §11) on 500,000 files, 100,000 tags and 15 million
 tag rows. Measured on 2026-12-22 on the code of `4ca2704` with the benchmarks of `ts-uee.22` (test code only on top).
+Suggestions, the far end, tagging, the Trash and idle memory were measured again on `4dd38b2` (the fixes of
+`ts-uee.14` and `ts-uee.21`, two new indexes in migration 0004).
 
 ## Summary
 
@@ -10,14 +12,13 @@ tag rows. Measured on 2026-12-22 on the code of `4ca2704` with the benchmarks of
 | First page, common tag + rare `width:` condition | < 40 ms | 16–25 ms (all 8 sorts) | met |
 | First page, three common tags; common + medium + rare; parent of 200 children + two tags; two parents + one tag | < 30 ms | 0.3–5 ms (all 8 sorts) | met |
 | Far end, 1,000 and 10,000 matches | < 30 ms | 0.9–1.2 ms; 15–21 ms | met |
-| Far end, **50,000 matches** | < 30 ms | **36–53 ms** (3 runs) | **missed** |
+| Far end, **50,000 matches** | < 30 ms | **36–53 ms** (4 runs) | **missed** |
 | Far end, 60,000 and 100,000 matches | < 100 ms | 43–60 ms | met |
-| Suggestions per keystroke: **`b`, `bl`, `blu`** | < 10 ms | **17–20, 11–13, 12–15 ms** | **missed** |
-| Suggestions: `blue`, `少女` | < 10 ms | 8.7–10.1 ms; 0.3–1.0 ms | `blue` at the limit |
-| One tag added to 10,000 files; undone | < 1 s | 602 ms; 535–545 ms (worst run 1.16 s) | met |
+| Suggestions per keystroke (`b`, `bl`, `blu`, `blue`, `少女`) | < 10 ms | 0.4–0.7 ms | met |
+| One tag added to 10,000 files; undone | < 1 s | 602–656 ms; 535–567 ms (worst run 1.23 s) | met |
 | Library built by the generator | < 3 min | 70–73 s | met |
 | Migration 0004, 500,000 files | < 5 s | 1.79 s | met |
-| Idle memory: **at most 20 MB over M1b** | 188 MB (M1b) | **219 MB** (215–232, 3 runs) | **missed (+31 MB)** |
+| Idle memory: **at most 20 MB over M1b** | 188 MB (M1b) | **224 MB** (221–224, 4 runs) | **missed (+36 MB; +32 over M1b measured again)** |
 | Cold start to first grid paint | < 1.0 s | 338 ms | met |
 
 **This is not the target machine:** a 4-core Linux cloud container (Intel Xeon @ 2.30 GHz, Ubuntu 24.04, kernel 6.18,
@@ -29,7 +30,7 @@ container disk), .NET SDK 10.0.405, Release, one benchmark at a time. Timings va
   30 tags; 10% are rated; named tags of fixed size (`common1` 200,000, `common2` 150,000, `common3` 125,000, `mid`
   100,000, `medium` 20,000, `rare` 300, `everywhere` 500,000, `spreadN` at random and `farN` on the oldest N files); a
   parent of 200 children and one of 20; the rest skewed (Zipf-Mandelbrot), the most used on 119,954 files. `library.db` is
-  **1,084 MB** (616 MB without tags). Generated names lean towards `b` (about 1 in 6 starts with it), which is hard on the
+  **1,089 MB** (616 MB without tags). Generated names lean towards `b` (about 1 in 6 starts with it), which is hard on the
   short prefixes; the table below gives the counts.
 - **Search and suggestions:** `TagBudgetTests` (`Category=Performance`), sets loaded, one warming run, then the median of 9,
   All view; the far end is measured newest first. A keystroke is what the tag box does: the suggestion list and, when no tag
@@ -66,17 +67,23 @@ there, and the walk tried first adds 2–10 ms. Trials with `GiveUpAfter` 10,000
 
 ## Suggestions
 
-| Typed | Names that start so | List | Whole keystroke |
-|---|---|---|---|
-| `b` | 17,458 | 17 ms | 17 ms |
-| `bl` | 12,470 | 11 ms | 11 ms |
-| `blu` | 7,482 | 7.6 ms | 15 ms |
-| `blue` | 2,494 | 2.3 ms | 8.7 ms |
-| `少女` | 250 | 0.4 ms | 0.5 ms |
+| Typed | Names that start so | List | Whole keystroke | Whole keystroke before |
+|---|---|---|---|---|
+| `b` | 17,458 | 0.34 ms | 0.54 ms | 17 ms |
+| `bl` | 12,470 | 0.31 ms | 0.42 ms | 11 ms |
+| `blu` | 7,482 | 0.26 ms | 0.47 ms | 15 ms |
+| `blue` | 2,494 | 0.27 ms | 0.54 ms | 8.7 ms |
+| `少女` | 250 | 0.52 ms | 0.66 ms | 0.5 ms |
 
-The list's time grows with the names that start with the text (all are sorted by file count). From three characters, a text
-that no tag is named adds the search for a close name (`TagSuggest.ClosestAsync`, about 6–7 ms: it compares all names of
-about that length).
+- A start (or a group) that more than 1,000 tags have is walked by file count (`ix_tags_count`) and stops at ten;
+  fewer are found by name and sorted as before.
+- The close name (`TagSuggest.ClosestAsync`) reads only names of about the typed length (`ix_tags_length`) that share
+  enough characters with it.
+- **Outside the budget's rows,** a long name that no tag has still costs more: about 13 ms at 9–10 characters (most names
+  are of about that length) and about 30 ms from 11, where the trigram search for the closest name reads very long
+  lists. It runs off the UI thread. (One run of a scratch benchmark on the same library.)
+- **Price of `ix_tags_count`:** every change of a tag's file count updates it, which shows where one file changes up to
+  30 counts: see the Trash rows below.
 
 ## Reported, no budget
 
@@ -88,8 +95,9 @@ about that length).
 | Merge a tag of 200,000 files into one of 150,000 / undo | 2.7–2.9 s / 5.4–6.7 s |
 | Delete a tag of 200,000 files / undo | 2.3–2.4 s / 4.9 s |
 | Ids of the Tags page, 100,000 tags: by name / by last use | 12 ms / 72–140 ms |
-| 1,000 files to the Trash (one by one): tagged / same code without tags | 1.13–1.27 s / 0.68 s |
-| Restoring them: tagged / without tags | 1.06–1.10 s / 0.57 s |
+| 1,000 files to the Trash (one by one): tagged / same code without tags | 1.31–1.60 s (3 runs) / 0.68 s |
+| Restoring them: tagged / without tags | 1.30–1.48 s / 0.57 s |
+| The same two, tagged, without `ix_tags_count` | 0.96–0.97 s; 0.92–0.93 s (2 runs) |
 
 ## App: start-up and idle memory
 
@@ -102,9 +110,22 @@ Same day, same method. Times are medians of 5 starts.
 | M2a, tagged | 338 / 272 ms | 232, 215, 219 MB (117, 108, 113) |
 | M1b as recorded in `m1-library.md` | 287 / 259 ms | 188 MB (83) |
 
-M2a adds nothing on a library without tags. With 15 million tag rows it adds 23–40 MB over today's M1b, nearly all private
-memory. The start-up steps that are new are the index warm-up (up to 16 MB of sets) and the match counts; the split between
-them was not measured.
+M2a adds nothing on a library without tags. With 15 million tag rows it added 23–40 MB over today's M1b, nearly all private
+memory.
+
+**Again on `4dd38b2`,** where the match recount no longer stores sets in the cache: 223, 224, 224, 221 MB from the
+benchmark and 217, 219 MB from the same run by script. The recount was not the cause. Switching the start-up steps off one
+at a time (scratch build, one run each) shows that the warm-up is:
+
+| Start-up steps | Working set (private) | Managed heap after maintenance |
+|---|---|---|
+| all | 219 MB (113) | 34 MB |
+| without match counts | 218 MB (110) | 34 MB |
+| without warm-up | 195 MB (88) | 15 MB |
+| without both | 187 MB (81) | 14 MB |
+
+With the warm-up limit (`LibraryHost.WarmUpBytes`, 16 MB, a (C) choice of the spec) set otherwise in a scratch build:
+16 MB 217 MB, **8 MB 202 and 204 MB** (inside the budget: +14 to +16 over 188), 4 MB 206 MB. The limit is unchanged.
 
 ## M1 search budgets, run again
 
@@ -114,6 +135,6 @@ and not M2a.
 
 ## Open
 
-- The three misses above: the 50,000 far end, short-prefix suggestions, idle memory with many tags.
+- The two misses above: the 50,000 far end, and idle memory with many tags (a warm-up limit of 8 MB would meet it).
 - **Windows:** start-up, idle memory and every timing here are Linux numbers; the NativeAOT build has to be measured on the
   user's PC.
