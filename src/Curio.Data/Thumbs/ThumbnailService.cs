@@ -157,14 +157,25 @@ public sealed class ThumbnailService : IAsyncDisposable
     /// </summary>
     /// <exception cref="FilesRootUnavailableException">The files folder is not there; nothing changed.</exception>
     /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing changed.</exception>
+    /// <exception cref="FileNotFoundException">The file or its bytes are gone (or it cannot be decoded); nothing changed.</exception>
     public async Task ChooseThumbTimeAsync(long fileId, long? thumbTimeMs, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ct.ThrowIfCancellationRequested();
         if (!_s.FilesRootAvailable) throw new FilesRootUnavailableException();
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
-        await FilesRepository.SetThumbTimeAsync(_s.Db, fileId, thumbTimeMs, _s.Clock.NowMs).ConfigureAwait(false);
-        await InvalidateAsync(fileId, ct).ConfigureAwait(false);
+        // Before anything changes: replacing thumbnails of bytes that are gone would delete the one that still shows.
+        if (Readable(fileId) is null || await FilesRepository.SetThumbTimeAsync(_s.Db, fileId, thumbTimeMs, _s.Clock.NowMs).ConfigureAwait(false) == 0)
+            throw new FileNotFoundException($"File {fileId} cannot be read any more.");
+        try
+        {
+            await InvalidateAsync(fileId, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
+        {
+            // The time is saved. The thumbnails are a cache: a stored one of the old time is stale by its key and is made again.
+            Trace.TraceWarning($"Thumbnails: file {fileId} has its new time, but its thumbnail could not be replaced now: {e.Message}");
+        }
     }
 
     /// <summary>

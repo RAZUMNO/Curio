@@ -283,6 +283,7 @@
   <data name="ThumbSliderName" xml:space="preserve"><value>Time or frame of the thumbnail</value></data>
   <data name="ThumbTimeOf" xml:space="preserve"><value>{0} of {1}</value></data>
   <data name="ThumbFrameOf" xml:space="preserve"><value>Frame {0:N0} of {1:N0}</value></data>
+  <data name="ToastThumbGone" xml:space="preserve"><value>This file can't be read any more, so its thumbnail was left as it was.</value></data>
   <data name="ToastThumbFailed" xml:space="preserve"><value>The thumbnail could not be changed: {0}</value></data>
   <data name="ToastCopyFailed" xml:space="preserve"><value>The hash could not be copied.</value></data>
   <data name="RightPaneReviewCount" xml:space="preserve"><value>Review ({0:N0})</value></data>

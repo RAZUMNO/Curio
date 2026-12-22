@@ -479,6 +479,80 @@ public class ThumbnailServiceTests
         Assert.Single(maker.Calls);
     }
 
+    [Theory]
+    [InlineData("maker")]
+    [InlineData("thumbs.db")]
+    public async Task A_chosen_time_stands_when_the_new_thumbnail_cannot_be_made_or_stored(string broken)
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new CountingMaker();
+        await using var svc = new ThumbnailService(s, maker);
+        var (id, _) = await AddFileAsync(s, [1, 2, 3], "video/mp4", "mp4");
+        if (broken == "maker") maker.OnCall = _ => throw new InvalidOperationException("decoder fault");
+        else await s.Thumbs.DisposeAsync();
+
+        await svc.ChooseThumbTimeAsync(id, 5000, Ct);
+
+        using var c = s.Db.OpenReader();
+        Assert.Equal(5000L, FilesRepository.GetThumbSource(c, null, id)!.ThumbTimeMs);
+    }
+
+    [Fact]
+    public async Task A_time_is_not_chosen_for_a_file_that_cannot_be_read_any_more()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        await using var svc = new ThumbnailService(s, new CountingMaker());
+        var (id, sha) = await AddFileAsync(s, [1, 2, 3], "video/mp4", "mp4");
+        await svc.GetAsync(id, ThumbKind.T256, Ct);
+        File.Delete(s.Layout.StoredPath(sha, "mp4"));
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => svc.ChooseThumbTimeAsync(id, 5000, Ct));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => svc.ChooseThumbTimeAsync(id + 100, 5000, Ct));
+
+        Assert.NotNull(s.Thumbs.Get(id, ThumbKind.T256));   // the one that shows stays
+        using var c = s.Db.OpenReader();
+        Assert.Null(FilesRepository.GetThumbSource(c, null, id)!.ThumbTimeMs);
+    }
+
+    [Fact]
+    public async Task A_time_chosen_while_a_loop_renders_leaves_the_loop_current()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var loops = new HeldLoopMaker();
+        await using var svc = new ThumbnailService(s, new CountingMaker(), loops);
+        var (id, sha) = await AddFileAsync(s, [1, 2, 3], "video/mp4", "mp4");
+        var render = svc.GetAsync(id, ThumbKind.Loop, Ct);
+        await loops.Started.Task.WaitAsync(Ct);
+
+        await svc.ChooseThumbTimeAsync(id, 5000, Ct);
+        loops.Release.SetResult();
+        await render;
+
+        Assert.Equal(ThumbSpec.SourceKey(sha, null), s.Thumbs.Get(id, ThumbKind.Loop)!.SourceKey);
+        Assert.NotNull(await svc.GetAsync(id, ThumbKind.Loop, Ct));
+        Assert.Equal(1, loops.Calls);
+    }
+
+    private sealed class HeldLoopMaker : IPreviewLoopMaker
+    {
+        public TaskCompletionSource Started { get; } = new();
+        public TaskCompletionSource Release { get; } = new();
+        public int Calls { get; private set; }
+
+        public async Task<EncodedThumb?> MakeAsync(string path, FileType type, int? frameCount, long? durationMs, CancellationToken ct)
+        {
+            Calls++;
+            Started.TrySetResult();
+            await Release.Task.WaitAsync(ct);
+            return new EncodedThumb([1, 9], 4, 4);
+        }
+
+        public bool LacksDecoder(string path, FileType type) => false;
+    }
+
     [Fact]
     public async Task Cached_thumbnails_are_evicted_to_the_cap_after_a_put()
     {

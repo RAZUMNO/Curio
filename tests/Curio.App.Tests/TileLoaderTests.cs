@@ -131,6 +131,28 @@ public class TileLoaderTests
     }
 
     [AvaloniaFact]
+    public async Task A_replaced_thumbnail_is_not_shown_from_the_memory_cache()
+    {
+        var source = new FakeTileSource();
+        var (loader, _, _) = Loader(source);
+        loader.TilePixelSize = 600;
+        var tile = new FileTile(1);
+        loader.Realized(tile);
+        await PumpAsync(() => tile.Thumbnail is not null, "the thumbnail");
+        var before = tile.Thumbnail;
+        loader.Cleared(tile);
+
+        loader.Refresh(1);   // "Make a thumbnail" while the tile is off screen
+        var again = new FileTile(1);
+        loader.Realized(again);
+        await PumpAsync(() => again.Thumbnail is not null, "the new thumbnail");
+
+        Assert.NotSame(before, again.Thumbnail);
+        Assert.Equal([ThumbKind.T768, ThumbKind.T768], source.ThumbCalls.Select(c => c.Kind));
+        await loader.CloseAsync();
+    }
+
+    [AvaloniaFact]
     public async Task Cleared_tile_cancels_and_ignores_late_result()
     {
         var source = new FakeTileSource { Gate = new(TaskCreationOptions.RunContinuationsAsynchronously) };

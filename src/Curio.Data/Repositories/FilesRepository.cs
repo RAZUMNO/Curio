@@ -84,7 +84,7 @@ public static class FilesRepository
     /// Stores the time the file's thumbnail shows (<c>thumb_time_ms</c>; null: automatic) and bumps <c>modified_at</c>. The
     /// stored thumbnails are the caller's (<c>ThumbnailService.ChooseThumbTimeAsync</c>).
     /// </summary>
-    public static Task SetThumbTimeAsync(SqliteDatabase db, long fileId, long? thumbTimeMs, long nowMs)
+    public static Task<int> SetThumbTimeAsync(SqliteDatabase db, long fileId, long? thumbTimeMs, long nowMs)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Writer.RunAsync((c, tx) =>

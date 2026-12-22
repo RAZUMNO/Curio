@@ -27,6 +27,7 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
     private const long EndMarginMs = 100;                       // the very end of a video may have no frame
     private const long LongestMs = 10_000L * 3_600 * SecondMs;  // a longer length is nonsense from the file (10,000 hours)
 
+    private readonly LibraryHost _host;
     private readonly ThumbnailService _thumbs;
     private readonly UiContext _ui;
     private readonly long _fileId;
@@ -56,6 +57,7 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(thumbs);
+        _host = host;
         _thumbs = thumbs;
         _ui = ui;
         _fileId = fileId;
@@ -214,7 +216,7 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
         if (_dismissed) return;
         if (choice is null)
         {
-            Message = Strings.ThumbCannotShow;
+            Message = WhyNotShown();
             return;
         }
 
@@ -243,6 +245,14 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
 
         NotifyCommands();
         RequestPreview(TimeSpan.Zero);
+    }
+
+    // The library's files being away or busy says nothing about the frame.
+    private string WhyNotShown()
+    {
+        if (!_host.Session.FilesRootAvailable) return Strings.ToastFilesUnavailable;
+        using var gate = _host.Session.Maintenance.TryEnterShared();
+        return gate is null ? Strings.ToastLibraryBusy : Strings.ThumbCannotShow;
     }
 
     private static long[] Starts(IReadOnlyList<int>? delaysMs)
@@ -309,7 +319,7 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
             var before = Preview;
             Preview = bitmap;
             before?.Dispose();
-            Message = bitmap is null ? Strings.ThumbCannotShow : null;
+            Message = bitmap is null ? WhyNotShown() : null;
             _shownAt = atMs;
             _shownVersion = version;
             NotifyCommands();
@@ -357,6 +367,10 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
         catch (FilesRootUnavailableException)
         {
             Toast(Strings.ToastFilesUnavailable);
+        }
+        catch (FileNotFoundException)
+        {
+            Toast(Strings.ToastThumbGone);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

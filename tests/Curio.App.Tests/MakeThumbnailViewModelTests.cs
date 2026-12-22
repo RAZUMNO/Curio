@@ -441,6 +441,114 @@ public sealed class MakeThumbnailViewModelTests : IAsyncDisposable
     }
 
     [AvaloniaFact]
+    public async Task A_preview_during_a_move_says_the_files_are_moving()
+    {
+        var id = await VideoAsync();
+        var vm = await OpenAsync(id, new FrameMaker());
+
+        using (await _f.Host.Session.Maintenance.EnterExclusiveAsync(Ct))
+        {
+            vm.Position = 9_000;
+            await UntilAsync(() => vm.HasMessage, "the message");
+        }
+
+        Assert.Equal(Strings.ToastLibraryBusy, vm.Message);
+        Assert.False(vm.UseCommand.CanExecute(null));
+    }
+
+    [AvaloniaFact]
+    public async Task A_missing_files_folder_is_told_and_changes_nothing()
+    {
+        var id = await VideoAsync();
+        var vm = await OpenAsync(id, new FrameMaker());
+        var root = _f.Host.Session.Layout.FilesRoot;
+        Directory.Move(root, root + ".away");
+        try
+        {
+            // Anything that needs the files finds out and marks the library.
+            await Assert.ThrowsAsync<Curio.Data.Library.FilesRootUnavailableException>(() => _f.Host.Trash.TrashAsync(id));
+            Assert.False(_f.Host.Session.FilesRootAvailable);
+
+            await vm.UseCommand.ExecuteAsync(null);
+            vm.Position = 9_000;
+            await UntilAsync(() => vm.HasMessage, "the message");
+
+            Assert.Equal(Strings.ToastFilesUnavailable, _f.Toasts.Shown.Last(t => t.Text == Strings.ToastFilesUnavailable).Text);
+            Assert.Equal(Strings.ToastFilesUnavailable, vm.Message);
+            Assert.Equal("null", ThumbTime());
+        }
+        finally
+        {
+            Directory.Move(root + ".away", root);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Bytes_that_are_gone_after_the_preview_are_told_and_the_thumbnail_stays()
+    {
+        var id = await VideoAsync();
+        var vm = await OpenAsync(id, new FrameMaker());
+        var sha = Curio.Core.Hashing.Hash256.FromBytes(Convert.FromHexString(Rows("SELECT sha256 FROM files").Single()));
+        File.Delete(_f.Host.Session.Layout.StoredPath(sha, "png"));
+        var closed = 0;
+        vm.CloseRequested += () => closed++;
+
+        await vm.UseCommand.ExecuteAsync(null);
+
+        Assert.Equal(Strings.ToastThumbGone, _f.Toasts.Shown.Single().Text);
+        Assert.Equal(0, closed);
+        Assert.Equal("null", ThumbTime());
+    }
+
+    [AvaloniaFact]
+    public async Task A_file_in_the_Trash_can_still_have_its_thumbnail_chosen()
+    {
+        var id = await VideoAsync();
+        await _f.Host.Trash.TrashAsync(id);
+        var vm = await OpenAsync(id, new FrameMaker());
+
+        vm.Position = 9_000;
+        await vm.Idle;
+        await vm.UseCommand.ExecuteAsync(null);
+
+        Assert.Equal("9000", ThumbTime());
+    }
+
+    [AvaloniaFact]
+    public async Task Frames_with_tiny_delays_are_timed_as_they_play()
+    {
+        var maker = new FrameMaker { Delays = [10, 0, 5] };
+        var vm = await OpenAsync(await AnimationAsync(), maker);
+
+        vm.Position = 2;
+        await vm.Idle;
+        await vm.UseCommand.ExecuteAsync(null);
+
+        Assert.Equal([0L, 200L], maker.Times);
+        Assert.Equal("200", ThumbTime());
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_while_the_choice_is_stored_waits_for_it()
+    {
+        var id = await VideoAsync();
+        var maker = new FrameMaker();
+        var vm = await OpenAsync(id, maker);
+        var hold = new TaskCompletionSource();
+        maker.Hold = hold;
+        var use = vm.UseCommand.ExecuteAsync(null);
+        await UntilAsync(() => maker.Calls.Any(c => c.MaxSide == ThumbSpec.SmallSide), "the new thumbnail");
+
+        var closing = vm.CloseAsync();
+        hold.SetResult();
+        await closing.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await use;
+
+        Assert.NotEqual("null", ThumbTime());
+        Assert.Empty(_f.Toasts.Shown);
+    }
+
+    [AvaloniaFact]
     public async Task Closing_cancels_the_preview_and_closes_the_window()
     {
         var maker = new FrameMaker();
