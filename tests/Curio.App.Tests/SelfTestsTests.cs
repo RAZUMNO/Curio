@@ -53,6 +53,7 @@ public sealed class SelfTestsTests : IDisposable
     [InlineData("--self-test-recycle")]
     [InlineData("--self-test-video")]
     [InlineData("--self-test-thumbs", "extra")]
+    [InlineData("--self-test-tag-search", "extra")]
     [InlineData("--self-test-nonsense")]
     public async Task A_wrong_call_exits_2_instead_of_opening_the_window(params string[] args)
     {
@@ -72,6 +73,12 @@ public sealed class SelfTestsTests : IDisposable
     public async Task Thumbs_self_test_round_trips()
     {
         Assert.Equal((0, "webp=ok", ""), (await Run("--self-test-thumbs"), Out, Error));
+    }
+
+    [Fact]
+    public async Task Tag_search_self_test_walks_with_a_set()
+    {
+        Assert.Equal((0, "tag search ok: 334 of 1000", ""), (await Run("--self-test-tag-search"), Out, Error));
     }
 
     [Fact]
