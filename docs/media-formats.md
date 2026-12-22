@@ -16,7 +16,8 @@ spec §7.5. Fixtures are regenerated with `scripts/make-format-fixtures.sh`.
 | BMP    | unsupported (not a known file format: no reader in the bundle)    | unsupported (not a known file format)      | ok `ffmpeg/9.1+<cfg>/bmp` (pixels hash like libvips' read of the same PNG) |
 
 The Windows column comes from the "NativeAOT format matrix" step of CI run 48634765180 (2026-12-10, commit b0315db),
-whose NativeAOT media self-test printed the pinned hash. Install size with libvips bundled: 57.9 MB (budget 120 MB).
+whose NativeAOT media self-test printed the pinned hash. That run predates the bundled ffmpeg: its install size with libvips was 57.9 MB. With ffmpeg.exe and ffprobe.exe the
+install is expected to be about 107 MB (budget 120 MB); it is to be measured (ts-ahp.42).
 libvips prints "error in tile" warnings to stderr for the HEIC sample; the step still exits 0.
 
 ## ffmpeg fallback (M1b Task 5, spec §7.5)
