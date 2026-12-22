@@ -131,6 +131,49 @@ public class JobSchedulerTests
     }
 
     [Fact]
+    public async Task A_yielding_type_waits_for_a_job_queued_behind_full_slots()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, maxConcurrency: 1);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new ConcurrentQueue<string>();
+        s.Register("t", async (job, _, _) => { await gate.Task; order.Enqueue(job.Payload); return null; });
+        s.Register("loop", (job, _, _) => { order.Enqueue(job.Payload); return Task.FromResult<string?>(null); }, yieldsTo: ["import"]);
+        s.Register("import", (job, _, _) => { order.Enqueue(job.Payload); return Task.FromResult<string?>(null); });
+        await s.EnqueueAsync("t", "other", priority: 100);
+        await s.EnqueueAsync("loop", "l", priority: 50);
+        await s.EnqueueAsync("import", "i");
+        gate.SetResult();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(["other", "i", "l"], order);
+    }
+
+    [Fact]
+    public async Task A_resumed_type_goes_before_the_waiting_jobs_that_yield_to_it()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, maxConcurrency: 4);
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var import = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new ConcurrentQueue<string>();
+        s.Register("loop", async (job, _, _) => { if (job.Payload == "l1") await first.Task; order.Enqueue(job.Payload); return null; },
+            maxRunning: 1, yieldsTo: ["import"]);
+        s.Register("import", async (job, _, _) => { await import.Task; order.Enqueue(job.Payload); return null; });
+        s.Pause("import", "disk_full");
+        await s.EnqueueAsync("import", "i");
+        await s.EnqueueAsync("loop", "l1", priority: 50);
+        await s.EnqueueAsync("loop", "l2", priority: 50);
+
+        s.Resume("import");
+        first.SetResult();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(["l1"], order);   // the second loop waits for the import that now runs
+        import.SetResult();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(["l1", "i", "l2"], order);
+    }
+
+    [Fact]
     public async Task Pause_requeues_the_job_and_holds_its_type_until_resumed()
     {
         var store = new MemoryJobStore();

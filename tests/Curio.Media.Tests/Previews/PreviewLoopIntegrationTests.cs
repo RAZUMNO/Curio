@@ -103,13 +103,20 @@ public sealed class PreviewLoopIntegrationTests : IDisposable
         Assert.Equal([200, 200], (int[])img.Get("delay"));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(65535)]
-    public async Task Apng_extreme_delays_stay_bounded(int numerator)
+    [Fact]
+    public async Task An_apng_frame_that_lasts_for_hours_is_cut_at_10_seconds_in_time()
     {
-        var loop = await Maker().MakeAsync(Apng("e.png", numerator), Png, 1, null, Ct);
+        // Without an output limit ffmpeg writes out the whole 6,553 s before it ends, past the frame timeout.
+        var loop = await Maker().MakeAsync(Apng("e.png", 65535), Png, 2, null, Ct);
 
-        if (loop is not null) Assert.InRange(Read(loop).Frames, 1, PreviewLoopMaker.MaxFrames);
+        Assert.NotNull(loop);
+        Assert.Equal((256, 128, 1), Read(loop));   // one picture for the whole loop, which the encoder stores as a still
+    }
+
+    [Fact]
+    public async Task An_apng_whose_frames_take_no_time_makes_no_loop()
+    {
+        // ffmpeg gives it a single picture at 10 frames a second.
+        Assert.Null(await Maker().MakeAsync(Apng("z.png", 0), Png, 2, null, Ct));
     }
 }

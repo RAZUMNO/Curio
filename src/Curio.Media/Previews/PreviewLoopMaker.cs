@@ -56,6 +56,9 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
     /// <summary>Test seam: gets the picture about to be encoded, inside the marker.</summary>
     internal Action<Image>? BeforeEncode { get; init; }
 
+    /// <summary>Test seam: gets the animation about to be read, inside the marker.</summary>
+    internal Action<Image>? BeforeRead { get; init; }
+
     public async Task<EncodedThumb?> MakeAsync(string path, FileType type, int? frameCount, long? durationMs, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -137,6 +140,7 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
             failOn: Enums.FailOn.Error);
         lazy.SetProgress(true);
         using var kill = ct.Register(() => lazy.SetKill(true));
+        BeforeRead?.Invoke(lazy);
         using var stack = lazy.CopyMemory();
         ct.ThrowIfCancellationRequested();
         var frameHeight = stack.Contains("page-height") ? (int)stack.Get("page-height") : stack.Height;
@@ -231,7 +235,9 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
         var (width, height) = Fit(header.Width, header.Height);
         var canvases = FfmpegMemory.CanvasBytes(header.Width, header.Height, header.BitDepth > 8 ? 8 : 4);
         // One frame is a still, not a loop.
-        return await FfmpegLoopAsync(path, width, height, canvases, ["-t", "10", "-f", "apng"], [null], MaxFrames, minFrames: 2, ct)
+        return await FfmpegLoopAsync(path, width, height, canvases, ["-t", "10", "-f", "apng"],
+                // The output too: one frame shown for hours would otherwise be written out past the timeout.
+                ["-t", "10"], [null], MaxFrames, minFrames: 2, ct)
             .ConfigureAwait(false);
     }
 
@@ -247,7 +253,7 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
         var (width, height) = Fit(info.Width.Value, info.Height.Value);
         var moments = Moments(durationMs ?? info.DurationMs);
         var canvases = FfmpegMemory.CanvasBytes(info.Width.Value, info.Height.Value, 4);
-        return await FfmpegLoopAsync(path, width, height, canvases, ["-t", "1"], [.. moments.Select(m => (long?)m)], FramesPerMoment, minFrames: 1, ct)
+        return await FfmpegLoopAsync(path, width, height, canvases, ["-t", "1"], [], [.. moments.Select(m => (long?)m)], FramesPerMoment, minFrames: 1, ct)
             .ConfigureAwait(false);
     }
 
@@ -281,7 +287,7 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
     /// and the loop is made of what came before it.
     /// When every seek gave nothing (a duration that lies), the start of the file is read instead.
     /// </summary>
-    private async Task<EncodedThumb?> FfmpegLoopAsync(string path, int width, int height, long canvasBytes, string[] inputOptions, IReadOnlyList<long?> starts,
+    private async Task<EncodedThumb?> FfmpegLoopAsync(string path, int width, int height, long canvasBytes, string[] inputOptions, string[] outputOptions, IReadOnlyList<long?> starts,
         int framesPerRun, int minFrames, CancellationToken ct)
     {
         if (VideoProbe.FileInput(tools!, path, nameof(PreviewLoopMaker)) is not { } input)
@@ -312,8 +318,9 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
             args.AddRange(inputOptions);
             args.AddRange(FfmpegMemory.InputLimits(_pixelLimit()));
             args.AddRange(["-i", input, "-map", "0:V:0", "-an",
-                "-vf", string.Create(CultureInfo.InvariantCulture, $"fps={FramesPerMoment},scale={width}:{height}"),
-                "-frames:v", framesPerRun.ToString(CultureInfo.InvariantCulture), "-f", "rawvideo", "-pix_fmt", "rgba", "-"]);
+                "-vf", string.Create(CultureInfo.InvariantCulture, $"fps={FramesPerMoment},scale={width}:{height}")]);
+            args.AddRange(outputOptions);
+            args.AddRange(["-frames:v", framesPerRun.ToString(CultureInfo.InvariantCulture), "-f", "rawvideo", "-pix_fmt", "rgba", "-"]);
             var result = await runner.RunAsync(tools!.FfmpegPath, args, VideoProbe.FrameTimeout, runBytes + 1, ct).ConfigureAwait(false);
             if (result.TimedOut)
             {

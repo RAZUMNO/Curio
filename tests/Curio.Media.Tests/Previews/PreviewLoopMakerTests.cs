@@ -403,6 +403,68 @@ public sealed class PreviewLoopMakerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_cancel_during_the_read_of_an_animation_stops_it()
+    {
+        var p = Animation("r.gif", 400, 400, 60, 100);
+        var marker = new RecordingMarker();
+        using var cancel = new CancellationTokenSource();
+        var furthest = 0;
+        var maker = new PreviewLoopMaker(new DecodeMemoryGate(), marker, null, _ffmpeg.Runner)
+        {
+            BeforeRead = image => image.SignalConnect(Enums.Signals.Eval, (_, progress) =>
+            {
+                furthest = Math.Max(furthest, progress.Percent);
+                cancel.Cancel();
+            }),
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => maker.MakeAsync(p, Gif, 60, null, cancel.Token));
+        Assert.InRange(furthest, 0, 99);
+        Assert.Equal(0, marker.Open);
+    }
+
+    private sealed class NeverEnds : IProcessRunner
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<ProcessResult> RunAsync(string exe, IReadOnlyList<string> args, TimeSpan timeout, long maxStdoutBytes, CancellationToken ct)
+        {
+            Started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException();
+        }
+    }
+
+    [Fact]
+    public async Task A_cancel_during_a_running_ffmpeg_stops_it_and_frees_the_gate()
+    {
+        var gate = new DecodeMemoryGate();
+        var marker = new RecordingMarker();
+        var runner = new NeverEnds();
+        using var cancel = new CancellationTokenSource();
+        var made = new PreviewLoopMaker(gate, marker, _ffmpeg.Tools, runner).MakeAsync(Apng(), Png, 2, null, cancel.Token);
+        await runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => made);
+        (await gate.EnterAsync(gate.BudgetBytes, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct)).Dispose();
+        Assert.Equal(0, marker.Open);
+    }
+
+    [Fact]
+    public async Task Frames_from_ffmpeg_are_encoded_inside_the_marker()
+    {
+        var marker = new RecordingMarker();
+        var open = -1;
+        _ffmpeg.Runner.ReturnsStdout(Frames(256, 128, 2));
+        var maker = new PreviewLoopMaker(new DecodeMemoryGate(), marker, _ffmpeg.Tools, _ffmpeg.Runner) { BeforeEncode = _ => open = marker.Open };
+
+        Assert.NotNull(await maker.MakeAsync(Apng(), Png, 2, null, Ct));
+        Assert.Equal(1, open);
+    }
+
+    [Fact]
     public async Task A_duration_that_lies_falls_back_to_the_start()
     {
         _ffmpeg.Runner.Returns(ProbeOf(64, 32, 1000))
@@ -459,7 +521,7 @@ public sealed class PreviewLoopMakerTests : IDisposable
         Assert.Equal((256, 128, 2), (back.Width, back.Height, back.Frames));
         var call = Assert.Single(_ffmpeg.Runner.Calls);
         Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-t", "10", "-f", "apng", "-threads", "1", "-max_pixels", PixelLimit, "-i", "file:" + path,
-            "-map", "0:V:0", "-an", "-vf", "fps=10,scale=256:128", "-frames:v", "100", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], call.Args);
+            "-map", "0:V:0", "-an", "-vf", "fps=10,scale=256:128", "-t", "10", "-frames:v", "100", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], call.Args);
     }
 
     [Fact]

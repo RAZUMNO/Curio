@@ -183,6 +183,36 @@ public class MoveFilesRootTests
     }
 
     [Fact]
+    public async Task A_move_waits_for_the_loop_that_is_running()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var store = new JobStore(f.Session.Db, f.Session.Clock);
+        await using var jobs = new JobScheduler(store, 2);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = false;
+        jobs.Register(PreviewLoopJob.JobType, async (_, _, _) => { started.SetResult(); await loop.Task; return null; });
+        var move = new MoveFilesRoot(f.Session, jobs, new NoSync(), new FakeFreeSpace())
+        {
+            WhileHeldForTests = () => { held = true; return Task.CompletedTask; },
+        };
+        await jobs.EnqueueAsync(PreviewLoopJob.JobType, PreviewLoopJob.Payload(1));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var oldRoot = f.Session.Layout.FilesRoot;
+
+        var moving = move.RunAsync(NewRoot(f), new Progress<double>(), Ct);
+        await Task.Delay(200, Ct);
+        Assert.False(moving.IsCompleted);
+        Assert.False(held);
+        Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
+
+        loop.SetResult();
+        await moving.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.NotEqual(oldRoot, f.Session.Layout.FilesRoot);
+    }
+
+    [Fact]
     public async Task Review_actions_are_refused_while_moving_and_work_afterwards_under_the_new_root()
     {
         await using var f = await PipelineFixture.CreateAsync();
