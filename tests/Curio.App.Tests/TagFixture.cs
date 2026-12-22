@@ -23,13 +23,14 @@ internal sealed class TagFixture : IAsyncDisposable
     public TagPanelViewModel Panel { get; private set; } = null!;
     public List<EditDone> Done { get; } = [];
 
-    public static async Task<TagFixture> OpenAsync(int files, long undoBytes = 64L << 20)
+    /// <param name="toasts">The toast service the edits talk to instead of <see cref="Toasts"/>.</param>
+    public static async Task<TagFixture> OpenAsync(int files, long undoBytes = 64L << 20, IToastService? toasts = null)
     {
         var f = new TagFixture();
         f.Host = await f._f.OpenAsync(create: true);
         if (files > 0) await SeedAsync(f.Host, files);
         f.Files = [.. f.Query("SELECT id FROM files ORDER BY id").Select(long.Parse)];
-        f.Ui = new UiContext(AvaloniaUiDispatcher.Instance, f.Dialogs, f.Toasts, new AppSettingsStore(Path.Combine(f._f.Tmp.Path, "s.json")));
+        f.Ui = new UiContext(AvaloniaUiDispatcher.Instance, f.Dialogs, toasts ?? f.Toasts, new AppSettingsStore(Path.Combine(f._f.Tmp.Path, "s.json")));
         f.Undo = new UndoHistory(maxBytes: undoBytes);
         f.Edits = new TagEdits(f.Host, f.Ui, f.Undo);
         f.Edits.Done += f.Done.Add;

@@ -59,7 +59,13 @@ public partial class LibraryPage : UserControl
 
     private void LeaveTagBox()
     {
-        if (DataContext is not LibraryPageViewModel { Grid: { } grid }) return;
+        if (DataContext is not LibraryPageViewModel { Grid: { } grid } page) return;
+        if (page.IsTagsView)
+        {
+            this.GetVisualDescendants().OfType<TagsPage>().FirstOrDefault()?.FocusList();
+            return;
+        }
+
         var index = grid.Selection.Count == 1 || _returnTo < 0 || _returnTo >= grid.Items.Count ? grid.Selection.SelectedIndex : _returnTo;
         Results?.FocusTile(Math.Max(0, index));
     }

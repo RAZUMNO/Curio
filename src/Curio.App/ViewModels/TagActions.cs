@@ -368,7 +368,7 @@ public sealed class TagActions
     private void Offer(IUndoStep step, string text)
     {
         _undo.Push(step);
-        _ui.Toasts.Show(new ToastMessage(text, _undo.Contains(step) ? [new ToastAction(Strings.ToastUndo, () => UndoStep(step))] : []));
+        _undo.Offer(step, text, _ui.Toasts, () => UndoStep(step));
     }
 
     private void Say(string text)

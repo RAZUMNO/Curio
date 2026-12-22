@@ -34,7 +34,6 @@ public sealed class TagEdits
     private readonly CancellationTokenSource _closing = new();   // never disposed: a late cancel still links to it
     private readonly List<Job> _jobs = [];                       // asked for and not finished, oldest first
     private Task _work = Task.CompletedTask;                     // the library work only, without the UI
-    private Offer? _offer;
     private bool _closed;
 
     public TagEdits(LibraryHost host, UiContext ui, UndoHistory undo)
@@ -46,7 +45,6 @@ public sealed class TagEdits
         _ui = ui;
         _undo = undo;
         UndoStep = step => UndoReport.RunAsync(undo, step, ui.Toasts);
-        undo.Changed += OnHistoryChanged;
     }
 
     /// <summary>What a toast's Undo and Ctrl+Z during an edit do with its step (the page adds the grid's part).</summary>
@@ -123,8 +121,7 @@ public sealed class TagEdits
         {
             _closed = true;
             _closing.Cancel();
-            _undo.Changed -= OnHistoryChanged;
-            Withdraw();
+            _undo.WithdrawOffer();
             Say();
         }
 
@@ -240,29 +237,8 @@ public sealed class TagEdits
             text = result.Changed == 1 ? one : string.Format(culture, many, result.Changed);
         }
 
-        IReadOnlyList<ToastAction> actions = [];
-        var step = result.Undo;
-        if (step is not null && _undo.Contains(step)) actions = [new ToastAction(Strings.ToastUndo, () => UndoStep(step))];
-        var toast = new ToastMessage(text, actions);
-        if (actions.Count > 0)
-        {
-            Withdraw();   // one offer of an edit at a time
-            _offer = new Offer(toast, step!);
-        }
-
-        _ui.Toasts.Show(toast);
-    }
-
-    private void OnHistoryChanged()
-    {
-        if (_offer is { } offer && !_undo.Contains(offer.Step)) Withdraw();
-    }
-
-    private void Withdraw()
-    {
-        var offer = _offer;
-        _offer = null;
-        if (offer is not null) (_ui.Toasts as IToastTracker)?.Withdraw(offer.Toast);
+        if (result.Undo is { } step) _undo.Offer(step, text, _ui.Toasts, () => UndoStep(step));
+        else _ui.Toasts.Show(new ToastMessage(text, []));
     }
 
     // The status bar follows the oldest large edit: the one that runs. An edit to be undone is said too, large or not.
@@ -284,8 +260,6 @@ public sealed class TagEdits
         ActivityText = text;
         ActivityChanged?.Invoke();
     }
-
-    private sealed record Offer(ToastMessage Toast, IUndoStep Step);
 
     private sealed class Job(string kind, int files, bool large, bool keepable, long askedAt, CancellationTokenSource cancel)
     {

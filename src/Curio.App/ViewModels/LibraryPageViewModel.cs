@@ -27,6 +27,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     private readonly CancellationTokenSource _closing = new();
     private NavItem _lastEnabled;
+    private NavItem _lastFiles;
     private bool _reverting;
     private bool _waiting;       // a reading during an import was asked for less than ReadEvery ago
     private bool _moreArrived;   // and more jobs ended since
@@ -47,7 +48,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             new NavItem("smart", Strings.NavSmartFolders, false, Strings.NavLaterTooltip),
             new NavItem("downloads", Strings.NavDownloads, false, Strings.NavLaterTooltip),
         ];
-        _lastEnabled = NavItems[0];
+        _lastEnabled = _lastFiles = NavItems[0];
         SelectedView = _lastEnabled;
         RightPane = new RightPaneViewModel();
         Jobs = host is null ? null : new JobsViewModel(host, ui, RightPane);
@@ -458,15 +459,18 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         var term = SearchText.QuoteTag(tag);
         var before = (search.Text ?? "").TrimEnd();
         var space = before.Length == 0 ? "" : " ";
+        var text = click switch
+        {
+            TagClick.AddToSearch => before + space + term,
+            TagClick.Exclude => before + space + "-" + term,
+            _ => term,
+        };
+        // On the Tags page the grid is hidden: the search shows in the file view the user came from.
         _fromTag = true;
         try
         {
-            search.Text = click switch
-            {
-                TagClick.AddToSearch => before + space + term,
-                TagClick.Exclude => before + space + "-" + term,
-                _ => term,
-            };
+            search.Text = text;
+            if (IsTagsView) SelectedView = _lastFiles;   // the view it had: nothing is searched by this alone
             search.SubmitNow();
         }
         finally
@@ -706,6 +710,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
         if (value is null) return;
         _lastEnabled = value;
+        if (ViewOf(value) is not null) _lastFiles = value;
         IsTagsView = TagsPage is not null && value.Key == "tags";
         if (IsTagsView) TagsPage!.Show();
         else TagsPage?.Hide();

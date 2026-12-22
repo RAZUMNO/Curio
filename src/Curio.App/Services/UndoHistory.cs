@@ -10,14 +10,18 @@ namespace Curio.App.Services;
 /// The undo steps of one open library's session, newest last (spec §6.5). Undos run one after the other; a step leaves the
 /// list as soon as it is asked for, so it is undone once, and goes back to its place when its undo threw, or was blocked
 /// while a newer step is there to undo first (a blocked step with none is given up).
+/// It also owns the one "Undo" offer of the library: a new one replaces the one shown, and it is withdrawn when its step has
+/// left the history, or its undo begins.
 /// All members are for the UI thread.
 /// </summary>
 public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
 {
     private readonly List<Entry> _steps = [];
     private readonly HashSet<long> _waiting = [];   // the orders of the steps taken out to run and not finished
+    private readonly List<IUndoStep> _queued = [];   // taken out and not started: its offer stays until it is
     private Task _running = Task.CompletedTask;
     private long _pushed;
+    private (ToastMessage Toast, IUndoStep Step, IToastService Toasts)? _offer;
 
     /// <summary>A step came or went.</summary>
     public event Action? Changed;
@@ -40,6 +44,40 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
 
     public bool Contains(IUndoStep step) => IndexOf(step) >= 0;
 
+    /// <summary>
+    /// Says what was done, with "Undo" while the step is in the history: the offer before it goes at once, so that the new
+    /// one is seen. For a step that is not in the history the text is said alone.
+    /// </summary>
+    public void Offer(IUndoStep step, string text, IToastService toasts, Func<Task> undo)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        ArgumentNullException.ThrowIfNull(toasts);
+        ArgumentNullException.ThrowIfNull(undo);
+        if (!Contains(step))
+        {
+            toasts.Show(new ToastMessage(text, []));
+            return;
+        }
+
+        WithdrawOffer();
+        var toast = new ToastMessage(text, [new ToastAction(Strings.ToastUndo, undo)]);
+        _offer = (toast, step, toasts);
+        toasts.Show(toast);
+    }
+
+    /// <summary>The step of the offer that is still to be seen, or null.</summary>
+    internal IUndoStep? Offered => _offer is { } offer && (offer.Toasts is not IToastTracker tracker || tracker.IsPending(offer.Toast))
+        ? offer.Step
+        : null;
+
+    /// <summary>Takes the offer away.</summary>
+    internal void WithdrawOffer()
+    {
+        var offer = _offer;
+        _offer = null;
+        if (offer is { } o) (o.Toasts as IToastTracker)?.Withdraw(o.Toast);
+    }
+
     /// <summary>False for a step too large to keep: the caller asks first, and then does not push it.</summary>
     public bool Fits(long bytes) => bytes <= maxBytes;
 
@@ -49,7 +87,7 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
         if (IsClosed || !Fits(step.Bytes)) return;
         _steps.Add(new Entry(++_pushed, step));
         Trim();
-        Changed?.Invoke();
+        OnChanged();
     }
 
     /// <summary>Undoes the newest step; null when there is none.</summary>
@@ -64,9 +102,10 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
         var entry = _steps[index];
         _steps.RemoveAt(index);
         _waiting.Add(entry.Order);
+        _queued.Add(step);
         var run = RunAsync(_running, entry, ct);
         _running = run;
-        Changed?.Invoke();
+        OnChanged();
         return run;
     }
 
@@ -77,7 +116,7 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
         {
             IsClosed = true;
             _steps.Clear();
-            Changed?.Invoke();
+            OnChanged();
         }
 
         return EndedAsync(_running);
@@ -91,7 +130,9 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
         await previous.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
         try
         {
+            _queued.Remove(entry.Step);
             if (IsClosed) return null;
+            if (ReferenceEquals(_offer?.Step, entry.Step)) WithdrawOffer();
             var result = await entry.Step.UndoAsync(null, ct);
             // Only undoing a newer step can unblock one; without any, it never can be undone.
             if (result.Blocked && (_steps.Exists(e => e.Order > entry.Order) || _waiting.Any(o => o > entry.Order))) PutBack(entry);
@@ -114,6 +155,12 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
         var index = _steps.FindIndex(e => e.Order > entry.Order);
         _steps.Insert(index < 0 ? _steps.Count : index, entry);
         Trim();
+        OnChanged();
+    }
+
+    private void OnChanged()
+    {
+        if (_offer is { } offer && (IsClosed || (!Contains(offer.Step) && !_queued.Contains(offer.Step)))) WithdrawOffer();
         Changed?.Invoke();
     }
 

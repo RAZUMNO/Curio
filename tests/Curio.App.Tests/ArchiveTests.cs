@@ -177,6 +177,25 @@ public class ArchiveTests
     }
 
     [AvaloniaFact]
+    public async Task Ctrl_a_held_with_ctrl_released_first_does_not_archive_the_selection()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(3);
+        var ids = Ids(p);
+        p.ClickTile(0);
+
+        p.Press(Key.A, PhysicalKey.A, RawInputModifiers.Control);
+        Assert.Equal(3, p.Grid.Selection.Count);
+        p.Press(Key.A, PhysicalKey.A);   // Ctrl let go, A still down: the key repeating
+        await p.SettleAsync();
+
+        Assert.False(p.Library.Edits!.IsWorking);
+        Assert.Equal(["inbox", "inbox", "inbox"], Status(p, ids));
+        Release(p);
+        A(p);
+        await p.PumpAsync(() => p.Grid.Items.Count == 0, "the archiving");
+    }
+
+    [AvaloniaFact]
     public async Task A_key_up_that_went_elsewhere_does_not_leave_a_dead()
     {
         await using var p = await GridRefreshTests.Page.OpenAsync(3);
