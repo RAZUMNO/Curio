@@ -175,8 +175,11 @@ public class TagDialogSnapshotTests
             // Space unticks the row in the list; Enter from there answers no.
             list.SelectedIndex = 0;
             list.ContainerFromIndex(0)!.Focus();
+            string? Spoken() => Avalonia.Automation.AutomationProperties.GetName(list.ContainerFromIndex(0)!);
+            Assert.Equal(string.Format(Strings.TagsUnusedName, vm.Items[0].Name), Spoken());
             window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
             Assert.False(vm.Items[0].IsTicked);
+            Assert.Equal(string.Format(Strings.TagsUnusedNameUnticked, vm.Items[0].Name), Spoken());
             var delete = false;
             vm.Closed += answer => delete = answer;
             window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
@@ -190,6 +193,7 @@ public class TagDialogSnapshotTests
         await UntilAsync(() => running.IsCompleted, "the dialog");
         await running;
         Assert.Single(f.Dialogs.UnusedDialogs);
+        Assert.Empty(f.Toasts.Shown);   // an assertion that failed in the window would show as a failed action
         Assert.Equal(35, (await TagPageQueries.IdsAsync(f.Host.Session.Db, "", null, TagSort.Name, false, Ct)).Length);
     }
 
@@ -216,6 +220,10 @@ public class TagDialogSnapshotTests
             await UntilAsync(() => f.Tags.Detail.Rules.Count == 2, "the rules");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(before, list.Bounds.Height);   // selecting does not move the list
+            var rules = Named<ListBox>(window, "RuleList");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(f.Tags.Detail.Rules.Select(r => r.Text),
+                rules.GetRealizedContainers().Select(Avalonia.Automation.AutomationProperties.GetName));
             Assert.True(Named<Button>(window, "TagRename").IsEffectivelyVisible);
             Assert.True(Named<Button>(window, "ClearUnused").IsEffectivelyVisible);
             Snapshots.Capture(window, $"tags-page-selected-{variant}");

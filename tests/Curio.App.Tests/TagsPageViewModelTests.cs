@@ -348,6 +348,7 @@ public class TagsPageViewModelTests
         await SaveAsync(f);
         var asked = Assert.Single(f.Dialogs.Confirms);
         Assert.Equal((Strings.TagsPageMoveTagsTitle, Format(Strings.TagsPageMoveTagsMany, 2, "re"), Strings.TagsPageMoveTagsConfirm), asked);
+        Assert.True(f.Dialogs.LastCancelByDefault);
         Assert.Equal(5, f.Groups.Groups.Count);
 
         f.Dialogs.ConfirmAnswer = true;
@@ -375,7 +376,7 @@ public class TagsPageViewModelTests
         await f.SettledAsync();
         var asked = Assert.Single(f.Dialogs.Confirms);
         Assert.Equal((Strings.TagsPageMergeTitle, Format(Strings.TagsPageMergeOne, "studio"), Strings.TagsPageMergeConfirm), asked);
-        Assert.False(f.Dialogs.LastCancelByDefault);
+        Assert.True(f.Dialogs.LastCancelByDefault);   // Enter never merges
         Assert.Equal(2, f.Tags.Rows.Count);
         Assert.Equal(6, f.Groups.Groups.Count);
 
@@ -407,6 +408,83 @@ public class TagsPageViewModelTests
         var asked = Assert.Single(f.Dialogs.Confirms);
         Assert.Equal(Format(Strings.TagsPageMergeOne, "studio") + " " + Strings.TagsPageTooLargeToUndo, asked.Message);
         Assert.True(f.Dialogs.LastCancelByDefault);
+        Assert.Equal(5, f.Groups.Groups.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task A_delete_that_would_merge_more_than_was_said_asks_again()
+    {
+        await using var f = await OpenAsync();
+        await f.Host.Tags.AddGroupAsync("studio", "teal", false, Ct);
+        await f.TagAsync("trigger", "studio");
+        await f.TagAsync("trigger");
+        await f.TagAsync("bones", "studio");
+        await f.ShowAsync();
+        f.Groups.Edit(Group(f, "studio"));
+        f.Dialogs.Confirm = async () =>
+        {
+            if (f.Dialogs.Confirms.Count > 1) return false;
+            await f.TagAsync("bones");   // another name collides while the question is open
+            return true;
+        };
+
+        await f.Groups.DeleteAsync();
+        await f.SettledAsync();
+
+        Assert.Equal(
+            [Format(Strings.TagsPageMergeOne, "studio"), Strings.TagsChangedMeanwhile + " " + Format(Strings.TagsPageMergeMany, "studio", 2)],
+            f.Dialogs.Confirms.Select(c => c.Message));
+        Assert.Equal(6, f.Groups.Groups.Count);
+        Assert.Equal(4, f.Tags.Rows.Count);
+        Assert.False(f.Page.Undo.CanUndo);
+    }
+
+    [AvaloniaFact]
+    public async Task A_merge_that_grew_too_large_to_undo_while_asking_is_asked_again()
+    {
+        await using var f = await OpenAsync();
+        await SearchTestSupport.SeedAsync(f.Host, 2);
+        await f.Host.Tags.AddGroupAsync("studio", "teal", false, Ct);
+        await f.Host.Tags.AddAsync([1], [new TagRequest(new TagRef("studio", "trigger"), "trigger")], null, Ct);
+        await f.TagAsync("trigger");
+        await f.ShowAsync();
+        f.Groups.UndoFits = bytes => bytes < 100;   // one row of a merge is 64
+        f.Groups.Edit(Group(f, "studio"));
+        f.Dialogs.Confirm = async () =>
+        {
+            if (f.Dialogs.Confirms.Count > 1) return false;
+            await f.Host.Tags.AddAsync([2], [new TagRequest(new TagRef("studio", "trigger"), "trigger")], null, Ct);
+            return true;
+        };
+
+        await f.Groups.DeleteAsync();
+        await f.SettledAsync();
+
+        Assert.Equal(2, f.Dialogs.Confirms.Count);
+        Assert.EndsWith(Strings.TagsPageTooLargeToUndo, f.Dialogs.Confirms[1].Message, StringComparison.Ordinal);
+        Assert.Equal(6, f.Groups.Groups.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task A_group_that_would_move_more_tags_than_was_said_asks_again()
+    {
+        await using var f = await OpenAsync();
+        await f.TagAsync("re:zero");
+        await f.ShowAsync();
+        f.Groups.BeginAdd();
+        f.Groups.EditName = "re";
+        f.Dialogs.Confirm = async () =>
+        {
+            if (f.Dialogs.Confirms.Count > 1) return false;
+            await f.TagAsync("re:make");
+            return true;
+        };
+
+        await SaveAsync(f);
+
+        Assert.Equal(
+            [Format(Strings.TagsPageMoveTagsOne, "re"), Strings.TagsChangedMeanwhile + " " + Format(Strings.TagsPageMoveTagsMany, 2, "re")],
+            f.Dialogs.Confirms.Select(c => c.Message));
         Assert.Equal(5, f.Groups.Groups.Count);
     }
 

@@ -685,7 +685,7 @@
   <data name="TagsDialogSynonymTitle" xml:space="preserve"><value>Add synonym</value></data>
   <data name="TagsDialogParentTitle" xml:space="preserve"><value>Add parent</value></data>
   <data name="TagsDialogRenamePrompt" xml:space="preserve"><value>New name for “{0}”. Start it with a group, such as artist:, to move the tag there. Without one it is a general tag.</value></data>
-  <data name="TagsDialogSynonymPrompt" xml:space="preserve"><value>Another name for “{0}”. Files given that name show “{0}”.</value></data>
+  <data name="TagsDialogSynonymPrompt" xml:space="preserve"><value>Another name for “{0}”. A file given that name shows the same as a file given “{0}”.</value></data>
   <data name="TagsDialogParentPrompt" xml:space="preserve"><value>Files tagged “{0}” also show the parent you name here.</value></data>
   <data name="TagsDialogName" xml:space="preserve"><value>Tag name</value></data>
   <data name="TagsDialogKeepSynonym" xml:space="preserve"><value>Keep the old name as a synonym</value></data>
@@ -694,7 +694,7 @@
   <data name="TagsDialogAdd" xml:space="preserve"><value>Add</value></data>
   <data name="TagsDialogExistsOne" xml:space="preserve"><value>{0} already exists on 1 file.</value></data>
   <data name="TagsDialogExists" xml:space="preserve"><value>{0} already exists on {1:N0} files.</value></data>
-  <data name="TagsDialogMergeMoves" xml:space="preserve"><value>Merging moves its files and rules to “{0}” and deletes it.</value></data>
+  <data name="TagsDialogMergeMoves" xml:space="preserve"><value>Merging moves its files and rules to “{0}” and deletes “{1}”.</value></data>
   <data name="TagsDialogMergeKeeps" xml:space="preserve"><value>Merging moves its files and rules to “{0}” and keeps it as a synonym.</value></data>
   <data name="TagsDialogSourceUse" xml:space="preserve"><value>“{0}” is {1} and has {2}.</value></data>
   <data name="TagsUseNoFile" xml:space="preserve"><value>on no file</value></data>
@@ -709,8 +709,8 @@
   <data name="TagsDialogExistingNone" xml:space="preserve"><value>“{0}” is on no file.</value></data>
   <data name="TagsDialogExistingOne" xml:space="preserve"><value>“{0}” is on 1 file.</value></data>
   <data name="TagsDialogExisting" xml:space="preserve"><value>“{0}” is on {1:N0} files.</value></data>
-  <data name="TagsDialogSynonymShowsOne" xml:space="preserve"><value>“{0}” is on 1 file. That file will show “{1}”.</value></data>
-  <data name="TagsDialogSynonymShows" xml:space="preserve"><value>“{0}” is on {2:N0} files. They will show “{1}”.</value></data>
+  <data name="TagsDialogSynonymShowsOne" xml:space="preserve"><value>“{0}” is on 1 file. That file will show what “{1}” shows.</value></data>
+  <data name="TagsDialogSynonymShows" xml:space="preserve"><value>“{0}” is on {2:N0} files. They will show what “{1}” shows.</value></data>
   <data name="TagsDialogNeedsName" xml:space="preserve"><value>Type a name.</value></data>
   <data name="TagsDialogTooLong" xml:space="preserve"><value>That name is longer than {0} characters.</value></data>
   <data name="TagsDialogSeveral" xml:space="preserve"><value>Several groups have “{0}”. Type the group too, or pick one from the list.</value></data>
@@ -776,5 +776,7 @@
   <data name="TagsUnusedDeleteOne" xml:space="preserve"><value>Delete 1 tag</value></data>
   <data name="TagsUnusedDelete" xml:space="preserve"><value>Delete {0:N0} tags</value></data>
   <data name="TagsUnusedDeleteNone" xml:space="preserve"><value>Delete</value></data>
-  <data name="TagsUnusedName" xml:space="preserve"><value>{0}, unused tag</value></data>
+  <data name="TagsUnusedName" xml:space="preserve"><value>{0}, unused tag, ticked</value></data>
+  <data name="TagsChangedMeanwhile" xml:space="preserve"><value>This changed meanwhile.</value></data>
+  <data name="TagsUnusedNameUnticked" xml:space="preserve"><value>{0}, unused tag, not ticked</value></data>
 </root>

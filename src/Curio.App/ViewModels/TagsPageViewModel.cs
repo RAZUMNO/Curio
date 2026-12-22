@@ -122,19 +122,21 @@ public sealed partial class TagsPageViewModel : ObservableObject
         Track(OpenAsync(Rows.IdAt(index)));
     }
 
-    [RelayCommand]
+    // Concurrent executions, so that a button is not disabled, and loses the focus, while its window is open: TagActions
+    // does one action at a time.
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task RenameAsync() => SelectedOne() is { } tag ? Actions.RenameAsync(tag) : Task.CompletedTask;
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task AddSynonymAsync() => SelectedOne() is { } tag ? Actions.AddSynonymAsync(tag) : Task.CompletedTask;
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task AddParentAsync() => SelectedOne() is { } tag ? Actions.AddParentAsync(tag) : Task.CompletedTask;
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task DeleteAsync() => Actions.DeleteAsync(SelectedIds());
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task ClearUnusedAsync() => Actions.ClearUnusedAsync();
 
     /// <summary>The selected tags, as of now.</summary>
@@ -289,16 +291,18 @@ public sealed partial class TagsPageViewModel : ObservableObject
     private void Replace(long[] ids, bool keepPlace)
     {
         var selected = Selection.SelectedIndexes.Where(i => i >= 0 && i < Rows.Count).Select(Rows.IdAt).ToHashSet();
-        Rows.Replace(ids, keepPlace);
-        Selection.Clear();
-        if (selected.Count == 0) return;
-        using (Selection.BatchUpdate())
+        Rows.Replace(ids, keepPlace, () =>
         {
-            for (var i = 0; i < ids.Length; i++)
+            Selection.Clear();
+            if (selected.Count == 0) return;
+            using (Selection.BatchUpdate())
             {
-                if (selected.Contains(ids[i])) Selection.Select(i);
+                for (var i = 0; i < ids.Length; i++)
+                {
+                    if (selected.Contains(ids[i])) Selection.Select(i);
+                }
             }
-        }
+        });
     }
 
     // The rows made in one layout pass are read together.

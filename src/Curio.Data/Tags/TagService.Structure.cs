@@ -140,10 +140,15 @@ public sealed partial class TagService
             e.Add(new ParentRow(child, parent, "manual", e.Now));
         }, ct);
 
-    public Task<TagChange> RemoveSynonymAsync(long tag, CancellationToken ct) =>
+    public Task<TagChange> RemoveSynonymAsync(long tag, CancellationToken ct) => RemoveSynonymRuleAsync(tag, null, ct);
+
+    /// <summary>Removes the rule only while the tag is a synonym of <paramref name="target"/>.</summary>
+    public Task<TagChange> RemoveSynonymAsync(long tag, long target, CancellationToken ct) => RemoveSynonymRuleAsync(tag, target, ct);
+
+    private Task<TagChange> RemoveSynonymRuleAsync(long tag, long? target, CancellationToken ct) =>
         ChangeAsync(UndoKinds.RuleRemoved, e =>
         {
-            if (e.SynonymOf(tag) is not { } rule) return;
+            if (e.SynonymOf(tag) is not { } rule || (target is { } expected && rule.Target != expected)) return;
             e.Remember(rule.Tag, rule.Target);
             e.Remove(rule);
         }, ct);
@@ -164,7 +169,20 @@ public sealed partial class TagService
     /// not be told apart from their names.
     /// </param>
     /// <exception cref="ArgumentException">The colour is no <see cref="TagPalette"/> name.</exception>
-    public Task<TagChange> AddGroupAsync(string typed, string color, bool moveTags, CancellationToken ct)
+    public Task<TagChange> AddGroupAsync(string typed, string color, bool moveTags, CancellationToken ct) =>
+        AddGroupAsync(typed, color, _ => moveTags, ct);
+
+    /// <summary>
+    /// <see cref="AddGroupAsync(string, string, bool, CancellationToken)"/> for a move the user agreed to: it refuses
+    /// (<see cref="TagRefusalKind.GroupHasLookalikes"/>) when a tag would move that is not among <paramref name="agreed"/>.
+    /// </summary>
+    public Task<TagChange> AddGroupAsync(string typed, string color, IReadOnlyList<long> agreed, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(agreed);
+        return AddGroupAsync(typed, color, agreed.ToHashSet().Contains, ct);
+    }
+
+    private Task<TagChange> AddGroupAsync(string typed, string color, Func<long, bool> mayMove, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(typed);
         CheckColor(color);
@@ -178,7 +196,7 @@ public sealed partial class TagService
             var alike = e.Read(
                 "t.group_id = 1 AND t.name >= $from AND t.name < $to",
                 ("$from", name + ":"), ("$to", name + ";"));   // ';' is the character after ':'
-            if (alike.Count > 0 && !moveTags) throw new Refused(TagRefusalKind.GroupHasLookalikes, [.. alike.Select(t => t.Id)]);
+            if (alike.Any(t => !mayMove(t.Id))) throw new Refused(TagRefusalKind.GroupHasLookalikes, [.. alike.Select(t => t.Id)]);
             var moves = alike.Select(t => (Tag: t, Name: TagName.Canonical(t.Name[(name.Length + 1)..]))).ToList();
             long[] empty = [.. moves.Where(m => m.Name is null).Select(m => m.Tag.Id)];
             if (empty.Length > 0) throw new Refused(TagRefusalKind.NameInvalid, empty);
@@ -225,6 +243,19 @@ public sealed partial class TagService
     /// </summary>
     /// <param name="mergeTags">A tag whose name general has already is merged into that one; without it the group stays.</param>
     public Task<TagChange> DeleteGroupAsync(long group, bool mergeTags, CancellationToken ct) =>
+        DeleteGroupAsync(group, _ => mergeTags, ct);
+
+    /// <summary>
+    /// <see cref="DeleteGroupAsync(long, bool, CancellationToken)"/> for merges the user agreed to: it refuses
+    /// (<see cref="TagRefusalKind.NameTaken"/>) when a tag would be merged that is not among <paramref name="agreed"/>.
+    /// </summary>
+    public Task<TagChange> DeleteGroupAsync(long group, IReadOnlyList<long> agreed, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(agreed);
+        return DeleteGroupAsync(group, agreed.ToHashSet().Contains, ct);
+    }
+
+    private Task<TagChange> DeleteGroupAsync(long group, Func<long, bool> mayMerge, CancellationToken ct) =>
         ChangeAsync(UndoKinds.GroupChanged, e =>
         {
             var old = e.Group(group);
@@ -235,7 +266,7 @@ public sealed partial class TagService
             long[] untypable = [.. tags.Where(t => general[t.Id] is null && TagName.Split(t.Name, others).Group is not null).Select(t => t.Id)];
             if (untypable.Length > 0) throw new Refused(TagRefusalKind.NameInvalid, untypable);
             long[] taken = [.. tags.Where(t => general[t.Id] is not null).Select(t => t.Id)];
-            if (taken.Length > 0 && !mergeTags) throw new Refused(TagRefusalKind.NameTaken, taken);
+            if (!taken.All(mayMerge)) throw new Refused(TagRefusalKind.NameTaken, taken);
 
             foreach (var tag in tags)
             {

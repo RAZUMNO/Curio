@@ -168,7 +168,8 @@ public sealed partial class TagGroupsViewModel : ObservableObject
         if (IsEditing && !IsAdding && Groups.All(g => g.Id != _edited)) Close();
     }
 
-    [RelayCommand]
+    // Concurrent executions keep the button enabled, and focused, while a question is open: RunAsync does one at a time.
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public Task SaveAsync() => RunAsync(async ct =>
     {
         var typed = EditName;
@@ -177,15 +178,18 @@ public sealed partial class TagGroupsViewModel : ObservableObject
         if (IsAdding)
         {
             var change = await Work(_tags.AddGroupAsync(typed, color, false, ct));
-            if (change.Refusal is { Kind: TagRefusalKind.GroupHasLookalikes } alike)
+            // Asked again for as long as more tags would move than the question said.
+            for (var again = false; change.Refusal is { Kind: TagRefusalKind.GroupHasLookalikes } alike; again = true)
             {
                 var prefix = TagName.Canonical(typed) ?? shown;
                 var question = alike.Tags.Count == 1
                     ? string.Format(CultureInfo.CurrentCulture, Strings.TagsPageMoveTagsOne, prefix)
                     : string.Format(CultureInfo.CurrentCulture, Strings.TagsPageMoveTagsMany, alike.Tags.Count, prefix);
-                if (!await _ui.Dialogs.ConfirmAsync(Strings.TagsPageMoveTagsTitle, question, Strings.TagsPageMoveTagsConfirm)) return;
+                if (again) question = Strings.TagsChangedMeanwhile + " " + question;
+                if (!await _ui.Dialogs.ConfirmAsync(Strings.TagsPageMoveTagsTitle, question, Strings.TagsPageMoveTagsConfirm, cancelByDefault: true))
+                    return;
                 if (ct.IsCancellationRequested) return;
-                change = await Work(_tags.AddGroupAsync(typed, color, true, ct));
+                change = await Work(_tags.AddGroupAsync(typed, color, alike.Tags, ct));
             }
 
             Done(change, Strings.TagsPageGroupAdded, shown, deleting: false);
@@ -198,21 +202,24 @@ public sealed partial class TagGroupsViewModel : ObservableObject
             CanRename ? shown : group.Display, deleting: false);
     });
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public Task DeleteAsync() => RunAsync(async ct =>
     {
         if (!CanDelete || Groups.FirstOrDefault(g => g.Id == _edited) is not { } group) return;
         var change = await Work(_tags.DeleteGroupAsync(group.Id, false, ct));
-        if (change.Refusal is { Kind: TagRefusalKind.NameTaken } taken)
+        // Asked again for as long as other tags would merge than the question was about, or it grew too large to undo.
+        for (var again = false; change.Refusal is { Kind: TagRefusalKind.NameTaken } taken; again = true)
         {
             var tooLarge = !UndoFits(await Work(_tags.EstimateAsync(taken.Tags, merge: true, ct)));
             var question = taken.Tags.Count == 1
                 ? string.Format(CultureInfo.CurrentCulture, Strings.TagsPageMergeOne, group.Display)
                 : string.Format(CultureInfo.CurrentCulture, Strings.TagsPageMergeMany, group.Display, taken.Tags.Count);
+            if (again) question = Strings.TagsChangedMeanwhile + " " + question;
             if (tooLarge) question += " " + Strings.TagsPageTooLargeToUndo;
-            if (!await _ui.Dialogs.ConfirmAsync(Strings.TagsPageMergeTitle, question, Strings.TagsPageMergeConfirm, cancelByDefault: tooLarge)) return;
+            if (!await _ui.Dialogs.ConfirmAsync(Strings.TagsPageMergeTitle, question, Strings.TagsPageMergeConfirm, cancelByDefault: true)) return;
             if (ct.IsCancellationRequested) return;
-            change = await Work(_tags.DeleteGroupAsync(group.Id, true, ct));
+            if (!tooLarge && !UndoFits(await Work(_tags.EstimateAsync(taken.Tags, merge: true, ct)))) continue;
+            change = await Work(_tags.DeleteGroupAsync(group.Id, taken.Tags, ct));
         }
 
         Done(change, Strings.TagsPageGroupDeleted, group.Display, deleting: true);

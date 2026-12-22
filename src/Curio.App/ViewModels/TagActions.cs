@@ -67,7 +67,7 @@ public sealed class TagActions
             };
             var synonym = rule.Kind is TagRuleKind.Synonym or TagRuleKind.SynonymOf;
             var tags = await Work(TagQueries.GetAsync(_host.Session.Db, [tag, other], ct));
-            var change = await Work(synonym ? _host.Tags.RemoveSynonymAsync(tag, ct) : _host.Tags.RemoveParentAsync(tag, other, ct));
+            var change = await Work(synonym ? _host.Tags.RemoveSynonymAsync(tag, other, ct) : _host.Tags.RemoveParentAsync(tag, other, ct));
             if (ct.IsCancellationRequested) return;
             if (change.Undo is not { } step || !tags.TryGetValue(tag, out var from) || !tags.TryGetValue(other, out var to))
             {
@@ -88,6 +88,7 @@ public sealed class TagActions
         return RunAsync(async ct =>
         {
             var asked = await Work(DeletionAsync(wanted, ct));
+            var again = false;
             while (true)
             {
                 if (asked is null)
@@ -96,11 +97,12 @@ public sealed class TagActions
                     return;
                 }
 
-                if (!await _ui.Dialogs.ConfirmAsync(asked.Title, asked.Question, Strings.TagsDeleteConfirm, cancelByDefault: true)) return;
+                var question = again ? Strings.TagsChangedMeanwhile + " " + asked.Question : asked.Question;
+                if (!await _ui.Dialogs.ConfirmAsync(asked.Title, question, Strings.TagsDeleteConfirm, cancelByDefault: true)) return;
                 if (ct.IsCancellationRequested) return;
                 var now = await Work(DeletionAsync(wanted, ct));
                 if (now == asked) break;
-                asked = now;   // what the question said is no longer so: ask again
+                (asked, again) = (now, true);   // what the question said is no longer so: ask again
             }
 
             var change = await Work(_host.Tags.DeleteAsync(wanted, ct));

@@ -16,7 +16,6 @@ public sealed partial class UnusedTagViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(tag);
         Id = tag.Id;
         Name = DisplayText.SanitizeName(TagActions.NameOf(tag.Ref, tag.Display));
-        AccessibleName = string.Format(CultureInfo.CurrentCulture, Strings.TagsUnusedName, Name);
         _changed = changed;
     }
 
@@ -24,9 +23,12 @@ public sealed partial class UnusedTagViewModel : ObservableObject
 
     public string Name { get; }
 
-    public string AccessibleName { get; }
+    /// <summary>The name with the tick's state, which the row itself does not tell a screen reader.</summary>
+    public string AccessibleName =>
+        string.Format(CultureInfo.CurrentCulture, IsTicked ? Strings.TagsUnusedName : Strings.TagsUnusedNameUnticked, Name);
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
     public partial bool IsTicked { get; set; } = true;
 
     partial void OnIsTickedChanged(bool value) => _changed();
