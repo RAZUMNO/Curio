@@ -39,7 +39,7 @@ namespace Curio.App.Services;
 /// <see cref="RecheckFilesRootAsync"/> or <see cref="RelocateFilesRootAsync"/> finds it.
 /// </para>
 /// <para>
-/// Shutdown (<see cref="DisposeAsync"/>): maintenance → job scheduler (drains: running jobs stop) → loop queue (preview
+/// Shutdown (<see cref="DisposeAsync"/>): maintenance → match counts (a recount stops) → job scheduler (drains: running jobs stop) → loop queue (preview
 /// loop jobs still being written) → import pipeline (its
 /// commit batcher commits what is pending, so that import's job resumes at the next open instead of failing) → near-match
 /// index → thumbnail service (its renders stop) → tag service (its running edits are cancelled, a running undo is finished) →
@@ -497,8 +497,16 @@ public sealed class LibraryHost : IAsyncDisposable
             Done("tags.opened");
 
             var trash = new TrashService(session, near);
-            var maintenance = BuildMaintenance(session, scheduler, near, media, check, trash, notices, options);
+            var counter = new MatchCounter(
+                (tags, between, token) => TagCounts.RecomputeMatchesAsync(session.Db, tagIndex, tags, between, token),
+                options.MaintenanceDelay ?? ((span, token) => Task.Delay(span, token)));
+            parts.Matches = counter;
+            FollowTagChanges(parts.Tags, session, tagIndex, counter);
+            var maintenance = BuildMaintenance(session, scheduler, near, media, check, trash, tagIndex, counter, notices, options);
             parts.Maintenance = maintenance;
+            // "Check library" recounts too, on the same terms as the start-up work.
+            check.BetweenSlices = maintenance.WaitWhileBusyAsync;
+            check.CountsRepaired = () => tagIndex.Changed([], SetSource.Counts);
             progress.Report(OpenStage.Ready);
             var review = new ImportReviewActions(session, near) { OnImported = loopQueue.Add };
             var opened = new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, review, trash,
@@ -514,6 +522,25 @@ public sealed class LibraryHost : IAsyncDisposable
             if (MapFailure(e, request.Create, inSessionOpen) is { } mapped) throw mapped;
             throw;
         }
+    }
+
+    // The match counts follow tag and rule changes, and files that entered or left the Trash.
+    private static void FollowTagChanges(TagService tags, LibrarySession session, TagIndex index, MatchCounter counter)
+    {
+        var rulesWereOff = tags.RulesBroken;
+        tags.Changed += change =>
+        {
+            // Rules that come on, or go off, reach tags the change does not name.
+            var off = tags.RulesBroken;
+            if (change.Rules && (off || rulesWereOff)) counter.NoteAll();
+            else counter.Note(change.Tags);
+            if (change.Rules) rulesWereOff = off;
+        };
+        session.FileStatesChanged += given =>
+        {
+            index.Changed(given, SetSource.Status);   // also after a purge, whose files are still in the cached sets
+            counter.Note(given);
+        };
     }
 
     private static void TellRestore(NoticeHub notices, StagingRepairResult repair)
@@ -635,8 +662,10 @@ public sealed class LibraryHost : IAsyncDisposable
         }
     }
 
+    private const long WarmUpBytes = 16L << 20;
+
     private static MaintenanceRunner BuildMaintenance(LibrarySession session, JobScheduler scheduler, NearMatchIndex near, MediaServices media,
-        LibraryCheck check, TrashService trash, NoticeHub notices, HostOptions options)
+        LibraryCheck check, TrashService trash, TagIndex tagIndex, MatchCounter counter, NoticeHub notices, HostOptions options)
     {
         // quick_check runs first and a failed one skips every step that Writes: the backup (a copy of the damage, then Rotate
         // could remove the good ones) as well as the repairs. Only the thumbnail eviction, which touches thumbs.db alone, goes on.
@@ -664,6 +693,9 @@ public sealed class LibraryHost : IAsyncDisposable
                     notices.Add(new BackupFailedNotice(e.Message));
                 }
             }, Writes: true),
+            // The sets the first searches are likely to read; reads only, so a damaged library gets it too.
+            new("tag_warmup", (between, ct) => tagIndex.WarmUpAsync(WarmUpBytes, between, ct), Writes: false),
+            new("match_counts", counter.StartAsync, Writes: true),
             new(MaintenanceRunner.CheckStepName, (between, ct) => check.RunStartupSlicesAsync(between, ct), Writes: true),
             new("trash_purge", async (_, ct) => await trash.PurgeAsync(ct).ConfigureAwait(false), Writes: true),
             new("pixel_hash_recompute", async (_, ct) =>
@@ -711,6 +743,8 @@ public sealed class LibraryHost : IAsyncDisposable
 
         public CancellationTokenSource? Closing { get; set; }
 
+        public MatchCounter? Matches { get; set; }
+
         public TagService? Tags { get; set; }
 
         public Task DisposeAsync(Action<string>? step, bool rethrow) => CloseAsync(step, rethrow);
@@ -720,6 +754,7 @@ public sealed class LibraryHost : IAsyncDisposable
             var errors = new List<Exception>();
             Closing?.Cancel();   // the SVG font warm-up's wait; it holds nothing of the library
             await Close("dispose.maintenance", Maintenance is null ? null : Maintenance.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.match_counts", Matches is null ? null : Matches.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.scheduler", Scheduler is null ? null : Scheduler.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.loop_queue", Loops is null ? null : Loops.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.pipeline", Pipeline is null ? null : Pipeline.DisposeAsync).ConfigureAwait(false);

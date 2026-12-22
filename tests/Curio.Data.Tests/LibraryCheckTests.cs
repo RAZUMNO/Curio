@@ -77,6 +77,58 @@ public class LibraryCheckTests
         Assert.Equal(3, seen);
     }
 
+    [Fact]
+    public async Task Check_library_repairs_wrong_tag_counts_and_lists_it()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var file = (await ImportText(f, "a.txt", "one")).Id;
+        var tag = TagSeed.Tag(f.Session.Db, "sky");
+        TagSeed.Give(f.Session.Db, tag, file);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("UPDATE files SET tag_count = 4; UPDATE tags SET file_count = 4", tx).RunNonQuery(), Ct);
+        var check = Check(f);
+        var slices = 0;
+        var told = 0;
+        check.BetweenSlices = _ =>
+        {
+            slices++;
+            return Task.CompletedTask;
+        };
+        check.CountsRepaired = () => told++;
+
+        await check.VerifyAllAsync(new Progress<double>(), Ct);
+
+        TagSeed.AssertCounts(f.Session.Db);
+        var finding = Assert.Single(check.ListFindings());
+        Assert.Equal((LibraryCheck.TagCountsWrong, "1,1", null, null), (finding.Kind, finding.Detail, finding.FileId, finding.Path));
+        Assert.True(slices > 0);
+        Assert.Equal(1, told);
+
+        await check.VerifyAllAsync(new Progress<double>(), Ct);
+        Assert.Empty(check.ListFindings());   // nothing wrong any more
+    }
+
+    [Fact]
+    public async Task Check_library_can_be_stopped_during_the_recount()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await ImportText(f, "a.txt", "one");
+        var check = Check(f);
+        using var stop = new CancellationTokenSource();
+        var told = 0;
+        var calls = 0;
+        check.BetweenSlices = ct =>
+        {
+            if (++calls == 2) stop.Cancel();   // the first is before the recount begins
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+        check.CountsRepaired = () => told++;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => check.VerifyAllAsync(new Progress<double>(), stop.Token));
+
+        Assert.Equal(1, told);   // the slices done before the stop may have changed counts
+    }
+
     private static Hash256 ShaOf(string text) => ShaOf(Encoding.UTF8.GetBytes(text));
 
     private static byte Shard(Hash256 sha) => (byte)(sha.A >> 56);

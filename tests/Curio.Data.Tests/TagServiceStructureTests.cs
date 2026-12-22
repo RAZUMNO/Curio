@@ -794,8 +794,113 @@ public class TagServiceStructureTests
         Assert.Equal(before, Dump(lib));
     }
 
+    [Theory]
+    [InlineData("merge")]
+    [InlineData("delete")]
+    [InlineData("merge, keeping a synonym at the rename")]
+    public async Task Undo_waits_for_a_rename_that_reuses_the_name(string form)
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(1);
+        await Give(lib, f, "x");
+        var (x, y) = (lib.Id("x"), await Tag(lib, "y"));
+        var start = Dump(lib);
+        var older = Done(form == "delete" ? await lib.Tags.DeleteAsync([x], Ct) : await lib.Tags.MergeAsync(x, y, false, Ct));
+        var renamed = Done(await lib.Tags.RenameAsync(y, Req("x"), form.EndsWith("rename", StringComparison.Ordinal), Ct));
+
+        await AssertUndoInOrder(lib, start, older, renamed);
+    }
+
     [Fact]
-    public async Task Random_structure_edits_undone_in_random_order_lose_no_tags()
+    public async Task Undo_of_a_merge_waits_for_the_merge_back()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(1);
+        await Give(lib, f, "x");
+        var (x, y) = (lib.Id("x"), await Tag(lib, "y"));
+        var start = Dump(lib);
+        var there = Done(await lib.Tags.MergeAsync(x, y, true, Ct));
+        var back = Done(await lib.Tags.MergeAsync(y, x, false, Ct));
+
+        await AssertUndoInOrder(lib, start, there, back);
+    }
+
+    [Fact]
+    public async Task Undo_of_a_merge_waits_for_a_second_merge_into_the_same_tag()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(1);
+        await Give(lib, f, "x", "z");
+        var (x, y, z) = (lib.Id("x"), await Tag(lib, "y"), lib.Id("z"));
+        var start = Dump(lib);
+        var first = Done(await lib.Tags.MergeAsync(x, y, false, Ct));
+        var second = Done(await lib.Tags.MergeAsync(z, y, false, Ct));
+
+        await AssertUndoInOrder(lib, start, first, second);
+    }
+
+    [Theory]
+    [InlineData("synonym")]
+    [InlineData("parent")]
+    [InlineData("group")]
+    public async Task A_newer_rule_or_group_blocks_an_older_change_until_it_is_undone(string newer)
+    {
+        await using var lib = await Lib.NewAsync();
+        var (x, y, z) = (await Tag(lib, "x"), await Tag(lib, "y"), await Tag(lib, "z"));
+        var start = Dump(lib);
+        var renamed = Done(await lib.Tags.RenameAsync(x, Req("w"), false, Ct));
+        var added = Done(newer switch
+        {
+            "synonym" => await lib.Tags.AddSynonymAsync(y, z, Ct),
+            "parent" => await lib.Tags.AddParentAsync(y, z, Ct),
+            _ => await lib.Tags.AddGroupAsync("cast", "pink", false, Ct),
+        });
+
+        await AssertUndoInOrder(lib, start, renamed, added);
+    }
+
+    [Fact]
+    public async Task A_rule_or_group_that_a_newer_change_builds_on_waits_for_it()
+    {
+        await using var lib = await Lib.NewAsync();
+        var (x, y, z) = (await Tag(lib, "x"), await Tag(lib, "y"), await Tag(lib, "z"));
+        var start = Dump(lib);
+        var rule = Done(await lib.Tags.AddParentAsync(x, z, Ct));
+        var merged = Done(await lib.Tags.MergeAsync(x, y, false, Ct));   // moves the rule to y
+        await AssertUndoInOrder(lib, start, rule, merged);
+
+        var added = Done(await lib.Tags.AddGroupAsync("cast", "pink", false, Ct));
+        var deletedGroup = Done(await lib.Tags.DeleteGroupAsync(Group(lib, "cast"), false, Ct));
+        await AssertUndoInOrder(lib, start, added, deletedGroup);
+
+        added = Done(await lib.Tags.AddGroupAsync("cast", "pink", false, Ct));
+        var member = await Tag(lib, "member", "cast");
+        var deletedTag = Done(await lib.Tags.DeleteAsync([member], Ct));
+        await AssertBlocked(lib, added);   // the deleted tag needs the group to come back to
+        await Undo(deletedTag);
+    }
+
+    [Fact]
+    public async Task Rules_are_undone_at_any_time_and_file_edits_block_nothing()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(2);
+        var (x, y, z) = (await Tag(lib, "x"), await Tag(lib, "y"), await Tag(lib, "z"));
+        await Give(lib, f, "x");
+        var rule = Done(await lib.Tags.AddParentAsync(y, z, Ct));
+        var merged = Done(await lib.Tags.MergeAsync(x, y, false, Ct));
+        await Give(lib, f, "other");
+
+        Assert.Equal(new UndoResult(0, 0), await Undo(rule));   // older than the merge, and it only added a rule
+        Assert.Empty(Parents(lib));
+        Assert.Equal(new UndoResult(2, 0), await Undo(merged));   // the newer file edit is no structure change
+        Assert.Equal(2, lib.Query($"SELECT file_id FROM file_tags WHERE tag_id = {x}").Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Random_structure_edits_undone_in_random_order_lose_no_tags(bool withFileEdits)
     {
         var blocked = 0;
         var mergesUndone = 0;
@@ -806,9 +911,10 @@ public class TagServiceStructureTests
             var random = new Random(seed);
             string[] names = ["a", "b", "c", "d", "e", "f"];
             for (var i = 0; i < names.Length; i++) await Give(lib, [f[i], f[(i + 3) % 8]], names[i]);
+            var start = Dump(lib);
             var steps = new List<IUndoStep>();
 
-            for (var n = 0; n < 60; n++)
+            for (var n = 0; n < (withFileEdits ? 60 : 20); n++)
             {
                 lib.Clock.NowMs++;
                 var ids = lib.Query("SELECT id FROM tags ORDER BY id").Select(s => long.Parse(s, CultureInfo.InvariantCulture)).ToList();
@@ -827,7 +933,7 @@ public class TagServiceStructureTests
                     _ => added.Count == 0 ? null : await lib.Tags.ChangeGroupAsync(added[0].Id, "G" + random.Next(3), "teal", Ct),
                 };
                 if (change?.Undo is { } step) steps.Add(step);
-                if (ids.Count < 5 || random.Next(6) == 0)
+                if (withFileEdits && (ids.Count < 5 || random.Next(6) == 0))
                     await lib.Tags.AddAsync([f[random.Next(8)]], [Req("n" + random.Next(6), lib.Tags.Groups.Any(g => g.Name == "cast") && random.Next(2) == 0 ? "cast" : "")], null, Ct);
             }
 
@@ -838,6 +944,7 @@ public class TagServiceStructureTests
                 foreach (var step in steps.OrderBy(_ => random.Next()).ToList())
                 {
                     var before = Dump(lib);
+                    lib.Events.Clear();
                     var tagged = lib.Query("SELECT id FROM files WHERE tag_count > 0 ORDER BY id");
 
                     var result = await Undo(step);
@@ -848,6 +955,7 @@ public class TagServiceStructureTests
                     {
                         if (result.Blocked) blocked++;
                         Assert.Equal(before, Dump(lib));
+                        Assert.Empty(lib.Events);
                         continue;
                     }
 
@@ -856,6 +964,10 @@ public class TagServiceStructureTests
                     progress = true;
                 }
             }
+
+            if (withFileEdits) continue;
+            Assert.Empty(steps);
+            Assert.Equal(start, Dump(lib));
         }
 
         Assert.True(blocked > 0 && mergesUndone > 0, $"{blocked} blocked, {mergesUndone} merges undone");

@@ -102,6 +102,48 @@ public sealed class TagIndex(SqliteDatabase db, long capBytes = 64L << 20)
         }
     }
 
+    /// <summary>
+    /// Loads the sets of the tags used last, then of those on most files, while they fit into <paramref name="bytes"/>.
+    /// Awaits <paramref name="between"/> before each tag: the App waits there while imports or searches run.
+    /// </summary>
+    public Task WarmUpAsync(long bytes, Func<CancellationToken, Task> between, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(between);
+        return Task.Run(async () =>
+        {
+            var tags = new List<(long Id, long Files)>();
+            long dense;
+            using (var c = db.OpenReader())
+            {
+                using (var cmd = c.Cmd("SELECT ifnull(max(id), 0) / 8 + 8 FROM files")) dense = (long)cmd.ExecuteScalar()!;
+                using (var cmd = c.Cmd("""
+                    SELECT id, file_count FROM tags WHERE file_count > 0
+                     ORDER BY last_used IS NULL, last_used DESC, file_count DESC, id
+                    """))
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read()) tags.Add((r.GetInt64(0), r.GetInt64(1)));
+                }
+            }
+
+            var loaded = 0L;
+            foreach (var (id, files) in tags)
+            {
+                if (64 + Math.Min(files * 4, dense) > bytes - loaded) continue;   // the most its set can take; a smaller one may still fit
+                await between(ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var key = new SetKey.Tag(id);
+                loaded += (await GetAsync([key], ct).ConfigureAwait(false))[key].Bytes;
+            }
+        }, ct);
+    }
+
+    /// <summary>Tests only: whether the set of <paramref name="key"/> is in the cache.</summary>
+    internal bool IsCached(SetKey key)
+    {
+        lock (_gate) return _sets.ContainsKey(key);
+    }
+
     /// <summary>Told after every commit that touched tag rows, counts, ratings or states. In any order, from any thread.</summary>
     public void Changed(IReadOnlyCollection<long> tags, params ReadOnlySpan<SetSource> sources)
     {

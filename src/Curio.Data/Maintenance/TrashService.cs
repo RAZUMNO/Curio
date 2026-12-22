@@ -8,6 +8,7 @@ using Curio.Data.Import;
 using Curio.Data.Library;
 using Curio.Data.Repositories;
 using Curio.Data.Sql;
+using Curio.Data.Tags;
 
 namespace Curio.Data.Maintenance;
 
@@ -85,6 +86,7 @@ public sealed class TrashService
                 TrashPlacement.HandOver(c, tx, fileId, twin, px);
             return 0;
         }).ConfigureAwait(false);
+        _s.RaiseFileStatesChangedOf([fileId]);
         _s.Crash.Hit(CrashPoint.TrashAfterDb);
         TrashPlacement.PlaceFile(_s, fileId, layout);
     }
@@ -107,6 +109,7 @@ public sealed class TrashService
             TrashPlacement.RestoreRow(c, tx, FilesRepository.GetById(c, tx, fileId) ?? throw NotFound(fileId), now);
             return 0;
         }).ConfigureAwait(false);
+        _s.RaiseFileStatesChangedOf([fileId]);
         _s.Crash.Hit(CrashPoint.RestoreAfterDb);
         TrashPlacement.PlaceFile(_s, fileId, layout);
     }
@@ -146,6 +149,7 @@ public sealed class TrashService
             var ids = due.Select(f => f.Id).Where(id => forget || !absent.Contains(id)).ToList();
             var batch = await _s.Db.Writer.RunAsync((c, tx) => PurgeBatch(c, tx, ids, cutoff, dn, _s.Clock.NowMs), ct).ConfigureAwait(false);
             total += batch.Files.Count;
+            if (batch.Files.Count > 0) _s.RaiseFileStatesChanged(batch.Tags);
             _near.IfLoaded(i =>
             {
                 foreach (var p in batch.Files) i.Demote(p.Id, p.Sha256);              // a no-op for a file without a pHash
@@ -195,6 +199,7 @@ public sealed class TrashService
         }
 
         var forgotten = new List<(ulong, Hash256)>();
+        var tags = TagRows.Of(c, tx, rows.Select(x => x.File.Id));   // before the rows go with the files
         foreach (var (f, md5, pixel) in rows)
         {
             if (pixel is { } px)
@@ -213,7 +218,7 @@ public sealed class TrashService
                 cmd.ExecuteNonQuery();   // file names go with it; references to it become NULL
         }
 
-        return new PurgedBatch([.. rows.Select(x => x.File)], forgotten);
+        return new PurgedBatch([.. rows.Select(x => x.File)], forgotten, tags);
     }
 
     /// <summary>The <c>in_library</c> row of a hash held by this file becomes <c>deleted</c> (at <paramref name="now"/>); <c>first_seen</c> stays.</summary>
@@ -284,5 +289,5 @@ public sealed class TrashService
     private sealed record PurgedFile(long Id, Hash256 Sha256, string Ext);
 
     /// <summary>The batch's purged files, and the pHashes of <c>same_pixels</c> rows it marked deleted.</summary>
-    private sealed record PurgedBatch(IReadOnlyList<PurgedFile> Files, IReadOnlyList<(ulong PHash, Hash256 Sha256)> Forgotten);
+    private sealed record PurgedBatch(IReadOnlyList<PurgedFile> Files, IReadOnlyList<(ulong PHash, Hash256 Sha256)> Forgotten, IReadOnlyList<long> Tags);
 }

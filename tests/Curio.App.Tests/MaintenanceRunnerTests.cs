@@ -333,4 +333,117 @@ public class MaintenanceRunnerTests
             TaskScheduler.UnobservedTaskException -= Record;
         }
     }
+
+    // ---- match counts (MatchCounter)
+
+    /// <summary>A delay that completes when <see cref="Pass"/> is called, and records nothing else.</summary>
+    private sealed class HeldDelay
+    {
+        private readonly ConcurrentQueue<TaskCompletionSource> _waits = new();
+
+        public Task Delay(TimeSpan span, CancellationToken ct)
+        {
+            var wait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waits.Enqueue(wait);
+            return wait.Task.WaitAsync(ct);
+        }
+
+        /// <summary>Completes once someone waits.</summary>
+        public async Task Waiting()
+        {
+            var limit = DateTime.UtcNow + Timeout;
+            while (_waits.IsEmpty && DateTime.UtcNow < limit) await Task.Delay(1, Ct);
+            Assert.False(_waits.IsEmpty, "Nothing waits.");
+        }
+
+        public async Task Pass()
+        {
+            await Waiting();
+            Assert.True(_waits.TryDequeue(out var wait));
+            wait.SetResult();
+        }
+    }
+
+    private sealed class Recounts
+    {
+        public ConcurrentQueue<string> Runs { get; } = new();
+
+        public async Task Run(IReadOnlyCollection<long>? tags, Func<CancellationToken, Task> between, CancellationToken ct)
+        {
+            await between(ct);
+            ct.ThrowIfCancellationRequested();
+            Runs.Enqueue(tags is null ? "all" : string.Join(',', tags.Order()));
+        }
+    }
+
+    private static Task Go(CancellationToken ct) => Task.CompletedTask;
+
+    [Fact]
+    public async Task Counts_follow_a_burst_of_changes_once()
+    {
+        var (delay, recounts) = (new HeldDelay(), new Recounts());
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        await counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct);
+        Assert.Equal(["all"], recounts.Runs);
+
+        for (var i = 0; i < 25; i++) counter.Note([i % 3]);
+        await delay.Waiting();
+        for (var i = 0; i < 25; i++) counter.Note([i % 4]);
+        await delay.Pass();   // changes arrived while it waited: it waits again
+        Assert.Equal(["all"], recounts.Runs);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "0,1,2,3"], recounts.Runs);
+        Assert.Equal(TimeSpan.FromSeconds(1), MatchCounter.Debounce);
+    }
+
+    [Fact]
+    public async Task Nothing_is_recounted_before_the_first_run_and_changes_are_kept_for_it()
+    {
+        var (delay, recounts) = (new HeldDelay(), new Recounts());
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+
+        counter.Note([1]);
+        counter.NoteAll();
+        await Task.Delay(100, Ct);   // only gives a wrong implementation the time to show it
+        Assert.Empty(recounts.Runs);
+
+        var seen = false;
+        var first = counter.StartAsync(_ =>
+        {
+            if (!seen) counter.Note([7]);   // a change while the first run is under way
+            seen = true;
+            return Task.CompletedTask;
+        }, Ct);
+        await first.WaitAsync(Timeout, Ct);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "7"], recounts.Runs);
+    }
+
+    [Fact]
+    public async Task Closing_stops_the_work()
+    {
+        var recounts = new Recounts();
+        var instant = new InstantDelay();
+        var counter = new MatchCounter(recounts.Run, instant.Delay);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var busy = false;
+        await counter.StartAsync(async ct =>
+        {
+            if (!busy) return;
+            waiting.TrySetResult();
+            await Task.Delay(System.Threading.Timeout.Infinite, ct);   // an import that never ends
+        }, Ct).WaitAsync(Timeout, Ct);
+        busy = true;
+        counter.Note([1]);
+        await waiting.Task.WaitAsync(Timeout, Ct);
+
+        await counter.DisposeAsync().AsTask().WaitAsync(Timeout, Ct);
+        counter.Note([2]);   // nothing more after closing
+
+        Assert.Equal(["all"], recounts.Runs);
+    }
 }

@@ -20,6 +20,7 @@ public static class FindingText
         LibraryCheck.CheckFailed => Strings.CheckTitleOther,
         LibraryCheck.UnknownInTrash => Strings.CheckTitleTrash,
         MoveFilesRoot.LeftoversFinding => Strings.CheckTitleLeftovers,
+        LibraryCheck.TagCountsWrong => Strings.CheckTitleTagCounts,
         _ => Strings.CheckTitleUnknown,
     };
 
@@ -33,9 +34,23 @@ public static class FindingText
             LibraryCheck.HashMismatch => f.FileId is null ? Strings.CheckNameMismatch : Strings.CheckChanged,
             LibraryCheck.UnknownInTrash => Strings.CheckUnknownInTrash,
             MoveFilesRoot.LeftoversFinding => Strings.CheckLeftovers,
+            LibraryCheck.TagCountsWrong => TagCounts(f.Detail),
             LibraryCheck.CheckFailed => Failed(f),
             _ => Strings.CheckUnknownProblem,
         };
+    }
+
+    // The detail is "files,tags" (LibraryCheck).
+    private static string TagCounts(string? detail)
+    {
+        var parts = (detail ?? "").Split(',');
+        var files = parts.Length == 2 && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var f) ? f : 0;
+        var tags = parts.Length == 2 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var t) ? t : 0;
+        static string Count(int n, string one, string many) => n == 1 ? one : string.Format(CultureInfo.CurrentCulture, many, n);
+        var onFiles = Count(files, Strings.CheckTagCountsOneFile, Strings.CheckTagCountsFiles);
+        var onTags = Count(tags, Strings.CheckTagCountsOneTag, Strings.CheckTagCountsTags);
+        var what = files == 0 ? onTags : tags == 0 ? onFiles : string.Format(CultureInfo.CurrentCulture, Strings.CheckTagCountsBoth, onFiles, onTags);
+        return string.Format(CultureInfo.CurrentCulture, Strings.CheckTagCounts, what);
     }
 
     private static string Failed(Finding f)

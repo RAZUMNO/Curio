@@ -87,6 +87,29 @@ public class TrashServiceTests
     }
 
     [Fact]
+    public async Task Trash_restore_and_purge_tell_the_tags_of_the_file()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "tagged", Ct);
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var (a, b) = (TagSeed.Tag(f.Session.Db, "a"), TagSeed.Tag(f.Session.Db, "b"));
+        TagSeed.Give(f.Session.Db, a, id);
+        TagSeed.Give(f.Session.Db, b, id);
+        var told = new List<string>();
+        f.Session.FileStatesChanged += tags => told.Add($"{string.Join(',', tags.Order())} {f.Count("SELECT count(*) FROM files WHERE status='trashed'")}");
+        var trash = new TrashService(f.Session, f.NearMatch);
+
+        await trash.TrashAsync(id);
+        await trash.RestoreAsync(id);
+        await trash.TrashAsync(id);
+        f.Clock.NowMs += 31 * Day;
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+
+        // Each after its commit; the purged file's tags were read before its rows went.
+        Assert.Equal([$"{a},{b} 1", $"{a},{b} 0", $"{a},{b} 1", $"{a},{b} 0"], told);
+    }
+
+    [Fact]
     public async Task Trash_restore_purge_cycle()
     {
         await using var f = await PipelineFixture.CreateAsync();

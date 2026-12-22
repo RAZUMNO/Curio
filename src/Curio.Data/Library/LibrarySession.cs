@@ -8,6 +8,7 @@ using Curio.Data.Maintenance;
 using Curio.Data.Migrations;
 using Curio.Data.Repositories;
 using Curio.Data.Sql;
+using Curio.Data.Tags;
 using Curio.Data.Thumbs;
 
 namespace Curio.Data.Library;
@@ -58,6 +59,45 @@ public sealed class LibrarySession : IAsyncDisposable
     /// (<see cref="ProveFilesRoot"/>); <see cref="FilesRootAvailable"/> is false then.
     /// </summary>
     public event Action? FilesRootLost;
+
+    /// <summary>
+    /// Raised, on the thread that committed it, after files entered or left the Trash (restored or purged), with the tags
+    /// given to those files.
+    /// </summary>
+    public event Action<IReadOnlyCollection<long>>? FileStatesChanged;
+
+    /// <summary><see cref="RaiseFileStatesChanged(IReadOnlyCollection{long})"/> with the tags of these files, whose rows are still there.</summary>
+    internal void RaiseFileStatesChangedOf(IReadOnlyCollection<long> files)
+    {
+        if (FileStatesChanged is null) return;
+        IReadOnlyCollection<long> tags;
+        try
+        {
+            using var c = Db.OpenReader();
+            tags = TagRows.Of(c, null, files);
+        }
+        catch (SqliteException e)
+        {
+            // Committed all the same: the counts of those tags are right again after the next start.
+            Trace.TraceWarning($"The tags of files that entered or left the Trash could not be read: {e.Message}");
+            return;
+        }
+
+        RaiseFileStatesChanged(tags);
+    }
+
+    internal void RaiseFileStatesChanged(IReadOnlyCollection<long> tags)
+    {
+        try
+        {
+            FileStatesChanged?.Invoke(tags);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // The files are moved already: a listener's fault must not fail that.
+            Trace.TraceError($"A listener of file state changes failed: {e}");
+        }
+    }
 
     /// <summary>
     /// The user said to use the files folder although much of the library is not in it (<c>useAnyway</c> of

@@ -598,9 +598,12 @@ public class ImportReviewActionsTests
     {
         var (f, item, id) = await InTrashAsync(pixels);
         await using var _ = f;
+        var told = 0;
+        f.Session.FileStatesChanged += _ => told++;
 
         var o = await Actions(f).RestoreFromTrashAsync(item.Id);
 
+        Assert.Equal(1, told);
         var kind = pixels ? ImportOutcomeKind.SamePixels : ImportOutcomeKind.AlreadyInLibrary;
         Assert.Equal((kind, (long?)id, (string?)null), (o.Kind, o.FileId, o.Reason));
         Assert.Equal(1, f.Count($"SELECT count(*) FROM files WHERE id={id} AND status='inbox' AND trashed_at IS NULL AND restore_status IS NULL"));

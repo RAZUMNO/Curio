@@ -648,6 +648,89 @@ public class LibraryHostTests
         AssertLockIsFree(f.Root);
     }
 
+    private static List<string> Matches(LibraryHost host)
+    {
+        using var c = host.Session.Db.OpenReader();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT name, ifnull(match_count, '-') FROM tags ORDER BY name";
+        using var r = cmd.ExecuteReader();
+        var lines = new List<string>();
+        while (r.Read()) lines.Add($"{r.GetString(0)} {r.GetValue(1)}");
+        return lines;
+    }
+
+    private static async Task AssertMatches(LibraryHost host, params string[] expected)
+    {
+        var limit = DateTime.UtcNow + Timeout;
+        while (!Matches(host).SequenceEqual(expected) && DateTime.UtcNow < limit) await Task.Delay(10, Ct);
+        Assert.Equal(expected, Matches(host));
+    }
+
+    [Fact]
+    public async Task Match_counts_are_right_after_a_start_and_follow_rule_and_trash_changes()
+    {
+        using var f = new HostFixture();
+        long[] files;
+        await using (var first = await f.OpenAsync(create: true))
+        {
+            files = [.. SearchSeed.InsertMany(first.Session.Db, 3, (_, _) => { })];
+            var (cat, animal) = (TagSeed.Tag(first.Session.Db, "cat"), TagSeed.Tag(first.Session.Db, "animal"));
+            TagSeed.Give(first.Session.Db, cat, files[0], files[1]);
+            TagSeed.Parent(first.Session.Db, cat, animal);
+        }
+
+        await using var host = await f.OpenAsync(options: Quick(f));
+        host.Maintenance.Start();
+        await AssertMatches(host, "animal 2", "cat 2");
+
+        await host.Tags.AddAsync([files[2]], [new TagRequest(new TagRef("", "cat"), "cat")], null, Ct);
+        await AssertMatches(host, "animal 3", "cat 3");
+
+        await host.Trash.TrashAsync(files[0]);
+        await AssertMatches(host, "animal 2", "cat 2");
+        await host.Trash.RestoreAsync(files[0]);
+        await AssertMatches(host, "animal 3", "cat 3");
+
+        var cat2 = (await host.Suggest.FindAsync("", "cat", Ct))!.Id;
+        var animal2 = (await host.Suggest.FindAsync("", "animal", Ct))!.Id;
+        await host.Tags.RemoveParentAsync(cat2, animal2, Ct);
+        await AssertMatches(host, "animal -", "cat -");
+    }
+
+    [Fact]
+    public async Task Closing_the_host_stops_a_recount_that_waits_for_a_search()
+    {
+        using var f = new HostFixture();
+        var host = await f.OpenAsync(create: true, Quick(f));
+        var cat = await host.Tags.EnsureTagAsync(new TagRequest(new TagRef("", "cat"), "cat"), Ct);
+        var animal = await host.Tags.EnsureTagAsync(new TagRequest(new TagRef("", "animal"), "animal"), Ct);
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        host.Maintenance.SearchStarted();   // and never ends
+
+        await host.Tags.AddParentAsync(cat, animal, Ct);
+        await Task.Delay(200, Ct);   // only gives a wrong implementation the time to show it
+        Assert.Equal(["animal -", "cat -"], Matches(host));
+
+        await host.DisposeAsync().AsTask().WaitAsync(Timeout, Ct);
+        AssertLockIsFree(f.Root);
+    }
+
+    [Fact]
+    public async Task Check_library_waits_for_a_search_before_it_recounts_the_tags()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true, Quick(f));
+        host.Maintenance.SearchStarted();
+
+        var check = host.Check.VerifyAllAsync(new Progress<double>(), Ct);
+        await Task.WhenAny(check, Task.Delay(500, Ct));
+        Assert.False(check.IsCompleted);
+
+        host.Maintenance.SearchEnded();
+        await check.WaitAsync(Timeout, Ct);
+    }
+
     private sealed class Reports(Action<int> report) : IProgress<int>
     {
         public void Report(int value) => report(value);
@@ -673,7 +756,7 @@ public class LibraryHostTests
         await host.DisposeAsync();   // a second dispose does nothing
 
         Assert.Equal(
-            ["dispose.maintenance", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
+            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));
         AssertLockIsFree(f.Root);
     }
@@ -693,7 +776,7 @@ public class LibraryHostTests
         Assert.Contains(e.InnerExceptions, x => x is InvalidOperationException);
         Assert.Contains(e.InnerExceptions, x => x is IOException);
         Assert.Equal(
-            ["dispose.maintenance", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
+            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));   // the later steps still ran
         AssertLockIsFree(f.Root);   // the library closed and let go of its lock
         await host.DisposeAsync();  // nothing is retried
@@ -833,7 +916,8 @@ public class LibraryHostTests
         using var f = new HostFixture();
         await using var host = await f.OpenAsync(create: true);
 
-        Assert.Equal(["quick_check", "backup", "check", "trash_purge", "pixel_hash_recompute", "reanalysis", "thumbnail_eviction"], host.Maintenance.StepNames);
+        Assert.Equal(["quick_check", "backup", "tag_warmup", "match_counts", "check", "trash_purge", "pixel_hash_recompute", "reanalysis", "thumbnail_eviction"],
+            host.Maintenance.StepNames);
     }
 
     private HostOptions Quick(HostFixture f) => f.Options() with
@@ -928,6 +1012,8 @@ public class LibraryHostTests
 
         var before = Directory.GetFiles(Path.Combine(f.Root, "backups")).Select(Path.GetFileName).Order().ToList();
         Assert.Equal(7, before.Count);
+        f.Sql("INSERT INTO tags(group_id, name, display, created_at, file_count) VALUES (1, 'cat', 'cat', 0, 5), (1, 'animal', 'animal', 0, 0);" +
+              "INSERT INTO tag_parents(child_id, parent_id, created_at) SELECT c.id, a.id, 0 FROM tags c, tags a WHERE c.name = 'cat' AND a.name = 'animal'");
         DamageLibrary(f);
         f.Clock.Advance(TimeSpan.FromHours(25));   // a daily backup is due, and Rotate would drop the oldest good one
 
@@ -940,6 +1026,13 @@ public class LibraryHostTests
 
             Assert.Single(notices.OfType<IntegrityNotice>());
             Assert.Empty(notices.OfType<BackupFailedNotice>());
+            Assert.Equal(["animal -", "cat -"], Matches(host));   // no match counts written into a damaged database
+
+            await host.Check.VerifyAllAsync(new Progress<double>(), Ct);   // "Check library" repairs no count in it either
+            using var c = host.Session.Db.OpenReader();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT file_count FROM tags WHERE name = 'cat'";
+            Assert.Equal(5L, cmd.ExecuteScalar());
         }
 
         Assert.Equal(before, Directory.GetFiles(Path.Combine(f.Root, "backups")).Select(Path.GetFileName).Order().ToList());   // no copy of the damage, no good one gone

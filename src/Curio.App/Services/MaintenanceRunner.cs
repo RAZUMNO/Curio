@@ -169,7 +169,8 @@ public sealed class MaintenanceRunner : IAsyncDisposable
 
     private bool ShouldYield() => _mustYield() || Volatile.Read(ref _searches) > 0;
 
-    private async Task WaitWhileBusyAsync(CancellationToken ct)
+    /// <summary>Waits while an import is active or a search streams; also for work beside the steps.</summary>
+    internal async Task WaitWhileBusyAsync(CancellationToken ct)
     {
         while (ShouldYield()) await _delay(PollInterval, ct).ConfigureAwait(false);
     }

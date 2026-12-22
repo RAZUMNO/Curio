@@ -13,6 +13,7 @@ namespace Curio.Data.Tags;
 /// and rules back; ratings and states; groups the step added are deleted if empty.
 /// An <see cref="TagDelta.Atomic"/> step skips no tag or group it has to restore, rename or put rows or rejections on:
 /// when one is gone and has no namesake to stand in, the whole undo is rolled back (<see cref="UndoResult.Blocked"/>).
+/// Changes of the tags are refused out of order before that (<see cref="TagDelta.NewestOnly"/>, <see cref="Footprint"/>).
 /// </summary>
 public sealed partial class TagService
 {
@@ -24,6 +25,13 @@ public sealed partial class TagService
         try
         {
             _closing.Token.ThrowIfCancellationRequested();   // a running undo finishes; one that had to wait does not start
+            // Undone out of order, such a change would lose what a newer one built on it.
+            if (step.NewestOnly && step.Number != NewestStanding) return new UndoResult(0, 0, Blocked: true);
+            // A step of rules or a new group may, but only whole and only where no newer standing change builds on it:
+            // that one's undo would bring back what this one takes away, with this step used up.
+            var newer = step.Number == 0 ? [] : _standing.Where(s => s.Key > step.Number).Select(s => s.Value).ToList();
+            if (newer.Exists(change => change.Meets(step))) return new UndoResult(0, 0, Blocked: true);
+            run.Whole = newer.Count > 0;
             var sources = new List<SetSource>();
             var rules = step.SynonymsAdded.Count + step.SynonymsRemoved.Count + step.ParentsAdded.Count + step.ParentsRemoved.Count > 0;
             if (rules || step.Tags().Any()) sources.AddRange([SetSource.Counts, SetSource.Tags]);
@@ -45,6 +53,7 @@ public sealed partial class TagService
                         if (run.Groups) groups = LoadGroups(c, tx);
                         return 0;
                     }, ct).ConfigureAwait(false);
+                    _standing.Remove(step.Number);   // a change of the tags is this one transaction
                     if (rulesNow is { } loaded) Use(loaded);
                     if (groups is not null) _groups = groups;
                 }
@@ -88,6 +97,13 @@ public sealed partial class TagService
     {
         public TagDelta Step => step;
         public long Now => now;
+        public bool Whole { get; set; }
+
+        /// <summary>Something the step did cannot be taken back: refused when it has to be <see cref="Whole"/>.</summary>
+        public void Partly()
+        {
+            if (Whole) throw new StepBlocked();
+        }
         public HashSet<long> Restored { get; } = [];
         public HashSet<long> GoneFiles { get; } = [];
         public HashSet<long> GoneTags { get; } = [];
@@ -119,6 +135,9 @@ public sealed partial class TagService
                 return id;
             }
         }
+
+        /// <summary>Whether both tags are there themselves, no namesake standing in.</summary>
+        public bool Stands(SqliteConnection c, SqliteTransaction tx, long one, long other) => Exists(c, tx, one) && Exists(c, tx, other);
 
         public static bool Exists(SqliteConnection c, SqliteTransaction tx, long tag)
         {
@@ -397,6 +416,7 @@ public sealed partial class TagService
         var newParents = new List<ParentRow>();
         foreach (var rule in run.Step.SynonymsRemoved)
         {
+            if (!run.Stands(c, tx, rule.Tag, rule.Target)) run.Partly();
             if (run.Tag(c, tx, rule.Tag) is not { } tag || run.Tag(c, tx, rule.Target) is not { } target) continue;
             if (targets.TryGetValue(tag, out var other))
             {
@@ -410,6 +430,7 @@ public sealed partial class TagService
 
         foreach (var rule in run.Step.ParentsRemoved)
         {
+            if (!run.Stands(c, tx, rule.Child, rule.Parent)) run.Partly();
             if (run.Tag(c, tx, rule.Child) is not { } child || run.Tag(c, tx, rule.Parent) is not { } parent) continue;
             if (known.Add((child, parent))) newParents.Add(rule with { Child = child, Parent = parent });
         }
@@ -429,6 +450,7 @@ public sealed partial class TagService
         bool Refused(IReadOnlyList<long>? loop)
         {
             if (loop is null) return false;
+            run.Partly();
             run.GoneOther++;
             return true;
         }
@@ -477,7 +499,7 @@ public sealed partial class TagService
                 DELETE FROM tag_groups WHERE name = $name AND built_in = 0
                    AND NOT EXISTS (SELECT 1 FROM tags WHERE group_id = tag_groups.id)
                 """, tx).P("$name", g.Name);
-            cmd.ExecuteNonQuery();
+            if (cmd.ExecuteNonQuery() == 0) run.Partly();
         }
     }
 }
