@@ -33,6 +33,11 @@ public sealed partial class FolderService : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _closing = new();   // never disposed: a late call still links to it
 
+    // Positions of different times compare only within one stamp of a folder's order: a move gives it a new one, and an
+    // undo that puts the old places back gives the old one. In memory, as the undo steps are; used only under _gate.
+    private readonly Dictionary<long, long> _orderStamps = [];
+    private long _lastStamp;
+
     // Snapshots are numbered inside the writer, so in the order of the commits they saw.
     private readonly Lock _publish = new();
     private long _snapshots;
@@ -98,6 +103,8 @@ public sealed partial class FolderService : IAsyncDisposable
         _gate.Release();
         await reload.ConfigureAwait(false);
     }
+
+    private long Stamp(long folder) => _orderStamps.GetValueOrDefault(folder);
 
     private CancellationTokenSource UntilClosed(CancellationToken ct) => CancellationTokenSource.CreateLinkedTokenSource(ct, _closing.Token);
 

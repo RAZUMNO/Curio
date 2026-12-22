@@ -44,6 +44,7 @@ public sealed partial class FolderService
     public Task<EditResult> RemoveFilesAsync(long folder, IReadOnlyList<long> files, IProgress<int>? progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(files);
+        var runs = new Dictionary<long, long[]>();   // each file leaving → what it came after
         return EditFilesAsync(UndoKinds.FolderFilesRemoved, folder, files, (c, tx, chunk) =>
         {
             using var cmd = c.Cmd("""
@@ -52,9 +53,22 @@ public sealed partial class FolderService
                 """, tx).P("$folder", folder).P("$files", TagRows.Json(chunk));
             using var r = cmd.ExecuteReader();
             var removed = new List<MembershipRow>();
-            while (r.Read()) removed.Add(new MembershipRow(folder, r.GetInt64(0), r.GetInt64(1), r.GetInt64(2)));
-            return removed;
-        }, step => step.Removed, progress, ct);
+            while (r.Read())
+            {
+                var file = r.GetInt64(0);
+                removed.Add(new MembershipRow(folder, file, r.GetInt64(1), r.GetInt64(2), runs.GetValueOrDefault(file)));
+            }
+
+            return [.. removed.OrderBy(m => m.Position).ThenBy(m => m.File)];
+        }, step => step.Removed, progress, ct, (c, tx, step, given) =>
+        {
+            // In the folder's order, so that a cancelled removal leaves no file of the selection between those it took
+            // and their neighbours.
+            var rows = FolderRows.Leaving(FolderRows.Order(c, tx, folder), [.. given]);
+            foreach (var row in rows) runs.Add(row.File, row.After);
+            step.StampBefore = step.StampAfter = Stamp(folder);
+            return [.. rows.Select(row => row.File), .. given.Where(f => !runs.ContainsKey(f))];
+        });
     }
 
     /// <summary>
@@ -75,10 +89,14 @@ public sealed partial class FolderService
                 await _gate.WaitAsync(linked.Token).ConfigureAwait(false);
                 try
                 {
-                    var moved = await _db.Writer.RunAsync((c, tx) => Move(c, tx, folder, given, before), linked.Token)
+                    await _db.Writer.RunAsync((c, tx) => { Move(c, tx, step, given, before); return 0; }, linked.Token)
                         .ConfigureAwait(false);
-                    step.Moved.AddRange(moved);
-                    if (moved.Count > 0) _index.FoldersChanged([folder]);
+                    if (!step.IsEmpty)
+                    {
+                        step.StampBefore = Stamp(folder);
+                        step.StampAfter = _orderStamps[folder] = ++_lastStamp;
+                        _index.FoldersChanged([folder]);
+                    }
                 }
                 finally
                 {
@@ -97,34 +115,22 @@ public sealed partial class FolderService
         });
     }
 
-    /// <summary>The moved files with what they came after; nothing when the order stays as it is.</summary>
-    private static List<OrderRow> Move(SqliteConnection c, SqliteTransaction tx, long folder, HashSet<long> given, long? before)
+    /// <summary>Fills the step; leaves it empty when the order stays as it is.</summary>
+    private static void Move(SqliteConnection c, SqliteTransaction tx, FolderDelta step, HashSet<long> given, long? before)
     {
-        var current = FolderRows.Order(c, tx, folder);
-        var rows = new List<OrderRow>();
-        var moved = new HashSet<long>();
-        var stayed = new List<long>();
-        long[]? after = null;
-        foreach (var (file, _) in current)
-        {
-            if (!given.Contains(file))
-            {
-                stayed.Add(file);
-                after = null;
-                continue;
-            }
-
-            moved.Add(file);
-            rows.Add(new OrderRow(file, after ??= [.. Enumerable.Reverse(stayed).Take(OrderRow.Neighbours)]));
-        }
+        var current = FolderRows.Order(c, tx, step.Folder);
+        var rows = FolderRows.Leaving(current, given);
+        var moved = rows.Select(r => r.File).ToHashSet();
+        var target = current.Select(e => e.File).Where(f => !moved.Contains(f)).ToList();
 
         var at = before is { } wanted ? current.FindIndex(e => e.File == wanted) : -1;
         long? stands = at < 0 ? null : current.Skip(at).Where(e => !moved.Contains(e.File)).Select(e => (long?)e.File).FirstOrDefault();
-        var target = stayed;
         target.InsertRange(stands is { } next ? target.IndexOf(next) : target.Count, rows.Select(r => r.File));
-        if (target.SequenceEqual(current.Select(e => e.File))) return [];
-        FolderRows.Arrange(c, tx, folder, current, target, moved);
-        return rows;
+        if (target.SequenceEqual(current.Select(e => e.File))) return;
+        if (FolderRows.Arrange(c, tx, step.Folder, current, target, moved))
+            step.Renumbered.AddRange(current.Where(e => !moved.Contains(e.File)));
+        step.Moved.AddRange(rows);
+        step.Left = FolderRows.Fingerprint(FolderRows.Order(c, tx, step.Folder));
     }
 
     /// <summary>
@@ -134,7 +140,8 @@ public sealed partial class FolderService
     private Task<EditResult> EditFilesAsync(
         string kind, long folder, IReadOnlyList<long> files,
         Func<SqliteConnection, SqliteTransaction, long[], List<MembershipRow>> chunk,
-        Func<FolderDelta, List<MembershipRow>> rows, IProgress<int>? progress, CancellationToken ct)
+        Func<FolderDelta, List<MembershipRow>> rows, IProgress<int>? progress, CancellationToken ct,
+        Func<SqliteConnection, SqliteTransaction, FolderDelta, long[], long[]>? prepare = null)
     {
         long[] given = [.. files];   // the selection as it is now
         return Task.Run(async () =>
@@ -150,13 +157,26 @@ public sealed partial class FolderService
                 return new EditResult(0, true, null);
             }
 
-            var step = new FolderDelta(this, kind);
+            var step = new FolderDelta(this, kind) { Folder = folder };
             var cancelled = false;
             Exception? error = null;
             try
             {
                 var done = 0;
-                foreach (var part in given.Distinct().Chunk(TagService.ChunkRows))
+                long[] wanted = [.. given.Distinct()];
+                if (prepare is not null)
+                {
+                    try
+                    {
+                        wanted = await _db.Writer.RunAsync((c, tx) => prepare(c, tx, step, wanted), ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        // cancelled while queued: the loop below sees it
+                    }
+                }
+
+                foreach (var part in wanted.Chunk(TagService.ChunkRows))
                 {
                     if (ct.IsCancellationRequested)
                     {

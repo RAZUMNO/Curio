@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Curio.Core.Folders;
 using Curio.Data.Sql;
 using Curio.Data.Tags;
@@ -9,7 +11,8 @@ namespace Curio.Data.Folders;
 internal readonly record struct FolderRow(long Id, long? Parent, string Name, string Key, int Position, long CreatedAt);
 
 /// <summary>A whole row of <c>folder_files</c>.</summary>
-internal readonly record struct MembershipRow(long Folder, long File, long Position, long AddedAt);
+/// <param name="After">Of a removed row: the files it came after that stayed (see <see cref="OrderRow"/>).</param>
+internal readonly record struct MembershipRow(long Folder, long File, long Position, long AddedAt, long[]? After = null);
 
 /// <summary>
 /// The rows of folders and their files, inside the caller's transaction. Besides <see cref="FolderService"/> the import
@@ -82,12 +85,100 @@ internal static class FolderRows
         return order;
     }
 
+    /// <summary>Equal for two <see cref="Order"/>s only when they hold the same files at the same places.</summary>
+    public static byte[] Fingerprint(List<(long File, long Position)> order) =>
+        SHA256.HashData(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(order)));
+
+    /// <summary>The <paramref name="leaving"/> files of <paramref name="order"/>, in that order, with what each came after.</summary>
+    public static List<OrderRow> Leaving(IReadOnlyList<(long File, long Position)> order, HashSet<long> leaving)
+    {
+        var rows = new List<OrderRow>();
+        var stayed = new List<long>();
+        long[]? after = null;
+        foreach (var (file, position) in order)
+        {
+            if (!leaving.Contains(file))
+            {
+                stayed.Add(file);
+                after = null;
+                continue;
+            }
+
+            if (after is null)
+            {
+                after = new long[Math.Min(stayed.Count, OrderRow.Neighbours)];
+                for (var i = 0; i < after.Length; i++) after[i] = stayed[^(i + 1)];
+            }
+
+            rows.Add(new OrderRow(file, after, position));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// The order with each of <paramref name="back"/> behind the nearest file it came after that is among
+    /// <paramref name="stayers"/>, or at the start. When all of a full list of neighbours are gone, it goes by its old
+    /// position. Files that come to the same place keep the order they are given in.
+    /// </summary>
+    public static List<long> Behind(IReadOnlyList<(long File, long Position)> stayers, IReadOnlyList<OrderRow> back)
+    {
+        var there = stayers.Select(e => e.File).ToHashSet();
+        var places = new Dictionary<long, List<long>>();   // the file in front (0: the start) → the files put behind it
+        foreach (var (file, after, position) in back)
+        {
+            var front = Array.Find(after, there.Contains);   // 0, which is no file's id, when none is there
+            if (front == 0 && after.Length == OrderRow.Neighbours)
+                front = LastBefore(stayers, position);
+            if (!places.TryGetValue(front, out var list)) places.Add(front, list = []);
+            list.Add(file);
+        }
+
+        var target = new List<long>(stayers.Count + back.Count);
+        if (places.TryGetValue(0, out var first)) target.AddRange(first);
+        foreach (var (file, _) in stayers)
+        {
+            target.Add(file);
+            if (places.TryGetValue(file, out var followers)) target.AddRange(followers);
+        }
+
+        return target;
+    }
+
+    // The last of these files, which are in their order, below the position; 0 when there is none.
+    private static long LastBefore(IReadOnlyList<(long File, long Position)> order, long position)
+    {
+        var (low, high) = (0, order.Count);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (order[middle].Position < position) low = middle + 1;
+            else high = middle;
+        }
+
+        return low == 0 ? 0 : order[low - 1].File;
+    }
+
+    /// <summary>Writes these places.</summary>
+    public static void SetPositions(SqliteConnection c, SqliteTransaction tx, long folder, IEnumerable<(long File, long Position)> places)
+    {
+        using var cmd = c.Cmd("UPDATE folder_files SET position = $position WHERE folder_id = $folder AND file_id = $file", tx)
+            .P("$folder", folder).P("$file", 0L).P("$position", 0L);
+        foreach (var (file, position) in places)
+        {
+            cmd.Parameters["$file"].Value = file;
+            cmd.Parameters["$position"].Value = position;
+            cmd.ExecuteNonQuery();
+        }
+    }
+
     /// <summary>
     /// Brings the folder from <paramref name="current"/> (its <see cref="Order"/>) into the order <paramref name="target"/>,
     /// in which only the <paramref name="moved"/> files stand elsewhere. They are spread over the free places between their
     /// new neighbours; when one gap is too small, the whole folder is numbered again, 1024 apart.
     /// </summary>
-    public static void Arrange(
+    /// <returns>The whole folder was numbered again.</returns>
+    public static bool Arrange(
         SqliteConnection c, SqliteTransaction tx, long folder, IReadOnlyList<(long File, long Position)> current,
         IReadOnlyList<long> target, HashSet<long> moved)
     {
@@ -109,21 +200,15 @@ internal static class FolderRows
             if (after - before <= count)
             {
                 Renumber(c, tx, folder, target);
-                return;
+                return true;
             }
 
             for (var k = 1; k <= count; k++, i++)
                 placed.Add((target[i], after is { } next ? before + (next - before) * k / (count + 1) : before + 1024L * k));
         }
 
-        using var cmd = c.Cmd("UPDATE folder_files SET position = $position WHERE folder_id = $folder AND file_id = $file", tx)
-            .P("$folder", folder).P("$file", 0L).P("$position", 0L);
-        foreach (var (file, position) in placed)
-        {
-            cmd.Parameters["$file"].Value = file;
-            cmd.Parameters["$position"].Value = position;
-            cmd.ExecuteNonQuery();
-        }
+        SetPositions(c, tx, folder, placed);
+        return false;
     }
 
     private static void Renumber(SqliteConnection c, SqliteTransaction tx, long folder, IReadOnlyList<long> order)

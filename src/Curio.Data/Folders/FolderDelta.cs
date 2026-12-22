@@ -3,10 +3,10 @@ using Curio.Core.Undo;
 namespace Curio.Data.Folders;
 
 /// <summary>
-/// A file that a reorder moved, and up to <see cref="Neighbours"/> of the files it came after that stayed, nearest first
-/// (none: it was at the start). Files moved from one run share the array.
+/// A file that a reorder moved or a removal took: its old position, and up to <see cref="Neighbours"/> of the files it
+/// came after that stayed, nearest first (none: it was at the start). Files of one run share the array.
 /// </summary>
-internal readonly record struct OrderRow(long File, long[] After)
+internal readonly record struct OrderRow(long File, long[] After, long Position)
 {
     public const int Neighbours = 8;
 }
@@ -37,16 +37,32 @@ internal sealed class FolderDelta(FolderService service, string kind) : IUndoSte
     public List<MembershipRow> Added { get; } = [];
     public List<MembershipRow> Removed { get; } = [];
 
-    /// <summary>The folder whose own order was changed, and the moved files in the order they had.</summary>
+    /// <summary>The folder whose own order was changed, or out of which files were removed.</summary>
     public long Folder { get; set; }
+
+    /// <summary>The moved files in the order they had.</summary>
     public List<OrderRow> Moved { get; } = [];
+
+    /// <summary>The old places of the files that stayed, where the move numbered the whole folder again.</summary>
+    public List<(long File, long Position)> Renumbered { get; } = [];
+
+    /// <summary>The folder's files and places as the move left them (<see cref="FolderRows.Fingerprint"/>).</summary>
+    public byte[] Left { get; set; } = [];
+
+    /// <summary>
+    /// The folder's order stamp (see <see cref="FolderService"/>) before the step and after it; a removal has only the
+    /// one it was made under.
+    /// </summary>
+    public long StampBefore { get; set; }
+    public long StampAfter { get; set; }
 
     public string Kind => kind;
     public int Files { get; private set; }
 
     public long Bytes =>
         40L * (Added.Count + Removed.Count)
-        + 100L * Moved.Count
+        + 40L * Moved.Count + 16L * Renumbered.Count + Left.Length
+        + _neighbours
         + 200L * (Created.Count + Deleted.Count + (Changed is null ? 0 : 2))
         + Queries.Sum(q => 100L + 2L * (q.Old.Length + q.New.Length))
         + (SmartCreated is { } created ? Size(created) : 0)
@@ -66,5 +82,12 @@ internal sealed class FolderDelta(FolderService service, string kind) : IUndoSte
     public Task<UndoResult> UndoAsync(IProgress<int>? progress, CancellationToken ct) => service.UndoAsync(this, progress, ct);
 
     /// <summary>Counts <see cref="Files"/>, off the UI thread, once the lists are full.</summary>
-    public void Seal() => Files = Added.Concat(Removed).Select(r => r.File).Concat(Moved.Select(m => m.File)).Distinct().Count();
+    public void Seal()
+    {
+        Files = Added.Concat(Removed).Select(r => r.File).Concat(Moved.Select(m => m.File)).Distinct().Count();
+        var runs = Moved.Select(m => m.After).Concat(Removed.Select(r => r.After).OfType<long[]>()).Distinct();   // by reference
+        _neighbours = runs.Sum(run => 24L + 8L * run.Length);
+    }
+
+    private long _neighbours;
 }

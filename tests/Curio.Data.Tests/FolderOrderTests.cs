@@ -244,4 +244,129 @@ public class FolderOrderTests
             Assert.Equal(last.Before, lib.In(a));
         }
     }
+
+    // A, 1, 2, 3, P, B
+    [Fact]
+    public async Task Undoing_a_move_and_then_a_removal_gives_the_order_of_before()
+    {
+        var (lib, a, f) = await Filled(6);
+        await using var _ = lib;
+        var rows = lib.Memberships();
+        var removed = await lib.Folders.RemoveFilesAsync(a, f[1..4], null, Ct);
+        var moved = await lib.Folders.MoveFilesAsync(a, [f[4]], null, Ct);
+
+        await FolderLib.Undo(moved.Undo);
+        await FolderLib.Undo(removed.Undo);
+
+        Assert.Equal(f, lib.In(a));
+        Assert.Equal(rows, lib.Memberships());
+    }
+
+    [Fact]
+    public async Task Undoing_a_removal_under_a_newer_move_puts_the_files_behind_their_neighbour()
+    {
+        var (lib, a, f) = await Filled(6);
+        await using var _ = lib;
+        var removed = await lib.Folders.RemoveFilesAsync(a, f[1..4], null, Ct);
+        var moved = await lib.Folders.MoveFilesAsync(a, [f[4]], null, Ct);
+
+        await FolderLib.Undo(removed.Undo);
+        Assert.Equal([f[0], f[1], f[2], f[3], f[5], f[4]], lib.In(a));
+        AssertDistinctPositions(lib);
+
+        await FolderLib.Undo(moved.Undo);   // it came after A when it was moved
+        Assert.Equal([f[0], f[4], f[1], f[2], f[3], f[5]], lib.In(a));
+        AssertDistinctPositions(lib);
+    }
+
+    // The removal is undone in two transactions, and both put their files behind the same neighbour.
+    [Fact]
+    public async Task A_large_removal_keeps_its_order_behind_the_neighbour()
+    {
+        var (lib, a, f) = await Filled(6_002);
+        await using var _ = lib;
+        var removed = await lib.Folders.RemoveFilesAsync(a, f[1..6_001], null, Ct);
+        await lib.Folders.MoveFilesAsync(a, [f[6_001]], f[0], Ct);
+
+        await FolderLib.Undo(removed.Undo);
+
+        Assert.Equal([f[6_001], .. f[..6_001]], lib.In(a));
+        AssertDistinctPositions(lib);
+    }
+
+    [Fact]
+    public async Task A_removed_tail_comes_back_before_files_added_since()
+    {
+        var (lib, a, f) = await Filled(3);
+        await using var _ = lib;
+        await lib.Folders.RemoveFilesAsync(a, [f[2]], null, Ct);
+        var removed = await lib.Folders.RemoveFilesAsync(a, [f[0]], null, Ct);
+        await lib.Folders.RemoveFilesAsync(a, [f[1]], null, Ct);
+        await lib.Folders.AddFilesAsync(a, [f[2]], null, Ct);   // takes the number f[0] had
+
+        await FolderLib.Undo(removed.Undo);
+
+        Assert.Equal([f[0], f[2]], lib.In(a));
+        AssertDistinctPositions(lib);
+    }
+
+    [Fact]
+    public async Task Undo_of_a_move_when_all_neighbours_are_gone_uses_the_old_place()
+    {
+        var (lib, a, f) = await Filled(12);
+        await using var _ = lib;
+        var moved = await lib.Folders.MoveFilesAsync(a, [f[10]], f[0], Ct);
+        await lib.Folders.RemoveFilesAsync(a, f[2..10], null, Ct);   // all eight it remembers
+
+        await FolderLib.Undo(moved.Undo);
+
+        Assert.Equal([f[0], f[1], f[10], f[11]], lib.In(a));
+    }
+
+    [Fact]
+    public async Task Random_adds_removals_moves_and_undos_give_back_every_order()
+    {
+        var (lib, a, f) = await Filled(12);
+        await using var _ = lib;
+        var random = new Random(7);
+        for (var run = 0; run < 100; run++)
+        {
+            lib.Execute("DELETE FROM folder_files");
+            await lib.Folders.AddFilesAsync(a, f[..8], null, Ct);
+            lib.Execute($"UPDATE folder_files SET position = file_id - {f[0] - 1}");   // no gaps: moves renumber
+            var steps = new Stack<(IUndoStep Step, List<string> Before)>();
+            var trace = new List<string>();
+            for (var op = 0; op < 16; op++)
+            {
+                var before = lib.Memberships();
+                var some = f.Where(_ => random.Next(4) == 0).OrderBy(_ => random.Next()).ToArray();
+                var kind = random.Next(5);
+                IUndoStep? step = null;
+                if (kind == 0 && steps.TryPop(out var last))
+                {
+                    await FolderLib.Undo(last.Step);
+                    trace.Add("undo");
+                    Assert.True(last.Before.SequenceEqual(lib.Memberships()), $"run {run}: {string.Join("; ", trace)}");
+                }
+                else if (kind == 1) step = (await lib.Folders.AddFilesAsync(a, some, null, Ct)).Undo;
+                else if (kind == 2) step = (await lib.Folders.RemoveFilesAsync(a, some, null, Ct)).Undo;
+                else
+                {
+                    long? target = random.Next(5) == 0 ? null : f[random.Next(f.Length)];
+                    step = (await lib.Folders.MoveFilesAsync(a, some, target, Ct)).Undo;
+                }
+
+                if (step is null) continue;
+                steps.Push((step, before));
+                trace.Add($"{kind}");
+                AssertDistinctPositions(lib);
+            }
+
+            while (steps.TryPop(out var last))
+            {
+                await FolderLib.Undo(last.Step);
+                Assert.True(last.Before.SequenceEqual(lib.Memberships()), $"run {run}: {string.Join("; ", trace)}");
+            }
+        }
+    }
 }

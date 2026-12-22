@@ -113,9 +113,10 @@ public sealed partial class FolderService
     private async Task<UndoResult> UndoOrderAsync(
         FolderDelta step, IProgress<int>? progress, Action<FoldersChanged> tell, CancellationToken ct)
     {
-        var (result, changed) = await _db.Writer.RunAsync((c, tx) => MoveBack(c, tx, step), ct).ConfigureAwait(false);
+        var (result, changed, exact) = await _db.Writer.RunAsync((c, tx) => MoveBack(c, tx, step), ct).ConfigureAwait(false);
         if (changed)
         {
+            _orderStamps[step.Folder] = exact ? step.StampBefore : ++_lastStamp;
             _index.FoldersChanged([step.Folder]);
             tell(new FoldersChanged(false, false, [step.Folder]));
             progress?.Report(result.Restored);
@@ -124,46 +125,57 @@ public sealed partial class FolderService
         return result;
     }
 
-    // Each moved file goes behind the nearest file it came after that is still there, or to the start.
-    private static (UndoResult, bool Changed) MoveBack(SqliteConnection c, SqliteTransaction tx, FolderDelta step)
+    // Where the folder is still as the step left it, the old places come back exactly. Otherwise each moved file goes
+    // behind a file it came after.
+    private static (UndoResult, bool Changed, bool Exact) MoveBack(SqliteConnection c, SqliteTransaction tx, FolderDelta step)
     {
-        if (!FolderRows.Exists(c, tx, step.Folder)) return (new UndoResult(0, 1), false);
-        int gone;
-        using (var cmd = c.Cmd("SELECT count(*) FROM json_each($files) WHERE value NOT IN (SELECT id FROM files)", tx)
-                   .P("$files", TagRows.Json(step.Moved.Select(m => m.File))))
-            gone = (int)(long)cmd.ExecuteScalar()!;
-
+        if (!FolderRows.Exists(c, tx, step.Folder)) return (new UndoResult(0, 1), false, false);
         var current = FolderRows.Order(c, tx, step.Folder);
+        if (step.Left.AsSpan().SequenceEqual(FolderRows.Fingerprint(current)))
+        {
+            FolderRows.SetPositions(c, tx, step.Folder, step.Moved.Select(m => (m.File, m.Position)).Concat(step.Renumbered));
+            return (new UndoResult(step.Moved.Count, 0), true, true);
+        }
+
+        var gone = Gone(c, tx, step.Moved.Select(m => m.File)).Count;
         var there = current.Select(e => e.File).ToHashSet();
         List<OrderRow> back = [.. step.Moved.Where(m => there.Contains(m.File))];
         var moved = back.Select(m => m.File).ToHashSet();
-        var start = new List<long>();
-        var behind = new Dictionary<long, List<long>>();
-        foreach (var (file, after) in back)
-        {
-            var list = start;
-            foreach (var neighbour in after)
-            {
-                if (!there.Contains(neighbour) || moved.Contains(neighbour)) continue;
-                if (!behind.TryGetValue(neighbour, out list!)) behind.Add(neighbour, list = []);
-                break;
-            }
-
-            list.Add(file);
-        }
-
-        var target = new List<long>(current.Count);
-        target.AddRange(start);
-        foreach (var (file, _) in current)
-        {
-            if (moved.Contains(file)) continue;
-            target.Add(file);
-            if (behind.TryGetValue(file, out var followers)) target.AddRange(followers);
-        }
-
-        if (target.SequenceEqual(current.Select(e => e.File))) return (new UndoResult(0, gone), false);
+        var target = FolderRows.Behind([.. current.Where(e => !moved.Contains(e.File))], back);
+        if (target.SequenceEqual(current.Select(e => e.File))) return (new UndoResult(0, gone), false, false);
         FolderRows.Arrange(c, tx, step.Folder, current, target, moved);
-        return (new UndoResult(back.Count, gone), true);
+        return (new UndoResult(back.Count, gone), true, false);
+    }
+
+    // Puts removed files back into the folder they left. At their old places, unless the folder's order was changed
+    // since or another file has one of those places now: then behind the files they came after.
+    private static (List<long> Put, HashSet<long> Gone, bool Exact) PutBack(
+        SqliteConnection c, SqliteTransaction tx, IReadOnlyList<MembershipRow> rows, bool sameOrder)
+    {
+        var folder = rows[0].Folder;
+        var stayers = FolderRows.Order(c, tx, folder);
+        var there = stayers.Select(e => e.File).ToHashSet();
+        List<MembershipRow> back = [.. rows.Where(r => !there.Contains(r.File))];
+        var taken = stayers.Select(e => e.Position).ToHashSet();
+        var exact = sameOrder && !back.Exists(r => taken.Contains(r.Position));
+        var (put, gone) = PutRows(c, tx, back);
+        if (exact || put.Count == 0) return (put, gone, true);
+
+        var moved = put.ToHashSet();
+        var target = FolderRows.Behind(stayers, [.. back.Where(r => moved.Contains(r.File))
+            .Select(r => new OrderRow(r.File, r.After ?? [], r.Position))]);
+        FolderRows.Arrange(c, tx, folder, stayers, target, moved);
+        return (put, gone, false);
+    }
+
+    private static HashSet<long> Gone(SqliteConnection c, SqliteTransaction tx, IEnumerable<long> files)
+    {
+        using var cmd = c.Cmd("SELECT value FROM json_each($files) WHERE value NOT IN (SELECT id FROM files)", tx)
+            .P("$files", TagRows.Json(files));
+        using var r = cmd.ExecuteReader();
+        var gone = new HashSet<long>();
+        while (r.Read()) gone.Add(r.GetInt64(0));
+        return gone;
     }
 
     private async Task<UndoResult> UndoFilesAsync(
@@ -177,18 +189,22 @@ public sealed partial class FolderService
         var rows = adding ? step.Removed : step.Added;
         try
         {
-            foreach (var part in rows.Chunk(TagService.ChunkRows))
+            // Removed files go back last part first: each part then lands in front of those already behind its neighbour.
+            var parts = rows.Chunk(TagService.ChunkRows);
+            foreach (var part in adding ? parts.Reverse() : parts)
             {
                 ct.ThrowIfCancellationRequested();
                 long[] folders = [.. part.Select(r => r.Folder).Distinct()];
                 try
                 {
-                    var (done, gone, missing) = await _db.Writer.RunAsync((c, tx) =>
+                    var sameOrder = adding && Stamp(step.Folder) == step.StampAfter;
+                    var (done, gone, missing, exact) = await _db.Writer.RunAsync((c, tx) =>
                     {
                         var missing = folders.Where(f => !FolderRows.Exists(c, tx, f)).ToList();
-                        var (done, gone) = adding ? PutRows(c, tx, part) : (TakeRows(c, tx, part), []);
-                        return (done, gone, missing);
+                        var (done, gone, exact) = adding ? PutBack(c, tx, part, sameOrder) : (TakeRows(c, tx, part), [], true);
+                        return (done, gone, missing, exact);
                     }, ct).ConfigureAwait(false);
+                    if (!exact) _orderStamps[step.Folder] = ++_lastStamp;
                     restored.UnionWith(done);
                     goneFiles.UnionWith(gone);
                     goneFolders.UnionWith(missing);
@@ -214,14 +230,7 @@ public sealed partial class FolderService
     // folder is gone, or whose file is in the folder again, is left out.
     private static (List<long> Put, HashSet<long> Gone) PutRows(SqliteConnection c, SqliteTransaction tx, IReadOnlyList<MembershipRow> rows)
     {
-        var gone = new HashSet<long>();
-        using (var cmd = c.Cmd("SELECT value FROM json_each($files) WHERE value NOT IN (SELECT id FROM files)", tx)
-                   .P("$files", TagRows.Json(rows.Select(r => r.File))))
-        using (var r = cmd.ExecuteReader())
-        {
-            while (r.Read()) gone.Add(r.GetInt64(0));
-        }
-
+        var gone = Gone(c, tx, rows.Select(r => r.File));
         var put = new List<long>();
         using (var cmd = c.Cmd("""
             INSERT INTO folder_files(folder_id, file_id, position, added_at)
