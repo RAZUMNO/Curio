@@ -758,7 +758,7 @@ public class LibraryHostTests
         await host.DisposeAsync();   // a second dispose does nothing
 
         Assert.Equal(
-            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
+            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.folders", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));
         AssertLockIsFree(f.Root);
     }
@@ -778,7 +778,7 @@ public class LibraryHostTests
         Assert.Contains(e.InnerExceptions, x => x is InvalidOperationException);
         Assert.Contains(e.InnerExceptions, x => x is IOException);
         Assert.Equal(
-            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
+            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.folders", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));   // the later steps still ran
         AssertLockIsFree(f.Root);   // the library closed and let go of its lock
         await host.DisposeAsync();  // nothing is retried

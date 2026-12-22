@@ -5,6 +5,7 @@ using Curio.Core.Import;
 using Curio.Core.Jobs;
 using Curio.Core.Search;
 using Curio.App.Resources;
+using Curio.Data.Folders;
 using Curio.Data.Import;
 using Curio.Data.Library;
 using Curio.Data.Maintenance;
@@ -96,6 +97,7 @@ public sealed class LibraryHost : IAsyncDisposable
         Move = move;
         Search = search;
         Tags = parts.Tags!;
+        Folders = parts.Folders!;
         TagIndex = tagIndex;
         Matches = parts.Matches!;
         StartupNotices = startupNotices;
@@ -143,6 +145,9 @@ public sealed class LibraryHost : IAsyncDisposable
     /// undo before the database closes.
     /// </summary>
     public TagService Tags { get; }
+
+    /// <summary>The folder tree and what is in it.</summary>
+    public FolderService Folders { get; }
 
     /// <summary>The file sets the search reads; <see cref="Tags"/> keeps it current.</summary>
     public TagIndex TagIndex { get; }
@@ -497,6 +502,7 @@ public sealed class LibraryHost : IAsyncDisposable
             // Before the first search. Looping rules (a damaged table) leave the tags usable, without rules.
             var tagIndex = new TagIndex(session.Db);
             parts.Tags = await TagService.OpenAsync(session.Db, tagIndex, session.Clock).ConfigureAwait(false);
+            parts.Folders = await FolderService.OpenAsync(session.Db, tagIndex, session.Clock).ConfigureAwait(false);
             if (parts.Tags.RulesBroken) notices.Add(new TagRulesNotice());
             Done("tags.opened");
 
@@ -773,6 +779,7 @@ public sealed class LibraryHost : IAsyncDisposable
         public MatchCounter? Matches { get; set; }
 
         public TagService? Tags { get; set; }
+        public FolderService? Folders { get; set; }
 
         public Task DisposeAsync(Action<string>? step, bool rethrow) => CloseAsync(step, rethrow);
 
@@ -788,6 +795,7 @@ public sealed class LibraryHost : IAsyncDisposable
             await Close("dispose.near_match", Near is null ? null : Near.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.thumbnails", Thumbs is null ? null : Thumbs.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.tags", Tags is null ? null : Tags.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.folders", Folders is null ? null : Folders.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.library", Session is null ? null : Session.DisposeAsync).ConfigureAwait(false);
             Closing?.Dispose();
             if (errors.Count == 0) return;
