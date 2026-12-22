@@ -64,7 +64,8 @@ public sealed class RestoreBackupDialogTests
 
         Assert.Equal(Strings.RestoreDialogTitle, dialog.Title);
         var warning = Named<TextBlock>(dialog, "WarningText").Text!;
-        foreach (var said in new[] { "tags and settings", "without their tags and names", "No picture or video is deleted", "can be chosen here again" })
+        foreach (var said in new[] { "tags and settings", "without their tags and names", "No picture or video is deleted", "can be chosen here again",
+                     "Imports still waiting are cancelled", "stay there for the full period again" })
             Assert.Contains(said, warning, StringComparison.Ordinal);
         var list = Named<ListBox>(dialog, "BackupList");
         Assert.Equal(3, list.ItemCount);
@@ -96,6 +97,7 @@ public sealed class RestoreBackupDialogTests
     {
         var (dialog, result) = Show([]);
 
+        Assert.False(Named<TextBlock>(dialog, "WarningText").IsVisible);
         Assert.True(Named<TextBlock>(dialog, "EmptyText").IsVisible);
         Assert.Equal("No backups yet.", Named<TextBlock>(dialog, "EmptyText").Text);
         Assert.False(Named<Button>(dialog, "RestoreButton").IsVisible);
@@ -300,6 +302,62 @@ public sealed class RestoreBackupDialogTests
         Assert.True(stopped);
         Assert.Single(l.Replaced);
         await l.CloseAsync();
+    }
+
+    // The last rename and the put-back fail; then nothing is wrong any more, or it stays so for a while.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_restore_that_could_not_be_put_back_is_told_as_it_ends(bool stillHeld)
+    {
+        var armed = false;
+        var files = new MoveFaultStore((from, to) =>
+        {
+            if (!armed) return null;
+            var last = from.EndsWith(".restore-tmp", StringComparison.Ordinal);
+            var back = Path.GetFileName(to) == "library.db" && Path.GetFileName(from).StartsWith("library-replaced-", StringComparison.Ordinal);
+            if (!last && !back) return null;
+            if (back && !stillHeld) armed = false;
+            return new IOException("The file is held.");
+        });
+        using var l = await Library.OpenAsync(files);
+        var page = l.Page;
+        var name = Path.GetFileName(l.Backup);
+        l.Dialogs.BackupDialog = vm => Task.FromResult<BackupFile?>(vm.Rows[0].File);
+        armed = true;
+
+        await Within(page.RestoreBackupCommand.ExecuteAsync(null));
+
+        if (stillHeld)
+        {
+            Assert.IsType<StartPageViewModel>(l.Shell.CurrentPage);
+            Assert.Equal("The restore is not finished: a file could not be renamed. Curio finishes it the next time the library is opened.",
+                Assert.Single(l.Toasts.Shown).Text);
+            armed = false;
+            await l.Shell.OpenLibraryAsync(new HostOpenRequest(l.F.Root, false));
+        }
+        else
+        {
+            Assert.Equal($"Restored the backup {name}.", Assert.Single(l.Toasts.Shown).Text);
+        }
+
+        Assert.Equal(7, l.Page.Host!.Session.Settings.TrashDays);
+        await l.CloseAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task A_chosen_backup_that_does_not_open_does_not_make_the_offer_skip_to_older_ones()
+    {
+        using var l = await Library.OpenAsync();
+        var page = l.Page;
+        l.Dialogs.BackupDialog = vm => Task.FromResult<BackupFile?>(vm.Rows[0].File);
+        l.Shell.OpenForTests = (_, _, _) => Task.FromException<LibraryHost>(new LibraryOpenException(OpenFailure.Unreadable, "malformed",
+            new Microsoft.Data.Sqlite.SqliteException("malformed", 11)));
+
+        await Within(page.RestoreBackupCommand.ExecuteAsync(null));
+
+        var start = Assert.IsType<StartPageViewModel>(l.Shell.CurrentPage);
+        Assert.Equal(Strings.BannerRestoreBackup, start.RestoreText);
     }
 
     private static async Task<T> Within<T>(Task<T> task)

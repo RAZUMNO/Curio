@@ -532,11 +532,20 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         restoring.ShowRestoring();
         if (_closing) restoring.ShowClosing();
         CurrentPage = restoring;
+        string? unfinished = null;
         try
         {
             var backup = await put();
-            _restored[root] = backup;
+            // What the user chose is not where the start page's "older backup" goes on from.
+            if (!chosen) _restored[root] = backup;
             Toast(string.Format(CultureInfo.CurrentCulture, Strings.ToastBackupRestored, backup));
+        }
+        catch (RestoreUnfinishedException e)
+        {
+            // The open below finishes it or not: told after it.
+            Trace.TraceWarning($"Restore of '{e.Backup}' is not finished: {e.Message}");
+            unfinished = e.Backup;
+            if (!chosen) _restored[root] = e.Backup;
         }
         catch (FileNotFoundException e) when (chosen && e.Message == LibraryRestore.NoBackup)
         {
@@ -565,6 +574,11 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
         _restoring = null;   // the restore is over: reopening is an ordinary open again
         await OpenLibraryAsync(new HostOpenRequest(root, Create: false));
+        if (unfinished is null) return;
+        var database = LibraryPaths.DefaultLayout(root).LibraryDb;
+        Toast(await Task.Run(() => _platform.Files.Exists(database))
+            ? string.Format(CultureInfo.CurrentCulture, Strings.ToastBackupRestored, unfinished)
+            : Strings.ToastRestoreUnfinished);
     }
 
     /// <summary>

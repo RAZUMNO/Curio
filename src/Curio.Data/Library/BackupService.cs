@@ -176,7 +176,6 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
         return newest == long.MinValue || clock.NowMs - newest > 24L * 3600 * 1000;
     }
 
-    /// <summary>Deletes all but the newest <paramref name="keep"/> backups; other files in the folder are left alone.</summary>
     /// <summary>
     /// Keeps the newest <paramref name="keep"/> backups and, of the ISO weeks (UTC) whose newest backup is not among those,
     /// the newest backup of each of the <paramref name="weeks"/> latest; deletes the other backups. Other files in the folder

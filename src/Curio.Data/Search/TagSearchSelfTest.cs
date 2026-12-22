@@ -14,8 +14,12 @@ public static class TagSearchSelfTest
 
     /// <summary>Walks an in-memory table with a set of every third id, then makes one call that must be refused.</summary>
     /// <returns><c>tag search ok: 334 of 1000</c>.</returns>
-    /// <exception cref="InvalidOperationException">The refused call was answered.</exception>
-    public static string Run()
+    /// <exception cref="InvalidOperationException">The count is wrong, or the call that had to be refused was answered.</exception>
+    /// <exception cref="SqliteException">That call failed for another reason.</exception>
+    public static string Run() => Run(static (c, sets) => new InSet(c, sets));
+
+    // register: what puts in_set on the connection and takes it off again (tests give one that does it wrongly).
+    internal static string Run(Func<SqliteConnection, IReadOnlyList<FileSet>, IDisposable> register)
     {
         using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = ":memory:", Pooling = false }.ToString());
         c.Open();
@@ -26,16 +30,18 @@ public static class TagSearchSelfTest
             cmd.ExecuteNonQuery();
 
         long matches;
-        using (new InSet(c, [FileSet.FromSorted([.. Enumerable.Range(0, (Ids + 2) / 3).Select(i => (3L * i) + 1)])]))
+        using (register(c, [FileSet.FromSorted([.. Enumerable.Range(0, (Ids + 2) / 3).Select(i => (3L * i) + 1)])]))
         using (var cmd = c.Cmd("SELECT count(*) FROM t WHERE in_set(0, id)"))
             matches = (long)cmd.ExecuteScalar()!;
+        const int Expected = (Ids + 2) / 3;
+        if (matches != Expected) throw new InvalidOperationException($"in_set matched {matches} rows, not {Expected}.");
 
         using var refused = c.Cmd("SELECT in_set(0, id) FROM t LIMIT 1");
         try
         {
             refused.ExecuteScalar();
         }
-        catch (SqliteException)
+        catch (SqliteException e) when (e.Message.Contains(InSet.NoSets, StringComparison.Ordinal))
         {
             return $"tag search ok: {matches} of {Ids}";
         }
