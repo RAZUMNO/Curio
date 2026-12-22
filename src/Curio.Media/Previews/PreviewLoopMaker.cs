@@ -53,6 +53,9 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
     private readonly Func<long> _pixelLimit = pixelLimit ?? (() => Defaults.PixelLimit);
     private readonly Func<long> _workCap = animationWorkCap ?? (() => Defaults.AnimationWorkCap);
 
+    /// <summary>Test seam: gets the picture about to be encoded, inside the marker.</summary>
+    internal Action<Image>? BeforeEncode { get; init; }
+
     public async Task<EncodedThumb?> MakeAsync(string path, FileType type, int? frameCount, long? durationMs, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -69,7 +72,9 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
                 _ => null,
             };
         }
-        catch (Exception e) when (e is VipsException or InvalidDataException or IOException or UnauthorizedAccessException)
+        // Win32Exception: ffmpeg was removed or blocked since it was checked.
+        catch (Exception e) when (e is VipsException or InvalidDataException or IOException or UnauthorizedAccessException
+            or System.ComponentModel.Win32Exception)
         {
             ct.ThrowIfCancellationRequested();   // a killed libvips read reports itself as a VipsException
             Trace.TraceWarning($"Preview loop: '{path}' makes none: {e.Message}");
@@ -157,7 +162,7 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
                 pages[i] = turned.CopyMemory();
             }
 
-            return Encode([.. ticks.Select(i => pages[i])]);
+            return Encode([.. ticks.Select(i => pages[i])], ct);
         }
         finally
         {
@@ -272,7 +277,8 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
 
     /// <summary>
     /// One ffmpeg run per start in <paramref name="starts"/> (null: no seek), each at most <paramref name="framesPerRun"/>
-    /// frames, joined into one loop. A run that fails or writes no whole frames is left out; one that times out ends it all.
+    /// frames, joined into one loop. A run that fails or writes no whole frames is left out; one that times out ends the runs,
+    /// and the loop is made of what came before it.
     /// When every seek gave nothing (a duration that lies), the start of the file is read instead.
     /// </summary>
     private async Task<EncodedThumb?> FfmpegLoopAsync(string path, int width, int height, long canvasBytes, string[] inputOptions, IReadOnlyList<long?> starts,
@@ -326,15 +332,17 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
             return true;
         }
 
+        var timedOut = false;
         foreach (var start in starts)
         {
             if (!await RunAsync(start).ConfigureAwait(false))
             {
-                return null;
+                timedOut = true;   // the moments before it still make a loop
+                break;
             }
         }
 
-        if (frames.Length == 0 && starts is [> 0, ..] && !await RunAsync(0).ConfigureAwait(false))
+        if (frames.Length == 0 && (timedOut || starts is [> 0, ..] && !await RunAsync(0).ConfigureAwait(false)))
         {
             return null;
         }
@@ -352,18 +360,18 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
         using var raw = Image.NewFromMemory(rgba, width, height * count, 4, Enums.BandFormat.Uchar);
         using var bands = FfmpegImageDecoder.IsOpaque(rgba) ? raw.ExtractBand(0, n: 3) : raw.Copy();
         using var srgb = bands.Copy(interpretation: Enums.Interpretation.Srgb);
-        return Save(srgb, height, count);
+        return Save(srgb, height, count, ct);
     }
 
     // ---- encoding
 
-    private static EncodedThumb Encode(Image[] frames)
+    private EncodedThumb Encode(Image[] frames, CancellationToken ct)
     {
         var steps = new List<Image>();
         try
         {
             using var stack = Image.Arrayjoin(frames, across: 1);
-            return Save(ThumbnailEncoder.ToSrgb(stack, steps), frames[0].Height, frames.Length);
+            return Save(ThumbnailEncoder.ToSrgb(stack, steps), frames[0].Height, frames.Length, ct);
         }
         finally
         {
@@ -375,7 +383,7 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
     }
 
     /// <summary>A stack of <paramref name="count"/> frames as the looping WebP. The thumb's size is one frame's.</summary>
-    private static EncodedThumb Save(Image stack, int frameHeight, int count)
+    private EncodedThumb Save(Image stack, int frameHeight, int count, CancellationToken ct)
     {
         using var animated = stack.Mutate(m =>
         {
@@ -383,7 +391,13 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
             m.Set(GValue.ArrayIntType, "delay", Enumerable.Repeat(FrameMs, count).ToArray());
             m.Set(GValue.GIntType, "loop", 0);
         });
-        return new EncodedThumb(animated.WebpsaveBuffer(q: WebpQuality, keep: Enums.ForeignKeep.None), animated.Width, frameHeight);
+        // The encode is the slow part of a large loop: a cancel stops it too.
+        // Saved through a copy: libvips checks for the kill as it evaluates, which it does not for a picture already in memory.
+        using var lazy = animated.Copy();
+        lazy.SetProgress(true);
+        using var kill = ct.Register(() => lazy.SetKill(true));
+        BeforeEncode?.Invoke(lazy);
+        return new EncodedThumb(lazy.WebpsaveBuffer(q: WebpQuality, keep: Enums.ForeignKeep.None), animated.Width, frameHeight);
     }
 
     private static long SaturatingAdd(long a, long b) => a > long.MaxValue - b ? long.MaxValue : a + b;

@@ -64,6 +64,39 @@ public class PreviewLoopJobTests
             new Progress<double>(), Ct);
 
     [Fact]
+    public async Task A_background_loop_does_not_flush_a_full_cache()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new CountingLoopMaker();
+        await using var thumbs = new ThumbnailService(s, new CountingMaker(), maker) { CapBytes = () => 1000 };
+        var id = await AddVideoAsync(s);
+        await s.Thumbs.PutAsync(99, ThumbKind.T768, new EncodedThumb(new byte[950], 1, 1), "other");   // within the margin of the cap
+
+        Assert.Equal(PreviewLoopJob.CacheFull, await RunAsync(thumbs, id));
+        Assert.Empty(maker.Calls);
+        Assert.NotNull(s.Thumbs.Get(99, ThumbKind.T768));
+        // Asked for on screen, it is still made.
+        Assert.NotNull(await thumbs.GetAsync(id, ThumbKind.Loop, Ct));
+        // And one that is there needs no room.
+        await s.Thumbs.PutAsync(98, ThumbKind.T768, new EncodedThumb(new byte[950], 1, 1), "other");
+    }
+
+    [Fact]
+    public async Task A_queued_loop_of_a_trashed_file_is_not_rendered()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new CountingLoopMaker();
+        await using var thumbs = new ThumbnailService(s, new CountingMaker(), maker);
+        var id = await AddVideoAsync(s);
+        await s.Db.Writer.RunAsync((c, tx) => { FilesRepository.SetStatus(c, tx, id, "trashed", "inbox", 1, 1); return 0; }, Ct);
+
+        Assert.Equal(PreviewLoopJob.NoLoop, await RunAsync(thumbs, id));
+        Assert.Empty(maker.Calls);
+    }
+
+    [Fact]
     public async Task Enqueued_only_for_animations_and_videos()
     {
         await using var f = await PipelineFixture.CreateAsync();

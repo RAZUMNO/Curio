@@ -26,6 +26,8 @@ public enum LoopResult
     NoLoop,
     /// <summary>The file's loop needs ffmpeg, which is missing or changed.</summary>
     NoFfmpeg,
+    /// <summary>The cache is nearly at its cap: the loop is made when it is asked for, not pushing others out ahead of time.</summary>
+    CacheFull,
 }
 
 /// <summary>
@@ -122,7 +124,10 @@ public sealed class ThumbnailService : IAsyncDisposable, IFileReaders
         if (_loops is null) return LoopResult.NoLoop;
         ThumbSource? src;
         using (var c = _s.Db.OpenReader()) src = FilesRepository.GetThumbSource(c, null, fileId);
-        if (src is null) return LoopResult.NoLoop;
+        if (src is null || src.Status == "trashed") return LoopResult.NoLoop;
+        var cap = CapBytes();
+        if (_s.Thumbs.CachedBytes >= cap - EvictionMargin(cap) && ReadStored(fileId, ThumbKind.Loop)?.SourceKey != ThumbSpec.SourceKey(src.Sha256, null))
+            return LoopResult.CacheFull;
         // Before the decode state: without ffmpeg a video is stored unsupported.
         if (Locate(src) is { } path && _loops.LacksDecoder(path, TypeOf(src))) return LoopResult.NoFfmpeg;
         return await GetAsync(fileId, ThumbKind.Loop, liveOnly: true, ct).ConfigureAwait(false) is null ? LoopResult.NoLoop : LoopResult.Made;

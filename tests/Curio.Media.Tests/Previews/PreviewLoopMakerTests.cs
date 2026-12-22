@@ -356,6 +356,53 @@ public sealed class PreviewLoopMakerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_timeout_at_a_later_moment_keeps_the_moments_before_it()
+    {
+        _ffmpeg.Runner.Returns(ProbeOf(64, 32, 8)).Returns(FakeFfmpeg.Ok(Frames(64, 32, 3)))
+            .Returns(new ProcessResult(-1, [], "", TimedOut: true));
+
+        var loop = await Maker().MakeAsync(Path.Combine(_dir, "v.mp4"), Mp4, null, 8000, Ct);
+
+        Assert.Equal(300, Read(loop!).Delays.Sum());
+    }
+
+    private sealed class NoSuchTool : IProcessRunner
+    {
+        public Task<ProcessResult> RunAsync(string exe, IReadOnlyList<string> args, TimeSpan timeout, long maxStdoutBytes, CancellationToken ct) =>
+            Task.FromException<ProcessResult>(new System.ComponentModel.Win32Exception(2));
+    }
+
+    [Fact]
+    public async Task An_ffmpeg_that_cannot_be_started_makes_no_loop()
+    {
+        var maker = new PreviewLoopMaker(new DecodeMemoryGate(), new RecordingMarker(), _ffmpeg.Tools, new NoSuchTool());
+
+        Assert.Null(await maker.MakeAsync(Path.Combine(_dir, "v.mp4"), Mp4, null, 1000, Ct));
+        Assert.Null(await maker.MakeAsync(Apng(), Png, 2, null, Ct));
+    }
+
+    [Fact]
+    public async Task The_encode_runs_inside_the_marker_and_can_be_cancelled()
+    {
+        var p = Animation("e.gif", 256, 256, 40, 100);
+        var marker = new RecordingMarker();
+        using var cancel = new CancellationTokenSource();
+        var open = -1;
+        var maker = new PreviewLoopMaker(new DecodeMemoryGate(), marker, null, _ffmpeg.Runner)
+        {
+            BeforeEncode = image =>
+            {
+                open = marker.Open;
+                image.SignalConnect(Enums.Signals.Eval, (_, _) => cancel.Cancel());   // once the encode is under way
+            },
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => maker.MakeAsync(p, Gif, 40, null, cancel.Token));
+        Assert.Equal(1, open);
+        Assert.Equal(0, marker.Open);
+    }
+
+    [Fact]
     public async Task A_duration_that_lies_falls_back_to_the_start()
     {
         _ffmpeg.Runner.Returns(ProbeOf(64, 32, 1000))

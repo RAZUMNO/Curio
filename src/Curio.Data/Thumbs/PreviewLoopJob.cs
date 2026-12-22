@@ -5,7 +5,7 @@ namespace Curio.Data.Thumbs;
 
 /// <summary>
 /// The <c>preview_loop</c> job: makes the grid preview loop of one imported animation or video in the background. It belongs
-/// to no import batch. Its outcome is null when the file has a loop now, else <see cref="NoLoop"/> or <see cref="NoFfmpeg"/>
+/// to no import batch. Its outcome is null when the file has a loop now, else <see cref="NoLoop"/>, <see cref="NoFfmpeg"/> or <see cref="CacheFull"/>
 /// (the job still ends Done; a loop that is missing is made again when it is asked for).
 /// </summary>
 public static class PreviewLoopJob
@@ -19,6 +19,8 @@ public static class PreviewLoopJob
 
     public const string NoFfmpeg = "no_ffmpeg";
 
+    public const string CacheFull = "cache_full";
+
     public static JobHandler Handler(ThumbnailService thumbs)
     {
         ArgumentNullException.ThrowIfNull(thumbs);
@@ -30,6 +32,7 @@ public static class PreviewLoopJob
             {
                 LoopResult.NoLoop => NoLoop,
                 LoopResult.NoFfmpeg => NoFfmpeg,
+                LoopResult.CacheFull => CacheFull,
                 _ => null,
             };
         };

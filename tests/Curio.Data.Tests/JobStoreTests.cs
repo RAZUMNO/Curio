@@ -9,6 +9,32 @@ namespace Curio.Data.Tests;
 public class JobStoreTests
 {
     [Fact]
+    public async Task Finished_jobs_of_no_batch_go_with_the_failed_ones()
+    {
+        using var tmp = new TempDir();
+        await using var session = await Library.LibrarySession.CreateAsync(tmp.File("lib"), new FakeClock(1_000), new Curio.Media.Files.FileStore());
+        var store = new JobStore(session.Db, session.Clock);
+        var failed = await store.AddAsync("preview_loop", "a", 0, null);
+        var inBatch = await store.AddAsync("preview_loop", "b", 0, 7);
+        var queued = await store.AddAsync("preview_loop", "c", 0, null);
+        foreach (var id in new[] { failed, inBatch })
+        {
+            await store.SetStateAsync(id, JobState.Running);
+            await store.SetStateAsync(id, JobState.Failed, error: "boom");
+        }
+
+        await store.DeleteFinishedAsync("preview_loop");
+
+        using var c = session.Db.OpenReader();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT id FROM jobs ORDER BY id";
+        using var r = cmd.ExecuteReader();
+        var left = new List<long>();
+        while (r.Read()) left.Add(r.GetInt64(0));
+        Assert.Equal([inBatch, queued], left);
+    }
+
+    [Fact]
     public async Task Persists_unfinished_jobs()
     {
         using var tmp = new TempDir();
