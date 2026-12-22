@@ -33,12 +33,13 @@ public class GridRefreshTests
         public TextBox Search => Window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "SearchText");
 
         public static async Task<Page> OpenAsync(int files, string status = "inbox",
-            Func<TimeSpan, CancellationToken, Task>? delay = null)
+            Func<TimeSpan, CancellationToken, Task>? delay = null, IClipboardText? clipboardText = null)
         {
             var f = new HostFixture();
             var toasts = new FakeToastService();
             var shell = new ShellViewModel(AvaloniaUiDispatcher.Instance, new FakeDialogService(),
-                new AppSettingsStore(Path.Combine(f.Tmp.Path, "settings.json")), f.Platform(), toasts)
+                new AppSettingsStore(Path.Combine(f.Tmp.Path, "settings.json")), f.Platform(), toasts,
+                clipboardText: clipboardText)
             {
                 OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, f.Platform(), p, ct, f.Options()),
             };

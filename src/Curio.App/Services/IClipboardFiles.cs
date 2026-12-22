@@ -15,10 +15,13 @@ public interface IClipboardFiles
     Task<IReadOnlyList<string>> GetFilesAsync();
 }
 
-/// <summary>Putting text on the clipboard.</summary>
+/// <summary>Text on the clipboard.</summary>
 public interface IClipboardText
 {
     Task SetTextAsync(string text);
+
+    /// <summary>The clipboard's text, null when it holds none. What comes back is from anywhere: untrusted.</summary>
+    Task<string?> GetTextAsync();
 }
 
 /// <summary>No clipboard (tests and the demo library).</summary>
@@ -27,12 +30,16 @@ public sealed class NoClipboardText : IClipboardText
     public static readonly NoClipboardText Instance = new();
 
     public Task SetTextAsync(string text) => Task.CompletedTask;
+
+    public Task<string?> GetTextAsync() => Task.FromResult<string?>(null);
 }
 
 /// <summary>The window's clipboard; the window is read when asked.</summary>
 public sealed class AvaloniaClipboardText(Func<TopLevel?> topLevel) : IClipboardText
 {
     public Task SetTextAsync(string text) => topLevel()?.Clipboard is { } clipboard ? clipboard.SetTextAsync(text) : Task.CompletedTask;
+
+    public Task<string?> GetTextAsync() => topLevel()?.Clipboard is { } clipboard ? clipboard.TryGetTextAsync() : Task.FromResult<string?>(null);
 }
 
 /// <summary>No clipboard (tests and the demo library).</summary>

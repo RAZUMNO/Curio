@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
@@ -12,7 +13,8 @@ namespace Curio.App.Views;
 /// <summary>
 /// The grid of search results. A new search (a <c>Reset</c> of the items) scrolls to the top, so that no earlier position
 /// (the End, for one) is applied to the new result; removals and readings in place keep the scroll position. The containers
-/// tell the tile loader which tiles are on screen. Del moves the selection to the Trash. The first layout tells the
+/// tell the tile loader which tiles are on screen. Del moves the selection to the Trash, A archives it and Shift+A returns it
+/// to the Inbox (once per press: a held key does nothing more). The first layout tells the
 /// view-model the grid was painted.
 /// </summary>
 public partial class ResultsGrid : UserControl
@@ -23,6 +25,7 @@ public partial class ResultsGrid : UserControl
     private HashSet<FileTile> _nowInView = new(ReferenceEqualityComparer.Instance);
     private GridViewModel? _grid;
     private TopLevel? _topLevel;
+    private bool _archiveKeyDown;   // A went down and no key-up was seen: a further key-down is the key repeating
 
     public ResultsGrid()
     {
@@ -58,9 +61,30 @@ public partial class ResultsGrid : UserControl
             window.Activated += OnWindowActivated;
         }
 
+        // On the window: with the tile gone the focus may be nowhere, and the key-up never passes through the grid.
+        _topLevel?.AddHandler(KeyUpEvent, OnWindowKeyUp, RoutingStrategies.Bubble, handledEventsToo: true);
+        _topLevel?.AddHandler(GotFocusEvent, OnWindowGotFocus, RoutingStrategies.Bubble, handledEventsToo: true);
+        if (_topLevel is Window shown) shown.Deactivated += OnWindowDeactivated;
         UpdateTileSize();
         FollowWindow();
     }
+
+    private void OnWindowKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.A) _archiveKeyDown = false;
+    }
+
+    // The focus went to something that is neither in the grid nor around it.
+    private void OnWindowGotFocus(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is Visual focused && !ReferenceEquals(focused, Tiles) && !Tiles.IsVisualAncestorOf(focused)
+            && !focused.IsVisualAncestorOf(Tiles))
+        {
+            _archiveKeyDown = false;
+        }
+    }
+
+    private void OnWindowDeactivated(object? sender, EventArgs e) => _archiveKeyDown = false;
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -71,7 +95,11 @@ public partial class ResultsGrid : UserControl
             window.Activated -= OnWindowActivated;
         }
 
+        _topLevel?.RemoveHandler(KeyUpEvent, OnWindowKeyUp);
+        _topLevel?.RemoveHandler(GotFocusEvent, OnWindowGotFocus);
+        if (_topLevel is Window shown) shown.Deactivated -= OnWindowDeactivated;
         _topLevel = null;
+        _archiveKeyDown = false;
         HideAll();
         base.OnDetachedFromVisualTree(e);
     }
@@ -200,10 +228,27 @@ public partial class ResultsGrid : UserControl
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.A && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift && e.Source is not TextBox)
+        {
+            OnArchiveKey(e);
+            return;
+        }
+
         if (e.Handled || e.Key != Key.Delete || e.KeyModifiers != KeyModifiers.None || e.Source is TextBox) return;
         if (_grid?.Commands.TrashCommand is not { } trash || !trash.CanExecute(null)) return;
         e.Handled = true;
         trash.Execute(null);
+    }
+
+    private void OnArchiveKey(KeyEventArgs e)
+    {
+        var repeated = _archiveKeyDown;
+        _archiveKeyDown = true;
+        if (e.Handled || repeated) return;
+        var command = e.KeyModifiers == KeyModifiers.Shift ? _grid?.UnarchiveCommand : _grid?.ArchiveCommand;
+        if (command is null || !command.CanExecute(null)) return;
+        e.Handled = true;
+        command.Execute(null);
     }
 
     /// <summary>Focuses the tile (not selecting it), wherever the focus is now: the way back from the tag box.</summary>

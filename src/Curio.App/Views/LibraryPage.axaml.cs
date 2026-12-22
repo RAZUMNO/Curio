@@ -13,7 +13,8 @@ namespace Curio.App.Views;
 /// <summary>
 /// The library page's input: files and folders dropped on it are imported, and Ctrl+O, Ctrl+Shift+O and Ctrl+V work
 /// wherever the focus is in the window (a text box keeps its own paste), and so do F5 (search again), Ctrl+Z (undo the newest
-/// edit of the session) and Ctrl+R (restore, in the Trash), the last two not from a text box. Without <see cref="LibraryPageViewModel.Import"/>
+/// edit of the session) and Ctrl+R (restore, in the Trash), the last two not from a text box. Ctrl+Shift+C and Ctrl+Shift+V copy
+/// and paste tags, from the grid and the tag box but no other text box. Without <see cref="LibraryPageViewModel.Import"/>
 /// (the demo library) none of this does anything.
 /// </summary>
 public partial class LibraryPage : UserControl
@@ -100,6 +101,7 @@ public partial class LibraryPage : UserControl
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || DataContext is not LibraryPageViewModel page || page.Import is not { } import) return;
+        object? parameter = null;
         var command = (e.Key, e.KeyModifiers) switch
         {
             (Key.F5, KeyModifiers.None) when page.IsTagsView => new RelayCommand(page.TagsPage!.Reload),
@@ -109,12 +111,24 @@ public partial class LibraryPage : UserControl
             (Key.O, KeyModifiers.Control) => import.AddFilesCommand,
             (Key.O, KeyModifiers.Control | KeyModifiers.Shift) => import.AddFolderCommand,
             (Key.V, KeyModifiers.Control) when e.Source is not TextBox => import.PasteCommand,
+            (Key.C, KeyModifiers.Control | KeyModifiers.Shift) when TagKeys(page, e) => page.CopyTagsCommand,
+            (Key.V, KeyModifiers.Control | KeyModifiers.Shift) when TagKeys(page, e) => page.PasteTagsCommand,
             _ => null,
         };
-        if (command is null || !command.CanExecute(null)) return;
+        if (command is not null && command == page.CopyTagsCommand && Results is { } results && page.Grid is { } grid
+            && results.FocusedIndex is >= 0 and var focused)
+        {
+            parameter = grid.Items.IdAt(focused);
+        }
+
+        if (command is null || !command.CanExecute(parameter)) return;
         e.Handled = true;
-        command.Execute(null);
+        command.Execute(parameter);
     }
+
+    // The tags of files: not on the Tags page, and of the text boxes only from the tag box.
+    private static bool TagKeys(LibraryPageViewModel page, KeyEventArgs e) =>
+        !page.IsTagsView && (e.Source is not TextBox box || box.Name == "TagText");
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {

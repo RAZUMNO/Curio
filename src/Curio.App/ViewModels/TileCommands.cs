@@ -122,7 +122,8 @@ public sealed class TileCommands
 
         await reading;
         // Trash steps read the grid themselves; tag changes are followed where they are shown.
-        if (!_closed && step.Kind is UndoKinds.Archived or UndoKinds.Unarchived) _grid.RefreshIfUndisturbed();
+        // What an undone archive step brings back shows at once, whatever is selected or scrolled to.
+        if (!_closed && step.Kind is UndoKinds.Archived or UndoKinds.Unarchived) _ = _grid.RefreshAsync();
     }
 
     /// <summary>Stops after the file in hand, withdraws the Undo and completes when the library is let go.</summary>
@@ -322,7 +323,9 @@ public sealed class TileCommands
         if (moved.Count > 0)
         {
             // Files that left the view lose their tiles; files that now belong in it are read.
-            if (!undo && toTrash != _grid.IsTrashView) RemoveAndRefocus(moved, toTrash, result.Failed > 0 || result.Busy || result.Unavailable);
+            if (!undo && toTrash != _grid.IsTrashView)
+                _grid.RemoveAndRefocus([.. moved], toTrash ? _grid.RemoveTrashed : _grid.RemoveRestored,
+                    result.Failed > 0 || result.Busy || result.Unavailable);
             else reading = _grid.RefreshAsync();
         }
 
@@ -369,21 +372,6 @@ public sealed class TileCommands
         }
 
         return Task.CompletedTask;
-    }
-
-    private void RemoveAndRefocus(List<long> moved, bool toTrash, bool someStayed)
-    {
-        var gone = moved.ToHashSet();
-        var first = 0;
-        while (first < _grid.Items.Count && !gone.Contains(_grid.Items.IdAt(first))) first++;
-        if (first == _grid.Items.Count) return;   // none of them is shown here
-        if (toTrash) _grid.RemoveTrashed(gone);
-        else _grid.RemoveRestored(gone);
-        // Focus only, never the selection: a second Del must not take the next file.
-        // What could not be moved stays selected, and the focused tile may be among those gone: focus the first that stayed.
-        if (_grid.Items.Count == 0) return;
-        if (_grid.Selection.Count == 0) _grid.RequestFocus(Math.Min(first, _grid.Items.Count - 1));
-        else if (someStayed) _grid.RequestFocus(_grid.Selection.SelectedIndex);
     }
 
     private void OfferUndo(TrashStep step)

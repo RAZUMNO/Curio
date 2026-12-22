@@ -10,6 +10,7 @@ using Curio.App.Services;
 using Curio.Core.Import;
 using Curio.Core.Search;
 using Curio.Core.Tags;
+using Curio.Core.Undo;
 
 namespace Curio.App.ViewModels;
 
@@ -89,6 +90,14 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     /// <summary>A large edit's progress shows, so it can be cancelled.</summary>
     public bool CanCancelEdit => Edits?.ActivityText is not null;
+
+    public ICommand? ArchiveCommand { get; private set; }
+
+    public ICommand? UnarchiveCommand { get; private set; }
+
+    public ICommand? CopyTagsCommand { get; private set; }
+
+    public ICommand? PasteTagsCommand { get; private set; }
 
     /// <summary>"12 more in All files" after a search from a tag, else null.</summary>
     [ObservableProperty]
@@ -266,7 +275,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     {
         _closing.Cancel();
         DropMore();
-        return Task.WhenAll(Search?.CloseAsync() ?? Task.CompletedTask, Grid?.CloseAsync() ?? Task.CompletedTask, _counting);
+        return Task.WhenAll(Search?.CloseAsync() ?? Task.CompletedTask, Grid?.CloseAsync() ?? Task.CompletedTask, _counting, _copying);
     }
 
     // Wires the bar, the grid and the sidebar together and shows the first view.
@@ -318,6 +327,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             UpdateActivity();
         };
         tags.TagClicked += OnTagClicked;
+        StartArchiveAndClipboard(host, ui, grid, edits);
         CancelEditCommand = new RelayCommand(edits.Cancel);
         // Ctrl+Z means the newest: an edit that still runs is undone when it ends (a Del that runs comes first).
         UndoCommand = new RelayCommand(
@@ -327,6 +337,112 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             },
             () => edits.IsWorking || grid.Commands.UndoCommand.CanExecute(null));
     }
+
+    private Task _copying = Task.CompletedTask;   // the library reads of Ctrl+Shift+C
+    private int _copyVersion;
+
+    // A, Shift+A, Ctrl+Shift+C and Ctrl+Shift+V (spec §6.1, §6.4).
+    private void StartArchiveAndClipboard(LibraryHost host, UiContext ui, GridViewModel grid, TagEdits edits)
+    {
+        bool CanEditSelection() => !_closing.IsCancellationRequested && !grid.IsTrashView && grid.Selection.Count > 0;
+        var archive = new RelayCommand(() => _ = edits.ArchiveAsync(grid.SelectedIds(), true), CanEditSelection);
+        var unarchive = new RelayCommand(() => _ = edits.ArchiveAsync(grid.SelectedIds(), false), CanEditSelection);
+        ArchiveCommand = grid.ArchiveCommand = archive;
+        UnarchiveCommand = grid.UnarchiveCommand = unarchive;
+        PasteTagsCommand = new RelayCommand(() => _ = PasteTagsAsync(host, ui, grid.SelectedIds(), edits), CanEditSelection);
+        // The parameter is the focused file; without one, the only selected file.
+        CopyTagsCommand = new RelayCommand<long?>(focused =>
+        {
+            if (focused is null && grid.Selection.Count == 1) focused = grid.SelectedIds()[0];
+            if (focused is { } file && !_closing.IsCancellationRequested) _ = CopyTagsAsync(host, ui, file);
+        });
+        // The Trash command's state changes exactly when these do: with the selection, the view and the list.
+        grid.Commands.TrashCommand.CanExecuteChanged += (_, _) =>
+        {
+            archive.NotifyCanExecuteChanged();
+            unarchive.NotifyCanExecuteChanged();
+        };
+        edits.Done += done => FollowArchive(grid, done);
+    }
+
+    private static void FollowArchive(GridViewModel grid, EditDone done)
+    {
+        if (done.Result.Changed == 0) return;
+        if (done.Kind == UndoKinds.Archived)
+        {
+            // Stopped or failed half way: only the database knows which left the Inbox.
+            if (!done.Result.Cancelled && done.Result.Error is null) grid.RemoveArchived(done.Files);
+            else if (grid.IsInboxView) _ = grid.RefreshAsync();
+        }
+        else if (done.Kind == UndoKinds.Unarchived && grid.IsInboxView) _ = grid.RefreshAsync();
+    }
+
+    // Never throws.
+    private async Task CopyTagsAsync(LibraryHost host, UiContext ui, long file)
+    {
+        var version = ++_copyVersion;
+        var ct = _closing.Token;
+        try
+        {
+            var reading = Task.Run(() => TagList.ReadAsync(host, file, ct), ct);
+            _copying = Task.WhenAll(_copying, reading.ContinueWith(_ => { }, TaskScheduler.Default));
+            var lines = await reading;
+            // A later copy wins; a closed library says nothing.
+            if (version != _copyVersion || ct.IsCancellationRequested) return;
+            if (lines.Count == 0)
+            {
+                Say(ui, Strings.TagsCopyNone);
+                return;
+            }
+
+            try
+            {
+                await ui.ClipboardText.SetTextAsync(string.Join(Environment.NewLine, lines));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Trace.TraceWarning($"The tags could not be copied: {e.Message}");
+                if (!ct.IsCancellationRequested) Say(ui, Strings.TagsClipboardFailed);
+                return;
+            }
+
+            if (ct.IsCancellationRequested) return;
+            Say(ui, lines.Count == 1 ? Strings.TagsCopiedOne : string.Format(CultureInfo.CurrentCulture, Strings.TagsCopiedMany, lines.Count));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The tags of file {file} could not be read: {e}");
+            if (!ct.IsCancellationRequested) Say(ui, Strings.TagsPanelFailed);
+        }
+    }
+
+    // Never throws. The files are those selected at the key press. The clipboard is no work on the library: closing does not
+    // wait for it, and what it brings afterwards is dropped.
+    private async Task PasteTagsAsync(LibraryHost host, UiContext ui, IReadOnlyList<long> files, TagEdits edits)
+    {
+        string? text;
+        try
+        {
+            text = await ui.ClipboardText.GetTextAsync();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The clipboard could not be read: {e.Message}");
+            if (!_closing.IsCancellationRequested) Say(ui, Strings.TagsClipboardFailed);
+            return;
+        }
+
+        if (_closing.IsCancellationRequested) return;
+        var tags = TagList.Parse(text, host.Tags.Groups);
+        if (tags is null) Say(ui, Strings.TagsPasteNotAList);
+        else if (tags.Count == 0) Say(ui, Strings.TagsPasteNothing);
+        else await edits.AddAsync(files, tags);
+    }
+
+    private static void Say(UiContext ui, string text) => ui.Toasts.Show(new ToastMessage(text, []));
 
     private void OnTagClicked(TagRef tag, TagClick click)
     {
