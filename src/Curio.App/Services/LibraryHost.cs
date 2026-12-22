@@ -503,6 +503,8 @@ public sealed class LibraryHost : IAsyncDisposable
             var tagIndex = new TagIndex(session.Db);
             parts.Tags = await TagService.OpenAsync(session.Db, tagIndex, session.Clock).ConfigureAwait(false);
             parts.Folders = await FolderService.OpenAsync(session.Db, tagIndex, session.Clock).ConfigureAwait(false);
+            var folders = parts.Folders;
+            parts.Tags.SmartFoldersRewritten = smart => folders.Committed(tree: false, smart, []);
             if (parts.Tags.RulesBroken) notices.Add(new TagRulesNotice());
             Done("tags.opened");
 

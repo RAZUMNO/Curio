@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Core.Undo;
+using Curio.Data.Folders;
 using Curio.Data.Sql;
 using Microsoft.Data.Sqlite;
 
@@ -51,6 +52,7 @@ public sealed partial class TagService
 
             e.Remember(tag);
             e.Rename(old, group, name, display);
+            if (moved && !keepSynonym) e.Renamed[new TagRef(old.Group, old.Name)] = to.Tag;
             if (!moved || !keepSynonym) return;
             var (synonym, created) = Ensure(e.C, e.Tx, new TagRequest(new TagRef(old.Group, old.Name), old.Display), e.Now);
             e.Step.TagsCreated.Add(created!);   // the old name was free: this tag had it
@@ -102,7 +104,10 @@ public sealed partial class TagService
         var deleted = 0;
         var change = await ChangeAsync(UndoKinds.TagsCleared, e =>
         {
-            var unused = e.Read($"t.id IN (SELECT value FROM json_each($ids)) AND {TagRows.Unused}", ("$ids", ids));
+            // What a smart folder names is read in this transaction, so one saved since the list was made counts.
+            var unused = e.Read(
+                $"t.id IN (SELECT value FROM json_each($ids)) AND {TagRows.Unused}",
+                ("$ids", ids), ("$kept", SmartRewrite.Named(e.C, e.Tx)));
             deleted = unused.Count;
             if (deleted == 0) return;
             long[] found = [.. unused.Select(t => t.Id)];
@@ -243,6 +248,7 @@ public sealed partial class TagService
                 var shown = colon == tag.Display.Length ? "" : tag.Display[(colon + 1)..].Trim();
                 e.Remember(tag.Id);
                 e.Rename(tag, name, moved!, shown.Length == 0 ? moved! : shown);
+                e.Renamed[new TagRef(tag.Group, tag.Name)] = new TagRef(name, moved!);
             }
         }, ct);
     }
@@ -304,6 +310,7 @@ public sealed partial class TagService
                 {
                     e.Remember(tag.Id);
                     e.Rename(tag, "", tag.Name, tag.Display);
+                    e.Renamed[new TagRef(tag.Group, tag.Name)] = new TagRef("", tag.Name);
                 }
             }
 
@@ -368,7 +375,10 @@ public sealed partial class TagService
         e.Step.RowsAdded.AddRange(added);
         e.MoveRejections(x, into);
         e.Touched.UnionWith([x, into]);
-        if (!keepSynonym) e.Delete([from]);
+        if (keepSynonym) return;
+        var target = e.Tags(into)[0];
+        e.Renamed[new TagRef(from.Group, from.Name)] = new TagRef(target.Group, target.Name);
+        e.Delete([from]);
     }
 
     private Task<TagChange> ChangeAsync(string kind, Action<Edit> work, CancellationToken ct) => Task.Run(async () =>
@@ -388,8 +398,15 @@ public sealed partial class TagService
                 edit = await _db.Writer.RunAsync((c, tx) =>
                 {
                     var e = new Edit(c, tx, new TagDelta(this, kind) { Atomic = true }, _clock.NowMs);
+                    var before = SmartRewrite.Vocabulary(c, tx);
                     work(e);   // a refusal throws, which rolls everything back
                     var step = e.Step;
+                    if (e.Renamed.Count > 0)
+                    {
+                        step.QueriesChanged.AddRange(SmartRewrite.Tags(c, tx, before, e.Renamed));
+                        AfterRewrite?.Invoke();
+                    }
+
                     if (step.SynonymsAdded.Count + step.SynonymsRemoved.Count + step.ParentsAdded.Count + step.ParentsRemoved.Count > 0)
                         rules = LoadRules(c, tx);
                     if (step.GroupsAdded.Count + step.GroupsRemoved.Count + step.GroupsChanged.Count > 0) groups = LoadGroups(c, tx);
@@ -416,6 +433,7 @@ public sealed partial class TagService
         }
 
         if (edit.Step.IsEmpty) return new TagChange(null, null);
+        if (edit.Step.QueriesChanged.Count > 0) TellRewritten();
         Raise(new TagsChanged(
             [.. edit.Touched],
             edit.Step.SynonymsAdded.Count + edit.Step.SynonymsRemoved.Count + edit.Step.ParentsAdded.Count + edit.Step.ParentsRemoved.Count > 0,
@@ -423,6 +441,9 @@ public sealed partial class TagService
         edit.Step.Seal();
         return new TagChange(null, edit.Step);
     });
+
+    // The change is committed: a listener's fault must not lose the caller its undo step.
+    private void TellRewritten() => Listeners.Raise(SmartFoldersRewritten, true, "smart folder");
 
     private void Begin(CancellationToken asked)
     {
@@ -452,6 +473,9 @@ public sealed partial class TagService
         public TagDelta Step => step;
         public long Now => now;
         public HashSet<long> Touched { get; } = [];
+
+        /// <summary>The names that saved searches have to follow: what a tag was called and what it is now.</summary>
+        public Dictionary<TagRef, TagRef> Renamed { get; } = [];
 
         /// <summary>The id of the typed tag, which the step records as its own when it has to create it.</summary>
         public long Ensured(TagRequest request)

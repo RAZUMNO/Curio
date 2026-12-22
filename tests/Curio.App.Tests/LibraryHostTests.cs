@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using Curio.App.Services;
 using Curio.Core.Search;
 using Curio.Core.Tags;
+using Curio.Data.Folders;
 using Curio.Data.Tags;
 using Curio.Core.Files;
 using Curio.Core.Jobs;
@@ -613,6 +614,21 @@ public class LibraryHostTests
         Assert.Equal([files[1]], await Collect(host, request));
         Assert.NotNull(host.TagIndex);
         Assert.Empty(host.StartupNotices.OfType<IntegrityNotice>());
+    }
+
+    [Fact]
+    public async Task A_tag_rename_reaches_the_hosts_smart_folders()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var cat = await host.Tags.EnsureTagAsync(new TagRequest(new TagRef("", "cat"), "cat"), Ct);
+        await host.Folders.SaveSmartAsync("Cats", new SmartSearch("cat", LibraryView.All, SortOrder.Default), Ct);
+        var told = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Folders.Changed += change => { if (change.Smart) told.TrySetResult(host.Folders.Smart[0].Search.Text); };
+
+        await host.Tags.RenameAsync(cat, new TagRequest(new TagRef("", "dog"), "dog"), false, Ct);
+
+        Assert.Equal("dog", await told.Task.WaitAsync(Timeout, Ct));
     }
 
     [Fact]

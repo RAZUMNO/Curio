@@ -98,6 +98,15 @@ public sealed partial class TagService : IAsyncDisposable
     /// <summary>Raised on a worker thread after the index was told.</summary>
     public event Action<TagsChanged>? Changed;
 
+    /// <summary>
+    /// A change of tag names, or its undo, wrote saved searches anew (the argument is true) and is committed: whoever shows
+    /// the smart folders reads them again. Raised on a worker thread.
+    /// </summary>
+    public Action<bool>? SmartFoldersRewritten { get; set; }
+
+    /// <summary>Tests only: runs inside the transaction of a change after it rewrote saved searches.</summary>
+    internal Action? AfterRewrite { get; set; }
+
     /// <summary>The id of the tag, which is created without a file when it is new.</summary>
     /// <exception cref="ArgumentException">The name is not canonical or there is no such group.</exception>
     public Task<long> EnsureTagAsync(TagRequest tag, CancellationToken ct)

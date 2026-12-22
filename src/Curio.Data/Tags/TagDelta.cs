@@ -1,5 +1,6 @@
 using Curio.Core.Tags;
 using Curio.Core.Undo;
+using Curio.Data.Folders;
 using Curio.Data.Sql;
 using Microsoft.Data.Sqlite;
 
@@ -65,6 +66,9 @@ internal sealed class TagDelta(TagService service, string kind) : IUndoStep
     public List<GroupRecord> GroupsRemoved { get; } = [];
     public List<GroupRecord> GroupsChanged { get; } = [];   // as they were
 
+    /// <summary>The saved searches the change wrote anew.</summary>
+    public List<QueryChange> QueriesChanged { get; } = [];
+
     /// <summary>Files and the rating they had; the step set <see cref="RatingSet"/>.</summary>
     public List<(long File, long? Old)> Ratings { get; } = [];
     public long? RatingSet { get; set; }
@@ -91,7 +95,8 @@ internal sealed class TagDelta(TagService service, string kind) : IUndoStep
         + 200L * (TagsCreated.Count + TagsDeleted.Count + TagsRenamed.Count)
         + 24L * (RejectionsAdded.Count + RejectionsRemoved.Count + SynonymsAdded.Count + SynonymsRemoved.Count
                  + ParentsAdded.Count + ParentsRemoved.Count + GroupsAdded.Count + GroupsRemoved.Count + GroupsChanged.Count
-                 + Ratings.Count + States.Count);
+                 + Ratings.Count + States.Count)
+        + QueriesChanged.Sum(q => 100L + 2L * (q.Old.Length + q.New.Length));
 
     /// <summary>A step that only moved <see cref="LastUsed"/> (a few entries, not counted) is empty.</summary>
     public bool IsEmpty => Bytes == 0;

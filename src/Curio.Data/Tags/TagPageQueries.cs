@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Curio.Core.Tags;
+using Curio.Data.Folders;
 using Curio.Data.Search;
 using Curio.Data.Sql;
 using Microsoft.Data.Sqlite;
@@ -182,19 +183,20 @@ public static class TagPageQueries
         }, ct);
     }
 
-    /// <summary>The tags that no file has and no rule names, by group, then name.</summary>
+    /// <summary>The tags that no file has and no rule or smart folder names, by group, then name.</summary>
     public static Task<IReadOnlyList<TagInfo>> UnusedAsync(SqliteDatabase db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         return Task.Run<IReadOnlyList<TagInfo>>(() =>
         {
             using var c = db.OpenReader();
+            using var tx = c.BeginTransaction(deferred: true);
             using var cmd = c.Cmd($"""
                 SELECT t.id, g.name, t.name, t.display, t.file_count, t.match_count
                   FROM tags t JOIN tag_groups g ON g.id = t.group_id
                  WHERE {TagRows.Unused}
                  ORDER BY g.position, g.id, t.name, t.id
-                """);
+                """, tx).P("$kept", SmartRewrite.Named(c, tx));
             using var r = cmd.ExecuteReader();
             var tags = new List<TagInfo>();
             while (r.Read())

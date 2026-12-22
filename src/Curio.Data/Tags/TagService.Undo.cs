@@ -1,6 +1,7 @@
 using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Core.Undo;
+using Curio.Data.Folders;
 using Curio.Data.Sql;
 using Microsoft.Data.Sqlite;
 
@@ -80,6 +81,7 @@ public sealed partial class TagService
         finally
         {
             _gate.Release();
+            if (began && run.Queries) TellRewritten();
             if (began) Raise(new TagsChanged([.. run.Touched], run.Rules, run.Groups));
         }
     });
@@ -112,6 +114,7 @@ public sealed partial class TagService
         public Dictionary<long, long> Remap { get; } = [];   // a tag's id in the step → the tag that has its name now
         public bool Rules { get; set; }
         public bool Groups { get; set; }
+        public bool Queries { get; set; }
 
         /// <summary><see cref="Tag"/> for something to be put on it: a change of the tags cannot do without.</summary>
         public long? TagToPutOn(SqliteConnection c, SqliteTransaction tx, long tag)
@@ -196,6 +199,7 @@ public sealed partial class TagService
         Slices(step.Ratings, PutRatings),
         Slices(step.States, PutStates),
         Slices(step.GroupsAdded, DeleteGroups),
+        Slices(step.QueriesChanged, (run, c, tx, changes) => run.Queries |= SmartRewrite.Restore(c, tx, changes)),
     ];
 
     // Only the very rows of the step (same time): the same tag given again since is a later edit's row and stays.
