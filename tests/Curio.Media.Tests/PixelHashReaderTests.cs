@@ -276,6 +276,36 @@ public sealed class PixelHashReaderTests : IDisposable
         return path;
     }
 
+    // The frame count is what acTL claims, never more than the file could hold; anything that cannot be trusted is null.
+    [Fact]
+    public void Apng_frame_count_comes_from_a_valid_actl_before_the_image_data()
+    {
+        byte[] ihdr = [0, 0, 0, 16, 0, 0, 0, 8, 8, 2, 0, 0, 0];
+        static byte[] Actl(uint frames) => [(byte)(frames >> 24), (byte)(frames >> 16), (byte)(frames >> 8), (byte)frames, 0, 0, 0, 0];
+        const int all = int.MaxValue;
+        int? Count(string name, params (string, byte[])[] chunks) => ImageProbe.ApngFrames(ChunkStream(name, all, chunks));
+
+        Assert.Equal(3, Count("three", ("IHDR", ihdr), ("acTL", Actl(3)), ("IDAT", new byte[500]), ("IEND", [])));
+        Assert.Null(Count("plain", ("IHDR", ihdr), ("IDAT", [1, 2]), ("IEND", [])));
+        Assert.Null(Count("late", ("IHDR", ihdr), ("IDAT", [1, 2]), ("acTL", Actl(3)), ("IEND", [])));
+        Assert.Null(Count("zero", ("IHDR", ihdr), ("acTL", Actl(0)), ("IDAT", [1, 2])));
+        Assert.Null(Count("over-the-spec", ("IHDR", ihdr), ("acTL", Actl(0x80000000u)), ("IDAT", [1, 2])));
+        Assert.Null(Count("short-actl", ("IHDR", ihdr), ("acTL", [0, 0, 0, 3]), ("IDAT", [1, 2])));
+        Assert.Null(Count("no-image", ("IHDR", ihdr), ("tEXt", [1])));
+        Assert.Null(ImageProbe.ApngFrames(ChunkStream("cut-actl", 8 + 25 + 12, ("IHDR", ihdr), ("acTL", Actl(3)), ("IDAT", [1, 2]))));
+        Assert.Null(ImageProbe.ApngFrames(Path.Combine(_dir, "gone.png")));
+        // A count no file of this size can hold (each frame takes an fcTL chunk and data): bounded by the size.
+        var claimed = ChunkStream("huge-count", all, ("IHDR", ihdr), ("acTL", Actl(int.MaxValue)), ("IDAT", new byte[1000]));
+        Assert.Equal((int)(new FileInfo(claimed).Length / 38), ImageProbe.ApngFrames(claimed));
+
+        // An acTL whose length lies.
+        var bytes = File.ReadAllBytes(ChunkStream("lies", all, ("IHDR", ihdr), ("acTL", Actl(3)), ("IDAT", [1, 2])));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(8 + 25), 0x00100000u);
+        var lying = Path.Combine(_dir, "lying.png");
+        File.WriteAllBytes(lying, bytes);
+        Assert.Null(ImageProbe.ApngFrames(lying));
+    }
+
     // The APNG check walks chunk headers from the file, trusting no length beyond the file. When it cannot reach the
     // first IDAT (cut short, a length past the end, not a PNG), it cannot rule out an acTL, so it answers "may be".
     [Fact]

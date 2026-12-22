@@ -182,7 +182,8 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.NotNull(a.PHash);
     }
 
-    // Final review D4 (round 2): an APNG is analysed by its default image, which gives the pHash, and has no pixel hash.
+    // Final review D4 (round 2): an APNG is analysed by its default image, which gives the pHash, and has no pixel hash. Its
+    // frame count comes from acTL, so it shows and searches as an animation.
     [Fact]
     public async Task Apng_has_a_phash_but_no_pixel_hash()
     {
@@ -192,7 +193,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         var p = Path.Combine(_dir, "anim.png");
         await File.WriteAllBytesAsync(p, PngFiles.Apng(parts[0], parts[1]), TestContext.Current.CancellationToken);
         var a = await Analyzer().AnalyzeImageAsync(p, "png", Limits, TestContext.Current.CancellationToken);
-        Assert.Equal((DecodeState.Ok, 64, 48, 1), (a.State, a.Width, a.Height, a.FrameCount));
+        Assert.Equal((DecodeState.Ok, 64, 48, 2), (a.State, a.Width, a.Height, a.FrameCount));
         Assert.Null(a.PixelHash);
         Assert.Null(a.PixelHashDecoder);
         Assert.NotNull(a.PHash);

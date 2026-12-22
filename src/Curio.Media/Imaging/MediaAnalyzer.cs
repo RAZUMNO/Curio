@@ -88,10 +88,12 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
         }
 
         ct.ThrowIfCancellationRequested();
+        // libvips sees only an APNG's default image: how many frames it has is what its acTL says.
+        var count = header.MayBeApng ? ImageProbe.ApngFrames(path) ?? header.Frames : header.Frames;
         var (read, peak) = ImageReads.ImageReadPlan.Plan(header, limits.PixelLimit, gate.BudgetBytes);
         if (!read)
         {
-            return new ImageAnalysis(header.Width, header.Height, header.Frames, null, null, null, false, DecodeState.Ok);
+            return new ImageAnalysis(header.Width, header.Height, count, null, null, null, false, DecodeState.Ok);
         }
 
         using (await gate.EnterAsync(peak, ct).ConfigureAwait(false))
@@ -108,13 +110,13 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
                     small = thumb is null ? null : SmallRead.From(thumb, EncodeThumb, path);
                 }
 
-                return new ImageAnalysis(header.Width, header.Height, header.Frames, pixel,
+                return new ImageAnalysis(header.Width, header.Height, count, pixel,
                     pixel is null ? null : PixelHashReader.DecoderId(header.Loader),
                     small?.PHash?.Hash, small?.PHash is { } p && p.Detail < limits.LowDetailFloor, DecodeState.Ok, Thumb: small?.Thumb);
             }
             catch (Exception e) when ((e is VipsException or InvalidDataException) && !CanFallBack(sniffedExt))
             {
-                return new ImageAnalysis(header.Width, header.Height, header.Frames, null, null, null, false, DecodeState.Unsupported);
+                return new ImageAnalysis(header.Width, header.Height, count, null, null, null, false, DecodeState.Unsupported);
             }
             catch (Exception e) when (e is VipsException or InvalidDataException)
             {

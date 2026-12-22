@@ -81,9 +81,22 @@ public static class ImageProbe
     /// True when the PNG at <paramref name="path"/> has an <c>acTL</c> chunk before its first <c>IDAT</c> (an APNG), or
     /// when the walk cannot reach that IDAT (cut short, a chunk length past the end of the file or over 2^31 - 1, not a
     /// PNG, more than <see cref="MaxChunksBeforeImage"/> chunks, or the file cannot be read), so an acTL cannot be ruled
-    /// out. Reads only the 8-byte chunk headers and seeks over the data, never past the end of the file. Never throws.
+    /// out. Never throws.
     /// </summary>
-    internal static bool MayBeApng(string path)
+    internal static bool MayBeApng(string path) => WalkToImage(path).MayBe;
+
+    /// <summary>
+    /// The frame count an APNG's <c>acTL</c> claims, never more than the file could hold (each frame takes an fcTL chunk
+    /// and data, over <see cref="LeastFrameBytes"/> bytes together). Null when <paramref name="path"/> is not an APNG that
+    /// can be told: no acTL before the first IDAT, an acTL that is not 8 bytes, a count of 0 or over 2^31 - 1, or a chunk
+    /// stream the walk cannot follow to the IDAT. Never throws.
+    /// </summary>
+    internal static int? ApngFrames(string path) => WalkToImage(path).Frames;
+
+    private const int LeastFrameBytes = 38;
+
+    /// <summary>Reads the 8-byte chunk headers (and acTL's data) up to the first IDAT, seeking over the rest, never past the end of the file.</summary>
+    private static (bool MayBe, int? Frames) WalkToImage(string path)
     {
         try
         {
@@ -91,35 +104,47 @@ public static class ImageProbe
             Span<byte> head = stackalloc byte[8];
             if (file.ReadAtLeast(head, 8, throwOnEndOfStream: false) < 8 || !head.SequenceEqual(PngSignature))
             {
-                return true;
+                return (true, null);
             }
 
             var length = file.Length;
+            var control = false;
+            int? frames = null;
             for (long at = 8, n = 0; n < MaxChunksBeforeImage; n++)
             {
                 file.Position = at;
                 if (length - at < 12 || file.ReadAtLeast(head, 8, throwOnEndOfStream: false) < 8)
                 {
-                    return true;   // no room left for a whole chunk before an IDAT
+                    return (true, null);   // no room left for a whole chunk before an IDAT
                 }
 
                 var type = head[4..];
-                if (type.SequenceEqual("IDAT"u8)) return false;
-                if (type.SequenceEqual("acTL"u8)) return true;
+                if (type.SequenceEqual("IDAT"u8)) return (control, frames);
                 var dataLength = BinaryPrimitives.ReadUInt32BigEndian(head);
+                var isControl = type.SequenceEqual("acTL"u8);
                 if (dataLength > int.MaxValue || dataLength > length - at - 12)
                 {
-                    return true;
+                    return (true, null);
+                }
+
+                if (isControl)
+                {
+                    control = true;
+                    if (dataLength == 8 && file.ReadAtLeast(head, 8, throwOnEndOfStream: false) == 8
+                        && BinaryPrimitives.ReadUInt32BigEndian(head) is > 0 and <= int.MaxValue and var claimed)
+                    {
+                        frames = (int)Math.Min(claimed, Math.Max(1, length / LeastFrameBytes));
+                    }
                 }
 
                 at += 12 + dataLength;
             }
 
-            return true;
+            return (true, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return true;
+            return (true, null);
         }
     }
 
