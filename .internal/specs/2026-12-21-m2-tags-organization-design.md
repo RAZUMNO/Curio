@@ -3,11 +3,10 @@
 - **Date:** 2026-12-21 · **Status:** approved by the user (brainstorm `ts-793`) and stress-tested
   (`ts-6lt`, results at the end)
 - **Epic:** `ts-uee` (M2). Frame: the architecture spec
-  (`.internal/specs/2026-12-09-curio-architecture-design.md` on the M1b branch, still named
-  `…-tag-system-architecture-design.md` on `main`), §6–§9 and §12 row M2. §15 lists every
-  change this spec makes to the frame.
-- **Starts after M1b is merged.** It was written against the M1b branch at `248052f` (Tasks
-  1–15 done, Tasks 16–26 planned). §14 lists what to re-check when M1b is finished.
+  (`.internal/specs/2026-12-09-curio-architecture-design.md`), §6–§9 and §12 row M2. §15 lists
+  every change this spec makes to the frame (applied 2026-12-22).
+- **Checked against the merged M1b** (`539a8ec`) on 2026-12-22. §14 lists what that changed; the
+  sections below already include it.
 - **Delivery:** one spec, a plan in **two phases**, one PR per phase (as in M1).
   - **M2a – tags:** schema, rules, tag index, tag search, suggestions, tagging one file or
     many, rating, archive, undo, Tags page.
@@ -58,8 +57,9 @@ parser are pure; `TagIndex` and `TagService` need only a database file.
 - **Only a known group is a prefix.** `artist:wlop` is the tag `wlop` in the group artist;
   `re:zero` is a general tag whose name contains a colon. The split is at the first colon.
 - A group may not take the name of a search word (`type`, `width`, `rating`, `folder`,
-  `tag`, `tags`, …). Adding a group `re` while the general tag `re:zero` exists offers to
-  move such tags into it.
+  `tag`, `tags`, …). Adding a group `re` while the general tag `re:zero` exists asks to
+  move such tags into it. Declining adds no group **(C)**, because `re:zero` could then no longer
+  be typed.
 - Deleting a group moves its tags to general; a tag whose name exists there is merged after
   a confirmation. Built-in groups cannot be deleted.
 - **Canonical form** (matching and uniqueness): NFKC → control and bidi characters removed
@@ -121,8 +121,7 @@ parser are pure; `TagIndex` and `TagService` need only a database file.
 
 ## 4. Schema
 
-Two migrations, numbered after the last M1b one: `NNNN_tags.sql` (M2a) and
-`NNNN_folders.sql` (M2b). All tables are `STRICT`; times are UTC Unix milliseconds. The
+Two migrations: `0004_tags.sql` (M2a) and `0005_folders.sql` (M2b). All tables are `STRICT`; times are UTC Unix milliseconds. The
 M1 rule applies: a backup is taken before the migration.
 
 ```sql
@@ -193,6 +192,11 @@ CREATE TABLE tag_parents (
   CHECK (child_id <> parent_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX ix_tag_parents_parent ON tag_parents(parent_id);
+
+CREATE INDEX ix_files_rating    ON files(rating) WHERE rating IS NOT NULL;
+CREATE INDEX ix_files_tag_count ON files(tag_count);
+-- + two triggers on files that keep tags.file_count right when a file enters or leaves the Trash,
+--   or is deleted while it is not in the Trash
 ```
 
 ```sql
@@ -234,15 +238,19 @@ CREATE TABLE export_items (
 ) STRICT, WITHOUT ROWID;
 ```
 
-- `file_count` and `tag_count` change in the same transaction as `file_tags`. Trash, restore
-  and purge adjust `file_count`. "Check library" recomputes both and reports a difference.
-- Indexes for `tag_count` and `rating` searches are chosen by the M2a benchmark, as M1b did for
-  its sorts.
-- `match_count` is recomputed in the background after a rule or tag change that touches it,
-  so it may lag by a few seconds. It is only shown, never used to find files.
+- `file_count` and `tag_count` change in the same transaction as `file_tags`. Trash and restore
+  adjust `file_count` through triggers, so no code path can forget it (measured: about 0.06 ms per
+  file). "Check library" recomputes both and reports a difference.
+- `rating:` and `tags:` searches read their own small indexes into a file set (§5.3). M1b's eight
+  sort indexes stay as they are; carrying `tag_count` in them would rewrite eight entries for each
+  tagged file **(C)**.
+- `match_count` is recomputed in the background after a rule or tag change that touches it, and
+  after files enter or leave the Trash, so it may lag by a few seconds. It is only shown, never
+  used to find files.
 - **Size:** about 27 bytes per (file, tag) row including the second index, measured. A library
   of 50,000 files with 30 tags each adds about 40 MB; 500,000 files add about 400 MB, which
-  each of the 7 backups also carries.
+  each backup also carries. With up to 11 backups (T8) that is about 0.9 GB of backups for 50,000
+  files and 9 GB for 500,000.
 
 ## 5. Search
 
@@ -266,7 +274,8 @@ CREATE TABLE export_items (
   `<`, `>` or `=`. Then it stays M1's "no search term with this name" error.
 - The parser stays pure: it receives the group names (`SearchVocabulary`) and returns
   `TagPredicate`, `TagPatternPredicate`, `TagCountPredicate`, `RatingPredicate` and
-  `FolderPredicate`. `BareWordPredicate` and its M1 hint go away.
+  `FolderPredicate`. `BareWordPredicate`, which M1b accepts but matches with nothing, and its
+  hint go away. `folder:` stays an unknown search term until M2b.
 - **An unknown tag is a warning, not an error.** The search runs, the term matches nothing
   (so `-unknown` excludes nothing), and its chip says "No tag `saberr`. Did you mean `saber`?"
   with one click to fix it. The same applies to an unknown folder.
@@ -296,27 +305,43 @@ prototype numbers; the M2a benchmark (§11) replaces them.
   dependency **(C)**.
 - `TagIndex` keeps one `FileSet` per given tag, loaded from `file_tags` on first use, least
   recently used first out, 64 MB cap **(C)**. A pattern such as `artist:*` is one SQL query
-  whose result is cached until any tag changes.
+  whose result is cached until any tag changes. `rating:` and `tags:` terms are sets of the same
+  kind, read from their indexes and dropped when a rating or tag count changes.
 - **Warm-up:** after the first grid paint, at the lowest priority and yielding to imports and
   searches, it loads the most recently and most often used tags, up to 16 MB **(C)**.
 - **Folders** (M2b) use the same kind of set, published by `FolderService`.
-- **Consistency:** `TagService` publishes each committed change to the index, which replaces
-  the affected sets. A load that began before a commit is discarded and repeated (generation
-  counter). A running search keeps the sets it started with, so its later chunks agree with
-  its first one.
+- **Consistency:** `TagService` tells the index about each committed change, and the index drops
+  the affected sets; the next search reads them again. Dropping works in any order, patching
+  would not **(C)**. A load that a commit overtook is discarded and repeated. A running search keeps
+  the sets it started with, so its later chunks agree with its first one.
 - **Compiling.** Each largest part of the query made only of tag and folder terms becomes one
   `FileSet`. Everything else stays the SQL that M1b builds, with its sorts, views and keyset
   chunks. The set joins the SQL in one of two ways:
-  - up to about 50,000 files: `files.id IN (SELECT value FROM json_each($ids))` (13 ms at
-    30,000 files, 35 ms at 100,000 in the prototype);
-  - larger: a function `in_set(slot, files.id)` registered on that connection, evaluated while
-    SQLite walks the sort index.
-  The threshold comes from the benchmark. The function is registered for one statement and
-  replaced with a refusing one before the pooled connection is reused.
-- **Worst case (ST-M2-4):** when every match sits at the far end of the sort, the walk passes
-  all other files first. The prototype took 65 to 85 ms for that at 500,000 files. The benchmark
-  includes this case. If it or the function callback under NativeAOT fails, the fallback is a
-  cached array of file ids per view and sort, tested against the `FileSet` without SQL.
+  - **list:** `files.id IN (SELECT value FROM json_each($ids))`: SQLite looks up each file and sorts;
+  - **walk:** a function `in_set(slot, files.id)` registered on that connection, evaluated while
+    SQLite walks the sort index and stops at the first 512 matches.
+- **Which one (changed 2026-12-22, was: list up to 50,000).** Measured in .NET at 500,000 files
+  (first page, sets loaded, median ms; "far end" = every match sits at the end of the sort):
+
+  | Matches | List, spread | Walk, spread | List, far end | Walk, far end |
+  |---|---|---|---|---|
+  | 1,000 | 2 | 40 | 0.4 | 67 |
+  | 5,000 | 9 | 7 | 3 | 55 |
+  | 20,000 | 26 | 1 | 9 | 52 |
+  | 50,000 | 43 | 0.5 | 22 | 42 |
+
+  Up to 5,000 matches: list. From 5,000 to 50,000: walk, but the function gives up after 60,000
+  rows (about 7 ms), and the list takes over. Above 50,000: walk. The M2a benchmark fixes the three
+  numbers.
+- **Worst case (ST-M2-4):** more than 50,000 matches, all at the far end, takes 42 to 67 ms, above the
+  30 ms budget. It is rare and still quick to the eye, so up to 100 ms is accepted for this case only
+  **(C)**. Only if the benchmark shows more is the fallback built: a cached array of file ids per
+  view and sort, tested against the `FileSet` without SQL.
+- **The function must not outlive its search.** One registered through SQLitePCLRaw stays on the
+  connection after it returns to the pool, with its old set (seen 2026-12-22). So it is replaced
+  with a refusing one before the connection is closed.
+- **NativeAOT:** the callback works in a NativeAOT build on linux-x64 with the bundled SQLite 3.54.0
+  (2026-12-22). Windows is not proven yet: the published app's self-test runs there on CI (§11).
 - File ids above `int` range are refused at load with a clear error, never truncated.
 
 ### 5.4 Saved text and renames
@@ -349,7 +374,9 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
 - Alt+Left / Alt+Right move to the previous or next file and keep the focus in the box.
 - Ctrl+Shift+C copies the given tags of the file as text, one per line; Ctrl+Shift+V adds
   copied tags to the selection.
-- The search box uses the same suggestion list for its tag terms.
+- The search box uses the same suggestion list for its tag terms. Spaces separate terms there, so
+  `blue eyes` means two tags. When the plain words just typed form the start of one tag, the list offers
+  it (`blue_eyes`) in place of all of them, and so does the unknown-tag warning **(C)**.
 
 ### 6.2 Tag panel
 
@@ -364,9 +391,9 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
 
 ### 6.3 Many files
 
-- One edit is one undo step, whatever its size. Up to 5,000 files are written in one
-  transaction; larger edits in chunks of 5,000 with progress and Cancel, so imports are not
-  held up. Cancel keeps the finished part, which Ctrl+Z can still undo.
+- One edit is one undo step, whatever its size. Up to 5,000 (file, tag) pairs are written in one
+  transaction; larger edits in chunks of 5,000 pairs with progress and Cancel, so imports are not
+  held up (measured: 10,000 pairs in 0.25 s). Cancel keeps the finished part, which Ctrl+Z can still undo.
 - Counts for more than 5,000 selected files load in the background.
 
 ### 6.4 Archive
@@ -375,12 +402,16 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
   tiles leave and the focus moves to the next file, as Del does in M1b.
 - Every archive step shows "Archived 3 files" with Undo in the status bar, so an accidental `A`
   is noticed (ST-M2-6).
-- Neither works in the Trash view.
+- Neither works in the Trash view. There the tag panel is read-only **(C)**.
+- Editing tags never re-runs the search: a file that no longer matches stays in the grid until the
+  next search or F5, so the user keeps the place (confirmed by the user 2026-12-22).
 
 ### 6.5 Undo
 
 - `UndoHistory` holds the steps of this session for tags, rating, archive, rename, merge,
-  delete, rules and folders. M1b's undo for Trash joins it.
+  delete, rules and folders. M1b's undo for Trash joins it. M1b ties that undo to its toast; in
+  M2 the toast's button undoes its own step, and Ctrl+Z undoes the newest step even after the toast
+  is gone. Ctrl+Z while a Del is still running keeps undoing that Del.
 - A step stores the exact rows it added and removed, so undo does not remove a tag the file
   already had. It applies to what still exists; files purged since are skipped and counted.
 - 100 steps, 64 MB. A single step too large to keep asks first: "This can't be undone.
@@ -498,11 +529,17 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
 - **Backups (T8):** `BackupService.Rotate` keeps the 7 newest backups. Of the ISO weeks whose
   newest backup is not one of those 7, it also keeps the newest backup of the 4 latest. Weeks
   follow the UTC stamp in the file name. Files it does not recognize are left alone, as today.
-- **Restoring an older backup:** M1b restores only the newest one, and only when the library does
-  not open. M2a adds "Restore a backup…" to the library menu: a list of backups with their dates
-  and a warning that later tagging is lost. It closes the library and uses M1b's
-  `LibraryRestore`, which keeps the replaced database beside it. Files imported after that
-  backup are picked up again by the start-up check (M1 spec §8), without their tags.
+- **Restoring an older backup:** M1b restores the newest usable one, offered when the library is
+  found damaged; the next older one is offered when that does not open. M2a adds "Restore a
+  backup…" to the Library menu: a list of the backups with date and size, and a warning that
+  tagging and settings changed since are lost. It closes the library and uses M1b's
+  `LibraryRestore` for the chosen file. The replaced database stays beside it as
+  `library-replaced-<time>.db`, is never rotated away, and is listed too, so a restore can be
+  reversed **(C)**. Files imported after that backup are taken in again by the start-up check, without
+  their tags and names; only those the backup remembers as deleted or skipped, and leftovers from
+  the Trash, wait in Import review. Nothing is deleted until the files were looked at.
+- **Where things are stays current:** the restored database takes over today's files folder and backup
+  folder settings, so a backup from before a move does not look for the files in the old place **(C)**.
 - Every value from the user reaches SQL as a parameter. FTS and `LIKE` text is escaped as in
   M1's `SqlCompiler`.
 - Tag, folder and file names shown on screen are sanitized (bidi and control characters).
@@ -536,8 +573,9 @@ Group colour is never the only sign: the group heading is always shown.
 | suggestions per keystroke, 100,000 tags | < 10 ms |
 | add one tag to 10,000 files | < 1 s |
 | cold start to first grid paint | < 1.0 s, unchanged |
-| idle RAM after warm-up, playback off | < 150 MB, unchanged |
-| the same, all matches at the far end of the sort | < 30 ms, else the §5.3 fallback |
+| idle RAM after warm-up, playback off | at most 20 MB more than before M2 **(C)**; M1b already measures 188 MB on Linux against the 150 MB budget (`ts-ahp.38`) |
+| 1,000 files to the Trash, 30 tags each | reported against M1b |
+| the same, all matches at the far end of the sort | < 30 ms up to 50,000 matches; < 100 ms above, else the §5.3 fallback |
 | first use of a tag, cold | reported at 50,000 and 500,000 files |
 
 - **NativeAOT:** the SQLite function callback (`in_set`) runs in the published build's
@@ -560,29 +598,34 @@ URLs and relations (M5, M7); site tag and rule import (M5); AI tags; importing t
 other programs; reading `.txt` tag files on import; viewer (M3); redo; the command palette;
 linked folders and mirrors (M11).
 
-## 14. Re-check when M1b is finished
+## 14. Re-check against the finished M1b (done 2026-12-22, `539a8ec`)
 
-- `BackupService.Rotate` and the restore screen, for the weekly backups.
-- Migration numbers (M1b is at 0003 now) and any change to `files` or `import_review`.
-- `SearchParser`, `SqlCompiler` and `SearchEngine` as merged; parser tests that expect a
-  bracket inside a word to open a group.
-- Task 16: tile removal, Del and its toast undo, which `UndoHistory` takes over; shortcut keys
-  (`A`, `F`, `T`, Shift+Del, Alt+arrows) free of conflicts.
-- Task 17: inspector layout, which the tag box and panel go on top of.
-- Task 18: Import review actions, which must apply `folder_target`.
-- Task 20: where the new settings go.
-- Task 25: the M1 benchmark library, to be extended with tags.
+| Checked | Result |
+|---|---|
+| Backups and restore | `Rotate` keeps the 7 newest; restore is newest-first and also offered while the library is open. §9 rewritten |
+| Migrations | M1b ends at 0003, so 0004 and 0005 (§4). The new columns do not touch M1b's indexes |
+| Search | as assumed, except that a plain word is accepted and matches nothing. Four test files expect the M1 behaviour and change. Name and hash searches are "list-driven" there; a list join is treated like them (§5.3) |
+| Trash and undo | undo is tied to the toast; §6.5 says what replaces it |
+| Shortcut keys | `A`, Shift+A, `T`, `F`, Shift+Del, Alt+arrows, Ctrl+Shift+C and Ctrl+Shift+V are free |
+| Inspector | an "Info" tab in the right pane; tag box and panel go at its top, above the file details |
+| Import review | `folder_target` concerns M2b only; checked again when M2b is planned |
+| Settings | M2a adds none |
+| Benchmark library | `SyntheticLibrary` (500,000 files) is extended with tags |
+| Function callback under NativeAOT | works on linux-x64 (§5.3); Windows runs in CI |
+
+GitHub starts no CI jobs for this repository at the moment (account billing), so nothing has run on
+Windows since M1b's Task 7a. M2a can be built meanwhile; its Windows checks wait for CI.
 
 ## 15. Changes to the architecture spec
 
-To apply to the frame after M1b is merged, because M1b renames that file:
+Applied on 2026-12-22, together with the re-check:
 
 - §5: `backups/` keeps 7 newest plus 4 weekly (T8).
 - §6: `namespaces` → `tag_groups`; `tag_implications` → `tag_parents`; `tag_counts` → columns
   on `tags`; new `tag_rejections`, `files.rating`, `files.tag_count`; rules apply live (T1).
 - §7: the in-memory tag index is needed, not optional (§5.2).
-- §8.1: folder import recreates folders (T3).
-- §9: Ctrl+K moves out of M2 (T7); `rating:` is a file property (T5).
+- §8: folder import recreates folders (T3).
+- §9: Ctrl+K moves out of M2 (T7); rating is a file property (T5).
 - §12: M2 delivers rating; M10 gains the command palette.
 
 ## Stress Test Results: M2 tags and organization (`ts-6lt`)
@@ -594,7 +637,8 @@ To apply to the frame after M1b is merged, because M1b renames that file:
 - **ST-M2-2 Late feedback on tagging** (user): a Windows checklist after each phase.
 - **ST-M2-3 Removed site tags coming back through a synonym:** rejections compare preferred tags.
 - **ST-M2-4 Index worst case:** matches clustered at the end of the sort made the row-by-row walk
-  miss the budget. Threshold raised, case added to the benchmark, fallback named.
+  miss the budget. Threshold raised, case added to the benchmark, fallback named. (2026-12-22: a
+  walk that gives up early replaces the raised threshold, §5.3.)
 - **ST-M2-5 Typos in a group name** would have created general tags unnoticed: the new-tag line
   says which group it goes to and suggests the close one.
 - **ST-M2-6 Single-key archive** can be hit by accident: visible message with Undo.
@@ -616,6 +660,5 @@ To apply to the frame after M1b is merged, because M1b renames that file:
 
 ### Confidence Assessment
 - Overall: **High** for the data model, rules and folders; **Medium** for the tag index until the
-  function callback is proven under NativeAOT and the benchmark runs in .NET.
-- Areas of concern: M1b Tasks 16–26 are not built yet, so the App parts of this spec rest on their
-  plan (§14).
+  M2a benchmark runs in .NET and the callback has run on Windows.
+- Re-checked 2026-12-22 against the merged M1b (§14); the App parts now rest on real code.
