@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia.Threading;
 
 namespace Curio.App.Services;
@@ -14,7 +15,11 @@ public interface IPlaybackClock
 /// <summary>A dispatcher timer, below input: playback gives way to the user.</summary>
 public sealed class DispatcherPlaybackClock : IPlaybackClock
 {
-    public DateTime UtcNow => DateTime.UtcNow;
+    // The start plus the time run since: setting the computer's clock neither stops playback nor makes it jump.
+    private readonly DateTime _start = DateTime.UtcNow;
+    private readonly Stopwatch _run = Stopwatch.StartNew();
+
+    public DateTime UtcNow => _start + _run.Elapsed;
 
     public IDisposable Every(TimeSpan period, Action tick)
     {

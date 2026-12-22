@@ -193,7 +193,7 @@ public class PlaybackGridTests
     }
 
     [AvaloniaFact]
-    public async Task The_setting_is_read_again_when_the_window_is_activated()
+    public async Task What_Windows_says_is_asked_again_when_the_window_is_activated()
     {
         await using var g = await Grid.ShowAsync();
         await g.PlayViewportAsync();
@@ -201,13 +201,27 @@ public class PlaybackGridTests
         other.Show();
         other.Activate();
         Dispatcher.UIThread.RunJobs();
-        g.Ui.AppSettings.Save(g.Ui.AppSettings.Load() with { PlayInGrid = PlayInGrid.Off });
+        g.Vm.SystemAnimations = () => false;
 
         g.Window.Activate();
         Dispatcher.UIThread.RunJobs();
         other.Close();
 
         Assert.Empty(g.Playing);
+    }
+
+    // The settings file is not read on the UI thread at every activation: a change is told by SettingsChanged.
+    [AvaloniaFact]
+    public async Task The_settings_file_is_not_read_again_when_the_window_is_activated()
+    {
+        await using var g = await Grid.ShowAsync();
+        await g.PlayViewportAsync();
+        g.Ui.AppSettings.Save(g.Ui.AppSettings.Load() with { PlayInGrid = PlayInGrid.Off });
+
+        g.Vm.ApplyPlayMode();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.NotEmpty(g.Playing);
     }
 
     [AvaloniaFact]

@@ -49,6 +49,7 @@ public sealed partial class GridViewModel : ObservableObject
     private CancellationTokenSource? _cts;
     private Task _run = Task.CompletedTask;
     private SearchRequest? _request;
+    private PlayInGrid? _playSetting;   // as last saved: the settings file is read at the start and when it changes
     private int _current;   // the number of the latest search; written on the UI thread
     private bool _streaming;
     private Mode _mode;     // of the latest search
@@ -75,6 +76,7 @@ public sealed partial class GridViewModel : ObservableObject
         {
             HoldRequests = () => Tiles.IsLoadingThumbnails,
         };
+        _playSetting = ui.AppSettings.Load().PlayInGrid;
         ApplyPlayMode();
         host.SettingsChanged += OnSettingsChanged;
         Selection = new SelectionModel<FileTile> { SingleSelect = false };
@@ -173,13 +175,24 @@ public sealed partial class GridViewModel : ObservableObject
         else if (Undisturbed) _ = Start(_request, Mode.InPlaceIfUndisturbed);
     }
 
-    /// <summary>Reads "Play in grid" (and, when it is not set, what Windows says) again.</summary>
+    /// <summary>Applies "Play in grid" again, asking Windows anew when it is not set.</summary>
     public void ApplyPlayMode()
     {
-        if (!_closed) Player.Mode = AnimationSettings.Effective(_ui.AppSettings.Load().PlayInGrid);
+        if (!_closed) Player.Mode = AnimationSettings.Effective(_playSetting, SystemAnimations);
     }
 
-    private void OnSettingsChanged() => _ui.Dispatcher.Post(ApplyPlayMode);
+    /// <summary>Whether Windows has animation effects on (tests replace it).</summary>
+    internal Func<bool> SystemAnimations { get; set; } = AnimationSettings.AnimationsEnabled;
+
+    private void OnSettingsChanged()
+    {
+        var setting = _ui.AppSettings.Load().PlayInGrid;
+        _ui.Dispatcher.Post(() =>
+        {
+            _playSetting = setting;
+            ApplyPlayMode();
+        });
+    }
 
     public void Painted()
     {

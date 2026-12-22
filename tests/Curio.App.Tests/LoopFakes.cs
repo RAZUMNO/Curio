@@ -92,6 +92,14 @@ internal sealed class FakeLoopSource : ILoopSource
     /// <summary>When set, answers wait for it, and give up when their token is cancelled.</summary>
     public TaskCompletionSource? Gate { get; set; }
 
+    public ConcurrentQueue<long> Discarded { get; } = new();
+
+    public Task DiscardAsync(long fileId, CancellationToken ct)
+    {
+        Discarded.Enqueue(fileId);
+        return Task.CompletedTask;
+    }
+
     public async Task<byte[]?> GetLoopAsync(long fileId, CancellationToken ct)
     {
         Calls.Enqueue((fileId, ct));

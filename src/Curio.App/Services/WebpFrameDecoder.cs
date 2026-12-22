@@ -80,6 +80,8 @@ public sealed class WebpFrameDecoder : IDisposable
         }
 
         _held = -1;   // the target holds no whole frame while it is written
+        // A frame that builds on none starts from nothing: the codec leaves what the target held around and under it.
+        if (required < 0) target.Erase(SKColors.Transparent);
         var result = _codec.GetPixels(target.Info, target.GetPixels(), new SKCodecOptions { FrameIndex = i, PriorFrame = prior });
         if (result != SKCodecResult.Success) throw new InvalidDataException($"Frame {i} of the preview loop cannot be decoded ({result}).");
         (_heldBy, _held) = (target, i);

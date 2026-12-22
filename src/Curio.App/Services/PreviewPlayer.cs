@@ -14,6 +14,9 @@ namespace Curio.App.Services;
 public interface ILoopSource
 {
     Task<byte[]?> GetLoopAsync(long fileId, CancellationToken ct);
+
+    /// <summary>Forgets a stored loop that turned out to be damaged, so that it is made again when next asked for.</summary>
+    Task DiscardAsync(long fileId, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>The loops of the open library: the stored one, else made now.</summary>
@@ -21,12 +24,14 @@ public sealed class LibraryLoopSource(LibraryHost host) : ILoopSource
 {
     public async Task<byte[]?> GetLoopAsync(long fileId, CancellationToken ct) =>
         (await host.Thumbs.GetAsync(fileId, ThumbKind.Loop, ct).ConfigureAwait(false))?.Data;
+
+    public Task DiscardAsync(long fileId, CancellationToken ct) => host.Session.Thumbs.DeleteAsync(fileId, [ThumbKind.Loop]);
 }
 
 /// <summary>
 /// Plays the preview loops of the tiles on screen, on one timer at 10 frames a second. A tile that stayed visible for a
 /// moment has its loop read (a few at a time, none while the grid scrolls or stills load); its frames are then decoded off
-/// the UI thread, one at a time, into a bitmap of its own that is copied to the one the tile draws on the UI thread. A
+/// the UI thread, a few tiles at a time, into a bitmap of its own that is copied to the one the tile draws on the UI thread. A
 /// frame that is not ready by the next tick is passed over. The two buffers of every playing tile together stay within the
 /// budget; tiles beyond it stay still. Buffers and decoder are freed as soon as the tile is hidden, or when its running
 /// decode ends. With nothing to play, or the window minimized, the timer stops.
@@ -35,16 +40,20 @@ public sealed class LibraryLoopSource(LibraryHost host) : ILoopSource
 public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlaybackClock clock, long frameBudgetBytes = 64L << 20)
 {
     private const int MaxLoading = 4;
+    private const int MaxDecoding = 4;
     private static readonly TimeSpan Period = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan Dwell = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan ScrollPause = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan Stall = TimeSpan.FromMilliseconds(500);   // a longer gap between ticks was a pause
 
     // The visible tiles, and the same in the order they arrived (the order their loops are read in).
     private readonly Dictionary<FileTile, Entry> _visible = new(ReferenceEqualityComparer.Instance);
     private readonly List<Entry> _order = [];
     private readonly Dictionary<long, DateTime> _failed = [];   // files that gave no loop, and when to ask again
     private readonly List<Task> _running = [];
+    private readonly Queue<(Entry Entry, int Target)> _decodes = new();   // waiting for a turn
+    private readonly HashSet<long> _discarded = [];   // files whose damaged loop was thrown away
     private IDisposable? _timer;
     private PlayInGrid _mode = PlayInGrid.GifsAndVideos;
     private DateTime _scrollUntil;
@@ -53,6 +62,9 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     private bool _full;    // a loop did not fit the budget: nothing more is read until a buffer is freed
     private bool _closed;
     private int _loading;
+    private int _active;   // decodes running
+    private DateTime _lastTick;
+    private int _framesDecoded;
 
     /// <summary>Runs work off the UI thread (tests run it inline, or hold it).</summary>
     internal Func<Func<Task>, Task> Work { get; set; } = Task.Run;
@@ -60,12 +72,22 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     /// <summary>True while loops must not be asked for (still thumbnails are loading: they come first).</summary>
     internal Func<bool> HoldRequests { get; set; } = () => false;
 
+    /// <summary>Makes a tile's two frame buffers (tests make it fail).</summary>
+    internal Func<int, int, (SKBitmap Canvas, WriteableBitmap Frame)> Allocate { get; set; } = NewBuffers;
+
+    /// <summary>Test seam: called by the worker that is about to decode.</summary>
+    internal Action? Decoding { get; set; }
+
+    /// <summary>How many frames were decoded so far (tests).</summary>
+    internal int FramesDecoded => Volatile.Read(ref _framesDecoded);
+
     /// <summary>The bytes of the decoded frame buffers that exist now.</summary>
     public long DecodedBytes { get; private set; }
 
     /// <summary>What plays. Applies at once.</summary>
     public PlayInGrid Mode
     {
+        get => _mode;
         set
         {
             if (_mode == value) return;
@@ -160,7 +182,7 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         entry.Released = true;
         entry.Cancel.Cancel();
         entry.Tile.PreviewFrame = null;
-        if (!entry.Decoding) Free(entry);
+        if (!entry.Running) Free(entry);
     }
 
     // The tile stays in view and starts over; what was in flight for it is dropped.
@@ -204,7 +226,15 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         var now = clock.UtcNow;
         var needed = !_closed && !_minimized
             && _order.Any(e => e.State is State.Playing or State.Loading || (!_full && Wanted(e, now)));
-        if (needed) _timer ??= clock.Every(Period, Tick);
+        if (needed)
+        {
+            if (_timer is null)
+            {
+                _lastTick = now;
+                Resume(now);
+                _timer = clock.Every(Period, Tick);
+            }
+        }
         else
         {
             _timer?.Dispose();
@@ -216,13 +246,26 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     {
         if (_closed || _minimized) return;
         var now = clock.UtcNow;
+        var stalled = now - _lastTick > Stall;
+        _lastTick = now;
         if (_scrolling)
         {
             if (now < _scrollUntil) return;
             _scrolling = false;
+            stalled = true;
             foreach (var entry in _order)
             {
                 if (entry.State == State.Playing && entry.Current >= 0) entry.Tile.PreviewFrame = entry.Frame;
+            }
+        }
+
+        if (stalled) Resume(now);
+        // Stills come first: a loop still being read or made gives its turn up and is asked for again afterwards.
+        if (HoldRequests())
+        {
+            foreach (var entry in _order.ToArray())
+            {
+                if (entry.State == State.Loading) Restart(entry);
             }
         }
 
@@ -235,6 +278,15 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
 
         Pump();
         UpdateTimer();
+    }
+
+    // After a pause every loop goes on from the frame it shows: the frames of the meantime are not caught up on.
+    private void Resume(DateTime now)
+    {
+        foreach (var entry in _order)
+        {
+            if (entry.State == State.Playing) entry.Rebase(now);
+        }
     }
 
     private void Pump()
@@ -256,9 +308,15 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         Track(Work(async () =>
         {
             WebpFrameDecoder? decoder = null;
+            var damaged = false;
             try
             {
                 if (await loops.GetLoopAsync(id, ct).ConfigureAwait(false) is { } bytes) decoder = new WebpFrameDecoder(bytes);
+            }
+            catch (InvalidDataException e)
+            {
+                damaged = true;
+                Trace.TraceWarning($"Grid: the preview loop of file {id} is damaged: {e.Message}");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -268,7 +326,11 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
                 Trace.TraceWarning($"Grid: no preview loop for file {id}: {e.Message}");
             }
 
-            ui.Post(() => Loaded(entry, decoder));
+            ui.Post(() =>
+            {
+                if (damaged) Discard(id);
+                Loaded(entry, decoder);
+            });
         }));
     }
 
@@ -292,9 +354,19 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         }
         else
         {
-            entry.Start(decoder, bytes, clock.UtcNow);
-            DecodedBytes += bytes;
-            Decode(entry, 0);
+            try
+            {
+                var (canvas, frame) = Allocate(decoder.Width, decoder.Height);
+                entry.Start(decoder, canvas, frame, bytes, clock.UtcNow);
+                DecodedBytes += bytes;
+                Decode(entry, 0);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Trace.TraceWarning($"Grid: no buffers for the preview loop of file {entry.Tile.Id}: {e.Message}");
+                decoder.Dispose();
+                GiveUp(entry);
+            }
         }
 
         Pump();
@@ -307,33 +379,85 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         _failed[entry.Tile.Id] = clock.UtcNow + RetryAfter;
     }
 
-    // Decodes on a worker, in order from the frame the canvas holds, so that each frame finds what it blends onto.
-    private void Decode(Entry entry, int target)
+    private static (SKBitmap, WriteableBitmap) NewBuffers(int width, int height)
     {
-        entry.Decoding = true;
-        var (decoder, canvas, from) = (entry.Decoder!, entry.Canvas!, entry.Current < target ? entry.Current + 1 : 0);
-        Track(Work(() =>
+        var canvas = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        try
         {
-            var ok = false;
+            return (canvas, new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul));
+        }
+        catch
+        {
+            canvas.Dispose();
+            throw;
+        }
+    }
+
+    // A stored loop that cannot be read is thrown away, once for each file, so that a later request makes it anew.
+    private void Discard(long fileId)
+    {
+        if (_closed || !_discarded.Add(fileId)) return;
+        Track(Work(async () =>
+        {
             try
             {
-                for (var i = from; i <= target && !entry.Released; i++) decoder.Decode(i, canvas);
-                ok = true;
+                await loops.DiscardAsync(fileId, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                Trace.TraceWarning($"Grid: the preview loop of file {entry.Tile.Id} stops: {e.Message}");
+                Trace.TraceWarning($"Grid: the damaged preview loop of file {fileId} stays: {e.Message}");
             }
-
-            ui.Post(() => Decoded(entry, target, ok));
-            return Task.CompletedTask;
         }));
+    }
+
+    private void Decode(Entry entry, int target)
+    {
+        entry.Decoding = true;
+        _decodes.Enqueue((entry, target));
+        StartDecodes();
+    }
+
+    // Decodes on a worker, in order from the frame the canvas holds, so that each frame finds what it blends onto.
+    private void StartDecodes()
+    {
+        while (_active < MaxDecoding && _decodes.TryDequeue(out var next))
+        {
+            var (entry, target) = next;
+            if (entry.Released) continue;   // freed when it was dropped
+            entry.Running = true;
+            _active++;
+            var (decoder, canvas, from) = (entry.Decoder!, entry.Canvas!, entry.Current < target ? entry.Current + 1 : 0);
+            Track(Work(() =>
+            {
+                var ok = false;
+                try
+                {
+                    Decoding?.Invoke();
+                    for (var i = from; i <= target && !entry.Released; i++)
+                    {
+                        decoder.Decode(i, canvas);
+                        Interlocked.Increment(ref _framesDecoded);
+                    }
+
+                    ok = true;
+                }
+                catch (Exception e) when (e is not OutOfMemoryException)
+                {
+                    Trace.TraceWarning($"Grid: the preview loop of file {entry.Tile.Id} stops: {e.Message}");
+                }
+
+                ui.Post(() => Decoded(entry, target, ok));
+                return Task.CompletedTask;
+            }));
+        }
     }
 
     // The canvas is at rest now: nothing writes it until this has copied it.
     private void Decoded(Entry entry, int frame, bool ok)
     {
         entry.Decoding = false;
+        entry.Running = false;
+        _active--;
         if (entry.Released)
         {
             Free(entry);
@@ -343,6 +467,7 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
             entry.Tile.PreviewFrame = null;
             Free(entry);
             GiveUp(entry);
+            Discard(entry.Tile.Id);
         }
         else
         {
@@ -361,6 +486,7 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
             }
         }
 
+        StartDecodes();
         UpdateTimer();
     }
 
@@ -383,7 +509,11 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         public CancellationTokenSource Cancel { get; } = new();
         public State State { get; set; }
         public bool Released { get => _released; set => _released = value; }
+        /// <summary>A decode waits for its turn or runs.</summary>
         public bool Decoding { get; set; }
+
+        /// <summary>A worker is using the buffers now.</summary>
+        public bool Running { get; set; }
         public WebpFrameDecoder? Decoder { get; set; }
         public SKBitmap? Canvas { get; set; }
         public WriteableBitmap? Frame { get; set; }
@@ -392,20 +522,21 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         /// <summary>The frame the canvas and the bitmap hold; -1 before the first.</summary>
         public int Current { get; set; } = -1;
 
-        public void Start(WebpFrameDecoder decoder, long bytes, DateTime now)
+        public void Start(WebpFrameDecoder decoder, SKBitmap canvas, WriteableBitmap frame, long bytes, DateTime now)
         {
+            var ends = new long[decoder.FrameCount];
+            long end = 0;
+            for (var i = 0; i < ends.Length; i++) ends[i] = end += AnimationTiming.EffectiveDelayMs(decoder.DelayMs(i));
             State = State.Playing;
             Decoder = decoder;
             Bytes = bytes;
             Current = -1;
             _started = now;
-            Canvas = new SKBitmap(new SKImageInfo(decoder.Width, decoder.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
-            Frame = new WriteableBitmap(new PixelSize(decoder.Width, decoder.Height), new Vector(96, 96), PixelFormat.Bgra8888,
-                AlphaFormat.Premul);
-            _ends = new long[decoder.FrameCount];
-            long end = 0;
-            for (var i = 0; i < _ends.Length; i++) _ends[i] = end += AnimationTiming.EffectiveDelayMs(decoder.DelayMs(i));
+            (Canvas, Frame, _ends) = (canvas, frame, ends);
         }
+
+        /// <summary>Sets the clock so that the frame on screen at <paramref name="now"/> is the one the buffers hold.</summary>
+        public void Rebase(DateTime now) => _started = now - TimeSpan.FromMilliseconds(Current > 0 ? _ends[Current - 1] : 0);
 
         /// <summary>The frame on screen at <paramref name="now"/>; half a tick of slack, as the timer is not exact.</summary>
         public int FrameAt(DateTime now)

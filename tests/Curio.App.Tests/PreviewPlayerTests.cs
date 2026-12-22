@@ -477,4 +477,248 @@ public class PreviewPlayerTests
 
         Assert.NotNull(tile.PreviewFrame);
     }
+
+    [AvaloniaFact]
+    public void After_being_minimized_it_goes_on_from_the_frame_it_showed()
+    {
+        var player = Player(loop: Loops.Webp(64, 48, 100, 100, 100, 100, 100, 100, 100, 100));
+        var tile = Tile(1);
+        player.Visible(tile);
+        TickUntilShown(tile);
+        var decoded = player.FramesDecoded;
+
+        player.WindowMinimized = true;
+        _clock.Tick(5_050);
+        player.WindowMinimized = false;
+        Tick();
+
+        Assert.Equal(Loops.Level(1), Shown(tile));
+        Assert.Equal(decoded + 1, player.FramesDecoded);
+    }
+
+    [AvaloniaFact]
+    public void After_a_scroll_it_goes_on_from_the_frame_it_showed()
+    {
+        var player = Player(loop: Loops.Webp(64, 48, 100, 100, 100, 100, 100, 100, 100, 100));
+        var tile = Tile(1);
+        player.Visible(tile);
+        TickUntilShown(tile);
+        var decoded = player.FramesDecoded;
+
+        for (var i = 0; i < 20; i++)
+        {
+            player.ScrollActivity();
+            Tick();
+        }
+
+        Tick(2);
+
+        Assert.Equal(Loops.Level(1), Shown(tile));
+        Assert.Equal(decoded + 1, player.FramesDecoded);
+    }
+
+    [AvaloniaFact]
+    public void Few_frames_are_decoded_at_a_time_and_every_tile_gets_its_turn()
+    {
+        var player = Player();
+        FileTile[] tiles = [.. Enumerable.Range(1, 20).Select(i => Tile(i))];
+        foreach (var tile in tiles) player.Visible(tile);
+        Tick(20);
+        Assert.All(tiles, t => Assert.NotNull(t.PreviewFrame));
+        var before = tiles.Select(Shown).ToArray();
+
+        _hold = true;
+        Tick();
+        Assert.Equal(4, _held.Count);
+        _hold = false;
+        RunHeld();
+
+        Assert.All(tiles.Zip(before), pair => Assert.NotEqual(pair.Second, Shown(pair.First)));
+    }
+
+    [AvaloniaFact]
+    public void A_queued_decode_of_a_hidden_tile_frees_it_at_once()
+    {
+        var player = Player();
+        FileTile[] tiles = [.. Enumerable.Range(1, 8).Select(i => Tile(i))];
+        foreach (var tile in tiles) player.Visible(tile);
+        Tick(20);
+        _hold = true;
+        Tick();
+
+        foreach (var tile in tiles.Skip(4)) player.Hidden(tile);
+
+        Assert.Equal(4 * 64 * 48 * 4 * 2, player.DecodedBytes);
+        var closing = player.CloseAsync();
+        _hold = false;
+        RunHeld();
+        Assert.True(closing.IsCompletedSuccessfully);
+        Assert.Equal(0, player.DecodedBytes);
+    }
+
+    [AvaloniaFact]
+    public void Buffers_that_cannot_be_allocated_give_that_tile_up()
+    {
+        var player = Player();
+        player.Allocate = (_, _) => throw new InvalidOperationException("no surface");
+        var tile = Tile(1);
+        player.Visible(tile);
+
+        Tick(20);
+
+        Assert.Null(tile.PreviewFrame);
+        Assert.Equal(0, player.DecodedBytes);
+        Assert.Single(_source.Calls);
+        Assert.Equal(0, _clock.Running);
+    }
+
+    [AvaloniaFact]
+    public void Stills_that_start_loading_take_the_turn_of_a_loop_being_made()
+    {
+        var player = Player();
+        _source.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var busy = false;
+        player.HoldRequests = () => busy;
+        player.Visible(Tile(1));
+        Settle();
+        var first = Assert.Single(_source.Calls);
+
+        busy = true;
+        Tick();
+        Assert.True(first.Token.IsCancellationRequested);
+        Tick(5);
+        Assert.Single(_source.Calls);
+
+        busy = false;
+        Tick();
+        Assert.Equal(2, _source.Calls.Count);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_damaged_stored_loop_is_discarded_once(bool damagedFrame)
+    {
+        var player = Player();
+        var bytes = damagedFrame ? Loops.Damaged(Four, frame: 2) : [1, 2, 3, 4];
+        _source.Loop = _ => bytes;
+        var tile = Tile(1);
+        player.Visible(tile);
+        Tick(40);
+        Assert.Equal([1L], _source.Discarded);
+
+        player.Hidden(tile);
+        _clock.Tick(120_000);
+        player.Visible(tile);
+        Tick(40);
+
+        Assert.Equal(2, _source.Calls.Count);
+        Assert.Equal([1L], _source.Discarded);
+    }
+
+    [AvaloniaFact]
+    public void The_test_loops_have_frames_that_build_on_earlier_ones()
+    {
+        using var data = SkiaSharp.SKData.CreateCopy(Four);
+        using var codec = SkiaSharp.SKCodec.Create(data);
+
+        Assert.Contains(codec.FrameInfo, f => f.RequiredFrame >= 0);
+    }
+
+    [AvaloniaFact]
+    public void A_transparent_loop_keeps_its_transparency()
+    {
+        using var clear = NetVips.Image.Black(32, 32, bands: 4);
+        using var solid = (clear + new[] { 200.0, 200.0, 200.0, 255.0 }).Cast(NetVips.Enums.BandFormat.Uchar);
+        using var half = clear.Insert(solid.Crop(0, 0, 16, 32), 0, 0).Cast(NetVips.Enums.BandFormat.Uchar);
+        using var stack = half.Join(half.Flip(NetVips.Enums.Direction.Horizontal), NetVips.Enums.Direction.Vertical)
+            .Copy(interpretation: NetVips.Enums.Interpretation.Srgb);
+        using var animated = stack.Mutate(m =>
+        {
+            m.Set(NetVips.GValue.GIntType, "page-height", 32);
+            m.Set(NetVips.GValue.ArrayIntType, "delay", new[] { 100, 100 });
+        });
+        var player = Player(loop: animated.WebpsaveBuffer(lossless: true));
+        var tile = Tile(1);
+        player.Visible(tile);
+        TickUntilShown(tile);
+
+        for (var frame = 0; frame < 2; frame++)
+        {
+            using (var locked = Assert.IsType<WriteableBitmap>(tile.PreviewFrame).Lock())
+            {
+                var (left, right) = (Marshal.ReadByte(locked.Address + 3), Marshal.ReadByte(locked.Address + (31 * 4) + 3));
+                Assert.Equal(frame == 0 ? ((byte)255, (byte)0) : ((byte)0, (byte)255), (left, right));
+            }
+
+            Tick();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Frames_are_decoded_off_the_UI_thread_and_random_showing_and_hiding_frees_everything()
+    {
+        _source.Loop = _ => Four;
+        var player = new PreviewPlayer(_source, _ui, _clock);
+        var onUi = 0;
+        var off = 0;
+        player.Decoding = () =>
+        {
+            if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Interlocked.Increment(ref onUi);
+            else Interlocked.Increment(ref off);
+        };
+        var random = new Random(7);
+        FileTile[] tiles = [.. Enumerable.Range(1, 30).Select(i => Tile(i))];
+        for (var i = 0; i < 600; i++)
+        {
+            var tile = tiles[random.Next(tiles.Length)];
+            if (random.Next(3) == 0) player.Hidden(tile);
+            else player.Visible(tile);
+            if (i % 3 == 0) Tick();
+            if (i % 50 == 0) await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        for (var i = 0; i < 200 && Volatile.Read(ref off) == 0; i++)
+        {
+            Tick();
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        var closing = player.CloseAsync();
+        var until = Environment.TickCount64 + 30_000;
+        while (!closing.IsCompleted && Environment.TickCount64 < until)
+        {
+            _ui.RunAll();
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        await closing;
+        _ui.RunAll();
+
+        Assert.Equal(0, onUi);
+        Assert.True(off > 0);
+        Assert.Equal(0, player.DecodedBytes);
+    }
+
+    [AvaloniaFact]
+    public void A_full_budget_takes_the_next_tile_once_the_released_buffers_are_free()
+    {
+        var player = Player(budget: 64 * 48 * 4 * 2);
+        var (first, second) = (Tile(1), Tile(2));
+        player.Visible(first);
+        Settle();
+        _hold = true;
+        Tick();
+        player.Hidden(first);
+        _hold = false;
+        player.Visible(second);
+        Tick(10);
+        Assert.Null(second.PreviewFrame);
+        Assert.Equal(64 * 48 * 4 * 2, player.DecodedBytes);
+
+        RunHeld();
+        Tick(10);
+
+        Assert.NotNull(second.PreviewFrame);
+    }
 }
