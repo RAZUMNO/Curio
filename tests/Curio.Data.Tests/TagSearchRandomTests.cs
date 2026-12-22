@@ -29,6 +29,7 @@ public class TagSearchRandomTests
 
     [Theory]
     [InlineData(1)]
+    [InlineData(2)]
     public async Task Random_queries_with_every_M1_predicate_equal_a_naive_search(int seed)
     {
         var random = new Random(seed);

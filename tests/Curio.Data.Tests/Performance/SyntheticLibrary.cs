@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using NetVips;
+using SQLitePCL;
 using Curio.Core.Hashing;
 using Curio.Core.Library;
 using Curio.Core.Search;
@@ -41,7 +42,10 @@ public static class SyntheticLibrary
     /// False: only the files the files-folder probe samples exist (sparse, of the recorded size), so the library opens as
     /// available. True: every file exists, so that the start-up check finds nothing missing.
     /// </param>
-    public static async Task<string> CreateAsync(string folder, int files, int seed, bool storedFiles)
+    /// <param name="tags">
+    /// Also tags and ratings (<see cref="SyntheticTags"/>): 100,000 tags, 30 a file, a parent with 200 children, 10% rated.
+    /// </param>
+    public static async Task<string> CreateAsync(string folder, int files, int seed, bool storedFiles, bool tags = false)
     {
         var past = new PastClock(SystemClock.Instance.NowMs - TwoDaysMs);
         var fileStore = new FileStore();
@@ -54,6 +58,7 @@ public static class SyntheticLibrary
         // The rows the files-folder probe samples (FilesRootProbe: every (files / 16)th of the ids in order).
         var sampled = new HashSet<long>(Enumerable.Range(0, 16).Select(i => 1 + i * (long)Math.Max(1, files / 16)));
         WriteRows(layout, files, seed, past.NowMs, id => storedFiles || sampled.Contains(id));
+        if (tags) SyntheticTags.Write(layout, files, seed, past.NowMs);
 
         await using (var session = await LibrarySession.OpenAsync(folder, past, fileStore))
         {
@@ -249,5 +254,233 @@ public static class SyntheticLibrary
     private sealed class PastClock(long now) : IClock
     {
         public long NowMs { get; } = now;
+    }
+}
+
+/// <summary>
+/// The tags of the <see cref="SyntheticLibrary"/> option, written straight into the database: <see cref="Tags"/> tags,
+/// exactly <see cref="PerFile"/> distinct tags on every file (15 million rows at 500,000 files), 10% of the files rated.
+/// <list type="bullet">
+/// <item>Named tags of a known size, spread at random: <c>everywhere</c> (every file), <c>common1</c>…<c>common3</c>,
+/// <c>mid</c>, <c>medium</c>, <c>rare</c> and <c>spread1000</c>…<c>spread100000</c>.</item>
+/// <item><c>far1000</c>…<c>far100000</c>: on exactly that many of the oldest files (the lowest ids), so every match is at
+/// the far end of the newest-first order.</item>
+/// <item><c>parent200</c> with 200 children and <c>parent20</c> with 20 (parent rules; each child on some files).</item>
+/// <item>All other tags share the rest of the 30 with a skewed (Zipf-Mandelbrot) spread; general, artist, character,
+/// series and meta, about 5% of the names Japanese.</item>
+/// <item>Every 5,000th file is 12,000 wide (<c>width:&gt;10000</c>: 100 files).</item>
+/// </list>
+/// </summary>
+public static class SyntheticTags
+{
+    public const int Tags = 100_000;
+    public const int PerFile = 30;
+
+    /// <summary>The sizes of the <c>spreadN</c> and <c>farN</c> tags: the table the search constants are set from.</summary>
+    public static readonly int[] Sizes = [1_000, 5_000, 10_000, 20_000, 50_000, 60_000, 100_000];
+
+    public static readonly (string Name, int Files)[] Named =
+        [("everywhere", int.MaxValue), ("common1", 200_000), ("common2", 150_000), ("common3", 125_000), ("mid", 100_000), ("medium", 20_000), ("rare", 300)];
+
+    private static readonly string[] Adjectives =
+        ["blue", "black", "blonde", "brown", "blunt", "blurry", "red", "green", "white", "silver", "pink", "purple", "golden",
+         "long", "short", "big", "small", "open", "closed", "school", "military", "maid", "striped", "plaid", "floral", "torn",
+         "wet", "bare", "frilled", "hooded", "twin", "side", "high", "low", "looking", "holding", "sitting", "standing", "lying", "night"];
+
+    private static readonly string[] Nouns =
+        ["eyes", "hair", "sky", "dress", "skirt", "shirt", "ribbon", "bow", "hat", "ears", "tail", "wings", "gloves", "boots",
+         "socks", "legs", "mouth", "smile", "background", "flower", "tree", "water", "cloud", "star", "moon", "sword", "gun",
+         "book", "cup", "chair", "window", "door", "bed", "car", "cat", "dog", "bird", "fish", "apple", "cake", "bag",
+         "glasses", "earrings", "necklace", "jacket", "coat", "scarf", "belt", "uniform", "swimsuit"];
+
+    private static readonly string[] JapaneseFirst =
+        ["少女", "青い", "黒い", "赤い", "白い", "長い", "短い", "大きい", "小さい", "金色の", "銀色の", "夜の", "夏の", "冬の", "制服の", "水着の", "笑顔の", "眼鏡の", "猫耳", "着物の"];
+
+    private static readonly string[] JapaneseSecond =
+        ["少女", "髪", "瞳", "空", "服", "帽子", "耳", "尻尾", "翼", "花", "木", "海", "雲", "星", "月", "剣", "本", "窓", "猫", "犬"];
+
+    public static void Write(LibraryLayout layout, int files, int seed, long newestMs)
+    {
+        var random = new Random(seed + 1);
+        var named = Named.Select(n => (n.Name, Files: Math.Min(n.Files, files))).ToList();
+        named.AddRange(Sizes.Select(n => ($"spread{n}", n)));
+        var farFrom = named.Count;
+        named.AddRange(Sizes.Select(n => ($"far{n}", n)));
+        var parent200 = named.Count;
+        named.Add(("parent200", 0));
+        named.Add(("parent20", 0));
+        var children = named.Count;
+        named.AddRange(Enumerable.Range(0, 200).Select(i => ($"child{i:D3}", 750)));
+        named.AddRange(Enumerable.Range(0, 20).Select(i => ($"other{i:D2}", 1_000)));
+        var tail = named.Count;
+
+        // Which tags each file has, PerFile slots a file (tag indexes from 0; the id is one more).
+        var given = new int[files * PerFile];
+        var count = new byte[files];
+        void Give(int file, int tag) => given[file * PerFile + count[file]++] = tag;
+        for (var tag = 0; tag < tail; tag++)
+        {
+            var wanted = named[tag].Files;
+            if (tag >= farFrom && tag < parent200)
+            {
+                for (var f = 0; f < wanted; f++) Give(f, tag);
+                continue;
+            }
+
+            for (var f = 0; wanted > 0; f++)
+            {
+                if (random.Next(files - f) >= wanted) continue;
+                Give(f, tag);
+                wanted--;
+            }
+        }
+
+        var total = new double[Tags - tail];
+        var sum = 0.0;
+        for (var rank = 0; rank < total.Length; rank++) total[rank] = sum += 1.0 / (rank + 10);
+        for (var f = 0; f < files; f++)
+        {
+            var row = given.AsSpan(f * PerFile, PerFile);
+            while (count[f] < PerFile)
+            {
+                var at = Array.BinarySearch(total, random.NextDouble() * sum);
+                var tag = tail + Math.Min(at < 0 ? ~at : at, total.Length - 1);
+                if (!row[..count[f]].Contains(tag)) Give(f, tag);
+            }
+        }
+
+        // Turned into the files of each tag, in the order of the primary key.
+        var start = new int[Tags + 1];
+        foreach (var tag in given) start[tag + 1]++;
+        for (var i = 0; i < Tags; i++) start[i + 1] += start[i];
+        var next = start[..Tags];
+        var byTag = new int[given.Length];
+        for (var i = 0; i < given.Length; i++) byTag[next[given[i]]++] = i / PerFile + 1;
+
+        using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = layout.LibraryDb, Pooling = false }.ToString());
+        c.Open();
+        Run(c, "PRAGMA synchronous=OFF");
+        Run(c, "PRAGMA cache_size=-524288");
+        Run(c, "PRAGMA foreign_keys=OFF");
+        var trashed = new bool[files + 1];
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT id FROM files WHERE status = 'trashed'";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) trashed[r.GetInt32(0)] = true;
+        }
+
+        var indexes = new List<(string Name, string Sql)>();
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT name, sql FROM sqlite_master WHERE name IN ('ix_file_tags_file', 'ix_files_tag_count', 'ix_files_rating')";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) indexes.Add((r.GetString(0), r.GetString(1)));
+        }
+
+        foreach (var index in indexes) Run(c, $"DROP INDEX {index.Name}");
+
+        using (var tx = c.BeginTransaction())
+        {
+            using (var tag = c.CreateCommand())
+            {
+                tag.Transaction = tx;
+                tag.CommandText = """
+                    INSERT INTO tags(id, group_id, name, display, file_count, last_used, created_at)
+                    VALUES($id, $group, $name, $name, $count, $used, $created)
+                    """;
+                foreach (var p in new[] { "$id", "$group", "$name", "$count", "$used", "$created" })
+                    tag.Parameters.Add(new SqliteParameter { ParameterName = p });
+                for (var i = 0; i < Tags; i++)
+                {
+                    var (group, name) = i < tail ? (1, named[i].Name) : Generated(i - tail);
+                    var live = 0;
+                    for (var at = start[i]; at < start[i + 1]; at++) live += trashed[byTag[at]] ? 0 : 1;
+                    object used = random.Next(10) < 3 ? newestMs - random.Next(1_000_000_000) : DBNull.Value;
+                    object[] values = [i + 1, group, name, live, used, newestMs - random.Next(1_000_000_000)];
+                    for (var p = 0; p < values.Length; p++) tag.Parameters[p].Value = values[p];
+                    tag.ExecuteNonQuery();
+                }
+            }
+
+            using (var rule = c.CreateCommand())
+            {
+                rule.Transaction = tx;
+                rule.CommandText = $"""
+                    INSERT INTO tag_parents(child_id, parent_id, created_at)
+                    SELECT id, iif(id <= {children + 200}, {parent200 + 1}, {parent200 + 2}), 0 FROM tags
+                     WHERE id > {children} AND id <= {tail}
+                    """;
+                rule.ExecuteNonQuery();
+            }
+
+            InsertRows(c, start, byTag);
+            tx.Commit();
+        }
+
+        using (var tx = c.BeginTransaction())
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "UPDATE files SET tag_count = $n, rating = $r WHERE id = $id";
+            foreach (var p in new[] { "$n", "$r", "$id" }) cmd.Parameters.Add(new SqliteParameter { ParameterName = p });
+            for (var f = 0; f < files; f++)
+            {
+                cmd.Parameters[0].Value = (int)count[f];
+                cmd.Parameters[1].Value = random.Next(10) == 0 ? random.Next(4) : DBNull.Value;
+                cmd.Parameters[2].Value = f + 1;
+                cmd.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+        }
+
+        Run(c, "UPDATE files SET width = 12000 WHERE id % 5000 = 2500");
+        foreach (var index in indexes) Run(c, index.Sql);
+        Run(c, "PRAGMA wal_checkpoint(TRUNCATE)");
+    }
+
+    // 15 million rows: the prepared statement is stepped directly, which costs a third of what SqliteCommand does.
+    private static void InsertRows(SqliteConnection c, int[] start, int[] byTag)
+    {
+        Check(raw.sqlite3_prepare_v2(c.Handle, "INSERT INTO file_tags(tag_id, file_id, origin_id, added_at) VALUES(?1, ?2, 1, 0)", out var insert));
+        using (insert)
+        {
+            for (var tag = 0; tag < Tags; tag++)
+            {
+                Check(raw.sqlite3_bind_int(insert, 1, tag + 1));
+                for (var at = start[tag]; at < start[tag + 1]; at++)
+                {
+                    Check(raw.sqlite3_bind_int(insert, 2, byTag[at]));
+                    if (raw.sqlite3_step(insert) != raw.SQLITE_DONE) throw new InvalidOperationException("The tag row was not inserted.");
+                    Check(raw.sqlite3_reset(insert));
+                }
+            }
+        }
+    }
+
+    // A name of its own for every i: 70% general, 10% artist, 10% character, 7% series, 3% meta; every 20th Japanese.
+    private static (int Group, string Name) Generated(int i)
+    {
+        var group = (i % 100) switch { < 70 => 1, < 80 => 2, < 90 => 3, < 97 => 4, _ => 5 };
+        var japanese = i % 20 == 7;
+        var (first, second) = japanese ? (JapaneseFirst, JapaneseSecond) : (Adjectives, Nouns);
+        var n = japanese ? i / 20 : i;
+        var name = first[n % first.Length] + "_" + second[n / first.Length % second.Length];
+        var round = n / (first.Length * second.Length);
+        return (group, round == 0 ? name : name + "_" + round.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static void Run(SqliteConnection c, string sql)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.CommandTimeout = 0;
+        cmd.ExecuteNonQuery();
+    }
+
+    private static void Check(int rc)
+    {
+        if (rc != raw.SQLITE_OK) throw new InvalidOperationException($"SQLite error {rc}.");
     }
 }
