@@ -59,8 +59,8 @@ public class TagGraphTests
 
     public static TheoryData<string, long[]> Loops => new()
     {
-        { "synonym of itself", [Saber, Saber, Saber] },
-        { "parent of itself", [Saber, Saber, Saber] },
+        { "synonym of itself", [Saber, Saber] },
+        { "parent of itself", [Saber, Saber] },
         { "two synonyms", [Fate, Saber, Fate] },
         { "parent of its own parent", [Fate, Saber, Fate] },
         { "parent through a synonym", [Fate, Saber, Fate] },

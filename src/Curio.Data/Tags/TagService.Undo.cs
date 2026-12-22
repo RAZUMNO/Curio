@@ -30,7 +30,7 @@ public sealed partial class TagService
             foreach (var batch in Batches(Parts(step), step.Atomic ? int.MaxValue : ChunkRows))
             {
                 ct.ThrowIfCancellationRequested();
-                TagGraph? graph = null;
+                (TagGraph Graph, bool Broken)? rulesNow = null;
                 List<TagGroup>? groups = null;
                 began = true;
                 try
@@ -38,11 +38,11 @@ public sealed partial class TagService
                     await _db.Writer.RunAsync((c, tx) =>
                     {
                         foreach (var (part, start, count) in batch) part.Apply(run, c, tx, start, count);
-                        if (run.Rules) graph = LoadGraph(c, tx);
+                        if (run.Rules) rulesNow = LoadRules(c, tx);
                         if (run.Groups) groups = LoadGroups(c, tx);
                         return 0;
                     }, ct).ConfigureAwait(false);
-                    if (graph is not null) _index.Graph = graph;
+                    if (rulesNow is { } loaded) Use(loaded);
                     if (groups is not null) _groups = groups;
                 }
                 finally
@@ -55,12 +55,20 @@ public sealed partial class TagService
 
             return new UndoResult(run.Restored.Count, run.GoneFiles.Count + run.GoneTags.Count + run.GoneOther);
         }
+        catch (NameTaken)
+        {
+            began = false;   // a change of the tags is one transaction: nothing of it happened
+            return new UndoResult(0, 0, true);
+        }
         finally
         {
             _gate.Release();
             if (began) Raise(new TagsChanged([.. run.Touched], run.Rules, run.Groups));
         }
     });
+
+    /// <summary>A name the undo has to give back is another tag's now.</summary>
+    private sealed class NameTaken : Exception;
 
     /// <summary>One list of a step, or a step of its own (<see cref="Count"/> 1); a batch may take a slice of it.</summary>
     private sealed record Part(int Count, Action<UndoRun, SqliteConnection, SqliteTransaction, int, int> Apply);
@@ -284,6 +292,8 @@ public sealed partial class TagService
             if (UndoRun.Exists(c, tx, tag.Id)) continue;
             if (Find(c, tx, tag.Group, tag.Name) is { } same)
             {
+                // A tag of the name that nothing uses can take the deleted one's place; one in use is someone's work.
+                if (InUse(c, tx, same)) throw new NameTaken();
                 run.Remap[tag.Id] = same;
                 continue;
             }
@@ -298,6 +308,17 @@ public sealed partial class TagService
         }
     }
 
+    private static bool InUse(SqliteConnection c, SqliteTransaction tx, long tag)
+    {
+        using var cmd = c.Cmd("""
+            SELECT EXISTS (SELECT 1 FROM file_tags WHERE tag_id = $id)
+                OR EXISTS (SELECT 1 FROM tag_rejections WHERE tag_id = $id)
+                OR EXISTS (SELECT 1 FROM tag_aliases WHERE tag_id = $id OR target_id = $id)
+                OR EXISTS (SELECT 1 FROM tag_parents WHERE child_id = $id OR parent_id = $id)
+            """, tx).P("$id", tag);
+        return (long)cmd.ExecuteScalar()! != 0;
+    }
+
     private static void NamesBack(UndoRun run, SqliteConnection c, SqliteTransaction tx, List<OldTagName> names)
     {
         foreach (var old in names)
@@ -307,7 +328,9 @@ public sealed partial class TagService
                 UPDATE OR IGNORE tags SET group_id = (SELECT id FROM tag_groups WHERE name = $group), name = $name, display = $display
                  WHERE id = $id
                 """, tx).P("$id", old.Id).P("$group", old.Group).P("$name", old.Name).P("$display", old.Display);
-            if (cmd.ExecuteNonQuery() == 0) run.GoneTags.Add(old.Id);   // deleted, or the old name is another tag's now
+            if (cmd.ExecuteNonQuery() != 0) continue;
+            if (UndoRun.Exists(c, tx, old.Id) && Find(c, tx, old.Group, old.Name) is not null) throw new NameTaken();
+            run.GoneTags.Add(old.Id);
         }
     }
 
@@ -341,41 +364,52 @@ public sealed partial class TagService
         }
     }
 
-    // Rules added since may make one of these close a loop: each is checked against the rules as they are by then.
+    // Rules added since may make one of these close a loop. All are checked at once; only when that fails, one by one.
     private static void PutRules(UndoRun run, SqliteConnection c, SqliteTransaction tx)
     {
         run.Rules = true;
         var synonyms = Pairs(c, tx, "SELECT tag_id, target_id FROM tag_aliases");
         var parents = Pairs(c, tx, "SELECT child_id, parent_id FROM tag_parents");
-        var graph = TagGraph.Build(synonyms, parents);
+        var targets = synonyms.ToDictionary(s => s.Item1, s => s.Item2);
+        var known = parents.ToHashSet();
+        var newSynonyms = new List<SynonymRow>();
+        var newParents = new List<ParentRow>();
         foreach (var rule in run.Step.SynonymsRemoved)
         {
             if (run.Tag(c, tx, rule.Tag) is not { } tag || run.Tag(c, tx, rule.Target) is not { } target) continue;
-            if (synonyms.Contains((tag, target))) continue;
-            if (synonyms.Any(s => s.Item1 == tag) || graph.LoopOfSynonym(tag, target) is not null)
+            if (targets.TryGetValue(tag, out var other))
             {
-                run.GoneOther++;
+                if (other != target) run.GoneOther++;   // the tag has another target now
                 continue;
             }
 
-            Insert("INSERT INTO tag_aliases(tag_id, target_id, source, created_at) VALUES ($a, $b, $source, $at)", tag, target, rule.Source, rule.CreatedAt);
-            synonyms.Add((tag, target));
-            graph = TagGraph.Build(synonyms, parents);
+            targets.Add(tag, target);
+            newSynonyms.Add(rule with { Tag = tag, Target = target });
         }
 
         foreach (var rule in run.Step.ParentsRemoved)
         {
             if (run.Tag(c, tx, rule.Child) is not { } child || run.Tag(c, tx, rule.Parent) is not { } parent) continue;
-            if (parents.Contains((child, parent))) continue;
-            if (graph.LoopOfParent(child, parent) is not null)
-            {
-                run.GoneOther++;
-                continue;
-            }
+            if (known.Add((child, parent))) newParents.Add(rule with { Child = child, Parent = parent });
+        }
 
-            Insert("INSERT INTO tag_parents(child_id, parent_id, source, created_at) VALUES ($a, $b, $source, $at)", child, parent, rule.Source, rule.CreatedAt);
-            parents.Add((child, parent));
-            graph = TagGraph.Build(synonyms, parents);
+        if (RuleSet.TryBuild(targets.Select(t => (t.Key, t.Value)), known) is null)
+        {
+            var rules = new RuleSet(synonyms, parents);
+            newSynonyms.RemoveAll(s => Refused(rules.TryAddSynonym(s.Tag, s.Target)));
+            newParents.RemoveAll(p => Refused(rules.TryAddParent(p.Child, p.Parent)));
+        }
+
+        foreach (var rule in newSynonyms)
+            Insert("INSERT INTO tag_aliases(tag_id, target_id, source, created_at) VALUES ($a, $b, $source, $at)", rule.Tag, rule.Target, rule.Source, rule.CreatedAt);
+        foreach (var rule in newParents)
+            Insert("INSERT INTO tag_parents(child_id, parent_id, source, created_at) VALUES ($a, $b, $source, $at)", rule.Child, rule.Parent, rule.Source, rule.CreatedAt);
+
+        bool Refused(IReadOnlyList<long>? loop)
+        {
+            if (loop is null) return false;
+            run.GoneOther++;
+            return true;
         }
 
         void Insert(string sql, long a, long b, string source, long at)

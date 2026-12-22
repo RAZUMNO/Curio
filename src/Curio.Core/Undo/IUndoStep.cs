@@ -20,7 +20,8 @@ public interface IUndoStep
 
 /// <param name="Restored">Files put back.</param>
 /// <param name="Gone">Files or tags that no longer exist, and rules that can no longer be put back.</param>
-public sealed record UndoResult(int Restored, int Gone);
+/// <param name="NameTaken">A tag's old name is used by another tag by now, so nothing was changed.</param>
+public sealed record UndoResult(int Restored, int Gone, bool NameTaken = false);
 
 public static class UndoKinds
 {

@@ -6,7 +6,7 @@ namespace Curio.Data.Tags;
 internal readonly record struct FileTagRow(long Tag, long File, long Origin, long AddedAt);
 
 /// <summary>
-/// The only two ways <c>file_tags</c> rows come and go, for an edit and for its undo alike: both keep <c>files.tag_count</c>
+/// The only ways <c>file_tags</c> rows come and go, for an edit and for its undo alike: all keep <c>files.tag_count</c>
 /// and <c>tags.file_count</c> right in the same transaction and return the rows that really changed.
 /// </summary>
 internal static class TagRows
@@ -65,6 +65,69 @@ internal static class TagRows
         }
 
         return removed;
+    }
+
+    /// <summary>Removes every row of the tags, set-based, for a delete of the tags.</summary>
+    public static List<FileTagRow> Drop(SqliteConnection c, SqliteTransaction tx, IReadOnlyCollection<long> tags)
+    {
+        var json = Json(tags);
+        const string Of = "tag_id IN (SELECT value FROM json_each($tags))";
+        var removed = Rows(c, tx, $"SELECT tag_id, file_id, origin_id, added_at FROM file_tags WHERE {Of}", ("$tags", json));
+        Execute(c, tx, $"""
+            UPDATE files SET tag_count = tag_count - (SELECT count(DISTINCT tag_id) FROM file_tags WHERE file_id = files.id AND +{Of})
+             WHERE id IN (SELECT file_id FROM file_tags WHERE {Of})
+            """, ("$tags", json));
+        Execute(c, tx, $"DELETE FROM file_tags WHERE {Of}", ("$tags", json));
+        Execute(c, tx, "UPDATE tags SET file_count = 0 WHERE id IN (SELECT value FROM json_each($tags))", ("$tags", json));
+        return removed;
+    }
+
+    /// <summary>
+    /// Gives <paramref name="into"/> the rows of <paramref name="from"/>, with their origin and time, set-based. Returns the
+    /// rows taken and those <paramref name="into"/> did not have yet.
+    /// </summary>
+    public static (List<FileTagRow> Removed, List<FileTagRow> Added) Merge(SqliteConnection c, SqliteTransaction tx, long from, long into)
+    {
+        // The counts first, while the rows still tell which files had which tag.
+        Execute(c, tx, """
+            UPDATE tags SET file_count = file_count + (
+              SELECT count(*) FROM files
+               WHERE id IN (SELECT file_id FROM file_tags WHERE tag_id = $from) AND +status <> 'trashed'
+                 AND NOT EXISTS (SELECT 1 FROM file_tags WHERE tag_id = $into AND file_id = files.id))
+             WHERE id = $into
+            """, ("$from", from), ("$into", into));
+        Execute(c, tx, """
+            UPDATE files SET tag_count = tag_count - 1
+             WHERE id IN (SELECT file_id FROM file_tags WHERE tag_id = $from)
+               AND EXISTS (SELECT 1 FROM file_tags WHERE tag_id = $into AND file_id = files.id)
+            """, ("$from", from), ("$into", into));
+        var removed = Rows(c, tx, "SELECT tag_id, file_id, origin_id, added_at FROM file_tags WHERE tag_id = $from", ("$from", from));
+        var added = Rows(c, tx, """
+            INSERT INTO file_tags(tag_id, file_id, origin_id, added_at)
+            SELECT $into, file_id, origin_id, added_at FROM file_tags WHERE tag_id = $from
+            ON CONFLICT DO NOTHING
+            RETURNING tag_id, file_id, origin_id, added_at
+            """, ("$from", from), ("$into", into));
+        Execute(c, tx, "DELETE FROM file_tags WHERE tag_id = $from", ("$from", from));
+        Execute(c, tx, "UPDATE tags SET file_count = 0 WHERE id = $from", ("$from", from));
+        return (removed, added);
+    }
+
+    private static void Execute(SqliteConnection c, SqliteTransaction tx, string sql, params (string Name, object Value)[] values)
+    {
+        using var cmd = c.Cmd(sql, tx);
+        foreach (var (name, value) in values) cmd.P(name, value);
+        cmd.ExecuteNonQuery();
+    }
+
+    private static List<FileTagRow> Rows(SqliteConnection c, SqliteTransaction tx, string sql, params (string Name, object Value)[] values)
+    {
+        using var cmd = c.Cmd(sql, tx);
+        foreach (var (name, value) in values) cmd.P(name, value);
+        using var r = cmd.ExecuteReader();
+        var rows = new List<FileTagRow>();
+        while (r.Read()) rows.Add(new FileTagRow(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3)));
+        return rows;
     }
 
     public static long? LastUsed(this SqliteConnection c, SqliteTransaction tx, long tag)

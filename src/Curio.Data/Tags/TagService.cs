@@ -33,6 +33,7 @@ public sealed partial class TagService
     private readonly IClock _clock;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile IReadOnlyList<TagGroup> _groups = [];
+    private volatile bool _rulesBroken;
 
     private TagService(SqliteDatabase db, TagIndex index, IClock clock) => (_db, _index, _clock) = (db, index, clock);
 
@@ -48,13 +49,21 @@ public sealed partial class TagService
             using var c = db.OpenReader();
             using var tx = c.BeginTransaction(deferred: true);
             service._groups = LoadGroups(c, tx);
-            index.Graph = LoadGraph(c, tx);
+            service.Use(LoadRules(c, tx));
             return service;
         });
     }
 
     /// <summary>The groups in their order, as of the last change.</summary>
     public IReadOnlyList<TagGroup> Groups => _groups;
+
+    /// <summary>
+    /// The stored rules hold a loop, so none is applied (<see cref="TagIndex.Graph"/> is empty); removing the rule that
+    /// closes it turns them on again.
+    /// </summary>
+    public bool RulesBroken => _rulesBroken;
+
+    private void Use((TagGraph Graph, bool Broken) rules) => (_index.Graph, _rulesBroken) = (rules.Graph, rules.Broken);
 
     /// <summary>Raised on a worker thread after the index was told.</summary>
     public event Action<TagsChanged>? Changed;
@@ -150,8 +159,12 @@ public sealed partial class TagService
         return groups;
     }
 
-    private static TagGraph LoadGraph(SqliteConnection c, SqliteTransaction tx) =>
-        TagGraph.Build(Pairs(c, tx, "SELECT tag_id, target_id FROM tag_aliases"), Pairs(c, tx, "SELECT child_id, parent_id FROM tag_parents"));
+    private static (TagGraph Graph, bool Broken) LoadRules(SqliteConnection c, SqliteTransaction tx)
+    {
+        var graph = RuleSet.TryBuild(
+            Pairs(c, tx, "SELECT tag_id, target_id FROM tag_aliases"), Pairs(c, tx, "SELECT child_id, parent_id FROM tag_parents"));
+        return (graph ?? TagGraph.Empty, graph is null);
+    }
 
     private static List<(long, long)> Pairs(SqliteConnection c, SqliteTransaction tx, string sql)
     {

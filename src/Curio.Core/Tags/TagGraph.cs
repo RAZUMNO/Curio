@@ -104,6 +104,7 @@ public sealed class TagGraph
     /// <summary>The loop that <paramref name="tag"/> → <paramref name="target"/> as a synonym would close, as shown to the user, or null.</summary>
     public IReadOnlyList<long>? LoopOfSynonym(long tag, long target)
     {
+        if (tag == target) return [tag, target];
         var (a, b) = (Resolve(tag), Resolve(target));
         if (a == b) return [tag, target, tag];
         return Path(a, b) is { } up ? [.. up, a] : Path(b, a) is { } down ? [.. down, b] : null;   // the two would be one tag above itself
@@ -112,6 +113,7 @@ public sealed class TagGraph
     /// <summary>The loop that the parent rule would close, or null.</summary>
     public IReadOnlyList<long>? LoopOfParent(long child, long parent)
     {
+        if (child == parent) return [child, parent];
         var (c, p) = (Resolve(child), Resolve(parent));
         if (c == p) return [child, parent, child];
         return Path(p, c) is { } path ? [c, .. path] : null;

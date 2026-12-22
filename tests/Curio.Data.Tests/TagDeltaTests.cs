@@ -139,15 +139,14 @@ public class TagDeltaTests
     public async Task A_rule_that_would_now_make_a_loop_is_counted_as_gone()
     {
         await using var lib = await Lib.NewAsync();
-        var (step, x, _, z, _) = await DeletedTag(lib, 1);
-        var made = await lib.Tags.EnsureTagAsync(new TagRequest(new("", "x"), "x"), Ct);
-        TagSeed.Parent(lib.Db, z, made);
+        var (step, x, w, z, _) = await DeletedTag(lib, 1);
+        TagSeed.Parent(lib.Db, z, w);   // w is x again after the undo, and x had the parent z
 
         var undone = await step.UndoAsync(null, Ct);
 
         Assert.Equal(new UndoResult(1, 1), undone);
-        Assert.Equal([$"{z},{made}"], lib.Query("SELECT child_id, parent_id FROM tag_parents"));
-        Assert.NotEqual(x, made);
+        Assert.Equal([$"{z},{w}"], lib.Query("SELECT child_id, parent_id FROM tag_parents"));
+        Assert.Equal([$"{w},{x}"], lib.Query("SELECT tag_id, target_id FROM tag_aliases"));
     }
 
     [Fact]
