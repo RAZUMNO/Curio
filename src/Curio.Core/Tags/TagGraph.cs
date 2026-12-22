@@ -87,6 +87,9 @@ public sealed class TagGraph
         return tag;
     }
 
+    /// <summary>Every synonym of the preferred tag, direct or through other synonyms; without the tag itself.</summary>
+    public IReadOnlyList<long> Synonyms(long tag) => _synonyms.TryGetValue(Resolve(tag), out var synonyms) ? synonyms : [];
+
     /// <summary>Every parent of the preferred tag, direct or not, nearest first; without the tag itself.</summary>
     public IReadOnlyList<long> Ancestors(long tag) => Walk(_up, Resolve(tag));
 

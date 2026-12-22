@@ -11,6 +11,8 @@ namespace Curio.Data.Tags;
 public static class TagCounts
 {
     private const int TagsPerWrite = 200;
+    // Few enough that the last try of a load, which reads on the writer, keeps others waiting only briefly.
+    private const int SetsPerLoad = 20;
     private const int TooMany = 1_000;
     private const int FilesPerSlice = 2_000;
     private const long RowsPerSlice = 100_000;
@@ -26,8 +28,9 @@ public static class TagCounts
 
     /// <summary>
     /// Writes <c>match_count</c>: the files outside the Trash that show the tag, or null for a tag no rule touches.
-    /// Covers the given tags, their preferred forms and everything above them; all tags with rules for null or when
-    /// that is more than 1,000. A change committed meanwhile may be missed: whoever makes it asks again.
+    /// Covers the given tags, their preferred forms and everything above them, with all synonyms of those; all tags with
+    /// rules for null or when that is more than 1,000. A change committed meanwhile may be missed: whoever makes it asks
+    /// again. The sets are read without filling the index's cache.
     /// </summary>
     public static Task RecomputeMatchesAsync(SqliteDatabase db, TagIndex index, IReadOnlyCollection<long>? tags,
         Func<CancellationToken, Task> between, CancellationToken ct)
@@ -40,7 +43,9 @@ public static class TagCounts
         {
             var graph = index.Graph;
             long[]? affected = asked is null ? null
-                : [.. asked.SelectMany(t => graph.Ancestors(t).Append(t).Append(graph.Resolve(t))).Distinct()];
+                : [.. asked.SelectMany(t => graph.Ancestors(t).Append(graph.Resolve(t))).Distinct()
+                    .SelectMany(t => graph.Synonyms(t).Append(t))
+                    .Concat(asked).Distinct()];
             if (affected is null or { Length: > TooMany })
             {
                 // Those with rules, and those whose count has to go because their rules did.
@@ -48,15 +53,22 @@ public static class TagCounts
                     .Where(t => t.Counted || graph.HasRules(t.Id)).Select(t => t.Id)];
             }
 
+            FileSet? trashed = null;
             foreach (var batch in affected.Chunk(TagsPerWrite))
             {
                 await between(ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 var expanded = batch.Where(graph.HasRules).ToDictionary(t => t, graph.Expand);
-                var sets = await index.GetAsync(
-                    [.. expanded.Values.SelectMany(e => e).Distinct().Select(t => (SetKey)new SetKey.Tag(t)), Trashed], ct).ConfigureAwait(false);
+                trashed ??= (await index.ReadAsync([Trashed], ct).ConfigureAwait(false))[Trashed];
+                var sets = new Dictionary<long, FileSet>();
+                foreach (var group in expanded.Values.SelectMany(e => e).Distinct().Chunk(SetsPerLoad))
+                {
+                    var read = await index.ReadAsync([.. group.Select(t => (SetKey)new SetKey.Tag(t))], ct).ConfigureAwait(false);
+                    foreach (var t in group) sets[t] = read[new SetKey.Tag(t)];
+                }
+
                 var counts = batch.Select(t => (Tag: t, Count: expanded.TryGetValue(t, out var all)
-                    ? (long?)FileSet.Union([.. all.Select(a => sets[new SetKey.Tag(a)])]).AndNot(sets[Trashed]).Count
+                    ? (long?)FileSet.Union([.. all.Select(a => sets[a])]).AndNot(trashed).Count
                     : null)).ToList();
                 await db.Writer.RunAsync((c, tx) =>
                 {

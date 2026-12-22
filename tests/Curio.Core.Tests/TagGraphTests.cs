@@ -10,6 +10,17 @@ public class TagGraphTests
         TagGraph.Build(synonyms ?? [], parents ?? []);
 
     [Fact]
+    public void Synonyms_are_those_of_the_preferred_tag()
+    {
+        var graph = Graph(synonyms: [(Old, Fgo), (Fgo, GrandOrder)], parents: [(GrandOrder, Fate)]);
+
+        foreach (var member in new[] { Old, Fgo, GrandOrder })
+            Assert.Equal([Fgo, Old], graph.Synonyms(member).Order());
+        Assert.Empty(graph.Synonyms(Fate));
+        Assert.Empty(graph.Synonyms(Saber));
+    }
+
+    [Fact]
     public void Chains_resolve_to_the_last_target()
     {
         var graph = Graph(synonyms: [(Old, Fgo), (Fgo, GrandOrder)]);
