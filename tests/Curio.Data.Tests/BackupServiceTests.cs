@@ -301,6 +301,36 @@ public class BackupServiceTests
     }
 
     [Fact]
+    public void List_is_newest_first_with_kinds()
+    {
+        using var tmp = new TempDir();
+        var layout = LibraryPaths.DefaultLayout(tmp.Path);
+        Directory.CreateDirectory(layout.BackupFolder);
+        void Write(string folder, string name, int bytes) => File.WriteAllBytes(Path.Combine(folder, name), new byte[bytes]);
+        Write(layout.BackupFolder, "library-20260301-120000.db", 10);
+        Write(layout.BackupFolder, "library-20260303-120000.db", 30);
+        Write(layout.BackupFolder, "library-20260303-120000-1.db", 31);
+        Write(tmp.Path, "library-replaced-20260302-120000.db", 20);
+        Write(tmp.Path, "library-damaged-20260304-120000-2.db", 40);
+        // Not listed: the database, journals, other names and dates that are none.
+        foreach (var other in new[] { "library.db", "library-replaced-20260302-120000.db-wal", "library-replaced-99999999-999999.db", "library-20260305-120000.db" })
+            Write(tmp.Path, other, 1);
+        Write(layout.BackupFolder, "library-replaced-20260306-120000.db", 1);
+
+        var list = BackupService.List(new FileStore(), layout);
+
+        Assert.Equal(
+            [
+                ("library-damaged-20260304-120000-2.db", At("2026-03-04 12:00"), 40L, BackupKind.Replaced),
+                ("library-20260303-120000-1.db", At("2026-03-03 12:00"), 31L, BackupKind.Backup),
+                ("library-20260303-120000.db", At("2026-03-03 12:00"), 30L, BackupKind.Backup),
+                ("library-replaced-20260302-120000.db", At("2026-03-02 12:00"), 20L, BackupKind.Replaced),
+                ("library-20260301-120000.db", At("2026-03-01 12:00"), 10L, BackupKind.Backup),
+            ],
+            list.Select(b => (Path.GetFileName(b.Path), b.TimeMs, b.Bytes, b.Kind)));
+    }
+
+    [Fact]
     public async Task A_file_in_use_does_not_stop_the_rest()
     {
         using var tmp = new TempDir();

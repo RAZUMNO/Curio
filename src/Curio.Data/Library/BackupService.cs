@@ -8,6 +8,16 @@ using Curio.Data.Sql;
 
 namespace Curio.Data.Library;
 
+/// <summary>What a listed file is: a backup, or a database an earlier restore replaced.</summary>
+public enum BackupKind
+{
+    Backup,
+    Replaced,
+}
+
+/// <summary>A database that can be restored: its full path, the UTC time in its name, its size.</summary>
+public sealed record BackupFile(string Path, long TimeMs, long Bytes, BackupKind Kind);
+
 /// <summary>Rolling VACUUM INTO backups, written to a temp file first, then moved into place (spec §3, ST-M1-8).</summary>
 public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase db, IClock clock, IFileStore files)
 {
@@ -24,6 +34,10 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     // also be a date (IsBackupName): whatever fails either is not ours and is never deleted.
     [GeneratedRegex(@"^library-([0-9]{8}-[0-9]{6})(?:-([0-9]{1,9}))?\.db\z", RegexOptions.CultureInvariant)]
     private static partial Regex BackupName();
+
+    // What LibraryRestore names the database it puts aside: the same stamp and suffix.
+    [GeneratedRegex(@"^library-(?:replaced|damaged)-([0-9]{8}-[0-9]{6})(?:-([0-9]{1,9}))?\.db\z", RegexOptions.CultureInvariant)]
+    internal static partial Regex ReplacedName();
 
     /// <param name="reason">
     /// Why the backup is taken ("before migration", "daily", ...). It is deliberately not part of the file name (rotation
@@ -158,7 +172,7 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     /// <summary>True when no backup is newer than 24 hours. Backups dated in the future (clock skew) are ignored.</summary>
     public bool IsDailyDue()
     {
-        var newest = Backups().Select(f => ParseStamp(Path.GetFileName(f))).Where(t => t <= clock.NowMs).DefaultIfEmpty(long.MinValue).Max();
+        var newest = Backups().Select(f => ParseStamp(Path.GetFileName(f).AsSpan(8, 15))).Where(t => t <= clock.NowMs).DefaultIfEmpty(long.MinValue).Max();
         return newest == long.MinValue || clock.NowMs - newest > 24L * 3600 * 1000;
     }
 
@@ -225,26 +239,59 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
         return all.Where(p => Comparer<(string, int)>.Default.Compare(SortKey(p), limit) < 0);
     }
 
+    /// <summary>
+    /// What can be restored: the backups in the backup folder and the databases an earlier restore put aside in the library
+    /// folder (<c>library-replaced-…</c>, <c>library-damaged-…</c>), newest first.
+    /// </summary>
+    /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: a folder exists but cannot be listed.</exception>
+    public static IReadOnlyList<BackupFile> List(IFileStore files, LibraryLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(layout);
+        return
+        [
+            .. Named(files, layout.BackupFolder, BackupName(), BackupKind.Backup)
+                .Concat(Named(files, layout.LibraryRoot, ReplacedName(), BackupKind.Replaced))
+                .OrderByDescending(f => f.File.TimeMs)
+                .ThenByDescending(f => f.Suffix)
+                .Select(f => f.File),
+        ];
+    }
+
+    private static IEnumerable<(BackupFile File, int Suffix)> Named(IFileStore files, string folder, Regex pattern, BackupKind kind)
+    {
+        foreach (var file in files.Enumerate(folder))
+        {
+            var m = pattern.Match(Path.GetFileName(file.Path));
+            if (!m.Success) continue;
+            var time = ParseStamp(m.Groups[1].ValueSpan);
+            if (time == long.MinValue) continue;
+            yield return (new BackupFile(file.Path, time, file.Size, kind), Suffix(m));
+        }
+    }
+
     private IEnumerable<string> Backups() =>
         files.Enumerate(layout.BackupFolder).Select(f => f.Path).Where(p => IsBackupName(Path.GetFileName(p))).ToList();
 
     private static (string Stamp, int Suffix) SortKey(string path)
     {
         var m = BackupName().Match(Path.GetFileName(path));
-        return (m.Groups[1].Value, m.Groups[2].Success ? int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) : 0);
+        return (m.Groups[1].Value, Suffix(m));
     }
 
-    private static bool IsBackupName(string name) => BackupName().IsMatch(name) && ParseStamp(name) != long.MinValue;
+    private static int Suffix(Match m) => m.Groups[2].Success ? int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) : 0;
+
+    private static bool IsBackupName(string name) => BackupName().IsMatch(name) && ParseStamp(name.AsSpan(8, 15)) != long.MinValue;
 
     private static (int Year, int Week) Week(string path)
     {
-        var day = DateTimeOffset.FromUnixTimeMilliseconds(ParseStamp(Path.GetFileName(path))).UtcDateTime;
+        var day = DateTimeOffset.FromUnixTimeMilliseconds(ParseStamp(Path.GetFileName(path).AsSpan(8, 15))).UtcDateTime;
         return (ISOWeek.GetYear(day), ISOWeek.GetWeekOfYear(day));
     }
 
-    // The stamp of a name the pattern matches; MinValue when it is no date.
-    private static long ParseStamp(string name) =>
-        DateTime.TryParseExact(name.AsSpan(8, 15), "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture,
+    // The stamp of a name a pattern matched; MinValue when it is no date.
+    private static long ParseStamp(ReadOnlySpan<char> stamp) =>
+        DateTime.TryParseExact(stamp, "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dt)
             ? new DateTimeOffset(dt).ToUnixTimeMilliseconds() : long.MinValue;
 }

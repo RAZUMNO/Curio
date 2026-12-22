@@ -18,7 +18,7 @@ namespace Curio.Data.Library;
 /// </summary>
 public sealed class LibrarySession : IAsyncDisposable
 {
-    private const string LibraryMigrations = "Curio.Data.Migrations.Library.";
+    internal const string LibraryMigrations = "Curio.Data.Migrations.Library.";
     private readonly LibraryLock _lock;
     private readonly SettingsRepository _settingsRepo;
 
@@ -335,7 +335,9 @@ public sealed class LibrarySession : IAsyncDisposable
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));   // locations derive from it and are compared as normalised paths
         var defaults = LibraryPaths.DefaultLayout(root);
-        if (!create && !files.Exists(defaults.LibraryDb)) throw new FileNotFoundException("No library here.", defaults.LibraryDb);
+        // Without library.db there is no library, unless a restore was cut short before its copy took the name.
+        if (!create && !files.Exists(defaults.LibraryDb) && !files.Exists(LibraryRestore.TempFile(defaults)))
+            throw new FileNotFoundException("No library here.", defaults.LibraryDb);
 
         // IFileStore has no directory-exists query; this only decides whether a failed create may remove the folder again.
         var rootCreated = create && !Directory.Exists(root);
@@ -347,6 +349,7 @@ public sealed class LibrarySession : IAsyncDisposable
         {
             if (create) files.EnsureDirectory(root);
             lck = LibraryLock.Acquire(defaults.LockFile);
+            LibraryRestore.FinishInterrupted(files, defaults);
 
             // Checked under the lock so two processes cannot both create the same library.
             var exists = files.Exists(defaults.LibraryDb);
