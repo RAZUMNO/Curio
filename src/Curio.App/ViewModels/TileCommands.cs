@@ -116,6 +116,12 @@ public sealed class TileCommands
     private Task UndoAsync(Offer offer)
     {
         if (_closed || !ReferenceEquals(_undo, offer)) return Task.CompletedTask;
+        if (Refused())
+        {
+            OfferUndo(offer.Ids);   // the toast that was clicked goes: the offer stays, for when the folder is back
+            return Task.CompletedTask;
+        }
+
         Withdraw();
         return Enqueue(offer.Ids, toTrash: false, undo: true);
     }
@@ -177,6 +183,11 @@ public sealed class TileCommands
             catch (LibraryBusyException)
             {
                 result.Busy = true;
+                break;
+            }
+            catch (FilesRootUnavailableException)
+            {
+                result.Unavailable = true;
                 break;
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -257,7 +268,7 @@ public sealed class TileCommands
         if (moved.Count > 0)
         {
             // Files that left the view lose their tiles; files that now belong in it are read.
-            if (!undo && toTrash != _grid.IsTrashView) RemoveAndRefocus(moved, toTrash, result.Failed > 0 || result.Busy);
+            if (!undo && toTrash != _grid.IsTrashView) RemoveAndRefocus(moved, toTrash, result.Failed > 0 || result.Busy || result.Unavailable);
             else reading = _grid.RefreshAsync();
         }
 
@@ -269,12 +280,10 @@ public sealed class TileCommands
                 : Plural(result.Failed, Strings.ToastNotRestoredOne, Strings.ToastNotRestoredMany));
         }
 
-        if (result.Busy)
-        {
-            Toast(Strings.ToastLibraryBusy);
-            // An Undo that could not run is offered again for what is still in the Trash.
-            if (undo) OfferUndo([.. ids.Where(id => !moved.Contains(id))]);
-        }
+        if (result.Busy) Toast(Strings.ToastLibraryBusy);
+        if (result.Unavailable) Toast(Strings.ToastFilesUnavailable);
+        // An Undo that could not run is offered again for what is still in the Trash.
+        if (undo && (result.Busy || result.Unavailable)) OfferUndo([.. ids.Where(id => !moved.Contains(id))]);
 
         NotifyCanExecuteChanged();
         return reading;
@@ -358,5 +367,8 @@ public sealed class TileCommands
         public List<long> AlreadyThere { get; } = [];
         public int Failed { get; set; }
         public bool Busy { get; set; }
+
+        /// <summary>The files folder went: the request stopped there.</summary>
+        public bool Unavailable { get; set; }
     }
 }

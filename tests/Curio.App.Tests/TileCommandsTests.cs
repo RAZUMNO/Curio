@@ -156,6 +156,31 @@ public sealed class TileCommandsTests : IAsyncDisposable
         Assert.Equal([1L], WithStatus("trashed"));
     }
 
+    // Final review J-M3: the offer must not be lost because the files folder is away just then.
+    [AvaloniaTheory]
+    [InlineData(true)]    // the library already knows
+    [InlineData(false)]   // the Undo is what finds out
+    public async Task Undo_while_the_files_folder_is_gone_keeps_the_offer(bool known)
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 2);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        var toast = _toasts.Shown[^1];
+        var away = _fixture.FilesRoot + "-away";
+        Directory.Move(_fixture.FilesRoot, away);
+        if (known) Assert.False(_host.Session.ProveFilesRoot());
+
+        await Settled(toast.Actions[0].Run());
+
+        Assert.Equal([2L], WithStatus("trashed"));
+        Assert.Contains(_toasts.Shown, t => t.Text == Strings.ToastFilesUnavailable);
+        Assert.True(grid.Commands.CanUndo);
+        Assert.Equal(Strings.ToastUndo, Assert.Single(_toasts.Shown[^1].Actions).Label);
+        Assert.NotSame(toast, _toasts.Shown[^1]);
+
+        Directory.Move(away, _fixture.FilesRoot);
+    }
+
     [AvaloniaFact]
     public async Task Ctrl_Z_undoes_only_while_the_toast_shows()
     {
