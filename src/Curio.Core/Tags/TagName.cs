@@ -30,6 +30,8 @@ public static class TagName
 
     private static readonly SearchValues<char> NotInGroups = SearchValues.Create(":*()|\"");
 
+    private static readonly SearchValues<char> Colons = SearchValues.Create(":\uFF1A\uFE55\uFE13");
+
     /// <summary>
     /// The form that names are matched and kept unique by: NFKC, control and bidi characters removed, lowercase, each run of
     /// whitespace and underscores one "_", none at the ends. A name typed as underscores only is kept. Null when nothing is
@@ -49,14 +51,20 @@ public static class TagName
     public static string Display(string text) => DisplayText.SanitizeName(WellFormed(text)).Trim();
 
     /// <summary>
-    /// Cuts at the first colon when what stands before it names one of the <paramref name="groups"/> (canonical names).
+    /// Whether <paramref name="c"/> is typed as a colon: ':' and the forms that NFKC folds to it, such as the full-width '：'
+    /// of a Japanese input method. A name with one of them reads like one with ':', so they split the same way.
+    /// </summary>
+    public static bool IsColon(char c) => Colons.Contains(c);
+
+    /// <summary>
+    /// Cuts at the first colon (<see cref="IsColon"/>) when what stands before it names one of the <paramref name="groups"/> (canonical names).
     /// Otherwise the colon belongs to the name: <see cref="TagSplit.Group"/> is null and <see cref="TagSplit.Rest"/> the whole text.
     /// </summary>
     public static TagSplit Split(string text, IReadOnlySet<string> groups)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(groups);
-        var colon = text.IndexOf(':', StringComparison.Ordinal);
+        var colon = text.AsSpan().IndexOfAny(Colons);
         return colon >= 0 && Canonical(text[..colon]) is { } group && groups.Contains(group)
             ? new TagSplit(group, text[(colon + 1)..])
             : new TagSplit(null, text);

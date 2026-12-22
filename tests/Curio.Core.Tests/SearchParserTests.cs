@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Curio.Core.Search;
+using Curio.Core.Tags;
 
 namespace Curio.Core.Tests;
 
@@ -32,9 +33,15 @@ public class SearchParserTests
         ImportedPredicate i => $"imported[{Ms(i.FromMs)},{Ms(i.ToMs)})",
         HashPredicate h => $"{h.Algo.ToString().ToLowerInvariant()}:{Convert.ToHexStringLower(h.Hash)}",
         NamePredicate n => $"name:[{n.Text}]",
-        BareWordPredicate b => $"word:[{b.Word}]",
+        TagPredicate t => $"tag:[{Prefix(t.Group)}{t.Name}]",
+        TagPatternPredicate t => $"pattern:{Prefix(t.Group)}[{string.Join(",", t.Parts)}]",
+        TagCountPredicate c => $"tags{Op(c.Op)}{c.Value}",
+        RatingPredicate r => "rating:" + (r.Rating?.ToString().ToLowerInvariant() ?? "none"),
         _ => throw new InvalidOperationException(p.GetType().Name),
     };
+
+    // A space after the group: "artist wlop" is the tag wlop in artist, "artist:wlop" a general tag with a colon.
+    private static string Prefix(string? group) => group is null ? "" : group + " ";
 
     private static string Field(CompareField f) => f switch
     {
@@ -116,35 +123,35 @@ public class SearchParserTests
         { "pixel:" + Sha, "and(pixel:" + Sha + ")" },
         { "name:cat", "and(name:[cat])" },
         { "Name:Cat", "and(name:[Cat])" },
-        { "name:cat dog", "and(name:[cat],word:[dog])" },
+        { "name:cat dog", "and(name:[cat],tag:[dog])" },
         { "name:\"cat dog\"", "and(name:[cat dog])" },
         { "name:\"say \\\"hi\\\"\"", "and(name:[say \"hi\"])" },
         { "name:\"a\\\\b\"", "and(name:[a\\b])" },
         { "name:a:b", "and(name:[a:b])" },
         { "name:\"a|(b)\"", "and(name:[a|(b)])" },
-        { "cat", "and(word:[cat])" },
-        { ":x", "and(word:[:x])" },
-        { "-", "and(word:[-])" },
-        { "a b", "and(word:[a],word:[b])" },
-        { "a   b\tc", "and(word:[a],word:[b],word:[c])" },
-        { "(a|b)", "and(or(word:[a],word:[b]))" },
-        { "( a | b )", "and(or(word:[a],word:[b]))" },
-        { "-( a | b )", "and(not(or(word:[a],word:[b])))" },
-        { "( a b )", "and(word:[a],word:[b])" },
-        { "(a)", "and(word:[a])" },
-        { "-(a)", "and(not(word:[a]))" },
-        { "-( a b )", "and(not(and(word:[a],word:[b])))" },
-        { "((a b) c)", "and(word:[a],word:[b],word:[c])" },
-        { "((a|b)|c)", "and(or(or(word:[a],word:[b]),word:[c]))" },
-        { "(a b | c)", "and(or(and(word:[a],word:[b]),word:[c]))" },
-        { "(a|b|c)", "and(or(word:[a],word:[b],word:[c]))" },
-        { "a(b)c", "and(word:[a],word:[b],word:[c])" },
-        { "(a)-b", "and(word:[a],not(word:[b]))" },
+        { "cat", "and(tag:[cat])" },
+        { ":x", "and(tag:[:x])" },
+        { "-", "and(tag:[-])" },
+        { "a b", "and(tag:[a],tag:[b])" },
+        { "a   b\tc", "and(tag:[a],tag:[b],tag:[c])" },
+        { "(a|b)", "and(or(tag:[a],tag:[b]))" },
+        { "( a | b )", "and(or(tag:[a],tag:[b]))" },
+        { "-( a | b )", "and(not(or(tag:[a],tag:[b])))" },
+        { "( a b )", "and(tag:[a],tag:[b])" },
+        { "(a)", "and(tag:[a])" },
+        { "-(a)", "and(not(tag:[a]))" },
+        { "-( a b )", "and(not(and(tag:[a],tag:[b])))" },
+        { "((a b) c)", "and(tag:[a],tag:[b],tag:[c])" },
+        { "((a|b)|c)", "and(or(or(tag:[a],tag:[b]),tag:[c]))" },
+        { "(a b | c)", "and(or(and(tag:[a],tag:[b]),tag:[c]))" },
+        { "(a|b|c)", "and(or(tag:[a],tag:[b],tag:[c]))" },
+        { "a(b)c", "and(tag:[a(b)c])" },
+        { "(a)-b", "and(tag:[a],not(tag:[b]))" },
         { "(type:image | type:video) width:>1000", "and(or(type:image,type:video),width>1000/1)" },
         { "-type:video", "and(not(type:video))" },
-        { "-(-a)", "and(not(not(word:[a])))" },
-        { "--a", "and(not(word:[-a]))" },
-        { "a-b", "and(word:[a-b])" },
+        { "-(-a)", "and(not(not(tag:[a])))" },
+        { "--a", "and(not(tag:[-a]))" },
+        { "a-b", "and(tag:[a-b])" },
     };
 
     [Theory]
@@ -160,8 +167,8 @@ public class SearchParserTests
 
     public static TheoryData<string, string, int, int> ErrorQueries => new()
     {
-        { "foo:bar", SearchErrors.UnknownPredicate, 0, 7 },
-        { "http://x", SearchErrors.UnknownPredicate, 0, 8 },
+        { "foo:>5", SearchErrors.UnknownPredicate, 0, 6 },
+        { "folder:x", SearchErrors.UnknownPredicate, 0, 8 },
         { "width:", SearchErrors.BadValue, 0, 6 },
         { "width:abc", SearchErrors.BadValue, 0, 9 },
         { "width:>", SearchErrors.BadValue, 0, 7 },
@@ -260,20 +267,238 @@ public class SearchParserTests
             c => Assert.Equal(new SearchChip(18, 9, "Type:JPEG", null), c));
     }
 
-    // ---- bare words, empty text ----
+    // ---- tags (spec §5.1) ----
+
+    private static void AssertParses(string input, string expected, SearchVocabulary? vocabulary = null)
+    {
+        var result = SearchParser.Parse(input, Now, TimeZoneInfo.Utc, vocabulary);
+        Assert.All(result.Chips, c => Assert.Null(c.ErrorCode));
+        Assert.Equal(expected, Render(result.Query));
+    }
+
+    private static void AssertFails(string input, string code, SearchVocabulary? vocabulary = null)
+    {
+        var result = SearchParser.Parse(input, Now, TimeZoneInfo.Utc, vocabulary);
+        Assert.Null(result.Query);
+        var chip = Assert.Single(result.Chips);
+        Assert.Equal((code, input), (chip.ErrorCode, chip.Text));
+    }
+
+    [Theory]
+    [InlineData("saber", "tag:[saber]")]
+    [InlineData("SABER", "tag:[saber]")]
+    [InlineData("Artist:\"Greg Rutkowski\"", "tag:[artist greg_rutkowski]")]
+    [InlineData("character:saber", "tag:[character saber]")]
+    [InlineData("artist:re:zero", "tag:[artist re:zero]")]
+    [InlineData("artist:>5", "tag:[artist >5]")]
+    [InlineData("re:zero", "tag:[re:zero]")]
+    [InlineData("http://x", "tag:[http://x]")]
+    [InlineData("foo:\">5\"", "tag:[foo:>5]")]
+    [InlineData("tag:\"type:soul\"", "tag:[type:soul]")]
+    [InlineData("tag:type:soul", "tag:[type:soul]")]
+    [InlineData("TAG:inbox", "tag:[inbox]")]
+    [InlineData("\"inbox\"", "tag:[inbox]")]
+    [InlineData("tag:rating:e", "tag:[rating:e]")]
+    [InlineData("tag:artist:wlop", "tag:[artist wlop]")]
+    [InlineData("\"artist:wlop\"", "tag:[artist wlop]")]
+    [InlineData(":d", "tag:[:d]")]
+    [InlineData("-_-", "tag:[-_-]")]
+    [InlineData("\":)\"", "tag:[:)]")]
+    [InlineData("tag:\"___\"", "tag:[___]")]
+    [InlineData("-saber", "not(tag:[saber])")]
+    [InlineData("-\"-_-\"", "not(tag:[-_-])")]
+    [InlineData("--_-", "not(tag:[-_-])")]
+    [InlineData("-artist:wlop", "not(tag:[artist wlop])")]
+    public void Words_are_tags(string input, string expected) => AssertParses(input, "and(" + expected + ")");
 
     [Fact]
-    public void Bare_word_is_valid_and_flagged()
+    public void Only_a_known_group_is_a_prefix()
     {
-        var result = ParseUtc("cat");
-        Assert.True(result.HasBareWords);
-        Assert.Equal(new SearchChip(0, 3, "cat", null), Assert.Single(result.Chips));
-        Assert.Equal(new AndNode([new PredicateNode(new BareWordPredicate("cat"))]), result.Query);
-
-        Assert.True(ParseUtc("-cat").HasBareWords);
-        Assert.True(ParseUtc("type:png (a | b)").HasBareWords);
-        Assert.False(ParseUtc("type:png inbox name:cat").HasBareWords);
+        var vocabulary = new SearchVocabulary(new HashSet<string> { "re" });
+        AssertParses("re:zero", "and(tag:[re zero])", vocabulary);
+        AssertParses("re\uFF1Azero", "and(tag:[re zero])", vocabulary);
+        AssertParses("artist:wlop", "and(tag:[artist:wlop])", vocabulary);
     }
+
+    [Fact]
+    public void The_built_in_groups() =>
+        Assert.Equal(["artist", "character", "meta", "series"], SearchVocabulary.BuiltIn.Groups.Order(StringComparer.Ordinal));
+
+    [Theory]
+    [InlineData("artist\uFF1Awlop", "tag:[artist wlop]")]                 // full-width colon, Japanese input
+    [InlineData("\uFF41\uFF52\uFF54\uFF49\uFF53\uFF54\uFF1Awlop", "tag:[artist wlop]")]
+    [InlineData("artist\uFE55wlop", "tag:[artist wlop]")]                 // the other forms that NFKC folds to ':'
+    [InlineData("artist\uFE13wlop", "tag:[artist wlop]")]
+    [InlineData("\"artist\uFF1Awlop\"", "tag:[artist wlop]")]
+    [InlineData("tag\uFF1Aartist\uFF1Awlop", "tag:[artist wlop]")]
+    [InlineData("artist\uFF1A*", "pattern:artist [,]")]
+    [InlineData("re\uFF1Azero", "tag:[re:zero]")]
+    [InlineData("type\uFF1Apng", "type:fmt:png")]
+    [InlineData("width\uFF1A>5", "width>5/1")]
+    [InlineData("name\uFF1Aa\uFF1Ab", "name:[a\uFF1Ab]")]
+    [InlineData("tags\uFF1A0", "tags=0")]
+    [InlineData("rating\uFF1Ae", "rating:explicit")]
+    public void A_full_width_colon_is_a_colon(string input, string expected) => AssertParses(input, "and(" + expected + ")");
+
+    [Theory]
+    [InlineData("foo\uFF1A>5", SearchErrors.UnknownPredicate)]
+    [InlineData("folder\uFF1Ax", SearchErrors.UnknownPredicate)]
+    [InlineData("name\uFF1A>x", SearchErrors.BadOperator)]
+    public void A_full_width_colon_gives_the_same_errors(string input, string code) => AssertFails(input, code);
+
+    [Theory]
+    [InlineData("folder:x")]
+    [InlineData("FOLDER:none")]
+    [InlineData("url:x")]
+    [InlineData("foo:>5")]
+    [InlineData("foo:<=a")]
+    [InlineData("foo:=a")]
+    public void Unknown_predicates(string input) => AssertFails(input, SearchErrors.UnknownPredicate);
+
+    [Theory]
+    [InlineData("tag:")]
+    [InlineData("tag:\"  \"")]
+    [InlineData("artist:")]
+    [InlineData("artist:\"\"")]
+    [InlineData("\"\"")]
+    [InlineData("\u202e")]
+    public void A_name_that_is_empty_after_cleaning_is_a_bad_value(string input) => AssertFails(input, SearchErrors.BadValue);
+
+    [Fact]
+    public void A_name_longer_than_any_tag_is_a_bad_value()
+    {
+        AssertParses(new string('a', 200), "and(tag:[" + new string('a', 200) + "])");
+        AssertFails(new string('a', 201), SearchErrors.BadValue);
+    }
+
+    // ---- patterns ----
+
+    [Theory]
+    [InlineData("blue_*", "pattern:[blue_,]")]
+    [InlineData("*_eyes", "pattern:[,_eyes]")]
+    [InlineData("artist:*", "pattern:artist [,]")]
+    [InlineData("a*b*c", "pattern:[a,b,c]")]
+    [InlineData("a**b", "pattern:[a,,b]")]
+    [InlineData("Blue*", "pattern:[blue,]")]
+    [InlineData("_blue*eyes_", "pattern:[blue,eyes]")]
+    [InlineData("\"Long  Blue \"*", "pattern:[long_blue_,]")]
+    [InlineData("\"a*b\"*", "pattern:[a*b,]")]
+    [InlineData("tag:blue_*", "pattern:[blue_,]")]
+    [InlineData("tag:artist:w*", "pattern:artist [w,]")]
+    [InlineData("artist:\"Greg \"*", "pattern:artist [greg_,]")]
+    [InlineData("re:ze*", "pattern:[re:ze,]")]
+    [InlineData("ar*tist:x", "pattern:[ar,tist:x]")]
+    [InlineData("\"a*b\"", "tag:[a*b]")]
+    [InlineData("a\"*\"b", "tag:[a*b]")]
+    [InlineData("name:a*b", "name:[a*b]")]
+    [InlineData("-blue_*", "not(pattern:[blue_,])")]
+    public void Stars_make_a_pattern(string input, string expected) => AssertParses(input, "and(" + expected + ")");
+
+    [Theory]
+    [InlineData("*")]
+    [InlineData("**")]
+    [InlineData("tag:*")]
+    [InlineData("_*")]
+    [InlineData("\u202e*")]
+    public void A_bare_star_is_a_bad_pattern(string input) => AssertFails(input, SearchErrors.BadPattern);
+
+    [Fact]
+    public void Patterns_compare_by_their_parts()
+    {
+        var a = new TagPatternPredicate("artist", ["a", ""]);
+        var b = new TagPatternPredicate("artist", new List<string> { "a", "" });
+        Assert.Equal(a, b);
+        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        Assert.NotEqual(a, new TagPatternPredicate(null, ["a", ""]));
+        Assert.NotEqual(a, new TagPatternPredicate("artist", ["", "a"]));
+    }
+
+    // ---- tags: and rating: ----
+
+    [Theory]
+    [InlineData("tags:0", "tags=0")]
+    [InlineData("TAGS:<5", "tags<5")]
+    [InlineData("tags:>=10", "tags>=10")]
+    [InlineData("tags:<=3", "tags<=3")]
+    [InlineData("tags:>2", "tags>2")]
+    [InlineData("tags:=7", "tags=7")]
+    public void Tag_counts(string input, string expected) => AssertParses(input, "and(" + expected + ")");
+
+    [Theory]
+    [InlineData("tags:")]
+    [InlineData("tags:x")]
+    [InlineData("tags:-1")]
+    [InlineData("tags:1.5")]
+    [InlineData("tags:>")]
+    [InlineData("tags:5x")]
+    [InlineData("tags:99999999999999999999")]
+    public void Bad_tag_counts(string input) => AssertFails(input, SearchErrors.BadValue);
+
+    [Theory]
+    [InlineData("rating:g", "general")]
+    [InlineData("rating:general", "general")]
+    [InlineData("rating:s", "sensitive")]
+    [InlineData("rating:Sensitive", "sensitive")]
+    [InlineData("rating:q", "questionable")]
+    [InlineData("rating:questionable", "questionable")]
+    [InlineData("rating:e", "explicit")]
+    [InlineData("Rating:Explicit", "explicit")]
+    [InlineData("rating:none", "none")]
+    public void Ratings(string input, string expected) => AssertParses(input, "and(rating:" + expected + ")");
+
+    [Theory]
+    [InlineData("rating:x", SearchErrors.BadValue)]
+    [InlineData("rating:", SearchErrors.BadValue)]
+    [InlineData("rating:0", SearchErrors.BadValue)]
+    [InlineData("rating:<e", SearchErrors.BadOperator)]
+    [InlineData("rating:=e", SearchErrors.BadOperator)]
+    public void Bad_ratings(string input, string code) => AssertFails(input, code);
+
+    // ---- brackets inside words ----
+
+    [Theory]
+    [InlineData("saber_(fate)", "tag:[saber_(fate)]")]
+    [InlineData("( saber_(fate) | rin )", "or(tag:[saber_(fate)],tag:[rin])")]
+    [InlineData("(saber_(fate))", "tag:[saber_(fate)]")]
+    [InlineData("a(b)c", "tag:[a(b)c]")]
+    [InlineData("a_((b)|c)", "tag:[a_((b)|c)]")]
+    [InlineData("saber_(fa", "tag:[saber_(fa]")]
+    [InlineData("-saber_(fate)", "not(tag:[saber_(fate)])")]
+    [InlineData("\"x\"(y)", "tag:[x(y)]")]
+    public void Brackets_inside_a_word_belong_to_it(string input, string expected) => AssertParses(input, "and(" + expected + ")");
+
+    [Fact]
+    public void A_group_is_not_closed_by_a_bracket_of_its_word() => AssertFails("(a_(b)", SearchErrors.UnbalancedGroup);
+
+    [Fact]
+    public void A_space_ends_a_word_with_an_open_bracket() => AssertParses("saber_(fa te", "and(tag:[saber_(fa],tag:[te])");
+
+    // ---- where the tag terms are ----
+
+    [Fact]
+    public void Tag_terms_have_their_place_in_the_text()
+    {
+        const string text = "  -artist:\"Greg R\"  ( saber_(fate) | -(rin type:png) ) blue_* rating:e name:x inbox \"a b\"";
+        var result = ParseUtc(text);
+
+        Assert.Equal(
+            [
+                (0, "artist:\"Greg R\"", "artist", "greg_r"),
+                (1, "saber_(fate)", (string?)null, "saber_(fate)"),
+                (1, "rin", null, "rin"),
+                (6, "\"a b\"", null, "a_b"),
+            ],
+            result.Tags.Select(t => (t.Chip, text.Substring(t.Start, t.Length), t.Group, t.Name)));
+    }
+
+    [Fact]
+    public void Tag_terms_are_reported_beside_an_error()
+    {
+        var term = Assert.Single(ParseUtc("width:x saber").Tags);
+        Assert.Equal((1, 8, 5, "saber"), (term.Chip, term.Start, term.Length, term.Name));
+    }
+
+    // ---- empty text ----
 
     [Fact]
     public void Empty_text_matches_everything()
@@ -283,7 +508,7 @@ public class SearchParserTests
             var result = ParseUtc(text);
             Assert.Equal(new AndNode([]), result.Query);
             Assert.Empty(result.Chips);
-            Assert.False(result.HasBareWords);
+            Assert.Empty(result.Tags);
         }
     }
 
@@ -509,7 +734,7 @@ public class SearchParserTests
     [Fact]
     public void The_limits_themselves_are_allowed()
     {
-        Assert.NotNull(ParseUtc(new string('a', 4_096)).Query);                                 // 4,096 chars
+        Assert.NotNull(ParseUtc("name:" + new string('a', 4_091)).Query);                       // 4,096 chars
         Assert.NotNull(ParseUtc(string.Join(' ', Enumerable.Repeat("a", 256))).Query);          // 256 terms
         Assert.Null(ParseUtc(string.Join(' ', Enumerable.Repeat("a", 257))).Query);
         Assert.Equal(SearchErrors.TooComplex, Assert.Single(ParseUtc(string.Join(' ', Enumerable.Repeat("a", 257))).Chips).ErrorCode);
@@ -564,6 +789,12 @@ public class SearchParserTests
             string.Concat(Enumerable.Repeat("-", 4_096)),
             string.Concat(Enumerable.Repeat(")(", 2_048)),
             string.Concat(Enumerable.Repeat("(a)", 1_365)),
+            new string('*', 4_096),
+            string.Concat(Enumerable.Repeat("a*", 2_048)),
+            "a" + new string('(', 4_095),
+            string.Concat(Enumerable.Repeat("a(", 2_048)),
+            new string(':', 4_096),
+            string.Concat(Enumerable.Repeat("artist\uFF1A* ", 250)),
         };
         foreach (var input in inputs)
         {
@@ -574,10 +805,10 @@ public class SearchParserTests
     }
 
     [Fact]
-    public void Random_input_never_throws_and_chips_are_consistent()
+    public void Fuzz_never_throws_and_stays_linear()
     {
         var random = new Random(7);
-        const string alphabet = "()|-\"\\: \tab1<>=.md5:name:type:width:size:imported:7dkbs\u00e9\u202e";
+        const string alphabet = "()|-\"\\: \tab1<>=.md5:name:type:width:size:imported:7dkbs\u00e9\u202e_\uFF1Atags:rating:artist:**********(((((((((())))))))))::::::::::";
         for (var n = 0; n < 4_000; n++)
         {
             var length = random.Next(0, 80);
@@ -586,6 +817,14 @@ public class SearchParserTests
             var text = sb.ToString();
 
             var result = SearchParser.Parse(text, Now, TimeZoneInfo.Utc);
+
+            foreach (var term in result.Tags)
+            {
+                var chip = result.Chips[term.Chip];
+                Assert.True(term.Start >= chip.Start && term.Length > 0 && term.Start + term.Length <= chip.Start + chip.Length,
+                    $"tag term outside its chip in '{text}'");
+                Assert.True(term.Name.Length > 0);
+            }
 
             var end = 0;
             foreach (var chip in result.Chips)

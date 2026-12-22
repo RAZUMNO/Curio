@@ -187,12 +187,12 @@
   <data name="ReasonKindHeld" xml:space="preserve"><value>Held for review.</value></data>
   <data name="ReasonKindOther" xml:space="preserve"><value>Imported.</value></data>
   <data name="StatusItemCountStreaming" xml:space="preserve"><value>{0:N0} files…</value></data>
-  <data name="SearchBareWordHint" xml:space="preserve"><value>Tag search comes in a later version. Use name: to search file names.</value></data>
   <data name="SearchDeletedOn" xml:space="preserve"><value>You deleted this file on {0}</value></data>
   <data name="SearchSkippedOn" xml:space="preserve"><value>You skipped this file on {0}</value></data>
   <data name="SearchDeleted" xml:space="preserve"><value>You deleted this file</value></data>
   <data name="SearchSkipped" xml:space="preserve"><value>You skipped this file</value></data>
   <data name="SearchFailed" xml:space="preserve"><value>Search failed: {0}</value></data>
+  <data name="SearchErrorBadPattern" xml:space="preserve"><value>Add part of a tag name or a group to the *, such as blue_* or artist:*.</value></data>
   <data name="SearchErrorUnknownPredicate" xml:space="preserve"><value>There is no search term with this name.</value></data>
   <data name="SearchErrorBadValue" xml:space="preserve"><value>The value after the colon is missing or not valid.</value></data>
   <data name="SearchErrorBadOperator" xml:space="preserve"><value>This search term does not take &lt;, &gt; or =.</value></data>
