@@ -18,6 +18,7 @@ public sealed partial class FolderService
         try
         {
             _closing.Token.ThrowIfCancellationRequested();   // a running undo finishes; one that had to wait does not start
+            if (step.Moved.Count > 0) return await UndoOrderAsync(step, progress, n => news = n, ct).ConfigureAwait(false);
             if (!step.Structure) return await UndoFilesAsync(step, progress, n => news = n, ct).ConfigureAwait(false);
 
             var (result, changed, tree, number) = await _db.Writer.RunAsync((c, tx) =>
@@ -104,6 +105,62 @@ public sealed partial class FolderService
             return (new UndoResult(0, 0, NameTaken: true), null);
         Place(c, tx, now, parent, old.Position);
         return done;
+    }
+
+    private async Task<UndoResult> UndoOrderAsync(
+        FolderDelta step, IProgress<int>? progress, Action<FoldersChanged> tell, CancellationToken ct)
+    {
+        var (result, changed) = await _db.Writer.RunAsync((c, tx) => MoveBack(c, tx, step), ct).ConfigureAwait(false);
+        if (changed)
+        {
+            _index.FoldersChanged([step.Folder]);
+            tell(new FoldersChanged(false, false, [step.Folder]));
+            progress?.Report(result.Restored);
+        }
+
+        return result;
+    }
+
+    // Each moved file goes behind the nearest file it came after that is still there, or to the start.
+    private static (UndoResult, bool Changed) MoveBack(SqliteConnection c, SqliteTransaction tx, FolderDelta step)
+    {
+        if (!FolderRows.Exists(c, tx, step.Folder)) return (new UndoResult(0, 1), false);
+        int gone;
+        using (var cmd = c.Cmd("SELECT count(*) FROM json_each($files) WHERE value NOT IN (SELECT id FROM files)", tx)
+                   .P("$files", TagRows.Json(step.Moved.Select(m => m.File))))
+            gone = (int)(long)cmd.ExecuteScalar()!;
+
+        var current = FolderRows.Order(c, tx, step.Folder);
+        var there = current.Select(e => e.File).ToHashSet();
+        List<OrderRow> back = [.. step.Moved.Where(m => there.Contains(m.File))];
+        var moved = back.Select(m => m.File).ToHashSet();
+        var start = new List<long>();
+        var behind = new Dictionary<long, List<long>>();
+        foreach (var (file, after) in back)
+        {
+            var list = start;
+            foreach (var neighbour in after)
+            {
+                if (!there.Contains(neighbour) || moved.Contains(neighbour)) continue;
+                if (!behind.TryGetValue(neighbour, out list!)) behind.Add(neighbour, list = []);
+                break;
+            }
+
+            list.Add(file);
+        }
+
+        var target = new List<long>(current.Count);
+        target.AddRange(start);
+        foreach (var (file, _) in current)
+        {
+            if (moved.Contains(file)) continue;
+            target.Add(file);
+            if (behind.TryGetValue(file, out var followers)) target.AddRange(followers);
+        }
+
+        if (target.SequenceEqual(current.Select(e => e.File))) return (new UndoResult(0, gone), false);
+        FolderRows.Arrange(c, tx, step.Folder, current, target, moved);
+        return (new UndoResult(back.Count, gone), true);
     }
 
     private async Task<UndoResult> UndoFilesAsync(

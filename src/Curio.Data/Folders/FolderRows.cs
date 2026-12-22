@@ -1,5 +1,6 @@
 using Curio.Core.Folders;
 using Curio.Data.Sql;
+using Curio.Data.Tags;
 using Microsoft.Data.Sqlite;
 
 namespace Curio.Data.Folders;
@@ -67,6 +68,71 @@ internal static class FolderRows
               FROM folders WHERE id = $folder AND kind = 'manual'
             ON CONFLICT DO NOTHING
             """, tx).P("$folder", folder).P("$file", file).P("$now", now);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>The files of the folder in its own order, with their places.</summary>
+    public static List<(long File, long Position)> Order(SqliteConnection c, SqliteTransaction tx, long folder)
+    {
+        using var cmd = c.Cmd("SELECT file_id, position FROM folder_files WHERE folder_id = $folder ORDER BY position, file_id", tx)
+            .P("$folder", folder);
+        using var r = cmd.ExecuteReader();
+        var order = new List<(long, long)>();
+        while (r.Read()) order.Add((r.GetInt64(0), r.GetInt64(1)));
+        return order;
+    }
+
+    /// <summary>
+    /// Brings the folder from <paramref name="current"/> (its <see cref="Order"/>) into the order <paramref name="target"/>,
+    /// in which only the <paramref name="moved"/> files stand elsewhere. They are spread over the free places between their
+    /// new neighbours; when one gap is too small, the whole folder is numbered again, 1024 apart.
+    /// </summary>
+    public static void Arrange(
+        SqliteConnection c, SqliteTransaction tx, long folder, IReadOnlyList<(long File, long Position)> current,
+        IReadOnlyList<long> target, HashSet<long> moved)
+    {
+        var positions = current.ToDictionary(e => e.File, e => e.Position);
+        var placed = new List<(long File, long Position)>(moved.Count);
+        var before = 0L;   // the position of the last file that stays; places are above 0
+        for (var i = 0; i < target.Count;)
+        {
+            if (!moved.Contains(target[i]))
+            {
+                before = positions[target[i++]];
+                continue;
+            }
+
+            var end = i;
+            while (end < target.Count && moved.Contains(target[end])) end++;
+            var count = end - i;
+            long? after = end < target.Count ? positions[target[end]] : null;
+            if (after - before <= count)
+            {
+                Renumber(c, tx, folder, target);
+                return;
+            }
+
+            for (var k = 1; k <= count; k++, i++)
+                placed.Add((target[i], after is { } next ? before + (next - before) * k / (count + 1) : before + 1024L * k));
+        }
+
+        using var cmd = c.Cmd("UPDATE folder_files SET position = $position WHERE folder_id = $folder AND file_id = $file", tx)
+            .P("$folder", folder).P("$file", 0L).P("$position", 0L);
+        foreach (var (file, position) in placed)
+        {
+            cmd.Parameters["$file"].Value = file;
+            cmd.Parameters["$position"].Value = position;
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    private static void Renumber(SqliteConnection c, SqliteTransaction tx, long folder, IReadOnlyList<long> order)
+    {
+        using var cmd = c.Cmd("""
+            UPDATE folder_files SET position = 1024 * (j.key + 1)
+              FROM json_each($files) j
+             WHERE folder_files.folder_id = $folder AND folder_files.file_id = j.value
+            """, tx).P("$folder", folder).P("$files", TagRows.Json(order));
         cmd.ExecuteNonQuery();
     }
 

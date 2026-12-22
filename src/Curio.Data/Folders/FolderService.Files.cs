@@ -58,6 +58,76 @@ public sealed partial class FolderService
     }
 
     /// <summary>
+    /// Puts the files, in the order they have in the folder, right before <paramref name="before"/> (null, or a file that is
+    /// not in the folder: at the end). Files not in the folder are ignored; when <paramref name="before"/> is moved itself,
+    /// the next one that is not stands for it. One transaction, however many files.
+    /// </summary>
+    public Task<EditResult> MoveFilesAsync(long folder, IReadOnlyList<long> files, long? before, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        var given = files.ToHashSet();   // the selection as it is now
+        return Task.Run(async () =>
+        {
+            using var linked = UntilClosed(ct);
+            var step = new FolderDelta(this, UndoKinds.FolderOrder) { Folder = folder };
+            try
+            {
+                await _gate.WaitAsync(linked.Token).ConfigureAwait(false);
+                try
+                {
+                    var moved = await _db.Writer.RunAsync((c, tx) => Move(c, tx, folder, given, before), linked.Token)
+                        .ConfigureAwait(false);
+                    step.Moved.AddRange(moved);
+                    if (moved.Count > 0) _index.FoldersChanged([folder]);
+                }
+                finally
+                {
+                    _gate.Release();
+                }
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested)
+            {
+                return new EditResult(0, true, null);
+            }
+
+            if (step.IsEmpty) return new EditResult(0, false, null);
+            Raise(new FoldersChanged(false, false, [folder]));
+            step.Seal();
+            return new EditResult(step.Files, false, step);
+        });
+    }
+
+    /// <summary>The moved files with what they came after; nothing when the order stays as it is.</summary>
+    private static List<OrderRow> Move(SqliteConnection c, SqliteTransaction tx, long folder, HashSet<long> given, long? before)
+    {
+        var current = FolderRows.Order(c, tx, folder);
+        var rows = new List<OrderRow>();
+        var moved = new HashSet<long>();
+        var stayed = new List<long>();
+        long[]? after = null;
+        foreach (var (file, _) in current)
+        {
+            if (!given.Contains(file))
+            {
+                stayed.Add(file);
+                after = null;
+                continue;
+            }
+
+            moved.Add(file);
+            rows.Add(new OrderRow(file, after ??= [.. Enumerable.Reverse(stayed).Take(OrderRow.Neighbours)]));
+        }
+
+        var at = before is { } wanted ? current.FindIndex(e => e.File == wanted) : -1;
+        long? stands = at < 0 ? null : current.Skip(at).Where(e => !moved.Contains(e.File)).Select(e => (long?)e.File).FirstOrDefault();
+        var target = stayed;
+        target.InsertRange(stands is { } next ? target.IndexOf(next) : target.Count, rows.Select(r => r.File));
+        if (target.SequenceEqual(current.Select(e => e.File))) return [];
+        FolderRows.Arrange(c, tx, folder, current, target, moved);
+        return rows;
+    }
+
+    /// <summary>
     /// Runs <paramref name="chunk"/> over the files, a transaction each, on a worker thread. A failure after something was
     /// committed is returned with the step of that part (<see cref="EditResult.Error"/>); before that it is thrown.
     /// </summary>
