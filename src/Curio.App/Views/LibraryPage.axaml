@@ -1,0 +1,209 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
+             xmlns:sys="using:System"
+             x:Class="Curio.App.Views.LibraryPage"
+             xmlns:views="using:Curio.App.Views"
+             x:DataType="vm:LibraryPageViewModel">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:ImportCommandsViewModel" x:DataType="vm:ImportCommandsViewModel">
+      <views:ImportCommands />
+    </DataTemplate>
+    <DataTemplate DataType="vm:SearchBarViewModel" x:DataType="vm:SearchBarViewModel">
+      <views:SearchBar />
+    </DataTemplate>
+    <DataTemplate DataType="vm:GridViewModel" x:DataType="vm:GridViewModel">
+      <views:ResultsGrid />
+    </DataTemplate>
+    <DataTemplate DataType="vm:InspectorViewModel" x:DataType="vm:InspectorViewModel">
+      <views:InspectorPanel />
+    </DataTemplate>
+    <DataTemplate DataType="vm:JobsViewModel" x:DataType="vm:JobsViewModel">
+      <views:JobsPanel />
+    </DataTemplate>
+    <DataTemplate DataType="vm:ImportReviewViewModel" x:DataType="vm:ImportReviewViewModel">
+      <views:ImportReviewPanel />
+    </DataTemplate>
+    <DataTemplate DataType="vm:LibraryCheckViewModel" x:DataType="vm:LibraryCheckViewModel">
+      <views:LibraryCheckPanel />
+    </DataTemplate>
+  </UserControl.DataTemplates>
+  <UserControl.Styles>
+    <Style Selector="Border#Sidebar">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    </Style>
+    <Style Selector="ListBox#NavigationList > ListBoxItem" x:DataType="vm:NavItem">
+      <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
+      <Setter Property="ToolTip.Tip" Value="{Binding Tooltip}" />
+      <Setter Property="ToolTip.ShowOnDisabled" Value="True" />
+    </Style>
+    <Style Selector="ListBox#FileGrid > ListBoxItem">
+      <Setter Property="Padding" Value="{StaticResource TilePadding}" />
+    </Style>
+    <Style Selector="GridSplitter">
+      <Setter Property="Background" Value="{DynamicResource SeparatorBrush}" />
+      <Setter Property="MinWidth" Value="{StaticResource GridSplitterWidth}" />
+    </Style>
+    <Style Selector="TabControl#RightTabs > TabItem">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeTabHeader}" />
+      <Setter Property="Padding" Value="{StaticResource TabHeaderPadding}" />
+    </Style>
+    <Style Selector="Border.banner">
+      <Setter Property="Background" Value="{DynamicResource BannerInfoBrush}" />
+    </Style>
+    <Style Selector="Border.banner.info">
+      <Setter Property="Background" Value="{DynamicResource BannerInfoBrush}" />
+    </Style>
+    <Style Selector="Border.banner.warning">
+      <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
+    </Style>
+    <Style Selector="Border.banner.error">
+      <Setter Property="Background" Value="{DynamicResource BannerErrorBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Height="{StaticResource StatusBarHeight}"
+            BorderThickness="{StaticResource StatusBarBorderThickness}" BorderBrush="{DynamicResource SeparatorBrush}"
+            Background="{DynamicResource SurfaceRaisedBrush}" Padding="{StaticResource StatusBarPadding}">
+      <DockPanel>
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Left" Text="{Binding StatusText}" VerticalAlignment="Center"
+                   AutomationProperties.LiveSetting="Polite"
+                   FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
+        <TextBlock x:Name="ActivityText" Text="{Binding ActivityText}" IsVisible="{Binding HasActivity}"
+                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                   FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
+      </DockPanel>
+    </Border>
+
+    <!-- The columns are the sidebar, a 1 px splitter, the content, a 1 px splitter and the inspector; the sidebar and
+         inspector follow their column, so dragging a splitter widens or narrows them. -->
+    <Grid x:Name="LayoutGrid">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="{StaticResource SidebarWidth}" />
+        <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
+        <ColumnDefinition Width="{StaticResource InspectorWidth}" />
+      </Grid.ColumnDefinitions>
+
+      <Border x:Name="Sidebar" Grid.Column="0" Padding="{StaticResource SidebarPadding}">
+        <DockPanel>
+          <Button x:Name="LibraryMenuButton" DockPanel.Dock="Top" Content="{x:Static res:Strings.LibraryMenu}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                  Margin="{StaticResource SidebarMenuMargin}">
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem x:Name="CloseLibraryMenuItem" Header="{x:Static res:Strings.LibraryMenuClose}"
+                          Command="{Binding CloseLibraryCommand}" />
+                <MenuItem x:Name="OpenAnotherMenuItem" Header="{x:Static res:Strings.LibraryMenuOpenAnother}"
+                          Command="{Binding OpenAnotherCommand}" />
+                <MenuItem x:Name="SettingsMenuItem" Header="{x:Static res:Strings.LibraryMenuSettings}"
+                          Command="{Binding OpenSettingsCommand}" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+          <ContentControl x:Name="SidebarCommands" DockPanel.Dock="Top" Content="{Binding SidebarCommands}"
+                          Margin="{StaticResource SidebarMenuMargin}" />
+          <ListBox x:Name="NavigationList" ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedView}"
+                   Background="Transparent">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:NavItem">
+                <TextBlock Text="{Binding Title}" />
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
+
+      <DockPanel x:Name="ContentPane" Grid.Column="2" Background="{DynamicResource SurfaceBaseBrush}">
+        <ContentControl x:Name="SearchSlot" DockPanel.Dock="Top" Content="{Binding Search}"
+                        Margin="{StaticResource TopBarMargin}" />
+        <ItemsControl x:Name="BannerArea" DockPanel.Dock="Top" ItemsSource="{Binding Banners}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:BannerViewModel">
+              <Border Classes="banner" Classes.info="{Binding IsInfo}" Classes.warning="{Binding IsWarning}"
+                      Classes.error="{Binding IsError}"
+                      Margin="{StaticResource BannerMargin}" Padding="{StaticResource BannerPadding}"
+                      CornerRadius="{StaticResource TileRadius}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="{x:Static res:Strings.CommonDismiss}"
+                          Command="{Binding DismissCommand}" IsVisible="{Binding Dismissable}"
+                          VerticalAlignment="Center" Margin="{StaticResource BannerDismissMargin}" />
+                  <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding Actions}" VerticalAlignment="Center">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:BannerAction">
+                        <Button Content="{Binding Label}" Command="{Binding RunCommand}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
+                             FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Panel>
+          <ContentControl x:Name="GridSlot" Content="{Binding Grid}" />
+          <ListBox x:Name="FileGrid" IsVisible="{Binding IsPlaceholderGrid}" ItemsSource="{Binding Items}"
+                   Background="Transparent" SelectionMode="Multiple" Padding="{StaticResource GridPadding}">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <ctl:VirtualizingUniformGrid ItemWidth="{StaticResource TileSize}" ItemHeight="{StaticResource TileSize}" />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="sys:Int32">
+                <Border Background="{DynamicResource TilePlaceholderBrush}"
+                        CornerRadius="{StaticResource TileRadius}" />
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock x:Name="EmptyState" Text="{Binding EmptyText}"
+                     IsVisible="{Binding IsEmpty}"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <Border x:Name="DropHighlight" IsVisible="False" IsHitTestVisible="False"
+                  Margin="{StaticResource PanePadding}" CornerRadius="{StaticResource TileRadius}"
+                  BorderThickness="{StaticResource DropBorderThickness}"
+                  BorderBrush="{DynamicResource DropHighlightBrush}" />
+        </Panel>
+      </DockPanel>
+
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns" />
+
+      <Border x:Name="Inspector" Grid.Column="4"
+              Padding="{StaticResource PanePadding}" Background="{DynamicResource SurfaceRaisedBrush}">
+        <TabControl x:Name="RightTabs" SelectedIndex="{Binding RightPane.SelectedIndex}">
+          <TabItem Header="{x:Static res:Strings.RightPaneInfo}">
+            <Panel>
+              <ContentControl x:Name="InspectorSlot" Content="{Binding Inspector}" />
+              <TextBlock x:Name="InspectorPlaceholder" Text="{x:Static res:Strings.InspectorEmpty}"
+                         TextWrapping="Wrap" IsVisible="{Binding !HasInspector}"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+            </Panel>
+          </TabItem>
+          <TabItem Header="{x:Static res:Strings.RightPaneJobs}">
+            <ContentControl x:Name="JobsSlot" Content="{Binding Jobs}" />
+          </TabItem>
+          <TabItem x:Name="ReviewTab" Header="{Binding ReviewHeader}">
+            <ContentControl x:Name="ReviewSlot" Content="{Binding Review}" />
+          </TabItem>
+          <TabItem x:Name="CheckTab" Header="{Binding CheckHeader}">
+            <ContentControl x:Name="CheckSlot" Content="{Binding CheckPanel}" />
+          </TabItem>
+        </TabControl>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

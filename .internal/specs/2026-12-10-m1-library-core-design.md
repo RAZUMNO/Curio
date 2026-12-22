@@ -1,7 +1,7 @@
 # M1 Library core (design spec)
 
 - **Date:** 2026-12-10 · **Status:** approved section by section in brainstorm `ts-o4j`
-- **Epic:** `ts-ahp` (M1: Library core). Frame: `.internal/specs/2026-12-09-tag-system-architecture-design.md`
+- **Epic:** `ts-ahp` (M1: Library core). Frame: `.internal/specs/2026-12-09-curio-architecture-design.md`
   (§3–§7, §12 row M1, ST-n notes). This spec refines that frame; §16 lists every change
   it makes to the frame.
 - **Delivery:** one spec, a plan in **two phases**, one PR per phase.
@@ -40,7 +40,7 @@ stay as enforced by `ArchitectureTests` (`App → {Data, Media, …} → Core`).
 | **Data** | `SqliteConnectionFactory` (WAL, one writer fed by a write queue, reader pool), migration runner, repositories, query → SQL compiler, keyset id streaming, `thumbs.db` store. Small helpers: typed parameter binding, `GetInt64OrNull`-style readers, one row reader per type. |
 | **Media** | Magic-byte type sniffing; streaming copy with SHA-256 + MD5 in one pass; NetVips analysis (decode, pixel hash, pHash, thumbnails, preview loops); ffprobe/ffmpeg runner (timeouts, kill process tree). |
 | **App** | Create/open library, settings, import entry points, grid bound to search, inspector (file info), Jobs, Import review, Library check, "Make a thumbnail…" dialog, sync-folder banner. |
-| **Tests** | New `TagSystem.Core.Tests`, `TagSystem.Data.Tests`, `TagSystem.Media.Tests`; existing `TagSystem.App.Tests`. |
+| **Tests** | New `Curio.Core.Tests`, `Curio.Data.Tests`, `Curio.Media.Tests`; existing `Curio.App.Tests`. |
 
 Windows-only services (`IRecycleBin` via `IFileOperation`, `ISyncFolderDetector` Cloud
 Files layer, Windows animation setting) have Linux fallbacks or fakes (§2 of the frame).
@@ -50,7 +50,7 @@ Files layer, Windows animation setting) have Linux fallbacks or fakes (§2 of th
 Layout as in frame §5, with these M1 specifics:
 
 - **Create / open.** First run shows *Create library* / *Open library*. The last library
-  path is kept in `%LOCALAPPDATA%\TagSystem\settings.json` (app-level, source-generated
+  path is kept in `%LOCALAPPDATA%\Curio\settings.json` (app-level, source-generated
   JSON). Per-library settings live in `library.db` (`settings` table).
 - **Lock.** `library.lock` is opened with `FileShare.None` and held while the library is
   open. The OS releases it if the app crashes, so it never goes stale. A second instance

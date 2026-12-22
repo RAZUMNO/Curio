@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Curio.App.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Avalonia.Headless.XUnit" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.Controls.ItemsRepeater" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Curio.App\Curio.App.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <!-- Host tests use real temp libraries: the Data tests' temp folder (it fails a test that leaves a file open) and file store
+         fault injectors, and the shared test support (ffmpeg lookup, trace capture). -->
+    <Compile Include="..\Curio.Data.Tests\TempDir.cs" Link="Shared\TempDir.cs" />
+    <Compile Include="..\Curio.Data.Tests\FinalizerStall.cs" Link="Shared\FinalizerStall.cs" />
+    <Compile Include="..\Curio.Data.Tests\FaultyFileStores.cs" Link="Shared\FaultyFileStores.cs" />
+    <Compile Include="..\Curio.Media.Tests\PngFiles.cs" Link="Shared\PngFiles.cs" />
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <!-- The 500,000-file library and the timing helpers of the M1 benchmarks. -->
+    <Compile Include="..\Curio.Data.Tests\Performance\SyntheticLibrary.cs" Link="Performance\SyntheticLibrary.cs" />
+    <Compile Include="..\Curio.Data.Tests\Performance\Measure.cs" Link="Performance\Measure.cs" />
+  </ItemGroup>
+</Project>

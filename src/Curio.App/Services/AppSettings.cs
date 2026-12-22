@@ -1,0 +1,28 @@
+using System.Text.Json.Serialization;
+
+namespace Curio.App.Services;
+
+/// <summary>How animated files play in the grid (spec §15); stored by name.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PlayInGrid>))]
+public enum PlayInGrid { Off, GifsOnly, GifsAndVideos }
+
+/// <summary>
+/// The settings of the app itself, kept per user outside any library (<see cref="AppSettingsStore"/>): the library to
+/// open at start, and the choices that follow the user from library to library.
+/// </summary>
+public sealed record AppSettings
+{
+    /// <summary>The library the app opened last, or null (first run).</summary>
+    public string? LastLibraryPath { get; init; }
+
+    /// <summary>Whether "send originals to the Recycle Bin" starts on in the import options; remembered per user.</summary>
+    public bool DeleteOriginals { get; init; }
+
+    /// <summary>Null follows the Windows animation effects setting (Off when they are off).</summary>
+    public PlayInGrid? PlayInGrid { get; init; }
+}
+
+/// <summary>Source-generated JSON for <see cref="AppSettings"/> (NativeAOT: no reflection).</summary>
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(AppSettings))]
+public sealed partial class AppJson : JsonSerializerContext;

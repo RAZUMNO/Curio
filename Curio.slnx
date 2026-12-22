@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Curio.AI/Curio.AI.csproj" />
+    <Project Path="src/Curio.App/Curio.App.csproj" />
+    <Project Path="src/Curio.Core/Curio.Core.csproj" />
+    <Project Path="src/Curio.Data/Curio.Data.csproj" />
+    <Project Path="src/Curio.Media/Curio.Media.csproj" />
+    <Project Path="src/Curio.Online/Curio.Online.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Curio.App.Tests/Curio.App.Tests.csproj" />
+    <Project Path="tests/Curio.Core.Tests/Curio.Core.Tests.csproj" />
+    <Project Path="tests/Curio.Data.Tests/Curio.Data.Tests.csproj" />
+    <Project Path="tests/Curio.Media.Tests/Curio.Media.Tests.csproj" />
+  </Folder>
+</Solution>

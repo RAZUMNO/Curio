@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Curio.App.ViewModels"
+        xmlns:res="using:Curio.App.Resources"
+        x:Class="Curio.App.Views.ReviewPeekWindow"
+        x:DataType="vm:ReviewPeekViewModel"
+        Title="{x:Static res:Strings.ReviewPeekTitle}"
+        Width="{StaticResource PeekWidth}" Height="{StaticResource PeekHeight}"
+        Background="{DynamicResource SurfaceBaseBrush}" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel Margin="{StaticResource PanePadding}">
+    <Button x:Name="CloseButton" DockPanel.Dock="Bottom" HorizontalAlignment="Right"
+            Content="{x:Static res:Strings.CommonClose}" Margin="{StaticResource DialogButtonsMargin}" />
+    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Space3}"
+          RowSpacing="{StaticResource Space2}">
+      <StackPanel Grid.Column="0">
+        <TextBlock Text="{x:Static res:Strings.ReviewPeekNew}" />
+        <TextBlock Classes="secondary" Text="{Binding Name}" MaxLines="2" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+      <TextBlock Grid.Column="1" Text="{Binding MatchTitle}" />
+      <Panel Grid.Row="1" Grid.Column="0">
+        <Image x:Name="NewPicture" Stretch="Uniform" StretchDirection="DownOnly"
+               AutomationProperties.Name="{x:Static res:Strings.ReviewPeekNew}" />
+        <TextBlock Classes="secondary" Text="{Binding NewNote}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Panel>
+      <Panel Grid.Row="1" Grid.Column="1">
+        <Image x:Name="MatchPicture" Stretch="Uniform" StretchDirection="DownOnly"
+               AutomationProperties.Name="{Binding MatchTitle}" />
+        <TextBlock Classes="secondary" Text="{Binding MatchNote}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Panel>
+      <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding MatchHash}" IsVisible="{Binding HasMatchHash}"
+                           TextWrapping="Wrap" FontSize="{StaticResource FontSizeSmall}"
+                           Foreground="{DynamicResource TextSecondaryBrush}" />
+    </Grid>
+  </DockPanel>
+</Window>

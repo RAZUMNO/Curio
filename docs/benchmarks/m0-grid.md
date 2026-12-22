@@ -3,7 +3,7 @@
 Headless Avalonia 12.2.1, Skia, 500,000 items, 1280×800 window, 160 px cells (8 columns),
 average of 100 scroll steps after 30 warm-up steps. Only layout is timed (measure, arrange
 and container preparation); nothing is rendered. Source:
-`tests/TagSystem.App.Tests/GridPerformanceTests.cs` (trait `Category=Performance`).
+`tests/Curio.App.Tests/GridPerformanceTests.cs` (trait `Category=Performance`).
 
 ## Results
 

@@ -1,0 +1,187 @@
+using Microsoft.Data.Sqlite;
+using Curio.Data.Migrations;
+using Curio.Data.Sql;
+
+namespace Curio.Data.Tests;
+
+public class MigratorTests
+{
+    private const string Prefix = "Curio.Data.Migrations.Library.";
+
+    [Fact]
+    public void Empty_db_gets_all_tables_and_the_latest_version()
+    {
+        using var tmp = new TempDir();
+        var called = false;
+        using (var c = Connect(tmp, "library.db"))
+        {
+            c.Open();
+            Assert.Equal(3, Migrator.Migrate(c, Prefix, () => called = true));
+            Assert.False(called);   // empty DB: no backup needed
+            var tables = new List<string>();
+            using (var cmd = c.Cmd("SELECT name FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY name"))
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read()) tables.Add(r.GetString(0));
+            }
+
+            foreach (var t in new[] { "files", "file_names", "file_names_fts", "known_hashes", "import_review", "jobs", "settings", "findings", "quarantined", "file_names_ai", "file_names_ad" })
+                Assert.Contains(t, tables);
+            Assert.Equal(3, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
+            Assert.False(called);
+        }
+    }
+
+    [Fact]
+    public void Deleting_a_file_row_reaches_its_findings_and_review_matches_through_indexes()
+    {
+        using var tmp = new TempDir();
+        using var c = Connect(tmp, "library.db");
+        c.Open();
+        Migrator.Migrate(c, Prefix, null);
+
+        // A purge deletes files rows: their findings go (ON DELETE CASCADE) and held near matches lose their match
+        // (ON DELETE SET NULL). Without indexes on the child columns, each deleted row scans both tables.
+        var delete = QueryPlan(c, "DELETE FROM files WHERE id=$id");
+        Assert.DoesNotContain(delete, d => d.StartsWith("SCAN findings", StringComparison.Ordinal));
+        Assert.DoesNotContain(delete, d => d.StartsWith("SCAN import_review", StringComparison.Ordinal));
+        Assert.Equal(["SEARCH import_review USING INDEX ix_import_review_match (match_file_id=?)"],
+            QueryPlan(c, "UPDATE import_review SET match_hash=$sha WHERE match_file_id=$id"));
+        Assert.Matches(@"^SEARCH findings USING (COVERING )?INDEX ix_findings_file \(file_id=\?\)$", Assert.Single(QueryPlan(c, "DELETE FROM findings WHERE file_id=$f")));
+    }
+
+    [Fact]
+    public void Newer_db_is_refused()
+    {
+        using var tmp = new TempDir();
+        using var c = Connect(tmp, "x.db");
+        c.Open();
+        c.Cmd("PRAGMA user_version = 99").RunNonQuery();
+        var e = Assert.Throws<DatabaseTooNewException>(() => Migrator.Migrate(c, Prefix, null));
+        Assert.Equal(99, e.DatabaseVersion);
+    }
+
+    [Fact]
+    public void Before_first_migration_runs_only_for_a_non_empty_db_with_pending_migrations()
+    {
+        using var tmp = new TempDir();
+        using var c = Connect(tmp, "old.db");
+        c.Open();
+        c.Cmd("CREATE TABLE legacy(x INTEGER)").RunNonQuery();
+        var calls = 0;
+        Assert.Equal(3, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(1, calls);
+        Assert.Equal(3, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void File_names_fts_follows_inserts_and_deletes()
+    {
+        using var tmp = new TempDir();
+        using var c = Connect(tmp, "fts.db");
+        c.Open();
+        Migrator.Migrate(c, Prefix, null);
+        c.Cmd("INSERT INTO files(id, sha256, ext, md5, size, mime, imported_at, modified_at, disk_mtime) VALUES (1, zeroblob(32), 'png', zeroblob(16), 1, 'image/png', 0, 0, 0)").RunNonQuery();
+        c.Cmd("INSERT INTO file_names(id, file_id, name, source, first_seen) VALUES (1, 1, 'holiday photo.png', 'import', 0)").RunNonQuery();
+        Assert.Equal(1L, (long)c.Cmd("SELECT count(*) FROM file_names_fts WHERE file_names_fts MATCH 'liday'").RunScalar()!);
+        c.Cmd("DELETE FROM file_names WHERE id = 1").RunNonQuery();
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM file_names_fts WHERE file_names_fts MATCH 'liday'").RunScalar()!);
+    }
+
+    [Fact]
+    public void File_names_fts_follows_updates()
+    {
+        using var tmp = new TempDir();
+        using var c = Connect(tmp, "fts-u.db");
+        c.Open();
+        Migrator.Migrate(c, Prefix, null);
+        c.Cmd("INSERT INTO files(id, sha256, ext, md5, size, mime, imported_at, modified_at, disk_mtime) VALUES (1, zeroblob(32), 'png', zeroblob(16), 1, 'image/png', 0, 0, 0)").RunNonQuery();
+        c.Cmd("INSERT INTO file_names(id, file_id, name, source, first_seen) VALUES (1, 1, 'holiday photo.png', 'import', 0)").RunNonQuery();
+        c.Cmd("UPDATE file_names SET name = 'sunset beach.png' WHERE id = 1").RunNonQuery();
+        c.Cmd("INSERT INTO file_names_fts(file_names_fts) VALUES('integrity-check')").RunNonQuery();
+        Assert.Equal(1L, (long)c.Cmd("SELECT count(*) FROM file_names_fts WHERE file_names_fts MATCH 'sunset'").RunScalar()!);
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM file_names_fts WHERE file_names_fts MATCH 'liday'").RunScalar()!);
+    }
+
+    [Fact]
+    public void Failing_migration_leaves_version_and_schema_untouched()
+    {
+        using var tmp = new TempDir();
+        using var c = Connect(tmp, "fail.db");
+        c.Open();
+        Assert.ThrowsAny<SqliteException>(() => Migrator.Migrate(c, typeof(MigratorTests).Assembly, "Curio.Data.Tests.TestMigrations.Failing.", null));
+        Assert.Equal(0L, (long)c.Cmd("PRAGMA user_version").RunScalar()!);
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE name = 'partial_a'").RunScalar()!);
+    }
+
+    [Fact]
+    public void Duplicate_version_numbers_are_rejected()
+    {
+        using var tmp = new TempDir();
+        using var c = Connect(tmp, "dup.db");
+        c.Open();
+        Assert.Throws<InvalidOperationException>(() => Migrator.Migrate(c, typeof(MigratorTests).Assembly, "Curio.Data.Tests.TestMigrations.Duplicate.", null));
+        Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE type = 'table'").RunScalar()!);
+    }
+
+    [Fact]
+    public async Task Migrates_m1a_library_to_the_latest_version()
+    {
+        using var tmp = new TempDir();
+        // An M1a library: only 0001 applied (user_version 1), with a file and a remembered deletion in it.
+        using (var c = Connect(tmp, "library.db"))
+        {
+            c.Open();
+            using (var stream = typeof(Migrator).Assembly.GetManifestResourceStream(Prefix + "0001_initial.sql")!)
+            using (var reader = new StreamReader(stream))
+                c.Cmd(reader.ReadToEnd()).RunNonQuery();
+            c.Cmd("PRAGMA user_version = 1").RunNonQuery();
+            c.Cmd("INSERT INTO files(id, sha256, ext, md5, size, mime, imported_at, modified_at, disk_mtime) VALUES (7, zeroblob(32), 'png', zeroblob(16), 5, 'image/png', 11, 11, 11)").RunNonQuery();
+            c.Cmd("INSERT INTO known_hashes(algo, hash, status, file_id, first_seen) VALUES ('sha256', zeroblob(32), 'deleted', NULL, 3)").RunNonQuery();
+        }
+
+        await using var s = await Curio.Data.Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new Curio.Media.Files.FileStore());
+
+        Assert.Equal(3, s.Db.UserVersion);
+        using (var c = s.Db.OpenReader())
+        {
+            Assert.Equal(7L, (long)c.Cmd("SELECT id FROM files").RunScalar()!);
+            Assert.Equal(DBNull.Value, c.Cmd("SELECT status_changed_at FROM known_hashes WHERE status = 'deleted'").RunScalar());   // written before 0002: unknown
+            Assert.Equal(3L, (long)c.Cmd("SELECT first_seen FROM known_hashes").RunScalar()!);
+            var indexes = new List<string>();
+            using (var cmd = c.Cmd("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'ix_files_%' ORDER BY name"))
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read()) indexes.Add(r.GetString(0));
+            }
+
+            foreach (var name in new[] { "ix_files_status_size", "ix_files_status_res", "ix_files_status_duration", "ix_files_live_imported", "ix_files_live_size", "ix_files_live_res", "ix_files_live_duration" })
+                Assert.Contains(name, indexes);
+            // The Jobs panel counts and lists a batch up to ten times a second (JobStore.CountBatchAsync).
+            Assert.Equal(["SEARCH jobs USING COVERING INDEX ix_jobs_batch (batch_id=?)"],
+                QueryPlan(c, "SELECT count(*), count(*) FILTER (WHERE state IN ('done','failed','cancelled')) FROM jobs WHERE batch_id=$b"));
+        }
+
+        // The pre-migration backup was taken, at version 1.
+        var backup = Assert.Single(Directory.GetFiles(s.Layout.BackupFolder));
+        using var b = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = backup, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString());
+        b.Open();
+        Assert.Equal(1L, (long)b.Cmd("PRAGMA user_version").RunScalar()!);
+    }
+
+    /// <summary>An unpooled connection: closing it lets go of the file, as the folder's teardown checks (<see cref="TempDir"/>).</summary>
+    private static SqliteConnection Connect(TempDir tmp, string name) =>
+        new(new SqliteConnectionStringBuilder { DataSource = tmp.File(name), Pooling = false }.ToString());
+
+    /// <summary>The detail lines of <c>EXPLAIN QUERY PLAN</c>, every parameter bound to 1.</summary>
+    private static List<string> QueryPlan(SqliteConnection c, string sql)
+    {
+        using var cmd = c.Cmd("EXPLAIN QUERY PLAN " + sql);
+        foreach (var p in System.Text.RegularExpressions.Regex.Matches(sql, @"\$\w+").Select(m => m.Value).Distinct()) cmd.P(p, 1);
+        using var r = cmd.ExecuteReader();
+        var lines = new List<string>();
+        while (r.Read()) lines.Add(r.GetString(3));
+        return lines;
+    }
+}

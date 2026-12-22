@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             x:Class="Curio.App.Views.ImportCommands"
+             x:DataType="vm:ImportCommandsViewModel">
+  <StackPanel Spacing="{StaticResource Space1}">
+    <Button Content="{x:Static res:Strings.ImportAddFiles}" Command="{Binding AddFilesCommand}"
+            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+    <Button Content="{x:Static res:Strings.ImportAddFolder}" Command="{Binding AddFolderCommand}"
+            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+  </StackPanel>
+</UserControl>

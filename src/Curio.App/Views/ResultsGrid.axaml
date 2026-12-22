@@ -1,0 +1,55 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
+             x:Class="Curio.App.Views.ResultsGrid"
+             x:DataType="vm:GridViewModel">
+  <UserControl.Styles>
+    <Style Selector="ListBox#Tiles > ListBoxItem">
+      <Setter Property="Padding" Value="{StaticResource TilePadding}" />
+    </Style>
+    <Style Selector="ctl|TileView">
+      <Setter Property="Background" Value="{DynamicResource TilePlaceholderBrush}" />
+      <Setter Property="IconBrush" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="BadgeBackground" Value="{DynamicResource BadgeBackgroundBrush}" />
+      <Setter Property="BadgeForeground" Value="{DynamicResource BadgeTextBrush}" />
+      <Setter Property="CornerRadius" Value="{StaticResource TileRadius}" />
+      <Setter Property="BadgeMargin" Value="{StaticResource BadgeMargin}" />
+      <Setter Property="BadgePadding" Value="{StaticResource BadgePadding}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="IconSize" Value="{StaticResource PlaceholderIconSize}" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <Border x:Name="TrashBar" DockPanel.Dock="Top" IsVisible="{Binding IsTrashView}" Padding="{StaticResource TrashBarPadding}">
+      <Button x:Name="RestoreButton" Content="{x:Static res:Strings.GridRestore}" HorizontalAlignment="Right"
+              Command="{Binding Commands.RestoreCommand}" />
+    </Border>
+    <!-- ItemsSource and Selection are set in code: the selection model must get the items first. -->
+    <ListBox x:Name="Tiles" Background="Transparent" SelectionMode="Multiple" AutoScrollToSelectedItem="False"
+             Padding="{StaticResource GridPadding}">
+      <ListBox.ContextMenu>
+        <ContextMenu>
+          <MenuItem Name="MakeThumbnailMenuItem" Header="{x:Static res:Strings.GridMakeThumbnail}"
+                    Command="{Binding MakeThumbnailCommand}" />
+          <MenuItem Name="TrashMenuItem" Header="{x:Static res:Strings.GridMoveToTrash}" InputGesture="Delete"
+                    Command="{Binding Commands.TrashCommand}" IsVisible="{Binding !IsTrashView}" />
+          <MenuItem Name="RestoreMenuItem" Header="{x:Static res:Strings.GridRestore}" InputGesture="Ctrl+R"
+                    Command="{Binding Commands.RestoreCommand}" IsVisible="{Binding IsTrashView}" />
+        </ContextMenu>
+      </ListBox.ContextMenu>
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <ctl:VirtualizingUniformGrid ItemWidth="{StaticResource TileSize}" ItemHeight="{StaticResource TileSize}" />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:FileTile">
+          <ctl:TileView />
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </DockPanel>
+</UserControl>

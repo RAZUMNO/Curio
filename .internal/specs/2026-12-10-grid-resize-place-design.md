@@ -142,7 +142,7 @@ Known behaviours carried over from `ts-i9e.17` (memory `avalonia12-gotchas`):
 
 ## 4. Testing
 
-`tests/TagSystem.App.Tests/VirtualizingUniformGridResizeTests.cs` resizes through the
+`tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs` resizes through the
 platform resize path (`FileGrid.ResizeLikeUser`). Tests to rewrite or add:
 
 - Existing tests rewritten to the new rule: the remembered tile's row is at the top

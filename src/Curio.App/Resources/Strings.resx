@@ -1,0 +1,513 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AppTitle" xml:space="preserve"><value>Curio</value></data>
+  <data name="NavInbox" xml:space="preserve"><value>Inbox</value></data>
+  <data name="NavAllFiles" xml:space="preserve"><value>All files</value></data>
+  <data name="NavTrash" xml:space="preserve"><value>Trash</value></data>
+  <data name="NavFolders" xml:space="preserve"><value>Folders</value></data>
+  <data name="NavSmartFolders" xml:space="preserve"><value>Smart folders</value></data>
+  <data name="NavDownloads" xml:space="preserve"><value>Downloads</value></data>
+  <data name="NavLaterTooltip" xml:space="preserve"><value>Arrives in a later version</value></data>
+  <data name="LibraryMenu" xml:space="preserve"><value>Library</value></data>
+  <data name="LibraryMenuClose" xml:space="preserve"><value>Close library</value></data>
+  <data name="LibraryMenuOpenAnother" xml:space="preserve"><value>Open another library…</value></data>
+  <data name="LibraryMenuSettings" xml:space="preserve"><value>Settings…</value></data>
+  <data name="RightPaneInfo" xml:space="preserve"><value>Info</value></data>
+  <data name="RightPaneJobs" xml:space="preserve"><value>Jobs</value></data>
+  <data name="RightPaneReview" xml:space="preserve"><value>Review</value></data>
+  <data name="RightPaneCheck" xml:space="preserve"><value>Check</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Search, e.g. name:holiday type:video size:&gt;2mb</value></data>
+  <data name="EmptyLibrary" xml:space="preserve"><value>No files yet. Drop files here to import them.</value></data>
+  <data name="InspectorEmpty" xml:space="preserve"><value>Select a file to see its details.</value></data>
+  <data name="StatusItemCount" xml:space="preserve"><value>{0:N0} files</value></data>
+  <data name="StatusClosing" xml:space="preserve"><value>Closing…</value></data>
+  <data name="CommonCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="CommonClose" xml:space="preserve"><value>Close</value></data>
+  <data name="CommonDismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="StartIntro" xml:space="preserve"><value>Create a library to keep your images and videos together, or open one you already have.</value></data>
+  <data name="StartCreate" xml:space="preserve"><value>Create library…</value></data>
+  <data name="StartOpen" xml:space="preserve"><value>Open library…</value></data>
+  <data name="StartCreateTitle" xml:space="preserve"><value>Choose a folder for the new library</value></data>
+  <data name="StartOpenTitle" xml:space="preserve"><value>Choose a library folder</value></data>
+  <data name="StartErrorLocked" xml:space="preserve"><value>This library is open in another window or in another app instance. Close it there and try again.</value></data>
+  <data name="StartErrorTooNew" xml:space="preserve"><value>This library was made by a newer version of Curio. Update Curio to open it.</value></data>
+  <data name="StartErrorNotALibrary" xml:space="preserve"><value>That folder is not a Curio library.</value></data>
+  <data name="StartErrorAlreadyExists" xml:space="preserve"><value>That folder already holds a library. Open it instead of creating a new one.</value></data>
+  <data name="StartErrorUnreadable" xml:space="preserve"><value>The library could not be read: {0}</value></data>
+  <data name="StartErrorPick" xml:space="preserve"><value>The folder could not be chosen: {0}</value></data>
+  <data name="StartErrorUnknown" xml:space="preserve"><value>The library could not be opened: {0}</value></data>
+  <data name="OpenStageOpening" xml:space="preserve"><value>Opening library…</value></data>
+  <data name="OpenStageMigrating" xml:space="preserve"><value>Updating the library database. Don't close the app.</value></data>
+  <data name="OpenStageRepairing" xml:space="preserve"><value>Checking unfinished imports…</value></data>
+  <data name="OpenStageReady" xml:space="preserve"><value>Finishing up…</value></data>
+  <data name="BannerSyncDatabaseCloudFiles" xml:space="preserve"><value>{0} keeps this library's folder in the cloud. Cloud sync can corrupt the library database: move the library out of the synced folder.</value></data>
+  <data name="BannerSyncDatabaseCloudFilesUnnamed" xml:space="preserve"><value>A cloud storage app keeps this library's folder in the cloud. Cloud sync can corrupt the library database: move the library out of the synced folder.</value></data>
+  <data name="BannerSyncFilesRootCloudFiles" xml:space="preserve"><value>{0} keeps the library's files folder in the cloud. Cloud sync can remove files from the disk: move the files folder out of the synced folder.</value></data>
+  <data name="BannerSyncFilesRootCloudFilesUnnamed" xml:space="preserve"><value>A cloud storage app keeps the library's files folder in the cloud. Cloud sync can remove files from the disk: move the files folder out of the synced folder.</value></data>
+  <data name="BannerSyncDatabaseClient" xml:space="preserve"><value>This library is in a folder that {0} syncs. Sync apps can corrupt the library database: move the library out of the synced folder.</value></data>
+  <data name="BannerSyncDatabaseClientUnnamed" xml:space="preserve"><value>This library is in a folder that a sync app watches. Sync apps can corrupt the library database: move the library out of the synced folder.</value></data>
+  <data name="BannerSyncFilesRootClient" xml:space="preserve"><value>The library's files are in a folder that {0} syncs. Sync apps can remove files from the disk: move the files folder out of the synced folder.</value></data>
+  <data name="BannerSyncFilesRootClientUnnamed" xml:space="preserve"><value>The library's files are in a folder that a sync app watches. Sync apps can remove files from the disk: move the files folder out of the synced folder.</value></data>
+  <data name="BannerSyncDatabaseNetwork" xml:space="preserve"><value>This library is on a network drive. The library database needs a local disk: move the library to a local folder.</value></data>
+  <data name="BannerSyncFilesRootNetwork" xml:space="preserve"><value>The library's files are on a network drive. The files need a local disk: move the files folder to a local drive.</value></data>
+  <data name="BannerSyncDatabaseFolderName" xml:space="preserve"><value>This library is inside a folder named like a synced folder ({0}). Sync apps can corrupt the library database: move the library out of it.</value></data>
+  <data name="BannerSyncFilesRootFolderName" xml:space="preserve"><value>The library's files are inside a folder named like a synced folder ({0}). Sync apps can remove files from the disk: move the files folder out of it.</value></data>
+  <data name="MoveErrorInvalid" xml:space="preserve"><value>The new folder is not a full path.</value></data>
+  <data name="MoveErrorNested" xml:space="preserve"><value>The new folder and the current files folder must not be inside one another.</value></data>
+  <data name="MoveErrorReserved" xml:space="preserve"><value>The new folder overlaps the library folder or its backup folder. Choose another folder.</value></data>
+  <data name="MoveErrorNetwork" xml:space="preserve"><value>The new folder is on a network drive. Choose a folder on a local drive.</value></data>
+  <data name="MoveErrorNotEmpty" xml:space="preserve"><value>The new folder is not empty. Choose an empty folder.</value></data>
+  <data name="MoveErrorNoSpace" xml:space="preserve"><value>There is not enough free space on the new drive.</value></data>
+  <data name="MoveErrorCleanupPending" xml:space="preserve"><value>Files from an earlier move are still in an old folder. Deal with them before moving again.</value></data>
+  <data name="MoveErrorUnreachable" xml:space="preserve"><value>The current files folder cannot be reached. Reconnect the drive it is on and try again.</value></data>
+  <data name="MoveErrorLinkedFiles" xml:space="preserve"><value>The files folder contains a link to another place. Replace the link with the files it points to and try again.</value></data>
+  <data name="MoveErrorAlreadySwitched" xml:space="preserve"><value>The library already uses the new folder, so the move cannot be abandoned.</value></data>
+  <data name="MoveErrorOther" xml:space="preserve"><value>The files folder cannot be moved.</value></data>
+  <data name="OpenStageRestoring" xml:space="preserve"><value>Restoring the backup…</value></data>
+  <data name="BannerIntegrity" xml:space="preserve"><value>The library database failed its integrity check: {0}. Restore a backup to replace the damaged database.</value></data>
+  <data name="BannerRestoreBackup" xml:space="preserve"><value>Restore a backup…</value></data>
+  <data name="BannerMovePending" xml:space="preserve"><value>An unfinished files folder move could not continue: {0}</value></data>
+  <data name="BannerMoveRetry" xml:space="preserve"><value>Try again</value></data>
+  <data name="BannerMoveAbandon" xml:space="preserve"><value>Abandon the move</value></data>
+  <data name="BannerBackupFailed" xml:space="preserve"><value>The daily backup failed: {0}</value></data>
+  <data name="BannerFfmpeg" xml:space="preserve"><value>Video thumbnails are off: the bundled video tools are missing or were changed. Reinstall Curio.</value></data>
+  <data name="ToastBackupRestored" xml:space="preserve"><value>Restored the backup {0}.</value></data>
+  <data name="ToastBackupMissing" xml:space="preserve"><value>No backup was found in {0}.</value></data>
+  <data name="ToastRestoreFailed" xml:space="preserve"><value>The backup could not be restored: {0}</value></data>
+  <data name="ToastMoveResumed" xml:space="preserve"><value>The files folder move finished.</value></data>
+  <data name="ToastMoveCleanupPending" xml:space="preserve"><value>The files folder moved, but some files are still in the old folder {0}. Keep that folder: Curio could not confirm that every file in it was copied.</value></data>
+  <data name="ToastMoveStillPending" xml:space="preserve"><value>The move still cannot continue: {0}</value></data>
+  <data name="ToastMoveAbandoned" xml:space="preserve"><value>The unfinished move was abandoned; the files stay where they are.</value></data>
+  <data name="ToastMoveAbandonFailed" xml:space="preserve"><value>The move could not be abandoned: {0}</value></data>
+  <data name="ToastFilesSkipped" xml:space="preserve"><value>{0:N0} items have no local file path and were skipped.</value></data>
+  <data name="PickFilesTitle" xml:space="preserve"><value>Choose files to add</value></data>
+  <data name="ConfirmRestoreTitle" xml:space="preserve"><value>Restore a backup</value></data>
+  <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The newest backup that can be read replaces the damaged database. Changes made since that backup are lost, and imports still waiting are cancelled. No files are deleted: files the backup does not know are taken back into the library or wait in Import review, and files in the Trash stay there for the full period again. The damaged database stays beside it. Restore the backup?</value></data>
+  <data name="ConfirmRestoreButton" xml:space="preserve"><value>Restore backup</value></data>
+  <data name="ConfirmAbandonMoveTitle" xml:space="preserve"><value>Abandon the unfinished move</value></data>
+  <data name="ConfirmAbandonMoveMessage" xml:space="preserve"><value>The files folder stays where it is and the copies the move already made in the new folder are deleted. Abandon the move?</value></data>
+  <data name="ConfirmAbandonMoveButton" xml:space="preserve"><value>Abandon the move</value></data>
+  <data name="ToastActionFailed" xml:space="preserve"><value>The action could not be done: {0}</value></data>
+  <data name="ImportAddFiles" xml:space="preserve"><value>Add files…</value></data>
+  <data name="ImportAddFolder" xml:space="preserve"><value>Add folder…</value></data>
+  <data name="ImportFolderTitle" xml:space="preserve"><value>Choose a folder to add</value></data>
+  <data name="ImportDialogTitle" xml:space="preserve"><value>Import files</value></data>
+  <data name="ImportScanning" xml:space="preserve"><value>Scanning… {0:N0} files</value></data>
+  <data name="ImportFound" xml:space="preserve"><value>{0:N0} files</value></data>
+  <data name="ImportFoundOne" xml:space="preserve"><value>1 file</value></data>
+  <data name="ImportDeleteOriginals" xml:space="preserve"><value>Send originals to the Recycle Bin after import</value></data>
+  <data name="ImportConfirm" xml:space="preserve"><value>Import</value></data>
+  <data name="ImportNoteNoRecycleBin" xml:space="preserve"><value>Some files are on a drive without a Recycle Bin; those originals stay where they are.</value></data>
+  <data name="ImportNoteRecycleBinOff" xml:space="preserve"><value>Some files are on a drive where the Recycle Bin is turned off; those originals stay where they are.</value></data>
+  <data name="ImportNoteRecycleUnknown" xml:space="preserve"><value>Curio could not check the Recycle Bin of some drives; originals that cannot go there stay where they are.</value></data>
+  <data name="ImportUnreadable" xml:space="preserve"><value>{0:N0} items could not be read</value></data>
+  <data name="ImportUnreadableOne" xml:space="preserve"><value>1 item could not be read</value></data>
+  <data name="ImportSkippedLinks" xml:space="preserve"><value>{0:N0} links were not followed</value></data>
+  <data name="ImportSkippedLinksOne" xml:space="preserve"><value>1 link was not followed</value></data>
+  <data name="ImportInsideLibrary" xml:space="preserve"><value>{0:N0} files are already inside the library folder</value></data>
+  <data name="ImportInsideLibraryOne" xml:space="preserve"><value>1 file is already inside the library folder</value></data>
+  <data name="ImportScanFailed" xml:space="preserve"><value>The files could not be listed: {0}</value></data>
+  <data name="ToastImportFailed" xml:space="preserve"><value>The import could not start: {0}</value></data>
+  <data name="ToastFileSkippedOne" xml:space="preserve"><value>1 item has no local file path and was skipped.</value></data>
+  <data name="BannerPauseDiskFull" xml:space="preserve"><value>The disk is full. Imports are paused; files already copied are kept.</value></data>
+  <data name="BannerPauseStoreError" xml:space="preserve"><value>Imports are paused: the library database could not be written.</value></data>
+  <data name="BannerResume" xml:space="preserve"><value>Resume</value></data>
+  <data name="StatusImporting" xml:space="preserve"><value>Importing {0:N0} of {1:N0}…</value></data>
+  <data name="JobsEmpty" xml:space="preserve"><value>No imports.</value></data>
+  <data name="JobsProgress" xml:space="preserve"><value>{0:N0} of {1:N0}</value></data>
+  <data name="JobsProblemsHeader" xml:space="preserve"><value>Problem files ({0:N0})</value></data>
+  <data name="JobsReview" xml:space="preserve"><value>Review</value></data>
+  <data name="ToastShowReport" xml:space="preserve"><value>Show report</value></data>
+  <data name="ReportSeparator" xml:space="preserve"><value> · </value></data>
+  <data name="ReportImported" xml:space="preserve"><value>Imported {0:N0}</value></data>
+  <data name="ReportAlreadyInLibrary" xml:space="preserve"><value>{0:N0} already in the library</value></data>
+  <data name="ReportSamePixels" xml:space="preserve"><value>{0:N0} with the same pixels already in the library</value></data>
+  <data name="ReportOriginalExists" xml:space="preserve"><value>{0:N0} already replaced by an original in the library</value></data>
+  <data name="ReportHeld" xml:space="preserve"><value>{0:N0} held for review</value></data>
+  <data name="ReportSkipped" xml:space="preserve"><value>{0:N0} skipped</value></data>
+  <data name="ReportFailed" xml:space="preserve"><value>{0:N0} failed</value></data>
+  <data name="ReportRecycled" xml:space="preserve"><value>Sent {0:N0} originals to the Recycle Bin</value></data>
+  <data name="ReportRecycledOne" xml:space="preserve"><value>Sent 1 original to the Recycle Bin</value></data>
+  <data name="ReportDeletedPermanently" xml:space="preserve"><value>{0:N0} originals were deleted permanently. This should not happen; please report it.</value></data>
+  <data name="ReportDeletedPermanentlyOne" xml:space="preserve"><value>1 original was deleted permanently. This should not happen; please report it.</value></data>
+  <data name="ReportKeptNoRecycleBin" xml:space="preserve"><value>Originals kept, the drive has no Recycle Bin: {0:N0}</value></data>
+  <data name="ReportKeptRecycleBinOff" xml:space="preserve"><value>Originals kept, the Recycle Bin is turned off: {0:N0}</value></data>
+  <data name="ReportKeptTooBig" xml:space="preserve"><value>Originals kept, too big for the Recycle Bin: {0:N0}</value></data>
+  <data name="ReportKeptSizeUnknown" xml:space="preserve"><value>Originals kept, the Recycle Bin's size could not be checked: {0:N0}</value></data>
+  <data name="ReportKeptRecycleFailed" xml:space="preserve"><value>Originals kept, recycling failed: {0:N0}</value></data>
+  <data name="ReportKeptInsideLibrary" xml:space="preserve"><value>Originals kept, they are inside the library folder: {0:N0}</value></data>
+  <data name="ReportKeptCopyInTrash" xml:space="preserve"><value>Originals kept, the library copy is in the Trash: {0:N0}</value></data>
+  <data name="ReportKeptCopyMissing" xml:space="preserve"><value>Originals kept, the library copy is missing: {0:N0}</value></data>
+  <data name="ReportKeptSourceChanged" xml:space="preserve"><value>Originals kept, they changed after copying: {0:N0}</value></data>
+  <data name="RowKeptNoRecycleBin" xml:space="preserve"><value>Original kept: the drive has no Recycle Bin.</value></data>
+  <data name="RowKeptRecycleBinOff" xml:space="preserve"><value>Original kept: the Recycle Bin is turned off.</value></data>
+  <data name="RowKeptTooBig" xml:space="preserve"><value>Original kept: too big for the Recycle Bin.</value></data>
+  <data name="RowKeptSizeUnknown" xml:space="preserve"><value>Original kept: the Recycle Bin's size could not be checked.</value></data>
+  <data name="RowKeptRecycleFailed" xml:space="preserve"><value>Original kept: recycling failed.</value></data>
+  <data name="RowKeptInsideLibrary" xml:space="preserve"><value>Original kept: it is inside the library folder.</value></data>
+  <data name="RowKeptCopyInTrash" xml:space="preserve"><value>Original kept: the library copy is in the Trash.</value></data>
+  <data name="RowKeptCopyMissing" xml:space="preserve"><value>Original kept: the library copy is missing.</value></data>
+  <data name="RowKeptSourceChanged" xml:space="preserve"><value>Original kept: it changed after copying.</value></data>
+  <data name="RowOriginalUnknown" xml:space="preserve"><value>Curio cannot tell what happened to the original.</value></data>
+  <data name="RowDeletedPermanently" xml:space="preserve"><value>The original was deleted permanently. Please report this.</value></data>
+  <data name="ReasonNearMatch" xml:space="preserve"><value>Looks almost the same as a file you already have or deleted.</value></data>
+  <data name="ReasonPreviouslyDeleted" xml:space="preserve"><value>You deleted this file before. It waits for your decision in Review.</value></data>
+  <data name="ReasonInTrash" xml:space="preserve"><value>The same file is in the Trash.</value></data>
+  <data name="ReasonAlreadyHeld" xml:space="preserve"><value>This file is already waiting in review.</value></data>
+  <data name="ReasonIgnored" xml:space="preserve"><value>You chose to skip this file before.</value></data>
+  <data name="ReasonOriginalRemoved" xml:space="preserve"><value>The original was no longer there when the import resumed.</value></data>
+  <data name="ReasonCancelled" xml:space="preserve"><value>Cancelled.</value></data>
+  <data name="ReasonSourceMissing" xml:space="preserve"><value>The file was not found.</value></data>
+  <data name="ReasonSourceChanged" xml:space="preserve"><value>The file changed while it was being copied.</value></data>
+  <data name="ReasonAccessDenied" xml:space="preserve"><value>Access was denied.</value></data>
+  <data name="ReasonIoError" xml:space="preserve"><value>The file could not be read or written.</value></data>
+  <data name="ReasonCommitConflict" xml:space="preserve"><value>The library could not record the file.</value></data>
+  <data name="ReasonStoredMovePending" xml:space="preserve"><value>Recorded, but not yet moved into the library. Curio finishes it the next time the library opens.</value></data>
+  <data name="ReasonError" xml:space="preserve"><value>The import failed unexpectedly.</value></data>
+  <data name="ReasonNoOutcome" xml:space="preserve"><value>No result was recorded.</value></data>
+  <data name="ReasonUnknown" xml:space="preserve"><value>Unexpected result ({0}).</value></data>
+  <data name="ReasonWithDetail" xml:space="preserve"><value>{0} ({1})</value></data>
+  <data name="ReasonKindFailed" xml:space="preserve"><value>The import failed.</value></data>
+  <data name="ReasonKindSkipped" xml:space="preserve"><value>Skipped.</value></data>
+  <data name="ReasonKindHeld" xml:space="preserve"><value>Held for review.</value></data>
+  <data name="ReasonKindOther" xml:space="preserve"><value>Imported.</value></data>
+  <data name="StatusItemCountStreaming" xml:space="preserve"><value>{0:N0} files…</value></data>
+  <data name="SearchBareWordHint" xml:space="preserve"><value>Tag search comes in a later version. Use name: to search file names.</value></data>
+  <data name="SearchDeletedOn" xml:space="preserve"><value>You deleted this file on {0}</value></data>
+  <data name="SearchSkippedOn" xml:space="preserve"><value>You skipped this file on {0}</value></data>
+  <data name="SearchDeleted" xml:space="preserve"><value>You deleted this file</value></data>
+  <data name="SearchSkipped" xml:space="preserve"><value>You skipped this file</value></data>
+  <data name="SearchFailed" xml:space="preserve"><value>Search failed: {0}</value></data>
+  <data name="SearchErrorUnknownPredicate" xml:space="preserve"><value>There is no search term with this name.</value></data>
+  <data name="SearchErrorBadValue" xml:space="preserve"><value>The value after the colon is missing or not valid.</value></data>
+  <data name="SearchErrorBadOperator" xml:space="preserve"><value>This search term does not take &lt;, &gt; or =.</value></data>
+  <data name="SearchErrorBadHash" xml:space="preserve"><value>A hash is 32 (MD5) or 64 (SHA-256, pixel) hex digits.</value></data>
+  <data name="SearchErrorBadDate" xml:space="preserve"><value>Use a date like 2026-12-31, or a span like 7d or 3m.</value></data>
+  <data name="SearchErrorUnbalancedGroup" xml:space="preserve"><value>A bracket or | does not have its partner.</value></data>
+  <data name="SearchErrorUnbalancedQuote" xml:space="preserve"><value>A quote is not closed.</value></data>
+  <data name="SearchErrorEmptyGroup" xml:space="preserve"><value>A bracket group or one of its choices is empty.</value></data>
+  <data name="SearchErrorTooComplex" xml:space="preserve"><value>The search is too long or too deeply nested.</value></data>
+  <data name="SearchSortLabel" xml:space="preserve"><value>Sort by</value></data>
+  <data name="SearchSortImported" xml:space="preserve"><value>Imported</value></data>
+  <data name="SearchSortSize" xml:space="preserve"><value>Size</value></data>
+  <data name="SearchSortResolution" xml:space="preserve"><value>Resolution</value></data>
+  <data name="SearchSortDuration" xml:space="preserve"><value>Duration</value></data>
+  <data name="SearchDirectionLabel" xml:space="preserve"><value>Sort direction</value></data>
+  <data name="SearchDescending" xml:space="preserve"><value>Descending</value></data>
+  <data name="SearchAscending" xml:space="preserve"><value>Ascending</value></data>
+  <data name="GridBadgeGif" xml:space="preserve"><value>GIF</value></data>
+  <data name="GridBadgeAnimated" xml:space="preserve"><value>Animated</value></data>
+  <data name="GridBadgeDuration" xml:space="preserve"><value>{0}:{1:00}</value></data>
+  <data name="GridBadgeDurationHours" xml:space="preserve"><value>{0}:{1:00}:{2:00}</value></data>
+  <data name="GridQuarantinedTooltip" xml:space="preserve"><value>This file crashed the image decoder; it is not opened again</value></data>
+  <data name="GridMoveToTrash" xml:space="preserve"><value>Move to Trash</value></data>
+  <data name="GridRestore" xml:space="preserve"><value>Restore</value></data>
+  <data name="ToastTrashedOne" xml:space="preserve"><value>Moved 1 file to the Trash.</value></data>
+  <data name="ToastTrashedMany" xml:space="preserve"><value>Moved {0:N0} files to the Trash.</value></data>
+  <data name="ToastUndo" xml:space="preserve"><value>Undo</value></data>
+  <data name="ToastLibraryBusy" xml:space="preserve"><value>The library is moving its files; try again when it finishes.</value></data>
+  <data name="ToastTrashFailedOne" xml:space="preserve"><value>1 file could not be moved to the Trash.</value></data>
+  <data name="ToastTrashFailedMany" xml:space="preserve"><value>{0:N0} files could not be moved to the Trash.</value></data>
+  <data name="ToastNotRestoredOne" xml:space="preserve"><value>1 file could not be restored.</value></data>
+  <data name="ToastNotRestoredMany" xml:space="preserve"><value>{0:N0} files could not be restored.</value></data>
+  <data name="EmptyImporting" xml:space="preserve"><value>Importing…</value></data>
+  <data name="EmptyNoMatch" xml:space="preserve"><value>Nothing matches this search.</value></data>
+  <data name="EmptyTrash" xml:space="preserve"><value>The Trash is empty.</value></data>
+  <data name="EmptyInbox" xml:space="preserve"><value>The Inbox is empty.</value></data>
+  <data name="EmptyNoFilesHere" xml:space="preserve"><value>No files here. Drop files here to import them.</value></data>
+  <data name="StatusItemCountOne" xml:space="preserve"><value>1 file</value></data>
+  <data name="StatusItemCountStreamingOne" xml:space="preserve"><value>1 file…</value></data>
+  <data name="ToastImportPartial" xml:space="preserve"><value>Not all files could be added: {0}</value></data>
+  <data name="StatusTrashing" xml:space="preserve"><value>Moving {0:N0} of {1:N0} to the Trash…</value></data>
+  <data name="StatusRestoring" xml:space="preserve"><value>Restoring {0:N0} of {1:N0}…</value></data>
+  <data name="GridNameImage" xml:space="preserve"><value>Image</value></data>
+  <data name="GridNameVideo" xml:space="preserve"><value>Video</value></data>
+  <data name="GridNameAnimation" xml:space="preserve"><value>Animation</value></data>
+  <data name="GridNameVector" xml:space="preserve"><value>Vector image</value></data>
+  <data name="GridNameOther" xml:space="preserve"><value>File</value></data>
+  <data name="GridNameUnsupported" xml:space="preserve"><value>Unsupported file</value></data>
+  <data name="GridNameQuarantined" xml:space="preserve"><value>File that is not opened</value></data>
+  <data name="GridNameWithBadge" xml:space="preserve"><value>{0}, {1}</value></data>
+  <data name="ImportScanningOne" xml:space="preserve"><value>Scanning… 1 file</value></data>
+  <data name="CommonNoName" xml:space="preserve"><value>(no name)</value></data>
+  <data name="CommonYes" xml:space="preserve"><value>Yes</value></data>
+  <data name="CommonNo" xml:space="preserve"><value>No</value></data>
+  <data name="InspectorType" xml:space="preserve"><value>Type</value></data>
+  <data name="InspectorTypeImage" xml:space="preserve"><value>{0} image</value></data>
+  <data name="InspectorTypeAnimation" xml:space="preserve"><value>{0} animation</value></data>
+  <data name="InspectorTypeVector" xml:space="preserve"><value>{0} vector image</value></data>
+  <data name="InspectorTypeVideo" xml:space="preserve"><value>{0} video</value></data>
+  <data name="InspectorTypeOther" xml:space="preserve"><value>{0} file</value></data>
+  <data name="InspectorDimensions" xml:space="preserve"><value>Dimensions</value></data>
+  <data name="InspectorDimensionsValue" xml:space="preserve"><value>{0} × {1}</value></data>
+  <data name="InspectorSize" xml:space="preserve"><value>Size</value></data>
+  <data name="InspectorSizeKb" xml:space="preserve"><value>{0:N1} KB</value></data>
+  <data name="InspectorSizeMb" xml:space="preserve"><value>{0:N1} MB</value></data>
+  <data name="InspectorSizeGb" xml:space="preserve"><value>{0:N1} GB</value></data>
+  <data name="InspectorDuration" xml:space="preserve"><value>Duration</value></data>
+  <data name="InspectorFrames" xml:space="preserve"><value>Frames</value></data>
+  <data name="InspectorAudio" xml:space="preserve"><value>Audio</value></data>
+  <data name="InspectorImported" xml:space="preserve"><value>Imported</value></data>
+  <data name="InspectorModified" xml:space="preserve"><value>Modified</value></data>
+  <data name="InspectorStatus" xml:space="preserve"><value>Status</value></data>
+  <data name="InspectorStatusInbox" xml:space="preserve"><value>Inbox</value></data>
+  <data name="InspectorStatusArchived" xml:space="preserve"><value>Archived</value></data>
+  <data name="InspectorStatusTrashed" xml:space="preserve"><value>In Trash</value></data>
+  <data name="InspectorUnsupported" xml:space="preserve"><value>Curio can't show this format yet</value></data>
+  <data name="InspectorNames" xml:space="preserve"><value>Names it arrived with</value></data>
+  <data name="InspectorRealType" xml:space="preserve"><value>Stored as .{0}</value></data>
+  <data name="InspectorHashes" xml:space="preserve"><value>Known hashes</value></data>
+  <data name="InspectorHashShort" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="InspectorHashSha256" xml:space="preserve"><value>SHA-256</value></data>
+  <data name="InspectorHashMd5" xml:space="preserve"><value>MD5</value></data>
+  <data name="InspectorHashPixel" xml:space="preserve"><value>Pixels</value></data>
+  <data name="InspectorHashThisFile" xml:space="preserve"><value>This file</value></data>
+  <data name="InspectorHashSamePixels" xml:space="preserve"><value>Same pixels, not kept</value></data>
+  <data name="InspectorHashReplaced" xml:space="preserve"><value>Replaced by this file</value></data>
+  <data name="InspectorHashDeleted" xml:space="preserve"><value>Deleted</value></data>
+  <data name="InspectorHashSkipped" xml:space="preserve"><value>Skipped</value></data>
+  <data name="InspectorCopy" xml:space="preserve"><value>Copy</value></data>
+  <data name="InspectorCopyName" xml:space="preserve"><value>Copy {0} hash</value></data>
+  <data name="InspectorSelected" xml:space="preserve"><value>{0:N0} files selected</value></data>
+  <data name="InspectorTotalSize" xml:space="preserve"><value>Total size: {0}</value></data>
+  <data name="InspectorFailed" xml:space="preserve"><value>The details of this file could not be read.</value></data>
+  <data name="GridMakeThumbnail" xml:space="preserve"><value>Make a thumbnail…</value></data>
+  <data name="ThumbTitle" xml:space="preserve"><value>Make a thumbnail</value></data>
+  <data name="ThumbUse" xml:space="preserve"><value>Use this frame</value></data>
+  <data name="ThumbReset" xml:space="preserve"><value>Reset to automatic</value></data>
+  <data name="ThumbLoading" xml:space="preserve"><value>Loading…</value></data>
+  <data name="ThumbCannotShow" xml:space="preserve"><value>This frame can't be shown</value></data>
+  <data name="ThumbOneFrame" xml:space="preserve"><value>Only the first frame of this file can be chosen.</value></data>
+  <data name="ThumbPreviewName" xml:space="preserve"><value>Preview of the thumbnail</value></data>
+  <data name="ThumbSliderName" xml:space="preserve"><value>Time or frame of the thumbnail</value></data>
+  <data name="ThumbTimeOf" xml:space="preserve"><value>{0} of {1}</value></data>
+  <data name="ThumbFrameOf" xml:space="preserve"><value>Frame {0:N0} of {1:N0}</value></data>
+  <data name="ToastThumbGone" xml:space="preserve"><value>This file can't be read any more, so its thumbnail was left as it was.</value></data>
+  <data name="ToastThumbFailed" xml:space="preserve"><value>The thumbnail could not be changed: {0}</value></data>
+  <data name="ToastCopyFailed" xml:space="preserve"><value>The hash could not be copied.</value></data>
+  <data name="RightPaneReviewCount" xml:space="preserve"><value>Review ({0:N0})</value></data>
+  <data name="ReviewFilterName" xml:space="preserve"><value>Show</value></data>
+  <data name="ReviewFilterAll" xml:space="preserve"><value>All kinds</value></data>
+  <data name="ReviewFilterNear" xml:space="preserve"><value>Look-alikes</value></data>
+  <data name="ReviewFilterDeleted" xml:space="preserve"><value>Deleted before</value></data>
+  <data name="ReviewFilterTrash" xml:space="preserve"><value>In the Trash</value></data>
+  <data name="ReviewEmpty" xml:space="preserve"><value>Nothing is waiting for review.</value></data>
+  <data name="ReviewEmptyKind" xml:space="preserve"><value>Nothing of this kind is waiting.</value></data>
+  <data name="ReviewNearFile" xml:space="preserve"><value>Looks like a file you already have (difference {0} of 64)</value></data>
+  <data name="ReviewNearTrashed" xml:space="preserve"><value>Looks like a file in the Trash (difference {0} of 64)</value></data>
+  <data name="ReviewNearHeld" xml:space="preserve"><value>Looks like another file waiting here (difference {0} of 64)</value></data>
+  <data name="ReviewNearDeleted" xml:space="preserve"><value>Looks like a file you deleted (difference {0} of 64)</value></data>
+  <data name="ReviewNearSkipped" xml:space="preserve"><value>Looks like a file you skipped (difference {0} of 64)</value></data>
+  <data name="ReviewPreviouslyDeleted" xml:space="preserve"><value>You deleted this file before</value></data>
+  <data name="ReviewFoundInStorage" xml:space="preserve"><value>Found in the library's storage, but you had deleted it</value></data>
+  <data name="ReviewFoundReplaced" xml:space="preserve"><value>Found in the library's storage, but you had replaced it</value></data>
+  <data name="ReviewFoundSkipped" xml:space="preserve"><value>Found in the library's storage, but you had skipped it</value></data>
+  <data name="ReviewNearReplaced" xml:space="preserve"><value>Looks like a file you replaced (difference {0} of 64)</value></data>
+  <data name="ReviewInTrash" xml:space="preserve"><value>This file is in the Trash</value></data>
+  <data name="ReviewTrashRestored" xml:space="preserve"><value>This file was in the Trash and is back in the library</value></data>
+  <data name="ReviewTrashPurged" xml:space="preserve"><value>This file was in the Trash and has since been deleted</value></data>
+  <data name="ReviewOnlyCopy" xml:space="preserve"><value>Curio holds the only copy of this file. Skipping it deletes it.</value></data>
+  <data name="ReviewRealType" xml:space="preserve"><value>Really a .{0} file</value></data>
+  <data name="ReviewPeek" xml:space="preserve"><value>Compare…</value></data>
+  <data name="ReviewPeekTip" xml:space="preserve"><value>See the new file beside what it matches (one item selected).</value></data>
+  <data name="ReviewImportAnyway" xml:space="preserve"><value>Import anyway</value></data>
+  <data name="ReviewImportAnywayTip" xml:space="preserve"><value>Adds the selected look-alikes and deleted files to the library.</value></data>
+  <data name="ReviewSkip" xml:space="preserve"><value>Skip and delete copy</value></data>
+  <data name="ReviewSkipTip" xml:space="preserve"><value>Deletes the copy Curio is holding and does not import this file again. Your original is not touched now, but if the import already removed it, this can delete your last copy.</value></data>
+  <data name="ReviewRestore" xml:space="preserve"><value>Restore now</value></data>
+  <data name="ReviewRestoreTip" xml:space="preserve"><value>Brings the file back from the Trash; the held copy is then not needed. If the Trash has deleted it meanwhile, the held copy is imported as a new file.</value></data>
+  <data name="ReviewDiscard" xml:space="preserve"><value>Discard new copy</value></data>
+  <data name="ReviewDiscardShort" xml:space="preserve"><value>Discard</value></data>
+  <data name="ReviewDiscardTip" xml:space="preserve"><value>Deletes the new copy Curio is holding and records nothing. The import did not remove your original, and a file in the Trash stays there.</value></data>
+  <data name="ReviewLater" xml:space="preserve"><value>Later</value></data>
+  <data name="ReviewLaterTip" xml:space="preserve"><value>Leaves it here to decide later.</value></data>
+  <data name="ReviewSkipFailed" xml:space="preserve"><value>Couldn't skip {0}. Try again.</value></data>
+  <data name="ReviewImportFailed" xml:space="preserve"><value>Couldn't import {0}. Try again.</value></data>
+  <data name="ReviewRestoreFailed" xml:space="preserve"><value>Couldn't restore {0} from the Trash. Try again.</value></data>
+  <data name="ReviewDiscardFailed" xml:space="preserve"><value>Couldn't discard the new copy of {0}. Try again.</value></data>
+  <data name="ReviewRestoreUnplaced" xml:space="preserve"><value>{0} is back in the library, but its file couldn't be put in place. Check library, in the Check tab, finishes it.</value></data>
+  <data name="ReviewToastFailed" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="ReviewConfirmDeleteTitle" xml:space="preserve"><value>Delete the only copy?</value></data>
+  <data name="ReviewConfirmDeleteOne" xml:space="preserve"><value>The original of 1 file is not where it was, so the copy Curio is holding may be the only one left. Deleting it can't be undone. If the import sent the original to the Recycle Bin, you can restore it from there.</value></data>
+  <data name="ReviewConfirmDeleteMany" xml:space="preserve"><value>The originals of {0:N0} files are not where they were, so the copies Curio is holding may be the only ones left. Deleting them can't be undone. If the import sent the originals to the Recycle Bin, you can restore them from there.</value></data>
+  <data name="ReviewConfirmDeleteButton" xml:space="preserve"><value>Delete</value></data>
+  <data name="ReviewConfirmCheckFailed" xml:space="preserve"><value>Curio couldn't check your originals, so nothing was deleted. Try again.</value></data>
+  <data name="ReviewLibraryCopyRepaired" xml:space="preserve"><value>The library's copy of {0} was missing or damaged, so Curio put the held copy in its place.</value></data>
+  <data name="ReviewLibraryCopyKept" xml:space="preserve"><value>The library's own copy of this file is missing or damaged and could not be replaced. Curio kept the held copy.</value></data>
+  <data name="ReviewStagedMissing" xml:space="preserve"><value>The held copy is missing. Import the original again, or skip or discard this item.</value></data>
+  <data name="ReviewToastInTrash" xml:space="preserve"><value>{0} is in the Trash. Restore it, or discard the new copy?</value></data>
+  <data name="ReviewPeekTitle" xml:space="preserve"><value>Compare</value></data>
+  <data name="ReviewPeekNew" xml:space="preserve"><value>New file</value></data>
+  <data name="ReviewPeekMatch" xml:space="preserve"><value>In your library</value></data>
+  <data name="ReviewPeekTrashed" xml:space="preserve"><value>In the Trash</value></data>
+  <data name="ReviewPeekHeld" xml:space="preserve"><value>Also waiting here</value></data>
+  <data name="ReviewPeekDeleted" xml:space="preserve"><value>Deleted file</value></data>
+  <data name="ReviewPeekReplaced" xml:space="preserve"><value>Replaced file</value></data>
+  <data name="ReviewPeekSkipped" xml:space="preserve"><value>Skipped file</value></data>
+  <data name="ReviewPeekLoading" xml:space="preserve"><value>Loading…</value></data>
+  <data name="ReviewNoPreview" xml:space="preserve"><value>No preview</value></data>
+  <data name="RightPaneCheckCount" xml:space="preserve"><value>Check ({0:N0})</value></data>
+  <data name="CheckLibrary" xml:space="preserve"><value>Check library</value></data>
+  <data name="CheckLibraryTip" xml:space="preserve"><value>Read every file again and compare it with what the library recorded</value></data>
+  <data name="CheckShowInFolder" xml:space="preserve"><value>Show in folder</value></data>
+  <data name="CheckShowInFolderName" xml:space="preserve"><value>Show {0} in its folder</value></data>
+  <data name="CheckProgressName" xml:space="preserve"><value>Library check progress</value></data>
+  <data name="CheckListName" xml:space="preserve"><value>Library check results</value></data>
+  <data name="CheckGroupHeader" xml:space="preserve"><value>{0} ({1:N0})</value></data>
+  <data name="CheckNothingFound" xml:space="preserve"><value>No problems are recorded.</value></data>
+  <data name="CheckRunning" xml:space="preserve"><value>Checking the library…</value></data>
+  <data name="CheckDone" xml:space="preserve"><value>Check finished.</value></data>
+  <data name="CheckCancelled" xml:space="preserve"><value>The check was cancelled, so not every file was checked.</value></data>
+  <data name="CheckRestorePending" xml:space="preserve"><value>The check did not run: Curio has not yet been able to look at all of the files since the backup was restored. The list shows what stopped it. Close any program that is using that file, or move it out of the files folder, then press Check library again.</value></data>
+  <data name="CheckStopped" xml:space="preserve"><value>The check stopped because of an error, so not every file was checked.</value></data>
+  <data name="ToastRevealFailed" xml:space="preserve"><value>The folder could not be opened.</value></data>
+  <data name="CheckDatabaseName" xml:space="preserve"><value>Library database</value></data>
+  <data name="CheckOldFolderName" xml:space="preserve"><value>Old files folder</value></data>
+  <data name="CheckTitleMissing" xml:space="preserve"><value>Missing files</value></data>
+  <data name="CheckTitleChanged" xml:space="preserve"><value>File contents changed</value></data>
+  <data name="CheckTitleOther" xml:space="preserve"><value>Other problems</value></data>
+  <data name="CheckTitleTrash" xml:space="preserve"><value>Unknown files in the Trash folder</value></data>
+  <data name="CheckTitleLeftovers" xml:space="preserve"><value>Left after moving the files folder</value></data>
+  <data name="CheckTitleUnknown" xml:space="preserve"><value>Unrecognised problems</value></data>
+  <data name="CheckMissing" xml:space="preserve"><value>This file is not where the library keeps it. Curio has kept its entry.</value></data>
+  <data name="CheckReviewCopyMissing" xml:space="preserve"><value>The copy waiting in Review is gone. Remove the entry there with Skip, or with Discard for a file that is in the Trash.</value></data>
+  <data name="CheckChanged" xml:space="preserve"><value>The contents of this file have changed since it was added, or it is damaged. Curio left the file as it is.</value></data>
+  <data name="CheckNameMismatch" xml:space="preserve"><value>This file in the library's storage does not match its name, and the library has no entry for it. Curio did not add it.</value></data>
+  <data name="CheckUnknownInTrash" xml:space="preserve"><value>The library has no record of this file in the Trash folder. Curio left it alone.</value></data>
+  <data name="CheckRootUnreachable" xml:space="preserve"><value>The files folder could not be reached; the check will run again when it can.</value></data>
+  <data name="CheckFolderUnreadable" xml:space="preserve"><value>This folder could not be read, so the files in it were not checked. The error was: {0}</value></data>
+  <data name="CheckFileFailed" xml:space="preserve"><value>Curio could not check or move this file, and left it as it is. The error was: {0}</value></data>
+  <data name="CheckDatabaseDamaged" xml:space="preserve"><value>The library database failed its integrity check. Curio has not repaired it. The result was: {0}</value></data>
+  <data name="CheckStagedOtherExtension" xml:space="preserve"><value>The file is not in its place, but a copy with another extension is in the library's staging folder. Curio kept that copy and did not move it.</value></data>
+  <data name="CheckDuplicate" xml:space="preserve"><value>The library already has these contents under another extension. Curio left this second copy alone.</value></data>
+  <data name="CheckAlreadyHeld" xml:space="preserve"><value>These contents are already waiting in Review. Curio left this second copy alone.</value></data>
+  <data name="CheckDangerous" xml:space="preserve"><value>Curio does not add programs or scripts to the library, so it left this file alone.</value></data>
+  <data name="CheckLeftovers" xml:space="preserve"><value>The old files folder still holds copies; you can delete it yourself once you've checked the new one. Curio could not delete them all, or could not confirm that each one is safe in the new folder, and tries again when the library is opened. Run Check library first: if a file is reported missing or changed, its good copy may be in the old folder.</value></data>
+  <data name="CheckUnknownProblem" xml:space="preserve"><value>Curio recorded a problem that it cannot describe.</value></data>
+  <data name="BannerPauseRebuildStoreError" xml:space="preserve"><value>Rebuilding thumbnails is paused: the library database could not be written.</value></data>
+  <data name="BannerPauseLoopStoreError" xml:space="preserve"><value>Making video and animation previews is paused: the library database could not be written.</value></data>
+  <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
+  <data name="SettingsFilesRoot" xml:space="preserve"><value>Files folder</value></data>
+  <data name="SettingsMoveButton" xml:space="preserve"><value>Move files folder…</value></data>
+  <data name="SettingsMovePickTitle" xml:space="preserve"><value>Choose an empty folder for the files</value></data>
+  <data name="SettingsMoveConfirmTitle" xml:space="preserve"><value>Move the files folder</value></data>
+  <data name="SettingsMoveConfirmMessage" xml:space="preserve"><value>Curio copies every file to the new folder and checks it before switching. It needs room for a full copy, even on the same drive. Imports wait until the move ends.</value></data>
+  <data name="SettingsMoveConfirmButton" xml:space="preserve"><value>Move</value></data>
+  <data name="SettingsBackupFolder" xml:space="preserve"><value>Backup folder</value></data>
+  <data name="SettingsBackupDefault" xml:space="preserve"><value>Default: {0}</value></data>
+  <data name="SettingsBackupBrowse" xml:space="preserve"><value>Browse…</value></data>
+  <data name="SettingsBackupPickTitle" xml:space="preserve"><value>Choose the backup folder</value></data>
+  <data name="SettingsBackupInvalid" xml:space="preserve"><value>Enter the full path of a folder, or leave this empty.</value></data>
+  <data name="SettingsBackupReserved" xml:space="preserve"><value>Backups cannot go inside the files folder or the temporary backup folder.</value></data>
+  <data name="SettingsBackupInMove" xml:space="preserve"><value>Backups cannot go inside a folder that an unfinished move of the files still uses.</value></data>
+  <data name="SettingsBackupSynced" xml:space="preserve"><value>This folder is synced by {0}, so the backups are uploaded too.</value></data>
+  <data name="SettingsBackupSyncedUnnamed" xml:space="preserve"><value>This folder is synced by another app, so the backups are uploaded too.</value></data>
+  <data name="SettingsBackupNetwork" xml:space="preserve"><value>This folder is on a network drive.</value></data>
+  <data name="SettingsTrashDays" xml:space="preserve"><value>Days files stay in the Trash</value></data>
+  <data name="SettingsTrashDaysRange" xml:space="preserve"><value>Enter a whole number from 1 to 3650.</value></data>
+  <data name="SettingsRememberDeleted" xml:space="preserve"><value>Remember deleted files</value></data>
+  <data name="SettingsNearMatch" xml:space="preserve"><value>Near-match threshold</value></data>
+  <data name="SettingsNearMatchHint" xml:space="preserve"><value>Lower finds fewer look-alikes.</value></data>
+  <data name="SettingsNearMatchRange" xml:space="preserve"><value>Enter a whole number from 0 to 20.</value></data>
+  <data name="SettingsPixelLimit" xml:space="preserve"><value>Largest image, in megapixels</value></data>
+  <data name="SettingsPixelLimitRange" xml:space="preserve"><value>Enter a number from 1 to 2000.</value></data>
+  <data name="SettingsCacheCap" xml:space="preserve"><value>Thumbnail cache limit, in GB</value></data>
+  <data name="SettingsCacheCapRange" xml:space="preserve"><value>Enter a number from 0.25 to 64.</value></data>
+  <data name="SettingsCacheSizes" xml:space="preserve"><value>Small thumbnails {0} · cached {1} · database file {2}</value></data>
+  <data name="SettingsRebuild" xml:space="preserve"><value>Rebuild thumbnails</value></data>
+  <data name="SettingsPlay" xml:space="preserve"><value>Play in grid</value></data>
+  <data name="SettingsPlayFollowWindows" xml:space="preserve"><value>Follow Windows animation setting</value></data>
+  <data name="SettingsPlayOff" xml:space="preserve"><value>Off</value></data>
+  <data name="SettingsPlayGifsOnly" xml:space="preserve"><value>GIFs only</value></data>
+  <data name="SettingsPlayGifsAndVideos" xml:space="preserve"><value>GIFs and videos</value></data>
+  <data name="SettingsSave" xml:space="preserve"><value>Save</value></data>
+  <data name="SettingsBusy" xml:space="preserve"><value>The library is busy; try again in a moment.</value></data>
+  <data name="SettingsSaveFailed" xml:space="preserve"><value>The settings could not be saved: {0}</value></data>
+  <data name="SettingsPlaySaveFailed" xml:space="preserve"><value>"Play in grid" could not be saved: {0}</value></data>
+  <data name="SettingsDiscardTitle" xml:space="preserve"><value>Discard changes</value></data>
+  <data name="SettingsDiscardMessage" xml:space="preserve"><value>Your changes to the settings are not saved. Discard them?</value></data>
+  <data name="SettingsDiscardConfirm" xml:space="preserve"><value>Discard</value></data>
+  <data name="MoveTitle" xml:space="preserve"><value>Moving the files folder</value></data>
+  <data name="MoveTarget" xml:space="preserve"><value>New folder: {0}</value></data>
+  <data name="MoveFailed" xml:space="preserve"><value>The files folder was not moved. {0}</value></data>
+  <data name="MoveCancelled" xml:space="preserve"><value>The move was cancelled. The library still uses the current folder.</value></data>
+  <data name="MoveCancelledPending" xml:space="preserve"><value>The move was cancelled. The library still uses the current folder; you can continue or abandon the move from the banner.</value></data>
+  <data name="MoveCancelledReason" xml:space="preserve"><value>It was cancelled.</value></data>
+  <data name="MoveAlreadyRunning" xml:space="preserve"><value>Another move of the files folder is still running.</value></data>
+  <data name="BannerFilesRoot" xml:space="preserve"><value>The files folder {0} is not available. Imports are paused.</value></data>
+  <data name="BannerFilesRootRetry" xml:space="preserve"><value>Try again</value></data>
+  <data name="BannerFilesRootLocate" xml:space="preserve"><value>Locate folder…</value></data>
+  <data name="ToastFilesUnavailable" xml:space="preserve"><value>The files folder is not available, so this cannot be done now. Nothing was changed.</value></data>
+  <data name="ToastFilesStillUnavailable" xml:space="preserve"><value>The files folder {0} is still not available.</value></data>
+  <data name="ToastFilesBack" xml:space="preserve"><value>The files folder is available again. Imports continue.</value></data>
+  <data name="RelocatePickTitle" xml:space="preserve"><value>Choose the folder that holds your files</value></data>
+  <data name="RelocateTitle" xml:space="preserve"><value>Locate the files folder</value></data>
+  <data name="RelocateIntro" xml:space="preserve"><value>Curio checks that {0} holds this library's files before it uses it. No file in it is deleted, moved or changed.</value></data>
+  <data name="RelocateVerifyAll" xml:space="preserve"><value>Check the contents of every file (slower)</value></data>
+  <data name="RelocateStart" xml:space="preserve"><value>Use this folder</value></data>
+  <data name="RelocateSwitched" xml:space="preserve"><value>Curio now uses this folder.</value></data>
+  <data name="RelocateSwitchedUnavailable" xml:space="preserve"><value>Curio now points to this folder but cannot use it yet. Press Try again on the banner when the folder is ready.</value></data>
+  <data name="RelocateNotThisLibrary" xml:space="preserve"><value>This is not this library's files folder, or it is a folder Curio uses for something else. Nothing was changed. Choose the folder that holds your files.</value></data>
+  <data name="RelocateOtherFileOne" xml:space="preserve"><value>1 file in this folder differs from the library's, so the folder was not used. Choose the folder that holds your files.</value></data>
+  <data name="RelocateOtherFiles" xml:space="preserve"><value>{0:N0} files in this folder differ from the library's, so the folder was not used. Choose the folder that holds your files.</value></data>
+  <data name="RelocateMissingOne" xml:space="preserve"><value>1 of {1:N0} files is missing or has a different size in this folder, so the folder was not used. Copy the whole files folder there, then try again.</value></data>
+  <data name="RelocateMissing" xml:space="preserve"><value>{0:N0} of {1:N0} files are missing or have a different size in this folder, so the folder was not used. Copy the whole files folder there, then try again.</value></data>
+  <data name="RelocateMovePending" xml:space="preserve"><value>An unfinished files folder move must be finished or abandoned first. Use the banner about the move above the files.</value></data>
+  <data name="RelocateUnreachable" xml:space="preserve"><value>This folder cannot be read, or is not a files folder: it has no .staging or .trash folder inside. Choose the folder that holds your files.</value></data>
+  <data name="RelocateCancelled" xml:space="preserve"><value>Cancelled. Nothing was changed.</value></data>
+  <data name="RelocateBusy" xml:space="preserve"><value>Another operation on the files folder is running. Try again when it finishes.</value></data>
+  <data name="RelocateFailed" xml:space="preserve"><value>The folder could not be used, and nothing was changed: {0}</value></data>
+  <data name="CheckForgetOldFolder" xml:space="preserve"><value>Forget the old files folder</value></data>
+  <data name="ForgetOldFolderTitle" xml:space="preserve"><value>Forget the old files folder</value></data>
+  <data name="ForgetOldFolderMessage" xml:space="preserve"><value>The old copies stay where they are; Curio stops reminding you.</value></data>
+  <data name="ForgetOldFolderConfirm" xml:space="preserve"><value>Forget</value></data>
+  <data name="ToastOldFolderForgotten" xml:space="preserve"><value>Curio no longer reminds you about the old files folder.</value></data>
+  <data name="BannerFilesRootAnyway" xml:space="preserve"><value>Use this folder anyway…</value></data>
+  <data name="ConfirmUseAnywayTitle" xml:space="preserve"><value>Use this folder anyway?</value></data>
+  <data name="ConfirmUseAnywayMessage" xml:space="preserve"><value>{0:N0} of {1:N0} files are not in {2}. If they are on another drive or in another folder, connect the drive or copy them back, then press Try again. If you use this folder anyway, Check library, in the Check tab, lists the missing files. Curio deletes nothing.</value></data>
+  <data name="ConfirmUseAnywayMessageOne" xml:space="preserve"><value>1 of {0:N0} files is not in {1}. If it is on another drive or in another folder, connect the drive or copy it back, then press Try again. If you use this folder anyway, Check library, in the Check tab, lists the missing file. Curio deletes nothing.</value></data>
+  <data name="ConfirmUseAnywayMessageNone" xml:space="preserve"><value>Every file of this library is in {0}, but the folder also holds files the library does not know. Use it only if it is this library’s own files folder. Check library, in the Check tab, then takes those files in or lists them.</value></data>
+  <data name="ConfirmUseAnywayButton" xml:space="preserve"><value>Use this folder anyway</value></data>
+  <data name="ToastFilesAnywayUnreachable" xml:space="preserve"><value>The folder {0} cannot be opened, so it cannot be used. Connect its drive or restore the folder, then press Try again.</value></data>
+  <data name="ToastFilesAnyway" xml:space="preserve"><value>Curio is using this folder. Check library, in the Check tab, lists what is missing. Imports continue.</value></data>
+  <data name="StatusFinishingMove" xml:space="preserve"><value>Finishing the move of the files folder…</value></data>
+  <data name="BannerAbandonUnreachable" xml:space="preserve"><value>The move to {0} that you abandoned is not cleared up yet: that folder cannot be reached. Your files stay where they are. Connect its drive and open the library again.</value></data>
+  <data name="BannerAbandonDone" xml:space="preserve"><value>The move to {0} that you abandoned is cleared up.</value></data>
+  <data name="BannerAbandonUnchecked" xml:space="preserve"><value>The move to {0} was abandoned, but that folder could not be checked. Curio did not delete anything it could not see.</value></data>
+  <data name="BannerAbandonKeptOne" xml:space="preserve"><value>The move to {0} was abandoned. 1 file stays in that folder, because Curio could not confirm that it is also in your files folder.</value></data>
+  <data name="BannerAbandonKept" xml:space="preserve"><value>The move to {1} was abandoned. {0:N0} files stay in that folder, because Curio could not confirm that they are also in your files folder.</value></data>
+  <data name="ToastRebuildFailed" xml:space="preserve"><value>Rebuilding thumbnails failed. Thumbnails are still made as they are shown; you can start the rebuild again in Settings.</value></data>
+  <data name="BannerFilesRootForeign" xml:space="preserve"><value>The files folder {0} belongs to another Curio library, so it is not used. Imports are paused. Choose this library's folder with Locate folder. If you are sure this folder is this library's, delete the file .curio-library in it and press Try again.</value></data>
+  <data name="MoveErrorTargetNotOurs" xml:space="preserve"><value>The folder the move was copying to now holds something else or has lost Curio's mark, so Curio did not touch it. Your files stay where they are. Reconnect the drive with the copies and try again, or move to another folder.</value></data>
+  <data name="MoveErrorTargetUnreachable" xml:space="preserve"><value>The new folder cannot be reached. Connect the drive it is on and try again.</value></data>
+  <data name="MoveErrorOldRootNotWritable" xml:space="preserve"><value>Curio could not write to the current files folder, so nothing was switched. The old drive may be full: it needs a few KB of free space. Free some space and try again.</value></data>
+  <data name="MoveErrorFolderNotProven" xml:space="preserve"><value>The files folder holds files the library does not know, so Curio did not move it. Open the Check tab and use "This is my files folder" if the folder belongs to this library alone, then move again.</value></data>
+  <data name="MoveErrorForeignTarget" xml:space="preserve"><value>The new folder belongs to another Curio library. Choose an empty folder.</value></data>
+  <data name="RelocateOtherLibrary" xml:space="preserve"><value>This folder belongs to another Curio library, so it was not used. Nothing was changed. Choose the folder that holds your files.</value></data>
+  <data name="CheckFolderNotProven" xml:space="preserve"><value>The library has no record of this file, and nothing shows that this files folder is the library's own. Curio did not add the file and left it alone. If the folder belongs to this library alone, use "This is my files folder" above.</value></data>
+  <data name="CheckConfirmFolder" xml:space="preserve"><value>This is my files folder…</value></data>
+  <data name="ConfirmOwnFolderTitle" xml:space="preserve"><value>Is this your files folder?</value></data>
+  <data name="ConfirmOwnFolderMessage" xml:space="preserve"><value>{0} holds files this library does not know. Say yes only if the folder belongs to this library alone, not to another Curio library. Curio then takes the unknown files in, and moving the files folder takes them along.</value></data>
+  <data name="ConfirmOwnFolderButton" xml:space="preserve"><value>This is my folder</value></data>
+  <data name="ToastFolderNotConfirmed" xml:space="preserve"><value>The files folder could not be marked as this library's.</value></data>
+  <data name="ReviewOriginalChanged" xml:space="preserve"><value>The original file changed or went away just now, so Curio kept its copy. Try again to decide.</value></data>
+  <data name="BannerRestored" xml:space="preserve"><value>The library was restored from a backup. No file was deleted.</value></data>
+  <data name="BannerRestoreUnfinished" xml:space="preserve"><value>The library was restored from a backup, but Curio could not look at all of its files. Nothing is deleted until it has; it tries again when the library is opened.</value></data>
+  <data name="BannerRestoredHeldOne" xml:space="preserve"><value>1 file the backup did not know is waiting in Import review.</value></data>
+  <data name="BannerRestoredHeld" xml:space="preserve"><value>{0} files the backup did not know are waiting in Import review.</value></data>
+  <data name="BannerRestoredLiveOne" xml:space="preserve"><value>1 file that the backup had in the Trash is back in the library.</value></data>
+  <data name="BannerRestoredLive" xml:space="preserve"><value>{0} files that the backup had in the Trash are back in the library.</value></data>
+  <data name="BannerRestoredSetAside" xml:space="preserve"><value>Files that could not be read correctly were set aside; see the Check tab.</value></data>
+  <data name="BannerRestoredMove" xml:space="preserve"><value>A move of the files folder to {0} was unfinished in the backup and was not continued. If your files are there, use Locate folder.</value></data>
+  <data name="CheckSetAside" xml:space="preserve"><value>After a backup was restored, this file could not be read as what its name says. Curio moved it here and will not delete it.</value></data>
+  <data name="ReviewFromRestore" xml:space="preserve"><value>The restored backup did not know this file</value></data>
+  <data name="ReviewPeekNone" xml:space="preserve"><value>Nothing to compare</value></data>
+  <data name="ReviewStoredInstead" xml:space="preserve"><value>The matching file in the Trash has no good copy, so Curio added {0} as a new file instead.</value></data>
+  <data name="ToastBackupUnusable" xml:space="preserve"><value>None of the backups can be read, so nothing was changed.</value></data>
+  <data name="StartRestoreOlder" xml:space="preserve"><value>Restore an older backup…</value></data>
+  <data name="ConfirmRestoreOlderMessage" xml:space="preserve"><value>The backup restored before does not open either. The next older backup replaces it; the database that does not open stays beside it. No files are deleted. Restore the older backup?</value></data>
+</root>

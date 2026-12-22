@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             x:Class="Curio.App.Views.OpeningPage"
+             x:DataType="vm:OpeningPageViewModel">
+  <Border Background="{DynamicResource SurfaceBaseBrush}">
+    <StackPanel x:Name="OpeningColumn" Width="{StaticResource StartPageWidth}"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                Spacing="{StaticResource Space3}">
+      <TextBlock x:Name="StageText" Text="{Binding StageText}" TextWrapping="Wrap" TextAlignment="Center"
+                 FontSize="{StaticResource FontSizeHeading}" />
+      <ProgressBar x:Name="Progress" IsIndeterminate="True" MinHeight="{StaticResource ProgressBarHeight}" />
+      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}"
+              Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}"
+              HorizontalAlignment="Center" />
+    </StackPanel>
+  </Border>
+</UserControl>

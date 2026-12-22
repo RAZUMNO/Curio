@@ -1,0 +1,554 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Curio.App.Resources;
+using Curio.App.Services;
+using Curio.Core.Files;
+using Curio.Core.Jobs;
+using Curio.Core.Library;
+using Curio.Data.Library;
+using Curio.Data.Maintenance;
+using Curio.Data.Thumbs;
+
+namespace Curio.App.ViewModels;
+
+/// <summary>One choice of "Play in grid"; a null value follows the Windows animation effects setting.</summary>
+public sealed record PlayOption(PlayInGrid? Value, string Text);
+
+/// <summary>Starts a files-root move; null when another one runs already. The shell's tracks it (<c>ShellViewModel.StartMove</c>).</summary>
+public delegate Task<MoveResult>? MoveStarter(LibraryHost host, string target, IProgress<double> progress, CancellationToken ct);
+
+/// <summary>
+/// The settings window: a copy of the values, written only when the user saves and only for the fields they changed (so a
+/// value the window cannot show exactly, or one saved meanwhile, stays as it is). Number fields are text, parsed with the
+/// current culture. The files root changes only by "Move files root…". <see cref="CloseAsync"/> (the window or the library
+/// is closing) cancels what runs and completes when the library is let go. Public members are for the UI thread.
+/// </summary>
+public sealed partial class SettingsViewModel : ObservableObject
+{
+    private const decimal BytesPerGb = 1L << 30;
+    private const decimal PixelsPerMegapixel = 1_000_000;
+    private static readonly TimeSpan RebuildPollEvery = TimeSpan.FromSeconds(1);
+    private static readonly string[] Edited =
+        [nameof(BackupFolder), nameof(TrashDays), nameof(RememberDeleted), nameof(NearMatchThreshold), nameof(PixelLimitMegapixels), nameof(ThumbCacheCapGb), nameof(PlayInGrid)];
+
+    private readonly LibraryHost _host;
+    private readonly UiContext _ui;
+    private readonly CancellationTokenSource _closing = new();
+    private readonly List<Task> _work = [];
+    private readonly Dictionary<string, string> _errors = [];
+    private readonly Dictionary<string, object?> _loaded;
+    private Task _watch = Task.CompletedTask;       // waiting for a queued rebuild to end
+    private MoveFilesRootViewModel? _move;          // while its progress window is open
+    private int _backupVersion;
+    private bool _closed;
+    private bool _saved;
+
+    public SettingsViewModel(LibraryHost host, UiContext ui)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(ui);
+        _host = host;
+        _ui = ui;
+        var s = host.Session.Settings;
+        var culture = CultureInfo.CurrentCulture;
+        PlayOptions =
+        [
+            new PlayOption(null, Strings.SettingsPlayFollowWindows),
+            new PlayOption(Services.PlayInGrid.Off, Strings.SettingsPlayOff),
+            new PlayOption(Services.PlayInGrid.GifsOnly, Strings.SettingsPlayGifsOnly),
+            new PlayOption(Services.PlayInGrid.GifsAndVideos, Strings.SettingsPlayGifsAndVideos),
+        ];
+        BackupFolder = s.BackupFolder ?? "";
+        TrashDays = s.TrashDays.ToString(culture);
+        RememberDeleted = s.RememberDeleted;
+        NearMatchThreshold = s.NearMatchDistance.ToString(culture);
+        PixelLimitMegapixels = (s.PixelLimit / PixelsPerMegapixel).ToString("0.######", culture);
+        ThumbCacheCapGb = (s.ThumbCacheCapBytes / BytesPerGb).ToString("0.############", culture);
+        PlayInGrid = ui.AppSettings.Load().PlayInGrid;
+        FilesRoot = host.Session.Layout.FilesRoot;
+        DefaultBackupText = string.Format(culture, Strings.SettingsBackupDefault, LibraryPaths.DefaultLayout(host.Session.Layout.LibraryRoot).BackupFolder);
+        _loaded = Edited.ToDictionary(n => n, Value);
+
+        SaveCommand = new AsyncRelayCommand(() => Guarded.RunAsync(SaveAsync, Tell), () => !_closed && _errors.Count == 0);
+        BrowseBackupCommand = new AsyncRelayCommand(() => Guarded.RunAsync(BrowseBackupAsync, Tell), () => !_closed);
+        MoveFilesRootCommand = new AsyncRelayCommand(() => Guarded.RunAsync(MoveFilesRootAsync, Tell), () => !_closed);
+        RebuildThumbnailsCommand = new AsyncRelayCommand(() => Guarded.RunAsync(RebuildAsync, Tell), () => !_closed && !RebuildQueued);
+        ForgetOldFolderCommand = new AsyncRelayCommand(() => Guarded.RunAsync(ForgetOldFolderAsync, Tell), () => !_closed);
+        StartMove = static (h, target, progress, ct) => Task.Run(() => h.Move.RunAsync(target, progress, ct), CancellationToken.None);
+
+        RebuildQueued = true;   // until the store said otherwise
+        Track(CheckCleanupAsync());
+        Track(CheckRebuildAsync());
+        Track(ReadSizesAsync());
+        Track(CheckBackupSyncAsync(BackupFolder));
+    }
+
+    /// <summary>The window is to close: saved, or the library is closing.</summary>
+    public event Action? CloseRequested;
+
+    public IAsyncRelayCommand SaveCommand { get; }
+
+    public IAsyncRelayCommand BrowseBackupCommand { get; }
+
+    public IAsyncRelayCommand MoveFilesRootCommand { get; }
+
+    public IAsyncRelayCommand RebuildThumbnailsCommand { get; }
+
+    public IAsyncRelayCommand ForgetOldFolderCommand { get; }
+
+    /// <summary>True while an earlier move's old copies are still recorded.</summary>
+    [ObservableProperty]
+    public partial bool CanForgetOldFolder { get; private set; }
+
+    /// <summary>How "Move files root…" runs the move.</summary>
+    public MoveStarter StartMove { get; init; }
+
+    public IReadOnlyList<PlayOption> PlayOptions { get; }
+
+    public string DefaultBackupText { get; }
+
+    [ObservableProperty]
+    public partial string FilesRoot { get; private set; }
+
+    [ObservableProperty]
+    public partial string BackupFolder { get; set; }
+
+    [ObservableProperty]
+    public partial string TrashDays { get; set; }
+
+    [ObservableProperty]
+    public partial bool RememberDeleted { get; set; }
+
+    [ObservableProperty]
+    public partial string NearMatchThreshold { get; set; }
+
+    [ObservableProperty]
+    public partial string PixelLimitMegapixels { get; set; }
+
+    [ObservableProperty]
+    public partial string ThumbCacheCapGb { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedPlayOption))]
+    public partial PlayInGrid? PlayInGrid { get; set; }
+
+    public PlayOption SelectedPlayOption
+    {
+        get => PlayOptions.First(o => o.Value == PlayInGrid);
+        set
+        {
+            if (value is not null) PlayInGrid = value.Value;
+        }
+    }
+
+    [ObservableProperty]
+    public partial string? CacheSizesText { get; private set; }
+
+    /// <summary>That the backup folder is synced or on a network drive: information, it stops nothing.</summary>
+    [ObservableProperty]
+    public partial string? BackupFolderInfo { get; private set; }
+
+    /// <summary>Why a save or a rebuild did not happen.</summary>
+    [ObservableProperty]
+    public partial string? StatusText { get; private set; }
+
+    [ObservableProperty]
+    public partial bool RebuildQueued { get; private set; }
+
+    /// <summary>The message per invalid field, by property name.</summary>
+    public IReadOnlyDictionary<string, string> Errors => _errors;
+
+    public string? BackupFolderError => _errors.GetValueOrDefault(nameof(BackupFolder));
+
+    public string? TrashDaysError => _errors.GetValueOrDefault(nameof(TrashDays));
+
+    public string? NearMatchError => _errors.GetValueOrDefault(nameof(NearMatchThreshold));
+
+    public string? PixelLimitError => _errors.GetValueOrDefault(nameof(PixelLimitMegapixels));
+
+    public string? CacheCapError => _errors.GetValueOrDefault(nameof(ThumbCacheCapGb));
+
+    public bool IsDirty => !_saved && Edited.Any(IsEdited);
+
+    /// <summary>Completes when the reads and checks running in the background ended (not the wait for a queued rebuild).</summary>
+    internal Task SettledAsync() => Task.WhenAll(_work.ToArray());
+
+    /// <summary>False when there are changes and the user wants to keep editing.</summary>
+    public async Task<bool> CanCloseAsync() =>
+        _closed || !IsDirty
+        || await _ui.Dialogs.ConfirmAsync(Strings.SettingsDiscardTitle, Strings.SettingsDiscardMessage, Strings.SettingsDiscardConfirm);
+
+    /// <summary>Cancels what runs, asks the window to close and completes when the library is let go.</summary>
+    internal Task CloseAsync()
+    {
+        if (!_closed)
+        {
+            _closed = true;
+            _closing.Cancel();
+            NotifyCommands();
+            _move?.RequestClose();   // the window on top first
+            CloseRequested?.Invoke();
+        }
+
+        // A running command is not waited for when it only waits for the user (a picker, a question): it looks at _closed after.
+        return Task.WhenAll(_work.Append(_watch).ToArray());
+    }
+
+    private object? Value(string name) => name switch
+    {
+        nameof(BackupFolder) => BackupFolder,
+        nameof(TrashDays) => TrashDays,
+        nameof(RememberDeleted) => RememberDeleted,
+        nameof(NearMatchThreshold) => NearMatchThreshold,
+        nameof(PixelLimitMegapixels) => PixelLimitMegapixels,
+        nameof(ThumbCacheCapGb) => ThumbCacheCapGb,
+        _ => PlayInGrid,
+    };
+
+    private bool IsEdited(string name) => !Equals(_loaded[name], Value(name));
+
+    // Library work the close waits for; a failure is traced, never lost in an unobserved task.
+    private void Track(Task task)
+    {
+        _work.RemoveAll(t => t.IsCompleted);
+        _work.Add(Observed(task));
+    }
+
+    private static async Task Observed(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch (OperationCanceledException)
+        {
+            // closing
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Settings: {e.Message}");
+        }
+    }
+
+    partial void OnBackupFolderChanged(string value)
+    {
+        if (_loaded is null) return;
+        Validate(nameof(BackupFolder));
+        Track(CheckBackupSyncAsync(value));
+    }
+
+    partial void OnTrashDaysChanged(string value) => Validate(nameof(TrashDays));
+
+    partial void OnNearMatchThresholdChanged(string value) => Validate(nameof(NearMatchThreshold));
+
+    partial void OnPixelLimitMegapixelsChanged(string value) => Validate(nameof(PixelLimitMegapixels));
+
+    partial void OnThumbCacheCapGbChanged(string value) => Validate(nameof(ThumbCacheCapGb));
+
+    partial void OnRebuildQueuedChanged(bool value) => RebuildThumbnailsCommand?.NotifyCanExecuteChanged();
+
+    // A value the user did not edit is what the library has: it is neither checked nor written.
+    private void Validate(string name)
+    {
+        if (_loaded is null) return;
+        SetError(name, !IsEdited(name) ? null : name switch
+        {
+            nameof(BackupFolder) => BackupError(),
+            nameof(TrashDays) => Whole(TrashDays, 1, 3650) is null ? Strings.SettingsTrashDaysRange : null,
+            nameof(NearMatchThreshold) => Whole(NearMatchThreshold, 0, 20) is null ? Strings.SettingsNearMatchRange : null,
+            nameof(PixelLimitMegapixels) => Number(PixelLimitMegapixels, 1, 2000) is null ? Strings.SettingsPixelLimitRange : null,
+            _ => Number(ThumbCacheCapGb, 0.25m, SettingsRepository.MaxThumbCacheCapBytes / BytesPerGb) is null ? Strings.SettingsCacheCapRange : null,
+        });
+    }
+
+    private string? BackupError() =>
+        SettingsRepository.ValidateBackupFolder(_host.Session.Layout.LibraryRoot, _host.Session.Layout.FilesRoot, BackupFolder) switch
+        {
+            null => null,
+            SettingsRepository.BackupFolderReserved => Strings.SettingsBackupReserved,
+            _ => Strings.SettingsBackupInvalid,
+        };
+
+    private void SetError(string name, string? error)
+    {
+        if (error == _errors.GetValueOrDefault(name)) return;
+        if (error is null) _errors.Remove(name);
+        else _errors[name] = error;
+        OnPropertyChanged(nameof(Errors));
+        OnPropertyChanged(name switch
+        {
+            nameof(BackupFolder) => nameof(BackupFolderError),
+            nameof(TrashDays) => nameof(TrashDaysError),
+            nameof(NearMatchThreshold) => nameof(NearMatchError),
+            nameof(PixelLimitMegapixels) => nameof(PixelLimitError),
+            _ => nameof(CacheCapError),
+        });
+        SaveCommand.NotifyCanExecuteChanged();
+    }
+
+    // No group separators: "1.5" must not read as 15 where the point groups thousands.
+    private static int? Whole(string text, int min, int max) =>
+        int.TryParse(text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var v) && v >= min && v <= max ? v : null;
+
+    private static decimal? Number(string text, decimal min, decimal max) =>
+        decimal.TryParse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.CurrentCulture, out var v) && v >= min && v <= max ? v : null;
+
+    private async Task CheckCleanupAsync()
+    {
+        var pending = await Task.Run(() => _host.Move.PendingCleanupRoot is not null, _closing.Token);
+        if (!_closed) CanForgetOldFolder = pending;
+    }
+
+    private async Task ForgetOldFolderAsync()
+    {
+        if (_closed) return;
+        var forget = ForgetOldFolder.RunAsync(_host, _ui, () => _closed);
+        Track(forget);
+        await forget;
+        if (!_closed) await CheckCleanupAsync();
+    }
+
+    private async Task ReadSizesAsync()
+    {
+        var size = await Task.Run(_host.Session.Thumbs.Size, _closing.Token);
+        if (_closed) return;
+        CacheSizesText = string.Format(CultureInfo.CurrentCulture, Strings.SettingsCacheSizes,
+            InspectorViewModel.Size(size.SmallBytes), InspectorViewModel.Size(size.CachedBytes), InspectorViewModel.Size(size.FileBytes));
+    }
+
+    // The detector looks at the disk, so off the UI thread; only the answer for the folder typed last is shown.
+    private async Task CheckBackupSyncAsync(string folder)
+    {
+        var version = ++_backupVersion;
+        BackupFolderInfo = null;
+        if (LibraryPaths.Normalize(folder) is not { } path) return;
+        var hit = await Task.Run(() => _host.SyncDetector.Detect(path), _closing.Token);
+        if (_closed || version != _backupVersion || hit is null) return;
+        BackupFolderInfo = hit.Kind == SyncHitKind.NetworkDrive ? Strings.SettingsBackupNetwork
+            : HostNoticeText.Named(hit.Provider) is { } name ? string.Format(CultureInfo.CurrentCulture, Strings.SettingsBackupSynced, name)
+            : Strings.SettingsBackupSyncedUnnamed;
+    }
+
+    private async Task BrowseBackupAsync()
+    {
+        var folder = await _ui.Dialogs.PickFolderAsync(Strings.SettingsBackupPickTitle);
+        if (folder is not null && !_closed) BackupFolder = folder;
+    }
+
+    private void Tell(string problem)
+    {
+        if (!_closed) StatusText = problem;
+    }
+
+    private Task SaveAsync()
+    {
+        if (_closed || _errors.Count > 0) return Task.CompletedTask;
+        var save = SaveCoreAsync();
+        Track(save);
+        return save;
+    }
+
+    private async Task SaveCoreAsync()
+    {
+        StatusText = null;
+        // A move since the folder was typed (from this window or not) can have put it inside the files root, where the data
+        // layer would silently use the default instead.
+        Validate(nameof(BackupFolder));
+        if (_errors.Count > 0) return;
+        // The current settings, not the ones the window opened with: only what the user edited here is replaced.
+        var current = _host.Session.Settings;
+        var next = current;
+        if (IsEdited(nameof(BackupFolder))) next = next with { BackupFolder = string.IsNullOrWhiteSpace(BackupFolder) ? null : BackupFolder };
+        if (IsEdited(nameof(TrashDays))) next = next with { TrashDays = Whole(TrashDays, 1, 3650)!.Value };
+        if (IsEdited(nameof(RememberDeleted))) next = next with { RememberDeleted = RememberDeleted };
+        if (IsEdited(nameof(NearMatchThreshold))) next = next with { NearMatchDistance = Whole(NearMatchThreshold, 0, 20)!.Value };
+        if (IsEdited(nameof(PixelLimitMegapixels)))
+            next = next with { PixelLimit = (long)decimal.Round(Number(PixelLimitMegapixels, 1, 2000)!.Value * PixelsPerMegapixel) };
+        if (IsEdited(nameof(ThumbCacheCapGb)))
+        {
+            var gb = Number(ThumbCacheCapGb, 0.25m, SettingsRepository.MaxThumbCacheCapBytes / BytesPerGb)!.Value;
+            next = next with { ThumbCacheCapBytes = (long)decimal.Round(gb * BytesPerGb) };
+        }
+
+        try
+        {
+            if (next != current) await Task.Run(() => _host.Session.SaveSettingsAsync(next));
+            if (next.ThumbCacheCapBytes < current.ThumbCacheCapBytes) await EvictAsync();
+        }
+        catch (LibraryBusyException)
+        {
+            StatusText = Strings.SettingsBusy;
+            return;
+        }
+        catch (ArgumentException e) when (e.Message.StartsWith(SettingsRepository.BackupFolderInMove, StringComparison.Ordinal))
+        {
+            SetError(nameof(BackupFolder), Strings.SettingsBackupInMove);
+            return;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Settings could not be saved: {e}");
+            StatusText = string.Format(CultureInfo.CurrentCulture, Strings.SettingsSaveFailed, e.Message);
+            return;
+        }
+
+        if (IsEdited(nameof(PlayInGrid)) && await SavePlaySettingAsync() is { } failure)
+        {
+            // The library took its part: that is announced and no longer counts as a change. The window stays for the rest.
+            foreach (var name in Edited)
+            {
+                if (name != nameof(PlayInGrid)) _loaded[name] = Value(name);
+            }
+
+            if (next != current) _host.RaiseSettingsChanged();
+            StatusText = string.Format(CultureInfo.CurrentCulture, Strings.SettingsPlaySaveFailed, failure);
+            return;
+        }
+
+        _saved = true;
+        _host.RaiseSettingsChanged();
+        if (!_closed) CloseRequested?.Invoke();
+    }
+
+    // The app's own settings file, apart from the library's: null when saved, else why not.
+    private async Task<string?> SavePlaySettingAsync()
+    {
+        var (store, play) = (_ui.AppSettings, PlayInGrid);
+        try
+        {
+            await Task.Run(() => store.Save(store.Load() with { PlayInGrid = play }));
+            return null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"App settings could not be saved: {e}");
+            return e.Message;
+        }
+    }
+
+    // A lowered cap applies now, not at the next cached thumbnail. Best effort: the settings are saved whatever happens.
+    private async Task EvictAsync()
+    {
+        if (!_host.Session.FilesRootAvailable) return;   // what is evicted could not be made again
+        try
+        {
+            await Task.Run(() => _host.Session.Thumbs.EvictToCapAsync(_host.Session.Settings.ThumbCacheCapBytes));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The thumbnail cache could not be made smaller now: {e.Message}");
+        }
+    }
+
+    private async Task MoveFilesRootAsync()
+    {
+        if (!_host.Session.FilesRootAvailable)
+        {
+            StatusText = Strings.ToastFilesUnavailable;
+            return;
+        }
+
+        if (await _ui.Dialogs.PickFolderAsync(Strings.SettingsMovePickTitle) is not { } target || _closed) return;
+        if (!await _ui.Dialogs.ConfirmAsync(Strings.SettingsMoveConfirmTitle, Strings.SettingsMoveConfirmMessage, Strings.SettingsMoveConfirmButton) || _closed)
+            return;
+
+        var move = new MoveFilesRootViewModel(_host, target, StartMove, _ui.Dispatcher);
+        _move = move;
+        try
+        {
+            var run = move.RunAsync(_closing.Token);
+            Track(run);
+            var shown = _ui.Dialogs.ShowMoveProgressAsync(move);
+            await run;
+            if (!_closed)
+            {
+                FilesRoot = _host.Session.Layout.FilesRoot;
+                Validate(nameof(BackupFolder));   // a folder typed before can be inside the new root
+            }
+
+            await shown;
+        }
+        finally
+        {
+            _move = null;
+        }
+    }
+
+    private async Task RebuildAsync()
+    {
+        if (_closed || RebuildQueued) return;
+        // A rebuild would only queue and wait: said now instead.
+        if (!_host.Session.FilesRootAvailable)
+        {
+            StatusText = Strings.ToastFilesUnavailable;
+            return;
+        }
+        RebuildQueued = true;   // at once, so a second press adds no second job
+        var rebuild = EnqueueRebuildAsync();
+        Track(rebuild);
+        await rebuild;
+    }
+
+    private async Task EnqueueRebuildAsync()
+    {
+        try
+        {
+            await Task.Run(async () =>
+            {
+                if (!await _host.Jobs.HasUnfinishedAsync(ThumbnailService.RebuildJobType))
+                {
+                    await _host.Scheduler.EnqueueAsync(ThumbnailService.RebuildJobType,
+                        JsonSerializer.Serialize(new ThumbRebuildPayload(0), JobJson.Default.ThumbRebuildPayload));
+                }
+            });
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The thumbnail rebuild could not be queued: {e}");
+            RebuildQueued = false;
+            StatusText = string.Format(CultureInfo.CurrentCulture, Strings.ToastActionFailed, e.Message);
+            return;
+        }
+
+        if (_closed) return;
+        await ReadSizesAsync();
+        await CheckRebuildAsync();
+    }
+
+    private Task<bool> RebuildUnfinishedAsync() => Task.Run(() => _host.Jobs.HasUnfinishedAsync(ThumbnailService.RebuildJobType));
+
+    private async Task CheckRebuildAsync()
+    {
+        var queued = await RebuildUnfinishedAsync();
+        if (_closed) return;
+        RebuildQueued = queued;
+        if (queued && _watch.IsCompleted) _watch = Observed(WaitForRebuildAsync());
+    }
+
+    // Looks until no rebuild is left, then reads the sizes again.
+    private async Task WaitForRebuildAsync()
+    {
+        do
+        {
+            await _ui.Delay(RebuildPollEvery, _closing.Token);
+        }
+        while (await RebuildUnfinishedAsync() && !_closed);
+
+        if (_closed) return;
+        RebuildQueued = false;
+        await ReadSizesAsync();
+    }
+
+    private void NotifyCommands()
+    {
+        SaveCommand.NotifyCanExecuteChanged();
+        BrowseBackupCommand.NotifyCanExecuteChanged();
+        MoveFilesRootCommand.NotifyCanExecuteChanged();
+        ForgetOldFolderCommand.NotifyCanExecuteChanged();
+        RebuildThumbnailsCommand.NotifyCanExecuteChanged();
+    }
+}

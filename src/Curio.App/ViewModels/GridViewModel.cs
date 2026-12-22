@@ -1,0 +1,457 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Windows.Input;
+using Avalonia.Controls.Selection;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Curio.App.Resources;
+using Curio.App.Services;
+using Curio.Core.Import;
+using Curio.Core.Search;
+using Curio.Data.Queries;
+
+namespace Curio.App.ViewModels;
+
+/// <summary>Why the grid's search shows nothing.</summary>
+public enum EmptyReason
+{
+    /// <summary>The library has no file at all.</summary>
+    NoFiles,
+
+    /// <summary>"All files" is empty while the Trash is not.</summary>
+    NoFilesHere,
+
+    InboxEmpty,
+    TrashEmpty,
+
+    /// <summary>A search with terms found nothing.</summary>
+    NoMatch,
+}
+
+/// <summary>
+/// The grid of one library: runs a search and streams its ids into <see cref="Items"/>, holds the selection, loads what the
+/// visible tiles show (<see cref="Tiles"/>) and trashes and restores (<see cref="Commands"/>). One search streams at a time:
+/// a new one cancels the one before and waits for it. Everything a search posts to the UI carries its number and is dropped
+/// there when a newer search (or <see cref="CloseAsync"/>) has taken over. A search can also be read again in place
+/// (<see cref="RefreshAsync"/>): the result replaces the list in one step, keeping the scroll position and the selection.
+/// Public members are for the UI thread.
+/// </summary>
+public sealed partial class GridViewModel : ObservableObject
+{
+    private readonly LibraryHost _host;
+    private readonly UiContext _ui;
+    private readonly ISearchEngine _search;
+
+    // Ids trashed or restored here that a stream which read the database before may still bring: left out of the views
+    // they no longer belong to. Forgotten by the next search once no such work runs.
+    private readonly HashSet<long> _trashed = [];
+    private readonly HashSet<long> _restored = [];
+    private CancellationTokenSource? _cts;
+    private Task _run = Task.CompletedTask;
+    private SearchRequest? _request;
+    private PlayInGrid? _playSetting;   // as last saved: the settings file is read at the start and when it changes
+    private int _current;   // the number of the latest search; written on the UI thread
+    private bool _streaming;
+    private Mode _mode;     // of the latest search
+    private bool _refreshPending;
+    private bool _painted;
+    private bool _closed;
+
+    public GridViewModel(LibraryHost host, UiContext ui)
+        : this(host, ui, host.Search)
+    {
+    }
+
+    internal GridViewModel(LibraryHost host, UiContext ui, ISearchEngine search, ITileSource? tiles = null, ILoopSource? loops = null)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(search);
+        _host = host;
+        _ui = ui;
+        _search = search;
+        var cache = new ThumbnailMemoryCache(ThumbnailMemoryCache.DefaultCapBytes);
+        Tiles = tiles is null ? new TileLoader(host, cache, ui.Dispatcher) : new TileLoader(tiles, cache, ui.Dispatcher);
+        Player = new PreviewPlayer(loops ?? new LibraryLoopSource(host), ui.Dispatcher, ui.Playback)
+        {
+            HoldRequests = () => Tiles.IsLoadingThumbnails,
+        };
+        _playSetting = ui.AppSettings.Load().PlayInGrid;
+        ApplyPlayMode();
+        host.SettingsChanged += OnSettingsChanged;
+        Selection = new SelectionModel<FileTile> { SingleSelect = false };
+        Commands = new TileCommands(this, host, ui);
+        Selection.SelectionChanged += (_, _) => Commands.NotifyCanExecuteChanged();
+        MakeThumbnailCommand = new RelayCommand(MakeThumbnail);
+        CountText = Count(0);
+    }
+
+    public ResultList Items { get; } = new();
+
+    /// <summary>
+    /// The selected tiles, by index into <see cref="Items"/>. Read ids with <see cref="SelectedIds"/>: the model's selected
+    /// items make a tile each. The view gives the model its source, on the UI thread (Avalonia subscribes to it there).
+    /// </summary>
+    public SelectionModel<FileTile> Selection { get; }
+
+    public TileLoader Tiles { get; }
+
+    /// <summary>Plays the preview loops of the tiles in view (the view says which those are).</summary>
+    public PreviewPlayer Player { get; }
+
+    public TileCommands Commands { get; }
+
+    /// <summary>"Make a thumbnail…" of the one selected video or animation.</summary>
+    public ICommand MakeThumbnailCommand { get; }
+
+    /// <summary>"Make a thumbnail…" was asked for this file, and the library's files are free.</summary>
+    public event Action<long>? MakeThumbnailRequested;
+
+    /// <summary>One file is selected, it is a video or a GIF or WebP animation and its thumbnails are made.</summary>
+    public bool CanMakeThumbnail =>
+        Selection.Count == 1 && Selection.SelectedItem?.Info is { State: DecodeState.Ok } info
+        && TileBadges.KindOf(info.Mime, info.FrameCount) is TilePlaceholder.Video or TilePlaceholder.Animation
+        && info.Mime != "image/png";   // an APNG: only its default picture can be read, so there is nothing to choose
+
+    /// <summary>"1,234 files…" while ids stream in, "1,234 files" when they are all there.</summary>
+    [ObservableProperty]
+    public partial string CountText { get; private set; }
+
+    /// <summary>True when the last search finished without finding anything.</summary>
+    [ObservableProperty]
+    public partial bool FoundNothing { get; private set; }
+
+    /// <summary>Why, when <see cref="FoundNothing"/>: about the search that ran, not what the box holds now.</summary>
+    [ObservableProperty]
+    public partial EmptyReason EmptyReason { get; private set; }
+
+    /// <summary>True while the grid shows the Trash.</summary>
+    [ObservableProperty]
+    public partial bool IsTrashView { get; private set; }
+
+    /// <summary>Set by the view: the grid is scrolled to its top.</summary>
+    public bool AtTop { get; set; } = true;
+
+    /// <summary>Raised once, after the grid was first laid out.</summary>
+    public event Action? FirstPaint;
+
+    /// <summary>The search failed, with the message; the grid is empty.</summary>
+    public event Action<string>? Failed;
+
+    public event Action<IReadOnlyList<DeletedHashNotice>>? DeletedFound;
+
+    /// <summary>The tile at this index should get the keyboard focus (not the selection).</summary>
+    public event Action<int>? FocusRequested;
+
+    /// <summary>The ids of the selected tiles, in the grid's order. Makes no tiles.</summary>
+    public IReadOnlyList<long> SelectedIds()
+    {
+        var ids = new List<long>(Selection.Count);
+        foreach (var index in Selection.SelectedIndexes)
+        {
+            if (index >= 0 && index < Items.Count) ids.Add(Items.IdAt(index));
+        }
+
+        return ids;
+    }
+
+    /// <summary>Replaces the grid's content with the result of <paramref name="request"/>; completes when the stream ended.</summary>
+    public Task RunAsync(SearchRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Start(request, Mode.New);
+    }
+
+    /// <summary>Reads the current search again, in place.</summary>
+    public Task RefreshAsync() => _request is null ? Task.CompletedTask : Start(_request, Mode.InPlace);
+
+    /// <summary>
+    /// New files arrived: reads the search again in place, but only when nothing of the user's would be lost, that is the
+    /// grid is empty, or at its top with nothing selected. While a search still streams, decided once it ended.
+    /// </summary>
+    public void RefreshIfUndisturbed()
+    {
+        if (_closed || _request is null) return;
+        if (_streaming) _refreshPending = true;
+        else if (Undisturbed) _ = Start(_request, Mode.InPlaceIfUndisturbed);
+    }
+
+    /// <summary>Applies "Play in grid" again, asking Windows anew when it is not set.</summary>
+    public void ApplyPlayMode()
+    {
+        if (!_closed) Player.Mode = AnimationSettings.Effective(_playSetting, SystemAnimations);
+    }
+
+    /// <summary>Whether Windows has animation effects on (tests replace it).</summary>
+    internal Func<bool> SystemAnimations { get; set; } = AnimationSettings.AnimationsEnabled;
+
+    private void OnSettingsChanged()
+    {
+        var setting = _ui.AppSettings.Load().PlayInGrid;
+        _ui.Dispatcher.Post(() =>
+        {
+            _playSetting = setting;
+            ApplyPlayMode();
+        });
+    }
+
+    public void Painted()
+    {
+        if (_painted || _closed) return;
+        _painted = true;
+        FirstPaint?.Invoke();
+    }
+
+    /// <summary>
+    /// The library is closing: cancels the running search, the tile loads and the trash work, and completes when all of them
+    /// let go of the library.
+    /// </summary>
+    public Task CloseAsync()
+    {
+        _closed = true;
+        _current++;
+        _cts?.Cancel();
+        _host.SettingsChanged -= OnSettingsChanged;
+        return Task.WhenAll(_run, Tiles.CloseAsync(), Player.CloseAsync(), Commands.CloseAsync());
+    }
+
+    /// <summary>The files are in the Trash now: their tiles leave this view, which is not the Trash.</summary>
+    internal void RemoveTrashed(IReadOnlyCollection<long> ids) => Remove(ids);
+
+    /// <summary>The files are restored: their tiles leave the Trash view.</summary>
+    internal void RemoveRestored(IReadOnlyCollection<long> ids) => Remove(ids);
+
+    /// <summary>Remembers which way the files went, for the streams that may still bring them.</summary>
+    internal void Moved(IReadOnlyCollection<long> ids, bool toTrash)
+    {
+        var (add, remove) = toTrash ? (_trashed, _restored) : (_restored, _trashed);
+        foreach (var id in ids)
+        {
+            add.Add(id);
+            remove.Remove(id);
+        }
+    }
+
+    internal void RequestFocus(int index) => FocusRequested?.Invoke(index);
+
+    // Without the files folder, or while a move has the files, it says so instead.
+    private void MakeThumbnail()
+    {
+        if (_closed || !CanMakeThumbnail) return;
+        string? refusal = null;
+        if (!_host.Session.FilesRootAvailable) refusal = Strings.ToastFilesUnavailable;
+        else
+        {
+            using var gate = _host.Session.Maintenance.TryEnterShared();
+            if (gate is null) refusal = Strings.ToastLibraryBusy;
+        }
+
+        if (refusal is not null) _ui.Toasts.Show(new ToastMessage(refusal, []));
+        else MakeThumbnailRequested?.Invoke(Items.IdAt(Selection.SelectedIndex));
+    }
+
+    private bool Undisturbed => Items.Count == 0 || (AtTop && Selection.Count == 0);
+
+    private void Remove(IReadOnlyCollection<long> ids)
+    {
+        // Above a thousand the list announces one Reset, which empties the selection: it is put back.
+        if (ids.Count > 1_000) KeepingSelection(() => Items.RemoveIds(ids));
+        else Items.RemoveIds(ids);
+        CountText = Count(Items.Count, _streaming);
+        // Files that left a view are still in the library.
+        if (!_streaming) SetFoundNothing(anyFile: true);
+        Commands.NotifyCanExecuteChanged();
+    }
+
+    private void KeepingSelection(Action change)
+    {
+        var selected = SelectedIds().ToHashSet();
+        Selection.Clear();
+        change();
+        if (selected.Count == 0) return;
+        Selection.BeginBatchUpdate();
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (selected.Contains(Items.IdAt(i))) Selection.Select(i);
+        }
+
+        Selection.EndBatchUpdate();
+    }
+
+    private long[] Belonging(long[] ids)
+    {
+        var gone = IsTrashView ? _restored : _trashed;
+        return gone.Count == 0 ? ids : [.. ids.Where(id => !gone.Contains(id))];
+    }
+
+    private Task Start(SearchRequest request, Mode mode)
+    {
+        if (_closed) return Task.CompletedTask;
+        // A new search that is still streaming has shown only part of its result: reading it again is that search anew.
+        if (_streaming && _mode == Mode.New) mode = Mode.New;
+        _mode = mode;
+        var previous = (Task: _run, Cts: _cts);
+        previous.Cts?.Cancel();
+        var cts = _cts = new CancellationTokenSource();
+        var number = ++_current;
+        _request = request;
+        _streaming = true;
+        _refreshPending = false;
+        if (!Commands.IsWorking)
+        {
+            _trashed.Clear();
+            _restored.Clear();
+        }
+
+        if (mode == Mode.New)
+        {
+            Selection.Clear();
+            Items.Reset();
+            IsTrashView = request.View == LibraryView.Trash;
+            FoundNothing = false;
+            CountText = Count(0, streaming: true);
+            Commands.NotifyCanExecuteChanged();
+        }
+
+        return _run = RunCoreAsync(request, mode, number, previous.Task, previous.Cts, cts.Token);
+    }
+
+    // Never throws: a failure is posted to the UI, a cancellation ends quietly.
+    private async Task RunCoreAsync(SearchRequest request, Mode mode, int number, Task previous, CancellationTokenSource? previousCts,
+        CancellationToken ct)
+    {
+        await previous.ConfigureAwait(false);
+        previousCts?.Dispose();
+        if (ct.IsCancellationRequested) return;
+        _host.Maintenance.SearchStarted();
+        try
+        {
+            var notices = mode == Mode.New ? NotifyDeletedAsync(request, number, ct) : Task.CompletedTask;
+            try
+            {
+                var all = new List<long>();
+                var found = 0;
+                await Task.Run(async () =>
+                {
+                    await foreach (var chunk in _search.StreamIdsAsync(request, ct).WithCancellation(ct).ConfigureAwait(false))
+                    {
+                        found += chunk.Length;
+                        if (mode != Mode.New)
+                        {
+                            all.AddRange(chunk);
+                            continue;
+                        }
+
+                        Post(number, () =>
+                        {
+                            Items.Append(Belonging(chunk));
+                            CountText = Count(Items.Count, streaming: true);
+                        });
+                    }
+                }, ct).ConfigureAwait(false);
+                // Only an empty result needs to know whether there is anything to show at all.
+                var anyFile = found > 0 || await AnyFileAsync(ct).ConfigureAwait(false);
+                Post(number, () => Finished(mode, all, anyFile));
+            }
+            finally
+            {
+                await notices.ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A newer search, or the library closing.
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Search failed: {e}");
+            Post(number, () =>
+            {
+                _streaming = false;
+                if (mode == Mode.New) Items.Reset();   // a failed reading in place leaves what is shown
+                CountText = Count(Items.Count);
+                Failed?.Invoke(e.Message);
+            });
+        }
+        finally
+        {
+            _host.Maintenance.SearchEnded();
+        }
+    }
+
+    // A failure to look says nothing about the search: assume there are files, which claims less.
+    private async Task<bool> AnyFileAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await FileQueries.AnyAsync(_host.Session.Db, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
+        {
+            Trace.TraceWarning($"The library's files could not be looked for: {e.Message}");
+            return true;
+        }
+    }
+
+    private void SetFoundNothing(bool anyFile)
+    {
+        if (Items.Count == 0 && _request is { } request)
+        {
+            var filtered = request.Query is not (null or AndNode { Terms.Count: 0 });
+            EmptyReason = filtered ? EmptyReason.NoMatch
+                : request.View == LibraryView.Trash ? EmptyReason.TrashEmpty
+                : !anyFile ? EmptyReason.NoFiles
+                : request.View == LibraryView.Inbox ? EmptyReason.InboxEmpty
+                : EmptyReason.NoFilesHere;
+        }
+
+        FoundNothing = Items.Count == 0;
+    }
+
+    private void Finished(Mode mode, List<long> all, bool anyFile)
+    {
+        _streaming = false;
+        if (mode == Mode.InPlace || (mode == Mode.InPlaceIfUndisturbed && Undisturbed))
+        {
+            long[] ids = Belonging([.. all]);
+            KeepingSelection(() => Items.Replace(ids));
+        }
+
+        CountText = Count(Items.Count);
+        SetFoundNothing(anyFile);
+        Commands.NotifyCanExecuteChanged();
+        if (!_refreshPending) return;
+        _refreshPending = false;
+        RefreshIfUndisturbed();
+    }
+
+    // The "you deleted this file" lines are extra: their failure does not fail the search.
+    private async Task NotifyDeletedAsync(SearchRequest request, int number, CancellationToken ct)
+    {
+        try
+        {
+            var found = await _search.DeletedHashesAsync(request.Query, ct).ConfigureAwait(false);
+            if (found.Count > 0) Post(number, () => DeletedFound?.Invoke(found));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The deleted hashes could not be looked up: {e.Message}");
+        }
+    }
+
+    private void Post(int number, Action action) => _ui.Dispatcher.Post(() =>
+    {
+        if (number == Volatile.Read(ref _current)) action();
+    });
+
+    /// <summary>"1 file", "1,234 files", and with an ellipsis while ids still stream in.</summary>
+    internal static string Count(int count, bool streaming = false) =>
+        count == 1
+            ? streaming ? Strings.StatusItemCountStreamingOne : Strings.StatusItemCountOne
+            : string.Format(CultureInfo.CurrentCulture, streaming ? Strings.StatusItemCountStreaming : Strings.StatusItemCount, count);
+
+    private enum Mode { New, InPlace, InPlaceIfUndisturbed }
+}

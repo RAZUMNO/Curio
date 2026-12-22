@@ -8,8 +8,8 @@ collection.
 It is built for big collections: designed and benchmarked against half a million
 files, with a native UI and no Electron.
 
-> **Status: early development.** The library engine works and is tested, but there is
-> no import screen yet, so Curio is not usable day to day. See
+> **Status: early development.** You can import, browse, search and clean up a library,
+> but there are no tags and no full-size viewer yet. See
 > [Where it stands](#where-it-stands) for what works today and what is planned.
 
 ---
@@ -45,7 +45,7 @@ between drives without breaking anything.
 
 ### Find anything
 
-Search is being built now (M1b). It uses a small query language:
+Search uses a small query language:
 
 ```text
 type:video duration:>2m              videos longer than two minutes
@@ -90,8 +90,8 @@ flowchart LR
     F -- new --> H[Commit to the<br/>library]
 ```
 
-Every step is a resumable job: cancel it, close the app, or lose power, and the
-import picks up where it left off.
+Every step is a resumable job: close the app or lose power, and the import picks up
+where it left off. An import you cancel stops and does not resume.
 
 ---
 
@@ -100,8 +100,8 @@ import picks up where it left off.
 | Milestone | What it brings | State |
 |---|---|---|
 | M0 Foundation | App shell, Windows 11 look (Mica, dark/light), a thumbnail grid that scrolls 500,000 items smoothly, CI with a NativeAOT Windows build | **Done** |
-| M1a Library engine | Library folder, database, import pipeline, all hashes, near-duplicate hold, trash, library check, backups | **Done** (no screens yet) |
-| M1b See and find | Thumbnails for images and videos, the real grid, import and review screens, search, settings | **In progress** |
+| M1a Library engine | Library folder, database, import pipeline, all hashes, near-duplicate hold, trash, library check, backups | **Done** |
+| M1b See and find | Thumbnails for images and videos, previews that play in the grid, import and review screens, search, settings | **Built**, not yet tested on Windows |
 | M2 Tags and organization | Tags, namespaces, autocomplete, folders, inbox, export | Planned. Curio becomes a usable local tagger here. |
 | M3 Viewer | In-app image and video viewer, external viewers | Planned |
 | M4–M6 Online | Accounts, downloads, booru sites, reverse image search | Planned |
@@ -119,7 +119,8 @@ Measured on a synthetic library of 500,000 files, not assumed:
 - under **150 MB** of memory when idle with the grid open
 - an install of **120 MB** or less
 
-Results so far are in [docs/benchmarks](docs/benchmarks/).
+Results so far are in [docs/benchmarks](docs/benchmarks/). Not met yet: idle memory
+measured 188 MB on Linux, and Windows has not been measured.
 
 ---
 
@@ -156,7 +157,7 @@ dotnet test --filter "Category=Performance"      # the 500k-file benchmarks
 UI tests run headless and save screenshots to `artifacts/snapshots/`.
 
 Ready-made Windows builds come from the CI workflow: open the latest green run under
-**Actions**, and download the `win-x64` artifact.
+**Actions**, and download the `Curio-win-x64` artifact.
 
 ---
 

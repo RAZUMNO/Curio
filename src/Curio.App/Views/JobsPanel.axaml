@@ -1,0 +1,88 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             x:Class="Curio.App.Views.JobsPanel"
+             x:DataType="vm:JobsViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.batch">
+      <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource BatchBorderThickness}" />
+      <Setter Property="Padding" Value="{StaticResource BatchPadding}" />
+    </Style>
+    <Style Selector="Border.warning">
+      <Setter Property="Background" Value="{DynamicResource BannerErrorBrush}" />
+      <Setter Property="Padding" Value="{StaticResource BannerPadding}" />
+    </Style>
+    <Style Selector="ListBox > ListBoxItem" x:DataType="vm:ReportProblemRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+    <TextBlock Classes="secondary" Text="{x:Static res:Strings.JobsEmpty}" IsVisible="{Binding HasNoBatches}" />
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl ItemsSource="{Binding Batches}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:BatchViewModel">
+            <Border Classes="batch">
+              <Panel>
+                <StackPanel IsVisible="{Binding Running}" Spacing="{StaticResource Space2}">
+                  <TextBlock Text="{Binding ProgressText}" />
+                  <ProgressBar Maximum="{Binding Total}" Value="{Binding Done}" MinWidth="0"
+                               Height="{StaticResource ProgressBarHeight}" MinHeight="0" />
+                  <Button Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding Finished}" Spacing="{StaticResource Space2}">
+                  <ItemsControl ItemsSource="{Binding Headline}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <ItemsControl ItemsSource="{Binding KeptLines}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <TextBlock Classes="secondary" Text="{Binding}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Border Classes="warning" IsVisible="{Binding HasWarning}">
+                    <TextBlock Text="{Binding Warning}" />
+                  </Border>
+                  <Expander IsVisible="{Binding HasProblems}" IsExpanded="{Binding IsExpanded}"
+                            Header="{Binding ProblemsHeader}" HorizontalAlignment="Stretch">
+                    <!-- A ListBox virtualizes its rows: a batch of thousands of problem files stays cheap. -->
+                    <ListBox ItemsSource="{Binding Problems}" MaxHeight="{StaticResource ReportListMaxHeight}"
+                             Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ReportProblemRow">
+                          <StackPanel>
+                            <TextBlock Text="{Binding Name}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                            <TextBlock Classes="secondary" Text="{Binding Text}" />
+                            <HyperlinkButton Content="{x:Static res:Strings.JobsReview}" Command="{Binding Review}"
+                                             IsVisible="{Binding CanReview}" Padding="{StaticResource NoBorderThickness}" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </Expander>
+                  <Button Content="{x:Static res:Strings.CommonDismiss}" Command="{Binding DismissCommand}" />
+                </StackPanel>
+              </Panel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </Panel>
+</UserControl>

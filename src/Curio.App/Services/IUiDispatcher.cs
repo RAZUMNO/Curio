@@ -1,0 +1,38 @@
+using Avalonia.Threading;
+
+namespace Curio.App.Services;
+
+/// <summary>The UI thread's queue. Host events arrive on worker threads and are posted through this.</summary>
+public interface IUiDispatcher
+{
+    void Post(Action action);
+}
+
+/// <summary>Posts to Avalonia's UI thread (<see cref="Dispatcher.UIThread"/>).</summary>
+public sealed class AvaloniaUiDispatcher : IUiDispatcher
+{
+    public static readonly AvaloniaUiDispatcher Instance = new();
+
+    public void Post(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        Dispatcher.UIThread.Post(action);
+    }
+}
+
+/// <summary>
+/// What every library view-model needs from the shell: the dispatcher, the dialogs, the toasts and the app settings. Built
+/// once by <c>ShellViewModel</c> and handed to the pages.
+/// </summary>
+public sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs, IToastService Toasts, AppSettingsStore AppSettings)
+{
+    public IClipboardFiles Clipboard { get; init; } = NoClipboardFiles.Instance;
+
+    public IClipboardText ClipboardText { get; init; } = NoClipboardText.Instance;
+
+    /// <summary>The time the grid plays on; the app gives a ticking one, so nothing plays unless asked for.</summary>
+    public IPlaybackClock Playback { get; init; } = StoppedPlaybackClock.Instance;
+
+    /// <summary>How a view-model waits (tests end it by hand).</summary>
+    public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
+}

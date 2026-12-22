@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <RootNamespace>TagSystem.Online</RootNamespace>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\TagSystem.Core\TagSystem.Core.csproj" />
-  </ItemGroup>
-</Project>

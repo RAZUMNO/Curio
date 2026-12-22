@@ -17,14 +17,68 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
 
 jobs:
+  # The bundled minimal LGPL ffmpeg/ffprobe (spec §9.3), built from pinned, hash-checked tarballs inside a container
+  # pinned by digest (scripts/ffmpeg/versions.sh). Rebuilt only when scripts/ffmpeg changes.
+  ffmpeg:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [win64, linux64]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Restore ffmpeg build
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: artifacts/ffmpeg/${{ matrix.target }}
+          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('scripts/ffmpeg/**') }}
+
+      - name: Build ffmpeg (${{ matrix.target }})
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          source scripts/ffmpeg/versions.sh
+          docker run --rm -v "$PWD:/src" -w /src "$BUILD_IMAGE" \
+            bash scripts/ffmpeg/build.sh ${{ matrix.target }} /src/artifacts/ffmpeg/${{ matrix.target }}
+
+      - name: Show the build
+        run: |
+          ls -l artifacts/ffmpeg/${{ matrix.target }}
+          cat artifacts/ffmpeg/${{ matrix.target }}/ffmpeg-manifest.json
+
+      - name: Upload ffmpeg build
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: artifacts/ffmpeg/${{ matrix.target }}
+          if-no-files-found: error
+
   build-test:
+    needs: ffmpeg
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # Tests run against the bundled build (TestFfmpeg); `dotnet build` embeds its manifest.
+      CURIO_FFMPEG_DIR: ${{ github.workspace }}/artifacts/ffmpeg
     steps:
       - uses: actions/checkout@v7
+
+      - name: Download ffmpeg build
+        uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-${{ matrix.os == 'windows-latest' && 'win64' || 'linux64' }}
+          path: artifacts/ffmpeg
+
+      - name: Make ffmpeg executable
+        if: runner.os != 'Windows'
+        run: chmod +x artifacts/ffmpeg/ffmpeg artifacts/ffmpeg/ffprobe
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -53,34 +107,70 @@ jobs:
 
       - name: Publish NativeAOT (win-x64)
         if: runner.os == 'Windows'
-        run: dotnet publish src/TagSystem.App/TagSystem.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64
+        run: dotnet publish src/Curio.App/Curio.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64
 
       - name: Check install size
         if: runner.os == 'Windows'
         shell: bash
         run: bash scripts/check-publish-size.sh artifacts/publish/win-x64 120
 
+      - name: Check licence notices
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/check-publish-notices.sh artifacts/publish/win-x64
+
+      # The self-tests run the published app's native paths before any window (src/Curio.App/SelfTests.cs). The expected
+      # lines are the values the JIT tests pin (SelfTestTests, SelfTestsTests). `2>&1` keeps the one-line failure reason.
       - name: NativeAOT media self-test (ST-M1-4)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $out = & artifacts/publish/win-x64/TagSystem.App.exe --self-test-media tests/fixtures/aot-sample.png | Out-String
+          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-media tests/fixtures/aot-sample.png 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
-          $expected = 'ed63ac7bf7c5e79ebc1341931facb708d4f06db98e0cde30101c76d2dfefbd1e'
+          $expected = 'pixel=f8ac24e2effb97abc010297b8678a3cf8e281925db39981278228e3a5b026e67 phash=70e0a3de8319bcb5 t256=4x3 blocked=ok'
           if ($out.Trim() -ne $expected) { throw "unexpected output: $out (expected $expected)" }
+
+      # CURIO_FFMPEG_DIR is emptied so that only the published exes and the embedded manifest can satisfy it (ts-ahp.36).
+      - name: NativeAOT video self-test (bundled ffmpeg, hash-checked)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CURIO_FFMPEG_DIR: ""
+        run: |
+          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-video tests/fixtures/video 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
+          $expected = 'duration=1000 frame=64x48'
+          if ($out.Trim() -ne $expected) { throw "unexpected output: $out (expected $expected)" }
+
+      - name: NativeAOT thumbnail self-test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-thumbs 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
+          if ($out.Trim() -ne 'webp=ok') { throw "unexpected output: $out" }
+
+      # Recycles one file that the self-test creates itself in the runner's temp folder (ts-aek: COM under NativeAOT).
+      - name: NativeAOT Recycle Bin self-test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-recycle "$env:RUNNER_TEMP" 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
+          if ($out.Trim() -ne 'recycled=ok') { throw "unexpected output: $out" }
 
       - name: NativeAOT format matrix (spec §7.5)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          & artifacts/publish/win-x64/TagSystem.App.exe --self-test-formats tests/fixtures/formats | Out-String | Write-Output
+          & artifacts/publish/win-x64/Curio.App.exe --self-test-formats tests/fixtures/formats | Out-String | Write-Output
           if ($LASTEXITCODE -ne 0) { throw "format matrix failed" }
 
       - name: Upload Windows build
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
-          name: TagSystem-win-x64
+          name: Curio-win-x64
           path: |
             artifacts/publish/win-x64
             !artifacts/publish/win-x64/**/*.pdb

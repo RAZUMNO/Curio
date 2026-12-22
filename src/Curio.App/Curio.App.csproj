@@ -1,0 +1,80 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Curio.App</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <!-- The source-generated P/Invoke of AnimationSettings.Windows.cs. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Curio.App.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Curio.Core\Curio.Core.csproj" />
+    <ProjectReference Include="..\Curio.Data\Curio.Data.csproj" />
+    <ProjectReference Include="..\Curio.Media\Curio.Media.csproj" />
+    <ProjectReference Include="..\Curio.Online\Curio.Online.csproj" />
+    <ProjectReference Include="..\Curio.AI\Curio.AI.csproj" />
+  </ItemGroup>
+  <!-- The bundled ffmpeg (Windows build only: its exes end in .exe), next to the app with its licence and source notices
+       (spec §9.3). CI downloads it to artifacts/ffmpeg before building; Curio.Media embeds its manifest. -->
+  <PropertyGroup>
+    <FfmpegDir>$(MSBuildThisFileDirectory)../../artifacts/ffmpeg/</FfmpegDir>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(FfmpegDir)ffmpeg.exe')">
+    <None Include="$(FfmpegDir)ffmpeg.exe;$(FfmpegDir)ffprobe.exe;$(FfmpegDir)ffmpeg-LICENSES.txt;$(FfmpegDir)ffmpeg-SOURCE.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <!-- ts-ahp.36: a published Windows app must not run in developer mode (ffmpeg unchecked, from CURIO_FFMPEG_DIR), which is
+       what a build without the embedded manifest does, nor without the exes. Builds and tests work without artifacts/ffmpeg,
+       and so does a Linux publish (development and benchmarks only; it is not shipped). -->
+  <Target Name="RequireBundledFfmpegForPublish" BeforeTargets="PrepareForPublish" Condition="$(RuntimeIdentifier.StartsWith('win'))">
+    <Error Condition="!Exists('$(FfmpegDir)ffmpeg-manifest.json') Or !Exists('$(FfmpegDir)ffmpeg.exe') Or !Exists('$(FfmpegDir)ffprobe.exe')"
+           Text="Publishing for Windows needs the bundled ffmpeg in artifacts/ffmpeg: ffmpeg.exe, ffprobe.exe and ffmpeg-manifest.json (scripts/ffmpeg)." />
+  </Target>
+  <!-- Licence notices in the published app (final review K-4): THIRD-PARTY.md, and the notice files the native packages
+       ship, taken from the package each published native library comes from. scripts/check-publish-notices.sh fails when one
+       is missing or a published library is not named. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../../THIRD-PARTY.md" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <Target Name="PublishThirdPartyNotices" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_NoticeSource Include="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'libvips-42.dll' Or '%(Filename)%(Extension)' == 'libvips.so.42'">
+        <Notice>%(RootDir)%(Directory)../../../THIRD-PARTY-NOTICES.md</Notice>
+        <As>libvips-THIRD-PARTY-NOTICES.md</As>
+      </_NoticeSource>
+      <_NoticeSource Include="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'libSkiaSharp.dll' Or '%(Filename)%(Extension)' == 'libSkiaSharp.so'">
+        <Notice>%(RootDir)%(Directory)../../../THIRD-PARTY-NOTICES.txt</Notice>
+        <As>SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt</As>
+      </_NoticeSource>
+      <_NoticeSource Include="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'av_libglesv2.dll'">
+        <Notice>%(RootDir)%(Directory)../../../LICENSE</Notice>
+        <As>ANGLE-LICENSE.txt</As>
+      </_NoticeSource>
+      <ResolvedFileToPublish Include="@(_NoticeSource->'%(Notice)')">
+        <RelativePath>%(_NoticeSource.As)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <EmbeddedResource Update="Resources\Strings.resx">
+      <Generator>MSBuild:Compile</Generator>
+      <StronglyTypedFileName>$(IntermediateOutputPath)Strings.Designer.cs</StronglyTypedFileName>
+      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
+      <StronglyTypedNamespace>Curio.App.Resources</StronglyTypedNamespace>
+      <StronglyTypedClassName>Strings</StronglyTypedClassName>
+      <PublicClass>true</PublicClass>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>

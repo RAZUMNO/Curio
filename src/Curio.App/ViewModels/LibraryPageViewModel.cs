@@ -1,0 +1,400 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Curio.App.Resources;
+using Curio.App.Services;
+using Curio.Core.Import;
+using Curio.Core.Search;
+
+namespace Curio.App.ViewModels;
+
+/// <summary>
+/// The library page: sidebar (the Library menu and the navigation views), the top bar with the search slot, the banner
+/// area, the grid slot, the right pane with its four tabs and the status bar. Later tasks fill the empty slots
+/// (<see cref="SidebarCommands"/>, <see cref="Search"/>, <see cref="Grid"/>, <see cref="Inspector"/>, <see cref="Jobs"/>,
+/// <see cref="Review"/>, <see cref="CheckPanel"/>); a null slot renders nothing. With a null host and
+/// <c>demoItemCount</c> &gt; 0 the page is the demo library: placeholder tiles and no library behind them.
+/// </summary>
+public sealed partial class LibraryPageViewModel : ObservableObject
+{
+    private static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(3);
+
+    private readonly CancellationTokenSource _closing = new();
+    private NavItem _lastEnabled;
+    private bool _reverting;
+    private bool _waiting;       // a reading during an import was asked for less than ReadEvery ago
+    private bool _moreArrived;   // and more jobs ended since
+
+    public LibraryPageViewModel(LibraryHost? host, UiContext ui, int demoItemCount = 0)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentOutOfRangeException.ThrowIfNegative(demoItemCount);
+        Host = host;
+        Ui = ui;
+        NavItems =
+        [
+            new NavItem("inbox", Strings.NavInbox),
+            new NavItem("all", Strings.NavAllFiles),
+            new NavItem("trash", Strings.NavTrash),
+            new NavItem("folders", Strings.NavFolders, false, Strings.NavLaterTooltip),
+            new NavItem("smart", Strings.NavSmartFolders, false, Strings.NavLaterTooltip),
+            new NavItem("downloads", Strings.NavDownloads, false, Strings.NavLaterTooltip),
+        ];
+        _lastEnabled = NavItems[0];
+        SelectedView = _lastEnabled;
+        RightPane = new RightPaneViewModel();
+        Jobs = host is null ? null : new JobsViewModel(host, ui, RightPane);
+        Import = host is null ? null : new ImportCommandsViewModel(host, ui, RightPane, Jobs);
+        Items = demoItemCount > 0 ? Enumerable.Range(0, demoItemCount).ToArray() : [];
+        StatusText = GridViewModel.Count(Items.Count);
+        ActivityText = "";
+        if (Jobs is not null) Jobs.PropertyChanged += OnJobsChanged;
+        if (host is not null) (Search, Grid) = StartSearch(host, ui);
+        if (host is not null) Inspector = new InspectorViewModel(host, ui);
+        if (Grid is not null) FollowSelection(Grid, Inspector!);
+        if (host is not null) Review = StartReview(host, ui);
+        if (host is not null) CheckPanel = StartCheck(host, ui);
+        if (Jobs is not null)
+        {
+            Jobs.BatchFinished += OnBatchFinished;
+            Jobs.Progressed += OnImportProgressed;
+        }
+    }
+
+    /// <summary>The open library, or null in demo mode.</summary>
+    public LibraryHost? Host { get; }
+
+    /// <summary>The services the page and its children share.</summary>
+    public UiContext Ui { get; }
+
+    public IReadOnlyList<NavItem> NavItems { get; }
+
+    [ObservableProperty]
+    public partial NavItem? SelectedView { get; set; }
+
+    public RightPaneViewModel RightPane { get; }
+
+    /// <summary>The shell's banners (bound by the view); null while no shell set them.</summary>
+    [ObservableProperty]
+    public partial ObservableCollection<BannerViewModel>? Banners { get; set; }
+
+    /// <summary>The ways to import; null in demo mode, where there is no library to import into.</summary>
+    public ImportCommandsViewModel? Import { get; }
+
+    /// <summary>Slot above the navigation list: Add files… / Add folder….</summary>
+    public object? SidebarCommands => Import;
+
+    /// <summary>The search bar in the top bar; null in demo mode.</summary>
+    public SearchBarViewModel? Search { get; }
+
+    /// <summary>The grid of the search result; null in demo mode (the placeholder tiles show instead).</summary>
+    public GridViewModel? Grid { get; }
+
+    /// <summary>The Info tab: the selected file's details; null in demo mode.</summary>
+    public InspectorViewModel? Inspector { get; }
+
+    /// <summary>The Jobs tab: batches, their progress and reports; null in demo mode.</summary>
+    public JobsViewModel? Jobs { get; }
+
+    /// <summary>The Review tab: the newcomers waiting for a decision; null in demo mode.</summary>
+    public ImportReviewViewModel? Review { get; }
+
+    /// <summary>The Review tab's header, with how many items wait.</summary>
+    public string ReviewHeader => Review is { Count: > 0 } review
+        ? string.Format(CultureInfo.CurrentCulture, Strings.RightPaneReviewCount, review.Count)
+        : Strings.RightPaneReview;
+
+    /// <summary>The Check tab: the library check's findings; null in demo mode.</summary>
+    public LibraryCheckViewModel? CheckPanel { get; }
+
+    /// <summary>The Check tab's header, with how many findings there are.</summary>
+    public string CheckHeader => CheckPanel is { Count: > 0 } check
+        ? string.Format(CultureInfo.CurrentCulture, Strings.RightPaneCheckCount, check.Count)
+        : Strings.RightPaneCheck;
+
+    /// <summary>The demo placeholder tiles (indices): empty while a real library is open.</summary>
+    public IReadOnlyList<int> Items { get; }
+
+    public bool IsPlaceholderGrid => Host is null && Items.Count > 0;
+
+    /// <summary>Nothing to show: an empty demo library, or a search that found nothing.</summary>
+    public bool IsEmpty => Grid?.FoundNothing ?? Items.Count == 0;
+
+    /// <summary>Why there is nothing, about the search that ran; only meant while <see cref="IsEmpty"/>.</summary>
+    public string EmptyText => Grid?.EmptyReason switch
+    {
+        null => Strings.EmptyLibrary,
+        EmptyReason.NoMatch => Strings.EmptyNoMatch,
+        EmptyReason.TrashEmpty => Strings.EmptyTrash,
+        _ when Jobs?.ActivityText is not null => Strings.EmptyImporting,
+        EmptyReason.InboxEmpty => Strings.EmptyInbox,
+        EmptyReason.NoFilesHere => Strings.EmptyNoFilesHere,
+        _ => Strings.EmptyLibrary,
+    };
+
+    /// <summary>False in the demo library (the view shows a hint instead).</summary>
+    public bool HasInspector => Inspector is not null;
+
+    /// <summary>The status bar's file count.</summary>
+    [ObservableProperty]
+    public partial string StatusText { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActivity))]
+    public partial string ActivityText { get; set; }
+
+    public bool HasActivity => !string.IsNullOrEmpty(ActivityText);
+
+    /// <summary>The shell's "Close library" (null in demo mode).</summary>
+    public Func<Task>? CloseLibraryRequested { get; set; }
+
+    /// <summary>The shell's "Open another library…" (null in demo mode).</summary>
+    public Func<Task>? OpenAnotherRequested { get; set; }
+
+    /// <summary>How a move from the settings runs; the shell tracks it (null: the settings window's own).</summary>
+    public MoveStarter? StartMove { get; set; }
+
+    /// <summary>The open "Make a thumbnail" window, or null.</summary>
+    public MakeThumbnailViewModel? MakeThumbnail { get; private set; }
+
+    /// <summary>The open settings window, or null.</summary>
+    public SettingsViewModel? Settings { get; private set; }
+
+    [RelayCommand]
+    private async Task OpenSettings()
+    {
+        if (Host is null || Settings is not null || _closing.IsCancellationRequested) return;
+        var settings = StartMove is { } start ? new SettingsViewModel(Host, Ui) { StartMove = start } : new SettingsViewModel(Host, Ui);
+        Settings = settings;
+        try
+        {
+            await Ui.Dialogs.ShowSettingsAsync(settings);
+        }
+        finally
+        {
+            await settings.CloseAsync();
+            if (ReferenceEquals(Settings, settings)) Settings = null;
+            if (!_closing.IsCancellationRequested) _ = CheckPanel?.RefreshAsync();   // "Forget the old files folder" may have been used
+        }
+    }
+
+    [RelayCommand]
+    private Task CloseLibrary() => CloseLibraryRequested?.Invoke() ?? Task.CompletedTask;
+
+    [RelayCommand]
+    private Task OpenAnother() => OpenAnotherRequested?.Invoke() ?? Task.CompletedTask;
+
+    /// <summary>The library is closing: closes the "Make a thumbnail" window and waits for what it does.</summary>
+    internal Task CloseThumbnailAsync() => MakeThumbnail?.CloseAsync() ?? Task.CompletedTask;
+
+    private async Task ShowMakeThumbnailAsync(long fileId)
+    {
+        if (Host is null || MakeThumbnail is not null || _closing.IsCancellationRequested) return;
+        var thumbnail = new MakeThumbnailViewModel(Host, Ui, fileId);
+        MakeThumbnail = thumbnail;
+        thumbnail.Applied += OnThumbnailChanged;
+        try
+        {
+            await Ui.Dialogs.ShowMakeThumbnailAsync(thumbnail);
+        }
+        finally
+        {
+            await thumbnail.FinishAsync();
+            if (ReferenceEquals(MakeThumbnail, thumbnail)) MakeThumbnail = null;
+        }
+    }
+
+    // The tile and the inspector's "modified" show the change at once, without a new search.
+    private void OnThumbnailChanged(long fileId)
+    {
+        if (_closing.IsCancellationRequested || Grid is null) return;
+        Grid.Tiles.Refresh(fileId);
+        Inspector?.Show(Grid.SelectedIds(), null);
+    }
+
+    /// <summary>The library is closing: stops the search bar and waits for the running search to let go of the library.</summary>
+    internal Task CloseSearchAsync()
+    {
+        _closing.Cancel();
+        Search?.Close();
+        return Grid?.CloseAsync() ?? Task.CompletedTask;
+    }
+
+    // Wires the bar, the grid and the sidebar together and shows the first view.
+    private (SearchBarViewModel, GridViewModel) StartSearch(LibraryHost host, UiContext ui)
+    {
+        var search = new SearchBarViewModel(ui.Dispatcher);
+        var grid = new GridViewModel(host, ui);
+        // The delayed maintenance (backup, check, trash purge) starts after the first grid paint, never before it.
+        grid.FirstPaint += host.Maintenance.Start;
+        grid.Failed += search.ShowFailure;
+        grid.DeletedFound += search.ShowDeleted;
+        grid.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(GridViewModel.CountText)) StatusText = grid.CountText;
+            if (e.PropertyName is nameof(GridViewModel.FoundNothing) or nameof(GridViewModel.EmptyReason))
+            {
+                OnPropertyChanged(nameof(EmptyText));
+                OnPropertyChanged(nameof(IsEmpty));
+            }
+        };
+        grid.Commands.ActivityChanged += UpdateActivity;
+        grid.MakeThumbnailRequested += id => _ = ShowMakeThumbnailAsync(id);
+        search.SearchRequested += request => _ = grid.RunAsync(request);
+        search.SubmitNow();
+        StatusText = grid.CountText;
+        return (search, grid);
+    }
+
+    // The inspector reads the selection again after anything that can change it or the file shown: a selection, a file
+    // leaving the grid, a reading of the search, an import (which can add a name to a file). Posted and coalesced, so a
+    // step that clears and reselects is seen only as its result.
+    private void FollowSelection(GridViewModel grid, InspectorViewModel inspector)
+    {
+        var queued = false;
+        void Follow()
+        {
+            if (queued) return;
+            queued = true;
+            Ui.Dispatcher.Post(() =>
+            {
+                queued = false;
+                inspector.Show(grid.SelectedIds(), null);
+            });
+        }
+
+        grid.Selection.SelectionChanged += (_, _) => Follow();
+        grid.Selection.LostSelection += (_, _) => Follow();
+        grid.Selection.SourceReset += (_, _) => Follow();
+        grid.Items.CollectionChanged += (_, _) => Follow();
+        if (Jobs is not null) Jobs.BatchFinished += _ => Follow();
+    }
+
+    private ImportReviewViewModel StartReview(LibraryHost host, UiContext ui)
+    {
+        var review = new ImportReviewViewModel(host, ui);
+        review.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ImportReviewViewModel.Count)) OnPropertyChanged(nameof(ReviewHeader));
+        };
+        review.OpenRequested += () => RightPane.SelectedTab = RightPaneTab.Review;
+        review.LibraryChanged += () => Grid?.RefreshIfUndisturbed();
+        // Items a running batch held show when the tab is looked at, not only when the batch ends.
+        RightPane.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(RightPaneViewModel.SelectedTab) && RightPane.SelectedTab == RightPaneTab.Review) _ = review.RefreshAsync();
+        };
+        return review;
+    }
+
+    private LibraryCheckViewModel StartCheck(LibraryHost host, UiContext ui)
+    {
+        var check = new LibraryCheckViewModel(host, ui);
+        check.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(LibraryCheckViewModel.Count)) OnPropertyChanged(nameof(CheckHeader));
+        };
+        check.LibraryChanged += () => Grid?.RefreshIfUndisturbed();
+        check.Finished += () => _ = Review?.RefreshAsync();   // it may have held files
+        // Imports and a files-folder move find things too: read again when the tab is looked at.
+        RightPane.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(RightPaneViewModel.SelectedTab) && RightPane.SelectedTab == RightPaneTab.Check) _ = check.RefreshAsync();
+        };
+        return check;
+    }
+
+    private static LibraryView? ViewOf(NavItem item) => item.Key switch
+    {
+        "inbox" => LibraryView.Inbox,
+        "all" => LibraryView.All,
+        "trash" => LibraryView.Trash,
+        _ => null,
+    };
+
+    // New files do not show by themselves: the grid reads its search again when that loses nothing of the user's.
+    private void OnBatchFinished(long batchId)
+    {
+        var report = Jobs!.Batches.FirstOrDefault(b => b.BatchId == batchId)?.Report;
+        if (report?.ByKind.GetValueOrDefault(ImportOutcomeKind.Imported) > 0) Grid?.RefreshIfUndisturbed();
+        if (report?.ByKind.GetValueOrDefault(ImportOutcomeKind.HeldForReview) > 0) _ = ShowHeldAsync(report);
+    }
+
+    private async Task ShowHeldAsync(ImportReport report)
+    {
+        if (Review is not { } review) return;
+        await review.RefreshAsync();
+        await InTrashPrompt.ShowAsync(review, review.HeldInTrash(report), Ui);
+    }
+
+    // A long import shows its files as they arrive, not only at its end: read at once, then at most every few seconds.
+    private void OnImportProgressed()
+    {
+        if (_waiting) _moreArrived = true;
+        else _ = ReadWhileImportingAsync();
+    }
+
+    private async Task ReadWhileImportingAsync()
+    {
+        _waiting = true;
+        try
+        {
+            do
+            {
+                _moreArrived = false;
+                Grid?.RefreshIfUndisturbed();
+                await Ui.Delay(ReadEvery, _closing.Token);
+            }
+            while (_moreArrived);
+        }
+        catch (OperationCanceledException)
+        {
+            // the library is closing
+        }
+        finally
+        {
+            _waiting = false;
+        }
+    }
+
+    private void OnJobsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(JobsViewModel.ActivityText)) return;
+        OnPropertyChanged(nameof(EmptyText));
+        UpdateActivity();
+    }
+
+    private string? _filesActivity;
+
+    /// <summary>The status bar text of work on the files folder; null when it ended.</summary>
+    internal void ShowFilesActivity(string? text)
+    {
+        _filesActivity = text;
+        UpdateActivity();
+    }
+
+    // A move to or from the Trash is the user's own doing and comes before an import. "Closing…" stays.
+    private void UpdateActivity()
+    {
+        if (ActivityText != Strings.StatusClosing) ActivityText = _filesActivity ?? Grid?.Commands.ActivityText ?? Jobs?.ActivityText ?? "";
+    }
+
+    partial void OnSelectedViewChanged(NavItem? value)
+    {
+        if (_reverting) return;
+        if (value is { IsEnabled: false })
+        {
+            // The views that arrive in a later version cannot be selected: put the previous one back.
+            _reverting = true;
+            SelectedView = _lastEnabled;
+            _reverting = false;
+            return;
+        }
+
+        if (value is null) return;
+        _lastEnabled = value;
+        if (Search is not null && ViewOf(value) is { } view) Search.View = view;
+    }
+}

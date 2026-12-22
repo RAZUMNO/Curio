@@ -4,13 +4,13 @@
 
 **Goal:** A .NET 10 / Avalonia 12 solution that builds and tests on Linux and Windows CI, publishes a NativeAOT Windows build within the size budget, and opens a three-pane Windows 11-style shell whose custom virtualizing grid scrolls 500k placeholder tiles.
 
-**Architecture:** Six source projects with the dependency direction enforced by a test (`App → {Data, Media, Online, AI} → Core`). Only `TagSystem.App` has code in M0: theme tokens, `.resx` strings, `VirtualizingUniformGrid`, and the shell (MVVM). One headless test project renders the real UI to PNG through Skia, so cloud sessions can look at it.
+**Architecture:** Six source projects with the dependency direction enforced by a test (`App → {Data, Media, Online, AI} → Core`). Only `Curio.App` has code in M0: theme tokens, `.resx` strings, `VirtualizingUniformGrid`, and the shell (MVVM). One headless test project renders the real UI to PNG through Skia, so cloud sessions can look at it.
 
 **Tech Stack:** .NET SDK 10.0.405 · Avalonia 12.2.1 (+ Desktop, Themes.Fluent, Fonts.Inter, Headless.XUnit, Skia) · CommunityToolkit.Mvvm 8.4.2 · xunit.v3 3.2.2 · GitHub Actions.
 
 **Task beads (already filed, ordered by dependencies):** T1 `ts-mnn`, T2 `ts-dji`, T3 `ts-7yc`, T4 `ts-rul`, T5 `ts-4a0`, T6 `ts-8iz`, T7 `ts-4si`, T8 `ts-do4`, T9 `ts-c3f`. Claim them with `bd ready --parent ts-i9e`; do not create duplicates.
 
-**Spec:** `.internal/specs/2026-12-09-tag-system-architecture-design.md` (§3, §4, §9, §11, §12 M0; ST-1, ST-2, ST-5, ST-10, ST-11). **Epic:** `ts-i9e`.
+**Spec:** `.internal/specs/2026-12-09-curio-architecture-design.md` (§3, §4, §9, §11, §12 M0; ST-1, ST-2, ST-5, ST-10, ST-11). **Epic:** `ts-i9e`.
 
 **Verified:** every code block in Tasks 2–8 was compiled and its tests run (29/29 + 3 performance) in a throwaway spike on 2026-12-09 against the exact package versions below.
 
@@ -18,33 +18,33 @@
 
 - SDK pinned by `global.json`: `10.0.405`, `rollForward: latestFeature`; `TargetFramework` `net10.0`; `Nullable` enable; `TreatWarningsAsErrors` true; `LangVersion` latest.
 - Central package versions (`Directory.Packages.props`): Avalonia* **12.2.1**, Avalonia.Controls.ItemsRepeater **12.0.0** (tests only, baseline), CommunityToolkit.Mvvm **8.4.2**, Microsoft.NET.Test.Sdk **18.13.0**, xunit.v3 **3.2.2**, xunit.runner.visualstudio **3.1.5** (moved to **4.0.2** on 2026-12-10 via Dependabot PR #5; all tests still discovered and passing with xunit.v3 3.2.2). **Do not move xunit.v3 to 4.x**: Avalonia.Headless.XUnit 12.2.1 is built against xunit.v3 3.2.x.
-- Every non-test project: `IsAotCompatible=true`; `TagSystem.App`: `PublishAot=true`, compiled bindings by default. No reflection-based libraries (spec ST-1).
-- Dependency direction (spec §4): Core references no TagSystem project; Data/Media/Online/AI reference only Core; App may reference all.
-- All user-visible text lives in `src/TagSystem.App/Resources/Strings.resx` (ST-11); XAML uses `{x:Static res:Strings.Key}` or bindings.
+- Every non-test project: `IsAotCompatible=true`; `Curio.App`: `PublishAot=true`, compiled bindings by default. No reflection-based libraries (spec ST-1).
+- Dependency direction (spec §4): Core references no Curio project; Data/Media/Online/AI reference only Core; App may reference all.
+- All user-visible text lives in `src/Curio.App/Resources/Strings.resx` (ST-11); XAML uses `{x:Static res:Strings.Key}` or bindings.
 - Visual language (spec §9): neutral token brushes, 4 px spacing grid, 1 px separators, no gradients, glassmorphism or emoji; Segoe UI Variable on Windows, bundled Inter elsewhere and in tests.
 - Install size of the win-x64 NativeAOT publish ≤ **120 MB**, symbols excluded (ST-5).
 - Grid budgets (headless, 500k items, 1280×800): **< 8 ms** per 120 px scroll step, **< 16 ms** per 800 px step. These are reported, not gating, in CI because of runner timing noise; real 60 fps is confirmed in the Windows smoke checklist.
 - No live network in tests. Commit messages carry the bead ID; run `bash scripts/bd-save.sh` before every commit (CLAUDE.md).
-- Deliberate M0 scope decision: only `tests/TagSystem.App.Tests` is created now. `TagSystem.Core.Tests`, `Data.Tests`, `Media.Tests`, `Online.Tests` and `AI.Tests` are created by the first milestone that puts code in those projects (M1+), so there are no empty test projects.
+- Deliberate M0 scope decision: only `tests/Curio.App.Tests` is created now. `Curio.Core.Tests`, `Data.Tests`, `Media.Tests`, `Online.Tests` and `AI.Tests` are created by the first milestone that puts code in those projects (M1+), so there are no empty test projects.
 
 ## File Structure
 
 ```
-global.json, Directory.Build.props, Directory.Packages.props, .editorconfig, .gitignore (append), TagSystem.slnx
+global.json, Directory.Build.props, Directory.Packages.props, .editorconfig, .gitignore (append), Curio.slnx
 scripts/dotnet-setup.sh            install the pinned SDK in a fresh container
 scripts/check-publish-size.sh      install-size gate (CI)
 .github/workflows/ci.yml           Linux + Windows build/test, AOT publish, size check, artifacts
 .github/dependabot.yml             NuGet + Actions updates
-src/TagSystem.{Core,Data,Media,Online,AI}/*.csproj   empty libraries (code arrives in M1+)
-src/TagSystem.App/
-  TagSystem.App.csproj, app.manifest, Program.cs, App.axaml(.cs), StartupOptions.cs
+src/Curio.{Core,Data,Media,Online,AI}/*.csproj   empty libraries (code arrives in M1+)
+src/Curio.App/
+  Curio.App.csproj, app.manifest, Program.cs, App.axaml(.cs), StartupOptions.cs
   Resources/Strings.resx           all UI strings (generated Strings class)
   Themes/Tokens.axaml              design tokens (dark/light brushes, spacing, font)
   Controls/VirtualizingUniformGrid.cs
   ViewModels/NavItem.cs, ViewModels/MainWindowViewModel.cs
   Views/MainWindow.axaml(.cs)
-tests/TagSystem.App.Tests/
-  TagSystem.App.Tests.csproj, TestAppBuilder.cs, RepoPaths.cs, Snapshots.cs, GridHost.cs
+tests/Curio.App.Tests/
+  Curio.App.Tests.csproj, TestAppBuilder.cs, RepoPaths.cs, Snapshots.cs, GridHost.cs
   ArchitectureTests.cs, LocalizationTests.cs, ThemeTokenTests.cs, SnapshotHarnessTests.cs,
   VirtualizingUniformGridTests.cs, GridPerformanceTests.cs, StartupOptionsTests.cs, MainWindowTests.cs
 docs/benchmarks/m0-grid.md, docs/windows-smoke/M0.md
@@ -55,15 +55,15 @@ docs/benchmarks/m0-grid.md, docs/windows-smoke/M0.md
 ### Task 1: Toolchain and repository conventions
 
 **Files:**
-- Create: `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig`, `scripts/dotnet-setup.sh`, `TagSystem.slnx`
+- Create: `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig`, `scripts/dotnet-setup.sh`, `Curio.slnx`
 - Modify: `.gitignore` (append build outputs)
 
 **Interfaces:**
-- Produces: `dotnet` (SDK 10.0.4xx) on PATH; central package versions that every later `PackageReference` uses without a `Version`; `TagSystem.slnx` that later tasks add projects to.
+- Produces: `dotnet` (SDK 10.0.4xx) on PATH; central package versions that every later `PackageReference` uses without a `Version`; `Curio.slnx` that later tasks add projects to.
 
 **Acceptance Criteria:**
 - `bash scripts/dotnet-setup.sh` is idempotent and leaves `dotnet --version` printing `10.0.4xx`.
-- `dotnet sln TagSystem.slnx list` succeeds.
+- `dotnet sln Curio.slnx list` succeeds.
 - `bin/`, `obj/`, `artifacts/`, `TestResults/` are git-ignored.
 
 - [ ] **Step 1: Write `global.json`**
@@ -199,14 +199,14 @@ TestResults/
 
 - [ ] **Step 8: Create the solution and verify**
 
-Run: `dotnet new sln --name TagSystem && dotnet sln TagSystem.slnx list`
-Expected: `TagSystem.slnx` created; `list` prints `No projects found in the solution.`
+Run: `dotnet new sln --name Curio && dotnet sln Curio.slnx list`
+Expected: `Curio.slnx` created; `list` prints `No projects found in the solution.`
 
 - [ ] **Step 9: Commit**
 
 ```bash
 bash scripts/bd-save.sh
-git add global.json Directory.Build.props Directory.Packages.props .editorconfig .gitignore scripts/dotnet-setup.sh TagSystem.slnx .beads/
+git add global.json Directory.Build.props Directory.Packages.props .editorconfig .gitignore scripts/dotnet-setup.sh Curio.slnx .beads/
 git commit -m "M0: toolchain and repo conventions (ts-mnn)"
 ```
 
@@ -215,9 +215,9 @@ git commit -m "M0: toolchain and repo conventions (ts-mnn)"
 ### Task 2: Solution skeleton and architecture test
 
 **Files:**
-- Create: `src/TagSystem.{Core,Data,Media,Online,AI}/TagSystem.*.csproj`
-- Create: `src/TagSystem.App/TagSystem.App.csproj`, `app.manifest`, `Program.cs`, `App.axaml`, `App.axaml.cs` (temporary; replaced in Tasks 5 and 8)
-- Create: `tests/TagSystem.App.Tests/TagSystem.App.Tests.csproj`, `TestAppBuilder.cs`, `RepoPaths.cs`, `ArchitectureTests.cs`
+- Create: `src/Curio.{Core,Data,Media,Online,AI}/Curio.*.csproj`
+- Create: `src/Curio.App/Curio.App.csproj`, `app.manifest`, `Program.cs`, `App.axaml`, `App.axaml.cs` (temporary; replaced in Tasks 5 and 8)
+- Create: `tests/Curio.App.Tests/Curio.App.Tests.csproj`, `TestAppBuilder.cs`, `RepoPaths.cs`, `ArchitectureTests.cs`
 
 **Interfaces:**
 - Produces: `RepoPaths.Root/Src/AppSource/Snapshots` (static string properties) used by Tasks 4, 6, 8; `TestAppBuilder.BuildAvaloniaApp()` (headless Skia + Inter) used by every `[AvaloniaFact]`; `Program.BuildAvaloniaApp()`.
@@ -228,7 +228,7 @@ git commit -m "M0: toolchain and repo conventions (ts-mnn)"
 
 - [ ] **Step 1: Write the failing test.** Create the test project and its three files.
 
-`tests/TagSystem.App.Tests/TagSystem.App.Tests.csproj`:
+`tests/Curio.App.Tests/Curio.App.Tests.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -236,7 +236,7 @@ git commit -m "M0: toolchain and repo conventions (ts-mnn)"
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <RootNamespace>TagSystem.App.Tests</RootNamespace>
+    <RootNamespace>Curio.App.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
@@ -247,21 +247,21 @@ git commit -m "M0: toolchain and repo conventions (ts-mnn)"
     <PackageReference Include="Avalonia.Controls.ItemsRepeater" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\TagSystem.App\TagSystem.App.csproj" />
+    <ProjectReference Include="..\..\src\Curio.App\Curio.App.csproj" />
   </ItemGroup>
 </Project>
 ```
 
-`tests/TagSystem.App.Tests/TestAppBuilder.cs`:
+`tests/Curio.App.Tests/TestAppBuilder.cs`:
 
 ```csharp
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media;
 
-[assembly: AvaloniaTestApplication(typeof(TagSystem.App.Tests.TestAppBuilder))]
+[assembly: AvaloniaTestApplication(typeof(Curio.App.Tests.TestAppBuilder))]
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 public static class TestAppBuilder
 {
@@ -273,19 +273,19 @@ public static class TestAppBuilder
 }
 ```
 
-`tests/TagSystem.App.Tests/RepoPaths.cs`:
+`tests/Curio.App.Tests/RepoPaths.cs`:
 
 ```csharp
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
-/// <summary>Locates the repository root (the folder holding TagSystem.slnx) from the test binaries.</summary>
+/// <summary>Locates the repository root (the folder holding Curio.slnx) from the test binaries.</summary>
 internal static class RepoPaths
 {
     public static string Root { get; } = FindRoot();
 
     public static string Src => Path.Combine(Root, "src");
 
-    public static string AppSource => Path.Combine(Src, "TagSystem.App");
+    public static string AppSource => Path.Combine(Src, "Curio.App");
 
     public static string Snapshots => Path.Combine(Root, "artifacts", "snapshots");
 
@@ -293,36 +293,36 @@ internal static class RepoPaths
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "TagSystem.slnx")))
+            if (File.Exists(Path.Combine(dir.FullName, "Curio.slnx")))
             {
                 return dir.FullName;
             }
         }
 
-        throw new InvalidOperationException($"TagSystem.slnx not found above {AppContext.BaseDirectory}");
+        throw new InvalidOperationException($"Curio.slnx not found above {AppContext.BaseDirectory}");
     }
 }
 ```
 
-`tests/TagSystem.App.Tests/ArchitectureTests.cs`:
+`tests/Curio.App.Tests/ArchitectureTests.cs`:
 
 ```csharp
 using System.Xml.Linq;
 using Xunit;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 /// <summary>Enforces spec §4: App → {Online, Media, AI, Data} → Core; Core references nothing.</summary>
 public class ArchitectureTests
 {
     private static readonly Dictionary<string, string[]> Allowed = new()
     {
-        ["TagSystem.Core"] = [],
-        ["TagSystem.Data"] = ["TagSystem.Core"],
-        ["TagSystem.Media"] = ["TagSystem.Core"],
-        ["TagSystem.Online"] = ["TagSystem.Core"],
-        ["TagSystem.AI"] = ["TagSystem.Core"],
-        ["TagSystem.App"] = ["TagSystem.Core", "TagSystem.Data", "TagSystem.Media", "TagSystem.Online", "TagSystem.AI"],
+        ["Curio.Core"] = [],
+        ["Curio.Data"] = ["Curio.Core"],
+        ["Curio.Media"] = ["Curio.Core"],
+        ["Curio.Online"] = ["Curio.Core"],
+        ["Curio.AI"] = ["Curio.Core"],
+        ["Curio.App"] = ["Curio.Core", "Curio.Data", "Curio.Media", "Curio.Online", "Curio.AI"],
     };
 
     public static TheoryData<string> Projects => new(Allowed.Keys);
@@ -350,43 +350,43 @@ public class ArchitectureTests
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `dotnet sln add tests/TagSystem.App.Tests/TagSystem.App.Tests.csproj && dotnet test`
-Expected: FAIL, because restore cannot find `src/TagSystem.App/TagSystem.App.csproj`.
+Run: `dotnet sln add tests/Curio.App.Tests/Curio.App.Tests.csproj && dotnet test`
+Expected: FAIL, because restore cannot find `src/Curio.App/Curio.App.csproj`.
 
 - [ ] **Step 3: Create the five libraries**
 
-`src/TagSystem.Core/TagSystem.Core.csproj`:
+`src/Curio.Core/Curio.Core.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <RootNamespace>TagSystem.Core</RootNamespace>
+    <RootNamespace>Curio.Core</RootNamespace>
   </PropertyGroup>
 </Project>
 ```
 
-`src/TagSystem.Data/TagSystem.Data.csproj` (and identically `TagSystem.Media`, `TagSystem.Online`, `TagSystem.AI`, changing only `RootNamespace`):
+`src/Curio.Data/Curio.Data.csproj` (and identically `Curio.Media`, `Curio.Online`, `Curio.AI`, changing only `RootNamespace`):
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <RootNamespace>TagSystem.Data</RootNamespace>
+    <RootNamespace>Curio.Data</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\TagSystem.Core\TagSystem.Core.csproj" />
+    <ProjectReference Include="..\Curio.Core\Curio.Core.csproj" />
   </ItemGroup>
 </Project>
 ```
 
 - [ ] **Step 4: Create the App project**
 
-`src/TagSystem.App/TagSystem.App.csproj` (final form; the `.resx` block is a no-op until Task 4 adds the file):
+`src/Curio.App/Curio.App.csproj` (final form; the `.resx` block is a no-op until Task 4 adds the file):
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <RootNamespace>TagSystem.App</RootNamespace>
+    <RootNamespace>Curio.App</RootNamespace>
     <PublishAot>true</PublishAot>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -399,18 +399,18 @@ Expected: FAIL, because restore cannot find `src/TagSystem.App/TagSystem.App.csp
     <PackageReference Include="CommunityToolkit.Mvvm" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\TagSystem.Core\TagSystem.Core.csproj" />
-    <ProjectReference Include="..\TagSystem.Data\TagSystem.Data.csproj" />
-    <ProjectReference Include="..\TagSystem.Media\TagSystem.Media.csproj" />
-    <ProjectReference Include="..\TagSystem.Online\TagSystem.Online.csproj" />
-    <ProjectReference Include="..\TagSystem.AI\TagSystem.AI.csproj" />
+    <ProjectReference Include="..\Curio.Core\Curio.Core.csproj" />
+    <ProjectReference Include="..\Curio.Data\Curio.Data.csproj" />
+    <ProjectReference Include="..\Curio.Media\Curio.Media.csproj" />
+    <ProjectReference Include="..\Curio.Online\Curio.Online.csproj" />
+    <ProjectReference Include="..\Curio.AI\Curio.AI.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Update="Resources\Strings.resx">
       <Generator>MSBuild:Compile</Generator>
       <StronglyTypedFileName>$(IntermediateOutputPath)Strings.Designer.cs</StronglyTypedFileName>
       <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
-      <StronglyTypedNamespace>TagSystem.App.Resources</StronglyTypedNamespace>
+      <StronglyTypedNamespace>Curio.App.Resources</StronglyTypedNamespace>
       <StronglyTypedClassName>Strings</StronglyTypedClassName>
       <PublicClass>true</PublicClass>
     </EmbeddedResource>
@@ -418,12 +418,12 @@ Expected: FAIL, because restore cannot find `src/TagSystem.App/TagSystem.App.csp
 </Project>
 ```
 
-`src/TagSystem.App/app.manifest` (Windows: long paths per ST-2, per-monitor DPI):
+`src/Curio.App/app.manifest` (Windows: long paths per ST-2, per-monitor DPI):
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="1.0.0.0" name="TagSystem.App" />
+  <assemblyIdentity version="1.0.0.0" name="Curio.App" />
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>
       <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
@@ -438,12 +438,12 @@ Expected: FAIL, because restore cannot find `src/TagSystem.App/TagSystem.App.csp
 </assembly>
 ```
 
-`src/TagSystem.App/Program.cs` (final):
+`src/Curio.App/Program.cs` (final):
 
 ```csharp
 using Avalonia;
 
-namespace TagSystem.App;
+namespace Curio.App;
 
 internal static class Program
 {
@@ -459,12 +459,12 @@ internal static class Program
 }
 ```
 
-`src/TagSystem.App/App.axaml` (temporary, replaced in Task 5):
+`src/Curio.App/App.axaml` (temporary, replaced in Task 5):
 
 ```xml
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="TagSystem.App.App"
+             x:Class="Curio.App.App"
              RequestedThemeVariant="Default">
   <Application.Styles>
     <FluentTheme />
@@ -472,7 +472,7 @@ internal static class Program
 </Application>
 ```
 
-`src/TagSystem.App/App.axaml.cs` (temporary, replaced in Task 8):
+`src/Curio.App/App.axaml.cs` (temporary, replaced in Task 8):
 
 ```csharp
 using Avalonia;
@@ -480,7 +480,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 
-namespace TagSystem.App;
+namespace Curio.App;
 
 public partial class App : Application
 {
@@ -500,7 +500,7 @@ public partial class App : Application
 
 - [ ] **Step 5: Add the projects to the solution**
 
-Run: `for p in Core Data Media Online AI App; do dotnet sln add src/TagSystem.$p/TagSystem.$p.csproj; done`
+Run: `for p in Core Data Media Online AI App; do dotnet sln add src/Curio.$p/Curio.$p.csproj; done`
 
 - [ ] **Step 6: Run the tests and verify they pass**
 
@@ -511,7 +511,7 @@ Expected: build with 0 warnings; `Passed! - Failed: 0, Passed: 7`.
 
 ```bash
 bash scripts/bd-save.sh
-git add src tests TagSystem.slnx .beads/
+git add src tests Curio.slnx .beads/
 git commit -m "M0: solution skeleton and architecture test (ts-dji)"
 ```
 
@@ -523,8 +523,8 @@ git commit -m "M0: solution skeleton and architecture test (ts-dji)"
 - Create: `scripts/check-publish-size.sh`, `.github/workflows/ci.yml`, `.github/dependabot.yml`
 
 **Interfaces:**
-- Consumes: `TagSystem.slnx`, `src/TagSystem.App/TagSystem.App.csproj` (Task 2).
-- Produces: CI artifacts `TagSystem-win-x64` (NativeAOT build) and `snapshots-<os>` (PNG UI renders from Task 6 on).
+- Consumes: `Curio.slnx`, `src/Curio.App/Curio.App.csproj` (Task 2).
+- Produces: CI artifacts `Curio-win-x64` (NativeAOT build) and `snapshots-<os>` (PNG UI renders from Task 6 on).
 
 **Acceptance Criteria:**
 - `check-publish-size.sh` exits 1 above the budget and 0 within it, ignoring `*.pdb`.
@@ -623,7 +623,7 @@ jobs:
 
       - name: Publish NativeAOT (win-x64)
         if: runner.os == 'Windows'
-        run: dotnet publish src/TagSystem.App/TagSystem.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64
+        run: dotnet publish src/Curio.App/Curio.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64
 
       - name: Check install size
         if: runner.os == 'Windows'
@@ -634,7 +634,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: TagSystem-win-x64
+          name: Curio-win-x64
           path: |
             artifacts/publish/win-x64
             !artifacts/publish/win-x64/**/*.pdb
@@ -673,42 +673,42 @@ git push -u origin "$(git branch --show-current)"
 
 Then poll the run (it takes about 5–10 min):
 ```bash
-gh api "repos/RAZUMNO/Tag-System/actions/runs?branch=$(git branch --show-current)&per_page=1" --jq '.workflow_runs[0] | {status, conclusion, html_url}'
+gh api "repos/RAZUMNO/Curio/actions/runs?branch=$(git branch --show-current)&per_page=1" --jq '.workflow_runs[0] | {status, conclusion, html_url}'
 ```
-Expected: `conclusion: "success"`. On failure, read the job log (`gh api repos/RAZUMNO/Tag-System/actions/runs/<id>/jobs --jq '.jobs[] | {name, conclusion}'`) and fix before moving on. An AOT warning on Windows is a real defect (ST-1); never suppress it.
+Expected: `conclusion: "success"`. On failure, read the job log (`gh api repos/RAZUMNO/Curio/actions/runs/<id>/jobs --jq '.jobs[] | {name, conclusion}'`) and fix before moving on. An AOT warning on Windows is a real defect (ST-1); never suppress it.
 
 ---
 
 ### Task 4: Localization infrastructure
 
 **Files:**
-- Create: `src/TagSystem.App/Resources/Strings.resx`
-- Test: `tests/TagSystem.App.Tests/LocalizationTests.cs`
+- Create: `src/Curio.App/Resources/Strings.resx`
+- Test: `tests/Curio.App.Tests/LocalizationTests.cs`
 
 **Interfaces:**
-- Produces: generated `TagSystem.App.Resources.Strings` with static string properties `AppTitle`, `NavInbox`, `NavAllFiles`, `NavFolders`, `NavSmartFolders`, `NavDownloads`, `SearchPlaceholder`, `EmptyLibrary`, `InspectorEmpty`, `StatusItemCount` (format string `{0:N0} files`).
+- Produces: generated `Curio.App.Resources.Strings` with static string properties `AppTitle`, `NavInbox`, `NavAllFiles`, `NavFolders`, `NavSmartFolders`, `NavDownloads`, `SearchPlaceholder`, `EmptyLibrary`, `InspectorEmpty`, `StatusItemCount` (format string `{0:N0} files`).
 
 **Acceptance Criteria:**
-- `Strings.AppTitle == "Tag-System"`; `StatusItemCount` formats 1234 as `1,234 files` (invariant culture).
+- `Strings.AppTitle == "Curio"`; `StatusItemCount` formats 1234 as `1,234 files` (invariant culture).
 - No `.axaml` file contains a literal user-visible attribute (`Text`, `Title`, `Content`, `Header`, `PlaceholderText`, `Watermark`, `ToolTip.Tip`).
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/TagSystem.App.Tests/LocalizationTests.cs`:
+`tests/Curio.App.Tests/LocalizationTests.cs`:
 
 ```csharp
 using System.Text.RegularExpressions;
-using TagSystem.App.Resources;
+using Curio.App.Resources;
 using Xunit;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 public partial class LocalizationTests
 {
     [Fact]
     public void Generated_strings_class_resolves_values()
     {
-        Assert.Equal("Tag-System", Strings.AppTitle);
+        Assert.Equal("Curio", Strings.AppTitle);
         Assert.Equal("1,234 files", string.Format(System.Globalization.CultureInfo.InvariantCulture, Strings.StatusItemCount, 1234));
     }
 
@@ -734,9 +734,9 @@ public partial class LocalizationTests
 - [ ] **Step 2: Run to verify it fails**
 
 Run: `dotnet test --filter "FullyQualifiedName~LocalizationTests"`
-Expected: FAIL to compile with `The type or namespace name 'Resources' does not exist in the namespace 'TagSystem.App'`.
+Expected: FAIL to compile with `The type or namespace name 'Resources' does not exist in the namespace 'Curio.App'`.
 
-- [ ] **Step 3: Write `src/TagSystem.App/Resources/Strings.resx`**
+- [ ] **Step 3: Write `src/Curio.App/Resources/Strings.resx`**
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -745,7 +745,7 @@ Expected: FAIL to compile with `The type or namespace name 'Resources' does not 
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
-  <data name="AppTitle" xml:space="preserve"><value>Tag-System</value></data>
+  <data name="AppTitle" xml:space="preserve"><value>Curio</value></data>
   <data name="NavInbox" xml:space="preserve"><value>Inbox</value></data>
   <data name="NavAllFiles" xml:space="preserve"><value>All files</value></data>
   <data name="NavFolders" xml:space="preserve"><value>Folders</value></data>
@@ -767,7 +767,7 @@ Expected: `Passed: 2`.
 
 ```bash
 bash scripts/bd-save.sh
-git add src/TagSystem.App/Resources tests/TagSystem.App.Tests/LocalizationTests.cs .beads/
+git add src/Curio.App/Resources tests/Curio.App.Tests/LocalizationTests.cs .beads/
 git commit -m "M0: resx localization with hard-coded-text lint (ts-rul)"
 ```
 
@@ -776,9 +776,9 @@ git commit -m "M0: resx localization with hard-coded-text lint (ts-rul)"
 ### Task 5: Design tokens and typography
 
 **Files:**
-- Create: `src/TagSystem.App/Themes/Tokens.axaml`
-- Modify: `src/TagSystem.App/App.axaml` (replace the temporary version)
-- Test: `tests/TagSystem.App.Tests/ThemeTokenTests.cs`
+- Create: `src/Curio.App/Themes/Tokens.axaml`
+- Modify: `src/Curio.App/App.axaml` (replace the temporary version)
+- Test: `tests/Curio.App.Tests/ThemeTokenTests.cs`
 
 **Interfaces:**
 - Produces resource keys. Theme-dependent brushes: `SurfaceBaseBrush`, `SurfaceRaisedBrush`, `SeparatorBrush`, `TextPrimaryBrush`, `TextSecondaryBrush`, `TilePlaceholderBrush`, `Namespace{Artist,Character,Copyright,General,Meta}Brush`. Shared values: `Space1/2/3/4/6` (double), `PanePadding` (Thickness), `TileRadius` (CornerRadius), `SidebarWidth`, `InspectorWidth`, `TileSize` (double), `ContentControlThemeFontFamily`.
@@ -789,7 +789,7 @@ git commit -m "M0: resx localization with hard-coded-text lint (ts-rul)"
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/TagSystem.App.Tests/ThemeTokenTests.cs`:
+`tests/Curio.App.Tests/ThemeTokenTests.cs`:
 
 ```csharp
 using Avalonia;
@@ -797,7 +797,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
 using Xunit;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 public class ThemeTokenTests
 {
@@ -843,7 +843,7 @@ public class ThemeTokenTests
 Run: `dotnet test --filter "FullyQualifiedName~ThemeTokenTests"`
 Expected: FAIL with `SurfaceBaseBrush missing in dark`.
 
-- [ ] **Step 3: Write `src/TagSystem.App/Themes/Tokens.axaml`**
+- [ ] **Step 3: Write `src/Curio.App/Themes/Tokens.axaml`**
 
 ```xml
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
@@ -895,17 +895,17 @@ Expected: FAIL with `SurfaceBaseBrush missing in dark`.
 </ResourceDictionary>
 ```
 
-- [ ] **Step 4: Replace `src/TagSystem.App/App.axaml`** (final)
+- [ ] **Step 4: Replace `src/Curio.App/App.axaml`** (final)
 
 ```xml
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="TagSystem.App.App"
+             x:Class="Curio.App.App"
              RequestedThemeVariant="Default">
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://TagSystem.App/Themes/Tokens.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Tokens.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Application.Resources>
@@ -924,7 +924,7 @@ Expected: `Passed: 3`.
 
 ```bash
 bash scripts/bd-save.sh
-git add src/TagSystem.App/Themes src/TagSystem.App/App.axaml tests/TagSystem.App.Tests/ThemeTokenTests.cs .beads/
+git add src/Curio.App/Themes src/Curio.App/App.axaml tests/Curio.App.Tests/ThemeTokenTests.cs .beads/
 git commit -m "M0: design tokens and typography (ts-4a0)"
 ```
 
@@ -933,8 +933,8 @@ git commit -m "M0: design tokens and typography (ts-4a0)"
 ### Task 6: Headless snapshot harness
 
 **Files:**
-- Create: `tests/TagSystem.App.Tests/Snapshots.cs`
-- Test: `tests/TagSystem.App.Tests/SnapshotHarnessTests.cs`
+- Create: `tests/Curio.App.Tests/Snapshots.cs`
+- Test: `tests/Curio.App.Tests/SnapshotHarnessTests.cs`
 
 **Interfaces:**
 - Consumes: `RepoPaths.Snapshots` (Task 2).
@@ -946,7 +946,7 @@ git commit -m "M0: design tokens and typography (ts-4a0)"
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/TagSystem.App.Tests/SnapshotHarnessTests.cs`:
+`tests/Curio.App.Tests/SnapshotHarnessTests.cs`:
 
 ```csharp
 using Avalonia.Controls;
@@ -955,7 +955,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Xunit;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 public class SnapshotHarnessTests
 {
@@ -985,7 +985,7 @@ public class SnapshotHarnessTests
 Run: `dotnet test --filter "FullyQualifiedName~SnapshotHarnessTests"`
 Expected: FAIL to compile with `The name 'Snapshots' does not exist in the current context`.
 
-- [ ] **Step 3: Write `tests/TagSystem.App.Tests/Snapshots.cs`**
+- [ ] **Step 3: Write `tests/Curio.App.Tests/Snapshots.cs`**
 
 ```csharp
 using System.Runtime.InteropServices;
@@ -993,7 +993,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 /// <summary>
 /// Renders a shown TopLevel through Skia and saves it as artifacts/snapshots/{name}.png,
@@ -1043,7 +1043,7 @@ Expected: `Passed: 1`. Open `artifacts/snapshots/harness-selftest.png` with the 
 
 ```bash
 bash scripts/bd-save.sh
-git add tests/TagSystem.App.Tests/Snapshots.cs tests/TagSystem.App.Tests/SnapshotHarnessTests.cs .beads/
+git add tests/Curio.App.Tests/Snapshots.cs tests/Curio.App.Tests/SnapshotHarnessTests.cs .beads/
 git commit -m "M0: headless PNG snapshot harness (ts-8iz)"
 ```
 
@@ -1052,11 +1052,11 @@ git commit -m "M0: headless PNG snapshot harness (ts-8iz)"
 ### Task 7: VirtualizingUniformGrid (ST-10 spike)
 
 **Files:**
-- Create: `src/TagSystem.App/Controls/VirtualizingUniformGrid.cs`, `docs/benchmarks/m0-grid.md`
-- Test: `tests/TagSystem.App.Tests/GridHost.cs`, `VirtualizingUniformGridTests.cs`, `GridPerformanceTests.cs`
+- Create: `src/Curio.App/Controls/VirtualizingUniformGrid.cs`, `docs/benchmarks/m0-grid.md`
+- Test: `tests/Curio.App.Tests/GridHost.cs`, `VirtualizingUniformGridTests.cs`, `GridPerformanceTests.cs`
 
 **Interfaces:**
-- Produces: `TagSystem.App.Controls.VirtualizingUniformGrid : VirtualizingPanel` with styled properties `ItemWidth` (double, default 160), `ItemHeight` (double, default 160), `BufferRows` (int, default 2), and read-only `Columns` (int), `CellSize` (Size), `RealizedCount` (int). Cells stretch to fill the row while keeping the `ItemWidth:ItemHeight` aspect.
+- Produces: `Curio.App.Controls.VirtualizingUniformGrid : VirtualizingPanel` with styled properties `ItemWidth` (double, default 160), `ItemHeight` (double, default 160), `BufferRows` (int, default 2), and read-only `Columns` (int), `CellSize` (Size), `RealizedCount` (int). Cells stretch to fill the row while keeping the `ItemWidth:ItemHeight` aspect.
 
 **Acceptance Criteria:**
 - With 500k items at 1280×800: 8 columns; at most 7 rows realized at the top and at most 9 after scrolling to the end; item 499,999 realized and item 0 recycled at the end.
@@ -1065,16 +1065,16 @@ git commit -m "M0: headless PNG snapshot harness (ts-8iz)"
 
 - [ ] **Step 1: Write the failing tests**
 
-`tests/TagSystem.App.Tests/GridHost.cs`:
+`tests/Curio.App.Tests/GridHost.cs`:
 
 ```csharp
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Media;
 using Avalonia.Threading;
-using TagSystem.App.Controls;
+using Curio.App.Controls;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 /// <summary>Hosts N integer items in a ScrollViewer → ItemsControl → VirtualizingUniformGrid.</summary>
 internal sealed record GridHost(Window Window, ScrollViewer Scroll, ItemsControl Items)
@@ -1108,19 +1108,19 @@ internal sealed record GridHost(Window Window, ScrollViewer Scroll, ItemsControl
 }
 ```
 
-`tests/TagSystem.App.Tests/VirtualizingUniformGridTests.cs`:
+`tests/Curio.App.Tests/VirtualizingUniformGridTests.cs`:
 
 ```csharp
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using TagSystem.App.Controls;
+using Curio.App.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Xunit;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 public class VirtualizingUniformGridTests
 {
@@ -1193,7 +1193,7 @@ public class VirtualizingUniformGridTests
 }
 ```
 
-`tests/TagSystem.App.Tests/GridPerformanceTests.cs`:
+`tests/Curio.App.Tests/GridPerformanceTests.cs`:
 
 ```csharp
 using System.Diagnostics;
@@ -1203,7 +1203,7 @@ using Avalonia.Layout;
 using Avalonia.Threading;
 using Xunit;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 /// <summary>
 /// Layout cost per scroll step with 500k items (spec §7, ST-10). Headless timings are a proxy;
@@ -1264,9 +1264,9 @@ public class GridPerformanceTests(ITestOutputHelper output)
 - [ ] **Step 2: Run to verify they fail**
 
 Run: `dotnet test --filter "FullyQualifiedName~Grid"`
-Expected: FAIL to compile with `The type or namespace name 'Controls' does not exist in the namespace 'TagSystem.App'`.
+Expected: FAIL to compile with `The type or namespace name 'Controls' does not exist in the namespace 'Curio.App'`.
 
-- [ ] **Step 3: Write `src/TagSystem.App/Controls/VirtualizingUniformGrid.cs`**
+- [ ] **Step 3: Write `src/Curio.App/Controls/VirtualizingUniformGrid.cs`**
 
 ```csharp
 using System.Collections.Specialized;
@@ -1275,7 +1275,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 
-namespace TagSystem.App.Controls;
+namespace Curio.App.Controls;
 
 /// <summary>
 /// Virtualizing panel that lays out equally sized cells left-to-right, top-to-bottom.
@@ -1597,7 +1597,7 @@ budget, so the ST-10 decision stands. Real 60 fps scrolling is confirmed on Wind
 
 ```bash
 bash scripts/bd-save.sh
-git add src/TagSystem.App/Controls tests/TagSystem.App.Tests/GridHost.cs tests/TagSystem.App.Tests/VirtualizingUniformGridTests.cs tests/TagSystem.App.Tests/GridPerformanceTests.cs docs/benchmarks .beads/
+git add src/Curio.App/Controls tests/Curio.App.Tests/GridHost.cs tests/Curio.App.Tests/VirtualizingUniformGridTests.cs tests/Curio.App.Tests/GridPerformanceTests.cs docs/benchmarks .beads/
 git commit -m "M0: VirtualizingUniformGrid with budget tests and ItemsRepeater baseline (ts-4si)"
 ```
 
@@ -1606,9 +1606,9 @@ git commit -m "M0: VirtualizingUniformGrid with budget tests and ItemsRepeater b
 ### Task 8: Main window shell
 
 **Files:**
-- Create: `src/TagSystem.App/StartupOptions.cs`, `ViewModels/NavItem.cs`, `ViewModels/MainWindowViewModel.cs`, `Views/MainWindow.axaml`, `Views/MainWindow.axaml.cs`
-- Modify: `src/TagSystem.App/App.axaml.cs` (replace the temporary version)
-- Test: `tests/TagSystem.App.Tests/StartupOptionsTests.cs`, `MainWindowTests.cs`
+- Create: `src/Curio.App/StartupOptions.cs`, `ViewModels/NavItem.cs`, `ViewModels/MainWindowViewModel.cs`, `Views/MainWindow.axaml`, `Views/MainWindow.axaml.cs`
+- Modify: `src/Curio.App/App.axaml.cs` (replace the temporary version)
+- Test: `tests/Curio.App.Tests/StartupOptionsTests.cs`, `MainWindowTests.cs`
 
 **Interfaces:**
 - Consumes: `Strings` (Task 4), the token keys (Task 5), `Snapshots` (Task 6), `VirtualizingUniformGrid` (Task 7).
@@ -1622,12 +1622,12 @@ git commit -m "M0: VirtualizingUniformGrid with budget tests and ItemsRepeater b
 
 - [ ] **Step 1: Write the failing tests**
 
-`tests/TagSystem.App.Tests/StartupOptionsTests.cs`:
+`tests/Curio.App.Tests/StartupOptionsTests.cs`:
 
 ```csharp
 using Xunit;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 public class StartupOptionsTests
 {
@@ -1643,7 +1643,7 @@ public class StartupOptionsTests
 }
 ```
 
-`tests/TagSystem.App.Tests/MainWindowTests.cs`:
+`tests/Curio.App.Tests/MainWindowTests.cs`:
 
 ```csharp
 using Avalonia;
@@ -1651,12 +1651,12 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using TagSystem.App.Controls;
-using TagSystem.App.ViewModels;
-using TagSystem.App.Views;
+using Curio.App.Controls;
+using Curio.App.ViewModels;
+using Curio.App.Views;
 using Xunit;
 
-namespace TagSystem.App.Tests;
+namespace Curio.App.Tests;
 
 public class MainWindowTests
 {
@@ -1712,12 +1712,12 @@ public class MainWindowTests
 Run: `dotnet test --filter "FullyQualifiedName~StartupOptionsTests|FullyQualifiedName~MainWindowTests"`
 Expected: FAIL to compile with `The type or namespace name 'StartupOptions' could not be found`.
 
-- [ ] **Step 3: Write `src/TagSystem.App/StartupOptions.cs`**
+- [ ] **Step 3: Write `src/Curio.App/StartupOptions.cs`**
 
 ```csharp
 using System.Globalization;
 
-namespace TagSystem.App;
+namespace Curio.App;
 
 /// <summary>Command-line options. <c>--demo-items N</c> fills the grid with N placeholder tiles.</summary>
 public sealed record StartupOptions(int DemoItemCount)
@@ -1743,23 +1743,23 @@ public sealed record StartupOptions(int DemoItemCount)
 
 - [ ] **Step 4: Write the view-models**
 
-`src/TagSystem.App/ViewModels/NavItem.cs`:
+`src/Curio.App/ViewModels/NavItem.cs`:
 
 ```csharp
-namespace TagSystem.App.ViewModels;
+namespace Curio.App.ViewModels;
 
 /// <summary>One entry of the left sidebar. <see cref="Key"/> is stable; <see cref="Title"/> is localized.</summary>
 public sealed record NavItem(string Key, string Title);
 ```
 
-`src/TagSystem.App/ViewModels/MainWindowViewModel.cs`:
+`src/Curio.App/ViewModels/MainWindowViewModel.cs`:
 
 ```csharp
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
-using TagSystem.App.Resources;
+using Curio.App.Resources;
 
-namespace TagSystem.App.ViewModels;
+namespace Curio.App.ViewModels;
 
 public sealed partial class MainWindowViewModel : ObservableObject
 {
@@ -1794,16 +1794,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
 - [ ] **Step 5: Write the window**
 
-`src/TagSystem.App/Views/MainWindow.axaml`:
+`src/Curio.App/Views/MainWindow.axaml`:
 
 ```xml
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:TagSystem.App.ViewModels"
-        xmlns:res="using:TagSystem.App.Resources"
-        xmlns:ctl="using:TagSystem.App.Controls"
+        xmlns:vm="using:Curio.App.ViewModels"
+        xmlns:res="using:Curio.App.Resources"
+        xmlns:ctl="using:Curio.App.Controls"
         xmlns:sys="using:System"
-        x:Class="TagSystem.App.Views.MainWindow"
+        x:Class="Curio.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{x:Static res:Strings.AppTitle}"
         Width="1280" Height="800" MinWidth="900" MinHeight="560"
@@ -1887,13 +1887,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
 </Window>
 ```
 
-`src/TagSystem.App/Views/MainWindow.axaml.cs`:
+`src/Curio.App/Views/MainWindow.axaml.cs`:
 
 ```csharp
 using Avalonia;
 using Avalonia.Controls;
 
-namespace TagSystem.App.Views;
+namespace Curio.App.Views;
 
 public partial class MainWindow : Window
 {
@@ -1918,16 +1918,16 @@ public partial class MainWindow : Window
 }
 ```
 
-- [ ] **Step 6: Replace `src/TagSystem.App/App.axaml.cs`** (final)
+- [ ] **Step 6: Replace `src/Curio.App/App.axaml.cs`** (final)
 
 ```csharp
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using TagSystem.App.ViewModels;
-using TagSystem.App.Views;
+using Curio.App.ViewModels;
+using Curio.App.Views;
 
-namespace TagSystem.App;
+namespace Curio.App;
 
 public partial class App : Application
 {
@@ -1964,7 +1964,7 @@ Expected: `Passed! - Failed: 0` (29 tests). Open `artifacts/snapshots/main-windo
 
 ```bash
 bash scripts/bd-save.sh
-git add src/TagSystem.App tests/TagSystem.App.Tests .beads/
+git add src/Curio.App tests/Curio.App.Tests .beads/
 git commit -m "M0: three-pane shell with virtualized grid and demo mode (ts-do4)"
 git push
 ```
@@ -1978,7 +1978,7 @@ git push
 - Modify: `CLAUDE.md` and `AGENTS.md` (the "Build & Test" section; keep both files identical there)
 
 **Interfaces:**
-- Consumes: the green CI run and `TagSystem-win-x64` artifact (Task 3); `--demo-items` (Task 8).
+- Consumes: the green CI run and `Curio-win-x64` artifact (Task 3); `--demo-items` (Task 8).
 
 **Acceptance Criteria:**
 - CI is green on both operating systems for the final commit; the size-check line is ≤ 120 MB.
@@ -1990,17 +1990,17 @@ git push
 # M0 Windows smoke checklist (about 5 minutes)
 
 Get the build: GitHub → Actions → CI → latest green run on the branch → Artifacts →
-`TagSystem-win-x64`. Unzip it anywhere.
+`Curio-win-x64`. Unzip it anywhere.
 
-1. Double-click `TagSystem.App.exe`. The window opens within about 1 s, titled "Tag-System", with no console window.
+1. Double-click `Curio.App.exe`. The window opens within about 1 s, titled "Curio", with no console window.
 2. On Windows 11 the left sidebar shows the Mica backdrop (a desktop-tinted background). On Windows 10 it is solid, which is fine.
 3. Text renders in Segoe UI Variable (compare with the Settings app).
 4. Switch Windows between dark and light mode (Settings → Personalization → Colors). The app follows.
-5. Close it. In a terminal in that folder run `.\TagSystem.App.exe --demo-items 500000`. The status bar shows "500,000 files".
+5. Close it. In a terminal in that folder run `.\Curio.App.exe --demo-items 500000`. The status bar shows "500,000 files".
 6. Scroll with the mouse wheel, then drag the scrollbar to the bottom. Scrolling is smooth (no visible stutter) and the last row is reachable.
 7. Resize the window narrower and wider. Columns reflow; tiles stay square and fill each row.
 8. Click a tile and press the arrow keys. Focus moves through the grid; ↓ moves exactly one row.
-9. Task Manager → Details → `TagSystem.App.exe`: memory (private working set) is under 150 MB with the grid open.
+9. Task Manager → Details → `Curio.App.exe`: memory (private working set) is under 150 MB with the grid open.
 10. The unzipped folder is at most 120 MB.
 
 Report back: "M0 smoke: all pass", or the failing step numbers with a screenshot.
@@ -2019,7 +2019,7 @@ dotnet test --filter "Category=Performance" --logger "console;verbosity=detailed
 ```
 
 UI snapshots land in `artifacts/snapshots/*.png`; read them to check visual changes.
-The Windows NativeAOT build is the `TagSystem-win-x64` CI artifact. After each
+The Windows NativeAOT build is the `Curio-win-x64` CI artifact. After each
 milestone, the user runs `docs/windows-smoke/M<n>.md` on it.
 ````
 
@@ -2035,7 +2035,7 @@ bash scripts/bd-save.sh
 git add docs/windows-smoke CLAUDE.md AGENTS.md .beads/
 git commit -m "M0: Windows smoke checklist and build docs (ts-c3f)"
 git push
-gh api "repos/RAZUMNO/Tag-System/actions/runs?branch=$(git branch --show-current)&per_page=1" --jq '.workflow_runs[0] | {status, conclusion, html_url}'
+gh api "repos/RAZUMNO/Curio/actions/runs?branch=$(git branch --show-current)&per_page=1" --jq '.workflow_runs[0] | {status, conclusion, html_url}'
 ```
 Expected: `conclusion: "success"`. The Windows job log shows `Install size: NN.N MB (budget 120 MB …)`.
 

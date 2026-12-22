@@ -1,0 +1,48 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Curio.App.ViewModels"
+        xmlns:res="using:Curio.App.Resources"
+        xmlns:sys="using:System"
+        x:Class="Curio.App.Views.ImportOptionsDialog"
+        x:DataType="vm:ImportOptionsViewModel"
+        Title="{x:Static res:Strings.ImportDialogTitle}"
+        Width="{StaticResource DialogWidth}" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False" Focusable="True"
+        WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space2}">
+    <TextBlock x:Name="CountText" Text="{Binding CountText}"
+               FontSize="{StaticResource FontSizeHeading}" Foreground="{DynamicResource TextPrimaryBrush}" />
+    <ProgressBar IsIndeterminate="{Binding Scanning}" IsVisible="{Binding Scanning}"
+                 MinHeight="{StaticResource ProgressBarHeight}" Height="{StaticResource ProgressBarHeight}" />
+    <ItemsControl ItemsSource="{Binding ProblemLines}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="sys:String">
+          <TextBlock Text="{Binding}" TextWrapping="Wrap"
+                     FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <CheckBox x:Name="DeleteOriginalsBox" IsChecked="{Binding DeleteOriginals}"
+              Content="{x:Static res:Strings.ImportDeleteOriginals}" />
+    <ItemsControl x:Name="VolumeNotes" ItemsSource="{Binding VolumeNotes}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="sys:String">
+          <TextBlock Text="{Binding}" TextWrapping="Wrap"
+                     FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
+      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" />
+      <Button x:Name="ImportButton" Content="{x:Static res:Strings.ImportConfirm}" Click="OnImport"
+              IsEnabled="{Binding CanImport}" Classes="accent" />
+    </StackPanel>
+  </StackPanel>
+</Window>
