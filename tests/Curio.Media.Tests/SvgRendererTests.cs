@@ -115,8 +115,8 @@ public sealed class SvgRendererTests : IDisposable
         Assert.Equal(255.0, img.Min());
     }
 
-    // librsvg loads XInclude and external entities only through a base URI too: the secret's text is not drawn (the
-    // render equals the one whose include is missing) and the external entity is refused.
+    // The pre-scan refuses XInclude whatever it names (final review K-1: in a data: URL it loads without a base URI), and
+    // the DTD an external entity needs.
     [Fact]
     public void Xinclude_and_external_entities_are_not_loaded()
     {
@@ -126,9 +126,8 @@ public sealed class SvgRendererTests : IDisposable
             "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xi=\"http://www.w3.org/2001/XInclude\" width=\"200\" height=\"20\">"
             + $"<text x=\"0\" y=\"15\"><xi:include href=\"{new Uri(target).AbsoluteUri}\" parse=\"text\"><xi:fallback>-</xi:fallback></xi:include></text></svg>";
 
-        using var included = Rendered(Encoding.UTF8.GetBytes(Include(secret)));
-        using var missing = Rendered(Encoding.UTF8.GetBytes(Include(Path.Combine(_dir, "missing.txt"))));
-        Assert.Equal(missing.WriteToMemory<byte>(), included.WriteToMemory<byte>());
+        Assert.Null(SvgRenderer.Render(Encoding.UTF8.GetBytes(Include(secret)), 1024, SvgRenderer.Timeout));
+        Assert.Equal(SvgPreScan.XInclude, SvgPreScan.Scan(Encoding.UTF8.GetBytes(Include(secret)), SvgScanLimits.Default, Ct).Refusal);
 
         var entity = $"<?xml version=\"1.0\"?><!DOCTYPE svg [<!ENTITY x SYSTEM \"{new Uri(secret).AbsoluteUri}\">]>"
                      + "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"20\"><text x=\"0\" y=\"15\">&x;</text></svg>";

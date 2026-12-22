@@ -41,8 +41,10 @@ CI runs the same tests against its bundled build on Linux and Windows.
 SVGs are rendered by libvips' `svgload_buffer` (librsvg 2.63.4 in NetVips.Native 8.18.8), from memory only: the user
 approved unblocking the buffer and source loaders on 2026-12-13 knowing libvips rates librsvg untrusted, and the file-path
 loader stays blocked (`VipsSetup.SvgRendering` is the one switch). Loaded from a buffer, librsvg has no base URI, so it
-loads no other file: `<image href>` (relative, absolute path or `file:///`), XInclude and external entities are all
-ignored or refused (tested by `SvgRendererTests`); only `data:` URIs are drawn. One render, longest side 1,024 px,
+loads no other file: `<image href>` (relative, absolute path or `file:///`) and external entities are ignored or refused
+(tested by `SvgRendererTests`). It does load `data:` URLs, from any place it takes a URL, and reads what they hold as
+XML, CSS or a picture by their declared type or their first bytes; the pre-scan therefore allows only pictures in them
+(see "References" below). One render, longest side 1,024 px,
 transparency on white, feeds the pHash and every thumbnail; no pixel hash. Files over 64 MiB, ones the pre-scan refuses,
 broken ones, ones whose memory estimate is over the decode gate's budget, and ones that do not render within 10 s
 (abandoned, see below) are unsupported. The ffmpeg frames that video thumbnails decode are loaded with libvips' PNG
@@ -76,6 +78,27 @@ takes 0.03 s and 45 MiB):
 | filter work (each filtered element runs its filter again; primitives weighted by measured cost, feMorphology the most) | 48 units | 2.3 to 4.5 s for every primitive mix tried on a full canvas |
 | the time the counts predict together | 5 s | a file at every cap at once took 22.6 s |
 | the scan's own run time | 2 s | see below |
+
+**References** (`SvgReferences`, final review 2026-12-22). A nested SVG in a `data:` URL skips every cap above (a 16 KB
+file ran past the 10 s timeout and on), and an embedded picture is decoded at full size (a 30,000 x 30,000 PNG in a 3.5 MB
+SVG: 9.5 GB; 16,000 x 16,000 in 1 MB: 2.8 GB). So the scan also refuses:
+
+| Where librsvg takes a URL | Rule |
+|---|---|
+| `href`, `xlink:href` on any element (image, feImage, use, gradient, pattern, textPath, tref), and `path` (an alias on image and feImage) | a `data:` URL must be an allowed picture |
+| `url(…)` in `style` elements and attributes and in `fill`, `stroke`, `filter`, `clip-path`, `mask`, `marker`, `marker-start`, `marker-mid`, `marker-end`; `@import` | every `data:` that starts a string or follows `(` must be an allowed picture (or, in CSS only, a font); CSS escapes are decoded, and CSS with both a backslash and such a `data:` is refused |
+| the `<?xml-stylesheet?>` instruction | any `data:` or `&` in it is refused |
+| XInclude elements (`include`, `fallback`) | refused |
+| external entities and DTDs | not loaded; an internal subset is refused |
+
+An allowed picture is a PNG, JPEG, GIF or WebP **by its first bytes** (the URL is read as librsvg reads it: spaces, tabs
+and line breaks, the scheme's case, percent-encoding and base64 padding; a declared SVG or XML type is refused whatever the
+bytes are; a `#`, no comma or bad base64 is refused). Its size is read from its own header (PNG `IHDR`; every JPEG frame
+header; the GIF screen and first frame; every WebP canvas, frame and picture chunk); a size that cannot be read, or over the
+library's pixel limit, is refused, as are more than 1,000 pictures. Each adds width x height x 12 bytes to the render's
+gate estimate, so large ones make the SVG unsupported (over the 1 GiB budget, about 80 million pixels in all). The bundled
+librsvg draws embedded PNG and JPEG; embedded GIF and WebP passed the scan and drew nothing in our tests. Fonts in CSS
+(`@font-face`, which librsvg ignores) pass.
 
 The scan itself runs in time linear in the file: each attribute and style value is read in one pass, an id is resolved
 once (the elements that share an id form one entry whose weight, the heaviest of them, is computed once), and every

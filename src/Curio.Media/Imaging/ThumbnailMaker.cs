@@ -211,7 +211,7 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         try
         {
             var r = await SvgRenderer.RenderGuardedAsync(() => SvgRenderer.ReadCapped(path), path, _gate, _marker, SvgSlots, SvgTimeout,
-                SvgScanLimits.Default, SvgWarmUp, rendering =>
+                SvgScanLimits.Default with { MaxImagePixels = _pixelLimit() }, SvgWarmUp, rendering =>
                 {
                     using var fit = rendering.Image.ThumbnailImage(maxSide, height: maxSide, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
                     return ThumbnailEncoder.Encode(fit);

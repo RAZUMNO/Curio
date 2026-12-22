@@ -13,7 +13,8 @@ namespace Curio.Media.Imaging;
 /// <see cref="ThumbnailMaker"/> use.
 /// <para>Pre-scan (user decision 2026-12-19, "Pre-scan, then draw in app"): before any native call, <see cref="SvgPreScan"/>
 /// refuses the SVG shapes measured to take librsvg far past the timeout or the memory budget (any internal DTD subset, deep
-/// nesting, long text runs, too many elements, filters or uses, malformed XML); the file is then unsupported. The scan runs in
+/// nesting, long text runs, too many elements, filters or uses, malformed XML) and every <c>data:</c> reference that is not
+/// a picture within the pixel limit (<see cref="SvgReferences"/>); the file is then unsupported. The scan runs in
 /// time linear in the file and stops at <see cref="SvgScanLimits.MaxScanTime"/> (the file is then unsupported too). The scan
 /// narrows the risk; it does not remove it: a file it lets through can still run long or, at worst, run the process out of
 /// memory.</para>
@@ -212,7 +213,8 @@ public static class SvgRenderer
     /// file (attribute and path data: measured up to 25), 5 MiB for every filter primitive, 8 KiB for every character of the
     /// longest text run plus 256 bytes for every text character, plus four canvases (librsvg's surface, libvips' copy, the
     /// flattened image, the render in memory) and 64 MiB for the intermediate surfaces librsvg pushes for group opacity,
-    /// masks and filters (16 canvases; 64 nested masks measured 18 MB). A render that runs out of memory anyway crashes the
+    /// masks and filters (16 canvases; 64 nested masks measured 18 MB); and 12 bytes for every pixel of every embedded
+    /// picture (decoded and held as a surface: 8,000 x 8,000 measured 737 MB in all, 16,000 x 16,000 2.8 GB). A render that runs out of memory anyway crashes the
     /// process, and the marker then quarantines the file.
     /// </summary>
     internal static long EstimateBytes(ReadOnlySpan<byte> svg, SvgScan scan)
@@ -221,7 +223,8 @@ public static class SvgRenderer
         return 4 * Canvas + (64L << 20)
                + scan.Elements * 2048 + (long)svg.Length * 32
                + scan.FilterPrimitives * (5L << 20)
-               + scan.LongestTextRun * 8192L + scan.TextChars * 256;
+               + scan.LongestTextRun * 8192L + scan.TextChars * 256
+               + Math.Min(scan.ImagePixels, long.MaxValue / 24) * 12;
     }
 
     /// <summary>A render: the flattened image (longest side the size asked for) and the SVG's own size (libvips' header at scale 1).</summary>

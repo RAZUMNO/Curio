@@ -293,7 +293,8 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
 
         try
         {
-            var r = await SvgRenderer.RenderGuardedAsync(() => SvgRenderer.ReadCapped(path), path, gate, marker, SvgSlots, SvgTimeout, SvgLimits, SvgWarmUp, rendering =>
+            var r = await SvgRenderer.RenderGuardedAsync(() => SvgRenderer.ReadCapped(path), path, gate, marker, SvgSlots, SvgTimeout,
+                SvgLimits with { MaxImagePixels = limits.PixelLimit }, SvgWarmUp, rendering =>
             {
                 using var thumb = rendering.Image.ThumbnailImage(ThumbSpec.SmallSide, height: ThumbSpec.SmallSide, size: Enums.Size.Down,
                     failOn: Enums.FailOn.Error);

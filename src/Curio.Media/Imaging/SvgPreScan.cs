@@ -9,13 +9,20 @@ internal sealed record SvgScanLimits(int MaxDepth, int MaxElements, long MaxUseD
     /// <summary>How long the scan itself may run before the file is refused (<see cref="SvgPreScan.ScanTooSlow"/>).</summary>
     public TimeSpan MaxScanTime { get; init; } = SvgPreScan.MaxScanTime;
 
+    /// <summary>The most pixels one embedded picture may have: the library's pixel limit.</summary>
+    public long MaxImagePixels { get; init; } = SvgPreScan.MaxImagePixels;
+
+    /// <summary>The most embedded pictures (<see cref="SvgPreScan.MaxImages"/>).</summary>
+    public int MaxImages { get; init; } = SvgPreScan.MaxImages;
+
     public static SvgScanLimits Default { get; } = new(SvgPreScan.MaxDepth, SvgPreScan.MaxElements, SvgPreScan.MaxUseDrawn, SvgPreScan.MaxTextRun,
         SvgPreScan.MaxTextChars, SvgPreScan.MaxTextWork, SvgPreScan.MaxFilterPrimitives, SvgPreScan.MaxFilterWork, SvgPreScan.MaxPredictedSeconds);
 
     /// <summary>
     /// Caps no file reaches: only malformed XML, use cycles and what <see cref="SvgMarkupCheck"/> refuses (an internal DTD subset,
     /// an unchecked encoding, a long whitespace run, too many attributes on one element) are refused (tests of slow renders).
-    /// The scan's own time budget stays <see cref="SvgPreScan.MaxScanTime"/>.
+    /// The scan's own time budget stays <see cref="SvgPreScan.MaxScanTime"/>, and the rules on references (XInclude, anything
+    /// but a picture in a <c>data:</c> URL, <see cref="SvgReferences"/>) and on an embedded picture's size stay.
     /// </summary>
     public static SvgScanLimits None { get; } = new(int.MaxValue, int.MaxValue, long.MaxValue, int.MaxValue, long.MaxValue, long.MaxValue,
         int.MaxValue, long.MaxValue, double.PositiveInfinity);
@@ -29,7 +36,7 @@ internal sealed record SvgScanLimits(int MaxDepth, int MaxElements, long MaxUseD
 /// is the render time the counts predict on the development container (<see cref="SvgPreScan.MaxPredictedSeconds"/>).
 /// </summary>
 internal sealed record SvgScan(string? Refusal, long Elements = 0, int Depth = 0, long UseDrawn = 0, long TextChars = 0, int LongestTextRun = 0,
-    long TextWork = 0, int FilterPrimitives = 0, long FilterWork = 0, double PredictedSeconds = 0);
+    long TextWork = 0, int FilterPrimitives = 0, long FilterWork = 0, double PredictedSeconds = 0, int Images = 0, long ImagePixels = 0);
 
 /// <summary>
 /// The managed pre-scan every SVG passes before librsvg sees it (user decision 2026-12-19, "Pre-scan, then draw in app"):
@@ -41,7 +48,8 @@ internal sealed record SvgScan(string? Refusal, long Elements = 0, int Depth = 0
 /// (<see cref="DtdProcessing.Ignore"/>), never resolves anything (<see cref="XmlReaderSettings.XmlResolver"/> null) and touches
 /// neither the disk nor the network. It refuses the shapes that were measured to take librsvg far past the render's time or
 /// memory: malformed XML, deep nesting, too many elements, too much drawn through <c>&lt;use&gt;</c>, long text runs, too
-/// much text, too many filter primitives or filter applications. A refused SVG is unsupported and is never parsed by native
+/// much text, too many filter primitives or filter applications; and the references librsvg follows without a base URI,
+/// XInclude and anything but a picture in a <c>data:</c> URL (<see cref="SvgReferences"/>). A refused SVG is unsupported and is never parsed by native
 /// code. The scan's own time is linear in the file (fix rounds 2 and 3) and bounded by <see cref="SvgScanLimits.MaxScanTime"/>.
 /// <para>It narrows the crash risk; it does not remove it. Shapes it does not follow (markers drawn at every vertex,
 /// patterns, one costly primitive such as a huge blur, the font a run falls back to) can still make a render slow, which
@@ -58,7 +66,7 @@ internal static class SvgPreScan
     /// re-analysis (plan Task 6b) looks at them again only when the capability changes. Bump it with every change to a
     /// refusal rule, a cap, a cost rate, <see cref="MaxPredictedSeconds"/> or the scan's time limit.
     /// </summary>
-    internal const int RulesVersion = 1;
+    internal const int RulesVersion = 2;
 
     /// <summary>
     /// Element nesting, the root being level 1. Measured at 64 levels: plain groups 0.04 s / 45 MiB, group opacity 0.22 s /
@@ -144,6 +152,15 @@ internal static class SvgPreScan
         _ => 32,
     };
 
+    /// <summary>The default most pixels of one embedded picture: the default pixel limit of a library (spec §15).</summary>
+    internal const long MaxImagePixels = 268_000_000;
+
+    /// <summary>Embedded pictures in one SVG. Their memory is bounded by their pixels; this bounds the decodes.</summary>
+    internal const int MaxImages = 1_000;
+
+    private const string XIncludeNs = "http://www.w3.org/2001/XInclude";
+    private const string SvgNs = "http://www.w3.org/2000/svg";
+
     // Refusal rules (SvgScan.Refusal), stable strings for traces and tests.
     internal const string Malformed = "malformed_xml";
     internal const string Depth = "nesting_too_deep";
@@ -165,6 +182,12 @@ internal static class SvgPreScan
     internal const string OutOfResources = "scan_out_of_resources";
     internal const string Undecodable = "undecodable_bytes";
     internal const string ReferenceTooLong = "reference_too_long";
+    internal const string XInclude = "xinclude";
+    internal const string DataNotRaster = "data_not_a_picture";
+    internal const string DataUnreadable = "data_unreadable";
+    internal const string ImageTooLarge = "embedded_picture_too_large";
+    internal const string TooManyImages = "too_many_embedded_pictures";
+    internal const string StylesheetData = "stylesheet_instruction_data";
 
     /// <summary>
     /// Characters between the <c>&amp;</c> and the <c>;</c> of a character or entity reference, in text or an attribute value
@@ -224,7 +247,7 @@ internal static class SvgPreScan
         MaxCharactersInDocument = SvgRenderer.MaxBytes,
         MaxCharactersFromEntities = MaxEntityChars,
         IgnoreComments = true,
-        IgnoreProcessingInstructions = true,
+        IgnoreProcessingInstructions = false,
         IgnoreWhitespace = false,
         CloseInput = true,
     };
@@ -316,6 +339,12 @@ internal static class SvgPreScan
         private readonly char[] _chunk = new char[4096];
         private readonly System.Text.StringBuilder _css = new();
 
+        private readonly SvgReferences _references = new(limits, () =>
+        {
+            ct.ThrowIfCancellationRequested();
+        });
+        private int _styleAt = -1;         // the open style element whose text is a style sheet, -1 outside one
+
         private int _textDepth;            // open elements inside (and including) the outermost text element
         private long _run;                 // characters of the current text run
         private int _longestRun;
@@ -339,7 +368,11 @@ internal static class SvgPreScan
                         break;
                     case XmlNodeType.EndElement:
                         if (EndRun() is { } longRun2) return longRun2;
-                        EndElement();
+                        if (EndElement() is { } refusedSheet) return refusedSheet;
+                        break;
+                    case XmlNodeType.ProcessingInstruction:
+                        if (reader.Name == "xml-stylesheet" && SvgReferences.StylesheetInstruction(reader.Value) is { } refusedSheetLink)
+                            return new SvgScan(refusedSheetLink);
                         break;
                     case XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace:
                         if (CharacterData(reader) is { } refusedText) return refusedText;
@@ -358,6 +391,10 @@ internal static class SvgPreScan
             if (_own.Count >= limits.MaxElements) return new SvgScan(Elements);
 
             var name = reader.LocalName;
+            if (reader.NamespaceURI == XIncludeNs) return new SvgScan(XInclude);
+            // The elements librsvg reads text as CSS in; a child of one is no sheet of its own.
+            var isStyle = _styleAt < 0 && name == "style" && reader.NamespaceURI is "" or SvgNs;
+            if (References(reader) is { } badReference) return new SvgScan(badReference);
             var index = _own.Count;
             (int Index, string Name) parent = _open.Count > 0 ? _open.Peek() : (-1, "");
             if (parent.Name == "filter" && name.StartsWith("fe", StringComparison.Ordinal))
@@ -398,30 +435,52 @@ internal static class SvgPreScan
             }
 
             if (reader.IsEmptyElement) return null;
+            if (isStyle) _styleAt = index;
             _open.Push((index, name));
             if (_textDepth > 0 || name is "text" or "tspan" or "textPath" or "tref") _textDepth++;
             return null;
         }
 
-        private void EndElement()
+        /// <summary>The references in the attributes of the element the reader is on; it is left on the element.</summary>
+        private string? References(XmlReader reader)
         {
-            if (_open.Pop().Name == "style" && _css.Length > 0)
+            if (!reader.MoveToFirstAttribute()) return null;
+            string? refused = null;
+            do
             {
-                // A style sheet that sets filters may set them on any element.
-                var css = _css.ToString();
-                _css.Clear();
-                if (css.Contains("filter", StringComparison.OrdinalIgnoreCase))
-                    _styleFilterCalls = Math.Max(_styleFilterCalls, Math.Max(1, css.Count('(')));
+                var name = reader.LocalName;
+                var own = reader.NamespaceURI.Length == 0;
+                if (name == "href" || (own && name == "path")) refused = _references.Url(reader.Value);
+                else if (own && SvgReferences.IsCssAttribute(name)) refused = _references.Css(reader.Value);
             }
+            while (refused is null && reader.MoveToNextAttribute());
 
+            reader.MoveToElement();
+            return refused;
+        }
+
+        private SvgScan? EndElement()
+        {
+            var closed = _open.Pop();
             if (_textDepth > 0) _textDepth--;
+            if (closed.Index != _styleAt) return null;
+            _styleAt = -1;
+            var css = _css.ToString();
+            _css.Clear();
+            if (_references.Css(css) is { } refused) return new SvgScan(refused);
+            // A style sheet that sets filters may set them on any element.
+            if (css.Contains("filter", StringComparison.OrdinalIgnoreCase))
+                _styleFilterCalls = Math.Max(_styleFilterCalls, Math.Max(1, css.Count('(')));
+            return null;
         }
 
         private SvgScan? CharacterData(XmlReader reader)
         {
-            if (_open.Count > 0 && _open.Peek().Name == "style")
+            if (_styleAt >= 0)
             {
-                _css.Append(reader.Value);   // text and CDATA pieces of one sheet, joined as librsvg joins them
+                // Text and CDATA pieces of one sheet, joined as librsvg joins them: what a child of the style element holds is
+                // no part of it.
+                if (_open.Peek().Index == _styleAt) _css.Append(reader.Value);
                 return null;
             }
 
@@ -477,7 +536,8 @@ internal static class SvgPreScan
                 : filterWork > limits.MaxFilterWork ? FilterWork
                 : seconds > limits.MaxPredictedSeconds ? TooSlow
                 : null;
-            return new SvgScan(refusal, elements, _maxDepth, useDrawn, all.TextChars, _longestRun, all.TextWork, _primitives, filterWork, seconds);
+            return new SvgScan(refusal, elements, _maxDepth, useDrawn, all.TextChars, _longestRun, all.TextWork, _primitives, filterWork, seconds,
+                _references.Images, _references.ImagePixels);
         }
 
         /// <summary>
