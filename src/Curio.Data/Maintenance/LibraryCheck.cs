@@ -115,10 +115,10 @@ public sealed partial class LibraryCheck
     /// <summary>Told after the recount, which may have changed <c>files.tag_count</c>.</summary>
     public Action? CountsRepaired { get; set; }
 
-    /// <summary>Test-only: runs in a shard slice after its rows were looked for and before what it found is written.</summary>
     /// <summary>Told when "Check library" is through with the files and begins to count the tags.</summary>
     public Action? CountingTags { get; set; }
 
+    /// <summary>Test-only: runs in a shard slice after its rows were looked for and before what it found is written.</summary>
     internal Action? BeforeSliceCommitForTests { get; set; }
 
     /// <summary>

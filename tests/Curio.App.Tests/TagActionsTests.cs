@@ -634,6 +634,60 @@ public class TagActionsTests
     }
 
     [AvaloniaFact]
+    public async Task Cancel_is_no_longer_offered_once_the_waiting_change_has_begun()
+    {
+        await using var f = await SeededAsync();
+        var tag = await GiveAsync(f, "aaa", "", 1);
+        var (held, hold) = HoldWriter(f);
+        var other = f.TagAsync("other");
+        await Task.Delay(100, Ct);
+        var (heldAgain, holdAgain) = (Task.CompletedTask, new ManualResetEventSlim());
+        (bool Offered, bool Began, bool Busy, bool Cancel, bool Closed) seen = default;
+        f.Dialogs.TagNameDialog = async vm =>
+        {
+            await TypeAsync(vm, "renamed");
+            var confirm = vm.ConfirmAsync(byEnter: false);
+            await UntilAsync(() => vm.IsWaiting, "the wait");
+            seen.Offered = vm.CanCancel;
+
+            // Queued behind the other change's write and ahead of this one's: this one then holds the tags, unfinished.
+            heldAgain = f.Host.Session.Db.Writer.RunAsync((_, _) => holdAgain.Wait(TimeSpan.FromSeconds(30)) ? 1 : 0, Ct);
+            hold.Set();
+            // The change is held for 30 s at most; this gives up long before.
+            for (var i = 0; i < 500 && vm.IsWaiting; i++)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                await Task.Delay(10, Ct);
+            }
+
+            (seen.Began, seen.Busy, seen.Cancel) = (!vm.IsWaiting, vm.IsBusy, vm.CanCancel);
+            vm.Cancel();
+            seen.Closed = vm.IsClosed;
+            holdAgain.Set();
+            await confirm;
+        };
+
+        try
+        {
+            var action = f.Tags.Actions.RenameAsync(tag);
+            await UntilAsync(() => action.IsCompleted, "the action");
+            await action;
+        }
+        finally
+        {
+            hold.Set();
+            holdAgain.Set();
+        }
+
+        await held;
+        await heldAgain;
+        await other;
+        await f.SettledAsync();
+        Assert.Equal((true, true, true, false, false), seen);
+        Assert.Equal(["other other 0", "renamed renamed 1"], await TagsAsync(f));
+    }
+
+    [AvaloniaFact]
     public async Task Ctrl_z_while_a_delete_runs_leaves_the_step_before_it_and_says_so()
     {
         await using var f = await SeededAsync();

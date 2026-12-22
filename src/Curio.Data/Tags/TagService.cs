@@ -76,6 +76,12 @@ public sealed partial class TagService : IAsyncDisposable
     /// <summary>An edit, a change or an undo holds the service now: a change asked for would wait for it.</summary>
     public bool IsBusy => _gate.CurrentCount == 0;
 
+    /// <summary>
+    /// A change of names, rules or groups holds the service now, so it no longer waits. The token is the one its caller
+    /// passed, which tells the changes apart. Raised on a worker thread.
+    /// </summary>
+    public event Action<CancellationToken>? ChangeBegun;
+
     /// <summary>The groups in their order, as of the last change.</summary>
     public IReadOnlyList<TagGroup> Groups => _groups;
 

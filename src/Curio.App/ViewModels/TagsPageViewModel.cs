@@ -53,6 +53,7 @@ public sealed partial class TagsPageViewModel : ObservableObject
         Rows.Made += ReadRow;
         Selection.SelectionChanged += (_, _) => FollowSelection();
         host.Tags.Changed += OnTagsChanged;
+        host.Matches.Written += OnCountsWritten;
     }
 
     public TagRowList Rows { get; } = new();
@@ -164,6 +165,7 @@ public sealed partial class TagsPageViewModel : ObservableObject
         {
             _closed = true;
             _host.Tags.Changed -= OnTagsChanged;
+            _host.Matches.Written -= OnCountsWritten;
             _closing.Cancel();
         }
 
@@ -392,6 +394,12 @@ public sealed partial class TagsPageViewModel : ObservableObject
         if (_closed || (change.Tags.Count == 0 && !change.Rules && !change.Groups)) return;   // ratings and archiving
         if (change.Groups) GroupList.Refresh();
         if (_shown) Read(toTop: false);
+    });
+
+    // The match counts are written after the change that made them. On the counter's thread.
+    private void OnCountsWritten() => _ui.Post(() =>
+    {
+        if (!_closed && _shown) Read(toTop: false);   // a hidden page reads when it is shown
     });
 
     private void Track(Task task)

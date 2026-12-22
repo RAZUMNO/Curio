@@ -120,7 +120,7 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
 
     public bool CanPress => !IsBusy;
 
-    /// <summary>The change is asked for while another one holds the library's tags.</summary>
+    /// <summary>The change waits: another one holds the library's tags.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanCancel))]
     public partial bool IsWaiting { get; private set; }
@@ -130,6 +130,9 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
 
     /// <summary>Whether a change asked for now has to wait.</summary>
     internal Func<bool> MustWait { get; set; } = () => false;
+
+    /// <summary>The change no longer waits: it is being made.</summary>
+    internal void Begun() => IsWaiting = false;
 
     public ObservableCollection<TagSuggestionViewModel> Suggestions { get; } = [];
 

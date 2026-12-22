@@ -134,4 +134,7 @@ internal sealed record HostOptions
 
     /// <summary>Replaces <see cref="Task.Delay(TimeSpan, CancellationToken)"/> in the maintenance runner.</summary>
     public Func<TimeSpan, CancellationToken, Task>? MaintenanceDelay { get; init; }
+
+    /// <summary>Called on the worker when maintenance's <c>quick_check</c> has run.</summary>
+    public Action? QuickChecked { get; init; }
 }

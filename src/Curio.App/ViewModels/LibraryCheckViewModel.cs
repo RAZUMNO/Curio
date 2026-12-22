@@ -400,7 +400,6 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         }
     }
 
-    // Raised on a worker.
     // The files are read and the bar is full: the tab says what still runs. Before the run's end is posted, so never after it.
     private void OnCountingTags() => _ui.Dispatcher.Post(() =>
     {
@@ -409,6 +408,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         StatusText = Strings.CheckCountingTags;
     });
 
+    // Raised on a worker.
     private void OnStartupChecksFinished() => _ui.Dispatcher.Post(() => _ = AfterStartupChecksAsync());
 
     private async Task AfterStartupChecksAsync()

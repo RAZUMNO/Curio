@@ -45,6 +45,39 @@ public class TagsPageViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task Counts_that_are_worked_out_later_are_shown_without_a_reload()
+    {
+        await using var f = await OpenAsync();
+        await SearchTestSupport.SeedAsync(f.Host, 9);
+        await f.Host.Tags.AddAsync([1], [new TagRequest(new TagRef("", "child"), "child")], null, Ct);
+        await f.Host.Tags.AddAsync([2, 3, 4, 5, 6, 7, 8, 9], [new TagRequest(new TagRef("", "other"), "other")], null, Ct);
+        var child = (await f.Host.Suggest.FindAsync("", "child", Ct))!.Id;
+        var other = (await f.Host.Suggest.FindAsync("", "other", Ct))!.Id;
+        var parent = await f.TagAsync("parent");
+        var top = await f.TagAsync("top");
+        await f.Host.Tags.AddParentAsync(child, parent, Ct);
+        await f.Host.Matches.StartAsync(_ => Task.CompletedTask, Ct);
+        await f.ShowAsync();
+        Assert.Equal(["child 1", "other 8", "parent 1", "top 0"], await CountsAsync());
+
+        await f.Host.Tags.MergeAsync(other, child, keepSynonym: false, Ct);
+        await f.Host.Tags.AddParentAsync(parent, top, Ct);
+
+        string[] expected = ["child 9", "parent 9", "top 9"];
+        await UntilAsync(() => f.Tags.Rows.Count == 3
+            && Enumerable.Range(0, 3).Select(i => $"{f.Tags.Rows[i].Name} {f.Tags.Rows[i].FilesText}").SequenceEqual(expected), "the new counts");
+
+        // After closing the counter is not listened to any more.
+        await f.Tags.CloseAsync();
+        f.Host.Matches.NoteAll();
+        await f.Host.Matches.WhenIdle;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(f.Tags.Idle.IsCompleted);
+
+        async Task<string[]> CountsAsync() => [.. (await f.RowsAsync()).Select(r => $"{r.Name} {r.FilesText}")];
+    }
+
+    [AvaloniaFact]
     public async Task The_filter_and_the_sort_read_the_list_again()
     {
         await using var f = await OpenAsync();

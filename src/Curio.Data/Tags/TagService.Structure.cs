@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Core.Undo;
@@ -373,11 +374,13 @@ public sealed partial class TagService
     private Task<TagChange> ChangeAsync(string kind, Action<Edit> work, CancellationToken ct) => Task.Run(async () =>
     {
         using var linked = UntilClosed(ct);
+        var asked = ct;
         ct = linked.Token;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         Edit edit;
         try
         {
+            Begin(asked);
             (TagGraph Graph, bool Broken)? rules = null;
             List<TagGroup>? groups = null;
             try
@@ -420,6 +423,21 @@ public sealed partial class TagService
         edit.Step.Seal();
         return new TagChange(null, edit.Step);
     });
+
+    private void Begin(CancellationToken asked)
+    {
+        foreach (var listener in ChangeBegun?.GetInvocationList() ?? [])
+        {
+            try
+            {
+                ((Action<CancellationToken>)listener)(asked);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Trace.TraceError($"A listener of a begun tag change failed: {e}");   // the change goes on
+            }
+        }
+    }
 
     private sealed class Refused(TagRefusalKind kind, params long[] tags) : Exception
     {

@@ -675,7 +675,12 @@ public sealed class LibraryHost : IAsyncDisposable
         // could remove the good ones) as well as the repairs. Only the thumbnail eviction, which touches thumbs.db alone, goes on.
         async Task RequireIntactAsync(CancellationToken ct)
         {
-            var problem = await Task.Run(() => QuickCheck(session.Db.OpenReader), ct).ConfigureAwait(false);
+            var problem = await Task.Run(() =>
+            {
+                var found = QuickCheck(session.Db.OpenReader);
+                options.QuickChecked?.Invoke();
+                return found;
+            }, ct).ConfigureAwait(false);
             if (problem is null) return;
             notices.Add(new IntegrityNotice(problem));
             throw new MaintenanceWritesBlockedException();
@@ -684,13 +689,14 @@ public sealed class LibraryHost : IAsyncDisposable
         // The daily backup, at start-up and again while the library stays open. A failed one is tried again a day later, not
         // at every interval. beforehand runs only when a backup is due.
         long? backupFailedAt = null;
-        async Task BackUpIfDueAsync(Func<Task> beforehand)
+        async Task BackUpIfDueAsync(Func<Task> beforehand, CancellationToken ct)
         {
             try
             {
                 if (backupFailedAt is { } at && Math.Abs(session.Clock.NowMs - at) < TimeSpan.FromDays(1).TotalMilliseconds) return;
                 if (!session.Backups.IsDailyDue()) return;
                 await beforehand().ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();   // closing: a backup, once begun, runs to its end
                 var backups = session.Backups;   // replaced when the backup folder setting changes: read it fresh
                 var made = await backups.CreateAsync("daily").ConfigureAwait(false);
                 backups.Rotate(made: made);
@@ -706,7 +712,7 @@ public sealed class LibraryHost : IAsyncDisposable
         MaintenanceStep[] steps =
         [
             new("quick_check", (_, ct) => RequireIntactAsync(ct), Writes: false),
-            new("backup", (_, _) => BackUpIfDueAsync(() => Task.CompletedTask), Writes: true),
+            new("backup", (_, ct) => BackUpIfDueAsync(() => Task.CompletedTask, ct), Writes: true),
             // The sets the first searches are likely to read; reads only, so a damaged library gets it too.
             new("tag_warmup", (between, ct) => tagIndex.WarmUpAsync(WarmUpBytes, between, ct), Writes: false),
             new("match_counts", counter.StartAsync, Writes: true),
@@ -732,7 +738,7 @@ public sealed class LibraryHost : IAsyncDisposable
         {
             await RequireIntactAsync(ct).ConfigureAwait(false);
             await between(ct).ConfigureAwait(false);
-        }), Writes: true);
+        }, ct), Writes: true);
         return new MaintenanceRunner(steps, () => scheduler.IsActive(ImportPipeline.JobType),
             options.MaintenanceDelay ?? ((span, ct) => Task.Delay(span, ct)), periodic: () => near.DropIfIdle(), settled: ReturnMemory,
             repeated: daily);

@@ -276,6 +276,12 @@ public sealed class TagActions
     // Null when the change was made; else what the dialog says, "" for nothing.
     private async Task<string?> ApplyAsync(TagNameDialogViewModel vm, TagNameChoice choice, CancellationToken ct)
     {
+        void Begun(CancellationToken asked)
+        {
+            if (asked == ct) _ui.Dispatcher.Post(vm.Begun);
+        }
+
+        _host.Tags.ChangeBegun += Begun;
         try
         {
             return await ChangeAsync(vm, choice, ct);
@@ -283,6 +289,10 @@ public sealed class TagActions
         catch (LibraryBusyException)
         {
             return Strings.ToastLibraryBusy;
+        }
+        finally
+        {
+            _host.Tags.ChangeBegun -= Begun;
         }
     }
 

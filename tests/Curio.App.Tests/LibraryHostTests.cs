@@ -1051,6 +1051,40 @@ public class LibraryHostTests
     }
 
     [Fact]
+    public async Task Closing_during_the_daily_quick_check_starts_no_backup()
+    {
+        using var f = new HostFixture();
+        var interval = new TaskCompletionSource();
+        LibraryHost? host = null;
+        Task? closing = null;
+        var armed = false;
+        var options = f.Options() with
+        {
+            MaintenanceDelay = (span, ct) =>
+                span == MaintenanceRunner.StartDelay ? Task.CompletedTask
+                : span == MaintenanceRunner.IdleDropInterval ? interval.Task.WaitAsync(ct)
+                : Task.Delay(5, ct),
+            QuickChecked = () =>
+            {
+                if (Volatile.Read(ref armed)) Volatile.Write(ref closing, host!.DisposeAsync().AsTask());
+            },
+        };
+        host = await f.OpenAsync(create: true, options);
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        var before = BackupCount(f);
+        f.Clock.Advance(TimeSpan.FromHours(25));   // a backup is due
+        Volatile.Write(ref armed, true);
+
+        interval.SetResult();
+        for (var i = 0; i < 3000 && Volatile.Read(ref closing) is null; i++) await Task.Delay(10, Ct);
+        Assert.NotNull(closing);
+        await closing.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(before, BackupCount(f));
+    }
+
+    [Fact]
     public async Task The_recount_of_Check_library_waits_for_searches_and_not_for_an_import()
     {
         using var f = new HostFixture();
