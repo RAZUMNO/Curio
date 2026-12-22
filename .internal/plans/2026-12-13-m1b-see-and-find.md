@@ -1613,6 +1613,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - Batch report problem rows show sanitized names (a name with U+202E shows without it).
 - Snapshot `inspector-file` with a name containing U+202E and two known hashes.
 
+**As built:** `DisplayText` (Core) also strips DEL, U+061C and U+2028/2029; the App shows arrival names through `NameText.Of` (`ViewModels/NameText.cs`), which adds "(no name)". `FileQueries.GetTotalSizeAsync` totals a selection. `InspectorViewModel.Show(selected, focused)` ignores `focused`: one selected file is shown, none shows the empty text; there is no `GridViewModel.FocusedId`. The real extension reads "Stored as .png".
+
 **Design:**
 - Copy uses `TopLevel.Clipboard` through a small `IClipboardText` seam next to Task 13's `IClipboardFiles`.
 - Hash status words: in_library "This file", same_pixels "Same pixels, not kept", replaced "Replaced by this file", deleted/ignored never appear for a live file (they have no `file_id` after trash purge) but get text anyway.
