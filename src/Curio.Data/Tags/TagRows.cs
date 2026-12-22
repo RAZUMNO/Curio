@@ -67,6 +67,12 @@ internal static class TagRows
         return removed;
     }
 
+    public static long? LastUsed(this SqliteConnection c, SqliteTransaction tx, long tag)
+    {
+        using var cmd = c.Cmd("SELECT last_used FROM tags WHERE id = $id", tx).P("$id", tag);
+        return cmd.ExecuteScalar() as long?;
+    }
+
     private static HashSet<long> Uncounted(SqliteConnection c, SqliteTransaction tx, long tag, IEnumerable<long> files)
     {
         using var cmd = c.Cmd("""

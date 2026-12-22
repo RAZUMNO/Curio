@@ -24,7 +24,7 @@ public sealed partial class TagService
         TagRequest[] wanted = [.. tags.DistinctBy(t => t?.Tag)];
         foreach (var tag in wanted) Check(tag);
         var touched = new HashSet<long>();
-        return EditAsync(UndoKinds.TagsAdded, files, () => wanted.Length, touched, [SetSource.Counts, SetSource.Tags], (c, tx, chunk, step) =>
+        return EditAsync(UndoKinds.TagsAdded, files, () => wanted.Length, touched, [SetSource.Counts, SetSource.Tags], (c, tx, chunk, step, touched) =>
         {
             var now = _clock.NowMs;
             var chunkJson = TagRows.Json(chunk);
@@ -33,10 +33,12 @@ public sealed partial class TagService
                 var (tag, created) = Ensure(c, tx, request, now);
                 if (created is not null) step.TagsCreated.Add(created);
                 touched.Add(tag);
+                var used = c.LastUsed(tx, tag);
                 var added = TagRows.Add(c, tx, [.. chunk.Select(f => new FileTagRow(tag, f, Manual, now))]);
                 step.RowsAdded.AddRange(added);
                 using (var cmd = c.Cmd("UPDATE tags SET last_used = $now WHERE id = $tag", tx).P("$now", now).P("$tag", tag))
                     cmd.ExecuteNonQuery();
+                step.LastUsed[tag] = (used, now);
                 var rejected = ClearRejections(c, tx, SameAs(tag), chunkJson);
                 step.RejectionsRemoved.AddRange(rejected);
                 step.Remember(c, tx, rejected.Select(r => r.Tag).Append(tag));
@@ -63,7 +65,7 @@ public sealed partial class TagService
             return given.Length;
         }
 
-        return EditAsync(UndoKinds.TagsRemoved, files, Prepare, touched, [SetSource.Counts, SetSource.Tags], (c, tx, chunk, step) =>
+        return EditAsync(UndoKinds.TagsRemoved, files, Prepare, touched, [SetSource.Counts, SetSource.Tags], (c, tx, chunk, step, touched) =>
         {
             var now = _clock.NowMs;
             var rows = new List<FileTagRow>();
@@ -102,7 +104,7 @@ public sealed partial class TagService
     {
         ArgumentNullException.ThrowIfNull(files);
         long? value = rating is { } set ? (long)set : null;
-        return EditAsync(UndoKinds.Rating, files, () => 1, [], [SetSource.Ratings], (c, tx, chunk, step) =>
+        return EditAsync(UndoKinds.Rating, files, () => 1, [], [SetSource.Ratings], (c, tx, chunk, step, _) =>
         {
             step.RatingSet = value;
             using (var cmd = c.Cmd("SELECT id, rating FROM files WHERE id IN (SELECT value FROM json_each($files)) AND rating IS NOT $rating", tx)
@@ -125,7 +127,7 @@ public sealed partial class TagService
     {
         ArgumentNullException.ThrowIfNull(files);
         var (from, to) = archived ? ("inbox", "archived") : ("archived", "inbox");
-        return EditAsync(archived ? UndoKinds.Archived : UndoKinds.Unarchived, files, () => 1, [], [SetSource.Status], (c, tx, chunk, step) =>
+        return EditAsync(archived ? UndoKinds.Archived : UndoKinds.Unarchived, files, () => 1, [], [SetSource.Status], (c, tx, chunk, step, _) =>
         {
             using var cmd = c.Cmd("""
                 UPDATE files SET status = $to, modified_at = $now
@@ -158,13 +160,16 @@ public sealed partial class TagService
     }
 
     /// <summary>
-    /// Runs <paramref name="chunk"/> over the files, a transaction each, on a worker thread.
+    /// Runs <paramref name="chunk"/> over the files, a transaction each, on a worker thread. Each transaction fills a step
+    /// and a tag set of its own, which join the edit's only once it is committed. A failure after something was committed
+    /// is returned with the step of that part (<see cref="EditResult.Error"/>); before that it is thrown.
     /// </summary>
     /// <param name="pairsPerFile">Asked once, under the gate.</param>
-    /// <param name="touched">The tags whose sets the chunks change; filled by them before they commit.</param>
+    /// <param name="touched">The tags whose sets the committed transactions changed.</param>
     private Task<EditResult> EditAsync(
         string kind, IReadOnlyList<long> files, Func<int> pairsPerFile, HashSet<long> touched, SetSource[] sources,
-        Action<SqliteConnection, SqliteTransaction, long[], TagDelta> chunk, IProgress<int>? progress, CancellationToken ct)
+        Action<SqliteConnection, SqliteTransaction, long[], TagDelta, HashSet<long>> chunk, IProgress<int>? progress,
+        CancellationToken ct)
     {
         long[] given = [.. files];   // the selection as it is now
         return Task.Run(async () =>
@@ -180,6 +185,7 @@ public sealed partial class TagService
 
             var step = new TagDelta(this, kind);
             var cancelled = false;
+            Exception? error = null;
             try
             {
                 var size = Math.Max(1, ChunkRows / Math.Max(1, pairsPerFile()));
@@ -192,13 +198,17 @@ public sealed partial class TagService
                         break;
                     }
 
+                    var delta = new TagDelta(this, kind);
+                    var tags = new HashSet<long>();
                     try
                     {
                         await _db.Writer.RunAsync((c, tx) =>
                         {
-                            chunk(c, tx, part, step);
+                            chunk(c, tx, part, delta, tags);
                             return 0;
                         }, ct).ConfigureAwait(false);
+                        step.Append(delta);
+                        touched.UnionWith(tags);
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {
@@ -207,22 +217,25 @@ public sealed partial class TagService
                     }
                     finally
                     {
-                        _index.Changed(touched, sources);
+                        _index.Changed(tags, sources);
                     }
 
                     done += part.Length;
                     progress?.Report(done);
                 }
             }
+            catch (Exception e) when (e is not OutOfMemoryException && !step.IsEmpty)
+            {
+                error = e;
+            }
             finally
             {
                 _gate.Release();
-                // Also after a failure: the transactions before it are committed.
                 if (!step.IsEmpty) Raise(new TagsChanged([.. touched], false, false));
             }
 
             step.Seal();
-            return new EditResult(step.Files, cancelled, step.IsEmpty ? null : step);
+            return new EditResult(step.Files, cancelled, step.IsEmpty ? null : step, error);
         });
     }
 }

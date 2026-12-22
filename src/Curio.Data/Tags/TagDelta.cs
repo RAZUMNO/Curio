@@ -49,6 +49,9 @@ internal sealed class TagDelta(TagService service, string kind) : IUndoStep
     public long? RatingSet { get; set; }
     public List<(long File, string Old, string New)> States { get; } = [];
 
+    /// <summary>When each tag the step used was last used, before and after it.</summary>
+    public Dictionary<long, (long? Old, long New)> LastUsed { get; } = [];
+
     /// <summary>The undo is all or nothing: one transaction.</summary>
     public bool Atomic { get; init; }
 
@@ -62,7 +65,24 @@ internal sealed class TagDelta(TagService service, string kind) : IUndoStep
                  + ParentsAdded.Count + ParentsRemoved.Count + GroupsAdded.Count + GroupsRemoved.Count + GroupsChanged.Count
                  + Ratings.Count + States.Count);
 
+    /// <summary>A step that only moved <see cref="LastUsed"/> (a few entries, not counted) is empty.</summary>
     public bool IsEmpty => Bytes == 0;
+
+    /// <summary>Adds what a later, committed transaction of the same edit did.</summary>
+    public void Append(TagDelta later)
+    {
+        RowsAdded.AddRange(later.RowsAdded);
+        RowsRemoved.AddRange(later.RowsRemoved);
+        RejectionsAdded.AddRange(later.RejectionsAdded);
+        RejectionsRemoved.AddRange(later.RejectionsRemoved);
+        TagsCreated.AddRange(later.TagsCreated);
+        Ratings.AddRange(later.Ratings);
+        RatingSet = later.RatingSet;
+        States.AddRange(later.States);
+        foreach (var (tag, used) in later.LastUsed)
+            LastUsed[tag] = LastUsed.TryGetValue(tag, out var first) ? (first.Old, used.New) : used;
+        foreach (var (tag, name) in later._names) _names.TryAdd(tag, name);
+    }
 
     public Task<UndoResult> UndoAsync(IProgress<int>? progress, CancellationToken ct) => service.UndoAsync(this, progress, ct);
 

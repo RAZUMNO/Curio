@@ -199,4 +199,22 @@ public class TagDeltaTests
         Assert.True(e.Rules && e.Groups);
         TagSeed.AssertCounts(lib.Db);
     }
+
+    [Fact]
+    public async Task A_rule_made_again_since_is_not_taken_away()
+    {
+        await using var lib = await Lib.NewAsync();
+        var (a, b, c_) = (TagSeed.Tag(lib.Db, "a"), TagSeed.Tag(lib.Db, "b"), TagSeed.Tag(lib.Db, "c"));
+        var step = new TagDelta(lib.Tags, UndoKinds.RuleAdded) { Atomic = true };
+        step.SynonymsAdded.Add(new SynonymRow(a, b, "manual", 1));
+        step.ParentsAdded.Add(new ParentRow(b, c_, "manual", 1));
+        lib.Execute($"INSERT INTO tag_aliases(tag_id, target_id, created_at) VALUES ({a}, {b}, 2)");
+        lib.Execute($"INSERT INTO tag_parents(child_id, parent_id, created_at) VALUES ({b}, {c_}, 2)");
+
+        await step.UndoAsync(null, Ct);
+
+        Assert.Equal([$"{a},{b}"], lib.Query("SELECT tag_id, target_id FROM tag_aliases"));
+        Assert.Equal([$"{b},{c_}"], lib.Query("SELECT child_id, parent_id FROM tag_parents"));
+    }
+
 }

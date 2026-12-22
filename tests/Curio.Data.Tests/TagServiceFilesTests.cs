@@ -399,8 +399,9 @@ public class TagServiceFilesTests
         lib.Events.Clear();
         lib.Execute($"CREATE TRIGGER boom BEFORE INSERT ON file_tags WHEN new.file_id = {f[5_500]} BEGIN SELECT RAISE(ABORT, 'boom'); END");
 
-        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => Add(lib, f, "a"));
+        var result = await Add(lib, f, "a");
 
+        Assert.NotNull(result.Error);
         Assert.Equal(Ints(f[..5_000]), await lib.Indexed(a));
         Assert.Equal([a], Assert.Single(lib.Events).Tags);
         TagSeed.AssertCounts(lib.Db);
@@ -416,6 +417,82 @@ public class TagServiceFilesTests
         var result = await Add(lib, f, "a");
 
         Assert.NotNull(result.Undo);
+    }
+
+    [Fact]
+    public async Task A_listener_that_throws_does_not_silence_the_others()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(1);
+        lib.Tags.Changed += _ => throw new InvalidOperationException("listener");
+        var heard = 0;
+        lib.Tags.Changed += _ => heard++;
+
+        await Add(lib, f, "a");
+
+        Assert.Equal(1, heard);
+    }
+
+    [Fact]
+    public async Task A_later_failure_keeps_a_step_for_the_committed_part()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(6_000);
+        lib.Execute($"CREATE TRIGGER boom BEFORE INSERT ON file_tags WHEN new.file_id = {f[5_500]} BEGIN SELECT RAISE(ABORT, 'boom'); END");
+
+        var result = await Add(lib, f, "a");
+
+        Assert.IsType<Microsoft.Data.Sqlite.SqliteException>(result.Error);
+        Assert.Equal((5_000, false, 5_000), (result.Changed, result.Cancelled, result.Undo!.Files));
+        Assert.Equal(5_000 * 32 + 200, result.Undo.Bytes);   // 5,000 rows and the created tag
+        Assert.Equal([lib.Id("a")], Assert.Single(lib.Events).Tags);
+        Assert.Equal(new UndoResult(5_000, 0), await Undo(result));
+        Assert.Empty(lib.Rows());
+        Assert.Empty(lib.Query("SELECT name FROM tags"));
+        TagSeed.AssertCounts(lib.Db);
+    }
+
+    [Fact]
+    public async Task A_failure_before_anything_is_committed_throws_and_tells_no_listener()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(10);
+        lib.Execute($"CREATE TRIGGER boom BEFORE INSERT ON file_tags WHEN new.file_id = {f[5]} BEGIN SELECT RAISE(ABORT, 'boom'); END");
+
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => Add(lib, f, "fresh"));
+
+        Assert.Empty(lib.Events);
+        Assert.Empty(lib.Query("SELECT name FROM tags"));
+    }
+
+    [Fact]
+    public async Task A_progress_that_throws_does_not_lose_the_step()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(6_000);
+
+        var result = await lib.Tags.AddAsync(f, [Req("a")], new Progress(_ => throw new InvalidOperationException("progress")), Ct);
+
+        Assert.Equal("progress", result.Error?.Message);
+        Assert.Equal((5_000, 5_000), (result.Changed, result.Undo!.Files));
+        await Undo(result);
+        Assert.Empty(lib.Rows());
+    }
+
+    [Fact]
+    public async Task Undo_puts_last_used_back_unless_it_was_used_since()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(3);
+        await Add(lib, [f[0]], "a", "b");
+        lib.Clock.NowMs = 2_000;
+        var second = await Add(lib, [f[1]], "a", "b");
+        lib.Clock.NowMs = 3_000;
+        await Add(lib, [f[2]], "b");
+
+        await Undo(second);
+
+        Assert.Equal(["a,1000", "b,3000"], lib.Query("SELECT name, last_used FROM tags ORDER BY name"));
     }
 
     [Fact]

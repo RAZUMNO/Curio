@@ -16,7 +16,8 @@ public sealed record TagRequest(TagRef Tag, string Display);
 
 /// <param name="Changed">Files changed.</param>
 /// <param name="Undo">Null when nothing changed.</param>
-public sealed record EditResult(int Changed, bool Cancelled, IUndoStep? Undo);
+/// <param name="Error">A later transaction failed after an earlier one was committed: <paramref name="Undo"/> then holds the finished part.</param>
+public sealed record EditResult(int Changed, bool Cancelled, IUndoStep? Undo, Exception? Error = null);
 
 /// <param name="Tags">Ids of the tags whose files, name or existence may have changed; empty for ratings and archiving.</param>
 public sealed record TagsChanged(IReadOnlyCollection<long> Tags, bool Rules, bool Groups);
@@ -96,14 +97,17 @@ public sealed partial class TagService
 
     private void Raise(TagsChanged change)
     {
-        try
+        foreach (var listener in Changed?.GetInvocationList() ?? [])
         {
-            Changed?.Invoke(change);
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            // The edit is committed: a listener's fault must not lose the caller its undo step.
-            Trace.TraceError($"A listener of tag changes failed: {e}");
+            try
+            {
+                ((Action<TagsChanged>)listener)(change);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // The edit is committed: a listener's fault must not lose the caller its undo step, or the others their news.
+                Trace.TraceError($"A listener of tag changes failed: {e}");
+            }
         }
     }
 

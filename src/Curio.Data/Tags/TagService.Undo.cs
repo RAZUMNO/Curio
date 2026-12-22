@@ -147,6 +147,7 @@ public sealed partial class TagService
         Slices(step.RowsRemoved, PutRows),
         Slices(step.RejectionsRemoved, PutRejections),
         new(step.SynonymsRemoved.Count + step.ParentsRemoved.Count > 0 ? 1 : 0, (run, c, tx, _, _) => PutRules(run, c, tx)),
+        Slices([.. step.LastUsed], PutLastUsed),
         Slices(step.Ratings, PutRatings),
         Slices(step.States, PutStates),
         Slices(step.GroupsAdded, DeleteGroups),
@@ -210,6 +211,20 @@ public sealed partial class TagService
             cmd.Parameters["$tag"].Value = tag;
             cmd.Parameters["$at"].Value = row.RejectedAt;
             if (cmd.ExecuteNonQuery() == 1) run.Restored.Add(row.File);
+        }
+    }
+
+    // Only where the step's own time still stands: a later use stays.
+    private static void PutLastUsed(UndoRun run, SqliteConnection c, SqliteTransaction tx, List<KeyValuePair<long, (long? Old, long New)>> used)
+    {
+        using var cmd = c.Cmd("UPDATE tags SET last_used = $old WHERE id = $id AND last_used = $new", tx)
+            .P("$id", 0L).P("$old", 0L).P("$new", 0L);
+        foreach (var (tag, (old, set)) in used)
+        {
+            cmd.Parameters["$id"].Value = tag;
+            cmd.Parameters["$old"].Value = (object?)old ?? DBNull.Value;
+            cmd.Parameters["$new"].Value = set;
+            cmd.ExecuteNonQuery();
         }
     }
 
@@ -299,11 +314,13 @@ public sealed partial class TagService
     private static void TakeSynonyms(UndoRun run, SqliteConnection c, SqliteTransaction tx, List<SynonymRow> rules)
     {
         run.Rules = true;
-        using var cmd = c.Cmd("DELETE FROM tag_aliases WHERE tag_id = $a AND target_id = $b", tx).P("$a", 0L).P("$b", 0L);
+        using var cmd = c.Cmd("DELETE FROM tag_aliases WHERE tag_id = $a AND target_id = $b AND created_at = $at", tx)
+            .P("$a", 0L).P("$b", 0L).P("$at", 0L);
         foreach (var rule in rules)
         {
             cmd.Parameters["$a"].Value = rule.Tag;
             cmd.Parameters["$b"].Value = rule.Target;
+            cmd.Parameters["$at"].Value = rule.CreatedAt;
             cmd.ExecuteNonQuery();
             run.Touched.UnionWith([rule.Tag, rule.Target]);
         }
@@ -312,11 +329,13 @@ public sealed partial class TagService
     private static void TakeParents(UndoRun run, SqliteConnection c, SqliteTransaction tx, List<ParentRow> rules)
     {
         run.Rules = true;
-        using var cmd = c.Cmd("DELETE FROM tag_parents WHERE child_id = $a AND parent_id = $b", tx).P("$a", 0L).P("$b", 0L);
+        using var cmd = c.Cmd("DELETE FROM tag_parents WHERE child_id = $a AND parent_id = $b AND created_at = $at", tx)
+            .P("$a", 0L).P("$b", 0L).P("$at", 0L);
         foreach (var rule in rules)
         {
             cmd.Parameters["$a"].Value = rule.Child;
             cmd.Parameters["$b"].Value = rule.Parent;
+            cmd.Parameters["$at"].Value = rule.CreatedAt;
             cmd.ExecuteNonQuery();
             run.Touched.UnionWith([rule.Child, rule.Parent]);
         }
