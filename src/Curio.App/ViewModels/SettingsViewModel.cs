@@ -368,6 +368,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             if (next != current) await Task.Run(() => _host.Session.SaveSettingsAsync(next));
+            if (next.ThumbCacheCapBytes < current.ThumbCacheCapBytes) await EvictAsync();
             if (IsEdited(nameof(PlayInGrid))) _ui.AppSettings.Save(_ui.AppSettings.Load() with { PlayInGrid = PlayInGrid });
         }
         catch (LibraryBusyException)
@@ -390,6 +391,20 @@ public sealed partial class SettingsViewModel : ObservableObject
         _saved = true;
         _host.RaiseSettingsChanged();
         if (!_closed) CloseRequested?.Invoke();
+    }
+
+    // A lowered cap applies now, not at the next cached thumbnail. Best effort: the settings are saved whatever happens.
+    private async Task EvictAsync()
+    {
+        if (!_host.Session.FilesRootAvailable) return;   // what is evicted could not be made again
+        try
+        {
+            await Task.Run(() => _host.Session.Thumbs.EvictToCapAsync(_host.Session.Settings.ThumbCacheCapBytes));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The thumbnail cache could not be made smaller now: {e.Message}");
+        }
     }
 
     private async Task MoveFilesRootAsync()

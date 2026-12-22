@@ -281,6 +281,28 @@ public sealed class LibraryHost : IAsyncDisposable
             return report;
         }, ct);
 
+    /// <summary>Raised, on a worker thread, when "Rebuild thumbnails" failed.</summary>
+    public event Action? RebuildFailed;
+
+    // A rebuild that ends in an error is told; one that pauses or is cancelled is not an error.
+    private sealed class RebuildFailures
+    {
+        public Action? Raise { get; set; }
+
+        public JobHandler Watch(JobHandler handler) => async (job, progress, ct) =>
+        {
+            try
+            {
+                return await handler(job, progress, ct).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is not (OperationCanceledException or PauseQueueException or OutOfMemoryException))
+            {
+                Raise?.Invoke();
+                throw;
+            }
+        };
+    }
+
     /// <summary>Raised on the UI thread after the settings window saved (grid playback reads the app settings again).</summary>
     public event Action? SettingsChanged;
 
@@ -386,7 +408,9 @@ public sealed class LibraryHost : IAsyncDisposable
             Done("staging.repaired");
 
             scheduler.Register(ImportPipeline.JobType, pipeline.AsJobHandler());
-            scheduler.Register(ThumbnailService.RebuildJobType, parts.Thumbs.AsRebuildHandler());
+            var rebuild = parts.Thumbs.AsRebuildHandler();
+            var failed = new RebuildFailures();
+            scheduler.Register(ThumbnailService.RebuildJobType, failed.Watch(rebuild));
             // One loop at a time (the maker's own rule), so the other job slots stay free; never ahead of imports or rebuilds.
             scheduler.Register(PreviewLoopJob.JobType, PreviewLoopJob.Handler(parts.Thumbs), maxRunning: 1,
                 yieldsTo: [ImportPipeline.JobType, ThumbnailService.RebuildJobType]);
@@ -413,8 +437,10 @@ public sealed class LibraryHost : IAsyncDisposable
             parts.Maintenance = maintenance;
             progress.Report(OpenStage.Ready);
             var review = new ImportReviewActions(session, near) { OnImported = loopQueue.Add };
-            return new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, review, trash,
+            var opened = new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, review, trash,
                 check, move, new SearchEngine(session.Db), notices.Complete());
+            failed.Raise = () => opened.RebuildFailed?.Invoke();
+            return opened;
         }
         catch (Exception e)
         {

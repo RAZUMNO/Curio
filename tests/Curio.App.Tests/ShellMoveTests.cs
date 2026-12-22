@@ -1,3 +1,4 @@
+using Curio.Data.Thumbs;
 using System.Collections.Concurrent;
 using System.Globalization;
 using Curio.App.Resources;
@@ -321,5 +322,18 @@ public class ShellMoveTests
         Assert.True(await f.Shell.RequestCloseAsync());
         await showing;
         Assert.False(f.Shell.HasLibrary);
+    }
+
+    // T20-b: a rebuild that fails is told, not only shown by the button coming back.
+    [Fact]
+    public async Task A_failed_rebuild_is_told()
+    {
+        await using var f = new MoveFixture();
+        await f.OpenAsync();
+
+        await f.Host.Scheduler.EnqueueAsync(ThumbnailService.RebuildJobType, "not a payload");
+        await f.Host.Scheduler.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        await JobsFixture.WaitAsync(() => f.Toasts.Current?.Text == Strings.ToastRebuildFailed, "the failure toast");
     }
 }

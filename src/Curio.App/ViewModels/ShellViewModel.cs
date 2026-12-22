@@ -224,6 +224,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
                 _noticeHandler = handler;
                 host.Notice += handler;
                 CurrentPage = NewLibraryPage(host);
+                host.RebuildFailed += () => _ui.Dispatcher.Post(() =>
+                {
+                    if (ReferenceEquals(_host, host)) _toasts?.Show(new ToastMessage(Strings.ToastRebuildFailed, []));
+                });
                 Remember(request.Root);
                 _ui.Dispatcher.Post(() =>
                 {

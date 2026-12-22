@@ -4,8 +4,10 @@ using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.Core.Files;
 using Curio.Data.Library;
+using Curio.Data.Maintenance;
 using Curio.Data.Tests;
 using Curio.Data.Thumbs;
+using Curio.Core.Thumbs;
 using Xunit;
 
 namespace Curio.App.Tests;
@@ -366,5 +368,51 @@ public class SettingsViewModelTests
         Assert.Equal(Strings.SettingsDiscardMessage, f.Dialogs.Confirms[0].Message);
         vm.TrashDays = "30";   // back to what it was
         Assert.False(vm.IsDirty);
+    }
+
+    // T20-a: a lowered cap applies at the save.
+    [Fact]
+    public async Task Lowering_the_cache_cap_evicts_at_once()
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var store = f.Host.Session.Thumbs;
+        var blob = new EncodedThumb(new byte[10 * 1024 * 1024], 768, 768);
+        for (var i = 1; i <= 28; i++) await store.PutAsync(i, ThumbKind.T768, blob, "k");
+        Assert.True(store.CachedBytes > 256L * 1024 * 1024);
+        var vm = await f.OpenAsync();
+        vm.ThumbCacheCapGb = 0.25m.ToString(CultureInfo.CurrentCulture);
+
+        await vm.SaveCommand.ExecuteAsync(null);
+
+        Assert.InRange(store.CachedBytes, 1, 256L * 1024 * 1024);
+    }
+
+    // T20-d: a move that switched but left old copies says where they are.
+    [Fact]
+    public async Task A_move_with_cleanup_pending_names_the_old_folder()
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var old = f.Library.FilesRoot;
+        var vm = new MoveFilesRootViewModel(f.Host, Path.Combine(f.Library.Tmp.Path, "new"),
+            (_, _, _, _) => Task.FromResult(new MoveResult(MoveOutcome.MovedCleanupPending, 1, old)), ImmediateUiDispatcher.Instance);
+
+        await vm.RunAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(F(Strings.ToastMoveCleanupPending, old), vm.ResultText);
+    }
+
+    // T20-d: a rebuild that cannot be queued says so and can be tried again.
+    [Fact]
+    public async Task A_rebuild_that_cannot_be_queued_says_so()
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var vm = await f.OpenAsync();
+        f.Library.Sql("CREATE TRIGGER no_rebuild BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'no room'); END");
+
+        await vm.RebuildThumbnailsCommand.ExecuteAsync(null);
+
+        Assert.StartsWith(F(Strings.ToastActionFailed, ""), vm.StatusText);
+        Assert.Contains("no room", vm.StatusText, StringComparison.Ordinal);
+        Assert.True(vm.RebuildThumbnailsCommand.CanExecute(null));
     }
 }

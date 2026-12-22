@@ -455,4 +455,5 @@
   <data name="BannerAbandonDone" xml:space="preserve"><value>The move to {0} that you abandoned is cleared up.</value></data>
   <data name="BannerAbandonKeptOne" xml:space="preserve"><value>The move to {0} was abandoned. 1 file stays in that folder, because Curio could not confirm that it is also in your files folder.</value></data>
   <data name="BannerAbandonKept" xml:space="preserve"><value>The move to {1} was abandoned. {0:N0} files stay in that folder, because Curio could not confirm that they are also in your files folder.</value></data>
+  <data name="ToastRebuildFailed" xml:space="preserve"><value>Rebuilding thumbnails failed. Thumbnails are still made as they are shown; you can start the rebuild again in Settings.</value></data>
 </root>
