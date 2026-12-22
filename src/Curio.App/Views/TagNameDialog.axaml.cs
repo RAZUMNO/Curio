@@ -1,6 +1,8 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
@@ -28,9 +30,26 @@ public partial class TagNameDialog : Window
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
-        if (_vm is not null) _vm.Closed -= OnDone;
+        if (_vm is not null)
+        {
+            _vm.Closed -= OnDone;
+            _vm.PropertyChanged -= OnChanged;
+        }
+
         _vm = DataContext as TagNameDialogViewModel;
-        if (_vm is not null) _vm.Closed += OnDone;
+        if (_vm is null) return;
+        _vm.Closed += OnDone;
+        _vm.PropertyChanged += OnChanged;
+    }
+
+    // A pressed button was disabled while the change was made: a refused one leaves the keys in the name box.
+    private void OnChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(TagNameDialogViewModel.IsBusy) && _vm is { IsBusy: false, IsClosed: false }
+            && FocusManager?.GetFocusedElement() is null)
+        {
+            Dispatcher.UIThread.Post(() => TagNameBox.Focus());
+        }
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
@@ -86,7 +105,8 @@ public partial class TagNameDialog : Window
             case Key.Up:
                 e.Handled = _vm.Previous();
                 break;
-            case Key.Tab when _vm.SelectedIndex < 0 && _vm.Suggestions.Count > 0:
+            // Not while the text names a merge: Tab is the way to its button.
+            case Key.Tab when !_vm.IsMerge && _vm.SelectedIndex < 0 && _vm.Suggestions.Count > 0:
                 e.Handled = _vm.Next();
                 break;
             case Key.Escape when _vm.SelectedIndex >= 0:

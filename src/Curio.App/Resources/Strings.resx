@@ -677,8 +677,8 @@
   <data name="TagsDialogAdd" xml:space="preserve"><value>Add</value></data>
   <data name="TagsDialogExistsOne" xml:space="preserve"><value>{0} already exists on 1 file.</value></data>
   <data name="TagsDialogExists" xml:space="preserve"><value>{0} already exists on {1:N0} files.</value></data>
-  <data name="TagsDialogMergeMoves" xml:space="preserve"><value>Merging moves the files and rules of “{0}” to it and deletes “{0}”.</value></data>
-  <data name="TagsDialogMergeKeeps" xml:space="preserve"><value>Merging moves the files and rules of “{0}” to it. “{0}” stays as a synonym.</value></data>
+  <data name="TagsDialogMergeMoves" xml:space="preserve"><value>Merging moves its files and rules to “{0}” and deletes it.</value></data>
+  <data name="TagsDialogMergeKeeps" xml:space="preserve"><value>Merging moves its files and rules to “{0}” and keeps it as a synonym.</value></data>
   <data name="TagsDialogSourceUse" xml:space="preserve"><value>“{0}” is {1} and has {2}.</value></data>
   <data name="TagsUseNoFile" xml:space="preserve"><value>on no file</value></data>
   <data name="TagsUseOneFile" xml:space="preserve"><value>on 1 file</value></data>
