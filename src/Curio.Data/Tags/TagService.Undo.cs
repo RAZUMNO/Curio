@@ -11,6 +11,8 @@ namespace Curio.Data.Tags;
 /// rejections and rules the step added are taken away; the tags it created are deleted if nothing uses them (before old
 /// names come back, which one of them may hold); deleted tags back with their ids; names back; removed rows, rejections
 /// and rules back; ratings and states; groups the step added are deleted if empty.
+/// An <see cref="TagDelta.Atomic"/> step skips no tag or group it has to restore, rename or put rows or rejections on:
+/// when one is gone and has no namesake to stand in, the whole undo is rolled back (<see cref="UndoResult.Blocked"/>).
 /// </summary>
 public sealed partial class TagService
 {
@@ -59,7 +61,12 @@ public sealed partial class TagService
         catch (NameTaken)
         {
             began = false;   // a change of the tags is one transaction: nothing of it happened
-            return new UndoResult(0, 0, true);
+            return new UndoResult(0, 0, NameTaken: true);
+        }
+        catch (StepBlocked)
+        {
+            began = false;
+            return new UndoResult(0, 0, Blocked: true);
         }
         finally
         {
@@ -70,6 +77,9 @@ public sealed partial class TagService
 
     /// <summary>A name the undo has to give back is another tag's now.</summary>
     private sealed class NameTaken : Exception;
+
+    /// <summary>A tag or group that a change of the tags needs was removed by a newer change.</summary>
+    private sealed class StepBlocked : Exception;
 
     /// <summary>One list of a step, or a step of its own (<see cref="Count"/> 1); a batch may take a slice of it.</summary>
     private sealed record Part(int Count, Action<UndoRun, SqliteConnection, SqliteTransaction, int, int> Apply);
@@ -86,6 +96,13 @@ public sealed partial class TagService
         public Dictionary<long, long> Remap { get; } = [];   // a tag's id in the step → the tag that has its name now
         public bool Rules { get; set; }
         public bool Groups { get; set; }
+
+        /// <summary><see cref="Tag"/> for something to be put on it: a change of the tags cannot do without.</summary>
+        public long? TagToPutOn(SqliteConnection c, SqliteTransaction tx, long tag)
+        {
+            var found = Tag(c, tx, tag);
+            return found is null && step.Atomic ? throw new StepBlocked() : found;
+        }
 
         /// <summary>The tag to use for <paramref name="tag"/>: itself, or the one with its name; null (counted) when both are gone.</summary>
         public long? Tag(SqliteConnection c, SqliteTransaction tx, long tag)
@@ -193,29 +210,31 @@ public sealed partial class TagService
         var back = new List<FileTagRow>();
         foreach (var byTag in rows.GroupBy(r => r.Tag))
         {
-            if (run.Tag(c, tx, byTag.Key) is { } tag) back.AddRange(byTag.Select(r => r with { Tag = tag }));
+            if (run.TagToPutOn(c, tx, byTag.Key) is { } tag) back.AddRange(byTag.Select(r => r with { Tag = tag }));
         }
 
         foreach (var row in TagRows.Add(c, tx, back)) run.Restored.Add(row.File);
     }
 
     private static void TakeRejections(UndoRun run, SqliteConnection c, SqliteTransaction tx, List<RejectionRow> rows) =>
-        Rejections(run, c, tx, rows, "DELETE FROM tag_rejections WHERE file_id = $file AND tag_id = $tag AND rejected_at = $at");
+        Rejections(run, c, tx, rows, run.Tag, "DELETE FROM tag_rejections WHERE file_id = $file AND tag_id = $tag AND rejected_at = $at");
 
     private static void PutRejections(UndoRun run, SqliteConnection c, SqliteTransaction tx, List<RejectionRow> rows) =>
-        Rejections(run, c, tx, rows, """
+        Rejections(run, c, tx, rows, run.TagToPutOn, """
             INSERT INTO tag_rejections(file_id, tag_id, rejected_at)
             SELECT id, $tag, $at FROM files WHERE id = $file
             ON CONFLICT DO NOTHING
             """);
 
-    private static void Rejections(UndoRun run, SqliteConnection c, SqliteTransaction tx, List<RejectionRow> rows, string sql)
+    private static void Rejections(
+        UndoRun run, SqliteConnection c, SqliteTransaction tx, List<RejectionRow> rows,
+        Func<SqliteConnection, SqliteTransaction, long, long?> tagFor, string sql)
     {
         run.Missing(c, tx, rows.Select(r => r.File));
         using var cmd = c.Cmd(sql, tx).P("$file", 0L).P("$tag", 0L).P("$at", 0L);
         foreach (var row in rows)
         {
-            if (run.Tag(c, tx, row.Tag) is not { } tag) continue;
+            if (tagFor(c, tx, row.Tag) is not { } tag) continue;
             cmd.Parameters["$file"].Value = row.File;
             cmd.Parameters["$tag"].Value = tag;
             cmd.Parameters["$at"].Value = row.RejectedAt;
@@ -305,7 +324,7 @@ public sealed partial class TagService
                 """, tx)
                 .P("$id", tag.Id).P("$group", tag.Group).P("$name", tag.Name).P("$display", tag.Display)
                 .P("$match", tag.MatchCount).P("$used", tag.LastUsed).P("$created", tag.CreatedAt);
-            if (cmd.ExecuteNonQuery() == 0) run.GoneTags.Add(tag.Id);
+            if (cmd.ExecuteNonQuery() == 0) throw new StepBlocked();   // its group is gone
         }
     }
 
@@ -330,8 +349,9 @@ public sealed partial class TagService
                  WHERE id = $id
                 """, tx).P("$id", old.Id).P("$group", old.Group).P("$name", old.Name).P("$display", old.Display);
             if (cmd.ExecuteNonQuery() != 0) continue;
+            // Ignored: another tag has the name, or the tag's group is gone. No row: the tag is.
             if (UndoRun.Exists(c, tx, old.Id) && Find(c, tx, old.Group, old.Name) is not null) throw new NameTaken();
-            run.GoneTags.Add(old.Id);
+            throw new StepBlocked();
         }
     }
 
@@ -444,7 +464,7 @@ public sealed partial class TagService
         {
             using var cmd = c.Cmd("UPDATE tag_groups SET display = $display, color = $color, position = $position WHERE name = $name", tx)
                 .P("$name", g.Name).P("$display", g.Display).P("$color", g.Color).P("$position", g.Position);
-            if (cmd.ExecuteNonQuery() == 0) run.GoneOther++;
+            if (cmd.ExecuteNonQuery() == 0) throw new StepBlocked();
         }
     }
 

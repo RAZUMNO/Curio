@@ -582,4 +582,282 @@ public class TagServiceStructureTests
         long First(List<string> rules) => long.Parse(rules[0].Split(',')[0], CultureInfo.InvariantCulture);
         static long Second(string rule) => long.Parse(rule.Split(',')[1], CultureInfo.InvariantCulture);
     }
+
+    private static async Task AssertBlocked(Lib lib, IUndoStep step)
+    {
+        var before = Dump(lib);
+        lib.Events.Clear();
+        Assert.Equal(new UndoResult(0, 0, Blocked: true), await Undo(step));
+        Assert.Equal(before, Dump(lib));
+        Assert.Empty(lib.Events);
+    }
+
+    // The older step is refused until the newer one is undone; then both restore everything.
+    private static async Task AssertUndoInOrder(Lib lib, List<string> start, IUndoStep older, IUndoStep newer)
+    {
+        await AssertBlocked(lib, older);
+        var result = await Undo(newer);
+        Assert.Equal((0, false, false), (result.Gone, result.NameTaken, result.Blocked));
+        result = await Undo(older);
+        Assert.Equal((0, false, false), (result.Gone, result.NameTaken, result.Blocked));
+        Assert.Equal(start, Dump(lib));
+        TagSeed.AssertCounts(lib.Db);
+    }
+
+    private static async Task<long> AddCast(Lib lib)
+    {
+        Done(await lib.Tags.AddGroupAsync("cast", "pink", false, Ct));
+        return Group(lib, "cast");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Undo_of_a_merge_waits_for_the_delete_of_the_kept_tag(bool rejectionsOnly)
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(2);
+        var (x, y) = (await Tag(lib, "x"), await Tag(lib, "y"));
+        if (rejectionsOnly) lib.Execute($"INSERT INTO tag_rejections(file_id, tag_id, rejected_at) VALUES ({f[0]}, {x}, 5)");
+        else await Give(lib, f, "x");
+        var start = Dump(lib);
+        var merged = Done(await lib.Tags.MergeAsync(x, y, true, Ct));
+        var deleted = Done(await lib.Tags.DeleteAsync([x], Ct));
+
+        await AssertUndoInOrder(lib, start, merged, deleted);
+    }
+
+    [Fact]
+    public async Task Undo_of_a_merge_waits_for_a_second_merge_that_deleted_the_tag()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(2);
+        var (x, y, z) = (await Tag(lib, "x"), await Tag(lib, "y"), await Tag(lib, "z"));
+        await Give(lib, f, "x");
+        var start = Dump(lib);
+        var first = Done(await lib.Tags.MergeAsync(x, y, true, Ct));
+        var second = Done(await lib.Tags.MergeAsync(x, z, false, Ct));
+
+        await AssertUndoInOrder(lib, start, first, second);
+    }
+
+    [Fact]
+    public async Task Undo_of_a_merge_waits_for_the_delete_of_its_group()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(2);
+        var group = await AddCast(lib);
+        var (x, y) = (await Tag(lib, "x", "cast"), await Tag(lib, "y"));
+        await lib.Tags.AddAsync(f, [Req("x", "cast")], null, Ct);
+        var start = Dump(lib);
+        var merged = Done(await lib.Tags.MergeAsync(x, y, false, Ct));
+        var deleted = Done(await lib.Tags.DeleteGroupAsync(group, false, Ct));
+
+        await AssertUndoInOrder(lib, start, merged, deleted);
+    }
+
+    [Fact]
+    public async Task Undo_of_a_delete_waits_for_the_delete_of_its_group()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(2);
+        var group = await AddCast(lib);
+        var x = await Tag(lib, "x", "cast");
+        await lib.Tags.AddAsync(f, [Req("x", "cast")], null, Ct);
+        var start = Dump(lib);
+        var deletedTag = Done(await lib.Tags.DeleteAsync([x], Ct));
+        var deletedGroup = Done(await lib.Tags.DeleteGroupAsync(group, false, Ct));
+
+        await AssertUndoInOrder(lib, start, deletedTag, deletedGroup);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Undo_of_a_rename_waits_for_the_delete_of_its_old_group(bool keepSynonym)
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(1);
+        var group = await AddCast(lib);
+        var x = await Tag(lib, "a", "cast");
+        await lib.Tags.AddAsync(f, [Req("a", "cast")], null, Ct);
+        var start = Dump(lib);
+        var renamed = Done(await lib.Tags.RenameAsync(x, Req("b"), keepSynonym, Ct));
+        var deleted = Done(await lib.Tags.DeleteGroupAsync(group, false, Ct));
+
+        await AssertUndoInOrder(lib, start, renamed, deleted);
+    }
+
+    [Fact]
+    public async Task Undo_of_a_rename_waits_for_the_delete_of_the_tag()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(1);
+        await Give(lib, f, "a");
+        var x = lib.Id("a");
+        var start = Dump(lib);
+        var renamed = Done(await lib.Tags.RenameAsync(x, Req("b"), false, Ct));
+        var deleted = Done(await lib.Tags.DeleteAsync([x], Ct));
+
+        await AssertUndoInOrder(lib, start, renamed, deleted);
+    }
+
+    [Fact]
+    public async Task Undo_of_a_group_change_waits_for_the_delete_of_the_group()
+    {
+        await using var lib = await Lib.NewAsync();
+        var group = await AddCast(lib);
+        var start = Dump(lib);
+        var changed = Done(await lib.Tags.ChangeGroupAsync(group, "Actors", "teal", Ct));
+        var deleted = Done(await lib.Tags.DeleteGroupAsync(group, false, Ct));
+
+        await AssertUndoInOrder(lib, start, changed, deleted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Merge_in_a_library_with_a_synonym_loop(bool intoSecond)
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(1);
+        var (a, b, w, x) = (await Tag(lib, "a"), await Tag(lib, "b"), await Tag(lib, "w"), await Tag(lib, "x"));
+        await Give(lib, f, "x");
+        TagSeed.Synonym(lib.Db, a, b);
+        TagSeed.Synonym(lib.Db, b, a);
+        TagSeed.Synonym(lib.Db, x, w);
+        await lib.OpenTagsAsync();
+        var before = Dump(lib);
+        var into = intoSecond ? b : a;
+
+        var step = Done(await lib.Tags.MergeAsync(x, into, false, Ct));
+
+        Assert.Equal([S(a, b), S(b, a)], Synonyms(lib));   // the target keeps its own rule
+        Assert.Equal([S(into, f[0], 1, 1000)], lib.Rows());
+        await Undo(step);
+        Assert.Equal(before, Dump(lib));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Merge_in_a_library_with_a_parent_loop(bool intoSecond)
+    {
+        await using var lib = await Lib.NewAsync();
+        var (a, b, x) = (await Tag(lib, "a"), await Tag(lib, "b"), await Tag(lib, "x"));
+        var (into, other) = intoSecond ? (b, a) : (a, b);
+        TagSeed.Parent(lib.Db, a, b);
+        TagSeed.Parent(lib.Db, b, a);
+        TagSeed.Parent(lib.Db, x, other);   // after the merge: a rule that is stored already
+        await lib.OpenTagsAsync();
+        var before = Dump(lib);
+
+        var step = Done(await lib.Tags.MergeAsync(x, into, false, Ct));
+
+        Assert.Equal([S(a, b), S(b, a)], Parents(lib));
+        await Undo(step);
+        Assert.Equal(before, Dump(lib));
+    }
+
+    [Fact]
+    public async Task Deleting_a_group_refuses_names_that_could_not_be_typed()
+    {
+        await using var lib = await Lib.NewAsync();
+        var group = await AddCast(lib);
+        var bad = await Tag(lib, "artist:x", "cast");
+        await Tag(lib, "cast:y", "cast");   // fine: "cast" is no prefix once the group is gone
+        var before = Dump(lib);
+
+        Refused(await lib.Tags.DeleteGroupAsync(group, false, Ct), TagRefusalKind.NameInvalid, bad);
+        Refused(await lib.Tags.DeleteGroupAsync(group, true, Ct), TagRefusalKind.NameInvalid, bad);
+        Assert.Equal(before, Dump(lib));
+
+        Done(await lib.Tags.DeleteAsync([bad], Ct));
+        Done(await lib.Tags.DeleteGroupAsync(group, false, Ct));
+        Assert.Equal([",cast:y,cast:y,0"], Names(lib));
+    }
+
+    [Fact]
+    public async Task Merge_moves_no_rejection_to_a_file_that_has_the_target()
+    {
+        await using var lib = await Lib.NewAsync();
+        var f = lib.Files(2);
+        var (x, y) = (await Tag(lib, "x"), await Tag(lib, "y"));
+        await Give(lib, [f[0]], "y");
+        lib.Execute($"INSERT INTO tag_rejections(file_id, tag_id, rejected_at) VALUES ({f[0]}, {x}, 5), ({f[1]}, {x}, 6)");
+        var before = Dump(lib);
+
+        var step = Done(await lib.Tags.MergeAsync(x, y, false, Ct));
+
+        Assert.Equal([S(f[1], y, 6)], lib.Rejections());
+        await Undo(step);
+        Assert.Equal(before, Dump(lib));
+    }
+
+    [Fact]
+    public async Task Random_structure_edits_undone_in_random_order_lose_no_tags()
+    {
+        var blocked = 0;
+        var mergesUndone = 0;
+        for (var seed = 1; seed <= 8; seed++)
+        {
+            await using var lib = await Lib.NewAsync();
+            var f = lib.Files(8);
+            var random = new Random(seed);
+            string[] names = ["a", "b", "c", "d", "e", "f"];
+            for (var i = 0; i < names.Length; i++) await Give(lib, [f[i], f[(i + 3) % 8]], names[i]);
+            var steps = new List<IUndoStep>();
+
+            for (var n = 0; n < 60; n++)
+            {
+                lib.Clock.NowMs++;
+                var ids = lib.Query("SELECT id FROM tags ORDER BY id").Select(s => long.Parse(s, CultureInfo.InvariantCulture)).ToList();
+                long Any() => ids.Count == 0 ? 999 : ids[random.Next(ids.Count)];
+                var added = lib.Tags.Groups.Where(g => !g.BuiltIn).ToList();
+                var live = lib.Tags.Groups.Select(g => g.Name).ToList();
+                var change = random.Next(9) switch
+                {
+                    0 => await lib.Tags.RenameAsync(Any(), Req("r" + random.Next(12), live[random.Next(live.Count)]), random.Next(2) == 0, Ct),
+                    1 or 2 => await lib.Tags.MergeAsync(Any(), Any(), random.Next(2) == 0, Ct),
+                    3 => await lib.Tags.DeleteAsync([Any()], Ct),
+                    4 => await lib.Tags.AddSynonymAsync(Any(), Any(), Ct),
+                    5 => await lib.Tags.AddParentAsync(Any(), Any(), Ct),
+                    6 => await lib.Tags.AddGroupAsync("cast", "pink", true, Ct),
+                    7 => added.Count == 0 ? null : await lib.Tags.DeleteGroupAsync(added[0].Id, true, Ct),
+                    _ => added.Count == 0 ? null : await lib.Tags.ChangeGroupAsync(added[0].Id, "G" + random.Next(3), "teal", Ct),
+                };
+                if (change?.Undo is { } step) steps.Add(step);
+                if (ids.Count < 5 || random.Next(6) == 0)
+                    await lib.Tags.AddAsync([f[random.Next(8)]], [Req("n" + random.Next(6), lib.Tags.Groups.Any(g => g.Name == "cast") && random.Next(2) == 0 ? "cast" : "")], null, Ct);
+            }
+
+            // Again and again: undoing one step can unblock another.
+            for (var progress = true; progress;)
+            {
+                progress = false;
+                foreach (var step in steps.OrderBy(_ => random.Next()).ToList())
+                {
+                    var before = Dump(lib);
+                    var tagged = lib.Query("SELECT id FROM files WHERE tag_count > 0 ORDER BY id");
+
+                    var result = await Undo(step);
+
+                    TagSeed.AssertCounts(lib.Db);
+                    Assert.Empty(tagged.Except(lib.Query("SELECT id FROM files WHERE tag_count > 0")));
+                    if (result.Blocked || result.NameTaken)
+                    {
+                        if (result.Blocked) blocked++;
+                        Assert.Equal(before, Dump(lib));
+                        continue;
+                    }
+
+                    if (step.Kind == "tag_merged") mergesUndone++;
+                    steps.Remove(step);
+                    progress = true;
+                }
+            }
+        }
+
+        Assert.True(blocked > 0 && mergesUndone > 0, $"{blocked} blocked, {mergesUndone} merges undone");
+    }
 }

@@ -58,7 +58,8 @@ public sealed partial class TagService
 
     /// <summary>
     /// Moves the files, rejections and rules of <paramref name="from"/> to <paramref name="into"/> and deletes it. What
-    /// <paramref name="into"/> has already, and a rule from a tag to itself, is dropped; a synonym keeps its own target.
+    /// <paramref name="into"/> has already, and a rule from a tag to itself, is dropped; a synonym keeps its own target, and a
+    /// file that has <paramref name="into"/> gets no rejection of it.
     /// </summary>
     /// <param name="keepSynonym">Keeps <paramref name="from"/>, without files, as a synonym of <paramref name="into"/>.</param>
     public Task<TagChange> MergeAsync(long from, long into, bool keepSynonym, CancellationToken ct) =>
@@ -167,9 +168,8 @@ public sealed partial class TagService
                 e.Step.GroupsAdded.Add(new GroupRecord((long)cmd.ExecuteScalar()!, name, display, color, position, false));
             foreach (var (tag, moved) in moves)
             {
-                var colon = tag.Display.AsSpan().IndexOfAny(':', '\uFF1A', '\uFE55');
-                if (colon < 0) colon = tag.Display.IndexOf('\uFE13', StringComparison.Ordinal);
-                var shown = colon < 0 ? "" : tag.Display[(colon + 1)..].Trim();
+                var colon = tag.Display.TakeWhile(c => !TagName.IsColon(c)).Count();
+                var shown = colon == tag.Display.Length ? "" : tag.Display[(colon + 1)..].Trim();
                 e.Remember(tag.Id);
                 e.Rename(tag, name, moved!, shown.Length == 0 ? moved! : shown);
             }
@@ -195,7 +195,10 @@ public sealed partial class TagService
         }, ct);
     }
 
-    /// <summary>Moves the group's tags to general and deletes it.</summary>
+    /// <summary>
+    /// Moves the group's tags to general and deletes it. Tags whose names could not be typed there, as they start with
+    /// another group's prefix, refuse it.
+    /// </summary>
     /// <param name="mergeTags">A tag whose name general has already is merged into that one; without it the group stays.</param>
     public Task<TagChange> DeleteGroupAsync(long group, bool mergeTags, CancellationToken ct) =>
         ChangeAsync(UndoKinds.GroupChanged, e =>
@@ -204,6 +207,9 @@ public sealed partial class TagService
             if (old.BuiltIn) throw new Refused(TagRefusalKind.GroupBuiltIn);
             var tags = e.Read("t.group_id = $group", ("$group", group));
             var general = tags.ToDictionary(t => t.Id, t => Find(e.C, e.Tx, "", t.Name));
+            var others = LoadGroups(e.C, e.Tx).Where(g => g.Id != group).Select(g => g.Name).ToHashSet();
+            long[] untypable = [.. tags.Where(t => general[t.Id] is null && TagName.Split(t.Name, others).Group is not null).Select(t => t.Id)];
+            if (untypable.Length > 0) throw new Refused(TagRefusalKind.NameInvalid, untypable);
             long[] taken = [.. tags.Where(t => general[t.Id] is not null).Select(t => t.Id)];
             if (taken.Length > 0 && !mergeTags) throw new Refused(TagRefusalKind.NameTaken, taken);
 
@@ -476,7 +482,8 @@ public sealed partial class TagService
         {
             step.RejectionsAdded.AddRange(Rejections("""
                 INSERT INTO tag_rejections(file_id, tag_id, rejected_at)
-                SELECT file_id, $into, rejected_at FROM tag_rejections WHERE tag_id = $from
+                SELECT file_id, $into, rejected_at FROM tag_rejections AS r
+                 WHERE tag_id = $from AND NOT EXISTS (SELECT 1 FROM file_tags WHERE tag_id = $into AND file_id = r.file_id)
                 ON CONFLICT DO NOTHING
                 RETURNING file_id, tag_id, rejected_at
                 """, ("$from", from), ("$into", into)));

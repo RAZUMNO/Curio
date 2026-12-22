@@ -8,8 +8,10 @@ namespace Curio.Data.Tags;
 /// </summary>
 internal sealed class RuleSet
 {
+    private readonly HashSet<long> _withTarget = [];   // every stored rule, also those left out of the graph
     private readonly Dictionary<long, long> _synonyms = [];
     private readonly HashSet<(long, long)> _parents = [];
+    private readonly HashSet<(long, long)> _storedParents;
     private TagGraph? _graph;
 
     public RuleSet(IReadOnlyCollection<(long Tag, long Target)> synonyms, IReadOnlyCollection<(long Child, long Parent)> parents)
@@ -19,11 +21,15 @@ internal sealed class RuleSet
             foreach (var (tag, target) in synonyms) _synonyms[tag] = target;
             _parents.UnionWith(parents);
             _graph = graph;
-            return;
+        }
+        else
+        {
+            foreach (var (tag, target) in synonyms) TryAddSynonym(tag, target);
+            foreach (var (child, parent) in parents) TryAddParent(child, parent);
         }
 
-        foreach (var (tag, target) in synonyms) TryAddSynonym(tag, target);
-        foreach (var (child, parent) in parents) TryAddParent(child, parent);
+        _withTarget.UnionWith(synonyms.Select(s => s.Tag));
+        _storedParents = [.. parents];
     }
 
     /// <summary>The graph of the rules, or null when they hold a loop.</summary>
@@ -39,9 +45,10 @@ internal sealed class RuleSet
         }
     }
 
-    public bool HasSynonym(long tag) => _synonyms.ContainsKey(tag);
+    /// <summary>Whether a rule, stored or added, gives the tag a target: it can take no other.</summary>
+    public bool HasSynonym(long tag) => _withTarget.Contains(tag) || _synonyms.ContainsKey(tag);
 
-    public bool HasParent(long child, long parent) => _parents.Contains((child, parent));
+    public bool HasParent(long child, long parent) => _storedParents.Contains((child, parent)) || _parents.Contains((child, parent));
 
     /// <summary>Adds the rule, or returns the loop it would close. The tag must have no target yet.</summary>
     public IReadOnlyList<long>? TryAddSynonym(long tag, long target)
