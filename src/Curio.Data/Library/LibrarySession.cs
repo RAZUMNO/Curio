@@ -50,7 +50,8 @@ public sealed class LibrarySession : IAsyncDisposable
 
     /// <param name="Files">The stored files that were in the folder.</param>
     /// <param name="LastId">The newest file then: every later one was put into this folder, and is evidence too.</param>
-    private sealed record Vouched(IReadOnlyList<(Hash256 Sha, string Ext)> Files, long LastId);
+    /// <param name="Marked">The folder took this library's mark then, so it must still carry it.</param>
+    private sealed record Vouched(IReadOnlyList<(Hash256 Sha, string Ext)> Files, long LastId, bool Marked = false);
 
     /// <summary>
     /// Raised, on the thread that found out, when the files folder stopped being this library's while it was open
@@ -67,22 +68,74 @@ public sealed class LibrarySession : IAsyncDisposable
 
     /// <summary>
     /// Nothing is to be deleted from <c>.staging</c> and nothing swept from <c>.trash</c> that no row or held item names: the
-    /// user vouched for the folder, or it is not the library's own default one (<c>files</c> inside the library folder) and
-    /// holds stored files there that the library has no record of (another library's, perhaps). Looked at anew each time.
+    /// user vouched for the folder; or it carries another library's mark; or it carries none, holds stored names and shows
+    /// no file of this library; or it is not the library's own default one (<c>files</c> inside the library folder) and
+    /// holds stored files there that the library has no record of (another library's, or a copy of this one's sharing the
+    /// folder). Looked at anew each time.
     /// </summary>
     internal bool DeletionsOff()
     {
         if (FilesRootVouched) return true;
-        if (HasDefaultFilesRoot) return false;
+        try
+        {
+            var layout = Layout;
+            var verdict = Marker(layout.FilesRoot).Verdict;
+            if (verdict == MarkerVerdict.Foreign) return true;
+            var marked = verdict == MarkerVerdict.Ours;
+            if (!marked && !FilesRootProbe.ShowsOurFiles(Files, Db, layout) && FilesRootProbe.HoldsStoredNames(Files, layout)) return true;
+            if (HasDefaultFilesRoot) return false;
+            using var c = Db.OpenReader();
+            return FilesRootProbe.HasUnrecorded(Files, c, layout, marked);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            Trace.TraceWarning($"Nothing is deleted from '{Layout.FilesRoot}' for now: it cannot be judged: {e.Message}");
+            return true;
+        }
+    }
+
+    /// <summary>What the folder's identity file says (<see cref="LibraryMarker"/>).</summary>
+    internal MarkerState Marker(string root)
+    {
+        using var c = Db.OpenReader();
+        return LibraryMarker.Read(Files, root, LibraryMarker.ReadId(c));
+    }
+
+    /// <summary>
+    /// The files folder carries another library's mark: it is never taken as this one's. Reads a file: call it off the UI
+    /// thread.
+    /// </summary>
+    public bool FilesRootIsForeign => Marker(Layout.FilesRoot).Verdict == MarkerVerdict.Foreign;
+
+    /// <summary>
+    /// Files the library has no row for may be taken into it from the shard folders: the folder is the library's default one,
+    /// carries its mark, or shows a file of its own.
+    /// </summary>
+    internal bool MayAdopt() =>
+        HasDefaultFilesRoot || Marker(Layout.FilesRoot).Verdict == MarkerVerdict.Ours || FilesRootProbe.ShowsOurFiles(Files, Db, Layout);
+
+    /// <summary>
+    /// Writes this library's mark into the folder taken up at <paramref name="layout"/> when that is safe: a folder with no
+    /// mark that shows a file of the library, or (the library being empty) holds no stored name at all; an unreadable mark
+    /// only with a file to show; either on the user's word. Another library's mark is never replaced. Failing changes nothing.
+    /// </summary>
+    internal void ClaimFilesRoot(LibraryLayout layout, bool userSaysSo = false)
+    {
         try
         {
             using var c = Db.OpenReader();
-            return FilesRootProbe.HasUnrecorded(Files, c, Layout);
+            if (LibraryMarker.ReadId(c) is not { } id) return;
+            var verdict = LibraryMarker.Read(Files, layout.FilesRoot, id).Verdict;
+            if (verdict is MarkerVerdict.Ours or MarkerVerdict.Foreign) return;
+            if (userSaysSo || FilesRootProbe.ShowsOurFiles(Files, Db, layout)
+                || (verdict == MarkerVerdict.None && FilesRootProbe.LibraryIsEmpty(c) && !FilesRootProbe.HoldsStoredNames(Files, layout)))
+            {
+                LibraryMarker.TryWrite(Files, layout.FilesRoot, id);
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
         {
-            Trace.TraceWarning($"Nothing is deleted from '{Layout.FilesRoot}' for now: it cannot be listed: {e.Message}");
-            return true;
+            Trace.TraceWarning($"The files folder '{layout.FilesRoot}' is not marked: {e.Message}");
         }
     }
 
@@ -213,13 +266,27 @@ public sealed class LibrarySession : IAsyncDisposable
                 });
             }
 
+            await db.Writer.RunAsync((conn, tx) =>
+            {
+                if (SettingsRepository.Read(conn, tx, LibraryMarker.IdKey) is null) SettingsRepository.Put(conn, tx, LibraryMarker.IdKey, LibraryMarker.NewId());
+                return 0;
+            });
             var settings = await new SettingsRepository(db, root).LoadAsync();
             var layout = Resolve(root, settings);
-            // A new library makes its folders; an existing one only when the folder there is its own.
-            var available = create || FilesRootProbe.IsUsable(files, db, layout);
+            // A new library makes its folders (unless another library's mark is there); an existing one only when the folder
+            // there is its own.
+            bool available;
+            using (var c = db.OpenReader())
+            {
+                available = create ? LibraryMarker.Read(files, layout.FilesRoot, LibraryMarker.ReadId(c)).Verdict != MarkerVerdict.Foreign
+                    : FilesRootProbe.IsUsable(files, db, layout);
+            }
+
             if (available) EnsureRootFolders(files, layout);
             thumbs = await OpenThumbsAsync(defaults.ThumbsDb, clock, files);
-            return new LibrarySession(lck, layout, db, thumbs, settings, clock, files) { _filesRootAvailable = available };
+            var session = new LibrarySession(lck, layout, db, thumbs, settings, clock, files) { _filesRootAvailable = available };
+            if (available) session.ClaimFilesRoot(layout);
+            return session;
         }
         catch
         {
@@ -273,7 +340,8 @@ public sealed class LibrarySession : IAsyncDisposable
             {
                 if (useAnyway)
                 {
-                    if (!LibraryPaths.CanReachFilesRoot(Files, layout.FilesRoot)) return false;
+                    // Another library's mark outweighs the user's word.
+                    if (!LibraryPaths.CanReachFilesRoot(Files, layout.FilesRoot) || Marker(layout.FilesRoot).Verdict == MarkerVerdict.Foreign) return false;
                     using var c = Db.OpenReader();
                     using var newest = c.Cmd("SELECT coalesce(max(id), 0) FROM files");
                     vouched = new Vouched(
@@ -288,6 +356,8 @@ public sealed class LibrarySession : IAsyncDisposable
                 }
 
                 EnsureRootFolders(Files, layout);
+                ClaimFilesRoot(layout, userSaysSo: useAnyway);
+                if (useAnyway && vouched is not null) vouched = vouched with { Marked = Marker(layout.FilesRoot).Verdict == MarkerVerdict.Ours };
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -325,9 +395,8 @@ public sealed class LibrarySession : IAsyncDisposable
         var root = layout.FilesRoot;
         if (Directory.Exists(root) || File.Exists(root) || Path.GetDirectoryName(root) is not { } parent || !Directory.Exists(parent)) return;
         using (var c = Db.OpenReader())
-        using (var cmd = c.Cmd("SELECT EXISTS (SELECT 1 FROM files WHERE storage='store') OR EXISTS (SELECT 1 FROM import_review)"))
         {
-            if ((long)cmd.ExecuteScalar()! != 0) return;
+            if (!FilesRootProbe.LibraryIsEmpty(c)) return;
         }
 
         EnsureRootFolders(Files, layout);
@@ -388,7 +457,9 @@ public sealed class LibrarySession : IAsyncDisposable
     {
         if (!FilesRootAvailable && !Attaching) return false;
         var layout = Layout;
-        if (FilesRootProbe.IsUsable(Files, Db, layout) || (_vouched is { } vouched && StillAsVouched(vouched, layout))) return true;
+        // A folder that took the mark on the user's word and lacks it now is another one: what was vouched for is only asked
+        // of a folder that would not take it.
+        if (FilesRootProbe.IsUsable(Files, Db, layout) || (_vouched is { Marked: false } vouched && StillAsVouched(vouched, layout))) return true;
         if (!Attaching)
         {
             Trace.TraceWarning($"The files folder '{layout.FilesRoot}' is not this library's any more.");

@@ -13,7 +13,8 @@ namespace Curio.Data.Library;
 
 /// <summary>
 /// Whether the folder at the files root can be used as this library's: it must be reachable
-/// (<see cref="LibraryPaths.CanReachFilesRoot"/>) and, when the library has files, show that it is theirs. A drive that
+/// (<see cref="LibraryPaths.CanReachFilesRoot"/>) and say so itself (<see cref="LibraryMarker"/>; another library's mark
+/// refuses it for good) or, without a mark, show it: when the library has files, that it is theirs. A drive that
 /// comes back empty, or with only the folder structure, or another folder or library at the same path, must not pass:
 /// every file would look missing. Read-only.
 /// </summary>
@@ -52,6 +53,13 @@ internal static class FilesRootProbe
         {
             if (!LibraryPaths.CanReachFilesRoot(files, layout.FilesRoot)) return false;
             using var c = db.OpenReader();
+            // The folder's own word comes first; the files are asked only when it gives none.
+            switch (LibraryMarker.Read(files, layout.FilesRoot, LibraryMarker.ReadId(c)).Verdict)
+            {
+                case MarkerVerdict.Ours: return true;
+                case MarkerVerdict.Foreign: return false;
+            }
+
             var sample = Sample(c, includeReported: false);
             var allReported = sample.Count == 0;
             if (allReported) sample = Sample(c, includeReported: true);
@@ -107,7 +115,9 @@ internal static class FilesRootProbe
     /// <c>.staging</c> or <c>.trash</c> holds a stored name the library has no record of (no row, held item or known hash): a
     /// file that may be somebody else's. A staged copy while an import job waits is the job's, not a stranger.
     /// </summary>
-    internal static bool HasUnrecorded(IFileStore files, SqliteConnection c, LibraryLayout layout)
+    /// <param name="marked">The folder carries this library's mark. Without it, a known hash is no record of a staged copy:
+    /// another library may well hold bytes this one remembers.</param>
+    internal static bool HasUnrecorded(IFileStore files, SqliteConnection c, LibraryLayout layout, bool marked)
     {
         var held = ImportReviewRepository.StagedNames(c);
         var jobsWaiting = ImportJobsWaiting(c);
@@ -117,11 +127,25 @@ internal static class FilesRootProbe
             foreach (var st in files.Enumerate(folder))
             {
                 var name = Path.GetFileName(st.Path);
-                if (LibraryLayout.TryParseStoreName(name, out var sha, out _) && !held.Contains(name) && !IsRecorded(c, sha)) return true;
+                if (!LibraryLayout.TryParseStoreName(name, out var sha, out _) || held.Contains(name)) continue;
+                var recorded = marked || folder != layout.StagingDir ? IsRecorded(c, sha) : FilesRepository.GetBySha(c, null, sha) is not null;
+                if (!recorded) return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>Some file in a shard, <c>.staging</c> or <c>.trash</c> is named like a stored one.</summary>
+    internal static bool HoldsStoredNames(IFileStore files, LibraryLayout layout) =>
+        Shards(files, layout).Append(layout.StagingDir).Append(layout.TrashDir).SelectMany(files.Enumerate)
+            .Any(st => LibraryLayout.TryParseStoreName(Path.GetFileName(st.Path), out _, out _));
+
+    /// <summary>The library has no stored file and no held item.</summary>
+    internal static bool LibraryIsEmpty(SqliteConnection c)
+    {
+        using var cmd = c.Cmd("SELECT EXISTS (SELECT 1 FROM files WHERE storage='store') OR EXISTS (SELECT 1 FROM import_review)");
+        return (long)cmd.ExecuteScalar()! == 0;
     }
 
     /// <summary>The library has a row for these bytes, or remembers them.</summary>

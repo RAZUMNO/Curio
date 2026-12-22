@@ -1,0 +1,128 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
+using Curio.Core.Files;
+using Curio.Data.Sql;
+
+namespace Curio.Data.Library;
+
+/// <summary>Whose a files folder says it is (<see cref="LibraryMarker"/>).</summary>
+internal enum MarkerVerdict
+{
+    /// <summary>The folder has no identity file: an older library, or the file was deleted.</summary>
+    None,
+
+    /// <summary>The identity file names this library.</summary>
+    Ours,
+
+    /// <summary>The identity file names another library.</summary>
+    Foreign,
+
+    /// <summary>There is an identity file, but it cannot be read, is too large or is malformed.</summary>
+    Unreadable,
+}
+
+/// <param name="Move">The id of the files-root move that is writing into, or emptying, this folder; else null.</param>
+internal readonly record struct MarkerState(MarkerVerdict Verdict, string? Move = null);
+
+internal sealed record MarkerFile(
+    [property: JsonPropertyName("library")] string? Library,
+    [property: JsonPropertyName("move"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Move);
+
+[JsonSerializable(typeof(MarkerFile))]
+internal sealed partial class MarkerJson : JsonSerializerContext;
+
+/// <summary>
+/// <c>&lt;files root&gt;/.curio-library</c>: which library the folder belongs to, by the random id the library keeps in its
+/// settings (<see cref="IdKey"/>; a copy or backup of <c>library.db</c> keeps it). This class alone reads, writes and judges
+/// the file. It is not a stored file, and no scan of a files root takes it for one.
+/// </summary>
+internal static class LibraryMarker
+{
+    public const string FileName = ".curio-library";
+
+    /// <summary>Raw settings row: the library's random id (<c>N</c> format).</summary>
+    internal const string IdKey = "library_id";
+
+    private const int MaxBytes = 4096;
+    private const string TempSuffix = ".tmp";
+
+    public static string NewId() => Guid.NewGuid().ToString("N");
+
+    /// <summary>The library's id, or null before the first open stored one.</summary>
+    public static string? ReadId(SqliteConnection c) => SettingsRepository.Read(c, null, IdKey);
+
+    /// <summary>True for the identity file and a temporary copy of it left by a crash.</summary>
+    public static bool IsMarkerName(string name) =>
+        string.Equals(name, FileName, StringComparison.OrdinalIgnoreCase)
+        || (name.StartsWith(FileName + ".", StringComparison.OrdinalIgnoreCase) && name.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase));
+
+    public static MarkerState Read(IFileStore files, string root, string? libraryId)
+    {
+        var path = Path.Combine(root, FileName);
+        try
+        {
+            if (!files.Exists(path)) return new MarkerState(MarkerVerdict.None);
+            var buffer = new byte[MaxBytes + 1];
+            int length;
+            using (var stream = files.OpenRead(path)) length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+            if (length > MaxBytes || JsonSerializer.Deserialize(buffer.AsSpan(0, length), MarkerJson.Default.MarkerFile) is not { Library: { } owner } marker
+                || !Guid.TryParseExact(owner, "N", out _))
+            {
+                return new MarkerState(MarkerVerdict.Unreadable);
+            }
+
+            if (libraryId is null) return new MarkerState(MarkerVerdict.None);
+            return new MarkerState(string.Equals(owner, libraryId, StringComparison.OrdinalIgnoreCase) ? MarkerVerdict.Ours : MarkerVerdict.Foreign,
+                marker.Move);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Trace.TraceWarning($"'{path}' cannot be read: {e.Message}");
+            return new MarkerState(MarkerVerdict.Unreadable);
+        }
+    }
+
+    /// <summary>
+    /// Writes the identity file through a temporary file, flushed and then renamed over it. False (traced) when the folder
+    /// does not take it, say a read-only one. Whether it may be written is the caller's to decide (<see cref="Read"/>).
+    /// </summary>
+    public static bool TryWrite(IFileStore files, string root, string libraryId, string? move = null)
+    {
+        var path = Path.Combine(root, FileName);
+        var temp = $"{path}.{Guid.NewGuid():N}{TempSuffix}";
+        try
+        {
+            using (var stream = files.CreateNew(temp))
+            {
+                stream.Write(JsonSerializer.SerializeToUtf8Bytes(new MarkerFile(libraryId, move), MarkerJson.Default.MarkerFile));
+                files.Flush(stream);
+            }
+
+            File.Move(temp, path, overwrite: true);   // IFileStore never overwrites
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"'{path}' cannot be written: {e.Message}");
+            TryDelete(files, temp);
+            return false;
+        }
+    }
+
+    /// <summary>Removes the identity file of <paramref name="root"/>; traced when it stays.</summary>
+    public static void Remove(IFileStore files, string root) => TryDelete(files, Path.Combine(root, FileName));
+
+    private static void TryDelete(IFileStore files, string path)
+    {
+        try
+        {
+            if (files.Exists(path)) files.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"'{path}' stays: {e.Message}");
+        }
+    }
+}

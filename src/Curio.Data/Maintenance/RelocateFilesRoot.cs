@@ -29,7 +29,11 @@ public enum RelocateResult
 /// <param name="Checked">Files looked for.</param>
 /// <param name="Missing">Not found (or not readable).</param>
 /// <param name="Mismatched">Another size, or other bytes.</param>
-public sealed record RelocateReport(RelocateResult Result, int Checked, int Missing, int Mismatched);
+public sealed record RelocateReport(RelocateResult Result, int Checked, int Missing, int Mismatched)
+{
+    /// <summary>With <see cref="RelocateResult.NotThisLibrary"/>: the folder carries another library's mark.</summary>
+    public bool OtherLibrary { get; init; }
+}
 
 /// <summary>
 /// Points the library at a files folder the user moved by hand (spec §3, ts-ahp.15). Every file the library has (stored,
@@ -107,6 +111,8 @@ public sealed class RelocateFilesRoot(LibrarySession session)
             return Refused(RelocateResult.Unreachable);
         }
 
+        if (_s.Marker(target).Verdict == MarkerVerdict.Foreign) return Refused(RelocateResult.NotThisLibrary) with { OtherLibrary = true };
+
         var layout = current.WithFilesRoot(target);
         var expected = Expected(layout);
         var found = new List<(string Path, Expectation File)>(expected.Count);
@@ -165,6 +171,7 @@ public sealed class RelocateFilesRoot(LibrarySession session)
         files.EnsureDirectory(layout.TrashDir);
         await SwitchAsync(current.FilesRoot, target, ct).ConfigureAwait(false);
         _s.SwitchFilesRoot(target);
+        _s.ClaimFilesRoot(_s.Layout);
         progress.Report(1);
         return new RelocateReport(RelocateResult.Switched, expected.Count, 0, 0);
     }

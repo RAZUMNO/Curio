@@ -258,6 +258,7 @@ public sealed class PipelineFixture : IAsyncDisposable
         var staging = Path.GetFullPath(layout.StagingDir);
         foreach (var file in Directory.EnumerateFiles(layout.FilesRoot, "*", SearchOption.AllDirectories).Select(Path.GetFullPath))
         {
+            if (file == Path.GetFullPath(Path.Combine(layout.FilesRoot, ".curio-library"))) continue;   // the folder's mark, not a file of the library
             if (Path.GetDirectoryName(file) == staging) Assert.Contains(Path.GetFileName(file), review);
             else Assert.Contains(file, expected);
         }
@@ -277,6 +278,9 @@ public sealed class PipelineFixture : IAsyncDisposable
         using var s = File.OpenRead(path);
         return Hash256.FromBytes(System.Security.Cryptography.SHA256.HashData(s));
     }
+
+    /// <summary>The files folder as an older library (or a user's clean-up) leaves it: without its mark.</summary>
+    public void ForgetMarker() => File.Delete(Path.Combine(Session.Layout.FilesRoot, ".curio-library"));
 
     public string Src(string name) => Path.Combine(SrcDir, name);
 

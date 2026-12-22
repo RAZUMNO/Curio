@@ -77,6 +77,12 @@ public sealed class LibraryCheck
     /// <summary>Detail of the <c>check_failed</c> on a stored file without a row whose bytes already wait in Import review.</summary>
     public const string AlreadyHeld = ImportReasons.AlreadyHeld;
 
+    /// <summary>
+    /// Detail of the <c>check_failed</c> on a stored file without a row that is not taken in, because nothing shows that the
+    /// files folder is this library's own (it may be another's).
+    /// </summary>
+    public const string FolderNotProven = "folder_not_proven";
+
     /// <summary>Detail of the <c>check_failed</c> on a stored file without a row with an extension Curio does not adopt.</summary>
     public const string DangerousExtension = ImportPipeline.DangerousExtension;
 
@@ -400,6 +406,7 @@ public sealed class LibraryCheck
 
         var rowIds = rows.ToDictionary(r => r.Sha256, r => r.Id);
         var found = new List<PathFinding>();
+        var adopt = listed.Count > 0 && _s.MayAdopt();
         foreach (var (name, st) in listed.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
@@ -409,6 +416,12 @@ public sealed class LibraryCheck
             if (rowIds.TryGetValue(sha, out var rowId))
             {
                 found.Add(new PathFinding(CheckFailed, st.Path, $"{DuplicateOf}{rowId}"));
+                continue;
+            }
+
+            if (!adopt)
+            {
+                found.Add(new PathFinding(CheckFailed, st.Path, FolderNotProven));
                 continue;
             }
 

@@ -82,7 +82,11 @@ public class MoveFilesRootTests
         var map = new SortedDictionary<string, string>(StringComparer.Ordinal);
         if (!Directory.Exists(root)) return map;
         foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-            map[Path.GetRelativePath(root, path)] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+        {
+            if (Path.GetFileName(path) != ".curio-library")   // the folder's mark, not a file of the library
+                map[Path.GetRelativePath(root, path)] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+        }
+
         return map;
     }
 
