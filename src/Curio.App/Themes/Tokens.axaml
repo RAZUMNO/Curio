@@ -110,6 +110,7 @@
   <x:Double x:Key="TagRowHeight">28</x:Double>
   <x:Double x:Key="TagGroupMaxWidth">88</x:Double>
   <x:Double x:Key="TagListMaxHeight">320</x:Double>
+  <x:Double x:Key="SearchListWidth">360</x:Double>
   <x:Double x:Key="FontSizeSmall">12</x:Double>
   <x:Double x:Key="FontSizeBody">13</x:Double>
   <x:Double x:Key="FontSizeHeading">16</x:Double>

@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using Curio.App.Resources;
+using Curio.Core.Tags;
+using Curio.Core.Text;
 using Curio.Data.Tags;
 
 namespace Curio.App.ViewModels;
@@ -23,6 +25,19 @@ public sealed record TagSuggestionViewModel(
         : string.Format(CultureInfo.CurrentCulture, Strings.TagsSynonymName, Text, TargetText, GroupText, CountText);
 
     public bool IsTag => !IsNew;
+
+    /// <summary>The row of a tag that exists.</summary>
+    /// <param name="groups">The library's groups, the tag's one among them.</param>
+    public static TagSuggestionViewModel Of(TagRef tag, string display, long files, TagRef? target, IReadOnlyList<TagGroup> groups)
+    {
+        var group = groups.First(g => g.Name == tag.Group);
+        return new TagSuggestionViewModel(
+            DisplayText.SanitizeName(display),
+            target is not { } to ? null : DisplayText.SanitizeName(to.Group == tag.Group ? to.Name : to.ToString()),
+            DisplayText.SanitizeName(group.Display), group.Color,
+            string.Format(CultureInfo.CurrentCulture, files == 1 ? Strings.TagsFileCountOne : Strings.TagsFileCount, files),
+            false, new TagRequest(tag, display));
+    }
 }
 
 /// <summary>What the suggestion list view shows; the tag box and the search box each have one.</summary>

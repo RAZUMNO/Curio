@@ -231,8 +231,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     internal Task CloseSearchAsync()
     {
         _closing.Cancel();
-        Search?.Close();
-        return Grid?.CloseAsync() ?? Task.CompletedTask;
+        return Task.WhenAll(Search?.CloseAsync() ?? Task.CompletedTask, Grid?.CloseAsync() ?? Task.CompletedTask);
     }
 
     // Wires the bar, the grid and the sidebar together and shows the first view.
@@ -256,6 +255,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         grid.Commands.ActivityChanged += UpdateActivity;
         grid.MakeThumbnailRequested += id => _ = ShowMakeThumbnailAsync(id);
         search.SearchRequested += request => _ = grid.RunAsync(request);
+        // Raised on a worker thread; a closed bar ignores it.
+        host.Tags.Changed += _ => ui.Dispatcher.Post(search.TagsChanged);
         search.SubmitNow();
         StatusText = grid.CountText;
         return (search, grid);

@@ -415,16 +415,8 @@ public sealed partial class TagBoxViewModel : ObservableObject, ITagSuggestionLi
 
     private TagSuggestionViewModel Row(TagSuggestion s) => Row(s.Ref, s.Display, s.FileCount, s.Target);
 
-    private TagSuggestionViewModel Row(TagRef tag, string display, long files, TagRef? target)
-    {
-        var group = Group(tag.Group);
-        return new TagSuggestionViewModel(
-            DisplayText.SanitizeName(display),
-            target is not { } to ? null : DisplayText.SanitizeName(to.Group == tag.Group ? to.Name : to.ToString()),
-            DisplayText.SanitizeName(group.Display), group.Color,
-            string.Format(CultureInfo.CurrentCulture, files == 1 ? Strings.TagsFileCountOne : Strings.TagsFileCount, files),
-            false, new TagRequest(tag, display));
-    }
+    private TagSuggestionViewModel Row(TagRef tag, string display, long files, TagRef? target) =>
+        TagSuggestionViewModel.Of(tag, display, files, target, _source.Groups);
 
     private TagSuggestionViewModel NewRow(TagRef tag, string display)
     {
