@@ -58,20 +58,55 @@ internal static class FilesRootProbe
         }
     }
 
-    private static List<(Hash256 Sha, string Ext, bool Trashed)> Sample(SqliteConnection c, bool includeReported)
+    /// <summary>The next <c>$limit</c> stored files from id <c>$from</c> on, by the primary key.</summary>
+    internal const string SampleSql = """
+        SELECT id, sha256, ext, status FROM files
+         WHERE id >= $from AND storage='store'
+           AND ($all OR NOT EXISTS (SELECT 1 FROM findings WHERE findings.file_id = files.id AND kind IN ($missing, $mismatch)))
+         ORDER BY id LIMIT $limit
+        """;
+
+    /// <summary>
+    /// Up to <see cref="SampleSize"/> stored files spread over the ids. It runs at every open, so it seeks the rows it takes
+    /// instead of numbering all of them. A library with fewer than twice the sample is sampled from its first rows.
+    /// </summary>
+    internal static List<(Hash256 Sha, string Ext, bool Trashed)> Sample(SqliteConnection c, bool includeReported)
     {
-        var list = new List<(Hash256, string, bool)>();
-        using var cmd = c.Cmd("""
-            WITH candidates AS (
-              SELECT sha256, ext, status, row_number() OVER (ORDER BY id) - 1 AS n, count(*) OVER () AS total FROM files
-               WHERE storage='store'
-                 AND ($all OR id NOT IN (SELECT file_id FROM findings WHERE file_id IS NOT NULL AND kind IN ($missing, $mismatch))))
-            SELECT sha256, ext, status FROM candidates WHERE n % max(1, total / $size) = 0 LIMIT $size
-            """).P("$all", includeReported ? 1 : 0).P("$missing", LibraryCheck.Missing).P("$mismatch", LibraryCheck.HashMismatch)
-            .P("$size", SampleSize);
+        var taken = new SortedDictionary<long, (Hash256, string, bool)>();
+        var first = Read(c, includeReported, long.MinValue, 2 * SampleSize);
+        if (first.Count < 2 * SampleSize) return [.. first.Take(SampleSize).Select(r => r.Row)];
+
+        var low = first[0].Id;
+        long high;
+        using (var cmd = c.Cmd("SELECT max(id) FROM files")) high = (long)cmd.ExecuteScalar()!;
+        var next = low;
+        for (var i = 0; i < SampleSize; i++)
+        {
+            // The i-th sixteenth of the id range; never a row taken before.
+            var from = Math.Max(next, low + (long)((Int128)(high - low + 1) * i / SampleSize));
+            if (Read(c, includeReported, from, 1) is not [var found]) break;
+            taken[found.Id] = found.Row;
+            next = found.Id + 1;
+        }
+
+        // Few rows at the top of the range (purged files left a hole): fill up with the lowest ones not taken yet.
+        foreach (var (id, row) in first)
+        {
+            if (taken.Count == SampleSize) break;
+            taken.TryAdd(id, row);
+        }
+
+        return [.. taken.Values];
+    }
+
+    private static List<(long Id, (Hash256 Sha, string Ext, bool Trashed) Row)> Read(SqliteConnection c, bool includeReported, long from, int limit)
+    {
+        var list = new List<(long, (Hash256, string, bool))>();
+        using var cmd = c.Cmd(SampleSql).P("$from", from).P("$all", includeReported ? 1 : 0).P("$missing", LibraryCheck.Missing)
+            .P("$mismatch", LibraryCheck.HashMismatch).P("$limit", limit);
         using var r = cmd.ExecuteReader();
         while (r.Read())
-            list.Add((Hash256.FromBytes((byte[])r.GetValue(0)), r.GetString(1), r.GetString(2) == LibraryCheck.Trashed));
+            list.Add((r.GetInt64(0), (Hash256.FromBytes((byte[])r.GetValue(1)), r.GetString(2), r.GetString(3) == LibraryCheck.Trashed)));
         return list;
     }
 }

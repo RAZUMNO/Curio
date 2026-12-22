@@ -53,17 +53,31 @@ public sealed class SearchEngine(SqliteDatabase db) : ISearchEngine
 
     /// <summary>
     /// The statement of one chunk and the parameters of the query (<c>$p0</c>…); the chunk adds <c>$limit</c> and, for a seek,
-    /// <c>$k</c> and <c>$id</c> (the last row's sort key and id). Descending: <c>(key, id) &lt; ($k, $id)</c>; ascending: <c>&gt;</c>.
+    /// <c>$k</c> and <c>$id</c> (the last row's sort key and id). Descending: the rows before them; ascending: the rows after.
     /// </summary>
     internal static (string Sql, IReadOnlyList<SqliteParameter> Parameters) BuildStatement(SearchRequest request, bool seek)
     {
-        var (where, parameters) = SqlCompiler.Compile(request.Query, request.View);
+        var (where, parameters) = SqlCompiler.Compile(request.Query, request.View, request.Sort.Key);
         var key = SqlCompiler.SortExpression(request.Sort.Key);
         var (direction, comparison) = request.Sort.Descending ? ("DESC", "<") : ("ASC", ">");
-        // The row value is the exact condition; SQLite does not turn it into a range on an expression index, so the
-        // bound on the key alone (the same rows, or a few more that the row value then drops) lets it seek.
-        var seekTerm = seek ? $" AND {key} {comparison}= $k AND ({key}, id) {comparison} ($k, $id)" : "";
-        return ($"SELECT id, {key} FROM files WHERE {where}{seekTerm} ORDER BY {key} {direction}, id {direction} LIMIT $limit", parameters);
+        var select = $"SELECT id, {key} AS k FROM files WHERE {where}";
+        var order = $"ORDER BY {key} {direction}, id {direction} LIMIT $limit";
+        if (!seek) return ($"{select} {order}", parameters);
+
+        // A list-driven search (a name, a hash) sorts its matches anyway: one condition, so the list is built once.
+        if (SqlCompiler.IsListDriven(request.Query))
+            return ($"{select} AND {key} {comparison}= $k AND ({key}, id) {comparison} ($k, $id) {order}", parameters);
+
+        // The rows after ($k, $id) in two parts: those with the same key and a later id, then those with a later key. Each
+        // part seeks both its columns in the index. One condition, (key, id) < ($k, $id), seeks by the key alone on an
+        // expression index, and reads a run of equal keys (every picture has no duration) again for every chunk. SQLite
+        // runs the parts of a UNION ALL without an outer ORDER BY one after the other and stops at the limit.
+        return ($"""
+            SELECT * FROM ({select} AND {key} = $k AND id {comparison} $id ORDER BY id {direction} LIMIT $limit)
+            UNION ALL
+            SELECT * FROM ({select} AND {key} {comparison} $k {order})
+            LIMIT $limit
+            """, parameters);
     }
 
     /// <summary>

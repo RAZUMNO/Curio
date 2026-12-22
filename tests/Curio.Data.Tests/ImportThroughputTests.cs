@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using Curio.Core.Import;
+using Curio.Media.Video;
 
 namespace Curio.Data.Tests;
 
 /// <summary>M1a benchmark (docs/benchmarks/m1-library.md): import throughput. Reports numbers; asserts no budget.</summary>
+[Collection(Performance.BenchmarkCollection.Name)]
 public class ImportThroughputTests(ITestOutputHelper output)
 {
     [Fact]
@@ -23,6 +25,34 @@ public class ImportThroughputTests(ITestOutputHelper output)
         var line = $"Import throughput: PNG 512x384 {png:F1} files/s; small text {txt:F1} files/s ({Environment.ProcessorCount} cores)";
         output.WriteLine(line);
         TestContext.Current.SendDiagnosticMessage(line);
+    }
+
+    [Fact]
+    [Trait("Category", "Performance")]
+    public async Task Reports_video_import_throughput()
+    {
+        var tools = Curio.TestSupport.TestFfmpeg.Require();
+        await using var f = await PipelineFixture.CreateAsync(video: new VideoProbe(tools, new ProcessRunner()));
+        foreach (var (fixture, extension) in new[] { ("short.mp4", "mp4"), ("tiny.webm", "webm") })
+        {
+            var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "fixtures", "video", fixture), TestContext.Current.CancellationToken);
+            for (var i = 0; i < 100; i++)
+            {
+                // Trailing bytes make each copy a different file (an empty "free" box for MP4); the video is the same.
+                byte[] tail = extension == "mp4" ? [0, 0, 0, 12, (byte)'f', (byte)'r', (byte)'e', (byte)'e', .. BitConverter.GetBytes(i)] : BitConverter.GetBytes(i);
+                await File.WriteAllBytesAsync(f.Src($"v{i:D3}.{extension}"), [.. bytes, .. tail], TestContext.Current.CancellationToken);
+            }
+
+            var files = Directory.GetFiles(f.SrcDir, "v*." + extension);
+            var sw = Stopwatch.StartNew();
+            var outcomes = await Task.WhenAll(files.Select(p => f.Import(p)));
+            var seconds = sw.Elapsed.TotalSeconds;
+            // The copies show the same picture, so all but the first are held as near matches: analysed, staged, not renamed into
+            // the store. (The bundled ffmpeg has no video encoder to make different videos with.)
+            Assert.All(outcomes, o => Assert.True(o.Kind == ImportOutcomeKind.Imported || o is { Kind: ImportOutcomeKind.HeldForReview, Reason: "near_match" }, o.ToString()));
+            var line = $"Import throughput: {fixture} ({bytes.Length:N0} bytes) {files.Length / seconds:F1} files/s ({Environment.ProcessorCount} cores, commit {Performance.Measure.Commit()})";
+            output.WriteLine(line);
+        }
     }
 
     /// <summary>

@@ -5,6 +5,7 @@ using Curio.Data.Sql;
 namespace Curio.Data.Tests;
 
 /// <summary>M1a benchmark (docs/benchmarks/m1-library.md): near-match index load from the DB. Reports numbers; asserts no budget.</summary>
+[Collection(Performance.BenchmarkCollection.Name)]
 public class NearMatchIndexLoadTests(ITestOutputHelper output)
 {
     [Fact]

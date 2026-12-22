@@ -46,13 +46,29 @@ internal static class SqlCompiler
     };
 
     /// <summary>
+    /// True when every match comes from a list the query names (a hash, or a name, alone or as an AND term): SQLite then
+    /// drives the search from that list and sorts the matches, whatever index the sort has.
+    /// </summary>
+    public static bool IsListDriven(SearchNode? query) => query switch
+    {
+        PredicateNode { Predicate: HashPredicate or NamePredicate } => true,
+        AndNode and => and.Terms.Any(IsListDriven),
+        _ => false,
+    };
+
+    /// <summary>
     /// The WHERE clause (without the keyword): the view's filter, then the query ANDed to it, and the parameters it uses.
     /// A null <paramref name="query"/> is the whole view.
     /// </summary>
-    public static (string Where, IReadOnlyList<SqliteParameter> Parameters) Compile(SearchNode? query, LibraryView view)
+    /// <param name="sort">
+    /// The order the statement reads in, when it has one. A size term is then written <c>+size</c> unless the order is by size:
+    /// without statistics SQLite takes <c>size &gt; ?</c> for selective, reads the size index and sorts every match, for each
+    /// chunk again, where the sort's own index gives the first 512 at once.
+    /// </param>
+    public static (string Where, IReadOnlyList<SqliteParameter> Parameters) Compile(SearchNode? query, LibraryView view, SortKey? sort = null)
     {
         var hashDriven = query is not null && RequiresHash(query);
-        var writer = new Writer(hashDriven);
+        var writer = new Writer(hashDriven, sizeMayDrive: sort is null or SortKey.Size);
         writer.Sql.Append(ViewFilter(view, hashDriven));
         if (query is not null)
         {
@@ -109,7 +125,7 @@ internal static class SqlCompiler
     /// <summary>One FTS5 string literal: the text in double quotes, quotes inside doubled, so no FTS operator in it is live.</summary>
     internal static string QuoteFts(string text) => "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
-    private sealed class Writer(bool hashDriven)
+    private sealed class Writer(bool hashDriven, bool sizeMayDrive)
     {
         public StringBuilder Sql { get; } = new();
         public List<SqliteParameter> Parameters { get; } = [];
@@ -202,7 +218,7 @@ internal static class SqlCompiler
             {
                 CompareField.Width => ("width", true),
                 CompareField.Height => ("height", true),
-                CompareField.SizeBytes => ("size", false),
+                CompareField.SizeBytes => (sizeMayDrive ? "size" : "+size", false),
                 CompareField.DurationMs => ("duration_ms", true),
                 _ => throw new ArgumentOutOfRangeException(nameof(c), c.Field, "Unknown compare field."),
             };

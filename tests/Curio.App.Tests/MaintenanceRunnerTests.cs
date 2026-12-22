@@ -280,6 +280,20 @@ public class MaintenanceRunnerTests
         Assert.Equal(MaintenanceRunner.StartDelay, intervals.First());
     }
 
+    // The steps go through every file's row and leave the heap committed: the host gives the memory back once, when they are done.
+    [Fact]
+    public async Task Runs_the_settled_action_once_after_the_last_step()
+    {
+        var order = new ConcurrentQueue<string>();
+        await using var runner = new MaintenanceRunner([Step("a", () => order.Enqueue("a")), Step("b", () => order.Enqueue("b"))],
+            () => false, new InstantDelay().Delay, settled: () => order.Enqueue("settled"));
+
+        runner.Start();
+        await runner.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["a", "b", "settled"], order);
+    }
+
     [Fact]
     public async Task Start_racing_dispose_is_a_no_op_and_faults_no_task()
     {

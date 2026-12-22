@@ -139,7 +139,60 @@ public class SearchStreamTests(KeysetLibrary lib) : IClassFixture<KeysetLibrary>
             Assert.True(plan.Any(l => Regex.IsMatch(l, @"^(SCAN|SEARCH) files USING (COVERING )?INDEX ")), text);
             Assert.DoesNotContain(plan, l => l.Contains("TEMP B-TREE", StringComparison.Ordinal));
             if (seek) Assert.True(plan.Any(l => l.StartsWith("SEARCH files USING", StringComparison.Ordinal)), "the seek must be a range search, not a scan from the start:\n" + text);
+            // Rows with the sort key of the last row are sought by their id too: with many equal keys (files without a
+            // duration, equal resolutions) a seek on the key alone reads all of them again for every chunk.
+            if (seek) Assert.True(plan.Any(l => Regex.IsMatch(l, @"=\? AND (id|rowid)[<>]\?\)$")), "the seek must reach into a run of equal keys by id:\n" + text);
         }
+    }
+
+    // The first-page budget (spec §12): a predicate that rejects many rows in a row must reject them from the index, without
+    // fetching each rejected file from the table.
+    [Theory]
+    [MemberData(nameof(AllOrders))]
+    public void A_predicate_query_is_filtered_in_the_sort_index(LibraryView view, SortKey key, bool descending)
+    {
+        var request = new SearchRequest(SearchTestKit.Parse("type:image width:>1000 height:<9000 size:>1 type:jpg duration:<1"), view,
+            new SortOrder(key, descending));
+        using var c = lib.Session.Db.OpenReader();
+        foreach (var seek in new[] { false, true })
+        {
+            var (sql, _) = SearchEngine.BuildStatement(request, seek);
+            var plan = QueryPlan(c, sql);
+            var text = $"{view}/{key}/{(descending ? "desc" : "asc")}/{(seek ? "seek" : "first")}:\n{string.Join("\n", plan)}\n{sql}";
+            var reads = plan.Where(l => Regex.IsMatch(l, @"^(SCAN|SEARCH) files ")).ToList();
+            Assert.NotEmpty(reads);
+            Assert.True(reads.All(l => l.Contains("USING COVERING INDEX", StringComparison.Ordinal)), text);
+        }
+    }
+
+    // A size term must not draw SQLite to the size index under another sort: it would collect every match and sort them,
+    // again for every chunk.
+    [Theory]
+    [MemberData(nameof(AllOrders))]
+    public void A_size_term_leaves_the_sort_to_the_sort_index(LibraryView view, SortKey key, bool descending)
+    {
+        var request = new SearchRequest(SearchTestKit.Parse("size:>1mb type:jpg"), view, new SortOrder(key, descending));
+        using var c = lib.Session.Db.OpenReader();
+        foreach (var seek in new[] { false, true })
+        {
+            var (sql, _) = SearchEngine.BuildStatement(request, seek);
+            var plan = QueryPlan(c, sql);
+            var text = $"{view}/{key}/{(descending ? "desc" : "asc")}/{(seek ? "seek" : "first")}:\n{string.Join("\n", plan)}\n{sql}";
+            Assert.False(plan.Any(l => l.Contains("TEMP B-TREE", StringComparison.Ordinal)), text);
+        }
+    }
+
+    // A required name term drives the search from the list of matching names; the two-part seek would build that list twice
+    // for every chunk.
+    [Theory]
+    [InlineData("name:abc", SortKey.Imported)]
+    [InlineData("name:abc type:image", SortKey.Duration)]
+    public void A_name_search_builds_its_list_of_names_once_per_chunk(string query, SortKey key)
+    {
+        var (sql, _) = SearchEngine.BuildStatement(new SearchRequest(SearchTestKit.Parse(query), LibraryView.All, new SortOrder(key, true)), seek: true);
+        using var c = lib.Session.Db.OpenReader();
+        var plan = QueryPlan(c, sql);
+        Assert.Equal(1, plan.Count(l => l.Contains("file_names_fts", StringComparison.Ordinal)));
     }
 
     /// <summary>The detail lines of <c>EXPLAIN QUERY PLAN</c>, every parameter bound to 1.</summary>

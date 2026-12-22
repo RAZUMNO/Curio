@@ -37,6 +37,7 @@ public sealed class MaintenanceRunner : IAsyncDisposable
     private readonly Func<bool> _mustYield;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly Action? _periodic;
+    private readonly Action? _settled;
     private readonly CancellationTokenSource _cts = new();
     private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _started;
@@ -49,7 +50,9 @@ public sealed class MaintenanceRunner : IAsyncDisposable
     /// <param name="mustYield">True while the user's own work runs (the host: an import job is active); searches are counted here.</param>
     /// <param name="delay">Waits (<see cref="Task.Delay(TimeSpan, CancellationToken)"/> in the app; tests control time).</param>
     /// <param name="periodic">Runs every <see cref="IdleDropInterval"/> after the steps; null for none.</param>
-    public MaintenanceRunner(IReadOnlyList<MaintenanceStep> steps, Func<bool> mustYield, Func<TimeSpan, CancellationToken, Task> delay, Action? periodic = null)
+    /// <param name="settled">Runs once, right after the last step; null for none.</param>
+    public MaintenanceRunner(IReadOnlyList<MaintenanceStep> steps, Func<bool> mustYield, Func<TimeSpan, CancellationToken, Task> delay, Action? periodic = null,
+        Action? settled = null)
     {
         ArgumentNullException.ThrowIfNull(steps);
         ArgumentNullException.ThrowIfNull(mustYield);
@@ -58,6 +61,7 @@ public sealed class MaintenanceRunner : IAsyncDisposable
         _mustYield = mustYield;
         _delay = delay;
         _periodic = periodic;
+        _settled = settled;
     }
 
     /// <summary>True from the first step's start until the last one's end (not during the start delay).</summary>
@@ -166,6 +170,15 @@ public sealed class MaintenanceRunner : IAsyncDisposable
             }
 
             SetBusy(false);
+            try
+            {
+                _settled?.Invoke();
+            }
+            catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException))
+            {
+                Trace.TraceWarning($"Maintenance: the action after the steps failed: {e.Message}");
+            }
+
             _finished.TrySetResult();
             if (_periodic is null) return;
             while (true)

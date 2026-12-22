@@ -542,8 +542,13 @@ public sealed class LibraryHost : IAsyncDisposable
             }, Writes: false),
         ];
         return new MaintenanceRunner(steps, () => scheduler.IsActive(ImportPipeline.JobType),
-            options.MaintenanceDelay ?? ((span, ct) => Task.Delay(span, ct)), periodic: () => near.DropIfIdle());
+            options.MaintenanceDelay ?? ((span, ct) => Task.Delay(span, ct)), periodic: () => near.DropIfIdle(), settled: ReturnMemory);
     }
+
+    // The start-up check reads every file's row: on 500,000 files the heap keeps some 250 MB committed afterwards while about
+    // 25 MB of it are in use, well over the idle budget (M1b benchmark). One compacting collection gives it back; the live
+    // heap is small, so the pause is short.
+    private static void ReturnMemory() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
 
     // ---- parts and notices
 
