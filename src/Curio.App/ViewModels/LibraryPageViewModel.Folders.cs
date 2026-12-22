@@ -20,10 +20,11 @@ public sealed partial class LibraryPageViewModel
         var edits = FolderChanges = new FolderEdits(host, ui, Undo) { UndoStep = step => grid.Commands.UndoAsync(step) };
         var tree = Folders = new FolderTreeViewModel(() => host.Folders.Tree, ui.AppSettings, edits);
         search.FolderTree = () => host.Folders.Tree;
+        // Raised on a worker thread; a closed page ignores it. Posted, so it runs once all of this is wired.
+        host.Folders.Changed += change => ui.Dispatcher.Post(() => OnFoldersChanged(change));
         tree.OpenRequested += OpenFolder;
         edits.Ended += OnTagChangeEnded;
-        // Raised on a worker thread; a closed page ignores it.
-        host.Folders.Changed += change => ui.Dispatcher.Post(() => OnFoldersChanged(change));
+        tree.Refresh();   // what changed while it was made
     }
 
     private void OpenFolder(long folder)

@@ -123,7 +123,7 @@ public class ShellSnapshotTests
         {
             var library = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
             var page = UiTestHarness.LibraryPageOf(window);
-            Assert.Equal(7, Visible<ListBoxItem>(page.FindControl<ListBox>("NavigationList")!).Count);
+            Assert.Equal(6, Visible<ListBoxItem>(page.FindControl<ListBox>("NavigationList")!).Count);
             Assert.Equal(4, Visible<TabItem>(page.FindControl<TabControl>("RightTabs")!).Count);
             Assert.True(ShowsText(page, library.StatusText));
             var frame = Snapshots.Capture(window, "shell-library-empty");

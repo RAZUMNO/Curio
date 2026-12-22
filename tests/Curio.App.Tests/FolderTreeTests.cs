@@ -482,7 +482,71 @@ public class FolderTreeTests
         Assert.Equal(said, Assert.Single(toasts.Shown).Text);
     }
 
+    [AvaloniaFact]
+    public async Task The_folders_menu_acts_on_the_row_that_was_right_clicked()
+    {
+        await using var f = await FolderFixture.OpenAsync(0);
+        await f.FolderAsync("A");
+        await f.FolderAsync("B");
+        f.Tree.Cursor = f.Row("A");
+        var at = At(f, f.Container("B"), 0.5);
+        f.Window.MouseDown(at, MouseButton.Right);
+        f.Window.MouseUp(at, MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("B", f.Tree.Cursor!.Name);
+        Assert.Null(f.Search.Folder);   // a right click does not open
+
+        var menu = f.List.ContextMenu!;
+        Assert.True(menu.IsOpen);
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        Assert.Equal([Strings.FoldersNewSub, Strings.FoldersRename, Strings.FoldersIncludeSubfolders, Strings.FoldersDelete],
+            items.Select(i => i.Header as string));
+        Assert.True(items[2].IsChecked);
+        items[2].IsChecked = false;
+        Assert.False(f.Tree.IncludeSubfolders);
+        items[3].Command!.Execute(null);
+        await f.SettledAsync();
+        await f.UntilAsync(() => f.Tree.Rows.Count == 1);
+        Assert.Equal(["A"], f.RowNames());
+    }
+
     // ---- closing
+
+    [AvaloniaFact]
+    public async Task Closing_the_library_from_the_shell_closes_the_folder_dialog_and_leaves_the_tree_alone()
+    {
+        using var files = new HostFixture();
+        var dialogs = new FakeDialogService();
+        var options = new HostOptions { Ffmpeg = files.NoFfmpeg(), MaintenanceDelay = (_, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct) };
+        var shell = new ShellViewModel(AvaloniaUiDispatcher.Instance, dialogs,
+            new AppSettingsStore(Path.Combine(files.Tmp.Path, "settings.json")), files.Platform())
+        {
+            OpenForTests = (request, progress, ct) => LibraryHost.OpenAsync(request, files.Platform(), progress, ct, options),
+        };
+        await shell.OpenLibraryAsync(new HostOpenRequest(files.Root, Create: true));
+        var page = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
+        var shown = new TaskCompletionSource<FolderNameViewModel>();
+        dialogs.OnFolderName = vm =>
+        {
+            var closed = new TaskCompletionSource();
+            vm.Closed += _ => closed.TrySetResult();
+            shown.TrySetResult(vm);
+            return closed.Task;
+        };
+        page.Folders!.NewCommand.Execute(null);
+        var dialog = await shown.Task;
+        var closing = shell.CloseLibraryAsync();
+        var start = Environment.TickCount64;
+        while (!closing.IsCompleted || !page.FolderChanges!.Running.IsCompleted)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(Environment.TickCount64 - start < 30_000, "closing hangs");
+            await Task.Delay(5, Ct);
+        }
+
+        await closing;
+        Assert.True(dialog.IsClosed);
+    }
 
     [AvaloniaFact]
     public async Task After_closing_nothing_of_the_tree_touches_the_screen()

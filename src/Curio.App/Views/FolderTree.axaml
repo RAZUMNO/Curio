@@ -47,7 +47,7 @@
 
   <DockPanel>
     <Border x:Name="FolderHeading" DockPanel.Dock="Top" Background="Transparent" DragDrop.AllowDrop="True"
-            Margin="{StaticResource SidebarMenuMargin}">
+            Margin="{StaticResource FolderHeadingMargin}">
       <DockPanel>
         <Button x:Name="NewFolderButton" DockPanel.Dock="Right" Content="{x:Static res:Strings.FoldersNew}"
                 Command="{Binding NewCommand}" FontSize="{StaticResource FontSizeSmall}"

@@ -98,10 +98,13 @@ public class FolderScopeTests
         Assert.False(f.Tree.IncludeSubfolders);
         Assert.False(new AppSettingsStore(f.SettingsPath).Load().IncludeSubfolders);
 
-        var menu = f.List.ContextMenu!;
-        var item = menu.Items.OfType<MenuItem>().Single(i => i.Name == "IncludeSubfoldersItem");
+        var button = f.Named<Button>("ScopeButton");
+        button.Flyout!.ShowAt(button);
+        Dispatcher.UIThread.RunJobs();
+        var item = Assert.IsType<MenuItem>(Assert.Single(Assert.IsType<MenuFlyout>(button.Flyout).Items));
         Assert.Equal(Strings.FoldersIncludeSubfolders, item.Header);
-        f.Tree.IncludeSubfolders = true;
+        Assert.False(item.IsChecked);
+        item.IsChecked = true;
         await f.ShowsAsync(3);
         Assert.True(f.Search.Folder.IncludeSubfolders);
     }
