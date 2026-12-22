@@ -65,7 +65,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         var probe = new FakeVideoProbe(new VideoInfo(5000, 7680, 4320, false, 150, "hevc"), null);
         Task<ImageAnalysis> analysis;
         // All but a byte less than an 8K frame's canvases.
-        using (await gate.EnterAsync(gate.BudgetBytes - 7680L * 4320 * 4 * 4 + 1, ct))
+        using (await gate.EnterAsync(gate.BudgetBytes - 7680L * 4320 * 4 * 5 + 1, ct))
         {
             analysis = Analyzer(gate, video: probe).AnalyzeVideoAsync(Path.Combine(_dir, "v.mp4"), Limits, ct);
             await Task.Delay(200, ct);

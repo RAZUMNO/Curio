@@ -175,7 +175,7 @@ public sealed class VideoProbeTests : IDisposable
         var call = Assert.Single(_runner.Calls);
         Assert.Equal(_tools.FfmpegPath, call.Exe);
         Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-ss", "1.234",
-            "-threads", "1", "-max_pixels", "67108864", "-i", "file:" + Path.GetFullPath(Video()), "-map", "0:V:0", "-frames:v", "1",
+            "-threads", "2", "-max_pixels", "53687091", "-i", "file:" + Path.GetFullPath(Video()), "-map", "0:V:0", "-frames:v", "1",
             "-vf", "scale=w='min(512,iw)':h='min(512,ih)':force_original_aspect_ratio=decrease",
             "-f", "image2pipe", "-c:v", "png", "-"], call.Args);
         Assert.Equal(VideoProbe.FrameTimeout, call.Timeout);
