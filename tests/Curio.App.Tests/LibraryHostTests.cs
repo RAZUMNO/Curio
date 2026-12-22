@@ -9,7 +9,6 @@ using Curio.Data.Folders;
 using Curio.Data.Tags;
 using Curio.Core.Files;
 using Curio.Core.Folders;
-using Curio.Data.Folders;
 using Curio.Core.Jobs;
 using Curio.Core.Thumbs;
 using Curio.Data.Import;
