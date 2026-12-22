@@ -11,13 +11,16 @@ public sealed partial class SyncFolderDetector(IKnownClientRoots? knownClients =
         ("YandexDisk", "Yandex Disk"), ("Yandex.Disk", "Yandex Disk"), ("MEGA", "MEGA"), ("iCloudDrive", "iCloud"), ("pCloud*", "pCloud"),
     ];
 
+    /// <summary>The known sync clients looked for (layer 2).</summary>
+    public IKnownClientRoots KnownClients => knownClients ?? NoKnownClientRoots.Instance;
+
     public SyncFolderHit? Detect(string path)
     {
         if (IsUncPath(path)) return new SyncFolderHit(SyncHitKind.NetworkDrive, "Network");
         var full = Path.IsPathFullyQualified(path) ? Path.GetFullPath(path) : path;
         if (IsUncPath(full)) return new SyncFolderHit(SyncHitKind.NetworkDrive, "Network");
         if (OperatingSystem.IsWindows() && CloudSyncRootProvider(full) is { } provider) return new SyncFolderHit(SyncHitKind.CloudFilesSyncRoot, provider);
-        foreach (var (name, root) in (knownClients ?? NoKnownClientRoots.Instance).Roots())
+        foreach (var (name, root) in KnownClients.Roots())
         {
             if (IsUnder(full, root)) return new SyncFolderHit(SyncHitKind.KnownClient, name);
         }

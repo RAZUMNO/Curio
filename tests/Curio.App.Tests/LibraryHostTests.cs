@@ -1,3 +1,4 @@
+using Curio.Media.Platform;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -36,6 +37,13 @@ public class LibraryHostTests
     // ---- opening, creating and refusing
 
     // Final review J-M6: lost after the open looked and before the host listens, the folder must not pass for there.
+    [Fact]
+    public void The_app_looks_for_known_sync_clients()
+    {
+        var detector = Assert.IsType<SyncFolderDetector>(PlatformFactory.CreateDefault().SyncDetector);
+        Assert.IsType<WindowsKnownClientRoots>(detector.KnownClients);
+    }
+
     [Fact]
     public async Task A_files_folder_lost_while_the_library_opens_is_told_and_holds_the_file_jobs()
     {

@@ -22,7 +22,7 @@ public static class PlatformFactory
 
     /// <summary>The Windows services (the Linux ones in development), with the folder the app runs from.</summary>
     public static PlatformServices CreateDefault() =>
-        new(SystemClock.Instance, new FileStore(), RecycleBinFactory.Create(), new SyncFolderDetector(), new FreeSpace(), AppContext.BaseDirectory);
+        new(SystemClock.Instance, new FileStore(), RecycleBinFactory.Create(), new SyncFolderDetector(new WindowsKnownClientRoots()), new FreeSpace(), AppContext.BaseDirectory);
 
     /// <summary>
     /// Finds the bundled ffmpeg for this app (blocking: it hashes both exes, so call it on a worker thread). The build copies
