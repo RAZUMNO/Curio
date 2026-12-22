@@ -13,8 +13,9 @@ public sealed record ThumbRebuildPayload(long AfterId);
 public sealed record PreviewLoopPayload(long FileId);
 
 /// <summary><c>export</c> job: what to export, either <paramref name="Files"/> in their order or <paramref name="Folder"/>.</summary>
+/// <param name="Token">8 random hex digits of this job, in the names of its temporary files.</param>
 public sealed record ExportJobPayload(
-    string Target, IReadOnlyList<long>? Files, long? Folder, bool Subfolders, string Pattern, bool TextFiles);
+    string Target, IReadOnlyList<long>? Files, long? Folder, bool Subfolders, string Pattern, bool TextFiles, string? Token = null);
 
 [JsonSerializable(typeof(ImportJobPayload))]
 [JsonSerializable(typeof(ImportJobResult))]

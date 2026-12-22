@@ -3,7 +3,7 @@ using Curio.Core.Import;
 
 namespace Curio.Media.Files;
 
-/// <summary>Reads the Zone.Identifier stream Windows attaches to downloaded files (ST-M1-10).</summary>
+/// <summary>Reads and writes the Zone.Identifier stream Windows attaches to downloaded files (ST-M1-10).</summary>
 public sealed class MarkOfTheWeb : IMarkOfTheWeb
 {
     public int? ReadZone(string path)
@@ -18,6 +18,23 @@ public sealed class MarkOfTheWeb : IMarkOfTheWeb
 
         return null;
     }
+
+    private const int ErrorDiskFull = unchecked((int)0x80070070);
+    private const int ErrorHandleDiskFull = unchecked((int)0x80070027);
+
+    public void WriteZone(string path, int zone)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            File.WriteAllText(path + ":Zone.Identifier", ZoneText(zone));
+        }
+        catch (IOException e) when (e.HResult is not (ErrorDiskFull or ErrorHandleDiskFull)) { }
+        catch (UnauthorizedAccessException) { }
+        catch (NotSupportedException) { }
+    }
+
+    internal static string ZoneText(int zone) => string.Create(CultureInfo.InvariantCulture, $"[ZoneTransfer]\r\nZoneId={zone}\r\n");
 
     /// <summary>
     /// Parses the stream INI-style: lines are trimmed, the key is compared case-insensitively around the first '=', the value is

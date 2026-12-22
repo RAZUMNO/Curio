@@ -39,6 +39,18 @@ public static class CrashPoint
     public const string ReviewImportAfterCommit = "review.import-after-commit";
     public const string TrashAfterDb = "trash.after-db";
     public const string RestoreAfterDb = "restore.after-db";
+
+    /// <summary>Export: the names are planned (hit at every start of the job); nothing is written.</summary>
+    public const string ExportAfterPlan = "export.after-plan";
+
+    /// <summary>Export: a copy is written and verified under its temporary name, not yet renamed.</summary>
+    public const string ExportAfterCopy = "export.after-copy";
+
+    /// <summary>Export: a file has its final name; its text file and its outcome are not written.</summary>
+    public const string ExportAfterRename = "export.after-rename";
+
+    /// <summary>Export: the text file is dealt with; the outcome is not recorded.</summary>
+    public const string ExportAfterText = "export.after-text";
     public const string PurgeAfterCommit = "purge.after-commit";
 
     /// <summary>Files-root move: the target is recorded as pending; nothing is copied yet.</summary>

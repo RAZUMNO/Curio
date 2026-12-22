@@ -46,8 +46,8 @@ public static class FolderWalker
         if (!attributes.HasFlag(FileAttributes.Directory) || IsLink(info, attributes)) yield break;
 
         // Where the folder really is: a link above it must not make a library folder look like any other.
-        var realStart = Real(start);
-        var walls = excluded.Select(LibraryPaths.Normalize).OfType<string>().SelectMany(e => new[] { e, Real(e) }).ToArray();
+        var realStart = RealPaths.Real(start);
+        var walls = excluded.Select(LibraryPaths.Normalize).OfType<string>().SelectMany(e => new[] { e, RealPaths.Real(e) }).ToArray();
         bool Excluded(string folder)
         {
             if (walls.Length == 0) return false;
@@ -89,29 +89,6 @@ public static class FolderWalker
 
     /// <summary>True for a symbolic link, a junction or a mount point (<see cref="Links"/>).</summary>
     internal static bool IsLink(FileSystemInfo info, FileAttributes attributes) => Links.IsLink(info.FullName, attributes);
-
-    /// <summary>
-    /// <paramref name="path"/> (normalised) with every link along it replaced by what it points to. A part that cannot be
-    /// resolved stays as written.
-    /// </summary>
-    internal static string Real(string path, int depth = 0)
-    {
-        var parent = Path.GetDirectoryName(path);
-        if (parent is null || depth > 40) return path;
-        var here = Path.Combine(Real(parent, depth), Path.GetFileName(path));
-        try
-        {
-            var info = new DirectoryInfo(here);
-            if (info.LinkTarget is null) return here;
-            return info.ResolveLinkTarget(returnFinalTarget: true) is { } target
-                ? Real(Path.TrimEndingDirectorySeparator(target.FullName), depth + 1)
-                : here;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return here;
-        }
-    }
 
     private static bool IsSkipped(FileSystemInfo entry, FileAttributes attributes) =>
         (attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0
