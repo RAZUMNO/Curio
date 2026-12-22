@@ -35,6 +35,11 @@ public sealed partial class TagService : IAsyncDisposable
     private readonly CancellationTokenSource _closing = new();   // never disposed: a late call still links to it
     private volatile IReadOnlyList<TagGroup> _groups = [];
     private volatile bool _rulesBroken;
+    // The structure changes of this open library, numbered; those not undone, each with what its undo will need or move.
+    // Read and written under the gate.
+    private readonly SortedList<long, Footprint> _standing = [];
+    private long _structureChanges;
+    private long NewestStanding => _standing.Count == 0 ? 0 : _standing.Keys[^1];
 
     private TagService(SqliteDatabase db, TagIndex index, IClock clock) => (_db, _index, _clock) = (db, index, clock);
 

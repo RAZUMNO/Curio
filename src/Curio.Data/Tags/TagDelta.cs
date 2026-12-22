@@ -20,6 +20,27 @@ internal readonly record struct ParentRow(long Child, long Parent, string Source
 internal sealed record GroupRecord(long Id, string Name, string Display, string Color, int Position, bool BuiltIn);
 
 /// <summary>
+/// What a change of the tags leaves behind for an older one to watch: the rules its undo takes away or brings back (a
+/// synonym rule by its tag, as a tag has one target; a parent rule by both ends) and the groups its undo needs.
+/// </summary>
+internal sealed record Footprint(HashSet<(long Tag, long Parent)> Rules, HashSet<string> Groups)
+{
+    public static Footprint Of(TagDelta step) => new(
+        [
+            .. step.SynonymsAdded.Concat(step.SynonymsRemoved).Select(r => (r.Tag, 0L)),
+            .. step.ParentsAdded.Concat(step.ParentsRemoved).Select(r => (r.Child, r.Parent)),
+        ],
+        [
+            .. step.GroupsChanged.Concat(step.GroupsRemoved).Select(g => g.Name),
+            .. step.TagsDeleted.Select(t => t.Group),
+            .. step.TagsRenamed.Select(t => t.Group),
+        ]);
+
+    /// <summary>Whether undoing <paramref name="older"/>, out of order, would get in the way of undoing this change.</summary>
+    public bool Meets(TagDelta older) => Rules.Overlaps(Of(older).Rules) || older.GroupsAdded.Any(g => Groups.Contains(g.Name));
+}
+
+/// <summary>
 /// The exact rows one step added, removed and changed, and putting them back (spec §6.5). Whoever makes the step fills the
 /// lists inside its transaction, names every tag it mentions through <see cref="Remember"/> and calls <see cref="Seal"/>.
 /// An edit of files is undone in transactions of <see cref="TagService.ChunkRows"/> rows, a change of the tags
@@ -54,6 +75,13 @@ internal sealed class TagDelta(TagService service, string kind) : IUndoStep
 
     /// <summary>The undo is all or nothing: one transaction.</summary>
     public bool Atomic { get; init; }
+
+    /// <summary>The number of this change of the tags; 0 for an edit of files.</summary>
+    public long Number { get; set; }
+
+    /// <summary>The step can only be undone while it is the newest change of the tags that stands.</summary>
+    public bool NewestOnly =>
+        kind == UndoKinds.TagMerged || TagsRenamed.Count + TagsDeleted.Count + GroupsRemoved.Count + GroupsChanged.Count > 0;
 
     public string Kind => kind;
     public int Files { get; private set; }

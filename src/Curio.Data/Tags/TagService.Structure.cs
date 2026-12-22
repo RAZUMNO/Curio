@@ -21,7 +21,9 @@ public enum TagRefusalKind
 /// <summary>
 /// Changes of the tags themselves: names, rules and groups. Each is one transaction, however many files a tag has: it does
 /// everything or, with a <see cref="TagRefusal"/> or a failure, nothing. A change with nothing to do returns neither a
-/// refusal nor a step.
+/// refusal nor a step. The step of a change that deleted, merged or renamed tags, or deleted or changed a group, can only
+/// be undone while no newer change stands (<see cref="UndoResult.Blocked"/>); one that added or removed rules, or only
+/// added a group, at any time as long as it can be taken back whole.
 /// </summary>
 public sealed partial class TagService
 {
@@ -318,6 +320,11 @@ public sealed partial class TagService
             if (rules is { } loaded) Use(loaded);
             if (groups is not null) _groups = groups;
             _index.Changed([.. edit.Touched], SetSource.Counts, SetSource.Tags);
+            if (!edit.Step.IsEmpty)
+            {
+                edit.Step.Number = ++_structureChanges;
+                _standing.Add(edit.Step.Number, Footprint.Of(edit.Step));
+            }
         }
         finally
         {
