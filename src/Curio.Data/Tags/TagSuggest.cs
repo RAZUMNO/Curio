@@ -18,7 +18,16 @@ public sealed class TagSuggest(SqliteDatabase db, TagService tags)
     /// <summary>Up to this many characters a typing error can leave a name no trigram of the right one, so all names of about that length are compared.</summary>
     private const int ScannedLength = 10;
 
-    private const string Columns = "SELECT t.id, g.name, t.name, t.display, t.file_count, t.match_count FROM tags t JOIN tag_groups g ON g.id = t.group_id";
+    /// <summary>Tests only: above this many names with the typed start (or tags in the typed group) the tags are walked by file count.</summary>
+    internal int WalkAbove { get; init; } = 1_000;
+
+    private const string Selected = "SELECT t.id, g.name, t.name, t.display, t.file_count, t.match_count";
+    private const string Columns = Selected + " FROM tags t JOIN tag_groups g ON g.id = t.group_id";
+
+    // The same rows read in the order of the list: CROSS JOIN and INDEXED BY hold SQLite to it.
+    private const string ByCount = Selected + " FROM tags t INDEXED BY ix_tags_count CROSS JOIN tag_groups g ON g.id = t.group_id";
+
+    private const string StartsSo = "t.name > $p AND t.name < $q";
 
     private const string Offered = """
         (t.file_count > 0 OR t.name = $exact
@@ -46,11 +55,11 @@ public sealed class TagSuggest(SqliteDatabase db, TagService tags)
 
             var inGroup = group is null ? "" : " AND " + InGroup;
 
-            void Add(string where, string value)
+            void Add(string where, string value, string select = Columns)
             {
                 if (rows.Count >= limit) return;
                 ct.ThrowIfCancellationRequested();
-                using var cmd = c.Cmd($"{Columns} WHERE {where}{inGroup} AND {Offered} ORDER BY t.file_count DESC, t.name, g.position LIMIT $limit", tx)
+                using var cmd = c.Cmd($"{select} WHERE {where}{inGroup} AND {Offered} ORDER BY t.file_count DESC, t.name, g.position LIMIT $limit", tx)
                     .P("$p", value).P("$exact", text).P("$limit", limit - rows.Count);
                 if (group is not null) cmd.P("$group", group);
                 if (text is not null)
@@ -61,16 +70,26 @@ public sealed class TagSuggest(SqliteDatabase db, TagService tags)
                 rows.AddRange(Rows(cmd, ct));
             }
 
+            // Few such tags are found by name or group and sorted; among many the most used are met soon by walking.
+            string From(string where)
+            {
+                using var cmd = c.Cmd($"SELECT count(*) FROM (SELECT 1 FROM tags t WHERE {where}{inGroup} LIMIT $many)", tx)
+                    .P("$many", WalkAbove == int.MaxValue ? int.MaxValue : WalkAbove + 1L);
+                if (group is not null) cmd.P("$group", group);
+                if (text is not null) cmd.P("$p", text).P("$q", After(text));
+                return (long)cmd.ExecuteScalar()! > WalkAbove ? ByCount : Columns;
+            }
+
             if (text is null)
             {
-                Add("1", "");
+                Add("1", "", From("1"));
                 return Suggestions(c, tx, rows);
             }
 
             // The three do not overlap, so no tag comes twice.
             const string NotAtStart = " AND NOT (t.name >= $p AND t.name < $q)";
             Add("t.name = $p", text);
-            Add("t.name > $p AND t.name < $q", text);
+            if (rows.Count < limit) Add(StartsSo, text, From(StartsSo));
             if (text.EnumerateRunes().Count() >= 3)
                 Add("t.id IN (SELECT rowid FROM tags_fts WHERE tags_fts MATCH $match)" + NotAtStart, text);
             else if (!Ascii.IsValid(text))
@@ -139,9 +158,13 @@ public sealed class TagSuggest(SqliteDatabase db, TagService tags)
         var runes = name.EnumerateRunes().ToArray();
         if (runes.Length < 3) return null;   // one letter off two is another name, not a typing error
         var allowed = Allowed(runes.Length);
-        var inGroup = group is null ? "" : " AND " + InGroup;
-        using var cmd = c.Cmd(runes.Length <= ScannedLength
-                ? $"{Columns} WHERE length(t.name) BETWEEN $low AND $high{inGroup} AND {Offered}"
+        var scanned = runes.Length <= ScannedLength;
+        // The + keeps SQLite on ix_tags_length: by group it would read every tag of the general group.
+        var inGroup = group is null ? "" : " AND " + (scanned ? "+" : "") + InGroup;
+        // An edit takes away at most one of the typed characters, so a name that lacks more of them is further off.
+        var lacked = string.Join(" + ", Enumerable.Range(0, scanned ? runes.Length : 0).Select(i => $"(instr(t.name, $c{i}) = 0)"));
+        using var cmd = c.Cmd(scanned
+                ? $"{Columns} WHERE length(t.name) BETWEEN $low AND $high AND {lacked} <= $allowed{inGroup} AND {Offered}"
                 : $"""
                    {Columns} JOIN (SELECT rowid, bm25(tags_fts) AS score FROM tags_fts WHERE tags_fts MATCH $match) m ON m.rowid = t.id
                    WHERE 1{inGroup} AND {Offered} ORDER BY m.score LIMIT 50
@@ -150,10 +173,16 @@ public sealed class TagSuggest(SqliteDatabase db, TagService tags)
             .P("$match", string.Join(" OR ", Enumerable.Range(0, Math.Max(0, runes.Length - 2))
                 .Select(i => SqlCompiler.QuoteFts(string.Concat(runes[i..(i + 3)])))));
         if (group is not null) cmd.P("$group", group);
+        if (scanned)
+        {
+            cmd.P("$allowed", allowed);
+            for (var i = 0; i < runes.Length; i++) cmd.P($"$c{i}", runes[i].ToString());
+        }
+
         return Rows(cmd, ct)
             .Select(row => (Row: row, Distance: Distance(runes, [.. row.Ref.Name.EnumerateRunes()])))
             .Where(x => x.Distance <= allowed)
-            .OrderBy(x => x.Distance).ThenByDescending(x => x.Row.FileCount).ThenBy(x => x.Row.Ref.Name, StringComparer.Ordinal)
+            .OrderBy(x => x.Distance).ThenByDescending(x => x.Row.FileCount).ThenBy(x => x.Row.Ref.Name, StringComparer.Ordinal).ThenBy(x => x.Row.Id)
             .Select(x => (Row?)x.Row)
             .FirstOrDefault();
     }

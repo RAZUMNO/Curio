@@ -245,6 +245,102 @@ public class TagSuggestTests
         Assert.Empty(await Suggest(lib).RecentAsync(0, Ct));
     }
 
+    // A start or a group that many tags have is walked by file count instead of sorted: the same list either way.
+    [Fact]
+    public async Task Walking_by_file_count_lists_what_sorting_lists()
+    {
+        await using var lib = await Lib.NewAsync();
+        var random = new Random(14);
+        string[] parts = ["a", "b", "ab", "_c", "青", "%"];
+        var groups = new[] { "", "artist", "character" };
+        var made = new HashSet<(string, string)>();
+        for (var i = 0; i < 250; i++)
+        {
+            var name = "a" + string.Concat(Enumerable.Range(0, random.Next(3)).Select(_ => parts[random.Next(parts.Length)]));
+            var group = groups[random.Next(groups.Length)];
+            if (!made.Add((group, name))) continue;
+            var id = TagSeed.Tag(lib.Db, name, group);
+            lib.Execute($"UPDATE tags SET file_count = {random.Next(4)} WHERE id = {id}");   // many ties, some without files
+        }
+
+        TagSeed.Parent(lib.Db, 1, 2);
+        await lib.OpenTagsAsync();
+
+        foreach (var typed in new[] { "a", "ab", "a青", "a_", "aab", "artist:", "artist:a", "character:ab" })
+        foreach (var limit in new[] { 1, 10, 1_000 })
+        {
+            var sorted = await new TagSuggest(lib.Db, lib.Tags) { WalkAbove = int.MaxValue }.SuggestAsync(typed, limit, Ct);
+            var walked = await new TagSuggest(lib.Db, lib.Tags) { WalkAbove = 0 }.SuggestAsync(typed, limit, Ct);
+            Assert.NotEmpty(sorted);
+            Assert.Equal(sorted, walked);
+        }
+    }
+
+    // The names that are compared are cut down in SQL: nothing near enough may be cut.
+    [Fact]
+    public async Task Closest_name_finds_what_comparing_every_name_finds()
+    {
+        await using var lib = await Lib.NewAsync();
+        var random = new Random(15);
+        const string Letters = "abcde_青猫";
+        string Word() => new([.. Enumerable.Range(0, 1 + random.Next(12)).Select(_ => Letters[random.Next(Letters.Length)])]);
+        var names = Enumerable.Range(0, 300).Select(_ => Word()).Where(n => TagName.Canonical(n) == n).Distinct().ToList();
+        var counts = new Dictionary<string, int>();
+        foreach (var name in names)
+        {
+            var id = TagSeed.Tag(lib.Db, name);
+            counts[name] = 1 + random.Next(3);
+            lib.Execute($"UPDATE tags SET file_count = {counts[name]} WHERE id = {id}");
+        }
+
+        var found = 0;
+        for (var i = 0; i < 400; i++)
+        {
+            var typed = names[random.Next(names.Count)].ToCharArray().ToList();
+            for (var edits = random.Next(4); edits > 0 && typed.Count > 0; edits--)
+            {
+                var at = random.Next(typed.Count);
+                switch (random.Next(4))
+                {
+                    case 0: typed.RemoveAt(at); break;
+                    case 1: typed.Insert(at, Letters[random.Next(Letters.Length)]); break;
+                    case 2: typed[at] = Letters[random.Next(Letters.Length)]; break;
+                    default:
+                        if (at > 0) (typed[at - 1], typed[at]) = (typed[at], typed[at - 1]);
+                        break;
+                }
+            }
+
+            var name = new string([.. typed]);
+            if (TagName.Canonical(name) != name || name.Length is < 3 or > 10) continue;
+            var allowed = name.Length < 5 ? 1 : 2;
+            var expected = names.Select(n => (Name: n, Distance: Distance(name, n))).Where(x => x.Distance <= allowed)
+                .OrderBy(x => x.Distance).ThenByDescending(x => counts[x.Name]).ThenBy(x => x.Name, StringComparer.Ordinal)
+                .Select(x => x.Name).FirstOrDefault();
+
+            Assert.Equal(expected, await Closest(lib, name));
+            if (expected is not null) found++;
+        }
+
+        Assert.True(found > 100, $"{found} found");
+    }
+
+    // Restricted Damerau-Levenshtein, the whole table (no character here is a surrogate pair).
+    private static int Distance(string a, string b)
+    {
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (var i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (var j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (var i = 1; i <= a.Length; i++)
+        for (var j = 1; j <= b.Length; j++)
+        {
+            d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i, j] = Math.Min(d[i, j], d[i - 2, j - 2] + 1);
+        }
+
+        return d[a.Length, b.Length];
+    }
+
     [Fact]
     public async Task A_cancelled_call_throws()
     {
