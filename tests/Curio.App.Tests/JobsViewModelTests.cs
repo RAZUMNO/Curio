@@ -285,13 +285,14 @@ public class JobsViewModelTests
         await f.Import.ImportPathsAsync([f.Write("a.png")]);
         await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count == 1, "the report toast");
         var report = f.Toasts.Shown[0];
+        page.RightPane.SelectedTab = RightPaneTab.Info;
 
         await f.Shell.CloseLibraryAsync();
 
         Assert.True(jobs.IsClosed);
         Assert.False(f.Toasts.IsPending(report));
         await report.Actions[0].Run();   // a click that was on its way: nothing of the closed library moves
-        Assert.NotEqual(RightPaneTab.Review, page.RightPane.SelectedTab);
+        Assert.Equal(RightPaneTab.Info, page.RightPane.SelectedTab);   // not the Jobs tab the report offers
     }
 
     [Fact]

@@ -995,7 +995,7 @@ public class MoveFilesRootTests
         Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
         f.AssertConsistent();
         Assert.Equal(MoveResult.NothingPending, await move.ResumePendingAsync(new Progress<double>(), Ct));
-        await move.AbandonPendingAsync(Ct);   // nothing pending: nothing happens
+        Assert.Equal(new AbandonResult(null, false, 0), await move.AbandonPendingAsync(Ct));   // nothing pending: nothing happens
 
         Assert.Equal(MoveResult.Moved, await move.RunAsync(NewRoot(f), new Progress<double>(), Ct));   // the target is empty again
         f.AssertConsistent();
@@ -1061,6 +1061,32 @@ public class MoveFilesRootTests
             Move(f, jobs, space: new FakeFreeSpace { Bytes = 0 }).RunAsync(NewRoot(f) + "-2", new Progress<double>(), Ct));
 
         Assert.True(move.AbandonRequested);
+    }
+
+    /// <summary>A-3: a target whose drive is not there cannot be cleared up, so the move is not forgotten.</summary>
+    [Fact]
+    public async Task Abandoning_with_the_target_unreachable_keeps_the_move_pending()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        await using var jobs = Jobs(f);
+        var drive = f.Src("drive");
+        Directory.CreateDirectory(drive);
+        var target = Path.Combine(drive, "files");
+        var move = Move(f, jobs);
+        move.ThrowAfterFilesForTests = 2;
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(target, new Progress<double>(), Ct));
+        Directory.Move(drive, drive + "-unplugged");
+
+        var result = await move.AbandonPendingAsync(Ct);
+
+        Assert.Equal(new AbandonResult(target, true, 0), result);
+        Assert.Equal(target, move.PendingTarget);
+        Assert.True(move.AbandonRequested);
+
+        Directory.Move(drive + "-unplugged", drive);
+        Assert.Equal(new AbandonResult(target, false, 0), await move.AbandonPendingAsync(Ct));
+        Assert.Null(move.PendingTarget);
     }
 
     /// <summary>Minor 6: a copy whose twin in the files root does not verify (here: its file was purged meanwhile) is not the abandon's to delete.</summary>

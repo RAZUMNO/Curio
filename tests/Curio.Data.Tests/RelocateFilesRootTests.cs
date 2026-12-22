@@ -285,4 +285,55 @@ public class RelocateFilesRootTests
         var finding = Assert.Single(FindingsRepository.List(reader));
         Assert.Equal(Path.Combine(moved, ".trash", "x"), finding.Path);
     }
+
+    /// <summary>A library with one held item whose files folder was moved by hand; returns the held copy in the new folder.</summary>
+    private static async Task<(PipelineFixture F, string New, string Held)> HeldAndMovedAsync()
+    {
+        var (f, _, moved) = await MovedByHandAsync();
+        Directory.Move(moved, f.Session.Layout.FilesRoot);
+        Assert.True(await f.Session.AttachFilesRootAsync(() => Task.CompletedTask));
+        await File.WriteAllTextAsync(f.Src("again.txt"), "file number 3", Ct);   // the trashed file's bytes: held
+        await f.Import(f.Src("again.txt"));
+        var old = f.Session.Layout.FilesRoot;
+        Directory.Move(old, moved);
+        await f.PointFilesRootAsync(old);
+        return (f, moved, Assert.Single(Directory.GetFiles(Path.Combine(moved, ".staging"))));
+    }
+
+    [Fact]
+    public async Task A_missing_held_copy_refuses_the_folder_until_it_is_reported()
+    {
+        var (f, moved, held) = await HeldAndMovedAsync();
+        await using var _f = f;
+        File.Delete(held);
+
+        Assert.Equal(new RelocateReport(RelocateResult.MissingFiles, 5, 1, 0), await RunAsync(f, moved));
+
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.Cmd("INSERT INTO findings(kind, path, detail, found_at) SELECT $k, 'x', $d || id, 0 FROM import_review", tx)
+                .P("$k", LibraryCheck.Missing).P("$d", LibraryCheck.HeldCopyOf);
+            return cmd.ExecuteNonQuery();
+        }, Ct);
+
+        Assert.Equal(new RelocateReport(RelocateResult.Switched, 4, 0, 0), await RunAsync(f, moved));
+    }
+
+    [Fact]
+    public async Task A_relocation_forgets_a_pending_cleanup()
+    {
+        var (f, old, moved) = await MovedByHandAsync();
+        await using var _f = f;
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            SettingsRepository.Put(c, tx, SettingsRepository.MoveCleanupKey, old + "-older");
+            FindingsRepository.SetLibrary(c, tx, MoveFilesRoot.LeftoversFinding, old + "-older", 1);
+            return 0;
+        }, Ct);
+
+        Assert.Equal(RelocateResult.Switched, (await RunAsync(f, moved)).Result);
+
+        Assert.Equal(0, f.Count($"SELECT count(*) FROM settings WHERE key='{SettingsRepository.MoveCleanupKey}'"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM findings"));
+    }
 }

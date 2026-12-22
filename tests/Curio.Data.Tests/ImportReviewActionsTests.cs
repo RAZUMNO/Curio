@@ -958,4 +958,28 @@ public class ImportReviewActionsTests
             if (p == point) throw new SimulatedCrashException(p);
         }
     }
+
+    // T19-a: the check tells the user to remove an item whose held copy is gone with Skip or Discard: both must work then.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Skip_and_Discard_work_when_the_held_copy_is_missing(bool discard)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "trashed bytes", Ct);
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        await new TrashService(f.Session, f.NearMatch).TrashAsync(id);
+        await File.WriteAllTextAsync(f.Src("b.txt"), "trashed bytes", Ct);
+        Assert.Equal(ImportOutcomeKind.HeldForReview, (await f.Import(f.Src("b.txt"))).Kind);
+        long item;
+        using (var c = f.Session.Db.OpenReader()) item = Assert.Single(ImportReviewRepository.List(c)).Id;
+        File.Delete(Assert.Single(f.Staging()));
+        var actions = new ImportReviewActions(f.Session, f.NearMatch);
+
+        if (discard) await actions.DiscardAsync(item);
+        else await actions.SkipAsync(item);
+
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files WHERE status='trashed'"));
+    }
 }

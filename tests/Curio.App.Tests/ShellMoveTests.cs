@@ -83,6 +83,8 @@ public class ShellMoveTests
 
         public string Target => Path.Combine(_host.Tmp.Path, "new-files");
 
+        public string OtherRoot => Path.Combine(_host.Tmp.Path, "other-lib");
+
         public string Source => Path.Combine(_host.FilesRoot, "ab", "stray.bin");
 
         public LibraryHost Host => ((LibraryPageViewModel)Shell.CurrentPage!).Host!;
@@ -264,5 +266,60 @@ public class ShellMoveTests
         Assert.Contains("Reconnect the drive", MoveErrorText.For(MoveFilesRoot.UnreachableRoot), StringComparison.Ordinal);
         Assert.Equal(Strings.MoveErrorOther, MoveErrorText.For("move_files_root.something_new"));
         Assert.Equal("The disk is full.", MoveErrorText.For("The disk is full."));
+    }
+
+    // A-4: closing the window while one library is let go for the next: the next one's opening page says "Closing" too.
+    [Fact]
+    public async Task A_close_while_opening_another_library_still_says_closing()
+    {
+        await using var f = new MoveFixture();
+        await f.OpenAsync();
+        f.Store.BlockOnRead = "stray.bin";
+        var move = f.Banner.Actions[0].RunCommand.ExecuteAsync(null);   // the close has to wait for it
+        await f.Store.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        string? stage = null;
+        f.Shell.PropertyChanged += (_, e) =>
+        {
+            if (f.Shell.CurrentPage is OpeningPageViewModel opening) stage ??= opening.StageText;
+        };
+
+        var opening2 = f.Shell.OpenLibraryAsync(new HostOpenRequest(f.OtherRoot, true));
+        var closing = f.Shell.RequestCloseAsync();
+        f.Store.Release();
+        Assert.True(await closing.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        await opening2;
+        await move;
+
+        Assert.Equal(Strings.StatusClosing, stage);
+    }
+
+    // T20-c: closing the main window with unsaved settings asks what closing the settings window asks.
+    [Fact]
+    public async Task Closing_the_window_with_unsaved_settings_asks()
+    {
+        await using var f = new MoveFixture();
+        await f.OpenAsync();
+        var page = (LibraryPageViewModel)f.Shell.CurrentPage!;
+        var open = new TaskCompletionSource();
+        SettingsViewModel? settings = null;
+        f.Dialogs.SettingsDialog = vm =>
+        {
+            settings = vm;
+            vm.CloseRequested += () => open.TrySetResult();
+            return open.Task;
+        };
+        var showing = page.OpenSettingsCommand.ExecuteAsync(null);
+        settings!.TrashDays = "7";
+        f.Dialogs.ConfirmAnswer = false;
+
+        Assert.False(await f.Shell.RequestCloseAsync());
+
+        Assert.Equal(Strings.SettingsDiscardTitle, f.Dialogs.Confirms[^1].Title);
+        Assert.True(f.Shell.HasLibrary);
+
+        f.Dialogs.ConfirmAnswer = true;
+        Assert.True(await f.Shell.RequestCloseAsync());
+        await showing;
+        Assert.False(f.Shell.HasLibrary);
     }
 }

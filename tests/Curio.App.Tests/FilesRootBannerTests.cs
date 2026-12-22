@@ -374,6 +374,27 @@ public class FilesRootBannerTests
         Assert.Equal(["2"], f.Rows("SELECT count(*) FROM files"));
     }
 
+    // A-3: an abandon finished at open says what it came to; an unreachable target is tried again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_abandoned_move_finished_at_open_says_so(bool reachable)
+    {
+        using var fixture = new HostFixture();
+        await fixture.CreateAndCloseAsync();
+        var drive = Path.Combine(fixture.Tmp.Path, "drive");
+        var target = Path.Combine(drive, "files");
+        if (reachable) Directory.CreateDirectory(Path.Combine(target, ".trash"));
+        fixture.Sql($"INSERT INTO settings(key, value) VALUES('files_root_move_pending', '{target}'), ('files_root_move_abandon', '1')");
+
+        await using var host = await fixture.OpenAsync();
+
+        var notice = new MoveAbandonedNotice(target, !reachable, 0);
+        Assert.Contains(notice, host.StartupNotices);
+        Assert.Equal(Format(reachable ? Strings.BannerAbandonDone : Strings.BannerAbandonUnreachable, target), HostNoticeText.Text(notice));
+        Assert.Equal(reachable ? null : target, host.Move.PendingTarget);
+    }
+
     private sealed class Then(Action<double> then) : IProgress<double>
     {
         public void Report(double value) => then(value);
