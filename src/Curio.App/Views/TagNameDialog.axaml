@@ -4,7 +4,7 @@
         xmlns:views="using:Curio.App.Views"
         xmlns:res="using:Curio.App.Resources"
         x:Class="Curio.App.Views.TagNameDialog"
-        x:DataType="vm:TagNameDialogViewModel"
+        x:DataType="vm:INameDialogViewModel"
         Title="{Binding Title}"
         Width="{StaticResource DialogWidth}" SizeToContent="Height"
         CanResize="False" ShowInTaskbar="False"
@@ -22,8 +22,8 @@
 
   <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space2}">
     <TextBlock x:Name="PromptText" Text="{Binding Prompt}" />
-    <TextBox x:Name="TagNameBox" Text="{Binding Text}" IsReadOnly="{Binding IsBusy}" PlaceholderText="{x:Static res:Strings.TagsDialogName}"
-             AutomationProperties.Name="{x:Static res:Strings.TagsDialogName}" />
+    <TextBox x:Name="TagNameBox" Text="{Binding Text}" IsReadOnly="{Binding IsBusy}" PlaceholderText="{Binding InputName}"
+             AutomationProperties.Name="{Binding InputName}" />
     <views:TagSuggestionList x:Name="NameSuggestions" IsVisible="{Binding Suggestions.Count}" IsEnabled="{Binding CanPress}" />
     <!-- Heard, not seen. -->
     <TextBlock x:Name="Announcer" Text="{Binding Announcement}" Opacity="0" IsHitTestVisible="False"

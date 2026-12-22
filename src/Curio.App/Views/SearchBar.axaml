@@ -60,13 +60,30 @@
           <ComboBoxItem Content="{x:Static res:Strings.SearchSortResolution}" />
           <ComboBoxItem Content="{x:Static res:Strings.SearchSortDuration}" />
         </ComboBox>
-        <ComboBox x:Name="DirectionPicker" SelectedIndex="{Binding DirectionIndex}"
+        <ComboBox x:Name="DirectionPicker" SelectedIndex="{Binding DirectionIndex}" IsEnabled="{Binding CanPickDirection}"
                   AutomationProperties.Name="{x:Static res:Strings.SearchDirectionLabel}"
                   ToolTip.Tip="{x:Static res:Strings.SearchDirectionLabel}">
           <ComboBoxItem Content="{x:Static res:Strings.SearchDescending}" />
           <ComboBoxItem Content="{x:Static res:Strings.SearchAscending}" />
         </ComboBox>
       </StackPanel>
+      <Border x:Name="Scope" DockPanel.Dock="Left" IsVisible="{Binding HasFolder}" Classes="chip">
+        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space1}" DataContext="{Binding Folder, DataType=vm:SearchBarViewModel}"
+                    x:DataType="vm:FolderScopeViewModel">
+          <Button x:Name="ScopeButton" Content="{Binding Title, FallbackValue=''}" Padding="{StaticResource FolderScopePadding}"
+                  ToolTip.Tip="{x:Static res:Strings.FoldersScopeMenu}">
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem x:Name="ScopeIncludeSubfolders" Header="{x:Static res:Strings.FoldersIncludeSubfolders}" ToggleType="CheckBox"
+                          IsChecked="{Binding IncludeSubfolders, Mode=TwoWay, FallbackValue=False}" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+          <Button x:Name="ScopeClose" Content="{x:Static res:Strings.FoldersCloseScope}" Command="{Binding CloseCommand}"
+                  Padding="{StaticResource FolderScopePadding}" AutomationProperties.Name="{Binding CloseName, FallbackValue=''}"
+                  ToolTip.Tip="{Binding CloseName, FallbackValue=''}" />
+        </StackPanel>
+      </Border>
       <Panel>
         <TextBox x:Name="SearchText" Text="{Binding Text}" CaretIndex="{Binding CaretIndex, Mode=TwoWay}"
                  PlaceholderText="{x:Static res:Strings.SearchPlaceholder}" />

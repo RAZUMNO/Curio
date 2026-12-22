@@ -8,13 +8,13 @@ using Curio.App.ViewModels;
 namespace Curio.App.Views;
 
 /// <summary>
-/// The rename, synonym and parent window (<c>ShowDialog&lt;bool&gt;</c>). The name box keeps the focus: Down, Up and Tab move
+/// The rename, synonym and parent window, also for a folder's name (<c>ShowDialog&lt;bool&gt;</c>). The name box keeps the focus: Down, Up and Tab move
 /// in the suggestions, Enter writes a picked one into the box or confirms, but never a merge. It cannot be closed while the
 /// change is made; while it still waits for another one, closing stops it.
 /// </summary>
 public partial class TagNameDialog : Window
 {
-    private TagNameDialogViewModel? _vm;
+    private INameDialogViewModel? _vm;
     private bool _closing;
 
     public TagNameDialog()
@@ -36,7 +36,7 @@ public partial class TagNameDialog : Window
             _vm.PropertyChanged -= OnChanged;
         }
 
-        _vm = DataContext as TagNameDialogViewModel;
+        _vm = DataContext as INameDialogViewModel;
         if (_vm is null) return;
         _vm.Closed += OnDone;
         _vm.PropertyChanged += OnChanged;
@@ -45,7 +45,7 @@ public partial class TagNameDialog : Window
     // A pressed button was disabled while the change was made: a refused one leaves the keys in the name box.
     private void OnChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(TagNameDialogViewModel.IsBusy) && _vm is { IsBusy: false, IsClosed: false }
+        if (e.PropertyName == nameof(INameDialogViewModel.IsBusy) && _vm is { IsBusy: false, IsClosed: false }
             && FocusManager?.GetFocusedElement() is null)
         {
             Dispatcher.UIThread.Post(() => TagNameBox.Focus());
@@ -75,8 +75,7 @@ public partial class TagNameDialog : Window
     {
         TagNameBox.Focus();
         var text = TagNameBox.Text ?? "";
-        var colon = _vm?.Tag.Ref.Group.Length > 0 ? text.IndexOf(':', StringComparison.Ordinal) : -1;
-        TagNameBox.SelectionStart = colon + 1;
+        TagNameBox.SelectionStart = _vm?.NameStart ?? 0;
         TagNameBox.SelectionEnd = text.Length;
     }
 

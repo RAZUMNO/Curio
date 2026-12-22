@@ -188,10 +188,11 @@ public sealed class TagSuggest(SqliteDatabase db, TagService tags)
             .FirstOrDefault();
     }
 
-    private static int Allowed(int length) => length < 5 ? 1 : 2;
+    /// <summary>How far off a name of this many characters may be and still be meant.</summary>
+    public static int Allowed(int length) => length < 5 ? 1 : 2;
 
     /// <summary>Insertions, deletions, substitutions and swaps of neighbours; no part is edited twice.</summary>
-    private static int Distance(Rune[] a, Rune[] b)
+    public static int Distance(Rune[] a, Rune[] b)
     {
         var two = new int[b.Length + 1];
         var one = new int[b.Length + 1];

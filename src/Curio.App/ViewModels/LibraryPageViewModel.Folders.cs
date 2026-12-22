@@ -1,0 +1,87 @@
+using Curio.App.Services;
+using Curio.Core.Search;
+using Curio.Data.Folders;
+
+namespace Curio.App.ViewModels;
+
+/// <summary>The folder tree and the open folder, which is a scope of the search bar.</summary>
+public sealed partial class LibraryPageViewModel
+{
+    /// <summary>The sidebar's folder tree; null in demo mode.</summary>
+    public FolderTreeViewModel? Folders { get; private set; }
+
+    /// <summary>The changes of the folders; null in demo mode.</summary>
+    public FolderEdits? FolderChanges { get; private set; }
+
+    private HashSet<long> _scoped = [];   // the folders whose files the open folder shows
+
+    private void StartFolders(LibraryHost host, UiContext ui, GridViewModel grid, SearchBarViewModel search)
+    {
+        var edits = FolderChanges = new FolderEdits(host, ui, Undo) { UndoStep = step => grid.Commands.UndoAsync(step) };
+        var tree = Folders = new FolderTreeViewModel(() => host.Folders.Tree, ui.AppSettings, edits);
+        search.FolderTree = () => host.Folders.Tree;
+        tree.OpenRequested += OpenFolder;
+        edits.Ended += OnTagChangeEnded;
+        // Raised on a worker thread; a closed page ignores it.
+        host.Folders.Changed += change => ui.Dispatcher.Post(() => OnFoldersChanged(change));
+    }
+
+    private void OpenFolder(long folder)
+    {
+        if (_closing.IsCancellationRequested || Search is not { } search || Host?.Folders.Tree.Get(folder) is not { } node) return;
+        if (search.Folder is { } open && open.Folder == folder && SelectedView is null) return;
+        var scope = new FolderScopeViewModel(folder, Folders!, CloseFolder) { Name = node.Name };
+        scope.HasSubfolders = Host.Folders.Tree.Children(folder).Count > 0;
+        _lastFiles = _lastEnabled = NavItems.First(n => n.Key == "all");
+        SelectedView = null;
+        IsTagsView = false;
+        TagsPage?.Hide();
+        search.Folder?.Detach();
+        _scoped = ScopedFolders(scope);
+        search.SetScope(scope, LibraryView.All);
+        Folders!.SetCurrent(folder);
+    }
+
+    private void CloseFolder() => SelectedView = NavItems.First(n => n.Key == "all");
+
+    // A view of the list above was chosen: the folder closes, and the view is searched without it.
+    private void LeaveFolder(LibraryView? view)
+    {
+        if (Search?.Folder is not { } scope) return;
+        scope.Detach();
+        _scoped = [];
+        Folders?.SetCurrent(null);
+        Search.SetScope(null, view);
+    }
+
+    private HashSet<long> ScopedFolders(FolderScopeViewModel scope) =>
+        scope.IncludeSubfolders ? [.. Host!.Folders.Tree.WithDescendants(scope.Folder)] : [scope.Folder];
+
+    private void OnFoldersChanged(FoldersChanged change)
+    {
+        if (_closing.IsCancellationRequested) return;
+        Folders?.Refresh();
+        if (Search is not { } search) return;
+        if (change.Tree) search.FoldersChanged();
+        if (search.Folder is not { } scope) return;
+        if (Host!.Folders.Tree.Get(scope.Folder) is not { } node)
+        {
+            CloseFolder();
+            return;
+        }
+
+        scope.Name = node.Name;
+        scope.HasSubfolders = Host.Folders.Tree.Children(scope.Folder).Count > 0;
+        var now = ScopedFolders(scope);
+        var changed = !now.SetEquals(_scoped) || change.Files.Any(now.Contains);
+        _scoped = now;
+        if (changed) Grid?.RefreshIfUndisturbed();
+    }
+
+    /// <summary>The library is closing: closes an open folder dialog and waits for the folder change in hand.</summary>
+    internal Task CloseFoldersAsync()
+    {
+        Folders?.Close();
+        return FolderChanges?.CloseAsync() ?? Task.CompletedTask;
+    }
+}
