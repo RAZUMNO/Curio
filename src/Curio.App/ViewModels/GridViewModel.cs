@@ -57,12 +57,13 @@ public sealed partial class GridViewModel : ObservableObject
     private bool _painted;
     private bool _closed;
 
-    public GridViewModel(LibraryHost host, UiContext ui)
-        : this(host, ui, host.Search)
+    public GridViewModel(LibraryHost host, UiContext ui, UndoHistory? history = null)
+        : this(host, ui, host.Search, history: history)
     {
     }
 
-    internal GridViewModel(LibraryHost host, UiContext ui, ISearchEngine search, ITileSource? tiles = null, ILoopSource? loops = null)
+    internal GridViewModel(LibraryHost host, UiContext ui, ISearchEngine search, ITileSource? tiles = null, ILoopSource? loops = null,
+        UndoHistory? history = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(ui);
@@ -80,7 +81,7 @@ public sealed partial class GridViewModel : ObservableObject
         ApplyPlayMode();
         host.SettingsChanged += OnSettingsChanged;
         Selection = new SelectionModel<FileTile> { SingleSelect = false };
-        Commands = new TileCommands(this, host, ui);
+        Commands = new TileCommands(this, host, ui, history ?? new UndoHistory());
         Selection.SelectionChanged += (_, _) => Commands.NotifyCanExecuteChanged();
         MakeThumbnailCommand = new RelayCommand(MakeThumbnail);
         CountText = Count(0);

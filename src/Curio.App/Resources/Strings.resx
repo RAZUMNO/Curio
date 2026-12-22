@@ -221,6 +221,12 @@
   <data name="ToastTrashedOne" xml:space="preserve"><value>Moved 1 file to the Trash.</value></data>
   <data name="ToastTrashedMany" xml:space="preserve"><value>Moved {0:N0} files to the Trash.</value></data>
   <data name="ToastUndo" xml:space="preserve"><value>Undo</value></data>
+  <data name="UndoFailed" xml:space="preserve"><value>This could not be undone: {0}</value></data>
+  <data name="UndoNameTaken" xml:space="preserve"><value>This can't be undone: another tag has that name now.</value></data>
+  <data name="UndoGoneFileOne" xml:space="preserve"><value>1 file no longer exists.</value></data>
+  <data name="UndoGoneFileMany" xml:space="preserve"><value>{0:N0} files no longer exist.</value></data>
+  <data name="UndoGoneOtherOne" xml:space="preserve"><value>1 tag, file or rule could not be put back, because it no longer exists or fits.</value></data>
+  <data name="UndoGoneOtherMany" xml:space="preserve"><value>{0:N0} tags, files or rules could not be put back, because they no longer exist or fit.</value></data>
   <data name="ToastLibraryBusy" xml:space="preserve"><value>The library is moving its files; try again when it finishes.</value></data>
   <data name="ToastTrashFailedOne" xml:space="preserve"><value>1 file could not be moved to the Trash.</value></data>
   <data name="ToastTrashFailedMany" xml:space="preserve"><value>{0:N0} files could not be moved to the Trash.</value></data>
