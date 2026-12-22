@@ -8,12 +8,14 @@ namespace Curio.App.Services;
 
 /// <summary>
 /// The undo steps of one open library's session, newest last (spec §6.5). Undos run one after the other; a step leaves the
-/// list as soon as it is asked for, so it is undone once, and goes back to its place when its undo threw or was blocked.
+/// list as soon as it is asked for, so it is undone once, and goes back to its place when its undo threw, or was blocked
+/// while a newer step is there to undo first (a blocked step with none is given up).
 /// All members are for the UI thread.
 /// </summary>
 public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
 {
     private readonly List<Entry> _steps = [];
+    private readonly HashSet<long> _waiting = [];   // the orders of the steps taken out to run and not finished
     private Task _running = Task.CompletedTask;
     private long _pushed;
 
@@ -55,6 +57,7 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
         if (index < 0) return Task.FromResult<UndoResult?>(null);
         var entry = _steps[index];
         _steps.RemoveAt(index);
+        _waiting.Add(entry.Order);
         var run = RunAsync(_running, entry, ct);
         _running = run;
         Changed?.Invoke();
@@ -80,17 +83,22 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
     private async Task<UndoResult?> RunAsync(Task previous, Entry entry, CancellationToken ct)
     {
         await previous.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
-        if (IsClosed) return null;
         try
         {
+            if (IsClosed) return null;
             var result = await entry.Step.UndoAsync(null, ct);
-            if (result.Blocked) PutBack(entry);
+            // Only undoing a newer step can unblock one; without any, it never can be undone.
+            if (result.Blocked && (_steps.Exists(e => e.Order > entry.Order) || _waiting.Any(o => o > entry.Order))) PutBack(entry);
             return result;
         }
         catch
         {
             PutBack(entry);
             throw;
+        }
+        finally
+        {
+            _waiting.Remove(entry.Order);
         }
     }
 
@@ -129,7 +137,8 @@ internal static class UndoReport
         string? text = null;
         try
         {
-            if (await history.UndoAsync(step, CancellationToken.None) is { } result) text = Text(step.Kind, result);
+            if (await history.UndoAsync(step, CancellationToken.None) is { } result)
+                text = result.Blocked && !history.Contains(step) ? Strings.UndoNever : Text(step.Kind, result);
         }
         catch (Exception e) when (e is UndoNotDoneException or OperationCanceledException)
         {

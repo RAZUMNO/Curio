@@ -547,4 +547,6 @@
   <data name="TagsBoxQuoteOpen" xml:space="preserve"><value>A quote is not closed. Nothing was added.</value></data>
   <data name="TagsBoxFailed" xml:space="preserve"><value>The tags could not be read. Nothing was added.</value></data>
   <data name="TagsBoxSuggestFailed" xml:space="preserve"><value>The tag suggestions could not be read.</value></data>
+  <!-- Task 16: the tag panel, the rating picker and tag edits. -->
+  <data name="UndoNever" xml:space="preserve"><value>This can no longer be undone.</value></data>
 </root>

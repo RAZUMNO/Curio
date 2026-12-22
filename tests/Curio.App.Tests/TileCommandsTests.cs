@@ -503,6 +503,19 @@ public sealed class TileCommandsTests : IAsyncDisposable
         Assert.Equal(0, older.Runs);
     }
 
+    [AvaloniaFact]
+    public async Task A_blocked_undo_that_nothing_newer_can_unblock_is_given_up()
+    {
+        var grid = await OpenAsync(1);
+        var blocked = new FakeStep("blocked") { Result = new UndoResult(0, 0, Blocked: true) };
+        _history.Push(blocked);
+
+        await Settled(grid.Commands.UndoAsync());
+
+        Assert.Equal("This can no longer be undone.", Assert.Single(_toasts.Shown).Text);
+        Assert.False(_history.CanUndo);
+    }
+
     public static TheoryData<string, int, bool, string?> UndoAnswers => new()
     {
         { UndoKinds.TagsAdded, 2, false, "2 files no longer exist." },

@@ -126,6 +126,40 @@ public class UndoHistoryTests
     }
 
     [AvaloniaFact]
+    public async Task A_blocked_step_with_no_newer_step_is_dropped()
+    {
+        var history = new UndoHistory();
+        var older = new FakeStep("older");
+        var blocked = new FakeStep("blocked") { Result = new UndoResult(0, 0, Blocked: true) };
+        history.Push(older);
+        history.Push(blocked);
+
+        await history.UndoAsync(Ct);
+
+        Assert.False(history.Contains(blocked));   // nothing newer can unblock it
+        await history.UndoAsync(Ct);               // Ctrl+Z reaches the older step
+        Assert.Equal(1, older.Runs);
+    }
+
+    [AvaloniaFact]
+    public async Task A_blocked_step_stays_while_a_newer_one_waits_to_run()
+    {
+        var history = new UndoHistory();
+        var blocked = new FakeStep("blocked") { Result = new UndoResult(0, 0, Blocked: true), Hold = Gate() };
+        var newer = new FakeStep("newer");
+        history.Push(blocked);
+        history.Push(newer);
+
+        var first = history.UndoAsync(blocked, Ct);   // a toast's Undo of the older step,
+        var second = history.UndoAsync(Ct);           // then Ctrl+Z, which waits behind it
+        blocked.Hold.SetResult();
+        await first;
+        await second;
+
+        Assert.True(history.Contains(blocked));
+    }
+
+    [AvaloniaFact]
     public async Task Two_presses_undo_two_steps()
     {
         var log = new List<string>();
