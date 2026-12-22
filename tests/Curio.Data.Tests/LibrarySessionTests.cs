@@ -726,6 +726,54 @@ public class LibrarySessionTests
         Assert.Equal(stored.BackupFolder, s.Layout.BackupFolder);
         Assert.Equal(20, s.Settings.TrashDays);   // the later save wins
     }
+
+    // Final review L-5: an empty library.db (a failed disk, a sync client) must not open as a new, empty library.
+    [Theory]
+    [InlineData("thumbs.db")]
+    [InlineData("a backup")]
+    [InlineData("the folder's mark")]
+    [InlineData("a stored file")]
+    public async Task An_emptied_database_beside_what_a_library_had_is_damaged(string left)
+    {
+        using var tmp = new TempDir();
+        await using (await LibrarySession.CreateAsync(tmp.Path, new FakeClock(0), new FileStore())) { }
+        var files = Path.Combine(tmp.Path, "files");
+        foreach (var suffix in new[] { "", "-wal", "-shm" }) File.Delete(Path.Combine(tmp.Path, "library.db" + suffix));
+        await File.WriteAllBytesAsync(Path.Combine(tmp.Path, "library.db"), [], TestContext.Current.CancellationToken);
+        if (left != "thumbs.db") File.Delete(Path.Combine(tmp.Path, "thumbs.db"));
+        if (left != "the folder's mark") File.Delete(Path.Combine(files, ".curio-library"));
+        if (left == "a backup")
+        {
+            Directory.CreateDirectory(Path.Combine(tmp.Path, "backups"));
+            await File.WriteAllTextAsync(Path.Combine(tmp.Path, "backups", "library-20260101-000000.db"), "x", TestContext.Current.CancellationToken);
+        }
+        if (left == "a stored file")
+        {
+            Directory.CreateDirectory(Path.Combine(files, "ab"));
+            await File.WriteAllTextAsync(Path.Combine(files, "ab", "ab" + new string('0', 62) + ".png"), "x", TestContext.Current.CancellationToken);
+        }
+
+        var e = await Assert.ThrowsAsync<SqliteException>(() => LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore()));
+
+        Assert.Equal(26, e.SqliteErrorCode);
+        // Nothing was migrated into it: a restore still sets it aside.
+        using var c = new SqliteConnection($"Data Source={Path.Combine(tmp.Path, "library.db")};Pooling=False");
+        c.Open();
+        using var tables = c.CreateCommand();
+        tables.CommandText = "SELECT count(*) FROM sqlite_master";
+        Assert.Equal(0L, tables.ExecuteScalar());
+    }
+
+    [Fact]
+    public async Task A_create_that_crashed_before_its_schema_still_opens()
+    {
+        using var tmp = new TempDir();
+        await File.WriteAllBytesAsync(Path.Combine(tmp.Path, "library.db"), [], TestContext.Current.CancellationToken);
+
+        await using var session = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(0), new FileStore());
+
+        Assert.True(await session.AttachFilesRootAsync(() => Task.CompletedTask));
+    }
 }
 
 public sealed class FakeClock(long now) : Curio.Core.Time.IClock

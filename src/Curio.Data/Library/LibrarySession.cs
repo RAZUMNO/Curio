@@ -357,6 +357,7 @@ public sealed class LibrarySession : IAsyncDisposable
             db = new SqliteDatabase(defaults.LibraryDb);
             using (var c = db.OpenReader())
             {
+                if (!create) RefuseEmptied(c, files, defaults);
                 // The configured backup folder is readable before migrating once the settings table exists (schema >= 1).
                 var backupLayout = defaults.WithBackupFolder(SettingsRepository.ReadBackupFolder(c, root) ?? defaults.BackupFolder);
                 var backups = new BackupService(backupLayout, db, clock, files);
@@ -390,6 +391,22 @@ public sealed class LibrarySession : IAsyncDisposable
         {
             await CleanUpAfterFailureAsync(files, defaults, db, thumbs, lck, ownsNewLibrary, rootCreated, root);
             throw;
+        }
+    }
+
+    // An empty or schema-less library.db beside what a library leaves behind is a lost database, not a new one: told as
+    // damaged (SQLite's "not a database"), so that a backup is offered. A Create that crashed before its schema has none of
+    // these, and opens.
+    private static void RefuseEmptied(SqliteConnection c, IFileStore files, LibraryLayout defaults)
+    {
+        using var version = c.Cmd("PRAGMA user_version");
+        if ((long)version.ExecuteScalar()! != 0) return;
+        if (files.Exists(defaults.ThumbsDb)
+            || BackupService.NewestFirst(files, defaults.BackupFolder).Any()
+            || LibraryMarker.Read(files, defaults.FilesRoot, null).Verdict != MarkerVerdict.None
+            || FilesRootProbe.HoldsStoredNames(files, defaults))
+        {
+            throw new SqliteException("The library database is empty.", 26);
         }
     }
 

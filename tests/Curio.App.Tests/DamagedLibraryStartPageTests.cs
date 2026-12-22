@@ -68,6 +68,28 @@ public sealed class DamagedLibraryStartPageTests
         await shell.CloseLibraryAsync();
     }
 
+    // Final review L-5.
+    [Fact]
+    public async Task An_emptied_database_offers_the_restore_too()
+    {
+        var (f, dialogs, shell, tmp) = await ShellAsync();
+        using var _ = f;
+        using var __ = tmp;
+        Backup(f, "INSERT OR REPLACE INTO settings(key, value) VALUES ('trash_days', '11')");
+        foreach (var suffix in new[] { "-wal", "-shm" }) File.Delete(Path.Combine(f.Root, "library.db" + suffix));
+        File.WriteAllBytes(Path.Combine(f.Root, "library.db"), []);
+
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
+        var page = Assert.IsType<StartPageViewModel>(shell.CurrentPage);
+        Assert.True(page.CanRestore);
+        dialogs.ConfirmAnswer = true;
+        await page.RestoreCommand.ExecuteAsync(null);
+
+        Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
+        await shell.CloseLibraryAsync();
+        Assert.Equal(["11"], f.Rows("SELECT value FROM settings WHERE key = 'trash_days'"));
+    }
+
     [Fact]
     public async Task A_restored_backup_that_does_not_open_either_is_followed_by_the_next_older_one()
     {
