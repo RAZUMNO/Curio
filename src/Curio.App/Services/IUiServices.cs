@@ -21,6 +21,9 @@ public interface IDialogService
     /// <summary>Shows the settings window; completes when it closed.</summary>
     Task ShowSettingsAsync(ViewModels.SettingsViewModel vm);
 
+    /// <summary>The "Make a thumbnail" window; completes when it closed.</summary>
+    Task ShowMakeThumbnailAsync(ViewModels.MakeThumbnailViewModel vm);
+
     /// <summary>The "Locate folder" window; completes when it closed.</summary>
     Task ShowRelocateAsync(ViewModels.RelocateViewModel vm);
 

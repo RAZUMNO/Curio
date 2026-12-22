@@ -32,6 +32,8 @@
              Padding="{StaticResource GridPadding}">
       <ListBox.ContextMenu>
         <ContextMenu>
+          <MenuItem Name="MakeThumbnailMenuItem" Header="{x:Static res:Strings.GridMakeThumbnail}"
+                    Command="{Binding MakeThumbnailCommand}" />
           <MenuItem Name="TrashMenuItem" Header="{x:Static res:Strings.GridMoveToTrash}" InputGesture="Delete"
                     Command="{Binding Commands.TrashCommand}" IsVisible="{Binding !IsTrashView}" />
           <MenuItem Name="RestoreMenuItem" Header="{x:Static res:Strings.GridRestore}" InputGesture="Ctrl+R"

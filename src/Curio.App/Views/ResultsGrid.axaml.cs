@@ -34,6 +34,16 @@ public partial class ResultsGrid : UserControl
         Tiles.SizeChanged += (_, _) => UpdateTileSize();
         Tiles.AddHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged);
         Tiles.KeyDown += OnKeyDown;
+        Tiles.ContextMenu!.Opening += OnMenuOpening;
+    }
+
+    // Decided as the menu opens: what a tile is may have been read after it was selected.
+    private void OnMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        foreach (var item in Tiles.ContextMenu!.Items.OfType<MenuItem>())
+        {
+            if (item.Name == "MakeThumbnailMenuItem") item.IsVisible = _grid?.CanMakeThumbnail == true;
+        }
     }
 
     // A screen with another scaling changes a tile's size in pixels without any change of layout.

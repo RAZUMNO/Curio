@@ -42,8 +42,9 @@ public sealed class CountingMaker : IThumbnailMaker
             n = _calls.Count;
         }
 
+        var hold = Hold;   // before the call is announced: a test may change it once it heard of this one
         OnCall?.Invoke(n);
-        if (Hold is { } hold) await hold.Task.WaitAsync(ct);
+        if (hold is not null) await hold.Task.WaitAsync(ct);
         ct.ThrowIfCancellationRequested();
         return new EncodedThumb([(byte)n, 7, 7], maxSide, maxSide / 2);
     }
@@ -352,7 +353,7 @@ public class ThumbnailServiceTests
         await svc.GetAsync(id, ThumbKind.Loop, Ct);
 
         await SetThumbTimeAsync(s, id, 5000);
-        await svc.InvalidateAsync(id);
+        await svc.InvalidateAsync(id, Ct);
         await svc.GetAsync(id, ThumbKind.Loop, Ct);
 
         Assert.Single(loops.Calls);
@@ -374,8 +375,8 @@ public class ThumbnailServiceTests
 
         // "Make a thumbnail" stores a new time, then invalidates.
         await SetThumbTimeAsync(s, id, 5000);
-        await svc.InvalidateAsync(id);
-        Assert.Null(s.Thumbs.Get(id, ThumbKind.T256));
+        await svc.InvalidateAsync(id, Ct);
+        Assert.Equal(ThumbSpec.SourceKey(sha, 5000), s.Thumbs.Get(id, ThumbKind.T256)!.SourceKey);
         Assert.Null(s.Thumbs.Get(id, ThumbKind.T768));
         Assert.NotNull(s.Thumbs.Get(id, ThumbKind.Loop));
 
@@ -392,6 +393,90 @@ public class ThumbnailServiceTests
         await svc.GetAsync(id, ThumbKind.T768, Ct);
         await svc.GetAsync(id, ThumbKind.Loop, Ct);
         Assert.Equal(6, maker.Calls.Count);
+    }
+
+    [Fact]
+    public async Task Invalidate_regenerates_t256_with_new_key_and_drops_t768()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new CountingMaker();
+        await using var svc = new ThumbnailService(s, maker);
+        var (id, sha) = await AddFileAsync(s, [1, 2, 3], "video/mp4", "mp4");
+        await svc.GetAsync(id, ThumbKind.T256, Ct);
+        await svc.GetAsync(id, ThumbKind.T768, Ct);
+
+        await SetThumbTimeAsync(s, id, 5000);
+        await svc.InvalidateAsync(id, Ct);
+
+        var row = s.Thumbs.Get(id, ThumbKind.T256)!;
+        Assert.Equal(ThumbSpec.SourceKey(sha, 5000), row.SourceKey);
+        Assert.Equal(3, row.Data[0]);                                   // the third render
+        Assert.Null(s.Thumbs.Get(id, ThumbKind.T768));
+        Assert.Equal((ThumbSpec.SmallSide, 5000L), (maker.Calls[^1].MaxSide, maker.Calls[^1].AtMs!.Value));
+    }
+
+    [Fact]
+    public async Task A_render_of_the_old_time_that_ends_late_does_not_overwrite_the_new_one()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new CountingMaker { Hold = new TaskCompletionSource() };
+        var started = new TaskCompletionSource();
+        maker.OnCall = n => { if (n == 1) started.TrySetResult(); };
+        await using var svc = new ThumbnailService(s, maker);
+        var (id, sha) = await AddFileAsync(s, [1, 2, 3], "video/mp4", "mp4");
+        var old = svc.GetAsync(id, ThumbKind.T256, Ct);
+        await started.Task.WaitAsync(Ct);
+        var release = maker.Hold;
+        maker.Hold = null;
+
+        await svc.ChooseThumbTimeAsync(id, 5000, Ct);
+        release.SetResult();
+        await old;
+
+        Assert.Equal(ThumbSpec.SourceKey(sha, 5000), s.Thumbs.Get(id, ThumbKind.T256)!.SourceKey);
+    }
+
+    [Fact]
+    public async Task Choosing_a_time_is_refused_while_a_move_holds_the_files()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        await using var svc = new ThumbnailService(s, new CountingMaker());
+        var (id, _) = await AddFileAsync(s, [1, 2, 3], "video/mp4", "mp4");
+
+        using (await s.Maintenance.EnterExclusiveAsync(Ct))
+        {
+            await Assert.ThrowsAsync<LibraryBusyException>(() => svc.ChooseThumbTimeAsync(id, 5000, Ct));
+            Assert.Null(await svc.RenderPreviewAsync(id, 0, Ct));
+        }
+
+        using var c = s.Db.OpenReader();
+        Assert.Null(FilesRepository.GetThumbSource(c, null, id)!.ThumbTimeMs);
+    }
+
+    [Fact]
+    public async Task Choice_and_preview_of_a_video_use_the_stored_values_and_the_chosen_time()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new CountingMaker();
+        await using var svc = new ThumbnailService(s, maker);
+        var (id, _) = await AddFileAsync(s, [1, 2, 3], "video/mp4", "mp4");
+        await SetThumbTimeAsync(s, id, 1234);
+
+        var choice = (await svc.GetChoiceAsync(id, Ct))!;
+        Assert.False(choice.IsAnimation);
+        Assert.Equal(1234, choice.ThumbTimeMs);
+        Assert.NotNull(await svc.RenderPreviewAsync(id, 800, Ct));
+        Assert.Equal((ThumbSpec.LargeSide, 800L), (maker.Calls[^1].MaxSide, maker.Calls[^1].AtMs!.Value));
+        Assert.Null(s.Thumbs.Get(id, ThumbKind.T768));                  // a preview is not stored
+
+        var (quarantined, _) = await AddFileAsync(s, [9, 9], "video/mp4", "mp4", state: DecodeState.Quarantined);
+        Assert.Null(await svc.GetChoiceAsync(quarantined, Ct));
+        Assert.Null(await svc.RenderPreviewAsync(quarantined, 0, Ct));
+        Assert.Single(maker.Calls);
     }
 
     [Fact]

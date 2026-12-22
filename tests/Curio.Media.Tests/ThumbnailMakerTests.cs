@@ -92,6 +92,40 @@ public sealed class ThumbnailMakerTests : IDisposable
         return TestImages.Save(anim, _dir, $"rgb-{d0}-{d1}-{d2}.gif");
     }
 
+    [Fact]
+    public async Task Frame_delays_are_read_from_the_header_inside_the_marker()
+    {
+        var marker = new RecordingMarker();
+        var maker = new ThumbnailMaker(new DecodeMemoryGate(), marker);
+
+        var delays = await ((IThumbnailMaker)maker).ReadFrameDelaysAsync(ThreeFrameGif(), Gif, Ct);
+
+        Assert.Equal([100, 200, 300], delays!);
+        Assert.Equal(["enter", "exit"], marker.Log);
+    }
+
+    [Fact]
+    public async Task Frame_delays_stop_at_the_frames_that_can_be_shown()
+    {
+        // 40 x 30 frames: a cap of 2,500 pixels shows frames 0 and 1.
+        IThumbnailMaker maker = new ThumbnailMaker(new DecodeMemoryGate(), new RecordingMarker(), animationWorkCap: () => 2_500);
+
+        Assert.Equal([100, 200], (await maker.ReadFrameDelaysAsync(ThreeFrameGif(), Gif, Ct))!);
+    }
+
+    [Fact]
+    public async Task A_still_or_unreadable_file_has_no_frame_delays()
+    {
+        IThumbnailMaker maker = new ThumbnailMaker(new DecodeMemoryGate(), new RecordingMarker());
+        using var img = TestImages.Solid(40, 30, 1, 2, 3);
+        var still = TestImages.Save(img, _dir, "still.png");
+        var broken = Path.Combine(_dir, "broken.gif");
+        File.WriteAllBytes(broken, [.. "GIF89a"u8, 1, 2]);
+
+        Assert.Null(await maker.ReadFrameDelaysAsync(still, Png, Ct));
+        Assert.Null(await maker.ReadFrameDelaysAsync(broken, Gif, Ct));
+    }
+
     /// <summary>0 red, 1 green, 2 blue: the channel that is lit in the middle of the thumbnail.</summary>
     private static int FrameShown(EncodedThumb? thumb)
     {

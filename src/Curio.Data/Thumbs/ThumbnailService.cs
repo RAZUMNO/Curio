@@ -10,6 +10,13 @@ using Curio.Data.Sql;
 
 namespace Curio.Data.Thumbs;
 
+/// <summary>
+/// What a thumbnail can be chosen from: a video's <paramref name="DurationMs"/>, or an animation's frames with their
+/// delays as stored (<paramref name="DelaysMs"/>, null when only the first frame can be shown).
+/// <paramref name="ThumbTimeMs"/> is the chosen time, null when automatic.
+/// </summary>
+public sealed record ThumbChoice(bool IsAnimation, long? DurationMs, IReadOnlyList<int>? DelaysMs, long? ThumbTimeMs);
+
 /// <summary>How <see cref="ThumbnailService.MakeLoopAsync"/> ended.</summary>
 public enum LoopResult
 {
@@ -135,10 +142,68 @@ public sealed class ThumbnailService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Drops the file's <c>t256</c> and <c>t768</c> after its thumbnail time changed ("Make a thumbnail"); the next request
-    /// renders them at the new time. The preview loop stays.
+    /// After the file's thumbnail time changed: drops its <c>t256</c> and <c>t768</c> and renders the <c>t256</c> again at
+    /// the new time; the <c>t768</c> is made when next asked for. The preview loop stays.
     /// </summary>
-    public Task InvalidateAsync(long fileId) => _s.Thumbs.DeleteAsync(fileId, [ThumbKind.T256, ThumbKind.T768]);
+    public async Task InvalidateAsync(long fileId, CancellationToken ct = default)
+    {
+        await _s.Thumbs.DeleteAsync(fileId, [ThumbKind.T256, ThumbKind.T768]).ConfigureAwait(false);
+        await GetAsync(fileId, ThumbKind.T256, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// "Make a thumbnail": stores the time the file's thumbnail shows (null: automatic) and replaces its stored thumbnails
+    /// (<see cref="InvalidateAsync"/>). The pHash, the pixel hash and the preview loop do not change.
+    /// </summary>
+    /// <exception cref="FilesRootUnavailableException">The files folder is not there; nothing changed.</exception>
+    /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing changed.</exception>
+    public async Task ChooseThumbTimeAsync(long fileId, long? thumbTimeMs, CancellationToken ct)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ct.ThrowIfCancellationRequested();
+        if (!_s.FilesRootAvailable) throw new FilesRootUnavailableException();
+        using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
+        await FilesRepository.SetThumbTimeAsync(_s.Db, fileId, thumbTimeMs, _s.Clock.NowMs).ConfigureAwait(false);
+        await InvalidateAsync(fileId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What "Make a thumbnail" offers for the file, or null when its thumbnail cannot be chosen: no such file, a decode
+    /// state other than <c>ok</c>, its bytes or the files folder gone, or a move running.
+    /// </summary>
+    public async Task<ThumbChoice?> GetChoiceAsync(long fileId, CancellationToken ct)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ct.ThrowIfCancellationRequested();
+        if (!_s.FilesRootAvailable) return null;
+        using var gate = _s.Maintenance.TryEnterShared();
+        if (gate is null || Readable(fileId) is not { } file) return null;
+        var (src, path) = file;
+        var video = TypeOf(src).Kind == MediaKind.Video;
+        var delays = video ? null : await _maker.ReadFrameDelaysAsync(path, TypeOf(src), ct).ConfigureAwait(false);
+        return new ThumbChoice(!video, src.DurationMs, delays, src.ThumbTimeMs);
+    }
+
+    /// <summary>
+    /// The frame at <paramref name="atMs"/> as the thumbnail would show it, at <see cref="ThumbSpec.LargeSide"/>, in memory
+    /// only; null when it cannot be rendered now.
+    /// </summary>
+    public async Task<EncodedThumb?> RenderPreviewAsync(long fileId, long atMs, CancellationToken ct)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ct.ThrowIfCancellationRequested();
+        if (!_s.FilesRootAvailable) return null;
+        using var gate = _s.Maintenance.TryEnterShared();   // a move must not find the file open
+        if (gate is null || Readable(fileId) is not { } file) return null;
+        return await _maker.MakeAsync(file.Path, TypeOf(file.Source), ThumbSpec.LargeSide, atMs, ct).ConfigureAwait(false);
+    }
+
+    private (ThumbSource Source, string Path)? Readable(long fileId)
+    {
+        ThumbSource? src;
+        using (var c = _s.Db.OpenReader()) src = FilesRepository.GetThumbSource(c, null, fileId);
+        return src is { DecodeState: DecodeState.Ok } && Locate(src) is { } path ? (src, path) : null;
+    }
 
     /// <summary>
     /// The <c>thumbs_rebuild</c> job (payload <see cref="ThumbRebuildPayload"/>): a fresh run (<c>AfterId</c> 0) clears
@@ -248,6 +313,8 @@ public sealed class ThumbnailService : IAsyncDisposable
             ? await _loops!.MakeAsync(path, TypeOf(src), src.FrameCount, src.DurationMs, ct).ConfigureAwait(false)
             : await _maker.MakeAsync(path, TypeOf(src), side, src.ThumbTimeMs, ct).ConfigureAwait(false);
         if (thumb is null) return null;
+        // The thumbnail time may have changed while this rendered: the old picture must not replace the new one.
+        if (id.Kind != ThumbKind.Loop && !IsCurrent(id.FileId, id.Key)) return thumb;
         try
         {
             await _s.Thumbs.PutAsync(id.FileId, id.Kind, thumb, id.Key).ConfigureAwait(false);
@@ -262,6 +329,12 @@ public sealed class ThumbnailService : IAsyncDisposable
         }
 
         return thumb;
+    }
+
+    private bool IsCurrent(long fileId, string key)
+    {
+        using var c = _s.Db.OpenReader();
+        return FilesRepository.GetThumbSource(c, null, fileId) is { } now && ThumbSpec.SourceKey(now.Sha256, now.ThumbTimeMs) == key;
     }
 
     /// <summary>

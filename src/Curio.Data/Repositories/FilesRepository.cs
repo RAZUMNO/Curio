@@ -80,6 +80,21 @@ public static class FilesRepository
             : null;
     }
 
+    /// <summary>
+    /// Stores the time the file's thumbnail shows (<c>thumb_time_ms</c>; null: automatic) and bumps <c>modified_at</c>. The
+    /// stored thumbnails are the caller's (<c>ThumbnailService.ChooseThumbTimeAsync</c>).
+    /// </summary>
+    public static Task SetThumbTimeAsync(SqliteDatabase db, long fileId, long? thumbTimeMs, long nowMs)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.Cmd("UPDATE files SET thumb_time_ms=$t, modified_at=$now WHERE id=$id", tx)
+                .P("$t", thumbTimeMs).P("$now", nowMs).P("$id", fileId);
+            return cmd.ExecuteNonQuery();
+        });
+    }
+
     public static FileRow? GetBySha(SqliteConnection c, SqliteTransaction? tx, Hash256 sha) =>
         Many(c.Cmd($"SELECT {Columns} FROM files WHERE sha256=$s AND storage='store'", tx).P("$s", sha.ToArray())).FirstOrDefault();
 

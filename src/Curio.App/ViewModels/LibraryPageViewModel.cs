@@ -156,6 +156,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     /// <summary>How a move from the settings runs; the shell tracks it (null: the settings window's own).</summary>
     public MoveStarter? StartMove { get; set; }
 
+    /// <summary>The open "Make a thumbnail" window, or null.</summary>
+    public MakeThumbnailViewModel? MakeThumbnail { get; private set; }
+
     /// <summary>The open settings window, or null.</summary>
     public SettingsViewModel? Settings { get; private set; }
 
@@ -182,6 +185,34 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     [RelayCommand]
     private Task OpenAnother() => OpenAnotherRequested?.Invoke() ?? Task.CompletedTask;
+
+    /// <summary>The library is closing: closes the "Make a thumbnail" window and waits for what it does.</summary>
+    internal Task CloseThumbnailAsync() => MakeThumbnail?.CloseAsync() ?? Task.CompletedTask;
+
+    private async Task ShowMakeThumbnailAsync(long fileId)
+    {
+        if (Host is null || MakeThumbnail is not null || _closing.IsCancellationRequested) return;
+        var thumbnail = new MakeThumbnailViewModel(Host, Ui, fileId);
+        MakeThumbnail = thumbnail;
+        thumbnail.Applied += OnThumbnailChanged;
+        try
+        {
+            await Ui.Dialogs.ShowMakeThumbnailAsync(thumbnail);
+        }
+        finally
+        {
+            await thumbnail.FinishAsync();
+            if (ReferenceEquals(MakeThumbnail, thumbnail)) MakeThumbnail = null;
+        }
+    }
+
+    // The tile and the inspector's "modified" show the change at once, without a new search.
+    private void OnThumbnailChanged(long fileId)
+    {
+        if (_closing.IsCancellationRequested || Grid is null) return;
+        Grid.Tiles.Refresh(fileId);
+        Inspector?.Show(Grid.SelectedIds(), null);
+    }
 
     /// <summary>The library is closing: stops the search bar and waits for the running search to let go of the library.</summary>
     internal Task CloseSearchAsync()
@@ -210,6 +241,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             }
         };
         grid.Commands.ActivityChanged += UpdateActivity;
+        grid.MakeThumbnailRequested += id => _ = ShowMakeThumbnailAsync(id);
         search.SearchRequested += request => _ = grid.RunAsync(request);
         search.SubmitNow();
         StatusText = grid.CountText;

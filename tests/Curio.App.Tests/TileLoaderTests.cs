@@ -94,6 +94,43 @@ public class TileLoaderTests
     }
 
     [AvaloniaFact]
+    public async Task Refresh_loads_the_new_picture_and_drops_the_stale_one()
+    {
+        var source = new FakeTileSource();
+        var (loader, cache, _) = Loader(source);
+        var tile = new FileTile(1);
+        loader.Realized(tile);
+        await PumpAsync(() => tile.Thumbnail is not null, "the first picture");
+        var first = tile.Thumbnail;
+
+        // A load of the old picture is still running when the file gets a new one.
+        source.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        loader.Refresh(1);
+        await PumpAsync(() => source.ThumbCalls.Count == 2, "the reload");
+        Assert.Same(first, tile.Thumbnail);   // never blank
+        var stale = source.Gate;
+        source.Gate = null;
+        loader.Refresh(1);
+        await PumpAsync(() => !ReferenceEquals(tile.Thumbnail, first), "the newest picture");
+        var newest = tile.Thumbnail;
+        stale.SetResult();
+        await loader.IdleAsync();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Same(newest, tile.Thumbnail);
+        Assert.Equal(3, source.ThumbCalls.Count);
+
+        // The cache holds the new picture for the tile that shows the file next.
+        loader.Cleared(tile);
+        var again = new FileTile(1);
+        loader.Realized(again);
+        await PumpAsync(() => again.Thumbnail is not null, "the cached picture");
+        Assert.Same(newest, again.Thumbnail);
+        await loader.CloseAsync();
+        Assert.Equal(0, cache.Bytes);
+    }
+
+    [AvaloniaFact]
     public async Task Cleared_tile_cancels_and_ignores_late_result()
     {
         var source = new FakeTileSource { Gate = new(TaskCreationOptions.RunContinuationsAsynchronously) };

@@ -272,6 +272,18 @@
   <data name="InspectorSelected" xml:space="preserve"><value>{0:N0} files selected</value></data>
   <data name="InspectorTotalSize" xml:space="preserve"><value>Total size: {0}</value></data>
   <data name="InspectorFailed" xml:space="preserve"><value>The details of this file could not be read.</value></data>
+  <data name="GridMakeThumbnail" xml:space="preserve"><value>Make a thumbnail…</value></data>
+  <data name="ThumbTitle" xml:space="preserve"><value>Make a thumbnail</value></data>
+  <data name="ThumbUse" xml:space="preserve"><value>Use this frame</value></data>
+  <data name="ThumbReset" xml:space="preserve"><value>Reset to automatic</value></data>
+  <data name="ThumbLoading" xml:space="preserve"><value>Loading…</value></data>
+  <data name="ThumbCannotShow" xml:space="preserve"><value>This frame can't be shown</value></data>
+  <data name="ThumbOneFrame" xml:space="preserve"><value>Only the first frame of this file can be chosen.</value></data>
+  <data name="ThumbPreviewName" xml:space="preserve"><value>Preview of the thumbnail</value></data>
+  <data name="ThumbSliderName" xml:space="preserve"><value>Time or frame of the thumbnail</value></data>
+  <data name="ThumbTimeOf" xml:space="preserve"><value>{0} of {1}</value></data>
+  <data name="ThumbFrameOf" xml:space="preserve"><value>Frame {0:N0} of {1:N0}</value></data>
+  <data name="ToastThumbFailed" xml:space="preserve"><value>The thumbnail could not be changed: {0}</value></data>
   <data name="ToastCopyFailed" xml:space="preserve"><value>The hash could not be copied.</value></data>
   <data name="RightPaneReviewCount" xml:space="preserve"><value>Review ({0:N0})</value></data>
   <data name="ReviewFilterName" xml:space="preserve"><value>Show</value></data>

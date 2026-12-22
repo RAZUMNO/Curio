@@ -89,6 +89,8 @@
   <x:Double x:Key="SettingsWidth">520</x:Double>
   <x:Double x:Key="ProgressBarHeight">4</x:Double>
   <x:Double x:Key="ReportListMaxHeight">240</x:Double>
+  <x:Double x:Key="ThumbWindowWidth">640</x:Double>
+  <x:Double x:Key="ThumbWindowHeight">560</x:Double>
   <x:Double x:Key="PeekWidth">900</x:Double>
   <x:Double x:Key="PeekHeight">600</x:Double>
   <x:Double x:Key="InspectorLabelWidth">88</x:Double>

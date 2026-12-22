@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Windows.Input;
 using Avalonia.Controls.Selection;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.Core.Import;
 using Curio.Core.Search;
 using Curio.Data.Queries;
 
@@ -77,6 +80,7 @@ public sealed partial class GridViewModel : ObservableObject
         Selection = new SelectionModel<FileTile> { SingleSelect = false };
         Commands = new TileCommands(this, host, ui);
         Selection.SelectionChanged += (_, _) => Commands.NotifyCanExecuteChanged();
+        MakeThumbnailCommand = new RelayCommand(MakeThumbnail);
         CountText = Count(0);
     }
 
@@ -94,6 +98,17 @@ public sealed partial class GridViewModel : ObservableObject
     public PreviewPlayer Player { get; }
 
     public TileCommands Commands { get; }
+
+    /// <summary>"Make a thumbnail…" of the one selected video or animation.</summary>
+    public ICommand MakeThumbnailCommand { get; }
+
+    /// <summary>"Make a thumbnail…" was asked for this file, and the library's files are free.</summary>
+    public event Action<long>? MakeThumbnailRequested;
+
+    /// <summary>One file is selected, it is a video or an animation and its thumbnails are made.</summary>
+    public bool CanMakeThumbnail =>
+        Selection.Count == 1 && Selection.SelectedItem?.Info is { State: DecodeState.Ok } info
+        && TileBadges.KindOf(info.Mime, info.FrameCount) is TilePlaceholder.Video or TilePlaceholder.Animation;
 
     /// <summary>"1,234 files…" while ids stream in, "1,234 files" when they are all there.</summary>
     [ObservableProperty]
@@ -204,6 +219,22 @@ public sealed partial class GridViewModel : ObservableObject
     }
 
     internal void RequestFocus(int index) => FocusRequested?.Invoke(index);
+
+    // Without the files folder, or while a move has the files, it says so instead.
+    private void MakeThumbnail()
+    {
+        if (_closed || !CanMakeThumbnail) return;
+        string? refusal = null;
+        if (!_host.Session.FilesRootAvailable) refusal = Strings.ToastFilesUnavailable;
+        else
+        {
+            using var gate = _host.Session.Maintenance.TryEnterShared();
+            if (gate is null) refusal = Strings.ToastLibraryBusy;
+        }
+
+        if (refusal is not null) _ui.Toasts.Show(new ToastMessage(refusal, []));
+        else MakeThumbnailRequested?.Invoke(Items.IdAt(Selection.SelectedIndex));
+    }
 
     private bool Undisturbed => Items.Count == 0 || (AtTop && Selection.Count == 0);
 

@@ -74,6 +74,36 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         };
     }
 
+    /// <summary>
+    /// Only the header is read, inside the marker. The frames past the animation work cap are left out: <see cref="MakeAsync"/>
+    /// would show an earlier one for them.
+    /// </summary>
+    public Task<IReadOnlyList<int>?> ReadFrameDelaysAsync(string path, FileType type, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ct.ThrowIfCancellationRequested();
+        if (type.Kind != MediaKind.Image) return Task.FromResult<IReadOnlyList<int>?>(null);
+        ImageHeader header;
+        try
+        {
+            using var _ = _marker.Enter(path);
+            header = ImageProbe.Read(path);
+        }
+        catch (Exception e) when (e is VipsException or InvalidDataException)
+        {
+            Trace.TraceWarning($"Thumbnail: the frames of '{path}' cannot be read: {e.Message}");
+            return Task.FromResult<IReadOnlyList<int>?>(null);
+        }
+
+        if (!header.IsAnimated || !VipsSetup.LoaderMatches(type.Ext, header.Loader))
+        {
+            return Task.FromResult<IReadOnlyList<int>?>(null);
+        }
+
+        var last = WithinWorkCap(header.DelaysMs.Length - 1, (long)header.Width * header.Height, _animationWorkCap());
+        return Task.FromResult<IReadOnlyList<int>?>(header.DelaysMs[..(last + 1)]);
+    }
+
     private async Task<EncodedThumb?> MakeImageAsync(string path, string ext, int maxSide, long? atMs, CancellationToken ct)
     {
         ImageHeader header;

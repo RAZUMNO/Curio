@@ -41,6 +41,13 @@ public interface IThumbnailMaker
     /// or a video's frame at <paramref name="atMs"/> (the automatic frame when null). Null when the file cannot be rendered.
     /// </summary>
     Task<EncodedThumb?> MakeAsync(string path, FileType type, int maxSide, long? atMs, CancellationToken ct);
+
+    /// <summary>
+    /// The delays (as stored) of the frames of an animation that <see cref="MakeAsync"/> can show, in order; null for
+    /// anything else.
+    /// </summary>
+    Task<IReadOnlyList<int>?> ReadFrameDelaysAsync(string path, FileType type, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<int>?>(null);
 }
 
 public interface IPreviewLoopMaker

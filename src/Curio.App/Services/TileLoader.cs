@@ -35,6 +35,7 @@ public sealed class TileLoader
     private readonly Dictionary<long, Load> _loads = [];
     private readonly List<Load> _pending = [];
     private readonly List<Task> _running = [];
+    private readonly Dictionary<long, int> _versions = [];   // of the files whose thumbnail was replaced
     private bool _flushPosted;
     private int _thumbsLoading;   // thumbnail loads started and not ended
     private bool _closed;
@@ -90,6 +91,20 @@ public sealed class TileLoader
             load.Cancel = new CancellationTokenSource();
             StartThumb(load);
         }
+    }
+
+    /// <summary>
+    /// The file has a new thumbnail: a load of the old one is dropped, and the tile that shows it keeps its picture until
+    /// the new one is there.
+    /// </summary>
+    public void Refresh(long fileId)
+    {
+        if (_closed) return;
+        _versions[fileId] = _versions.GetValueOrDefault(fileId) + 1;
+        if (!_loads.TryGetValue(fileId, out var load)) return;
+        load.Cancel.Cancel();
+        load.Cancel = new CancellationTokenSource();
+        StartThumb(load);
     }
 
     /// <summary>True while still thumbnails load; preview loops wait for them.</summary>
@@ -218,7 +233,8 @@ public sealed class TileLoader
     private void StartThumb(Load load)
     {
         if (_closed || load.Tile.Info is not { State: DecodeState.Ok }) return;
-        var key = new ThumbCacheKey(load.Tile.Id, _decodeSide == 0 ? ThumbKind.T256 : ThumbKind.T768, _decodeSide);
+        var key = new ThumbCacheKey(load.Tile.Id, _decodeSide == 0 ? ThumbKind.T256 : ThumbKind.T768, _decodeSide,
+            _versions.GetValueOrDefault(load.Tile.Id));
         if (_cache.TryGet(key) is { } cached) Show(load, key, cached);
         else
         {

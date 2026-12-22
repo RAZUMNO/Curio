@@ -52,6 +52,27 @@ public class RepositoriesTests
     }
 
     [Fact]
+    public async Task Set_thumb_time_and_reset()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var id = await Run(s, (c, tx) => FilesRepository.Insert(c, tx, Sample(1), 7));
+        (long? Time, long Modified) Read()
+        {
+            using var c = s.Db.OpenReader();
+            var time = FilesRepository.GetThumbSource(c, null, id)!.ThumbTimeMs;
+            return (time, (long)c.Cmd("SELECT modified_at FROM files WHERE id=$id").P("$id", id).RunScalar()!);
+        }
+
+        await FilesRepository.SetThumbTimeAsync(s.Db, id, 4200, 100);
+        Assert.Equal((4200L, 100L), Read());
+        await FilesRepository.SetThumbTimeAsync(s.Db, id, 0, 150);
+        Assert.Equal((0L, 150L), Read());                       // the first frame, chosen, is not "automatic"
+        await FilesRepository.SetThumbTimeAsync(s.Db, id, null, 200);
+        Assert.Equal(((long?)null, 200L), Read());
+    }
+
+    [Fact]
     public async Task Files_round_trip_and_unique_sha()
     {
         using var tmp = new TempDir();

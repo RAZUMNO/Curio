@@ -47,6 +47,17 @@ public sealed class FakeDialogService : IDialogService
 
     public List<MoveFilesRootViewModel> MoveDialogs { get; } = [];
 
+    /// <summary>Runs while the "Make a thumbnail" window "is open"; null closes it at once.</summary>
+    public Func<MakeThumbnailViewModel, Task>? MakeThumbnailDialog { get; set; }
+
+    public List<MakeThumbnailViewModel> MakeThumbnailDialogs { get; } = [];
+
+    public Task ShowMakeThumbnailAsync(MakeThumbnailViewModel vm)
+    {
+        MakeThumbnailDialogs.Add(vm);
+        return MakeThumbnailDialog?.Invoke(vm) ?? Task.CompletedTask;
+    }
+
     public Task ShowSettingsAsync(SettingsViewModel vm)
     {
         SettingsDialogs.Add(vm);
