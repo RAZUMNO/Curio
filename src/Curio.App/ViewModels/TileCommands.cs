@@ -69,6 +69,9 @@ public sealed class TileCommands
     /// <summary>Test seam: called on the worker as a file's move starts.</summary>
     internal Action<long>? Moving { get; set; }
 
+    /// <summary>A Del runs whose undo was not asked for yet: Ctrl+Z means it.</summary>
+    internal bool IsDeleting => _deleting.Any(d => !d.Undo);
+
     /// <summary>True while files are being trashed or restored.</summary>
     internal bool IsWorking => _busy.Count > 0;
 

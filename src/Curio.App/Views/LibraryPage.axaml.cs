@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Services;
 using Curio.App.ViewModels;
@@ -18,6 +19,8 @@ namespace Curio.App.Views;
 public partial class LibraryPage : UserControl
 {
     private TopLevel? _topLevel;
+    private TagBoxViewModel? _box;
+    private int _returnTo = -1;   // the tile T was pressed on
 
     public LibraryPage()
     {
@@ -27,6 +30,54 @@ public partial class LibraryPage : UserControl
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
         AddHandler(DragDrop.DropEvent, OnDrop);
+        // T only with the grid focused, so from the grid's own slot; Alt+arrows only in the tag box.
+        GridSlot.AddHandler(KeyDownEvent, OnGridKeyDown);
+        TagEditor.AddHandler(KeyDownEvent, OnTagBoxKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_box is not null) _box.LeaveRequested -= LeaveTagBox;
+        _box = (DataContext as LibraryPageViewModel)?.Tags?.Box;
+        if (_box is not null) _box.LeaveRequested += LeaveTagBox;
+    }
+
+    private ResultsGrid? Results => GridSlot.GetVisualDescendants().OfType<ResultsGrid>().FirstOrDefault();
+
+    private void OnGridKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.T || e.KeyModifiers != KeyModifiers.None || e.Source is TextBox) return;
+        if (DataContext is not LibraryPageViewModel { Tags.CanEdit: true } page) return;
+        e.Handled = true;
+        _returnTo = Results?.FocusedIndex ?? -1;
+        page.RightPane.SelectedTab = RightPaneTab.Info;
+        // Posted: a tab that was not showing has no box on screen yet.
+        Dispatcher.UIThread.Post(() => TagEditor.FindControl<TextBox>("TagText")?.Focus(NavigationMethod.Tab), DispatcherPriority.Loaded);
+    }
+
+    private void LeaveTagBox()
+    {
+        if (DataContext is not LibraryPageViewModel { Grid: { } grid }) return;
+        var index = grid.Selection.Count == 1 || _returnTo < 0 || _returnTo >= grid.Items.Count ? grid.Selection.SelectedIndex : _returnTo;
+        Results?.FocusTile(Math.Max(0, index));
+    }
+
+    // Alt+Left / Alt+Right: the previous or next file, with the focus and the typed text staying in the box.
+    private void OnTagBoxKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.Alt || e.Key is not (Key.Left or Key.Right)) return;
+        if (DataContext is not LibraryPageViewModel { Grid: { } grid } page) return;
+        e.Handled = true;
+        var at = grid.Selection.Count > 0 ? grid.Selection.SelectedIndex : -1;
+        if (at < 0) return;
+        var next = Math.Clamp(at + (e.Key == Key.Left ? -1 : 1), 0, grid.Items.Count - 1);
+        if (next == at && grid.Selection.Count == 1) return;
+        grid.Selection.Clear();
+        grid.Selection.Select(next);
+        Results?.ShowTile(next);
+        page.ShowSelection();   // now: an Enter that follows means the new file
+        _returnTo = next;
     }
 
     private ImportCommandsViewModel? Import => (DataContext as LibraryPageViewModel)?.Import;

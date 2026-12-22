@@ -110,6 +110,11 @@
   <x:Double x:Key="TagRowHeight">28</x:Double>
   <x:Double x:Key="TagGroupMaxWidth">88</x:Double>
   <x:Double x:Key="TagListMaxHeight">320</x:Double>
+  <!-- The tag panel. -->
+  <Thickness x:Key="TagHeaderMargin">0,8,0,0</Thickness>
+  <Thickness x:Key="TagButtonPadding">4,2</Thickness>
+  <Thickness x:Key="TagNoteMargin">4,0,0,4</Thickness>
+  <Thickness x:Key="TagBoxSlotPadding">0,0,0,8</Thickness>
   <x:Double x:Key="FontSizeSmall">12</x:Double>
   <x:Double x:Key="FontSizeBody">13</x:Double>
   <x:Double x:Key="FontSizeHeading">16</x:Double>

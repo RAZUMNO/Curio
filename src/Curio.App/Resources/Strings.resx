@@ -549,4 +549,50 @@
   <data name="TagsBoxSuggestFailed" xml:space="preserve"><value>The tag suggestions could not be read.</value></data>
   <!-- Task 16: the tag panel, the rating picker and tag edits. -->
   <data name="UndoNever" xml:space="preserve"><value>This can no longer be undone.</value></data>
+  <data name="TagsUndoTooLargeTitle" xml:space="preserve"><value>Change that many files?</value></data>
+  <data name="TagsUndoTooLargeMessage" xml:space="preserve"><value>This can't be undone. Continue?</value></data>
+  <data name="TagsUndoTooLargeContinue" xml:space="preserve"><value>Continue</value></data>
+  <data name="TagsEditFailed" xml:space="preserve"><value>The change could not be saved: {0}</value></data>
+  <data name="TagsEditPartly" xml:space="preserve"><value>Only part of the change was saved: {0}</value></data>
+  <data name="TagsStoppedNone" xml:space="preserve"><value>Stopped. No file was changed.</value></data>
+  <data name="TagsStoppedOne" xml:space="preserve"><value>Stopped. 1 file was changed.</value></data>
+  <data name="TagsStoppedMany" xml:space="preserve"><value>Stopped. {0:N0} files were changed.</value></data>
+  <data name="TagsAddedMany" xml:space="preserve"><value>Added tags to {0:N0} files.</value></data>
+  <data name="TagsRemovedMany" xml:space="preserve"><value>Removed tags from {0:N0} files.</value></data>
+  <data name="RatingSetMany" xml:space="preserve"><value>Changed the rating of {0:N0} files.</value></data>
+  <data name="TagsArchivedOne" xml:space="preserve"><value>Archived 1 file.</value></data>
+  <data name="TagsArchivedMany" xml:space="preserve"><value>Archived {0:N0} files.</value></data>
+  <data name="TagsUnarchivedOne" xml:space="preserve"><value>Returned 1 file to the Inbox.</value></data>
+  <data name="TagsUnarchivedMany" xml:space="preserve"><value>Returned {0:N0} files to the Inbox.</value></data>
+  <data name="TagsProgressAdding" xml:space="preserve"><value>Tagging {0:N0} of {1:N0} files</value></data>
+  <data name="TagsProgressRemoving" xml:space="preserve"><value>Removing tags: {0:N0} of {1:N0} files</value></data>
+  <data name="RatingProgress" xml:space="preserve"><value>Rating {0:N0} of {1:N0} files</value></data>
+  <data name="TagsProgressArchiving" xml:space="preserve"><value>Archiving {0:N0} of {1:N0} files</value></data>
+  <data name="TagsProgressUnarchiving" xml:space="preserve"><value>Returning {0:N0} of {1:N0} files to the Inbox</value></data>
+  <data name="TagsPanelNone" xml:space="preserve"><value>No tags yet.</value></data>
+  <data name="TagsPanelCounting" xml:space="preserve"><value>Counting tags…</value></data>
+  <data name="TagsPanelFailed" xml:space="preserve"><value>The tags of these files could not be read.</value></data>
+  <data name="TagsPanelTrash" xml:space="preserve"><value>Files in the Trash can't be tagged.</value></data>
+  <data name="TagsPanelAll" xml:space="preserve"><value>all {0:N0}</value></data>
+  <data name="TagsPanelSome" xml:space="preserve"><value>{0:N0} of {1:N0}</value></data>
+  <data name="TagsPanelFrom" xml:space="preserve"><value>from {0}</value></data>
+  <data name="TagsPanelFromRules" xml:space="preserve"><value>from rules</value></data>
+  <data name="TagsPanelRemove" xml:space="preserve"><value>Remove {0}</value></data>
+  <data name="TagsPanelAddAll" xml:space="preserve"><value>Add to all</value></data>
+  <data name="TagsPanelAddAllName" xml:space="preserve"><value>Add {0} to all</value></data>
+  <data name="TagsPanelSearch" xml:space="preserve"><value>Search for {0}</value></data>
+  <data name="TagsMenuAddToSearch" xml:space="preserve"><value>Add to search</value></data>
+  <data name="TagsMenuExclude" xml:space="preserve"><value>Exclude from search</value></data>
+  <data name="TagsMenuRename" xml:space="preserve"><value>Rename…</value></data>
+  <data name="TagsMenuSynonym" xml:space="preserve"><value>Add synonym…</value></data>
+  <data name="TagsMenuParent" xml:space="preserve"><value>Add parent…</value></data>
+  <data name="TagsMoreInAll" xml:space="preserve"><value>{0:N0} more in All files</value></data>
+  <data name="TagsCancelEdit" xml:space="preserve"><value>Cancel</value></data>
+  <data name="RatingLabel" xml:space="preserve"><value>Rating</value></data>
+  <data name="RatingNone" xml:space="preserve"><value>Not rated</value></data>
+  <data name="RatingGeneral" xml:space="preserve"><value>General</value></data>
+  <data name="RatingSensitive" xml:space="preserve"><value>Sensitive</value></data>
+  <data name="RatingQuestionable" xml:space="preserve"><value>Questionable</value></data>
+  <data name="RatingExplicit" xml:space="preserve"><value>Explicit</value></data>
+  <data name="RatingMixed" xml:space="preserve"><value>mixed</value></data>
 </root>

@@ -199,6 +199,25 @@ public partial class ResultsGrid : UserControl
         trash.Execute(null);
     }
 
+    /// <summary>Focuses the tile (not selecting it), wherever the focus is now: the way back from the tag box.</summary>
+    internal void FocusTile(int index)
+    {
+        if (_grid is null || index < 0 || index >= _grid.Items.Count) return;
+        Tiles.UpdateLayout();
+        Tiles.ScrollIntoView(index);
+        Tiles.ContainerFromIndex(index)?.Focus(NavigationMethod.Tab);
+    }
+
+    /// <summary>Brings the tile into view without taking the focus.</summary>
+    internal void ShowTile(int index) => Tiles.ScrollIntoView(index);
+
+    /// <summary>The index of the tile that has the keyboard focus, or -1.</summary>
+    internal int FocusedIndex =>
+        TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused
+        && (focused as ListBoxItem ?? focused.FindAncestorOfType<ListBoxItem>()) is { } container
+            ? Tiles.IndexFromContainer(container)
+            : -1;
+
     private void OnFocusRequested(int index)
     {
         if (!MayTakeFocus()) return;   // the user went elsewhere meanwhile

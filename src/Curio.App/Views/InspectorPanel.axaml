@@ -29,8 +29,7 @@
     </Style>
   </UserControl.Styles>
 
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="{StaticResource Space3}">
+  <StackPanel Spacing="{StaticResource Space3}">
       <TextBlock Classes="secondary" Text="{Binding Message}" IsVisible="{Binding HasMessage}" />
       <TextBlock Text="{Binding TotalText}" IsVisible="{Binding HasTotal}" />
       <TextBlock Text="{Binding DecodeNote}" IsVisible="{Binding HasDecodeNote}" />
@@ -86,6 +85,5 @@
           </ListBox.ItemTemplate>
         </ListBox>
       </StackPanel>
-    </StackPanel>
-  </ScrollViewer>
+  </StackPanel>
 </UserControl>

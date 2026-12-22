@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -8,6 +9,7 @@ using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.Core.Import;
 using Curio.Core.Search;
+using Curio.Core.Tags;
 
 namespace Curio.App.ViewModels;
 
@@ -54,6 +56,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (Jobs is not null) Jobs.PropertyChanged += OnJobsChanged;
         if (host is not null) (Search, Grid) = StartSearch(host, ui);
         if (host is not null) Inspector = new InspectorViewModel(host, ui);
+        if (Grid is not null) StartTags(host!, ui, Grid);
         if (Grid is not null) FollowSelection(Grid, Inspector!);
         if (host is not null) Review = StartReview(host, ui);
         if (host is not null) CheckPanel = StartCheck(host, ui);
@@ -71,7 +74,30 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     public UndoHistory Undo { get; } = new();
 
     /// <summary>Ctrl+Z; null in demo mode.</summary>
-    public ICommand? UndoCommand => Grid?.Commands.UndoCommand;
+    public ICommand? UndoCommand { get; private set; }
+
+    /// <summary>The tag box, the tags and the rating of the selected files; null in demo mode.</summary>
+    public TagPanelViewModel? Tags { get; private set; }
+
+    /// <summary>The library's edits of tags, rating and archive; null in demo mode.</summary>
+    public TagEdits? Edits { get; private set; }
+
+    /// <summary>"Cancel" next to the progress of a large edit.</summary>
+    public ICommand? CancelEditCommand { get; private set; }
+
+    /// <summary>A large edit's progress shows, so it can be cancelled.</summary>
+    public bool CanCancelEdit => Edits?.ActivityText is not null;
+
+    /// <summary>"12 more in All files" after a search from a tag, else null.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMore))]
+    public partial string? MoreText { get; private set; }
+
+    public bool HasMore => MoreText is not null;
+
+    /// <summary>The link of <see cref="MoreText"/>: shows All files with the same search.</summary>
+    [RelayCommand]
+    private void ShowMore() => SelectedView = NavItems.First(n => n.Key == "all");
 
     /// <summary>The services the page and its children share.</summary>
     public UiContext Ui { get; }
@@ -232,7 +258,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     {
         _closing.Cancel();
         Search?.Close();
-        return Grid?.CloseAsync() ?? Task.CompletedTask;
+        DropMore();
+        return Task.WhenAll(Grid?.CloseAsync() ?? Task.CompletedTask, _counting);
     }
 
     // Wires the bar, the grid and the sidebar together and shows the first view.
@@ -255,13 +282,112 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         };
         grid.Commands.ActivityChanged += UpdateActivity;
         grid.MakeThumbnailRequested += id => _ = ShowMakeThumbnailAsync(id);
-        search.SearchRequested += request => _ = grid.RunAsync(request);
+        search.SearchRequested += request =>
+        {
+            DropMore();
+            _ = grid.RunAsync(request);
+            if (_fromTag && request.View != LibraryView.All) _counting = Task.WhenAll(_counting, CountMoreAsync(host, ui, request));
+        };
         search.SubmitNow();
         StatusText = grid.CountText;
         return (search, grid);
     }
 
-    // The inspector reads the selection again after anything that can change it or the file shown: a selection, a file
+    private bool _fromTag;          // the search being asked for comes from a click on a tag
+    private int _moreVersion;
+    private CancellationTokenSource? _moreCancel;
+    private Task _counting = Task.CompletedTask;
+
+    private void StartTags(LibraryHost host, UiContext ui, GridViewModel grid)
+    {
+        var edits = Edits = new TagEdits(host, ui, Undo);
+        var tags = Tags = new TagPanelViewModel(host, ui, edits);
+        edits.UndoStep = step => grid.Commands.UndoAsync(step);
+        edits.ActivityChanged += () =>
+        {
+            OnPropertyChanged(nameof(CanCancelEdit));
+            UpdateActivity();
+        };
+        tags.TagClicked += OnTagClicked;
+        CancelEditCommand = new RelayCommand(edits.Cancel);
+        // Ctrl+Z means the newest: an edit that still runs is undone when it ends (a Del that runs comes first).
+        UndoCommand = new RelayCommand(
+            () =>
+            {
+                if (grid.Commands.IsDeleting || !edits.UndoRunning()) grid.Commands.UndoCommand.Execute(null);
+            },
+            () => edits.IsWorking || grid.Commands.UndoCommand.CanExecute(null));
+    }
+
+    private void OnTagClicked(TagRef tag, TagClick click)
+    {
+        if (Search is not { } search || _closing.IsCancellationRequested) return;
+        var term = SearchText.QuoteTag(tag);
+        var before = (search.Text ?? "").TrimEnd();
+        var space = before.Length == 0 ? "" : " ";
+        _fromTag = true;
+        try
+        {
+            search.Text = click switch
+            {
+                TagClick.AddToSearch => before + space + term,
+                TagClick.Exclude => before + space + "-" + term,
+                _ => term,
+            };
+            search.SubmitNow();
+        }
+        finally
+        {
+            _fromTag = false;
+        }
+    }
+
+    private void DropMore()
+    {
+        _moreVersion++;
+        _moreCancel?.Cancel();
+        _moreCancel = null;
+        MoreText = null;
+    }
+
+    // The same search in this view and in All files, both counted off the UI thread. Never throws.
+    private async Task CountMoreAsync(LibraryHost host, UiContext ui, SearchRequest request)
+    {
+        var version = _moreVersion;
+        var cancel = _moreCancel = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        var ct = cancel.Token;
+        try
+        {
+            var more = await Task.Run(async () =>
+            {
+                var all = await CountAsync(host, request with { View = LibraryView.All }, ct).ConfigureAwait(false);
+                // The Trash's files are none of All files': there, all of them are more.
+                var here = request.View == LibraryView.Trash ? 0 : await CountAsync(host, request, ct).ConfigureAwait(false);
+                return all - here;
+            }, ct).ConfigureAwait(false);
+            ui.Dispatcher.Post(() =>
+            {
+                if (version == _moreVersion && !_closing.IsCancellationRequested && more > 0)
+                    MoreText = string.Format(CultureInfo.CurrentCulture, Strings.TagsMoreInAll, more);
+            });
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The matches in All files could not be counted: {e.Message}");
+        }
+    }
+
+    private static async Task<int> CountAsync(LibraryHost host, SearchRequest request, CancellationToken ct)
+    {
+        var count = 0;
+        await foreach (var chunk in host.Search.StreamIdsAsync(request, ct).ConfigureAwait(false)) count += chunk.Length;
+        return count;
+    }
+
+    // The inspector and the tags read the selection again after anything that can change it or the file shown: a selection, a file
     // leaving the grid, a reading of the search, an import (which can add a name to a file). Posted and coalesced, so a
     // step that clears and reselects is seen only as its result.
     private void FollowSelection(GridViewModel grid, InspectorViewModel inspector)
@@ -274,7 +400,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             Ui.Dispatcher.Post(() =>
             {
                 queued = false;
-                inspector.Show(grid.SelectedIds(), null);
+                ShowSelection();
             });
         }
 
@@ -282,7 +408,18 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         grid.Selection.LostSelection += (_, _) => Follow();
         grid.Selection.SourceReset += (_, _) => Follow();
         grid.Items.CollectionChanged += (_, _) => Follow();
+        // Ratings and archiving change what the inspector says of the same file.
+        if (Edits is { } edits) edits.Done += _ => Follow();
         if (Jobs is not null) Jobs.BatchFinished += _ => Follow();
+    }
+
+    /// <summary>Reads the selection into the inspector and the tag panel now, not only once the posted follow runs.</summary>
+    internal void ShowSelection()
+    {
+        if (Grid is not { } grid || _closing.IsCancellationRequested) return;
+        var selected = grid.SelectedIds();
+        Inspector?.Show(selected, null);
+        Tags?.Show(selected, grid.IsTrashView);
     }
 
     private ImportReviewViewModel StartReview(LibraryHost host, UiContext ui)
@@ -391,7 +528,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     // A move to or from the Trash is the user's own doing and comes before an import. "Closing…" stays.
     private void UpdateActivity()
     {
-        if (ActivityText != Strings.StatusClosing) ActivityText = _filesActivity ?? Grid?.Commands.ActivityText ?? Jobs?.ActivityText ?? "";
+        if (ActivityText != Strings.StatusClosing) ActivityText = _filesActivity ?? Grid?.Commands.ActivityText ?? Edits?.ActivityText ?? Jobs?.ActivityText ?? "";
     }
 
     partial void OnSelectedViewChanged(NavItem? value)

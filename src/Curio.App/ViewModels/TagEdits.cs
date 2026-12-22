@@ -1,0 +1,289 @@
+using System.Diagnostics;
+using System.Globalization;
+using Curio.App.Resources;
+using Curio.App.Services;
+using Curio.Core.Tags;
+using Curio.Core.Undo;
+using Curio.Data.Tags;
+
+namespace Curio.App.ViewModels;
+
+/// <summary>An edit ended, whatever came of it.</summary>
+/// <param name="Files">The files it was asked for, as they were at the key press.</param>
+/// <param name="Kind">One of <see cref="UndoKinds"/>.</param>
+/// <param name="Result">What was done; nothing and cancelled when the user declined or it failed altogether.</param>
+public sealed record EditDone(IReadOnlyList<long> Files, string Kind, EditResult Result);
+
+/// <summary>
+/// The app's edits of files through <see cref="TagService"/> (spec §6.3, §6.5): tags, rating and archive. Edits run one
+/// after the other in the order they were asked, each on the files selected when it was asked. A step too large to keep is
+/// asked about first; a finished edit is a step of the session's <see cref="UndoHistory"/> and, when it changed several
+/// files, or archived, says so with Undo. <see cref="CloseAsync"/> (the library is closing) cancels what runs and waits for it.
+/// Public members are for the UI thread.
+/// </summary>
+public sealed class TagEdits
+{
+    /// <summary>Above this many (file, tag) pairs the status bar shows how far an edit is.</summary>
+    internal const int ProgressAbove = 5_000;
+
+    private const int BytesPerPair = 32;
+
+    private readonly LibraryHost _host;
+    private readonly UiContext _ui;
+    private readonly UndoHistory _undo;
+    private readonly CancellationTokenSource _closing = new();   // never disposed: a late cancel still links to it
+    private readonly List<Job> _jobs = [];                       // asked for and not finished, oldest first
+    private Task _work = Task.CompletedTask;                     // the library work only, without the UI
+    private Offer? _offer;
+    private bool _closed;
+
+    public TagEdits(LibraryHost host, UiContext ui, UndoHistory undo)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(undo);
+        _host = host;
+        _ui = ui;
+        _undo = undo;
+        UndoStep = step => UndoReport.RunAsync(undo, step, ui.Toasts);
+        undo.Changed += OnHistoryChanged;
+    }
+
+    /// <summary>What a toast's Undo and Ctrl+Z during an edit do with its step (the page adds the grid's part).</summary>
+    internal Func<IUndoStep, Task> UndoStep { get; set; }
+
+    /// <summary>Test seam: called on a worker after each transaction of a large edit, with the files done.</summary>
+    internal Action<int>? Progressed { get; set; }
+
+    /// <summary>"Tagging 12,000 of 40,000 files" while a large edit runs, else null.</summary>
+    public string? ActivityText { get; private set; }
+
+    public event Action? ActivityChanged;
+
+    public event Action<EditDone>? Done;
+
+    /// <summary>True while an edit was asked for and has not ended.</summary>
+    internal bool IsWorking => _jobs.Count > 0;
+
+    public Task AddAsync(IReadOnlyList<long> files, IReadOnlyList<TagRequest> tags)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        TagRequest[] wanted = [.. tags];
+        return RunAsync(UndoKinds.TagsAdded, files, wanted.Length, (ids, progress, ct) => _host.Tags.AddAsync(ids, wanted, progress, ct));
+    }
+
+    public Task RemoveAsync(IReadOnlyList<long> files, IReadOnlyList<long> shownTags)
+    {
+        ArgumentNullException.ThrowIfNull(shownTags);
+        long[] shown = [.. shownTags];
+        return RunAsync(UndoKinds.TagsRemoved, files, shown.Length, (ids, progress, ct) => _host.Tags.RemoveAsync(ids, shown, progress, ct));
+    }
+
+    public Task RateAsync(IReadOnlyList<long> files, FileRating? rating) =>
+        RunAsync(UndoKinds.Rating, files, 1, (ids, progress, ct) => _host.Tags.SetRatingAsync(ids, rating, progress, ct));
+
+    public Task ArchiveAsync(IReadOnlyList<long> files, bool archived) =>
+        RunAsync(archived ? UndoKinds.Archived : UndoKinds.Unarchived, files, 1,
+            (ids, progress, ct) => _host.Tags.SetArchivedAsync(ids, archived, progress, ct));
+
+    /// <summary>Stops the large edit that the status bar shows; what it did stays.</summary>
+    public void Cancel() => _jobs.FirstOrDefault(j => j.Large)?.Cancel.Cancel();
+
+    /// <summary>
+    /// Ctrl+Z while an edit runs: the newest one not asked for yet is undone as soon as it ends. False when none runs.
+    /// </summary>
+    internal bool UndoRunning()
+    {
+        if (_jobs.LastOrDefault(j => !j.UndoAsked) is not { } job) return false;
+        job.UndoAsked = true;
+        return true;
+    }
+
+    /// <summary>The library is closing: cancels what runs, and completes when it let go of the library.</summary>
+    public Task CloseAsync()
+    {
+        if (!_closed)
+        {
+            _closed = true;
+            _closing.Cancel();
+            _undo.Changed -= OnHistoryChanged;
+            Withdraw();
+            Say();
+        }
+
+        return _work;
+    }
+
+    private async Task RunAsync(string kind, IReadOnlyList<long> files, int pairsPerFile,
+        Func<long[], IProgress<int>, CancellationToken, Task<EditResult>> edit)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        long[] ids = [.. files];   // the selection as it is now
+        if (_closed || ids.Length == 0 || pairsPerFile == 0) return;
+        var pairs = (long)ids.Length * pairsPerFile;
+        if (!_undo.Fits(pairs * BytesPerPair))
+        {
+            var go = await _ui.Dialogs.ConfirmAsync(Strings.TagsUndoTooLargeTitle, Strings.TagsUndoTooLargeMessage,
+                Strings.TagsUndoTooLargeContinue, cancelByDefault: true);
+            if (_closed) return;
+            if (!go)
+            {
+                Done?.Invoke(new EditDone(ids, kind, new EditResult(0, true, null)));
+                return;
+            }
+        }
+
+        var job = new Job(kind, ids.Length, pairs > ProgressAbove, CancellationTokenSource.CreateLinkedTokenSource(_closing.Token));
+        _jobs.Add(job);
+        Say();
+        var work = WorkAsync(_work, job, ids, edit);
+        _work = work;
+        var (result, error) = await work.ConfigureAwait(false);
+        var finished = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ui.Dispatcher.Post(() =>
+        {
+            try
+            {
+                finished.SetResult(Finish(job, ids, result, error));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                finished.SetException(e);
+            }
+        });
+        await await finished.Task.ConfigureAwait(false);
+    }
+
+    // Never throws.
+    private async Task<(EditResult Result, Exception? Error)> WorkAsync(Task previous, Job job, long[] ids,
+        Func<long[], IProgress<int>, CancellationToken, Task<EditResult>> edit)
+    {
+        await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        try
+        {
+            var result = await edit(ids, new Report(this, job), job.Cancel.Token).ConfigureAwait(false);
+            return (result, result.Error);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            if (e is not OperationCanceledException) Trace.TraceWarning($"An edit ({job.Kind}) failed: {e}");
+            return (new EditResult(0, e is OperationCanceledException, null), e is OperationCanceledException ? null : e);
+        }
+    }
+
+    // UI thread. Returns the undo it started, if Ctrl+Z asked for one while the edit ran.
+    private Task Finish(Job job, long[] ids, EditResult result, Exception? error)
+    {
+        _jobs.Remove(job);
+        job.Cancel.Dispose();
+        if (_closed) return Task.CompletedTask;
+        Say();
+        var step = result.Undo;
+        if (step is not null) _undo.Push(step);
+        var undoing = Task.CompletedTask;
+        if (job.UndoAsked && step is not null && _undo.Contains(step)) undoing = UndoStep(step);
+        else Tell(job.Kind, result, error);
+        Done?.Invoke(new EditDone(ids, job.Kind, result));
+        return undoing;
+    }
+
+    private void Tell(string kind, EditResult result, Exception? error)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        string text;
+        if (error is not null)
+        {
+            text = string.Format(culture, result.Undo is null ? Strings.TagsEditFailed : Strings.TagsEditPartly, error.Message);
+        }
+        else if (result.Cancelled)
+        {
+            text = result.Changed == 0 ? Strings.TagsStoppedNone
+                : result.Changed == 1 ? Strings.TagsStoppedOne
+                : string.Format(culture, Strings.TagsStoppedMany, result.Changed);
+        }
+        else
+        {
+            var archive = kind is UndoKinds.Archived or UndoKinds.Unarchived;
+            // One file's tags and rating show in the panel; Ctrl+Z undoes. An archived file is gone from the Inbox: say it.
+            if (result.Changed == 0 || (result.Changed == 1 && !archive)) return;
+            var (one, many) = kind switch
+            {
+                UndoKinds.TagsAdded => ("", Strings.TagsAddedMany),
+                UndoKinds.TagsRemoved => ("", Strings.TagsRemovedMany),
+                UndoKinds.Rating => ("", Strings.RatingSetMany),
+                UndoKinds.Archived => (Strings.TagsArchivedOne, Strings.TagsArchivedMany),
+                _ => (Strings.TagsUnarchivedOne, Strings.TagsUnarchivedMany),
+            };
+            text = result.Changed == 1 ? one : string.Format(culture, many, result.Changed);
+        }
+
+        IReadOnlyList<ToastAction> actions = [];
+        var step = result.Undo;
+        if (step is not null && _undo.Contains(step)) actions = [new ToastAction(Strings.ToastUndo, () => UndoStep(step))];
+        var toast = new ToastMessage(text, actions);
+        if (actions.Count > 0)
+        {
+            Withdraw();   // one offer of an edit at a time
+            _offer = new Offer(toast, step!);
+        }
+
+        _ui.Toasts.Show(toast);
+    }
+
+    private void OnHistoryChanged()
+    {
+        if (_offer is { } offer && !_undo.Contains(offer.Step)) Withdraw();
+    }
+
+    private void Withdraw()
+    {
+        var offer = _offer;
+        _offer = null;
+        if (offer is not null) (_ui.Toasts as IToastTracker)?.Withdraw(offer.Toast);
+    }
+
+    // The status bar follows the oldest large edit: the one that runs.
+    private void Say()
+    {
+        var job = _closed ? null : _jobs.FirstOrDefault(j => j.Large);
+        var text = job is null ? null : string.Format(CultureInfo.CurrentCulture, job.Kind switch
+        {
+            UndoKinds.TagsAdded => Strings.TagsProgressAdding,
+            UndoKinds.TagsRemoved => Strings.TagsProgressRemoving,
+            UndoKinds.Rating => Strings.RatingProgress,
+            UndoKinds.Archived => Strings.TagsProgressArchiving,
+            _ => Strings.TagsProgressUnarchiving,
+        }, job.Done, job.Files);
+        if (text == ActivityText) return;
+        ActivityText = text;
+        ActivityChanged?.Invoke();
+    }
+
+    private sealed record Offer(ToastMessage Toast, IUndoStep Step);
+
+    private sealed class Job(string kind, int files, bool large, CancellationTokenSource cancel)
+    {
+        public string Kind { get; } = kind;
+        public int Files { get; } = files;
+        public bool Large { get; } = large;
+        public CancellationTokenSource Cancel { get; } = cancel;
+        public int Done { get; set; }
+        public bool UndoAsked { get; set; }
+    }
+
+    // Not Progress<T>: the test seam must run on the worker, between two transactions.
+    private sealed class Report(TagEdits edits, Job job) : IProgress<int>
+    {
+        void IProgress<int>.Report(int value)
+        {
+            if (!job.Large) return;
+            edits.Progressed?.Invoke(value);
+            edits._ui.Dispatcher.Post(() =>
+            {
+                if (edits._closed || !edits._jobs.Contains(job)) return;
+                job.Done = value;
+                edits.Say();
+            });
+        }
+    }
+}
