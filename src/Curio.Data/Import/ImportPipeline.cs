@@ -81,6 +81,12 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// <summary>Commits the pipeline asked for that are not finished yet (waiting for or inside their batch transaction).</summary>
     public int PendingCommits => _batcher.Pending;
 
+    /// <summary>
+    /// Told the id and type of every animation and video the pipeline stored, after the commit and the rename, outside its
+    /// claims and locks (the host queues the preview loop). It must not block; its failure never changes an outcome.
+    /// </summary>
+    public Action<long, FileType>? OnImported { get; set; }
+
     /// <param name="quarantinedPaths">Staged paths whose decode crashed the app before (spec §9.3); stored without decoding.</param>
     public ImportPipeline(LibrarySession session, ImportServices services, NearMatchIndex nearMatch, IReadOnlySet<string> quarantinedPaths)
     {
@@ -180,6 +186,8 @@ public sealed class ImportPipeline : IAsyncDisposable
         // Last: the claims are released and the original is handled, so nothing waits for a thumbs.db writer turn.
         if (outcome.Kind == ImportOutcomeKind.Imported && inFlight.SmallThumb is { } small)
             await StoreSmallThumbAsync(small.FileId, small.Sha256, small.Thumb).ConfigureAwait(false);
+        if (outcome is { Kind: ImportOutcomeKind.Imported, FileId: { } stored } && inFlight.Moving is { } moving)
+            Announce(stored, moving);
         return outcome;
     }
 
@@ -307,7 +315,27 @@ public sealed class ImportPipeline : IAsyncDisposable
 
         _s.Crash.Hit(CrashPoint.ImportAfterRename);
         if (analysis.Thumb is { } thumb) a.SmallThumb = (id, copy.Sha256, thumb);   // stored by ImportAsync, last
+        a.Moving = MovingType(file);
         return new ImportOutcome(ImportOutcomeKind.Imported, id);
+    }
+
+    /// <summary>The type of a new file that moves (a video, or an image of several frames); null for a still.</summary>
+    internal static FileType? MovingType(NewFile file)
+    {
+        var type = FileType.FromStored(file.Mime, file.Ext);
+        return type.Kind == MediaKind.Video || (type.Kind == MediaKind.Image && file.FrameCount > 1) ? type : null;
+    }
+
+    private void Announce(long fileId, FileType type)
+    {
+        try
+        {
+            OnImported?.Invoke(fileId, type);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Import: the follow-up of file {fileId} could not be queued: {e.Message}");
+        }
     }
 
     /// <summary>
@@ -377,6 +405,7 @@ public sealed class ImportPipeline : IAsyncDisposable
         while (!_shaFlight.TryClaim(sha, out var wait)) await wait.WaitAsync(ct).ConfigureAwait(false);
         ImportOutcome outcome;
         EncodedThumb? thumb;
+        FileType? moving;
         try
         {
             FileRow? row;
@@ -403,6 +432,7 @@ public sealed class ImportPipeline : IAsyncDisposable
                 with { PHash = hold ? analysis.PHash ?? k!.PHash : analysis.PHash };
             outcome = CommitAdoption(storedPath, before, file, name, hold);
             thumb = analysis.Thumb;
+            moving = MovingType(file);
         }
         finally
         {
@@ -412,6 +442,8 @@ public sealed class ImportPipeline : IAsyncDisposable
         // After the claim is released, as for an import.
         if (outcome is { Kind: ImportOutcomeKind.Imported, FileId: { } id } && thumb is not null)
             await StoreSmallThumbAsync(id, sha, thumb).ConfigureAwait(false);
+        if (outcome is { Kind: ImportOutcomeKind.Imported, FileId: { } stored } && moving is not null)
+            Announce(stored, moving);
         return outcome;
     }
 
@@ -1008,6 +1040,9 @@ public sealed class ImportPipeline : IAsyncDisposable
 
         /// <summary>The analysis' <c>t256</c> of the file this import stored, written to <c>thumbs.db</c> once the import is over.</summary>
         public (long FileId, Hash256 Sha256, EncodedThumb Thumb)? SmallThumb { get; set; }
+
+        /// <summary>Set once a video or animation is stored (<see cref="OnImported"/>).</summary>
+        public FileType? Moving { get; set; }
 
         /// <summary>The index holding this import's hash-only entry while the outcome is open.</summary>
         public HammingIndex? NearIndex { get; set; }

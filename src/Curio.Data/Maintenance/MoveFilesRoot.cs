@@ -12,6 +12,7 @@ using Curio.Data.Import;
 using Curio.Data.Library;
 using Curio.Data.Repositories;
 using Curio.Data.Sql;
+using Curio.Data.Thumbs;
 
 namespace Curio.Data.Maintenance;
 
@@ -188,6 +189,8 @@ public sealed class MoveFilesRoot
         MoveResult result;
         var hold = await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
         await using (hold.ConfigureAwait(false))
+        // Preview loops read the stored files, and an open file cannot be moved or removed on Windows.
+        await using ((await _scheduler.HoldAsync(PreviewLoopJob.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
         {
             if (WhileHeldForTests is { } hook) await hook().ConfigureAwait(false);
@@ -313,6 +316,8 @@ public sealed class MoveFilesRoot
             await _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Put(c, tx, AbandonKey, "1"); return 0; }, CancellationToken.None).ConfigureAwait(false);
         var hold = await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
         await using (hold.ConfigureAwait(false))
+        // Preview loops read the stored files, and an open file cannot be moved or removed on Windows.
+        await using ((await _scheduler.HoldAsync(PreviewLoopJob.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
         {
             if (ReadSetting(PendingKey) is not { } pending)

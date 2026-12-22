@@ -3,6 +3,7 @@ using Curio.Core.Import;
 using Curio.Core.Thumbs;
 using Curio.Core.Time;
 using Curio.Media.Imaging;
+using Curio.Media.Previews;
 using Curio.Media.Video;
 
 namespace Curio.App.Services;
@@ -78,9 +79,9 @@ public sealed record PlatformServices(IClock Clock, IFileStore Files, IRecycleBi
 
 /// <summary>
 /// The media side of an open library. <paramref name="Video"/> and <paramref name="Ffmpeg"/> are null while ffmpeg is missing
-/// or changed. Task 22 adds the preview loop maker (<c>PreviewLoopMaker? Loops</c>).
+/// or changed; <paramref name="Loops"/> still makes the loops of GIF and WebP animations then.
 /// </summary>
-public sealed record MediaServices(MediaAnalyzer Analyzer, IThumbnailMaker Thumbnails, IVideoProbe? Video, FfmpegTools? Ffmpeg);
+public sealed record MediaServices(MediaAnalyzer Analyzer, IThumbnailMaker Thumbnails, IVideoProbe? Video, FfmpegTools? Ffmpeg, PreviewLoopMaker? Loops);
 
 /// <summary>Test seams of the host (the App tests see them through <c>InternalsVisibleTo</c>); the app uses none.</summary>
 internal sealed record HostOptions

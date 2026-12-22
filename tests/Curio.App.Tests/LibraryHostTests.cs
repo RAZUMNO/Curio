@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using Curio.App.Services;
 using Curio.Core.Files;
 using Curio.Core.Jobs;
+using Curio.Core.Thumbs;
 using Curio.Data.Import;
 using Curio.Data.Library;
 using Curio.Data.Maintenance;
@@ -557,7 +558,7 @@ public class LibraryHostTests
         await host.DisposeAsync();   // a second dispose does nothing
 
         Assert.Equal(
-            ["dispose.maintenance", "dispose.scheduler", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.library"],
+            ["dispose.maintenance", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));
         AssertLockIsFree(f.Root);
     }
@@ -577,7 +578,7 @@ public class LibraryHostTests
         Assert.Contains(e.InnerExceptions, x => x is InvalidOperationException);
         Assert.Contains(e.InnerExceptions, x => x is IOException);
         Assert.Equal(
-            ["dispose.maintenance", "dispose.scheduler", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.library"],
+            ["dispose.maintenance", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));   // the later steps still ran
         AssertLockIsFree(f.Root);   // the library closed and let go of its lock
         await host.DisposeAsync();  // nothing is retried
@@ -595,6 +596,44 @@ public class LibraryHostTests
 
         Assert.Equal("pipeline would not stop", e.Message);
         AssertLockIsFree(f.Root);
+    }
+
+    [Fact]
+    public async Task An_imported_animation_gets_its_loop_in_the_background_outside_any_batch()
+    {
+        using var f = new HostFixture();
+        var source = Path.Combine(f.Tmp.Path, "moving.gif");
+        using (var dark = NetVips.Image.Black(40, 30, bands: 3))
+        using (var light = dark + 200.0)
+        using (var stack = dark.Join(light, NetVips.Enums.Direction.Vertical))
+        using (var bytes = stack.Cast(NetVips.Enums.BandFormat.Uchar))
+        using (var animation = bytes.Mutate(m =>
+               {
+                   m.Set(NetVips.GValue.GIntType, "page-height", 30);
+                   m.Set(NetVips.GValue.ArrayIntType, "delay", new[] { 100, 100 });
+               }))
+        {
+            animation.Gifsave(source);
+        }
+
+        await using (var host = await f.OpenAsync(create: true))
+        {
+            var batch = await host.Jobs.NextBatchIdAsync();
+            await host.Scheduler.EnqueueAsync(ImportPipeline.JobType, ImportPayload(source), batchId: batch);
+            var deadline = DateTime.UtcNow + Timeout;
+            while (f.Rows("SELECT state FROM jobs WHERE type='preview_loop'") is not ["done"])
+            {
+                Assert.True(DateTime.UtcNow < deadline, "the loop job never finished");
+                await Task.Delay(20, Ct);
+            }
+
+            Assert.NotNull(host.Session.Thumbs.Get(1, ThumbKind.Loop));
+            Assert.Equal((1, 1), await host.Jobs.CountBatchAsync(batch));   // the batch is the import alone
+            Assert.Equal([batch], await host.Jobs.ListOpenBatchIdsAsync());
+        }
+
+        await using var again = await f.OpenAsync();
+        Assert.Empty(f.Rows("SELECT state FROM jobs WHERE type='preview_loop'"));   // finished loop jobs are not kept
     }
 
     [Fact]

@@ -42,3 +42,17 @@ public interface IThumbnailMaker
     /// </summary>
     Task<EncodedThumb?> MakeAsync(string path, FileType type, int maxSide, long? atMs, CancellationToken ct);
 }
+
+public interface IPreviewLoopMaker
+{
+    /// <summary>
+    /// Makes the grid preview loop of an animation or a video (spec §7.3): an animated WebP that repeats for ever, fit within
+    /// <see cref="ThumbSpec.SmallSide"/> x <see cref="ThumbSpec.SmallSide"/>, about 10 frames a second.
+    /// <paramref name="frameCount"/> and <paramref name="durationMs"/> are what the library stored for the file. Null when
+    /// the file cannot make a loop; only cancellation throws.
+    /// </summary>
+    Task<EncodedThumb?> MakeAsync(string path, FileType type, int? frameCount, long? durationMs, CancellationToken ct);
+
+    /// <summary>True when this file's loop needs ffmpeg (a video, an APNG) and there is none to run.</summary>
+    bool LacksDecoder(string path, FileType type);
+}

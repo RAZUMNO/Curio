@@ -23,6 +23,7 @@ public sealed partial class JobScheduler : IAsyncDisposable
     private readonly IJobStore _store;
     private readonly int _max;
     private readonly Dictionary<string, JobHandler> _handlers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (int MaxRunning, string[] YieldsTo)> _limits = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PriorityQueue<JobRecord, (int NegPriority, long Id)>> _queues = new(StringComparer.Ordinal);
     private readonly Dictionary<long, Run> _running = [];
     private readonly Dictionary<long, Task> _cancelling = [];   // queued jobs cancelled by Cancel, saving their Cancelled state
@@ -54,9 +55,19 @@ public sealed partial class JobScheduler : IAsyncDisposable
     /// <summary>Raised outside the scheduler's lock. A null reason means the type was resumed.</summary>
     public event Action<string, string?>? PauseChanged;
 
-    public void Register(string type, JobHandler handler)
+    /// <summary>
+    /// Sets the handler of a job type. <paramref name="maxRunning"/> is how many of its jobs may run at once (the other
+    /// slots stay free for other types); <paramref name="yieldsTo"/> names types this one gives way to: none of its jobs
+    /// starts while one of those runs, or has a job queued that could run (not paused, not held).
+    /// </summary>
+    public void Register(string type, JobHandler handler, int maxRunning = int.MaxValue, IReadOnlyList<string>? yieldsTo = null)
     {
-        lock (_lock) _handlers[type] = handler;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRunning);
+        lock (_lock)
+        {
+            _handlers[type] = handler;
+            _limits[type] = (maxRunning, yieldsTo is null ? [] : [.. yieldsTo]);
+        }
     }
 
     public async Task<long> EnqueueAsync(string type, string payload, int priority = 0, long? batchId = null)
@@ -336,7 +347,7 @@ public sealed partial class JobScheduler : IAsyncDisposable
             (int NegPriority, long Id) bestKey = default;
             foreach (var (type, q) in _queues)
             {
-                if (IsBlocked(type) || !q.TryPeek(out _, out var key)) continue;
+                if (IsBlocked(type) || MustWaitLocked(type) || !q.TryPeek(out _, out var key)) continue;
                 if (best is null || key.CompareTo(bestKey) < 0) { best = q; bestKey = key; }
             }
 
@@ -349,6 +360,21 @@ public sealed partial class JobScheduler : IAsyncDisposable
         }
 
         UpdateIdle();
+    }
+
+    // Caller holds _lock. The type is at its running limit, or gives way to a type with work. Either way something else
+    // runs or is about to, so the scheduler is not idle, and Pump runs again when that ends.
+    private bool MustWaitLocked(string type)
+    {
+        if (!_limits.TryGetValue(type, out var limit)) return false;
+        if (_runningByType.GetValueOrDefault(type) >= limit.MaxRunning) return true;
+        foreach (var other in limit.YieldsTo)
+        {
+            if (_runningByType.GetValueOrDefault(other) > 0) return true;
+            if (!IsBlocked(other) && _queues.TryGetValue(other, out var q) && q.Count > 0) return true;
+        }
+
+        return false;
     }
 
     // Caller holds _lock.

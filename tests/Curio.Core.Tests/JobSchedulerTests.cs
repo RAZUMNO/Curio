@@ -81,6 +81,56 @@ public class JobSchedulerTests
     }
 
     [Fact]
+    public async Task A_type_with_a_running_limit_leaves_the_other_slots_free()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, maxConcurrency: 3);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slow = 0; var most = 0;
+        var other = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Register("loop", async (_, _, _) =>
+        {
+            most = Math.Max(most, Interlocked.Increment(ref slow));
+            await gate.Task;
+            Interlocked.Decrement(ref slow);
+            return null;
+        }, maxRunning: 1);
+        s.Register("t", (_, _, _) => { other.TrySetResult(); return Task.FromResult<string?>(null); });
+        for (var i = 0; i < 5; i++) await s.EnqueueAsync("loop", "x", priority: 50);
+        await s.EnqueueAsync("t", "y");
+        await other.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);   // five higher-priority jobs did not take every slot
+        gate.SetResult();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(1, most);
+    }
+
+    [Fact]
+    public async Task A_yielding_type_waits_while_the_types_it_yields_to_have_work()
+    {
+        var store = new MemoryJobStore();
+        await using var s = new JobScheduler(store, maxConcurrency: 4);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new ConcurrentQueue<string>();
+        s.Register("loop", (job, _, _) => { order.Enqueue(job.Payload); return Task.FromResult<string?>(null); }, yieldsTo: ["import"]);
+        s.Register("import", async (job, _, _) => { await gate.Task; order.Enqueue(job.Payload); return null; });
+        await s.EnqueueAsync("import", "i1");
+        await s.EnqueueAsync("loop", "l1", priority: 50);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Empty(order);   // an import runs: the loop waits although slots are free
+        Assert.False(s.WhenIdleAsync().IsCompleted);
+        gate.SetResult();
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(["i1", "l1"], order);
+
+        // A paused type has no work to wait for.
+        s.Pause("import", "disk_full");
+        await s.EnqueueAsync("import", "i2");
+        await s.EnqueueAsync("loop", "l2");
+        await s.WhenIdleAsync().WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.Equal(["i1", "l1", "l2"], order);
+    }
+
+    [Fact]
     public async Task Pause_requeues_the_job_and_holds_its_type_until_resumed()
     {
         var store = new MemoryJobStore();

@@ -9,6 +9,7 @@ using Curio.Data.Library;
 using Curio.Data.Maintenance;
 using Curio.Data.Repositories;
 using Curio.Data.Sql;
+using Curio.Data.Thumbs;
 
 namespace Curio.Data.Tests;
 
@@ -154,6 +155,31 @@ public class MoveFilesRootTests
         await trash.TrashAsync(plain);
         f.AssertConsistent();
         Assert.Equal(NewRoot(f), f.Session.Layout.FilesRoot);
+    }
+
+    [Fact]
+    public async Task Preview_loops_wait_while_moving()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var store = new JobStore(f.Session.Db, f.Session.Clock);
+        await using var jobs = new JobScheduler(store, 2);
+        var ran = false;
+        jobs.Register(PreviewLoopJob.JobType, (_, _, _) => { ran = true; return Task.FromResult<string?>(null); });
+        var move = new MoveFilesRoot(f.Session, jobs, new NoSync(), new FakeFreeSpace())
+        {
+            WhileHeldForTests = async () =>
+            {
+                await jobs.EnqueueAsync(PreviewLoopJob.JobType, PreviewLoopJob.Payload(1));
+                await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+                Assert.False(ran);
+            },
+        };
+
+        await move.RunAsync(NewRoot(f), new Progress<double>(), Ct);
+        await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.True(ran);
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using Curio.Data.Maintenance;
 using Curio.Media.Files;
 using Curio.Media.Imaging;
 using Curio.Media.Platform;
+using Curio.Media.Previews;
 using Curio.Media.Video;
 
 namespace Curio.App.Services;
@@ -60,9 +61,9 @@ public static class PlatformFactory
         IVideoProbe? video = null;
         FfmpegImageDecoder? fallback = null;
         FfmpegTools? usable = null;
+        var runner = new ProcessRunner();
         if (tools.Status == FfmpegStatus.Ready)
         {
-            var runner = new ProcessRunner();
             video = new VideoProbe(tools, runner);
             fallback = new FfmpegImageDecoder(tools, runner);
             usable = tools;
@@ -71,6 +72,8 @@ public static class PlatformFactory
         var analyzer = new MediaAnalyzer(gate, marker, video, fallback);
         var thumbnails = new ThumbnailMaker(gate, marker, video, fallback,
             pixelLimit: () => session.Settings.PixelLimit, animationWorkCap: () => session.Settings.AnimationWorkCap);
-        return new MediaServices(analyzer, thumbnails, video, usable);
+        var loops = new PreviewLoopMaker(gate, marker, usable, runner,
+            pixelLimit: () => session.Settings.PixelLimit, animationWorkCap: () => session.Settings.AnimationWorkCap);
+        return new MediaServices(analyzer, thumbnails, video, usable, loops);
     }
 }

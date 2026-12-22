@@ -26,7 +26,8 @@ public sealed record FileRow(long Id, Hash256 Sha256, string Ext, long Size, str
     long DiskMtime, Hash256? PixelHash, string? PixelHashDecoder, ulong? PHash);
 
 /// <summary>What a file's thumbnails are made from (<c>ThumbnailService</c>).</summary>
-public sealed record ThumbSource(Hash256 Sha256, string Ext, string Mime, string Status, DecodeState DecodeState, long? ThumbTimeMs);
+public sealed record ThumbSource(Hash256 Sha256, string Ext, string Mime, string Status, DecodeState DecodeState, long? ThumbTimeMs,
+    int? FrameCount = null, long? DurationMs = null);
 
 public static class FilesRepository
 {
@@ -71,11 +72,11 @@ public static class FilesRepository
 
     public static ThumbSource? GetThumbSource(SqliteConnection c, SqliteTransaction? tx, long id)
     {
-        using var cmd = c.Cmd("SELECT sha256, ext, mime, status, decode_state, thumb_time_ms FROM files WHERE id=$id", tx).P("$id", id);
+        using var cmd = c.Cmd("SELECT sha256, ext, mime, status, decode_state, thumb_time_ms, frame_count, duration_ms FROM files WHERE id=$id", tx).P("$id", id);
         using var r = cmd.ExecuteReader();
         return r.Read()
             ? new ThumbSource(Hash256.FromBytes(r.GetBlobOrNull(0)!), r.GetString(1), r.GetString(2), r.GetString(3), DecodeStateFromDb(r.GetString(4)),
-                r.GetInt64OrNull(5))
+                r.GetInt64OrNull(5), r.IsDBNull(6) ? null : r.GetInt32(6), r.GetInt64OrNull(7))
             : null;
     }
 

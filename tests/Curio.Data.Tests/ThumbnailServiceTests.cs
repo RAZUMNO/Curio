@@ -301,7 +301,7 @@ public class ThumbnailServiceTests
     }
 
     [Fact]
-    public async Task Loops_are_served_from_the_store_and_not_rendered_yet()
+    public async Task Without_a_loop_maker_loops_are_only_served_from_the_store()
     {
         using var tmp = new TempDir();
         await using var s = await NewSession(tmp);
@@ -313,6 +313,50 @@ public class ThumbnailServiceTests
         await s.Thumbs.PutAsync(id, ThumbKind.Loop, new EncodedThumb([3], 1, 1), ThumbSpec.SourceKey(sha, null));
         Assert.Equal([3], (await svc.GetAsync(id, ThumbKind.Loop, Ct))!.Data);
         Assert.Empty(maker.Calls);
+    }
+
+    [Fact]
+    public async Task Loop_regenerates_when_missing()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var loops = new CountingLoopMaker();
+        var stills = new CountingMaker();
+        var svc = new ThumbnailService(s, stills, loops);
+        var (id, sha) = await AddFileAsync(s, [1, 2, 3], "video/mp4", "mp4");
+        await s.Db.Writer.RunAsync((c, tx) => c.Cmd("UPDATE files SET frame_count=90, duration_ms=3000 WHERE id=$id", tx).P("$id", id).RunNonQuery(), Ct);
+
+        var loop = await svc.GetAsync(id, ThumbKind.Loop, Ct);
+
+        Assert.Equal([1, 9], loop!.Data);
+        var call = Assert.Single(loops.Calls);
+        Assert.Equal((s.Layout.StoredPath(sha, "mp4"), new FileType("video/mp4", "mp4", MediaKind.Video), (int?)90, (long?)3000), call);
+        Assert.Equal(ThumbSpec.SourceKey(sha, null), s.Thumbs.Get(id, ThumbKind.Loop)!.SourceKey);
+        await svc.GetAsync(id, ThumbKind.Loop, Ct);
+        Assert.Single(loops.Calls);
+
+        await s.Thumbs.ClearAsync();
+        Assert.NotNull(await svc.GetAsync(id, ThumbKind.Loop, Ct));
+        Assert.Equal(2, loops.Calls.Count);
+        Assert.Empty(stills.Calls);
+    }
+
+    [Fact]
+    public async Task Loop_source_key_ignores_thumb_time()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var loops = new CountingLoopMaker();
+        var svc = new ThumbnailService(s, new CountingMaker(), loops);
+        var (id, sha) = await AddFileAsync(s, [1, 2, 3], "video/mp4", "mp4");
+        await svc.GetAsync(id, ThumbKind.Loop, Ct);
+
+        await SetThumbTimeAsync(s, id, 5000);
+        await svc.InvalidateAsync(id);
+        await svc.GetAsync(id, ThumbKind.Loop, Ct);
+
+        Assert.Single(loops.Calls);
+        Assert.Equal(ThumbSpec.SourceKey(sha, null), s.Thumbs.Get(id, ThumbKind.Loop)!.SourceKey);
     }
 
     [Fact]

@@ -8,6 +8,7 @@ using Curio.App.ViewModels;
 using Curio.Core.Import;
 using Curio.Core.Jobs;
 using Curio.Data.Import;
+using Curio.Data.Thumbs;
 using Curio.Data.Library;
 using Curio.Data.Maintenance;
 using Curio.Data.Tests;
@@ -149,11 +150,13 @@ public class FilesRootBannerTests
 
         Assert.False(await host.RecheckFilesRootAsync(Ct));
         Assert.True(host.Scheduler.IsPaused(ImportPipeline.JobType));
+        Assert.True(host.Scheduler.IsPaused(PreviewLoopJob.JobType));
 
         f.PlugIn();
         Assert.True(await host.RecheckFilesRootAsync(Ct));
 
         Assert.False(host.Scheduler.IsPaused(ImportPipeline.JobType));
+        Assert.False(host.Scheduler.IsPaused(PreviewLoopJob.JobType));
         await host.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
         Assert.Equal(["done"], f.Rows($"SELECT state FROM jobs WHERE id = {job}"));
         Assert.False(File.Exists(Path.Combine(f.FilesRoot, ".staging", Path.GetFileName(temp))), "staging was not repaired");

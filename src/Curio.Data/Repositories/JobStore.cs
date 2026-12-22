@@ -139,6 +139,13 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
         return Task.FromResult((r.GetInt32(0), r.GetInt32(1)));
     }
 
+    /// <summary>Removes the finished (done or cancelled) jobs of <paramref name="type"/> that belong to no batch: rows nobody reads.</summary>
+    public Task DeleteFinishedAsync(string type) => db.Writer.RunAsync((c, tx) =>
+    {
+        using var cmd = c.Cmd("DELETE FROM jobs WHERE type=$t AND batch_id IS NULL AND state IN ('done','cancelled')", tx).P("$t", type);
+        return cmd.ExecuteNonQuery();
+    });
+
     public Task DeleteBatchAsync(long batchId) => db.Writer.RunAsync((c, tx) =>
     {
         using var cmd = c.Cmd("DELETE FROM jobs WHERE batch_id=$b AND state IN ('done','failed','cancelled')", tx).P("$b", batchId);

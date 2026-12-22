@@ -61,6 +61,13 @@ public static class PngFiles
         return s.ToArray();
     }
 
+    /// <summary>Recomputes the CRC of the chunk that starts (at its length field) at <paramref name="at"/>.</summary>
+    public static void FixCrc(byte[] png, int at)
+    {
+        var length = (int)BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(at));
+        BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(at + 8 + length), Crc32(png.AsSpan(at + 4, 4 + length)));
+    }
+
     /// <summary>fcTL: sequence number, the full width and height at 0,0, 1/10 s, no dispose, source blend.</summary>
     private static byte[] FrameControl(uint sequence, byte[] ihdr) =>
         [.. U32(sequence), .. ihdr[..8], .. U32(0), .. U32(0), 0, 1, 0, 10, 0, 0];

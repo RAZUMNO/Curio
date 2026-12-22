@@ -37,7 +37,8 @@ namespace Curio.App.Services;
 /// <see cref="RecheckFilesRootAsync"/> or <see cref="RelocateFilesRootAsync"/> finds it.
 /// </para>
 /// <para>
-/// Shutdown (<see cref="DisposeAsync"/>): maintenance → job scheduler (drains: running jobs stop) → import pipeline (its
+/// Shutdown (<see cref="DisposeAsync"/>): maintenance → job scheduler (drains: running jobs stop) → loop queue (preview
+/// loop jobs still being written) → import pipeline (its
 /// commit batcher commits what is pending, so that import's job resumes at the next open instead of failing) → near-match
 /// index → thumbnail service (its renders stop) → library session (<c>thumbs.db</c>, then <c>library.db</c>). A step that
 /// fails does not skip the next; the exceptions are thrown together at the end.
@@ -208,6 +209,7 @@ public sealed class LibraryHost : IAsyncDisposable
             _heldForFiles = false;
             Scheduler.Resume(ImportPipeline.JobType);
             Scheduler.Resume(ThumbnailService.RebuildJobType);
+            Scheduler.Resume(PreviewLoopJob.JobType);
             CheckSyncFolder(_platform, _notices, Session.Layout.FilesRoot, SyncTarget.FilesRoot);
             return true;
         }, ct);
@@ -331,7 +333,10 @@ public sealed class LibraryHost : IAsyncDisposable
                 platform.FreeSpace);
             var pipeline = new ImportPipeline(session, services, near, quarantined);
             parts.Pipeline = pipeline;
-            parts.Thumbs = new ThumbnailService(session, media.Thumbnails);
+            parts.Thumbs = new ThumbnailService(session, media.Thumbnails, media.Loops);
+            var loopQueue = new LoopQueue(scheduler);
+            parts.Loops = loopQueue;
+            pipeline.OnImported = loopQueue.Add;
             parts.Closing = new CancellationTokenSource();
             _ = WarmUpAsync(media.Analyzer, parts.Closing.Token);   // the first SVG import should not wait for the font cache
             Done("pipeline.built");
@@ -343,7 +348,11 @@ public sealed class LibraryHost : IAsyncDisposable
 
             scheduler.Register(ImportPipeline.JobType, pipeline.AsJobHandler());
             scheduler.Register(ThumbnailService.RebuildJobType, parts.Thumbs.AsRebuildHandler());
-            // Later tasks register their job types (previews, ...) here too.
+            // One loop at a time (the maker's own rule), so the other job slots stay free; never ahead of imports or rebuilds.
+            scheduler.Register(PreviewLoopJob.JobType, PreviewLoopJob.Handler(parts.Thumbs), maxRunning: 1,
+                yieldsTo: [ImportPipeline.JobType, ThumbnailService.RebuildJobType]);
+            // Finished loop jobs belong to no batch and are read by nobody: they are not kept from one open to the next.
+            await jobs.DeleteFinishedAsync(PreviewLoopJob.JobType).ConfigureAwait(false);
             Done("handlers.registered");
 
             // Without its files folder the library opens degraded: what needs the files waits, and its jobs stay queued.
@@ -352,6 +361,7 @@ public sealed class LibraryHost : IAsyncDisposable
                 notices.Add(new FilesRootUnavailableNotice(session.Layout.FilesRoot));
                 scheduler.Pause(ImportPipeline.JobType, LibrarySession.FilesRootUnavailableReason);
                 scheduler.Pause(ThumbnailService.RebuildJobType, LibrarySession.FilesRootUnavailableReason);
+                scheduler.Pause(PreviewLoopJob.JobType, LibrarySession.FilesRootUnavailableReason);
             }
 
             await scheduler.ResumeAsync().ConfigureAwait(false);
@@ -365,7 +375,8 @@ public sealed class LibraryHost : IAsyncDisposable
             var maintenance = BuildMaintenance(session, scheduler, near, media, check, trash, notices, options);
             parts.Maintenance = maintenance;
             progress.Report(OpenStage.Ready);
-            return new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, new ImportReviewActions(session, near), trash,
+            var review = new ImportReviewActions(session, near) { OnImported = loopQueue.Add };
+            return new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, review, trash,
                 check, move, new SearchEngine(session.Db), notices.Complete());
         }
         catch (Exception e)
@@ -549,6 +560,8 @@ public sealed class LibraryHost : IAsyncDisposable
 
         public ThumbnailService? Thumbs { get; set; }
 
+        public LoopQueue? Loops { get; set; }
+
         public MaintenanceRunner? Maintenance { get; set; }
 
         public CancellationTokenSource? Closing { get; set; }
@@ -561,6 +574,7 @@ public sealed class LibraryHost : IAsyncDisposable
             Closing?.Cancel();   // the SVG font warm-up's wait; it holds nothing of the library
             await Close("dispose.maintenance", Maintenance is null ? null : Maintenance.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.scheduler", Scheduler is null ? null : Scheduler.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.loop_queue", Loops is null ? null : Loops.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.pipeline", Pipeline is null ? null : Pipeline.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.near_match", Near is null ? null : Near.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.thumbnails", Thumbs is null ? null : Thumbs.DisposeAsync).ConfigureAwait(false);

@@ -10,6 +10,17 @@ using Curio.Data.Sql;
 
 namespace Curio.Data.Thumbs;
 
+/// <summary>How <see cref="ThumbnailService.MakeLoopAsync"/> ended.</summary>
+public enum LoopResult
+{
+    /// <summary>The file has a current preview loop.</summary>
+    Made,
+    /// <summary>The file makes no loop (gone, unreadable, a still, or ffmpeg failed or timed out on it); nothing is recorded.</summary>
+    NoLoop,
+    /// <summary>The file's loop needs ffmpeg, which is missing or changed.</summary>
+    NoFfmpeg,
+}
+
 /// <summary>
 /// Thumbnails of library files (spec §7.1): served from <see cref="LibrarySession.Thumbs"/> while their source key
 /// (<see cref="ThumbSpec.SourceKey"/>: the bytes, the chosen thumbnail time, the generator version) is current, otherwise
@@ -25,16 +36,19 @@ public sealed class ThumbnailService : IAsyncDisposable
 
     private readonly LibrarySession _s;
     private readonly IThumbnailMaker _maker;
+    private readonly IPreviewLoopMaker? _loops;
     private readonly Dictionary<(long FileId, ThumbKind Kind, string Key), Render> _renders = [];
     private readonly HashSet<Task> _running = [];   // every render task not yet ended, also one whose waiters all left
     private volatile bool _disposed;
 
-    public ThumbnailService(LibrarySession session, IThumbnailMaker maker)
+    /// <param name="loops">Makes the preview loops; with none, only stored loops are served.</param>
+    public ThumbnailService(LibrarySession session, IThumbnailMaker maker, IPreviewLoopMaker? loops = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(maker);
         _s = session;
         _maker = maker;
+        _loops = loops;
         CapBytes = () => _s.Settings.ThumbCacheCapBytes;
     }
 
@@ -46,8 +60,8 @@ public sealed class ThumbnailService : IAsyncDisposable
 
     /// <summary>
     /// The file's thumbnail of this kind, or null when there is none: no such file (purged), a decode state other than
-    /// <c>ok</c> (unsupported or quarantined), its bytes gone, or a file the maker cannot render. <see cref="ThumbKind.Loop"/>
-    /// is only served from the store (preview loops are made by their own job).
+    /// <c>ok</c> (unsupported or quarantined), its bytes gone, or a file the maker cannot render (for
+    /// <see cref="ThumbKind.Loop"/>: a still among them).
     /// </summary>
     public async Task<EncodedThumb?> GetAsync(long fileId, ThumbKind kind, CancellationToken ct)
     {
@@ -65,8 +79,37 @@ public sealed class ThumbnailService : IAsyncDisposable
             return new EncodedThumb(row.Data, row.Width, row.Height);
         }
 
-        if (kind == ThumbKind.Loop || !_s.FilesRootAvailable) return null;   // stored thumbnails still show
+        if ((kind == ThumbKind.Loop && _loops is null) || !_s.FilesRootAvailable) return null;   // stored thumbnails still show
         return await JoinRenderAsync((fileId, kind, key), src, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Makes and stores the file's preview loop, when it has no current one (the <c>preview_loop</c> job,
+    /// <see cref="PreviewLoopJob"/>), sharing the render with a <see cref="GetAsync"/> for it.
+    /// </summary>
+    /// <exception cref="PauseQueueException">The files folder is not there.</exception>
+    public async Task<LoopResult> MakeLoopAsync(long fileId, CancellationToken ct)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ct.ThrowIfCancellationRequested();
+        if (!_s.FilesRootAvailable) throw new PauseQueueException(LibrarySession.FilesRootUnavailableReason);
+        if (_loops is null) return LoopResult.NoLoop;
+        ThumbSource? src;
+        using (var c = _s.Db.OpenReader()) src = FilesRepository.GetThumbSource(c, null, fileId);
+        if (src is null) return LoopResult.NoLoop;
+        // Before the decode state: without ffmpeg a video is stored unsupported.
+        if (Locate(src) is { } path && _loops.LacksDecoder(path, TypeOf(src))) return LoopResult.NoFfmpeg;
+        return await GetAsync(fileId, ThumbKind.Loop, ct).ConfigureAwait(false) is null ? LoopResult.NoLoop : LoopResult.Made;
+    }
+
+    // A trash or restore commits before it moves the file, so the other place is tried too.
+    private string? Locate(ThumbSource src)
+    {
+        var layout = _s.Layout;
+        var stored = layout.StoredPath(src.Sha256, src.Ext);
+        var trashed = layout.TrashPath(src.Sha256, src.Ext);
+        var (first, second) = src.Status == "trashed" ? (trashed, stored) : (stored, trashed);
+        return _s.Files.Exists(first) ? first : _s.Files.Exists(second) ? second : null;
     }
 
     /// <summary>The stored row; a <c>thumbs.db</c> that cannot be read (damaged pages) counts as a miss, so the tile still renders.</summary>
@@ -198,16 +241,12 @@ public sealed class ThumbnailService : IAsyncDisposable
 
     private async Task<EncodedThumb?> RenderAsync((long FileId, ThumbKind Kind, string Key) id, ThumbSource src, CancellationToken ct)
     {
-        // A trash or restore commits before it moves the file, so the other place is tried too.
-        var layout = _s.Layout;
-        var stored = layout.StoredPath(src.Sha256, src.Ext);
-        var trashed = layout.TrashPath(src.Sha256, src.Ext);
-        var (first, second) = src.Status == "trashed" ? (trashed, stored) : (stored, trashed);
-        var path = _s.Files.Exists(first) ? first : _s.Files.Exists(second) ? second : null;
-        if (path is null) return null;
+        if (Locate(src) is not { } path) return null;
 
         var side = id.Kind == ThumbKind.T256 ? ThumbSpec.SmallSide : ThumbSpec.LargeSide;
-        var thumb = await _maker.MakeAsync(path, TypeOf(src), side, src.ThumbTimeMs, ct).ConfigureAwait(false);
+        var thumb = id.Kind == ThumbKind.Loop
+            ? await _loops!.MakeAsync(path, TypeOf(src), src.FrameCount, src.DurationMs, ct).ConfigureAwait(false)
+            : await _maker.MakeAsync(path, TypeOf(src), side, src.ThumbTimeMs, ct).ConfigureAwait(false);
         if (thumb is null) return null;
         try
         {

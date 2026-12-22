@@ -39,6 +39,9 @@ public sealed class ImportReviewActions
     private readonly LibrarySession _s;
     private readonly NearMatchIndex _near;
 
+    /// <summary>As <see cref="ImportPipeline.OnImported"/>, for the files "Import anyway" stores.</summary>
+    public Action<long, FileType>? OnImported { get; set; }
+
     public ImportReviewActions(LibrarySession session, NearMatchIndex nearMatch)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -158,10 +161,25 @@ public sealed class ImportReviewActions
                     return new ImportOutcome(ImportOutcomeKind.Failed, r.FileId, ImportOutcome.StoredMovePendingPrefix + e.Message);
                 }
 
+                Announce(r.FileId, r.Moving);
                 return new ImportOutcome(ImportOutcomeKind.Imported, r.FileId);
             default:
                 // Restore and Restored are the restore path's own steps; they never reach the file step of a commit.
                 throw new UnreachableException($"Import review step {r.Step} has no file step here.");
+        }
+    }
+
+    // As the pipeline: the follow-up's failure never changes the outcome.
+    private void Announce(long fileId, FileType? moving)
+    {
+        if (moving is null) return;
+        try
+        {
+            OnImported?.Invoke(fileId, moving);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Import anyway: the follow-up of file {fileId} could not be queued: {e.Message}");
         }
     }
 
@@ -209,7 +227,7 @@ public sealed class ImportReviewActions
         var due = f.DecodeState == DecodeState.Unsupported && FileType.FromStored(f.Mime, f.Ext).Kind == MediaKind.Vector;
         var id = ImportPipeline.CommitNew(c, tx, f with { DiskMtime = stat.LastWriteMs, ReanalysisDue = due }, item.ArrivalName, now);
         ImportReviewRepository.Delete(c, tx, item.Id);
-        return new AnywayResult(AnywayStep.Committed, f.Sha256, staged, stored, id, null, null);
+        return new AnywayResult(AnywayStep.Committed, f.Sha256, staged, stored, id, null, null, ImportPipeline.MovingType(f));
     }
 
     // Writer thread: Restore now's DB step. The review row and its match are read again inside the transaction.
@@ -315,7 +333,7 @@ public sealed class ImportReviewActions
     /// </summary>
     private enum AnywayStep { Gone, NotInTrash, StagedMissing, AlreadyStored, Committed, Restore, Restored }
 
-    private sealed record AnywayResult(AnywayStep Step, Hash256 Sha, string Staged, string Stored, long FileId, FileRow? Existing, KnownHash? Known)
+    private sealed record AnywayResult(AnywayStep Step, Hash256 Sha, string Staged, string Stored, long FileId, FileRow? Existing, KnownHash? Known, FileType? Moving = null)
     {
         public static readonly AnywayResult Gone = new(AnywayStep.Gone, default, "", "", 0, null, null);
         public static readonly AnywayResult NotInTrash = new(AnywayStep.NotInTrash, default, "", "", 0, null, null);
