@@ -18,7 +18,8 @@ namespace Curio.Data.Maintenance;
 /// <param name="Deleted">Temp files (<see cref="LibraryLayout.IsStagingTempName"/>), staged copies nothing needs, and copies whose row's file was already in place.</param>
 /// <param name="Kept">Held in Import review, possibly needed by a waiting import job, not named like a staged file, not movable, or
 /// a copy of a row's bytes under another extension while that row's file is missing (or cannot be seen).</param>
-public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
+/// <param name="Restored">Set when a backup had been restored: what bringing the two together did.</param>
+public sealed record StagingRepairResult(int Finished, int Deleted, int Kept, RestoreReconcileResult? Restored = null);
 
 /// <summary>
 /// Start-up repair and the library check (spec §8, §9.2, ST-M1-1). The DB is the truth: a file is moved where its row
@@ -37,7 +38,7 @@ public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
 /// nested, so a files-root move gets in between steps), and file moves go through <see cref="TrashPlacement"/>'s entries
 /// under <see cref="LibrarySession.TrashMoves"/>.
 /// </summary>
-public sealed class LibraryCheck
+public sealed partial class LibraryCheck
 {
     // The kinds and details of findings, public so that the App gives each its own words (FindingText).
 
@@ -116,6 +117,7 @@ public sealed class LibraryCheck
     {
         using var gate = await _s.Maintenance.EnterSharedAsync(CancellationToken.None).ConfigureAwait(false);
         if (!_s.FilesRootAvailable && !_s.Attaching) return new StagingRepairResult(0, 0, 0);
+        var restored = _s.RestorePending ? await ReconcileRestoreAsync().ConfigureAwait(false) : null;
         var layout = _s.Layout;
         var files = _s.Files;
         int finished = 0, deleted = 0, kept = 0;
@@ -130,7 +132,7 @@ public sealed class LibraryCheck
         var problems = new List<RowProblem>();
         var listing = List(layout, layout.StagingDir);
         var others = new FolderListings(dir => List(layout, dir));
-        if (listing.Files is { Count: > 0 } && !_s.ProveFilesRoot()) return new StagingRepairResult(0, 0, 0);
+        if (listing.Files is { Count: > 0 } && !_s.ProveFilesRoot()) return new StagingRepairResult(0, 0, 0, restored);
         // Deleted after the loop, once the folder is proven again. None at all while deletions are off (DeletionsOff).
         var doomed = new List<(string Path, bool Temp)>();
         var keepAll = _s.DeletionsOff();
@@ -184,7 +186,7 @@ public sealed class LibraryCheck
 
         if (doomed.Count > 0 || problems.Count > 0)
         {
-            if (!_s.ProveFilesRoot()) return new StagingRepairResult(finished, deleted, kept + doomed.Count);
+            if (!_s.ProveFilesRoot()) return new StagingRepairResult(finished, deleted, kept + doomed.Count, restored);
             if (_s.DeletionsOff())
             {
                 kept += doomed.Count;
@@ -222,7 +224,7 @@ public sealed class LibraryCheck
             return 0;
         }).ConfigureAwait(false);
 
-        return new StagingRepairResult(finished, deleted, kept);
+        return new StagingRepairResult(finished, deleted, kept, restored);
     }
 
     /// <summary>
@@ -249,7 +251,7 @@ public sealed class LibraryCheck
     {
         using var turn = await _turns.EnterExclusiveAsync(ct).ConfigureAwait(false);
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
-        if (!_s.FilesRootAvailable) return;
+        if (!_s.FilesRootAvailable || _s.RestorePending) return;
         var layout = _s.Layout;
         var listing = List(layout, layout.TrashDir);
         if (listing.Files is not { } listed)
@@ -362,7 +364,7 @@ public sealed class LibraryCheck
     {
         using var turn = await _turns.EnterExclusiveAsync(ct).ConfigureAwait(false);
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
-        if (!_s.FilesRootAvailable) return;
+        if (!_s.FilesRootAvailable || _s.RestorePending) return;   // an old database must not move files about
         var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var shardName = shard.ToString("x2", CultureInfo.InvariantCulture);
         var shardDir = Path.Combine(layout.FilesRoot, shardName);

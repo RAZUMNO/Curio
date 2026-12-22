@@ -235,6 +235,10 @@ public sealed class RelocateFilesRoot(LibrarySession session)
     private Task SwitchAsync(string oldRoot, string target, CancellationToken ct) => _s.Db.Writer.RunAsync((c, tx) =>
     {
         SettingsRepository.Put(c, tx, SettingsRepository.FilesRootKey, target);
+        // A restored library may be pointed at a folder that holds what its database does not know: looked at again before
+        // anything there is deleted (the next open, or at once when the library was without its files).
+        if (SettingsRepository.Read(c, tx, SettingsRepository.RestoredEverKey) is not null)
+            SettingsRepository.Put(c, tx, SettingsRepository.RestoredAtKey, _s.Clock.NowMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
         SettingsRepository.Remove(c, tx, SettingsRepository.MoveCleanupKey);
         SettingsRepository.Remove(c, tx, SettingsRepository.MovePendingKey);
         SettingsRepository.Remove(c, tx, SettingsRepository.MoveAbandonKey);

@@ -10,7 +10,7 @@ using Curio.Data.Repositories;
 namespace Curio.App.ViewModels;
 
 /// <summary>What a held item matches, as found when the list was read.</summary>
-public enum ReviewMatchKind { File, TrashedFile, Held, Deleted, Skipped, Replaced }
+public enum ReviewMatchKind { File, TrashedFile, Held, Deleted, Skipped, Replaced, None }
 
 /// <summary>
 /// The other side of a held item: a library file (<see cref="FileId"/>), another item waiting here (<see cref="Staged"/>),
@@ -35,7 +35,7 @@ public sealed partial class ReviewItemViewModel : ObservableObject
             ? null
             : Format(Strings.ReviewRealType, entry.Item.File.Ext);
         Explanation = Explain(entry);
-        Warning = entry.FromLibraryCheck ? Strings.ReviewOnlyCopy : null;
+        Warning = entry.FromLibraryCheck || IsFromRestore(entry.Item) ? Strings.ReviewOnlyCopy : null;
     }
 
     public long Id { get; }
@@ -83,8 +83,12 @@ public sealed partial class ReviewItemViewModel : ObservableObject
         OnPropertyChanged(nameof(AccessibleName));
     }
 
+    // A look-alike always has a distance; without one it is a file a restored database did not know (LibraryCheck).
+    private static bool IsFromRestore(ReviewItem item) => item.Kind == ImportReasons.NearMatch && item.Distance is null;
+
     private static string Explain(ReviewEntry e) => e.Item.Kind switch
     {
+        _ when IsFromRestore(e.Item) => Strings.ReviewFromRestore,
         ImportReasons.InTrash => e.Match.Kind switch
         {
             ReviewMatchKind.TrashedFile => Strings.ReviewInTrash,
@@ -121,6 +125,7 @@ public sealed partial class ReviewItemViewModel : ObservableObject
 
     private static ReviewMatch Resolve(Microsoft.Data.Sqlite.SqliteConnection c, ReviewItem item, Dictionary<Hash256, List<ReviewItem>> held)
     {
+        if (IsFromRestore(item)) return new ReviewMatch(ReviewMatchKind.None);
         var row = item.MatchFileId is long id ? FilesRepository.GetById(c, null, id) : null;
         Hash256? sha = item.MatchHash is { } bytes ? Hash256.FromBytes(bytes) : null;
         // A newcomer that looked like another held one finds it stored by now, or still waiting.

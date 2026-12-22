@@ -65,6 +65,15 @@ public static class CrashPoint
     /// <summary>Files-root move: the switch to the new root is committed; the old copies are not deleted yet.</summary>
     public const string MoveAfterSwitch = "move.after-switch";
 
+    /// <summary>After a restore: rows that were not really trashed are live again; nothing else is done.</summary>
+    public const string RestoreReconcileAfterRevive = "restore-reconcile.after-revive";
+
+    /// <summary>After a restore: one more file of <c>.staging</c> or <c>.trash</c> is settled (hit once per file).</summary>
+    public const string RestoreReconcileAfterStray = "restore-reconcile.after-stray";
+
+    /// <summary>After a restore: everything is settled; the mark is still there.</summary>
+    public const string RestoreReconcileBeforeDone = "restore-reconcile.before-done";
+
     /// <summary>Files-root move: one more old copy is deleted (hit once per file).</summary>
     public const string MoveAfterDelete = "move.after-delete";
 }

@@ -85,7 +85,7 @@
   <data name="ToastFilesSkipped" xml:space="preserve"><value>{0:N0} items have no local file path and were skipped.</value></data>
   <data name="PickFilesTitle" xml:space="preserve"><value>Choose files to add</value></data>
   <data name="ConfirmRestoreTitle" xml:space="preserve"><value>Restore the newest backup</value></data>
-  <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The library closes and the newest backup replaces the damaged database. Changes made since that backup are lost. The damaged database stays beside it. Restore the backup?</value></data>
+  <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The library closes and the newest backup replaces the damaged database. Changes made since that backup are lost, and imports still waiting are cancelled. No files are deleted: files the backup does not know are taken back into the library or wait in Import review, and files in the Trash stay there for the full period again. The damaged database stays beside it. Restore the backup?</value></data>
   <data name="ConfirmRestoreButton" xml:space="preserve"><value>Restore backup</value></data>
   <data name="ConfirmAbandonMoveTitle" xml:space="preserve"><value>Abandon the unfinished move</value></data>
   <data name="ConfirmAbandonMoveMessage" xml:space="preserve"><value>The files folder stays where it is and the copies the move already made in the new folder are deleted. Abandon the move?</value></data>
@@ -491,4 +491,15 @@
   <data name="ConfirmOwnFolderButton" xml:space="preserve"><value>This is my folder</value></data>
   <data name="ToastFolderNotConfirmed" xml:space="preserve"><value>The files folder could not be marked as this library's.</value></data>
   <data name="ReviewOriginalChanged" xml:space="preserve"><value>The original file changed or went away just now, so Curio kept its copy. Try again to decide.</value></data>
+  <data name="BannerRestored" xml:space="preserve"><value>The library was restored from a backup. No file was deleted.</value></data>
+  <data name="BannerRestoreUnfinished" xml:space="preserve"><value>The library was restored from a backup, but Curio could not look at all of its files. Nothing is deleted until it has; it tries again when the library is opened.</value></data>
+  <data name="BannerRestoredHeldOne" xml:space="preserve"><value>1 file the backup did not know is waiting in Import review.</value></data>
+  <data name="BannerRestoredHeld" xml:space="preserve"><value>{0} files the backup did not know are waiting in Import review.</value></data>
+  <data name="BannerRestoredLiveOne" xml:space="preserve"><value>1 file that the backup had in the Trash is back in the library.</value></data>
+  <data name="BannerRestoredLive" xml:space="preserve"><value>{0} files that the backup had in the Trash are back in the library.</value></data>
+  <data name="BannerRestoredSetAside" xml:space="preserve"><value>Files that could not be read correctly were set aside; see the Check tab.</value></data>
+  <data name="BannerRestoredMove" xml:space="preserve"><value>A move of the files folder to {0} was unfinished in the backup and was not continued. If your files are there, use Locate folder.</value></data>
+  <data name="CheckSetAside" xml:space="preserve"><value>After a backup was restored, this file could not be read as what its name says. Curio moved it here and will not delete it.</value></data>
+  <data name="ReviewFromRestore" xml:space="preserve"><value>The restored backup did not know this file</value></data>
+  <data name="ReviewPeekNone" xml:space="preserve"><value>Nothing to compare</value></data>
 </root>

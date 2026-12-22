@@ -26,6 +26,7 @@ public static class HostNoticeText
         MovePendingNotice move => string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, MoveErrorText.For(move.Error)),
         BackupFailedNotice backup => string.Format(CultureInfo.CurrentCulture, Strings.BannerBackupFailed, backup.Detail),
         FfmpegNotice => Strings.BannerFfmpeg,
+        RestoredNotice restored => Restored(restored),
         MoveAbandonedNotice abandoned => Abandoned(abandoned.Target, abandoned.Unreachable, abandoned.Kept),
         FilesRootUnavailableNotice files => string.Format(CultureInfo.CurrentCulture,
             files.AnotherLibrary ? Strings.BannerFilesRootForeign : Strings.BannerFilesRoot, files.FilesRoot),
@@ -35,6 +36,16 @@ public static class HostNoticeText
         PauseNotice { JobType: PreviewLoopJob.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseLoopStoreError,
         _ => null,
     };
+
+    private static string Restored(RestoredNotice r)
+    {
+        var parts = new List<string> { r.Complete ? Strings.BannerRestored : Strings.BannerRestoreUnfinished };
+        if (r.Held > 0) parts.Add(r.Held == 1 ? Strings.BannerRestoredHeldOne : Format(Strings.BannerRestoredHeld, r.Held.ToString("N0", CultureInfo.CurrentCulture)));
+        if (r.LiveAgain > 0) parts.Add(r.LiveAgain == 1 ? Strings.BannerRestoredLiveOne : Format(Strings.BannerRestoredLive, r.LiveAgain.ToString("N0", CultureInfo.CurrentCulture)));
+        if (r.SetAside > 0) parts.Add(Strings.BannerRestoredSetAside);
+        if (r.MoveTarget is { } target) parts.Add(Format(Strings.BannerRestoredMove, target));
+        return string.Join(' ', parts);
+    }
 
     /// <summary>What abandoning the move to <paramref name="target"/> came to, for the banner and the toast.</summary>
     public static string Abandoned(string target, bool unreachable, int? kept) => (unreachable, kept) switch
@@ -53,10 +64,11 @@ public static class HostNoticeText
         IntegrityNotice => BannerTone.Error,
         MovePendingNotice or BackupFailedNotice or FfmpegNotice or FilesRootUnavailableNotice or PauseNotice => BannerTone.Warning,
         MoveAbandonedNotice { Unreachable: true } => BannerTone.Warning,
+        RestoredNotice { Complete: false } => BannerTone.Warning,
         _ => BannerTone.Info,
     };
 
-    public static bool Dismissable(HostNotice notice) => notice is BackupFailedNotice or FfmpegNotice or MoveAbandonedNotice;
+    public static bool Dismissable(HostNotice notice) => notice is BackupFailedNotice or FfmpegNotice or MoveAbandonedNotice or RestoredNotice;
 
     public static IReadOnlyList<BannerAction> Actions(HostNotice notice, HostNoticeActions actions)
     {

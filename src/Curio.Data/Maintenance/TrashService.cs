@@ -120,6 +120,8 @@ public sealed class TrashService
     /// </summary>
     public async Task<int> PurgeAsync(CancellationToken ct = default)
     {
+        // Restored and not yet reconciled: a row may call a file trashed that the user has since brought back.
+        if (_s.RestorePending) return 0;
         if (!_s.FilesRootAvailable) return 0;   // a purge forgets files: only when they can be removed with their rows
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
         var layout = _s.Layout;

@@ -231,7 +231,8 @@ public sealed class LibraryHost : IAsyncDisposable
         Task.Run(async () =>
         {
             if (!Session.FilesRootAvailable
-                && !await Session.AttachFilesRootAsync(async () => await Check.RepairStagingAsync().ConfigureAwait(false), useAnyway).ConfigureAwait(false))
+                && !await Session.AttachFilesRootAsync(async () => TellRestore(_notices, await Check.RepairStagingAsync().ConfigureAwait(false)), useAnyway)
+                    .ConfigureAwait(false))
             {
                 return false;
             }
@@ -409,7 +410,7 @@ public sealed class LibraryHost : IAsyncDisposable
 
             // 4. Staging repair before any job resumes: a resumed import's temp copy would be deleted by it.
             var check = new LibraryCheck(session, pipeline);
-            await check.RepairStagingAsync().ConfigureAwait(false);
+            TellRestore(notices, await check.RepairStagingAsync().ConfigureAwait(false));
             Done("staging.repaired");
 
             scheduler.Register(ImportPipeline.JobType, pipeline.AsJobHandler());
@@ -454,6 +455,11 @@ public sealed class LibraryHost : IAsyncDisposable
             if (MapFailure(e, request.Create, inSessionOpen) is { } mapped) throw mapped;
             throw;
         }
+    }
+
+    private static void TellRestore(NoticeHub notices, StagingRepairResult repair)
+    {
+        if (repair.Restored is { } r) notices.Add(new RestoredNotice(r.Held, r.LiveAgain, r.SetAside, r.MoveTarget, r.Complete));
     }
 
     // Nothing a pending move refuses, for whatever reason, keeps the library closed: it becomes a notice and the move waits.

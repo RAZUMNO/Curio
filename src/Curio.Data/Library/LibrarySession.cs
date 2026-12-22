@@ -78,6 +78,7 @@ public sealed class LibrarySession : IAsyncDisposable
         if (FilesRootVouched) return true;
         try
         {
+            if (RestorePending) return true;
             var layout = Layout;
             var verdict = Marker(layout.FilesRoot).Verdict;
             if (verdict == MarkerVerdict.Foreign) return true;
@@ -91,6 +92,19 @@ public sealed class LibrarySession : IAsyncDisposable
         {
             Trace.TraceWarning($"Nothing is deleted from '{Layout.FilesRoot}' for now: it cannot be judged: {e.Message}");
             return true;
+        }
+    }
+
+    /// <summary>
+    /// The database was restored from a backup and has not yet been brought together with the files
+    /// (<see cref="SettingsRepository.RestoredAtKey"/>): nothing is purged, swept or deleted meanwhile.
+    /// </summary>
+    internal bool RestorePending
+    {
+        get
+        {
+            using var c = Db.OpenReader();
+            return SettingsRepository.Read(c, null, SettingsRepository.RestoredAtKey) is not null;
         }
     }
 

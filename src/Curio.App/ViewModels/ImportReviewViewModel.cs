@@ -592,6 +592,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
             ReviewMatchKind.Held => (Strings.ReviewPeekHeld, Staged(match.Staged!)),
             ReviewMatchKind.Skipped => (Strings.ReviewPeekSkipped, null),
             ReviewMatchKind.Replaced => (Strings.ReviewPeekReplaced, null),
+            ReviewMatchKind.None => (Strings.ReviewPeekNone, null),
             _ => (Strings.ReviewPeekDeleted, null),
         };
         _peek = new ReviewPeekViewModel(_ui.Dispatcher, item.Name, title, match.Hash, Staged(entry.Item), load);

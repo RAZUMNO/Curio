@@ -74,6 +74,9 @@ public sealed record MoveAbandonedNotice(string Target, bool Unreachable, int? K
 /// <summary>A job type paused (<paramref name="Reason"/>: <c>disk_full</c>, <c>store_error</c>, ...) or, with a null reason, resumed.</summary>
 public sealed record PauseNotice(string JobType, string? Reason) : HostNotice;
 
+/// <summary>The files and a restored database were brought together (<see cref="Curio.Data.Maintenance.RestoreReconcileResult"/>).</summary>
+public sealed record RestoredNotice(int Held, int LiveAgain, int SetAside, string? MoveTarget, bool Complete) : HostNotice;
+
 /// <summary>The daily backup failed.</summary>
 public sealed record BackupFailedNotice(string Detail) : HostNotice;
 

@@ -448,6 +448,40 @@ public sealed class ImportPipeline : IAsyncDisposable
     }
 
     /// <summary>
+    /// After a backup was restored: a file in <c>.staging</c> or <c>.trash</c> that no row and no held item accounts for,
+    /// already confirmed to hold the bytes <paramref name="sha"/>, becomes an Import review item (<c>near_match</c> with no
+    /// match and no distance), its bytes in <c>.staging</c> under their hash. The user decides; nothing is stored or deleted.
+    /// </summary>
+    internal async Task HoldRestoredAsync(string path, Hash256 sha, string ext, CancellationToken ct)
+    {
+        var (_, md5, size, head) = await HashStoredAsync(path, ct).ConfigureAwait(false);
+        var type = _svc.Sniffer.Sniff(head);
+        var staged = _s.Layout.StagedPath(sha, ext);
+        var state = IsQuarantined(staged) ? DecodeState.Quarantined
+            : type is null ? DecodeState.Unsupported
+            : DecodeState.Ok;
+        var analysis = await AnalyseAsync(type, path, state, _s.Settings, ct).ConfigureAwait(false);
+        var file = NewFile.FromAnalysis(sha, md5, ext, size, type?.Mime ?? "application/octet-stream", analysis, 0, null);
+        lock (_s.TrashMoves)
+        {
+            // Another file of that name there is left to the caller's next pass: never overwritten.
+            if (!string.Equals(path, staged, StringComparison.Ordinal) && _s.Files.Exists(staged))
+                throw new IOException($"'{staged}' is in the way of '{path}'.");
+            var now = _s.Clock.NowMs;
+            _s.Db.Writer.RunAsync((c, tx) =>
+            {
+                ImportReviewRepository.Add(c, tx,
+                    new ReviewItem(0, ImportReasons.NearMatch, Path.GetFileName(staged), file, Path.GetFileName(staged), null, null, null, null), now);
+                return 0;
+            }, ct).GetAwaiter().GetResult();
+            // DB first (spec §9.2): after a crash here the next pass finds the hold and moves the file then.
+            if (!string.Equals(path, staged, StringComparison.Ordinal)) _s.Files.MoveAtomic(path, staged);
+        }
+
+        if (file.PHash is { } ph) _near.IfLoaded(i => i.Add(ph, new PHashRef(null, sha)));
+    }
+
+    /// <summary>
     /// The held copy of these bytes is restored from the stored file when it is missing; otherwise both stay. The hold is read
     /// again, and the file moved, in a writer turn: Skip and Import anyway end a hold in a writer turn, so the copy is never
     /// restored for a hold that has just ended (it would sit unreferenced in <c>.staging</c>). Under

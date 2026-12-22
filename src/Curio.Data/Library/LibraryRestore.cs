@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using Curio.Core.Files;
 using Curio.Core.Library;
 using Curio.Core.Time;
+using Curio.Data.Sql;
 
 namespace Curio.Data.Library;
 
@@ -15,6 +16,11 @@ namespace Curio.Data.Library;
 /// (and <c>.db-wal</c>, <c>.db-shm</c>) beside it, never deleted; then the copy is renamed to <c>library.db</c>. Nothing else
 /// changes: start-up repair and the library check bring the files and the restored rows together when it opens, and
 /// <c>thumbs.db</c> regenerates what no longer matches.
+/// <para>
+/// The backup is older than the files, so before it is put in place it is told so (<see cref="SettingsRepository.RestoredAtKey"/>:
+/// the next open deletes nothing until it has looked at every file the database may not know of), its Trash countdown starts
+/// again, its waiting jobs are cancelled, and its unfinished files-root move or clean-up is dropped, never to be resumed.
+/// </para>
 /// </summary>
 public static class LibraryRestore
 {
@@ -57,6 +63,8 @@ public static class LibraryRestore
             files.Flush(dst);
         }
 
+        MarkRestored(temp, clock.NowMs);
+
         var damaged = FreeDamagedName(files, root, clock);
         try
         {
@@ -76,6 +84,34 @@ public static class LibraryRestore
         }
 
         return Path.GetFileName(backup);
+    }
+
+    // Committed (and so flushed by SQLite) in the temporary copy: the database never appears in place without it.
+    private static void MarkRestored(string database, long now)
+    {
+        var cs = new SqliteConnectionStringBuilder { DataSource = database, Mode = SqliteOpenMode.ReadWrite, Pooling = false };
+        using var c = new SqliteConnection(cs.ToString());
+        c.Open();
+        using var tx = c.BeginTransaction();
+        var stamp = now.ToString(CultureInfo.InvariantCulture);
+        SettingsRepository.Put(c, tx, SettingsRepository.RestoredAtKey, stamp);
+        SettingsRepository.Put(c, tx, SettingsRepository.RestoredEverKey, stamp);
+        using (var cmd = c.Cmd("UPDATE files SET trashed_at = $now WHERE status = 'trashed'", tx).P("$now", now)) cmd.ExecuteNonQuery();
+        using (var cmd = c.Cmd("UPDATE jobs SET state = 'cancelled', updated_at = $now WHERE state IN ('queued', 'running')", tx).P("$now", now))
+            cmd.ExecuteNonQuery();
+        var moving = SettingsRepository.Read(c, tx, SettingsRepository.MovePendingKey)
+                     ?? SettingsRepository.Read(c, tx, SettingsRepository.MoveCleanupKey);
+        if (moving is not null) SettingsRepository.Put(c, tx, SettingsRepository.RestoredMoveKey, moving);
+        foreach (var key in new[]
+                 {
+                     SettingsRepository.MovePendingKey, SettingsRepository.MoveCleanupKey, SettingsRepository.MoveAbandonKey,
+                     SettingsRepository.MoveIdKey, SettingsRepository.MoveCleanupIdKey,
+                 })
+        {
+            SettingsRepository.Remove(c, tx, key);
+        }
+
+        tx.Commit();
     }
 
     // Best effort: the damaged database and its journal files go back where they were; the temporary copy stays for the next attempt.

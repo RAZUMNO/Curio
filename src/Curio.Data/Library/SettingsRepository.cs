@@ -59,6 +59,19 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// </summary>
     public const string ReanalysisDueKey = "reanalysis_due";
 
+    /// <summary>
+    /// Set by <see cref="LibraryRestore"/> in the database it puts in place (the restore's time): the database is older than
+    /// the files. While it is there nothing is deleted or purged, until
+    /// <see cref="Maintenance.LibraryCheck.RepairStagingAsync"/> has brought the two together.
+    /// </summary>
+    internal const string RestoredAtKey = "restored_at";
+
+    /// <summary>The library was restored from a backup at some time: stays for good.</summary>
+    internal const string RestoredEverKey = "restored_ever";
+
+    /// <summary>Where the files-root move that the restored backup had unfinished was going; that move is not continued.</summary>
+    internal const string RestoredMoveKey = "restored_move";
+
     /// <summary>Smallest thumbnail cache cap kept (<see cref="LibrarySettings.ThumbCacheCapBytes"/>).</summary>
     public const long MinThumbCacheCapBytes = 256L << 20;
 

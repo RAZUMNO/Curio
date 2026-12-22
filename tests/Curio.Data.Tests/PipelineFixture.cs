@@ -165,12 +165,14 @@ public sealed class PipelineFixture : IAsyncDisposable
     /// process would, and the library is opened again with the same file store and services. Then start-up repair and the
     /// start-up check run, as the app does before jobs resume.
     /// </summary>
+    /// <param name="whileClosed">Runs while the library is closed (a backup restore), with its folder.</param>
     /// <param name="beforeRepair">Runs on the reopened library before start-up repair (an unfinished files-root move resumes there).</param>
-    public async Task ReopenAndRepairAsync(Func<PipelineFixture, Task>? beforeRepair = null)
+    public async Task ReopenAndRepairAsync(Func<PipelineFixture, Task>? beforeRepair = null, Func<string, Task>? whileClosed = null)
     {
         var root = Session.Layout.LibraryRoot;
         var files = Session.Files;
-        await CloseAsync();
+        if (!_closed) await CloseAsync();
+        if (whileClosed is not null) await whileClosed(root);
         Session = await LibrarySession.OpenAsync(root, Clock, files);
         NearMatch = new NearMatchIndex(Session.Db, Session.Clock);
         Pipeline = new ImportPipeline(Session, _services, NearMatch, Quarantined);
