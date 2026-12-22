@@ -15,6 +15,13 @@ public sealed partial class FileTile(long id) : ObservableObject
     [NotifyPropertyChangedFor(nameof(Placeholder))]
     public partial Bitmap? Thumbnail { get; set; }
 
+    /// <summary>The frame of the preview loop to draw instead of the thumbnail, or null (the player sets it).</summary>
+    [ObservableProperty]
+    public partial Bitmap? PreviewFrame { get; set; }
+
+    /// <summary>The same <see cref="PreviewFrame"/> bitmap holds another frame now: whoever draws it draws again.</summary>
+    internal void FrameChanged() => OnPropertyChanged(nameof(PreviewFrame));
+
     [ObservableProperty]
     public partial string? Badge { get; set; }
 

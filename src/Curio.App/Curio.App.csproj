@@ -3,6 +3,8 @@
     <OutputType>WinExe</OutputType>
     <RootNamespace>Curio.App</RootNamespace>
     <PublishAot>true</PublishAot>
+    <!-- The source-generated P/Invoke of AnimationSettings.Windows.cs. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>

@@ -36,6 +36,7 @@ public sealed class TileLoader
     private readonly List<Load> _pending = [];
     private readonly List<Task> _running = [];
     private bool _flushPosted;
+    private int _thumbsLoading;   // thumbnail loads started and not ended
     private bool _closed;
     private int _decodeSide;   // 0: T256 as it is stored; else T768 decoded to about this many pixels
 
@@ -90,6 +91,9 @@ public sealed class TileLoader
             StartThumb(load);
         }
     }
+
+    /// <summary>True while still thumbnails load; preview loops wait for them.</summary>
+    internal bool IsLoadingThumbnails => Volatile.Read(ref _thumbsLoading) > 0;
 
     /// <summary>Tiles that are realized now (tests).</summary>
     internal int LoadedCount => _loads.Count;
@@ -216,11 +220,27 @@ public sealed class TileLoader
         if (_closed || load.Tile.Info is not { State: DecodeState.Ok }) return;
         var key = new ThumbCacheKey(load.Tile.Id, _decodeSide == 0 ? ThumbKind.T256 : ThumbKind.T768, _decodeSide);
         if (_cache.TryGet(key) is { } cached) Show(load, key, cached);
-        else Track(LoadThumbAsync(load, key, _decodeSide, load.Cancel.Token));
+        else
+        {
+            Interlocked.Increment(ref _thumbsLoading);
+            Track(LoadThumbAsync(load, key, _decodeSide, load.Cancel.Token));
+        }
     }
 
     // Never throws.
     private async Task LoadThumbAsync(Load load, ThumbCacheKey key, int side, CancellationToken ct)
+    {
+        try
+        {
+            await LoadThumbCoreAsync(load, key, side, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _thumbsLoading);
+        }
+    }
+
+    private async Task LoadThumbCoreAsync(Load load, ThumbCacheKey key, int side, CancellationToken ct)
     {
         Bitmap? bitmap;
         try

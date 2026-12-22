@@ -10,7 +10,7 @@ using Curio.App.ViewModels;
 namespace Curio.App.Controls;
 
 /// <summary>
-/// What one grid tile shows, drawn by one control: the background, the thumbnail fit inside it (or the placeholder icon)
+/// What one grid tile shows, drawn by one control: the background, the thumbnail (or the preview loop's frame) fit inside it (or the placeholder icon)
 /// and the badge. A tile of separate controls costs too much per scrolled page (the grid's frame budget), and here a
 /// thumbnail that arrives needs no layout pass. Brushes, sizes and the icons come from the tokens through styles.
 /// </summary>
@@ -164,7 +164,8 @@ public sealed class TileView : Control
         var bounds = new Rect(Bounds.Size);
         using var clip = context.PushClip(new RoundedRect(bounds, CornerRadius.TopLeft));
         context.FillRectangle(Background ?? Brushes.Transparent, bounds);
-        if (_tile?.Thumbnail is { } image && image.Size is { Width: > 0, Height: > 0 } size)
+        // A playing tile draws the loop's frame instead of the still.
+        if ((_tile?.PreviewFrame ?? _tile?.Thumbnail) is { } image && image.Size is { Width: > 0, Height: > 0 } size)
         {
             var scale = Math.Min(bounds.Width / size.Width, bounds.Height / size.Height);
             context.DrawImage(image, new Rect(size), bounds.CenterRect(new Rect(size * scale)));

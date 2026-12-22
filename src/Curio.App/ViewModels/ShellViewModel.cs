@@ -38,7 +38,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     /// <param name="demoItemCount">Null opens the last library; a count shows the demo library page with that many tiles.</param>
     public ShellViewModel(IUiDispatcher dispatcher, IDialogService dialogs, AppSettingsStore settings, PlatformServices platform,
         IToastService? toasts = null, int? demoItemCount = null, IClipboardFiles? clipboard = null,
-        IClipboardText? clipboardText = null)
+        IClipboardText? clipboardText = null, IPlaybackClock? playback = null)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(dialogs);
@@ -49,6 +49,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         {
             Clipboard = clipboard ?? NoClipboardFiles.Instance,
             ClipboardText = clipboardText ?? NoClipboardText.Instance,
+            Playback = playback ?? StoppedPlaybackClock.Instance,
         };
         _platform = platform;
         _demoItemCount = demoItemCount;
@@ -743,6 +744,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             if (page.Grid is { } grid)
             {
                 grid.Tiles.Reload();   // the placeholders of files that can be read again
+                grid.Player.Reload();
                 _ = grid.RefreshAsync();
             }
 

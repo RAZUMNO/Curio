@@ -19,6 +19,8 @@ public partial class ResultsGrid : UserControl
 {
     // What each container was realized with: the container may have let go of its data context by the time it is cleared.
     private readonly Dictionary<Control, FileTile> _shown = [];
+    private HashSet<FileTile> _inView = new(ReferenceEqualityComparer.Instance);   // what the player was told is in view
+    private HashSet<FileTile> _nowInView = new(ReferenceEqualityComparer.Instance);
     private GridViewModel? _grid;
     private TopLevel? _topLevel;
 
@@ -26,6 +28,7 @@ public partial class ResultsGrid : UserControl
     {
         InitializeComponent();
         Tiles.LayoutUpdated += OnFirstLayout;
+        Tiles.LayoutUpdated += (_, _) => UpdateInView();
         Tiles.ContainerPrepared += OnContainerPrepared;
         Tiles.ContainerClearing += OnContainerClearing;
         Tiles.SizeChanged += (_, _) => UpdateTileSize();
@@ -39,17 +42,76 @@ public partial class ResultsGrid : UserControl
         base.OnAttachedToVisualTree(e);
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel is not null) _topLevel.ScalingChanged += OnScalingChanged;
+        if (_topLevel is Window window)
+        {
+            window.PropertyChanged += OnWindowChanged;
+            window.Activated += OnWindowActivated;
+        }
+
         UpdateTileSize();
+        FollowWindow();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         if (_topLevel is not null) _topLevel.ScalingChanged -= OnScalingChanged;
+        if (_topLevel is Window window)
+        {
+            window.PropertyChanged -= OnWindowChanged;
+            window.Activated -= OnWindowActivated;
+        }
+
         _topLevel = null;
+        HideAll();
         base.OnDetachedFromVisualTree(e);
     }
 
     private void OnScalingChanged(object? sender, EventArgs e) => UpdateTileSize();
+
+    private void OnWindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Window.WindowStateProperty) FollowWindow();
+    }
+
+    // Windows' "Animation effects" may have been changed while the app was in the background.
+    private void OnWindowActivated(object? sender, EventArgs e) => _grid?.ApplyPlayMode();
+
+    private void FollowWindow()
+    {
+        if (_grid is not null && _topLevel is Window window) _grid.Player.WindowMinimized = window.WindowState == WindowState.Minimized;
+    }
+
+    // Tells the player which tiles are inside the viewport (containers exist for some rows around it too). After every
+    // layout: scrolling, resizing and changes of the items all end in one.
+    private void UpdateInView()
+    {
+        if (_grid is null || Tiles.Scroll is not ScrollViewer scroll || Tiles.ItemsPanelRoot is not { } panel
+            || scroll.TranslatePoint(default, panel) is not { } origin)
+        {
+            return;
+        }
+
+        var area = new Rect(origin, scroll.Bounds.Size);
+        _nowInView.Clear();
+        foreach (var (container, tile) in _shown)
+        {
+            if (container.IsVisible && area.Intersects(container.Bounds)) _nowInView.Add(tile);
+        }
+
+        foreach (var tile in _inView)
+        {
+            if (!_nowInView.Contains(tile)) _grid.Player.Hidden(tile);
+        }
+
+        foreach (var tile in _nowInView) _grid.Player.Visible(tile);
+        (_inView, _nowInView) = (_nowInView, _inView);
+    }
+
+    private void HideAll()
+    {
+        foreach (var tile in _inView) _grid?.Player.Hidden(tile);
+        _inView.Clear();
+    }
 
     // True when the focus is in this grid or nowhere: only then may the grid take it.
     private bool MayTakeFocus() =>
@@ -64,6 +126,7 @@ public partial class ResultsGrid : UserControl
             _grid.Items.CollectionChanged -= OnItemsChanged;
             _grid.Items.Replacing -= OnReplacing;
             _grid.FocusRequested -= OnFocusRequested;
+            HideAll();
             foreach (var tile in _shown.Values) _grid.Tiles.Cleared(tile);
             _shown.Clear();
         }
@@ -80,6 +143,7 @@ public partial class ResultsGrid : UserControl
         Tiles.ItemsSource = _grid.Items;
         Tiles.Selection = _grid.Selection;
         _grid.Items.CollectionChanged += OnItemsChanged;
+        FollowWindow();
     }
 
     private void OnContainerPrepared(object? sender, ContainerPreparedEventArgs e)
@@ -112,7 +176,9 @@ public partial class ResultsGrid : UserControl
 
     private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (_grid is not null && Tiles.Scroll is ScrollViewer scroll) _grid.AtTop = scroll.Offset.Y < 1;
+        if (_grid is null) return;
+        if (e.OffsetDelta != default) _grid.Player.ScrollActivity();
+        if (Tiles.Scroll is ScrollViewer scroll) _grid.AtTop = scroll.Offset.Y < 1;
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)

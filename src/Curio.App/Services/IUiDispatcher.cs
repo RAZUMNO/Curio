@@ -30,6 +30,9 @@ public sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs,
 
     public IClipboardText ClipboardText { get; init; } = NoClipboardText.Instance;
 
+    /// <summary>The time the grid plays on; the app gives a ticking one, so nothing plays unless asked for.</summary>
+    public IPlaybackClock Playback { get; init; } = StoppedPlaybackClock.Instance;
+
     /// <summary>How a view-model waits (tests end it by hand).</summary>
     public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
 }

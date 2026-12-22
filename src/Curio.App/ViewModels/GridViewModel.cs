@@ -58,7 +58,7 @@ public sealed partial class GridViewModel : ObservableObject
     {
     }
 
-    internal GridViewModel(LibraryHost host, UiContext ui, ISearchEngine search, ITileSource? tiles = null)
+    internal GridViewModel(LibraryHost host, UiContext ui, ISearchEngine search, ITileSource? tiles = null, ILoopSource? loops = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(ui);
@@ -68,6 +68,12 @@ public sealed partial class GridViewModel : ObservableObject
         _search = search;
         var cache = new ThumbnailMemoryCache(ThumbnailMemoryCache.DefaultCapBytes);
         Tiles = tiles is null ? new TileLoader(host, cache, ui.Dispatcher) : new TileLoader(tiles, cache, ui.Dispatcher);
+        Player = new PreviewPlayer(loops ?? new LibraryLoopSource(host), ui.Dispatcher, ui.Playback)
+        {
+            HoldRequests = () => Tiles.IsLoadingThumbnails,
+        };
+        ApplyPlayMode();
+        host.SettingsChanged += OnSettingsChanged;
         Selection = new SelectionModel<FileTile> { SingleSelect = false };
         Commands = new TileCommands(this, host, ui);
         Selection.SelectionChanged += (_, _) => Commands.NotifyCanExecuteChanged();
@@ -83,6 +89,9 @@ public sealed partial class GridViewModel : ObservableObject
     public SelectionModel<FileTile> Selection { get; }
 
     public TileLoader Tiles { get; }
+
+    /// <summary>Plays the preview loops of the tiles in view (the view says which those are).</summary>
+    public PreviewPlayer Player { get; }
 
     public TileCommands Commands { get; }
 
@@ -149,6 +158,14 @@ public sealed partial class GridViewModel : ObservableObject
         else if (Undisturbed) _ = Start(_request, Mode.InPlaceIfUndisturbed);
     }
 
+    /// <summary>Reads "Play in grid" (and, when it is not set, what Windows says) again.</summary>
+    public void ApplyPlayMode()
+    {
+        if (!_closed) Player.Mode = AnimationSettings.Effective(_ui.AppSettings.Load().PlayInGrid);
+    }
+
+    private void OnSettingsChanged() => _ui.Dispatcher.Post(ApplyPlayMode);
+
     public void Painted()
     {
         if (_painted || _closed) return;
@@ -165,7 +182,8 @@ public sealed partial class GridViewModel : ObservableObject
         _closed = true;
         _current++;
         _cts?.Cancel();
-        return Task.WhenAll(_run, Tiles.CloseAsync(), Commands.CloseAsync());
+        _host.SettingsChanged -= OnSettingsChanged;
+        return Task.WhenAll(_run, Tiles.CloseAsync(), Player.CloseAsync(), Commands.CloseAsync());
     }
 
     /// <summary>The files are in the Trash now: their tiles leave this view, which is not the Trash.</summary>
