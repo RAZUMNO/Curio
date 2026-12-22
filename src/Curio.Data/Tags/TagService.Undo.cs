@@ -21,6 +21,7 @@ public sealed partial class TagService
         var began = false;
         try
         {
+            _closing.Token.ThrowIfCancellationRequested();   // a running undo finishes; one that had to wait does not start
             var sources = new List<SetSource>();
             var rules = step.SynonymsAdded.Count + step.SynonymsRemoved.Count + step.ParentsAdded.Count + step.ParentsRemoved.Count > 0;
             if (rules || step.Tags().Any()) sources.AddRange([SetSource.Counts, SetSource.Tags]);

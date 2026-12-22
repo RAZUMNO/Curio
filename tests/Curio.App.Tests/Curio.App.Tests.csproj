@@ -23,6 +23,8 @@
     <Compile Include="..\Curio.Data.Tests\TempDir.cs" Link="Shared\TempDir.cs" />
     <Compile Include="..\Curio.Data.Tests\FinalizerStall.cs" Link="Shared\FinalizerStall.cs" />
     <Compile Include="..\Curio.Data.Tests\FaultyFileStores.cs" Link="Shared\FaultyFileStores.cs" />
+    <Compile Include="..\Curio.Data.Tests\SearchSeed.cs" Link="Shared\SearchSeed.cs" />
+    <Compile Include="..\Curio.Data.Tests\TagSeed.cs" Link="Shared\TagSeed.cs" />
     <Compile Include="..\Curio.Media.Tests\PngFiles.cs" Link="Shared\PngFiles.cs" />
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
     <!-- The 500,000-file library and the timing helpers of the M1 benchmarks. -->

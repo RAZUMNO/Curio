@@ -283,6 +283,8 @@ public sealed partial class TagService
 
     private Task<TagChange> ChangeAsync(string kind, Action<Edit> work, CancellationToken ct) => Task.Run(async () =>
     {
+        using var linked = UntilClosed(ct);
+        ct = linked.Token;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         Edit edit;
         try

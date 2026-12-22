@@ -69,6 +69,7 @@
   <data name="MoveErrorOther" xml:space="preserve"><value>The files folder cannot be moved.</value></data>
   <data name="OpenStageRestoring" xml:space="preserve"><value>Restoring the backup…</value></data>
   <data name="BannerIntegrity" xml:space="preserve"><value>The library database failed its integrity check: {0}. Restore a backup to replace the damaged database.</value></data>
+  <data name="TagsRulesLoop" xml:space="preserve"><value>the tag rules hold a loop, so none of them is applied</value></data>
   <data name="BannerRestoreBackup" xml:space="preserve"><value>Restore a backup…</value></data>
   <data name="BannerMovePending" xml:space="preserve"><value>An unfinished files folder move could not continue: {0}</value></data>
   <data name="BannerMoveRetry" xml:space="preserve"><value>Try again</value></data>

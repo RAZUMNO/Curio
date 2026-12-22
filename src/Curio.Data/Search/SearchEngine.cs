@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using SQLitePCL;
 using Curio.Core.Search;
 using Curio.Data.Sql;
+using Curio.Data.Tags;
 
 namespace Curio.Data.Search;
 
@@ -13,7 +14,7 @@ namespace Curio.Data.Search;
 /// never held up by a grid that is not being scrolled, and the library can be closed while a stream is paused. The sort keys
 /// are the expressions the indexes of migration 0002 are declared with (<see cref="SqlCompiler.SortExpression"/>).
 /// </summary>
-public sealed class SearchEngine(SqliteDatabase db) : ISearchEngine
+public sealed class SearchEngine(SqliteDatabase db, TagIndex? tags = null) : ISearchEngine
 {
     /// <summary>The first chunk is small so the grid paints at once.</summary>
     public const int FirstChunk = 512;
@@ -21,11 +22,34 @@ public sealed class SearchEngine(SqliteDatabase db) : ISearchEngine
     /// <summary>Every later chunk.</summary>
     public const int Chunk = 32_768;
 
+    // Without the host's index: nothing is cached and no rule is known.
+    private readonly TagIndex _tags = tags ?? new TagIndex(db, capBytes: 0);
+
+    /// <summary>A set of up to this many files drives the search as a list of ids (spec §5.3).</summary>
+    internal int ListUpTo { get; set; } = 5_000;
+
+    /// <summary>Up to this many the sort index is walked first, and the list takes over if that gives up.</summary>
+    internal int GiveUpUpTo { get; set; } = 50_000;
+
+    /// <summary>The <c>in_set</c> calls after which the walk for the first chunk gives up.</summary>
+    internal long GiveUpAfter { get; set; } = 60_000;
+
+    /// <summary>Tests only: a walk gave up.</summary>
+    internal Action? WalkGaveUp { get; set; }
+
     public async IAsyncEnumerable<long[]> StreamIdsAsync(SearchRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var (firstSql, parameters) = BuildStatement(request, seek: false);
-        var (seekSql, _) = BuildStatement(request, seek: true);
+        // The sets are taken once: every chunk agrees with the first, whatever is edited meanwhile.
+        var plan = SetPlan.Needs(request.Query)
+            ? await Task.Run(() => SetPlan.BuildAsync(request.Query!, _tags, db, ct), ct).ConfigureAwait(false)
+            : null;
+        FileSet[] sets = plan is null ? [] : [.. plan.Terms.Select(t => t.Set)];
+        var listable = plan?.ListSlot is { } slot ? sets[slot].Count : (int?)null;
+        var asList = listable <= ListUpTo;
+        var maxCalls = !asList && listable <= GiveUpUpTo ? GiveUpAfter : long.MaxValue;
+        var (firstSql, parameters) = BuildStatement(request, seek: false, plan, asList);
+        var (seekSql, _) = BuildStatement(request, seek: true, plan, asList);
         var limit = FirstChunk;
         long? lastKey = null, lastId = null;
         while (true)
@@ -39,7 +63,19 @@ public sealed class SearchEngine(SqliteDatabase db) : ISearchEngine
             }
 
             var sql = lastKey is null ? firstSql : seekSql;
-            var rows = await Task.Run(() => ReadChunk(db, sql, chunkParameters, ct), ct).ConfigureAwait(false);
+            var calls = maxCalls;
+            var rows = await Task.Run(() => ReadChunk(db, sql, chunkParameters, sets, calls, ct), ct).ConfigureAwait(false);
+            if (rows is null)
+            {
+                // The matches are far down the sort: this chunk again, and the later ones, from the list.
+                WalkGaveUp?.Invoke();
+                (asList, maxCalls) = (true, long.MaxValue);
+                (firstSql, parameters) = BuildStatement(request, seek: false, plan, asList);
+                (seekSql, _) = BuildStatement(request, seek: true, plan, asList);
+                continue;
+            }
+
+            maxCalls = long.MaxValue;   // the first chunk was found quickly: later ones are not waited for
             if (rows.Count == 0) yield break;
             var ids = new long[rows.Count];
             for (var i = 0; i < ids.Length; i++) ids[i] = rows[i].Id;
@@ -52,20 +88,22 @@ public sealed class SearchEngine(SqliteDatabase db) : ISearchEngine
     }
 
     /// <summary>
-    /// The statement of one chunk and the parameters of the query (<c>$p0</c>…); the chunk adds <c>$limit</c> and, for a seek,
+    /// The statement of one chunk and the parameters of the query (<c>$p0</c>…, and the list's <c>$sN</c>); the chunk adds <c>$limit</c> and, for a seek,
     /// <c>$k</c> and <c>$id</c> (the last row's sort key and id). Descending: the rows before them; ascending: the rows after.
     /// </summary>
-    internal static (string Sql, IReadOnlyList<SqliteParameter> Parameters) BuildStatement(SearchRequest request, bool seek)
+    internal static (string Sql, IReadOnlyList<SqliteParameter> Parameters) BuildStatement(SearchRequest request, bool seek, SetPlan? plan = null, bool asList = false)
     {
-        var (where, parameters) = SqlCompiler.Compile(request.Query, request.View, request.Sort.Key);
+        var query = plan?.Query ?? request.Query;
+        var listSlot = asList ? plan?.ListSlot : null;
+        var (where, parameters) = SqlCompiler.Compile(query, request.View, request.Sort.Key, plan?.Terms, listSlot);
         var key = SqlCompiler.SortExpression(request.Sort.Key);
         var (direction, comparison) = request.Sort.Descending ? ("DESC", "<") : ("ASC", ">");
         var select = $"SELECT id, {key} AS k FROM files WHERE {where}";
         var order = $"ORDER BY {key} {direction}, id {direction} LIMIT $limit";
         if (!seek) return ($"{select} {order}", parameters);
 
-        // A list-driven search (a name, a hash) sorts its matches anyway: one condition, so the list is built once.
-        if (SqlCompiler.IsListDriven(request.Query))
+        // A list-driven search (a name, a hash, a set) sorts its matches anyway: one condition, so the list is built once.
+        if (listSlot is not null || SqlCompiler.IsListDriven(query))
             return ($"{select} AND {key} {comparison}= $k AND ({key}, id) {comparison} ($k, $id) {order}", parameters);
 
         // The rows after ($k, $id) in two parts: those with the same key and a later id, then those with a later key. Each
@@ -86,11 +124,21 @@ public sealed class SearchEngine(SqliteDatabase db) : ISearchEngine
     /// Cancelling interrupts the statement while it runs (<c>sqlite3_interrupt</c>; <see cref="SqliteCommand.Cancel"/> does
     /// nothing in Microsoft.Data.Sqlite) and throws <see cref="OperationCanceledException"/>.
     /// </summary>
-    internal static List<(long Key, long Id)> ReadChunk(SqliteDatabase db, string sql, IReadOnlyList<SqliteParameter> parameters, CancellationToken ct)
+    internal static List<(long Key, long Id)> ReadChunk(SqliteDatabase db, string sql, IReadOnlyList<SqliteParameter> parameters, CancellationToken ct) =>
+        ReadChunk(db, sql, parameters, [], long.MaxValue, ct)!;   // without sets nothing gives up
+
+    /// <summary>
+    /// The same for a statement that may call <c>in_set</c> on <paramref name="sets"/>. Null when it gave up after
+    /// <paramref name="maxCalls"/> calls.
+    /// </summary>
+    internal static List<(long Key, long Id)>? ReadChunk(SqliteDatabase db, string sql, IReadOnlyList<SqliteParameter> parameters,
+        IReadOnlyList<FileSet> sets, long maxCalls, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var rows = new List<(long, long)>();
+        // Disposed from the bottom up: the reader, the command, the sets (not while the statement runs), the connection.
         using var c = db.OpenReader();
+        using var inSet = sets.Count > 0 ? new InSet(c, sets, maxCalls) : null;
         using var cmd = c.Cmd(sql);
         foreach (var p in parameters) cmd.P(p.ParameterName, p.Value);   // a parameter object belongs to one command
         // Disposed before the command and the connection (declared after them), and its dispose waits for a running callback,
@@ -105,6 +153,10 @@ public sealed class SearchEngine(SqliteDatabase db) : ISearchEngine
                 ct.ThrowIfCancellationRequested();
                 rows.Add((r.GetInt64(1), r.GetInt64(0)));
             }
+        }
+        catch (SqliteException) when (inSet?.GaveUp == true)
+        {
+            return null;
         }
         catch (SqliteException) when (ct.IsCancellationRequested)
         {

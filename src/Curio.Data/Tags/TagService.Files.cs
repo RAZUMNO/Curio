@@ -174,6 +174,8 @@ public sealed partial class TagService
         long[] given = [.. files];   // the selection as it is now
         return Task.Run(async () =>
         {
+            using var linked = UntilClosed(ct);
+            ct = linked.Token;
             try
             {
                 await _gate.WaitAsync(ct).ConfigureAwait(false);

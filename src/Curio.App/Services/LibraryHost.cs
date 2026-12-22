@@ -4,6 +4,7 @@ using Curio.Core.Files;
 using Curio.Core.Import;
 using Curio.Core.Jobs;
 using Curio.Core.Search;
+using Curio.App.Resources;
 using Curio.Data.Import;
 using Curio.Data.Library;
 using Curio.Data.Maintenance;
@@ -11,6 +12,7 @@ using Curio.Data.Migrations;
 using Curio.Data.Repositories;
 using Curio.Data.Search;
 using Curio.Data.Sql;
+using Curio.Data.Tags;
 using Curio.Data.Thumbs;
 using Curio.Media.Files;
 using Curio.Media.Imaging;
@@ -40,7 +42,8 @@ namespace Curio.App.Services;
 /// Shutdown (<see cref="DisposeAsync"/>): maintenance → job scheduler (drains: running jobs stop) → loop queue (preview
 /// loop jobs still being written) → import pipeline (its
 /// commit batcher commits what is pending, so that import's job resumes at the next open instead of failing) → near-match
-/// index → thumbnail service (its renders stop) → library session (<c>thumbs.db</c>, then <c>library.db</c>). A step that
+/// index → thumbnail service (its renders stop) → tag service (its running edits are cancelled, a running undo is finished) →
+/// library session (<c>thumbs.db</c>, then <c>library.db</c>). A step that
 /// fails does not skip the next; the exceptions are thrown together at the end.
 /// </para>
 /// <para>Threads: nothing here may be called on the UI thread with a wait. <see cref="Notice"/> is raised on whatever worker
@@ -71,7 +74,7 @@ public sealed class LibraryHost : IAsyncDisposable
 
     private LibraryHost(Parts parts, NoticeHub notices, HostOptions options, MaintenanceRunner maintenance, MediaServices media, PlatformServices platform,
         JobStore jobs, ImportReviewActions review, TrashService trash, LibraryCheck check, MoveFilesRoot move, ISearchEngine search,
-        IReadOnlyList<HostNotice> startupNotices)
+        TagIndex tagIndex, IReadOnlyList<HostNotice> startupNotices)
     {
         _parts = parts;
         _notices = notices;
@@ -92,6 +95,8 @@ public sealed class LibraryHost : IAsyncDisposable
         Check = check;
         Move = move;
         Search = search;
+        Tags = parts.Tags!;
+        TagIndex = tagIndex;
         StartupNotices = startupNotices;
         Session.FilesRootLost += OnFilesRootLost;
         // Lost during the open, after it was looked at and before anyone listened.
@@ -131,6 +136,15 @@ public sealed class LibraryHost : IAsyncDisposable
     public ThumbnailService Thumbs { get; }
 
     public ISearchEngine Search { get; }
+
+    /// <summary>
+    /// The only writer of tags, ratings and archiving. Closing the library cancels its running edits and finishes a running
+    /// undo before the database closes.
+    /// </summary>
+    public TagService Tags { get; }
+
+    /// <summary>The file sets the search reads; <see cref="Tags"/> keeps it current.</summary>
+    public TagIndex TagIndex { get; }
 
     public MediaServices Media { get; }
 
@@ -473,13 +487,20 @@ public sealed class LibraryHost : IAsyncDisposable
             CheckSyncFolder(platform, notices, session.Layout.FilesRoot, SyncTarget.FilesRoot);
             Done("sync.checked");
 
+            // Before the first search. Looping rules (a damaged table) leave the tags usable, without rules.
+            var tagIndex = new TagIndex(session.Db);
+            parts.Tags = await TagService.OpenAsync(session.Db, tagIndex, session.Clock).ConfigureAwait(false);
+            if (parts.Tags.RulesBroken) notices.Add(new IntegrityNotice(Strings.TagsRulesLoop));
+            Done("tags.opened");
+
             var trash = new TrashService(session, near);
             var maintenance = BuildMaintenance(session, scheduler, near, media, check, trash, notices, options);
             parts.Maintenance = maintenance;
             progress.Report(OpenStage.Ready);
             var review = new ImportReviewActions(session, near) { OnImported = loopQueue.Add };
             var opened = new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, review, trash,
-                check, move, new SearchEngine(session.Db), notices.Complete());
+                check, move, new SearchEngine(session.Db, tagIndex), tagIndex,
+                notices.Complete());
             failed.Raise = () => opened.RebuildFailed?.Invoke();
             return opened;
         }
@@ -687,6 +708,8 @@ public sealed class LibraryHost : IAsyncDisposable
 
         public CancellationTokenSource? Closing { get; set; }
 
+        public TagService? Tags { get; set; }
+
         public Task DisposeAsync(Action<string>? step, bool rethrow) => CloseAsync(step, rethrow);
 
         private async Task CloseAsync(Action<string>? step, bool rethrow)
@@ -699,6 +722,7 @@ public sealed class LibraryHost : IAsyncDisposable
             await Close("dispose.pipeline", Pipeline is null ? null : Pipeline.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.near_match", Near is null ? null : Near.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.thumbnails", Thumbs is null ? null : Thumbs.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.tags", Tags is null ? null : Tags.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.library", Session is null ? null : Session.DisposeAsync).ConfigureAwait(false);
             Closing?.Dispose();
             if (errors.Count == 0) return;

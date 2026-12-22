@@ -26,12 +26,13 @@ public sealed record TagsChanged(IReadOnlyCollection<long> Tags, bool Rules, boo
 /// The only writer of the tag tables, ratings and tag counts. Edits and undos run one at a time; each tells the
 /// <see cref="TagIndex"/> after every commit and then raises <see cref="Changed"/>. Safe to call from any thread.
 /// </summary>
-public sealed partial class TagService
+public sealed partial class TagService : IAsyncDisposable
 {
     private readonly SqliteDatabase _db;
     private readonly TagIndex _index;
     private readonly IClock _clock;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CancellationTokenSource _closing = new();   // never disposed: a late call still links to it
     private volatile IReadOnlyList<TagGroup> _groups = [];
     private volatile bool _rulesBroken;
 
@@ -54,6 +55,19 @@ public sealed partial class TagService
         });
     }
 
+    /// <summary>
+    /// Closing the library: edits and changes still running or waiting are cancelled (what they committed stays), a running
+    /// undo is finished, and the task ends when none of them writes any more. Later calls are cancelled.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        _closing.Cancel();   // not CancelAsync: the linked tokens must be cancelled before this goes on
+        await _gate.WaitAsync().ConfigureAwait(false);
+        _gate.Release();
+    }
+
+    private CancellationTokenSource UntilClosed(CancellationToken ct) => CancellationTokenSource.CreateLinkedTokenSource(ct, _closing.Token);
+
     /// <summary>The groups in their order, as of the last change.</summary>
     public IReadOnlyList<TagGroup> Groups => _groups;
 
@@ -75,7 +89,8 @@ public sealed partial class TagService
         Check(tag);
         return Task.Run(async () =>
         {
-            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            using var linked = UntilClosed(ct);
+            await _gate.WaitAsync(linked.Token).ConfigureAwait(false);
             long id;
             var created = false;
             try
@@ -87,7 +102,7 @@ public sealed partial class TagService
                         var (found, record) = Ensure(c, tx, tag, _clock.NowMs);
                         created = record is not null;
                         return found;
-                    }, ct).ConfigureAwait(false);
+                    }, linked.Token).ConfigureAwait(false);
                 }
                 finally
                 {

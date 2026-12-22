@@ -1,6 +1,9 @@
+using System.Globalization;
 using System.Text;
+using Curio.Data.Tags;
 using Microsoft.Data.Sqlite;
 using Curio.Core.Search;
+using SortKey = Curio.Core.Search.SortKey;
 
 namespace Curio.Data.Search;
 
@@ -14,20 +17,24 @@ namespace Curio.Data.Search;
 /// </para>
 /// <para>
 /// Every predicate is two-valued (it yields 1 or 0, never NULL), so <c>NOT</c> of it matches what it does not: a file with no
-/// width is not "wider than 1000", and <c>-width:&gt;1000</c> finds it. A bare word compiles to <c>0</c>.
+/// width is not "wider than 1000", and <c>-width:&gt;1000</c> finds it.
+/// </para>
+/// <para>
+/// Tag, tag count and rating terms are compiled from a <see cref="SetPlan"/> (its <see cref="SetNode"/> leaves). Without one
+/// they compile to <c>0</c>.
 /// </para>
 /// </summary>
 internal static class SqlCompiler
 {
     /// <summary>
-    /// The view's filter exactly as the partial indexes of migration 0002 are declared. <paramref name="hashDriven"/> writes
+    /// The view's filter exactly as the partial indexes of migration 0002 are declared. <paramref name="idDriven"/> writes
     /// <c>+status</c>: the unary plus keeps SQLite from using the status indexes for the term. Without statistics SQLite takes
     /// <c>status = ?</c> for a very selective constraint and walks the whole view in sort order, probing the hash for each row,
     /// where the hash index would find the few files at once.
     /// </summary>
-    private static string ViewFilter(LibraryView view, bool hashDriven)
+    private static string ViewFilter(LibraryView view, bool idDriven)
     {
-        var status = hashDriven ? "+status" : "status";
+        var status = idDriven ? "+status" : "status";
         return view switch
         {
             LibraryView.Inbox => status + " = 'inbox'",
@@ -65,11 +72,18 @@ internal static class SqlCompiler
     /// without statistics SQLite takes <c>size &gt; ?</c> for selective, reads the size index and sorts every match, for each
     /// chunk again, where the sort's own index gives the first 512 at once.
     /// </param>
-    public static (string Where, IReadOnlyList<SqliteParameter> Parameters) Compile(SearchNode? query, LibraryView view, SortKey? sort = null)
+    /// <param name="sets">The terms of the query's <see cref="SetNode"/> leaves, by slot.</param>
+    /// <param name="listSlot">
+    /// The set (<see cref="SetPlan.ListSlot"/>) to write as a list of ids that drives the search; every other set is tested
+    /// per row by <c>in_set</c> (<see cref="InSet"/>).
+    /// </param>
+    public static (string Where, IReadOnlyList<SqliteParameter> Parameters) Compile(SearchNode? query, LibraryView view, SortKey? sort = null,
+        IReadOnlyList<SetTerm>? sets = null, int? listSlot = null)
     {
-        var hashDriven = query is not null && RequiresHash(query);
-        var writer = new Writer(hashDriven, sizeMayDrive: sort is null or SortKey.Size);
-        writer.Sql.Append(ViewFilter(view, hashDriven));
+        // A list of ids, from hashes or from a set, is what SQLite must start from.
+        var idDriven = listSlot is not null || (query is not null && RequiresHash(query));
+        var writer = new Writer(idDriven, sizeMayDrive: listSlot is null && sort is null or SortKey.Size, sets ?? [], listSlot);
+        writer.Sql.Append(ViewFilter(view, idDriven));
         if (query is not null)
         {
             writer.Sql.Append(" AND ");
@@ -125,13 +139,13 @@ internal static class SqlCompiler
     /// <summary>One FTS5 string literal: the text in double quotes, quotes inside doubled, so no FTS operator in it is live.</summary>
     internal static string QuoteFts(string text) => "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
-    private sealed class Writer(bool hashDriven, bool sizeMayDrive)
+    private sealed class Writer(bool idDriven, bool sizeMayDrive, IReadOnlyList<SetTerm> sets, int? listSlot)
     {
         public StringBuilder Sql { get; } = new();
         public List<SqliteParameter> Parameters { get; } = [];
 
         /// <summary>The status column; see <see cref="ViewFilter"/> for the plus.</summary>
-        private string Status => hashDriven ? "+status" : "status";
+        private string Status => idDriven ? "+status" : "status";
 
         private string Bind(object value)
         {
@@ -152,7 +166,28 @@ internal static class SqlCompiler
                     Sql.Append(')');
                     break;
                 case PredicateNode p: Predicate(p.Predicate); break;
+                case SetNode set: Set(set.Slot); break;
                 default: throw new ArgumentException($"Unknown search node {node.GetType().Name}.", nameof(node));
+            }
+        }
+
+        private void Set(int slot)
+        {
+            var term = sets[slot];
+            if (term.Set.Count == 0)
+            {
+                Sql.Append(term.Not ? '1' : '0');
+            }
+            else if (slot == listSlot)
+            {
+                var name = "$s" + slot.ToString(CultureInfo.InvariantCulture);
+                Parameters.Add(new SqliteParameter(name, TagRows.Json(term.Set.ToArray().Select(id => (long)id))));
+                Sql.Append("files.id IN (SELECT value FROM json_each(").Append(name).Append("))");
+            }
+            else
+            {
+                if (term.Not) Sql.Append("NOT ");
+                Sql.Append("in_set(").Append(slot.ToString(CultureInfo.InvariantCulture)).Append(", files.id)");
             }
         }
 
@@ -192,7 +227,7 @@ internal static class SqlCompiler
                 case ImportedPredicate i: Imported(i); break;
                 case HashPredicate h: Hash(h); break;
                 case NamePredicate n: Name(n); break;
-                // Task 13 compiles these; until then they match nothing.
+                // Only without a plan: a library whose tags nobody looked up finds no file by them.
                 case TagPredicate or TagPatternPredicate or TagCountPredicate or RatingPredicate: Sql.Append('0'); break;
                 default: throw new ArgumentException($"Unknown predicate {predicate.GetType().Name}.", nameof(predicate));
             }

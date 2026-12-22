@@ -3,6 +3,9 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Curio.App.Services;
+using Curio.Core.Search;
+using Curio.Core.Tags;
+using Curio.Data.Tags;
 using Curio.Core.Files;
 using Curio.Core.Jobs;
 using Curio.Core.Thumbs;
@@ -273,7 +276,7 @@ public class LibraryHostTests
         Assert.Equal(
             [
                 "quarantine.read", "quarantine.persisted", "quarantine.cleared", "move.resumed", "pipeline.built", "staging.repaired",
-                "handlers.registered", "jobs.resumed", "sync.checked",
+                "handlers.registered", "jobs.resumed", "sync.checked", "tags.opened",
             ],
             steps.Steps);
     }
@@ -592,6 +595,71 @@ public class LibraryHostTests
         Assert.Empty(second);
     }
 
+    // ---- tags
+
+    [Fact]
+    public async Task The_host_searches_by_tag_and_sees_an_edit()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var files = SearchSeed.InsertMany(host.Session.Db, 3, (_, _) => { });
+        var request = new SearchRequest(SearchParser.Parse("cat", DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc).Query, LibraryView.All, SortOrder.Default);
+        Assert.Empty(await Collect(host, request));
+
+        await host.Tags.AddAsync([files[1]], [new TagRequest(new TagRef("", "cat"), "cat")], null, Ct);
+
+        Assert.Equal([files[1]], await Collect(host, request));
+        Assert.NotNull(host.TagIndex);
+        Assert.Empty(host.StartupNotices.OfType<IntegrityNotice>());
+    }
+
+    [Fact]
+    public async Task A_library_with_looping_tag_rules_opens_and_says_so()
+    {
+        using var f = new HostFixture();
+        await using (var first = await f.OpenAsync(create: true))
+        {
+            var (a, b) = (TagSeed.Tag(first.Session.Db, "a"), TagSeed.Tag(first.Session.Db, "b"));
+            TagSeed.Parent(first.Session.Db, a, b);
+            TagSeed.Parent(first.Session.Db, b, a);
+        }
+
+        await using var host = await f.OpenAsync();
+
+        Assert.True(host.Tags.RulesBroken);
+        var notice = Assert.Single(host.StartupNotices.OfType<IntegrityNotice>());
+        Assert.Equal(Curio.App.Resources.Strings.TagsRulesLoop, notice.Detail);
+    }
+
+    [Fact]
+    public async Task Closing_the_host_ends_a_running_tag_edit_first()
+    {
+        using var f = new HostFixture();
+        var host = await f.OpenAsync(create: true);
+        var files = SearchSeed.InsertMany(host.Session.Db, 12_000, (_, _) => { });
+        Task? closing = null;
+
+        var edit = await host.Tags.AddAsync(files, [new TagRequest(new TagRef("", "cat"), "cat")],
+            new Reports(_ => closing ??= host.DisposeAsync().AsTask()), Ct);
+        await closing!.WaitAsync(Timeout, Ct);   // a failed close (the database closed under the edit) throws here
+
+        Assert.True(edit.Cancelled);
+        Assert.Null(edit.Error);
+        AssertLockIsFree(f.Root);
+    }
+
+    private sealed class Reports(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
+    }
+
+    private static async Task<List<long>> Collect(LibraryHost host, SearchRequest request)
+    {
+        var ids = new List<long>();
+        await foreach (var chunk in host.Search.StreamIdsAsync(request, Ct)) ids.AddRange(chunk);
+        return ids;
+    }
+
     // ---- shutdown
 
     [Fact]
@@ -605,7 +673,7 @@ public class LibraryHostTests
         await host.DisposeAsync();   // a second dispose does nothing
 
         Assert.Equal(
-            ["dispose.maintenance", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.library"],
+            ["dispose.maintenance", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));
         AssertLockIsFree(f.Root);
     }
@@ -625,7 +693,7 @@ public class LibraryHostTests
         Assert.Contains(e.InnerExceptions, x => x is InvalidOperationException);
         Assert.Contains(e.InnerExceptions, x => x is IOException);
         Assert.Equal(
-            ["dispose.maintenance", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.library"],
+            ["dispose.maintenance", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));   // the later steps still ran
         AssertLockIsFree(f.Root);   // the library closed and let go of its lock
         await host.DisposeAsync();  // nothing is retried
