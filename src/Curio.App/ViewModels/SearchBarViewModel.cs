@@ -20,6 +20,7 @@ public sealed partial class SearchBarViewModel : ObservableObject
     private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(250);
 
     private readonly IUiDispatcher _ui;
+    private readonly ITagSource? _tags;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly Func<DateTimeOffset> _now;
     private readonly TimeZoneInfo _zone;
@@ -30,12 +31,14 @@ public sealed partial class SearchBarViewModel : ObservableObject
     private string _requestedText = "";   // the box as it was when the latest search was asked for
     private bool _closed;
 
+    /// <param name="tags">The library's tags and groups; null (no library): the built-in groups and no suggestions.</param>
     /// <param name="delay">The debounce wait (tests end it by hand).</param>
-    public SearchBarViewModel(IUiDispatcher ui, Func<TimeSpan, CancellationToken, Task>? delay = null,
+    public SearchBarViewModel(IUiDispatcher ui, ITagSource? tags = null, Func<TimeSpan, CancellationToken, Task>? delay = null,
         Func<DateTimeOffset>? now = null, TimeZoneInfo? zone = null)
     {
         ArgumentNullException.ThrowIfNull(ui);
         _ui = ui;
+        _tags = tags;
         _delay = delay ?? Task.Delay;
         _now = now ?? (() => DateTimeOffset.Now);
         _zone = zone ?? TimeZoneInfo.Local;
@@ -191,7 +194,7 @@ public sealed partial class SearchBarViewModel : ObservableObject
     // Parses the box and brings the chips and the hint up to date.
     private ParseResult Parse()
     {
-        var result = SearchParser.Parse(Text ?? "", _now(), _zone);
+        var result = SearchParser.Parse(Text ?? "", _now(), _zone, Vocabulary());
         ChipViewModel[] chips = [.. result.Chips.Select(c => new ChipViewModel(c.Text, c.ErrorCode is null ? null : ErrorText(c.ErrorCode)))];
         if (!chips.SequenceEqual(Chips))
         {
@@ -203,6 +206,10 @@ public sealed partial class SearchBarViewModel : ObservableObject
         HintChanged();
         return result;
     }
+
+    // Read at every parse: groups come and go on the Tags page.
+    private SearchVocabulary? Vocabulary() =>
+        _tags is null ? null : new SearchVocabulary(_tags.Groups.Where(g => g.Name.Length > 0).Select(g => g.Name).ToHashSet(StringComparer.Ordinal));
 
     private void HintChanged()
     {

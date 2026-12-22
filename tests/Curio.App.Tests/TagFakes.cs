@@ -10,13 +10,15 @@ internal sealed class FakeTagSource : ITagSource
     private readonly List<(TagRef Ref, string Display, long Files)> _tags = [];
     private long _nextId;
 
-    public IReadOnlyList<TagGroup> Groups { get; } =
+    public List<TagGroup> GroupList { get; } =
     [
         new(1, "", "general", "blue", 0, true),
         new(2, "artist", "artist", "red", 1, true),
         new(3, "character", "character", "green", 2, true),
         new(4, "series", "series", "purple", 3, true),
     ];
+
+    public IReadOnlyList<TagGroup> Groups => GroupList;
 
     public List<string> Queries { get; } = [];
 

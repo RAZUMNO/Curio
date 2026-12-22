@@ -238,7 +238,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     // Wires the bar, the grid and the sidebar together and shows the first view.
     private (SearchBarViewModel, GridViewModel) StartSearch(LibraryHost host, UiContext ui)
     {
-        var search = new SearchBarViewModel(ui.Dispatcher);
+        var search = new SearchBarViewModel(ui.Dispatcher, new LibraryTagSource(host.Suggest, host.Tags));
         var grid = new GridViewModel(host, ui, Undo);
         // The delayed maintenance (backup, check, trash purge) starts after the first grid paint, never before it.
         grid.FirstPaint += host.Maintenance.Start;

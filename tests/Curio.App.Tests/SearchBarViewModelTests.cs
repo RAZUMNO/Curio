@@ -17,7 +17,7 @@ public class SearchBarViewModelTests
 
     private SearchBarViewModel Bar()
     {
-        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, _delay.Delay, () => Now, TimeZoneInfo.Utc);
+        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, delay: _delay.Delay, now: () => Now, zone: TimeZoneInfo.Utc);
         bar.SearchRequested += _requests.Add;
         return bar;
     }
@@ -164,7 +164,7 @@ public class SearchBarViewModelTests
     public void Deleted_date_is_the_local_one()
     {
         var zone = TimeZoneInfo.CreateCustomTimeZone("plus2", TimeSpan.FromHours(2), "plus2", "plus2");
-        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, _delay.Delay, () => Now, zone);
+        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, delay: _delay.Delay, now: () => Now, zone: zone);
 
         bar.ShowDeleted([new DeletedHashNotice(HashAlgoFilter.Md5, false, new DateTimeOffset(2026, 3, 9, 23, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds())]);
 
@@ -262,5 +262,19 @@ public class SearchBarViewModelTests
         bar.View = LibraryView.Trash;    // runs the last good query again: its failure is news
         bar.ShowFailure("boom");
         Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.SearchFailed, "boom"), bar.Hint);
+    }
+
+    [Fact]
+    public void The_library_s_groups_are_known_from_the_first_parse()
+    {
+        var tags = new FakeTagSource();
+        tags.GroupList.Add(new(9, "re", "re", "grey", 4, false));
+        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, tags, _delay.Delay, () => Now, TimeZoneInfo.Utc);
+        bar.SearchRequested += _requests.Add;
+
+        bar.Text = "re:zero";
+        bar.SubmitNow();
+
+        Assert.Equal(new TagPredicate("re", "zero"), Assert.Single(Predicates(Assert.Single(_requests))));
     }
 }

@@ -42,7 +42,7 @@ public class SearchSnapshotTests
     {
         var delay = new ManualDelay();
         var requests = new List<Curio.Core.Search.SearchRequest>();
-        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, delay.Delay);
+        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, delay: delay.Delay);
         bar.SearchRequested += requests.Add;
         var view = new SearchBar { DataContext = bar };
         var window = new Window { Width = 720, Height = 180, Content = view };
