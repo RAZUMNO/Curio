@@ -1744,6 +1744,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - `ForgetPendingCleanupAsync` (after the user confirms "The old copies stay where they are; Curio stops reminding you") removes the cleanup key and the `move_leftovers` findings; the panel and settings offer it only while a cleanup is pending.
 - The grid and inspector still work in degraded mode from `thumbs.db` (thumbnails that need the files show placeholders).
 
+**As built:** A folder counts as this library's files folder only when at least a quarter of a sample of up to 16 stored files is there (`FilesRootProbe`; small libraries have their own rule), stricter than "lists .staging or .trash". Files already recorded missing or changed do not block a relocation; their findings move to the new paths. A relocation also forgets a pending old-folder cleanup. While degraded: Del, Restore, Undo, review actions, Check library, moves and rebuilds refuse with a message and change nothing; imports and rebuild jobs are paused and stay queued; purge, checks, recompute, re-analysis and eviction are skipped; the grid, inspector, settings and backup work. The host has `RelocateFilesRootAsync` and `RecheckFilesRootAsync`. Task 22 pauses its preview job type the same way.
+
 **Design:**
 - Keep `LibraryPaths.CanReachFilesRoot`'s rule (a reachable root lists `.staging` or `.trash`); for a brand-new library the session creates them as today.
 - Sample: `SELECT id, sha256, ext FROM files WHERE storage='store' AND status<>'trashed' ORDER BY id` then take every `n/64`-th row; trashed files are checked under `.trash`.
