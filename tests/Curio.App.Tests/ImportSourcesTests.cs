@@ -192,4 +192,30 @@ public class ImportSourcesTests
             jobs.Select(j => JsonSerializer.Deserialize(j.Payload, JobJson.Default.ImportJobPayload)!));
         Assert.Equal([batch], await host.Jobs.ListOpenBatchIdsAsync());
     }
+
+    [Theory]
+    [InlineData("files_root_move_pending")]
+    [InlineData("files_root_move_cleanup")]
+    public async Task The_other_folder_of_an_unfinished_move_is_a_wall_too(string key)
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var other = Path.Combine(f.Tmp.Path, "other-files-root");
+        var inOther = Write(other, "ab/stored.png");
+        var outside = Write(Path.Combine(f.Tmp.Path, "src"), "a.png");
+        await host.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT OR REPLACE INTO settings(key, value) VALUES($k, $v)";
+            cmd.Parameters.AddWithValue("$k", key);
+            cmd.Parameters.AddWithValue("$v", other);
+            return cmd.ExecuteNonQuery();
+        }, TestContext.Current.CancellationToken);
+
+        var scan = await Scan(host, inOther, other, outside);
+
+        Assert.Equal([outside], scan.Files);
+        Assert.Equal(1, scan.InsideLibrary);
+    }
 }

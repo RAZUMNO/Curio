@@ -83,7 +83,7 @@ public class ImportOptionsViewModelTests
 
         vm.Complete(Found(1, inside: 3, unreadable: 2));
 
-        Assert.Equal(["2 folders could not be read", "3 files are already inside the library folder"], vm.ProblemLines);
+        Assert.Equal(["2 items could not be read", "3 files are already inside the library folder"], vm.ProblemLines);
     }
 
     [Fact]

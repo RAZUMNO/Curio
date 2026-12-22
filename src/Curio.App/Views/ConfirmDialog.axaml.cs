@@ -9,7 +9,10 @@ public partial class ConfirmDialog : Window
     public ConfirmDialog()
     {
         InitializeComponent();
+        Enter.Attach(this, CancelButton);
     }
+
+    internal EnterGuard Enter { get; } = new();
 
     public ConfirmDialog(string title, string message, string confirmText) : this()
     {

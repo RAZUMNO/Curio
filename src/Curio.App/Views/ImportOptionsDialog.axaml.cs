@@ -15,11 +15,13 @@ public partial class ImportOptionsDialog : Window
     private bool _accepted;
     private bool _closed;
 
+    internal EnterGuard Enter { get; } = new();
+
     public ImportOptionsDialog()
     {
         InitializeComponent();
         // Tunnelling: the checkbox would otherwise take Enter and toggle what happens to the originals.
-        AddHandler(KeyDownEvent, OnDialogKeyDown, RoutingStrategies.Tunnel);
+        Enter.Attach(this, CancelButton, OnDialogKeyDown);
     }
 
     protected override void OnOpened(EventArgs e)
@@ -51,7 +53,7 @@ public partial class ImportOptionsDialog : Window
         if (!_closed) Close(false);
     }
 
-    private void OnDialogKeyDown(object? sender, KeyEventArgs e)
+    private void OnDialogKeyDown(KeyEventArgs e)
     {
         if (e.Key != Key.Enter || ReferenceEquals(e.Source, CancelButton)) return;
         e.Handled = true;

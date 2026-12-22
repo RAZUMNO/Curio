@@ -73,6 +73,8 @@ internal sealed class ImportFixture : IAsyncDisposable
         return batches;
     }
 
+    public List<string> Rows(string sql) => _host.Rows(sql);
+
     public async ValueTask DisposeAsync()
     {
         await Shell.CloseLibraryAsync();
@@ -103,6 +105,80 @@ public class ImportCommandsTests
         Assert.Equal([new ImportJobPayload(a, "a.png", true)], Assert.Single(await f.BatchesAsync()));
         Assert.True(f.Settings.Load().DeleteOriginals);
         Assert.Equal(RightPaneTab.Jobs, f.Page.RightPane.SelectedTab);
+    }
+
+    [Fact]
+    public async Task Unticking_the_recycle_box_keeps_the_originals_and_is_remembered()
+    {
+        await using var f = new ImportFixture();
+        f.Settings.Save(f.Settings.Load() with { DeleteOriginals = true });
+        await f.OpenAsync();
+        var a = f.Write("a.png");
+        f.Dialogs.FileAnswers.Enqueue([a]);
+        f.Dialogs.ImportDialog = async vm =>
+        {
+            await vm.ScanFinished;
+            Assert.True(vm.DeleteOriginals);
+            vm.DeleteOriginals = false;
+            return true;
+        };
+
+        await f.Import.AddFilesCommand.ExecuteAsync(null);
+
+        Assert.Equal([new ImportJobPayload(a, "a.png", false)], Assert.Single(await f.BatchesAsync()));
+        Assert.False(f.Settings.Load().DeleteOriginals);
+    }
+
+    [Fact]
+    public async Task A_batch_being_enqueued_when_the_library_closes_goes_in_whole()
+    {
+        await using var f = new ImportFixture();
+        await f.OpenAsync();
+        string[] files = [.. Enumerable.Range(0, 1_500).Select(i => f.Write($"f{i:0000}.png"))];
+        var host = f.Page.Host!;
+        using var release = new ManualResetEventSlim();
+        var held = Task.CompletedTask;
+        f.Dialogs.ImportDialog = async vm =>
+        {
+            await vm.ScanFinished;
+            vm.DeleteOriginals = true;   // saved on the way to the enqueue: the test's signal
+            held = host.Session.Db.Writer.RunAsync((_, _) => release.Wait(TimeSpan.FromSeconds(30)), TestContext.Current.CancellationToken);
+            return true;
+        };
+        var importing = f.Import.ImportPathsAsync(files);
+        await JobsFixture.WaitAsync(() => f.Settings.Load().DeleteOriginals, "the dialog to be accepted");
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        var closing = f.Shell.CloseLibraryAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(closing.IsCompleted, "the close did not wait for the batch");
+        release.Set();
+        await held;
+        await closing;
+        await importing;
+
+        Assert.Equal(["1500"], f.Rows("SELECT COUNT(*) FROM jobs"));
+    }
+
+    [Fact]
+    public async Task A_batch_that_is_only_partly_added_says_so_and_shows_the_jobs()
+    {
+        await using var f = new ImportFixture();
+        await f.OpenAsync();
+        string[] files = [.. Enumerable.Range(0, 1_500).Select(i => f.Write($"f{i:0000}.png"))];
+        await f.Page.Host!.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "CREATE TRIGGER full BEFORE INSERT ON jobs WHEN (SELECT COUNT(*) FROM jobs) >= 1000 BEGIN SELECT RAISE(ABORT, 'full'); END";
+            return cmd.ExecuteNonQuery();
+        }, TestContext.Current.CancellationToken);
+
+        await f.Import.ImportPathsAsync(files);
+
+        Assert.Equal(RightPaneTab.Jobs, f.Page.RightPane.SelectedTab);
+        var prefix = string.Format(Strings.ToastImportPartial, "");
+        Assert.Contains(f.Toasts.Shown, t => t.Text.StartsWith(prefix, StringComparison.Ordinal));
     }
 
     [Fact]

@@ -96,7 +96,7 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             _options?.Cancel();
-            Failed(e);
+            Failed(e, Strings.ToastImportFailed);
             return;
         }
         finally
@@ -134,18 +134,20 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
         try
         {
             await _sources.EnqueueAsync(scan, delete, _jobs is null ? null : _jobs.TrackEnqueue);
-            _rightPane.SelectedTab = RightPaneTab.Jobs;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            Failed(e);
+            // Jobs go in slices: those before the failure run, so the Jobs tab is shown all the same.
+            Failed(e, Strings.ToastImportPartial);
         }
+
+        _rightPane.SelectedTab = RightPaneTab.Jobs;
     }
 
-    private void Failed(Exception e)
+    private void Failed(Exception e, string format)
     {
-        Trace.TraceWarning($"Import could not start: {e}");
-        _ui.Toasts.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, Strings.ToastImportFailed, e.Message), []));
+        Trace.TraceWarning($"Import failed: {e}");
+        _ui.Toasts.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, format, e.Message), []));
     }
 
     private void ToastSkipped(int skipped)

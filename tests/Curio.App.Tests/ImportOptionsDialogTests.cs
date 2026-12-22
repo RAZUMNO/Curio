@@ -26,9 +26,18 @@ public class ImportOptionsDialogTests
         return (vm, dialog, result, owner);
     }
 
+    private static void Down(Window window, Key key, PhysicalKey physical)
+    {
+        if (!window.IsVisible) return;
+        window.KeyPress(key, RawInputModifiers.None, physical, null);
+        Dispatcher.UIThread.RunJobs();
+    }
+
     private static void Press(Window window, Key key, PhysicalKey physical)
     {
-        window.KeyPress(key, RawInputModifiers.None, physical, null);
+        Down(window, key, physical);
+        if (!window.IsVisible) return;
+        window.KeyRelease(key, RawInputModifiers.None, physical, null);
         Dispatcher.UIThread.RunJobs();
     }
 
@@ -84,6 +93,47 @@ public class ImportOptionsDialogTests
         Dispatcher.UIThread.RunJobs();
         Assert.False(await result);
         Assert.True(vm.CancellationToken.IsCancellationRequested);
+        owner.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_Enter_held_from_before_the_dialog_opened_accepts_nothing()
+    {
+        using var tmp = new TempDir();
+        var (vm, dialog, result, owner) = await ShowAsync(tmp);
+        var now = 0L;
+        dialog.Enter.Now = () => now;
+        dialog.Enter.Opened();
+        vm.Complete(TwoFiles());
+        Dispatcher.UIThread.RunJobs();
+
+        foreach (var at in new long[] { 500, 530, 5_000 })   // the key repeats
+        {
+            now = at;
+            Down(dialog, Key.Enter, PhysicalKey.Enter);
+        }
+
+        Assert.False(result.IsCompleted);
+        dialog.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Down(dialog, Key.Enter, PhysicalKey.Enter);
+        Assert.True(await result);
+        owner.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_Enter_first_pressed_long_after_the_dialog_opened_accepts()
+    {
+        using var tmp = new TempDir();
+        var (vm, dialog, result, owner) = await ShowAsync(tmp);
+        var now = 0L;
+        dialog.Enter.Now = () => now;
+        dialog.Enter.Opened();
+        vm.Complete(TwoFiles());
+        now = 2_000;   // no held key would have been silent for so long
+
+        Down(dialog, Key.Enter, PhysicalKey.Enter);
+
+        Assert.True(await result);
         owner.Close();
     }
 }

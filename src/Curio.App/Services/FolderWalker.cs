@@ -18,7 +18,8 @@ public static class FolderWalker
     };
 
     /// <summary>
-    /// Lazy. <paramref name="unreadable"/> gets each folder that cannot be listed, and the walk goes on.
+    /// Lazy. <paramref name="unreadable"/> gets each folder that cannot be listed and each entry that cannot be looked at,
+    /// and the walk goes on.
     /// </summary>
     /// <exception cref="OperationCanceledException">Thrown as soon as <paramref name="ct"/> is cancelled.</exception>
     public static IEnumerable<string> Enumerate(string root, IReadOnlyList<string> excluded, Action<string> unreadable, CancellationToken ct)
@@ -59,7 +60,13 @@ public static class FolderWalker
         {
             ct.ThrowIfCancellationRequested();
             var entry = pending.Pop();
-            if (Attributes(entry) is not { } a || IsSkipped(entry, a) || IsLink(entry, a)) continue;
+            if (Attributes(entry) is not { } a)
+            {
+                unreadable(entry.FullName);
+                continue;
+            }
+
+            if (IsSkipped(entry, a) || IsLink(entry, a)) continue;
             if (entry is DirectoryInfo folder)
             {
                 if (!Excluded(folder.FullName)) Push(pending, folder, unreadable, ct);

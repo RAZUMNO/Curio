@@ -175,4 +175,25 @@ public class FolderWalkerTests
         });
         Assert.Equal(1, seen);
     }
+
+    [Fact]
+    public void Reports_an_entry_that_can_no_longer_be_looked_at()
+    {
+        using var tmp = new Curio.Data.Tests.TempDir();
+        var a = Path.Combine(tmp.Path, "a.png");
+        var b = Path.Combine(tmp.Path, "b.png");
+        File.WriteAllText(a, "a");
+        File.WriteAllText(b, "b");
+        var unreadable = new List<string>();
+        var found = new List<string>();
+
+        foreach (var file in FolderWalker.Enumerate(tmp.Path, [], unreadable.Add, TestContext.Current.CancellationToken))
+        {
+            found.Add(file);
+            File.Delete(b);   // listed already, gone before it is looked at
+        }
+
+        Assert.Equal([a], found);
+        Assert.Equal([b], unreadable);
+    }
 }
