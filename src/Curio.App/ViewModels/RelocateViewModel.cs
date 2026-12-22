@@ -123,6 +123,7 @@ public sealed partial class RelocateViewModel : ObservableObject
         return report.Result switch
         {
             RelocateResult.Switched => _available() ? Strings.RelocateSwitched : Strings.RelocateSwitchedUnavailable,
+            RelocateResult.NotThisLibrary when report.OtherLibrary => Strings.RelocateOtherLibrary,
             RelocateResult.NotThisLibrary => report.Mismatched switch
             {
                 0 => Strings.RelocateNotThisLibrary,

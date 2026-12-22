@@ -32,6 +32,7 @@ public class FindingTextTests
         [nameof(LibraryCheck.ContentMismatch)] = F(LibraryCheck.HashMismatch, null, StorePath, LibraryCheck.ContentMismatch),
         [nameof(LibraryCheck.AlreadyHeld)] = F(LibraryCheck.CheckFailed, null, StorePath, LibraryCheck.AlreadyHeld),
         [nameof(LibraryCheck.DangerousExtension)] = F(LibraryCheck.CheckFailed, null, StorePath, LibraryCheck.DangerousExtension),
+        [nameof(LibraryCheck.FolderNotProven)] = F(LibraryCheck.CheckFailed, null, StorePath, LibraryCheck.FolderNotProven),
         [nameof(MoveFilesRoot.LeftoversFinding)] = F(MoveFilesRoot.LeftoversFinding, detail: "old"),
     };
 

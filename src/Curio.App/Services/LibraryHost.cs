@@ -101,7 +101,7 @@ public sealed class LibraryHost : IAsyncDisposable
     {
         _heldForFiles = true;
         HoldForFiles(Scheduler);
-        _notices.Add(new FilesRootUnavailableNotice(Session.Layout.FilesRoot));
+        _notices.Add(new FilesRootUnavailableNotice(Session.Layout.FilesRoot, Session.FilesRootIsForeign));
     }
 
     private static void HoldForFiles(JobScheduler scheduler)
@@ -426,7 +426,7 @@ public sealed class LibraryHost : IAsyncDisposable
             // Without its files folder the library opens degraded: what needs the files waits, and its jobs stay queued.
             if (!session.FilesRootAvailable)
             {
-                notices.Add(new FilesRootUnavailableNotice(session.Layout.FilesRoot));
+                notices.Add(new FilesRootUnavailableNotice(session.Layout.FilesRoot, session.FilesRootIsForeign));
                 HoldForFiles(scheduler);
             }
 
@@ -464,12 +464,14 @@ public sealed class LibraryHost : IAsyncDisposable
             if (move.AbandonRequested)
             {
                 var abandoned = await move.AbandonPendingAsync(ct).ConfigureAwait(false);
-                if (abandoned.Target is { } target) notices.Add(new MoveAbandonedNotice(target, abandoned.TargetUnreachable, abandoned.KeptCount));
+                if (abandoned.TargetNotOurs) notices.Add(new MovePendingNotice(abandoned.Target ?? "", MoveFilesRoot.TargetNotOurs));
+                else if (abandoned.Target is { } target) notices.Add(new MoveAbandonedNotice(target, abandoned.TargetUnreachable, abandoned.KeptCount));
             }
             else await move.ResumePendingAsync(NoProgress.Instance, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
-                                      or InvalidOperationException { Message: MoveFilesRoot.UnreachableRoot or MoveFilesRoot.LinkedFiles })
+                                      or InvalidOperationException
+                                      { Message: MoveFilesRoot.UnreachableRoot or MoveFilesRoot.LinkedFiles or MoveFilesRoot.TargetNotOurs })
         {
             // The move stays pending (the old root is still the library's): an unplugged drive, a folder that cannot be
             // listed or a link must not make the library impossible to open, or Abandon (which needs it open) could never run.

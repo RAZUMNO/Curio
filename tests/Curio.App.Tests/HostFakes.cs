@@ -137,5 +137,15 @@ internal sealed class HostFixture : IDisposable
         return rows;
     }
 
+    /// <summary>Makes <paramref name="target"/> look like the target of this library's unfinished move: its mark and the move's id.</summary>
+    public void MarkAsMoveTarget(string target)
+    {
+        var library = Assert.Single(Rows("SELECT value FROM settings WHERE key = 'library_id'"));
+        var move = Guid.NewGuid().ToString("N");
+        Sql($"INSERT INTO settings(key, value) VALUES ('files_root_move_id', '{move}')");
+        Directory.CreateDirectory(target);
+        File.WriteAllText(Path.Combine(target, ".curio-library"), $$"""{"library":"{{library}}","move":"{{move}}"}""");
+    }
+
     public void Dispose() => Tmp.Dispose();
 }

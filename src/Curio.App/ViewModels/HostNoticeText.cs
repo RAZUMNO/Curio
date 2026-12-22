@@ -27,7 +27,8 @@ public static class HostNoticeText
         BackupFailedNotice backup => string.Format(CultureInfo.CurrentCulture, Strings.BannerBackupFailed, backup.Detail),
         FfmpegNotice => Strings.BannerFfmpeg,
         MoveAbandonedNotice abandoned => Abandoned(abandoned.Target, abandoned.Unreachable, abandoned.Kept),
-        FilesRootUnavailableNotice files => string.Format(CultureInfo.CurrentCulture, Strings.BannerFilesRoot, files.FilesRoot),
+        FilesRootUnavailableNotice files => string.Format(CultureInfo.CurrentCulture,
+            files.AnotherLibrary ? Strings.BannerFilesRootForeign : Strings.BannerFilesRoot, files.FilesRoot),
         PauseNotice { JobType: ImportPipeline.JobType, Reason: "disk_full" } => Strings.BannerPauseDiskFull,
         PauseNotice { JobType: ImportPipeline.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseStoreError,
         PauseNotice { JobType: ThumbnailService.RebuildJobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseRebuildStoreError,
@@ -67,6 +68,11 @@ public static class HostNoticeText
             [
                 new BannerAction(Strings.BannerMoveRetry, actions.RetryMove),
                 new BannerAction(Strings.BannerMoveAbandon, actions.AbandonMove),
+            ],
+            FilesRootUnavailableNotice { AnotherLibrary: true } =>
+            [
+                new BannerAction(Strings.BannerFilesRootRetry, actions.RecheckFilesRoot),
+                new BannerAction(Strings.BannerFilesRootLocate, actions.LocateFilesRoot),
             ],
             FilesRootUnavailableNotice =>
             [

@@ -45,6 +45,7 @@ public static class FindingText
         if (Starts(detail, LibraryCheck.DuplicateOf)) return Strings.CheckDuplicate;
         if (detail == LibraryCheck.StagedUnderAnotherExtension) return Strings.CheckStagedOtherExtension;
         if (detail == LibraryCheck.AlreadyHeld) return Strings.CheckAlreadyHeld;
+        if (detail == LibraryCheck.FolderNotProven) return Strings.CheckFolderNotProven;
         if (detail == LibraryCheck.DangerousExtension) return Strings.CheckDangerous;
         // What is left is the message of an error (or the database's own answer): about the database, a folder or a file.
         var format = f.FileId is not null ? Strings.CheckFileFailed

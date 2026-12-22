@@ -37,7 +37,14 @@ public enum MoveOutcome
 /// <param name="Target">The abandoned move's target, or null when none was pending.</param>
 /// <param name="TargetUnreachable">The target cannot be reached: the move stays pending until it can.</param>
 /// <param name="KeptCount">Files still in the target's library folders; null when the target could not be listed.</param>
-public sealed record AbandonResult(string? Target, bool TargetUnreachable, int? KeptCount);
+public sealed record AbandonResult(string? Target, bool TargetUnreachable, int? KeptCount)
+{
+    /// <summary>
+    /// The folder at the target is not marked as this move's and holds something: nothing there was touched, and the move
+    /// stays pending.
+    /// </summary>
+    public bool TargetNotOurs { get; init; }
+}
 
 /// <param name="KeptCount">Files left in the old root's library folders (kept, or not reached before a cancellation).</param>
 /// <param name="PendingCleanupRoot">The old root whose cleanup is pending, or null.</param>
@@ -63,6 +70,12 @@ public sealed record MoveResult(MoveOutcome Outcome, int KeptCount, string? Pend
 /// <para>
 /// The files folder is proven to be the library's (<c>LibrarySession.ProveFilesRoot</c>) before anything is copied, again
 /// before the switch, and before old copies are deleted: a drive swapped while the library is open refuses the move.
+/// The target carries the library's mark (<see cref="LibraryMarker"/>) with the move's id from before the first copy: a
+/// resume or an abandon touches it only while it does (an empty target without a mark is started again), so another folder
+/// or library found at that path later is left alone. The old root takes the same id before the switch, and the cleanup
+/// deletes there only while it is still there.
+/// </para>
+/// <para>
 /// Crash safety: the DB says at every moment which root is the library's, and that root is whole. Before anything is
 /// copied, <c>files_root_move_pending</c> names the target; the old root stays the files root until the switch, so a
 /// crash leaves the old root whole and partial copies at the target (a resumed copy drops those whose files left their
@@ -123,6 +136,15 @@ public sealed class MoveFilesRoot
     /// there is nothing to give up; its cleanup is left (<see cref="ResumePendingAsync"/>).
     /// </summary>
     public const string AlreadySwitched = "move_files_root.already_switched";
+
+    /// <summary>
+    /// <see cref="InvalidOperationException"/> message key: the folder at the unfinished move's target is no longer marked as
+    /// this move's and holds something, perhaps another library's files. Nothing there is touched and the move stays pending.
+    /// </summary>
+    public const string TargetNotOurs = "move_files_root.target_not_ours";
+
+    /// <summary>Message key: the target carries another library's mark.</summary>
+    public const string ForeignTarget = "move_files_root.foreign_target";
 
     /// <summary>The finding kind (no file, no path, detail = the old root) while a cleanup has old copies left.</summary>
     public const string LeftoversFinding = "move_leftovers";
@@ -208,6 +230,9 @@ public sealed class MoveFilesRoot
             var oldRoot = _s.Layout.FilesRoot;   // fixed while the gate is held
             var pending = ReadSetting(PendingKey);
             Validate(oldRoot, target, nameof(newRoot));
+            var resuming = pending is not null && LibraryPaths.SamePath(pending, target);
+            // Before anything deletes or writes: the target of a move gone on with must still be that move's.
+            var moveId = resuming ? ResumableId(target) : null;
             var sources = Scan(oldRoot);
             if (_space.AvailableBytes(target) < BytesToCopy(sources, target) + DiskFull.ReserveBytes)
                 throw new ArgumentException(NoSpaceAtTarget, nameof(newRoot));
@@ -223,25 +248,40 @@ public sealed class MoveFilesRoot
                 throw new ArgumentException(CleanupPending, nameof(newRoot));
             }
 
-            ValidateEmpty(target, pending, nameof(newRoot));
+            if (!resuming) ValidateEmpty(target, nameof(newRoot));
             if (pending is not null && !LibraryPaths.SamePath(pending, target))
                 Trace.TraceWarning($"Move files root: the unfinished move to '{pending}' is replaced by a move to '{target}'; its copies stay there.");
 
+            var libraryId = LibraryId();
+            moveId ??= LibraryMarker.NewId();
             await _s.Db.Writer.RunAsync((c, tx) =>
             {
                 SettingsRepository.Put(c, tx, PendingKey, target);
+                SettingsRepository.Put(c, tx, SettingsRepository.MoveIdKey, moveId);
                 SettingsRepository.Remove(c, tx, AbandonKey);
                 return 0;
             }, ct).ConfigureAwait(false);
             _s.Crash.Hit(CrashPoint.MoveAfterPending);
-            var verified = await CopyAllAsync(oldRoot, target, sources, report, ct).ConfigureAwait(false);
-            // The drive may have been swapped meanwhile: what is copied, deleted and switched to is judged by this folder.
+            _s.Files.EnsureDirectory(target);
+            // Unmarked, a resume could not tell this target's copies from another folder's files: then nothing is copied.
+            if (!LibraryMarker.TryWrite(_s.Files, target, libraryId, moveId))
+                throw new IOException($"The new files folder '{target}' cannot be written to.");
+            _s.Crash.Hit(CrashPoint.MoveAfterTargetMarker);
+            var verified = await CopyAllAsync(oldRoot, target, moveId, sources, report, ct).ConfigureAwait(false);
+            // A drive may have been swapped meanwhile: what is copied, deleted and switched to is judged by these folders.
             ProveRoot();
+            RequireTarget(target, moveId);
             DropStaleCopies(target, verified, ct);
+            var oldMarked = MarkOldRoot(oldRoot, libraryId, moveId);
+            _s.Crash.Hit(CrashPoint.MoveAfterOldMarker);
             ProveRoot();
-            await SwitchAsync(oldRoot, target, ct).ConfigureAwait(false);   // commits fully, or not at all if cancelled while queued
+            RequireTarget(target, moveId);
+            // Commits fully, or not at all if cancelled while queued.
+            await SwitchAsync(oldRoot, target, oldMarked ? moveId : null, ct).ConfigureAwait(false);
             _s.SwitchFilesRoot(target, keepVouched: true);
             _s.Crash.Hit(CrashPoint.MoveAfterSwitch);
+            LibraryMarker.TryWrite(_s.Files, target, libraryId);   // the move is over there; a mark that keeps its id does no harm
+            _s.Crash.Hit(CrashPoint.MoveAfterTargetUnmarked);
             result = await CleanUpAsync(oldRoot, target, verified, report, ct).ConfigureAwait(false);   // a cancellation stops only this
         }
 
@@ -298,6 +338,9 @@ public sealed class MoveFilesRoot
         {
             // Old copies are deleted only against the files under the files root: they must be there.
             ProveRoot();
+            // A crash right after the switch leaves the move's id in the new root's mark.
+            if (_s.Marker(_s.Layout.FilesRoot) is { Verdict: MarkerVerdict.Ours, Move: not null })
+                LibraryMarker.TryWrite(_s.Files, _s.Layout.FilesRoot, LibraryId());
             result = ReadSetting(CleanupKey) is { } oldRoot
                 ? await CleanUpAsync(oldRoot, _s.Layout.FilesRoot, null, report, ct).ConfigureAwait(false)
                 : MoveResult.NothingPending;
@@ -313,6 +356,42 @@ public sealed class MoveFilesRoot
         // A folder that cannot be reached at all refuses the move and no more: the drive may be back at the next try.
         if (!LibraryPaths.CanReachFilesRoot(_s.Files, _s.Layout.FilesRoot) || !_s.ProveFilesRoot())
             throw new InvalidOperationException(UnreachableRoot);
+    }
+
+    private string LibraryId()
+    {
+        using var c = _s.Db.OpenReader();
+        return LibraryMarker.ReadId(c) ?? throw new InvalidOperationException("The library has no id.");   // every open stores one
+    }
+
+    private bool IsTargetOf(string target, string? moveId) =>
+        moveId is not null && _s.Marker(target) is { Verdict: MarkerVerdict.Ours } mark && mark.Move == moveId;
+
+    /// <summary>No mark but perhaps ours, and nothing else: there is nothing there to lose.</summary>
+    private bool IsUnusedTarget(string target) =>
+        _s.Marker(target).Verdict is MarkerVerdict.None or MarkerVerdict.Ours && !_s.Files.Exists(target) && IsEmptyFolder(_s.Files, target);
+
+    /// <summary>The id to go on with at the pending move's target, or null to start it there afresh.</summary>
+    /// <exception cref="InvalidOperationException"><see cref="TargetNotOurs"/>.</exception>
+    private string? ResumableId(string target)
+    {
+        var moveId = ReadSetting(SettingsRepository.MoveIdKey);
+        if (IsTargetOf(target, moveId)) return moveId;
+        if (IsUnusedTarget(target)) return null;
+        throw new InvalidOperationException(TargetNotOurs);
+    }
+
+    private void RequireTarget(string target, string moveId)
+    {
+        if (!IsTargetOf(target, moveId)) throw new InvalidOperationException(TargetNotOurs);
+    }
+
+    // The old root takes the move's id only when it is, or can be shown to be, this library's folder: a mark written on
+    // weak evidence could claim another library's.
+    private bool MarkOldRoot(string oldRoot, string libraryId, string moveId)
+    {
+        _s.ClaimFilesRoot(_s.Layout);
+        return _s.Marker(oldRoot).Verdict == MarkerVerdict.Ours && LibraryMarker.TryWrite(_s.Files, oldRoot, libraryId, moveId);
     }
 
     private async Task ForgetAbandonAsync()
@@ -351,8 +430,20 @@ public sealed class MoveFilesRoot
 
             if (LibraryPaths.Normalize(pending) is { } asked && Unreachable(asked)) return new AbandonResult(pending, true, 0);
             var root = _s.Layout.FilesRoot;
+            var moveId = ReadSetting(SettingsRepository.MoveIdKey);
+            var target = LibraryPaths.Normalize(pending);
+            if (target is not null && LibraryPaths.AreNested(target, root)) target = null;
+            // Only the folder marked as this move's is touched. Another one with something in it keeps the move pending: the
+            // drive with the copies may come back.
+            var ours = target is not null && IsTargetOf(target, moveId);
+            if (target is not null && !ours && !IsUnusedTargetOrUnlisted(target))
+            {
+                Trace.TraceWarning($"Move files root: '{target}' is not the folder of the abandoned move; nothing there is touched.");
+                return new AbandonResult(pending, false, null) { TargetNotOurs = true };
+            }
+
             // Without the files root no copy can be proven a duplicate: all of them stay, and only the move is given up.
-            if (_s.FilesRootAvailable && LibraryPaths.Normalize(pending) is { } target && !LibraryPaths.AreNested(target, root))
+            if (_s.FilesRootAvailable && ours && target is not null)
             {
                 foreach (var folder in OwnedFolders)
                 {
@@ -401,13 +492,30 @@ public sealed class MoveFilesRoot
                 TryRemoveEmptyFolder(tempDir);
             }
 
+            // Marks first, keys after: cut short between, the unused target is simply forgotten next time.
+            if (ours && target is not null && IsTargetOf(target, moveId)) LibraryMarker.Remove(files, target);
+            if (IsTargetOf(root, moveId)) LibraryMarker.TryWrite(files, root, LibraryId());
             await _s.Db.Writer.RunAsync((c, tx) =>
             {
                 SettingsRepository.Remove(c, tx, PendingKey);
                 SettingsRepository.Remove(c, tx, AbandonKey);
+                SettingsRepository.Remove(c, tx, SettingsRepository.MoveIdKey);
                 return 0;
             }, ct).ConfigureAwait(false);
             return new AbandonResult(pending, false, CountLeft(pending, root));
+        }
+    }
+
+    private bool IsUnusedTargetOrUnlisted(string target)
+    {
+        try
+        {
+            return IsUnusedTarget(target);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"Move files root: '{target}' cannot be listed: {e.Message}");
+            return false;
         }
     }
 
@@ -457,15 +565,18 @@ public sealed class MoveFilesRoot
     {
         var atVolumeRoot = LibraryPaths.SamePath(Path.GetPathRoot(folder) ?? "", folder);
         return !files.EnumerateEntries(folder)
-            .Any(e => !(atVolumeRoot && VolumeRootSystemFolders.Contains(Path.GetFileName(e), StringComparer.OrdinalIgnoreCase)));
+            .Any(e => !LibraryMarker.IsMarkerName(Path.GetFileName(e)) && !(atVolumeRoot && VolumeRootSystemFolders.Contains(Path.GetFileName(e), StringComparer.OrdinalIgnoreCase)));
     }
 
-    /// <summary>Refuses a target that holds anything, unless it is this library's unfinished move's target.</summary>
-    private void ValidateEmpty(string target, string? pending, string paramName)
+    /// <summary>Refuses a new target that holds anything but this library's mark.</summary>
+    private void ValidateEmpty(string target, string paramName)
     {
-        var pendingHere = pending is not null && LibraryPaths.SamePath(pending, target);
-        if (!pendingHere && (_s.Files.Exists(target) || !IsEmptyFolder(_s.Files, target)))
-            throw new ArgumentException(NonEmptyTarget, paramName);
+        if (_s.Files.Exists(target) || !IsEmptyFolder(_s.Files, target)) throw new ArgumentException(NonEmptyTarget, paramName);
+        switch (_s.Marker(target).Verdict)
+        {
+            case MarkerVerdict.Foreign: throw new ArgumentException(ForeignTarget, paramName);
+            case MarkerVerdict.Unreadable: throw new ArgumentException(NonEmptyTarget, paramName);
+        }
     }
 
     /// <summary>The bytes still to copy: an earlier run's copy of the same size is likely kept (it is verified when reached).</summary>
@@ -485,7 +596,7 @@ public sealed class MoveFilesRoot
     /// old root again until a scan finds nothing new (while the hold and the gate are held nothing should add files; this
     /// is the spec's re-scan for late arrivals). Returns the relative paths whose copies are verified.
     /// </summary>
-    private async Task<HashSet<string>> CopyAllAsync(string oldRoot, string target, List<Source> sources, MoveProgress report, CancellationToken ct)
+    private async Task<HashSet<string>> CopyAllAsync(string oldRoot, string target, string moveId, List<Source> sources, MoveProgress report, CancellationToken ct)
     {
         var tempDir = Path.Combine(target, TempFolder);
         foreach (var stale in _s.Files.Enumerate(tempDir).ToList()) _s.Files.Delete(stale.Path);   // an interrupted run's copies
@@ -497,7 +608,7 @@ public sealed class MoveFilesRoot
             foreach (var src in batch)
             {
                 ct.ThrowIfCancellationRequested();
-                if (await CopyVerifiedAsync(src, Path.Combine(target, src.Relative), tempDir, report, ct).ConfigureAwait(false)) copied++;
+                if (await CopyVerifiedAsync(src, target, moveId, tempDir, report, ct).ConfigureAwait(false)) copied++;
                 verified.Add(src.Relative);
                 _s.Crash.Hit(CrashPoint.MoveAfterFile);
                 if (ThrowAfterFilesForTests >= 0 && copied >= ThrowAfterFilesForTests) throw new IOException("test: move interrupted");
@@ -530,6 +641,8 @@ public sealed class MoveFilesRoot
                 ct.ThrowIfCancellationRequested();
                 var name = Path.GetFileName(st.Path);
                 if (verified.Contains(Path.Combine(folder, name)) || !LibraryLayout.TryParseStoreName(name, out var sha, out var ext)) continue;
+                // A name the library has no record of is not one of the move's copies to drop.
+                if (!held.Contains(name) && !FilesRootProbe.IsRecorded(c, sha)) continue;
                 var expected = folder switch
                 {
                     Staging => held.Contains(name)
@@ -556,9 +669,10 @@ public sealed class MoveFilesRoot
     /// it is replaced.
     /// </summary>
     /// <exception cref="IOException">The copy does not read back the bytes that were read; it is deleted.</exception>
-    private async Task<bool> CopyVerifiedAsync(Source src, string dest, string tempDir, MoveProgress report, CancellationToken ct)
+    private async Task<bool> CopyVerifiedAsync(Source src, string target, string moveId, string tempDir, MoveProgress report, CancellationToken ct)
     {
         var files = _s.Files;
+        var dest = Path.Combine(target, src.Relative);
         if (files.Exists(dest))
         {
             if (await IsGoodCopyAsync(src.Path, dest, ct).ConfigureAwait(false))
@@ -567,6 +681,7 @@ public sealed class MoveFilesRoot
                 return false;
             }
 
+            RequireTarget(target, moveId);
             files.Delete(dest);
         }
 
@@ -637,7 +752,7 @@ public sealed class MoveFilesRoot
     }
 
     /// <summary>The one transaction that makes <paramref name="target"/> the files root (see the class summary).</summary>
-    private Task SwitchAsync(string oldRoot, string target, CancellationToken ct)
+    private Task SwitchAsync(string oldRoot, string target, string? oldRootMoveId, CancellationToken ct)
     {
         var layout = _s.Layout.WithFilesRoot(target);
         _s.Files.EnsureDirectory(layout.StagingDir);
@@ -646,7 +761,10 @@ public sealed class MoveFilesRoot
         {
             SettingsRepository.Put(c, tx, SettingsRepository.FilesRootKey, target);
             SettingsRepository.Put(c, tx, CleanupKey, oldRoot);
+            if (oldRootMoveId is null) SettingsRepository.Remove(c, tx, SettingsRepository.MoveCleanupIdKey);
+            else SettingsRepository.Put(c, tx, SettingsRepository.MoveCleanupIdKey, oldRootMoveId);
             SettingsRepository.Remove(c, tx, PendingKey);
+            SettingsRepository.Remove(c, tx, SettingsRepository.MoveIdKey);
             FindingsRepository.MovePathsUnder(c, tx, LibraryPaths.WithSeparator(oldRoot), LibraryPaths.WithSeparator(target));
             FindingsRepository.ForgetPathsOutside(c, tx, LibraryPaths.WithSeparator(target));
             return 0;
@@ -701,6 +819,19 @@ public sealed class MoveFilesRoot
 
         // Old copies go only while the files under the new root are the library's (a failed proof says so).
         if (!_s.ProveFilesRoot()) return await EndCleanupAsync(oldRoot, old.Count).ConfigureAwait(false);
+        // And only while the folder at the old path is the one the move left: it carries the move's id, or, having taken no
+        // mark then, carries none now.
+        var markedId = ReadSetting(SettingsRepository.MoveCleanupIdKey);
+        bool StillTheOldRoot() => markedId is null
+            ? _s.Marker(oldRoot).Verdict is MarkerVerdict.None or MarkerVerdict.Unreadable
+            : IsTargetOf(oldRoot, markedId);
+        if (!StillTheOldRoot())
+        {
+            if (old.Count == 0) return await EndCleanupAsync(null).ConfigureAwait(false);
+            Trace.TraceWarning($"Move files root: nothing in '{oldRoot}' is deleted: it is not the folder the files were moved from.");
+            return await EndCleanupAsync(oldRoot, old.Count).ConfigureAwait(false);
+        }
+
         // An old root (not the library's own default folder) with stored files the library has no record of may be
         // another library's by now: then only what a row or held item names is deleted there.
         var strangers = !LibraryPaths.SamePath(oldRoot, LibraryPaths.DefaultLayout(_s.Layout.LibraryRoot).FilesRoot) && HoldsUnrecorded(old);
@@ -708,7 +839,7 @@ public sealed class MoveFilesRoot
         var left = 0;
         for (var i = 0; i < old.Count; i++)
         {
-            if (ct.IsCancellationRequested)
+            if (ct.IsCancellationRequested || !StillTheOldRoot())
             {
                 left += old.Count - i;
                 break;
@@ -757,8 +888,10 @@ public sealed class MoveFilesRoot
         var result = await EndCleanupAsync(left == 0 ? null : oldRoot, left).ConfigureAwait(false);
         if (left == 0)
         {
+            _s.Crash.Hit(CrashPoint.MoveAfterCleanupKey);
             TryRemoveEmptyFolder(Path.Combine(oldRoot, Staging));
             TryRemoveEmptyFolder(Path.Combine(oldRoot, Trash));
+            if (markedId is not null && StillTheOldRoot()) LibraryMarker.Remove(files, oldRoot);   // the mark goes last
             TryRemoveEmptyFolder(oldRoot);
         }
 
@@ -836,7 +969,11 @@ public sealed class MoveFilesRoot
         var now = _s.Clock.NowMs;
         await _s.Db.Writer.RunAsync((c, tx) =>
         {
-            if (leftIn is null) SettingsRepository.Remove(c, tx, CleanupKey);
+            if (leftIn is null)
+            {
+                SettingsRepository.Remove(c, tx, CleanupKey);
+                SettingsRepository.Remove(c, tx, SettingsRepository.MoveCleanupIdKey);
+            }
             FindingsRepository.SetLibrary(c, tx, LeftoversFinding, leftIn, now);
             return 0;
         }, CancellationToken.None).ConfigureAwait(false);

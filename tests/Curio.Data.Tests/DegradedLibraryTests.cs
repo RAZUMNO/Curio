@@ -132,6 +132,7 @@ public class DegradedLibraryTests
         await using var f = await ManyAsync(20);
         var files = Directory.GetFiles(f.Session.Layout.FilesRoot, "*.txt", SearchOption.AllDirectories);
         foreach (var file in files[1..]) File.Delete(file);
+        f.ForgetMarker();   // a marked folder needs no sample
 
         await ReopenAsync(f);
 

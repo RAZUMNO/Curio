@@ -26,7 +26,12 @@ public class FilesRootMatrixTests
         Directory.CreateDirectory(Path.Combine(root, ".staging"));
         Directory.CreateDirectory(Path.Combine(root, ".trash"));
         await f.PointFilesRootAsync(root);
-        if (library == Library.Empty) return f;
+        if (library == Library.Empty)
+        {
+            f.ForgetMarker();
+            return f;
+        }
+
         var trash = new TrashService(f.Session, f.NearMatch);
         for (var i = 0; i < 3; i++)
         {
@@ -43,6 +48,7 @@ public class FilesRootMatrixTests
             Assert.Equal(3, f.Count("SELECT count(*) FROM import_review"));
         }
 
+        f.ForgetMarker();   // the unmarked rows; The_folders_own_mark has the marked ones
         return f;
     }
 
@@ -102,6 +108,71 @@ public class FilesRootMatrixTests
             : f.Session.DeletionsOff() ? Recorded.OpensDeletionsOff
             : Recorded.Opens;
         Assert.Equal(expected, actual);
+    }
+
+    public enum Mark { Ours, Foreign }
+
+    private static void Write(PipelineFixture f, Mark mark, string folder)
+    {
+        using var c = f.Session.Db.OpenReader();
+        var id = mark == Mark.Ours ? LibraryMarker.ReadId(c)! : LibraryMarker.NewId();
+        Assert.True(LibraryMarker.TryWrite(f.Session.Files, folder, id));
+    }
+
+    public static TheoryData<Mark, Folder, Library> Marked()
+    {
+        var data = new TheoryData<Mark, Folder, Library>();
+        foreach (var mark in Enum.GetValues<Mark>())
+        {
+            foreach (var folder in new[] { Folder.Empty, Folder.Own, Folder.OwnAndStrangers, Folder.AnotherLibrarys })
+            {
+                foreach (var library in Enum.GetValues<Library>()) data.Add(mark, folder, library);
+            }
+        }
+
+        return data;
+    }
+
+    // Ours: no sample and no strangers keep it from opening; strangers only switch deletions off. Foreign: never.
+    [Theory]
+    [MemberData(nameof(Marked))]
+    public async Task The_recorded_folder_with_a_mark(Mark mark, Folder folder, Library library)
+    {
+        await using var f = await BuildAsync(library);
+        var root = f.Session.Layout.FilesRoot;
+        Make(folder, root);
+        Write(f, mark, root);
+
+        await f.PointFilesRootAsync(root);
+
+        var actual = !f.Session.FilesRootAvailable ? Recorded.Degraded
+            : f.Session.DeletionsOff() ? Recorded.OpensDeletionsOff
+            : Recorded.Opens;
+        var expected = mark == Mark.Foreign ? Recorded.Degraded
+            : folder is Folder.OwnAndStrangers or Folder.AnotherLibrarys ? Recorded.OpensDeletionsOff
+            : Recorded.Opens;
+        Assert.Equal(expected, actual);
+    }
+
+    // A relocation still asks for every file; a marked folder is not asked whose it is.
+    [Theory]
+    [MemberData(nameof(Marked))]
+    public async Task A_relocation_target_with_a_mark(Mark mark, Folder folder, Library library)
+    {
+        await using var f = await BuildAsync(library);
+        var target = f.Src("target");
+        Directory.Move(f.Session.Layout.FilesRoot, target);
+        Make(folder, target);
+        Write(f, mark, target);
+        await f.PointFilesRootAsync(f.Session.Layout.FilesRoot);
+
+        var report = await new RelocateFilesRoot(f.Session).RunAsync(target, false, new Progress<double>(), Ct);
+
+        var expected = mark == Mark.Foreign ? RelocateResult.NotThisLibrary
+            : folder is Folder.Empty or Folder.AnotherLibrarys && library != Library.Empty ? RelocateResult.MissingFiles
+            : RelocateResult.Switched;
+        Assert.Equal(expected, report.Result);
+        Assert.Equal(mark == Mark.Foreign, report.OtherLibrary);
     }
 
     [Theory]

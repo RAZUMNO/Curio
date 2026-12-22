@@ -28,6 +28,8 @@ public static class MoveErrorText
             MoveFilesRoot.UnreachableRoot => Strings.MoveErrorUnreachable,
             MoveFilesRoot.LinkedFiles => Strings.MoveErrorLinkedFiles,
             MoveFilesRoot.AlreadySwitched => Strings.MoveErrorAlreadySwitched,
+            MoveFilesRoot.TargetNotOurs => Strings.MoveErrorTargetNotOurs,
+            MoveFilesRoot.ForeignTarget => Strings.MoveErrorForeignTarget,
             _ => Strings.MoveErrorOther,
         };
     }

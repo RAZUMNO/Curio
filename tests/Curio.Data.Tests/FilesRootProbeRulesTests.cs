@@ -21,6 +21,7 @@ public class FilesRootProbeRulesTests
         Directory.CreateDirectory(Path.Combine(root, ".staging"));
         Directory.CreateDirectory(Path.Combine(root, ".trash"));
         await f.PointFilesRootAsync(root);
+        f.ForgetMarker();   // these are the rules for a folder without a mark
         return f;
     }
 
@@ -98,6 +99,7 @@ public class FilesRootProbeRulesTests
     {
         await using var f = await PipelineFixture.CreateAsync();
         await ImportAsync(f, count);
+        f.ForgetMarker();
         var stored = Stored(f);
         foreach (var file in stored[1..]) Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
 
@@ -124,6 +126,7 @@ public class FilesRootProbeRulesTests
     {
         await using var f = await PipelineFixture.CreateAsync();
         await ImportAsync(f, 1);
+        f.ForgetMarker();   // a marked folder is not judged by the database
         await f.Session.Db.Writer.RunAsync((c, tx) =>
         {
             using var cmd = c.Cmd("DROP TABLE findings", tx);

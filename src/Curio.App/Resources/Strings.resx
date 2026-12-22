@@ -475,4 +475,9 @@
   <data name="BannerAbandonKeptOne" xml:space="preserve"><value>The move to {0} was abandoned. 1 file stays in that folder, because Curio could not confirm that it is also in your files folder.</value></data>
   <data name="BannerAbandonKept" xml:space="preserve"><value>The move to {1} was abandoned. {0:N0} files stay in that folder, because Curio could not confirm that they are also in your files folder.</value></data>
   <data name="ToastRebuildFailed" xml:space="preserve"><value>Rebuilding thumbnails failed. Thumbnails are still made as they are shown; you can start the rebuild again in Settings.</value></data>
+  <data name="BannerFilesRootForeign" xml:space="preserve"><value>The files folder {0} belongs to another Curio library, so it is not used. Imports are paused. Choose this library's folder with Locate folder. If you are sure this folder is this library's, delete the file .curio-library in it and press Try again.</value></data>
+  <data name="MoveErrorTargetNotOurs" xml:space="preserve"><value>The folder the move was copying to now holds something else or has lost Curio's mark, so Curio did not touch it. Your files stay where they are. Reconnect the drive with the copies and try again, or move to another folder.</value></data>
+  <data name="MoveErrorForeignTarget" xml:space="preserve"><value>The new folder belongs to another Curio library. Choose an empty folder.</value></data>
+  <data name="RelocateOtherLibrary" xml:space="preserve"><value>This folder belongs to another Curio library, so it was not used. Nothing was changed. Choose the folder that holds your files.</value></data>
+  <data name="CheckFolderNotProven" xml:space="preserve"><value>The library has no record of this file, and nothing shows that this files folder is the library's own. Curio did not add the file and left it alone.</value></data>
 </root>

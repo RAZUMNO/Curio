@@ -249,6 +249,185 @@ public class FolderMarkerTests
         Assert.Equal(there, Snapshot(root));
     }
 
+    // ---- the marks through a move
+
+    private static string? MarkOf(string root) =>
+        File.Exists(Path.Combine(root, Marker)) ? File.ReadAllText(Path.Combine(root, Marker)) : null;
+
+    [Fact]
+    public async Task A_move_leaves_the_mark_at_the_new_root_and_takes_the_old_one_away()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await ImportAsync(f, 2);
+        var root = f.Session.Layout.FilesRoot;
+        var mark = MarkOf(root);
+        Assert.NotNull(mark);
+        await using var jobs = Jobs(f);
+
+        await Move(f, jobs).RunAsync(f.Src("target"), new Progress<double>(), Ct);
+
+        Assert.Equal(mark, MarkOf(f.Src("target")));   // no move id left
+        Assert.False(Directory.Exists(root));
+    }
+
+    [Theory]
+    [InlineData(CrashPoint.MoveAfterPending)]
+    [InlineData(CrashPoint.MoveAfterTargetMarker)]
+    [InlineData(CrashPoint.MoveAfterTemp)]
+    [InlineData(CrashPoint.MoveAfterFile)]
+    [InlineData(CrashPoint.MoveAfterOldMarker)]
+    [InlineData(CrashPoint.MoveAfterSwitch)]
+    [InlineData(CrashPoint.MoveAfterTargetUnmarked)]
+    [InlineData(CrashPoint.MoveAfterDelete)]
+    [InlineData(CrashPoint.MoveAfterCleanupKey)]
+    public async Task A_move_stopped_after_any_step_is_finished_at_the_next_open(string point)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await ImportAsync(f, 3);
+        var root = f.Session.Layout.FilesRoot;
+        var target = f.Src("target");
+        f.Session.Crash = new CrashOnce(point);
+        await using (var jobs = Jobs(f))
+            await Assert.ThrowsAsync<SimulatedCrashException>(() => Move(f, jobs).RunAsync(target, new Progress<double>(), Ct));
+
+        await f.ReopenAndRepairAsync(async fx =>
+        {
+            Assert.True(fx.Session.FilesRootAvailable);
+            await using var jobs = Jobs(fx);
+            await Move(fx, jobs).ResumePendingAsync(new Progress<double>(), Ct);
+        });
+
+        Assert.Equal(target, f.Session.Layout.FilesRoot);
+        f.AssertConsistent();
+        Assert.DoesNotContain("move", MarkOf(target)!.Replace("\"library\"", ""));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM settings WHERE key LIKE 'files_root_move%'"));
+        // Stopped after the cleanup forgot the old root, its mark stays behind; nothing else does.
+        if (point != CrashPoint.MoveAfterCleanupKey) Assert.False(Directory.Exists(root));
+    }
+
+    [Theory]
+    [InlineData(CrashPoint.MoveAfterPending)]
+    [InlineData(CrashPoint.MoveAfterTargetMarker)]
+    [InlineData(CrashPoint.MoveAfterTemp)]
+    [InlineData(CrashPoint.MoveAfterFile)]
+    [InlineData(CrashPoint.MoveAfterOldMarker)]
+    public async Task A_move_stopped_before_the_switch_can_be_abandoned(string point)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await ImportAsync(f, 3);
+        var root = f.Session.Layout.FilesRoot;
+        var mine = Snapshot(root);
+        var target = f.Src("target");
+        f.Session.Crash = new CrashOnce(point);
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => move.RunAsync(target, new Progress<double>(), Ct));
+
+        var result = await move.AbandonPendingAsync(Ct);
+
+        Assert.False(result.TargetNotOurs);
+        Assert.Equal(0, result.KeptCount);
+        Assert.Null(move.PendingTarget);
+        Assert.Equal(mine, Snapshot(root));   // the move id is out of the mark again
+        Assert.Empty(Snapshot(target));
+    }
+
+    [Fact]
+    public async Task A_resume_starts_an_emptied_target_again_and_refuses_one_that_lost_its_mark()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await using var jobs = Jobs(f);
+        var (move, target) = await InterruptedMoveAsync(f, jobs);
+        File.Delete(Path.Combine(target, Marker));
+        var there = Snapshot(target);
+
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
+        Assert.Equal(MoveFilesRoot.TargetNotOurs, e.Message);
+        Assert.True((await move.AbandonPendingAsync(Ct)).TargetNotOurs);
+        Assert.Equal(there, Snapshot(target));
+        Assert.Equal(target, move.PendingTarget);
+
+        Directory.Delete(target, recursive: true);
+
+        Assert.Equal(MoveOutcome.Moved, (await move.ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Another_librarys_folder_is_refused_as_a_move_target()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await ImportAsync(f, 1);
+        var target = f.Src("target");
+        MarkForeign(target);
+        await using var jobs = Jobs(f);
+
+        var e = await Assert.ThrowsAsync<ArgumentException>(() => Move(f, jobs).RunAsync(target, new Progress<double>(), Ct));
+
+        Assert.StartsWith(MoveFilesRoot.ForeignTarget, e.Message);
+        Assert.Equal([Marker], Snapshot(target).Keys);
+    }
+
+    // ---- the verdict at open
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public async Task Another_librarys_folder_is_never_taken_not_even_on_the_users_word(int files)
+    {
+        await using var f = await ElsewhereAsync();
+        await ImportAsync(f, files);
+        var root = f.Session.Layout.FilesRoot;
+        MarkForeign(root);
+        var there = Snapshot(root);
+
+        await f.PointFilesRootAsync(root);
+
+        Assert.False(f.Session.FilesRootAvailable);
+        Assert.True(f.Session.FilesRootIsForeign);
+        Assert.False(await f.Session.AttachFilesRootAsync(() => Task.CompletedTask, useAnyway: true));
+        Assert.Equal(there, Snapshot(root));
+    }
+
+    [Theory]
+    [InlineData("junk")]
+    [InlineData("{}")]
+    [InlineData("big")]
+    public async Task An_unreadable_mark_is_replaced_only_when_the_files_are_there(string content)
+    {
+        if (content == "big") content = new string(' ', 5000) + "{}";
+        await using var f = await ElsewhereAsync();
+        var ids = await ImportAsync(f, 3);
+        var root = f.Session.Layout.FilesRoot;
+        var path = Path.Combine(root, Marker);
+        File.WriteAllText(path, content);
+
+        await f.PointFilesRootAsync(root);
+
+        Assert.True(f.Session.FilesRootAvailable);
+        Assert.NotEqual(content, File.ReadAllText(path));
+
+        File.WriteAllText(path, content);
+        foreach (var file in Directory.GetFiles(root, "*.txt", SearchOption.AllDirectories)) File.Delete(file);
+        await f.PointFilesRootAsync(root);
+
+        Assert.Equal(content, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task A_copy_of_the_library_database_keeps_the_id()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await ImportAsync(f, 1);
+        var mark = MarkOf(f.Session.Layout.FilesRoot);
+        var backup = f.Session.Backups.Create("test");
+
+        using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={backup};Pooling=False");
+        c.Open();
+
+        Assert.Contains(LibraryMarker.ReadId(c)!, mark);
+    }
+
     private sealed class CrashOnce(string point) : ICrashPoints
     {
         private bool _done;

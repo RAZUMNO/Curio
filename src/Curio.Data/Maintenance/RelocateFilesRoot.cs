@@ -229,6 +229,8 @@ public sealed class RelocateFilesRoot(LibrarySession session)
         SettingsRepository.Remove(c, tx, SettingsRepository.MoveCleanupKey);
         SettingsRepository.Remove(c, tx, SettingsRepository.MovePendingKey);
         SettingsRepository.Remove(c, tx, SettingsRepository.MoveAbandonKey);
+        SettingsRepository.Remove(c, tx, SettingsRepository.MoveIdKey);
+        SettingsRepository.Remove(c, tx, SettingsRepository.MoveCleanupIdKey);
         FindingsRepository.SetLibrary(c, tx, MoveFilesRoot.LeftoversFinding, null, 0);
         // "The files folder cannot be reached" is over, and would otherwise move to the new folder with the rest.
         FindingsRepository.SetPath(c, tx, LibraryCheck.CheckFailed, LibraryPaths.WithSeparator(oldRoot), null, 0);

@@ -852,7 +852,7 @@ public class LibraryCheckTests
         var progress = new ProgressRecorder(_ => cts.Cancel());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Check(f).VerifyAllAsync(progress, cts.Token));
 
-        Assert.Equal([Stored(f, a)], opened);
+        Assert.Equal([Stored(f, a)], opened.Where(p => Path.GetFileName(p) != ".curio-library"));   // the folder's mark is read too
         Assert.Single(progress.Values);
     }
 

@@ -62,7 +62,8 @@ public sealed record IntegrityNotice(string Detail) : HostNotice;
 public sealed record MovePendingNotice(string Target, string Error) : HostNotice;
 
 /// <summary>The library opened without its files folder <paramref name="FilesRoot"/> (unplugged, missing or not this library's).</summary>
-public sealed record FilesRootUnavailableNotice(string FilesRoot) : HostNotice;
+/// <param name="AnotherLibrary">The folder carries another library's mark: it can never be taken as this one's.</param>
+public sealed record FilesRootUnavailableNotice(string FilesRoot, bool AnotherLibrary = false) : HostNotice;
 
 /// <summary>
 /// What became of a files-root move the user abandoned and the open finished: <paramref name="Unreachable"/> when its

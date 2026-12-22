@@ -47,6 +47,18 @@ public static class CrashPoint
     /// <summary>Files-root move: a copy is written and verified under its temporary name, not yet renamed to its final one.</summary>
     public const string MoveAfterTemp = "move.after-temp";
 
+    /// <summary>A files-root move marked its target.</summary>
+    public const string MoveAfterTargetMarker = "move.after-target-marker";
+
+    /// <summary>A files-root move wrote its id into the old root's mark; it has not switched.</summary>
+    public const string MoveAfterOldMarker = "move.after-old-marker";
+
+    /// <summary>After the switch, the new root's mark no longer names the move.</summary>
+    public const string MoveAfterTargetUnmarked = "move.after-target-unmarked";
+
+    /// <summary>The cleanup forgot the old root; its mark is still there.</summary>
+    public const string MoveAfterCleanupKey = "move.after-cleanup-key";
+
     /// <summary>Files-root move: one more file is in place under the new root (hit once per file).</summary>
     public const string MoveAfterFile = "move.after-file";
 

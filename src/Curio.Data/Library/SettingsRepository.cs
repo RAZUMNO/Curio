@@ -40,6 +40,12 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// <summary>Raw row: the user gave the unfinished move up; set until <c>MoveFilesRoot.AbandonPendingAsync</c> finished.</summary>
     internal const string MoveAbandonKey = "files_root_move_abandon";
 
+    /// <summary>Raw row: the unfinished move's id, which its target's mark carries (<see cref="LibraryMarker"/>).</summary>
+    internal const string MoveIdKey = "files_root_move_id";
+
+    /// <summary>Raw row: the id the old root's mark must still carry for the cleanup to delete there; unset when it took none.</summary>
+    internal const string MoveCleanupIdKey = "files_root_move_cleanup_id";
+
     /// <summary>
     /// Raw row, due whatever its value: files stored <c>unsupported</c> are to be analysed again even though the analyzer's
     /// capability has not changed (plan Task 6b), because their analysis found no capacity free in time

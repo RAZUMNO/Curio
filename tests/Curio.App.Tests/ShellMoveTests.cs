@@ -113,6 +113,7 @@ public class ShellMoveTests
                 cmd.Parameters.AddWithValue("$t", Target);
                 return cmd.ExecuteNonQuery();
             }, TestContext.Current.CancellationToken);
+            _host.MarkAsMoveTarget(Target);
             Shell.AddBanner(new MovePendingNotice(Target, MoveFilesRoot.UnreachableRoot));
         }
 

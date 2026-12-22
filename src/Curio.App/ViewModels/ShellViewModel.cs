@@ -590,6 +590,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         await RunMoveAsync(host, async ct =>
         {
             var result = await host.Move.AbandonPendingAsync(ct);
+            // Nothing was given up: the move and its banner stay.
+            if (result.TargetNotOurs) return (MoveErrorText.For(MoveFilesRoot.TargetNotOurs), false);
             if (result.Target is not { } target || (!result.TargetUnreachable && result.KeptCount == 0)) return (Strings.ToastMoveAbandoned, true);
             // An unreachable target keeps the move pending, and its banner.
             return (HostNoticeText.Abandoned(target, result.TargetUnreachable, result.KeptCount), !result.TargetUnreachable);
@@ -797,17 +799,18 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var (available, root, pending, hit) = await Task.Run(() =>
+            var (available, root, foreign, pending, hit) = await Task.Run(() =>
             {
                 var files = host.Session.Layout.FilesRoot;
-                return (host.Session.FilesRootAvailable, files, host.Move.PendingTarget ?? host.Move.PendingCleanupRoot,
+                var available = host.Session.FilesRootAvailable;
+                return (available, files, !available && host.Session.FilesRootIsForeign, host.Move.PendingTarget ?? host.Move.PendingCleanupRoot,
                     host.SyncDetector.Detect(files));
             });
             if (!ReferenceEquals(_host, host)) return;
             ForgetBanners(n => n is FilesRootUnavailableNotice);
             if (!available)
             {
-                AddBanner(new FilesRootUnavailableNotice(root));   // after a switch it names the new folder
+                AddBanner(new FilesRootUnavailableNotice(root, foreign));   // after a switch it names the new folder
                 return;
             }
 

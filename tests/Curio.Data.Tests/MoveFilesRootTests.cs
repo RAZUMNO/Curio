@@ -90,6 +90,10 @@ public class MoveFilesRootTests
         return map;
     }
 
+    /// <summary>The files under <paramref name="root"/>, the folder's mark (not a file of the library) left out.</summary>
+    private static IEnumerable<string> LibraryFiles(string root) =>
+        Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Where(p => Path.GetFileName(p) != ".curio-library");
+
     private static long MoveKeys(PipelineFixture f) => f.Count("SELECT count(*) FROM settings WHERE key IN ('files_root_move_pending', 'files_root_move_cleanup')");
 
     private static Task ResumeAtStartUpAsync(PipelineFixture f) => f.ReopenAndRepairAsync(async fx =>
@@ -267,7 +271,7 @@ public class MoveFilesRootTests
 
         f.AssertConsistent();
         Assert.Equal(before, Snapshot(NewRoot(f)));   // every file present exactly once
-        Assert.Equal(4, Directory.EnumerateFiles(NewRoot(f), "*", SearchOption.AllDirectories).Count());
+        Assert.Equal(4, LibraryFiles(NewRoot(f)).Count());
         Assert.Equal(MoveOutcome.NothingPending, (await move.ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
     }
 
@@ -356,7 +360,7 @@ public class MoveFilesRootTests
     {
         await using var f = await PipelineFixture.CreateAsync();
         await SeedAsync(f);
-        var bytes = Directory.EnumerateFiles(f.Session.Layout.FilesRoot, "*", SearchOption.AllDirectories).Sum(p => new FileInfo(p).Length);
+        var bytes = LibraryFiles(f.Session.Layout.FilesRoot).Sum(p => new FileInfo(p).Length);
         var space = new FakeFreeSpace { Bytes = bytes + DiskFull.ReserveBytes - 1 };
         await using var jobs = Jobs(f);
 
@@ -485,7 +489,7 @@ public class MoveFilesRootTests
 
         Assert.Equal(new MoveResult(MoveOutcome.MovedCleanupPending, 1, oldRoot), resumed);
         Assert.Equal("plain", await File.ReadAllTextAsync(oldCopy, Ct));
-        Assert.Equal([oldCopy], Directory.EnumerateFiles(oldRoot, "*", SearchOption.AllDirectories));   // the verified ones went
+        Assert.Equal([oldCopy], LibraryFiles(oldRoot));   // the verified ones went
         // Told, not only traced: a finding without file or path names the old root, and the start-up check keeps it.
         Assert.Equal(
             [("move_leftovers", null, null, oldRoot), ("hash_mismatch", (long?)plain, (string?)f.Session.Layout.StoredPath(row.Sha256, row.Ext), (string?)null)],
@@ -798,7 +802,7 @@ public class MoveFilesRootTests
         var stored = f.Session.Layout.StoredPath(row.Sha256, row.Ext);
         var staged = Path.Combine(f.Session.Layout.StagingDir, Path.GetFileName(stored));
         File.Move(stored, staged);   // as after a crash between the row's commit and the rename
-        var count = Directory.EnumerateFiles(oldRoot, "*", SearchOption.AllDirectories).Count();
+        var count = LibraryFiles(oldRoot).Count();
         await using var jobs = Jobs(f);
         var move = Move(f, jobs);
         move.ThrowAfterFilesForTests = count;
@@ -904,7 +908,7 @@ public class MoveFilesRootTests
         Assert.Equal(new MoveResult(MoveOutcome.MovedCleanupPending, 2, oldRoot), result);
         Assert.Equal(
             new[] { held, Path.Combine(oldRoot, ".staging", Path.GetFileName(stray)) }.Order(StringComparer.Ordinal),
-            Directory.EnumerateFiles(oldRoot, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+            LibraryFiles(oldRoot).Order(StringComparer.Ordinal));
     }
 
     /// <summary>A purge accounts only for the library's own copies (named after their bytes): an unfinished copy (<c>.part</c>) of purged bytes stays.</summary>
@@ -927,7 +931,7 @@ public class MoveFilesRootTests
 
         await using var again = Jobs(f);
         Assert.Equal(new MoveResult(MoveOutcome.MovedCleanupPending, 1, oldRoot), await Move(f, again).ResumePendingAsync(new Progress<double>(), Ct));
-        Assert.Equal([part], Directory.EnumerateFiles(oldRoot, "*", SearchOption.AllDirectories));
+        Assert.Equal([part], LibraryFiles(oldRoot));
     }
 
     /// <summary>Important 4(3): a new move first finishes a pending cleanup; while that keeps old files, the move is refused and changes nothing more.</summary>

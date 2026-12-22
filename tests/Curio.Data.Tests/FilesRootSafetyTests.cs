@@ -371,6 +371,7 @@ public class FilesRootSafetyTests
     {
         await using var f = await OnlyHeldAsync(count);
         foreach (var file in f.Staging()) File.Delete(file);
+        f.ForgetMarker();
 
         Assert.False(f.Session.ProveFilesRoot());
         await f.PointFilesRootAsync(f.Session.Layout.FilesRoot);
@@ -396,6 +397,7 @@ public class FilesRootSafetyTests
         await ImportAsync(f, 5);
         foreach (var file in Directory.GetFiles(f.Session.Layout.FilesRoot, "*.txt", SearchOption.AllDirectories)) File.Delete(file);
         Stranger(Path.Combine(f.Session.Layout.FilesRoot, "ab"));
+        f.ForgetMarker();
         await f.PointFilesRootAsync(f.Session.Layout.FilesRoot);
         Assert.False(f.Session.FilesRootAvailable);
         Assert.True(await f.Session.AttachFilesRootAsync(() => Task.CompletedTask, useAnyway: true));

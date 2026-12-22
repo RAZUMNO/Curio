@@ -304,6 +304,20 @@ public class FilesRootBannerTests
         Assert.Equal(["3"], f.Rows("SELECT count(*) FROM findings WHERE kind='missing' AND file_id IS NOT NULL"));
     }
 
+    // Another library's mark: said so, and not to be taken on the user's word.
+    [Fact]
+    public async Task Another_librarys_folder_is_said_so_and_cannot_be_used_anyway()
+    {
+        await using var f = await UnpluggedFixture.CreateAsync();
+        f.PlugIn();
+        await File.WriteAllTextAsync(Path.Combine(f.FilesRoot, ".curio-library"), $$"""{"library":"{{Guid.NewGuid():N}}"}""", Ct);
+
+        await f.OpenShellAsync();
+
+        var banner = f.Shell.Banners.Single(b => b.Text == Format(Strings.BannerFilesRootForeign, f.FilesRoot));
+        Assert.Equal([Strings.BannerFilesRootRetry, Strings.BannerFilesRootLocate], banner.Actions.Select(a => a.Label));
+    }
+
     [Fact]
     public async Task Use_anyway_refuses_a_folder_that_cannot_be_reached()
     {
@@ -419,6 +433,7 @@ public class FilesRootBannerTests
         var target = Path.Combine(drive, "files");
         if (reachable) Directory.CreateDirectory(Path.Combine(target, ".trash"));
         fixture.Sql($"INSERT INTO settings(key, value) VALUES('files_root_move_pending', '{target}'), ('files_root_move_abandon', '1')");
+        if (reachable) fixture.MarkAsMoveTarget(target);
 
         await using var host = await fixture.OpenAsync();
 
