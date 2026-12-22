@@ -116,6 +116,15 @@ public sealed class ImportReviewActions
     /// <param name="anyKind">Restore for an item of any kind (Import anyway found its bytes in the Trash), not only an in_trash one.</param>
     private async Task<ImportOutcome> RestoreAsync(long reviewId, bool anyKind, LibraryLayout layout)
     {
+        // As the Trash's own restore: a trashed file that is not there is not restored unless the folder is the library's.
+        long? match = null;
+        using (var c = _s.Db.OpenReader())
+        {
+            if (ImportReviewRepository.Get(c, null, reviewId) is { } item)
+                match = FilesRepository.GetBySha(c, null, item.File.Sha256)?.Id ?? item.MatchFileId;
+        }
+
+        if (match is long id) TrashPlacement.RequireFileOrProof(_s, id, layout);
         var r = await _s.Db.Writer.RunAsync((c, tx) => RestoreHeld(c, tx, reviewId, anyKind, layout)).ConfigureAwait(false);
         if (r.Step != AnywayStep.Restored) return FinishCommit(r, reviewId);
 

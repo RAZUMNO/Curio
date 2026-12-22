@@ -1490,7 +1490,15 @@ public class ImportPipelineTests
             Assert.Equal(2, listener.Lines.Count(l => l.Contains(md5.ToHex(), StringComparison.Ordinal) && l.Contains("collision", StringComparison.Ordinal)));
             Assert.Contains(listener.Lines, l => l.Contains(md5.ToHex(), StringComparison.Ordinal) && l.Contains(second.Sha256.ToHex(), StringComparison.Ordinal));
 
-            // A purge of the second file forgets its own hashes only: the first file's MD5 row stays.
+            // A purge of the second file forgets its own hashes only: the first file's MD5 row stays. The rows were committed
+            // without files; a trash asks for them (or for proof that the files folder is the library's).
+            foreach (var fake in new[] { first, second })
+            {
+                var path = f.Session.Layout.StoredPath(fake.Sha256, fake.Ext);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await File.WriteAllTextAsync(path, "fake", Ct);
+            }
+
             var trash = new TrashService(f.Session, f.NearMatch);
             await trash.TrashAsync(id2);
             f.Clock.NowMs += 31L * 24 * 3600 * 1000;

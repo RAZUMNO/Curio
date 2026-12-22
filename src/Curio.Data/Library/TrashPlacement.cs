@@ -31,6 +31,19 @@ internal static class TrashPlacement
         """;
 
     /// <summary>
+    /// Before a trash or restore commits for a row whose file is in none of its places: the files folder must be proven to be
+    /// the library's (<see cref="LibrarySession.ProveFilesRoot"/>), else the row would be changed for a file that is only away.
+    /// </summary>
+    /// <exception cref="FilesRootUnavailableException">Nothing was changed.</exception>
+    internal static void RequireFileOrProof(LibrarySession session, long fileId, LibraryLayout layout)
+    {
+        FileRow? row;
+        using (var c = session.Db.OpenReader()) row = FilesRepository.GetById(c, null, fileId);
+        if (row is not null && !FilesRootProbe.IsThere(session.Files, layout, row.Sha256, row.Ext) && !session.ProveFilesRoot())
+            throw new FilesRootUnavailableException();
+    }
+
+    /// <summary>
     /// The DB step of a restore, in the caller's writer transaction: a trashed <paramref name="row"/> gets its
     /// <c>restore_status</c> back (clearing it and <c>trashed_at</c>) and takes its pixel-hash row back unless a live file
     /// holds it. A row that is not trashed (restored meanwhile) is left as it is. The caller then hits
@@ -100,7 +113,8 @@ internal static class TrashPlacement
     /// </summary>
     /// <returns><see cref="StagedPlacement.NoRow"/> when no row names the bytes under this extension (nothing was touched).</returns>
     /// <exception cref="IOException">The target exists with other bytes (both copies are kept), or the move failed.</exception>
-    internal static StagedPlacement PlaceStaged(LibrarySession session, string stagedPath, Hash256 sha, string ext)
+    internal static StagedPlacement PlaceStaged(LibrarySession session, string stagedPath, Hash256 sha, string ext,
+        bool keepDuplicate = false)
     {
         ArgumentNullException.ThrowIfNull(session);
         lock (session.TrashMoves)
@@ -111,6 +125,7 @@ internal static class TrashPlacement
             var layout = session.Layout;
             var target = row.Status == "trashed" ? layout.TrashPath(row.Sha256, row.Ext) : layout.StoredPath(row.Sha256, row.Ext);
             var moved = !session.Files.Exists(target);
+            if (!moved && keepDuplicate) return StagedPlacement.AlreadyInPlace;
             Move(session.Files, stagedPath, target, row);
             return moved ? StagedPlacement.Moved : StagedPlacement.AlreadyInPlace;
         }

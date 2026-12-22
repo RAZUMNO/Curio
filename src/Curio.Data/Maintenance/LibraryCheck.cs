@@ -92,6 +92,9 @@ public sealed class LibraryCheck
         _pipeline = pipeline;
     }
 
+    /// <summary>Test-only: runs in a shard slice after its rows were looked for and before what it found is written.</summary>
+    internal Action? BeforeSliceCommitForTests { get; set; }
+
     /// <summary>
     /// Start-up repair of <c>.staging</c> (ST-M1-1). Runs at start-up, before import jobs resume and before Import review
     /// actions are offered: every temp file goes (a copy is never resumed), recognised by its exact name
@@ -121,6 +124,9 @@ public sealed class LibraryCheck
         var problems = new List<RowProblem>();
         var listing = List(layout, layout.StagingDir);
         var others = new FolderListings(dir => List(layout, dir));
+        if (listing.Files is { Count: > 0 } && !_s.ProveFilesRoot()) return new StagingRepairResult(0, 0, 0);
+        // Deleted after the loop, once the folder is proven again. None at all for a folder the user vouched for.
+        var doomed = new List<(string Path, bool Temp)>();
         foreach (var st in (listing.Files ?? []).OrderBy(s => s.Path, StringComparer.Ordinal))
         {
             var name = Path.GetFileName(st.Path);
@@ -128,16 +134,17 @@ public sealed class LibraryCheck
             {
                 if (LibraryLayout.IsStagingTempName(name))
                 {
-                    files.Delete(st.Path);
-                    deleted++;
+                    doomed.Add((st.Path, true));
                 }
                 else if (held.Contains(name) || !LibraryLayout.TryParseStoreName(name, out var sha, out var ext))
                 {
                     kept++;
                 }
-                else if (TrashPlacement.PlaceStaged(_s, st.Path, sha, ext) is var placed && placed != TrashPlacement.StagedPlacement.NoRow)
+                else if (TrashPlacement.PlaceStaged(_s, st.Path, sha, ext, keepDuplicate: _s.FilesRootVouched) is var placed
+                         && placed != TrashPlacement.StagedPlacement.NoRow)
                 {
                     if (placed == TrashPlacement.StagedPlacement.Moved) finished++;
+                    else if (_s.FilesRootVouched) kept++;
                     else deleted++;
                 }
                 else if (RowMissingItsFile(sha, ext) is { } missing)
@@ -153,8 +160,7 @@ public sealed class LibraryCheck
                 }
                 else
                 {
-                    files.Delete(st.Path);
-                    deleted++;
+                    doomed.Add((st.Path, false));
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -165,6 +171,32 @@ public sealed class LibraryCheck
                     && await PlacementProblemAsync(st.Path, sha, ext, e.Message).ConfigureAwait(false) is { } p)
                 {
                     problems.Add(p);
+                }
+            }
+        }
+
+        if (_s.FilesRootVouched) kept += doomed.Count;
+        else if (doomed.Count > 0 || problems.Count > 0)
+        {
+            if (!_s.ProveFilesRoot()) return new StagingRepairResult(finished, deleted, kept + doomed.Count);
+            foreach (var (path, temp) in doomed)
+            {
+                try
+                {
+                    if (!temp && LibraryLayout.TryParseStoreName(Path.GetFileName(path), out var sha, out var ext)
+                              && IsNowReferenced(Path.GetFileName(path), sha, ext))
+                    {
+                        kept++;
+                        continue;
+                    }
+
+                    files.Delete(path);
+                    deleted++;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    kept++;
+                    Trace.TraceWarning($"Start-up repair: '{path}' is kept: {e.Message}");
                 }
             }
         }
@@ -214,6 +246,7 @@ public sealed class LibraryCheck
             return;
         }
 
+        if (listed.Count > 0 && !_s.ProveFilesRoot()) return;
         var found = new List<PathFinding>();
         foreach (var st in listed.OrderBy(s => s.Path, StringComparer.Ordinal))
         {
@@ -231,6 +264,7 @@ public sealed class LibraryCheck
             }
         }
 
+        if (found.Count > 0 && !_s.ProveFilesRoot()) return;
         await ReplaceUnderAsync(layout.TrashDir, found, listing, ct).ConfigureAwait(false);
     }
 
@@ -273,6 +307,7 @@ public sealed class LibraryCheck
     {
         ArgumentNullException.ThrowIfNull(progress);
         _s.RequireFilesRoot();
+        if (!_s.ProveFilesRoot()) throw new FilesRootUnavailableException();
         long total;
         using (var c = _s.Db.OpenReader())
         using (var cmd = c.Cmd("SELECT count(*) FROM files WHERE storage='store'"))
@@ -285,6 +320,7 @@ public sealed class LibraryCheck
         for (var shard = 0; shard < 256; shard++) await CheckShardCoreAsync((byte)shard, rehashAll: true, FileDone, ct).ConfigureAwait(false);
         await CheckTrashAsync(ct).ConfigureAwait(false);
         await CheckReviewAsync(ct).ConfigureAwait(false);
+        _s.RequireFilesRoot();   // lost on the way: the check did not finish
         progress.Report(1.0);
     }
 
@@ -332,6 +368,7 @@ public sealed class LibraryCheck
             return;
         }
 
+        if ((rows.Count > 0 || stats.Count > 0) && !_s.ProveFilesRoot()) return;
         var listed = new Dictionary<string, FileStat>(StringComparer.Ordinal);
         foreach (var st in stats) listed.TryAdd(Path.GetFileName(st.Path), st);
 
@@ -384,6 +421,8 @@ public sealed class LibraryCheck
             }
         }
 
+        BeforeSliceCommitForTests?.Invoke();
+        if ((writes.HasProblems || found.Count > 0) && !_s.ProveFilesRoot()) return;
         var now = _s.Clock.NowMs;
         var prefix = shardDir + Path.DirectorySeparatorChar;
         await _s.Db.Writer.RunAsync((c, tx) =>
@@ -556,10 +595,12 @@ public sealed class LibraryCheck
             while (r.Read()) items.Add((r.GetInt64(0), r.GetString(1)));
         }
 
+        if (items.Count > 0 && !_s.ProveFilesRoot()) return;
         var found = items.Select(i => (i.Id, Path: Path.Combine(layout.StagingDir, i.Name)))
             .Where(i => !_s.Files.Exists(i.Path))
             .Select(i => new PathFinding(Missing, i.Path, $"{HeldCopyOf}{i.Id}"))
             .ToList();
+        if (found.Count > 0 && !_s.ProveFilesRoot()) return;
         await ReplaceUnderAsync(layout.StagingDir, found, listing, ct).ConfigureAwait(false);
     }
 
@@ -761,6 +802,8 @@ public sealed class LibraryCheck
         private readonly List<(long Id, string Kind, string Path, string? Detail)> _problems = [];
         private readonly List<long> _cleared = [];
         private readonly List<(long Id, long Mtime)> _mtimes = [];
+
+        public bool HasProblems => _problems.Count > 0;
 
         public void Problem(long id, string kind, string path, string? detail) => _problems.Add((id, kind, path, detail));
 

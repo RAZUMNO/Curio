@@ -152,7 +152,7 @@ public sealed class RelocateFilesRoot(LibrarySession session)
 
         // The rule the next open uses: never switch to a folder it would refuse. With files reported missing left out,
         // this is also what refuses a folder of strangers when nothing was left to compare.
-        if (!FilesRootProbe.IsUsable(files, _s.Db, layout)) return new RelocateReport(RelocateResult.NotThisLibrary, expected.Count, 0, 0);
+        if (!FilesRootProbe.IsUsable(files, _s.Db, layout, recorded: false)) return new RelocateReport(RelocateResult.NotThisLibrary, expected.Count, 0, 0);
 
         ct.ThrowIfCancellationRequested();
         files.EnsureDirectory(layout.StagingDir);

@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Curio.Core.Files;
+using Curio.Core.Hashing;
 using Curio.Core.Library;
 using Curio.Core.Time;
+using Curio.Data.Maintenance;
 using Curio.Data.Migrations;
+using Curio.Data.Repositories;
 using Curio.Data.Sql;
 using Curio.Data.Thumbs;
 
@@ -42,13 +45,30 @@ public sealed class LibrarySession : IAsyncDisposable
     private volatile bool _filesRootAvailable = true;
     private readonly SemaphoreSlim _attaching = new(1, 1);
 
+    /// <summary>The stored files that were there when the user said to use the folder anyway; null until then.</summary>
+    private volatile IReadOnlyList<(Hash256 Sha, string Ext)>? _vouched;
+
+    /// <summary>
+    /// Raised, on the thread that found out, when the files folder stopped being this library's while it was open
+    /// (<see cref="ProveFilesRoot"/>); <see cref="FilesRootAvailable"/> is false then.
+    /// </summary>
+    public event Action? FilesRootLost;
+
+    /// <summary>
+    /// The user said to use the files folder although much of the library is not in it (<c>useAnyway</c> of
+    /// <see cref="AttachFilesRootAsync(Func{Task}, bool)"/>): while true, nothing is deleted from staging and no trashed
+    /// file whose file is absent is forgotten.
+    /// </summary>
+    public bool FilesRootVouched => _vouched is not null;
+
     public LibraryLayout Layout { get; private set; }
 
     /// <summary>
     /// False when the library opened without its files folder (an unplugged drive, a missing, unreadable, empty or foreign
     /// folder: <see cref="FilesRootProbe"/>). Then nothing that needs the files acts: imports pause, and trash, restore,
     /// purge, the library check, Import review and a files-root move refuse, so that no file is taken for missing.
-    /// <see cref="AttachFilesRootAsync"/> sets it again. A drive that goes away while the library is open does not clear it.
+    /// <see cref="AttachFilesRootAsync"/> sets it again. A drive that goes away while the library is open clears it at the next step that would act on a missing
+    /// file (<see cref="ProveFilesRoot"/>).
     /// </summary>
     public bool FilesRootAvailable => _filesRootAvailable;
 
@@ -195,9 +215,13 @@ public sealed class LibrarySession : IAsyncDisposable
     /// <summary>
     /// Looks at the files folder again while <see cref="FilesRootAvailable"/> is false. When it is this library's
     /// (<see cref="FilesRootProbe"/>), makes its folders, runs <paramref name="beforeAvailable"/> (start-up work that must
-    /// come before anything reads a file) and marks it available. Returns whether it is available now.
+    /// come before anything reads a file) and marks it available. Returns whether it is available now. A library that holds
+    /// no file has its missing folder made again when the folder above it is there.
     /// </summary>
-    public async Task<bool> AttachFilesRootAsync(Func<Task> beforeAvailable)
+    /// <param name="useAnyway">The user's word that the recorded folder is the library's although files are missing from
+    /// it: the folder only has to be reachable (<see cref="LibraryPaths.CanReachFilesRoot"/>), see
+    /// <see cref="FilesRootVouched"/>.</param>
+    public async Task<bool> AttachFilesRootAsync(Func<Task> beforeAvailable, bool useAnyway = false)
     {
         ArgumentNullException.ThrowIfNull(beforeAvailable);
         await _attaching.WaitAsync().ConfigureAwait(false);
@@ -205,25 +229,43 @@ public sealed class LibrarySession : IAsyncDisposable
         {
             if (FilesRootAvailable) return true;
             var layout = Layout;
-            if (!FilesRootProbe.IsUsable(Files, Db, layout)) return false;
+            var vouched = _vouched;
             try
             {
+                if (useAnyway)
+                {
+                    if (!LibraryPaths.CanReachFilesRoot(Files, layout.FilesRoot)) return false;
+                    using var c = Db.OpenReader();
+                    vouched = [.. FilesRootProbe.Sample(c, includeReported: true)
+                        .Where(s => FilesRootProbe.IsThere(Files, layout, s.Sha, s.Ext)).Select(s => (s.Sha, s.Ext))];
+                }
+                else
+                {
+                    MakeEmptyLibrarysFolder(layout);
+                    if (!FilesRootProbe.IsUsable(Files, Db, layout)) return false;
+                }
+
                 EnsureRootFolders(Files, layout);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                Trace.TraceWarning($"The files folder '{layout.FilesRoot}' cannot be written: {e.Message}");
+                Trace.TraceWarning($"The files folder '{layout.FilesRoot}' cannot be used: {e.Message}");
                 return false;
             }
 
+            var before = _vouched;
+            _vouched = vouched;
             Attaching = true;
+            var attached = false;
             try
             {
                 await beforeAvailable().ConfigureAwait(false);
+                attached = true;
             }
             finally
             {
                 Attaching = false;
+                if (!attached) _vouched = before;
             }
 
             _filesRootAvailable = true;
@@ -232,6 +274,104 @@ public sealed class LibrarySession : IAsyncDisposable
         finally
         {
             _attaching.Release();
+        }
+    }
+
+    // With no file and no held copy there is nothing a wrong folder could cost. An existing folder is never taken over.
+    private void MakeEmptyLibrarysFolder(LibraryLayout layout)
+    {
+        var root = layout.FilesRoot;
+        if (Directory.Exists(root) || File.Exists(root) || Path.GetDirectoryName(root) is not { } parent || !Directory.Exists(parent)) return;
+        using (var c = Db.OpenReader())
+        using (var cmd = c.Cmd("SELECT EXISTS (SELECT 1 FROM files WHERE storage='store') OR EXISTS (SELECT 1 FROM import_review)"))
+        {
+            if ((long)cmd.ExecuteScalar()! != 0) return;
+        }
+
+        EnsureRootFolders(Files, layout);
+    }
+
+    /// <summary>
+    /// How many of the files the library keeps (stored, trashed or held for review, those already reported left out) are not
+    /// in the files folder, and of how many; null when the folder cannot be reached. It looks at every file: call it off the
+    /// UI thread.
+    /// </summary>
+    public (int Missing, int Total)? CountMissingFiles(CancellationToken ct = default)
+    {
+        var layout = Layout;
+        try
+        {
+            if (!LibraryPaths.CanReachFilesRoot(Files, layout.FilesRoot)) return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"The files folder '{layout.FilesRoot}' cannot be read: {e.Message}");
+            return null;
+        }
+
+        int missing = 0, total = 0;
+        using var c = Db.OpenReader();
+        using (var cmd = c.Cmd("""
+                   SELECT sha256, ext FROM files
+                    WHERE storage='store'
+                      AND id NOT IN (SELECT file_id FROM findings WHERE file_id IS NOT NULL AND kind = $missing)
+                   """).P("$missing", LibraryCheck.Missing))
+        using (var r = cmd.ExecuteReader())
+        {
+            while (r.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                total++;
+                if (!FilesRootProbe.IsThere(Files, layout, Hash256.FromBytes((byte[])r.GetValue(0)), r.GetString(1))) missing++;
+            }
+        }
+
+        foreach (var name in ImportReviewRepository.StagedNames(c))
+        {
+            ct.ThrowIfCancellationRequested();
+            total++;
+            if (!Files.Exists(Path.Combine(layout.StagingDir, name))) missing++;
+        }
+
+        return (missing, total);
+    }
+
+    /// <summary>
+    /// The one proof every step needs before it acts on a file not being there (forgets its row, reports it missing, repairs
+    /// staging, records a trash or restore without it): the files folder is this library's now. Ask right before, and again
+    /// after looking for the files and before committing what was concluded. When the folder is not (a drive pulled while
+    /// the library is open), it is marked unavailable and <see cref="FilesRootLost"/> is raised.
+    /// </summary>
+    internal bool ProveFilesRoot()
+    {
+        if (!FilesRootAvailable && !Attaching) return false;
+        var layout = Layout;
+        if (FilesRootProbe.StillHolds(Files, Db, layout) || (_vouched is { } vouched && StillAsVouched(vouched, layout))) return true;
+        if (!Attaching)
+        {
+            Trace.TraceWarning($"The files folder '{layout.FilesRoot}' is not this library's any more.");
+            _filesRootAvailable = false;
+            FilesRootLost?.Invoke();
+        }
+
+        return false;
+    }
+
+    // What was there when the user vouched for the folder still is: a quarter of those the library still has.
+    private bool StillAsVouched(IReadOnlyList<(Hash256 Sha, string Ext)> vouched, LibraryLayout layout)
+    {
+        try
+        {
+            if (!LibraryPaths.CanReachFilesRoot(Files, layout.FilesRoot)) return false;
+            using var c = Db.OpenReader();
+            var kept = vouched.Where(v => FilesRepository.GetBySha(c, null, v.Sha) is not null).ToList();
+            if (kept.Count == 0) return !FilesRootProbe.HasUnknownStored(Files, c, layout);
+            return kept.Count(v => FilesRootProbe.IsThere(Files, layout, v.Sha, v.Ext)) >= (kept.Count + 3) / 4;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            Trace.TraceWarning($"The files folder '{layout.FilesRoot}' cannot be judged: {e.Message}");
+            return false;
         }
     }
 
@@ -353,6 +493,7 @@ public sealed class LibrarySession : IAsyncDisposable
     /// </summary>
     internal void SwitchFilesRoot(string newRoot)
     {
+        _vouched = null;   // said of the old folder
         Settings = Settings with { FilesRoot = newRoot };
         Layout = Layout.WithFilesRoot(newRoot);
         Backups = new BackupService(Layout, Db, Clock, Files);

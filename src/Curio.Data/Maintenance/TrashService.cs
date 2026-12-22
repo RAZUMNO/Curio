@@ -48,6 +48,20 @@ public sealed class TrashService
     /// <summary>Files purged per transaction; a long backlog is purged in several.</summary>
     internal int PurgeBatchSize { get; init; } = 200;
 
+    /// <summary>Test-only: runs after a batch's files were looked for and before the second proof of the files folder.</summary>
+    internal Action? AfterFileChecksForTests { get; init; }
+
+    private List<PurgedFile> Due(long cutoff, long after)
+    {
+        var due = new List<PurgedFile>();
+        using var c = _s.Db.OpenReader();
+        using var cmd = c.Cmd("SELECT id, sha256, ext FROM files WHERE status='trashed' AND trashed_at < $cut AND id > $after ORDER BY id LIMIT $n")
+            .P("$cut", cutoff).P("$after", after).P("$n", PurgeBatchSize);
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) due.Add(new PurgedFile(r.GetInt64(0), Hash256.FromBytes((byte[])r.GetValue(1)), r.GetString(2)));
+        return due;
+    }
+
     /// <summary>
     /// Sets <c>status = trashed</c> (keeping the old status in <c>restore_status</c>, <c>trashed_at</c> = now), then moves
     /// the file into <c>.trash</c>. A file already trashed keeps its trash time; only its file step runs again.
@@ -60,6 +74,7 @@ public sealed class TrashService
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
         var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var now = _s.Clock.NowMs;
+        TrashPlacement.RequireFileOrProof(_s, fileId, layout);
         await _s.Db.Writer.RunAsync((c, tx) =>
         {
             var row = FilesRepository.GetById(c, tx, fileId) ?? throw NotFound(fileId);
@@ -84,6 +99,7 @@ public sealed class TrashService
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
         var layout = _s.Layout;
         var now = _s.Clock.NowMs;
+        TrashPlacement.RequireFileOrProof(_s, fileId, layout);
         await _s.Db.Writer.RunAsync((c, tx) =>
         {
             TrashPlacement.RestoreRow(c, tx, FilesRepository.GetById(c, tx, fileId) ?? throw NotFound(fileId), now);
@@ -109,11 +125,20 @@ public sealed class TrashService
         var cutoff = _s.Clock.NowMs - settings.TrashDays * DayMs;
         var dn = settings.RememberDeleted ? 1 : 0;
         var total = 0;
+        var after = 0L;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var batch = await _s.Db.Writer.RunAsync((c, tx) => PurgeBatch(c, tx, cutoff, dn, _s.Clock.NowMs), ct).ConfigureAwait(false);
-            if (batch.Files.Count == 0) return total;
+            var due = Due(cutoff, after);
+            if (due.Count == 0 || !_s.ProveFilesRoot()) return total;
+            after = due[^1].Id;
+            var absent = due.Where(f => !_s.Files.Exists(layout.TrashPath(f.Sha256, f.Ext)) && !_s.Files.Exists(layout.StoredPath(f.Sha256, f.Ext)))
+                .Select(f => f.Id).ToHashSet();
+            AfterFileChecksForTests?.Invoke();
+            // Again: files that were not found count as gone only when the folder is still the library's.
+            if (!_s.ProveFilesRoot()) return total;
+            var ids = due.Select(f => f.Id).Where(id => !_s.FilesRootVouched || !absent.Contains(id)).ToList();
+            var batch = await _s.Db.Writer.RunAsync((c, tx) => PurgeBatch(c, tx, ids, cutoff, dn, _s.Clock.NowMs), ct).ConfigureAwait(false);
             total += batch.Files.Count;
             _near.IfLoaded(i =>
             {
@@ -124,7 +149,7 @@ public sealed class TrashService
             RemovePurgedFiles(batch.Files, layout);
             await DeleteThumbnailsAsync(batch.Files).ConfigureAwait(false);
             // A files-root move waiting for the gate goes first; the purge job runs again later for the rest.
-            if (batch.Files.Count < PurgeBatchSize || _s.Maintenance.ExclusiveWaiting) return total;
+            if (due.Count < PurgeBatchSize || _s.Maintenance.ExclusiveWaiting) return total;
         }
     }
 
@@ -147,19 +172,19 @@ public sealed class TrashService
     private static KeyNotFoundException NotFound(long fileId) => new($"File {fileId} is not in the library.");
 
     // Writer thread.
-    private PurgedBatch PurgeBatch(SqliteConnection c, SqliteTransaction tx, long cutoff, int dn, long now)
+    private static PurgedBatch PurgeBatch(SqliteConnection c, SqliteTransaction tx, IReadOnlyList<long> ids, long cutoff, int dn, long now)
     {
         var rows = new List<(PurgedFile File, byte[] Md5, Hash256? Pixel)>();
-        using (var cmd = c.Cmd("SELECT id, sha256, ext, md5, pixel_hash FROM files WHERE status='trashed' AND trashed_at < $cut ORDER BY id LIMIT $n", tx)
-                   .P("$cut", cutoff).P("$n", PurgeBatchSize))
-        using (var r = cmd.ExecuteReader())
+        foreach (var id in ids)
         {
-            while (r.Read())
-            {
-                var px = r.GetBlobOrNull(4);
-                rows.Add((new PurgedFile(r.GetInt64(0), Hash256.FromBytes(r.GetBlobOrNull(1)!), r.GetString(2)), r.GetBlobOrNull(3)!,
-                    px is null ? null : Hash256.FromBytes(px)));
-            }
+            // Read again: restored meanwhile stays.
+            using var cmd = c.Cmd("SELECT id, sha256, ext, md5, pixel_hash FROM files WHERE id=$id AND status='trashed' AND trashed_at < $cut", tx)
+                .P("$id", id).P("$cut", cutoff);
+            using var r = cmd.ExecuteReader();
+            if (!r.Read()) continue;
+            var px = r.GetBlobOrNull(4);
+            rows.Add((new PurgedFile(r.GetInt64(0), Hash256.FromBytes(r.GetBlobOrNull(1)!), r.GetString(2)), r.GetBlobOrNull(3)!,
+                px is null ? null : Hash256.FromBytes(px)));
         }
 
         var forgotten = new List<(ulong, Hash256)>();

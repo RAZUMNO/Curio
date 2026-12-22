@@ -45,11 +45,11 @@ public sealed class FilesRootProbeSampleTests : IAsyncLifetime
     }).GetAwaiter().GetResult();
 
     [Fact]
-    public void A_small_library_is_sampled_from_its_first_rows()
+    public void A_small_library_is_sampled_across_all_its_rows()
     {
         var ids = SearchSeed.InsertMany(_session.Db, 20, (_, _) => { });
 
-        Assert.Equal(ids.Take(16), Sample());
+        Assert.Equal(Enumerable.Range(0, 16).Select(i => ids[i * 20 / 16]), Sample());
     }
 
     [Fact]
@@ -82,8 +82,8 @@ public sealed class FilesRootProbeSampleTests : IAsyncLifetime
         Run($"INSERT INTO findings(kind, file_id, found_at) VALUES('{LibraryCheck.Missing}', {ids[1]}, 0), ('{LibraryCheck.HashMismatch}', {ids[3]}, 0)");
 
         var stored = ids.Where((_, i) => i % 2 == 1).ToList();
-        Assert.Equal(stored.Skip(2).Take(16), Sample());
-        Assert.Equal(stored.Take(16), Sample(includeReported: true));
+        Assert.Equal(Enumerable.Range(0, 16).Select(i => stored[2 + i * 18 / 16]), Sample());
+        Assert.Equal(Enumerable.Range(0, 16).Select(i => stored[i * 20 / 16]), Sample(includeReported: true));
     }
 
     [Fact]
