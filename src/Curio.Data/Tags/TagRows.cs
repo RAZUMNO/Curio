@@ -130,6 +130,17 @@ internal static class TagRows
         return rows;
     }
 
+    /// <summary>The tags given to any of the files.</summary>
+    public static List<long> Of(SqliteConnection c, SqliteTransaction? tx, IEnumerable<long> files)
+    {
+        using var cmd = c.Cmd("SELECT DISTINCT tag_id FROM file_tags WHERE file_id IN (SELECT value FROM json_each($files))", tx)
+            .P("$files", Json(files));
+        using var r = cmd.ExecuteReader();
+        var tags = new List<long>();
+        while (r.Read()) tags.Add(r.GetInt64(0));
+        return tags;
+    }
+
     public static long? LastUsed(this SqliteConnection c, SqliteTransaction tx, long tag)
     {
         using var cmd = c.Cmd("SELECT last_used FROM tags WHERE id = $id", tx).P("$id", tag);

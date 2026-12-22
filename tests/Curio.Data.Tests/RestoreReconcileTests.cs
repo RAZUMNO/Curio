@@ -105,13 +105,21 @@ public class RestoreReconcileTests
         await using var f = await PipelineFixture.CreateAsync();
         var path = Picture(f, "b.png", 31);
         var id = await Stored(f, path);
+        var tag = TagSeed.Tag(f.Session.Db, "sky");
+        TagSeed.Give(f.Session.Db, tag, id);
         await Trash(f).TrashAsync(id);
         f.Clock.NowMs += 29L * 24 * 3600 * 1000;
         Backup(f);
         await Trash(f).RestoreAsync(id);
         f.Clock.NowMs += 24L * 3600 * 1000;
+        var told = new List<string>();
 
-        await Restore(f);
+        await Restore(f, reopened =>
+        {
+            reopened.Session.FileStatesChanged += tags => told.Add(string.Join(',', tags));
+            return Task.CompletedTask;
+        });
+        Assert.Equal([tag.ToString(System.Globalization.CultureInfo.InvariantCulture)], told);
         await LongAfter(f);
 
         Assert.Equal("inbox", Row(f, id).Status);

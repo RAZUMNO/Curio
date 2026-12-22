@@ -8,6 +8,7 @@ using Curio.Data.Maintenance;
 using Curio.Data.Migrations;
 using Curio.Data.Repositories;
 using Curio.Data.Sql;
+using Curio.Data.Tags;
 using Curio.Data.Thumbs;
 
 namespace Curio.Data.Library;
@@ -64,6 +65,26 @@ public sealed class LibrarySession : IAsyncDisposable
     /// given to those files.
     /// </summary>
     public event Action<IReadOnlyCollection<long>>? FileStatesChanged;
+
+    /// <summary><see cref="RaiseFileStatesChanged(IReadOnlyCollection{long})"/> with the tags of these files, whose rows are still there.</summary>
+    internal void RaiseFileStatesChangedOf(IReadOnlyCollection<long> files)
+    {
+        if (FileStatesChanged is null) return;
+        IReadOnlyCollection<long> tags;
+        try
+        {
+            using var c = Db.OpenReader();
+            tags = TagRows.Of(c, null, files);
+        }
+        catch (SqliteException e)
+        {
+            // Committed all the same: the counts of those tags are right again after the next start.
+            Trace.TraceWarning($"The tags of files that entered or left the Trash could not be read: {e.Message}");
+            return;
+        }
+
+        RaiseFileStatesChanged(tags);
+    }
 
     internal void RaiseFileStatesChanged(IReadOnlyCollection<long> tags)
     {

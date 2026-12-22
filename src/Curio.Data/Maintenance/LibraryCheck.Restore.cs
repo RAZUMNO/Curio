@@ -152,6 +152,7 @@ public sealed partial class LibraryCheck
 
             return 0;
         }).ConfigureAwait(false);
+        _s.RaiseFileStatesChangedOf(live);
         return live.Count;
     }
 
