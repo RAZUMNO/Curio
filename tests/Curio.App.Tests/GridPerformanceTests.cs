@@ -155,10 +155,17 @@ public class GridPerformanceTests(ITestOutputHelper output)
                 sw.Start();
                 clock.Tick();
                 sw.Stop();
-                await Task.WhenAll(decodes);   // on the worker threads: not the UI thread's time
-                sw.Start();
-                Dispatcher.UIThread.RunJobs();
-                sw.Stop();
+                // Only a few decode at once: each one that ends starts the next, until all 40 had their turn.
+                do
+                {
+                    var running = decodes.ToArray();
+                    decodes.Clear();
+                    await Task.WhenAll(running);   // on the worker threads: not the UI thread's time
+                    sw.Start();
+                    Dispatcher.UIThread.RunJobs();
+                    sw.Stop();
+                }
+                while (decodes.Count > 0);
                 render.Start();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 render.Stop();
