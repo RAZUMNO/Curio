@@ -299,7 +299,12 @@ public class MaintenanceRunnerTests
     {
         // Start used to read the token from the source Dispose had already disposed, inside a task nobody awaits.
         var unobserved = new ConcurrentQueue<Exception>();
-        void Record(object? _, UnobservedTaskExceptionEventArgs e) => unobserved.Enqueue(e.Exception);
+        // The event is the whole process's: the finalizers run below also report tasks other tests (running at the same
+        // time) left faulted, which made this test fail now and then. Only the runner's own failures count.
+        void Record(object? _, UnobservedTaskExceptionEventArgs e)
+        {
+            if (e.Exception.ToString().Contains(nameof(MaintenanceRunner), StringComparison.Ordinal)) unobserved.Enqueue(e.Exception);
+        }
         TaskScheduler.UnobservedTaskException += Record;
         try
         {
