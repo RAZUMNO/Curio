@@ -36,7 +36,7 @@ public enum LoopResult
 /// <see cref="Core.Library.LibrarySettings.ThumbCacheCapBytes"/>, it is evicted a little below it
 /// (<see cref="EvictionMargin"/>). Call it from worker threads: it reads the databases synchronously.
 /// </summary>
-public sealed class ThumbnailService : IAsyncDisposable
+public sealed class ThumbnailService : IAsyncDisposable, IFileReaders
 {
     /// <summary>The job type <see cref="AsRebuildHandler"/> is registered under ("Rebuild thumbnails", ST-M1-11).</summary>
     public const string RebuildJobType = "thumbs_rebuild";
@@ -45,7 +45,8 @@ public sealed class ThumbnailService : IAsyncDisposable
     private readonly IThumbnailMaker _maker;
     private readonly IPreviewLoopMaker? _loops;
     private readonly Dictionary<(long FileId, ThumbKind Kind, string Key), Render> _renders = [];
-    private readonly HashSet<Task> _running = [];   // every render task not yet ended, also one whose waiters all left
+    private readonly Dictionary<Task, Reader> _running = [];   // every read of a file not yet ended, also one whose waiters all left
+    private readonly Dictionary<long, Held> _held = [];        // files being moved: no new read of them starts
     private volatile bool _disposed;
 
     /// <param name="loops">Makes the preview loops; with none, only stored loops are served.</param>
@@ -57,7 +58,11 @@ public sealed class ThumbnailService : IAsyncDisposable
         _maker = maker;
         _loops = loops;
         CapBytes = () => _s.Settings.ThumbCacheCapBytes;
+        _s.Readers = this;
     }
+
+    /// <summary>How long a trash, restore or purge waits for a cancelled render to let go of its file.</summary>
+    internal TimeSpan StopWait { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>The cache cap, read after every cached put (tests replace it).</summary>
     internal Func<long> CapBytes { get; init; }
@@ -70,23 +75,37 @@ public sealed class ThumbnailService : IAsyncDisposable
     /// <c>ok</c> (unsupported or quarantined), its bytes gone, or a file the maker cannot render (for
     /// <see cref="ThumbKind.Loop"/>: a still among them).
     /// </summary>
-    public async Task<EncodedThumb?> GetAsync(long fileId, ThumbKind kind, CancellationToken ct)
+    public Task<EncodedThumb?> GetAsync(long fileId, ThumbKind kind, CancellationToken ct) => GetAsync(fileId, kind, liveOnly: false, ct);
+
+    /// <param name="liveOnly">Null for a file in the Trash, instead of rendering it.</param>
+    private async Task<EncodedThumb?> GetAsync(long fileId, ThumbKind kind, bool liveOnly, CancellationToken ct)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ct.ThrowIfCancellationRequested();
+        while (true)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ct.ThrowIfCancellationRequested();
+            await WhenReleasedAsync(fileId, ct).ConfigureAwait(false);
+            var (thumb, stopped) = await TryGetAsync(fileId, kind, liveOnly, ct).ConfigureAwait(false);
+            // A trash, restore or purge stopped the render: it is made again, from where the file is then.
+            if (thumb is not null || !stopped) return thumb;
+        }
+    }
+
+    private async Task<(EncodedThumb? Thumb, bool Stopped)> TryGetAsync(long fileId, ThumbKind kind, bool liveOnly, CancellationToken ct)
+    {
         ThumbSource? src;
         using (var c = _s.Db.OpenReader()) src = FilesRepository.GetThumbSource(c, null, fileId);
-        if (src is null || src.DecodeState != DecodeState.Ok) return null;
+        if (src is null || src.DecodeState != DecodeState.Ok || (liveOnly && src.Status == "trashed")) return default;
 
         // A loop plays the whole clip, so the chosen thumbnail time does not make it stale.
         var key = ThumbSpec.SourceKey(src.Sha256, kind == ThumbKind.Loop ? null : src.ThumbTimeMs);
         if (ReadStored(fileId, kind) is { } row && row.SourceKey == key)
         {
             if (kind != ThumbKind.T256) _s.Thumbs.Touch(fileId, kind);   // t256 is never evicted
-            return new EncodedThumb(row.Data, row.Width, row.Height);
+            return (new EncodedThumb(row.Data, row.Width, row.Height), false);
         }
 
-        if ((kind == ThumbKind.Loop && _loops is null) || !_s.FilesRootAvailable) return null;   // stored thumbnails still show
+        if ((kind == ThumbKind.Loop && _loops is null) || !_s.FilesRootAvailable) return default;   // stored thumbnails still show
         return await JoinRenderAsync((fileId, kind, key), src, ct).ConfigureAwait(false);
     }
 
@@ -106,7 +125,7 @@ public sealed class ThumbnailService : IAsyncDisposable
         if (src is null) return LoopResult.NoLoop;
         // Before the decode state: without ffmpeg a video is stored unsupported.
         if (Locate(src) is { } path && _loops.LacksDecoder(path, TypeOf(src))) return LoopResult.NoFfmpeg;
-        return await GetAsync(fileId, ThumbKind.Loop, ct).ConfigureAwait(false) is null ? LoopResult.NoLoop : LoopResult.Made;
+        return await GetAsync(fileId, ThumbKind.Loop, liveOnly: true, ct).ConfigureAwait(false) is null ? LoopResult.NoLoop : LoopResult.Made;
     }
 
     // A trash or restore commits before it moves the file, so the other place is tried too.
@@ -191,7 +210,7 @@ public sealed class ThumbnailService : IAsyncDisposable
         if (gate is null || Readable(fileId) is not { } file) return null;
         var (src, path) = file;
         var video = TypeOf(src).Kind == MediaKind.Video;
-        var delays = video ? null : await _maker.ReadFrameDelaysAsync(path, TypeOf(src), ct).ConfigureAwait(false);
+        var delays = video ? null : await ReadAsync(fileId, t => _maker.ReadFrameDelaysAsync(path, TypeOf(src), t), ct).ConfigureAwait(false);
         return new ThumbChoice(!video, src.DurationMs, delays, src.ThumbTimeMs);
     }
 
@@ -206,7 +225,128 @@ public sealed class ThumbnailService : IAsyncDisposable
         if (!_s.FilesRootAvailable) return null;
         using var gate = _s.Maintenance.TryEnterShared();   // a move must not find the file open
         if (gate is null || Readable(fileId) is not { } file) return null;
-        return await _maker.MakePreviewAsync(file.Path, TypeOf(file.Source), ThumbSpec.LargeSide, atMs, ct).ConfigureAwait(false);
+        return await ReadAsync(fileId, t => _maker.MakePreviewAsync(file.Path, TypeOf(file.Source), ThumbSpec.LargeSide, atMs, t), ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Runs one read of the file's bytes that a trash, restore or purge can stop; null when one did, or has the file now.</summary>
+    private async Task<T?> ReadAsync<T>(long fileId, Func<CancellationToken, Task<T?>> read, CancellationToken ct) where T : class
+    {
+        var reader = new Reader(fileId, CancellationTokenSource.CreateLinkedTokenSource(ct));
+        Task<T?> task;
+        lock (_renders)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_held.ContainsKey(fileId)) return null;
+            task = Task.Run(() => read(reader.Cts.Token), CancellationToken.None);
+            Track(task, reader);
+        }
+
+        try
+        {
+            return await task.ConfigureAwait(false);
+        }
+        catch (Exception e) when (reader.Stopped && !ct.IsCancellationRequested && e is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    // Under _renders.
+    private void Track(Task task, Reader reader)
+    {
+        _running.Add(task, reader);
+        _ = task.ContinueWith(t =>
+        {
+            _ = t.Exception;   // observed: a render whose waiters all left may still fail
+            lock (_renders)
+            {
+                _running.Remove(t);
+                reader.Cts.Dispose();
+            }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    async Task<IDisposable?> IFileReaders.StopAsync(IReadOnlyCollection<long> fileIds)
+    {
+        var ids = fileIds.ToHashSet();
+        var readers = new List<Reader>();
+        var tasks = new List<Task>();
+        lock (_renders)
+        {
+            foreach (var id in ids)
+            {
+                if (!_held.TryGetValue(id, out var held)) _held[id] = held = new Held();
+                held.Count++;
+            }
+
+            foreach (var (task, reader) in _running)
+            {
+                if (!ids.Contains(reader.FileId)) continue;
+                reader.Stopped = true;
+                readers.Add(reader);
+                tasks.Add(task);
+            }
+
+            foreach (var key in _renders.Keys.Where(k => ids.Contains(k.FileId)).ToList()) _renders.Remove(key);
+        }
+
+        var lease = new Lease(this, ids);
+        foreach (var reader in readers) Cancel(reader.Cts);
+        try
+        {
+            await Task.WhenAll(tasks).WaitAsync(StopWait).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Trace.TraceWarning($"Thumbnails: a render did not stop within {StopWait.TotalSeconds:0.#} s; the file may still be open.");
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // How a stopped render ended does not matter here, only that it did.
+        }
+
+        return lease;
+    }
+
+    private static void Cancel(CancellationTokenSource cts)
+    {
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // It ended meanwhile.
+        }
+    }
+
+    private async Task WhenReleasedAsync(long fileId, CancellationToken ct)
+    {
+        while (true)
+        {
+            Task released;
+            lock (_renders)
+            {
+                if (_disposed || !_held.TryGetValue(fileId, out var held)) return;
+                released = held.Released.Task;
+            }
+
+            await released.WaitAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    private void Release(IReadOnlyCollection<long> ids)
+    {
+        lock (_renders)
+        {
+            foreach (var id in ids)
+            {
+                if (!_held.TryGetValue(id, out var held) || --held.Count > 0) continue;
+                _held.Remove(id);
+                held.Released.TrySetResult();
+            }
+        }
     }
 
     private (ThumbSource Source, string Path)? Readable(long fileId)
@@ -275,29 +415,28 @@ public sealed class ThumbnailService : IAsyncDisposable
         return (long)cmd.ExecuteScalar()!;
     }
 
-    private async Task<EncodedThumb?> JoinRenderAsync((long FileId, ThumbKind Kind, string Key) id, ThumbSource src, CancellationToken ct)
+    private async Task<(EncodedThumb? Thumb, bool Stopped)> JoinRenderAsync((long FileId, ThumbKind Kind, string Key) id, ThumbSource src,
+        CancellationToken ct)
     {
         Render render;
         lock (_renders)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_held.ContainsKey(id.FileId)) return (null, true);
             if (!_renders.TryGetValue(id, out render!))
             {
-                render = new Render();
+                render = new Render(id.FileId);
                 _renders[id] = render;
                 var r = render;
                 r.Task = Task.Run(() => RenderAsync(id, src, r.Cts.Token), CancellationToken.None);
-                _running.Add(r.Task);
-                _ = r.Task.ContinueWith(t =>
+                _ = r.Task.ContinueWith(_ =>
                 {
-                    _ = t.Exception;   // observed: a render whose waiters all left may still fail
                     lock (_renders)
                     {
                         if (_renders.TryGetValue(id, out var current) && current == r) _renders.Remove(id);
-                        _running.Remove(t);
-                        r.Cts.Dispose();
                     }
                 }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                Track(r.Task, r);
             }
 
             render.Waiters++;
@@ -305,7 +444,12 @@ public sealed class ThumbnailService : IAsyncDisposable
 
         try
         {
-            return await render.Task.WaitAsync(ct).ConfigureAwait(false);
+            var thumb = await render.Task.WaitAsync(ct).ConfigureAwait(false);
+            return (thumb, render.Stopped);
+        }
+        catch (Exception e) when (render.Stopped && !ct.IsCancellationRequested && !_disposed && e is not OutOfMemoryException)
+        {
+            return (null, true);
         }
         finally
         {
@@ -314,7 +458,7 @@ public sealed class ThumbnailService : IAsyncDisposable
                 // The last waiter gone: nobody wants this render any more. A later request starts a new one.
                 if (--render.Waiters == 0 && !render.Task.IsCompleted)
                 {
-                    render.Cts.Cancel();
+                    Cancel(render.Cts);
                     if (_renders.TryGetValue(id, out var current) && current == render) _renders.Remove(id);
                 }
             }
@@ -366,8 +510,9 @@ public sealed class ThumbnailService : IAsyncDisposable
         lock (_renders)
         {
             _disposed = true;
-            foreach (var render in _renders.Values) render.Cts.Cancel();   // a render's source is disposed only after it left _renders
-            running = [.. _running];
+            running = [.. _running.Keys];
+            foreach (var reader in _running.Values.ToList()) Cancel(reader.Cts);
+            foreach (var held in _held.Values) held.Released.TrySetResult();   // its waiters find the service disposed
         }
 
         foreach (var task in running)
@@ -395,10 +540,34 @@ public sealed class ThumbnailService : IAsyncDisposable
 
     private static FileType TypeOf(ThumbSource src) => FileType.FromStored(src.Mime, src.Ext);
 
-    private sealed class Render
+    /// <summary>One read of a file's bytes, which can be cancelled.</summary>
+    private class Reader(long fileId, CancellationTokenSource? cts = null)
     {
-        public CancellationTokenSource Cts { get; } = new();
+        public long FileId => fileId;
+        public CancellationTokenSource Cts { get; } = cts ?? new();
+        /// <summary>A trash, restore or purge cancelled it.</summary>
+        public volatile bool Stopped;
+    }
+
+    private sealed class Render(long fileId) : Reader(fileId)
+    {
         public Task<EncodedThumb?> Task { get; set; } = null!;
         public int Waiters { get; set; }
+    }
+
+    private sealed class Held
+    {
+        public int Count;
+        public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class Lease(ThumbnailService service, IReadOnlyCollection<long> ids) : IDisposable
+    {
+        private int _done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0) service.Release(ids);
+        }
     }
 }

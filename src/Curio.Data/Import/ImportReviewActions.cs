@@ -131,7 +131,8 @@ public sealed class ImportReviewActions
         var target = r.Existing!;
         MirrorIndex(r.Sha, r.Known);
         _s.Crash.Hit(CrashPoint.RestoreAfterDb);
-        TrashPlacement.PlaceFile(_s, target.Id, layout);
+        using (await _s.StopReadersAsync(target.Id).ConfigureAwait(false))
+            TrashPlacement.PlaceFile(_s, target.Id, layout);
         DropHeldCopy(r.Staged, r.Sha, target);
         return new ImportOutcome(target.Sha256 == r.Sha ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, target.Id);
     }

@@ -75,6 +75,7 @@ public sealed class TrashService
         var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var now = _s.Clock.NowMs;
         TrashPlacement.RequireFileOrProof(_s, fileId, layout);
+        using var stopped = await _s.StopReadersAsync(fileId).ConfigureAwait(false);
         await _s.Db.Writer.RunAsync((c, tx) =>
         {
             var row = FilesRepository.GetById(c, tx, fileId) ?? throw NotFound(fileId);
@@ -100,6 +101,7 @@ public sealed class TrashService
         var layout = _s.Layout;
         var now = _s.Clock.NowMs;
         TrashPlacement.RequireFileOrProof(_s, fileId, layout);
+        using var stopped = await _s.StopReadersAsync(fileId).ConfigureAwait(false);
         await _s.Db.Writer.RunAsync((c, tx) =>
         {
             TrashPlacement.RestoreRow(c, tx, FilesRepository.GetById(c, tx, fileId) ?? throw NotFound(fileId), now);
@@ -148,7 +150,8 @@ public sealed class TrashService
                 foreach (var (ph, sha) in batch.Forgotten) i.Add(ph, new PHashRef(null, sha));
             });
             _s.Crash.Hit(CrashPoint.PurgeAfterCommit);
-            RemovePurgedFiles(batch.Files, layout);
+            using (await _s.StopReadersAsync([.. batch.Files.Select(p => p.Id)]).ConfigureAwait(false))
+                RemovePurgedFiles(batch.Files, layout);
             await DeleteThumbnailsAsync(batch.Files).ConfigureAwait(false);
             // A files-root move waiting for the gate goes first; the purge job runs again later for the rest.
             if (due.Count < PurgeBatchSize || _s.Maintenance.ExclusiveWaiting) return total;

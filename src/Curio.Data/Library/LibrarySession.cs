@@ -107,6 +107,17 @@ public sealed class LibrarySession : IAsyncDisposable
 
     /// <summary><c>thumbs.db</c> (spec §4): disposable, never backed up, closed before <see cref="Db"/>.</summary>
     public ThumbnailStore Thumbs { get; }
+
+    /// <summary>What reads stored files in the background (the thumbnail service, while there is one).</summary>
+    internal IFileReaders? Readers { get; set; }
+
+    /// <summary>
+    /// Stops the renders reading these files and keeps new ones out until the returned lease is disposed, so the files can
+    /// be moved or deleted (Windows refuses both while ffmpeg or libvips holds a file open). It waits a bounded time for them
+    /// to let go; after that the file step decides. Call it holding no lock and outside the writer.
+    /// </summary>
+    internal Task<IDisposable?> StopReadersAsync(params IReadOnlyCollection<long> fileIds) =>
+        Readers is { } readers ? readers.StopAsync(fileIds) : Task.FromResult<IDisposable?>(null);
     public LibrarySettings Settings { get; private set; }
     public BackupService Backups { get; private set; }
     public IClock Clock { get; }
