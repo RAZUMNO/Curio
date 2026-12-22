@@ -182,7 +182,7 @@ public sealed class MoveFilesRoot
 
     /// <summary>The folders the library owns under a files root, named as <see cref="LibraryLayout"/> names them.</summary>
     private static readonly string[] OwnedFolders =
-        [.. Enumerable.Range(0, 256).Select(i => i.ToString("x2", CultureInfo.InvariantCulture)), Staging, Trash];
+        [.. Enumerable.Range(0, 256).Select(i => i.ToString("x2", CultureInfo.InvariantCulture)), Staging, Trash, LibraryCheck.SetAsideFolder];
 
     private readonly LibrarySession _s;
     private readonly JobScheduler _scheduler;
@@ -661,7 +661,7 @@ public sealed class MoveFilesRoot
     /// that have left that place since (trashed, restored or purged, a held item resolved), so they do not come back under
     /// the new root. Everything in the target's library folders is this move's own (the target was empty, or this move's
     /// target, when it began), and only files named as the library names them there are touched: a store name in the shard
-    /// its hash names, in <c>.trash</c> or in <c>.staging</c>. A copy stays when a row expects its bytes at that place, or an
+    /// its hash names, in <c>.trash</c> or in <c>.staging</c> (nothing in <c>.restored</c> is dropped). A copy stays when a row expects its bytes at that place, or an
     /// Import review item holds it there: the old root lost them meanwhile, and this copy makes the library whole.
     /// A staged copy also stays for a row of the same SHA-256 and extension whose own file is not verified under the target:
     /// start-up repair will place it.
@@ -784,7 +784,8 @@ public sealed class MoveFilesRoot
         var files = _s.Files;
         if (files.Stat(copy) is not { } c) return false;
         var copySha = await LibraryCheck.Sha256Async(files, copy, ct).ConfigureAwait(false);
-        if (LibraryLayout.TryParseStoreName(Path.GetFileName(copy), out var named, out _) && copySha == named) return true;
+        // Not for a set-aside file: it is set aside because it may not hold what its name says.
+        if (!IsSetAside(original) && LibraryLayout.TryParseStoreName(Path.GetFileName(copy), out var named, out _) && copySha == named) return true;
         return files.Stat(original) is { } o && o.Size == c.Size && await LibraryCheck.Sha256Async(files, original, ct).ConfigureAwait(false) == copySha;
     }
 
@@ -890,7 +891,8 @@ public sealed class MoveFilesRoot
                     && (verified is not null && verified.Contains(src.Relative)
                         ? files.Exists(copy)
                         : await IsGoodCopyAsync(src.Path, copy, ct).ConfigureAwait(false)
-                          || await IsAccountedForAsync(src, newRoot, ct).ConfigureAwait(false));
+                          // A set-aside file goes only against its own copy: its bytes may be nowhere else.
+                          || (!IsSetAside(src.Path) && await IsAccountedForAsync(src, newRoot, ct).ConfigureAwait(false)));
                 if (good)
                 {
                     await DeleteWithRetryAsync(src.Path, ct).ConfigureAwait(false);
@@ -939,12 +941,16 @@ public sealed class MoveFilesRoot
     {
         using var c = _s.Db.OpenReader();
         var held = ImportReviewRepository.StagedNames(c);
-        return old.Exists(src => Path.GetFileName(src.Path) is var name && LibraryLayout.TryParseStoreName(name, out var sha, out _)
+        return old.Exists(src => !IsSetAside(src.Path) && Path.GetFileName(src.Path) is var name && LibraryLayout.TryParseStoreName(name, out var sha, out _)
                                  && !held.Contains(name) && !FilesRootProbe.IsRecorded(c, sha));
     }
 
+    // What a restore could not account for is the library's to move and clean up, whatever its name says.
+    private static bool IsSetAside(string path) => Path.GetFileName(Path.GetDirectoryName(path)) == LibraryCheck.SetAsideFolder;
+
     private bool IsNamedByTheLibrary(Source src)
     {
+        if (IsSetAside(src.Path)) return true;
         var name = Path.GetFileName(src.Path);
         using var c = _s.Db.OpenReader();
         return ImportReviewRepository.StagedNames(c).Contains(name)

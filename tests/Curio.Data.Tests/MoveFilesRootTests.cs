@@ -108,6 +108,107 @@ public class MoveFilesRootTests
         return FindingsRepository.List(c);
     }
 
+    /// <summary>
+    /// What a restore sets aside in <c>.restored</c> (final review L-2): a file named after other bytes than it holds, and a
+    /// numbered second one of the same name, each with its finding. Returns their relative paths.
+    /// </summary>
+    private static async Task<string[]> SetAsideAsync(PipelineFixture f)
+    {
+        var folder = Path.Combine(f.Session.Layout.FilesRoot, ".restored");
+        Directory.CreateDirectory(folder);
+        var name = Convert.ToHexStringLower(SHA256.HashData("what the name says"u8.ToArray())) + ".txt";
+        string[] relative = [Path.Combine(".restored", name), Path.Combine(".restored", "1-" + name)];
+        foreach (var r in relative)
+        {
+            var path = Path.Combine(f.Session.Layout.FilesRoot, r);
+            await File.WriteAllTextAsync(path, "what it holds " + r, Ct);
+            await f.Session.Db.Writer.RunAsync((c, tx) =>
+            {
+                FindingsRepository.SetPath(c, tx, LibraryCheck.CheckFailed, path, LibraryCheck.SetAsideAfterRestore, 1);
+                return 0;
+            }, Ct);
+        }
+
+        return relative;
+    }
+
+    private static void AssertFindingsPointAtFiles(PipelineFixture f, string root, string[] relative)
+    {
+        var paths = Findings(f).Where(x => x.Detail == LibraryCheck.SetAsideAfterRestore).Select(x => x.Path).Order(StringComparer.Ordinal);
+        Assert.Equal(relative.Select(r => Path.Combine(root, r)).Order(StringComparer.Ordinal), paths);
+        Assert.All(relative, r => Assert.True(File.Exists(Path.Combine(root, r))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_move_takes_the_set_aside_files_along(bool customOldRoot)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        await using var jobs = Jobs(f);
+        if (customOldRoot) await Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct);
+        var relative = await SetAsideAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        var target = NewRoot(f) + "-again";
+
+        var result = await Move(f, jobs).RunAsync(target, new Progress<double>(), Ct);
+
+        Assert.Equal(MoveOutcome.Moved, result.Outcome);
+        Assert.Equal(before, Snapshot(target));
+        Assert.False(Directory.Exists(oldRoot));
+        Assert.Equal(0, MoveKeys(f));
+        AssertFindingsPointAtFiles(f, target, relative);
+    }
+
+    [Fact]
+    public async Task An_abandoned_and_a_resumed_move_handle_the_set_aside_files()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var relative = await SetAsideAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        var before = Snapshot(oldRoot);
+        await using var jobs = Jobs(f);
+        var interrupted = Move(f, jobs);
+        interrupted.ThrowAfterFilesForTests = before.Count;
+        await Assert.ThrowsAsync<IOException>(() => interrupted.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+
+        Assert.Equal(0, (await Move(f, jobs).AbandonPendingAsync(Ct)).KeptCount);
+
+        Assert.Empty(Snapshot(NewRoot(f)));
+        Assert.Equal(before, Snapshot(oldRoot));
+        AssertFindingsPointAtFiles(f, oldRoot, relative);
+
+        interrupted.ThrowAfterFilesForTests = 2;
+        await Assert.ThrowsAsync<IOException>(() => interrupted.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        Assert.Equal(MoveOutcome.Moved, (await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct)).Outcome);
+        Assert.Equal(before, Snapshot(NewRoot(f)));
+        Assert.False(Directory.Exists(oldRoot));
+        AssertFindingsPointAtFiles(f, NewRoot(f), relative);
+    }
+
+    /// <summary>A set-aside file may be the only copy of its bytes: it goes only against its own verified copy.</summary>
+    [Fact]
+    public async Task A_resumed_cleanup_keeps_a_set_aside_file_whose_copy_is_gone_or_differs()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var relative = await SetAsideAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        await using var jobs = Jobs(f);
+        await CrashAfterSwitchAsync(f, jobs);
+        File.Delete(Path.Combine(NewRoot(f), relative[0]));
+        await File.WriteAllTextAsync(Path.Combine(NewRoot(f), relative[1]), "something else", Ct);
+
+        var result = await Move(f, jobs).ResumePendingAsync(new Progress<double>(), Ct);
+
+        Assert.Equal((MoveOutcome.MovedCleanupPending, 2), (result.Outcome, result.KeptCount));
+        Assert.All(relative, r => Assert.True(File.Exists(Path.Combine(oldRoot, r))));
+    }
+
     [Fact]
     public async Task Moves_stored_staged_and_trashed_files_and_switches_the_root()
     {

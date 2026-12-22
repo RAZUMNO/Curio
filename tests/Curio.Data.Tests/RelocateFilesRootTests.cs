@@ -89,6 +89,29 @@ public class RelocateFilesRootTests
     }
 
     [Fact]
+    public async Task A_set_aside_file_stays_readable_where_its_finding_says()
+    {
+        var (f, old, moved) = await MovedByHandAsync();
+        await using var _f = f;
+        var aside = Path.Combine(moved, ".restored", "1-aside.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
+        await File.WriteAllTextAsync(aside, "set aside", Ct);
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            FindingsRepository.SetPath(c, tx, LibraryCheck.CheckFailed, Path.Combine(old, ".restored", "1-aside.txt"),
+                LibraryCheck.SetAsideAfterRestore, 1);
+            return 0;
+        }, Ct);
+
+        Assert.Equal(RelocateResult.Switched, (await RunAsync(f, moved)).Result);
+
+        using var c = f.Session.Db.OpenReader();
+        var finding = Assert.Single(FindingsRepository.List(c), x => x.Detail == LibraryCheck.SetAsideAfterRestore);
+        Assert.Equal(aside, finding.Path);
+        Assert.Equal("set aside", await File.ReadAllTextAsync(finding.Path!, Ct));
+    }
+
+    [Fact]
     public async Task Refuses_missing_files()
     {
         var (f, old, moved) = await MovedByHandAsync();
