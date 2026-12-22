@@ -222,7 +222,7 @@ public class BackupServiceTests
     public async Task Weeks_without_backups_are_skipped()
     {
         using var tmp = new TempDir();
-        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(At("2026-03-10 12:00")), new FileStore());
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(At("2026-03-15 12:00")), new FileStore());
         // Five old weeks, two months without any, then seven days in March.
         foreach (var day in new[] { "01-02", "01-07", "01-09", "01-14", "01-21", "01-28" }) Touch(s, At($"2026-{day} 12:00"));
         for (var day = 9; day <= 15; day++) Touch(s, At($"2026-03-{day:00} 12:00"));
@@ -257,6 +257,91 @@ public class BackupServiceTests
                 "library-20260303-120000-2.db", "library-20260303-120000.db", "library-20260304-120000.db",
             ],
             Left(s));
+    }
+
+    private const long Day = 24L * 3600 * 1000;
+
+    private static List<string> Names(LibrarySession s) =>
+        [.. Directory.GetFiles(s.Layout.BackupFolder).Select(p => Path.GetFileName(p)!).Order(StringComparer.Ordinal)];
+
+    // What a start does with the daily backup; the name of the one made, or null when none was due.
+    private static async Task<string?> Daily(LibrarySession s)
+    {
+        if (!s.Backups.IsDailyDue()) return null;
+        var made = await s.Backups.CreateAsync("daily");
+        s.Backups.Rotate(made: made);
+        Assert.True(File.Exists(made), $"the backup just made is gone: {Path.GetFileName(made)}");
+        return Path.GetFileName(made);
+    }
+
+    [Theory]
+    [InlineData(-400)]   // the clock goes back: every backup there is lies in the future
+    [InlineData(400)]    // the clock was once ahead, and is right again
+    public async Task A_wrong_clock_neither_loses_the_new_backups_nor_the_others(int jumpDays)
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(At("2026-03-04 12:00"));
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        var right = clock.NowMs;
+        if (jumpDays > 0) clock.NowMs += jumpDays * Day;   // the bad spell comes first
+        for (var i = 0; i < 40; i++, clock.NowMs += Day + 1000) Assert.NotNull(await Daily(s));
+        var before = Names(s);
+        Assert.InRange(before.Count, 8, 11);
+
+        clock.NowMs = jumpDays > 0 ? right : right + jumpDays * Day;
+        var made = new List<string>();
+        for (var i = 0; i < 9; i++, clock.NowMs += Day + 1000)
+        {
+            made.Add(Assert.IsType<string>(await Daily(s)));
+            Assert.Null(await Daily(s));   // and not again at the next start
+        }
+
+        var after = Names(s);
+        Assert.Subset(after.ToHashSet(), before.ToHashSet());        // those stamped later than now are left alone
+        Assert.Subset(after.ToHashSet(), made.TakeLast(7).ToHashSet());   // the new ones take their own places
+        for (var i = 0; i < 60; i++, clock.NowMs += Day + 1000) await Daily(s);
+        Assert.InRange(Names(s).Count, before.Count + 7, 22);
+    }
+
+    [Fact]
+    public async Task A_clock_that_starts_over_at_every_boot_does_not_grow_the_folder_or_back_up_each_time()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(At("2026-03-04 12:00"));
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        Assert.NotNull(await Daily(s));
+        var good = Names(s)[0];
+        var reset = At("2002-01-01 00:00");
+
+        clock.NowMs = reset + 600_000;
+        Assert.NotNull(await Daily(s));
+        clock.NowMs = reset + 60_000;   // the next boot, earlier after the reset than the last backup was
+        Assert.Null(await Daily(s));
+
+        // Every boot earlier than the one before, so every backup there is lies ahead of the next.
+        for (var i = 1; i <= 40; i++)
+        {
+            clock.NowMs = reset - i * 2 * Day;
+            Assert.NotNull(await Daily(s));
+        }
+
+        Assert.InRange(Names(s).Count, 1, 23);
+        Assert.Contains(good, Names(s));
+    }
+
+    [Fact]
+    public async Task The_backup_just_made_survives_its_rotation_however_it_ranks()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(At("2026-03-04 12:00"));
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        var made = await s.Backups.CreateAsync("x");
+        clock.NowMs += 1000;
+        await s.Backups.CreateAsync("y");
+
+        s.Backups.Rotate(1, 0, made);
+
+        Assert.True(File.Exists(made));
     }
 
     [Fact]

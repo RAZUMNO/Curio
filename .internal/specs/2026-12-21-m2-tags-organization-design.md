@@ -687,4 +687,8 @@ Where what was built differs from the text above, and why. Numbers are Linux; no
 - §9: a restore cut short is finished at the next open, so that a crash cannot leave the library without a database.
 - §9: a library whose rules already loop opens with the rules off and a banner, instead of failing.
 - §11: the NativeAOT self-test of `in_set` has run on linux-x64 only; Windows CI is not running.
-- §11: idle memory with 15 million tag rows was 224 MB at 16 MB warm-up; 8 MB gave 202–204 MB in a trial build. Not measured again on the final build or on Windows.
+- §11: idle memory with 15 million tag rows was 224 MB at 16 MB warm-up; 8 MB gave 202–204 MB in a trial build, and the merged code (`4c49150`) measures 205 MB. Not measured on Windows.
+- §6.5: undoing a group delete is refused when a general tag made since starts with the group's prefix: it could no longer be typed.
+- §9: the rotation never deletes the backup just made. Backups stamped later than now (a wrong clock) take none of the 7 + 4 places and are kept by the same rule among themselves, so the folder holds at most 23. A backup is due when none is stamped within 24 hours of now, before or after.
+- §9: the daily backup is also made while the library stays open, after another `quick_check`; a failed one is tried again a day later.
+- §8: the tag recount of "Check library" waits for searches only, not for imports, and the tab says "Counting tags…".

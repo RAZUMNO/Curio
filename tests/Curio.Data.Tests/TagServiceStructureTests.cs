@@ -56,6 +56,90 @@ public class TagServiceStructureTests
     private static long Group(Lib lib, string name) => lib.Tags.Groups.Single(g => g.Name == name).Id;
 
     [Fact]
+    public async Task A_group_does_not_come_back_over_a_general_tag_that_could_then_not_be_typed()
+    {
+        await using var lib = await Lib.NewAsync();
+        Done(await lib.Tags.AddGroupAsync("re", TagPalette.Names[0], false, Ct));
+        var step = Done(await lib.Tags.DeleteGroupAsync(Group(lib, "re"), false, Ct));
+        await Tag(lib, "re:zero");
+        var before = Dump(lib);
+
+        Assert.Equal(new UndoResult(0, 0, Blocked: true), await Undo(step));
+
+        Assert.Equal(before, Dump(lib));
+    }
+
+    [Fact]
+    public async Task A_group_comes_back_over_tags_the_same_undo_moves_into_it_again()
+    {
+        await using var lib = await Lib.NewAsync();
+        Done(await lib.Tags.AddGroupAsync("re", TagPalette.Names[0], false, Ct));
+        await Tag(lib, "re:zero", "re");   // shown general as "re:zero" once the group is gone
+        var before = Dump(lib);
+        var step = Done(await lib.Tags.DeleteGroupAsync(Group(lib, "re"), false, Ct));
+
+        Assert.Equal(new UndoResult(0, 0), await Undo(step));
+
+        Assert.Equal(before, Dump(lib));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_tag_made_for_a_rule_goes_with_its_undo(bool synonym)
+    {
+        await using var lib = await Lib.NewAsync();
+        var saber = await Tag(lib, "saber");
+        var before = Dump(lib);
+        lib.Events.Clear();
+
+        var change = synonym
+            ? await lib.Tags.AddSynonymAsync(Req("sabre"), saber, Ct)
+            : await lib.Tags.AddParentAsync(saber, Req("sabre"), Ct);
+
+        var step = Done(change);
+        var made = lib.Id("sabre");
+        Assert.Equal([S(synonym ? [made, saber] : [saber, made])], synonym ? Synonyms(lib) : Parents(lib));
+        Assert.Contains(made, Assert.Single(lib.Events).Tags);
+        Assert.Equal(new UndoResult(0, 0), await Undo(step));
+        Assert.Equal(before, Dump(lib));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_tag_made_for_a_rule_stays_at_its_undo_once_a_file_or_rule_uses_it(bool file)
+    {
+        await using var lib = await Lib.NewAsync();
+        var saber = await Tag(lib, "saber");
+        var step = Done(await lib.Tags.AddParentAsync(saber, Req("fate"), Ct));
+        var fate = lib.Id("fate");
+        if (file) await Give(lib, lib.Files(1), "fate");
+        else Done(await lib.Tags.AddParentAsync(fate, await Tag(lib, "anime"), Ct));
+
+        await Undo(step);
+
+        Assert.Equal(fate, lib.Id("fate"));
+    }
+
+    [Fact]
+    public async Task A_refused_rule_makes_no_tag()
+    {
+        await using var lib = await Lib.NewAsync();
+        var saber = await Tag(lib, "saber");
+        await Tag(lib, "gone");
+        var gone = lib.Id("gone");
+        Done(await lib.Tags.DeleteAsync([gone], Ct));
+        var before = Dump(lib);
+
+        Refused(await lib.Tags.AddParentAsync(gone, Req("fate"), Ct), TagRefusalKind.Gone, gone);
+        Refused(await lib.Tags.AddSynonymAsync(Req("sabre"), gone, Ct), TagRefusalKind.Gone, gone);
+        Refused(await lib.Tags.AddSynonymAsync(Req("saber"), saber, Ct), TagRefusalKind.Loop, saber, saber);   // the typed tag is the one there
+
+        Assert.Equal(before, Dump(lib));
+    }
+
+    [Fact]
     public async Task Rename_keeps_files_and_undoes()
     {
         await using var lib = await Lib.NewAsync();

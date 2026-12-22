@@ -20,7 +20,8 @@ public sealed class MaintenanceWritesBlockedException() : Exception("The library
 /// steps run one at a time, in order. Before each step, and between the slices of one that works in slices, the runner waits
 /// (polling every <see cref="PollInterval"/>) while an import is active or a search streams: the user's work goes first. A step
 /// that throws is traced and the next one runs. When they are done, <c>periodic</c> runs every <see cref="IdleDropInterval"/>
-/// (the host drops the near-match index when idle). <see cref="DisposeAsync"/> cancels and waits for the running step.
+/// (the host drops the near-match index when idle), followed by the <c>repeated</c> step, on the terms of the others (the host's
+/// daily backup). <see cref="DisposeAsync"/> cancels and waits for the running step.
 /// </summary>
 public sealed class MaintenanceRunner : IAsyncDisposable
 {
@@ -38,6 +39,7 @@ public sealed class MaintenanceRunner : IAsyncDisposable
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly Action? _periodic;
     private readonly Action? _settled;
+    private readonly MaintenanceStep? _repeated;
     private readonly CancellationTokenSource _cts = new();
     private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _started;
@@ -53,8 +55,12 @@ public sealed class MaintenanceRunner : IAsyncDisposable
     /// <param name="delay">Waits (<see cref="Task.Delay(TimeSpan, CancellationToken)"/> in the app; tests control time).</param>
     /// <param name="periodic">Runs every <see cref="IdleDropInterval"/> after the steps; null for none.</param>
     /// <param name="settled">Runs once, right after the last step; null for none.</param>
+    /// <param name="repeated">
+    /// Runs every <see cref="IdleDropInterval"/> after the steps, as they do (yields, is skipped when it writes and the library
+    /// failed its check) but without <see cref="IsBusy"/>: it mostly finds nothing to do. Null for none.
+    /// </param>
     public MaintenanceRunner(IReadOnlyList<MaintenanceStep> steps, Func<bool> mustYield, Func<TimeSpan, CancellationToken, Task> delay, Action? periodic = null,
-        Action? settled = null)
+        Action? settled = null, MaintenanceStep? repeated = null)
     {
         ArgumentNullException.ThrowIfNull(steps);
         ArgumentNullException.ThrowIfNull(mustYield);
@@ -64,6 +70,7 @@ public sealed class MaintenanceRunner : IAsyncDisposable
         _delay = delay;
         _periodic = periodic;
         _settled = settled;
+        _repeated = repeated;
     }
 
     /// <summary>True from the first step's start until the last one's end (not during the start delay).</summary>
@@ -175,6 +182,12 @@ public sealed class MaintenanceRunner : IAsyncDisposable
         while (ShouldYield()) await _delay(PollInterval, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Waits while a search streams only: for work the user asked for and watches, which an import must not hold up.</summary>
+    internal async Task WaitWhileSearchingAsync(CancellationToken ct)
+    {
+        while (ActiveSearches > 0) await _delay(PollInterval, ct).ConfigureAwait(false);
+    }
+
     private async Task RunAsync(CancellationToken ct)
     {
         try
@@ -191,18 +204,20 @@ public sealed class MaintenanceRunner : IAsyncDisposable
             }
 
             _finished.TrySetResult();
-            if (_periodic is null) return;
+            if (_periodic is null && _repeated is null) return;
             while (true)
             {
                 await _delay(IdleDropInterval, ct).ConfigureAwait(false);
                 try
                 {
-                    _periodic();
+                    _periodic?.Invoke();
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
                     Trace.TraceWarning($"Maintenance: the periodic action failed: {e.Message}");
                 }
+
+                if (_repeated is not null && !(_writesBlocked && _repeated.Writes)) await RunStepAsync(_repeated, ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -223,30 +238,7 @@ public sealed class MaintenanceRunner : IAsyncDisposable
         {
             foreach (var step in steps)
             {
-                ct.ThrowIfCancellationRequested();
-                if (_writesBlocked && step.Writes)
-                {
-                    Trace.TraceWarning($"Maintenance: '{step.Name}' is skipped, the library failed its integrity check.");
-                    continue;
-                }
-
-                await WaitWhileBusyAsync(ct).ConfigureAwait(false);
-                try
-                {
-                    await step.Run(WaitWhileBusyAsync, ct).ConfigureAwait(false);
-                }
-                catch (MaintenanceWritesBlockedException)
-                {
-                    _writesBlocked = true;
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception e)
-                {
-                    Trace.TraceWarning($"Maintenance: '{step.Name}' failed, the next step runs: {e}");
-                }
+                if (!await RunStepAsync(step, ct).ConfigureAwait(false)) continue;
 
                 if (step.Name == CheckStepName) Raise(StartupChecksFinished, nameof(StartupChecksFinished));
             }
@@ -255,6 +247,37 @@ public sealed class MaintenanceRunner : IAsyncDisposable
         {
             SetBusy(false);
         }
+    }
+
+    // False when the step was skipped.
+    private async Task<bool> RunStepAsync(MaintenanceStep step, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_writesBlocked && step.Writes)
+        {
+            Trace.TraceWarning($"Maintenance: '{step.Name}' is skipped, the library failed its integrity check.");
+            return false;
+        }
+
+        await WaitWhileBusyAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await step.Run(WaitWhileBusyAsync, ct).ConfigureAwait(false);
+        }
+        catch (MaintenanceWritesBlockedException)
+        {
+            _writesBlocked = true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception e)
+        {
+            Trace.TraceWarning($"Maintenance: '{step.Name}' failed, the next step runs: {e}");
+        }
+
+        return true;
     }
 
     private void SetBusy(bool busy)

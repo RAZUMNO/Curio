@@ -248,6 +248,29 @@ public class LibraryCheckViewModelTests
     }
 
     [Fact]
+    public async Task While_the_tags_are_counted_the_tab_says_so_and_the_bar_is_full()
+    {
+        await using var f = await CheckFixture.CreateAsync();
+        var vm = await f.PanelAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Verify = (_, ct) =>
+        {
+            Assert.NotNull(f.Host.Check.CountingTags);
+            f.Host.Check.CountingTags();
+            return release.Task.WaitAsync(ct);
+        };
+
+        var run = vm.CheckCommand.ExecuteAsync(null);
+        await UntilAsync(() => vm.StatusText == Strings.CheckCountingTags);
+
+        Assert.True(vm.IsChecking);
+        Assert.Equal(1.0, vm.ProgressValue);
+        release.SetResult();
+        await run;
+        Assert.Equal(Strings.CheckDone, vm.StatusText);
+    }
+
+    [Fact]
     public async Task Cancel_stops_check()
     {
         await using var f = await CheckFixture.CreateAsync();

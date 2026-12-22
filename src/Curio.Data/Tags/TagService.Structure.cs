@@ -113,9 +113,23 @@ public sealed partial class TagService
     }
 
     /// <summary>Makes <paramref name="tag"/> a synonym of <paramref name="target"/>.</summary>
-    public Task<TagChange> AddSynonymAsync(long tag, long target, CancellationToken ct) =>
+    public Task<TagChange> AddSynonymAsync(long tag, long target, CancellationToken ct) => AddSynonymAsync(_ => tag, target, ct);
+
+    /// <summary>
+    /// <see cref="AddSynonymAsync(long, long, CancellationToken)"/> for a typed tag, which is created in the same change when
+    /// it is new: a refusal creates nothing, and the undo removes it again unless something else uses it by then.
+    /// </summary>
+    /// <exception cref="ArgumentException">The name is not canonical or there is no such group.</exception>
+    public Task<TagChange> AddSynonymAsync(TagRequest tag, long target, CancellationToken ct)
+    {
+        Check(tag);
+        return AddSynonymAsync(e => e.Ensured(tag), target, ct);
+    }
+
+    private Task<TagChange> AddSynonymAsync(Func<Edit, long> source, long target, CancellationToken ct) =>
         ChangeAsync(UndoKinds.RuleAdded, e =>
         {
+            var tag = source(e);
             e.Tags(tag, target);
             if (tag == target) throw new Refused(TagRefusalKind.Loop, tag, target);
             if (e.SynonymOf(tag) is { } old)
@@ -130,9 +144,23 @@ public sealed partial class TagService
         }, ct);
 
     /// <summary>Files with <paramref name="child"/> show <paramref name="parent"/> too from now on.</summary>
-    public Task<TagChange> AddParentAsync(long child, long parent, CancellationToken ct) =>
+    public Task<TagChange> AddParentAsync(long child, long parent, CancellationToken ct) => AddParentAsync(child, _ => parent, ct);
+
+    /// <summary>
+    /// <see cref="AddParentAsync(long, long, CancellationToken)"/> for a typed parent, which is created in the same change when
+    /// it is new, as with <see cref="AddSynonymAsync(TagRequest, long, CancellationToken)"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The name is not canonical or there is no such group.</exception>
+    public Task<TagChange> AddParentAsync(long child, TagRequest parent, CancellationToken ct)
+    {
+        Check(parent);
+        return AddParentAsync(child, e => e.Ensured(parent), ct);
+    }
+
+    private Task<TagChange> AddParentAsync(long child, Func<Edit, long> target, CancellationToken ct) =>
         ChangeAsync(UndoKinds.RuleAdded, e =>
         {
+            var parent = target(e);
             e.Tags(child, parent);
             if (e.ParentsOf([child]).Any(p => p.Child == child && p.Parent == parent)) return;
             if (e.Rules().TryAddParent(child, parent) is { } loop) throw new Refused(TagRefusalKind.Loop, [.. loop]);
@@ -406,6 +434,19 @@ public sealed partial class TagService
         public TagDelta Step => step;
         public long Now => now;
         public HashSet<long> Touched { get; } = [];
+
+        /// <summary>The id of the typed tag, which the step records as its own when it has to create it.</summary>
+        public long Ensured(TagRequest request)
+        {
+            var (id, created) = Ensure(c, tx, request, now);
+            if (created is not null)
+            {
+                step.TagsCreated.Add(created);
+                Touched.Add(id);
+            }
+
+            return id;
+        }
 
         public void Remember(params long[] tags)
         {

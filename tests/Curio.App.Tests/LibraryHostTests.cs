@@ -950,6 +950,143 @@ public class LibraryHostTests
         Assert.Equal(stamps, backups);
     }
 
+    /// <summary>As <see cref="Quick"/>, but the interval of the periodic work passes when the test releases it.</summary>
+    private static (HostOptions Options, Func<Task> Interval) Stepped(HostFixture f)
+    {
+        var waits = System.Threading.Channels.Channel.CreateUnbounded<TaskCompletionSource>();
+        var options = f.Options() with
+        {
+            MaintenanceDelay = (span, ct) =>
+            {
+                if (span == MaintenanceRunner.StartDelay) return Task.CompletedTask;
+                if (span != MaintenanceRunner.IdleDropInterval) return Task.Delay(5, ct);
+                var wait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waits.Writer.TryWrite(wait);
+                return wait.Task.WaitAsync(ct);
+            },
+        };
+        TaskCompletionSource? current = null;
+        // Lets one interval pass and returns once the work after it is done (the next interval is asked for).
+        return (options, async () =>
+        {
+            current ??= await waits.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct);
+            current.SetResult();
+            current = await waits.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct);
+        });
+    }
+
+    private static int BackupCount(HostFixture f) => Directory.GetFiles(Path.Combine(f.Root, "backups"), "library-*.db").Length;
+
+    [Fact]
+    public async Task A_library_left_open_gets_its_daily_backup()
+    {
+        using var f = new HostFixture();
+        var (options, interval) = Stepped(f);
+        await using var host = await f.OpenAsync(create: true, options);
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        Assert.Equal(1, BackupCount(f));
+
+        await interval();
+        Assert.Equal(1, BackupCount(f));   // not due yet
+        f.Clock.Advance(TimeSpan.FromHours(25));
+        await interval();
+        Assert.Equal(2, BackupCount(f));
+        await interval();
+        Assert.Equal(2, BackupCount(f));
+    }
+
+    [Fact]
+    public async Task A_backup_that_fails_in_an_open_library_is_tried_again_a_day_later_not_every_interval()
+    {
+        using var f = new HostFixture();
+        var armed = false;
+        var files = new EnsureDirectoryFaultStore(dir => Volatile.Read(ref armed) && dir.EndsWith("backups", StringComparison.Ordinal));
+        var (options, interval) = Stepped(f);
+        await using var host = await f.OpenAsync(create: true, options, files);
+        var notices = new ConcurrentQueue<HostNotice>();
+        host.Notice += notices.Enqueue;
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        Volatile.Write(ref armed, true);
+        f.Clock.Advance(TimeSpan.FromHours(25));
+
+        await interval();
+        await interval();
+        Assert.Single(notices.OfType<BackupFailedNotice>());
+
+        f.Clock.Advance(TimeSpan.FromHours(25));
+        await interval();
+        Assert.Equal(2, notices.OfType<BackupFailedNotice>().Count());
+    }
+
+    [Fact]
+    public async Task A_library_damaged_while_open_gets_no_daily_backup()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        f.Sql("CREATE TABLE junk(id INTEGER PRIMARY KEY, v TEXT)");
+        var (options, interval) = Stepped(f);
+        await using var host = await f.OpenAsync(options: options);
+        var notices = new ConcurrentQueue<HostNotice>();
+        host.Notice += notices.Enqueue;
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        var before = BackupCount(f);
+        // A CHECK the rows break makes quick_check fail without harming a page.
+        await host.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "PRAGMA ignore_check_constraints=1; CREATE TABLE broken(v INTEGER CHECK (v > 0)); INSERT INTO broken VALUES (-1); PRAGMA ignore_check_constraints=0";
+            return cmd.ExecuteNonQuery();
+        }, Ct);
+        f.Clock.Advance(TimeSpan.FromHours(25));
+
+        await interval();
+        await interval();
+
+        Assert.Equal(before, BackupCount(f));
+        Assert.Single(notices.OfType<IntegrityNotice>());
+    }
+
+    [Fact]
+    public async Task The_recount_of_Check_library_waits_for_searches_and_not_for_an_import()
+    {
+        using var f = new HostFixture();
+        var source = PngFiles.ZeroPng(f.Tmp.Path, "pending.png", 64, 64, 8, 2);
+        var analysing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var options = Quick(f) with
+        {
+            WrapAnalyzer = (_, inner) => new AfterAnalysisAnalyzer(inner, () =>
+            {
+                analysing.TrySetResult();
+                release.Wait(Timeout);
+            }),
+        };
+        await using var host = await f.OpenAsync(create: true, options);
+        await host.Scheduler.EnqueueAsync(ImportPipeline.JobType, ImportPayload(source));
+        await analysing.Task.WaitAsync(Timeout, Ct);
+        try
+        {
+            Assert.True(host.Scheduler.IsActive(ImportPipeline.JobType));
+
+            await host.Check.BetweenSlices(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+            host.Maintenance.SearchStarted();
+            var wait = host.Check.BetweenSlices(Ct);
+            await Task.Delay(100, Ct);   // only gives a wrong implementation the time to show it
+            Assert.False(wait.IsCompleted);
+            host.Maintenance.SearchEnded();
+            await wait.WaitAsync(Timeout, Ct);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
     [Fact]
     public async Task A_failing_backup_raises_a_notice_and_the_next_step_runs()
     {

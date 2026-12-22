@@ -508,8 +508,8 @@ public sealed class LibraryHost : IAsyncDisposable
             FollowTagChanges(parts.Tags, session, tagIndex, counter);
             var maintenance = BuildMaintenance(session, scheduler, near, media, check, trash, tagIndex, counter, notices, options);
             parts.Maintenance = maintenance;
-            // "Check library" recounts too, on the same terms as the start-up work.
-            check.BetweenSlices = maintenance.WaitWhileBusyAsync;
+            // "Check library" recounts too. The user waits for it, so only searches go first: an import may take hours.
+            check.BetweenSlices = maintenance.WaitWhileSearchingAsync;
             check.CountsRepaired = () => tagIndex.Changed([], SetSource.Counts);
             progress.Report(OpenStage.Ready);
             var review = new ImportReviewActions(session, near) { OnImported = loopQueue.Add };
@@ -673,30 +673,40 @@ public sealed class LibraryHost : IAsyncDisposable
     {
         // quick_check runs first and a failed one skips every step that Writes: the backup (a copy of the damage, then Rotate
         // could remove the good ones) as well as the repairs. Only the thumbnail eviction, which touches thumbs.db alone, goes on.
+        async Task RequireIntactAsync(CancellationToken ct)
+        {
+            var problem = await Task.Run(() => QuickCheck(session.Db.OpenReader), ct).ConfigureAwait(false);
+            if (problem is null) return;
+            notices.Add(new IntegrityNotice(problem));
+            throw new MaintenanceWritesBlockedException();
+        }
+
+        // The daily backup, at start-up and again while the library stays open. A failed one is tried again a day later, not
+        // at every interval. beforehand runs only when a backup is due.
+        long? backupFailedAt = null;
+        async Task BackUpIfDueAsync(Func<Task> beforehand)
+        {
+            try
+            {
+                if (backupFailedAt is { } at && Math.Abs(session.Clock.NowMs - at) < TimeSpan.FromDays(1).TotalMilliseconds) return;
+                if (!session.Backups.IsDailyDue()) return;
+                await beforehand().ConfigureAwait(false);
+                var backups = session.Backups;   // replaced when the backup folder setting changes: read it fresh
+                var made = await backups.CreateAsync("daily").ConfigureAwait(false);
+                backups.Rotate(made: made);
+            }
+            catch (Exception e) when (e is not (OperationCanceledException or MaintenanceWritesBlockedException))
+            {
+                backupFailedAt = session.Clock.NowMs;
+                Trace.TraceWarning($"The daily backup failed: {e.Message}");
+                notices.Add(new BackupFailedNotice(e.Message));
+            }
+        }
+
         MaintenanceStep[] steps =
         [
-            new("quick_check", async (_, ct) =>
-            {
-                var problem = await Task.Run(() => QuickCheck(session.Db.OpenReader), ct).ConfigureAwait(false);
-                if (problem is null) return;
-                notices.Add(new IntegrityNotice(problem));
-                throw new MaintenanceWritesBlockedException();
-            }, Writes: false),
-            new("backup", async (_, _) =>
-            {
-                try
-                {
-                    var backups = session.Backups;   // replaced when the backup folder setting changes: read it fresh
-                    if (!backups.IsDailyDue()) return;
-                    await backups.CreateAsync("daily").ConfigureAwait(false);
-                    backups.Rotate();
-                }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    Trace.TraceWarning($"The daily backup failed: {e.Message}");
-                    notices.Add(new BackupFailedNotice(e.Message));
-                }
-            }, Writes: true),
+            new("quick_check", (_, ct) => RequireIntactAsync(ct), Writes: false),
+            new("backup", (_, _) => BackUpIfDueAsync(() => Task.CompletedTask), Writes: true),
             // The sets the first searches are likely to read; reads only, so a damaged library gets it too.
             new("tag_warmup", (between, ct) => tagIndex.WarmUpAsync(WarmUpBytes, between, ct), Writes: false),
             new("match_counts", counter.StartAsync, Writes: true),
@@ -717,8 +727,15 @@ public sealed class LibraryHost : IAsyncDisposable
                 await session.Thumbs.EvictToCapAsync(session.Settings.ThumbCacheCapBytes).ConfigureAwait(false);
             }, Writes: false),
         ];
+        // A library left open for days gets its backups too. It may have been damaged since it opened: checked again first.
+        MaintenanceStep daily = new("backup", (between, ct) => BackUpIfDueAsync(async () =>
+        {
+            await RequireIntactAsync(ct).ConfigureAwait(false);
+            await between(ct).ConfigureAwait(false);
+        }), Writes: true);
         return new MaintenanceRunner(steps, () => scheduler.IsActive(ImportPipeline.JobType),
-            options.MaintenanceDelay ?? ((span, ct) => Task.Delay(span, ct)), periodic: () => near.DropIfIdle(), settled: ReturnMemory);
+            options.MaintenanceDelay ?? ((span, ct) => Task.Delay(span, ct)), periodic: () => near.DropIfIdle(), settled: ReturnMemory,
+            repeated: daily);
     }
 
     // The start-up check reads every file's row: on 500,000 files the heap keeps some 250 MB committed afterwards while about

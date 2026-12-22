@@ -783,4 +783,5 @@
   <data name="TagsUndoWhenDoneAfter" xml:space="preserve"><value>{0}. Undoing when this step ends</value></data>
   <data name="TagsBoxTooMany" xml:space="preserve"><value>More than {0:N0} tags at once. Nothing was added.</value></data>
   <data name="TagsPanelPartlyFromRules" xml:space="preserve"><value>partly from rules</value></data>
+  <data name="CheckCountingTags" xml:space="preserve"><value>Counting tags…</value></data>
 </root>

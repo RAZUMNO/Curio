@@ -116,6 +116,9 @@ public sealed partial class LibraryCheck
     public Action? CountsRepaired { get; set; }
 
     /// <summary>Test-only: runs in a shard slice after its rows were looked for and before what it found is written.</summary>
+    /// <summary>Told when "Check library" is through with the files and begins to count the tags.</summary>
+    public Action? CountingTags { get; set; }
+
     internal Action? BeforeSliceCommitForTests { get; set; }
 
     /// <summary>
@@ -366,6 +369,7 @@ public sealed partial class LibraryCheck
         for (var shard = 0; shard < 256; shard++) await CheckShardCoreAsync((byte)shard, rehashAll: true, FileDone, ct).ConfigureAwait(false);
         await CheckTrashAsync(ct).ConfigureAwait(false);
         await CheckReviewAsync(ct).ConfigureAwait(false);
+        progress.Report(1.0);   // every file is read; what is left is the recount, which shows no progress of its own
         await CheckTagCountsAsync(ct).ConfigureAwait(false);
         _s.RequireFilesRoot();   // lost on the way: the check did not finish
         if (_s.RestorePending) throw new RestorePendingException();
@@ -685,6 +689,7 @@ public sealed partial class LibraryCheck
     // Nothing in the database is repaired while quick_check fails.
     private async Task CheckTagCountsAsync(CancellationToken ct)
     {
+        CountingTags?.Invoke();
         await BetweenSlices(ct).ConfigureAwait(false);
         if (!await CheckDatabaseAsync(ct).ConfigureAwait(false)) return;
         var (files, tags) = (0, 0);

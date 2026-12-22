@@ -334,7 +334,119 @@ public class MaintenanceRunnerTests
         }
     }
 
+    [Fact]
+    public async Task A_repeated_step_runs_after_each_interval_once_nothing_is_busy_and_stops_at_close()
+    {
+        var delay = new HeldDelay();
+        var busy = false;
+        var runs = 0;
+        var runner = new MaintenanceRunner([], () => Volatile.Read(ref busy), delay.Delay,
+            repeated: Step("r", () => Interlocked.Increment(ref runs), writes: true));
+        var changes = 0;
+        runner.BusyChanged += () => Interlocked.Increment(ref changes);
+        runner.Start();
+        await delay.Pass();   // the start delay
+        await runner.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        var first = changes;
+
+        await delay.Waiting();
+        Assert.Equal(0, runs);
+        Volatile.Write(ref busy, true);
+        await delay.Pass();   // the interval
+        await delay.Pass();   // a poll while busy
+        await delay.Waiting();
+        Assert.Equal(0, runs);
+        Volatile.Write(ref busy, false);
+        await delay.Pass();
+        await delay.Waiting();   // the next interval
+        Assert.Equal(1, runs);
+        await delay.Pass();
+        await delay.Waiting();
+        Assert.Equal(2, runs);
+        Assert.Equal(first, changes);   // no busy indicator for it
+
+        await runner.DisposeAsync().AsTask().WaitAsync(Timeout, Ct);
+        Assert.Equal(2, runs);
+    }
+
+    [Fact]
+    public async Task A_repeated_step_that_writes_never_runs_after_a_failed_integrity_check()
+    {
+        var delay = new HeldDelay();
+        var runs = 0;
+        await using var runner = new MaintenanceRunner([Step("check", () => throw new MaintenanceWritesBlockedException())], () => false, delay.Delay,
+            repeated: Step("r", () => Interlocked.Increment(ref runs), writes: true));
+        runner.Start();
+        await delay.Pass();
+
+        await delay.Pass();
+        await delay.Waiting();
+
+        Assert.Equal(0, runs);
+    }
+
+    [Fact]
+    public async Task A_wait_for_searches_does_not_wait_for_an_import()
+    {
+        var delay = new HeldDelay();
+        await using var runner = new MaintenanceRunner([], () => true, delay.Delay);
+
+        await runner.WaitWhileSearchingAsync(Ct).WaitAsync(Timeout, Ct);
+        runner.SearchStarted();
+        var wait = runner.WaitWhileSearchingAsync(Ct);
+        await delay.Waiting();
+        Assert.False(wait.IsCompleted);
+        runner.SearchEnded();
+        await delay.Pass();
+        await wait.WaitAsync(Timeout, Ct);
+    }
+
     // ---- match counts (MatchCounter)
+
+    [Fact]
+    public async Task Written_is_raised_after_a_recount_that_succeeded_only()
+    {
+        var (delay, recounts) = (new HeldDelay(), new FailingRecounts { Broken = true });
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        var written = 0;
+        counter.Written += () => Interlocked.Increment(ref written);
+
+        await Assert.ThrowsAsync<IOException>(() => counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct));
+        Assert.Equal(0, written);
+        recounts.Broken = false;
+        counter.Note([1]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+        Assert.Equal(1, written);
+        recounts.Broken = true;
+        counter.Note([2]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+        Assert.Equal(1, written);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_handler_of_Written_that_throws_neither_fails_the_recount_nor_stops_the_next(bool cancelled)
+    {
+        var (delay, recounts) = (new HeldDelay(), new Recounts());
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        var heard = 0;
+        counter.Written += () => throw (cancelled ? new OperationCanceledException() : new InvalidOperationException("boom"));
+        counter.Written += () => Interlocked.Increment(ref heard);
+
+        await counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct);
+        counter.Note([1]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+        counter.Note([2]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "1", "2"], recounts.Runs);   // nothing counted twice
+        Assert.Equal(3, heard);
+    }
 
     /// <summary>A delay that completes when <see cref="Pass"/> is called, and records nothing else.</summary>
     private sealed class HeldDelay

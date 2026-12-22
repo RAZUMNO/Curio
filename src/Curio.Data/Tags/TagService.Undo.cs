@@ -476,6 +476,16 @@ public sealed partial class TagService
                 .P("$id", g.Id).P("$name", g.Name).P("$display", g.Display).P("$color", g.Color).P("$position", g.Position)
                 .P("$builtIn", g.BuiltIn ? 1 : 0);
             cmd.ExecuteNonQuery();
+
+            // A general tag that starts like the group could not be typed once it is back; those the step renames back
+            // are the group's own and leave general again.
+            using var alike = c.Cmd("""
+                SELECT EXISTS (SELECT 1 FROM tags WHERE group_id = $general AND name >= $from AND name < $to
+                                  AND id NOT IN (SELECT value FROM json_each($back)))
+                """, tx)
+                .P("$general", GeneralGroup).P("$from", g.Name + ":").P("$to", g.Name + ";")   // ';' is the character after ':'
+                .P("$back", TagRows.Json(run.Step.TagsRenamed.Select(t => t.Id)));
+            if ((long)alike.ExecuteScalar()! != 0) throw new StepBlocked();
         }
     }
 

@@ -134,7 +134,18 @@ public sealed class MatchCounter(
     private async Task RecountAsync(long[]? tags, Func<CancellationToken, Task> between, CancellationToken ct)
     {
         await recompute(tags, between, ct).ConfigureAwait(false);
-        Written?.Invoke();
+        // A listener's fault is not the recount's: the counts are written.
+        foreach (var listener in Written?.GetInvocationList() ?? [])
+        {
+            try
+            {
+                ((Action)listener)();
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Trace.TraceWarning($"A listener of the match counts failed: {e}");
+            }
+        }
     }
 
     private async Task FollowAsync(Func<CancellationToken, Task> between)

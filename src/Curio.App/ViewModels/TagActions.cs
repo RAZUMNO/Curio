@@ -312,20 +312,19 @@ public sealed class TagActions
         var synonym = vm.Action == TagAction.AddSynonym;
         var named = choice.Existing?.Id;
         if (named == id) return synonym ? Strings.TagsDialogSelfSynonym : Strings.TagsDialogSelfParent;
-        long target;
+        TagChange change;
         try
         {
-            // A new tag is made only now, with the tag it is for still there.
-            target = named is { } existing && (await Work(TagQueries.GetAsync(_host.Session.Db, [existing], ct))).ContainsKey(existing)
-                ? existing
-                : await Work(_host.Tags.EnsureTagAsync(choice.Request, ct));
+            // A new tag is made with the rule, in one change, so that its undo takes both back.
+            change = named is { } existing && (await Work(TagQueries.GetAsync(_host.Session.Db, [existing], ct))).ContainsKey(existing)
+                ? await Work(synonym ? _host.Tags.AddSynonymAsync(existing, id, ct) : _host.Tags.AddParentAsync(id, existing, ct))
+                : await Work(synonym ? _host.Tags.AddSynonymAsync(choice.Request, id, ct) : _host.Tags.AddParentAsync(id, choice.Request, ct));
         }
         catch (ArgumentException)
         {
             return Strings.TagsDialogBadName;   // its group went
         }
 
-        var change = await Work(synonym ? _host.Tags.AddSynonymAsync(target, id, ct) : _host.Tags.AddParentAsync(id, target, ct));
         if (change.Refusal is { Kind: TagRefusalKind.HasSynonymAlready } has)
         {
             var theirs = await Work(TagQueries.GetAsync(_host.Session.Db, has.Tags, ct));

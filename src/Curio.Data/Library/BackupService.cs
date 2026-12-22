@@ -169,22 +169,35 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
         }
     }
 
-    /// <summary>True when no backup is newer than 24 hours. Backups dated in the future (clock skew) are ignored.</summary>
+    /// <summary>
+    /// True when no backup is stamped within 24 hours of now, before or after. One stamped further ahead was made while the
+    /// clock was wrong and does not count; one a little ahead does, so that a clock that starts over at every boot does not
+    /// make a backup at every start.
+    /// </summary>
     public bool IsDailyDue()
     {
-        var newest = Backups().Select(f => ParseStamp(Path.GetFileName(f).AsSpan(8, 15))).Where(t => t <= clock.NowMs).DefaultIfEmpty(long.MinValue).Max();
-        return newest == long.MinValue || clock.NowMs - newest > 24L * 3600 * 1000;
+        var now = clock.NowMs;
+        return !Backups().Any(f => Math.Abs(now - Stamp(f)) <= 24L * 3600 * 1000);
     }
 
     /// <summary>
     /// Keeps the newest <paramref name="keep"/> backups and, of the ISO weeks (UTC) whose newest backup is not among those,
     /// the newest backup of each of the <paramref name="weeks"/> latest; deletes the other backups. Other files in the folder
     /// are left alone. A backup that cannot be deleted now is left for the next rotation.
+    /// <para>
+    /// Backups stamped later than now (the clock was or is wrong) take none of those places: they are kept by the same rule
+    /// among themselves. So all a rotation had kept stay, and the folder holds at most twice <paramref name="keep"/> plus
+    /// <paramref name="weeks"/> backups, and <paramref name="made"/>, the one just made, which is never deleted.
+    /// </para>
     /// </summary>
-    public void Rotate(int keep = 7, int weeks = 4)
+    public void Rotate(int keep = 7, int weeks = 4, string? made = null)
     {
-        foreach (var old in ToDelete(Backups(), keep, weeks))
+        var now = clock.NowMs;
+        var later = Backups().ToLookup(f => Stamp(f) > now);
+        var madeName = made is null ? null : Path.GetFileName(made);
+        foreach (var old in ToDelete(later[false], keep, weeks).Concat(ToDelete(later[true], keep, weeks)))
         {
+            if (Path.GetFileName(old) == madeName) continue;
             try
             {
                 files.Delete(old);
@@ -282,9 +295,12 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
 
     private static bool IsBackupName(string name) => BackupName().IsMatch(name) && ParseStamp(name.AsSpan(8, 15)) != long.MinValue;
 
+    // Of a path with a backup's name.
+    private static long Stamp(string path) => ParseStamp(Path.GetFileName(path).AsSpan(8, 15));
+
     private static (int Year, int Week) Week(string path)
     {
-        var day = DateTimeOffset.FromUnixTimeMilliseconds(ParseStamp(Path.GetFileName(path).AsSpan(8, 15))).UtcDateTime;
+        var day = DateTimeOffset.FromUnixTimeMilliseconds(Stamp(path)).UtcDateTime;
         return (ISOWeek.GetYear(day), ISOWeek.GetWeekOfYear(day));
     }
 

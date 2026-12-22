@@ -51,6 +51,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         CancelCommand = new RelayCommand(Cancel, () => _run is { IsCancellationRequested: false });
         ShowInFolderCommand = new AsyncRelayCommand<FindingViewModel>(ShowInFolderAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         host.Maintenance.StartupChecksFinished += OnStartupChecksFinished;
+        host.Check.CountingTags = OnCountingTags;
         _ = RefreshAsync();
     }
 
@@ -138,6 +139,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         {
             _closed = true;
             _host.Maintenance.StartupChecksFinished -= OnStartupChecksFinished;
+            _host.Check.CountingTags = null;
             _closing.Cancel();
             CheckCommand.NotifyCanExecuteChanged();
         }
@@ -399,6 +401,14 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
     }
 
     // Raised on a worker.
+    // The files are read and the bar is full: the tab says what still runs. Before the run's end is posted, so never after it.
+    private void OnCountingTags() => _ui.Dispatcher.Post(() =>
+    {
+        if (_closed || !IsChecking) return;
+        Progress = 1;
+        StatusText = Strings.CheckCountingTags;
+    });
+
     private void OnStartupChecksFinished() => _ui.Dispatcher.Post(() => _ = AfterStartupChecksAsync());
 
     private async Task AfterStartupChecksAsync()

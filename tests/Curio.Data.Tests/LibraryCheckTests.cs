@@ -94,15 +94,19 @@ public class LibraryCheckTests
             return Task.CompletedTask;
         };
         check.CountsRepaired = () => told++;
+        var counting = new List<int>();
+        check.CountingTags = () => counting.Add(slices);
 
         await check.VerifyAllAsync(new Progress<double>(), Ct);
 
+        Assert.Equal([0], counting);   // said once, before the first slice of the recount
         TagSeed.AssertCounts(f.Session.Db);
         var finding = Assert.Single(check.ListFindings());
         Assert.Equal((LibraryCheck.TagCountsWrong, "1,1", null, null), (finding.Kind, finding.Detail, finding.FileId, finding.Path));
         Assert.True(slices > 0);
         Assert.Equal(1, told);
 
+        check.CountingTags = null;
         await check.VerifyAllAsync(new Progress<double>(), Ct);
         Assert.Empty(check.ListFindings());   // nothing wrong any more
     }
