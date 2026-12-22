@@ -60,6 +60,25 @@ public sealed class LibrarySession : IAsyncDisposable
     public event Action? FilesRootLost;
 
     /// <summary>
+    /// Raised, on the thread that committed it, after files entered or left the Trash (restored or purged), with the tags
+    /// given to those files.
+    /// </summary>
+    public event Action<IReadOnlyCollection<long>>? FileStatesChanged;
+
+    internal void RaiseFileStatesChanged(IReadOnlyCollection<long> tags)
+    {
+        try
+        {
+            FileStatesChanged?.Invoke(tags);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // The files are moved already: a listener's fault must not fail that.
+            Trace.TraceError($"A listener of file state changes failed: {e}");
+        }
+    }
+
+    /// <summary>
     /// The user said to use the files folder although much of the library is not in it (<c>useAnyway</c> of
     /// <see cref="AttachFilesRootAsync(Func{Task}, bool)"/>): while true, nothing is deleted from staging and no trashed
     /// file whose file is absent is forgotten.

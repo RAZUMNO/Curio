@@ -232,4 +232,78 @@ public class TagIndexTests
         Assert.Equal(0, index.Bytes);
         Assert.Equal(Ints(f), await Ids(index, new SetKey.Tag(tag)));
     }
+
+    private static async Task<(LibrarySession, TagIndex, long[])> Warmable(TempDir tmp)
+    {
+        var s = await NewLibrary(tmp);
+        var f = Files(s.Db, 100);
+        // Four tags of ten files each. Used last: c, then a. Never used: b and d, b on more files.
+        long[] tags = [TagSeed.Tag(s.Db, "a"), TagSeed.Tag(s.Db, "b"), TagSeed.Tag(s.Db, "c"), TagSeed.Tag(s.Db, "d")];
+        foreach (var tag in tags) TagSeed.Give(s.Db, tag, f[..10]);
+        TagSeed.Give(s.Db, tags[1], f[10]);
+        await Execute(s.Db, "UPDATE tags SET last_used = iif(id = $a, 5, 9) WHERE id IN ($a, $b)", tags[0], tags[2]);
+        return (s, new TagIndex(s.Db), tags);
+    }
+
+    private static List<long> Cached(TagIndex index, long[] tags)
+    {
+        // A set in the index is not read again: a row taken away behind its back stays in it.
+        return [.. tags.Where(t => index.IsCached(new SetKey.Tag(t)))];
+    }
+
+    [Fact]
+    public async Task Warm_up_loads_the_recent_tags_first_and_respects_its_limit()
+    {
+        using var tmp = new TempDir();
+        var (s, index, tags) = await Warmable(tmp);
+        await using var _ = s;
+        var one = (await new TagIndex(s.Db).GetAsync([new SetKey.Tag(tags[0])], Ct))[new SetKey.Tag(tags[0])].Bytes;
+        var order = new List<long>();
+
+        await index.WarmUpAsync(3 * one + 20, _ =>
+        {
+            order.AddRange(Cached(index, tags).Except(order));
+            return Task.CompletedTask;
+        }, Ct);
+        order.AddRange(Cached(index, tags).Except(order));
+
+        Assert.Equal([tags[2], tags[0], tags[1]], order);   // recently used, then the most used
+        Assert.True(index.Bytes <= 3 * one + 20, $"{index.Bytes} bytes");
+    }
+
+    [Fact]
+    public async Task Warm_up_stops_for_a_search()
+    {
+        using var tmp = new TempDir();
+        var (s, index, tags) = await Warmable(tmp);
+        await using var _ = s;
+        var busy = new TaskCompletionSource();
+        var calls = 0;
+
+        var warm = index.WarmUpAsync(1 << 20, _ => ++calls == 2 ? busy.Task : Task.CompletedTask, Ct);
+        await Task.WhenAny(warm, Task.Delay(500, Ct));
+
+        Assert.False(warm.IsCompleted);
+        Assert.Equal([tags[2]], Cached(index, tags));
+        busy.SetResult();
+        await warm;
+        Assert.Equal(tags, Cached(index, tags));
+    }
+
+    [Fact]
+    public async Task Warm_up_stops_when_cancelled()
+    {
+        using var tmp = new TempDir();
+        var (s, index, tags) = await Warmable(tmp);
+        await using var _ = s;
+        using var stop = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => index.WarmUpAsync(1 << 20, _ =>
+        {
+            stop.Cancel();
+            return Task.CompletedTask;
+        }, stop.Token));
+
+        Assert.Empty(Cached(index, tags));
+    }
 }

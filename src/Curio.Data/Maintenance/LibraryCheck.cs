@@ -10,6 +10,7 @@ using Curio.Data.Import;
 using Curio.Data.Library;
 using Curio.Data.Repositories;
 using Curio.Data.Sql;
+using Curio.Data.Tags;
 
 namespace Curio.Data.Maintenance;
 
@@ -104,6 +105,15 @@ public sealed partial class LibraryCheck
     /// import is staging is not a file the backup did not know). Set by whoever runs imports beside the check.
     /// </summary>
     public Func<CancellationToken, Task<IAsyncDisposable>>? HoldImports { get; set; }
+
+    /// <summary>Kind: "Check library" found tag counts that were wrong, and repaired them; the detail is "files,tags".</summary>
+    public const string TagCountsWrong = "tag_counts";
+
+    /// <summary>Awaited between the slices of the recount in "Check library": the App waits there while the user's own work runs.</summary>
+    public Func<CancellationToken, Task> BetweenSlices { get; set; } = static _ => Task.CompletedTask;
+
+    /// <summary>Told after the recount, which may have changed <c>files.tag_count</c>.</summary>
+    public Action? CountsRepaired { get; set; }
 
     /// <summary>Test-only: runs in a shard slice after its rows were looked for and before what it found is written.</summary>
     internal Action? BeforeSliceCommitForTests { get; set; }
@@ -356,6 +366,7 @@ public sealed partial class LibraryCheck
         for (var shard = 0; shard < 256; shard++) await CheckShardCoreAsync((byte)shard, rehashAll: true, FileDone, ct).ConfigureAwait(false);
         await CheckTrashAsync(ct).ConfigureAwait(false);
         await CheckReviewAsync(ct).ConfigureAwait(false);
+        await CheckTagCountsAsync(ct).ConfigureAwait(false);
         _s.RequireFilesRoot();   // lost on the way: the check did not finish
         if (_s.RestorePending) throw new RestorePendingException();
         progress.Report(1.0);
@@ -671,8 +682,30 @@ public sealed partial class LibraryCheck
         }, ct).ConfigureAwait(false);
     }
 
+    // Nothing in the database is repaired while quick_check fails.
+    private async Task CheckTagCountsAsync(CancellationToken ct)
+    {
+        await BetweenSlices(ct).ConfigureAwait(false);
+        if (!await CheckDatabaseAsync(ct).ConfigureAwait(false)) return;
+        try
+        {
+            var (files, tags) = await TagCounts.CheckAsync(_s.Db, repair: true, BetweenSlices, ct).ConfigureAwait(false);
+            var detail = files + tags > 0 ? string.Create(CultureInfo.InvariantCulture, $"{files},{tags}") : null;
+            var now = _s.Clock.NowMs;
+            await _s.Db.Writer.RunAsync((c, tx) =>
+            {
+                FindingsRepository.SetLibrary(c, tx, TagCountsWrong, detail, now);
+                return 0;
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            CountsRepaired?.Invoke();
+        }
+    }
+
     /// <summary><c>PRAGMA quick_check</c> (spec §9.1): a failure is one <c>check_failed</c> finding without file or path, cleared once it passes.</summary>
-    private async Task CheckDatabaseAsync(CancellationToken ct)
+    private async Task<bool> CheckDatabaseAsync(CancellationToken ct)
     {
         var lines = new List<string>();
         using (var c = _s.Db.OpenReader())
@@ -689,6 +722,7 @@ public sealed partial class LibraryCheck
             FindingsRepository.SetLibrary(c, tx, CheckFailed, failure, now);
             return 0;
         }, ct).ConfigureAwait(false);
+        return failure is null;
     }
 
     /// <param name="listing">The folder's listing (it was listed, so the findings that it or the files root could not be go).</param>

@@ -94,3 +94,18 @@ CREATE TRIGGER files_delete_tag_counts BEFORE DELETE ON files
 WHEN old.status <> 'trashed' AND old.tag_count > 0 BEGIN
   UPDATE tags SET file_count = file_count - 1 WHERE id IN (SELECT tag_id FROM file_tags WHERE file_id = old.id);
 END;
+
+-- "Check library" lists the tag counts it repaired: a finding of its own kind.
+CREATE TABLE findings_new (
+  id       INTEGER PRIMARY KEY,
+  kind     TEXT    NOT NULL CHECK (kind IN ('missing', 'hash_mismatch', 'unknown_in_trash', 'check_failed', 'move_leftovers', 'tag_counts')),
+  file_id  INTEGER REFERENCES files(id) ON DELETE CASCADE,
+  path     TEXT,
+  detail   TEXT,
+  found_at INTEGER NOT NULL
+) STRICT;
+INSERT INTO findings_new SELECT id, kind, file_id, path, detail, found_at FROM findings;
+DROP TABLE findings;
+ALTER TABLE findings_new RENAME TO findings;
+CREATE UNIQUE INDEX ux_findings ON findings(kind, ifnull(file_id, -1), ifnull(path, ''));
+CREATE INDEX ix_findings_file ON findings(file_id) WHERE file_id IS NOT NULL;
