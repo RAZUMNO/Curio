@@ -17,6 +17,18 @@ public class ImportOptionsViewModelTests
             (states ?? []).ToDictionary(s => s, _ => 1));
 
     [Fact]
+    public void A_scan_failure_that_names_a_file_is_sanitized()
+    {
+        using var tmp = new TempDir();
+        var vm = new ImportOptionsViewModel(Settings(tmp));
+
+        vm.Fail("cannot read cat\u202Egnp.exe");
+
+        Assert.Contains(vm.ProblemLines, l => l.Contains("catgnp.exe", StringComparison.Ordinal));
+        Assert.DoesNotContain(vm.ProblemLines, l => l.Contains('\u202E'));
+    }
+
+    [Fact]
     public void Remembers_delete_originals()
     {
         using var tmp = new TempDir();

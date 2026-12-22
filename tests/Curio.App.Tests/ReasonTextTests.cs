@@ -70,4 +70,14 @@ public class ReasonTextTests
     [Fact]
     public void A_previously_deleted_file_is_said_to_wait_in_review() =>
         Assert.Equal("You deleted this file before. It waits for your decision in Review.", Curio.App.Resources.Strings.ReasonPreviouslyDeleted);
+
+    [Fact]
+    public void A_detail_that_names_a_file_is_sanitized()
+    {
+        var text = ReasonText.For("Failed", ImportReasons.WithDetail(ImportReasons.IoError, "cannot read cat\u202Egnp.exe\r\n"));
+
+        Assert.Contains("cannot read catgnp.exe", text);
+        Assert.DoesNotContain('\u202E', text);
+        Assert.DoesNotContain('\n', text);
+    }
 }

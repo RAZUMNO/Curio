@@ -230,4 +230,47 @@
   <data name="GridNameQuarantined" xml:space="preserve"><value>File that is not opened</value></data>
   <data name="GridNameWithBadge" xml:space="preserve"><value>{0}, {1}</value></data>
   <data name="ImportScanningOne" xml:space="preserve"><value>Scanning… 1 file</value></data>
+  <data name="CommonNoName" xml:space="preserve"><value>(no name)</value></data>
+  <data name="CommonYes" xml:space="preserve"><value>Yes</value></data>
+  <data name="CommonNo" xml:space="preserve"><value>No</value></data>
+  <data name="InspectorType" xml:space="preserve"><value>Type</value></data>
+  <data name="InspectorTypeImage" xml:space="preserve"><value>{0} image</value></data>
+  <data name="InspectorTypeAnimation" xml:space="preserve"><value>{0} animation</value></data>
+  <data name="InspectorTypeVector" xml:space="preserve"><value>{0} vector image</value></data>
+  <data name="InspectorTypeVideo" xml:space="preserve"><value>{0} video</value></data>
+  <data name="InspectorTypeOther" xml:space="preserve"><value>{0} file</value></data>
+  <data name="InspectorDimensions" xml:space="preserve"><value>Dimensions</value></data>
+  <data name="InspectorDimensionsValue" xml:space="preserve"><value>{0} × {1}</value></data>
+  <data name="InspectorSize" xml:space="preserve"><value>Size</value></data>
+  <data name="InspectorSizeKb" xml:space="preserve"><value>{0:N1} KB</value></data>
+  <data name="InspectorSizeMb" xml:space="preserve"><value>{0:N1} MB</value></data>
+  <data name="InspectorSizeGb" xml:space="preserve"><value>{0:N1} GB</value></data>
+  <data name="InspectorDuration" xml:space="preserve"><value>Duration</value></data>
+  <data name="InspectorFrames" xml:space="preserve"><value>Frames</value></data>
+  <data name="InspectorAudio" xml:space="preserve"><value>Audio</value></data>
+  <data name="InspectorImported" xml:space="preserve"><value>Imported</value></data>
+  <data name="InspectorModified" xml:space="preserve"><value>Modified</value></data>
+  <data name="InspectorStatus" xml:space="preserve"><value>Status</value></data>
+  <data name="InspectorStatusInbox" xml:space="preserve"><value>Inbox</value></data>
+  <data name="InspectorStatusArchived" xml:space="preserve"><value>Archived</value></data>
+  <data name="InspectorStatusTrashed" xml:space="preserve"><value>In Trash</value></data>
+  <data name="InspectorUnsupported" xml:space="preserve"><value>Curio can't show this format yet</value></data>
+  <data name="InspectorNames" xml:space="preserve"><value>Names it arrived with</value></data>
+  <data name="InspectorRealType" xml:space="preserve"><value>Stored as .{0}</value></data>
+  <data name="InspectorHashes" xml:space="preserve"><value>Known hashes</value></data>
+  <data name="InspectorHashShort" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="InspectorHashSha256" xml:space="preserve"><value>SHA-256</value></data>
+  <data name="InspectorHashMd5" xml:space="preserve"><value>MD5</value></data>
+  <data name="InspectorHashPixel" xml:space="preserve"><value>Pixels</value></data>
+  <data name="InspectorHashThisFile" xml:space="preserve"><value>This file</value></data>
+  <data name="InspectorHashSamePixels" xml:space="preserve"><value>Same pixels, not kept</value></data>
+  <data name="InspectorHashReplaced" xml:space="preserve"><value>Replaced by this file</value></data>
+  <data name="InspectorHashDeleted" xml:space="preserve"><value>Deleted</value></data>
+  <data name="InspectorHashSkipped" xml:space="preserve"><value>Skipped</value></data>
+  <data name="InspectorCopy" xml:space="preserve"><value>Copy</value></data>
+  <data name="InspectorCopyName" xml:space="preserve"><value>Copy {0} hash</value></data>
+  <data name="InspectorSelected" xml:space="preserve"><value>{0:N0} files selected</value></data>
+  <data name="InspectorTotalSize" xml:space="preserve"><value>Total size: {0}</value></data>
+  <data name="InspectorFailed" xml:space="preserve"><value>The details of this file could not be read.</value></data>
+  <data name="ToastCopyFailed" xml:space="preserve"><value>The hash could not be copied.</value></data>
 </root>

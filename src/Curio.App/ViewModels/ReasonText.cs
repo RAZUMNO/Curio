@@ -1,6 +1,7 @@
 using System.Globalization;
 using Curio.App.Resources;
 using Curio.Core.Import;
+using Curio.Core.Text;
 
 namespace Curio.App.ViewModels;
 
@@ -45,7 +46,8 @@ public static class ReasonText
         };
 
         return ImportReasons.Detail(reason) is { Length: > 0 } detail
-            ? string.Format(CultureInfo.CurrentCulture, Strings.ReasonWithDetail, sentence, detail)
+            // An exception's message can quote a file name from elsewhere.
+            ? string.Format(CultureInfo.CurrentCulture, Strings.ReasonWithDetail, sentence, DisplayText.SanitizeName(detail))
             : sentence;
     }
 }

@@ -35,14 +35,19 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     /// <param name="demoItemCount">Null opens the last library; a count shows the demo library page with that many tiles.</param>
     public ShellViewModel(IUiDispatcher dispatcher, IDialogService dialogs, AppSettingsStore settings, PlatformServices platform,
-        IToastService? toasts = null, int? demoItemCount = null, IClipboardFiles? clipboard = null)
+        IToastService? toasts = null, int? demoItemCount = null, IClipboardFiles? clipboard = null,
+        IClipboardText? clipboardText = null)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(dialogs);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(platform);
         ToastHost = new ToastHostViewModel(toasts as ToastService ?? new ToastService(dispatcher));
-        _ui = new UiContext(dispatcher, dialogs, toasts ?? ToastHost, settings) { Clipboard = clipboard ?? NoClipboardFiles.Instance };
+        _ui = new UiContext(dispatcher, dialogs, toasts ?? ToastHost, settings) 
+        {
+            Clipboard = clipboard ?? NoClipboardFiles.Instance,
+            ClipboardText = clipboardText ?? NoClipboardText.Instance,
+        };
         _platform = platform;
         _demoItemCount = demoItemCount;
         _noticeActions = new HostNoticeActions(RestoreBackupAsync, RetryMoveAsync, AbandonMoveAsync, ResumeJobsAsync);
@@ -296,7 +301,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _moveCancel?.Cancel();
         // A running search is cancelled and awaited too: it reads the database the host is about to close.
         var imports = Task.WhenAll(page?.Import?.CloseAsync() ?? Task.CompletedTask, page?.Jobs?.CloseAsync() ?? Task.CompletedTask,
-            page?.CloseSearchAsync() ?? Task.CompletedTask, _move);
+            page?.CloseSearchAsync() ?? Task.CompletedTask, page?.Inspector?.CloseAsync() ?? Task.CompletedTask, _move);
         var host = _host;
         _host = null;
         if (host is not null && _noticeHandler is not null) host.Notice -= _noticeHandler;

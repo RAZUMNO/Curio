@@ -52,6 +52,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         ActivityText = "";
         if (Jobs is not null) Jobs.PropertyChanged += OnJobsChanged;
         if (host is not null) (Search, Grid) = StartSearch(host, ui);
+        if (host is not null) Inspector = new InspectorViewModel(host, ui);
+        if (Grid is not null) FollowSelection(Grid, Inspector!);
         if (Jobs is not null)
         {
             Jobs.BatchFinished += OnBatchFinished;
@@ -88,8 +90,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     /// <summary>The grid of the search result; null in demo mode (the placeholder tiles show instead).</summary>
     public GridViewModel? Grid { get; }
 
-    /// <summary>Slot of the Info tab (Task 17).</summary>
-    public object? Inspector => null;
+    /// <summary>The Info tab: the selected file's details; null in demo mode.</summary>
+    public InspectorViewModel? Inspector { get; }
 
     /// <summary>The Jobs tab: batches, their progress and reports; null in demo mode.</summary>
     public JobsViewModel? Jobs { get; }
@@ -120,7 +122,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         _ => Strings.EmptyLibrary,
     };
 
-    /// <summary>False until Task 17 fills the Info tab (the view shows a hint instead).</summary>
+    /// <summary>False in the demo library (the view shows a hint instead).</summary>
     public bool HasInspector => Inspector is not null;
 
     /// <summary>The status bar's file count.</summary>
@@ -176,6 +178,30 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         search.SubmitNow();
         StatusText = grid.CountText;
         return (search, grid);
+    }
+
+    // The inspector reads the selection again after anything that can change it or the file shown: a selection, a file
+    // leaving the grid, a reading of the search, an import (which can add a name to a file). Posted and coalesced, so a
+    // step that clears and reselects is seen only as its result.
+    private void FollowSelection(GridViewModel grid, InspectorViewModel inspector)
+    {
+        var queued = false;
+        void Follow()
+        {
+            if (queued) return;
+            queued = true;
+            Ui.Dispatcher.Post(() =>
+            {
+                queued = false;
+                inspector.Show(grid.SelectedIds(), null);
+            });
+        }
+
+        grid.Selection.SelectionChanged += (_, _) => Follow();
+        grid.Selection.LostSelection += (_, _) => Follow();
+        grid.Selection.SourceReset += (_, _) => Follow();
+        grid.Items.CollectionChanged += (_, _) => Follow();
+        if (Jobs is not null) Jobs.BatchFinished += _ => Follow();
     }
 
     private static LibraryView? ViewOf(NavItem item) => item.Key switch

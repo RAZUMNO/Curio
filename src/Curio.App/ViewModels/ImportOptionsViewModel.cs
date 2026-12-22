@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Curio.Core.Text;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.Core.Files;
@@ -114,7 +115,7 @@ public sealed partial class ImportOptionsViewModel : ObservableObject
     public void Fail(string message)
     {
         if (!Scanning) return;
-        _error = string.Format(CultureInfo.CurrentCulture, Strings.ImportScanFailed, message);
+        _error = string.Format(CultureInfo.CurrentCulture, Strings.ImportScanFailed, DisplayText.SanitizeName(message));
         Scanning = false;
         Finish();
     }

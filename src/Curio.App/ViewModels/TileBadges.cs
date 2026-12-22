@@ -50,15 +50,21 @@ public static class TileBadges
         {
             DecodeState.Quarantined => TilePlaceholder.Quarantined,
             DecodeState.Unsupported => TilePlaceholder.Unsupported,
-            _ when t.Mime.StartsWith("video/", StringComparison.Ordinal) => TilePlaceholder.Video,
-            _ when t.Mime == "image/svg+xml" => TilePlaceholder.Vector,
-            _ when t.Mime.StartsWith("image/", StringComparison.Ordinal) => t.FrameCount > 1 ? TilePlaceholder.Animation : TilePlaceholder.Image,
-            _ => TilePlaceholder.Other,
+            _ => KindOf(t.Mime, t.FrameCount),
         };
     }
 
+    /// <summary>What kind of file it is, whether or not it can be decoded.</summary>
+    internal static TilePlaceholder KindOf(string mime, int? frameCount) => mime switch
+    {
+        _ when mime.StartsWith("video/", StringComparison.Ordinal) => TilePlaceholder.Video,
+        "image/svg+xml" => TilePlaceholder.Vector,
+        _ when mime.StartsWith("image/", StringComparison.Ordinal) => frameCount > 1 ? TilePlaceholder.Animation : TilePlaceholder.Image,
+        _ => TilePlaceholder.Other,
+    };
+
     // m:ss, and h:mm:ss from one hour; whole seconds, rounded down.
-    private static string Duration(long ms)
+    internal static string Duration(long ms)
     {
         var total = Math.Max(0, ms) / 1000;
         var (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60);

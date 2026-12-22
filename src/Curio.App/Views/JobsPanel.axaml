@@ -64,7 +64,7 @@
                       <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:ReportProblemRow">
                           <StackPanel>
-                            <TextBlock Text="{Binding Name}" />
+                            <TextBlock Text="{Binding Name}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
                             <TextBlock Classes="secondary" Text="{Binding Text}" />
                             <HyperlinkButton Content="{x:Static res:Strings.JobsReview}" Command="{Binding Review}"
                                              IsVisible="{Binding CanReview}" Padding="{StaticResource NoBorderThickness}" />

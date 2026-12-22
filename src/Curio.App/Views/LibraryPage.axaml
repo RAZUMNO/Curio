@@ -17,6 +17,9 @@
     <DataTemplate DataType="vm:GridViewModel" x:DataType="vm:GridViewModel">
       <views:ResultsGrid />
     </DataTemplate>
+    <DataTemplate DataType="vm:InspectorViewModel" x:DataType="vm:InspectorViewModel">
+      <views:InspectorPanel />
+    </DataTemplate>
     <DataTemplate DataType="vm:JobsViewModel" x:DataType="vm:JobsViewModel">
       <views:JobsPanel />
     </DataTemplate>

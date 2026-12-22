@@ -320,7 +320,7 @@ public sealed partial class JobsViewModel : ObservableObject
             var needsReason = line.Reason is not null || original is null || held
                               || line.Kind is nameof(ImportOutcomeKind.Failed) or nameof(ImportOutcomeKind.Skipped);
             var text = string.Join(' ', new[] { needsReason ? ReasonText.For(line.Kind, line.Reason) : null, original }.Where(t => t is not null));
-            return new ReportProblemRow(Path.GetFileName(line.SourcePath), text, held) { Review = held ? review : null };
+            return new ReportProblemRow(ImportReportText.ProblemName(line.SourcePath), text, held) { Review = held ? review : null };
         })];
     }
 

@@ -40,6 +40,9 @@ public static class ImportReportText
         return count > 0 ? OriginalLine(OriginalAction.DeletedPermanently, count) : null;
     }
 
+    /// <summary>A problem file's name as the report shows it.</summary>
+    internal static string ProblemName(string sourcePath) => NameText.Of(Path.GetFileName(sourcePath));
+
     /// <summary>The batch's headline on one line.</summary>
     public static string Toast(ImportReport r) => string.Join(Strings.ReportSeparator, Headline(r));
 

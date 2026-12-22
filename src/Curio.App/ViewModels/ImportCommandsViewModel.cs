@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.Core.Text;
 
 namespace Curio.App.ViewModels;
 
@@ -147,7 +148,7 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
     private void Failed(Exception e, string format)
     {
         Trace.TraceWarning($"Import failed: {e}");
-        _ui.Toasts.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, format, e.Message), []));
+        _ui.Toasts.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, format, DisplayText.SanitizeName(e.Message)), []));
     }
 
     private void ToastSkipped(int skipped)

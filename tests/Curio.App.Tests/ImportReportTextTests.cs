@@ -94,4 +94,11 @@ public class ImportReportTextTests
 
         Assert.Equal("Imported 120 · 3 already in the library · 2 held for review", ImportReportText.Toast(report));
     }
+
+    [Theory]
+    [InlineData("/in/cat\u202Egnp.exe", "catgnp.exe")]
+    [InlineData("/in/a\u0007\u2066b.png", "ab.png")]
+    [InlineData("/in/\u202E\u200F", null)]
+    public void Problem_names_are_sanitized(string path, string? name) =>
+        Assert.Equal(name ?? Strings.CommonNoName, ImportReportText.ProblemName(path));
 }

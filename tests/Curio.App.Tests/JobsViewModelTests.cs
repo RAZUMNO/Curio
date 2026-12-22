@@ -120,6 +120,17 @@ public class JobsViewModelTests
         JobsFixture.WaitAsync(() => Find(panel, id) is { Finished: true }, $"batch {id} to finish");
 
     [Fact]
+    public async Task Problem_rows_show_sanitized_names()
+    {
+        await using var f = await JobsFixture.CreateAsync();
+        var batch = await f.EnqueueAsync("bad\u202Egnp.exe");
+        var panel = f.Panel();
+        await FinishedAsync(panel, batch);
+
+        Assert.Equal("badgnp.exe", Assert.Single(Find(panel, batch)!.Problems).Name);
+    }
+
+    [Fact]
     public async Task Lists_open_batches_at_open()
     {
         await using var f = await JobsFixture.CreateAsync();
