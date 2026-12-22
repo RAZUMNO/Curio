@@ -105,7 +105,8 @@ public sealed class ImportReviewActions
     public Task DiscardAsync(long reviewId) => EndHoldAsync(reviewId, ignore: false);
 
     /// <summary>The shared lease every action holds from before it reads the files root until its file step is done.</summary>
-    /// <exception cref="FilesRootUnavailableException">The files folder is not there; nothing changed.</exception>
+    /// <exception cref="FilesRootUnavailableException">The files folder is not there; nothing changed. Skip and Discard also
+    /// throw it for a held copy they cannot find in a folder that cannot be shown to be the library's.</exception>
     private IDisposable EnterGate()
     {
         _s.RequireFilesRoot();
@@ -197,10 +198,25 @@ public sealed class ImportReviewActions
     {
         using var gate = EnterGate();
         var layout = _s.Layout;   // fixed while the gate is held
+        RequireHeldCopyOrProof(reviewId, layout);
         var r = await _s.Db.Writer.RunAsync((c, tx) => EndHold(c, tx, reviewId, ignore, layout)).ConfigureAwait(false);
         if (r is null) return;
         MirrorIndex(r.Sha, r.Known);
         DropHeldCopy(r.Staged, r.Sha, r.Existing);
+    }
+
+    // A held copy that is not found is gone only when the folder is the library's: a drive pulled since the last look hides
+    // every copy, and ending the hold then would drop the only record of one.
+    private void RequireHeldCopyOrProof(long reviewId, LibraryLayout layout)
+    {
+        string staged;
+        using (var c = _s.Db.OpenReader())
+        {
+            if (ImportReviewRepository.Get(c, null, reviewId) is not { } item) return;
+            staged = Path.Combine(layout.StagingDir, item.StagedName);
+        }
+
+        if (!_s.Files.Exists(staged) && !_s.ProveFilesRoot()) throw new FilesRootUnavailableException();
     }
 
     // Writer thread. The review row is read here, inside the transaction, so a racing action sees it gone.

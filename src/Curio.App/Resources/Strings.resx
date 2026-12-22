@@ -480,4 +480,5 @@
   <data name="MoveErrorForeignTarget" xml:space="preserve"><value>The new folder belongs to another Curio library. Choose an empty folder.</value></data>
   <data name="RelocateOtherLibrary" xml:space="preserve"><value>This folder belongs to another Curio library, so it was not used. Nothing was changed. Choose the folder that holds your files.</value></data>
   <data name="CheckFolderNotProven" xml:space="preserve"><value>The library has no record of this file, and nothing shows that this files folder is the library's own. Curio did not add the file and left it alone.</value></data>
+  <data name="ReviewOriginalChanged" xml:space="preserve"><value>The original file changed or went away just now, so Curio kept its copy. Try again to decide.</value></data>
 </root>

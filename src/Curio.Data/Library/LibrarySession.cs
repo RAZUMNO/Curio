@@ -453,7 +453,7 @@ public sealed class LibrarySession : IAsyncDisposable
     /// after looking for the files and before committing what was concluded. When the folder is not (a drive pulled while
     /// the library is open), it is marked unavailable and <see cref="FilesRootLost"/> is raised.
     /// </summary>
-    internal bool ProveFilesRoot()
+    public bool ProveFilesRoot()
     {
         if (!FilesRootAvailable && !Attaching) return false;
         var layout = Layout;

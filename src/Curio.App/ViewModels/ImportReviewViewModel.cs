@@ -10,6 +10,7 @@ using Curio.Core.Import;
 using Curio.Core.Thumbs;
 using Curio.Data.Import;
 using Curio.Data.Library;
+using Curio.Data.Maintenance;
 using Curio.Data.Repositories;
 
 namespace Curio.App.ViewModels;
@@ -25,6 +26,8 @@ public sealed record ReviewFilter(string? Kind, string Title);
 /// </summary>
 public sealed partial class ImportReviewViewModel : ObservableObject
 {
+    private static readonly TimeSpan InHandGrace = TimeSpan.FromSeconds(5);
+
     private readonly LibraryHost _host;
     private readonly UiContext _ui;
     private readonly CancellationTokenSource _closing = new();
@@ -355,9 +358,17 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         // Waits for nothing that needs the UI thread, or gives it up when closing: closing awaits it from there.
         var work = Task.Run(async () =>
         {
-            var go = held.Length == 0 || await MayDeleteAsync(held, ct).ConfigureAwait(false);
+            // The action before first: what it did is what this one has to judge.
             await previous.ConfigureAwait(false);
-            return go ? await ActAsync(taken, names, action, ct).ConfigureAwait(false) : new Result();
+            IReadOnlyDictionary<long, ReviewEntry>? entries = null;
+            var agreed = new HashSet<long>();
+            if (held.Length > 0)
+            {
+                if (!await MayDeleteAsync(held, agreed, ct).ConfigureAwait(false)) return new Result();
+                entries = held.ToDictionary(e => e.Item.Id);
+            }
+
+            return await ActAsync(taken, names, action, entries, agreed, ct).ConfigureAwait(false);
         }, CancellationToken.None);
         _work = work;
         return CompleteAsync(work, taken, names, action, tellByToast);
@@ -365,28 +376,38 @@ public sealed partial class ImportReviewViewModel : ObservableObject
 
     /// <summary>
     /// True when the held copies of <paramref name="entries"/> may be deleted: none may be the only copy left, or the user
-    /// said to delete them anyway. Never throws; false once the library closes.
+    /// said to delete them anyway (their ids go into <paramref name="agreed"/>). Never throws; false once the library closes.
     /// </summary>
-    private async Task<bool> MayDeleteAsync(ReviewEntry[] entries, CancellationToken ct)
+    private async Task<bool> MayDeleteAsync(ReviewEntry[] entries, HashSet<long> agreed, CancellationToken ct)
     {
         try
         {
-            // The library first (closing waits for it), then the originals, which may be on a drive that does not answer.
-            var unstored = entries.Where(HeldIsTheOnlyCopyHere).ToList();
-            var last = await Task.Run(() => unstored.Count(e => !OriginalInPlace(e)), CancellationToken.None).WaitAsync(ct).ConfigureAwait(false);
-            if (last == 0) return !ct.IsCancellationRequested;
+            var last = new List<long>();
+            foreach (var entry in entries)
+            {
+                if (await IsLastCopyAsync(entry, ct).ConfigureAwait(false)) last.Add(entry.Item.Id);
+            }
+
+            if (last.Count == 0) return !ct.IsCancellationRequested;
             Task<bool>? answer = null;
             await PostAsync(() =>
             {
                 if (_closed) return;
                 answer = _ui.Dialogs.ConfirmAsync(Strings.ReviewConfirmDeleteTitle,
-                    last == 1 ? Strings.ReviewConfirmDeleteOne : Format(Strings.ReviewConfirmDeleteMany, last),
+                    last.Count == 1 ? Strings.ReviewConfirmDeleteOne : Format(Strings.ReviewConfirmDeleteMany, last.Count),
                     Strings.ReviewConfirmDeleteButton, cancelByDefault: true);
             }).WaitAsync(ct).ConfigureAwait(false);
-            return answer is not null && await answer.WaitAsync(ct).ConfigureAwait(false) && !ct.IsCancellationRequested;
+            if (answer is null || !await answer.WaitAsync(ct).ConfigureAwait(false) || ct.IsCancellationRequested) return false;
+            agreed.UnionWith(last);
+            return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            return false;
+        }
+        catch (FilesRootUnavailableException)
+        {
+            _ui.Toasts.Show(new ToastMessage(Strings.ToastFilesUnavailable, []));
             return false;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -398,22 +419,31 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         }
     }
 
+    // The library first (closing waits for it), then the original, which may be on a drive that does not answer.
+    private async Task<bool> IsLastCopyAsync(ReviewEntry entry, CancellationToken ct) =>
+        HeldIsTheOnlyCopyHere(entry)
+        && !await Task.Run(() => OriginalInPlaceAsync(entry, ct), CancellationToken.None).WaitAsync(ct).ConfigureAwait(false);
+
     // A library file with the same bytes keeps them (the actions put the held copy in its place when it is missing), and a
-    // held copy that is gone is nothing to delete.
+    // held copy that is gone is nothing to delete; gone only when the folder is the library's.
     private bool HeldIsTheOnlyCopyHere(ReviewEntry entry)
     {
-        if (!_host.Session.Files.Exists(Path.Combine(_host.Session.Layout.StagingDir, entry.Item.StagedName))) return false;
+        if (!_host.Session.Files.Exists(Path.Combine(_host.Session.Layout.StagingDir, entry.Item.StagedName)))
+            return _host.Session.ProveFilesRoot() ? false : throw new FilesRootUnavailableException();
         using var c = _host.Session.Db.OpenReader();
         return FilesRepository.GetBySha(c, null, entry.Item.File.Sha256) is null;
     }
 
-    // A file the library check held never had an original; one of another size is not the file that was imported.
-    private bool OriginalInPlace(ReviewEntry entry)
+    // In place: the file at the original's path holds the held bytes (size first, then SHA-256). A file the library check
+    // held never had an original.
+    private async Task<bool> OriginalInPlaceAsync(ReviewEntry entry, CancellationToken ct)
     {
         if (entry.FromLibraryCheck || entry.Item.SourcePath is not { } source) return false;
+        var files = _host.Session.Files;
         try
         {
-            return _host.Session.Files.Stat(source) is { } stat && stat.Size == entry.Item.File.Size;
+            return files.Stat(source) is { } stat && stat.Size == entry.Item.File.Size
+                && await LibraryCheck.Sha256Async(files, source, ct).ConfigureAwait(false) == entry.Item.File.Sha256;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -422,15 +452,26 @@ public sealed partial class ImportReviewViewModel : ObservableObject
     }
 
     // Never throws.
-    private async Task<Result> ActAsync(long[] ids, Dictionary<long, string> names, ReviewAction action, CancellationToken ct)
+    private async Task<Result> ActAsync(long[] ids, Dictionary<long, string> names, ReviewAction action,
+        IReadOnlyDictionary<long, ReviewEntry>? held, HashSet<long> agreed, CancellationToken ct)
     {
         var result = new Result();
+        // Closing lets the item in hand finish, but not wait for ever on an original whose drive does not answer.
+        using var inHand = new CancellationTokenSource();
+        using var closed = ct.Register(() => inHand.CancelAfter(InHandGrace));
         foreach (var id in ids)
         {
             if (ct.IsCancellationRequested) break;
             try
             {
                 Acting?.Invoke(id);
+                // Right before a delete the user did not agree to: the original must still be there.
+                if (held is not null && !agreed.Contains(id) && await IsLastCopyAsync(held[id], inHand.Token).ConfigureAwait(false))
+                {
+                    result.Failed[id] = new Failure(Strings.ReviewOriginalChanged, Strings.ReviewOriginalChanged);
+                    continue;
+                }
+
                 var outcome = action switch
                 {
                     ReviewAction.ImportAnyway => await _host.Review.ImportAnywayAsync(id).ConfigureAwait(false),
@@ -453,6 +494,10 @@ public sealed partial class ImportReviewViewModel : ObservableObject
                         if (!_closed) Remove(id);
                     });
                 }
+            }
+            catch (OperationCanceledException) when (inHand.IsCancellationRequested)
+            {
+                break;
             }
             catch (LibraryBusyException)
             {
