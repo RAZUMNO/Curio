@@ -1,4 +1,4 @@
-# M2a Windows smoke checklist: tags (about 20 minutes, optional checks extra)
+# M2a Windows smoke checklist: tags (about 40 minutes, optional checks extra)
 
 **Get the build:** GitHub → Actions → CI → latest green run on the branch → Artifacts →
 `Curio-win-x64`. In that run, the step **NativeAOT tag search self-test** must be green (it is

@@ -18,7 +18,7 @@ Suggestions, the far end, tagging, the Trash and idle memory were measured again
 | One tag added to 10,000 files; undone | < 1 s | 602–656 ms; 535–567 ms (worst run 1.23 s) | met |
 | Library built by the generator | < 3 min | 70–73 s | met |
 | Migration 0004, 500,000 files | < 5 s | 1.79 s | met |
-| Idle memory: **at most 20 MB over M1b** | 188 MB (M1b) | **224 MB** (221–224, 4 runs) | **missed (+36 MB; +32 over M1b measured again)** |
+| Idle memory: **at most 20 MB over M1b** | 188 MB (M1b) | **205 MB** (final code; 221–224 with the 16 MB warm-up) | met (+17 MB) |
 | Cold start to first grid paint | < 1.0 s | 338 ms | met |
 
 **This is not the target machine:** a 4-core Linux cloud container (Intel Xeon @ 2.30 GHz, Ubuntu 24.04, kernel 6.18,
@@ -125,7 +125,9 @@ at a time (scratch build, one run each) shows that the warm-up is:
 | without both | 187 MB (81) | 14 MB |
 
 With the warm-up limit (`LibraryHost.WarmUpBytes`, 16 MB, a (C) choice of the spec) set otherwise in a scratch build:
-16 MB 217 MB, **8 MB 202 and 204 MB** (inside the budget: +14 to +16 over 188), 4 MB 206 MB. The limit is unchanged.
+16 MB 217 MB, **8 MB 202 and 204 MB** (inside the budget: +14 to +16 over 188), 4 MB 206 MB. The limit is 8 MB
+since then; the merged code (`4c49150`) measures **205 MB** (102 private) after 60 and 90 s, and 299 ms cold and 228 ms warm to
+the first grid paint. The working set peaks at 496 MB during the first minute (match counts of all tags with rules).
 
 ## M1 search budgets, run again
 
@@ -135,7 +137,6 @@ and not M2a.
 
 ## Open
 
-- The two misses above: the 50,000 far end, and idle memory with many tags. The warm-up limit was lowered to 8 MB
-  afterwards (the figures above are with 16 MB); idle memory has not been measured again on that code.
+- The far end with 50,000 matches (bead ts-uee.28).
 - **Windows:** start-up, idle memory and every timing here are Linux numbers; the NativeAOT build has to be measured on the
   user's PC.
