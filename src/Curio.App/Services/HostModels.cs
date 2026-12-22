@@ -79,6 +79,9 @@ public sealed record SyncFolderNotice(SyncFolderHit Hit, SyncTarget Target) : Ho
 /// <summary><c>PRAGMA quick_check</c> found a problem: <paramref name="Detail"/> is what it said.</summary>
 public sealed record IntegrityNotice(string Detail) : HostNotice;
 
+/// <summary>The stored tag rules form a loop, so none of them is applied (<c>TagService.RulesBroken</c>).</summary>
+public sealed record TagRulesNotice : HostNotice;
+
 /// <summary>An unfinished files-root move could not be resumed (target unplugged or refused): <paramref name="Error"/> is why.</summary>
 public sealed record MovePendingNotice(string Target, string Error) : HostNotice;
 

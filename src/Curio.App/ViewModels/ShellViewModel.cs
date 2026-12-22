@@ -160,6 +160,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (notice is TagRulesNotice && _host?.Tags.RulesBroken == false) return;   // a rule was removed meanwhile
         if (HostNoticeText.Text(notice) is not { } text) return;
         if (!_seenNotices.Add(HostNoticeText.Key(notice))) return;
         ShowBanner(notice, text);
@@ -234,6 +235,16 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
                 }));
                 _noticeHandler = handler;
                 host.Notice += handler;
+                host.Tags.Changed += change =>
+                {
+                    if (change.Rules && !host.Tags.RulesBroken)
+                    {
+                        _ui.Dispatcher.Post(() =>
+                        {
+                            if (ReferenceEquals(_host, host)) ForgetBanners(n => n is TagRulesNotice);
+                        });
+                    }
+                };
                 CurrentPage = NewLibraryPage(host);
                 host.RebuildFailed += () => _ui.Dispatcher.Post(() =>
                 {
@@ -329,7 +340,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             page?.Review?.CloseAsync() ?? Task.CompletedTask, page?.CheckPanel?.CloseAsync() ?? Task.CompletedTask,
             page?.Settings?.CloseAsync() ?? Task.CompletedTask, page?.CloseThumbnailAsync() ?? Task.CompletedTask,
             page?.Undo.CloseAsync() ?? Task.CompletedTask, page?.Edits?.CloseAsync() ?? Task.CompletedTask,
-            page?.Tags?.CloseAsync() ?? Task.CompletedTask, _move);
+            page?.Tags?.CloseAsync() ?? Task.CompletedTask, page?.TagsPage?.CloseAsync() ?? Task.CompletedTask, _move);
         var host = _host;
         _host = null;
         if (host is not null && _noticeHandler is not null) host.Notice -= _noticeHandler;

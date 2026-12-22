@@ -102,9 +102,10 @@ public partial class LibraryPage : UserControl
         if (e.Handled || DataContext is not LibraryPageViewModel page || page.Import is not { } import) return;
         var command = (e.Key, e.KeyModifiers) switch
         {
+            (Key.F5, KeyModifiers.None) when page.IsTagsView => new RelayCommand(page.TagsPage!.Reload),
             (Key.F5, KeyModifiers.None) => page.Search is { } search ? new RelayCommand(search.Refresh) : null,
             (Key.Z, KeyModifiers.Control) when e.Source is not TextBox => page.UndoCommand,
-            (Key.R, KeyModifiers.Control) when e.Source is not TextBox => page.Grid?.Commands.RestoreCommand,
+            (Key.R, KeyModifiers.Control) when e.Source is not TextBox && !page.IsTagsView => page.Grid?.Commands.RestoreCommand,
             (Key.O, KeyModifiers.Control) => import.AddFilesCommand,
             (Key.O, KeyModifiers.Control | KeyModifiers.Shift) => import.AddFolderCommand,
             (Key.V, KeyModifiers.Control) when e.Source is not TextBox => import.PasteCommand,

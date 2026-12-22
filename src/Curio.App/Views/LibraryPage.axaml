@@ -17,6 +17,9 @@
     <DataTemplate DataType="vm:GridViewModel" x:DataType="vm:GridViewModel">
       <views:ResultsGrid />
     </DataTemplate>
+    <DataTemplate DataType="vm:TagsPageViewModel" x:DataType="vm:TagsPageViewModel">
+      <views:TagsPage />
+    </DataTemplate>
     <DataTemplate DataType="vm:InspectorViewModel" x:DataType="vm:InspectorViewModel">
       <views:InspectorPanel />
     </DataTemplate>
@@ -138,7 +141,7 @@
       <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
 
       <DockPanel x:Name="ContentPane" Grid.Column="2" Background="{DynamicResource SurfaceBaseBrush}">
-        <ContentControl x:Name="SearchSlot" DockPanel.Dock="Top" Content="{Binding Search}"
+        <ContentControl x:Name="SearchSlot" DockPanel.Dock="Top" Content="{Binding Search}" IsVisible="{Binding !IsTagsView}"
                         Margin="{StaticResource TopBarMargin}" />
         <ItemsControl x:Name="BannerArea" DockPanel.Dock="Top" ItemsSource="{Binding Banners}">
           <ItemsControl.ItemTemplate>
@@ -171,25 +174,28 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
         <Panel>
-          <ContentControl x:Name="GridSlot" Content="{Binding Grid}" />
-          <ListBox x:Name="FileGrid" IsVisible="{Binding IsPlaceholderGrid}" ItemsSource="{Binding Items}"
-                   Background="Transparent" SelectionMode="Multiple" Padding="{StaticResource GridPadding}">
-            <ListBox.ItemsPanel>
-              <ItemsPanelTemplate>
-                <ctl:VirtualizingUniformGrid ItemWidth="{StaticResource TileSize}" ItemHeight="{StaticResource TileSize}" />
-              </ItemsPanelTemplate>
-            </ListBox.ItemsPanel>
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="sys:Int32">
-                <Border Background="{DynamicResource TilePlaceholderBrush}"
-                        CornerRadius="{StaticResource TileRadius}" />
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <TextBlock x:Name="EmptyState" Text="{Binding EmptyText}"
-                     IsVisible="{Binding IsEmpty}"
-                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <Panel x:Name="FilesArea" IsVisible="{Binding !IsTagsView}">
+            <ContentControl x:Name="GridSlot" Content="{Binding Grid}" />
+            <ListBox x:Name="FileGrid" IsVisible="{Binding IsPlaceholderGrid}" ItemsSource="{Binding Items}"
+                     Background="Transparent" SelectionMode="Multiple" Padding="{StaticResource GridPadding}">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <ctl:VirtualizingUniformGrid ItemWidth="{StaticResource TileSize}" ItemHeight="{StaticResource TileSize}" />
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="sys:Int32">
+                  <Border Background="{DynamicResource TilePlaceholderBrush}"
+                          CornerRadius="{StaticResource TileRadius}" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="EmptyState" Text="{Binding EmptyText}"
+                       IsVisible="{Binding IsEmpty}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextSecondaryBrush}" />
+          </Panel>
+          <ContentControl x:Name="TagsSlot" Content="{Binding TagsPage}" IsVisible="{Binding IsTagsView}" />
           <Border x:Name="DropHighlight" IsVisible="False" IsHitTestVisible="False"
                   Margin="{StaticResource PanePadding}" CornerRadius="{StaticResource TileRadius}"
                   BorderThickness="{StaticResource DropBorderThickness}"

@@ -95,6 +95,13 @@ public partial class ResultsGrid : UserControl
     // layout: scrolling, resizing and changes of the items all end in one.
     private void UpdateInView()
     {
+        // Behind another page (Tags) nothing is in view, though the containers stay.
+        if (_grid is not null && !IsEffectivelyVisible)
+        {
+            HideAll();
+            return;
+        }
+
         if (_grid is null || Tiles.Scroll is not ScrollViewer scroll || Tiles.ItemsPanelRoot is not { } panel
             || scroll.TranslatePoint(default, panel) is not { } origin)
         {

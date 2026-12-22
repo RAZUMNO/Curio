@@ -627,8 +627,8 @@ public class LibraryHostTests
         await using var host = await f.OpenAsync();
 
         Assert.True(host.Tags.RulesBroken);
-        var notice = Assert.Single(host.StartupNotices.OfType<IntegrityNotice>());
-        Assert.Equal(Curio.App.Resources.Strings.TagsRulesLoop, notice.Detail);
+        Assert.Single(host.StartupNotices.OfType<TagRulesNotice>());
+        Assert.Empty(host.StartupNotices.OfType<IntegrityNotice>());
     }
 
     [Fact]

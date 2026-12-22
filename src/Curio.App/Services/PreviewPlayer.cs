@@ -112,6 +112,9 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         }
     }
 
+    /// <summary>Tiles the grid said are in view (tests).</summary>
+    internal int InViewCount => _visible.Count;
+
     /// <summary>The tile came into view.</summary>
     public void Visible(FileTile tile)
     {
