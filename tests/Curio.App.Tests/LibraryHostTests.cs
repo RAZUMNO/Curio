@@ -17,6 +17,7 @@ using Curio.Media.Files;
 using Curio.Media.Tests;
 using Curio.Media.Video;
 using Curio.TestSupport;
+using SortKey = Curio.Core.Search.SortKey;
 
 namespace Curio.App.Tests;
 
@@ -595,6 +596,30 @@ public class LibraryHostTests
         var second = new ConcurrentQueue<HostNotice>();
         host.Notice += second.Enqueue;
         Assert.Empty(second);
+    }
+
+    // ---- folders
+
+    [Fact]
+    public async Task Host_opens_and_closes_folders()
+    {
+        using var f = new HostFixture();
+        var host = await f.OpenAsync(create: true);
+        var files = SearchSeed.InsertMany(host.Session.Db, 3, (_, _) => { });
+        var request = new SearchRequest(SearchParser.Parse("folder:Fate", DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc).Query, LibraryView.All, SortOrder.Default);
+        Assert.Empty(await Collect(host, request));
+
+        var folder = (await host.Folders.CreateAsync(null, "Fate", Ct)).Folder!.Value;
+        await host.Folders.AddFilesAsync(folder, [files[1]], null, Ct);
+
+        // The service and the search share one index.
+        Assert.Equal([files[1]], await Collect(host, request));
+        Assert.Equal([files[1]], await Collect(host, new SearchRequest(null, LibraryView.All, new SortOrder(SortKey.FolderOrder, false), new FolderScope(folder, false))));
+        Assert.Same(host.Folders.Tree, host.TagIndex.Folders);
+
+        var folders = host.Folders;
+        await host.DisposeAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => folders.CreateAsync(null, "late", Ct));
     }
 
     // ---- tags

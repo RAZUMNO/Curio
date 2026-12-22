@@ -20,7 +20,7 @@ namespace Curio.Data.Search;
 /// width is not "wider than 1000", and <c>-width:&gt;1000</c> finds it.
 /// </para>
 /// <para>
-/// Tag, tag count and rating terms are compiled from a <see cref="SetPlan"/> (its <see cref="SetNode"/> leaves). Without one
+/// Tag, tag count, rating and folder terms are compiled from a <see cref="SetPlan"/> (its <see cref="SetNode"/> leaves). Without one
 /// they compile to <c>0</c>.
 /// </para>
 /// </summary>
@@ -228,9 +228,9 @@ internal static class SqlCompiler
                 case HashPredicate h: Hash(h); break;
                 case NamePredicate n: Name(n); break;
                 // Only without a plan: a library whose tags nobody looked up finds no file by them.
-                case TagPredicate or TagPatternPredicate or TagCountPredicate or RatingPredicate: Sql.Append('0'); break;
-                // Until folders are searched (ts-uee.35).
-                case FolderPredicate or FolderIdPredicate: Sql.Append('0'); break;
+                case TagPredicate or TagPatternPredicate or TagCountPredicate or RatingPredicate or FolderPredicate or FolderIdPredicate:
+                    Sql.Append('0');
+                    break;
                 default: throw new ArgumentException($"Unknown predicate {predicate.GetType().Name}.", nameof(predicate));
             }
         }

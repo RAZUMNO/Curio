@@ -65,7 +65,7 @@ public class SearchStreamTests(KeysetLibrary lib) : IClassFixture<KeysetLibrary>
     {
         var data = new TheoryData<LibraryView, SortKey, bool>();
         foreach (var view in Enum.GetValues<LibraryView>())
-            foreach (var key in Enum.GetValues<SortKey>())
+            foreach (var key in Enum.GetValues<SortKey>().Where(k => k != SortKey.FolderOrder))
                 foreach (var desc in new[] { true, false })
                     data.Add(view, key, desc);
         return data;

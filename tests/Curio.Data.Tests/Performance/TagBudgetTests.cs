@@ -68,7 +68,7 @@ public class TagBudgetTests(TagBenchmarkLibrary library, ITestOutputHelper outpu
         foreach (var (query, budget) in queries)
         {
             // The newest-first All view has the budget; the other sorts are measured against it too.
-            foreach (var key in Enum.GetValues<SortKey>())
+            foreach (var key in Enum.GetValues<SortKey>().Where(k => k != SortKey.FolderOrder))
             foreach (var descending in new[] { true, false })
             {
                 var (median, worst, rows) = await FirstPage(engine, query, new SortOrder(key, descending));
