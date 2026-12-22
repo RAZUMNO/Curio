@@ -71,7 +71,8 @@ public sealed class SearchEngine(SqliteDatabase db) : ISearchEngine
         // The rows after ($k, $id) in two parts: those with the same key and a later id, then those with a later key. Each
         // part seeks both its columns in the index. One condition, (key, id) < ($k, $id), seeks by the key alone on an
         // expression index, and reads a run of equal keys (every picture has no duration) again for every chunk. SQLite
-        // runs the parts of a UNION ALL without an outer ORDER BY one after the other and stops at the limit.
+        // runs the parts of a UNION ALL without an outer ORDER BY one after the other and stops at the limit. The order of the
+        // result rests on that branch order (SearchStreamTests.Keyset_order_matches_full_sort guards it).
         return ($"""
             SELECT * FROM ({select} AND {key} = $k AND id {comparison} $id ORDER BY id {direction} LIMIT $limit)
             UNION ALL

@@ -86,7 +86,7 @@ of commit `perf(ts-ahp.27)` (run from a working tree on top of `6930c31`).
 | Budget | Result | |
 |---|---|---|
 | First page of `type:image width:>1000` < 30 ms | warm median 0.24–17 ms, cold ≤ 23 ms (24 view and sort cases) | met |
-| Full id list of All < 200 ms | warm median 143–153 ms; cold 149–457 ms (8 sorts) | met warm, not always cold |
+| Full id list of All < 200 ms | warm median 143–153 ms; cold 149–457 ms (8 sorts) | met warm; a cold miss of up to 457 ms (under Open) |
 | Cold start to first grid paint < 1.0 s, backup due | NativeAOT app: median 287 ms, worst 350 ms | met |
 | Idle RAM, playback off, < 150 MB | NativeAOT app: **188 MB** | **missed on Linux** (below) |
 | Preview frame memory ≤ 64 MB | 64.0 MB at most, 3840×2160 full of animations | met |
@@ -239,6 +239,7 @@ Each was a measured miss or its direct cause.
 ### Open
 
 - Idle memory on Linux is over budget; measure on Windows.
+- The 200 ms budget for the full id list of All is met warm only: the slowest cold run took 457 ms.
 - A name search matching most of the library takes seconds to list all ids.
 - `quick_check` runs twice after each open (3.4 s warm, 8.5 s cold each, in the background).
 - PNG import throughput is lower than in M1a.
