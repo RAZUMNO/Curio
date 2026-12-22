@@ -133,6 +133,34 @@ public class LibraryCheckTests
 
     private static byte Shard(Hash256 sha) => (byte)(sha.A >> 56);
 
+    [Fact]
+    public async Task Check_library_stopped_part_way_lists_what_it_had_repaired()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var file = (await ImportText(f, "a.txt", "one")).Id;
+        var tag = TagSeed.Tag(f.Session.Db, "sky");
+        TagSeed.Give(f.Session.Db, tag, file);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("UPDATE files SET tag_count = 4; UPDATE tags SET file_count = 4", tx).RunNonQuery(), Ct);
+        var check = Check(f);
+        using var stop = new CancellationTokenSource();
+        var told = 0;
+        check.BetweenSlices = ct =>
+        {
+            using var c = f.Session.Db.OpenReader();
+            using var cmd = c.Cmd("SELECT tag_count FROM files");
+            if ((long)cmd.ExecuteScalar()! == 1) stop.Cancel();   // the files are repaired, the tags not yet
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+        check.CountsRepaired = () => told++;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => check.VerifyAllAsync(new Progress<double>(), stop.Token));
+
+        var finding = Assert.Single(check.ListFindings());
+        Assert.Equal((LibraryCheck.TagCountsWrong, "1,0"), (finding.Kind, finding.Detail));
+        Assert.Equal(1, told);
+    }
+
     private static LibraryCheck Check(PipelineFixture f) => new(f.Session, f.Pipeline);
 
     private static FileRow Row(PipelineFixture f, long id)

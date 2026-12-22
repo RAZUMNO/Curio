@@ -56,7 +56,7 @@ public sealed class MatchCounter(
             _running = true;
             _all = false;   // the whole recount covers what was noted before it
             _pending.Clear();
-            var first = FirstAsync(between, ct);
+            var first = FirstAsync(between, _noted, ct);
             _work = Quietly(first);
             return first;
         }
@@ -94,14 +94,16 @@ public sealed class MatchCounter(
         _work = Task.Run(() => FollowAsync(between));
     }
 
-    private async Task FirstAsync(Func<CancellationToken, Task> between, CancellationToken ct)
+    private async Task FirstAsync(Func<CancellationToken, Task> between, long taken, CancellationToken ct)
     {
         await Task.Yield();   // never on the caller's lock
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _closing.Token);
         var stopped = false;
+        var done = false;
         try
         {
             await recompute(null, between, linked.Token).ConfigureAwait(false);
+            done = true;
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
@@ -117,7 +119,10 @@ public sealed class MatchCounter(
                 if (!stopped)
                 {
                     _between = between;
-                    if (_all || _pending.Count > 0) Noted();
+                    // A failed run is made up for by the next change, not at once.
+                    var again = done ? _all || _pending.Count > 0 : _noted != taken;
+                    _all |= !done;
+                    if (again) Noted();
                 }
             }
         }
@@ -139,6 +144,7 @@ public sealed class MatchCounter(
                 while (Changed(seen));
 
                 long[]? tags;
+                long taken;
                 lock (_lock)
                 {
                     if (!_all && _pending.Count == 0)
@@ -147,6 +153,7 @@ public sealed class MatchCounter(
                         return;
                     }
 
+                    taken = _noted;
                     tags = _all ? null : [.. _pending];
                     _all = false;
                     _pending.Clear();
@@ -158,8 +165,16 @@ public sealed class MatchCounter(
                 }
                 catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException))
                 {
-                    // Not tried again by itself: the next change of these tags, or the next start, counts them.
+                    // Not tried again by itself: the next change of any tag, or the next start, counts these too.
                     Trace.TraceWarning($"The match counts could not be worked out: {e}");
+                    lock (_lock)
+                    {
+                        if (tags is null) _all = true;
+                        else _pending.UnionWith(tags);
+                        if (_noted != taken) continue;
+                        _running = false;
+                        return;
+                    }
                 }
 
                 lock (_lock)

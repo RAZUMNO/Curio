@@ -94,7 +94,11 @@ public static class TagCounts
     /// <see cref="SetSource.Counts"/> changed.
     /// </summary>
     public static Task<(int Files, int Tags)> CheckAsync(SqliteDatabase db, bool repair, Func<CancellationToken, Task> between,
-        CancellationToken ct)
+        CancellationToken ct) => CheckAsync(db, repair, between, static (_, _) => { }, ct);
+
+    /// <summary>As the public overload; <paramref name="soFar"/> gets the numbers after each slice, for a caller that is stopped.</summary>
+    internal static Task<(int Files, int Tags)> CheckAsync(SqliteDatabase db, bool repair, Func<CancellationToken, Task> between,
+        Action<int, int> soFar, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(between);
@@ -113,6 +117,7 @@ public static class TagCounts
                 var wrong = Read(db, $"SELECT id FROM files WHERE id > $after AND id <= $upto AND tag_count <> {FileRecount}",
                     r => r.GetInt64(0), ("$after", after), ("$upto", upTo));
                 files += repair ? await RepairAsync(db, "files", "tag_count", FileRecount, wrong, ct).ConfigureAwait(false) : wrong.Count;
+                soFar(files, tags);
                 after = upTo;
             }
 
@@ -128,6 +133,7 @@ public static class TagCounts
                 var wrong = Read(db, $"SELECT id FROM tags WHERE id IN (SELECT value FROM json_each($ids)) AND file_count <> {TagRecount}",
                     r => r.GetInt64(0), ("$ids", json));
                 tags += repair ? await RepairAsync(db, "tags", "file_count", TagRecount, wrong, ct).ConfigureAwait(false) : wrong.Count;
+                soFar(files, tags);
                 start = end;
             }
 
