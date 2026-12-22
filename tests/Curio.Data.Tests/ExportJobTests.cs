@@ -587,6 +587,32 @@ public class ExportJobTests
     }
 
     [Theory]
+    [InlineData(CrashPoint.ExportAfterCopy)]
+    [InlineData(CrashPoint.ExportAfterRename)]
+    public async Task Cancel_between_the_steps_keeps_what_is_finished(string point)
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = lib.Add("a", "one");
+        lib.Execute($"UPDATE files SET rating = 0 WHERE id = {a}");
+        using var cts = new CancellationTokenSource();
+        lib.Session.Crash = new Act(point, cts.Cancel);
+        var job = await lib.EnqueueAsync(lib.Request([a], text: true));
+
+        if (point == CrashPoint.ExportAfterCopy)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lib.RunCancellableAsync(job, cts.Token));
+            Assert.Empty(lib.Tree());
+            Assert.Equal(["a.png|-|-|-"], lib.Rows(job));
+        }
+        else
+        {
+            await lib.RunCancellableAsync(job, cts.Token);
+            Assert.Equal(["a.png", "a.txt"], lib.Tree());
+            Assert.Equal(["a.png|exported|written|-"], lib.Rows(job));
+        }
+    }
+
+    [Theory]
     [InlineData("cancelled", true)]
     [InlineData("queued", false)]
     public async Task Cancel_waiting_or_paused_leaves_no_temp(string state, bool swept)

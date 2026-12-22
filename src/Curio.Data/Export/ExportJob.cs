@@ -251,7 +251,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
                     continue;
                 }
 
-                var text = run.Request.TextFiles ? await TextAsync(run, item, file, folder, name, walls, ct).ConfigureAwait(false) : null;
+                var text = run.Request.TextFiles ? await TextAsync(run, item, file, folder, name, walls).ConfigureAwait(false) : null;
                 session.Crash.Hit(CrashPoint.ExportAfterText);
                 return new Result(done, detail, text);
             }
@@ -270,8 +270,8 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
     }
 
     // The text file beside the picture named `name` (spec §8.4): written like it, and never over anything.
-    private async Task<string?> TextAsync(
-        Run run, Item item, FileRow file, string folder, string name, string[] walls, CancellationToken ct)
+    // No cancellation: the picture is there, and its outcome is recorded with its text file.
+    private async Task<string?> TextAsync(Run run, Item item, FileRow file, string folder, string name, string[] walls)
     {
         var textName = TagTextFile.PathFor(name);
         // A stored ".txt" file is its own text file's name.
@@ -297,7 +297,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
                 var stream = session.Files.CreateNew(part);
                 await using (stream.ConfigureAwait(false))
                 {
-                    await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
+                    await stream.WriteAsync(bytes).ConfigureAwait(false);
                     session.Files.Flush(stream);
                 }
 
@@ -305,7 +305,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
                 if (TryRename(part, path)) return TextWritten;
             }
 
-            return Look(path) == Entry.File && await HoldsAsync(path, bytes.Length, sha, ct).ConfigureAwait(false)
+            return Look(path) == Entry.File && await HoldsAsync(path, bytes.Length, sha, CancellationToken.None).ConfigureAwait(false)
                 ? TextWritten
                 : TextLeftAlone;
         }

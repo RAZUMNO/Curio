@@ -413,6 +413,10 @@
   <data name="CheckLeftovers" xml:space="preserve"><value>The old files folder still holds copies; you can delete it yourself once you've checked the new one. Curio could not delete them all, or could not confirm that each one is safe in the new folder, and tries again when the library is opened. Run Check library first: if a file is reported missing or changed, its good copy may be in the old folder.</value></data>
   <data name="CheckUnknownProblem" xml:space="preserve"><value>Curio recorded a problem that it cannot describe.</value></data>
   <data name="BannerPauseRebuildStoreError" xml:space="preserve"><value>Rebuilding thumbnails is paused: the library database could not be written.</value></data>
+  <data name="ExportBannerDiskFull" xml:space="preserve"><value>Exports are paused: a disk is full. Files already exported are kept. Free some space, then try again.</value></data>
+  <data name="ExportBannerTargetMissing" xml:space="preserve"><value>Exports are paused: the export folder is not there. Connect the drive or restore the folder, then try again.</value></data>
+  <data name="ExportBannerStoreError" xml:space="preserve"><value>Exports are paused: the library database could not be written.</value></data>
+  <data name="ExportBannerRetry" xml:space="preserve"><value>Try again</value></data>
   <data name="BannerPauseLoopStoreError" xml:space="preserve"><value>Making video and animation previews is paused: the library database could not be written.</value></data>
   <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
   <data name="SettingsFilesRoot" xml:space="preserve"><value>Files folder</value></data>
