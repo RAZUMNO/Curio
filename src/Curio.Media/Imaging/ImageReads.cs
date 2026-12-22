@@ -2,6 +2,7 @@ using System.Diagnostics;
 using NetVips;
 using Curio.Core.Hashing;
 using Curio.Core.Import;
+using Curio.Media.Video;
 
 namespace Curio.Media.Imaging;
 
@@ -96,10 +97,12 @@ internal static class ImageReads
         string? DecoderId = null) where T : class;
 
     /// <summary>
-    /// The ffmpeg image decode fallback's read (spec §7.5), shared by <see cref="MediaAnalyzer"/> and <see cref="ThumbnailMaker"/>:
-    /// ffprobe's header check (the codec must be one <paramref name="sniffedExt"/> may hold), then (within <paramref name="pixelLimit"/> and the gate's budget) one gate lease weighted by
-    /// <see cref="FfmpegImageDecoder.DecodePeakBytes"/>, taken before ffmpeg runs because its frame arrives in this process,
-    /// and held until everything that reads the frame is done. ffprobe and ffmpeg run out of process, outside the marker;
+    /// The ffmpeg image decode fallback's read (spec §7.5), shared by <see cref="MediaAnalyzer"/> and <see cref="ThumbnailMaker"/>.
+    /// The size the file's header claims (<see cref="FallbackHeader"/>) is checked first: over <paramref name="pixelLimit"/> or
+    /// the gate's budget, nothing runs. Then ffprobe's header check (the codec must be one <paramref name="sniffedExt"/> may
+    /// hold) under a lease of <see cref="FfmpegImageDecoder.ProbeGateBytes"/>, released before the next, and (within the limit
+    /// and <see cref="FfmpegImageDecoder.DecodePeakBytes"/>) one gate lease of <see cref="FfmpegImageDecoder.GateBytes"/>,
+    /// taken before ffmpeg runs, and held until everything that reads the frame is done. ffprobe and ffmpeg run out of process, outside the marker;
     /// the frame is handed to <paramref name="use"/> as a libvips image (sRGB, 8-bit, alpha dropped when opaque, carrying
     /// <paramref name="headerIcc"/> as its <c>icc-profile-data</c> so that thumbnails are converted to sRGB as libvips' own
     /// reads are) inside the marker; then, still under the lease, <paramref name="pixelHash"/> reads the whole frame.
@@ -109,19 +112,39 @@ internal static class ImageReads
         long pixelLimit, DecodeMemoryGate gate, IDecodeMarker marker, Func<Image, T?> use, Func<DecodedFrame, Hash256?>? pixelHash,
         CancellationToken ct) where T : class
     {
-        if (await fallback.ProbeAsync(path, sniffedExt, ct).ConfigureAwait(false) is not { } info)
+        if (!FfmpegImageDecoder.ExpectedCodecs.ContainsKey(sniffedExt))
         {
             return new(FallbackStatus.Unreadable, null);
         }
 
-        var peak = FfmpegImageDecoder.DecodePeakBytes(info.Width, info.Height);
-        if ((long)info.Width * info.Height > pixelLimit || peak > gate.BudgetBytes)
+        bool TooLarge(int width, int height) =>
+            (long)width * height > pixelLimit || FfmpegImageDecoder.DecodePeakBytes(width, height) > gate.BudgetBytes;
+
+        var claimed = FallbackHeader.Read(path, sniffedExt);
+        if (claimed is var (cw, ch) && TooLarge(cw, ch))
+        {
+            return new(FallbackStatus.NotRead, new FfmpegImageInfo(cw, ch, "", null, false, false, ""));
+        }
+
+        var cap = claimed is var (w, h) ? FfmpegMemory.CapFor(w, h) : FfmpegImageDecoder.DefaultProbeCap(pixelLimit, gate.BudgetBytes);
+        FfmpegImageInfo? probed;
+        using (await gate.EnterAsync(FfmpegImageDecoder.ProbeGateBytes(cap), ct).ConfigureAwait(false))
+        {
+            probed = await fallback.ProbeAsync(path, sniffedExt, cap, ct).ConfigureAwait(false);
+        }
+
+        if (probed is not { } info)
+        {
+            return new(FallbackStatus.Unreadable, null);
+        }
+
+        if (TooLarge(info.Width, info.Height))
         {
             return new(FallbackStatus.NotRead, info);
         }
 
         ct.ThrowIfCancellationRequested();
-        using var lease = await gate.EnterAsync(peak, ct).ConfigureAwait(false);
+        using var lease = await gate.EnterAsync(FfmpegImageDecoder.GateBytes(info.Width, info.Height), ct).ConfigureAwait(false);
         if (await fallback.DecodeAsync(path, info, pixelLimit, headerIcc, ct).ConfigureAwait(false) is not { } frame)
         {
             return new(FallbackStatus.Failed, info);

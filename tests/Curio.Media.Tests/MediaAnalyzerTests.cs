@@ -996,7 +996,7 @@ public sealed class MediaAnalyzerTests : IDisposable
     public async Task Fallback_decode_waits_for_the_gate_weighted_by_its_peak_without_holding_the_marker()
     {
         var ct = TestContext.Current.CancellationToken;
-        var weight = FfmpegImageDecoder.DecodePeakBytes(64, 48);
+        var weight = FfmpegImageDecoder.GateBytes(64, 48);   // the frame here and ffmpeg's own canvases
         Assert.True(weight >= 64L * 48 * 4 + 64L * 4 * 1280);
         using var ff = new FakeFfmpeg();
         var (rgba, _) = NoiseFrame(64, 48);
@@ -1064,7 +1064,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         var p = Path.Combine(_dir, "tight.heic");
         await File.WriteAllBytesAsync(p, HeifFiles.Build(crop: (16, 16)), ct);
         var libvipsPeak = ImageReads.DecodePeakBytes(ImageProbe.Read(p));
-        var fallbackPeak = FfmpegImageDecoder.DecodePeakBytes(16, 16);
+        var fallbackPeak = FfmpegImageDecoder.DecodePeakBytes(64, 64);   // the header claims the coded 64 x 64 (crop 16 x 16)
         var gate = new DecodeMemoryGate(Math.Max(libvipsPeak, fallbackPeak));
         var (rgba, _) = NoiseFrame(16, 16);
         ff.Answers(FakeFfmpeg.Probe(16, 16, "hevc", nbFrames: "1"), rgba);

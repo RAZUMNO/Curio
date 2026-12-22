@@ -35,6 +35,21 @@ internal static class FfmpegMemory
         return pixels > pixelLimit || pixels > budgetBytes / (Canvases * 4) ? null : CanvasBytes(w, h, 4);
     }
 
+    /// <summary>
+    /// What ffmpeg or ffprobe holds itself for each pixel of a still image (final review K-2): measured 8 bytes a pixel for
+    /// a decode of 8,000 and 16,000 square JPEG XL, at most that for the probe.
+    /// </summary>
+    public const int StillBytesPerPixel = 8;
+
+    /// <summary>
+    /// The <c>-max_pixels</c> that lets a picture claimed as this size decode: the decoders pad and align a picture (a
+    /// 9,000 wide H.264 frame is allocated 9,024 wide).
+    /// </summary>
+    public static long CapFor(int width, int height) => (width + 128L) * (height + 128L);
+
+    /// <summary>A timeout for a run over <paramref name="pixels"/>: <paramref name="floor"/> and a second more for every full 4 million.</summary>
+    public static TimeSpan TimeoutFor(TimeSpan floor, long pixels) => floor + TimeSpan.FromSeconds(Math.Min(pixels, 1L << 31) / 4_000_000);
+
     /// <summary>The input options; they go before <c>-i</c>.</summary>
     public static string[] InputLimits(long maxPixels) =>
         ["-threads", Threads.ToString(CultureInfo.InvariantCulture), "-max_pixels", maxPixels.ToString(CultureInfo.InvariantCulture)];

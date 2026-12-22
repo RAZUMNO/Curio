@@ -23,7 +23,17 @@ libvips prints "error in tile" warnings to stderr for the HEIC sample; the step 
 
 `FfmpegImageDecoder` decodes, with the bundled ffmpeg, a sniffed BMP, JPEG XL, HEIC or AVIF that libvips cannot open or
 decode: an ffprobe header check, then one frame as raw RGBA (exactly width x height x 4 bytes, orientation applied), under
-the decode memory gate. Only the codecs the sniffed format holds are decoded (BMP `bmp`; JPEG XL `jpegxl`, `jpegxl_anim`;
+the decode memory gate.
+
+**Sizes and memory** (final review 2026-12-22). ffprobe decodes a frame to answer (a 17 KB JPEG XL of 16,000 x 16,000 took
+it 0.9 GB and 10 s). So the size the file's own header claims is read first, in managed code (BMP header; JPEG XL size
+header and orientation; the largest `ispe` of a HEIF, turned by `irot`): over the pixel limit, or with a frame over the gate's
+budget, nothing runs and the file keeps that size. Otherwise ffprobe and ffmpeg run with `-threads 2 -max_pixels` of that size
+(plus 128 a side for padding; a file holding a larger picture fails), the probe under a gate lease of 8 bytes a pixel of that
+cap, and the decode under one that also counts ffmpeg's canvases (8 bytes a pixel; over the 1 GiB budget it runs alone).
+Without a readable size the cap is 89 million pixels. Timeouts grow by a second for every 4 million pixels (probe 10 s,
+decode 20 s before that). The video probe runs under the frame grab's cap (53.6 million pixels), so a video over it, which
+never had a thumbnail, may now be unsupported. Only the codecs the sniffed format holds are decoded (BMP `bmp`; JPEG XL `jpegxl`, `jpegxl_anim`;
 HEIC `hevc`; AVIF `av1`): a file whose probe names any other codec (a JPEG item in a HEIF, say) is unsupported. Its pixel
 hash has the decoder id `ffmpeg/<version>+<cfg>/<codec_name>`, where `<cfg>` is the first 8 hex characters of the build
 manifest's `ConfigHash` (it covers `scripts/ffmpeg/versions.sh` and `build.sh`, so every dependency pin), e.g.

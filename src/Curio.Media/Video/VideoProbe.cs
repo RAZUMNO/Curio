@@ -45,7 +45,9 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner, Func<lo
         if (Input(path) is not { } input)
             return null;
         var result = await runner.RunAsync(tools.FfprobePath,
-            ["-v", "error", "-hide_banner", "-protocol_whitelist", "file,pipe", "-of", "json", "-show_format", "-show_streams", input],
+            ["-v", "error", "-hide_banner", "-protocol_whitelist", "file,pipe", "-of", "json", "-show_format", "-show_streams",
+             // ffprobe decodes a frame to learn what the container does not say: capped as the grab is.
+             .. FfmpegMemory.InputLimits(Math.Min(pixelLimit?.Invoke() ?? long.MaxValue, FfmpegMemory.MostGrabPixels)), input],
             ProbeTimeout, ProbeStdoutCap, ct).ConfigureAwait(false);
         if (result.TimedOut || result.ExitCode != 0)
             return null;

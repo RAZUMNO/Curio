@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using NetVips;
 using Curio.Core.Import;
@@ -65,19 +66,22 @@ public sealed class FfmpegImageDecoderTests : IDisposable
         await Decoder().DecodeAsync(relative, Limit, Ct);
 
         var input = "file:" + Path.GetFullPath(Image());
+        // The file's header gives no size, so both runs are capped at the default (final review K-2), and the probe, which
+        // decodes a frame, gets the longer timeout of that many pixels.
+        var cap = FfmpegImageDecoder.DefaultProbeCap(Limit, 1L << 30).ToString(CultureInfo.InvariantCulture);
         Assert.Collection(_ff.Runner.Calls,
             probe =>
             {
                 Assert.Equal(_ff.Tools.FfprobePath, probe.Exe);
                 Assert.True(Path.IsPathFullyQualified(probe.Exe));
                 Assert.Equal(["-v", "error", "-hide_banner", "-protocol_whitelist", "file,pipe", "-of", "json", "-show_streams",
-                    "-show_stream_groups", "-show_frames", "-read_intervals", "%+#2", input], probe.Args);
-                Assert.Equal(TimeSpan.FromSeconds(10), probe.Timeout);
+                    "-show_stream_groups", "-show_frames", "-read_intervals", "%+#2", "-threads", "2", "-max_pixels", cap, input], probe.Args);
+                Assert.Equal(FfmpegMemory.TimeoutFor(TimeSpan.FromSeconds(10), long.Parse(cap, CultureInfo.InvariantCulture)), probe.Timeout);
             },
             decode =>
             {
                 Assert.Equal(_ff.Tools.FfmpegPath, decode.Exe);
-                Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-i", input,
+                Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-threads", "2", "-max_pixels", cap, "-i", input,
                     "-map", "0:0", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], decode.Args);
                 Assert.Equal(TimeSpan.FromSeconds(20), decode.Timeout);
                 Assert.Equal(3 * 2 * 4 + 1, decode.MaxStdoutBytes);
@@ -166,7 +170,7 @@ public sealed class FfmpegImageDecoderTests : IDisposable
 
         var info = await Decoder().ProbeAsync(Image("a.jxl"), "jxl", Ct);
 
-        Assert.Equal(new FfmpegImageInfo(300, 200, "jpegxl", 1, MultiFrame: false, HasIccProfile: false, Map: "0:0"), info);
+        Assert.Equal(new FfmpegImageInfo(300, 200, "jpegxl", 1, MultiFrame: false, HasIccProfile: false, Map: "0:0") { MaxPixels = FfmpegImageDecoder.DefaultProbeCap(268_000_000, 1L << 30) }, info);
     }
 
     [Fact]
