@@ -14,7 +14,7 @@ public sealed class DialogService(Func<Window?> owner, IToastService? toasts = n
 {
     public async Task<bool> ConfirmAsync(string title, string message, string confirmText)
     {
-        var window = owner();
+        var window = Top();
         if (window is null) return false;
         var dialog = new ConfirmDialog(title, message, confirmText);
         return await dialog.ShowDialog<bool>(window);
@@ -22,7 +22,7 @@ public sealed class DialogService(Func<Window?> owner, IToastService? toasts = n
 
     public async Task<IReadOnlyList<string>> PickFilesAsync()
     {
-        var provider = owner()?.StorageProvider;
+        var provider = Top()?.StorageProvider;
         if (provider is null) return [];
         var items = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
@@ -34,7 +34,7 @@ public sealed class DialogService(Func<Window?> owner, IToastService? toasts = n
 
     public async Task<string?> PickFolderAsync(string title)
     {
-        var provider = owner()?.StorageProvider;
+        var provider = Top()?.StorageProvider;
         if (provider is null) return null;
         var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
@@ -45,6 +45,24 @@ public sealed class DialogService(Func<Window?> owner, IToastService? toasts = n
         if (AvaloniaClipboardFiles.LocalPath(folders[0]) is { Length: > 0 } path) return path;
         toasts?.Show(new ToastMessage(Strings.ToastFileSkippedOne, []));
         return null;
+    }
+
+    public async Task ShowSettingsAsync(SettingsViewModel vm)
+    {
+        if (Top() is { } window) await new SettingsWindow { DataContext = vm }.ShowDialog(window);
+    }
+
+    public async Task ShowMoveProgressAsync(MoveFilesRootViewModel vm)
+    {
+        if (Top() is { } window) await new MoveFilesRootDialog { DataContext = vm }.ShowDialog(window);
+    }
+
+    // The dialog on top, so that a question or a picker asked from a dialog belongs to it.
+    private Window? Top()
+    {
+        var window = owner();
+        while (window is not null && window.OwnedWindows.LastOrDefault(w => w.IsVisible) is { } child) window = child;
+        return window;
     }
 
     public async Task<bool> ShowImportOptionsAsync(ImportOptionsViewModel vm)

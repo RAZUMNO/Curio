@@ -354,4 +354,52 @@
   <data name="CheckDangerous" xml:space="preserve"><value>Curio does not add programs or scripts to the library, so it left this file alone.</value></data>
   <data name="CheckLeftovers" xml:space="preserve"><value>The old files folder still holds copies; you can delete it yourself once you've checked the new one. Curio could not delete them all, or could not confirm that each one is safe in the new folder, and tries again when the library is opened. Run Check library first: if a file is reported missing or changed, its good copy may be in the old folder.</value></data>
   <data name="CheckUnknownProblem" xml:space="preserve"><value>Curio recorded a problem that it cannot describe.</value></data>
+  <data name="BannerPauseRebuildStoreError" xml:space="preserve"><value>Rebuilding thumbnails is paused: the library database could not be written.</value></data>
+  <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
+  <data name="SettingsFilesRoot" xml:space="preserve"><value>Files folder</value></data>
+  <data name="SettingsMoveButton" xml:space="preserve"><value>Move files root…</value></data>
+  <data name="SettingsMovePickTitle" xml:space="preserve"><value>Choose an empty folder for the files</value></data>
+  <data name="SettingsMoveConfirmTitle" xml:space="preserve"><value>Move the files folder</value></data>
+  <data name="SettingsMoveConfirmMessage" xml:space="preserve"><value>Curio copies every file to the new folder and checks it before switching. It needs room for a full copy, even on the same drive. Imports wait until the move ends.</value></data>
+  <data name="SettingsMoveConfirmButton" xml:space="preserve"><value>Move</value></data>
+  <data name="SettingsBackupFolder" xml:space="preserve"><value>Backup folder</value></data>
+  <data name="SettingsBackupDefault" xml:space="preserve"><value>Default: {0}</value></data>
+  <data name="SettingsBackupBrowse" xml:space="preserve"><value>Browse…</value></data>
+  <data name="SettingsBackupPickTitle" xml:space="preserve"><value>Choose the backup folder</value></data>
+  <data name="SettingsBackupInvalid" xml:space="preserve"><value>Enter the full path of a folder, or leave this empty.</value></data>
+  <data name="SettingsBackupReserved" xml:space="preserve"><value>Backups cannot go inside the files folder or the temporary backup folder.</value></data>
+  <data name="SettingsBackupInMove" xml:space="preserve"><value>Backups cannot go inside a folder that an unfinished move of the files still uses.</value></data>
+  <data name="SettingsBackupSynced" xml:space="preserve"><value>This folder is synced by {0}, so the backups are uploaded too.</value></data>
+  <data name="SettingsBackupSyncedUnnamed" xml:space="preserve"><value>This folder is synced by another app, so the backups are uploaded too.</value></data>
+  <data name="SettingsBackupNetwork" xml:space="preserve"><value>This folder is on a network drive.</value></data>
+  <data name="SettingsTrashDays" xml:space="preserve"><value>Days files stay in the Trash</value></data>
+  <data name="SettingsTrashDaysRange" xml:space="preserve"><value>Enter a whole number from 1 to 3650.</value></data>
+  <data name="SettingsRememberDeleted" xml:space="preserve"><value>Remember deleted files</value></data>
+  <data name="SettingsNearMatch" xml:space="preserve"><value>Near-match threshold</value></data>
+  <data name="SettingsNearMatchHint" xml:space="preserve"><value>Lower finds fewer look-alikes.</value></data>
+  <data name="SettingsNearMatchRange" xml:space="preserve"><value>Enter a whole number from 0 to 20.</value></data>
+  <data name="SettingsPixelLimit" xml:space="preserve"><value>Largest image, in megapixels</value></data>
+  <data name="SettingsPixelLimitRange" xml:space="preserve"><value>Enter a number from 1 to 2000.</value></data>
+  <data name="SettingsCacheCap" xml:space="preserve"><value>Thumbnail cache limit, in GB</value></data>
+  <data name="SettingsCacheCapRange" xml:space="preserve"><value>Enter a number from 0.25 to 64.</value></data>
+  <data name="SettingsCacheSizes" xml:space="preserve"><value>Small thumbnails {0} · cached {1} · database file {2}</value></data>
+  <data name="SettingsRebuild" xml:space="preserve"><value>Rebuild thumbnails</value></data>
+  <data name="SettingsPlay" xml:space="preserve"><value>Play in grid</value></data>
+  <data name="SettingsPlayFollowWindows" xml:space="preserve"><value>Follow Windows animation setting</value></data>
+  <data name="SettingsPlayOff" xml:space="preserve"><value>Off</value></data>
+  <data name="SettingsPlayGifsOnly" xml:space="preserve"><value>GIFs only</value></data>
+  <data name="SettingsPlayGifsAndVideos" xml:space="preserve"><value>GIFs and videos</value></data>
+  <data name="SettingsSave" xml:space="preserve"><value>Save</value></data>
+  <data name="SettingsBusy" xml:space="preserve"><value>The library is busy; try again in a moment.</value></data>
+  <data name="SettingsSaveFailed" xml:space="preserve"><value>The settings could not be saved: {0}</value></data>
+  <data name="SettingsDiscardTitle" xml:space="preserve"><value>Discard changes</value></data>
+  <data name="SettingsDiscardMessage" xml:space="preserve"><value>Your changes to the settings are not saved. Discard them?</value></data>
+  <data name="SettingsDiscardConfirm" xml:space="preserve"><value>Discard</value></data>
+  <data name="MoveTitle" xml:space="preserve"><value>Moving the files folder</value></data>
+  <data name="MoveTarget" xml:space="preserve"><value>New folder: {0}</value></data>
+  <data name="MoveFailed" xml:space="preserve"><value>The files folder was not moved. {0}</value></data>
+  <data name="MoveCancelled" xml:space="preserve"><value>The move was cancelled. The library still uses the current folder.</value></data>
+  <data name="MoveCancelledPending" xml:space="preserve"><value>The move was cancelled. The library still uses the current folder; you can continue or abandon the move from the banner.</value></data>
+  <data name="MoveCancelledReason" xml:space="preserve"><value>It was cancelled.</value></data>
+  <data name="MoveAlreadyRunning" xml:space="preserve"><value>Another move of the files folder is still running.</value></data>
 </root>

@@ -996,6 +996,47 @@ public class MoveFilesRootTests
         Assert.False(move.AbandonRequested);
     }
 
+    /// <summary>Starting the same move again takes the abandon back, also when the start is refused or cancelled early.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Starting_the_same_move_again_takes_an_unfinished_abandon_back(bool refused)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        move.ThrowAfterFilesForTests = 2;
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => move.AbandonPendingAsync(new CancellationToken(canceled: true)));
+
+        if (refused)
+            await Assert.ThrowsAsync<ArgumentException>(() => Move(f, jobs, space: new FakeFreeSpace { Bytes = 0 }).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        else
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), new CancellationToken(canceled: true)));
+
+        Assert.False(move.AbandonRequested);
+        Assert.NotNull(move.PendingTarget);
+    }
+
+    /// <summary>Another target is not that move: its abandon stays asked for.</summary>
+    [Fact]
+    public async Task A_refused_move_elsewhere_leaves_the_abandon_asked_for()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        await using var jobs = Jobs(f);
+        var move = Move(f, jobs);
+        move.ThrowAfterFilesForTests = 2;
+        await Assert.ThrowsAsync<IOException>(() => move.RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => move.AbandonPendingAsync(new CancellationToken(canceled: true)));
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            Move(f, jobs, space: new FakeFreeSpace { Bytes = 0 }).RunAsync(NewRoot(f) + "-2", new Progress<double>(), Ct));
+
+        Assert.True(move.AbandonRequested);
+    }
+
     /// <summary>Minor 6: a copy whose twin in the files root does not verify (here: its file was purged meanwhile) is not the abandon's to delete.</summary>
     [Fact]
     public async Task Abandoning_keeps_target_files_without_a_verified_twin_in_the_files_root()

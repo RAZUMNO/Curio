@@ -178,6 +178,11 @@ public sealed class LibraryHost : IAsyncDisposable
         }
     }
 
+    /// <summary>Raised on the UI thread after the settings window saved (grid playback reads the app settings again).</summary>
+    public event Action? SettingsChanged;
+
+    internal void RaiseSettingsChanged() => SettingsChanged?.Invoke();
+
     // ---- opening
 
     private static async Task<LibraryHost> OpenCoreAsync(HostOpenRequest request, PlatformServices platform, IProgress<OpenStage> progress,

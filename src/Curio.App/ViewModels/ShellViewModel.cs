@@ -4,6 +4,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.Core.Files;
 using Curio.Data.Library;
 using Curio.Data.Maintenance;
 
@@ -302,7 +303,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         // A running search is cancelled and awaited too: it reads the database the host is about to close.
         var imports = Task.WhenAll(page?.Import?.CloseAsync() ?? Task.CompletedTask, page?.Jobs?.CloseAsync() ?? Task.CompletedTask,
             page?.CloseSearchAsync() ?? Task.CompletedTask, page?.Inspector?.CloseAsync() ?? Task.CompletedTask,
-            page?.Review?.CloseAsync() ?? Task.CompletedTask, page?.CheckPanel?.CloseAsync() ?? Task.CompletedTask, _move);
+            page?.Review?.CloseAsync() ?? Task.CompletedTask, page?.CheckPanel?.CloseAsync() ?? Task.CompletedTask,
+            page?.Settings?.CloseAsync() ?? Task.CompletedTask, _move);
         var host = _host;
         _host = null;
         if (host is not null && _noticeHandler is not null) host.Notice -= _noticeHandler;
@@ -364,6 +366,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _toasts = new LibraryToasts(_ui.Toasts);
         return new(host, _ui with { Toasts = _toasts, Delay = DelayForTests ?? _ui.Delay }, demoItemCount)
         {
+            StartMove = StartMove,
             CloseLibraryRequested = CloseLibraryAsync,
             OpenAnotherRequested = OpenAnotherLibraryAsync,
             Banners = Banners,
@@ -411,12 +414,6 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private void RemoveBanner(BannerViewModel banner)
     {
         if (Banners.Remove(banner)) _bannerNotices.Remove(banner);
-    }
-
-    private void RemoveNoticeBanner<TNotice>() where TNotice : HostNotice
-    {
-        var banner = Banners.FirstOrDefault(b => _bannerNotices.TryGetValue(b, out var notice) && notice is TNotice);
-        if (banner is not null) RemoveBanner(banner);
     }
 
     /// <summary>The toast for a finished move: it names the folder where old copies are left when the cleanup is pending.</summary>
@@ -477,6 +474,95 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         await OpenLibraryAsync(new HostOpenRequest(root, Create: false));
     }
 
+    /// <summary>
+    /// A move to a new files root, the same kind of operation as "Try again" and "Abandon": one at a time, cancelled and
+    /// awaited when the library closes. Banners and the Check panel are up to date when the returned task ends. Null when
+    /// another move runs (or the library is not the open one).
+    /// </summary>
+    internal Task<MoveResult>? StartMove(LibraryHost host, string target, IProgress<double> progress, CancellationToken ct)
+    {
+        if (Busy || !ReferenceEquals(_host, host) || !_move.IsCompleted) return null;
+        var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var token = cancel.Token;
+        var work = Task.Run(() => host.Move.RunAsync(target, progress, token), CancellationToken.None);
+        _moveCancel = cancel;
+        var move = FinishMoveAsync(host, target, work, cancel);
+        _move = move;
+        return move;
+    }
+
+    private async Task<MoveResult> FinishMoveAsync(LibraryHost host, string target, Task<MoveResult> work, CancellationTokenSource cancel)
+    {
+        string? error = null;
+        try
+        {
+            return await work;
+        }
+        catch (OperationCanceledException)
+        {
+            error = Strings.MoveCancelledReason;
+            throw;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            error = e.Message;
+            throw;
+        }
+        finally
+        {
+            if (ReferenceEquals(_moveCancel, cancel)) _moveCancel = null;
+            cancel.Dispose();
+            await ShowMoveStateAsync(host, target, error);
+        }
+    }
+
+    // What a move changed on screen: the pending-move banner, the sync notice of the files folder and the findings.
+    private async Task ShowMoveStateAsync(LibraryHost host, string target, string? error)
+    {
+        if (!ReferenceEquals(_host, host)) return;
+        try
+        {
+            var (pending, moved, hit) = await Task.Run(() =>
+            {
+                var root = host.Session.Layout.FilesRoot;
+                var switched = LibraryPaths.Normalize(target) is { } asked && LibraryPaths.SamePath(asked, root);
+                return (host.Move.PendingTarget, switched, switched ? host.SyncDetector.Detect(root) : null);
+            });
+            if (!ReferenceEquals(_host, host)) return;
+            if (pending is null)
+            {
+                ForgetBanners(n => n is MovePendingNotice);
+            }
+            else if (error is not null && LibraryPaths.Normalize(target) is { } asked && LibraryPaths.SamePath(asked, pending))
+            {
+                ForgetBanners(n => n is MovePendingNotice);
+                AddBanner(new MovePendingNotice(pending, error));
+            }
+
+            if (moved)
+            {
+                ForgetBanners(n => n is SyncFolderNotice { Target: SyncTarget.FilesRoot });
+                if (hit is not null) AddBanner(new SyncFolderNotice(hit, SyncTarget.FilesRoot));
+            }
+
+            if (CurrentPage is LibraryPageViewModel { CheckPanel: { } check }) _ = check.RefreshAsync();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The screen could not be brought up to date after a move: {e.Message}");
+        }
+    }
+
+    // Removes matching banners and forgets them, so that an equal notice can be shown again.
+    private void ForgetBanners(Func<HostNotice, bool> which)
+    {
+        foreach (var (banner, notice) in _bannerNotices.Where(p => which(p.Value)).ToList())
+        {
+            _seenNotices.Remove(HostNoticeText.Key(notice));
+            RemoveBanner(banner);
+        }
+    }
+
     private Task RetryMoveAsync()
     {
         if (Busy || _host is not { } host) return Task.CompletedTask;
@@ -525,7 +611,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
 
         if (!ReferenceEquals(_host, host)) return;   // the library was closed meanwhile: nothing of it is told any more
-        if (done) RemoveNoticeBanner<MovePendingNotice>();
+        if (done) ForgetBanners(n => n is MovePendingNotice);
+        if (CurrentPage is LibraryPageViewModel { CheckPanel: { } check }) _ = check.RefreshAsync();
         _toasts?.Show(new ToastMessage(text, []));
     }
 

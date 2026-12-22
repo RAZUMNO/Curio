@@ -4,6 +4,7 @@ using Curio.App.Services;
 using Curio.Core.Files;
 using Curio.Core.Jobs;
 using Curio.Data.Import;
+using Curio.Data.Thumbs;
 
 namespace Curio.App.ViewModels;
 
@@ -26,6 +27,7 @@ public static class HostNoticeText
         FfmpegNotice => Strings.BannerFfmpeg,
         PauseNotice { JobType: ImportPipeline.JobType, Reason: "disk_full" } => Strings.BannerPauseDiskFull,
         PauseNotice { JobType: ImportPipeline.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseStoreError,
+        PauseNotice { JobType: ThumbnailService.RebuildJobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseRebuildStoreError,
         _ => null,
     };
 
@@ -80,7 +82,7 @@ public static class HostNoticeText
 
     // "Network" and "Cloud Files" are the detector's fallback names, not names a user would recognise: a sentence without a
     // name is better than one that calls the sync app "Network".
-    private static string? Named(string? provider) =>
+    internal static string? Named(string? provider) =>
         string.IsNullOrWhiteSpace(provider)
         || provider.Equals("Network", StringComparison.OrdinalIgnoreCase)
         || provider.Equals("Cloud Files", StringComparison.OrdinalIgnoreCase)

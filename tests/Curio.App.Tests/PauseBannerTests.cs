@@ -2,6 +2,7 @@ using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.Data.Import;
+using Curio.Data.Thumbs;
 using Xunit;
 
 namespace Curio.App.Tests;
@@ -33,6 +34,20 @@ public class PauseBannerTests
 
         Assert.False(host.Scheduler.IsPaused(ImportPipeline.JobType));
         Assert.DoesNotContain(f.Shell.Banners, b => b.Text == text);
+    }
+
+    [Fact]
+    public async Task A_thumbnail_rebuild_paused_by_the_database_has_its_own_banner()
+    {
+        var (f, host) = await OpenAsync();
+        await using var _ = f;
+
+        host.Scheduler.Pause(ThumbnailService.RebuildJobType, "store_error");
+        var resume = Assert.Single(Banner(f, Strings.BannerPauseRebuildStoreError).Actions);
+        await resume.RunCommand.ExecuteAsync(null);
+
+        Assert.False(host.Scheduler.IsPaused(ThumbnailService.RebuildJobType));
+        Assert.DoesNotContain(f.Shell.Banners, b => b.Text == Strings.BannerPauseRebuildStoreError);
     }
 
     [Fact]

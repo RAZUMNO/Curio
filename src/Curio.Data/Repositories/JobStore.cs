@@ -80,6 +80,14 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
     /// <summary>The <c>settings</c> row that holds the last batch id handed out, so an id is never reused.</summary>
     internal const string LastBatchIdKey = "jobs_last_batch_id";
 
+    /// <summary>True while a job of <paramref name="type"/> is queued or running (a paused one too).</summary>
+    public Task<bool> HasUnfinishedAsync(string type)
+    {
+        using var c = db.OpenReader();
+        using var cmd = c.Cmd("SELECT EXISTS(SELECT 1 FROM jobs WHERE type=$t AND state IN ('queued','running'))").P("$t", type);
+        return Task.FromResult((long)cmd.ExecuteScalar()! != 0);
+    }
+
     public Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync() =>
         Task.FromResult(Read($"SELECT {Columns} FROM jobs WHERE state IN ('queued','running') ORDER BY id"));
 

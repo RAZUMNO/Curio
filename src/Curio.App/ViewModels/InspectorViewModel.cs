@@ -278,7 +278,7 @@ public sealed partial class InspectorViewModel : ObservableObject
     }
 
     // 1024-based, as the search's size: units are.
-    private static string Size(long bytes)
+    internal static string Size(long bytes)
     {
         var (format, unit) = bytes < 1L << 20 ? (Strings.InspectorSizeKb, 1L << 10)
             : bytes < 1L << 30 ? (Strings.InspectorSizeMb, 1L << 20)

@@ -37,6 +37,28 @@ public sealed class FakeDialogService : IDialogService
         return ImportAnswer;
     }
 
+    /// <summary>Runs while the settings window "is open"; null closes it at once.</summary>
+    public Func<SettingsViewModel, Task>? SettingsDialog { get; set; }
+
+    public List<SettingsViewModel> SettingsDialogs { get; } = [];
+
+    /// <summary>Runs while the move progress window "is open"; null waits for the move.</summary>
+    public Func<MoveFilesRootViewModel, Task>? MoveDialog { get; set; }
+
+    public List<MoveFilesRootViewModel> MoveDialogs { get; } = [];
+
+    public Task ShowSettingsAsync(SettingsViewModel vm)
+    {
+        SettingsDialogs.Add(vm);
+        return SettingsDialog?.Invoke(vm) ?? Task.CompletedTask;
+    }
+
+    public Task ShowMoveProgressAsync(MoveFilesRootViewModel vm)
+    {
+        MoveDialogs.Add(vm);
+        return MoveDialog?.Invoke(vm) ?? vm.Done;
+    }
+
     public Task<bool> ConfirmAsync(string title, string message, string confirmText)
     {
         _confirms.Add((title, message, confirmText));

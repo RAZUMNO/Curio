@@ -153,6 +153,29 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     /// <summary>The shell's "Open another library…" (null in demo mode).</summary>
     public Func<Task>? OpenAnotherRequested { get; set; }
 
+    /// <summary>How a move from the settings runs; the shell tracks it (null: the settings window's own).</summary>
+    public MoveStarter? StartMove { get; set; }
+
+    /// <summary>The open settings window, or null.</summary>
+    public SettingsViewModel? Settings { get; private set; }
+
+    [RelayCommand]
+    private async Task OpenSettings()
+    {
+        if (Host is null || Settings is not null || _closing.IsCancellationRequested) return;
+        var settings = StartMove is { } start ? new SettingsViewModel(Host, Ui) { StartMove = start } : new SettingsViewModel(Host, Ui);
+        Settings = settings;
+        try
+        {
+            await Ui.Dialogs.ShowSettingsAsync(settings);
+        }
+        finally
+        {
+            await settings.CloseAsync();
+            if (ReferenceEquals(Settings, settings)) Settings = null;
+        }
+    }
+
     [RelayCommand]
     private Task CloseLibrary() => CloseLibraryRequested?.Invoke() ?? Task.CompletedTask;
 

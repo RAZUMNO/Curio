@@ -181,6 +181,9 @@ public sealed class MoveFilesRoot
         ArgumentNullException.ThrowIfNull(newRoot);
         ArgumentNullException.ThrowIfNull(progress);
         var target = LibraryPaths.Normalize(newRoot) ?? throw new ArgumentException(InvalidTarget, nameof(newRoot));
+        // Starting this move again takes back an unfinished abandon of it, also when the start is then refused or cancelled:
+        // otherwise the next open would abandon the move the user has just asked for.
+        if (PendingTarget is { } asked && LibraryPaths.SamePath(asked, target)) await ForgetAbandonAsync().ConfigureAwait(false);
         var report = new MoveProgress(progress, CopyShare);
         MoveResult result;
         var hold = await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
@@ -258,8 +261,7 @@ public sealed class MoveFilesRoot
     {
         ArgumentNullException.ThrowIfNull(progress);
         // Resuming is asking for the move: an earlier abandon that did not finish is off.
-        if (ReadSetting(AbandonKey) is not null)
-            await _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Remove(c, tx, AbandonKey); return 0; }, CancellationToken.None).ConfigureAwait(false);
+        await ForgetAbandonAsync().ConfigureAwait(false);
         if (ReadSetting(PendingKey) is { } pending) return await RunAsync(pending, progress, ct).ConfigureAwait(false);
         if (ReadSetting(CleanupKey) is null) return MoveResult.NothingPending;
         var report = new MoveProgress(progress, 0);
@@ -273,6 +275,12 @@ public sealed class MoveFilesRoot
 
         report.Finish();
         return result;
+    }
+
+    private async Task ForgetAbandonAsync()
+    {
+        if (ReadSetting(AbandonKey) is null) return;
+        await _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Remove(c, tx, AbandonKey); return 0; }, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>

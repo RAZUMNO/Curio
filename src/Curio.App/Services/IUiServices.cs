@@ -17,6 +17,12 @@ public interface IDialogService
 
     /// <summary>The import options dialog; true when the user chose Import.</summary>
     Task<bool> ShowImportOptionsAsync(ViewModels.ImportOptionsViewModel vm);
+
+    /// <summary>Shows the settings window; completes when it closed.</summary>
+    Task ShowSettingsAsync(ViewModels.SettingsViewModel vm);
+
+    /// <summary>Shows the progress of a files-root move; completes when the window closed.</summary>
+    Task ShowMoveProgressAsync(ViewModels.MoveFilesRootViewModel vm);
 }
 
 /// <summary>One button of a toast: <see cref="Run"/> runs when it is pressed, and the toast closes after it.</summary>
