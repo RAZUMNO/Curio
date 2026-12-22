@@ -15,7 +15,7 @@ namespace Curio.Data.Library;
 /// Whether the folder at the files root can be used as this library's: it must be reachable
 /// (<see cref="LibraryPaths.CanReachFilesRoot"/>) and, when the library has files, show that it is theirs. A drive that
 /// comes back empty, or with only the folder structure, or another folder or library at the same path, must not pass:
-/// every file would look missing, and the library check would take over the strangers. Read-only.
+/// every file would look missing. Read-only.
 /// </summary>
 internal static class FilesRootProbe
 {
@@ -24,42 +24,30 @@ internal static class FilesRootProbe
     /// <summary>With no more sampled rows than this, the files may really all have been deleted outside the app.</summary>
     private const int FewRows = 3;
 
-    /// <summary>With no more sampled rows than this, a match or two may be chance: nothing unknown may be stored beside them.</summary>
+    /// <summary>With no more sampled rows than this, a match or two may be chance: in a folder the user points at, nothing unknown may be stored beside them.</summary>
     private const int SmallSample = 4;
 
     /// <summary>
-    /// Whether the folder at the layout's files root is this library's, judged when it is taken up: at open, by
-    /// "Try again" and by a relocation. A sample of rows spread by id (those the library check already reported missing or
-    /// changed left out, unless it reported them all) is looked for, in the store, <c>.trash</c> and <c>.staging</c>. A
-    /// quarter of the sample found, and at least two of two or more, is proof enough. Short of that, the folder passes only
-    /// for a library of very few files (or one whose files are all reported already), when every sampled file that should be
-    /// in the store has its shard folder there and none of those holds a stored file the library does not know: that is what
-    /// deleting the files outside the app leaves, which is the library check's to report.
+    /// Whether the folder at the layout's files root is this library's: judged when it is taken up (at open, by "Try
+    /// again" and by a relocation) and again before each step that acts on a missing file. A sample of rows spread by id (those
+    /// the library check already reported missing or changed left out, unless it reported them all) is looked for, in the
+    /// store, <c>.trash</c> and <c>.staging</c>. A quarter of the sample found, and at least two of two or more, is proof
+    /// enough. Short of that, the folder passes only when nothing says it is another one: a held copy that is there; very few
+    /// files (or only reported ones), whose shard folders are there and hold no stored file the library does not know (what
+    /// deleting files outside the app leaves, which is the library check's to report); or a library with nothing but trashed
+    /// files, whose shard folders are there. A library without stored files needs at least one of its held copies not reported missing.
     /// <para>
-    /// A folder that is not the library's own default one (<c>files</c> inside the library folder), or one the user points at,
-    /// is held to more, since start-up repair and the check would delete or take over another library's files there: with a
-    /// sample of up to <see cref="SmallSample"/>, no shard may hold a stored file the library does not know; and a library
-    /// without stored files takes it only when its held copies are all there and no store, <c>.staging</c> or <c>.trash</c>
-    /// holds a stored name it does not hold itself.
+    /// What else the recorded folder holds does not matter here: files the library does not know only switch off the steps
+    /// that would delete them (<see cref="LibrarySession.DeletionsOff"/>). A folder the user points at
+    /// (<paramref name="recorded"/> false) is held to more: with a sample of up to <see cref="SmallSample"/>, no shard may hold
+    /// a stored file the library does not know; only trashed files do not pass unfound; and a library without stored files
+    /// takes it only when its held copies are all there and no store, <c>.staging</c> or <c>.trash</c> holds a stored name it
+    /// does not hold itself.
     /// </para>
     /// </summary>
-    /// <param name="recorded">
-    /// The folder is the one the library records as its own, not one the user points at now: then what this library's own
-    /// interrupted work leaves behind is not strange (a staged copy while an import job waits, a purged file left in
-    /// <c>.trash</c>).
-    /// </param>
-    public static bool IsUsable(IFileStore files, SqliteDatabase db, LibraryLayout layout, bool recorded = true) =>
-        Judge(files, db, layout, strict: !(recorded && LibraryPaths.SamePath(layout.FilesRoot, LibraryPaths.DefaultLayout(layout.LibraryRoot).FilesRoot)),
-            recorded);
-
-    /// <summary>
-    /// Whether a folder that was taken up (<see cref="IsUsable"/>) still shows the library's files: the same sample, without
-    /// the demands on what else it holds, which the library check is there to sort out while the library is open.
-    /// </summary>
-    public static bool StillHolds(IFileStore files, SqliteDatabase db, LibraryLayout layout) => Judge(files, db, layout, strict: false, recorded: true);
-
-    private static bool Judge(IFileStore files, SqliteDatabase db, LibraryLayout layout, bool strict, bool recorded)
+    public static bool IsUsable(IFileStore files, SqliteDatabase db, LibraryLayout layout, bool recorded = true)
     {
+        var strict = !recorded;
         try
         {
             if (!LibraryPaths.CanReachFilesRoot(files, layout.FilesRoot)) return false;
@@ -67,19 +55,22 @@ internal static class FilesRootProbe
             var sample = Sample(c, includeReported: false);
             var allReported = sample.Count == 0;
             if (allReported) sample = Sample(c, includeReported: true);
-            if (sample.Count == 0) return HeldCopiesThere(files, c, layout, all: strict) && !(strict && HasStrangers(files, c, layout, recorded));
+            if (sample.Count == 0) return HeldCopiesThere(files, c, layout, all: strict) && !(strict && HasStrangers(files, c, layout));
 
             var found = sample.Count(s => IsThere(files, layout, s.Sha, s.Ext));
             if (found >= Math.Max((sample.Count + 3) / 4, Math.Min(sample.Count, 2)))
                 return !strict || sample.Count > SmallSample || !HasUnknownStored(files, c, layout);
+            // Trashed files that are all gone cannot show the folder is ours; the shard folders they were imported into still
+            // say it is not an empty one. The purge forgets their rows only once a file proves the folder (ShowsOurFiles).
+            if (!strict && OnlyTrashed(c))
+                return HasShards(files, layout, sample.Select(s => LibraryLayout.Shard(s.Sha))) && HeldCopiesThere(files, c, layout, all: false);
             if (!allReported && sample.Count > FewRows) return false;
             // A held copy that is there shows whose folder this is too: it may be the lost file's only other copy.
             if (!strict && ImportReviewRepository.StagedNames(c).Any(name => files.Exists(Path.Combine(layout.StagingDir, name)))) return true;
 
             var shards = sample.Where(s => !s.Trashed).Select(s => LibraryLayout.Shard(s.Sha)).Distinct().ToList();
             if (shards.Count == 0) return false;
-            var folders = files.EnumerateEntries(layout.FilesRoot).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            return shards.All(shard => folders.Contains(shard) && !HasUnknownStored(files, c, Path.Combine(layout.FilesRoot, shard)));
+            return HasShards(files, layout, shards) && shards.All(shard => !HasUnknownStored(files, c, Path.Combine(layout.FilesRoot, shard)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
         {
@@ -87,6 +78,60 @@ internal static class FilesRootProbe
             Trace.TraceWarning($"The files folder '{layout.FilesRoot}' cannot be judged: {e.Message}");
             return false;
         }
+    }
+
+    private static bool HasShards(IFileStore files, LibraryLayout layout, IEnumerable<string> shards)
+    {
+        var folders = files.EnumerateEntries(layout.FilesRoot).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return shards.All(folders.Contains);
+    }
+
+    private static bool OnlyTrashed(SqliteConnection c)
+    {
+        using var cmd = c.Cmd("SELECT EXISTS (SELECT 1 FROM files WHERE storage='store' AND status<>$trashed)").P("$trashed", LibraryCheck.Trashed);
+        return (long)cmd.ExecuteScalar()! == 0;
+    }
+
+    /// <summary>
+    /// The positive half of the proof: a sampled file or a held copy is really there. <see cref="IsUsable"/> can also pass a
+    /// folder that merely shows no reason against it; that is not enough to forget a trashed file that is not there.
+    /// </summary>
+    internal static bool ShowsOurFiles(IFileStore files, SqliteDatabase db, LibraryLayout layout)
+    {
+        using var c = db.OpenReader();
+        return Sample(c, includeReported: true).Any(s => IsThere(files, layout, s.Sha, s.Ext))
+               || ImportReviewRepository.StagedNames(c).Any(name => files.Exists(Path.Combine(layout.StagingDir, name)));
+    }
+
+    /// <summary>
+    /// <c>.staging</c> or <c>.trash</c> holds a stored name the library has no record of (no row, held item or known hash): a
+    /// file that may be somebody else's. A staged copy while an import job waits is the job's, not a stranger.
+    /// </summary>
+    internal static bool HasUnrecorded(IFileStore files, SqliteConnection c, LibraryLayout layout)
+    {
+        var held = ImportReviewRepository.StagedNames(c);
+        var jobsWaiting = ImportJobsWaiting(c);
+        foreach (var folder in new[] { layout.StagingDir, layout.TrashDir })
+        {
+            if (jobsWaiting && folder == layout.StagingDir) continue;
+            foreach (var st in files.Enumerate(folder))
+            {
+                var name = Path.GetFileName(st.Path);
+                if (LibraryLayout.TryParseStoreName(name, out var sha, out _) && !held.Contains(name) && !IsRecorded(c, sha)) return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The library has a row for these bytes, or remembers them.</summary>
+    internal static bool IsRecorded(SqliteConnection c, Hash256 sha) =>
+        FilesRepository.GetBySha(c, null, sha) is not null || KnownHashesRepository.Get(c, null, HashAlgo.Sha256, sha.ToArray()) is not null;
+
+    private static bool ImportJobsWaiting(SqliteConnection c)
+    {
+        using var cmd = c.Cmd("SELECT EXISTS (SELECT 1 FROM jobs WHERE type=$t AND state IN ('queued', 'running'))").P("$t", ImportPipeline.JobType);
+        return (long)cmd.ExecuteScalar()! == 1;
     }
 
     internal static bool IsThere(IFileStore files, LibraryLayout layout, Hash256 sha, string ext) =>
@@ -105,42 +150,35 @@ internal static class FilesRootProbe
     internal static bool HasUnknownStored(IFileStore files, SqliteConnection c, LibraryLayout layout) =>
         Shards(files, layout).Any(shard => HasUnknownStored(files, c, shard));
 
-    /// <param name="all">Every held copy not reported missing must be there; else one is enough, and very few may all be gone.</param>
+    /// <summary>
+    /// A held copy is there when it is in <c>.staging</c>, or its bytes wait in <c>.trash</c> for the check to make them the
+    /// held copy again.
+    /// </summary>
+    /// <param name="all">Every held copy not reported missing must be there; else one of them is enough.</param>
     private static bool HeldCopiesThere(IFileStore files, SqliteConnection c, LibraryLayout layout, bool all)
     {
         var reported = FindingsRepository.List(c).Where(f => f.Kind == LibraryCheck.Missing && f.FileId is null).Select(f => f.Detail).ToHashSet();
-        var held = new List<(long Id, string Name)>();
+        var held = new List<string>();
         using (var cmd = c.Cmd("SELECT id, staged_name FROM import_review"))
         using (var r = cmd.ExecuteReader())
         {
-            while (r.Read()) held.Add((r.GetInt64(0), r.GetString(1)));
-        }
-
-        bool Fine((long Id, string Name) h) => reported.Contains($"{LibraryCheck.HeldCopyOf}{h.Id}") || files.Exists(Path.Combine(layout.StagingDir, h.Name));
-        return all ? held.TrueForAll(Fine) : held.Count <= FewRows || held.Exists(Fine);
-    }
-
-    // Only for a library without stored files: any stored name in the folder, other than a held copy's, is someone's file.
-    private static bool HasStrangers(IFileStore files, SqliteConnection c, LibraryLayout layout, bool recorded)
-    {
-        var held = ImportReviewRepository.StagedNames(c);
-        bool jobsWaiting;
-        using (var cmd = c.Cmd("SELECT EXISTS (SELECT 1 FROM jobs WHERE type=$t AND state IN ('queued', 'running'))").P("$t", ImportPipeline.JobType))
-            jobsWaiting = (long)cmd.ExecuteScalar()! == 1;
-        foreach (var folder in Shards(files, layout).Append(layout.StagingDir).Append(layout.TrashDir))
-        {
-            foreach (var st in files.Enumerate(folder))
+            while (r.Read())
             {
-                var name = Path.GetFileName(st.Path);
-                if (!LibraryLayout.TryParseStoreName(name, out var sha, out _) || held.Contains(name)) continue;
-                if (recorded && jobsWaiting && folder == layout.StagingDir) continue;
-                if (recorded && folder == layout.TrashDir
-                    && KnownHashesRepository.Get(c, null, HashAlgo.Sha256, sha.ToArray()) is { Status: KnownHashStatus.Deleted }) continue;
-                return true;
+                if (!reported.Contains($"{LibraryCheck.HeldCopyOf}{r.GetInt64(0)}")) held.Add(r.GetString(1));
             }
         }
 
-        return false;
+        bool There(string name) => files.Exists(Path.Combine(layout.StagingDir, name)) || files.Exists(Path.Combine(layout.TrashDir, name));
+        return all ? held.TrueForAll(There) : held.Count == 0 || held.Exists(There);
+    }
+
+    // For a folder the user points at, of a library without stored files: any stored name other than a held copy's is a stranger's.
+    private static bool HasStrangers(IFileStore files, SqliteConnection c, LibraryLayout layout)
+    {
+        var held = ImportReviewRepository.StagedNames(c);
+        return Shards(files, layout).Append(layout.StagingDir).Append(layout.TrashDir).SelectMany(files.Enumerate)
+            .Select(st => Path.GetFileName(st.Path))
+            .Any(name => LibraryLayout.TryParseStoreName(name, out _, out _) && !held.Contains(name));
     }
 
     /// <summary>The next <c>$limit</c> stored files from id <c>$from</c> on, by the primary key.</summary>

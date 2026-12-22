@@ -243,11 +243,16 @@ public sealed class LibraryHost : IAsyncDisposable
             }
             finally
             {
-                _heldForFiles = false;
-                foreach (var type in FileJobTypes) Scheduler.Resume(type);
-                Maintenance.RunAgain(FileSteps);
+                // Lost again on the way (the move found another folder there): everything stays held.
+                if (Session.FilesRootAvailable)
+                {
+                    _heldForFiles = false;
+                    foreach (var type in FileJobTypes) Scheduler.Resume(type);
+                    Maintenance.RunAgain(FileSteps);
+                }
             }
 
+            if (!Session.FilesRootAvailable) return false;
             CheckSyncFolder(_platform, _notices, Session.Layout.FilesRoot, SyncTarget.FilesRoot);
             return true;
         }, ct);

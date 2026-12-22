@@ -251,7 +251,13 @@ public sealed class ThumbnailService : IAsyncDisposable
             }
 
             if (ids.Count == 0) break;
-            foreach (var id in ids) await GetAsync(id, ThumbKind.T256, ct).ConfigureAwait(false);
+            foreach (var id in ids)
+            {
+                // Shared, per file: a files-root move waits for the one being read, and the rebuild then waits for the move
+                // (an open file cannot be moved or removed on Windows). Not a queue hold: that would wait for the whole job.
+                using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
+                await GetAsync(id, ThumbKind.T256, ct).ConfigureAwait(false);
+            }
             after = ids[^1];
             done += ids.Count;
             await jobs.SetPayloadAsync(job.Id, JsonSerializer.Serialize(new ThumbRebuildPayload(after), JobJson.Default.ThumbRebuildPayload))

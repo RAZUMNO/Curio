@@ -45,8 +45,12 @@ public sealed class LibrarySession : IAsyncDisposable
     private volatile bool _filesRootAvailable = true;
     private readonly SemaphoreSlim _attaching = new(1, 1);
 
-    /// <summary>The stored files that were there when the user said to use the folder anyway; null until then.</summary>
-    private volatile IReadOnlyList<(Hash256 Sha, string Ext)>? _vouched;
+    /// <summary>What was there when the user said to use the folder anyway; null until then.</summary>
+    private volatile Vouched? _vouched;
+
+    /// <param name="Files">The stored files that were in the folder.</param>
+    /// <param name="LastId">The newest file then: every later one was put into this folder, and is evidence too.</param>
+    private sealed record Vouched(IReadOnlyList<(Hash256 Sha, string Ext)> Files, long LastId);
 
     /// <summary>
     /// Raised, on the thread that found out, when the files folder stopped being this library's while it was open
@@ -60,6 +64,30 @@ public sealed class LibrarySession : IAsyncDisposable
     /// file whose file is absent is forgotten.
     /// </summary>
     public bool FilesRootVouched => _vouched is not null;
+
+    /// <summary>
+    /// Nothing is to be deleted from <c>.staging</c> and nothing swept from <c>.trash</c> that no row or held item names: the
+    /// user vouched for the folder, or it is not the library's own default one (<c>files</c> inside the library folder) and
+    /// holds stored files there that the library has no record of (another library's, perhaps). Looked at anew each time.
+    /// </summary>
+    internal bool DeletionsOff()
+    {
+        if (FilesRootVouched) return true;
+        if (HasDefaultFilesRoot) return false;
+        try
+        {
+            using var c = Db.OpenReader();
+            return FilesRootProbe.HasUnrecorded(Files, c, Layout);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"Nothing is deleted from '{Layout.FilesRoot}' for now: it cannot be listed: {e.Message}");
+            return true;
+        }
+    }
+
+    /// <summary>The files root is <c>files</c> inside the library folder, where nobody else's library sits.</summary>
+    internal bool HasDefaultFilesRoot => LibraryPaths.SamePath(Layout.FilesRoot, LibraryPaths.DefaultLayout(Layout.LibraryRoot).FilesRoot);
 
     public LibraryLayout Layout { get; private set; }
 
@@ -236,8 +264,11 @@ public sealed class LibrarySession : IAsyncDisposable
                 {
                     if (!LibraryPaths.CanReachFilesRoot(Files, layout.FilesRoot)) return false;
                     using var c = Db.OpenReader();
-                    vouched = [.. FilesRootProbe.Sample(c, includeReported: true)
-                        .Where(s => FilesRootProbe.IsThere(Files, layout, s.Sha, s.Ext)).Select(s => (s.Sha, s.Ext))];
+                    using var newest = c.Cmd("SELECT coalesce(max(id), 0) FROM files");
+                    vouched = new Vouched(
+                        [.. FilesRootProbe.Sample(c, includeReported: true)
+                            .Where(s => FilesRootProbe.IsThere(Files, layout, s.Sha, s.Ext)).Select(s => (s.Sha, s.Ext))],
+                        (long)newest.ExecuteScalar()!);
                 }
                 else
                 {
@@ -346,7 +377,7 @@ public sealed class LibrarySession : IAsyncDisposable
     {
         if (!FilesRootAvailable && !Attaching) return false;
         var layout = Layout;
-        if (FilesRootProbe.StillHolds(Files, Db, layout) || (_vouched is { } vouched && StillAsVouched(vouched, layout))) return true;
+        if (FilesRootProbe.IsUsable(Files, Db, layout) || (_vouched is { } vouched && StillAsVouched(vouched, layout))) return true;
         if (!Attaching)
         {
             Trace.TraceWarning($"The files folder '{layout.FilesRoot}' is not this library's any more.");
@@ -357,15 +388,22 @@ public sealed class LibrarySession : IAsyncDisposable
         return false;
     }
 
-    // What was there when the user vouched for the folder still is: a quarter of those the library still has.
-    private bool StillAsVouched(IReadOnlyList<(Hash256 Sha, string Ext)> vouched, LibraryLayout layout)
+    // What was there when the user vouched for the folder, and what was imported since, still is: a quarter of what the
+    // library still has of it. With nothing of either there is nothing to judge by (and nothing is deleted: DeletionsOff).
+    private bool StillAsVouched(Vouched vouched, LibraryLayout layout)
     {
         try
         {
             if (!LibraryPaths.CanReachFilesRoot(Files, layout.FilesRoot)) return false;
             using var c = Db.OpenReader();
-            var kept = vouched.Where(v => FilesRepository.GetBySha(c, null, v.Sha) is not null).ToList();
-            if (kept.Count == 0) return !FilesRootProbe.HasUnknownStored(Files, c, layout);
+            var kept = vouched.Files.Where(v => FilesRepository.GetBySha(c, null, v.Sha) is not null).ToList();
+            using (var cmd = c.Cmd("SELECT sha256, ext FROM files WHERE id > $id AND storage='store' ORDER BY id DESC LIMIT 16")
+                       .P("$id", vouched.LastId))
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read()) kept.Add((Hash256.FromBytes((byte[])r.GetValue(0)), r.GetString(1)));
+            }
+
             return kept.Count(v => FilesRootProbe.IsThere(Files, layout, v.Sha, v.Ext)) >= (kept.Count + 3) / 4;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
@@ -488,12 +526,15 @@ public sealed class LibrarySession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Only <c>MoveFilesRoot</c> calls this, after its switch committed and while it holds the maintenance gate exclusively
-    /// (spec §3): <paramref name="newRoot"/> (normalised) becomes the files root of <see cref="Settings"/> and <see cref="Layout"/>.
+    /// Only <c>MoveFilesRoot</c> and <c>RelocateFilesRoot</c> call this, after their switch committed and while they hold the
+    /// maintenance gate exclusively (spec §3): <paramref name="newRoot"/> (normalised) becomes the files root of
+    /// <see cref="Settings"/> and <see cref="Layout"/>.
     /// </summary>
-    internal void SwitchFilesRoot(string newRoot)
+    /// <param name="keepVouched">A move copies what the old folder had: what the user vouched for is still not all there.
+    /// A relocation has seen every file.</param>
+    internal void SwitchFilesRoot(string newRoot, bool keepVouched = false)
     {
-        _vouched = null;   // said of the old folder
+        if (!keepVouched) _vouched = null;   // said of the old folder
         Settings = Settings with { FilesRoot = newRoot };
         Layout = Layout.WithFilesRoot(newRoot);
         Backups = new BackupService(Layout, Db, Clock, Files);

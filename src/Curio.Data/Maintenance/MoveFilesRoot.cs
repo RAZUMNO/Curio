@@ -36,8 +36,8 @@ public enum MoveOutcome
 /// <summary>What <see cref="MoveFilesRoot.AbandonPendingAsync"/> did.</summary>
 /// <param name="Target">The abandoned move's target, or null when none was pending.</param>
 /// <param name="TargetUnreachable">The target cannot be reached: the move stays pending until it can.</param>
-/// <param name="KeptCount">Files still in the target's library folders.</param>
-public sealed record AbandonResult(string? Target, bool TargetUnreachable, int KeptCount);
+/// <param name="KeptCount">Files still in the target's library folders; null when the target could not be listed.</param>
+public sealed record AbandonResult(string? Target, bool TargetUnreachable, int? KeptCount);
 
 /// <param name="KeptCount">Files left in the old root's library folders (kept, or not reached before a cancellation).</param>
 /// <param name="PendingCleanupRoot">The old root whose cleanup is pending, or null.</param>
@@ -61,6 +61,8 @@ public sealed record MoveResult(MoveOutcome Outcome, int KeptCount, string? Pend
 /// arrivals.
 /// </para>
 /// <para>
+/// The files folder is proven to be the library's (<c>LibrarySession.ProveFilesRoot</c>) before anything is copied, again
+/// before the switch, and before old copies are deleted: a drive swapped while the library is open refuses the move.
 /// Crash safety: the DB says at every moment which root is the library's, and that root is whole. Before anything is
 /// copied, <c>files_root_move_pending</c> names the target; the old root stays the files root until the switch, so a
 /// crash leaves the old root whole and partial copies at the target (a resumed copy drops those whose files left their
@@ -130,6 +132,8 @@ public sealed class MoveFilesRoot
     private const string AbandonKey = SettingsRepository.MoveAbandonKey;
     private const string TempFolder = ".move-tmp";
     private const int BufferSize = 1 << 20;
+    private const int DeleteAttempts = 3;
+    private static readonly TimeSpan DeleteRetryDelay = TimeSpan.FromMilliseconds(100);
     private const double CopyShare = 0.95;   // of the progress; deleting the old copies takes the rest
 
     private const string Staging = LibraryPaths.StagingFolder;
@@ -200,7 +204,7 @@ public sealed class MoveFilesRoot
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
         {
             if (WhileHeldForTests is { } hook) await hook().ConfigureAwait(false);
-            if (!_s.FilesRootAvailable) throw new InvalidOperationException(UnreachableRoot);
+            ProveRoot();
             var oldRoot = _s.Layout.FilesRoot;   // fixed while the gate is held
             var pending = ReadSetting(PendingKey);
             Validate(oldRoot, target, nameof(newRoot));
@@ -231,9 +235,12 @@ public sealed class MoveFilesRoot
             }, ct).ConfigureAwait(false);
             _s.Crash.Hit(CrashPoint.MoveAfterPending);
             var verified = await CopyAllAsync(oldRoot, target, sources, report, ct).ConfigureAwait(false);
+            // The drive may have been swapped meanwhile: what is copied, deleted and switched to is judged by this folder.
+            ProveRoot();
             DropStaleCopies(target, verified, ct);
+            ProveRoot();
             await SwitchAsync(oldRoot, target, ct).ConfigureAwait(false);   // commits fully, or not at all if cancelled while queued
-            _s.SwitchFilesRoot(target);
+            _s.SwitchFilesRoot(target, keepVouched: true);
             _s.Crash.Hit(CrashPoint.MoveAfterSwitch);
             result = await CleanUpAsync(oldRoot, target, verified, report, ct).ConfigureAwait(false);   // a cancellation stops only this
         }
@@ -290,7 +297,7 @@ public sealed class MoveFilesRoot
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
         {
             // Old copies are deleted only against the files under the files root: they must be there.
-            if (!_s.FilesRootAvailable) throw new InvalidOperationException(UnreachableRoot);
+            ProveRoot();
             result = ReadSetting(CleanupKey) is { } oldRoot
                 ? await CleanUpAsync(oldRoot, _s.Layout.FilesRoot, null, report, ct).ConfigureAwait(false)
                 : MoveResult.NothingPending;
@@ -298,6 +305,14 @@ public sealed class MoveFilesRoot
 
         report.Finish();
         return result;
+    }
+
+    // Under the exclusive gate, before anything that trusts the files under the files root: they must be the library's.
+    private void ProveRoot()
+    {
+        // A folder that cannot be reached at all refuses the move and no more: the drive may be back at the next try.
+        if (!LibraryPaths.CanReachFilesRoot(_s.Files, _s.Layout.FilesRoot) || !_s.ProveFilesRoot())
+            throw new InvalidOperationException(UnreachableRoot);
     }
 
     private async Task ForgetAbandonAsync()
@@ -341,7 +356,18 @@ public sealed class MoveFilesRoot
             {
                 foreach (var folder in OwnedFolders)
                 {
-                    foreach (var st in files.Enumerate(Path.Combine(target, folder)).ToList())
+                    List<FileStat> copies;
+                    try
+                    {
+                        copies = [.. files.Enumerate(Path.Combine(target, folder))];
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        Trace.TraceWarning($"Move files root: '{Path.Combine(target, folder)}' cannot be listed: {e.Message}");
+                        continue;   // told as not checked (CountLeft)
+                    }
+
+                    foreach (var st in copies)
                     {
                         ct.ThrowIfCancellationRequested();
                         var twin = Path.Combine(root, folder, Path.GetFileName(st.Path));
@@ -363,7 +389,15 @@ public sealed class MoveFilesRoot
                 }
 
                 var tempDir = Path.Combine(target, TempFolder);
-                foreach (var temp in files.Enumerate(tempDir).ToList()) TryDelete(temp.Path);   // the move's unverified or unrenamed copies
+                try
+                {
+                    foreach (var temp in files.Enumerate(tempDir).ToList()) TryDelete(temp.Path);   // the move's unverified or unrenamed copies
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Trace.TraceWarning($"Move files root: '{tempDir}' cannot be listed: {e.Message}");
+                }
+
                 TryRemoveEmptyFolder(tempDir);
             }
 
@@ -381,8 +415,8 @@ public sealed class MoveFilesRoot
     private static bool Unreachable(string target) =>
         !Directory.Exists(target) && !(Path.GetDirectoryName(target) is { } parent && Directory.Exists(parent));
 
-    // What the abandoned target still holds in the library's folders.
-    private int CountLeft(string pending, string root)
+    // What the abandoned target still holds in the library's folders; null when that cannot be seen.
+    private int? CountLeft(string pending, string root)
     {
         if (LibraryPaths.Normalize(pending) is not { } target || LibraryPaths.AreNested(target, root)) return 0;
         try
@@ -392,7 +426,7 @@ public sealed class MoveFilesRoot
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"Move files root: '{target}' cannot be listed: {e.Message}");
-            return 0;
+            return null;
         }
     }
 
@@ -665,6 +699,12 @@ public sealed class MoveFilesRoot
             return await EndCleanupAsync(oldRoot, old.Count).ConfigureAwait(false);
         }
 
+        // Old copies go only while the files under the new root are the library's (a failed proof says so).
+        if (!_s.ProveFilesRoot()) return await EndCleanupAsync(oldRoot, old.Count).ConfigureAwait(false);
+        // An old root (not the library's own default folder) with stored files the library has no record of may be
+        // another library's by now: then only what a row or held item names is deleted there.
+        var strangers = !LibraryPaths.SamePath(oldRoot, LibraryPaths.DefaultLayout(_s.Layout.LibraryRoot).FilesRoot) && HoldsUnrecorded(old);
+
         var left = 0;
         for (var i = 0; i < old.Count; i++)
         {
@@ -678,13 +718,14 @@ public sealed class MoveFilesRoot
             var copy = Path.Combine(newRoot, src.Relative);
             try
             {
-                var good = verified is not null && verified.Contains(src.Relative)
-                    ? files.Exists(copy)
-                    : await IsGoodCopyAsync(src.Path, copy, ct).ConfigureAwait(false)
-                      || await IsAccountedForAsync(src, newRoot, ct).ConfigureAwait(false);
+                var good = (!strangers || IsNamedByTheLibrary(src))
+                    && (verified is not null && verified.Contains(src.Relative)
+                        ? files.Exists(copy)
+                        : await IsGoodCopyAsync(src.Path, copy, ct).ConfigureAwait(false)
+                          || await IsAccountedForAsync(src, newRoot, ct).ConfigureAwait(false));
                 if (good)
                 {
-                    files.Delete(src.Path);
+                    await DeleteWithRetryAsync(src.Path, ct).ConfigureAwait(false);
                     _s.Crash.Hit(CrashPoint.MoveAfterDelete);
                 }
                 else
@@ -722,6 +763,39 @@ public sealed class MoveFilesRoot
         }
 
         return result;
+    }
+
+    private bool HoldsUnrecorded(List<Source> old)
+    {
+        using var c = _s.Db.OpenReader();
+        var held = ImportReviewRepository.StagedNames(c);
+        return old.Exists(src => Path.GetFileName(src.Path) is var name && LibraryLayout.TryParseStoreName(name, out var sha, out _)
+                                 && !held.Contains(name) && !FilesRootProbe.IsRecorded(c, sha));
+    }
+
+    private bool IsNamedByTheLibrary(Source src)
+    {
+        var name = Path.GetFileName(src.Path);
+        using var c = _s.Db.OpenReader();
+        return ImportReviewRepository.StagedNames(c).Contains(name)
+               || (LibraryLayout.TryParseStoreName(name, out var sha, out _) && FilesRepository.GetBySha(c, null, sha) is not null);
+    }
+
+    // Windows refuses to delete a file that something (a virus scanner, the indexer, a late reader) still has open for a moment.
+    private async Task DeleteWithRetryAsync(string path, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                _s.Files.Delete(path);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < DeleteAttempts)
+            {
+                await Task.Delay(DeleteRetryDelay * attempt, ct).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>

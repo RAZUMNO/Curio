@@ -11,7 +11,9 @@ public class FilesRootProbeRulesTests
 
     private static bool Usable(PipelineFixture f) => FilesRootProbe.IsUsable(f.Session.Files, f.Session.Db, f.Session.Layout);
 
-    // A files folder of the user's own choosing (another drive): the library's default one is judged more leniently.
+    private static bool Relocatable(PipelineFixture f) => FilesRootProbe.IsUsable(f.Session.Files, f.Session.Db, f.Session.Layout, recorded: false);
+
+    // A files folder of the user's own choosing (another drive): the library's default one holds nobody else's files.
     private static async Task<PipelineFixture> ElsewhereAsync()
     {
         var f = await PipelineFixture.CreateAsync();
@@ -48,14 +50,19 @@ public class FilesRootProbeRulesTests
     [InlineData(".staging")]
     [InlineData(".trash")]
     [InlineData("ab")]
-    public async Task A_library_without_files_refuses_a_folder_that_holds_stored_names(string folder)
+    public async Task A_library_without_files_refuses_a_relocation_to_a_folder_that_holds_stored_names(string folder)
     {
         await using var f = await ElsewhereAsync();
-        Assert.True(Usable(f));
+        Assert.True(Relocatable(f));
 
-        Stranger(Path.Combine(f.Session.Layout.FilesRoot, folder));
+        var stranger = Stranger(Path.Combine(f.Session.Layout.FilesRoot, folder));
 
-        Assert.False(Usable(f));
+        Assert.False(Relocatable(f));
+        Assert.True(Usable(f));   // as the recorded folder it opens, and nothing of the stranger's is deleted
+        var check = new LibraryCheck(f.Session, f.Pipeline);
+        await check.RepairStagingAsync();
+        await check.CheckTrashAsync(Ct);
+        Assert.True(File.Exists(stranger));
     }
 
     [Fact]
@@ -77,8 +84,11 @@ public class FilesRootProbeRulesTests
         Assert.False(Usable(f));
         File.Move(away, held);
 
-        Stranger(f.Session.Layout.TrashDir);
-        Assert.False(Usable(f));
+        var stranger = Stranger(f.Session.Layout.TrashDir);
+        Assert.False(Relocatable(f));
+        Assert.True(Usable(f));
+        await new LibraryCheck(f.Session, f.Pipeline).CheckTrashAsync(Ct);
+        Assert.True(File.Exists(stranger));
     }
 
     [Theory]
@@ -95,15 +105,16 @@ public class FilesRootProbeRulesTests
     }
 
     [Fact]
-    public async Task A_small_library_refuses_a_folder_with_unknown_stored_files()
+    public async Task A_small_library_refuses_a_relocation_to_a_folder_with_unknown_stored_files()
     {
         await using var f = await ElsewhereAsync();
         await ImportAsync(f, 1);
-        Assert.True(Usable(f));
+        Assert.True(Relocatable(f));
 
         Stranger(Path.Combine(f.Session.Layout.FilesRoot, "ab"));
 
-        Assert.False(Usable(f));
+        Assert.False(Relocatable(f));
+        Assert.True(Usable(f));
     }
 
     [Fact]

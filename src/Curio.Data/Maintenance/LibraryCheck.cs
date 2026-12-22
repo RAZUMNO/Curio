@@ -125,8 +125,9 @@ public sealed class LibraryCheck
         var listing = List(layout, layout.StagingDir);
         var others = new FolderListings(dir => List(layout, dir));
         if (listing.Files is { Count: > 0 } && !_s.ProveFilesRoot()) return new StagingRepairResult(0, 0, 0);
-        // Deleted after the loop, once the folder is proven again. None at all for a folder the user vouched for.
+        // Deleted after the loop, once the folder is proven again. None at all while deletions are off (DeletionsOff).
         var doomed = new List<(string Path, bool Temp)>();
+        var keepAll = _s.DeletionsOff();
         foreach (var st in (listing.Files ?? []).OrderBy(s => s.Path, StringComparer.Ordinal))
         {
             var name = Path.GetFileName(st.Path);
@@ -140,11 +141,11 @@ public sealed class LibraryCheck
                 {
                     kept++;
                 }
-                else if (TrashPlacement.PlaceStaged(_s, st.Path, sha, ext, keepDuplicate: _s.FilesRootVouched) is var placed
+                else if (TrashPlacement.PlaceStaged(_s, st.Path, sha, ext, keepDuplicate: keepAll) is var placed
                          && placed != TrashPlacement.StagedPlacement.NoRow)
                 {
                     if (placed == TrashPlacement.StagedPlacement.Moved) finished++;
-                    else if (_s.FilesRootVouched) kept++;
+                    else if (keepAll) kept++;
                     else deleted++;
                 }
                 else if (RowMissingItsFile(sha, ext) is { } missing)
@@ -175,10 +176,15 @@ public sealed class LibraryCheck
             }
         }
 
-        if (_s.FilesRootVouched) kept += doomed.Count;
-        else if (doomed.Count > 0 || problems.Count > 0)
+        if (doomed.Count > 0 || problems.Count > 0)
         {
             if (!_s.ProveFilesRoot()) return new StagingRepairResult(finished, deleted, kept + doomed.Count);
+            if (_s.DeletionsOff())
+            {
+                kept += doomed.Count;
+                doomed.Clear();
+            }
+
             foreach (var (path, temp) in doomed)
             {
                 try
@@ -248,13 +254,14 @@ public sealed class LibraryCheck
 
         if (listed.Count > 0 && !_s.ProveFilesRoot()) return;
         var found = new List<PathFinding>();
+        var keepAll = _s.DeletionsOff();
         foreach (var st in listed.OrderBy(s => s.Path, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             if (!LibraryLayout.TryParseStoreName(Path.GetFileName(st.Path), out var sha, out var ext)) continue;   // not ours
             try
             {
-                var (fileId, kind, detail) = SweepTrashFile(st.Path, sha, ext);
+                var (fileId, kind, detail) = SweepTrashFile(st.Path, sha, ext, keepAll);
                 if (fileId is long id) TrashPlacement.PlaceFile(_s, id);
                 else if (kind is not null) found.Add(new PathFinding(kind, st.Path, detail));
             }
@@ -524,7 +531,7 @@ public sealed class LibraryCheck
     /// <c>unknown_in_trash</c>. Bytes held in Import review whose held copy is gone get this file back as that copy (once it
     /// is confirmed to hold them), rather than losing their last copy.
     /// </summary>
-    private (long? FileId, string? Kind, string? Detail) SweepTrashFile(string path, Hash256 sha, string ext)
+    private (long? FileId, string? Kind, string? Detail) SweepTrashFile(string path, Hash256 sha, string ext, bool keepAll)
     {
         lock (_s.TrashMoves)
         {
@@ -545,7 +552,7 @@ public sealed class LibraryCheck
                 return (null, null, null);
             }
 
-            if (KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha.ToArray()) is not { Status: KnownHashStatus.Deleted }) return (null, UnknownInTrash, null);
+            if (keepAll || KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha.ToArray()) is not { Status: KnownHashStatus.Deleted }) return (null, UnknownInTrash, null);
             _s.Files.Delete(path);   // the purge committed; its file step never ran
             return (null, null, null);
         }

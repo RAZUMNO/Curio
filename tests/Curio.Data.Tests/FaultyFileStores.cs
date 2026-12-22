@@ -211,3 +211,23 @@ public static class UnlistableFolder
         public void Dispose() => File.SetUnixFileMode(folder, mode);
     }
 }
+
+/// <summary>Delegates to a real store but throws from <see cref="Enumerate"/> for matching directories.</summary>
+public sealed class EnumerateFaultStore(Func<string, bool> fails) : IFileStore
+{
+    private readonly FileStore _inner = new();
+
+    public Stream OpenRead(string path) => _inner.OpenRead(path);
+    public Stream CreateNew(string path) => _inner.CreateNew(path);
+    public void Flush(Stream stream) => _inner.Flush(stream);
+    public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+    public void Delete(string path) => _inner.Delete(path);
+    public bool Exists(string path) => _inner.Exists(path);
+    public FileStat? Stat(string path) => _inner.Stat(path);
+    public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+    public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
+    public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+
+    public IEnumerable<FileStat> Enumerate(string directory) =>
+        fails(directory) ? throw new IOException("injected Enumerate failure") : _inner.Enumerate(directory);
+}

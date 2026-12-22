@@ -858,7 +858,10 @@ public class MoveFilesRootTests
         using (var c = f.Session.Db.OpenReader()) item = Assert.Single(ImportReviewRepository.List(c));
         var held = Path.Combine(oldRoot, ".staging", item.StagedName);
         await using (var jobs = Jobs(f)) await CrashAfterSwitchAsync(f, jobs);
-        await f.ReopenAndRepairAsync();   // repair at the new root deletes its copy of the stray file
+        await f.ReopenAndRepairAsync();
+        // The new root keeps its copy of the stray (nothing is deleted from a custom folder holding a name the library has no
+        // record of): deleted here, so that no copy of those bytes is left under the new root.
+        File.Delete(Path.Combine(f.Session.Layout.StagingDir, Path.GetFileName(stray)));
         File.Delete(Path.Combine(f.Session.Layout.StagingDir, item.StagedName));   // and the held copy is lost there
 
         await using var again = Jobs(f);

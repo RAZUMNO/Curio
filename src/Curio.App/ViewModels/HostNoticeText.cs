@@ -35,9 +35,10 @@ public static class HostNoticeText
     };
 
     /// <summary>What abandoning the move to <paramref name="target"/> came to, for the banner and the toast.</summary>
-    public static string Abandoned(string target, bool unreachable, int kept) => (unreachable, kept) switch
+    public static string Abandoned(string target, bool unreachable, int? kept) => (unreachable, kept) switch
     {
         (true, _) => string.Format(CultureInfo.CurrentCulture, Strings.BannerAbandonUnreachable, target),
+        (false, null) => string.Format(CultureInfo.CurrentCulture, Strings.BannerAbandonUnchecked, target),
         (false, 0) => string.Format(CultureInfo.CurrentCulture, Strings.BannerAbandonDone, target),
         (false, 1) => string.Format(CultureInfo.CurrentCulture, Strings.BannerAbandonKeptOne, target),
         _ => string.Format(CultureInfo.CurrentCulture, Strings.BannerAbandonKept, kept, target),

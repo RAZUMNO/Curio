@@ -40,6 +40,7 @@ public sealed record RelocateReport(RelocateResult Result, int Checked, int Miss
 /// check goes on reporting them at the new place. Runs under the <see cref="MaintenanceGate"/> exclusively; the caller
 /// keeps imports from running meanwhile.
 /// <para>
+/// A move whose abandon was asked for is dropped by the switch; its copies stay where they are.
 /// An earlier move's pending cleanup is forgotten by the switch (its key and finding go, its old copies stay): a
 /// relocation can name a folder that is the old root by another path, and a later cleanup would then delete the library's
 /// only copies.
@@ -76,7 +77,12 @@ public sealed class RelocateFilesRoot(LibrarySession session)
     {
         using (var c = _s.Db.OpenReader())
         {
-            if (SettingsRepository.Read(c, null, SettingsRepository.MovePendingKey) is not null) return Refused(RelocateResult.MovePending);
+            // A move the user gave up does not stand in the way (its target may be gone for good): the switch drops it.
+            if (SettingsRepository.Read(c, null, SettingsRepository.MovePendingKey) is not null
+                && SettingsRepository.Read(c, null, SettingsRepository.MoveAbandonKey) is null)
+            {
+                return Refused(RelocateResult.MovePending);
+            }
         }
 
         var files = _s.Files;
@@ -214,6 +220,8 @@ public sealed class RelocateFilesRoot(LibrarySession session)
     {
         SettingsRepository.Put(c, tx, SettingsRepository.FilesRootKey, target);
         SettingsRepository.Remove(c, tx, SettingsRepository.MoveCleanupKey);
+        SettingsRepository.Remove(c, tx, SettingsRepository.MovePendingKey);
+        SettingsRepository.Remove(c, tx, SettingsRepository.MoveAbandonKey);
         FindingsRepository.SetLibrary(c, tx, MoveFilesRoot.LeftoversFinding, null, 0);
         // "The files folder cannot be reached" is over, and would otherwise move to the new folder with the rest.
         FindingsRepository.SetPath(c, tx, LibraryCheck.CheckFailed, LibraryPaths.WithSeparator(oldRoot), null, 0);

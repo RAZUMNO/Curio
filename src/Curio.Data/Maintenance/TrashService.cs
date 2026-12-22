@@ -137,7 +137,9 @@ public sealed class TrashService
             AfterFileChecksForTests?.Invoke();
             // Again: files that were not found count as gone only when the folder is still the library's.
             if (!_s.ProveFilesRoot()) return total;
-            var ids = due.Select(f => f.Id).Where(id => !_s.FilesRootVouched || !absent.Contains(id)).ToList();
+            // An absent file's row is forgotten only in a folder that shows a file of ours, and not one the user vouched for.
+            var forget = absent.Count > 0 && !_s.FilesRootVouched && FilesRootProbe.ShowsOurFiles(_s.Files, _s.Db, layout);
+            var ids = due.Select(f => f.Id).Where(id => forget || !absent.Contains(id)).ToList();
             var batch = await _s.Db.Writer.RunAsync((c, tx) => PurgeBatch(c, tx, ids, cutoff, dn, _s.Clock.NowMs), ct).ConfigureAwait(false);
             total += batch.Files.Count;
             _near.IfLoaded(i =>
