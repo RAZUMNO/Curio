@@ -24,7 +24,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
     private static readonly TimeSpan ProgressEvery = TimeSpan.FromMilliseconds(100);
 
     private static readonly string[] KindOrder =
-        [LibraryCheck.Missing, LibraryCheck.HashMismatch, LibraryCheck.CheckFailed, LibraryCheck.UnknownInTrash, MoveFilesRoot.LeftoversFinding];
+        [LibraryCheck.Missing, LibraryCheck.HashMismatch, LibraryCheck.CheckFailed, LibraryCheck.UnknownInTrash, MoveFilesRoot.LeftoversFinding, LibraryCheck.TagCountsWrong];
 
     private readonly LibraryHost _host;
     private readonly UiContext _ui;

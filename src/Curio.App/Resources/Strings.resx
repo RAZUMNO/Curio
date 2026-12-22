@@ -663,4 +663,12 @@
   <data name="TagsPageGroupGone" xml:space="preserve"><value>That group no longer exists.</value></data>
   <data name="TagsPageGroupFailed" xml:space="preserve"><value>The group could not be changed: {0}</value></data>
   <data name="CommonSave" xml:space="preserve"><value>Save</value></data>
+  <!-- Task 20: tag counts in Check library -->
+  <data name="CheckTitleTagCounts" xml:space="preserve"><value>Tag counts</value></data>
+  <data name="CheckTagCounts" xml:space="preserve"><value>Tag counts were wrong on {0}. Fixed.</value></data>
+  <data name="CheckTagCountsBoth" xml:space="preserve"><value>{0} and {1}</value></data>
+  <data name="CheckTagCountsOneFile" xml:space="preserve"><value>1 file</value></data>
+  <data name="CheckTagCountsFiles" xml:space="preserve"><value>{0:N0} files</value></data>
+  <data name="CheckTagCountsOneTag" xml:space="preserve"><value>1 tag</value></data>
+  <data name="CheckTagCountsTags" xml:space="preserve"><value>{0:N0} tags</value></data>
 </root>
