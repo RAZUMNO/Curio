@@ -37,6 +37,8 @@ public partial class ResultsGrid : UserControl
         Tiles.SizeChanged += (_, _) => UpdateTileSize();
         Tiles.AddHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged);
         Tiles.KeyDown += OnKeyDown;
+        // Also the A that the list itself takes (Ctrl+A): what repeats of it is not a new press.
+        Tiles.AddHandler(KeyDownEvent, OnAnyKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
         Tiles.ContextMenu!.Opening += OnMenuOpening;
     }
 
@@ -226,6 +228,12 @@ public partial class ResultsGrid : UserControl
         if (Tiles.Scroll is ScrollViewer scroll) _grid.AtTop = scroll.Offset.Y < 1;
     }
 
+    // Runs after OnKeyDown, which must still see whether A was down before this press.
+    private void OnAnyKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.A) _archiveKeyDown = true;
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.A && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift && e.Source is not TextBox)
@@ -243,7 +251,6 @@ public partial class ResultsGrid : UserControl
     private void OnArchiveKey(KeyEventArgs e)
     {
         var repeated = _archiveKeyDown;
-        _archiveKeyDown = true;
         if (e.Handled || repeated) return;
         var command = e.KeyModifiers == KeyModifiers.Shift ? _grid?.UnarchiveCommand : _grid?.ArchiveCommand;
         if (command is null || !command.CanExecute(null)) return;

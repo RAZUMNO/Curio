@@ -25,14 +25,19 @@
     <TextBox x:Name="TagNameBox" Text="{Binding Text}" IsReadOnly="{Binding IsBusy}" PlaceholderText="{x:Static res:Strings.TagsDialogName}"
              AutomationProperties.Name="{x:Static res:Strings.TagsDialogName}" />
     <views:TagSuggestionList x:Name="NameSuggestions" IsVisible="{Binding Suggestions.Count}" IsEnabled="{Binding CanPress}" />
+    <!-- Heard, not seen. -->
+    <TextBlock x:Name="Announcer" Text="{Binding Announcement}" Opacity="0" IsHitTestVisible="False"
+               Height="{StaticResource AnnouncerHeight}" AutomationProperties.LiveSetting="Polite" />
     <CheckBox x:Name="KeepSynonymBox" IsVisible="{Binding CanKeepSynonym}" IsChecked="{Binding KeepSynonym}" IsEnabled="{Binding CanPress}"
               Content="{x:Static res:Strings.TagsDialogKeepSynonym}" />
     <TextBlock x:Name="NoticeText" Text="{Binding Notice}" IsVisible="{Binding HasNotice}" AutomationProperties.LiveSetting="Polite" />
+    <TextBlock x:Name="WaitingText" Text="{x:Static res:Strings.TagsDialogWaiting}" IsVisible="{Binding IsWaiting}"
+               AutomationProperties.LiveSetting="Polite" />
     <TextBlock x:Name="ErrorText" Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="{DynamicResource ErrorTextBrush}"
                AutomationProperties.LiveSetting="Assertive" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                 Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
-      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" IsEnabled="{Binding CanPress}" />
+      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" IsEnabled="{Binding CanCancel}" />
       <Button x:Name="ConfirmButton" Content="{Binding ConfirmText}" Click="OnConfirm" IsEnabled="{Binding CanPress}" />
     </StackPanel>
   </StackPanel>

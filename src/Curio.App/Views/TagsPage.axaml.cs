@@ -150,6 +150,20 @@ public partial class TagsPage : UserControl
         TagList.ContainerFromIndex(target)?.Focus();
     }
 
+    /// <summary>Focuses the selected tag's row (else the first one), selecting nothing; the filter box when there is none.</summary>
+    internal void FocusList()
+    {
+        if (_page is not { Rows.Count: > 0 } page)
+        {
+            TagFilter.Focus(NavigationMethod.Tab);
+            return;
+        }
+
+        var index = Math.Max(0, page.Selection.SelectedIndex);
+        TagList.ScrollIntoView(index);
+        TagList.ContainerFromIndex(index)?.Focus(NavigationMethod.Tab);
+    }
+
     private void OnDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (_page is null || RowOf(e.Source) is not { } row) return;

@@ -32,7 +32,6 @@ public sealed class TileCommands
     private readonly RelayCommand _restore;
     private readonly RelayCommand _undoCommand;
     private Task _work = Task.CompletedTask;
-    private Offer? _undo;
     private readonly List<Deletion> _deleting = [];   // the Dels not finished yet, oldest first
     private TrashStep? _held;                         // the last finished Del, not on offer while a newer Del runs
     private bool _closed;
@@ -58,8 +57,6 @@ public sealed class TileCommands
 
     /// <summary>True while a Del runs, or while the history holds a step.</summary>
     public bool CanUndo => !_closed && (_deleting.Any(d => !d.Undo) || _history.CanUndo);
-
-    private bool Offered => _undo is { } offer && (_ui.Toasts is not IToastTracker toasts || toasts.IsPending(offer.Toast));
 
     /// <summary>"Moving 340 of 5,000 to the Trash…" while a large request runs, else null.</summary>
     public string? ActivityText { get; private set; }
@@ -132,7 +129,7 @@ public sealed class TileCommands
         if (_closed) return _work;
         _closed = true;
         _closing.Cancel();
-        Withdraw();
+        _history.WithdrawOffer();
         Say(null);
         return _work;
     }
@@ -155,7 +152,6 @@ public sealed class TileCommands
             throw new UndoNotDoneException();
         }
 
-        if (_undo?.Step == step) Withdraw();
         var result = new Result { Undoing = step };
         await Enqueue(step.Ids, toTrash: false, result);
         step.Reading = result.Reading;
@@ -176,8 +172,11 @@ public sealed class TileCommands
         if (toTrash)
         {
             // "Undo" must not mean the Del before this one.
-            if (_undo is { } offer) _held = Offered ? offer.Step : null;
-            Withdraw();
+            if (_history.Offered is TrashStep offered)
+            {
+                _held = offered;
+                _history.WithdrawOffer();
+            }
             deletion = new Deletion();
             _deleting.Add(deletion);
         }
@@ -368,7 +367,7 @@ public sealed class TileCommands
         else if (_deleting.Count == 0 && _held is { } held)
         {
             _held = null;
-            OfferUndo(held);
+            if (_history.Offered is null) OfferUndo(held);   // not over a newer offer
         }
 
         return Task.CompletedTask;
@@ -384,32 +383,18 @@ public sealed class TileCommands
             return;
         }
 
-        Withdraw();
-        var toast = new ToastMessage(Plural(step.Ids.Length, Strings.ToastTrashedOne, Strings.ToastTrashedMany),
-            [new ToastAction(Strings.ToastUndo, () => UndoAsync(step))]);
-        _undo = new Offer(toast, step);
-        _ui.Toasts.Show(toast);
-    }
-
-    private void Withdraw()
-    {
-        var offer = _undo;
-        _undo = null;
-        if (offer is not null) (_ui.Toasts as IToastTracker)?.Withdraw(offer.Toast);
+        _history.Offer(step, Plural(step.Ids.Length, Strings.ToastTrashedOne, Strings.ToastTrashedMany), _ui.Toasts, () => UndoAsync(step));
     }
 
     private void Forget(IUndoStep step)
     {
         if (_held == step) _held = null;
-        if (_undo?.Step == step) Withdraw();
     }
 
     private void Toast(string text) => _ui.Toasts.Show(new ToastMessage(text, []));
 
     private static string Plural(int count, string one, string many) =>
         count == 1 ? one : string.Format(CultureInfo.CurrentCulture, many, count);
-
-    private sealed record Offer(ToastMessage Toast, TrashStep Step);
 
     /// <summary>One Del: the files it trashed, less those an undo that did not finish has restored.</summary>
     private sealed class TrashStep(TileCommands commands, long[] ids) : IUndoStep

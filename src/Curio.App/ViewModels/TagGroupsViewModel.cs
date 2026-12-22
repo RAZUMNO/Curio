@@ -136,6 +136,12 @@ public sealed partial class TagGroupsViewModel : ObservableObject
 
     internal Task Idle => _work;
 
+    /// <summary>True while a change runs, its questions included.</summary>
+    internal bool IsBusy => _busy;
+
+    /// <summary>A change ended.</summary>
+    internal event Action? Ended;
+
     [RelayCommand]
     public void BeginAdd()
     {
@@ -272,6 +278,7 @@ public sealed partial class TagGroupsViewModel : ObservableObject
         finally
         {
             _busy = false;
+            Ended?.Invoke();
         }
     }
 
@@ -294,8 +301,7 @@ public sealed partial class TagGroupsViewModel : ObservableObject
         Refresh();
         if (change.Undo is not { } step) return;
         _history.Push(step);
-        _ui.Toasts.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, text, name),
-            _history.Contains(step) ? [new ToastAction(Strings.ToastUndo, () => _undo(step))] : []));
+        _history.Offer(step, string.Format(CultureInfo.CurrentCulture, text, name), _ui.Toasts, () => _undo(step));
     }
 
     // {0} is the group, {1} how many tags stand in the way.

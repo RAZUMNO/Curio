@@ -45,6 +45,12 @@ public sealed class TagActions
     /// <summary>Test seam: whether a step of that size can be undone.</summary>
     internal Func<long, bool> Fits { get; set; }
 
+    /// <summary>True while an action runs, its questions included.</summary>
+    internal bool IsBusy => _busy;
+
+    /// <summary>An action ended.</summary>
+    internal event Action? Ended;
+
     /// <summary>The action in hand, its questions included.</summary>
     internal Task Running { get; private set; } = Task.CompletedTask;
 
@@ -238,7 +244,14 @@ public sealed class TagActions
         var source = action == TagAction.Rename ? await Work(SourceAsync(id, ct)) : new MergeSource(new TagUse(1, 0, 0, 0), true);
         if (ct.IsCancellationRequested) return;
         var vm = new TagNameDialogViewModel(new LibraryTagSource(_host.Suggest, _host.Tags), _ui, action, tag, source);
-        vm.Apply = (choice, token) => ApplyAsync(vm, choice, token);
+        var applying = Task.CompletedTask;
+        vm.MustWait = () => _host.Tags.IsBusy;
+        vm.Apply = (choice, token) =>
+        {
+            var change = ApplyAsync(vm, choice, token);
+            applying = change;
+            return change;
+        };
         _nameDialog = vm;
         vm.Start();
         try
@@ -248,6 +261,8 @@ public sealed class TagActions
         finally
         {
             _nameDialog = null;
+            // A change cancelled with the window still ends before the next action may start; its end was the window's.
+            await applying.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
             vm.Dismiss();
         }
     }
@@ -367,7 +382,7 @@ public sealed class TagActions
     private void Offer(IUndoStep step, string text)
     {
         _undo.Push(step);
-        _ui.Toasts.Show(new ToastMessage(text, _undo.Contains(step) ? [new ToastAction(Strings.ToastUndo, () => UndoStep(step))] : []));
+        _undo.Offer(step, text, _ui.Toasts, () => UndoStep(step));
     }
 
     private void Say(string text)
@@ -409,6 +424,7 @@ public sealed class TagActions
             finally
             {
                 _busy = false;
+                Ended?.Invoke();
             }
         }
     }

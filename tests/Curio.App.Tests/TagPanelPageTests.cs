@@ -382,4 +382,96 @@ public class TagPanelPageTests
         else await p.Library.Edits.RateAsync([ids[0]], FileRating.General);
         await p.PumpAsync(() => p.Library.MoreText is null, "the link to go");
     }
+    [AvaloniaTheory]
+    [InlineData(0)]   // the click
+    [InlineData(1)]   // "Add to search"
+    [InlineData(2)]   // "Exclude from search"
+    public async Task A_tag_used_in_the_panel_on_the_tags_page_goes_back_to_the_last_file_view(int how)
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(3);
+        var ids = await IdsAsync(p);
+        await GiveAsync(p, ids, Tag("sky"));
+        p.Library.SelectedView = p.Library.NavItems.Single(n => n.Key == "all");
+        await p.PumpAsync(() => p.Grid.Items.Count == 3, "All files");
+        await SelectAsync(p, 0);
+        await p.PumpAsync(() => p.Library.Tags!.Entries.Count == 2, "the list");
+        p.Library.SelectedView = p.Library.NavItems.Single(n => n.Key == "tags");
+        Dispatcher.UIThread.RunJobs();
+        var tag = p.Library.Tags!.Groups[0].Tags[0];
+
+        (how switch { 0 => tag.Search, 1 => tag.AddToSearch, _ => tag.Exclude }).Execute(null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(p.Library.IsTagsView);
+        Assert.Equal("all", p.Library.SelectedView!.Key);
+        Assert.Equal(how == 2 ? "-sky" : "sky", p.Library.Search!.Text);
+        await p.PumpAsync(() => p.Grid.Items.Count == (how == 2 ? 0 : 3), "the search");
+    }
+
+    [AvaloniaFact]
+    public async Task Esc_in_the_tag_box_on_the_tags_page_goes_to_the_tag_list()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(2);
+        var ids = await IdsAsync(p);
+        await GiveAsync(p, ids, Tag("sky"));
+        await SelectAsync(p, 0);
+        p.Library.SelectedView = p.Library.NavItems.Single(n => n.Key == "tags");
+        await p.PumpAsync(() => p.Library.TagsPage!.Rows.Count == 1 && p.Library.TagsPage.Idle.IsCompleted, "the tags");
+        Box(p).Focus(NavigationMethod.Tab);
+        Dispatcher.UIThread.RunJobs();
+
+        p.Press(Key.Escape, PhysicalKey.Escape);
+        if (Box(p).IsFocused) p.Press(Key.Escape, PhysicalKey.Escape);   // the first closed the suggestions
+
+        var focused = Assert.IsAssignableFrom<Visual>(p.Window.FocusManager!.GetFocusedElement());
+        var list = Find<ListBox>(p, "TagList");
+        Assert.True(focused == list || list.IsVisualAncestorOf(focused), $"The focus is on {focused}.");
+    }
+
+
+    [AvaloniaFact]
+    public async Task Undoing_a_large_edit_says_so_and_a_second_ctrl_z_undoes_nothing_older()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(3);
+        var ids = await IdsAsync(p);
+        await p.Library.Edits!.AddAsync(ids, [Tag("older")]);
+        await p.Library.Edits.AddAsync(ids, [.. Enumerable.Range(0, 1_700).Select(i => Tag("t" + i))]);
+        using var hold = new ManualResetEventSlim();
+        var held = p.Library.Host!.Session.Db.Writer.RunAsync((_, _) => hold.Wait(TimeSpan.FromSeconds(30)) ? 1 : 0, Ct);
+        try
+        {
+            p.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+            Assert.Equal("Undoing…", p.Library.ActivityText);
+            p.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        }
+        finally
+        {
+            hold.Set();
+        }
+
+        await held;
+        await p.PumpAsync(() => p.Library.ActivityText == "", "the undo");
+        Assert.Equal(3, Pairs(p));
+        Assert.True(p.Library.Undo.CanUndo);
+    }
+
+    [AvaloniaFact]
+    public async Task Cancel_shows_only_beside_the_edits_own_progress()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(3);
+        var ids = await IdsAsync(p);
+        var (edit, hold) = HoldLargeEdit(p, ids);
+        using var _ = hold;
+        await p.PumpAsync(() => p.Library.CanCancelEdit, "the progress");
+
+        p.Library.ShowFilesActivity("Moving the files folder");
+        Assert.False(p.Library.CanCancelEdit);
+        Assert.False(Find<Button>(p, "CancelEditButton").IsVisible);
+        p.Library.ShowFilesActivity(null);
+        Assert.True(p.Library.CanCancelEdit);
+        Assert.True(Find<Button>(p, "CancelEditButton").IsVisible);
+
+        hold.Set();
+        await p.PumpAsync(() => edit.IsCompleted, "the edit");
+    }
 }

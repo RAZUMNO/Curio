@@ -380,18 +380,7 @@ public sealed partial class TagBoxViewModel : ObservableObject, ITagSuggestionLi
                 continue;
             }
 
-            if (await _source.FindAsync("", name, ct).ConfigureAwait(false) is { } general)
-            {
-                tags.Add(new TagRequest(general.Ref, general.Display));
-                continue;
-            }
-
-            var found = new List<TagInfo>();
-            foreach (var other in groups)
-            {
-                if (await _source.FindAsync(other, name, ct).ConfigureAwait(false) is { } tag) found.Add(tag);
-            }
-
+            var found = await TagNaming.FindBareAsync(_source, name, groups, ct).ConfigureAwait(false);
             switch (found.Count)
             {
                 case 0:
@@ -403,7 +392,7 @@ public sealed partial class TagBoxViewModel : ObservableObject, ITagSuggestionLi
                 default:
                     return new Resolved(null,
                         string.Format(CultureInfo.CurrentCulture, Strings.TagsBoxWhichGroup, DisplayText.SanitizeName(display)),
-                        [.. found.Select(t => Row(t.Ref, t.Display, t.FileCount, null))], i);
+                        [.. found.Select(t => Row(t.Ref, t.Display, t.MatchCount ?? t.FileCount, null))], i);
             }
         }
 
@@ -413,7 +402,7 @@ public sealed partial class TagBoxViewModel : ObservableObject, ITagSuggestionLi
     private static string NameError(string part, string rest)
     {
         var shown = DisplayText.SanitizeName(part).Trim();
-        if (TagName.CanonicalPart(rest).Trim('_').Length <= TagName.MaxLength)
+        if (!TagNaming.IsTooLong(rest))
             return string.Format(CultureInfo.CurrentCulture, Strings.TagsBoxNoName, shown);
         // What was typed can be short although the name is too long: some characters stand for many once normalized.
         var cut = Math.Min(ShownNameLength, shown.Length);

@@ -350,15 +350,16 @@ public sealed partial class TagsPageViewModel : ObservableObject
             groups.TryGetValue(info.Ref.Group, out var group);
             var name = DisplayText.SanitizeName(info.Display);
             var groupText = DisplayText.SanitizeName(group?.Display ?? info.Ref.Group);
-            var files = info.FileCount == 1
-                ? string.Format(CultureInfo.CurrentCulture, Strings.TagsFileCountOne, info.FileCount)
-                : string.Format(CultureInfo.CurrentCulture, Strings.TagsFileCount, info.FileCount);
+            var count = info.MatchCount ?? info.FileCount;   // also the files a rule brings to it
+            var files = count == 1
+                ? string.Format(CultureInfo.CurrentCulture, Strings.TagsFileCountOne, count)
+                : string.Format(CultureInfo.CurrentCulture, Strings.TagsFileCount, count);
             var synonymOf = row.SynonymOf is null
                 ? null
                 : string.Format(CultureInfo.CurrentCulture, Strings.TagsPageSynonymOf, DisplayText.SanitizeName(row.SynonymOf));
             var accessible = string.Format(CultureInfo.CurrentCulture, Strings.TagsPageRowName, name, groupText, files);
             if (synonymOf is not null) accessible = string.Format(CultureInfo.CurrentCulture, Strings.TagsPageRowNameSynonym, accessible, synonymOf);
-            item.Set(name, groupText, group?.Color, info.FileCount.ToString("N0", CultureInfo.CurrentCulture),
+            item.Set(name, groupText, group?.Color, count.ToString("N0", CultureInfo.CurrentCulture),
                 Some(row.Synonyms), Some(row.Parents), synonymOf, accessible);
         }
 

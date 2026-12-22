@@ -27,6 +27,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     private readonly CancellationTokenSource _closing = new();
     private NavItem _lastEnabled;
+    private NavItem _lastFiles;
     private bool _reverting;
     private bool _waiting;       // a reading during an import was asked for less than ReadEvery ago
     private bool _moreArrived;   // and more jobs ended since
@@ -47,7 +48,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             new NavItem("smart", Strings.NavSmartFolders, false, Strings.NavLaterTooltip),
             new NavItem("downloads", Strings.NavDownloads, false, Strings.NavLaterTooltip),
         ];
-        _lastEnabled = NavItems[0];
+        _lastEnabled = _lastFiles = NavItems[0];
         SelectedView = _lastEnabled;
         RightPane = new RightPaneViewModel();
         Jobs = host is null ? null : new JobsViewModel(host, ui, RightPane);
@@ -90,7 +91,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     public ICommand? CancelEditCommand { get; private set; }
 
     /// <summary>A large edit's progress shows, so it can be cancelled.</summary>
-    public bool CanCancelEdit => Edits?.CanCancel == true;
+    public bool CanCancelEdit => Edits is { CanCancel: true } edits && ActivityText == edits.ActivityText;
 
     public ICommand? ArchiveCommand { get; private set; }
 
@@ -193,7 +194,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     public partial string StatusText { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasActivity))]
+    [NotifyPropertyChangedFor(nameof(HasActivity), nameof(CanCancelEdit))]
     public partial string ActivityText { get; set; }
 
     public bool HasActivity => !string.IsNullOrEmpty(ActivityText);
@@ -338,10 +339,25 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         StartArchiveAndClipboard(host, ui, grid, edits);
         CancelEditCommand = new RelayCommand(edits.Cancel);
         // Ctrl+Z means the newest: an edit that still runs is undone when it ends (a Del that runs comes first).
+        Undo.ActivityChanged += UpdateActivity;
         UndoCommand = new RelayCommand(
             () =>
             {
-                if (grid.Commands.IsDeleting || !edits.UndoRunning()) grid.Commands.UndoCommand.Execute(null);
+                if (!grid.Commands.IsDeleting)
+                {
+                    // A rename, merge, delete or group change has no step yet: the one before it is not what is meant.
+                    if (IsChangingTags)
+                    {
+                        _undoRefused = true;
+                        UpdateActivity();
+                        return;
+                    }
+
+                    // Nor, while a long undo runs, is the step before that one.
+                    if (edits.UndoRunning() || Undo.IsUndoingLarge) return;
+                }
+
+                grid.Commands.UndoCommand.Execute(null);
             },
             () => edits.IsWorking || grid.Commands.UndoCommand.CanExecute(null));
     }
@@ -458,15 +474,18 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         var term = SearchText.QuoteTag(tag);
         var before = (search.Text ?? "").TrimEnd();
         var space = before.Length == 0 ? "" : " ";
+        var text = click switch
+        {
+            TagClick.AddToSearch => before + space + term,
+            TagClick.Exclude => before + space + "-" + term,
+            _ => term,
+        };
+        // On the Tags page the grid is hidden: the search shows in the file view the user came from.
         _fromTag = true;
         try
         {
-            search.Text = click switch
-            {
-                TagClick.AddToSearch => before + space + term,
-                TagClick.Exclude => before + space + "-" + term,
-                _ => term,
-            };
+            search.Text = text;
+            if (IsTagsView) SelectedView = _lastFiles;   // the view it had: nothing is searched by this alone
             search.SubmitNow();
         }
         finally
@@ -589,6 +608,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     {
         var actions = new TagActions(host, ui, Undo) { UndoStep = step => Grid!.Commands.UndoAsync(step) };
         var tags = new TagsPageViewModel(host, ui, Undo, step => Grid!.Commands.UndoAsync(step), actions);
+        actions.Ended += OnTagChangeEnded;
+        tags.GroupList.Ended += OnTagChangeEnded;
         tags.SearchRequested += tag =>
         {
             if (Search is null) return;
@@ -678,6 +699,16 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     }
 
     private string? _filesActivity;
+    private bool _undoRefused;   // Ctrl+Z was pressed while a change of the tags ran
+
+    private bool IsChangingTags => TagsPage is { } page && (page.Actions.IsBusy || page.GroupList.IsBusy);
+
+    private void OnTagChangeEnded()
+    {
+        if (!_undoRefused || IsChangingTags) return;
+        _undoRefused = false;
+        UpdateActivity();
+    }
 
     /// <summary>The status bar text of work on the files folder; null when it ended.</summary>
     internal void ShowFilesActivity(string? text)
@@ -689,7 +720,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     // A move to or from the Trash is the user's own doing and comes before an import. "Closing…" stays.
     private void UpdateActivity()
     {
-        if (ActivityText != Strings.StatusClosing) ActivityText = _filesActivity ?? Grid?.Commands.ActivityText ?? Edits?.ActivityText ?? Jobs?.ActivityText ?? "";
+        if (ActivityText == Strings.StatusClosing) return;
+        ActivityText = _filesActivity ?? (_undoRefused ? Strings.UndoWhileChanging : null) ?? Grid?.Commands.ActivityText
+            ?? Edits?.ActivityText ?? Undo.ActivityText ?? Jobs?.ActivityText ?? "";
     }
 
     partial void OnSelectedViewChanged(NavItem? value)
@@ -706,6 +739,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
         if (value is null) return;
         _lastEnabled = value;
+        if (ViewOf(value) is not null) _lastFiles = value;
         IsTagsView = TagsPage is not null && value.Key == "tags";
         if (IsTagsView) TagsPage!.Show();
         else TagsPage?.Hide();

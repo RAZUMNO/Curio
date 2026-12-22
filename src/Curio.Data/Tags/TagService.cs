@@ -73,6 +73,9 @@ public sealed partial class TagService : IAsyncDisposable
 
     private CancellationTokenSource UntilClosed(CancellationToken ct) => CancellationTokenSource.CreateLinkedTokenSource(ct, _closing.Token);
 
+    /// <summary>An edit, a change or an undo holds the service now: a change asked for would wait for it.</summary>
+    public bool IsBusy => _gate.CurrentCount == 0;
+
     /// <summary>The groups in their order, as of the last change.</summary>
     public IReadOnlyList<TagGroup> Groups => _groups;
 
