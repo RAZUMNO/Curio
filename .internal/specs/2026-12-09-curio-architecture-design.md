@@ -105,7 +105,8 @@ are interfaces in Core, with Windows implementations plus Linux dev/test fallbac
                     in grid order (M3); same volume as the files root, never in a sync folder
   files/.trash/     soft-deleted files (inside the files root so the move is an atomic
                     rename); purged after a configurable N days (undo window)
-  backups/          rolling library.db backups (daily + before each migration, keep 7);
+  backups/          rolling library.db backups (daily + before each migration; keeps the
+                    7 newest and 4 weekly ones, M2);
                     the folder is a setting (default <Library>/backups)
   library.lock      single-instance lock ("library already open")
   secrets.bin       site credentials, DPAPI-encrypted (CurrentUser scope)
@@ -192,11 +193,15 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   `gallery`), file-to-URL role. A pasted URL that is already known is detected.
   Normalization rules are per site, e.g. strip Discord CDN `ex`/`is`/`hm` signature
   parameters and X size variants.
-- `namespaces`, `tags` (canonical form = NFKC → invariant lowercase → spaces to
-  underscores, used for matching and uniqueness; display form kept separately) (ST-11),
-  `tag_aliases` (synonyms, also used for pixiv ↔ booru mapping), `tag_implications`
-  (parent/child), `file_tags` (file, tag, origin: `manual` | `site:<name>` | `ai`,
-  added_at), plus denormalized `tag_counts` for autocomplete.
+- `tag_groups` (called namespaces in earlier texts), `tags` (canonical form = NFKC → invariant
+  lowercase → spaces to underscores, used for matching and uniqueness; display form kept
+  separately) (ST-11) with their file counts, `tag_aliases` (synonyms, also used for
+  pixiv ↔ booru mapping), `tag_parents` (parent/child), `file_tags` (file, tag, origin:
+  `manual` | `site:<name>` | `ai`, added_at), `tag_rejections` (site or AI tags the user removed).
+  Synonyms and parents **apply live when reading**; files keep only the tags they were given
+  (user, 2026-12-21, M2 spec T1).
+- `files.rating` (general, sensitive, questionable, explicit or none) is a property of the file,
+  not a tag (user, 2026-12-21); `files.tag_count` counts the tags given to it.
 - `folders` (tree: manual collection **or** smart folder = saved query),
   `folder_files` (manual membership, ordered).
 - `relations` — duplicate decisions (`better` | `same` | `not_duplicate`), stored so
@@ -234,9 +239,9 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   3-tag query < 30 ms; autocomplete < 10 ms (prefix + FTS5 trigram, so Japanese
   substrings work); grid scroll at 60 fps with an LRU thumbnail memory cache (default
   128 MB); **cold start to first grid paint < 1.0 s**; **idle RAM < 150 MB** with the
-  grid open (ST-6). Paging is **keyset (seek)** on the sort key, never `OFFSET`. If the SQL compiler misses the query
-  budget, add an in-memory **Roaring-bitmap tag index** behind the same
-  `ISearchEngine` interface.
+  grid open (ST-6). Paging is **keyset (seek)** on the sort key, never `OFFSET`. SQL alone misses the query
+  budget (measured 2026-12-21), so M2 adds an in-memory **tag index** of file sets behind the
+  same `ISearchEngine` interface.
 - **GPU:** Skia GPU rendering (Avalonia default), DirectML for AI, mpv hardware decode.
 
 ## 8. Key workflows
@@ -246,7 +251,9 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
    metadata, add the arrival name to `file_names` and the source URL) → pixel hash
    for images (identical pixels → same file, see §6) → move into store → thumbnail
    (libvips/FFmpeg) → pHash →
-   [embedding if AI enabled]. Each stage is a resumable job.
+   [embedding if AI enabled]. Each stage is a resumable job. **Adding a folder recreates
+   its subfolders as Curio folders** (can be turned off per import; folder names never
+   become tags) (user, 2026-12-21, M2 spec T3).
 2. **Find tags for an image:** (a) **exact MD5 lookup** on Danbooru/Gelbooru first:
    instant and free; (b) otherwise reverse search (IQDB, SauceNAO, ascii2d) after
    **ImagePrep**: convert formats the engine rejects (WebP/AVIF/JXL → JPG/PNG;
@@ -284,9 +291,9 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   (uniform cells keep arrow-key navigation predictable; Ctrl+wheel resizes); right
   **inspector** (preview, tags grouped and coloured by namespace, add-tag box with
   autocomplete and counts, URLs, relations, file info).
-- **Keyboard-first:** arrows/Enter in the grid, `T` focuses tag entry, **Ctrl+K
-  command palette**, Del = trash (undoable), Ctrl+Z for tag edits, number keys in
-  duplicate review.
+- **Keyboard-first:** arrows/Enter in the grid, `T` focuses tag entry, `A` archives, Del =
+  trash (undoable), Ctrl+Z for tag edits, number keys in duplicate review; a **Ctrl+K command
+  palette** comes in M10 (user, 2026-12-21).
 - **Bulk = single:** selecting many files shows every tag with an "n of m"
   partial indicator; the same actions apply.
 - **Never block:** jobs panel and status-bar activity indicator; toasts; no modal spinners.
@@ -347,7 +354,7 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 |---|---|---|---|
 | M0 | Foundation | solution skeleton, CI (Linux + Windows, AOT publish gate, size check), conventions, `.resx` strings, Avalonia shell + theme, headless screenshot harness (bundled font), `VirtualizingUniformGrid` spike (500k items, 60 fps) | — |
 | M1 | Library core | library folder (files-root and backup-folder settings, sync-folder warning), schema + migrations, import pipeline, hashing (SHA-256, MD5, pixel hash), arrival names, `known_hashes`, thumbnails (image + video), virtualized grid, basic search | M0 |
-| M2 | Tags & organization | namespaces, aliases/implications, tag editor + autocomplete, bulk tagging, query language, virtual + smart folders, inbox/archive, export | M1 |
+| M2 | Tags & organization | tag groups, live synonyms/parents, tag editor + autocomplete, rating, bulk tagging, query language, virtual + smart folders, inbox/archive, export, weekly backups | M1 |
 | M3 | Viewer | in-app image viewer (animated), libmpv video, open in external program with grid-order navigation (`.view/` folder; list presets for IrfanView, mpv, VLC) | M1 |
 | M4 | Network & accounts | HTTP stack + redaction, typed failures, download manager (download by URL), optional gallery-dl fallback, DPAPI secrets, cookies.txt, WebView2 login + Cloudflare flow, site health | M1 |
 | M5 | Booru integration | Danbooru, Gelbooru, yande.re adapters; search/browse UI; download with tags + URLs; MD5 lookup | M2, M4 |
@@ -355,7 +362,7 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 | M7 | Duplicates & alternates | pHash, candidate search, compare UI, remembered decisions, merge, alternate groups UI | M2, M3 |
 | M8 | Light AI | ONNX/DirectML, model management, semantic duplicate/alternate suggestions, "find similar" | M7 |
 | M9 | More sources | Pixiv (incl. native ugoira playback), X, others (native adapters vs gallery-dl decided there) | M5 |
-| M10 | Release polish | NativeAOT packaging (portable zip + installer), settings, budget checks, accessibility pass, decision on a sandboxed decoder | M6, M8, M9, M11 |
+| M10 | Release polish | NativeAOT packaging (portable zip + installer), settings, command palette (Ctrl+K), budget checks, accessibility pass, decision on a sandboxed decoder | M6, M8, M9, M11 |
 | M11 | Linked folders, versions & mirror | linked folders (index in place, path identity, change watching), edit a copy, save version to library, version links, readable mirror (one-way, asks on deletions), project-file thumbnails as needed | M2, M3 |
 
 Usable as a local tagger after **M2**; online features arrive one at a time after that.
@@ -421,6 +428,9 @@ languages (e.g. Russian).
   near-match checks from a render read from memory (M1 spec §7.6).
 - 2026-12-10, user-approved: new milestone M11 (linked folders, edit a copy, save
   version, readable mirror that asks on deletions); `disk_mtime` recorded from M1.
+- 2026-12-21, user-approved in the M2 brainstorm (`ts-793`, applied 2026-12-22): live tag rules,
+  rating as a file property, folder import recreates folders, 4 weekly backups, command palette
+  moved to M10, tag index required (§5–§9, §12). Details: M2 spec.
 
 ### Deferred / Parking Lot
 - Sandboxed out-of-process decoder (backlog, decision in M10).
