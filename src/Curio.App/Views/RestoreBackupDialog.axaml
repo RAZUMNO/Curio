@@ -15,7 +15,7 @@
   </Window.Styles>
 
   <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space2}">
-    <TextBlock x:Name="WarningText" Text="{x:Static res:Strings.RestoreWarning}" TextWrapping="Wrap"
+    <TextBlock x:Name="WarningText" Text="{x:Static res:Strings.RestoreWarning}" TextWrapping="Wrap" IsVisible="{Binding !IsEmpty}"
                FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
     <TextBlock x:Name="EmptyText" Text="{x:Static res:Strings.RestoreEmpty}" IsVisible="{Binding IsEmpty}"
                FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" />

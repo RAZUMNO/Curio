@@ -10,9 +10,20 @@ using Curio.Data.Sql;
 namespace Curio.Data.Library;
 
 /// <summary>
+/// A restore stopped with <c>library.db</c> set aside and the checked copy of <see cref="Backup"/> not yet in its place,
+/// and moving things back failed too. The next open of the library finishes it (<see cref="LibraryRestore"/>).
+/// </summary>
+public sealed class RestoreUnfinishedException(string backup, Exception inner) : IOException(inner.Message, inner)
+{
+    /// <summary>The file name of the database being restored.</summary>
+    public string Backup { get; } = backup;
+}
+
+/// <summary>
 /// Puts a backup, or a database an earlier restore put aside, in place of the library database (spec §9, §9.1). Run it with
 /// the library closed: it takes the library lock itself. The source is copied beside <c>library.db</c> (with its <c>-wal</c>,
-/// if it has one), flushed and checked (<c>quick_check</c>, ours, not from a newer Curio), and made complete by itself; then
+/// if it has one), flushed and checked (<c>quick_check</c>, ours, not from a newer Curio), made complete by itself and only
+/// then given the name that says so (<c>library.db.restore-tmp</c>); then
 /// <c>library.db</c> and its <c>-wal</c> and <c>-shm</c> are renamed to <c>library-replaced-&lt;UTC stamp&gt;.db</c> (the user
 /// chose the source) or <c>library-damaged-&lt;UTC stamp&gt;.db</c> (the newest backup over a damaged database) beside it,
 /// never deleted; then the copy is renamed to <c>library.db</c>. A crash between those renames is finished at the next open
@@ -38,11 +49,13 @@ public static class LibraryRestore
     /// changed.</summary>
     public const string TooNew = "restore.too_new";
 
-    private const string TempSuffix = ".restore-tmp";
+    // The copy while it is made, and once it is checked, marked and complete.
+    private const string CopySuffix = ".restore-copy", TempSuffix = ".restore-tmp";
     private const string DamagedPrefix = "library-damaged", ReplacedPrefix = "library-replaced";
 
-    // In the prepared copy: the name the database it replaces gets. Tells a finished copy from a half made one.
-    private const string AsideKey = "restored_aside";
+    // In the prepared copy: the name the database it replaces gets, so that an interrupted restore can be finished. The
+    // open of the library removes it.
+    internal const string AsideKey = "restored_aside";
 
     // SQLITE_ERROR (a table is missing: an empty file is a valid, empty database), SQLITE_CORRUPT, SQLITE_NOTADB.
     private const int SqliteError = 1, SqliteCorrupt = 11, SqliteNotADatabase = 26;
@@ -57,8 +70,11 @@ public static class LibraryRestore
     /// was changed.</exception>
     /// <exception cref="InvalidDataException"><see cref="NoUsableBackup"/>.</exception>
     /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: copying or renaming failed. A failure before the
-    /// renames leaves <c>library.db</c> as it was; a failure of any rename puts back what had moved. The temporary
-    /// copy is removed or replaced by the next attempt.</exception>
+    /// renames leaves <c>library.db</c> as it was and deletes the copy (best effort); a failure of any rename puts back what had
+    /// moved. The copy that then stays beside the library is deleted by its next open.</exception>
+    /// <exception cref="RestoreUnfinishedException">A rename failed and so did putting back: the next open finishes.</exception>
+    /// <exception cref="SqliteException">The database to be replaced cannot be read for another reason than damage (busy,
+    /// I/O); nothing was changed.</exception>
     public static Task<string> RestoreNewestAsync(string libraryRoot, IFileStore files, IClock clock, string? olderThan = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(libraryRoot);
@@ -92,7 +108,7 @@ public static class LibraryRestore
         var layout = LibraryPaths.DefaultLayout(root);
         using var lck = LibraryLock.Acquire(layout.LockFile);
         FinishInterrupted(files, layout);
-        var folder = ConfiguredBackupFolder(root, layout);
+        var folder = ConfiguredBackupFolder(files, root, layout);
         var backups = BackupService.NewestFirst(files, folder, olderThan).ToList();
         if (backups.Count == 0) throw new FileNotFoundException(NoBackup, folder);
         return PutInPlace(files, layout, clock, DamagedPrefix, (temp, aside, today) =>
@@ -107,7 +123,7 @@ public static class LibraryRestore
         using var lck = LibraryLock.Acquire(layout.LockFile);
         FinishInterrupted(files, layout);
         var asked = Path.GetFullPath(backupPath);
-        var listed = BackupService.List(files, layout.WithBackupFolder(ConfiguredBackupFolder(root, layout)));
+        var listed = BackupService.List(files, layout.WithBackupFolder(ConfiguredBackupFolder(files, root, layout)));
         var backup = listed.FirstOrDefault(b => string.Equals(Path.GetFullPath(b.Path), asked, StringComparison.Ordinal))?.Path
                      ?? throw new FileNotFoundException(NoBackup, backupPath);
         return PutInPlace(files, layout, clock, ReplacedPrefix, (temp, aside, today) =>
@@ -121,7 +137,17 @@ public static class LibraryRestore
     {
         var temp = TempFile(layout);
         var aside = FreeAsideName(files, layout.LibraryRoot, prefix, clock);
-        var backup = prepare(temp, Path.GetFileName(aside), TodaysFolders(layout));   // read before any rename
+        string backup;
+        try
+        {
+            backup = prepare(temp, Path.GetFileName(aside), TodaysFolders(files, layout));   // read before any rename
+        }
+        catch
+        {
+            DeleteLeftovers(files, layout);
+            throw;
+        }
+
         try
         {
             // A rename that fails after another succeeded (an antivirus or indexer holds the -wal) leaves the database split
@@ -133,9 +159,14 @@ public static class LibraryRestore
 
             files.MoveAtomic(temp, layout.LibraryDb);
         }
-        catch
+        catch (Exception e)
         {
             PutBack(files, layout.LibraryDb, aside);   // never leave the library without its database
+            if (e is IOException or UnauthorizedAccessException && !files.Exists(layout.LibraryDb) && files.Exists(aside))
+            {
+                throw new RestoreUnfinishedException(Path.GetFileName(backup), e);
+            }
+
             throw;
         }
 
@@ -146,15 +177,23 @@ public static class LibraryRestore
 
     /// <summary>
     /// Finishes a restore that stopped after <c>library.db</c> was renamed and before the copy took its name (a crash, or
-    /// renames that kept failing): what is left of the old database's <c>-wal</c> and <c>-shm</c> joins it, and the copy,
-    /// which was complete and checked before the first rename, becomes <c>library.db</c>. A copy that was never finished
-    /// stays where it is. Call it under the library lock, before anything looks at <c>library.db</c>.
+    /// renames that kept failing): what is left of the old database's <c>-wal</c> and <c>-shm</c> joins it, and the copy
+    /// becomes <c>library.db</c>. Only when the database set aside is there, the proof that the first rename happened: a copy
+    /// left by a restore that changed nothing is never installed. While <c>library.db</c> is there, whatever a restore left
+    /// beside it is deleted (best effort). Call it under the library lock, before anything looks at <c>library.db</c>.
     /// </summary>
     internal static void FinishInterrupted(IFileStore files, LibraryLayout layout)
     {
+        if (files.Exists(layout.LibraryDb))
+        {
+            DeleteLeftovers(files, layout);
+            return;
+        }
+
         var temp = TempFile(layout);
-        if (files.Exists(layout.LibraryDb) || !files.Exists(temp) || PreparedAside(temp) is not { } name) return;
+        if (!files.Exists(temp) || PreparedAside(temp) is not { } name) return;
         var aside = Path.Combine(layout.LibraryRoot, name);
+        if (!files.Exists(aside)) return;
         foreach (var suffix in new[] { "-wal", "-shm" })
         {
             // A journal left beside the new database would be read as its own.
@@ -174,12 +213,14 @@ public static class LibraryRestore
             var name = SettingsRepository.Read(c, null, AsideKey);
             return name is not null && BackupService.ReplacedName().IsMatch(name) ? name : null;
         }
-        catch (SqliteException e)
+        catch (SqliteException e) when (IsDamage(e))
         {
-            Trace.TraceWarning($"Restore: the leftover copy '{temp}' is not a finished one: {e.Message}");
+            Trace.TraceWarning($"Restore: the leftover copy '{temp}' is damaged: {e.Message}");
             return null;
         }
     }
+
+    private static bool IsDamage(SqliteException e) => e.SqliteErrorCode is SqliteError or SqliteCorrupt or SqliteNotADatabase;
 
     private static SqliteConnection Open(string database, SqliteOpenMode mode)
     {
@@ -201,35 +242,39 @@ public static class LibraryRestore
     // failure, not a reason to fall back to an older backup.
     private static string? TryPrepare(IFileStore files, string backup, string temp, long now, string aside, Folders? today)
     {
+        // Made under another name: what stands at temp is always a finished copy, whatever the source carried.
+        var copy = temp[..^TempSuffix.Length] + CopySuffix;
         DeleteTemp(files, temp);
-        Copy(files, backup, temp);
-        if (files.Exists(backup + "-wal")) Copy(files, backup + "-wal", temp + "-wal");   // its last changes
+        DeleteTemp(files, copy);
+        Copy(files, backup, copy);
+        if (files.Exists(backup + "-wal")) Copy(files, backup + "-wal", copy + "-wal");   // its last changes
 
         var reason = NoUsableBackup;
         try
         {
-            if (IsWhole(temp))
+            if (IsWhole(copy))
             {
-                var version = UserVersion(temp);
+                var version = UserVersion(copy);
                 if (version > Migrator.Newest(LibrarySession.LibraryMigrations))
                 {
                     reason = TooNew;
                 }
                 else if (version > 0)
                 {
-                    MarkRestored(temp, now, aside, today, aside.StartsWith(DamagedPrefix, StringComparison.Ordinal));
+                    MarkRestored(copy, now, aside, today, aside.StartsWith(DamagedPrefix, StringComparison.Ordinal));
+                    files.MoveAtomic(copy, temp);
                     return null;
                 }
             }
 
             Trace.TraceWarning($"Restore: '{backup}' cannot be used ({reason}).");
         }
-        catch (SqliteException e) when (e.SqliteErrorCode is SqliteError or SqliteCorrupt or SqliteNotADatabase)
+        catch (SqliteException e) when (IsDamage(e))
         {
             Trace.TraceWarning($"Restore: '{backup}' cannot be used ({e.Message}).");
         }
 
-        DeleteTemp(files, temp);
+        DeleteTemp(files, copy);
         return reason;
     }
 
@@ -249,6 +294,22 @@ public static class LibraryRestore
         }
     }
 
+    // Best effort: what stays is tried again by the next open or restore, and must not hide the failure that is propagating.
+    private static void DeleteLeftovers(IFileStore files, LibraryLayout layout)
+    {
+        foreach (var path in new[] { TempFile(layout), layout.LibraryDb + CopySuffix })
+        {
+            try
+            {
+                DeleteTemp(files, path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"Restore: the leftover '{path}' could not be deleted: {e.Message}");
+            }
+        }
+    }
+
     private static bool IsWhole(string database)
     {
         using var c = Open(database, SqliteOpenMode.ReadWrite);
@@ -265,16 +326,17 @@ public static class LibraryRestore
 
     private sealed record Folders(string? FilesRoot, string? BackupFolder);
 
-    // Where the database about to be replaced says the files and the backups are; null when it cannot be read.
-    private static Folders? TodaysFolders(LibraryLayout layout)
+    // Where the database about to be replaced says the files and the backups are; null when there is none or it is damaged.
+    private static Folders? TodaysFolders(IFileStore files, LibraryLayout layout)
     {
+        if (!files.Exists(layout.LibraryDb)) return null;
         try
         {
             using var c = Open(layout.LibraryDb, SqliteOpenMode.ReadOnly);
             return new Folders(SettingsRepository.Read(c, null, SettingsRepository.FilesRootKey),
                 SettingsRepository.Read(c, null, SettingsRepository.BackupFolderKey));
         }
-        catch (SqliteException e)
+        catch (SqliteException e) when (IsDamage(e))
         {
             Trace.TraceWarning($"Restore: the folders of the replaced database cannot be read ({e.Message}); the backup's are kept.");
             return null;
@@ -329,25 +391,34 @@ public static class LibraryRestore
         if (r.Read() && r.GetInt64(0) != 0) throw new IOException($"The restored copy '{database}' could not be completed.");
     }
 
-    // Best effort: the database set aside and its journal files go back where they were; the temporary copy stays for the next attempt.
+    // Best effort: the database set aside and its journal files go back where they were. The -wal goes first and library.db
+    // last: library.db must never be in place without the -wal that holds its last changes. When that one cannot be moved,
+    // library.db stays aside and the next open finishes the restore.
     private static void PutBack(IFileStore files, string libraryDb, string aside)
     {
-        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        if (!MoveBack(files, aside + "-wal", libraryDb + "-wal")) return;
+        MoveBack(files, aside + "-shm", libraryDb + "-shm");   // SQLite makes it again
+        MoveBack(files, aside, libraryDb);
+    }
+
+    private static bool MoveBack(IFileStore files, string from, string to)
+    {
+        try
         {
-            try
-            {
-                if (files.Exists(aside + suffix) && !files.Exists(libraryDb + suffix)) files.MoveAtomic(aside + suffix, libraryDb + suffix);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                Trace.TraceError($"Restore: could not put '{aside + suffix}' back: {e.Message}");
-            }
+            if (files.Exists(from) && !files.Exists(to)) files.MoveAtomic(from, to);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceError($"Restore: could not put '{from}' back: {e.Message}");
+            return false;
         }
     }
 
     // The damaged database may not open: then the default folder is where its backups are.
-    private static string ConfiguredBackupFolder(string root, LibraryLayout defaults)
+    private static string ConfiguredBackupFolder(IFileStore files, string root, LibraryLayout defaults)
     {
+        if (!files.Exists(defaults.LibraryDb)) return defaults.BackupFolder;
         try
         {
             var cs = new SqliteConnectionStringBuilder { DataSource = defaults.LibraryDb, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
@@ -355,7 +426,7 @@ public static class LibraryRestore
             c.Open();
             return SettingsRepository.ReadBackupFolder(c, root) ?? defaults.BackupFolder;
         }
-        catch (SqliteException e)
+        catch (SqliteException e) when (IsDamage(e))
         {
             Trace.TraceWarning($"Restore: the damaged database's settings cannot be read ({e.Message}); using the default backup folder.");
             return defaults.BackupFolder;

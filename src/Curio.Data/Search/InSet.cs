@@ -7,9 +7,12 @@ namespace Curio.Data.Search;
 /// <summary><c>in_set(slot, id)</c> on one connection for one statement. Dispose the statement first, then this, then the connection.</summary>
 internal sealed class InSet : IDisposable
 {
-    private static readonly delegate_function_scalar Refuse = static (ctx, _, _) => raw.sqlite3_result_error(ctx, "in_set: no sets on this connection");
+    /// <summary>The error of a call after the sets are gone.</summary>
+    internal const string NoSets = "in_set: no sets on this connection";
+
+    private static readonly delegate_function_scalar Refuse = static (ctx, _, _) => raw.sqlite3_result_error(ctx, NoSets);
     private readonly sqlite3 _db;
-    private readonly delegate_function_scalar _call;   // SQLite holds only a native pointer: this keeps the delegate alive
+    private readonly delegate_function_scalar _call;   // SQLitePCLRaw roots it too; kept so that its lifetime does not depend on that
 
     public InSet(SqliteConnection connection, IReadOnlyList<FileSet> sets, long maxCalls = long.MaxValue)
     {

@@ -372,6 +372,7 @@ public sealed class LibrarySession : IAsyncDisposable
                 });
             }
 
+            await ForgetRestoreMarkAsync(db);
             var settings = await new SettingsRepository(db, root).LoadAsync();
             var layout = Resolve(root, settings);
             // A new library makes its folders (unless another library's mark is there); an existing one only when the folder
@@ -395,6 +396,21 @@ public sealed class LibrarySession : IAsyncDisposable
             await CleanUpAfterFailureAsync(files, defaults, db, thumbs, lck, ownsNewLibrary, rootCreated, root);
             throw;
         }
+    }
+
+    // library.db is in place, so the restore that put it there is over: backups taken from now on must not carry its mark.
+    private static async Task ForgetRestoreMarkAsync(SqliteDatabase db)
+    {
+        using (var c = db.OpenReader())
+        {
+            if (SettingsRepository.Read(c, null, LibraryRestore.AsideKey) is null) return;
+        }
+
+        await db.Writer.RunAsync((c, tx) =>
+        {
+            SettingsRepository.Remove(c, tx, LibraryRestore.AsideKey);
+            return 0;
+        });
     }
 
     // An empty or schema-less library.db beside what a library leaves behind is a lost database, not a new one: told as

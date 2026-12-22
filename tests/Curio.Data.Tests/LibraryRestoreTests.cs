@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Curio.Core.Files;
 using Curio.Data.Library;
 using Curio.Data.Sql;
 using Curio.Media.Files;
@@ -40,7 +41,7 @@ public class LibraryRestoreTests
         Assert.False(File.Exists(Path.Combine(tmp.Path, "library.db-wal")));
         Assert.False(File.Exists(Path.Combine(tmp.Path, "library.db-shm")));
         Assert.Equal("13", Setting(damaged, "trash_days"));                 // kept as it was
-        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-tmp"));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-*"));
         await using var again = await LibrarySession.OpenAsync(tmp.Path, clock, new FileStore());
         Assert.Equal(12, again.Settings.TrashDays);
     }
@@ -69,7 +70,7 @@ public class LibraryRestoreTests
 
         Assert.Equal(Path.GetFileName(older), name);
         Assert.Equal(bytes, File.ReadAllBytes(newest));
-        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-tmp*"));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-*"));
         await using var again = await LibrarySession.OpenAsync(tmp.Path, clock, new FileStore());
         Assert.Equal(11, again.Settings.TrashDays);
     }
@@ -89,7 +90,7 @@ public class LibraryRestoreTests
         Assert.Equal(LibraryRestore.NoUsableBackup, e.Message);
         Assert.Equal(database, File.ReadAllBytes(Path.Combine(tmp.Path, "library.db")));
         Assert.Empty(Directory.GetFiles(tmp.Path, "library-damaged-*"));
-        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-tmp*"));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-*"));
     }
 
     private static void Damage(string backup, string damage)
@@ -299,7 +300,7 @@ public class LibraryRestoreTests
         Assert.Empty(Directory.GetFiles(tmp.Path, "library-damaged-*"));
         Assert.Equal("14", Setting(replaced, "trash_days"));
         Assert.NotNull(Setting(Db(tmp.Path), "restored_at"));
-        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-tmp*"));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-*"));
         Assert.Equal(12, await TrashDays(tmp.Path, clock));
     }
 
@@ -377,7 +378,7 @@ public class LibraryRestoreTests
         Assert.Equal(reason, e.Message);
         Assert.Equal(before, File.ReadAllBytes(Db(tmp.Path)));
         Assert.Empty(Directory.GetFiles(tmp.Path, "library-replaced-*"));
-        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-tmp*"));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-*"));
     }
 
     [Fact]
@@ -465,6 +466,198 @@ public class LibraryRestoreTests
         Assert.Equal("/then/files", Setting(Db(tmp.Path), "files_root"));
     }
 
+    // The last rename fails and everything moved is put back: the prepared copy stays beside a healthy library.
+    private static async Task FailedAtTheLastRename(string root, string backup, FakeClock clock)
+    {
+        var files = new MoveFaultStore((from, _) => from.EndsWith(".restore-tmp", StringComparison.Ordinal) ? new IOException("injected") : null);
+        await Assert.ThrowsAsync<IOException>(() => LibraryRestore.RestoreAsync(root, backup, files, clock));
+        Assert.True(File.Exists(Db(root) + ".restore-tmp"));
+    }
+
+    [Fact]
+    public async Task A_copy_left_by_a_restore_that_was_put_back_is_never_installed()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(Noon);
+        var (oldest, _, _) = await ThreeBackups(tmp.Path, clock);
+        await FailedAtTheLastRename(tmp.Path, oldest, clock);
+        File.Delete(Db(tmp.Path));   // lost for another reason
+        File.WriteAllText(Db(tmp.Path) + "-wal", "wal");
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => LibrarySession.OpenAsync(tmp.Path, clock, new FileStore()));
+
+        Assert.False(File.Exists(Db(tmp.Path)));
+        Assert.Equal("wal", File.ReadAllText(Db(tmp.Path) + "-wal"));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "library-replaced-*"));
+    }
+
+    [Fact]
+    public async Task A_copy_left_beside_the_database_is_deleted_at_the_next_open()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(Noon);
+        var (oldest, _, _) = await ThreeBackups(tmp.Path, clock);
+        await FailedAtTheLastRename(tmp.Path, oldest, clock);
+
+        Assert.Equal(14, await TrashDays(tmp.Path, clock));
+
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-*"));
+    }
+
+    // The app dies after the copy and before it is marked: the source's own row must not pass it off as finished.
+    [Fact]
+    public async Task A_copy_that_was_never_marked_is_not_installed_because_of_a_row_its_source_carried()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(Noon);
+        var (oldest, _, _) = await ThreeBackups(tmp.Path, clock);
+        const string aside = "library-replaced-20231101-000000.db";
+        File.Copy(oldest, Path.Combine(tmp.Path, aside));
+        Run(oldest, $"INSERT INTO settings(key, value) VALUES('restored_aside', '{aside}')");
+        var dies = new HookStore { OnFlush = () => throw new IOException("power cut"), OnDelete = _ => throw new IOException("power cut") };
+        await Assert.ThrowsAsync<IOException>(() => LibraryRestore.RestoreAsync(tmp.Path, oldest, dies, clock));
+        Assert.Single(Directory.GetFiles(tmp.Path, "*.restore-*"));
+        File.Delete(Db(tmp.Path));
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => LibrarySession.OpenAsync(tmp.Path, clock, new FileStore()));
+
+        Assert.False(File.Exists(Db(tmp.Path)));
+    }
+
+    [Fact]
+    public async Task The_row_that_marks_a_copy_is_gone_once_the_library_is_open()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(Noon);
+        var (oldest, _, _) = await ThreeBackups(tmp.Path, clock);
+        await LibraryRestore.RestoreAsync(tmp.Path, oldest, new FileStore(), clock);
+        Assert.NotNull(Setting(Db(tmp.Path), "restored_aside"));
+        clock.NowMs += 1000;
+
+        string backup;
+        await using (var s = await LibrarySession.OpenAsync(tmp.Path, clock, new FileStore())) backup = await s.Backups.CreateAsync("after");
+
+        Assert.Null(Setting(Db(tmp.Path), "restored_aside"));
+        Assert.Null(Setting(backup, "restored_aside"));
+    }
+
+    // library.db with its last change in the -wal alone, as after a crash.
+    private static void LeaveChangeInWal(string root)
+    {
+        var scratch = Path.Combine(root, "scratch.db");
+        File.Copy(Db(root), scratch);
+        using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = scratch, Pooling = false }.ToString());
+        c.Open();
+        using (var cmd = c.Cmd("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; UPDATE settings SET value='99' WHERE key='trash_days'"))
+            cmd.ExecuteNonQuery();
+        File.Copy(scratch, Db(root), overwrite: true);
+        File.Copy(scratch + "-wal", Db(root) + "-wal", overwrite: true);
+    }
+
+    [Fact]
+    public async Task A_database_whose_wal_cannot_be_put_back_stays_aside_and_the_next_open_finishes()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(Noon);
+        var (oldest, _, _) = await ThreeBackups(tmp.Path, clock);
+        LeaveChangeInWal(tmp.Path);
+        var files = new MoveFaultStore((from, to) =>
+            from.EndsWith(".restore-tmp", StringComparison.Ordinal) || Path.GetFileName(to) == "library.db-wal" ? new IOException("held") : null);
+
+        var e = await Assert.ThrowsAsync<RestoreUnfinishedException>(() => LibraryRestore.RestoreAsync(tmp.Path, oldest, files, clock));
+
+        Assert.Equal(Path.GetFileName(oldest), e.Backup);
+        Assert.False(File.Exists(Db(tmp.Path)));
+        var replaced = Assert.Single(Directory.GetFiles(tmp.Path, "library-replaced-*.db"));
+        Assert.True(File.Exists(replaced + "-wal"));
+        Assert.Equal(11, await TrashDays(tmp.Path, clock));
+        clock.NowMs += 60_000;
+        await LibraryRestore.RestoreAsync(tmp.Path, replaced, new FileStore(), clock);
+        Assert.Equal(99, await TrashDays(tmp.Path, clock));
+    }
+
+    // A read that fails for another reason than damage must not pass for "nothing to take over".
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_database_that_cannot_be_read_for_another_reason_than_damage_stops_the_restore(bool afterTheBackupFolderWasRead)
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(Noon);
+        var (oldest, _, _) = await ThreeBackups(tmp.Path, clock);
+        var before = File.ReadAllBytes(Db(tmp.Path));
+        void Block()   // SQLite cannot open its journal
+        {
+            File.Delete(Db(tmp.Path) + "-wal");   // empty: a read-only open leaves it behind
+            Directory.CreateDirectory(Db(tmp.Path) + "-wal");
+        }
+
+        var files = new HookStore();
+        if (afterTheBackupFolderWasRead) files.OnList = _ => Block();
+        else Block();
+
+        await Assert.ThrowsAsync<SqliteException>(() => LibraryRestore.RestoreNewestAsync(tmp.Path, files, clock));
+
+        Assert.Equal(before, File.ReadAllBytes(Db(tmp.Path)));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "library-damaged-*"));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-*"));
+    }
+
+    [Fact]
+    public async Task A_failure_while_preparing_leaves_no_partial_copy()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(Noon);
+        var (oldest, _, _) = await ThreeBackups(tmp.Path, clock);
+        var full = new HookStore { OnFlush = () => throw new IOException("disk full") };
+
+        var e = await Assert.ThrowsAsync<IOException>(() => LibraryRestore.RestoreAsync(tmp.Path, oldest, full, clock));
+
+        Assert.Equal("disk full", e.Message);
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-*"));
+    }
+
+    private sealed class HookStore : IFileStore
+    {
+        private readonly FileStore _inner = new();
+
+        public Action? OnFlush { get; init; }
+
+        public Action<string>? OnDelete { get; init; }
+
+        public Action<string>? OnList { get; set; }
+
+        public Stream OpenRead(string path) => _inner.OpenRead(path);
+        public Stream CreateNew(string path) => _inner.CreateNew(path);
+
+        public void Flush(Stream stream)
+        {
+            OnFlush?.Invoke();
+            _inner.Flush(stream);
+        }
+
+        public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+
+        public void Delete(string path)
+        {
+            OnDelete?.Invoke(path);
+            _inner.Delete(path);
+        }
+
+        public bool Exists(string path) => _inner.Exists(path);
+        public FileStat? Stat(string path) => _inner.Stat(path);
+
+        public IEnumerable<FileStat> Enumerate(string directory)
+        {
+            OnList?.Invoke(directory);
+            return _inner.Enumerate(directory);
+        }
+
+        public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+        public bool IsLink(string path) => _inner.IsLink(path);
+        public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+    }
+
     // The app dies (or nothing can be moved any more) after library.db took its new name and before the copy took its place.
     [Theory]
     [InlineData(false)]
@@ -479,11 +672,11 @@ public class LibraryRestoreTests
         // Only library.db's own rename works: the next one fails, and so does every attempt to put things back.
         var moves = new MoveFaultStore((from, to) =>
         {
-            if (!cut && Path.GetFileName(from) == "library.db") return null;
+            if (!cut && Path.GetFileName(from) is "library.db" or "library.db.restore-copy") return null;
             cut = true;
             return new IOException("power cut");
         });
-        await Assert.ThrowsAsync<IOException>(() => LibraryRestore.RestoreAsync(tmp.Path, oldest, moves, clock));
+        await Assert.ThrowsAsync<RestoreUnfinishedException>(() => LibraryRestore.RestoreAsync(tmp.Path, oldest, moves, clock));
         Assert.False(File.Exists(Db(tmp.Path)));
 
         Assert.Equal(11, await TrashDays(tmp.Path, clock));

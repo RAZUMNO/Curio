@@ -40,7 +40,9 @@ public class TagSchemaTests
                 INSERT INTO file_names(id, file_id, name, source, first_seen) VALUES (1, 7, 'holiday.png', 'import', 2);
                 INSERT INTO known_hashes(algo, hash, status, file_id, first_seen) VALUES ('sha256', randomblob(32), 'in_library', 7, 3);
                 """).RunNonQuery();
-            before = Dump(c);
+            if (version >= 2) c.Cmd("UPDATE known_hashes SET status_changed_at = 17").RunNonQuery();
+            if (version >= 3) c.Cmd("INSERT INTO quarantined(name, found_at) VALUES ('ab.png', 18)").RunNonQuery();
+            before = Dump(c, version);
         }
 
         await using var s = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore());
@@ -48,7 +50,7 @@ public class TagSchemaTests
         Assert.Equal(4, s.Db.UserVersion);
         using (var c = s.Db.OpenReader())
         {
-            Assert.Equal(before, Dump(c));
+            Assert.Equal(before, Dump(c, version));
             Assert.Equal(2L, (long)c.Cmd("SELECT count(*) FROM files WHERE rating IS NULL AND tag_count = 0").RunScalar()!);
         }
 
@@ -227,12 +229,14 @@ public class TagSchemaTests
         return ids;
     }
 
-    /// <summary>Every row of the tables a version 1 library already has, in the columns it has there.</summary>
-    private static List<string> Dump(SqliteConnection c) =>
+    /// <summary>Every row of the tables a library of <paramref name="version"/> already has, in the columns it has there.</summary>
+    private static List<string> Dump(SqliteConnection c, int version) =>
     [
         .. Rows(c, "SELECT id, hex(sha256), storage, ext, hex(md5), size, mime, width, height, status, restore_status, trashed_at, decode_state, imported_at, modified_at, disk_mtime FROM files ORDER BY id"),
         .. Rows(c, "SELECT id, file_id, name, source, first_seen FROM file_names ORDER BY id"),
         .. Rows(c, "SELECT algo, hex(hash), status, file_id, first_seen FROM known_hashes ORDER BY algo, hash"),
+        .. version >= 2 ? Rows(c, "SELECT algo, hex(hash), status_changed_at FROM known_hashes ORDER BY algo, hash") : [],
+        .. version >= 3 ? Rows(c, "SELECT name, found_at FROM quarantined ORDER BY name") : [],
     ];
 
     private static List<string> Rows(SqliteConnection c, string sql)

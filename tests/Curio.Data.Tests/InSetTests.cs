@@ -156,6 +156,32 @@ public class InSetTests
     [Fact]
     public void Tag_search_self_test_prints_its_line() => Assert.Equal("tag search ok: 334 of 1000", TagSearchSelfTest.Run());
 
+    [Fact]
+    public void Tag_search_self_test_fails_on_a_wrong_count()
+    {
+        var e = Assert.Throws<InvalidOperationException>(() => TagSearchSelfTest.Run((c, _) => new InSet(c, [FileSet.FromSorted([1L, 4L])])));
+        Assert.Equal("in_set matched 2 rows, not 334.", e.Message);
+    }
+
+    [Fact]
+    public void Tag_search_self_test_accepts_only_the_refusal()
+    {
+        var e = Assert.Throws<SqliteException>(() => TagSearchSelfTest.Run((c, sets) => new ThenDrop(c, new InSet(c, sets))));
+        Assert.Contains("no such table", e.Message, StringComparison.Ordinal);
+    }
+
+    // Makes the statement after the sets are gone fail for another reason.
+    private sealed class ThenDrop(SqliteConnection c, IDisposable inner) : IDisposable
+    {
+        public void Dispose()
+        {
+            inner.Dispose();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "DROP TABLE t";
+            cmd.ExecuteNonQuery();
+        }
+    }
+
     private static SqliteConnection Open(string path)
     {
         var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
