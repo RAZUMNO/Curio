@@ -24,6 +24,9 @@ public static class SearchErrors
     /// <summary>An <c>imported:</c> value that is neither <c>YYYY-MM-DD</c> nor a span such as <c>7d</c>.</summary>
     public const string BadDate = "bad_date";
 
+    /// <summary>A <c>folder:</c> without a name, or with an empty one between slashes.</summary>
+    public const string BadFolder = "bad_folder";
+
     /// <summary>A <c>(</c> without its <c>)</c>, a stray <c>)</c>, or a <c>|</c> outside a group.</summary>
     public const string UnbalancedGroup = "unbalanced_group";
 

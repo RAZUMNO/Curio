@@ -45,7 +45,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
 
     private readonly CancellationTokenSource _closing = new();
     private readonly List<Task> _running = [];
-    private ParseResult _parsed = new(null, [], []);
+    private ParseResult _parsed = new(null, [], [], []);
 
     private CancellationTokenSource? _suggesting;
     private (string Text, int Start)? _listFor;   // the term the list is about, open or not
@@ -706,6 +706,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         SearchErrors.BadHash => Strings.SearchErrorBadHash,
         SearchErrors.BadPattern => Strings.SearchErrorBadPattern,
         SearchErrors.BadDate => Strings.SearchErrorBadDate,
+        SearchErrors.BadFolder => Strings.SearchErrorBadFolder,
         SearchErrors.UnbalancedGroup => Strings.SearchErrorUnbalancedGroup,
         SearchErrors.UnbalancedQuote => Strings.SearchErrorUnbalancedQuote,
         SearchErrors.EmptyGroup => Strings.SearchErrorEmptyGroup,

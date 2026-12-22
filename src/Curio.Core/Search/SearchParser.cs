@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Curio.Core.Folders;
 using Curio.Core.Tags;
 
 namespace Curio.Core.Search;
@@ -35,7 +36,7 @@ public static class SearchParser
     }
 
     private static ParseResult TooComplex(string text) =>
-        new(null, [new SearchChip(0, text.Length, text, SearchErrors.TooComplex)], []);
+        new(null, [new SearchChip(0, text.Length, text, SearchErrors.TooComplex)], [], []);
 
     // ------------------------------------------------------------------------------------------------------------
     // Stage 1: the lexer
@@ -187,6 +188,7 @@ public static class SearchParser
     {
         private readonly List<SearchChip> _chips = [];
         private readonly List<TagTerm> _tags = [];
+        private readonly List<FolderTerm> _folders = [];
         private int _pos;
         private string? _error;
 
@@ -222,7 +224,7 @@ public static class SearchParser
                 _chips.Add(new SearchChip(first.Start, end - first.Start, text.Substring(first.Start, end - first.Start), _error));
             }
 
-            return new ParseResult(anyError ? null : new AndNode(terms), _chips, _tags);
+            return new ParseResult(anyError ? null : new AndNode(terms), _chips, _tags, _folders);
         }
 
         /// <summary>Adds a term to its parent's list; an AND from a plain group is spliced in (<c>( a b )</c> is <c>a b</c>).</summary>
@@ -348,9 +350,10 @@ public static class SearchParser
             if (name.Equals("tag", StringComparison.OrdinalIgnoreCase)) return ParseTag(t, value.ToString());
             if (name.Equals("tags", StringComparison.OrdinalIgnoreCase)) return ParseTagCount(value);
             if (name.Equals("rating", StringComparison.OrdinalIgnoreCase)) return ParseRating(value);
+            if (name.Equals("folder", StringComparison.OrdinalIgnoreCase)) return ParseFolder(t, value);
 
-            // Kept for later search words: folders (M2b) and URLs.
-            var reserved = name.Equals("folder", StringComparison.OrdinalIgnoreCase) || name.Equals("url", StringComparison.OrdinalIgnoreCase);
+            // Kept for a later search word: URLs.
+            var reserved = name.Equals("url", StringComparison.OrdinalIgnoreCase);
 
             // An unknown prefix is part of a tag name (re:zero), unless an operator follows: that was meant as a search word.
             if (reserved || (TagName.Split(t.Text, vocabulary.Groups).Group is null && OperatorFollowsColon(t)))
@@ -360,6 +363,33 @@ public static class SearchParser
             }
 
             return ParseTag(t, t.Text);
+        }
+
+        // ---- folders ----
+
+        /// <summary><c>folder:a/b</c>, a path from the top, or <c>folder:none</c>; <c>folder:/none</c> is a folder of that name.</summary>
+        private Predicate? ParseFolder(Token t, ReadOnlySpan<char> value)
+        {
+            // folder:"<x" (quoted) is a folder that starts with "<".
+            if (OperatorFollowsColon(t))
+            {
+                Fail(SearchErrors.BadOperator);
+                return null;
+            }
+
+            if (value.Equals("none", StringComparison.OrdinalIgnoreCase)) return new FolderPredicate(null);
+
+            if (value.StartsWith("/")) value = value[1..];
+            if (value.EndsWith("/")) value = value[..^1];
+            var path = value.ToString().Split('/');
+            if (Array.Exists(path, part => FolderName.Key(part).Length == 0))
+            {
+                Fail(SearchErrors.BadFolder);
+                return null;
+            }
+
+            _folders.Add(new FolderTerm(_chips.Count, t.Start, t.Length, path));
+            return new FolderPredicate(path);
         }
 
         // ---- tags ----

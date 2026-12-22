@@ -37,6 +37,7 @@ public class SearchParserTests
         TagPatternPredicate t => $"pattern:{Prefix(t.Group)}[{string.Join(",", t.Parts)}]",
         TagCountPredicate c => $"tags{Op(c.Op)}{c.Value}",
         RatingPredicate r => "rating:" + (r.Rating?.ToString().ToLowerInvariant() ?? "none"),
+        FolderPredicate f => f.Path is null ? "folder:none" : $"folder:[{string.Join(",", f.Path)}]",
         _ => throw new InvalidOperationException(p.GetType().Name),
     };
 
@@ -168,7 +169,7 @@ public class SearchParserTests
     public static TheoryData<string, string, int, int> ErrorQueries => new()
     {
         { "foo:>5", SearchErrors.UnknownPredicate, 0, 6 },
-        { "folder:x", SearchErrors.UnknownPredicate, 0, 8 },
+        { "url:x", SearchErrors.UnknownPredicate, 0, 5 },
         { "width:", SearchErrors.BadValue, 0, 6 },
         { "width:abc", SearchErrors.BadValue, 0, 9 },
         { "width:>", SearchErrors.BadValue, 0, 7 },
@@ -361,13 +362,11 @@ public class SearchParserTests
 
     [Theory]
     [InlineData("foo\uFF1A>5", SearchErrors.UnknownPredicate)]
-    [InlineData("folder\uFF1Ax", SearchErrors.UnknownPredicate)]
+    [InlineData("url\uFF1Ax", SearchErrors.UnknownPredicate)]
     [InlineData("name\uFF1A>x", SearchErrors.BadOperator)]
     public void A_full_width_colon_gives_the_same_errors(string input, string code) => AssertFails(input, code);
 
     [Theory]
-    [InlineData("folder:x")]
-    [InlineData("FOLDER:none")]
     [InlineData("url:x")]
     [InlineData("foo:>5")]
     [InlineData("foo:<=a")]
@@ -388,6 +387,78 @@ public class SearchParserTests
     {
         AssertParses(new string('a', 200), "and(tag:[" + new string('a', 200) + "])");
         AssertFails(new string('a', 201), SearchErrors.BadValue);
+    }
+
+    // ---- folders ----
+
+    [Theory]
+    [InlineData("folder:Fate/Saber", "folder:[Fate,Saber]")]
+    [InlineData("FOLDER:Fate", "folder:[Fate]")]
+    [InlineData("folder\uFF1AFate", "folder:[Fate]")]
+    [InlineData("folder:\"My pictures/2024\"", "folder:[My pictures,2024]")]
+    [InlineData("-folder:fate", "not(folder:[fate])")]
+    [InlineData("folder:none", "folder:none")]
+    [InlineData("folder:NONE", "folder:none")]
+    [InlineData("folder:/none", "folder:[none]")]
+    [InlineData("folder:none/x", "folder:[none,x]")]
+    [InlineData("folder:/Fate/Saber/", "folder:[Fate,Saber]")]
+    [InlineData("folder:*a*", "folder:[*a*]")]
+    [InlineData("folder:a:b", "folder:[a:b]")]
+    [InlineData("folder:\"<5\"", "folder:[<5]")]
+    [InlineData("folder:a(b)", "folder:[a(b)]")]
+    [InlineData("tag:folder:x", "tag:[folder:x]")]
+    public void Folder_terms(string input, string expected) => AssertParses(input, "and(" + expected + ")");
+
+    [Theory]
+    [InlineData("folder:", SearchErrors.BadFolder)]
+    [InlineData("folder:\"\"", SearchErrors.BadFolder)]
+    [InlineData("folder:/", SearchErrors.BadFolder)]
+    [InlineData("folder://a", SearchErrors.BadFolder)]
+    [InlineData("folder:a//b", SearchErrors.BadFolder)]
+    [InlineData("folder:a//", SearchErrors.BadFolder)]
+    [InlineData("folder:\"a/ /b\"", SearchErrors.BadFolder)]
+    [InlineData("folder:<5", SearchErrors.BadOperator)]
+    [InlineData("folder:>=a", SearchErrors.BadOperator)]
+    [InlineData("folder:=a", SearchErrors.BadOperator)]
+    [InlineData("folder:\"a", SearchErrors.UnbalancedQuote)]
+    public void Folder_errors(string input, string code)
+    {
+        AssertFails(input, code);
+        Assert.Empty(ParseUtc(input).Folders);
+    }
+
+    [Fact]
+    public void Folder_spans()
+    {
+        var result = ParseUtc("x -folder:Fate/Saber (folder:\"A b\" | folder:none) foo:>1");
+
+        Assert.Null(result.Query);
+        Assert.Collection(result.Folders,
+            f =>
+            {
+                Assert.Equal((1, 3, "folder:Fate/Saber".Length), (f.Chip, f.Start, f.Length));
+                Assert.Equal(["Fate", "Saber"], f.Path);
+            },
+            f =>
+            {
+                Assert.Equal((2, 22, "folder:\"A b\"".Length), (f.Chip, f.Start, f.Length));
+                Assert.Equal(["A b"], f.Path);
+            });
+    }
+
+    [Fact]
+    public void Folder_predicates_compare_by_key()
+    {
+        var a = new FolderPredicate(["Fate", "Saber"]);
+        var b = new FolderPredicate(["FATE", " \uFF33\uFF41\uFF42\uFF45\uFF52"]);
+
+        Assert.Equal(a, b);
+        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        Assert.NotEqual(a, new FolderPredicate(["Fate"]));
+        Assert.NotEqual(a, new FolderPredicate(["Saber", "Fate"]));
+        Assert.NotEqual(a, new FolderPredicate(null));
+        Assert.Equal(new FolderPredicate(null), new FolderPredicate(null));
+        Assert.NotEqual(new FolderPredicate(null), new FolderPredicate([]));
     }
 
     // ---- patterns ----

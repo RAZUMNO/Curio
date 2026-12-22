@@ -229,6 +229,8 @@ internal static class SqlCompiler
                 case NamePredicate n: Name(n); break;
                 // Only without a plan: a library whose tags nobody looked up finds no file by them.
                 case TagPredicate or TagPatternPredicate or TagCountPredicate or RatingPredicate: Sql.Append('0'); break;
+                // Until folders are searched (ts-uee.35).
+                case FolderPredicate or FolderIdPredicate: Sql.Append('0'); break;
                 default: throw new ArgumentException($"Unknown predicate {predicate.GetType().Name}.", nameof(predicate));
             }
         }

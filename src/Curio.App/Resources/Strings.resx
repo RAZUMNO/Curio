@@ -203,6 +203,7 @@
   <data name="SearchErrorUnbalancedQuote" xml:space="preserve"><value>A quote is not closed.</value></data>
   <data name="SearchErrorEmptyGroup" xml:space="preserve"><value>A bracket group or one of its choices is empty.</value></data>
   <data name="SearchErrorTooComplex" xml:space="preserve"><value>The search is too long or too deeply nested.</value></data>
+  <data name="SearchErrorBadFolder" xml:space="preserve"><value>Name a folder, such as folder:Art/Sketches, or write folder:none.</value></data>
   <data name="SearchSortLabel" xml:space="preserve"><value>Sort by</value></data>
   <data name="SearchSortImported" xml:space="preserve"><value>Imported</value></data>
   <data name="SearchSortSize" xml:space="preserve"><value>Size</value></data>
