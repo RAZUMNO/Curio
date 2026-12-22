@@ -447,6 +447,8 @@ public sealed class MoveFilesRoot
             {
                 foreach (var folder in OwnedFolders)
                 {
+                    // Asked again as it goes: the drive may be swapped under a long comparison.
+                    if (!IsTargetOf(target, moveId)) return new AbandonResult(pending, false, null) { TargetNotOurs = true };
                     List<FileStat> copies;
                     try
                     {
