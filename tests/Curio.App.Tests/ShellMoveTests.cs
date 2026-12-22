@@ -22,6 +22,9 @@ internal sealed class BlockingStore : IFileStore, IDisposable
 
     public string? BlockOnRead { get; set; }
 
+    /// <summary>Runs with the path before each <see cref="OpenRead"/>.</summary>
+    public Action<string>? BeforeRead { get; set; }
+
     public TaskCompletionSource Blocked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>True on the thread and for the time of a call whose stack a move must not run on.</summary>
@@ -36,6 +39,7 @@ internal sealed class BlockingStore : IFileStore, IDisposable
     public Stream OpenRead(string path)
     {
         Record("read " + path);
+        BeforeRead?.Invoke(path);
         if (BlockOnRead is { } part && path.Contains(part, StringComparison.Ordinal))
         {
             BlockOnRead = null;

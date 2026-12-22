@@ -124,6 +124,39 @@ public class FilesRootBannerTests
     // ---- the host
 
     [Fact]
+    public void An_abandoned_target_that_could_not_be_listed_is_not_called_cleared_up() =>
+        Assert.Equal(Format(Strings.BannerAbandonUnchecked, "there"), HostNoticeText.Abandoned("there", unreachable: false, kept: null));
+
+    [Fact]
+    public async Task A_folder_lost_again_while_coming_back_stays_held()
+    {
+        using var store = new BlockingStore();
+        await using var f = await UnpluggedFixture.CreateAsync(store);
+        var target = Path.Combine(f.Fixture.Tmp.Path, "target");
+        f.Fixture.Sql($"INSERT INTO settings(key, value) VALUES('files_root_move_pending', '{target}')");
+        await using var host = await LibraryHost.OpenAsync(new HostOpenRequest(f.Fixture.Root, false), f.Platform, new RecordingProgress(), Ct,
+            f.Fixture.Options());
+        f.PlugIn();
+        var copies = 0;
+        store.BeforeRead = path =>
+        {
+            // The resumed move reads back the last of its four copies: the drive is swapped for an empty one.
+            if (!path.Contains(".move-tmp", StringComparison.Ordinal) || ++copies != 4) return;
+            Directory.Move(f.FilesRoot, f.Away);
+            Directory.CreateDirectory(Path.Combine(f.FilesRoot, ".staging"));
+            Directory.CreateDirectory(Path.Combine(f.FilesRoot, ".trash"));
+        };
+
+        var back = await host.RecheckFilesRootAsync(Ct);
+
+        Assert.Equal(4, copies);
+        Assert.False(back);
+        Assert.False(host.Session.FilesRootAvailable);
+        Assert.True(host.Scheduler.IsPaused(ImportPipeline.JobType));
+        Assert.True(host.Scheduler.IsPaused(ThumbnailService.RebuildJobType));
+    }
+
+    [Fact]
     public async Task Unreachable_root_pauses_imports_and_raises_notice()
     {
         await using var f = await UnpluggedFixture.CreateAsync();

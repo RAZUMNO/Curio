@@ -92,17 +92,18 @@ public class FilesRootProofTests
     {
         var (f, _) = await TrashedAsync(5);
         await using var _f = f;
-        foreach (var file in Directory.GetFiles(f.Session.Layout.TrashDir).Take(1)) File.Delete(file);   // something to report
+        var gone = Directory.GetFiles(f.Session.Layout.TrashDir)[0];   // something to report
+        File.Delete(gone);
         var check = new LibraryCheck(f.Session, f.Pipeline);
         var swapped = false;
         check.BeforeSliceCommitForTests = () =>
         {
-            if (swapped) return;
             swapped = true;
             SwapAway(f);
         };
 
-        await check.RunStartupSlicesAsync(Ct);
+        // The slice of the deleted file's row: the only one with something to write.
+        await check.CheckShardAsync(Convert.ToByte(Path.GetFileName(gone)[..2], 16), Ct);
 
         Assert.True(swapped);
         Assert.Equal(0, f.Count("SELECT count(*) FROM findings"));
