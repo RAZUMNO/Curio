@@ -161,5 +161,12 @@ internal static class TagRows
             """, tx).P("$by", by).P("$files", json).P("$tag", tag)) cmd.ExecuteNonQuery();
     }
 
+    /// <summary>True for the tag <c>t</c> that no file has and no rule names.</summary>
+    internal const string Unused = """
+        NOT EXISTS (SELECT 1 FROM file_tags WHERE tag_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM tag_aliases WHERE tag_id = t.id) AND NOT EXISTS (SELECT 1 FROM tag_aliases WHERE target_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM tag_parents WHERE child_id = t.id) AND NOT EXISTS (SELECT 1 FROM tag_parents WHERE parent_id = t.id)
+        """;
+
     internal static string Json(IEnumerable<long> ids) => "[" + string.Join(',', ids) + "]";
 }

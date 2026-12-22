@@ -48,6 +48,12 @@ public sealed class DialogService(Func<Window?> owner, IToastService? toasts = n
         return null;
     }
 
+    public async Task<bool> ShowTagNameAsync(TagNameDialogViewModel vm) =>
+        Top() is { } window && !vm.IsClosed && await new TagNameDialog { DataContext = vm }.ShowDialog<bool>(window);
+
+    public async Task<bool> ShowUnusedTagsAsync(UnusedTagsViewModel vm) =>
+        Top() is { } window && !vm.IsClosed && await new UnusedTagsDialog { DataContext = vm }.ShowDialog<bool>(window);
+
     public async Task<BackupFile?> PickBackupAsync(RestoreBackupViewModel vm) =>
         Top() is { } window ? await new RestoreBackupDialog { DataContext = vm }.ShowDialog<BackupFile?>(window) : null;
 

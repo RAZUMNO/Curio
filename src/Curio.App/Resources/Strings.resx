@@ -663,4 +663,101 @@
   <data name="TagsPageGroupGone" xml:space="preserve"><value>That group no longer exists.</value></data>
   <data name="TagsPageGroupFailed" xml:space="preserve"><value>The group could not be changed: {0}</value></data>
   <data name="CommonSave" xml:space="preserve"><value>Save</value></data>
+  <!-- Task 19b: rename, merge, rules, delete and clear unused. -->
+  <data name="TagsDialogRenameTitle" xml:space="preserve"><value>Rename tag</value></data>
+  <data name="TagsDialogSynonymTitle" xml:space="preserve"><value>Add synonym</value></data>
+  <data name="TagsDialogParentTitle" xml:space="preserve"><value>Add parent</value></data>
+  <data name="TagsDialogRenamePrompt" xml:space="preserve"><value>New name for “{0}”. Start it with a group, such as artist:, to move the tag there. Without one it is a general tag.</value></data>
+  <data name="TagsDialogSynonymPrompt" xml:space="preserve"><value>Another name for “{0}”. Files given that name show “{0}”.</value></data>
+  <data name="TagsDialogParentPrompt" xml:space="preserve"><value>Files tagged “{0}” also show the parent you name here.</value></data>
+  <data name="TagsDialogName" xml:space="preserve"><value>Tag name</value></data>
+  <data name="TagsDialogKeepSynonym" xml:space="preserve"><value>Keep the old name as a synonym</value></data>
+  <data name="TagsDialogRename" xml:space="preserve"><value>Rename</value></data>
+  <data name="TagsDialogMerge" xml:space="preserve"><value>Merge</value></data>
+  <data name="TagsDialogAdd" xml:space="preserve"><value>Add</value></data>
+  <data name="TagsDialogExistsOne" xml:space="preserve"><value>{0} already exists on 1 file.</value></data>
+  <data name="TagsDialogExists" xml:space="preserve"><value>{0} already exists on {1:N0} files.</value></data>
+  <data name="TagsDialogMergeMoves" xml:space="preserve"><value>Merging moves the files and rules of “{0}” to it and deletes “{0}”.</value></data>
+  <data name="TagsDialogMergeKeeps" xml:space="preserve"><value>Merging moves the files and rules of “{0}” to it. “{0}” stays as a synonym.</value></data>
+  <data name="TagsDialogSourceUse" xml:space="preserve"><value>“{0}” is {1} and has {2}.</value></data>
+  <data name="TagsUseNoFile" xml:space="preserve"><value>on no file</value></data>
+  <data name="TagsUseOneFile" xml:space="preserve"><value>on 1 file</value></data>
+  <data name="TagsUseFiles" xml:space="preserve"><value>on {0:N0} files</value></data>
+  <data name="TagsUseNoRules" xml:space="preserve"><value>no rules</value></data>
+  <data name="TagsUseOneRule" xml:space="preserve"><value>1 rule</value></data>
+  <data name="TagsUseRules" xml:space="preserve"><value>{0:N0} rules</value></data>
+  <data name="TagsCanUndo" xml:space="preserve"><value>You can undo this.</value></data>
+  <data name="TagsCannotUndo" xml:space="preserve"><value>This can’t be undone.</value></data>
+  <data name="TagsDialogNewTag" xml:space="preserve"><value>“{0}” is a new tag.</value></data>
+  <data name="TagsDialogExistingNone" xml:space="preserve"><value>“{0}” is on no file.</value></data>
+  <data name="TagsDialogExistingOne" xml:space="preserve"><value>“{0}” is on 1 file.</value></data>
+  <data name="TagsDialogExisting" xml:space="preserve"><value>“{0}” is on {1:N0} files.</value></data>
+  <data name="TagsDialogSynonymShowsOne" xml:space="preserve"><value>“{0}” is on 1 file. That file will show “{1}”.</value></data>
+  <data name="TagsDialogSynonymShows" xml:space="preserve"><value>“{0}” is on {2:N0} files. They will show “{1}”.</value></data>
+  <data name="TagsDialogNeedsName" xml:space="preserve"><value>Type a name.</value></data>
+  <data name="TagsDialogTooLong" xml:space="preserve"><value>That name is longer than {0} characters.</value></data>
+  <data name="TagsDialogSeveral" xml:space="preserve"><value>Several groups have “{0}”. Type the group too, or pick one from the list.</value></data>
+  <data name="TagsDialogBadName" xml:space="preserve"><value>That name cannot be used: a general tag cannot start with a group’s name, and a group must exist.</value></data>
+  <data name="TagsDialogMergeByButton" xml:space="preserve"><value>Enter does not merge. To merge, press the Merge button.</value></data>
+  <data name="TagsDialogChanged" xml:space="preserve"><value>This changed while the window was open. Check what it says now, then press {0} again.</value></data>
+  <data name="TagsDialogSelfSynonym" xml:space="preserve"><value>A tag cannot be its own synonym.</value></data>
+  <data name="TagsDialogSelfParent" xml:space="preserve"><value>A tag cannot be its own parent.</value></data>
+  <data name="TagsDialogLoop" xml:space="preserve"><value>This would make a loop: {0}.</value></data>
+  <data name="TagsDialogMergeLoop" xml:space="preserve"><value>Merging would make a loop: {0}.</value></data>
+  <data name="TagsDialogHasSynonym" xml:space="preserve"><value>“{0}” is already a synonym of “{1}”. Remove that rule first.</value></data>
+  <data name="TagsDialogAlreadySynonym" xml:space="preserve"><value>“{0}” is already a synonym of “{1}”.</value></data>
+  <data name="TagsDialogAlreadyParent" xml:space="preserve"><value>“{0}” already has the parent “{1}”.</value></data>
+  <data name="TagsDialogGone" xml:space="preserve"><value>That tag no longer exists. Nothing was changed.</value></data>
+  <data name="TagsDialogRenamedMeanwhile" xml:space="preserve"><value>That tag was renamed meanwhile. Close this window and try again.</value></data>
+  <data name="TagsActionFailed" xml:space="preserve"><value>The tags could not be changed: {0}</value></data>
+  <data name="TagsDoneRenamed" xml:space="preserve"><value>Renamed “{0}” to “{1}”.</value></data>
+  <data name="TagsDoneMerged" xml:space="preserve"><value>Merged “{0}” into “{1}”.</value></data>
+  <data name="TagsDoneSynonym" xml:space="preserve"><value>“{0}” is now a synonym of “{1}”.</value></data>
+  <data name="TagsDoneParent" xml:space="preserve"><value>“{0}” now has the parent “{1}”.</value></data>
+  <data name="TagsDoneSynonymRemoved" xml:space="preserve"><value>“{0}” is no longer a synonym of “{1}”.</value></data>
+  <data name="TagsDoneParentRemoved" xml:space="preserve"><value>“{0}” no longer has the parent “{1}”.</value></data>
+  <data name="TagsDoneRuleGone" xml:space="preserve"><value>That rule was already removed.</value></data>
+  <data name="TagsDoneDeletedOne" xml:space="preserve"><value>Deleted the tag “{0}”.</value></data>
+  <data name="TagsDoneDeleted" xml:space="preserve"><value>Deleted {0:N0} tags.</value></data>
+  <data name="TagsDoneClearedOne" xml:space="preserve"><value>Deleted 1 unused tag.</value></data>
+  <data name="TagsDoneCleared" xml:space="preserve"><value>Deleted {0:N0} unused tags.</value></data>
+  <data name="TagsDoneKeptOne" xml:space="preserve"><value>1 was kept: it is in use now or gone.</value></data>
+  <data name="TagsDoneKept" xml:space="preserve"><value>{0:N0} were kept: they are in use now or gone.</value></data>
+  <data name="TagsDoneNoneCleared" xml:space="preserve"><value>No tag was deleted: the ticked ones are in use now or gone.</value></data>
+  <data name="TagsNoneUnused" xml:space="preserve"><value>There are no unused tags.</value></data>
+  <data name="TagsDeleteTitleOne" xml:space="preserve"><value>Delete tag?</value></data>
+  <data name="TagsDeleteTitle" xml:space="preserve"><value>Delete tags?</value></data>
+  <data name="TagsDeleteQuestionOne" xml:space="preserve"><value>Delete “{0}”?</value></data>
+  <data name="TagsDeleteQuestion" xml:space="preserve"><value>Delete {0:N0} tags?</value></data>
+  <data name="TagsDeleteOneIs" xml:space="preserve"><value>It is {0}.</value></data>
+  <data name="TagsDeleteManyAre" xml:space="preserve"><value>Together they are {0}.</value></data>
+  <data name="TagsDeleteThatTrashed" xml:space="preserve"><value>That file is in the Trash.</value></data>
+  <data name="TagsDeleteTrashedOne" xml:space="preserve"><value>1 of them is in the Trash.</value></data>
+  <data name="TagsDeleteTrashed" xml:space="preserve"><value>{0:N0} of them are in the Trash.</value></data>
+  <data name="TagsDeleteNoRules" xml:space="preserve"><value>No rules go with it.</value></data>
+  <data name="TagsDeleteManyNoRules" xml:space="preserve"><value>No rules go with them.</value></data>
+  <data name="TagsDeleteOneRule" xml:space="preserve"><value>1 rule is deleted too.</value></data>
+  <data name="TagsDeleteRules" xml:space="preserve"><value>{0:N0} rules are deleted too.</value></data>
+  <data name="TagsDeleteFilesStay" xml:space="preserve"><value>The files themselves stay.</value></data>
+  <data name="TagsDeleteConfirm" xml:space="preserve"><value>Delete</value></data>
+  <data name="TagsDeleteGone" xml:space="preserve"><value>Nothing was deleted: a tag no longer exists.</value></data>
+  <data name="TagsDetailNone" xml:space="preserve"><value>Select a tag to see its rules, or to rename or delete it.</value></data>
+  <data name="TagsDetailMany" xml:space="preserve"><value>{0:N0} tags selected.</value></data>
+  <data name="TagsDetailNoRules" xml:space="preserve"><value>No rules.</value></data>
+  <data name="TagsRuleSynonymOf" xml:space="preserve"><value>Synonym of {0}</value></data>
+  <data name="TagsRuleSynonym" xml:space="preserve"><value>Synonym: {0}</value></data>
+  <data name="TagsRuleParent" xml:space="preserve"><value>Parent: {0}</value></data>
+  <data name="TagsRuleChild" xml:space="preserve"><value>Child: {0}</value></data>
+  <data name="TagsRuleRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="TagsRuleRemoveName" xml:space="preserve"><value>Remove the rule “{0}”</value></data>
+  <data name="TagsRules" xml:space="preserve"><value>Rules</value></data>
+  <data name="TagsPageDelete" xml:space="preserve"><value>Delete…</value></data>
+  <data name="TagsPageClearUnused" xml:space="preserve"><value>Clear unused tags…</value></data>
+  <data name="TagsUnusedTitle" xml:space="preserve"><value>Clear unused tags</value></data>
+  <data name="TagsUnusedIntroOne" xml:space="preserve"><value>1 tag is on no file and has no rule. It is deleted if ticked.</value></data>
+  <data name="TagsUnusedIntro" xml:space="preserve"><value>{0:N0} tags are on no file and have no rule. The ticked ones are deleted.</value></data>
+  <data name="TagsUnusedDeleteOne" xml:space="preserve"><value>Delete 1 tag</value></data>
+  <data name="TagsUnusedDelete" xml:space="preserve"><value>Delete {0:N0} tags</value></data>
+  <data name="TagsUnusedDeleteNone" xml:space="preserve"><value>Delete</value></data>
+  <data name="TagsUnusedName" xml:space="preserve"><value>{0}, unused tag</value></data>
 </root>

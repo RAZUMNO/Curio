@@ -10,7 +10,7 @@ using Curio.App.ViewModels;
 namespace Curio.App.Views;
 
 /// <summary>
-/// The Tags page's input: Enter or a double click on a tag searches for it, Down in the filter goes to the list, and in
+/// The Tags page's input: Enter or a double click on a tag searches for it, F2 renames it, Del deletes the selection, Down in the filter goes to the list, and in
 /// the group editor Enter saves and Esc closes. When the list is read again it stays where it was, with the focus on the
 /// same tag.
 /// </summary>
@@ -111,7 +111,15 @@ public partial class TagsPage : UserControl
 
     private void OnListKey(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || _page is null || RowOf(e.Source) is not { } row) return;
+        if (e.KeyModifiers != KeyModifiers.None || _page is null) return;
+        if (e.Key is Key.F2 or Key.Delete)
+        {
+            (e.Key == Key.F2 ? _page.RenameCommand : _page.DeleteCommand).Execute(null);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key != Key.Enter || RowOf(e.Source) is not { } row) return;
         e.Handled = true;
         _page.Open(_page.Rows.IndexOfId(row.Id));
     }

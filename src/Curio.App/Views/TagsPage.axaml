@@ -34,6 +34,10 @@
       <Setter Property="BorderThickness" Value="{StaticResource DropBorderThickness}" />
       <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
+    <Style Selector="ListBox#RuleList > ListBoxItem">
+      <Setter Property="Padding" Value="{StaticResource TagRowPadding}" />
+      <Setter Property="Focusable" Value="False" />
+    </Style>
     <Style Selector="ListBox#TagList > ListBoxItem" x:DataType="vm:TagRowViewModel">
       <Setter Property="Padding" Value="{StaticResource TagsPageRowPadding}" />
       <Setter Property="Height" Value="{StaticResource TagsPageRowHeight}" />
@@ -60,6 +64,8 @@
 
   <DockPanel Margin="{StaticResource TopBarMargin}">
     <DockPanel DockPanel.Dock="Top" Margin="{StaticResource SidebarMenuMargin}">
+      <Button DockPanel.Dock="Right" x:Name="ClearUnused" Content="{x:Static res:Strings.TagsPageClearUnused}"
+              Command="{Binding ClearUnusedCommand}" Margin="{StaticResource SortPickersMargin}" />
       <TextBlock DockPanel.Dock="Right" x:Name="TagCount" Classes="secondary" Text="{Binding CountText}"
                  AutomationProperties.LiveSetting="Polite" />
       <TextBlock Text="{x:Static res:Strings.TagsPageTitle}" FontSize="{StaticResource FontSizeHeading}" />
@@ -157,10 +163,52 @@
       <TextBlock Grid.Column="4" Classes="secondary number" Text="{x:Static res:Strings.TagsPageColumnParents}" />
     </Grid>
 
+    <Border DockPanel.Dock="Bottom" x:Name="TagDetail" Height="{StaticResource TagsPageDetailHeight}"
+            Padding="{StaticResource PanePadding}" CornerRadius="{StaticResource TileRadius}"
+            Background="{DynamicResource SurfaceRaisedBrush}">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" x:Name="DetailTitle" Text="{Binding Detail.Title}" ToolTip.Tip="{Binding Detail.Title}" />
+        <WrapPanel DockPanel.Dock="Top" x:Name="TagButtons" IsVisible="{Binding Detail.HasSelection}">
+          <Button x:Name="TagRename" Classes="group" Content="{x:Static res:Strings.TagsMenuRename}"
+                  Command="{Binding RenameCommand}" IsVisible="{Binding Detail.HasOne}" />
+          <Button x:Name="TagSynonym" Classes="group" Content="{x:Static res:Strings.TagsMenuSynonym}"
+                  Command="{Binding AddSynonymCommand}" IsVisible="{Binding Detail.HasOne}" />
+          <Button x:Name="TagParent" Classes="group" Content="{x:Static res:Strings.TagsMenuParent}"
+                  Command="{Binding AddParentCommand}" IsVisible="{Binding Detail.HasOne}" />
+          <Button x:Name="TagDelete" Classes="group" Content="{x:Static res:Strings.TagsPageDelete}" Command="{Binding DeleteCommand}" />
+        </WrapPanel>
+        <Panel>
+          <TextBlock Classes="secondary" Text="{x:Static res:Strings.TagsDetailNoRules}" IsVisible="{Binding Detail.HasNoRules}"
+                     VerticalAlignment="Top" />
+          <ListBox x:Name="RuleList" ItemsSource="{Binding Detail.Rules}" Background="Transparent" IsVisible="{Binding Detail.HasOne}"
+                   AutomationProperties.Name="{x:Static res:Strings.TagsRules}"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:TagRuleLineViewModel">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Classes="group" Content="{x:Static res:Strings.TagsRuleRemove}" Command="{Binding Remove}"
+                          AutomationProperties.Name="{Binding RemoveName}" />
+                  <TextBlock Text="{Binding Text}" ToolTip.Tip="{Binding Text}" />
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Panel>
+      </DockPanel>
+    </Border>
+
     <Panel>
       <ListBox x:Name="TagList" Background="Transparent" SelectionMode="Multiple" AutoScrollToSelectedItem="False"
                AutomationProperties.Name="{x:Static res:Strings.TagsPageTitle}"
                ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ContextMenu>
+          <ContextMenu x:Name="TagMenu">
+            <MenuItem Header="{x:Static res:Strings.TagsMenuRename}" Command="{Binding RenameCommand}" IsVisible="{Binding Detail.HasOne}" />
+            <MenuItem Header="{x:Static res:Strings.TagsMenuSynonym}" Command="{Binding AddSynonymCommand}" IsVisible="{Binding Detail.HasOne}" />
+            <MenuItem Header="{x:Static res:Strings.TagsMenuParent}" Command="{Binding AddParentCommand}" IsVisible="{Binding Detail.HasOne}" />
+            <MenuItem Header="{x:Static res:Strings.TagsPageDelete}" Command="{Binding DeleteCommand}" />
+          </ContextMenu>
+        </ListBox.ContextMenu>
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:TagRowViewModel">
             <Grid ToolTip.Tip="{Binding AccessibleName}" Background="Transparent">
