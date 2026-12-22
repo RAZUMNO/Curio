@@ -37,6 +37,7 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner, Func<lo
     /// <summary>How long one ffmpeg run over a video of this many pixels may take.</summary>
     internal static TimeSpan TimeoutFor(long pixels) => pixels > LargeFramePixels ? LargeFrameTimeout : FrameTimeout;
 
+    private const long ProbeMaxPixels = 1L << 27;
     private const long ProbeStdoutCap = 4L << 20;
     private const long FrameStdoutCap = 64L << 20;
 
@@ -46,8 +47,9 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner, Func<lo
             return null;
         var result = await runner.RunAsync(tools.FfprobePath,
             ["-v", "error", "-hide_banner", "-protocol_whitelist", "file,pipe", "-of", "json", "-show_format", "-show_streams",
-             // ffprobe decodes a frame to learn what the container does not say: capped as the grab is.
-             .. FfmpegMemory.InputLimits(Math.Min(pixelLimit?.Invoke() ?? long.MaxValue, FfmpegMemory.MostGrabPixels)), input],
+             // ffprobe decodes a frame to learn what the container does not say. No frame is decoded (-skip_frame), so the
+             // cap is the decoder's own only: the grab's cap here refused videos too large for a frame altogether.
+             "-skip_frame", "all", .. FfmpegMemory.InputLimits(ProbeMaxPixels), input],
             ProbeTimeout, ProbeStdoutCap, ct).ConfigureAwait(false);
         if (result.TimedOut || result.ExitCode != 0)
             return null;

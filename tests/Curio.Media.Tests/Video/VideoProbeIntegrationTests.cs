@@ -28,6 +28,43 @@ public sealed class VideoProbeIntegrationTests
         Assert.Equal(new VideoInfo(duration, width, height, audio, frames, codec), info);
     }
 
+    // Final review L-1: over 53.6 MP (8192 x 6784) the probe's pixel cap refused the file, so it was stored unsupported.
+    [Theory]
+    [InlineData("large.mp4", 1, "h264")]
+    [InlineData("large.webm", null, "vp9")]
+    public async Task A_video_over_the_frame_cap_is_probed_and_stored_without_a_thumbnail(string name, int? frames, string codec)
+    {
+        var probe = Probe();
+
+        var info = await probe.ProbeAsync(Fixture(name), Ct);
+        var analysis = await Analyzer(probe).AnalyzeVideoAsync(Fixture(name), Limits, Ct);
+
+        Assert.Equal(new VideoInfo(1000, 8192, 6784, false, frames, codec), info);
+        Assert.Equal((DecodeState.Ok, 8192, 6784, 1000L), (analysis.State, analysis.Width, analysis.Height, analysis.DurationMs));
+        Assert.Null(analysis.Thumb);
+    }
+
+    [Fact]
+    public async Task A_lower_pixel_limit_leaves_the_probe_and_only_drops_the_thumbnail()
+    {
+        var probe = new VideoProbe(TestFfmpeg.Require(), new ProcessRunner(), () => 1000);
+
+        var analysis = await Analyzer(probe).AnalyzeVideoAsync(Fixture("tiny.mp4"), Limits with { PixelLimit = 1000 }, Ct);
+
+        Assert.Equal((DecodeState.Ok, 64, 48, 10), (analysis.State, analysis.Width, analysis.Height, analysis.FrameCount));
+        Assert.Null(analysis.Thumb);
+    }
+
+    private static readonly AnalysisLimits Limits = new(268_000_000, 2_000_000_000, 0.02);
+
+    private static MediaAnalyzer Analyzer(VideoProbe probe) => new(new DecodeMemoryGate(), new NoMarker(), probe);
+
+    private sealed class NoMarker : IDecodeMarker
+    {
+        public IDisposable Enter(string key) => new Noop();
+        private sealed class Noop : IDisposable { public void Dispose() { } }
+    }
+
     [Theory]
     [InlineData("tiny.mp4", 100L)]
     [InlineData("tiny.webm", 100L)]

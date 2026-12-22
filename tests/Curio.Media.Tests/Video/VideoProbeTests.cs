@@ -64,7 +64,7 @@ public sealed class VideoProbeTests : IDisposable
         Assert.Equal(_tools.FfprobePath, call.Exe);
         Assert.True(Path.IsPathFullyQualified(call.Exe));
         Assert.Equal(["-v", "error", "-hide_banner", "-protocol_whitelist", "file,pipe", "-of", "json", "-show_format", "-show_streams",
-            "-threads", "2", "-max_pixels", FfmpegMemory.MostGrabPixels.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "-skip_frame", "all", "-threads", "2", "-max_pixels", "134217728",
             "file:" + Path.GetFullPath(Video())], call.Args);
         Assert.Equal(VideoProbe.ProbeTimeout, call.Timeout);
         Assert.Equal(TimeSpan.FromSeconds(10), VideoProbe.ProbeTimeout);
