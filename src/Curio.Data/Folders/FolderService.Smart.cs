@@ -161,7 +161,7 @@ public sealed partial class FolderService
         return done;
     }
 
-    // "My order" belongs to the open folder, which a saved search does not have: it is saved as "Imported".
+    // "My order" belongs to the open folder, which a saved search does not have: it is saved as "Imported, newest first".
     private static (string View, string Sort, long Descending) Words(SmartSearch search) => (
         search.View switch { LibraryView.Inbox => "inbox", LibraryView.Trash => "trash", _ => "all" },
         search.Sort.Key switch
@@ -171,7 +171,7 @@ public sealed partial class FolderService
             SortKey.Duration => "duration",
             _ => "imported",
         },
-        search.Sort.Descending ? 1 : 0);
+        search.Sort.Key == SortKey.FolderOrder || search.Sort.Descending ? 1 : 0);
 
     // A word this version does not know, from a newer one: "All files" / "Imported, newest first".
     private static SmartSearch Read(SmartRow row)

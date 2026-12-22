@@ -142,11 +142,10 @@ public class SmartFolderTests
     public async Task My_order_is_stored_as_imported()
     {
         await using var lib = await FolderLib.NewAsync();
-        // SortKey.FolderOrder comes with the search in folders, as the value after the last one so far.
-        await Save(lib, "Mine", Search("x", LibraryView.All, SortKey.Duration + 1, false));
+        await Save(lib, "Mine", Search("x", LibraryView.All, SortKey.FolderOrder, false));
 
-        Assert.Equal(["imported,0"], lib.Query("SELECT sort_key, descending FROM folders"));
-        Assert.Equal(new SortOrder(SortKey.Imported, false), lib.Folders.Smart[0].Search.Sort);
+        Assert.Equal(["imported,1"], lib.Query("SELECT sort_key, descending FROM folders"));
+        Assert.Equal(SortOrder.Default, lib.Folders.Smart[0].Search.Sort);
     }
 
     [Theory]
