@@ -404,7 +404,7 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
   is noticed (ST-M2-6).
 - Neither works in the Trash view. There the tag panel is read-only **(C)**.
 - Editing tags never re-runs the search: a file that no longer matches stays in the grid until the
-  next search or F5, so the user keeps the place **(C)**.
+  next search or F5, so the user keeps the place (confirmed by the user 2026-12-22).
 
 ### 6.5 Undo
 
