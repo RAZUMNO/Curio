@@ -51,6 +51,20 @@ public class PauseBannerTests
     }
 
     [Fact]
+    public async Task Preview_loops_paused_by_the_database_have_their_own_banner()
+    {
+        var (f, host) = await OpenAsync();
+        await using var _ = f;
+
+        host.Scheduler.Pause(PreviewLoopJob.JobType, "store_error");
+        var resume = Assert.Single(Banner(f, Strings.BannerPauseLoopStoreError).Actions);
+        await resume.RunCommand.ExecuteAsync(null);
+
+        Assert.False(host.Scheduler.IsPaused(PreviewLoopJob.JobType));
+        Assert.DoesNotContain(f.Shell.Banners, b => b.Text == Strings.BannerPauseLoopStoreError);
+    }
+
+    [Fact]
     public async Task Banner_goes_when_resumed_elsewhere_and_comes_back_on_the_next_pause()
     {
         var (f, host) = await OpenAsync();

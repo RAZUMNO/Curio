@@ -31,6 +31,7 @@ public static class HostNoticeText
         PauseNotice { JobType: ImportPipeline.JobType, Reason: "disk_full" } => Strings.BannerPauseDiskFull,
         PauseNotice { JobType: ImportPipeline.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseStoreError,
         PauseNotice { JobType: ThumbnailService.RebuildJobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseRebuildStoreError,
+        PauseNotice { JobType: PreviewLoopJob.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseLoopStoreError,
         _ => null,
     };
 
