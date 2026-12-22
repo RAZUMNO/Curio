@@ -48,7 +48,7 @@ public sealed class ImportSources(LibraryHost host)
     private ImportScan Scan(IReadOnlyList<string> paths, IProgress<int> found, CancellationToken ct)
     {
         var excluded = LibraryFolders();
-        var walls = excluded.SelectMany(e => new[] { e, FolderWalker.Real(e) }).ToArray();
+        var walls = excluded.SelectMany(e => new[] { e, RealPaths.Real(e) }).ToArray();
         var realFolders = new Dictionary<string, string>(StringComparer.Ordinal);
         var files = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -64,7 +64,7 @@ public sealed class ImportSources(LibraryHost host)
         {
             if (Within(file)) return true;
             if (Path.GetDirectoryName(file) is not { } folder) return false;
-            if (!realFolders.TryGetValue(folder, out var real)) realFolders[folder] = real = FolderWalker.Real(folder);
+            if (!realFolders.TryGetValue(folder, out var real)) realFolders[folder] = real = RealPaths.Real(folder);
             return Within(Path.Combine(real, Path.GetFileName(file)));
         }
 
@@ -116,7 +116,7 @@ public sealed class ImportSources(LibraryHost host)
             }
 
             // A folder of the library itself: nothing is taken from it, its files are only counted for the dialog.
-            var isLibrary = Within(path) || Within(FolderWalker.Real(path));
+            var isLibrary = Within(path) || Within(RealPaths.Real(path));
             foreach (var file in FolderWalker.Enumerate(path, isLibrary ? [] : excluded, f => unreadable.Add(f), ct, l => links.Add(l))) Add(file);
         }
 

@@ -1,0 +1,536 @@
+using System.Buffers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Curio.Core.Export;
+using Curio.Core.Files;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Core.Jobs;
+using Curio.Core.Library;
+using Curio.Core.Tags;
+using Curio.Data.Import;
+using Curio.Data.Library;
+using Curio.Data.Sql;
+using Curio.Data.Tags;
+
+namespace Curio.Data.Export;
+
+/// <summary>
+/// Writes the planned files of an export (spec §8.3, §8.4), the only code that writes outside the library. It never
+/// overwrites, and the only files it deletes are its own temporary ones (<c>~curio-&lt;token&gt;-&lt;seq&gt;.part</c>).
+/// Every folder it writes into is, by its real path, inside the real target and outside the library.
+/// <para>
+/// Each file gets one outcome in <c>export_items.done</c>, and the rest go on. A full disk, a target that is gone and a
+/// files folder that is not there pause the type instead; the job stays queued and continues with the same names.
+/// </para>
+/// </summary>
+public sealed class ExportJob(LibrarySession session, ExportPlanner planner, TagService tags, IMarkOfTheWeb motw, IFreeSpace space)
+{
+    public const string JobType = "export";
+
+    /// <summary>Above imports, so that an export does not wait for thousands of them.</summary>
+    public const int Priority = 1;
+
+    public const string DiskFullReason = "disk_full";
+    public const string TargetMissingReason = "export_target_missing";
+
+    // export_items.done
+    public const string Exported = "exported";
+    public const string AlreadyThere = "already_there";
+    public const string Renamed = "renamed";
+    public const string Missing = "missing";
+    public const string Damaged = "damaged";
+    public const string InTrash = "in_trash";
+    public const string Gone = "gone";
+    public const string Failed = "failed";
+
+    // export_items.detail of a failed file (and ExportPlanner.PathTooLong)
+    public const string OutsideTarget = "outside_target";
+    public const string NotAFolder = "not_a_folder";
+    public const string NameTaken = "name_taken";
+    public const string BadName = "bad_name";
+    public const string AccessDenied = "access_denied";
+    public const string IoFailed = "io_failed";
+
+    // export_items.text_file
+    public const string TextWritten = "written";
+    public const string TextLeftAlone = "left_alone";
+    public const string TextFailed = "failed";
+
+    private const int MaxNames = 1_000;
+    private const int BufferBytes = 1 << 20;
+
+    private static readonly StringComparison PathCase =
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    /// <summary>The payload of a new job: the request and a token of its own.</summary>
+    public static string Payload(ExportRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return JsonSerializer.Serialize(
+            request.ToPayload() with { Token = RandomNumberGenerator.GetHexString(8, lowercase: true) }, JobJson.Default.ExportJobPayload);
+    }
+
+    public JobHandler AsJobHandler() => async (job, progress, ct) =>
+    {
+        await RunAsync(job, progress, ct).ConfigureAwait(false);
+        return null;
+    };
+
+    /// <summary>
+    /// Removes the temporary file that a cancelled export may have left: that of its first file without an outcome. Nothing
+    /// for a job that is not a cancelled export, or whose target or folder is not there or not to be written into.
+    /// </summary>
+    public Task SweepAsync(long jobId) => Task.Run(() =>
+    {
+        ExportJobPayload? payload;
+        Item? item;
+        using (var c = session.Db.OpenReader())
+        {
+            using (var cmd = c.Cmd("SELECT payload FROM jobs WHERE id = $id AND type = $type AND state = 'cancelled'")
+                       .P("$id", jobId).P("$type", JobType))
+            {
+                if (cmd.ExecuteScalar() is not string json) return;
+                payload = Read(json);
+            }
+
+            item = Pending(c, jobId, 1).FirstOrDefault();
+        }
+
+        if (payload?.Token is not { } token || item is null) return;
+        try
+        {
+            if (RealTarget(payload.Target) is not { } target || Parts(item.Path) is not { } parts) return;
+            var (folder, failure) = Folder(target, parts, ExportTarget.Walls(session.Layout), create: false);
+            if (failure is null) DeletePart(Path.Combine(folder, PartName(token, item.Seq)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"A temporary file of export {jobId} stays: {e.Message}");
+        }
+    });
+
+    /// <summary><see cref="SweepAsync"/> for every cancelled export with files left: at open.</summary>
+    public async Task SweepCancelledAsync()
+    {
+        var jobs = new List<long>();
+        using (var c = session.Db.OpenReader())
+        using (var cmd = c.Cmd("""
+                   SELECT id FROM jobs j WHERE type = $type AND state = 'cancelled'
+                      AND EXISTS (SELECT 1 FROM export_items WHERE job_id = j.id AND done IS NULL)
+                   """).P("$type", JobType))
+        using (var r = cmd.ExecuteReader())
+        {
+            while (r.Read()) jobs.Add(r.GetInt64(0));
+        }
+
+        foreach (var job in jobs) await SweepAsync(job).ConfigureAwait(false);
+    }
+
+    private async Task RunAsync(JobRecord job, IProgress<double> progress, CancellationToken ct)
+    {
+        var payload = Read(job.Payload);
+        if (payload?.Token is not { } token) throw new InvalidOperationException("The export job has no readable payload.");
+        var request = ExportRequest.From(payload);
+        try
+        {
+            await planner.PlanAsync(job.Id, request, ct).ConfigureAwait(false);
+            session.Crash.Hit(CrashPoint.ExportAfterPlan);
+            RequireFilesRoot();
+            var target = RealTarget(request.Target) ?? throw new PauseQueueException(TargetMissingReason);
+            List<Item> items;
+            using (var c = session.Db.OpenReader()) items = Pending(c, job.Id, -1);
+            var run = new Run(job.Id, request, token, target);
+            for (var i = 0; i < items.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                await OneAsync(run, items[i], ct).ConfigureAwait(false);
+                progress.Report((i + 1) / (double)items.Count);
+            }
+        }
+        catch (Exception e) when (DiskFull.Is(e))
+        {
+            throw new PauseQueueException(DiskFullReason, e);
+        }
+    }
+
+    private async Task OneAsync(Run run, Item item, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        Result result;
+        try
+        {
+            result = await WriteAsync(run, item, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && !DiskFull.Is(e))
+        {
+            // Whatever this was, a drive that is gone is not this file's failure.
+            if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason, e);
+            System.Diagnostics.Trace.TraceWarning($"Export of file {item.File} failed: {e.Message}");
+            result = new Result(Failed, e is UnauthorizedAccessException ? AccessDenied : IoFailed);
+        }
+
+        // Not ct: what was written is recorded.
+        await session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.Cmd(
+                    "UPDATE export_items SET done = $done, detail = $detail, text_file = $text WHERE job_id = $job AND seq = $seq", tx)
+                .P("$done", result.Done).P("$detail", result.Detail).P("$text", result.Text).P("$job", run.Job).P("$seq", item.Seq);
+            return cmd.ExecuteNonQuery();
+        }).ConfigureAwait(false);
+    }
+
+    private async Task<Result> WriteAsync(Run run, Item item, CancellationToken ct)
+    {
+        if (ReadFile(item.File) is not { } file) return new Result(Gone);
+        if (file.Trashed) return new Result(InTrash);
+        RequireFilesRoot();
+        var stored = session.Layout.StoredPath(file.Sha, file.Ext);
+        if (session.Files.Stat(stored) is not { } stat)
+        {
+            // Not there: the folder first (a drive pulled), then what became of the file meanwhile.
+            if (!session.ProveFilesRoot()) throw new PauseQueueException(LibrarySession.FilesRootUnavailableReason);
+            return ReadFile(item.File) is not { } now ? new Result(Gone) : new Result(now.Trashed ? InTrash : Missing);
+        }
+
+        if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason);
+        if (Parts(item.Path) is not { } parts) return new Result(Failed, BadName);
+        var walls = ExportTarget.Walls(session.Layout);
+        var (folder, failure) = Folder(run.Target, parts, walls, create: true);
+        if (failure is not null) return new Result(Failed, failure);
+
+        var part = Path.Combine(folder, PartName(run.Token, item.Seq));
+        DeletePart(part);
+        var copied = false;
+        var crashed = false;
+        try
+        {
+            var relPath = item.Path;
+            var next = 2;
+            var lost = 0;   // renames that lost the name to another writer
+            while (next <= MaxNames + 1 && lost < MaxNames)
+            {
+                var name = relPath[(relPath.LastIndexOf('/') + 1)..];
+                var path = Path.Combine(folder, name);
+                var done = relPath == item.Path ? Exported : Renamed;
+                var detail = relPath == item.Path ? null : name;
+                var there = Look(path);
+                if (there == Entry.Nothing)
+                {
+                    if (!copied)
+                    {
+                        if (space.AvailableBytes(folder) < file.Size + DiskFull.ReserveBytes) throw new PauseQueueException(DiskFullReason);
+                        if (!await CopyAsync(stored, part, file, ct).ConfigureAwait(false)) return new Result(Damaged);
+                        copied = true;
+                        if (file.Zone is { } zone) motw.WriteZone(part, zone);
+                        SetModified(part, stat.LastWriteMs);
+                        session.Crash.Hit(CrashPoint.ExportAfterCopy);
+                    }
+
+                    ct.ThrowIfCancellationRequested();
+                    if (!IsStillSafe(run, folder, walls)) return new Result(Failed, OutsideTarget);
+                    if (!TryRename(part, path))
+                    {
+                        lost++;   // taken meanwhile: looked at again
+                        continue;
+                    }
+
+                    copied = false;
+                    session.Crash.Hit(CrashPoint.ExportAfterRename);
+                }
+                else if (there == Entry.File && await HoldsAsync(path, file.Size, file.Sha.ToArray(), ct).ConfigureAwait(false))
+                {
+                    done = relPath == item.Path ? AlreadyThere : Renamed;
+                }
+                else
+                {
+                    if (ExportNames.Numbered(run.Request.Target, item.Path, next++) is not { } numbered)
+                        return new Result(Failed, ExportPlanner.PathTooLong);
+                    relPath = numbered;
+                    continue;
+                }
+
+                var text = run.Request.TextFiles ? await TextAsync(run, item, file, folder, name, walls).ConfigureAwait(false) : null;
+                session.Crash.Hit(CrashPoint.ExportAfterText);
+                return new Result(done, detail, text);
+            }
+
+            return new Result(Failed, NameTaken);
+        }
+        catch (SimulatedCrashException)
+        {
+            crashed = true;   // a real crash would leave the temporary file
+            throw;
+        }
+        finally
+        {
+            if (!crashed) TryDeletePart(part);
+        }
+    }
+
+    // The text file beside the picture named `name` (spec §8.4): written like it, and never over anything.
+    // No cancellation: the picture is there, and its outcome is recorded with its text file.
+    private async Task<string?> TextAsync(Run run, Item item, FileRow file, string folder, string name, string[] walls)
+    {
+        var textName = TagTextFile.PathFor(name);
+        // A stored ".txt" file is its own text file's name.
+        if (string.Equals(textName, name, StringComparison.OrdinalIgnoreCase)) return TextLeftAlone;
+        string lines;
+        using (var c = session.Db.OpenReader())
+        using (var tx = c.BeginTransaction(deferred: true))
+        {
+            var shown = TagTextFile.Read(c, tx, [item.File], tags.Graph, []);
+            lines = TagTextFile.Lines(shown.TryGetValue(item.File, out var own) ? own : [], file.Rating);
+        }
+
+        if (lines.Length == 0) return null;
+        var bytes = Encoding.UTF8.GetBytes(lines);
+        var path = Path.Combine(folder, textName);
+        var part = Path.Combine(folder, PartName(run.Token, item.Seq));
+        var sha = SHA256.HashData(bytes);
+        try
+        {
+            if (Look(path) == Entry.Nothing)
+            {
+                if (!IsStillSafe(run, folder, walls)) return TextFailed;
+                var stream = session.Files.CreateNew(part);
+                await using (stream.ConfigureAwait(false))
+                {
+                    await stream.WriteAsync(bytes).ConfigureAwait(false);
+                    session.Files.Flush(stream);
+                }
+
+                if (!IsStillSafe(run, folder, walls)) return TextFailed;
+                if (TryRename(part, path)) return TextWritten;
+            }
+
+            return Look(path) == Entry.File && await HoldsAsync(path, bytes.Length, sha, CancellationToken.None).ConfigureAwait(false)
+                ? TextWritten
+                : TextLeftAlone;
+        }
+        catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && !DiskFull.Is(e) && Directory.Exists(run.Request.Target))
+        {
+            System.Diagnostics.Trace.TraceWarning($"The text file of file {item.File} was not written: {e.Message}");
+            return TextFailed;
+        }
+    }
+
+    // False when the stored bytes are not the file's.
+    private async Task<bool> CopyAsync(string stored, string part, FileRow file, CancellationToken ct)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = ArrayPool<byte>.Shared.Rent(BufferBytes);
+        long size = 0;
+        try
+        {
+            var source = session.Files.OpenRead(stored);
+            await using (source.ConfigureAwait(false))
+            {
+                var copy = session.Files.CreateNew(part);
+                await using (copy.ConfigureAwait(false))
+                {
+                    int read;
+                    while (size <= file.Size && (read = await source.ReadAsync(buffer.AsMemory(0, BufferBytes), ct).ConfigureAwait(false)) > 0)
+                    {
+                        sha.AppendData(buffer, 0, read);
+                        await copy.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                        size += read;
+                    }
+
+                    session.Files.Flush(copy);
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        return size == file.Size && sha.GetHashAndReset().AsSpan().SequenceEqual(file.Sha.ToArray());
+    }
+
+    // Whether the file at `path` has exactly these bytes. One that cannot be read does not.
+    private async Task<bool> HoldsAsync(string path, long size, byte[] sha, CancellationToken ct)
+    {
+        try
+        {
+            if (session.Files.Stat(path) is not { } stat || stat.Size != size) return false;
+            var stream = session.Files.OpenRead(path);
+            await using (stream.ConfigureAwait(false))
+                return (await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)).AsSpan().SequenceEqual(sha);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    // False when the name is taken.
+    private bool TryRename(string from, string to)
+    {
+        try
+        {
+            session.Files.MoveAtomic(from, to);
+            return true;
+        }
+        catch (IOException e) when (!DiskFull.Is(e) && Look(to) != Entry.Nothing)
+        {
+            return false;
+        }
+    }
+
+    private static void SetModified(string path, long ms)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(path, DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime);
+        }
+        catch (Exception e) when ((e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException) && !DiskFull.Is(e))
+        {
+            // The copy is whole; only its time is not kept.
+        }
+    }
+
+    private enum Entry { Nothing, File, Other }
+
+    // What is at the path itself: a link is not followed, and counts as neither a file of ours nor free.
+    private static Entry Look(string path)
+    {
+        var attributes = new FileInfo(path).Attributes;
+        if ((int)attributes == -1) return Entry.Nothing;
+        return (attributes & FileAttributes.Directory) != 0 || Links.IsLink(path, attributes) ? Entry.Other : Entry.File;
+    }
+
+    private void DeletePart(string part)
+    {
+        if (Look(part) != Entry.Nothing) session.Files.Delete(part);
+    }
+
+    private void TryDeletePart(string part)
+    {
+        try
+        {
+            DeletePart(part);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"'{part}' stays: {e.Message}");
+        }
+    }
+
+    private static string PartName(string token, int seq) => $"~curio-{token}-{seq}.part";
+
+    // The names between the "/" of a planned path; null when one of them could lead elsewhere (the rows come from the database).
+    private static string[]? Parts(string relPath)
+    {
+        var parts = relPath.Split('/');
+        return parts.All(p => p is not ("" or "." or "..") && !p.Contains('\\') && !p.Contains('\0')
+                              && (!OperatingSystem.IsWindows() || WindowsPathRules.IsValidFileName(p)))
+            ? parts
+            : null;
+    }
+
+    private static string? RealTarget(string target) =>
+        LibraryPaths.Normalize(target) is { } full && Directory.Exists(full) ? RealPaths.Real(full) : null;
+
+    // The real folder of the file, below the real target, made one level at a time with the check at each level. Without
+    // `create` a folder that is not there is returned as it would be.
+    private static (string Folder, string? Failure) Folder(string target, string[] parts, string[] walls, bool create)
+    {
+        var folder = target;
+        if (!IsAllowed(target, folder, walls)) return (folder, OutsideTarget);
+        foreach (var part in parts.AsSpan(0, parts.Length - 1))
+        {
+            var next = Path.Combine(folder, part);
+            var real = RealPaths.Real(next);
+            if (!IsAllowed(target, real, walls)) return (folder, OutsideTarget);
+            if (!Directory.Exists(real))
+            {
+                var there = Look(next);
+                if (there == Entry.File) return (folder, NotAFolder);
+                if (there == Entry.Other) return (folder, OutsideTarget);   // a link that leads nowhere
+                if (create)
+                {
+                    Directory.CreateDirectory(real);
+                    real = RealPaths.Real(next);
+                    if (!IsAllowed(target, real, walls)) return (folder, OutsideTarget);
+                }
+            }
+
+            folder = real;
+        }
+
+        return (folder, null);
+    }
+
+    // `folder` is a real path: inside the target, outside the library, and with no link left on the way down.
+    private static bool IsAllowed(string target, string folder, string[] walls)
+    {
+        if (ExportTarget.IsInLibrary(folder, walls)) return false;
+        if (!string.Equals(folder, target, PathCase) && !folder.StartsWith(LibraryPaths.WithSeparator(target), PathCase)) return false;
+        for (var at = folder; at is not null && at.Length > target.Length; at = Path.GetDirectoryName(at))
+        {
+            var attributes = new FileInfo(at).Attributes;
+            if ((int)attributes != -1 && Links.IsLink(at, attributes)) return false;
+        }
+
+        return true;
+    }
+
+    // Right before a write: the folder is still where it was found to be.
+    private bool IsStillSafe(Run run, string folder, string[] walls)
+    {
+        if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason);
+        return Directory.Exists(folder)
+               && string.Equals(RealPaths.Real(folder), folder, PathCase)
+               && IsAllowed(run.Target, folder, walls);
+    }
+
+    private void RequireFilesRoot()
+    {
+        if (!session.FilesRootAvailable) throw new PauseQueueException(LibrarySession.FilesRootUnavailableReason);
+    }
+
+    private static ExportJobPayload? Read(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(json, JobJson.Default.ExportJobPayload);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static List<Item> Pending(Microsoft.Data.Sqlite.SqliteConnection c, long job, int limit)
+    {
+        using var cmd = c.Cmd(
+                "SELECT seq, file_id, rel_path FROM export_items WHERE job_id = $job AND done IS NULL ORDER BY seq LIMIT $limit")
+            .P("$job", job).P("$limit", limit);
+        using var r = cmd.ExecuteReader();
+        var items = new List<Item>();
+        while (r.Read()) items.Add(new Item(r.GetInt32(0), r.GetInt64(1), r.GetString(2)));
+        return items;
+    }
+
+    private FileRow? ReadFile(long id)
+    {
+        using var c = session.Db.OpenReader();
+        using var cmd = c.Cmd("SELECT sha256, ext, size, status, motw_zone, rating FROM files WHERE id = $id").P("$id", id);
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        return new FileRow(
+            Hash256.FromBytes((byte[])r.GetValue(0)), r.GetString(1), r.GetInt64(2), r.GetString(3) == "trashed", r.GetInt32OrNull(4),
+            r.IsDBNull(5) ? null : (FileRating)r.GetInt32(5));
+    }
+
+    private sealed record Run(long Job, ExportRequest Request, string Token, string Target);
+
+    private sealed record Item(int Seq, long File, string Path);
+
+    private sealed record FileRow(Hash256 Sha, string Ext, long Size, bool Trashed, int? Zone, FileRating? Rating);
+
+    private sealed record Result(string Done, string? Detail = null, string? Text = null);
+}

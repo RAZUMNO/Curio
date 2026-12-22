@@ -119,6 +119,29 @@ public class BannerTests
         Assert.Null(HostNoticeText.Text(new PauseNotice("import", "files_root_unavailable")));   // Task 21's
     }
 
+    [Theory]
+    [InlineData("disk_full", nameof(Strings.ExportBannerDiskFull))]
+    [InlineData("export_target_missing", nameof(Strings.ExportBannerTargetMissing))]
+    [InlineData("store_error", nameof(Strings.ExportBannerStoreError))]
+    public async Task A_paused_export_says_what_to_do_and_can_be_tried_again(string reason, string key)
+    {
+        var notice = new PauseNotice("export", reason);
+        var resumed = new List<string>();
+
+        Assert.Equal(Strings.ResourceManager.GetString(key, Strings.Culture), HostNoticeText.Text(notice));
+        var action = Assert.Single(HostNoticeText.Actions(notice, Actions() with
+        {
+            ResumeJobs = type =>
+            {
+                resumed.Add(type);
+                return Task.CompletedTask;
+            },
+        }));
+        Assert.Equal("Try again", action.Label);
+        await action.Run();
+        Assert.Equal(["export"], resumed);
+    }
+
     [Fact]
     public void Ffmpeg_banner_is_dismissable()
     {

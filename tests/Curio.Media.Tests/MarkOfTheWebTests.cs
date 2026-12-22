@@ -55,4 +55,32 @@ public sealed class MarkOfTheWebTests : IDisposable
         Assert.Equal(3, motw.ReadZone(file));
         Assert.Null(motw.ReadZone(Path.Combine(_dir, "none.bin")));
     }
+
+    [Fact]
+    public void WriteZone_writes_the_stream_on_windows_and_nothing_elsewhere()
+    {
+        var file = Path.Combine(_dir, "copy.bin");
+        File.WriteAllText(file, "x");
+        var motw = new MarkOfTheWeb();
+
+        motw.WriteZone(file, 3);
+
+        Assert.Equal("x", File.ReadAllText(file));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal("[ZoneTransfer]\r\nZoneId=3\r\n", File.ReadAllText(file + ":Zone.Identifier"));
+            Assert.Equal(3, motw.ReadZone(file));
+        }
+        else
+        {
+            Assert.Equal(["copy.bin"], Directory.GetFileSystemEntries(_dir).Select(Path.GetFileName));
+        }
+    }
+
+    [Fact]
+    public void The_stream_that_is_written_is_read_back()
+    {
+        Assert.Equal("[ZoneTransfer]\r\nZoneId=4\r\n", MarkOfTheWeb.ZoneText(4));
+        Assert.Equal(4, MarkOfTheWeb.ParseZone(MarkOfTheWeb.ZoneText(4).Split('\n')));
+    }
 }

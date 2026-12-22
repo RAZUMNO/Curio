@@ -8,6 +8,7 @@ using Curio.Core.Hashing;
 using Curio.Core.Import;
 using Curio.Core.Jobs;
 using Curio.Core.Library;
+using Curio.Data.Export;
 using Curio.Data.Import;
 using Curio.Data.Library;
 using Curio.Data.Repositories;
@@ -62,7 +63,7 @@ public sealed record MoveResult(MoveOutcome Outcome, int KeptCount, string? Pend
 /// Every file is copied, also on the same volume (a rename would leave the library split between two roots until the
 /// switch): to a temporary name in <c>&lt;new root&gt;/.move-tmp</c>, hashed while it is read, flushed, read back and
 /// compared, and only then renamed to its final name, so a half-written or unverified copy never has a library name. The
-/// whole move holds import jobs (<see cref="JobScheduler.HoldAsync"/>: queued, not refused) and then the
+/// whole move holds import, preview loop and export jobs (<see cref="JobScheduler.HoldAsync"/>: queued, not refused) and then the
 /// <see cref="MaintenanceGate"/> exclusively (trash, restore, purge, Import review actions, the library check and settings
 /// saves are refused or wait); the hold is always taken first. Before the switch the old root is scanned again for late
 /// arrivals.
@@ -239,6 +240,7 @@ public sealed class MoveFilesRoot
         await using (hold.ConfigureAwait(false))
         // Preview loops read the stored files, and an open file cannot be moved or removed on Windows.
         await using ((await _scheduler.HoldAsync(PreviewLoopJob.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
+        await using ((await _scheduler.HoldAsync(ExportJob.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
         {
             if (WhileHeldForTests is { } hook) await hook().ConfigureAwait(false);
@@ -447,6 +449,7 @@ public sealed class MoveFilesRoot
         await using (hold.ConfigureAwait(false))
         // Preview loops read the stored files, and an open file cannot be moved or removed on Windows.
         await using ((await _scheduler.HoldAsync(PreviewLoopJob.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
+        await using ((await _scheduler.HoldAsync(ExportJob.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
         {
             if (ReadSetting(PendingKey) is not { } pending)

@@ -98,6 +98,9 @@ public sealed record MoveAbandonedNotice(string Target, bool Unreachable, int? K
 /// <summary>A job type paused (<paramref name="Reason"/>: <c>disk_full</c>, <c>store_error</c>, ...) or, with a null reason, resumed.</summary>
 public sealed record PauseNotice(string JobType, string? Reason) : HostNotice;
 
+/// <summary>What <see cref="LibraryHost.ExportAsync"/> did: the batch of the new job, or why the target was refused.</summary>
+public sealed record ExportStart(Curio.Data.Export.ExportTargetProblem? Problem, long? BatchId);
+
 /// <summary>The files and a restored database were brought together (<see cref="Curio.Data.Maintenance.RestoreReconcileResult"/>).</summary>
 public sealed record RestoredNotice(int Held, int LiveAgain, int SetAside, string? MoveTarget, bool Complete) : HostNotice;
 

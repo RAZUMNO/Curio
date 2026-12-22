@@ -13,6 +13,8 @@ namespace Curio.Data.Tests;
 
 public sealed class FakeMotw : IMarkOfTheWeb
 {
+    public void WriteZone(string path, int zone) { }
+
     public int? Zone { get; set; }
     public int? ReadZone(string path) => Zone;
 }
