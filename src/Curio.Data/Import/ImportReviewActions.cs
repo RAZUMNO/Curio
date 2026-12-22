@@ -5,6 +5,7 @@ using Curio.Core.Hashing;
 using Curio.Core.Import;
 using Curio.Core.Library;
 using Curio.Data.Library;
+using Curio.Data.Maintenance;
 using Curio.Data.Repositories;
 
 namespace Curio.Data.Import;
@@ -44,6 +45,12 @@ public sealed class ImportReviewActions
 
     private readonly LibrarySession _s;
     private readonly NearMatchIndex _near;
+
+    /// <summary>
+    /// Reason of an Imported outcome of Restore now or Import anyway on a look-alike of a file in the Trash whose own file is
+    /// missing or damaged: the held copy, other bytes with the same pixels, is stored as a new file instead.
+    /// </summary>
+    public const string MatchFileMissing = "match_file_missing";
 
     /// <summary>As <see cref="ImportPipeline.OnImported"/>, for the files "Import anyway" stores.</summary>
     public Action<long, FileType>? OnImported { get; set; }
@@ -129,15 +136,28 @@ public sealed class ImportReviewActions
     {
         // As the Trash's own restore: a trashed file that is not there is not restored unless the folder is the library's.
         long? match = null;
+        ReviewItem? held;
+        FileRow? matched = null;
         using (var c = _s.Db.OpenReader())
         {
-            if (ImportReviewRepository.Get(c, null, reviewId) is { } item)
-                match = FilesRepository.GetBySha(c, null, item.File.Sha256)?.Id ?? item.MatchFileId;
+            held = ImportReviewRepository.Get(c, null, reviewId);
+            if (held is not null)
+            {
+                match = FilesRepository.GetBySha(c, null, held.File.Sha256)?.Id ?? held.MatchFileId;
+                if (match is long found) matched = FilesRepository.GetById(c, null, found);
+            }
         }
 
         if (match is long id) TrashPlacement.RequireFileOrProof(_s, id, layout);
-        var r = await _s.Db.Writer.RunAsync((c, tx) => RestoreHeld(c, tx, reviewId, anyKind, layout)).ConfigureAwait(false);
-        if (r.Step != AnywayStep.Restored) return FinishCommit(r, reviewId);
+        // A match by pixels has other bytes: the held copy may go only when the match really has a good file of its own.
+        var hollow = held is not null && matched is not null && matched.Sha256 != held.File.Sha256
+                     && !await HasGoodFileAsync(matched, layout).ConfigureAwait(false);
+        var r = await _s.Db.Writer.RunAsync((c, tx) => RestoreHeld(c, tx, reviewId, anyKind, hollow ? matched!.Id : null, layout)).ConfigureAwait(false);
+        if (r.Step != AnywayStep.Restored)
+        {
+            var outcome = FinishCommit(r, reviewId);
+            return hollow && outcome.Kind == ImportOutcomeKind.Imported ? outcome with { Reason = MatchFileMissing } : outcome;
+        }
 
         var target = r.Existing!;
         MirrorIndex(r.Sha, r.Known);
@@ -147,6 +167,28 @@ public sealed class ImportReviewActions
         var repaired = DropHeldCopy(r.Staged, r.Sha, target);
         return new ImportOutcome(target.Sha256 == r.Sha ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, target.Id,
             repaired ? LibraryCopyRepaired : null);
+    }
+
+    // The row's file where its status says, or in the other place (a move that never ran): size, then SHA-256.
+    private async Task<bool> HasGoodFileAsync(FileRow row, LibraryLayout layout)
+    {
+        foreach (var path in new[] { layout.StoredPath(row.Sha256, row.Ext), layout.TrashPath(row.Sha256, row.Ext) })
+        {
+            try
+            {
+                if (_s.Files.Stat(path) is { } stat && stat.Size == row.Size
+                    && await LibraryCheck.Sha256Async(_s.Files, path, CancellationToken.None).ConfigureAwait(false) == row.Sha256)
+                {
+                    return true;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"Import review: '{path}' cannot be read, so it does not count as file {row.Id}'s copy: {e.Message}");
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -279,7 +321,8 @@ public sealed class ImportReviewActions
     }
 
     // Writer thread: Restore now's DB step. The review row and its match are read again inside the transaction.
-    private AnywayResult RestoreHeld(SqliteConnection c, SqliteTransaction tx, long reviewId, bool anyKind, LibraryLayout layout)
+    /// <param name="hollow">The match by pixels that has no good file: not restored in the held copy's place.</param>
+    private AnywayResult RestoreHeld(SqliteConnection c, SqliteTransaction tx, long reviewId, bool anyKind, long? hollow, LibraryLayout layout)
     {
         if (ImportReviewRepository.Get(c, tx, reviewId) is not { } item) return AnywayResult.Gone;
         if (!anyKind && item.Kind != ImportPipeline.InTrash) return AnywayResult.NotInTrash;
@@ -287,7 +330,7 @@ public sealed class ImportReviewActions
         // The file with these bytes (a trashed copy, or bytes stored meanwhile), else the trashed file with these pixels.
         var target = FilesRepository.GetBySha(c, tx, f.Sha256)
                      ?? (item.Kind == ImportPipeline.InTrash && item.MatchFileId is long match ? FilesRepository.GetById(c, tx, match) : null);
-        if (target is null) return CommitItem(c, tx, item, layout);   // purged meanwhile: nothing to restore
+        if (target is null || (target.Id == hollow && target.Sha256 != f.Sha256)) return CommitItem(c, tx, item, layout);   // nothing to restore
 
         var now = _s.Clock.NowMs;
         TrashPlacement.RestoreRow(c, tx, target, now);   // no change when restored meanwhile

@@ -482,6 +482,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
                 if (action == ReviewAction.Skip) repaired = await _host.Review.SkipAsync(id).ConfigureAwait(false);
                 else if (action == ReviewAction.Discard) repaired = await _host.Review.DiscardAsync(id).ConfigureAwait(false);
                 if (repaired) result.Repaired.Add(names[id]);
+                if (outcome?.Reason == ImportReviewActions.MatchFileMissing) result.StoredInstead.Add(names[id]);
                 if (outcome is { Kind: ImportOutcomeKind.Failed })
                 {
                     var reason = outcome.Reason == ImportReviewActions.StagedFileMissing
@@ -561,6 +562,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
             }
 
             foreach (var name in result.Repaired) _ui.Toasts.Show(new ToastMessage(Format(Strings.ReviewLibraryCopyRepaired, name), []));
+            foreach (var name in result.StoredInstead) _ui.Toasts.Show(new ToastMessage(Format(Strings.ReviewStoredInstead, name), []));
             if (result.Unavailable) _ui.Toasts.Show(new ToastMessage(Strings.ToastFilesUnavailable, []));
             if (result.Busy) _ui.Toasts.Show(new ToastMessage(Strings.ToastLibraryBusy, []));
             if (action is ReviewAction.ImportAnyway or ReviewAction.Restore) LibraryChanged?.Invoke();
@@ -611,6 +613,8 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         public Dictionary<long, Failure> Failed { get; } = [];
 
         public List<string> Repaired { get; } = [];
+
+        public List<string> StoredInstead { get; } = [];
 
         public bool Busy { get; set; }
 

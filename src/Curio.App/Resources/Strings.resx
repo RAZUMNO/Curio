@@ -502,4 +502,5 @@
   <data name="CheckSetAside" xml:space="preserve"><value>After a backup was restored, this file could not be read as what its name says. Curio moved it here and will not delete it.</value></data>
   <data name="ReviewFromRestore" xml:space="preserve"><value>The restored backup did not know this file</value></data>
   <data name="ReviewPeekNone" xml:space="preserve"><value>Nothing to compare</value></data>
+  <data name="ReviewStoredInstead" xml:space="preserve"><value>The matching file in the Trash has no good copy, so Curio added {0} as a new file instead.</value></data>
 </root>
