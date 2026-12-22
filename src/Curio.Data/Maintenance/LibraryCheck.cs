@@ -31,32 +31,58 @@ public sealed record StagingRepairResult(int Finished, int Deleted, int Kept);
 /// for in lists; until then the row is left as it is and the folder is reported. While the files root cannot be reached
 /// (<see cref="LibraryPaths.CanReachFilesRoot"/>) its folders would look missing, so one <c>check_failed</c> on the root
 /// (<see cref="FilesRootUnreachable"/>) is all a step records, and the findings and rows inside are left as they were.
+/// Steps that look at files also take turns: the gate's shared holders run together, so <see cref="VerifyAllAsync"/> and the
+/// start-up check would otherwise work on the same shard at once (and report each other's moves as failures).
 /// Each step holds the <see cref="MaintenanceGate"/> shared for its own duration only (never
 /// nested, so a files-root move gets in between steps), and file moves go through <see cref="TrashPlacement"/>'s entries
 /// under <see cref="LibrarySession.TrashMoves"/>.
 /// </summary>
 public sealed class LibraryCheck
 {
-    private const string Missing = "missing";
-    private const string HashMismatch = "hash_mismatch";
-    private const string UnknownInTrash = "unknown_in_trash";
-    private const string CheckFailed = "check_failed";
-    private const string Trashed = "trashed";
+    // The kinds and details of findings, public so that the App gives each its own words (FindingText).
+
+    /// <summary>Kind: a row's file is not in the store, or (no row) a held copy is not in <c>.staging</c>.</summary>
+    public const string Missing = "missing";
+
+    /// <summary>Kind: a file holds other bytes than its row or its name says.</summary>
+    public const string HashMismatch = "hash_mismatch";
+
+    /// <summary>Kind: a file in <c>.trash</c> that nothing accounts for.</summary>
+    public const string UnknownInTrash = "unknown_in_trash";
+
+    /// <summary>Kind: a file, a folder or the database could not be checked, or has a problem with no kind of its own.</summary>
+    public const string CheckFailed = "check_failed";
+
+    /// <summary>A row's status, not a finding.</summary>
+    public const string Trashed = "trashed";
 
     /// <summary>Detail of a row's <c>check_failed</c>: its file is gone, and its bytes wait in <c>.staging</c> under another extension (the path).</summary>
-    internal const string StagedUnderAnotherExtension = "staged_under_another_extension";
+    public const string StagedUnderAnotherExtension = "staged_under_another_extension";
 
     /// <summary>Detail prefix (then the row's id) of a <c>check_failed</c> on a second store name for bytes that have a row.</summary>
-    internal const string DuplicateOf = "duplicate_of:";
+    public const string DuplicateOf = "duplicate_of:";
 
     /// <summary>
     /// Detail of the <c>check_failed</c> on the files root (its path with a trailing separator) while the root cannot be
     /// reached (<see cref="LibraryPaths.CanReachFilesRoot"/>): its folders would look missing, so nothing in them is checked.
     /// </summary>
-    internal const string FilesRootUnreachable = "files_root_unreachable";
+    public const string FilesRootUnreachable = "files_root_unreachable";
+
+    /// <summary>Detail prefix (then the item's id) of a <c>missing</c> finding on an Import review item's held copy.</summary>
+    public const string HeldCopyOf = "import_review:";
+
+    /// <summary>Detail of the <c>hash_mismatch</c> on a stored file without a row whose bytes do not match its name.</summary>
+    public const string ContentMismatch = ImportPipeline.ContentMismatch;
+
+    /// <summary>Detail of the <c>check_failed</c> on a stored file without a row whose bytes already wait in Import review.</summary>
+    public const string AlreadyHeld = ImportReasons.AlreadyHeld;
+
+    /// <summary>Detail of the <c>check_failed</c> on a stored file without a row with an extension Curio does not adopt.</summary>
+    public const string DangerousExtension = ImportPipeline.DangerousExtension;
 
     private readonly LibrarySession _s;
     private readonly ImportPipeline _pipeline;
+    private readonly MaintenanceGate _turns = new();   // only its exclusive side: one step at a time, waits can be cancelled
 
     public LibraryCheck(LibrarySession session, ImportPipeline pipeline)
     {
@@ -176,6 +202,7 @@ public sealed class LibraryCheck
     /// </summary>
     public async Task CheckTrashAsync(CancellationToken ct)
     {
+        using var turn = await _turns.EnterExclusiveAsync(ct).ConfigureAwait(false);
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
         var layout = _s.Layout;
         var listing = List(layout, layout.TrashDir);
@@ -276,6 +303,7 @@ public sealed class LibraryCheck
 
     private async Task CheckShardCoreAsync(byte shard, bool rehashAll, Action? fileDone, CancellationToken ct)
     {
+        using var turn = await _turns.EnterExclusiveAsync(ct).ConfigureAwait(false);
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
         var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var shardName = shard.ToString("x2", CultureInfo.InvariantCulture);
@@ -505,6 +533,7 @@ public sealed class LibraryCheck
     /// </summary>
     private async Task CheckReviewAsync(CancellationToken ct)
     {
+        using var turn = await _turns.EnterExclusiveAsync(ct).ConfigureAwait(false);
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
         var layout = _s.Layout;
         var listing = List(layout, layout.StagingDir);
@@ -524,7 +553,7 @@ public sealed class LibraryCheck
 
         var found = items.Select(i => (i.Id, Path: Path.Combine(layout.StagingDir, i.Name)))
             .Where(i => !_s.Files.Exists(i.Path))
-            .Select(i => new PathFinding(Missing, i.Path, $"import_review:{i.Id}"))
+            .Select(i => new PathFinding(Missing, i.Path, $"{HeldCopyOf}{i.Id}"))
             .ToList();
         await ReplaceUnderAsync(layout.StagingDir, found, listing, ct).ConfigureAwait(false);
     }

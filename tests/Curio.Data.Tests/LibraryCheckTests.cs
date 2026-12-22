@@ -18,6 +18,41 @@ public class LibraryCheckTests
 
     private static Hash256 ShaOf(byte[] bytes) => Hash256.FromBytes(SHA256.HashData(bytes));
 
+    private sealed class Block(Action onFirst) : IProgress<double>
+    {
+        private int _done;
+
+        public void Report(double value)
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0) onFirst();
+        }
+    }
+
+    // Both checks hold the maintenance gate shared, which does not keep them apart: a shard checked by two at once can adopt
+    // a file under one of them while the other hashes it, and report it as failed.
+    [Fact]
+    public async Task Check_library_and_the_start_up_check_take_turns()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await ImportText(f, "a.txt", "one");
+        var check = Check(f);
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var verify = Task.Run(() => check.VerifyAllAsync(new Block(() =>
+        {
+            inside.Set();
+            release.Wait(Ct);
+        }), Ct), Ct);
+        Assert.True(inside.Wait(TimeSpan.FromSeconds(30), Ct));
+
+        var other = Task.Run(() => check.CheckShardAsync(0, Ct), Ct);
+        var first = await Task.WhenAny(other, Task.Delay(500, Ct));   // only gives a wrong implementation the time to show it
+
+        Assert.NotSame(other, first);
+        release.Set();
+        await Task.WhenAll(verify, other);
+    }
+
     [Fact]
     public async Task Startup_slices_call_back_between_slices_and_stop_when_the_callback_cancels()
     {

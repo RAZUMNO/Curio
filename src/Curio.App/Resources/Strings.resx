@@ -317,4 +317,41 @@
   <data name="ReviewPeekSkipped" xml:space="preserve"><value>Skipped file</value></data>
   <data name="ReviewPeekLoading" xml:space="preserve"><value>Loading…</value></data>
   <data name="ReviewNoPreview" xml:space="preserve"><value>No preview</value></data>
+  <data name="RightPaneCheckCount" xml:space="preserve"><value>Check ({0:N0})</value></data>
+  <data name="CheckLibrary" xml:space="preserve"><value>Check library</value></data>
+  <data name="CheckLibraryTip" xml:space="preserve"><value>Read every file again and compare it with what the library recorded</value></data>
+  <data name="CheckShowInFolder" xml:space="preserve"><value>Show in folder</value></data>
+  <data name="CheckShowInFolderName" xml:space="preserve"><value>Show {0} in its folder</value></data>
+  <data name="CheckProgressName" xml:space="preserve"><value>Library check progress</value></data>
+  <data name="CheckListName" xml:space="preserve"><value>Library check results</value></data>
+  <data name="CheckGroupHeader" xml:space="preserve"><value>{0} ({1:N0})</value></data>
+  <data name="CheckNothingFound" xml:space="preserve"><value>No problems are recorded.</value></data>
+  <data name="CheckRunning" xml:space="preserve"><value>Checking the library…</value></data>
+  <data name="CheckDone" xml:space="preserve"><value>Check finished.</value></data>
+  <data name="CheckCancelled" xml:space="preserve"><value>The check was cancelled, so not every file was checked.</value></data>
+  <data name="CheckStopped" xml:space="preserve"><value>The check stopped because of an error, so not every file was checked.</value></data>
+  <data name="ToastRevealFailed" xml:space="preserve"><value>The folder could not be opened.</value></data>
+  <data name="CheckDatabaseName" xml:space="preserve"><value>Library database</value></data>
+  <data name="CheckOldFolderName" xml:space="preserve"><value>Old files folder</value></data>
+  <data name="CheckTitleMissing" xml:space="preserve"><value>Missing files</value></data>
+  <data name="CheckTitleChanged" xml:space="preserve"><value>File contents changed</value></data>
+  <data name="CheckTitleOther" xml:space="preserve"><value>Other problems</value></data>
+  <data name="CheckTitleTrash" xml:space="preserve"><value>Unknown files in the Trash folder</value></data>
+  <data name="CheckTitleLeftovers" xml:space="preserve"><value>Left after moving the files folder</value></data>
+  <data name="CheckTitleUnknown" xml:space="preserve"><value>Unrecognised problems</value></data>
+  <data name="CheckMissing" xml:space="preserve"><value>This file is not where the library keeps it. Curio has kept its entry.</value></data>
+  <data name="CheckReviewCopyMissing" xml:space="preserve"><value>The copy waiting in Review is gone. Remove the entry there with Skip, or with Discard for a file that is in the Trash.</value></data>
+  <data name="CheckChanged" xml:space="preserve"><value>The contents of this file have changed since it was added, or it is damaged. Curio left the file as it is.</value></data>
+  <data name="CheckNameMismatch" xml:space="preserve"><value>This file in the library's storage does not match its name, and the library has no entry for it. Curio did not add it.</value></data>
+  <data name="CheckUnknownInTrash" xml:space="preserve"><value>The library has no record of this file in the Trash folder. Curio left it alone.</value></data>
+  <data name="CheckRootUnreachable" xml:space="preserve"><value>The files folder could not be reached; the check will run again when it can.</value></data>
+  <data name="CheckFolderUnreadable" xml:space="preserve"><value>This folder could not be read, so the files in it were not checked. The error was: {0}</value></data>
+  <data name="CheckFileFailed" xml:space="preserve"><value>Curio could not check or move this file, and left it as it is. The error was: {0}</value></data>
+  <data name="CheckDatabaseDamaged" xml:space="preserve"><value>The library database failed its integrity check. Curio has not repaired it. The result was: {0}</value></data>
+  <data name="CheckStagedOtherExtension" xml:space="preserve"><value>The file is not in its place, but a copy with another extension is in the library's staging folder. Curio kept that copy and did not move it.</value></data>
+  <data name="CheckDuplicate" xml:space="preserve"><value>The library already has these contents under another extension. Curio left this second copy alone.</value></data>
+  <data name="CheckAlreadyHeld" xml:space="preserve"><value>These contents are already waiting in Review. Curio left this second copy alone.</value></data>
+  <data name="CheckDangerous" xml:space="preserve"><value>Curio does not add programs or scripts to the library, so it left this file alone.</value></data>
+  <data name="CheckLeftovers" xml:space="preserve"><value>The old files folder still holds copies; you can delete it yourself once you've checked the new one. Curio could not delete them all, or could not confirm that each one is safe in the new folder, and tries again when the library is opened. Run Check library first: if a file is reported missing or changed, its good copy may be in the old folder.</value></data>
+  <data name="CheckUnknownProblem" xml:space="preserve"><value>Curio recorded a problem that it cannot describe.</value></data>
 </root>

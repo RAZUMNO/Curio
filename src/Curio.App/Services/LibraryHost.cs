@@ -433,7 +433,7 @@ public sealed class LibraryHost : IAsyncDisposable
                     notices.Add(new BackupFailedNotice(e.Message));
                 }
             }, Writes: true),
-            new("check", (between, ct) => check.RunStartupSlicesAsync(between, ct), Writes: true),
+            new(MaintenanceRunner.CheckStepName, (between, ct) => check.RunStartupSlicesAsync(between, ct), Writes: true),
             new("trash_purge", async (_, ct) => await trash.PurgeAsync(ct).ConfigureAwait(false), Writes: true),
             new("pixel_hash_recompute", async (_, ct) =>
             {

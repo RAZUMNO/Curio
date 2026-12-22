@@ -60,6 +60,31 @@ public class MaintenanceRunnerTests
         Assert.Equal(TimeSpan.FromSeconds(5), MaintenanceRunner.StartDelay);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Says_when_the_start_up_check_ended_also_when_it_failed(bool fails)
+    {
+        var order = new ConcurrentQueue<string>();
+        var delay = new InstantDelay();
+        await using var runner = new MaintenanceRunner(
+        [
+            Step("a", () => order.Enqueue("a")),
+            Step(MaintenanceRunner.CheckStepName, () =>
+            {
+                order.Enqueue("check");
+                if (fails) throw new IOException("boom");
+            }),
+            Step("b", () => order.Enqueue("b")),
+        ], () => false, delay.Delay);
+        runner.StartupChecksFinished += () => order.Enqueue("finished");
+
+        runner.Start();
+        await runner.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["a", "check", "finished", "b"], order);
+    }
+
     [Fact]
     public async Task Yields_while_busy()
     {

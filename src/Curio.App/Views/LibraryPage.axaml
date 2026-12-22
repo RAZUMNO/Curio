@@ -26,6 +26,9 @@
     <DataTemplate DataType="vm:ImportReviewViewModel" x:DataType="vm:ImportReviewViewModel">
       <views:ImportReviewPanel />
     </DataTemplate>
+    <DataTemplate DataType="vm:LibraryCheckViewModel" x:DataType="vm:LibraryCheckViewModel">
+      <views:LibraryCheckPanel />
+    </DataTemplate>
   </UserControl.DataTemplates>
   <UserControl.Styles>
     <Style Selector="Border#Sidebar">
@@ -195,7 +198,7 @@
           <TabItem x:Name="ReviewTab" Header="{Binding ReviewHeader}">
             <ContentControl x:Name="ReviewSlot" Content="{Binding Review}" />
           </TabItem>
-          <TabItem Header="{x:Static res:Strings.RightPaneCheck}">
+          <TabItem x:Name="CheckTab" Header="{Binding CheckHeader}">
             <ContentControl x:Name="CheckSlot" Content="{Binding CheckPanel}" />
           </TabItem>
         </TabControl>

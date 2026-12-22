@@ -1,10 +1,14 @@
 using Microsoft.Data.Sqlite;
+using Curio.Core.Hashing;
 using Curio.Data.Sql;
 
 namespace Curio.Data.Repositories;
 
 /// <summary>One library check result (spec §4, §8). A finding about a file without a row has no <see cref="FileId"/>.</summary>
 public sealed record Finding(long Id, string Kind, long? FileId, string? Path, string? Detail);
+
+/// <summary>A finding and, when it is about a file row, the row's first name, hash, extension and status.</summary>
+public sealed record FindingWithFile(Finding Finding, string? Name, Hash256? Sha256, string? Ext, string? Status);
 
 /// <summary>
 /// The <c>findings</c> table: one row per problem (<c>ux_findings</c>). A re-check adds no duplicate, so the first
@@ -141,6 +145,28 @@ public static class FindingsRepository
         using var r = cmd.ExecuteReader();
         while (r.Read()) ids.Add(r.GetInt64(0));
         return ids;
+    }
+
+    /// <summary>Every finding with what the Check tab shows of its file row, oldest first, in one statement.</summary>
+    public static IReadOnlyList<FindingWithFile> ListWithFiles(SqliteConnection c)
+    {
+        var list = new List<FindingWithFile>();
+        using var cmd = c.Cmd("""
+            SELECT f.id, f.kind, f.file_id, f.path, f.detail,
+                   (SELECT n.name FROM file_names n WHERE n.file_id = f.file_id ORDER BY n.first_seen, n.id LIMIT 1),
+                   files.sha256, files.ext, files.status
+              FROM findings f LEFT JOIN files ON files.id = f.file_id
+             ORDER BY f.id
+            """);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var finding = new Finding(r.GetInt64(0), r.GetString(1), r.GetInt64OrNull(2), r.GetStringOrNull(3), r.GetStringOrNull(4));
+            list.Add(new FindingWithFile(finding, r.GetStringOrNull(5), r.IsDBNull(6) ? null : Hash256.FromBytes((byte[])r.GetValue(6)),
+                r.GetStringOrNull(7), r.GetStringOrNull(8)));
+        }
+
+        return list;
     }
 
     public static IReadOnlyList<Finding> List(SqliteConnection c)

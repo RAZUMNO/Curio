@@ -116,7 +116,7 @@ public sealed class MoveFilesRoot
     public const string AlreadySwitched = "move_files_root.already_switched";
 
     /// <summary>The finding kind (no file, no path, detail = the old root) while a cleanup has old copies left.</summary>
-    internal const string LeftoversFinding = "move_leftovers";
+    public const string LeftoversFinding = "move_leftovers";
 
     private const string PendingKey = SettingsRepository.MovePendingKey;
     private const string CleanupKey = SettingsRepository.MoveCleanupKey;

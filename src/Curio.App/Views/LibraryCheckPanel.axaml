@@ -1,0 +1,64 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             x:Class="Curio.App.Views.LibraryCheckPanel"
+             x:DataType="vm:LibraryCheckViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    </Style>
+    <Style Selector="ListBox#FindingList > ListBoxItem" x:DataType="vm:ICheckRow">
+      <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
+      <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Spacing="{StaticResource Space2}" Margin="{StaticResource SidebarMenuMargin}">
+      <WrapPanel>
+        <Button x:Name="CheckLibrary" Content="{x:Static res:Strings.CheckLibrary}" Command="{Binding CheckCommand}"
+                ToolTip.Tip="{x:Static res:Strings.CheckLibraryTip}" Margin="{StaticResource ChipMargin}" />
+        <Button x:Name="CancelCheck" Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}"
+                IsVisible="{Binding IsChecking}" Margin="{StaticResource ChipMargin}" />
+      </WrapPanel>
+      <ProgressBar x:Name="CheckProgress" Maximum="1" Value="{Binding ProgressValue}" IsVisible="{Binding IsChecking}"
+                   MinWidth="0" Height="{StaticResource ProgressBarHeight}" MinHeight="0"
+                   AutomationProperties.Name="{x:Static res:Strings.CheckProgressName}" />
+      <TextBlock x:Name="CheckStatus" Classes="secondary" Text="{Binding StatusText}" IsVisible="{Binding HasStatus}" />
+    </StackPanel>
+
+    <Panel>
+      <TextBlock Classes="secondary" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" />
+      <!-- A ListBox virtualizes its rows: thousands of findings stay cheap. -->
+      <ListBox x:Name="FindingList" ItemsSource="{Binding Rows}" Background="Transparent"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               AutomationProperties.Name="{x:Static res:Strings.CheckListName}">
+        <ListBox.DataTemplates>
+          <DataTemplate DataType="vm:FindingGroupViewModel">
+            <TextBlock Text="{Binding Header}" FontWeight="SemiBold" />
+          </DataTemplate>
+          <DataTemplate DataType="vm:FindingViewModel">
+            <StackPanel Spacing="{StaticResource Space1}">
+              <TextBlock Text="{Binding Name}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+              <TextBlock Text="{Binding Explanation}" />
+              <TextBlock Classes="secondary" Text="{Binding Path}" IsVisible="{Binding HasPath}" MaxLines="3"
+                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}" />
+              <Button Content="{x:Static res:Strings.CheckShowInFolder}" IsVisible="{Binding CanShow}"
+                      Command="{Binding $parent[ListBox].((vm:LibraryCheckViewModel)DataContext).ShowInFolderCommand}"
+                      CommandParameter="{Binding}" AutomationProperties.Name="{Binding ShowName}" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.DataTemplates>
+      </ListBox>
+    </Panel>
+  </DockPanel>
+</UserControl>

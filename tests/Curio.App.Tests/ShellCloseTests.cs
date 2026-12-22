@@ -46,6 +46,42 @@ public class ShellCloseTests
     }
 
     [AvaloniaFact]
+    public async Task Closing_the_library_stops_a_running_check_before_the_library_is_disposed()
+    {
+        using var f = new HostFixture();
+        using var tmp = new TempDir();
+        var stopped = false;
+        var stoppedAtDispose = false;
+        var steps = new StepLog();
+        steps.At("dispose.maintenance", () => stoppedAtDispose = Volatile.Read(ref stopped));
+        var shell = UiTestHarness.Shell(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")), f.Platform());
+        shell.OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, f.Platform(), p, ct, f.Options(steps));
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, true));
+        var check = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage).CheckPanel!;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        check.Verify = async (_, ct) =>
+        {
+            started.SetResult();
+            try
+            {
+                await Task.Delay(System.Threading.Timeout.Infinite, ct);
+            }
+            finally
+            {
+                await Task.Delay(50, CancellationToken.None);   // a check takes a moment to let go
+                Volatile.Write(ref stopped, true);
+            }
+        };
+        var run = check.CheckCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+
+        var closing = shell.CloseLibraryAsync();
+        await WaitUntilAsync(() => closing.IsCompleted && run.IsCompleted);
+
+        Assert.True(stoppedAtDispose, "the host was disposed while the check still ran");
+    }
+
+    [AvaloniaFact]
     public async Task Close_library_keeps_the_window_open_until_the_dispose_ended()
     {
         using var f = new HostFixture();

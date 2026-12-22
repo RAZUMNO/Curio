@@ -55,6 +55,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (host is not null) Inspector = new InspectorViewModel(host, ui);
         if (Grid is not null) FollowSelection(Grid, Inspector!);
         if (host is not null) Review = StartReview(host, ui);
+        if (host is not null) CheckPanel = StartCheck(host, ui);
         if (Jobs is not null)
         {
             Jobs.BatchFinished += OnBatchFinished;
@@ -105,8 +106,13 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         ? string.Format(CultureInfo.CurrentCulture, Strings.RightPaneReviewCount, review.Count)
         : Strings.RightPaneReview;
 
-    /// <summary>Slot of the Check tab (Task 19).</summary>
-    public object? CheckPanel => null;
+    /// <summary>The Check tab: the library check's findings; null in demo mode.</summary>
+    public LibraryCheckViewModel? CheckPanel { get; }
+
+    /// <summary>The Check tab's header, with how many findings there are.</summary>
+    public string CheckHeader => CheckPanel is { Count: > 0 } check
+        ? string.Format(CultureInfo.CurrentCulture, Strings.RightPaneCheckCount, check.Count)
+        : Strings.RightPaneCheck;
 
     /// <summary>The demo placeholder tiles (indices): empty while a real library is open.</summary>
     public IReadOnlyList<int> Items { get; }
@@ -225,6 +231,23 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             if (e.PropertyName == nameof(RightPaneViewModel.SelectedTab) && RightPane.SelectedTab == RightPaneTab.Review) _ = review.RefreshAsync();
         };
         return review;
+    }
+
+    private LibraryCheckViewModel StartCheck(LibraryHost host, UiContext ui)
+    {
+        var check = new LibraryCheckViewModel(host, ui);
+        check.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(LibraryCheckViewModel.Count)) OnPropertyChanged(nameof(CheckHeader));
+        };
+        check.LibraryChanged += () => Grid?.RefreshIfUndisturbed();
+        check.Finished += () => _ = Review?.RefreshAsync();   // it may have held files
+        // Imports and a files-folder move find things too: read again when the tab is looked at.
+        RightPane.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(RightPaneViewModel.SelectedTab) && RightPane.SelectedTab == RightPaneTab.Check) _ = check.RefreshAsync();
+        };
+        return check;
     }
 
     private static LibraryView? ViewOf(NavItem item) => item.Key switch

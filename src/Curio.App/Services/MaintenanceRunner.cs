@@ -66,6 +66,12 @@ public sealed class MaintenanceRunner : IAsyncDisposable
     /// <summary>Raised, on a worker thread, whenever <see cref="IsBusy"/> changes.</summary>
     public event Action? BusyChanged;
 
+    /// <summary>The name of the step that runs the start-up check slices.</summary>
+    public const string CheckStepName = "check";
+
+    /// <summary>Raised, on a worker thread, when the start-up check step ended (also when it failed part way).</summary>
+    public event Action? StartupChecksFinished;
+
     /// <summary>Completes when the steps are done (or the runner was disposed). The periodic action goes on after.</summary>
     internal Task WhenFinishedAsync => _finished.Task;
 
@@ -155,6 +161,8 @@ public sealed class MaintenanceRunner : IAsyncDisposable
                 {
                     Trace.TraceWarning($"Maintenance: '{step.Name}' failed, the next step runs: {e}");
                 }
+
+                if (step.Name == CheckStepName) Raise(StartupChecksFinished, nameof(StartupChecksFinished));
             }
 
             SetBusy(false);
@@ -187,13 +195,19 @@ public sealed class MaintenanceRunner : IAsyncDisposable
     private void SetBusy(bool busy)
     {
         if (Interlocked.Exchange(ref _busy, busy ? 1 : 0) == (busy ? 1 : 0)) return;
+        Raise(BusyChanged, nameof(BusyChanged));
+    }
+
+    // A handler's failure never stops the steps.
+    private static void Raise(Action? handlers, string name)
+    {
         try
         {
-            BusyChanged?.Invoke();
+            handlers?.Invoke();
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            Trace.TraceWarning($"Maintenance: a BusyChanged handler failed: {e.Message}");
+            Trace.TraceWarning($"Maintenance: a {name} handler failed: {e.Message}");
         }
     }
 }
