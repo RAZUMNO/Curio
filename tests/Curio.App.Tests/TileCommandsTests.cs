@@ -5,6 +5,8 @@ using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.Core.Search;
+using Curio.Core.Undo;
+using Microsoft.Data.Sqlite;
 using static Curio.App.Tests.SearchTestSupport;
 
 namespace Curio.App.Tests;
@@ -14,6 +16,7 @@ public sealed class TileCommandsTests : IAsyncDisposable
 {
     private readonly HostFixture _fixture = new();
     private readonly FakeToastService _toasts = new();
+    private readonly UndoHistory _history = new();
     private LibraryHost _host = null!;
     private GridViewModel _grid = null!;
 
@@ -27,7 +30,7 @@ public sealed class TileCommandsTests : IAsyncDisposable
         await SeedAsync(_host, count, status);
         var ui = new UiContext(AvaloniaUiDispatcher.Instance, new FakeDialogService(), _toasts,
             new AppSettingsStore(Path.Combine(_fixture.Tmp.Path, "settings.json")));
-        _grid = new GridViewModel(_host, ui);
+        _grid = new GridViewModel(_host, ui, _history);
         _grid.Selection.Source = _grid.Items;   // the view does this in the app
         await Settled(_grid.RunAsync(In(view)));
         return _grid;
@@ -95,6 +98,14 @@ public sealed class TileCommandsTests : IAsyncDisposable
         }
     }
 
+    private Task SqlAsync(string sql) => _host.Session.Db.Writer.RunAsync((c, tx) =>
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        return cmd.ExecuteNonQuery();
+    }, Ct);
+
     [AvaloniaFact]
     public async Task Del_trashes_selection_and_moves_focus()
     {
@@ -151,9 +162,10 @@ public sealed class TileCommandsTests : IAsyncDisposable
         Assert.Equal([1L], WithStatus("trashed"));
         Assert.Equal([5L, 4, 3, 2], Shown(grid));
         Assert.False(_toasts.IsPending(second));
-        await Settled(grid.Commands.UndoAsync());                 // used up
-        await Settled(second.Actions[0].Run());
+        await Settled(second.Actions[0].Run());                   // used up
         Assert.Equal([1L], WithStatus("trashed"));
+        await Settled(grid.Commands.UndoAsync());                 // Ctrl+Z: the Del before it
+        Assert.Empty(WithStatus("trashed"));
     }
 
     // Final review J-M3: the offer must not be lost because the files folder is away just then.
@@ -182,23 +194,208 @@ public sealed class TileCommandsTests : IAsyncDisposable
     }
 
     [AvaloniaFact]
-    public async Task Ctrl_Z_undoes_only_while_the_toast_shows()
+    public async Task Ctrl_z_undoes_a_del_after_its_toast_is_gone()
     {
         var grid = await OpenAsync(3);
         Select(grid, 1);
         await Settled(grid.Commands.TrashSelectedAsync());
         _toasts.Withdraw(_toasts.Shown[^1]);             // closed by the user
 
-        Assert.False(grid.Commands.CanUndo);
+        Assert.True(grid.Commands.CanUndo);
+        Assert.True(grid.Commands.UndoCommand.CanExecute(null));
         await Settled(grid.Commands.UndoAsync());
-        Assert.Equal([1L], WithStatus("trashed"));
 
+        Assert.Empty(WithStatus("trashed"));
+        Assert.Equal([3L, 2, 1], Shown(grid));
+        Assert.False(grid.Commands.CanUndo);
+        Assert.False(grid.Commands.UndoCommand.CanExecute(null));
+    }
+
+    [AvaloniaFact]
+    public async Task A_del_toast_undoes_its_own_del_when_newer_steps_exist()
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 1);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        var toast = _toasts.Shown[^1];
+        var newer = new FakeStep("tags");
+        _history.Push(newer);
+
+        await Settled(toast.Actions[0].Run());
+
+        Assert.Empty(WithStatus("trashed"));
+        Assert.Equal(0, newer.Runs);
+        Assert.True(_history.Contains(newer));
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_z_takes_a_dels_toast_away()
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 1);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        var toast = _toasts.Shown[^1];
+
+        await Settled(grid.Commands.UndoAsync());
+
+        Assert.False(_toasts.IsPending(toast));
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_z_during_a_del_still_undoes_that_del()
+    {
+        var grid = await OpenAsync(3);
+        var newer = new FakeStep("tags");
+        Select(grid, 2);
+        Task del, undo;
+        await using (await HoldWriterAsync())
+        {
+            del = grid.Commands.TrashSelectedAsync();
+            _history.Push(newer);
+            undo = grid.Commands.UndoAsync();
+        }
+
+        await Settled(Task.WhenAll(del, undo));
+
+        Assert.Empty(WithStatus("trashed"));
+        Assert.Equal(0, newer.Runs);
+        Assert.DoesNotContain(_toasts.Shown, t => t.Actions.Count > 0);
+    }
+
+    [AvaloniaFact]
+    public async Task A_del_that_moves_nothing_does_not_offer_an_undone_del_again()
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 1);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        Select(grid, 2);
+        Task first, press1, press2;
+        using (await _host.Session.Maintenance.EnterExclusiveAsync(Ct))
+        {
+            first = grid.Commands.TrashSelectedAsync();      // refused: the library is busy
+            press1 = grid.Commands.UndoAsync();              // that Del
+            press2 = grid.Commands.UndoAsync();              // and the one before, busy too: it stays
+            await Settled(Task.WhenAll(first, press1, press2));
+        }
+
+        Assert.True(_history.CanUndo);
+        await Settled(grid.Commands.UndoAsync());
+        Assert.Empty(WithStatus("trashed"));
+        Assert.False(_history.CanUndo);
+        Assert.False(_toasts.IsPending(_toasts.Shown.Last(t => t.Actions.Count > 0)));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]    // the library already knows
+    [InlineData(false)]   // the Undo is what finds out
+    public async Task Missing_files_folder_keeps_the_trash_step(bool known)
+    {
+        var grid = await OpenAsync(3);
         Select(grid, 2);
         await Settled(grid.Commands.TrashSelectedAsync());
-        Assert.True(grid.Commands.CanUndo);
+        _toasts.Withdraw(_toasts.Shown[^1]);
+        var away = _fixture.FilesRoot + "-away";
+        Directory.Move(_fixture.FilesRoot, away);
+        if (known) Assert.False(_host.Session.ProveFilesRoot());
+
         await Settled(grid.Commands.UndoAsync());
-        Assert.Equal([1L], WithStatus("trashed"));
-        Assert.Equal([3L, 2], Shown(grid));
+
+        Assert.Equal([2L], WithStatus("trashed"));
+        Assert.Single(_toasts.Shown, t => t.Text == Strings.ToastFilesUnavailable);
+        Assert.True(_history.CanUndo);
+
+        Directory.Move(away, _fixture.FilesRoot);
+        Assert.True(await _host.Session.AttachFilesRootAsync(() => Task.CompletedTask));   // "Check again"
+        await Settled(grid.Commands.UndoAsync());
+        Assert.Empty(WithStatus("trashed"));
+        Assert.False(_history.CanUndo);
+    }
+
+    [AvaloniaFact]
+    public async Task A_trash_undo_that_fails_keeps_what_is_still_in_the_trash()
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 1, 2);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        await SqlAsync("CREATE TRIGGER refuse BEFORE UPDATE ON files WHEN old.id = 2 BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        await Settled(grid.Commands.UndoAsync());
+
+        Assert.Equal([2L], WithStatus("trashed"));
+        Assert.Equal(Strings.ToastNotRestoredOne, _toasts.Shown[^1].Text);
+        Assert.True(_history.CanUndo);
+        await SqlAsync("DROP TRIGGER refuse");
+        await Settled(grid.Commands.UndoAsync());
+        Assert.Empty(WithStatus("trashed"));
+        Assert.False(_history.CanUndo);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_trash_undo_says_which_files_no_longer_exist(int purged)
+    {
+        var grid = await OpenAsync(4);
+        Select(grid, 1, 2, 3);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        await SqlAsync($"DELETE FROM files WHERE id <= {purged}");
+
+        await Settled(grid.Commands.UndoAsync());
+
+        Assert.Empty(WithStatus("trashed"));
+        Assert.Equal(purged == 1 ? "1 file no longer exists." : "2 files no longer exist.", _toasts.Shown[^1].Text);
+        Assert.DoesNotContain(_toasts.Shown, t => t.Text == Strings.ToastNotRestoredOne);
+        Assert.False(_history.CanUndo);
+    }
+
+    public static TheoryData<string, int, bool, string?> UndoAnswers => new()
+    {
+        { UndoKinds.TagsAdded, 2, false, "2 files no longer exist." },
+        { UndoKinds.Rating, 1, false, "1 file no longer exists." },
+        { UndoKinds.TagMerged, 1, false, "1 tag, file or rule could not be put back, because it no longer exists or fits." },
+        { UndoKinds.TagDeleted, 3, false, "3 tags, files or rules could not be put back, because they no longer exist or fit." },
+        { UndoKinds.TagRenamed, 0, true, "This can't be undone: another tag has that name now." },
+        { UndoKinds.TagsAdded, 0, false, null },
+    };
+
+    [AvaloniaTheory]
+    [MemberData(nameof(UndoAnswers))]
+    public async Task An_undo_says_what_could_not_be_put_back(string kind, int gone, bool nameTaken, string? expected)
+    {
+        var grid = await OpenAsync(1);
+        _history.Push(new FakeStep("step") { Kind = kind, Result = new UndoResult(1, gone, nameTaken) });
+
+        await Settled(grid.Commands.UndoAsync());
+
+        Assert.Equal(expected is null ? [] : [expected], _toasts.Shown.Select(t => t.Text));
+    }
+
+    [AvaloniaFact]
+    public async Task A_database_error_keeps_the_step_and_shows_the_reason()
+    {
+        var grid = await OpenAsync(1);
+        var step = new FakeStep("step") { Fail = new SqliteException("SQLite Error 13: 'database or disk is full'.", 13) };
+        _history.Push(step);
+
+        await Settled(grid.Commands.UndoAsync());
+
+        Assert.Equal("This could not be undone: SQLite Error 13: 'database or disk is full'.", Assert.Single(_toasts.Shown).Text);
+        Assert.True(_history.Contains(step));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(UndoKinds.Archived, 3)]
+    [InlineData(UndoKinds.TagsAdded, 1)]
+    public async Task Undoing_an_archive_reads_the_grid_again_and_a_tag_edit_does_not(string kind, int shown)
+    {
+        var grid = await OpenAsync(1);
+        await SeedAsync(_host, 2, "inbox");
+        _history.Push(new FakeStep("step") { Kind = kind });
+
+        await Settled(grid.Commands.UndoAsync());
+
+        if (shown == 1) await Task.Delay(100, Ct);
+        await UntilAsync(() => { Dispatcher.UIThread.RunJobs(); return grid.Items.Count == shown; }, "the grid");
     }
 
     [AvaloniaFact]
@@ -306,6 +503,8 @@ public sealed class TileCommandsTests : IAsyncDisposable
 
         Assert.Equal([1L], WithStatus("trashed"));
         Assert.Equal([3L, 2], Shown(grid));
+        await Settled(grid.Commands.UndoAsync());                    // the first Del is still in the history
+        Assert.Empty(WithStatus("trashed"));
         Assert.False(grid.Commands.CanUndo);
     }
 

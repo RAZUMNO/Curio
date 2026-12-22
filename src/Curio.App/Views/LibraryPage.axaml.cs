@@ -11,8 +11,8 @@ namespace Curio.App.Views;
 
 /// <summary>
 /// The library page's input: files and folders dropped on it are imported, and Ctrl+O, Ctrl+Shift+O and Ctrl+V work
-/// wherever the focus is in the window (a text box keeps its own paste), and so do F5 (search again), Ctrl+Z (undo the last
-/// Del) and Ctrl+R (restore, in the Trash), the last two not from a text box. Without <see cref="LibraryPageViewModel.Import"/>
+/// wherever the focus is in the window (a text box keeps its own paste), and so do F5 (search again), Ctrl+Z (undo the newest
+/// edit of the session) and Ctrl+R (restore, in the Trash), the last two not from a text box. Without <see cref="LibraryPageViewModel.Import"/>
 /// (the demo library) none of this does anything.
 /// </summary>
 public partial class LibraryPage : UserControl
@@ -52,7 +52,7 @@ public partial class LibraryPage : UserControl
         var command = (e.Key, e.KeyModifiers) switch
         {
             (Key.F5, KeyModifiers.None) => page.Search is { } search ? new RelayCommand(search.Refresh) : null,
-            (Key.Z, KeyModifiers.Control) when e.Source is not TextBox => page.Grid?.Commands.UndoCommand,
+            (Key.Z, KeyModifiers.Control) when e.Source is not TextBox => page.UndoCommand,
             (Key.R, KeyModifiers.Control) when e.Source is not TextBox => page.Grid?.Commands.RestoreCommand,
             (Key.O, KeyModifiers.Control) => import.AddFilesCommand,
             (Key.O, KeyModifiers.Control | KeyModifiers.Shift) => import.AddFolderCommand,

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
@@ -65,6 +66,12 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     /// <summary>The open library, or null in demo mode.</summary>
     public LibraryHost? Host { get; }
+
+    /// <summary>The edits of this session that Ctrl+Z can undo; it ends with the library.</summary>
+    public UndoHistory Undo { get; } = new();
+
+    /// <summary>Ctrl+Z; null in demo mode.</summary>
+    public ICommand? UndoCommand => Grid?.Commands.UndoCommand;
 
     /// <summary>The services the page and its children share.</summary>
     public UiContext Ui { get; }
@@ -232,7 +239,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     private (SearchBarViewModel, GridViewModel) StartSearch(LibraryHost host, UiContext ui)
     {
         var search = new SearchBarViewModel(ui.Dispatcher);
-        var grid = new GridViewModel(host, ui);
+        var grid = new GridViewModel(host, ui, Undo);
         // The delayed maintenance (backup, check, trash purge) starts after the first grid paint, never before it.
         grid.FirstPaint += host.Maintenance.Start;
         grid.Failed += search.ShowFailure;
