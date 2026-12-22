@@ -73,6 +73,7 @@ public class TagSchemaTests
         using var backup = Connect(Assert.Single(Directory.GetFiles(s.Layout.BackupFolder)), SqliteOpenMode.ReadOnly);
         backup.Open();
         Assert.Equal((long)version, (long)backup.Cmd("PRAGMA user_version").RunScalar()!);
+        Assert.Equal(before, Dump(backup, version));
     }
 
     [Fact]
