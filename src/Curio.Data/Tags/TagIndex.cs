@@ -46,7 +46,10 @@ public sealed class TagIndex(SqliteDatabase db, long capBytes = 64L << 20)
         set => _graph = value;
     }
 
-    /// <summary>The folders, as <c>FolderService</c> last read them.</summary>
+    /// <summary>
+    /// The folders, as <c>FolderService</c> last read them. Setting it drops no set: a set made from the tree must have the
+    /// folder ids it took from it in its key.
+    /// </summary>
     public FolderTree Folders
     {
         get => _folders;

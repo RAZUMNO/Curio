@@ -252,6 +252,14 @@ public sealed partial class FolderService : IAsyncDisposable
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 Trace.TraceError($"Reading the folders again failed: {e}");
+                lock (_news)
+                {
+                    // Read with the next news; not at once, which could fail without end.
+                    _newsTree |= change.Tree;
+                    _newsSmart |= change.Smart;
+                }
+
+                if (change.Files.Count > 0) Raise(new FoldersChanged(false, false, change.Files));
             }
         }
     }

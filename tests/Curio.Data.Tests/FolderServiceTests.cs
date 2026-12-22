@@ -222,6 +222,30 @@ public class FolderServiceTests
     }
 
     [Fact]
+    public async Task A_failed_read_is_made_up_for_and_the_files_are_still_told()
+    {
+        await using var lib = await FolderLib.NewAsync();
+        var a = await lib.Create("A");
+        lib.Execute("UPDATE folders SET name = 'B', name_key = 'b'");
+        lib.Events.Clear();
+        lib.Folders.ReloadRead = () => throw new IOException("The disk is gone");
+
+        lib.Folders.Committed(tree: true, smart: false, [a]);
+        await lib.Folders.Reloading;
+
+        var told = Assert.Single(lib.Events);
+        Assert.Equal((false, false), (told.Tree, told.Smart));
+        Assert.Equal([a], told.Files);
+
+        lib.Folders.ReloadRead = null;
+        lib.Folders.Committed(tree: false, smart: false, []);   // any later news reads what was not read
+        await lib.Folders.Reloading;
+
+        Assert.True(lib.Events[^1].Tree);
+        Assert.Equal(["B"], lib.Names(null));
+    }
+
+    [Fact]
     public async Task Index_then_tree_then_event()
     {
         await using var lib = await FolderLib.NewAsync();
