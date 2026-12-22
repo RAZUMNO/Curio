@@ -21,11 +21,20 @@ public static class WindowsPathRules
         if (name[^1] is '.' or ' ') return false;
         foreach (var c in name)
         {
-            if (c < 32 || c is '<' or '>' or ':' or '"' or '/' or '\\' or '|' or '?' or '*') return false;
+            if (IsInvalidChar(c)) return false;
         }
 
-        var stem = name.Split('.')[0].TrimEnd(' ');
-        return !Reserved.Contains(stem);
+        return !IsReservedName(name);
+    }
+
+    /// <summary>Whether no Windows file name may hold <paramref name="c"/>.</summary>
+    public static bool IsInvalidChar(char c) => c < 32 || c is '<' or '>' or ':' or '"' or '/' or '\\' or '|' or '?' or '*';
+
+    /// <summary>Whether Windows takes <paramref name="name"/> for a device: its part before the first dot is CON, NUL, COM1 and so on.</summary>
+    public static bool IsReservedName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return Reserved.Contains(name.Split('.')[0].TrimEnd(' '));
     }
 
     /// <summary>Strips C0/C1 controls and bidi formatting characters (ST-M1-10).</summary>
