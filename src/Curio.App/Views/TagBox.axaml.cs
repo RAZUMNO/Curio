@@ -24,6 +24,10 @@ public partial class TagBox : UserControl
         };
     }
 
+    /// <summary>Whether an input method is composing in the box.</summary>
+    internal static bool IsComposing(TextBox box) =>
+        box.GetVisualDescendants().OfType<TextPresenter>().Any(p => !string.IsNullOrEmpty(p.PreeditText));
+
     // A pasted list has one tag a line; the box shows them on one, with commas.
     private void ShowOnOneLine()
     {
@@ -41,7 +45,7 @@ public partial class TagBox : UserControl
 
         // While an input method composes, its keys are not ours. Enter and Esc are still swallowed, so that neither
         // breaks a line nor leaves the box.
-        if (TagText.GetVisualDescendants().OfType<TextPresenter>().Any(p => !string.IsNullOrEmpty(p.PreeditText)))
+        if (IsComposing(TagText))
         {
             e.Handled = e.Key is Key.Enter or Key.Escape;
             return;

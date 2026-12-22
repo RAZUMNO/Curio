@@ -311,6 +311,25 @@ public class SearchParserTests
     [InlineData("-artist:wlop", "not(tag:[artist wlop])")]
     public void Words_are_tags(string input, string expected) => AssertParses(input, "and(" + expected + ")");
 
+    public static TheoryData<string> OverlongPatterns => new()
+    {
+        new string('a', 201) + "*",
+        new string('a', 100) + "*" + new string('b', 101),
+        "artist:*" + new string('a', 201),
+        new string('\uFDFA', 4_000) + "*",   // NFKC makes 18 characters of each: SQLite refused it as "pattern too complex"
+    };
+
+    [Theory]
+    [MemberData(nameof(OverlongPatterns))]
+    public void A_pattern_longer_than_a_name_is_a_bad_value(string input) => AssertFails(input, SearchErrors.BadValue);
+
+    [Fact]
+    public void A_pattern_as_long_as_a_name_is_read()
+    {
+        var result = SearchParser.Parse(new string('a', 100) + "*" + new string('b', 100), Now, TimeZoneInfo.Utc);
+        Assert.All(result.Chips, c => Assert.Null(c.ErrorCode));
+    }
+
     [Fact]
     public void Only_a_known_group_is_a_prefix()
     {

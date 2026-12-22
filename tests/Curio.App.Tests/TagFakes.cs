@@ -10,7 +10,7 @@ internal sealed class FakeTagSource : ITagSource
     private readonly List<(TagRef Ref, string Display, long Files)> _tags = [];
     private long _nextId;
 
-    public IReadOnlyList<TagGroup> Groups { get; } =
+    public List<TagGroup> GroupList { get; } =
     [
         new(1, "", "general", "blue", 0, true),
         new(2, "artist", "artist", "red", 1, true),
@@ -18,11 +18,16 @@ internal sealed class FakeTagSource : ITagSource
         new(4, "series", "series", "purple", 3, true),
     ];
 
+    public IReadOnlyList<TagGroup> Groups => GroupList;
+
     public List<string> Queries { get; } = [];
 
     public Dictionary<string, TaskCompletionSource> Held { get; } = [];
 
     public Dictionary<string, TagRef> Closest { get; } = [];
+
+    /// <summary>Lookups by name that answer only when the test says so.</summary>
+    public Dictionary<string, TaskCompletionSource> HeldFinds { get; } = [];
 
     public List<TagRef> Recent { get; } = [];
 
@@ -48,13 +53,14 @@ internal sealed class FakeTagSource : ITagSource
         return Task.FromResult<IReadOnlyList<TagSuggestion>>([.. Recent.Take(limit).Select(r => Suggestion(_tags.Single(t => t.Ref == r)))]);
     }
 
-    public Task<TagInfo?> FindAsync(string? group, string name, CancellationToken ct)
+    public async Task<TagInfo?> FindAsync(string? group, string name, CancellationToken ct)
     {
         Queries.Add($"find {group ?? "*"}:{name}");
         if (Failure is not null) throw Failure;
+        if (HeldFinds.TryGetValue(name, out var held)) await held.Task;   // deaf to ct: a late answer
         var canonical = TagName.Canonical(name);
         var found = _tags.Where(t => t.Ref.Name == canonical && (group is null || t.Ref.Group == group)).OrderBy(t => t.Ref.Group.Length).ToList();
-        return Task.FromResult(found.Count == 0 ? null : new TagInfo(_tags.IndexOf(found[0]), found[0].Ref, found[0].Display, found[0].Files, null));
+        return found.Count == 0 ? null : new TagInfo(_tags.IndexOf(found[0]), found[0].Ref, found[0].Display, found[0].Files, null);
     }
 
     public Task<TagSuggestion?> ClosestAsync(string typed, CancellationToken ct)

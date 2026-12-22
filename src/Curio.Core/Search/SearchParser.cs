@@ -98,7 +98,8 @@ public static class SearchParser
 
             // A minus negates the term that follows it directly (a word or a group); a lone "-" is an ordinary word,
             // and so is the "-" right after a minus ("--a" is "not the word -a"). "-_" starts a word, so that the tag
-            // "-_-" can be typed: no other tag name starts with "_", so there is nothing to negate there.
+            // "-_-" can be typed. The names that start with "_" are those of underscores only ("___"): to leave one
+            // out, it is quoted (-"___").
             if (c == '-' && !afterMinus && i + 1 < s.Length && !char.IsWhiteSpace(s[i + 1]) && s[i + 1] is not (')' or '|' or '_'))
             {
                 tokens.Add(new Token(TokenKind.Minus, i, 1, "-", -1, -1, false, false));
@@ -394,6 +395,13 @@ public static class SearchParser
             // Names have no underscores at their ends (those of underscores only are not reached by a pattern's edge).
             parts[0] = parts[0].TrimStart('_');
             parts[^1] = parts[^1].TrimEnd('_');
+
+            // No name is longer; and SQLite refuses a very long pattern as "too complex".
+            if (parts.Sum(p => p.Length) > TagName.MaxLength)
+            {
+                Fail(SearchErrors.BadValue);
+                return null;
+            }
 
             if (split.Group is null && Array.TrueForAll(parts, p => p.Length == 0))
             {

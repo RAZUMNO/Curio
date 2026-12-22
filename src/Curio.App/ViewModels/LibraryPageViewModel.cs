@@ -257,15 +257,14 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     internal Task CloseSearchAsync()
     {
         _closing.Cancel();
-        Search?.Close();
         DropMore();
-        return Task.WhenAll(Grid?.CloseAsync() ?? Task.CompletedTask, _counting);
+        return Task.WhenAll(Search?.CloseAsync() ?? Task.CompletedTask, Grid?.CloseAsync() ?? Task.CompletedTask, _counting);
     }
 
     // Wires the bar, the grid and the sidebar together and shows the first view.
     private (SearchBarViewModel, GridViewModel) StartSearch(LibraryHost host, UiContext ui)
     {
-        var search = new SearchBarViewModel(ui.Dispatcher);
+        var search = new SearchBarViewModel(ui.Dispatcher, new LibraryTagSource(host.Suggest, host.Tags));
         var grid = new GridViewModel(host, ui, Undo);
         // The delayed maintenance (backup, check, trash purge) starts after the first grid paint, never before it.
         grid.FirstPaint += host.Maintenance.Start;
@@ -288,6 +287,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             _ = grid.RunAsync(request);
             if (_fromTag && request.View != LibraryView.All) _counting = Task.WhenAll(_counting, CountMoreAsync(host, ui, request));
         };
+        // Raised on a worker thread; a closed bar ignores it.
+        host.Tags.Changed += _ => ui.Dispatcher.Post(search.TagsChanged);
         search.SubmitNow();
         StatusText = grid.CountText;
         return (search, grid);

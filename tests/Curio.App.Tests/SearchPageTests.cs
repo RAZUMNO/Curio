@@ -6,6 +6,8 @@ using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Core.Search;
+using Curio.Core.Tags;
+using Curio.Data.Tags;
 using static Curio.App.Tests.SearchTestSupport;
 
 namespace Curio.App.Tests;
@@ -71,6 +73,49 @@ public class SearchPageTests
             var count = grid.Items.Count;
             await grid.RunAsync(new SearchRequest(null, LibraryView.Trash, SortOrder.Default));   // a closed grid ignores it
             Assert.Equal(count, grid.Items.Count);
+        }
+        finally
+        {
+            var close = shell.CloseLibraryAsync();
+            await PumpAsync(() => close.IsCompleted);
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Tags_and_groups_that_change_are_seen_by_the_search_box_of_the_open_library()
+    {
+        using var f = new HostFixture();
+        var options = new HostOptions { Ffmpeg = f.NoFfmpeg(), MaintenanceDelay = (_, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct) };
+        var shell = new ShellViewModel(AvaloniaUiDispatcher.Instance, new FakeDialogService(),
+            new AppSettingsStore(Path.Combine(f.Tmp.Path, "settings.json")), f.Platform())
+        {
+            OpenForTests = (request, progress, ct) => LibraryHost.OpenAsync(request, f.Platform(), progress, ct, options),
+        };
+        var window = new MainWindow { DataContext = shell };
+        window.Show();
+        try
+        {
+            await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, Create: true));
+            var page = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
+            var bar = page.Search!;
+            bar.Text = "re:zero";
+            await PumpAsync(() => bar.Chips is [{ WarningText: "No tag re:zero." }]);
+            var ct = TestContext.Current.CancellationToken;
+
+            Assert.Null((await page.Host!.Tags.AddGroupAsync("re", "grey", moveTags: false, ct)).Refusal);
+            await page.Host.Tags.EnsureTagAsync(new TagRequest(new TagRef("re", "zero"), "zero"), ct);
+            await PumpAsync(() => bar.Chips is [{ HasWarning: false }]);
+
+            bar.Text = "zer";
+            bar.Focus();
+            bar.CaretIndex = 3;
+            await PumpAsync(() => bar.Chips is [{ WarningText: "No tag zer." }]);
+
+            var closing = shell.CloseLibraryAsync();
+            await PumpAsync(() => closing.IsCompleted);
+            await closing;
+            Assert.False(bar.IsOpen);
         }
         finally
         {

@@ -20,7 +20,7 @@
   <data name="RightPaneJobs" xml:space="preserve"><value>Jobs</value></data>
   <data name="RightPaneReview" xml:space="preserve"><value>Review</value></data>
   <data name="RightPaneCheck" xml:space="preserve"><value>Check</value></data>
-  <data name="SearchPlaceholder" xml:space="preserve"><value>Search, e.g. name:holiday type:video size:&gt;2mb</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Search tags and files, e.g. blue_sky artist:name type:video size:&gt;2mb</value></data>
   <data name="EmptyLibrary" xml:space="preserve"><value>No files yet. Drop files here to import them.</value></data>
   <data name="InspectorEmpty" xml:space="preserve"><value>Select a file to see its details.</value></data>
   <data name="StatusItemCount" xml:space="preserve"><value>{0:N0} files</value></data>
@@ -595,4 +595,7 @@
   <data name="RatingQuestionable" xml:space="preserve"><value>Questionable</value></data>
   <data name="RatingExplicit" xml:space="preserve"><value>Explicit</value></data>
   <data name="RatingMixed" xml:space="preserve"><value>mixed</value></data>
+  <!-- Task 18: search box -->
+  <data name="SearchNoTag" xml:space="preserve"><value>No tag {0}.</value></data>
+  <data name="SearchNoTagDidYouMean" xml:space="preserve"><value>No tag {0}. Did you mean {1}?</value></data>
 </root>
