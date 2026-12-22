@@ -11,6 +11,9 @@ namespace Curio.App.ViewModels;
 public sealed record ReportProblemRow(string Name, string Text, bool CanReview)
 {
     public ICommand? Review { get; init; }
+
+    /// <summary>What a screen reader says for the row.</summary>
+    public string AccessibleName => $"{Name}. {Text}";
 }
 
 /// <summary>One import batch in the Jobs panel: its progress while it runs, its report once every job ended.</summary>

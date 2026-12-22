@@ -70,6 +70,7 @@
             Background="{DynamicResource SurfaceRaisedBrush}" Padding="{StaticResource StatusBarPadding}">
       <DockPanel>
         <TextBlock x:Name="StatusText" DockPanel.Dock="Left" Text="{Binding StatusText}" VerticalAlignment="Center"
+                   AutomationProperties.LiveSetting="Polite"
                    FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
         <TextBlock x:Name="ActivityText" Text="{Binding ActivityText}" IsVisible="{Binding HasActivity}"
                    HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -145,7 +146,7 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"
+                  <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
                              FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
                 </DockPanel>
               </Border>

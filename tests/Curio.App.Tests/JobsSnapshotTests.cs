@@ -32,6 +32,14 @@ public class JobsSnapshotTests
             Assert.Contains(string.Format(Strings.ReportKeptNoRecycleBin, 2), texts);
             Assert.Contains("bad-file.png", texts);
             Assert.Contains(string.Format(Strings.JobsProgress, 1, 2), texts);
+            // A screen reader reads a problem row as its file and what happened (final review J-M7).
+            var rows = window.GetVisualDescendants().OfType<ListBoxItem>().ToList();
+            Assert.NotEmpty(rows);
+            Assert.All(rows, row =>
+            {
+                var problem = Assert.IsType<ReportProblemRow>(row.DataContext);
+                Assert.Equal($"{problem.Name}. {problem.Text}", Avalonia.Automation.AutomationProperties.GetName(row));
+            });
             var frame = Snapshots.Capture(window, "jobs-panel-report");
             Assert.True(Snapshots.DistinctColors(frame) >= 3);
             Assert.Equal(running, panel.Batches[0].BatchId);

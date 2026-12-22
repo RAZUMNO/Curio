@@ -25,7 +25,7 @@
               Command="{Binding OpenCommand}" />
       <Button x:Name="RestoreButton" Content="{Binding RestoreText}" IsVisible="{Binding CanRestore}"
               Command="{Binding RestoreCommand}" />
-      <TextBlock x:Name="ErrorText" Text="{Binding ErrorText}" IsVisible="{Binding HasError}"
+      <TextBlock x:Name="ErrorText" AutomationProperties.LiveSetting="Polite" Text="{Binding ErrorText}" IsVisible="{Binding HasError}"
                  TextWrapping="Wrap" TextAlignment="Center" FontSize="{StaticResource FontSizeBody}"
                  Foreground="{DynamicResource TextPrimaryBrush}" />
     </StackPanel>

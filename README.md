@@ -90,8 +90,8 @@ flowchart LR
     F -- new --> H[Commit to the<br/>library]
 ```
 
-Every step is a resumable job: cancel it, close the app, or lose power, and the
-import picks up where it left off.
+Every step is a resumable job: close the app or lose power, and the import picks up
+where it left off. An import you cancel stops and does not resume.
 
 ---
 

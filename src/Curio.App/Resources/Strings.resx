@@ -390,7 +390,7 @@
   <data name="BannerPauseLoopStoreError" xml:space="preserve"><value>Making video and animation previews is paused: the library database could not be written.</value></data>
   <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
   <data name="SettingsFilesRoot" xml:space="preserve"><value>Files folder</value></data>
-  <data name="SettingsMoveButton" xml:space="preserve"><value>Move files root…</value></data>
+  <data name="SettingsMoveButton" xml:space="preserve"><value>Move files folder…</value></data>
   <data name="SettingsMovePickTitle" xml:space="preserve"><value>Choose an empty folder for the files</value></data>
   <data name="SettingsMoveConfirmTitle" xml:space="preserve"><value>Move the files folder</value></data>
   <data name="SettingsMoveConfirmMessage" xml:space="preserve"><value>Curio copies every file to the new folder and checks it before switching. It needs room for a full copy, even on the same drive. Imports wait until the move ends.</value></data>
@@ -466,12 +466,12 @@
   <data name="ToastOldFolderForgotten" xml:space="preserve"><value>Curio no longer reminds you about the old files folder.</value></data>
   <data name="BannerFilesRootAnyway" xml:space="preserve"><value>Use this folder anyway…</value></data>
   <data name="ConfirmUseAnywayTitle" xml:space="preserve"><value>Use this folder anyway?</value></data>
-  <data name="ConfirmUseAnywayMessage" xml:space="preserve"><value>{0:N0} of {1:N0} files are not in {2}. If they are on another drive or in another folder, connect the drive or copy them back, then press Try again. If you use this folder anyway, Library check lists the missing files. Curio deletes nothing.</value></data>
-  <data name="ConfirmUseAnywayMessageOne" xml:space="preserve"><value>1 of {0:N0} files is not in {1}. If it is on another drive or in another folder, connect the drive or copy it back, then press Try again. If you use this folder anyway, Library check lists the missing file. Curio deletes nothing.</value></data>
-  <data name="ConfirmUseAnywayMessageNone" xml:space="preserve"><value>Every file of this library is in {0}, but the folder also holds files the library does not know. Use it only if it is this library’s own files folder. Library check then takes those files in or lists them.</value></data>
+  <data name="ConfirmUseAnywayMessage" xml:space="preserve"><value>{0:N0} of {1:N0} files are not in {2}. If they are on another drive or in another folder, connect the drive or copy them back, then press Try again. If you use this folder anyway, Check library, in the Check tab, lists the missing files. Curio deletes nothing.</value></data>
+  <data name="ConfirmUseAnywayMessageOne" xml:space="preserve"><value>1 of {0:N0} files is not in {1}. If it is on another drive or in another folder, connect the drive or copy it back, then press Try again. If you use this folder anyway, Check library, in the Check tab, lists the missing file. Curio deletes nothing.</value></data>
+  <data name="ConfirmUseAnywayMessageNone" xml:space="preserve"><value>Every file of this library is in {0}, but the folder also holds files the library does not know. Use it only if it is this library’s own files folder. Check library, in the Check tab, then takes those files in or lists them.</value></data>
   <data name="ConfirmUseAnywayButton" xml:space="preserve"><value>Use this folder anyway</value></data>
   <data name="ToastFilesAnywayUnreachable" xml:space="preserve"><value>The folder {0} cannot be opened, so it cannot be used. Connect its drive or restore the folder, then press Try again.</value></data>
-  <data name="ToastFilesAnyway" xml:space="preserve"><value>Curio is using this folder. Library check lists what is missing. Imports continue.</value></data>
+  <data name="ToastFilesAnyway" xml:space="preserve"><value>Curio is using this folder. Check library, in the Check tab, lists what is missing. Imports continue.</value></data>
   <data name="StatusFinishingMove" xml:space="preserve"><value>Finishing the move of the files folder…</value></data>
   <data name="BannerAbandonUnreachable" xml:space="preserve"><value>The move to {0} that you abandoned is not cleared up yet: that folder cannot be reached. Your files stay where they are. Connect its drive and open the library again.</value></data>
   <data name="BannerAbandonDone" xml:space="preserve"><value>The move to {0} that you abandoned is cleared up.</value></data>
@@ -483,7 +483,7 @@
   <data name="MoveErrorTargetNotOurs" xml:space="preserve"><value>The folder the move was copying to now holds something else or has lost Curio's mark, so Curio did not touch it. Your files stay where they are. Reconnect the drive with the copies and try again, or move to another folder.</value></data>
   <data name="MoveErrorTargetUnreachable" xml:space="preserve"><value>The new folder cannot be reached. Connect the drive it is on and try again.</value></data>
   <data name="MoveErrorOldRootNotWritable" xml:space="preserve"><value>Curio could not write to the current files folder, so nothing was switched. The old drive may be full: it needs a few KB of free space. Free some space and try again.</value></data>
-  <data name="MoveErrorFolderNotProven" xml:space="preserve"><value>The files folder holds files the library does not know, so Curio did not move it. Open Library check and use "This is my files folder" if the folder belongs to this library alone, then move again.</value></data>
+  <data name="MoveErrorFolderNotProven" xml:space="preserve"><value>The files folder holds files the library does not know, so Curio did not move it. Open the Check tab and use "This is my files folder" if the folder belongs to this library alone, then move again.</value></data>
   <data name="MoveErrorForeignTarget" xml:space="preserve"><value>The new folder belongs to another Curio library. Choose an empty folder.</value></data>
   <data name="RelocateOtherLibrary" xml:space="preserve"><value>This folder belongs to another Curio library, so it was not used. Nothing was changed. Choose the folder that holds your files.</value></data>
   <data name="CheckFolderNotProven" xml:space="preserve"><value>The library has no record of this file, and nothing shows that this files folder is the library's own. Curio did not add the file and left it alone. If the folder belongs to this library alone, use "This is my files folder" above.</value></data>

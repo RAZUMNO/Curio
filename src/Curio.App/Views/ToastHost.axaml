@@ -21,7 +21,7 @@
               <Button DockPanel.Dock="Right" Content="{x:Static res:Strings.CommonClose}"
                       Command="{Binding CloseCommand}" IsTabStop="False" Focusable="False"
                       Background="Transparent" BorderThickness="{StaticResource NoBorderThickness}" Padding="{StaticResource TilePadding}" />
-              <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"
+              <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
                          FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
             </DockPanel>
             <ItemsControl ItemsSource="{Binding Actions}" IsVisible="{Binding HasActions}"

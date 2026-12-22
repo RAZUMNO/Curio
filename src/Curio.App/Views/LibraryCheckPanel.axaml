@@ -37,7 +37,7 @@
       <ProgressBar x:Name="CheckProgress" Maximum="1" Value="{Binding ProgressValue}" IsVisible="{Binding IsChecking}"
                    MinWidth="0" Height="{StaticResource ProgressBarHeight}" MinHeight="0"
                    AutomationProperties.Name="{x:Static res:Strings.CheckProgressName}" />
-      <TextBlock x:Name="CheckStatus" Classes="secondary" Text="{Binding StatusText}" IsVisible="{Binding HasStatus}" />
+      <TextBlock x:Name="CheckStatus" AutomationProperties.LiveSetting="Polite" Classes="secondary" Text="{Binding StatusText}" IsVisible="{Binding HasStatus}" />
     </StackPanel>
 
     <Panel>

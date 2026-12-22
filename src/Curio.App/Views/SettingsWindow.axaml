@@ -86,7 +86,7 @@
         </ComboBox.ItemTemplate>
       </ComboBox>
 
-      <TextBlock Classes="error" Text="{Binding StatusText}"
+      <TextBlock Classes="error" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}"
                  IsVisible="{Binding StatusText, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                   Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
