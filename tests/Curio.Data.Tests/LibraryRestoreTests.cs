@@ -45,6 +45,74 @@ public class LibraryRestoreTests
         Assert.Equal(12, again.Settings.TrashDays);
     }
 
+    [Theory]
+    [InlineData("not a database")]
+    [InlineData("damaged pages")]
+    [InlineData("empty")]
+    public async Task A_backup_that_is_not_a_whole_database_is_passed_over_for_the_next_older_one(string damage)
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(1_700_000_000_000);
+        string older, newest;
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore()))
+        {
+            await s.SaveSettingsAsync(s.Settings with { TrashDays = 11 });
+            older = await s.Backups.CreateAsync("older");
+            clock.NowMs += 1000;
+            newest = await s.Backups.CreateAsync("newest");
+        }
+
+        Damage(newest, damage);
+        var bytes = File.ReadAllBytes(newest);
+
+        var name = await LibraryRestore.RestoreNewestAsync(tmp.Path, new FileStore(), clock);
+
+        Assert.Equal(Path.GetFileName(older), name);
+        Assert.Equal(bytes, File.ReadAllBytes(newest));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-tmp*"));
+        await using var again = await LibrarySession.OpenAsync(tmp.Path, clock, new FileStore());
+        Assert.Equal(11, again.Settings.TrashDays);
+    }
+
+    [Fact]
+    public async Task When_no_backup_is_whole_nothing_is_changed()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(1_700_000_000_000);
+        string backup;
+        await using (var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore())) backup = await s.Backups.CreateAsync("only");
+        Damage(backup, "not a database");
+        var database = File.ReadAllBytes(Path.Combine(tmp.Path, "library.db"));
+
+        var e = await Assert.ThrowsAsync<InvalidDataException>(() => LibraryRestore.RestoreNewestAsync(tmp.Path, new FileStore(), clock));
+
+        Assert.Equal(LibraryRestore.NoUsableBackup, e.Message);
+        Assert.Equal(database, File.ReadAllBytes(Path.Combine(tmp.Path, "library.db")));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "library-damaged-*"));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-tmp*"));
+    }
+
+    private static void Damage(string backup, string damage)
+    {
+        if (damage == "empty")
+        {
+            File.WriteAllBytes(backup, []);
+            return;
+        }
+
+        if (damage == "not a database")
+        {
+            File.WriteAllText(backup, new string('x', 5000));
+            return;
+        }
+
+        // The header and the first page (the schema) stay; every page after them is noise.
+        var bytes = File.ReadAllBytes(backup);
+        var page = (bytes[16] << 8) | bytes[17];
+        Array.Fill(bytes, (byte)0x5A, page, bytes.Length - page);
+        File.WriteAllBytes(backup, bytes);
+    }
+
     [Fact]
     public async Task Uses_the_backup_folder_the_damaged_database_names()
     {

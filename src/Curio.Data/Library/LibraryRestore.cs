@@ -11,8 +11,8 @@ namespace Curio.Data.Library;
 /// <summary>
 /// Restores the newest backup over a damaged library database (spec §9.1: offered when <c>PRAGMA quick_check</c> fails).
 /// Run it with the library closed: it takes the library lock itself. The newest backup in the backup folder (the one the
-/// damaged database names when it can still be read, else the default <c>backups</c>) is copied beside <c>library.db</c> and
-/// flushed; then <c>library.db</c> and its <c>-wal</c> and <c>-shm</c> are renamed to <c>library-damaged-&lt;UTC stamp&gt;.db</c>
+/// damaged database names when it can still be read, else the default <c>backups</c>) is copied beside <c>library.db</c>,
+/// flushed and checked (<c>quick_check</c>; one that fails is left where it is and the next older one is tried); then <c>library.db</c> and its <c>-wal</c> and <c>-shm</c> are renamed to <c>library-damaged-&lt;UTC stamp&gt;.db</c>
 /// (and <c>.db-wal</c>, <c>.db-shm</c>) beside it, never deleted; then the copy is renamed to <c>library.db</c>. Nothing else
 /// changes: start-up repair and the library check bring the files and the restored rows together when it opens, and
 /// <c>thumbs.db</c> regenerates what no longer matches.
@@ -27,7 +27,14 @@ public static class LibraryRestore
     /// <summary><see cref="FileNotFoundException"/> message: the backup folder holds no backup; nothing was changed.</summary>
     public const string NoBackup = "restore.no_backup";
 
+    /// <summary><see cref="InvalidDataException"/> message: there are backups, and none of them is a whole database;
+    /// nothing was changed.</summary>
+    public const string NoUsableBackup = "restore.no_usable_backup";
+
     private const string TempSuffix = ".restore-tmp";
+
+    // SQLITE_ERROR (a table is missing: an empty file is a valid, empty database), SQLITE_CORRUPT, SQLITE_NOTADB.
+    private const int SqliteError = 1, SqliteCorrupt = 11, SqliteNotADatabase = 26;
 
     /// <summary>Restores (see the class remarks) and returns the restored backup's file name.</summary>
     /// <param name="olderThan">A backup's file name (one restored before that still does not open): only older ones are
@@ -37,6 +44,7 @@ public static class LibraryRestore
     /// exception's <see cref="FileNotFoundException.FileName"/> (the damaged database's configured backup folder, or the default
     /// <c>backups</c> when that cannot be read; a configured folder on a missing drive is not replaced by the default); nothing
     /// was changed.</exception>
+    /// <exception cref="InvalidDataException"><see cref="NoUsableBackup"/>.</exception>
     /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: copying or renaming failed. A failure before the
     /// renames leaves <c>library.db</c> as it was; a failure of any rename puts back what had moved. The temporary
     /// copy is removed or replaced by the next attempt.</exception>
@@ -54,18 +62,11 @@ public static class LibraryRestore
         var layout = LibraryPaths.DefaultLayout(root);
         using var lck = LibraryLock.Acquire(layout.LockFile);
         var folder = ConfiguredBackupFolder(root, layout);
-        var backup = BackupService.NewestFirst(files, folder, olderThan).FirstOrDefault() ?? throw new FileNotFoundException(NoBackup, folder);
-
         var temp = layout.LibraryDb + TempSuffix;
-        if (files.Exists(temp)) files.Delete(temp);
-        using (var src = files.OpenRead(backup))
-        using (var dst = files.CreateNew(temp))
-        {
-            src.CopyTo(dst);
-            files.Flush(dst);
-        }
-
-        MarkRestored(temp, clock.NowMs);
+        var backups = BackupService.NewestFirst(files, folder, olderThan).ToList();
+        if (backups.Count == 0) throw new FileNotFoundException(NoBackup, folder);
+        var backup = backups.FirstOrDefault(b => TryPrepare(files, b, temp, clock.NowMs))
+                     ?? throw new InvalidDataException(NoUsableBackup);
 
         var damaged = FreeDamagedName(files, root, clock);
         try
@@ -86,6 +87,55 @@ public static class LibraryRestore
         }
 
         return Path.GetFileName(backup);
+    }
+
+    // Copies the backup to the temporary file, checks it and marks it restored. False when the backup is not a whole
+    // database of ours; anything else that goes wrong (a full disk, a drive that fails) is the restore's failure, not a reason
+    // to fall back to an older backup.
+    private static bool TryPrepare(IFileStore files, string backup, string temp, long now)
+    {
+        DeleteTemp(files, temp);
+        using (var src = files.OpenRead(backup))
+        using (var dst = files.CreateNew(temp))
+        {
+            src.CopyTo(dst);
+            files.Flush(dst);
+        }
+
+        try
+        {
+            if (IsWhole(temp))
+            {
+                MarkRestored(temp, now);
+                return true;
+            }
+
+            Trace.TraceWarning($"Restore: quick_check fails for the backup '{backup}'; trying an older one.");
+        }
+        catch (SqliteException e) when (e.SqliteErrorCode is SqliteError or SqliteCorrupt or SqliteNotADatabase)
+        {
+            Trace.TraceWarning($"Restore: the backup '{backup}' cannot be used ({e.Message}); trying an older one.");
+        }
+
+        DeleteTemp(files, temp);
+        return false;
+    }
+
+    private static void DeleteTemp(IFileStore files, string temp)
+    {
+        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        {
+            if (files.Exists(temp + suffix)) files.Delete(temp + suffix);
+        }
+    }
+
+    private static bool IsWhole(string database)
+    {
+        var cs = new SqliteConnectionStringBuilder { DataSource = database, Mode = SqliteOpenMode.ReadWrite, Pooling = false };
+        using var c = new SqliteConnection(cs.ToString());
+        c.Open();
+        using var cmd = c.Cmd("PRAGMA quick_check(1)");
+        return cmd.ExecuteScalar() is "ok";
     }
 
     // Committed (and so flushed by SQLite) in the temporary copy: the database never appears in place without it.

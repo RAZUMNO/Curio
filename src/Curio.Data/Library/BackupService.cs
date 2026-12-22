@@ -83,6 +83,9 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
                 cmd.ExecuteNonQuery();
             }
 
+            // On the disk before it takes a backup's name: a power cut must not leave a name with half a database behind it.
+            using (var written = new FileStream(temp, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) files.Flush(written);
+
             // An existing backup is never deleted to make room: a same-second backup gets a "-N" suffix instead.
             for (var n = 0; ; n++)
             {

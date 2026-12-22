@@ -1,3 +1,4 @@
+using Curio.Core.Files;
 using Microsoft.Data.Sqlite;
 using Curio.Data.Library;
 using Curio.Media.Files;
@@ -25,6 +26,50 @@ public class BackupServiceTests
 
         var backup = Assert.Single(Directory.GetFiles(Path.Combine(root, "backups")));
         AssertValidBackup(backup);
+    }
+
+    [Fact]
+    public async Task A_backup_is_on_the_disk_before_it_takes_its_name()
+    {
+        using var tmp = new TempDir();
+        var store = new FlushOrderStore();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(1_700_000_000_000), store);
+        store.Events.Clear();
+
+        var backup = await s.Backups.CreateAsync("test");
+
+        var moved = store.Events.FindIndex(e => e.StartsWith("move ", StringComparison.Ordinal) && e.EndsWith(" " + backup, StringComparison.Ordinal));
+        Assert.True(moved > 0);
+        Assert.Contains("flush " + store.Events[moved].Split(' ')[1], store.Events.Take(moved));
+    }
+
+    private sealed class FlushOrderStore : IFileStore
+    {
+        private readonly FileStore _inner = new();
+
+        public List<string> Events { get; } = [];
+
+        public void Flush(Stream stream)
+        {
+            _inner.Flush(stream);
+            Events.Add("flush " + ((FileStream)stream).Name);
+        }
+
+        public void MoveAtomic(string from, string to)
+        {
+            Events.Add($"move {from} {to}");
+            _inner.MoveAtomic(from, to);
+        }
+
+        public Stream OpenRead(string path) => _inner.OpenRead(path);
+        public Stream CreateNew(string path) => _inner.CreateNew(path);
+        public void Delete(string path) => _inner.Delete(path);
+        public bool Exists(string path) => _inner.Exists(path);
+        public FileStat? Stat(string path) => _inner.Stat(path);
+        public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+        public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+        public bool IsLink(string path) => _inner.IsLink(path);
+        public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
     }
 
     [Fact]

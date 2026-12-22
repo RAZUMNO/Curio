@@ -497,6 +497,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         {
             Toast(string.Format(CultureInfo.CurrentCulture, Strings.ToastBackupMissing, e.FileName ?? root));
         }
+        catch (InvalidDataException e) when (e.Message == LibraryRestore.NoUsableBackup)
+        {
+            Toast(Strings.ToastBackupUnusable);
+        }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Toast(string.Format(CultureInfo.CurrentCulture, Strings.ToastRestoreFailed, e.Message));
