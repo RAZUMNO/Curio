@@ -140,7 +140,7 @@ public class TagPanelPageTests
         p.Window.MouseUp(middle, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
 
-        Assert.Equal("tag:\"sky\"", p.Library.Search!.Text);
+        Assert.Equal("sky", p.Library.Search!.Text);
         await p.PumpAsync(() => p.Library.MoreText is not null, "the count");
         Assert.Equal("3 more in All files", p.Library.MoreText);
         var link = Find<Button>(p, "MoreInAllLink");
@@ -167,9 +167,9 @@ public class TagPanelPageTests
         p.Library.Search!.Text = "width:>0";
 
         sky.AddToSearch.Execute(null);
-        Assert.Equal("width:>0 tag:\"sky\"", p.Library.Search.Text);
+        Assert.Equal("width:>0 sky", p.Library.Search.Text);
         sky.Exclude.Execute(null);
-        Assert.Equal("width:>0 tag:\"sky\" -tag:\"sky\"", p.Library.Search.Text);
+        Assert.Equal("width:>0 sky -sky", p.Library.Search.Text);
 
         p.Library.Search.Text = "";
         p.Library.Search.SubmitNow();

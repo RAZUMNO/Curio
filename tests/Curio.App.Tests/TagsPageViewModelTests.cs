@@ -195,7 +195,7 @@ public class TagsPageViewModelTests
 
         Assert.False(f.Page.IsTagsView);
         Assert.Equal("all", f.Page.SelectedView!.Key);
-        Assert.Equal("tag:\"artist:w_lop\"", f.Page.Search!.Text);
+        Assert.Equal("artist:w_lop", f.Page.Search!.Text);
         await UntilAsync(() => f.Page.Grid!.Items.Count == 1, "the search");
         Assert.Equal(2, f.Page.Grid!.Items.IdAt(0));
 
@@ -204,7 +204,7 @@ public class TagsPageViewModelTests
         await f.ShowAsync();
         f.Tags.Open(0);   // "none" sorts before "w_lop"
         await f.SettledAsync();
-        Assert.Equal("tag:\"none\"", f.Page.Search.Text);
+        Assert.Equal("none", f.Page.Search.Text);
         await UntilAsync(() => f.Page.Grid!.FoundNothing, "the second search");
     }
 

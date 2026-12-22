@@ -195,7 +195,7 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextSecondaryBrush}" />
           </Panel>
-          <ContentControl x:Name="TagsSlot" Content="{Binding TagsPage}" IsVisible="{Binding IsTagsView}" />
+          <ContentControl x:Name="TagsPageSlot" Content="{Binding TagsPage}" IsVisible="{Binding IsTagsView}" />
           <Border x:Name="DropHighlight" IsVisible="False" IsHitTestVisible="False"
                   Margin="{StaticResource PanePadding}" CornerRadius="{StaticResource TileRadius}"
                   BorderThickness="{StaticResource DropBorderThickness}"

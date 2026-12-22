@@ -205,7 +205,7 @@ public class TagsPageSnapshotTests
             Dispatcher.UIThread.RunJobs();
             window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             await f.SettledAsync();
-            Assert.Equal("tag:\"t0001\"", f.Page.Search!.Text);
+            Assert.Equal("t0001", f.Page.Search!.Text);
 
             await f.ShowAsync();
             Dispatcher.UIThread.RunJobs();
@@ -218,7 +218,7 @@ public class TagsPageSnapshotTests
             }
 
             await f.SettledAsync();
-            Assert.Equal("tag:\"t0002\"", f.Page.Search.Text);
+            Assert.Equal("t0002", f.Page.Search.Text);
             Assert.False(f.Page.IsTagsView);
         }
         finally
