@@ -723,11 +723,20 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var (available, pending, hit) = await Task.Run(() =>
-                (host.Session.FilesRootAvailable, host.Move.PendingTarget ?? host.Move.PendingCleanupRoot,
-                    host.SyncDetector.Detect(host.Session.Layout.FilesRoot)));
-            if (!ReferenceEquals(_host, host) || !available) return;
+            var (available, root, pending, hit) = await Task.Run(() =>
+            {
+                var files = host.Session.Layout.FilesRoot;
+                return (host.Session.FilesRootAvailable, files, host.Move.PendingTarget ?? host.Move.PendingCleanupRoot,
+                    host.SyncDetector.Detect(files));
+            });
+            if (!ReferenceEquals(_host, host)) return;
             ForgetBanners(n => n is FilesRootUnavailableNotice);
+            if (!available)
+            {
+                AddBanner(new FilesRootUnavailableNotice(root));   // after a switch it names the new folder
+                return;
+            }
+
             if (pending is null) ForgetBanners(n => n is MovePendingNotice);
             if (hit is not null) AddBanner(new SyncFolderNotice(hit, SyncTarget.FilesRoot));
             if (CurrentPage is not LibraryPageViewModel page) return;

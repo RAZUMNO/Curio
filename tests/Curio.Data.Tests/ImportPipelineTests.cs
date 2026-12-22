@@ -1011,6 +1011,7 @@ public class ImportPipelineTests
         await using var f = await PipelineFixture.CreateAsync();
         var parent = Path.GetDirectoryName(f.Session.Layout.LibraryRoot)!;
         var filesRoot = Path.Combine(parent, "store");                  // a files root outside the library folder
+        Directory.CreateDirectory(Path.Combine(filesRoot, ".staging"));   // as a move leaves it
         await f.PointFilesRootAsync(filesRoot);
 
         var besideLibrary = Path.Combine(parent, "lib2", "a.txt");      // "lib2" starts with "lib"

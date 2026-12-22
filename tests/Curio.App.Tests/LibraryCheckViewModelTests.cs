@@ -273,7 +273,11 @@ public class LibraryCheckViewModelTests
     public async Task Refreshes_after_startup_slices()
     {
         var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var f = await CheckFixture.CreateAsync(new HostOptions { MaintenanceDelay = (_, ct) => go.Task.WaitAsync(ct) });
+        // The periodic wait must be a real one: a delay that is already over never looks at the token, so the dispose would hang.
+        await using var f = await CheckFixture.CreateAsync(new HostOptions
+        {
+            MaintenanceDelay = (span, ct) => span == MaintenanceRunner.IdleDropInterval ? Task.Delay(Timeout.Infinite, ct) : go.Task.WaitAsync(ct),
+        });
         File.Delete(await f.ImportAsync("gone.png", 11));
         var vm = await f.PanelAsync();
         Assert.Equal(0, vm.Count);

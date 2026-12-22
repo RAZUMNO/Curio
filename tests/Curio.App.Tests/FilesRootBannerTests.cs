@@ -1,4 +1,7 @@
 using System.Globalization;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Curio.App.Views;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
@@ -361,6 +364,31 @@ public class FilesRootBannerTests
         Assert.Equal(["1"], f.Rows("SELECT count(*) FROM import_review"));
         Assert.Equal(["0"], f.Rows("SELECT count(*) FROM jobs WHERE type = 'thumbs_rebuild'"));
         Assert.False(Directory.Exists(f.FilesRoot));
+    }
+
+    [AvaloniaFact]
+    public async Task Snapshots_of_the_banner_and_the_locate_window()
+    {
+        await using var f = await UnpluggedFixture.CreateAsync();
+        await f.OpenShellAsync();
+        var window = new MainWindow { DataContext = f.Shell };
+        window.Show();
+        await JobsFixture.WaitAsync(() => f.Page.Grid!.Items.Count == 2, "the inbox");
+        Dispatcher.UIThread.RunJobs();
+        Snapshots.Capture(window, "files-root-banner");
+
+        var vm = new RelocateViewModel(f.Away, (_, _, _, _) => Task.FromResult(new RelocateReport(RelocateResult.MissingFiles, 4000, 12, 1)),
+            () => false, ImmediateUiDispatcher.Instance);
+        var dialog = new RelocateDialog { DataContext = vm };
+        dialog.Show();
+        await vm.StartCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        var frame = Snapshots.Capture(dialog, "files-root-locate");
+        Assert.True(Snapshots.DistinctColors(frame) >= 3);
+        dialog.Close();
+        // The library first: closing the window starts its own close, which the fixture could not wait for.
+        await f.Shell.CloseLibraryAsync();
+        window.Close();
     }
 
     // ---- forget the old files folder

@@ -1390,6 +1390,7 @@ public class LibraryCheckTests
 
         // The files root moves elsewhere (Task 17 moves the files and their findings; here only the setting changes).
         var newRoot = Path.Combine(Path.GetDirectoryName(f.Session.Layout.LibraryRoot)!, "files2");
+        Directory.CreateDirectory(Path.Combine(newRoot, ".trash"));   // as a move leaves it
         await f.PointFilesRootAsync(newRoot);
         check = Check(f);
         var newBytes = "new root"u8.ToArray();
