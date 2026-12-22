@@ -206,7 +206,15 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         try
         {
             if (_host is not null) await CloseHostAsync();
-            if (_closing) return;   // the window was closed while the library before this one was let go: open no other
+            if (_closing)
+            {
+                // The window was closed while the library before this one was let go: the page says so, and no other is opened.
+                var last = new OpeningPageViewModel(_ui.Dispatcher, CancelOpen);
+                last.ShowClosing();
+                CurrentPage = last;
+                return;
+            }
+
             var cts = new CancellationTokenSource();
             _openCts = cts;
             var opening = new OpeningPageViewModel(_ui.Dispatcher, CancelOpen);
