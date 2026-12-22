@@ -10,6 +10,7 @@ using Curio.Core.Jobs;
 using Curio.Core.Library;
 using Curio.Core.Thumbs;
 using Curio.Data.Library;
+using Curio.Data.Maintenance;
 using Curio.Data.Repositories;
 
 namespace Curio.Data.Import;
@@ -225,15 +226,28 @@ public sealed class ImportPipeline : IAsyncDisposable
         while (!_shaFlight.TryClaim(copy.Sha256, out var wait)) await wait.WaitAsync(ct).ConfigureAwait(false);
         a.Sha = copy.Sha256;
 
-        // 4. Name the staged bytes by their hash (ST-M1-1). A staged file already there holds the same bytes. When a row
-        //    references it (a held item, a commit whose move into the store failed) it is used but never deleted here;
-        //    otherwise it is a leftover of an earlier import of these bytes (paused or interrupted), adopted by this one.
+        // 4. Name the staged bytes by their hash (ST-M1-1). A staged file already there is used when it holds those bytes
+        //    (size, then SHA-256): a name is no proof, and this import's copy is the last one once the original is recycled.
+        //    A file that does not is replaced. When a row references it (a held item, a commit whose move into the store
+        //    failed) it is used but never deleted here; otherwise it is a leftover of an earlier import of these bytes
+        //    (paused or interrupted), adopted by this one.
         var staged = layout.StagedPath(copy.Sha256, ext);
         a.Staged = staged;
-        if (_s.Files.Exists(staged))
+        if (_s.Files.Stat(staged) is { } there)
         {
-            _s.Files.Delete(a.Temp);
-            a.AdoptedStaged = !IsStagedFileReferenced(copy.Sha256, ext, Path.GetFileName(staged));
+            var referenced = IsStagedFileReferenced(copy.Sha256, ext, Path.GetFileName(staged));
+            if (there.Size == copy.Size && await LibraryCheck.Sha256Async(_s.Files, staged, ct).ConfigureAwait(false) == copy.Sha256)
+            {
+                _s.Files.Delete(a.Temp);
+                a.AdoptedStaged = !referenced;
+            }
+            else
+            {
+                Trace.TraceWarning($"Import: '{staged}' does not hold the bytes its name says; this import's copy replaces it.");
+                _s.Files.Delete(staged);
+                _s.Files.MoveAtomic(a.Temp, staged);
+                a.OwnsStaged = !referenced;
+            }
         }
         else
         {
@@ -983,7 +997,7 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// <summary>
     /// Why the original must stay although the outcome names a library file whose bytes or pixels it has (spec §5 step 8:
     /// the library keeps them only while that file has a good copy): the file is in the Trash now (trashed after the import
-    /// resolved against it), its row is gone, its file is not in the store, or the library check found other bytes there
+    /// resolved against it), its row is gone, its file is not in the store or has another size, or the library check found other bytes there
     /// (an open <c>hash_mismatch</c>). Null when its copy is there. Read just before the original would go.
     /// </summary>
     private OriginalAction? LibraryCopyProblem(long fileId, LibraryLayout layout)
@@ -998,7 +1012,8 @@ public sealed class ImportPipeline : IAsyncDisposable
         }
 
         if (row is { Status: "trashed" }) return OriginalAction.KeptLibraryCopyInTrash;
-        return row is null || damaged || !_s.Files.Exists(layout.StoredPath(row.Sha256, row.Ext)) ? OriginalAction.KeptLibraryCopyMissing : null;
+        return row is null || damaged || _s.Files.Stat(layout.StoredPath(row.Sha256, row.Ext))?.Size != row.Size
+            ? OriginalAction.KeptLibraryCopyMissing : null;
     }
 
     /// <summary>

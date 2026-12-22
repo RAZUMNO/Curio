@@ -171,6 +171,38 @@ public class ImportPipelineTests
         Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='same_pixels'"));
     }
 
+    // Final review J-M2: the name of a file in .staging is no proof of what is in it.
+    [Theory]
+    [InlineData("hel")]      // cut short
+    [InlineData("hellp")]    // the right size, other bytes
+    public async Task A_leftover_in_staging_that_does_not_hold_its_names_bytes_is_replaced(string leftover)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "hello", Ct);
+        var sha = Sha(f.Src("a.txt"));
+        await File.WriteAllTextAsync(f.Session.Layout.StagedPath(sha, "txt"), leftover, Ct);
+
+        var o = await f.Import(f.Src("a.txt"), deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.Imported, OriginalAction.Recycled), (o.Kind, o.Original));
+        Assert.Equal("hello", await File.ReadAllTextAsync(f.Session.Layout.StoredPath(sha, "txt"), Ct));
+        Assert.Empty(f.Staging());
+    }
+
+    [Fact]
+    public async Task An_original_is_kept_when_the_stored_file_has_another_size()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "hello", Ct);
+        var a = await f.Import(f.Src("a.txt"));
+        await File.WriteAllTextAsync(f.Session.Layout.StoredPath(Sha(f.Src("a.txt")), "txt"), "hel", Ct);
+        await File.WriteAllTextAsync(f.Src("a copy.txt"), "hello", Ct);
+
+        var again = await f.Import(f.Src("a copy.txt"), deleteOriginal: true);
+
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, a.FileId, OriginalAction.KeptLibraryCopyMissing), (again.Kind, again.FileId, again.Original));
+    }
+
     [Fact]
     public async Task Parallel_duplicates_resolve_cleanly()
     {
@@ -606,7 +638,7 @@ public class ImportPipelineTests
         {
             otherId = await f.Session.Db.Writer.RunAsync((c, tx) =>
             {
-                var file = new NewFile(sha, new Md5Hash(1, 2), "png", 1, "image/png", null, null, null, null, null, null, null, null, DecodeState.Ok, 0, null);
+                var file = new NewFile(sha, new Md5Hash(1, 2), "png", new FileInfo(f.Src("a.png")).Length, "image/png", null, null, null, null, null, null, null, null, DecodeState.Ok, 0, null);
                 var id = FilesRepository.Insert(c, tx, file, 1);
                 KnownHashesRepository.Upsert(c, tx, new KnownHash(HashAlgo.Sha256, sha.ToArray(), KnownHashStatus.InLibrary, id, null, null, false), 1);
                 return id;
