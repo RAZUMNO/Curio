@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Avalonia.Controls.Selection;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.Core.Tags;
@@ -34,11 +35,15 @@ public sealed partial class TagsPageViewModel : ObservableObject
     private bool _settingDirection;
     private bool _shown;
     private bool _closed;
+    private bool _detailAsked;
 
-    public TagsPageViewModel(LibraryHost host, UiContext ui, UndoHistory history, Func<IUndoStep, Task> undo)
+    public TagsPageViewModel(LibraryHost host, UiContext ui, UndoHistory history, Func<IUndoStep, Task> undo, TagActions actions)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(actions);
+        Actions = actions;
+        Detail = new TagDetailViewModel(host, ui, actions);
         _host = host;
         _ui = ui.Dispatcher;
         _delay = ui.Delay;
@@ -46,6 +51,7 @@ public sealed partial class TagsPageViewModel : ObservableObject
         // The view gives the model its source, on the UI thread (as with the grid's): the page may be built off it.
         Selection = new SelectionModel<TagRowViewModel> { SingleSelect = false };
         Rows.Made += ReadRow;
+        Selection.SelectionChanged += (_, _) => FollowSelection();
         host.Tags.Changed += OnTagsChanged;
     }
 
@@ -54,6 +60,11 @@ public sealed partial class TagsPageViewModel : ObservableObject
     public SelectionModel<TagRowViewModel> Selection { get; }
 
     public TagGroupsViewModel GroupList { get; }
+
+    public TagActions Actions { get; }
+
+    /// <summary>The selected tag and its rules, under the list.</summary>
+    public TagDetailViewModel Detail { get; }
 
     [ObservableProperty]
     public partial string Filter { get; set; } = "";
@@ -111,6 +122,39 @@ public sealed partial class TagsPageViewModel : ObservableObject
         Track(OpenAsync(Rows.IdAt(index)));
     }
 
+    [RelayCommand]
+    private Task RenameAsync() => SelectedOne() is { } tag ? Actions.RenameAsync(tag) : Task.CompletedTask;
+
+    [RelayCommand]
+    private Task AddSynonymAsync() => SelectedOne() is { } tag ? Actions.AddSynonymAsync(tag) : Task.CompletedTask;
+
+    [RelayCommand]
+    private Task AddParentAsync() => SelectedOne() is { } tag ? Actions.AddParentAsync(tag) : Task.CompletedTask;
+
+    [RelayCommand]
+    private Task DeleteAsync() => Actions.DeleteAsync(SelectedIds());
+
+    [RelayCommand]
+    private Task ClearUnusedAsync() => Actions.ClearUnusedAsync();
+
+    /// <summary>The selected tags, as of now.</summary>
+    internal long[] SelectedIds() =>
+        _closed ? [] : [.. Selection.SelectedIndexes.Where(i => i >= 0 && i < Rows.Count).Select(Rows.IdAt)];
+
+    private long? SelectedOne() => SelectedIds() is [var one] ? one : null;
+
+    // Posted, so that the list being replaced (cleared and selected again) is seen only as its result.
+    private void FollowSelection()
+    {
+        if (_detailAsked || _closed) return;
+        _detailAsked = true;
+        _ui.Post(() =>
+        {
+            _detailAsked = false;
+            if (!_closed) Detail.Show(SelectedIds());
+        });
+    }
+
     /// <summary>The library is closing: nothing more is read or shown.</summary>
     internal Task CloseAsync()
     {
@@ -121,7 +165,7 @@ public sealed partial class TagsPageViewModel : ObservableObject
             _closing.Cancel();
         }
 
-        return Task.WhenAll(Idle, GroupList.CloseAsync());
+        return Task.WhenAll(Idle, GroupList.CloseAsync(), Actions.CloseAsync(), Detail.CloseAsync());
     }
 
     partial void OnFilterChanged(string value)
@@ -230,6 +274,7 @@ public sealed partial class TagsPageViewModel : ObservableObject
         {
             Fill(rows);
             if (toTop || !Rows.Holds(ids)) Replace(ids, keepPlace: !toTop);
+            FollowSelection();   // its names and rules may have changed
         }
 
         CountText = Rows.Count == 1

@@ -90,6 +90,31 @@ public sealed class FakeDialogService : IDialogService
 
     public bool LastCancelByDefault { get; private set; }
 
+    /// <summary>Stands for the user in the rename, synonym or parent window; null closes it at once.</summary>
+    public Func<TagNameDialogViewModel, Task>? TagNameDialog { get; set; }
+
+    public List<TagNameDialogViewModel> TagNameDialogs { get; } = [];
+
+    public async Task<bool> ShowTagNameAsync(TagNameDialogViewModel vm)
+    {
+        TagNameDialogs.Add(vm);
+        var done = false;
+        vm.Closed += closed => done = closed;
+        if (TagNameDialog is { } dialog) await dialog(vm);
+        return done;
+    }
+
+    /// <summary>Stands for the user in "Clear unused tags": true presses Delete. Null cancels.</summary>
+    public Func<UnusedTagsViewModel, Task<bool>>? UnusedDialog { get; set; }
+
+    public List<UnusedTagsViewModel> UnusedDialogs { get; } = [];
+
+    public Task<bool> ShowUnusedTagsAsync(UnusedTagsViewModel vm)
+    {
+        UnusedDialogs.Add(vm);
+        return UnusedDialog?.Invoke(vm) ?? Task.FromResult(false);
+    }
+
     /// <summary>The "Restore a backup" window; null cancels it.</summary>
     public Func<RestoreBackupViewModel, Task<BackupFile?>>? BackupDialog { get; set; }
 

@@ -14,6 +14,31 @@ public enum TagSort { Name, Files, Created, LastUsed }
 /// <param name="Parents">The tags this one brings with it.</param>
 public sealed record TagRow(TagInfo Info, string? SynonymOf, int Synonyms, int Parents);
 
+/// <summary>What a delete or merge of some tags touches, for the question that is asked first.</summary>
+/// <param name="Tags">How many of the asked tags exist.</param>
+/// <param name="Files">Files that have one of them, those in the Trash included.</param>
+/// <param name="Trashed">Of <paramref name="Files"/>, those in the Trash.</param>
+/// <param name="Rules">Stored rules that name one of them.</param>
+public sealed record TagUse(int Tags, long Files, long Trashed, long Rules);
+
+public enum TagRuleKind
+{
+    /// <summary>The tag is a synonym of the other.</summary>
+    SynonymOf,
+
+    /// <summary>The other is a synonym of the tag.</summary>
+    Synonym,
+
+    /// <summary>The other is a parent of the tag.</summary>
+    Parent,
+
+    /// <summary>The tag is a parent of the other.</summary>
+    Child,
+}
+
+/// <summary>One stored rule, seen from <paramref name="Tag"/>.</summary>
+public sealed record TagRule(TagRuleKind Kind, long Tag, long Other, TagRef OtherRef, string OtherDisplay);
+
 /// <summary>
 /// The reads of the Tags page: the ids of the whole list at once, and the rows only for those on screen. Both run off the
 /// calling thread; safe to call from any thread.
@@ -100,6 +125,85 @@ public static class TagPageQueries
             }
 
             return rows;
+        }, ct);
+    }
+
+    public static Task<TagUse> UseAsync(SqliteDatabase db, IReadOnlyList<long> ids, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(ids);
+        var json = TagRows.Json(ids.Distinct());
+        return Task.Run(() =>
+        {
+            using var c = db.OpenReader();
+            using var cmd = c.Cmd("""
+                WITH asked(id) AS (SELECT value FROM json_each($ids)),
+                     held(id) AS (SELECT DISTINCT file_id FROM file_tags WHERE tag_id IN asked)
+                SELECT (SELECT count(*) FROM tags WHERE id IN asked),
+                       (SELECT count(*) FROM held),
+                       (SELECT count(*) FROM held CROSS JOIN files f ON f.id = held.id WHERE f.status = 'trashed'),
+                       (SELECT count(*) FROM tag_aliases WHERE tag_id IN asked OR target_id IN asked)
+                       + (SELECT count(*) FROM tag_parents WHERE child_id IN asked OR parent_id IN asked)
+                """).P("$ids", json);
+            using var r = cmd.ExecuteReader();
+            r.Read();
+            return new TagUse(r.GetInt32(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3));
+        }, ct);
+    }
+
+    /// <summary>
+    /// The stored rules that name the tag, also those of a loop that keeps all rules off: synonym target, synonyms,
+    /// parents, children, each by name.
+    /// </summary>
+    public static Task<IReadOnlyList<TagRule>> RulesAsync(SqliteDatabase db, long tag, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return Task.Run<IReadOnlyList<TagRule>>(() =>
+        {
+            using var c = db.OpenReader();
+            using var cmd = c.Cmd("""
+                SELECT rule.kind, t.id, g.name, t.name, t.display
+                  FROM (SELECT 0 AS kind, target_id AS other FROM tag_aliases WHERE tag_id = $tag
+                        UNION ALL SELECT 1, tag_id FROM tag_aliases WHERE target_id = $tag
+                        UNION ALL SELECT 2, parent_id FROM tag_parents WHERE child_id = $tag
+                        UNION ALL SELECT 3, child_id FROM tag_parents WHERE parent_id = $tag) AS rule
+                  JOIN tags t ON t.id = rule.other JOIN tag_groups g ON g.id = t.group_id
+                 ORDER BY rule.kind, t.name, t.id
+                """).P("$tag", tag);
+            using var r = cmd.ExecuteReader();
+            var rules = new List<TagRule>();
+            while (r.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                rules.Add(new TagRule((TagRuleKind)r.GetInt32(0), tag, r.GetInt64(1), new TagRef(r.GetString(2), r.GetString(3)), r.GetString(4)));
+            }
+
+            return rules;
+        }, ct);
+    }
+
+    /// <summary>The tags that no file has and no rule names, by group, then name.</summary>
+    public static Task<IReadOnlyList<TagInfo>> UnusedAsync(SqliteDatabase db, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return Task.Run<IReadOnlyList<TagInfo>>(() =>
+        {
+            using var c = db.OpenReader();
+            using var cmd = c.Cmd($"""
+                SELECT t.id, g.name, t.name, t.display, t.file_count, t.match_count
+                  FROM tags t JOIN tag_groups g ON g.id = t.group_id
+                 WHERE {TagRows.Unused}
+                 ORDER BY g.position, g.id, t.name, t.id
+                """);
+            using var r = cmd.ExecuteReader();
+            var tags = new List<TagInfo>();
+            while (r.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                tags.Add(new TagInfo(r.GetInt64(0), new TagRef(r.GetString(1), r.GetString(2)), r.GetString(3), r.GetInt64(4), r.GetInt64OrNull(5)));
+            }
+
+            return tags;
         }, ct);
     }
 

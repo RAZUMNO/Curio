@@ -90,6 +90,28 @@ public sealed partial class TagService
         }, ct);
     }
 
+    /// <summary>
+    /// Deletes those of the tags that no file has and no rule names at this moment, in one step; the others stay, as does
+    /// what is gone already. The second value is how many were deleted.
+    /// </summary>
+    public async Task<(TagChange Change, int Deleted)> DeleteUnusedAsync(IReadOnlyList<long> tags, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        var ids = TagRows.Json(tags.Distinct());
+        var deleted = 0;
+        var change = await ChangeAsync(UndoKinds.TagsCleared, e =>
+        {
+            var unused = e.Read($"t.id IN (SELECT value FROM json_each($ids)) AND {TagRows.Unused}", ("$ids", ids));
+            deleted = unused.Count;
+            if (deleted == 0) return;
+            long[] found = [.. unused.Select(t => t.Id)];
+            e.Remember(found);
+            e.Step.RejectionsRemoved.AddRange(e.TakeRejections(found));
+            e.Delete(unused);
+        }, ct).ConfigureAwait(false);
+        return (change, deleted);
+    }
+
     /// <summary>Makes <paramref name="tag"/> a synonym of <paramref name="target"/>.</summary>
     public Task<TagChange> AddSynonymAsync(long tag, long target, CancellationToken ct) =>
         ChangeAsync(UndoKinds.RuleAdded, e =>

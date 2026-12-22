@@ -61,6 +61,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (Grid is not null) StartTags(host!, ui, Grid);
         if (Grid is not null) FollowSelection(Grid, Inspector!);
         if (host is not null) TagsPage = StartTags(host, ui);
+        StartTagActions();
         if (host is not null) Review = StartReview(host, ui);
         if (host is not null) CheckPanel = StartCheck(host, ui);
         if (Jobs is not null)
@@ -564,10 +565,23 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         return review;
     }
 
+    // Rename, synonym and parent from a tag's menu in the panel are the Tags page's own dialogs.
+    private void StartTagActions()
+    {
+        if (Tags is not { } panel || TagsPage is not { Actions: var actions }) return;
+        panel.TagActionAsked += (tag, action) => _ = action switch
+        {
+            TagAction.Rename => actions.RenameAsync(tag),
+            TagAction.AddSynonym => actions.AddSynonymAsync(tag),
+            _ => actions.AddParentAsync(tag),
+        };
+    }
+
     // A tag opened on the Tags page is searched in All files.
     private TagsPageViewModel StartTags(LibraryHost host, UiContext ui)
     {
-        var tags = new TagsPageViewModel(host, ui, Undo, step => Grid!.Commands.UndoAsync(step));
+        var actions = new TagActions(host, ui, Undo) { UndoStep = step => Grid!.Commands.UndoAsync(step) };
+        var tags = new TagsPageViewModel(host, ui, Undo, step => Grid!.Commands.UndoAsync(step), actions);
         tags.SearchRequested += tag =>
         {
             if (Search is null) return;
