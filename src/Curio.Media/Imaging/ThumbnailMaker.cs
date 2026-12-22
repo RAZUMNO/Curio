@@ -3,6 +3,7 @@ using NetVips;
 using Curio.Core.Import;
 using Curio.Core.Library;
 using Curio.Core.Thumbs;
+using Curio.Media.Video;
 
 namespace Curio.Media.Imaging;
 
@@ -231,6 +232,7 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         }
 
         long at;
+        VideoInfo? probed = null;
         if (atMs is { } chosen)
         {
             at = chosen;
@@ -238,16 +240,34 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         else if (await _video.ProbeAsync(path, ct).ConfigureAwait(false) is { } info)
         {
             at = VideoFrames.AutomaticFrameMs(info.DurationMs);
+            probed = info;
         }
         else
         {
             return null;
         }
 
-        var grab = exact
-            ? _video.GrabExactFramePngAsync(path, at, maxSide, ct)
-            : _video.GrabFramePngAsync(path, at, maxSide, ct);
-        if (await grab.ConfigureAwait(false) is not { } png)
+        // Weighed when the size is known (the automatic frame); a chosen time is bounded by ffmpeg's own pixel cap.
+        long? weight = null;
+        if (probed is not null)
+        {
+            weight = FfmpegMemory.GrabBytes(probed.Width, probed.Height, _pixelLimit(), _gate.BudgetBytes);
+            if (weight is null)
+            {
+                return null;
+            }
+        }
+
+        byte[]? grabbed;
+        using (weight is { } bytes ? await _gate.EnterAsync(bytes, ct).ConfigureAwait(false) : null)
+        {
+            var grab = exact
+                ? _video.GrabExactFramePngAsync(path, at, maxSide, ct)
+                : _video.GrabFramePngAsync(path, at, maxSide, ct);
+            grabbed = await grab.ConfigureAwait(false);
+        }
+
+        if (grabbed is not { } png)
         {
             return null;
         }

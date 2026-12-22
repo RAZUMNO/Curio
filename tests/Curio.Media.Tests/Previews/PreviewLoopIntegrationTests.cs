@@ -114,9 +114,12 @@ public sealed class PreviewLoopIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task An_apng_whose_frames_take_no_time_makes_no_loop()
+    public async Task An_apng_whose_frames_take_no_time_plays_at_10_frames_a_second()
     {
-        // ffmpeg gives it a single picture at 10 frames a second.
-        Assert.Null(await Maker().MakeAsync(Apng("z.png", 0), Png, 2, null, Ct));
+        var loop = await Maker().MakeAsync(Apng("z.png", 0), Png, 2, null, Ct);
+
+        Assert.NotNull(loop);
+        using var img = Image.NewFromBuffer(loop.Data, "n=-1");
+        Assert.Equal([100, 100], (int[])img.Get("delay"));
     }
 }

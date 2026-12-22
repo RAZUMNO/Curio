@@ -21,10 +21,6 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner, Func<lo
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(20);
 
-    // A frame grab has no gate and does not know the size beforehand, so it takes no picture whose canvases would not fit
-    // the decode budget's default, nor one over the library's pixel limit.
-    private const long MostGrabPixels = (1L << 30) / (FfmpegMemory.Canvases * 4);
-
     private const long ProbeStdoutCap = 4L << 20;
     private const long FrameStdoutCap = 64L << 20;
 
@@ -78,7 +74,9 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner, Func<lo
         runner.RunAsync(tools.FfmpegPath,
             ["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe",
              "-ss", (atMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture),
-             .. FfmpegMemory.InputLimits(Math.Min(pixelLimit?.Invoke() ?? long.MaxValue, MostGrabPixels)), "-i", input,
+             // Not every caller knows the size beforehand: ffmpeg itself takes no picture whose canvases would not fit the
+             // decode budget's default, nor one over the library's pixel limit.
+             .. FfmpegMemory.InputLimits(Math.Min(pixelLimit?.Invoke() ?? long.MaxValue, FfmpegMemory.MostGrabPixels)), "-i", input,
              "-map", "0:V:0", "-frames:v", "1",
              "-vf", $"scale=w='min({maxSide},iw)':h='min({maxSide},ih)':force_original_aspect_ratio=decrease",
              "-f", "image2pipe", "-c:v", "png", "-"],

@@ -195,8 +195,10 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
     /// <summary>
     /// Video analysis (spec §5 step 4, §7.2): ffprobe, then the automatic frame as PNG from ffmpeg, then the pHash and the
     /// <c>t256</c> from that frame (<see cref="ImageReads.DecodeFrameAsync{T}"/>: inside the marker, under the gate). ffprobe and
-    /// ffmpeg run out of process, so they hold neither the gate nor the marker. No video gets a pixel hash. When the probe
-    /// or the frame fails, the video is <see cref="DecodeState.Unsupported"/>, keeping what the probe learned.
+    /// ffmpeg run out of process, so they hold no marker; the frame grab holds a gate lease for ffmpeg's canvases, released
+    /// before the decode. A video over the pixel limit, or whose canvases are over the gate's budget, gets no frame and is
+    /// stored <see cref="DecodeState.Ok"/> without pHash or <c>t256</c>, as such an image is. No video gets a pixel hash. When
+    /// the probe or the frame fails, the video is <see cref="DecodeState.Unsupported"/>, keeping what the probe learned.
     /// </summary>
     public async Task<ImageAnalysis> AnalyzeVideoAsync(string path, AnalysisLimits limits, CancellationToken ct)
     {
@@ -211,7 +213,18 @@ public sealed class MediaAnalyzer(DecodeMemoryGate gate, IDecodeMarker marker, I
 
         var unsupported = new ImageAnalysis(info.Width, info.Height, info.FrameCount, null, null, null, false, DecodeState.Unsupported,
             info.DurationMs, info.HasAudio);
-        var png = await video.GrabFramePngAsync(path, VideoFrames.AutomaticFrameMs(info.DurationMs), VideoFrameSide, ct).ConfigureAwait(false);
+        // Too large to take a frame of: stored like an image over the limit, without a thumbnail.
+        if (FfmpegMemory.GrabBytes(info.Width, info.Height, limits.PixelLimit, gate.BudgetBytes) is not { } grabBytes)
+        {
+            return unsupported with { State = DecodeState.Ok };
+        }
+
+        byte[]? png;
+        using (await gate.EnterAsync(grabBytes, ct).ConfigureAwait(false))
+        {
+            png = await video.GrabFramePngAsync(path, VideoFrames.AutomaticFrameMs(info.DurationMs), VideoFrameSide, ct).ConfigureAwait(false);
+        }
+
         if (png is null)
         {
             return unsupported;

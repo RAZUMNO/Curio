@@ -270,6 +270,11 @@ public sealed class PreviewLoopMakerTests : IDisposable
     private static readonly string PixelLimit =
         new Curio.Core.Library.LibrarySettings().PixelLimit.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+    // What the default budget leaves for ffmpeg's canvases beside this process' copies of the frames of the runs.
+    private static string CanvasLimit(int width, int height, int framesPerRun, int runs) =>
+        ((new DecodeMemoryGate().BudgetBytes - 5L * width * height * 4 * framesPerRun * runs) / (Curio.Media.Video.FfmpegMemory.Canvases * 4))
+        .ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     private IReadOnlyList<FakeProcessRunner.Call> Ffmpegs => [.. _ffmpeg.Runner.Calls.Where(c => c.Exe == _ffmpeg.Tools.FfmpegPath)];
 
     [Theory]
@@ -299,7 +304,7 @@ public sealed class PreviewLoopMakerTests : IDisposable
         await Maker().MakeAsync(path, Mp4, null, 1000, Ct);
 
         var call = Assert.Single(Ffmpegs);
-        Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-ss", "0", "-t", "1", "-threads", "1", "-max_pixels", PixelLimit, "-i", "file:" + path,
+        Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-ss", "0", "-t", "1", "-threads", "1", "-max_pixels", CanvasLimit(256, 144, 10, 1), "-i", "file:" + path,
             "-map", "0:V:0", "-an", "-vf", "fps=10,scale=256:144", "-frames:v", "10", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], call.Args);
         Assert.Equal(TimeSpan.FromSeconds(20), call.Timeout);
         Assert.Equal(256 * 144 * 4 * 10 + 1, call.MaxStdoutBytes);
@@ -520,7 +525,7 @@ public sealed class PreviewLoopMakerTests : IDisposable
         var back = Read(loop!);
         Assert.Equal((256, 128, 2), (back.Width, back.Height, back.Frames));
         var call = Assert.Single(_ffmpeg.Runner.Calls);
-        Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-t", "10", "-f", "apng", "-threads", "1", "-max_pixels", PixelLimit, "-i", "file:" + path,
+        Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-t", "10", "-f", "apng", "-default_fps", "10", "-threads", "1", "-max_pixels", CanvasLimit(256, 128, 100, 1), "-i", "file:" + path,
             "-map", "0:V:0", "-an", "-vf", "fps=10,scale=256:128", "-t", "10", "-frames:v", "100", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], call.Args);
     }
 

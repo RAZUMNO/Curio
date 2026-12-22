@@ -233,9 +233,10 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
         }
 
         var (width, height) = Fit(header.Width, header.Height);
-        var canvases = FfmpegMemory.CanvasBytes(header.Width, header.Height, header.BitDepth > 8 ? 8 : 4);
         // One frame is a still, not a loop.
-        return await FfmpegLoopAsync(path, width, height, canvases, ["-t", "10", "-f", "apng"],
+        // -default_fps: frames whose delay is zero (or too short to keep) play at 10 a second, as browsers show them.
+        return await FfmpegLoopAsync(path, width, height, (header.Width, header.Height, header.BitDepth > 8 ? 8 : 4),
+                ["-t", "10", "-f", "apng", "-default_fps", "10"],
                 // The output too: one frame shown for hours would otherwise be written out past the timeout.
                 ["-t", "10"], [null], MaxFrames, minFrames: 2, ct)
             .ConfigureAwait(false);
@@ -252,8 +253,7 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
 
         var (width, height) = Fit(info.Width.Value, info.Height.Value);
         var moments = Moments(durationMs ?? info.DurationMs);
-        var canvases = FfmpegMemory.CanvasBytes(info.Width.Value, info.Height.Value, 4);
-        return await FfmpegLoopAsync(path, width, height, canvases, ["-t", "1"], [], [.. moments.Select(m => (long?)m)], FramesPerMoment, minFrames: 1, ct)
+        return await FfmpegLoopAsync(path, width, height, (info.Width.Value, info.Height.Value, 4), ["-t", "1"], [], [.. moments.Select(m => (long?)m)], FramesPerMoment, minFrames: 1, ct)
             .ConfigureAwait(false);
     }
 
@@ -287,7 +287,8 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
     /// and the loop is made of what came before it.
     /// When every seek gave nothing (a duration that lies), the start of the file is read instead.
     /// </summary>
-    private async Task<EncodedThumb?> FfmpegLoopAsync(string path, int width, int height, long canvasBytes, string[] inputOptions, string[] outputOptions, IReadOnlyList<long?> starts,
+    private async Task<EncodedThumb?> FfmpegLoopAsync(string path, int width, int height,
+        (int Width, int Height, int BytesPerPixel) source, string[] inputOptions, string[] outputOptions, IReadOnlyList<long?> starts,
         int framesPerRun, int minFrames, CancellationToken ct)
     {
         if (VideoProbe.FileInput(tools!, path, nameof(PreviewLoopMaker)) is not { } input)
@@ -299,12 +300,15 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
         var runBytes = frameBytes * framesPerRun;
         // The frames arrive in this process: stdout's buffer (doubling, then copied out), the joined frames and the encoder's.
         // ffmpeg's own pictures count too, though they are in its process (FfmpegMemory bounds them).
-        var weight = SaturatingAdd(5 * runBytes * starts.Count, canvasBytes);
+        var frameCopies = 5 * runBytes * starts.Count;
+        var weight = SaturatingAdd(frameCopies, FfmpegMemory.CanvasBytes(source.Width, source.Height, source.BytesPerPixel));
         if (weight > gate.BudgetBytes || runBytes >= StdoutCap)
         {
             return null;
         }
 
+        // A file may change size midway: ffmpeg takes no picture the budget has no canvases for.
+        var maxPixels = Math.Min(_pixelLimit(), (gate.BudgetBytes - frameCopies) / (FfmpegMemory.Canvases * (long)source.BytesPerPixel));
         using var lease = await gate.EnterAsync(weight, ct).ConfigureAwait(false);
         var frames = new MemoryStream();
         async Task<bool> RunAsync(long? at)
@@ -316,7 +320,7 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
             }
 
             args.AddRange(inputOptions);
-            args.AddRange(FfmpegMemory.InputLimits(_pixelLimit()));
+            args.AddRange(FfmpegMemory.InputLimits(maxPixels));
             args.AddRange(["-i", input, "-map", "0:V:0", "-an",
                 "-vf", string.Create(CultureInfo.InvariantCulture, $"fps={FramesPerMoment},scale={width}:{height}")]);
             args.AddRange(outputOptions);

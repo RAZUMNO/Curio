@@ -42,6 +42,41 @@ public sealed class MediaAnalyzerTests : IDisposable
         Assert.NotNull(a.PHash);
     }
 
+    [Theory]
+    [InlineData(12288, 6480)]     // 80 MP: within the pixel limit, over what the budget leaves for ffmpeg's canvases
+    [InlineData(20000, 20000)]    // over the pixel limit
+    public async Task A_video_too_large_for_a_frame_is_stored_without_a_thumbnail(int width, int height)
+    {
+        var probe = new FakeVideoProbe(new VideoInfo(5000, width, height, false, 150, "hevc"), null);
+
+        var a = await Analyzer(video: probe).AnalyzeVideoAsync(Path.Combine(_dir, "v.mp4"), Limits, TestContext.Current.CancellationToken);
+
+        Assert.Equal((DecodeState.Ok, width, height, 5000L), (a.State, a.Width, a.Height, a.DurationMs));
+        Assert.Null(a.Thumb);
+        Assert.Null(a.PHash);
+        Assert.Empty(probe.FrameRequests);
+    }
+
+    [Fact]
+    public async Task A_video_frame_grab_waits_for_the_gate()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var gate = new DecodeMemoryGate();
+        var probe = new FakeVideoProbe(new VideoInfo(5000, 7680, 4320, false, 150, "hevc"), null);
+        Task<ImageAnalysis> analysis;
+        // All but a byte less than an 8K frame's canvases.
+        using (await gate.EnterAsync(gate.BudgetBytes - 7680L * 4320 * 4 * 4 + 1, ct))
+        {
+            analysis = Analyzer(gate, video: probe).AnalyzeVideoAsync(Path.Combine(_dir, "v.mp4"), Limits, ct);
+            await Task.Delay(200, ct);
+            Assert.Empty(probe.FrameRequests);
+        }
+
+        await analysis.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.Single(probe.FrameRequests);
+        (await gate.EnterAsync(gate.BudgetBytes, ct).WaitAsync(TimeSpan.FromSeconds(10), ct)).Dispose();
+    }
+
     [Fact]
     public async Task Truncated_file_is_unsupported()
     {
@@ -623,6 +658,7 @@ public sealed class MediaAnalyzerTests : IDisposable
     public async Task Video_frame_decode_is_weighted_by_its_size()
     {
         var (png, _) = Frame();
+        var clip = Clip with { Width = 160, Height = 90 };   // the grab's own weight fits these budgets
         const long weight = 160L * 4 * 1280 + 160L * 90 * 4;
         var ct = TestContext.Current.CancellationToken;
         var path = Path.Combine(_dir, "v.mp4");
@@ -630,7 +666,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         // Budget equal to the weight with 1 byte held: waits, then runs.
         var tight = new DecodeMemoryGate(weight);
         var hold = await tight.EnterAsync(1, ct);
-        var waiting = Analyzer(tight, video: new FakeVideoProbe(Clip, png)).AnalyzeVideoAsync(path, Limits, ct);
+        var waiting = Analyzer(tight, video: new FakeVideoProbe(clip, png)).AnalyzeVideoAsync(path, Limits, ct);
         Assert.False(waiting.IsCompleted);
         hold.Dispose();
         Assert.NotNull((await waiting.WaitAsync(TimeSpan.FromSeconds(30), ct)).PHash);
@@ -638,7 +674,7 @@ public sealed class MediaAnalyzerTests : IDisposable
         // One byte more budget: fits beside the held byte.
         var roomy = new DecodeMemoryGate(weight + 1);
         using var hold2 = await roomy.EnterAsync(1, ct);
-        var done = await Analyzer(roomy, video: new FakeVideoProbe(Clip, png)).AnalyzeVideoAsync(path, Limits, ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        var done = await Analyzer(roomy, video: new FakeVideoProbe(clip, png)).AnalyzeVideoAsync(path, Limits, ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
         Assert.NotNull(done.PHash);
     }
 
