@@ -65,7 +65,7 @@ public sealed class ThumbnailService : IAsyncDisposable
             return new EncodedThumb(row.Data, row.Width, row.Height);
         }
 
-        if (kind == ThumbKind.Loop) return null;
+        if (kind == ThumbKind.Loop || !_s.FilesRootAvailable) return null;   // stored thumbnails still show
         return await JoinRenderAsync((fileId, kind, key), src, ct).ConfigureAwait(false);
     }
 
@@ -88,7 +88,7 @@ public sealed class ThumbnailService : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(stagedPath);
         ArgumentNullException.ThrowIfNull(type);
-        return _maker.MakeAsync(stagedPath, type, maxSide, null, ct);
+        return _s.FilesRootAvailable ? _maker.MakeAsync(stagedPath, type, maxSide, null, ct) : Task.FromResult<EncodedThumb?>(null);
     }
 
     /// <summary>
@@ -108,6 +108,8 @@ public sealed class ThumbnailService : IAsyncDisposable
     {
         var payload = JsonSerializer.Deserialize(job.Payload, JobJson.Default.ThumbRebuildPayload)
                       ?? throw new InvalidDataException($"Thumbnail rebuild job {job.Id} has no payload.");
+        // Clearing first and then rendering nothing would throw away every thumbnail: wait for the files.
+        if (!_s.FilesRootAvailable) throw new PauseQueueException(LibrarySession.FilesRootUnavailableReason);
         var jobs = new JobStore(_s.Db, _s.Clock);
         var after = payload.AfterId;
         long total, done;

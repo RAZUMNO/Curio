@@ -36,7 +36,21 @@ public sealed class LibrarySession : IAsyncDisposable
         Backups = new BackupService(layout, db, clock, files);
     }
 
+    /// <summary>The pause reason of jobs that need the files while <see cref="FilesRootAvailable"/> is false.</summary>
+    public const string FilesRootUnavailableReason = "files_root_unavailable";
+
+    private volatile bool _filesRootAvailable = true;
+    private readonly SemaphoreSlim _attaching = new(1, 1);
+
     public LibraryLayout Layout { get; private set; }
+
+    /// <summary>
+    /// False when the library opened without its files folder (an unplugged drive, a missing, unreadable, empty or foreign
+    /// folder: <see cref="FilesRootProbe"/>). Then nothing that needs the files acts: imports pause, and trash, restore,
+    /// purge, the library check, Import review and a files-root move refuse, so that no file is taken for missing.
+    /// <see cref="AttachFilesRootAsync"/> sets it again. A drive that goes away while the library is open does not clear it.
+    /// </summary>
+    public bool FilesRootAvailable => _filesRootAvailable;
     public SqliteDatabase Db { get; }
 
     /// <summary><c>thumbs.db</c> (spec §4): disposable, never backed up, closed before <see cref="Db"/>.</summary>
@@ -132,23 +146,87 @@ public sealed class LibrarySession : IAsyncDisposable
                 step(c, () =>
                 {
                     onMigrating?.Invoke();   // only when migrations are pending on a non-empty DB (Migrator's hook)
-                    backups.Create("before migration");
+                    BackupBeforeMigration(backups, defaults, backupLayout, db, clock, files);
                 });
             }
 
             var settings = await new SettingsRepository(db, root).LoadAsync();
             var layout = Resolve(root, settings);
-            files.EnsureDirectory(layout.StagingDir);
-            files.EnsureDirectory(layout.TrashDir);
-            files.EnsureDirectory(layout.DecodingDir);
+            // A new library makes its folders; an existing one only when the folder there is its own.
+            var available = create || FilesRootProbe.IsUsable(files, db, layout);
+            if (available) EnsureRootFolders(files, layout);
             thumbs = await OpenThumbsAsync(defaults.ThumbsDb, clock, files);
-            return new LibrarySession(lck, layout, db, thumbs, settings, clock, files);
+            return new LibrarySession(lck, layout, db, thumbs, settings, clock, files) { _filesRootAvailable = available };
         }
         catch
         {
             await CleanUpAfterFailureAsync(files, defaults, db, thumbs, lck, ownsNewLibrary, rootCreated, root);
             throw;
         }
+    }
+
+    private static void EnsureRootFolders(IFileStore files, LibraryLayout layout)
+    {
+        files.EnsureDirectory(layout.StagingDir);
+        files.EnsureDirectory(layout.TrashDir);
+        files.EnsureDirectory(layout.DecodingDir);
+    }
+
+    // A configured backup folder on a drive that is not there must not make the migration, and so the open, fail.
+    private static void BackupBeforeMigration(BackupService configured, LibraryLayout defaults, LibraryLayout configuredLayout, SqliteDatabase db,
+        IClock clock, IFileStore files)
+    {
+        try
+        {
+            configured.Create("before migration");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException
+                                  && !LibraryPaths.SamePath(configuredLayout.BackupFolder, defaults.BackupFolder))
+        {
+            Trace.TraceWarning($"The backup folder '{configuredLayout.BackupFolder}' cannot be used; the backup before the update goes to '{defaults.BackupFolder}': {e.Message}");
+            new BackupService(defaults, db, clock, files).Create("before migration");
+        }
+    }
+
+    /// <summary>
+    /// Looks at the files folder again while <see cref="FilesRootAvailable"/> is false. When it is this library's
+    /// (<see cref="FilesRootProbe"/>), makes its folders, runs <paramref name="beforeAvailable"/> (start-up work that must
+    /// come before anything reads a file) and marks it available. Returns whether it is available now.
+    /// </summary>
+    public async Task<bool> AttachFilesRootAsync(Func<Task> beforeAvailable)
+    {
+        ArgumentNullException.ThrowIfNull(beforeAvailable);
+        await _attaching.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (FilesRootAvailable) return true;
+            var layout = Layout;
+            if (!FilesRootProbe.IsUsable(Files, Db, layout)) return false;
+            try
+            {
+                EnsureRootFolders(Files, layout);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"The files folder '{layout.FilesRoot}' cannot be written: {e.Message}");
+                return false;
+            }
+
+            await beforeAvailable().ConfigureAwait(false);
+            _filesRootAvailable = true;
+            return true;
+        }
+        finally
+        {
+            _attaching.Release();
+        }
+    }
+
+    /// <summary>Refuses an action that needs the files while they are not there.</summary>
+    /// <exception cref="FilesRootUnavailableException">Nothing was changed.</exception>
+    internal void RequireFilesRoot()
+    {
+        if (!FilesRootAvailable) throw new FilesRootUnavailableException();
     }
 
     private const int SqliteError = 1;     // SQLITE_ERROR: e.g. a migration that does not fit the schema it finds
@@ -283,6 +361,7 @@ public sealed class LibrarySession : IAsyncDisposable
         {
             _lock.Dispose();
             _saves.Dispose();
+            _attaching.Dispose();
         }
     }
 }

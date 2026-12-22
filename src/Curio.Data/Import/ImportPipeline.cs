@@ -100,6 +100,7 @@ public sealed class ImportPipeline : IAsyncDisposable
     {
         var p = JsonSerializer.Deserialize(job.Payload, JobJson.Default.ImportJobPayload)
                 ?? throw new InvalidDataException($"Import job {job.Id} has no payload.");
+        if (!_s.FilesRootAvailable) throw new PauseQueueException(LibrarySession.FilesRootUnavailableReason);   // waits, stays queued
         // Attempts counts this run, so more than one means the job ran before. original_removed: a job that ran before and
         // whose original is gone most likely finished before the app stopped (recycling the original is its last step).
         // Accepted: a job that was paused (disk full) or cancelled at shutdown also counts as "ran before", so if the user
@@ -121,6 +122,7 @@ public sealed class ImportPipeline : IAsyncDisposable
     public async Task<ImportOutcome> ImportAsync(ImportRequest req, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(req);
+        if (!_s.FilesRootAvailable) throw new PauseQueueException(LibrarySession.FilesRootUnavailableReason);
         var layout = _s.Layout;      // one snapshot per import: settings may change between imports
         var settings = _s.Settings;
         var inFlight = new ImportState(layout.StagingTempPath(Guid.NewGuid()));

@@ -53,8 +53,10 @@ public sealed class TrashService
     /// the file into <c>.trash</c>. A file already trashed keeps its trash time; only its file step runs again.
     /// </summary>
     /// <exception cref="KeyNotFoundException">No such file in the library.</exception>
+    /// <exception cref="FilesRootUnavailableException">The files folder is not there; nothing changed.</exception>
     public async Task TrashAsync(long fileId)
     {
+        _s.RequireFilesRoot();
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
         var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var now = _s.Clock.NowMs;
@@ -78,6 +80,7 @@ public sealed class TrashService
     /// <exception cref="KeyNotFoundException">No such file in the library (it may have been purged).</exception>
     public async Task RestoreAsync(long fileId)
     {
+        _s.RequireFilesRoot();
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
         var layout = _s.Layout;
         var now = _s.Clock.NowMs;
@@ -99,6 +102,7 @@ public sealed class TrashService
     /// </summary>
     public async Task<int> PurgeAsync(CancellationToken ct = default)
     {
+        if (!_s.FilesRootAvailable) return 0;   // a purge forgets files: only when they can be removed with their rows
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
         var layout = _s.Layout;
         var settings = _s.Settings;

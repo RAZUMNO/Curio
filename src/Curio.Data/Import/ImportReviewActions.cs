@@ -102,7 +102,12 @@ public sealed class ImportReviewActions
     public Task DiscardAsync(long reviewId) => EndHoldAsync(reviewId, ignore: false);
 
     /// <summary>The shared lease every action holds from before it reads the files root until its file step is done.</summary>
-    private IDisposable EnterGate() => _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
+    /// <exception cref="FilesRootUnavailableException">The files folder is not there; nothing changed.</exception>
+    private IDisposable EnterGate()
+    {
+        _s.RequireFilesRoot();
+        return _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
+    }
 
     /// <summary>Restore now's steps; the caller holds the gate (never taken twice: a waiting move would refuse the second).</summary>
     /// <param name="anyKind">Restore for an item of any kind (Import anyway found its bytes in the Trash), not only an in_trash one.</param>

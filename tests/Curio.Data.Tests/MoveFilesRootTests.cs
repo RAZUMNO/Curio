@@ -1451,4 +1451,55 @@ public class MoveFilesRootTests
         Assert.False(Directory.Exists(oldRoot));
         f.AssertConsistent();
     }
+
+    [Fact]
+    public async Task Forget_pending_cleanup_removes_key_and_findings_and_moves_are_possible_again()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        await using var jobs = Jobs(f);
+        using (var cts = new CancellationTokenSource())
+        {
+            var progress = new CancelAt(cts, 0.95);
+            Assert.Equal(MoveOutcome.MovedCleanupPending, (await Move(f, jobs).RunAsync(NewRoot(f), progress, cts.Token)).Outcome);
+        }
+
+        var move = Move(f, jobs);
+        Assert.Equal(oldRoot, move.PendingCleanupRoot);
+        Directory.Delete(oldRoot, recursive: true);   // the user deleted the old folder by hand
+
+        await move.ForgetPendingCleanupAsync();
+
+        Assert.Null(move.PendingCleanupRoot);
+        Assert.Equal(0, MoveKeys(f));
+        Assert.DoesNotContain(Findings(f), x => x.Kind == MoveFilesRoot.LeftoversFinding);
+        Assert.Equal(MoveOutcome.Moved, (await move.RunAsync(NewRoot(f) + "-again", new Progress<double>(), Ct)).Outcome);
+    }
+
+    [Fact]
+    public async Task Forgetting_keeps_the_old_copies()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        await using var jobs = Jobs(f);
+        using var cts = new CancellationTokenSource();
+        await Move(f, jobs).RunAsync(NewRoot(f), new CancelAt(cts, 0.95), cts.Token);
+        var before = Snapshot(oldRoot);
+        Assert.NotEmpty(before);
+
+        await Move(f, jobs).ForgetPendingCleanupAsync();
+
+        Assert.Equal(before, Snapshot(oldRoot));
+    }
+
+    private sealed class CancelAt(CancellationTokenSource cts, double at) : IProgress<double>
+    {
+        public void Report(double value)
+        {
+            if (value > at) cts.Cancel();
+        }
+    }
+
 }

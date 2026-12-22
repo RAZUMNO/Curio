@@ -106,6 +106,7 @@ public sealed class LibraryCheck
     public async Task<StagingRepairResult> RepairStagingAsync()
     {
         using var gate = await _s.Maintenance.EnterSharedAsync(CancellationToken.None).ConfigureAwait(false);
+        if (!_s.FilesRootAvailable) return new StagingRepairResult(0, 0, 0);
         var layout = _s.Layout;
         var files = _s.Files;
         int finished = 0, deleted = 0, kept = 0;
@@ -204,6 +205,7 @@ public sealed class LibraryCheck
     {
         using var turn = await _turns.EnterExclusiveAsync(ct).ConfigureAwait(false);
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
+        if (!_s.FilesRootAvailable) return;
         var layout = _s.Layout;
         var listing = List(layout, layout.TrashDir);
         if (listing.Files is not { } listed)
@@ -248,6 +250,7 @@ public sealed class LibraryCheck
     public async Task RunStartupSlicesAsync(Func<CancellationToken, Task> betweenSlices, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(betweenSlices);
+        if (!_s.FilesRootAvailable) return;   // nothing in it can be judged: no findings, no changes
         for (var shard = 0; shard < 256; shard++)
         {
             await CheckShardAsync((byte)shard, ct).ConfigureAwait(false);
@@ -269,6 +272,7 @@ public sealed class LibraryCheck
     public async Task VerifyAllAsync(IProgress<double> progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
+        _s.RequireFilesRoot();
         long total;
         using (var c = _s.Db.OpenReader())
         using (var cmd = c.Cmd("SELECT count(*) FROM files WHERE storage='store'"))
@@ -305,6 +309,7 @@ public sealed class LibraryCheck
     {
         using var turn = await _turns.EnterExclusiveAsync(ct).ConfigureAwait(false);
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
+        if (!_s.FilesRootAvailable) return;
         var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var shardName = shard.ToString("x2", CultureInfo.InvariantCulture);
         var shardDir = Path.Combine(layout.FilesRoot, shardName);

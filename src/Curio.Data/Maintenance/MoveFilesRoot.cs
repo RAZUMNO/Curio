@@ -191,6 +191,7 @@ public sealed class MoveFilesRoot
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
         {
             if (WhileHeldForTests is { } hook) await hook().ConfigureAwait(false);
+            if (!_s.FilesRootAvailable) throw new InvalidOperationException(UnreachableRoot);
             var oldRoot = _s.Layout.FilesRoot;   // fixed while the gate is held
             var pending = ReadSetting(PendingKey);
             Validate(oldRoot, target, nameof(newRoot));
@@ -232,6 +233,17 @@ public sealed class MoveFilesRoot
         return result;
     }
 
+    /// <summary>
+    /// Stops reminding the user of an earlier move's old copies: the cleanup key and the <c>move_leftovers</c> finding go,
+    /// so a new move is possible again. Nothing is deleted or looked at: the old folder stays as it is, or stays deleted.
+    /// </summary>
+    /// <exception cref="LibraryBusyException">A move holds or waits for the library's files; nothing changed.</exception>
+    public async Task ForgetPendingCleanupAsync()
+    {
+        using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
+        await EndCleanupAsync(null).ConfigureAwait(false);
+    }
+
     /// <summary>The old root of a switched move whose old copies are not all deleted yet (M1b can show it), or null.</summary>
     public string? PendingCleanupRoot => ReadSetting(CleanupKey);
 
@@ -268,6 +280,8 @@ public sealed class MoveFilesRoot
         MoveResult result;
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
         {
+            // Old copies are deleted only against the files under the files root: they must be there.
+            if (!_s.FilesRootAvailable) throw new InvalidOperationException(UnreachableRoot);
             result = ReadSetting(CleanupKey) is { } oldRoot
                 ? await CleanUpAsync(oldRoot, _s.Layout.FilesRoot, null, report, ct).ConfigureAwait(false)
                 : MoveResult.NothingPending;
@@ -308,7 +322,8 @@ public sealed class MoveFilesRoot
             }
 
             var root = _s.Layout.FilesRoot;
-            if (LibraryPaths.Normalize(pending) is { } target && !LibraryPaths.AreNested(target, root))
+            // Without the files root no copy can be proven a duplicate: all of them stay, and only the move is given up.
+            if (_s.FilesRootAvailable && LibraryPaths.Normalize(pending) is { } target && !LibraryPaths.AreNested(target, root))
             {
                 foreach (var folder in OwnedFolders)
                 {

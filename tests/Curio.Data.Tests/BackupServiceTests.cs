@@ -7,6 +7,27 @@ namespace Curio.Data.Tests;
 public class BackupServiceTests
 {
     [Fact]
+    public async Task Pre_migration_backup_falls_back_to_default_folder()
+    {
+        using var tmp = new TempDir();
+        var root = Path.Combine(tmp.Path, "lib");
+        var configured = Path.Combine(tmp.Path, "drive", "backups");
+        var clock = new FakeClock(1_700_000_000_000);
+        await using (var s = await LibrarySession.CreateAsync(root, clock, new FileStore()))
+            await s.SaveSettingsAsync(s.Settings with { BackupFolder = configured });
+        await File.WriteAllTextAsync(Path.Combine(tmp.Path, "drive"), "a file where the folder would be", TestContext.Current.CancellationToken);
+
+        await using var again = await LibrarySession.OpenAsync(root, clock, new FileStore(), (_, hook) =>
+        {
+            hook();
+            return 0;
+        });
+
+        var backup = Assert.Single(Directory.GetFiles(Path.Combine(root, "backups")));
+        AssertValidBackup(backup);
+    }
+
+    [Fact]
     public async Task Backups_are_complete_files_rotated_to_seven()
     {
         using var tmp = new TempDir();

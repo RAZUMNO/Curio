@@ -8,8 +8,13 @@ using Curio.Core.Library;
 namespace Curio.Data.Maintenance;
 
 /// <summary>Poison-file markers (spec §9.3): a process crash leaves the file behind; no fsync needed.</summary>
-public sealed class QuarantineMarkers(LibraryLayout layout, IFileStore files) : IDecodeMarker
+public sealed class QuarantineMarkers(Func<LibraryLayout> layout, IFileStore files) : IDecodeMarker
 {
+    public QuarantineMarkers(LibraryLayout layout, IFileStore files)
+        : this(() => layout, files)
+    {
+    }
+
     private const string Extension = ".marker";
 
     /// <summary>
@@ -23,8 +28,8 @@ public sealed class QuarantineMarkers(LibraryLayout layout, IFileStore files) : 
 
     public IDisposable Enter(string key)
     {
-        files.EnsureDirectory(layout.DecodingDir);
-        var path = Path.Combine(layout.DecodingDir, $"{Environment.CurrentManagedThreadId}-{Guid.NewGuid():N}{Extension}");
+        files.EnsureDirectory(layout().DecodingDir);
+        var path = Path.Combine(layout().DecodingDir, $"{Environment.CurrentManagedThreadId}-{Guid.NewGuid():N}{Extension}");
         Live[path] = this;
         try
         {
@@ -73,7 +78,7 @@ public sealed class QuarantineMarkers(LibraryLayout layout, IFileStore files) : 
     }
 
     private List<FileStat> Markers() =>
-        files.Enumerate(layout.DecodingDir)
+        files.Enumerate(layout().DecodingDir)
             .Where(f => f.Path.EndsWith(Extension, StringComparison.Ordinal) && !(Live.TryGetValue(f.Path, out var owner) && !ReferenceEquals(owner, this)))
             .ToList();
 

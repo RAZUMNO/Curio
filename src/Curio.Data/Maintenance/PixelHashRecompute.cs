@@ -54,6 +54,7 @@ public sealed class PixelHashRecompute
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentException.ThrowIfNullOrEmpty(current.Libvips);
+        if (!_s.FilesRootAvailable) return 0;
         var done = 0;
         foreach (var id in Candidates(current))
         {
