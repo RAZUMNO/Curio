@@ -88,4 +88,33 @@ public class ResultListTests
             grid.Window.Close();
         }
     }
+    // A row whose sort key changes while the result streams comes again with a later chunk.
+    [Fact]
+    public void An_id_that_is_already_there_is_not_appended_again()
+    {
+        var list = new ResultList();
+        list.Append([1L, 2L, 3L]);
+        var events = Events(list);
+
+        list.Append([3L, 4L, 4L]);
+        list.Append([1L, 2L]);
+
+        Assert.Equal([1L, 2L, 3L, 4L], list.Select(t => t.Id));
+        var add = Assert.Single(events);
+        Assert.Equal(3, add.NewStartingIndex);
+        Assert.Single(add.NewItems!);
+
+        // Removed ids, and those of an earlier result, may come again.
+        list.RemoveIds([2L]);
+        list.Append([2L]);
+        Assert.Equal([1L, 3L, 4L, 2L], list.Select(t => t.Id));
+        list.Replace([7L, 8L, 7L]);
+        Assert.Equal([7L, 8L], list.Select(t => t.Id));
+        list.Append([8L, 9L]);
+        Assert.Equal([7L, 8L, 9L], list.Select(t => t.Id));
+        list.Reset();
+        list.Append([7L]);
+        Assert.Equal([7L], list.Select(t => t.Id));
+    }
+
 }

@@ -131,6 +131,9 @@ public sealed class TileLoader
 
         load = new Load(tile);
         _loads[tile.Id] = load;
+        // A tile shown before (a reading in place recycles every container) takes its picture back from the memory cache in
+        // the same pass, so no frame shows a placeholder. Its information is still asked for again.
+        if (tile.Info is { State: DecodeState.Ok } && _cache.TryGet(Key(tile.Id)) is { } remembered) Show(load, Key(tile.Id), remembered);
         _pending.Add(load);
         if (_flushPosted) return;
         _flushPosted = true;
@@ -226,6 +229,7 @@ public sealed class TileLoader
             if (!Current(load) || !byId.TryGetValue(load.Tile.Id, out var info)) continue;
             load.Tile.Info = info;
             load.Tile.Badge = TileBadges.For(info);
+            if (info.State != DecodeState.Ok) Release(load);   // no picture, whatever it showed from before
             StartThumb(load);
         }
     }
@@ -233,8 +237,7 @@ public sealed class TileLoader
     private void StartThumb(Load load)
     {
         if (_closed || load.Tile.Info is not { State: DecodeState.Ok }) return;
-        var key = new ThumbCacheKey(load.Tile.Id, _decodeSide == 0 ? ThumbKind.T256 : ThumbKind.T768, _decodeSide,
-            _versions.GetValueOrDefault(load.Tile.Id));
+        var key = Key(load.Tile.Id);
         if (_cache.TryGet(key) is { } cached) Show(load, key, cached);
         else
         {
@@ -242,6 +245,9 @@ public sealed class TileLoader
             Track(LoadThumbAsync(load, key, _decodeSide, load.Cancel.Token));
         }
     }
+
+    private ThumbCacheKey Key(long fileId) =>
+        new(fileId, _decodeSide == 0 ? ThumbKind.T256 : ThumbKind.T768, _decodeSide, _versions.GetValueOrDefault(fileId));
 
     // Never throws.
     private async Task LoadThumbAsync(Load load, ThumbCacheKey key, int side, CancellationToken ct)

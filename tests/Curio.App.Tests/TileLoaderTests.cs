@@ -10,7 +10,9 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Curio.App.Services;
 using Curio.App.ViewModels;
+using Curio.Core.Import;
 using Curio.Core.Thumbs;
+using Curio.Data.Queries;
 
 namespace Curio.App.Tests;
 
@@ -432,4 +434,33 @@ public class TileLoaderTests
             await vm.CloseAsync();
         }
     }
+    // A reading in place recycles every container and fills it again with the same tiles.
+    [AvaloniaFact]
+    public async Task A_tile_realized_again_shows_its_picture_at_once()
+    {
+        var source = new FakeTileSource();
+        var (loader, _, _) = Loader(source);
+        var tile = new FileTile(1);
+        loader.Realized(tile);
+        await PumpAsync(() => tile.Thumbnail is not null, "the thumbnail");
+        var picture = tile.Thumbnail;
+
+        loader.Cleared(tile);
+        Assert.Null(tile.Thumbnail);
+        loader.Realized(tile);
+
+        Assert.Same(picture, tile.Thumbnail);   // before anything is posted: no placeholder in between
+        await loader.IdleAsync();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(picture, tile.Thumbnail);
+        Assert.Single(source.ThumbCalls);
+
+        // What the library says now wins over what the tile remembered.
+        loader.Cleared(tile);
+        source.Info = id => new TileInfo(id, "image/png", "png", 64, 48, null, 1, DecodeState.Quarantined, "inbox");
+        loader.Realized(tile);
+        await PumpAsync(() => tile.State == DecodeState.Quarantined && tile.Thumbnail is null, "the picture to go");
+        await loader.CloseAsync();
+    }
+
 }

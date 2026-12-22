@@ -17,6 +17,7 @@ public sealed class ResultList : IReadOnlyList<FileTile>, IList, INotifyCollecti
     private int _pruneAt = 1_024;
     private long[] _ids = [];
     private int _count;
+    private HashSet<long>? _present;   // the ids in the list, made when a chunk is appended
 
     public event NotifyCollectionChangedEventHandler? CollectionChanged;
 
@@ -41,14 +42,21 @@ public sealed class ResultList : IReadOnlyList<FileTile>, IList, INotifyCollecti
     {
         _ids = [];
         _count = 0;
+        _present = null;
         _tiles.Clear();
         CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
     }
 
-    /// <summary>Adds a chunk at the end: one <see cref="NotifyCollectionChangedAction.Add"/> with its start index.</summary>
+    /// <summary>
+    /// Adds a chunk at the end: one <see cref="NotifyCollectionChangedAction.Add"/> with its start index. An id that is
+    /// there already is left out: a row whose sort key changed while the chunks were read can come again. The opposite, a
+    /// row that moved to before what was read and so comes in no chunk, is accepted: the next reading brings it.
+    /// </summary>
     public void Append(long[] ids)
     {
         ArgumentNullException.ThrowIfNull(ids);
+        _present ??= [.. _ids.AsSpan(0, _count)];
+        ids = [.. ids.Where(_present.Add)];
         if (ids.Length == 0) return;
         var start = _count;
         if (_ids.Length < start + ids.Length) Array.Resize(ref _ids, Math.Max(start + ids.Length, _ids.Length * 2));
@@ -77,6 +85,7 @@ public sealed class ResultList : IReadOnlyList<FileTile>, IList, INotifyCollecti
         }
 
         if (total == 0) return;
+        _present = null;
         if (total > RemovalResetAbove)
         {
             Replacing?.Invoke();
@@ -109,8 +118,9 @@ public sealed class ResultList : IReadOnlyList<FileTile>, IList, INotifyCollecti
     {
         ArgumentNullException.ThrowIfNull(ids);
         Replacing?.Invoke();
-        _ids = ids;
-        _count = ids.Length;
+        _ids = [.. ids.Distinct()];   // the chunks of a reading in place can repeat a row too
+        _count = _ids.Length;
+        _present = null;
         KeepingPlaceReset();
     }
 
