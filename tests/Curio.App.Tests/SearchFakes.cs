@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Curio.App.Services;
+using Curio.Core.Hashing;
 using Curio.App.ViewModels;
 using Curio.Core.Search;
 
@@ -93,8 +94,34 @@ internal static class SearchTestSupport
         }
     }
 
-    /// <summary>Inserts <paramref name="count"/> image files straight into the library database, newest last.</summary>
-    public static Task SeedAsync(LibraryHost host, int count, string status = "inbox") =>
+    /// <summary>
+    /// Inserts <paramref name="count"/> image files straight into the library database, newest last, and an empty file where
+    /// each row says its file is (a trash or restore asks for it).
+    /// </summary>
+    public static async Task SeedAsync(LibraryHost host, int count, string status = "inbox")
+    {
+        await InsertAsync(host, count, status);
+        WriteFiles(host);
+    }
+
+    private static void WriteFiles(LibraryHost host)
+    {
+        var layout = host.Session.Layout;
+        using var c = host.Session.Db.OpenReader();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT sha256, ext, status FROM files";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var sha = Hash256.FromBytes((byte[])r.GetValue(0));
+            var path = r.GetString(2) == "trashed" ? layout.TrashPath(sha, r.GetString(1)) : layout.StoredPath(sha, r.GetString(1));
+            if (File.Exists(path)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, []);
+        }
+    }
+
+    private static Task InsertAsync(LibraryHost host, int count, string status) =>
         host.Session.Db.Writer.RunAsync((c, tx) =>
         {
             using var cmd = c.CreateCommand();
