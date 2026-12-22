@@ -99,6 +99,12 @@ public sealed partial class LibraryCheck
         _pipeline = pipeline;
     }
 
+    /// <summary>
+    /// Keeps imports from running while <see cref="VerifyAllAsync"/> looks again at a restored library's files (a copy an
+    /// import is staging is not a file the backup did not know). Set by whoever runs imports beside the check.
+    /// </summary>
+    public Func<CancellationToken, Task<IAsyncDisposable>>? HoldImports { get; set; }
+
     /// <summary>Test-only: runs in a shard slice after its rows were looked for and before what it found is written.</summary>
     internal Action? BeforeSliceCommitForTests { get; set; }
 
@@ -320,13 +326,24 @@ public sealed partial class LibraryCheck
 
     /// <summary>
     /// Check library, on demand (spec §8): every shard as in <see cref="CheckShardAsync"/>, but every file is re-hashed;
-    /// then <c>.trash</c> and the Import review items. Reports progress from 0 to 1, per file.
+    /// then <c>.trash</c> and the Import review items. Reports progress from 0 to 1, per file. A restored library whose files
+    /// have not all been looked at is looked at again first.
     /// </summary>
+    /// <exception cref="RestorePendingException">That look is still incomplete: what stopped it is among the findings, and the
+    /// check did not run.</exception>
     public async Task VerifyAllAsync(IProgress<double> progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
         _s.RequireFilesRoot();
         if (!_s.ProveFilesRoot()) throw new FilesRootUnavailableException();
+        if (_s.RestorePending)
+        {
+            await using var hold = HoldImports is null ? null : await HoldImports(ct).ConfigureAwait(false);
+            using var turn = await _turns.EnterExclusiveAsync(ct).ConfigureAwait(false);
+            await RepairStagingAsync().ConfigureAwait(false);
+        }
+
+        if (_s.RestorePending) throw new RestorePendingException();
         long total;
         using (var c = _s.Db.OpenReader())
         using (var cmd = c.Cmd("SELECT count(*) FROM files WHERE storage='store'"))
@@ -340,6 +357,7 @@ public sealed partial class LibraryCheck
         await CheckTrashAsync(ct).ConfigureAwait(false);
         await CheckReviewAsync(ct).ConfigureAwait(false);
         _s.RequireFilesRoot();   // lost on the way: the check did not finish
+        if (_s.RestorePending) throw new RestorePendingException();
         progress.Report(1.0);
     }
 
@@ -364,7 +382,10 @@ public sealed partial class LibraryCheck
     {
         using var turn = await _turns.EnterExclusiveAsync(ct).ConfigureAwait(false);
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
-        if (!_s.FilesRootAvailable || _s.RestorePending) return;   // an old database must not move files about
+        if (!_s.FilesRootAvailable) return;
+        // While a restored database and the files are not brought together it must not move files about or judge its rows:
+        // only files it has no row for are taken in, which deletes nothing.
+        var restorePending = _s.RestorePending;
         var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var shardName = shard.ToString("x2", CultureInfo.InvariantCulture);
         var shardDir = Path.Combine(layout.FilesRoot, shardName);
@@ -397,6 +418,7 @@ public sealed partial class LibraryCheck
         {
             ct.ThrowIfCancellationRequested();
             FileStat? inStore = listed.Remove($"{row.Sha256.ToHex()}.{row.Ext}", out var st) ? st : null;
+            if (restorePending) continue;
             var isFlagged = flagged.Contains(row.Id);
             try
             {
@@ -606,6 +628,7 @@ public sealed partial class LibraryCheck
     {
         using var turn = await _turns.EnterExclusiveAsync(ct).ConfigureAwait(false);
         using var gate = await _s.Maintenance.EnterSharedAsync(ct).ConfigureAwait(false);
+        if (_s.RestorePending) return;   // a held copy may still be put back, and the findings say what stops that
         var layout = _s.Layout;
         var listing = List(layout, layout.StagingDir);
         if (listing.Files is null)

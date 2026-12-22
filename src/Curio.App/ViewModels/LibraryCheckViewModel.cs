@@ -308,6 +308,10 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         {
             busy = true;
         }
+        catch (RestorePendingException)
+        {
+            status = Strings.CheckRestorePending;
+        }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceWarning($"Library check failed: {e}");

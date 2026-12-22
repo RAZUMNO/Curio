@@ -362,6 +362,7 @@
   <data name="CheckRunning" xml:space="preserve"><value>Checking the library…</value></data>
   <data name="CheckDone" xml:space="preserve"><value>Check finished.</value></data>
   <data name="CheckCancelled" xml:space="preserve"><value>The check was cancelled, so not every file was checked.</value></data>
+  <data name="CheckRestorePending" xml:space="preserve"><value>The check did not run: Curio has not yet been able to look at all of the files since the backup was restored. The list shows what stopped it. Close any program that is using that file, or move it out of the files folder, then press Check library again.</value></data>
   <data name="CheckStopped" xml:space="preserve"><value>The check stopped because of an error, so not every file was checked.</value></data>
   <data name="ToastRevealFailed" xml:space="preserve"><value>The folder could not be opened.</value></data>
   <data name="CheckDatabaseName" xml:space="preserve"><value>Library database</value></data>

@@ -1,6 +1,7 @@
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
+using Curio.Data.Maintenance;
 using Curio.Data.Sql;
 
 namespace Curio.App.Tests;
@@ -291,6 +292,20 @@ public class LibraryCheckViewModelTests
         await vm.CheckCommand.ExecuteAsync(null);
 
         Assert.Equal(Strings.CheckStopped, vm.StatusText);
+        Assert.False(vm.IsChecking);
+    }
+
+    // Final review L-3: never "Check finished" while a restore's look at the files is incomplete.
+    [Fact]
+    public async Task A_check_a_restore_holds_up_says_why_and_what_to_do()
+    {
+        await using var f = await CheckFixture.CreateAsync();
+        var vm = await f.PanelAsync();
+        vm.Verify = (_, _) => throw new RestorePendingException();
+
+        await vm.CheckCommand.ExecuteAsync(null);
+
+        Assert.Equal(Strings.CheckRestorePending, vm.StatusText);
         Assert.False(vm.IsChecking);
     }
 

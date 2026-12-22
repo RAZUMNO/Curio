@@ -411,7 +411,10 @@ public sealed class LibraryHost : IAsyncDisposable
             Done("pipeline.built");
 
             // 4. Staging repair before any job resumes: a resumed import's temp copy would be deleted by it.
-            var check = new LibraryCheck(session, pipeline);
+            var check = new LibraryCheck(session, pipeline)
+            {
+                HoldImports = async ct => await scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false),
+            };
             TellRestore(notices, await check.RepairStagingAsync().ConfigureAwait(false));
             Done("staging.repaired");
 

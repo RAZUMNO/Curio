@@ -372,4 +372,64 @@ public class RestoreReconcileTests
         Assert.Equal(Sha(stray), Assert.Single(Held(f)).File.Sha256);
         Assert.True(File.Exists(Path.Combine(copy, ".staging", name)));
     }
+
+    /// <summary>A store that cannot open one file, as a bad sector or a denied permission would.</summary>
+    private sealed class Unreadable : IFileStore
+    {
+        private readonly FileStore _inner = new();
+        public string? Bad;
+        public Stream OpenRead(string path) => Bad is { } b && path.Contains(b) ? throw new IOException("bad sector") : _inner.OpenRead(path);
+        public Stream CreateNew(string path) => _inner.CreateNew(path);
+        public void Flush(Stream stream) => _inner.Flush(stream);
+        public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+        public void Delete(string path) => _inner.Delete(path);
+        public bool Exists(string path) => _inner.Exists(path);
+        public FileStat? Stat(string path) => _inner.Stat(path);
+        public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+        public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+        public bool IsLink(string path) => _inner.IsLink(path);
+        public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+    }
+
+    private sealed class Reports : IProgress<double>
+    {
+        public List<double> Values { get; } = [];
+        public void Report(double value) => Values.Add(value);
+    }
+
+    // Final review L-3.
+    [Fact]
+    public async Task One_unreadable_stray_is_reported_and_the_check_does_not_claim_to_have_finished()
+    {
+        var store = new Unreadable();
+        await using var f = await PipelineFixture.CreateAsync(files: store);
+        await Stored(f, Picture(f, "a.png", 11));
+        Backup(f);
+        var name = new string('b', 64) + ".png";
+        var stray = Path.Combine(f.Session.Layout.TrashDir, name);
+        await File.WriteAllTextAsync(stray, "x", Ct);
+        store.Bad = name;
+        var after = Picture(f, "after.png", 31);
+        await Stored(f, after);
+
+        await Restore(f);
+        var check = new LibraryCheck(f.Session, f.Pipeline);
+        await check.RunStartupSlicesAsync(Ct);
+
+        var finding = Assert.Single(check.ListFindings(), x => x.Path == stray);
+        Assert.Equal((LibraryCheck.CheckFailed, "bad sector"), (finding.Kind, finding.Detail));
+        Assert.True(f.Session.RestorePending);
+        // The file imported after the backup is back all the same.
+        Assert.Equal(2, f.Count("SELECT count(*) FROM files"));
+        var progress = new Reports();
+        await Assert.ThrowsAsync<RestorePendingException>(() => check.VerifyAllAsync(progress, Ct));
+        Assert.DoesNotContain(1.0, progress.Values);
+
+        store.Bad = null;
+        await check.VerifyAllAsync(progress, Ct);
+
+        Assert.Equal(1.0, progress.Values[^1]);
+        Assert.False(f.Session.RestorePending);
+        Assert.DoesNotContain(check.ListFindings(), x => x.Path == stray && x.Kind == LibraryCheck.CheckFailed);
+    }
 }

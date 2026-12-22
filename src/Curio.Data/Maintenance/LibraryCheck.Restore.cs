@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Data.Sqlite;
 using Curio.Core.Files;
 using Curio.Core.Hashing;
 using Curio.Core.Library;
@@ -57,8 +58,10 @@ public sealed partial class LibraryCheck
                 // .staging first: a held copy that is missing is looked for there before .trash.
                 foreach (var folder in new[] { layout.StagingDir, layout.TrashDir })
                 {
-                    if (List(layout, folder).Files is not { } listed)
+                    var listing = List(layout, folder);
+                    if (listing.Files is not { } listed)
                     {
+                        await RecordAsync(listing, CancellationToken.None).ConfigureAwait(false);
                         complete = false;
                         continue;
                     }
@@ -74,6 +77,12 @@ public sealed partial class LibraryCheck
                         {
                             Trace.TraceWarning($"After the restore, '{st.Path}' stays as it is for now: {e.Message}");
                             complete = false;
+                            var now = _s.Clock.NowMs;
+                            await _s.Db.Writer.RunAsync((c, tx) =>
+                            {
+                                FindingsRepository.SetPath(c, tx, CheckFailed, st.Path, e.Message, now);
+                                return 0;
+                            }).ConfigureAwait(false);
                         }
 
                         _s.Crash.Hit(CrashPoint.RestoreReconcileAfterStray);
@@ -100,11 +109,23 @@ public sealed partial class LibraryCheck
             {
                 SettingsRepository.Remove(c, tx, SettingsRepository.RestoredAtKey);
                 SettingsRepository.Remove(c, tx, SettingsRepository.RestoredMoveKey);
+                ForgetWhatStoppedTheLook(c, tx);
                 return 0;
             }).ConfigureAwait(false);
         }
 
         return new RestoreReconcileResult(complete, held, live, aside, moveTarget);
+    }
+
+    // The look is complete: what could not be read or listed in .staging or .trash before is no longer in its way.
+    private void ForgetWhatStoppedTheLook(SqliteConnection c, SqliteTransaction tx)
+    {
+        string[] folders = [_s.Layout.StagingDir, _s.Layout.TrashDir];
+        foreach (var folder in folders)
+        {
+            FindingsRepository.SetPath(c, tx, CheckFailed, folder, null, 0);
+            FindingsRepository.ReplaceUnder(c, tx, LibraryPaths.WithSeparator(folder), [], 0);
+        }
     }
 
     // Trashed rows whose file is in the store only: brought back since the backup (or a trash whose move never ran).
