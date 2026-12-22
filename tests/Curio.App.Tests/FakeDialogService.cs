@@ -81,10 +81,16 @@ public sealed class FakeDialogService : IDialogService
         return MoveDialog?.Invoke(vm) ?? vm.Done;
     }
 
-    public Task<bool> ConfirmAsync(string title, string message, string confirmText)
+    /// <summary>Runs instead of answering <see cref="ConfirmAnswer"/> at once.</summary>
+    public Func<Task<bool>>? Confirm { get; set; }
+
+    public bool LastCancelByDefault { get; private set; }
+
+    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool cancelByDefault = false)
     {
+        LastCancelByDefault = cancelByDefault;
         _confirms.Add((title, message, confirmText));
-        return Task.FromResult(ConfirmAnswer);
+        return Confirm?.Invoke() ?? Task.FromResult(ConfirmAnswer);
     }
 
     public Task<IReadOnlyList<string>> PickFilesAsync()

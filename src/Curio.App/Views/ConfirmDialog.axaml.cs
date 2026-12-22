@@ -14,8 +14,15 @@ public partial class ConfirmDialog : Window
 
     internal EnterGuard Enter { get; } = new();
 
-    public ConfirmDialog(string title, string message, string confirmText) : this()
+    public ConfirmDialog(string title, string message, string confirmText, bool cancelByDefault = false) : this()
     {
+        if (cancelByDefault)
+        {
+            ConfirmButton.IsDefault = false;
+            CancelButton.IsDefault = true;
+            Opened += (_, _) => CancelButton.Focus();
+        }
+
         Title = title;
         MessageText.Text = message;
         ConfirmButton.Content = confirmText;

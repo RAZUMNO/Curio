@@ -4,7 +4,8 @@ namespace Curio.App.Services;
 public interface IDialogService
 {
     /// <summary>Asks a yes/no question; true when the user confirmed.</summary>
-    Task<bool> ConfirmAsync(string title, string message, string confirmText);
+    /// <param name="cancelByDefault">Enter answers no: for a question whose yes cannot be undone.</param>
+    Task<bool> ConfirmAsync(string title, string message, string confirmText, bool cancelByDefault = false);
 
     /// <summary>
     /// The local paths of the picked files (an empty list when cancelled or nothing was picked). An item without a local

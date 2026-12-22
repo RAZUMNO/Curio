@@ -10,6 +10,7 @@ using Curio.Core.Import;
 using Curio.Core.Thumbs;
 using Curio.Data.Import;
 using Curio.Data.Library;
+using Curio.Data.Repositories;
 
 namespace Curio.App.ViewModels;
 
@@ -345,14 +346,74 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         foreach (var id in taken) Find(id)!.Problem = null;
         var previous = _work;
         var ct = _closing.Token;
-        // Waits for nothing that needs the UI thread: closing awaits it from there.
+        var held = action is ReviewAction.Skip or ReviewAction.Discard ? taken.Select(id => Find(id)!.Entry).ToArray() : [];
+        // Waits for nothing that needs the UI thread, or gives it up when closing: closing awaits it from there.
         var work = Task.Run(async () =>
         {
+            var go = held.Length == 0 || await MayDeleteAsync(held, ct).ConfigureAwait(false);
             await previous.ConfigureAwait(false);
-            return await ActAsync(taken, names, action, ct).ConfigureAwait(false);
+            return go ? await ActAsync(taken, names, action, ct).ConfigureAwait(false) : new Result();
         }, CancellationToken.None);
         _work = work;
         return CompleteAsync(work, taken, names, action, tellByToast);
+    }
+
+    /// <summary>
+    /// True when the held copies of <paramref name="entries"/> may be deleted: none may be the only copy left, or the user
+    /// said to delete them anyway. Never throws; false once the library closes.
+    /// </summary>
+    private async Task<bool> MayDeleteAsync(ReviewEntry[] entries, CancellationToken ct)
+    {
+        try
+        {
+            // The library first (closing waits for it), then the originals, which may be on a drive that does not answer.
+            var unstored = entries.Where(HeldIsTheOnlyCopyHere).ToList();
+            var last = await Task.Run(() => unstored.Count(e => !OriginalInPlace(e)), CancellationToken.None).WaitAsync(ct).ConfigureAwait(false);
+            if (last == 0) return !ct.IsCancellationRequested;
+            Task<bool>? answer = null;
+            await PostAsync(() =>
+            {
+                if (_closed) return;
+                answer = _ui.Dialogs.ConfirmAsync(Strings.ReviewConfirmDeleteTitle,
+                    last == 1 ? Strings.ReviewConfirmDeleteOne : Format(Strings.ReviewConfirmDeleteMany, last),
+                    Strings.ReviewConfirmDeleteButton, cancelByDefault: true);
+            }).WaitAsync(ct).ConfigureAwait(false);
+            return answer is not null && await answer.WaitAsync(ct).ConfigureAwait(false) && !ct.IsCancellationRequested;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // Nothing is deleted when it cannot be told whether that is safe.
+            Trace.TraceWarning($"Review: could not ask before deleting: {e}");
+            _ui.Toasts.Show(new ToastMessage(Strings.ReviewConfirmCheckFailed, []));
+            return false;
+        }
+    }
+
+    // A library file with the same bytes keeps them (the actions put the held copy in its place when it is missing), and a
+    // held copy that is gone is nothing to delete.
+    private bool HeldIsTheOnlyCopyHere(ReviewEntry entry)
+    {
+        if (!_host.Session.Files.Exists(Path.Combine(_host.Session.Layout.StagingDir, entry.Item.StagedName))) return false;
+        using var c = _host.Session.Db.OpenReader();
+        return FilesRepository.GetBySha(c, null, entry.Item.File.Sha256) is null;
+    }
+
+    // A file the library check held never had an original; one of another size is not the file that was imported.
+    private bool OriginalInPlace(ReviewEntry entry)
+    {
+        if (entry.FromLibraryCheck || entry.Item.SourcePath is not { } source) return false;
+        try
+        {
+            return _host.Session.Files.Stat(source) is { } stat && stat.Size == entry.Item.File.Size;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     // Never throws.

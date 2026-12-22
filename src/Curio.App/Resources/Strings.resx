@@ -324,6 +324,11 @@
   <data name="ReviewDiscardFailed" xml:space="preserve"><value>Couldn't discard the new copy of {0}. Try again.</value></data>
   <data name="ReviewRestoreUnplaced" xml:space="preserve"><value>{0} is back in the library, but its file couldn't be put in place. Check library, in the Check tab, finishes it.</value></data>
   <data name="ReviewToastFailed" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="ReviewConfirmDeleteTitle" xml:space="preserve"><value>Delete the only copy?</value></data>
+  <data name="ReviewConfirmDeleteOne" xml:space="preserve"><value>The original of 1 file is not where it was, so the copy Curio is holding may be the only one left. Deleting it can't be undone. If the import sent the original to the Recycle Bin, you can restore it from there.</value></data>
+  <data name="ReviewConfirmDeleteMany" xml:space="preserve"><value>The originals of {0:N0} files are not where they were, so the copies Curio is holding may be the only ones left. Deleting them can't be undone. If the import sent the originals to the Recycle Bin, you can restore them from there.</value></data>
+  <data name="ReviewConfirmDeleteButton" xml:space="preserve"><value>Delete</value></data>
+  <data name="ReviewConfirmCheckFailed" xml:space="preserve"><value>Curio couldn't check your originals, so nothing was deleted. Try again.</value></data>
   <data name="ReviewStagedMissing" xml:space="preserve"><value>The held copy is missing. Import the original again, or skip or discard this item.</value></data>
   <data name="ReviewToastInTrash" xml:space="preserve"><value>{0} is in the Trash. Restore it, or discard the new copy?</value></data>
   <data name="ReviewPeekTitle" xml:space="preserve"><value>Compare</value></data>
