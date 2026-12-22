@@ -8,6 +8,7 @@ using Curio.Data.Maintenance;
 using Curio.Data.Migrations;
 using Curio.Data.Repositories;
 using Curio.Data.Sql;
+using Curio.Data.Tags;
 using Curio.Data.Thumbs;
 
 namespace Curio.Data.Library;
@@ -18,7 +19,7 @@ namespace Curio.Data.Library;
 /// </summary>
 public sealed class LibrarySession : IAsyncDisposable
 {
-    private const string LibraryMigrations = "Curio.Data.Migrations.Library.";
+    internal const string LibraryMigrations = "Curio.Data.Migrations.Library.";
     private readonly LibraryLock _lock;
     private readonly SettingsRepository _settingsRepo;
 
@@ -58,6 +59,44 @@ public sealed class LibrarySession : IAsyncDisposable
     /// (<see cref="ProveFilesRoot"/>); <see cref="FilesRootAvailable"/> is false then.
     /// </summary>
     public event Action? FilesRootLost;
+
+    /// <summary>
+    /// Raised, on the thread that committed it, after files entered or left the Trash (restored or purged), with the tags
+    /// given to those files.
+    /// </summary>
+    public event Action<IReadOnlyCollection<long>>? FileStatesChanged;
+
+    /// <summary><see cref="RaiseFileStatesChanged(IReadOnlyCollection{long})"/> with the tags of these files, whose rows are still there.</summary>
+    internal void RaiseFileStatesChangedOf(IReadOnlyCollection<long> files)
+    {
+        if (FileStatesChanged is null) return;
+        IReadOnlyCollection<long> tags = [];
+        try
+        {
+            using var c = Db.OpenReader();
+            tags = TagRows.Of(c, null, files);
+        }
+        catch (SqliteException e)
+        {
+            // Committed all the same, so it is told, without tags: their counts are right again after the next start.
+            Trace.TraceWarning($"The tags of files that entered or left the Trash could not be read: {e.Message}");
+        }
+
+        RaiseFileStatesChanged(tags);
+    }
+
+    internal void RaiseFileStatesChanged(IReadOnlyCollection<long> tags)
+    {
+        try
+        {
+            FileStatesChanged?.Invoke(tags);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // The files are moved already: a listener's fault must not fail that.
+            Trace.TraceError($"A listener of file state changes failed: {e}");
+        }
+    }
 
     /// <summary>
     /// The user said to use the files folder although much of the library is not in it (<c>useAnyway</c> of
@@ -335,7 +374,9 @@ public sealed class LibrarySession : IAsyncDisposable
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));   // locations derive from it and are compared as normalised paths
         var defaults = LibraryPaths.DefaultLayout(root);
-        if (!create && !files.Exists(defaults.LibraryDb)) throw new FileNotFoundException("No library here.", defaults.LibraryDb);
+        // Without library.db there is no library, unless a restore was cut short before its copy took the name.
+        if (!create && !files.Exists(defaults.LibraryDb) && !files.Exists(LibraryRestore.TempFile(defaults)))
+            throw new FileNotFoundException("No library here.", defaults.LibraryDb);
 
         // IFileStore has no directory-exists query; this only decides whether a failed create may remove the folder again.
         var rootCreated = create && !Directory.Exists(root);
@@ -347,6 +388,7 @@ public sealed class LibrarySession : IAsyncDisposable
         {
             if (create) files.EnsureDirectory(root);
             lck = LibraryLock.Acquire(defaults.LockFile);
+            LibraryRestore.FinishInterrupted(files, defaults);
 
             // Checked under the lock so two processes cannot both create the same library.
             var exists = files.Exists(defaults.LibraryDb);
@@ -369,6 +411,7 @@ public sealed class LibrarySession : IAsyncDisposable
                 });
             }
 
+            await ForgetRestoreMarkAsync(db);
             var settings = await new SettingsRepository(db, root).LoadAsync();
             var layout = Resolve(root, settings);
             // A new library makes its folders (unless another library's mark is there); an existing one only when the folder
@@ -392,6 +435,21 @@ public sealed class LibrarySession : IAsyncDisposable
             await CleanUpAfterFailureAsync(files, defaults, db, thumbs, lck, ownsNewLibrary, rootCreated, root);
             throw;
         }
+    }
+
+    // library.db is in place, so the restore that put it there is over: backups taken from now on must not carry its mark.
+    private static async Task ForgetRestoreMarkAsync(SqliteDatabase db)
+    {
+        using (var c = db.OpenReader())
+        {
+            if (SettingsRepository.Read(c, null, LibraryRestore.AsideKey) is null) return;
+        }
+
+        await db.Writer.RunAsync((c, tx) =>
+        {
+            SettingsRepository.Remove(c, tx, LibraryRestore.AsideKey);
+            return 0;
+        });
     }
 
     // An empty or schema-less library.db beside what a library leaves behind is a lost database, not a new one: told as

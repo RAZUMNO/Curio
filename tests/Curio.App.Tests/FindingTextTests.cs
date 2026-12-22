@@ -34,6 +34,7 @@ public class FindingTextTests
         [nameof(LibraryCheck.DangerousExtension)] = F(LibraryCheck.CheckFailed, null, StorePath, LibraryCheck.DangerousExtension),
         [nameof(LibraryCheck.FolderNotProven)] = F(LibraryCheck.CheckFailed, null, StorePath, LibraryCheck.FolderNotProven),
         [nameof(LibraryCheck.SetAsideAfterRestore)] = F(LibraryCheck.CheckFailed, null, StorePath, LibraryCheck.SetAsideAfterRestore),
+        [nameof(LibraryCheck.TagCountsWrong)] = F(LibraryCheck.TagCountsWrong, detail: "3,2"),
         [nameof(MoveFilesRoot.LeftoversFinding)] = F(MoveFilesRoot.LeftoversFinding, detail: "old"),
     };
 
@@ -51,9 +52,28 @@ public class FindingTextTests
         Assert.DoesNotContain(Strings.CheckUnknownProblem, texts);
         Assert.Equal(texts.Count, texts.Distinct().Count());
         Assert.All(findings, f => Assert.NotEqual(Strings.CheckTitleUnknown, FindingText.Title(f.Kind)));
-        Assert.Equal(5, findings.Select(f => FindingText.Title(f.Kind)).Distinct().Count());
+        Assert.Equal(6, findings.Select(f => FindingText.Title(f.Kind)).Distinct().Count());
         // Neither the internal keys nor the database's row ids are ever shown.
         Assert.All(texts, t => Assert.DoesNotContain("_", t.Replace(Sha, "")));
+    }
+
+    [Theory]
+    [InlineData("3,2", "Tag counts were wrong on 3 files and 2 tags. Fixed.")]
+    [InlineData("1,1", "Tag counts were wrong on 1 file and 1 tag. Fixed.")]
+    [InlineData("0,1", "Tag counts were wrong on 1 tag. Fixed.")]
+    [InlineData("1200,0", "Tag counts were wrong on 1,200 files. Fixed.")]
+    public void Repaired_tag_counts_are_told_in_words(string detail, string text)
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        try
+        {
+            Assert.Equal(text, FindingText.Explain(F(LibraryCheck.TagCountsWrong, detail: detail)));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+        }
     }
 
     [Fact]

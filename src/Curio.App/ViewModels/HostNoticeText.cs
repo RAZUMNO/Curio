@@ -23,6 +23,7 @@ public static class HostNoticeText
     {
         SyncFolderNotice sync => SyncText(sync.Hit, sync.Target),
         IntegrityNotice integrity => string.Format(CultureInfo.CurrentCulture, Strings.BannerIntegrity, integrity.Detail),
+        TagRulesNotice => Strings.BannerTagRulesLoop,
         MovePendingNotice move => string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, MoveErrorText.For(move.Error)),
         BackupFailedNotice backup => string.Format(CultureInfo.CurrentCulture, Strings.BannerBackupFailed, backup.Detail),
         FfmpegNotice => Strings.BannerFfmpeg,
@@ -62,7 +63,7 @@ public static class HostNoticeText
         SyncFolderNotice { Target: SyncTarget.Database } => BannerTone.Warning,
         SyncFolderNotice => BannerTone.Info,
         IntegrityNotice => BannerTone.Error,
-        MovePendingNotice or BackupFailedNotice or FfmpegNotice or FilesRootUnavailableNotice or PauseNotice => BannerTone.Warning,
+        TagRulesNotice or MovePendingNotice or BackupFailedNotice or FfmpegNotice or FilesRootUnavailableNotice or PauseNotice => BannerTone.Warning,
         MoveAbandonedNotice { Unreachable: true } => BannerTone.Warning,
         RestoredNotice { Complete: false } => BannerTone.Warning,
         _ => BannerTone.Info,

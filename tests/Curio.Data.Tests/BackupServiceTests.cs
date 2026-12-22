@@ -1,3 +1,4 @@
+using System.Globalization;
 using Curio.Core.Files;
 using Microsoft.Data.Sqlite;
 using Curio.Data.Library;
@@ -194,6 +195,265 @@ public class BackupServiceTests
         Assert.Empty(Directory.GetFiles(s.Layout.BackupTempDir));
     }
 
+    [Fact]
+    public async Task Rotate_keeps_seven_newest_and_four_weekly()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(At("2026-01-04 12:00"));
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        for (var day = 0; day < 60; day++)   // one a day up to Wednesday 2026-03-04
+        {
+            Touch(s, clock.NowMs);
+            clock.NowMs += 24L * 3600 * 1000;
+        }
+
+        s.Backups.Rotate();
+
+        Assert.Equal(
+            [
+                "library-20260201-120000.db", "library-20260208-120000.db", "library-20260215-120000.db", "library-20260222-120000.db",   // Sundays
+                "library-20260226-120000.db", "library-20260227-120000.db", "library-20260228-120000.db", "library-20260301-120000.db",
+                "library-20260302-120000.db", "library-20260303-120000.db", "library-20260304-120000.db",
+            ],
+            Left(s));
+    }
+
+    [Fact]
+    public async Task Weeks_without_backups_are_skipped()
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(At("2026-03-15 12:00")), new FileStore());
+        // Five old weeks, two months without any, then seven days in March.
+        foreach (var day in new[] { "01-02", "01-07", "01-09", "01-14", "01-21", "01-28" }) Touch(s, At($"2026-{day} 12:00"));
+        for (var day = 9; day <= 15; day++) Touch(s, At($"2026-03-{day:00} 12:00"));
+
+        s.Backups.Rotate();
+
+        Assert.Equal(
+            [
+                "library-20260109-120000.db", "library-20260114-120000.db", "library-20260121-120000.db", "library-20260128-120000.db",
+                "library-20260309-120000.db", "library-20260310-120000.db", "library-20260311-120000.db", "library-20260312-120000.db",
+                "library-20260313-120000.db", "library-20260314-120000.db", "library-20260315-120000.db",
+            ],
+            Left(s));
+    }
+
+    [Fact]
+    public async Task Several_backups_in_a_day_do_not_push_out_a_weekly_one()
+    {
+        using var tmp = new TempDir();
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(At("2026-03-04 12:00")), new FileStore());
+        foreach (var day in new[] { "02-01", "02-08", "02-15", "02-22" }) Touch(s, At($"2026-{day} 12:00"));
+        // Pre-migration backups, three of them in one second, between two daily ones.
+        foreach (var time in new[] { "03-02 12:00", "03-03 08:00", "03-03 09:00", "03-03 10:00", "03-03 12:00", "03-04 12:00" }) Touch(s, At($"2026-{time}"));
+        foreach (var suffix in new[] { 1, 2 }) File.WriteAllText(Path.Combine(s.Layout.BackupFolder, $"library-20260303-120000-{suffix}.db"), "");
+
+        s.Backups.Rotate();
+
+        Assert.Equal(
+            [
+                "library-20260201-120000.db", "library-20260208-120000.db", "library-20260215-120000.db", "library-20260222-120000.db",
+                "library-20260303-080000.db", "library-20260303-090000.db", "library-20260303-100000.db", "library-20260303-120000-1.db",
+                "library-20260303-120000-2.db", "library-20260303-120000.db", "library-20260304-120000.db",
+            ],
+            Left(s));
+    }
+
+    private const long Day = 24L * 3600 * 1000;
+
+    private static List<string> Names(LibrarySession s) =>
+        [.. Directory.GetFiles(s.Layout.BackupFolder).Select(p => Path.GetFileName(p)!).Order(StringComparer.Ordinal)];
+
+    // What a start does with the daily backup; the name of the one made, or null when none was due.
+    private static async Task<string?> Daily(LibrarySession s)
+    {
+        if (!s.Backups.IsDailyDue()) return null;
+        var made = await s.Backups.CreateAsync("daily");
+        s.Backups.Rotate(made: made);
+        Assert.True(File.Exists(made), $"the backup just made is gone: {Path.GetFileName(made)}");
+        return Path.GetFileName(made);
+    }
+
+    [Theory]
+    [InlineData(-400)]   // the clock goes back: every backup there is lies in the future
+    [InlineData(400)]    // the clock was once ahead, and is right again
+    public async Task A_wrong_clock_neither_loses_the_new_backups_nor_the_others(int jumpDays)
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(At("2026-03-04 12:00"));
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        var right = clock.NowMs;
+        if (jumpDays > 0) clock.NowMs += jumpDays * Day;   // the bad spell comes first
+        for (var i = 0; i < 40; i++, clock.NowMs += Day + 1000) Assert.NotNull(await Daily(s));
+        var before = Names(s);
+        Assert.InRange(before.Count, 8, 11);
+
+        clock.NowMs = jumpDays > 0 ? right : right + jumpDays * Day;
+        var made = new List<string>();
+        for (var i = 0; i < 9; i++, clock.NowMs += Day + 1000)
+        {
+            made.Add(Assert.IsType<string>(await Daily(s)));
+            Assert.Null(await Daily(s));   // and not again at the next start
+        }
+
+        var after = Names(s);
+        Assert.Subset(after.ToHashSet(), before.ToHashSet());        // those stamped later than now are left alone
+        Assert.Subset(after.ToHashSet(), made.TakeLast(7).ToHashSet());   // the new ones take their own places
+        for (var i = 0; i < 60; i++, clock.NowMs += Day + 1000) await Daily(s);
+        Assert.InRange(Names(s).Count, before.Count + 7, 22);
+    }
+
+    [Fact]
+    public async Task A_clock_that_starts_over_at_every_boot_does_not_grow_the_folder_or_back_up_each_time()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(At("2026-03-04 12:00"));
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        Assert.NotNull(await Daily(s));
+        var good = Names(s)[0];
+        var reset = At("2002-01-01 00:00");
+
+        clock.NowMs = reset + 600_000;
+        Assert.NotNull(await Daily(s));
+        clock.NowMs = reset + 60_000;   // the next boot, earlier after the reset than the last backup was
+        Assert.Null(await Daily(s));
+
+        // Every boot earlier than the one before, so every backup there is lies ahead of the next.
+        for (var i = 1; i <= 40; i++)
+        {
+            clock.NowMs = reset - i * 2 * Day;
+            Assert.NotNull(await Daily(s));
+        }
+
+        Assert.InRange(Names(s).Count, 1, 23);
+        Assert.Contains(good, Names(s));
+    }
+
+    [Fact]
+    public async Task The_backup_just_made_survives_its_rotation_however_it_ranks()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(At("2026-03-04 12:00"));
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        var made = await s.Backups.CreateAsync("x");
+        clock.NowMs += 1000;
+        await s.Backups.CreateAsync("y");
+
+        s.Backups.Rotate(1, 0, made);
+
+        Assert.True(File.Exists(made));
+    }
+
+    [Fact]
+    public void Iso_week_spans_new_year()
+    {
+        // 2026-12-28 (Monday) to 2027-01-03 (Sunday) is week 53 of 2026.
+        string[] backups =
+        [
+            "library-20261227-120000.db", "library-20261228-120000.db", "library-20261231-120000.db",
+            "library-20270101-120000.db", "library-20270103-120000.db", "library-20270104-120000.db",
+        ];
+
+        var deleted = BackupService.ToDelete(backups, keep: 0, weeks: 10);
+
+        Assert.Equal(["library-20270101-120000.db", "library-20261231-120000.db", "library-20261228-120000.db"], deleted);
+    }
+
+    [Theory]
+    [InlineData("library-20261399-000000.db")]                       // no date
+    [InlineData("library-20260101-000000-99999999999.db")]           // a suffix too long for int
+    [InlineData("library-20260101-000000-\u0661.db")]                // a digit, but not an ASCII one
+    [InlineData("library-\u0662\u0660\u0662\u0666\u0660\u0661\u0660\u0661-000000.db")]
+    [InlineData("library-20260101-000000.db\n")]                     // possible on Linux; "$" in a pattern would let it through
+    public async Task Foreign_names_are_left_alone(string name)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows() && name.EndsWith('\n'), "Windows has no such file name");
+        using var tmp = new TempDir();
+        var clock = new FakeClock(At("2026-03-04 12:00"));
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore());
+        Touch(s, clock.NowMs);
+        string[] foreign = [Path.Combine(s.Layout.BackupFolder, name), Path.Combine(s.Layout.BackupFolder, name + ".partial")];
+        foreach (var path in foreign) File.WriteAllText(path, "mine");
+
+        Assert.Equal("library-20260304-120000.db", Path.GetFileName(BackupService.NewestIn(s.Files, s.Layout.BackupFolder)));
+        s.Backups.Rotate(0, 0);
+        Assert.All(foreign, path => Assert.True(File.Exists(path), path));
+        Assert.Equal(foreign.Length, Directory.GetFiles(s.Layout.BackupFolder).Length);   // ours is gone
+        Assert.True(s.Backups.IsDailyDue());
+
+        await s.Backups.CreateAsync("x");   // sweeps what crashed backups left
+        Assert.All(foreign, path => Assert.True(File.Exists(path), path));
+    }
+
+    [Fact]
+    public void List_is_newest_first_with_kinds()
+    {
+        using var tmp = new TempDir();
+        var layout = LibraryPaths.DefaultLayout(tmp.Path);
+        Directory.CreateDirectory(layout.BackupFolder);
+        void Write(string folder, string name, int bytes) => File.WriteAllBytes(Path.Combine(folder, name), new byte[bytes]);
+        Write(layout.BackupFolder, "library-20260301-120000.db", 10);
+        Write(layout.BackupFolder, "library-20260303-120000.db", 30);
+        Write(layout.BackupFolder, "library-20260303-120000-1.db", 31);
+        Write(tmp.Path, "library-replaced-20260302-120000.db", 20);
+        Write(tmp.Path, "library-damaged-20260304-120000-2.db", 40);
+        // Not listed: the database, journals, other names and dates that are none.
+        foreach (var other in new[] { "library.db", "library-replaced-20260302-120000.db-wal", "library-replaced-99999999-999999.db", "library-20260305-120000.db" })
+            Write(tmp.Path, other, 1);
+        Write(layout.BackupFolder, "library-replaced-20260306-120000.db", 1);
+
+        var list = BackupService.List(new FileStore(), layout);
+
+        Assert.Equal(
+            [
+                ("library-damaged-20260304-120000-2.db", At("2026-03-04 12:00"), 40L, BackupKind.Replaced),
+                ("library-20260303-120000-1.db", At("2026-03-03 12:00"), 31L, BackupKind.Backup),
+                ("library-20260303-120000.db", At("2026-03-03 12:00"), 30L, BackupKind.Backup),
+                ("library-replaced-20260302-120000.db", At("2026-03-02 12:00"), 20L, BackupKind.Replaced),
+                ("library-20260301-120000.db", At("2026-03-01 12:00"), 10L, BackupKind.Backup),
+            ],
+            list.Select(b => (Path.GetFileName(b.Path), b.TimeMs, b.Bytes, b.Kind)));
+    }
+
+    [Fact]
+    public async Task A_file_in_use_does_not_stop_the_rest()
+    {
+        using var tmp = new TempDir();
+        var faults = new Dictionary<string, Exception>
+        {
+            ["library-20260303-120000.db"] = new IOException("in use"),
+            ["library-20260302-120000.db"] = new UnauthorizedAccessException("read-only"),
+        };
+        var store = new DeleteHookStore(path =>
+        {
+            if (faults.TryGetValue(Path.GetFileName(path), out var e)) throw e;
+        });
+        await using var s = await LibrarySession.CreateAsync(tmp.Path, new FakeClock(At("2026-03-04 12:00")), store);
+        for (var day = 1; day <= 4; day++) Touch(s, At($"2026-03-{day:00} 12:00"));
+
+        s.Backups.Rotate(1, 0);
+
+        Assert.Equal(["library-20260302-120000.db", "library-20260303-120000.db", "library-20260304-120000.db"], Left(s));
+
+        faults.Clear();
+        s.Backups.Rotate(1, 0);
+
+        Assert.Equal(["library-20260304-120000.db"], Left(s));
+    }
+
+    private static long At(string utc) =>
+        DateTimeOffset.ParseExact(utc, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).ToUnixTimeMilliseconds();
+
+    private static void Touch(LibrarySession s, long timeMs)
+    {
+        Directory.CreateDirectory(s.Layout.BackupFolder);
+        var stamp = DateTimeOffset.FromUnixTimeMilliseconds(timeMs).UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        File.WriteAllText(Path.Combine(s.Layout.BackupFolder, $"library-{stamp}.db"), "");
+    }
+
+    private static string[] Left(LibrarySession s) =>
+        [.. Directory.GetFiles(s.Layout.BackupFolder).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal)];
+
     private static void AssertValidBackup(string path)
     {
         using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString());
@@ -214,7 +474,7 @@ public class BackupServiceTests
         await s.Backups.CreateAsync("x");
         File.WriteAllText(Path.Combine(s.Layout.BackupFolder, "notes.txt"), "mine");
         File.WriteAllText(Path.Combine(s.Layout.BackupFolder, "library-garbage.db"), "x");
-        s.Backups.Rotate(0);
+        s.Backups.Rotate(0, 0);
         Assert.True(File.Exists(Path.Combine(s.Layout.BackupFolder, "notes.txt")));
         Assert.True(File.Exists(Path.Combine(s.Layout.BackupFolder, "library-garbage.db")));
         Assert.True(s.Backups.IsDailyDue());

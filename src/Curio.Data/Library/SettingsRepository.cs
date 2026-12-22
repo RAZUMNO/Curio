@@ -31,6 +31,8 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
 
     internal const string FilesRootKey = "files_root";
 
+    internal const string BackupFolderKey = "backup_folder";
+
     /// <summary>Raw row: the target of a files-root move whose copy is unfinished (not switched yet).</summary>
     internal const string MovePendingKey = "files_root_move_pending";
 
@@ -144,7 +146,7 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
             if ((long)cmd.ExecuteScalar()! == 0) return null;
         }
 
-        return ValidBackupFolder(Read(c, null, "backup_folder"), libraryRoot, LibraryPaths.Normalize(Read(c, null, FilesRootKey)));
+        return ValidBackupFolder(Read(c, null, BackupFolderKey), libraryRoot, LibraryPaths.Normalize(Read(c, null, FilesRootKey)));
     }
 
     /// <summary>The files root the DB has committed (normalised; the default one when none is set).</summary>
@@ -194,7 +196,7 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
         return Task.FromResult(Normalize(d with
         {
             FilesRoot = S(FilesRootKey),
-            BackupFolder = S("backup_folder"),
+            BackupFolder = S(BackupFolderKey),
             NearMatchDistance = I("near_match_distance", d.NearMatchDistance),
             LowDetailFloor = D("low_detail_floor", d.LowDetailFloor),
             PixelLimit = L("pixel_limit", d.PixelLimit),
@@ -235,7 +237,7 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
             }
 
             var inv = CultureInfo.InvariantCulture;
-            Set("backup_folder", saved.BackupFolder);
+            Set(BackupFolderKey, saved.BackupFolder);
             Set("near_match_distance", saved.NearMatchDistance.ToString(inv));
             Set("low_detail_floor", saved.LowDetailFloor.ToString("R", inv));
             Set("pixel_limit", saved.PixelLimit.ToString(inv));

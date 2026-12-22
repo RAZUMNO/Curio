@@ -17,7 +17,7 @@ public class SearchBarViewModelTests
 
     private SearchBarViewModel Bar()
     {
-        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, _delay.Delay, () => Now, TimeZoneInfo.Utc);
+        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, delay: _delay.Delay, now: () => Now, zone: TimeZoneInfo.Utc);
         bar.SearchRequested += _requests.Add;
         return bar;
     }
@@ -72,10 +72,11 @@ public class SearchBarViewModelTests
 
     public static TheoryData<string, string> Errors => new()
     {
-        { SearchErrors.UnknownPredicate, "foo:1" },
+        { SearchErrors.UnknownPredicate, "foo:>1" },
         { SearchErrors.BadValue, "width:abc" },
         { SearchErrors.BadOperator, "type:>image" },
         { SearchErrors.BadHash, "md5:12" },
+        { SearchErrors.BadPattern, "*" },
         { SearchErrors.BadDate, "imported:yesterday" },
         { SearchErrors.UnbalancedGroup, "(" },
         { SearchErrors.UnbalancedQuote, "\"x" },
@@ -89,6 +90,7 @@ public class SearchBarViewModelTests
         SearchErrors.BadValue => Strings.SearchErrorBadValue,
         SearchErrors.BadOperator => Strings.SearchErrorBadOperator,
         SearchErrors.BadHash => Strings.SearchErrorBadHash,
+        SearchErrors.BadPattern => Strings.SearchErrorBadPattern,
         SearchErrors.BadDate => Strings.SearchErrorBadDate,
         SearchErrors.UnbalancedGroup => Strings.SearchErrorUnbalancedGroup,
         SearchErrors.UnbalancedQuote => Strings.SearchErrorUnbalancedQuote,
@@ -124,19 +126,17 @@ public class SearchBarViewModelTests
     }
 
     [Fact]
-    public void Bare_word_hint()
+    public void A_bare_word_is_a_tag_and_needs_no_hint()
     {
         var bar = Bar();
 
         bar.Text = "cat";
         bar.SubmitNow();
 
-        Assert.Equal("Tag search comes in a later version. Use name: to search file names.", bar.Hint);
-        Assert.Equal(new BareWordPredicate("cat"), Assert.Single(Predicates(Assert.Single(_requests))));
-        bar.Text = "cat foo:1";
-        Assert.Equal(Strings.SearchErrorUnknownPredicate + Environment.NewLine + Strings.SearchBareWordHint, bar.Hint);
-        bar.Text = "name:cat";
         Assert.Null(bar.Hint);
+        Assert.Equal(new TagPredicate(null, "cat"), Assert.Single(Predicates(Assert.Single(_requests))));
+        bar.Text = "cat foo:>1";
+        Assert.Equal(Strings.SearchErrorUnknownPredicate, bar.Hint);
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public class SearchBarViewModelTests
     public void Deleted_date_is_the_local_one()
     {
         var zone = TimeZoneInfo.CreateCustomTimeZone("plus2", TimeSpan.FromHours(2), "plus2", "plus2");
-        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, _delay.Delay, () => Now, zone);
+        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, delay: _delay.Delay, now: () => Now, zone: zone);
 
         bar.ShowDeleted([new DeletedHashNotice(HashAlgoFilter.Md5, false, new DateTimeOffset(2026, 3, 9, 23, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds())]);
 
@@ -222,7 +222,7 @@ public class SearchBarViewModelTests
         var bar = Bar();
         bar.Text = "type:image";
         bar.SubmitNow();
-        bar.Text = "type:image foo:1";
+        bar.Text = "type:image foo:>1";
 
         bar.View = LibraryView.All;
 
@@ -252,7 +252,7 @@ public class SearchBarViewModelTests
         bar.Text = "type:image";
         bar.SubmitNow();
 
-        bar.Text = "type:image foo:1";   // the search of "type:image" still runs
+        bar.Text = "type:image foo:>1";   // the search of "type:image" still runs
         bar.ShowFailure("boom");
         bar.ShowDeleted([new DeletedHashNotice(HashAlgoFilter.Md5, false, null)]);
 
@@ -262,5 +262,19 @@ public class SearchBarViewModelTests
         bar.View = LibraryView.Trash;    // runs the last good query again: its failure is news
         bar.ShowFailure("boom");
         Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.SearchFailed, "boom"), bar.Hint);
+    }
+
+    [Fact]
+    public void The_library_s_groups_are_known_from_the_first_parse()
+    {
+        var tags = new FakeTagSource();
+        tags.GroupList.Add(new(9, "re", "re", "grey", 4, false));
+        var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, tags, _delay.Delay, () => Now, TimeZoneInfo.Utc);
+        bar.SearchRequested += _requests.Add;
+
+        bar.Text = "re:zero";
+        bar.SubmitNow();
+
+        Assert.Equal(new TagPredicate("re", "zero"), Assert.Single(Predicates(Assert.Single(_requests))));
     }
 }

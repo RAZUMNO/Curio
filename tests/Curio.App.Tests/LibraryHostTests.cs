@@ -3,6 +3,9 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Curio.App.Services;
+using Curio.Core.Search;
+using Curio.Core.Tags;
+using Curio.Data.Tags;
 using Curio.Core.Files;
 using Curio.Core.Jobs;
 using Curio.Core.Thumbs;
@@ -225,11 +228,20 @@ public class LibraryHostTests
         await using (var host = await f.OpenAsync(progress: plain)) { }
         Assert.Equal([OpenStage.Locking, OpenStage.Repairing, OpenStage.Ready], plain.Stages);
 
-        f.Sql("DROP TABLE quarantined; PRAGMA user_version = 2");   // a library from before migration 0003
+        // A library from before migration 0003: what 0003 and 0004 added is taken out again.
+        f.Sql("""
+            DROP TABLE quarantined;
+            DROP TRIGGER files_status_tag_counts; DROP TRIGGER files_delete_tag_counts;
+            DROP TABLE tag_parents; DROP TABLE tag_aliases; DROP TABLE tag_rejections; DROP TABLE file_tags; DROP TABLE tag_origins;
+            DROP TABLE tags_fts; DROP TABLE tags; DROP TABLE tag_groups;
+            DROP INDEX ix_files_rating; DROP INDEX ix_files_tag_count;
+            ALTER TABLE files DROP COLUMN rating; ALTER TABLE files DROP COLUMN tag_count;
+            PRAGMA user_version = 2
+            """);
         var migrating = new RecordingProgress();
         await using (var host = await f.OpenAsync(progress: migrating))
         {
-            Assert.Equal(3, host.Session.Db.UserVersion);
+            Assert.Equal(4, host.Session.Db.UserVersion);
         }
 
         Assert.Equal([OpenStage.Locking, OpenStage.Migrating, OpenStage.Repairing, OpenStage.Ready], migrating.Stages);
@@ -264,7 +276,7 @@ public class LibraryHostTests
         Assert.Equal(
             [
                 "quarantine.read", "quarantine.persisted", "quarantine.cleared", "move.resumed", "pipeline.built", "staging.repaired",
-                "handlers.registered", "jobs.resumed", "sync.checked",
+                "handlers.registered", "jobs.resumed", "sync.checked", "tags.opened",
             ],
             steps.Steps);
     }
@@ -583,6 +595,154 @@ public class LibraryHostTests
         Assert.Empty(second);
     }
 
+    // ---- tags
+
+    [Fact]
+    public async Task The_host_searches_by_tag_and_sees_an_edit()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var files = SearchSeed.InsertMany(host.Session.Db, 3, (_, _) => { });
+        var request = new SearchRequest(SearchParser.Parse("cat", DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc).Query, LibraryView.All, SortOrder.Default);
+        Assert.Empty(await Collect(host, request));
+
+        await host.Tags.AddAsync([files[1]], [new TagRequest(new TagRef("", "cat"), "cat")], null, Ct);
+
+        Assert.Equal([files[1]], await Collect(host, request));
+        Assert.NotNull(host.TagIndex);
+        Assert.Empty(host.StartupNotices.OfType<IntegrityNotice>());
+    }
+
+    [Fact]
+    public async Task A_library_with_looping_tag_rules_opens_and_says_so()
+    {
+        using var f = new HostFixture();
+        await using (var first = await f.OpenAsync(create: true))
+        {
+            var (a, b) = (TagSeed.Tag(first.Session.Db, "a"), TagSeed.Tag(first.Session.Db, "b"));
+            TagSeed.Parent(first.Session.Db, a, b);
+            TagSeed.Parent(first.Session.Db, b, a);
+        }
+
+        await using var host = await f.OpenAsync();
+
+        Assert.True(host.Tags.RulesBroken);
+        Assert.Single(host.StartupNotices.OfType<TagRulesNotice>());
+        Assert.Empty(host.StartupNotices.OfType<IntegrityNotice>());
+    }
+
+    [Fact]
+    public async Task Closing_the_host_ends_a_running_tag_edit_first()
+    {
+        using var f = new HostFixture();
+        var host = await f.OpenAsync(create: true);
+        var files = SearchSeed.InsertMany(host.Session.Db, 12_000, (_, _) => { });
+        Task? closing = null;
+
+        var edit = await host.Tags.AddAsync(files, [new TagRequest(new TagRef("", "cat"), "cat")],
+            new Reports(_ => closing ??= host.DisposeAsync().AsTask()), Ct);
+        await closing!.WaitAsync(Timeout, Ct);   // a failed close (the database closed under the edit) throws here
+
+        Assert.True(edit.Cancelled);
+        Assert.Null(edit.Error);
+        AssertLockIsFree(f.Root);
+    }
+
+    private static List<string> Matches(LibraryHost host)
+    {
+        using var c = host.Session.Db.OpenReader();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT name, ifnull(match_count, '-') FROM tags ORDER BY name";
+        using var r = cmd.ExecuteReader();
+        var lines = new List<string>();
+        while (r.Read()) lines.Add($"{r.GetString(0)} {r.GetValue(1)}");
+        return lines;
+    }
+
+    private static async Task AssertMatches(LibraryHost host, params string[] expected)
+    {
+        var limit = DateTime.UtcNow + Timeout;
+        while (!Matches(host).SequenceEqual(expected) && DateTime.UtcNow < limit) await Task.Delay(10, Ct);
+        Assert.Equal(expected, Matches(host));
+    }
+
+    [Fact]
+    public async Task Match_counts_are_right_after_a_start_and_follow_rule_and_trash_changes()
+    {
+        using var f = new HostFixture();
+        long[] files;
+        await using (var first = await f.OpenAsync(create: true))
+        {
+            files = [.. SearchSeed.InsertMany(first.Session.Db, 3, (_, _) => { })];
+            var (cat, animal) = (TagSeed.Tag(first.Session.Db, "cat"), TagSeed.Tag(first.Session.Db, "animal"));
+            TagSeed.Give(first.Session.Db, cat, files[0], files[1]);
+            TagSeed.Parent(first.Session.Db, cat, animal);
+        }
+
+        await using var host = await f.OpenAsync(options: Quick(f));
+        host.Maintenance.Start();
+        await AssertMatches(host, "animal 2", "cat 2");
+
+        await host.Tags.AddAsync([files[2]], [new TagRequest(new TagRef("", "cat"), "cat")], null, Ct);
+        await AssertMatches(host, "animal 3", "cat 3");
+
+        await host.Trash.TrashAsync(files[0]);
+        await AssertMatches(host, "animal 2", "cat 2");
+        await host.Trash.RestoreAsync(files[0]);
+        await AssertMatches(host, "animal 3", "cat 3");
+
+        var cat2 = (await host.Suggest.FindAsync("", "cat", Ct))!.Id;
+        var animal2 = (await host.Suggest.FindAsync("", "animal", Ct))!.Id;
+        await host.Tags.RemoveParentAsync(cat2, animal2, Ct);
+        await AssertMatches(host, "animal -", "cat -");
+    }
+
+    [Fact]
+    public async Task Closing_the_host_stops_a_recount_that_waits_for_a_search()
+    {
+        using var f = new HostFixture();
+        var host = await f.OpenAsync(create: true, Quick(f));
+        var cat = await host.Tags.EnsureTagAsync(new TagRequest(new TagRef("", "cat"), "cat"), Ct);
+        var animal = await host.Tags.EnsureTagAsync(new TagRequest(new TagRef("", "animal"), "animal"), Ct);
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        host.Maintenance.SearchStarted();   // and never ends
+
+        await host.Tags.AddParentAsync(cat, animal, Ct);
+        await Task.Delay(200, Ct);   // only gives a wrong implementation the time to show it
+        Assert.Equal(["animal -", "cat -"], Matches(host));
+
+        await host.DisposeAsync().AsTask().WaitAsync(Timeout, Ct);
+        AssertLockIsFree(f.Root);
+    }
+
+    [Fact]
+    public async Task Check_library_waits_for_a_search_before_it_recounts_the_tags()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true, Quick(f));
+        host.Maintenance.SearchStarted();
+
+        var check = host.Check.VerifyAllAsync(new Progress<double>(), Ct);
+        await Task.WhenAny(check, Task.Delay(500, Ct));
+        Assert.False(check.IsCompleted);
+
+        host.Maintenance.SearchEnded();
+        await check.WaitAsync(Timeout, Ct);
+    }
+
+    private sealed class Reports(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
+    }
+
+    private static async Task<List<long>> Collect(LibraryHost host, SearchRequest request)
+    {
+        var ids = new List<long>();
+        await foreach (var chunk in host.Search.StreamIdsAsync(request, Ct)) ids.AddRange(chunk);
+        return ids;
+    }
+
     // ---- shutdown
 
     [Fact]
@@ -596,7 +756,7 @@ public class LibraryHostTests
         await host.DisposeAsync();   // a second dispose does nothing
 
         Assert.Equal(
-            ["dispose.maintenance", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.library"],
+            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));
         AssertLockIsFree(f.Root);
     }
@@ -616,7 +776,7 @@ public class LibraryHostTests
         Assert.Contains(e.InnerExceptions, x => x is InvalidOperationException);
         Assert.Contains(e.InnerExceptions, x => x is IOException);
         Assert.Equal(
-            ["dispose.maintenance", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.library"],
+            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));   // the later steps still ran
         AssertLockIsFree(f.Root);   // the library closed and let go of its lock
         await host.DisposeAsync();  // nothing is retried
@@ -756,7 +916,8 @@ public class LibraryHostTests
         using var f = new HostFixture();
         await using var host = await f.OpenAsync(create: true);
 
-        Assert.Equal(["quick_check", "backup", "check", "trash_purge", "pixel_hash_recompute", "reanalysis", "thumbnail_eviction"], host.Maintenance.StepNames);
+        Assert.Equal(["quick_check", "backup", "tag_warmup", "match_counts", "check", "trash_purge", "pixel_hash_recompute", "reanalysis", "thumbnail_eviction"],
+            host.Maintenance.StepNames);
     }
 
     private HostOptions Quick(HostFixture f) => f.Options() with
@@ -787,6 +948,177 @@ public class LibraryHostTests
         var stamps = Enumerable.Range(0, 9).Select(d => DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000 + d * 25L * 3600 * 1000).UtcDateTime
             .ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)).Skip(2).Select(s => $"library-{s}.db").ToList();
         Assert.Equal(stamps, backups);
+    }
+
+    /// <summary>As <see cref="Quick"/>, but the interval of the periodic work passes when the test releases it.</summary>
+    private static (HostOptions Options, Func<Task> Interval) Stepped(HostFixture f)
+    {
+        var waits = System.Threading.Channels.Channel.CreateUnbounded<TaskCompletionSource>();
+        var options = f.Options() with
+        {
+            MaintenanceDelay = (span, ct) =>
+            {
+                if (span == MaintenanceRunner.StartDelay) return Task.CompletedTask;
+                if (span != MaintenanceRunner.IdleDropInterval) return Task.Delay(5, ct);
+                var wait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waits.Writer.TryWrite(wait);
+                return wait.Task.WaitAsync(ct);
+            },
+        };
+        TaskCompletionSource? current = null;
+        // Lets one interval pass and returns once the work after it is done (the next interval is asked for).
+        return (options, async () =>
+        {
+            current ??= await waits.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct);
+            current.SetResult();
+            current = await waits.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct);
+        });
+    }
+
+    private static int BackupCount(HostFixture f) => Directory.GetFiles(Path.Combine(f.Root, "backups"), "library-*.db").Length;
+
+    [Fact]
+    public async Task A_library_left_open_gets_its_daily_backup()
+    {
+        using var f = new HostFixture();
+        var (options, interval) = Stepped(f);
+        await using var host = await f.OpenAsync(create: true, options);
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        Assert.Equal(1, BackupCount(f));
+
+        await interval();
+        Assert.Equal(1, BackupCount(f));   // not due yet
+        f.Clock.Advance(TimeSpan.FromHours(25));
+        await interval();
+        Assert.Equal(2, BackupCount(f));
+        await interval();
+        Assert.Equal(2, BackupCount(f));
+    }
+
+    [Fact]
+    public async Task A_backup_that_fails_in_an_open_library_is_tried_again_a_day_later_not_every_interval()
+    {
+        using var f = new HostFixture();
+        var armed = false;
+        var files = new EnsureDirectoryFaultStore(dir => Volatile.Read(ref armed) && dir.EndsWith("backups", StringComparison.Ordinal));
+        var (options, interval) = Stepped(f);
+        await using var host = await f.OpenAsync(create: true, options, files);
+        var notices = new ConcurrentQueue<HostNotice>();
+        host.Notice += notices.Enqueue;
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        Volatile.Write(ref armed, true);
+        f.Clock.Advance(TimeSpan.FromHours(25));
+
+        await interval();
+        await interval();
+        Assert.Single(notices.OfType<BackupFailedNotice>());
+
+        f.Clock.Advance(TimeSpan.FromHours(25));
+        await interval();
+        Assert.Equal(2, notices.OfType<BackupFailedNotice>().Count());
+    }
+
+    [Fact]
+    public async Task A_library_damaged_while_open_gets_no_daily_backup()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        f.Sql("CREATE TABLE junk(id INTEGER PRIMARY KEY, v TEXT)");
+        var (options, interval) = Stepped(f);
+        await using var host = await f.OpenAsync(options: options);
+        var notices = new ConcurrentQueue<HostNotice>();
+        host.Notice += notices.Enqueue;
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        var before = BackupCount(f);
+        // A CHECK the rows break makes quick_check fail without harming a page.
+        await host.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "PRAGMA ignore_check_constraints=1; CREATE TABLE broken(v INTEGER CHECK (v > 0)); INSERT INTO broken VALUES (-1); PRAGMA ignore_check_constraints=0";
+            return cmd.ExecuteNonQuery();
+        }, Ct);
+        f.Clock.Advance(TimeSpan.FromHours(25));
+
+        await interval();
+        await interval();
+
+        Assert.Equal(before, BackupCount(f));
+        Assert.Single(notices.OfType<IntegrityNotice>());
+    }
+
+    [Fact]
+    public async Task Closing_during_the_daily_quick_check_starts_no_backup()
+    {
+        using var f = new HostFixture();
+        var interval = new TaskCompletionSource();
+        LibraryHost? host = null;
+        Task? closing = null;
+        var armed = false;
+        var options = f.Options() with
+        {
+            MaintenanceDelay = (span, ct) =>
+                span == MaintenanceRunner.StartDelay ? Task.CompletedTask
+                : span == MaintenanceRunner.IdleDropInterval ? interval.Task.WaitAsync(ct)
+                : Task.Delay(5, ct),
+            QuickChecked = () =>
+            {
+                if (Volatile.Read(ref armed)) Volatile.Write(ref closing, host!.DisposeAsync().AsTask());
+            },
+        };
+        host = await f.OpenAsync(create: true, options);
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        var before = BackupCount(f);
+        f.Clock.Advance(TimeSpan.FromHours(25));   // a backup is due
+        Volatile.Write(ref armed, true);
+
+        interval.SetResult();
+        for (var i = 0; i < 3000 && Volatile.Read(ref closing) is null; i++) await Task.Delay(10, Ct);
+        Assert.NotNull(closing);
+        await closing.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(before, BackupCount(f));
+    }
+
+    [Fact]
+    public async Task The_recount_of_Check_library_waits_for_searches_and_not_for_an_import()
+    {
+        using var f = new HostFixture();
+        var source = PngFiles.ZeroPng(f.Tmp.Path, "pending.png", 64, 64, 8, 2);
+        var analysing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var options = Quick(f) with
+        {
+            WrapAnalyzer = (_, inner) => new AfterAnalysisAnalyzer(inner, () =>
+            {
+                analysing.TrySetResult();
+                release.Wait(Timeout);
+            }),
+        };
+        await using var host = await f.OpenAsync(create: true, options);
+        await host.Scheduler.EnqueueAsync(ImportPipeline.JobType, ImportPayload(source));
+        await analysing.Task.WaitAsync(Timeout, Ct);
+        try
+        {
+            Assert.True(host.Scheduler.IsActive(ImportPipeline.JobType));
+
+            await host.Check.BetweenSlices(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+            host.Maintenance.SearchStarted();
+            var wait = host.Check.BetweenSlices(Ct);
+            await Task.Delay(100, Ct);   // only gives a wrong implementation the time to show it
+            Assert.False(wait.IsCompleted);
+            host.Maintenance.SearchEnded();
+            await wait.WaitAsync(Timeout, Ct);
+        }
+        finally
+        {
+            release.Set();
+        }
     }
 
     [Fact]
@@ -851,8 +1183,10 @@ public class LibraryHostTests
 
         var before = Directory.GetFiles(Path.Combine(f.Root, "backups")).Select(Path.GetFileName).Order().ToList();
         Assert.Equal(7, before.Count);
+        f.Sql("INSERT INTO tags(group_id, name, display, created_at, file_count) VALUES (1, 'cat', 'cat', 0, 5), (1, 'animal', 'animal', 0, 0);" +
+              "INSERT INTO tag_parents(child_id, parent_id, created_at) SELECT c.id, a.id, 0 FROM tags c, tags a WHERE c.name = 'cat' AND a.name = 'animal'");
         DamageLibrary(f);
-        f.Clock.Advance(TimeSpan.FromHours(25));   // a daily backup is due, and Rotate(7) would drop the oldest good one
+        f.Clock.Advance(TimeSpan.FromHours(25));   // a daily backup is due, and Rotate would drop the oldest good one
 
         await using (var host = await f.OpenAsync(options: Quick(f)))
         {
@@ -863,6 +1197,13 @@ public class LibraryHostTests
 
             Assert.Single(notices.OfType<IntegrityNotice>());
             Assert.Empty(notices.OfType<BackupFailedNotice>());
+            Assert.Equal(["animal -", "cat -"], Matches(host));   // no match counts written into a damaged database
+
+            await host.Check.VerifyAllAsync(new Progress<double>(), Ct);   // "Check library" repairs no count in it either
+            using var c = host.Session.Db.OpenReader();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT file_count FROM tags WHERE name = 'cat'";
+            Assert.Equal(5L, cmd.ExecuteScalar());
         }
 
         Assert.Equal(before, Directory.GetFiles(Path.Combine(f.Root, "backups")).Select(Path.GetFileName).Order().ToList());   // no copy of the damage, no good one gone

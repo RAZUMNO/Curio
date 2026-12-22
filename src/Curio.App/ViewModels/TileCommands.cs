@@ -4,6 +4,7 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.Core.Undo;
 using Curio.Data.Library;
 using Curio.Data.Repositories;
 
@@ -12,9 +13,10 @@ namespace Curio.App.ViewModels;
 /// <summary>
 /// Move to Trash, Restore and Undo of the grid. Each takes the ids selected at the moment it is asked, so nothing that the
 /// user did not see selected is touched, whatever happens to the list meanwhile; files already being moved are left out.
-/// The files are moved one at a time on a worker, one request after the other. Undo is always the newest Del's: while one
-/// runs, the earlier offer is held back, and an Undo asked for then undoes the running Del once it finished. <see cref="CloseAsync"/>
-/// (the library is closing) stops after the file in hand. Public members are for the UI thread.
+/// The files are moved one at a time on a worker, one request after the other. A finished Del is a step of the session's
+/// <see cref="UndoHistory"/>; its toast undoes that step and Ctrl+Z (<see cref="UndoAsync()"/>) the newest one. While a Del
+/// runs, the earlier offer is held back, and an Undo asked for then undoes the running Del once it finished.
+/// <see cref="CloseAsync"/> (the library is closing) stops after the file in hand. Public members are for the UI thread.
 /// </summary>
 public sealed class TileCommands
 {
@@ -23,22 +25,25 @@ public sealed class TileCommands
     private readonly GridViewModel _grid;
     private readonly LibraryHost _host;
     private readonly UiContext _ui;
+    private readonly UndoHistory _history;
     private readonly CancellationTokenSource _closing = new();
     private readonly HashSet<long> _busy = [];
     private readonly RelayCommand _trash;
     private readonly RelayCommand _restore;
     private readonly RelayCommand _undoCommand;
     private Task _work = Task.CompletedTask;
-    private Offer? _undo;
     private readonly List<Deletion> _deleting = [];   // the Dels not finished yet, oldest first
-    private long[]? _held;                            // the last finished Del's files, not on offer while a newer Del runs
+    private TrashStep? _held;                         // the last finished Del, not on offer while a newer Del runs
     private bool _closed;
 
-    internal TileCommands(GridViewModel grid, LibraryHost host, UiContext ui)
+    internal TileCommands(GridViewModel grid, LibraryHost host, UiContext ui, UndoHistory history)
     {
         _grid = grid;
         _host = host;
         _ui = ui;
+        _history = history;
+        _history.Changed += NotifyCanExecuteChanged;
+        _history.Dropped += Forget;
         _trash = new RelayCommand(() => _ = TrashSelectedAsync(), () => CanTrash);
         _restore = new RelayCommand(() => _ = RestoreSelectedAsync(), () => CanRestore);
         _undoCommand = new RelayCommand(() => _ = UndoAsync(), () => CanUndo);
@@ -50,10 +55,8 @@ public sealed class TileCommands
 
     public ICommand UndoCommand => _undoCommand;
 
-    /// <summary>True while a Del runs, or while the toast that offers the Undo of the last one is up (or waiting for its turn).</summary>
-    public bool CanUndo => !_closed && (_deleting.Any(d => !d.Undo) || Offered);
-
-    private bool Offered => _undo is { } offer && (_ui.Toasts is not IToastTracker toasts || toasts.IsPending(offer.Toast));
+    /// <summary>True while a Del runs, or while the history holds a step.</summary>
+    public bool CanUndo => !_closed && (_deleting.Any(d => !d.Undo) || _history.CanUndo);
 
     /// <summary>"Moving 340 of 5,000 to the Trash…" while a large request runs, else null.</summary>
     public string? ActivityText { get; private set; }
@@ -63,6 +66,9 @@ public sealed class TileCommands
     /// <summary>Test seam: called on the worker as a file's move starts.</summary>
     internal Action<long>? Moving { get; set; }
 
+    /// <summary>A Del runs whose undo was not asked for yet: Ctrl+Z means it.</summary>
+    internal bool IsDeleting => _deleting.Any(d => !d.Undo);
+
     /// <summary>True while files are being trashed or restored.</summary>
     internal bool IsWorking => _busy.Count > 0;
 
@@ -70,9 +76,9 @@ public sealed class TileCommands
 
     private bool CanRestore => !_closed && _grid.IsTrashView && _grid.Selection.Count > 0;
 
-    public Task TrashSelectedAsync() => CanTrash && !Refused() ? Enqueue(Take(_grid.SelectedIds()), toTrash: true, undo: false) : Task.CompletedTask;
+    public Task TrashSelectedAsync() => CanTrash && !Refused() ? Enqueue(Take(_grid.SelectedIds()), toTrash: true, new Result()) : Task.CompletedTask;
 
-    public Task RestoreSelectedAsync() => CanRestore && !Refused() ? Enqueue(Take(_grid.SelectedIds()), toTrash: false, undo: false) : Task.CompletedTask;
+    public Task RestoreSelectedAsync() => CanRestore && !Refused() ? Enqueue(Take(_grid.SelectedIds()), toTrash: false, new Result()) : Task.CompletedTask;
 
     // Moving to or from the Trash moves the file: without the files folder nothing is taken, asked or offered.
     private bool Refused()
@@ -83,16 +89,38 @@ public sealed class TileCommands
     }
 
     /// <summary>
-    /// Restores what the last Del trashed, while its toast is up. While a Del still runs it is that one (the newest not
-    /// asked for yet) that is undone, as soon as it finished.
+    /// Undoes the newest step of the session. While a Del still runs it is that one (the newest not asked for yet) that is
+    /// undone, as soon as it finished.
     /// </summary>
     public Task UndoAsync()
     {
         if (!CanUndo) return Task.CompletedTask;
-        if (_deleting.LastOrDefault(d => !d.Undo) is not { } running) return UndoAsync(_undo!);
+        if (_deleting.LastOrDefault(d => !d.Undo) is not { } running) return UndoAsync(_history.Newest!);
         running.Undo = true;
         NotifyCanExecuteChanged();
         return running.Completion;
+    }
+
+    /// <summary>Undoes this step of the history, if it is still there (a toast's Undo).</summary>
+    internal async Task UndoAsync(IUndoStep step)
+    {
+        await UndoReport.RunAsync(_history, step, _ui.Toasts);
+        // A Del that stopped is offered again now that its step is back; the grid's reading is only waited for after.
+        var reading = Task.CompletedTask;
+        if (step is TrashStep trash)
+        {
+            (reading, trash.Reading) = (trash.Reading, Task.CompletedTask);
+            if (trash.Reoffer)
+            {
+                trash.Reoffer = false;
+                if (!_closed) OfferUndo(trash);
+            }
+        }
+
+        await reading;
+        // Trash steps read the grid themselves; tag changes are followed where they are shown.
+        // What an undone archive step brings back shows at once, whatever is selected or scrolled to.
+        if (!_closed && step.Kind is UndoKinds.Archived or UndoKinds.Unarchived) _ = _grid.RefreshAsync();
     }
 
     /// <summary>Stops after the file in hand, withdraws the Undo and completes when the library is let go.</summary>
@@ -101,7 +129,7 @@ public sealed class TileCommands
         if (_closed) return _work;
         _closed = true;
         _closing.Cancel();
-        Withdraw();
+        _history.WithdrawOffer();
         Say(null);
         return _work;
     }
@@ -113,22 +141,30 @@ public sealed class TileCommands
         _undoCommand.NotifyCanExecuteChanged();
     }
 
-    private Task UndoAsync(Offer offer)
+    // What TrashStep.UndoAsync does: the restore, after whatever moves before it.
+    private async Task<UndoResult> RestoreStepAsync(TrashStep step, CancellationToken ct)
     {
-        if (_closed || !ReferenceEquals(_undo, offer)) return Task.CompletedTask;
+        ct.ThrowIfCancellationRequested();
+        if (_closed) throw new OperationCanceledException();
         if (Refused())
         {
-            OfferUndo(offer.Ids);   // the toast that was clicked goes: the offer stays, for when the folder is back
-            return Task.CompletedTask;
+            step.Reoffer = true;   // a toast that was clicked goes: the offer stays, for when the folder is back
+            throw new UndoNotDoneException();
         }
 
-        Withdraw();
-        return Enqueue(offer.Ids, toTrash: false, undo: true);
+        var result = new Result { Undoing = step };
+        await Enqueue(step.Ids, toTrash: false, result);
+        step.Reading = result.Reading;
+        // What could not be restored stays in the step.
+        if (result.Busy || result.Unavailable || result.Failed > 0) throw new UndoNotDoneException();
+        if (result.Done.Count == 0 && result.Gone.Count == 0 && result.AlreadyThere.Count > 0 && !_closed)
+            Toast(result.AlreadyThere.Count == 1 ? Strings.UndoAlreadyBackOne : Strings.UndoAlreadyBackMany);
+        return new UndoResult(result.Done.Count, result.Gone.Count);
     }
 
     private long[] Take(IReadOnlyList<long> selected) => [.. selected.Where(id => !_busy.Contains(id))];
 
-    private Task Enqueue(long[] ids, bool toTrash, bool undo)
+    private Task Enqueue(long[] ids, bool toTrash, Result result)
     {
         if (ids.Length == 0) return Task.CompletedTask;
         _busy.UnionWith(ids);
@@ -136,31 +172,34 @@ public sealed class TileCommands
         if (toTrash)
         {
             // "Undo" must not mean the Del before this one.
-            if (_undo is { } offer) _held = Offered ? offer.Ids : null;
-            Withdraw();
+            if (_history.Offered is TrashStep offered)
+            {
+                _held = offered;
+                _history.WithdrawOffer();
+            }
             deletion = new Deletion();
             _deleting.Add(deletion);
         }
 
-        var work = MoveAfterAsync(_work, ids, toTrash);
+        var work = MoveAfterAsync(_work, ids, toTrash, result);
         _work = work;
-        var completion = CompleteAsync(work, ids, toTrash, undo, deletion);
+        var completion = CompleteAsync(work, ids, toTrash, deletion);
         if (deletion is not null) deletion.Completion = completion;
         NotifyCanExecuteChanged();
         return completion;
     }
 
-    // Never throws. The library work only: closing waits for it, and it must not wait for the UI.
-    private async Task<Result> MoveAfterAsync(Task previous, long[] ids, bool toTrash)
+    // Never throws. The library work only, so CloseAsync's wait for it needs no UI. A running undo also waits for Show,
+    // posted to the UI, and closing waits for that undo: closing is awaited, never blocked on, so the UI can run it.
+    private async Task<Result> MoveAfterAsync(Task previous, long[] ids, bool toTrash, Result result)
     {
         await previous.ConfigureAwait(false);
         var ct = _closing.Token;
-        return await Task.Run(() => MoveAsync(ids, toTrash, ct), CancellationToken.None).ConfigureAwait(false);
+        return await Task.Run(() => MoveAsync(ids, toTrash, result, ct), CancellationToken.None).ConfigureAwait(false);
     }
 
-    private async Task<Result> MoveAsync(long[] ids, bool toTrash, CancellationToken ct)
+    private async Task<Result> MoveAsync(long[] ids, bool toTrash, Result result, CancellationToken ct)
     {
-        var result = new Result();
         var step = Math.Max(1, ids.Length / 100);
         for (var i = 0; i < ids.Length; i++)
         {
@@ -171,7 +210,14 @@ public sealed class TileCommands
             try
             {
                 // Already where it should go: its tile leaves, but it is not this request's doing.
-                if (StatusOf(id) is { } status && status == "trashed" == toTrash)
+                var status = StatusOf(id);
+                if (status is null && result.Undoing is not null)
+                {
+                    result.Gone.Add(id);   // purged since
+                    continue;
+                }
+
+                if (status is not null && status == "trashed" == toTrash)
                 {
                     result.AlreadyThere.Add(id);
                     continue;
@@ -195,7 +241,11 @@ public sealed class TileCommands
                 Trace.TraceWarning($"{(toTrash ? "Trash" : "Restore")}: file {id} failed: {e.Message}");
                 // The database is the truth: when it changed, only the file step failed and start-up repair finishes it.
                 if (StatusAfterFailure(id) is { } status && status == "trashed" == toTrash) result.Done.Add(id);
-                else result.Failed++;
+                else
+                {
+                    result.Failed++;
+                    result.FirstError ??= e.Message;
+                }
             }
         }
 
@@ -237,7 +287,7 @@ public sealed class TileCommands
         }
     }
 
-    private async Task CompleteAsync(Task<Result> work, long[] ids, bool toTrash, bool undo, Deletion? deletion)
+    private async Task CompleteAsync(Task<Result> work, long[] ids, bool toTrash, Deletion? deletion)
     {
         var result = await work.ConfigureAwait(false);
         var shown = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -245,19 +295,23 @@ public sealed class TileCommands
         {
             try
             {
-                shown.SetResult(Show(result, ids, toTrash, undo, deletion));
+                shown.SetResult(Show(result, ids, toTrash, deletion));
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 shown.SetException(e);
             }
         });
-        await (await shown.Task.ConfigureAwait(false)).ConfigureAwait(false);
+        var reading = await shown.Task.ConfigureAwait(false);
+        // An undo does not wait for the grid here: its step must be back in the history first (see UndoAsync).
+        if (result.Undoing is not null) result.Reading = reading;
+        else await reading.ConfigureAwait(false);
     }
 
     // UI thread. Returns what it started, if anything: a reading of the grid, an Undo asked for while the Del ran.
-    private Task Show(Result result, long[] ids, bool toTrash, bool undo, Deletion? deletion)
+    private Task Show(Result result, long[] ids, bool toTrash, Deletion? deletion)
     {
+        var undo = result.Undoing is not null;
         if (deletion is not null) _deleting.Remove(deletion);
         _busy.ExceptWith(ids);
         Say(null);
@@ -268,22 +322,32 @@ public sealed class TileCommands
         if (moved.Count > 0)
         {
             // Files that left the view lose their tiles; files that now belong in it are read.
-            if (!undo && toTrash != _grid.IsTrashView) RemoveAndRefocus(moved, toTrash, result.Failed > 0 || result.Busy || result.Unavailable);
+            if (!undo && toTrash != _grid.IsTrashView)
+                _grid.RemoveAndRefocus([.. moved], toTrash ? _grid.RemoveTrashed : _grid.RemoveRestored,
+                    result.Failed > 0 || result.Busy || result.Unavailable);
             else reading = _grid.RefreshAsync();
         }
 
         if (deletion is not null) reading = Task.WhenAll(reading, Settle([.. result.Done], deletion.Undo));
         if (result.Failed > 0)
         {
-            Toast(toTrash
-                ? Plural(result.Failed, Strings.ToastTrashFailedOne, Strings.ToastTrashFailedMany)
-                : Plural(result.Failed, Strings.ToastNotRestoredOne, Strings.ToastNotRestoredMany));
+            Toast(toTrash ? Plural(result.Failed, Strings.ToastTrashFailedOne, Strings.ToastTrashFailedMany)
+                : !undo ? Plural(result.Failed, Strings.ToastNotRestoredOne, Strings.ToastNotRestoredMany)
+                : result.Failed == 1 ? string.Format(CultureInfo.CurrentCulture, Strings.UndoNotRestoredOne, result.FirstError)
+                : string.Format(CultureInfo.CurrentCulture, Strings.UndoNotRestoredMany, result.Failed, result.FirstError));
         }
 
         if (result.Busy) Toast(Strings.ToastLibraryBusy);
         if (result.Unavailable) Toast(Strings.ToastFilesUnavailable);
         // An Undo that could not run is offered again for what is still in the Trash.
-        if (undo && (result.Busy || result.Unavailable)) OfferUndo([.. ids.Where(id => !moved.Contains(id))]);
+        if (result.Undoing is { } undone)
+        {
+            undone.Ids = [.. ids.Where(id => !moved.Contains(id) && !result.Gone.Contains(id))];
+            if (result.Busy || result.Unavailable) undone.Reoffer = true;
+            // An undo that did not finish reports nothing itself: the purged files have left its step, so say it here.
+            if ((result.Busy || result.Unavailable || result.Failed > 0) && result.Gone.Count > 0)
+                Toast(Plural(result.Gone.Count, Strings.UndoGoneFileOne, Strings.UndoGoneFileMany));
+        }
 
         NotifyCanExecuteChanged();
         return reading;
@@ -295,56 +359,36 @@ public sealed class TileCommands
         if (done.Length > 0)
         {
             _held = null;
-            if (undoAsked) return Enqueue(done, toTrash: false, undo: true);
-            OfferUndo(done);
+            var step = new TrashStep(this, done);
+            _history.Push(step);
+            if (undoAsked) return UndoAsync(step);
+            OfferUndo(step);
         }
         else if (_deleting.Count == 0 && _held is { } held)
         {
             _held = null;
-            OfferUndo(held);
+            if (_history.Offered is null) OfferUndo(held);   // not over a newer offer
         }
 
         return Task.CompletedTask;
     }
 
-    private void RemoveAndRefocus(List<long> moved, bool toTrash, bool someStayed)
+    private void OfferUndo(TrashStep step)
     {
-        var gone = moved.ToHashSet();
-        var first = 0;
-        while (first < _grid.Items.Count && !gone.Contains(_grid.Items.IdAt(first))) first++;
-        if (first == _grid.Items.Count) return;   // none of them is shown here
-        if (toTrash) _grid.RemoveTrashed(gone);
-        else _grid.RemoveRestored(gone);
-        // Focus only, never the selection: a second Del must not take the next file.
-        // What could not be moved stays selected, and the focused tile may be among those gone: focus the first that stayed.
-        if (_grid.Items.Count == 0) return;
-        if (_grid.Selection.Count == 0) _grid.RequestFocus(Math.Min(first, _grid.Items.Count - 1));
-        else if (someStayed) _grid.RequestFocus(_grid.Selection.SelectedIndex);
-    }
-
-    private void OfferUndo(long[] ids)
-    {
-        if (ids.Length == 0) return;
+        // Never for a step that is out of the history (undone, running, dropped): its click would do nothing.
+        if (step.Ids.Length == 0 || !_history.Contains(step)) return;
         if (_deleting.Count > 0)
         {
-            _held = ids;   // a newer Del runs: offered only if that one moves nothing
+            _held = step;   // a newer Del runs: offered only if that one moves nothing
             return;
         }
 
-        Withdraw();
-        Offer? offer = null;
-        var toast = new ToastMessage(Plural(ids.Length, Strings.ToastTrashedOne, Strings.ToastTrashedMany),
-            [new ToastAction(Strings.ToastUndo, () => UndoAsync(offer!))]);
-        offer = new Offer(toast, ids);
-        _undo = offer;
-        _ui.Toasts.Show(toast);
+        _history.Offer(step, Plural(step.Ids.Length, Strings.ToastTrashedOne, Strings.ToastTrashedMany), _ui.Toasts, () => UndoAsync(step));
     }
 
-    private void Withdraw()
+    private void Forget(IUndoStep step)
     {
-        var offer = _undo;
-        _undo = null;
-        if (offer is not null) (_ui.Toasts as IToastTracker)?.Withdraw(offer.Toast);
+        if (_held == step) _held = null;
     }
 
     private void Toast(string text) => _ui.Toasts.Show(new ToastMessage(text, []));
@@ -352,7 +396,25 @@ public sealed class TileCommands
     private static string Plural(int count, string one, string many) =>
         count == 1 ? one : string.Format(CultureInfo.CurrentCulture, many, count);
 
-    private sealed record Offer(ToastMessage Toast, long[] Ids);
+    /// <summary>One Del: the files it trashed, less those an undo that did not finish has restored.</summary>
+    private sealed class TrashStep(TileCommands commands, long[] ids) : IUndoStep
+    {
+        public long[] Ids { get; set; } = ids;
+
+        /// <summary>An undo stopped before the end: offer it again once the step is back.</summary>
+        public bool Reoffer { get; set; }
+
+        /// <summary>The grid's reading that the last undo started.</summary>
+        public Task Reading { get; set; } = Task.CompletedTask;
+
+        public string Kind => UndoKinds.Trash;
+
+        public int Files => Ids.Length;
+
+        public long Bytes => sizeof(long) * (long)Ids.Length;
+
+        public Task<UndoResult> UndoAsync(IProgress<int>? progress, CancellationToken ct) => commands.RestoreStepAsync(this, ct);
+    }
 
     private sealed class Deletion
     {
@@ -365,7 +427,17 @@ public sealed class TileCommands
     {
         public List<long> Done { get; } = [];
         public List<long> AlreadyThere { get; } = [];
+        public HashSet<long> Gone { get; } = [];
+
+        /// <summary>The Del being undone; null for any other move.</summary>
+        public TrashStep? Undoing { get; init; }
         public int Failed { get; set; }
+
+        /// <summary>Why the first of the <see cref="Failed"/> files did.</summary>
+        public string? FirstError { get; set; }
+
+        /// <summary>An undo's reading of the grid, not yet waited for.</summary>
+        public Task Reading { get; set; } = Task.CompletedTask;
         public bool Busy { get; set; }
 
         /// <summary>The files folder went: the request stopped there.</summary>

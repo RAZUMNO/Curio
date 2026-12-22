@@ -333,4 +333,305 @@ public class MaintenanceRunnerTests
             TaskScheduler.UnobservedTaskException -= Record;
         }
     }
+
+    [Fact]
+    public async Task A_repeated_step_runs_after_each_interval_once_nothing_is_busy_and_stops_at_close()
+    {
+        var delay = new HeldDelay();
+        var busy = false;
+        var runs = 0;
+        var runner = new MaintenanceRunner([], () => Volatile.Read(ref busy), delay.Delay,
+            repeated: Step("r", () => Interlocked.Increment(ref runs), writes: true));
+        var changes = 0;
+        runner.BusyChanged += () => Interlocked.Increment(ref changes);
+        runner.Start();
+        await delay.Pass();   // the start delay
+        await runner.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        var first = changes;
+
+        await delay.Waiting();
+        Assert.Equal(0, runs);
+        Volatile.Write(ref busy, true);
+        await delay.Pass();   // the interval
+        await delay.Pass();   // a poll while busy
+        await delay.Waiting();
+        Assert.Equal(0, runs);
+        Volatile.Write(ref busy, false);
+        await delay.Pass();
+        await delay.Waiting();   // the next interval
+        Assert.Equal(1, runs);
+        await delay.Pass();
+        await delay.Waiting();
+        Assert.Equal(2, runs);
+        Assert.Equal(first, changes);   // no busy indicator for it
+
+        await runner.DisposeAsync().AsTask().WaitAsync(Timeout, Ct);
+        Assert.Equal(2, runs);
+    }
+
+    [Fact]
+    public async Task A_repeated_step_that_writes_never_runs_after_a_failed_integrity_check()
+    {
+        var delay = new HeldDelay();
+        var runs = 0;
+        await using var runner = new MaintenanceRunner([Step("check", () => throw new MaintenanceWritesBlockedException())], () => false, delay.Delay,
+            repeated: Step("r", () => Interlocked.Increment(ref runs), writes: true));
+        runner.Start();
+        await delay.Pass();
+
+        await delay.Pass();
+        await delay.Waiting();
+
+        Assert.Equal(0, runs);
+    }
+
+    [Fact]
+    public async Task A_wait_for_searches_does_not_wait_for_an_import()
+    {
+        var delay = new HeldDelay();
+        await using var runner = new MaintenanceRunner([], () => true, delay.Delay);
+
+        await runner.WaitWhileSearchingAsync(Ct).WaitAsync(Timeout, Ct);
+        runner.SearchStarted();
+        var wait = runner.WaitWhileSearchingAsync(Ct);
+        await delay.Waiting();
+        Assert.False(wait.IsCompleted);
+        runner.SearchEnded();
+        await delay.Pass();
+        await wait.WaitAsync(Timeout, Ct);
+    }
+
+    // ---- match counts (MatchCounter)
+
+    [Fact]
+    public async Task Written_is_raised_after_a_recount_that_succeeded_only()
+    {
+        var (delay, recounts) = (new HeldDelay(), new FailingRecounts { Broken = true });
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        var written = 0;
+        counter.Written += () => Interlocked.Increment(ref written);
+
+        await Assert.ThrowsAsync<IOException>(() => counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct));
+        Assert.Equal(0, written);
+        recounts.Broken = false;
+        counter.Note([1]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+        Assert.Equal(1, written);
+        recounts.Broken = true;
+        counter.Note([2]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+        Assert.Equal(1, written);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_handler_of_Written_that_throws_neither_fails_the_recount_nor_stops_the_next(bool cancelled)
+    {
+        var (delay, recounts) = (new HeldDelay(), new Recounts());
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        var heard = 0;
+        counter.Written += () => throw (cancelled ? new OperationCanceledException() : new InvalidOperationException("boom"));
+        counter.Written += () => Interlocked.Increment(ref heard);
+
+        await counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct);
+        counter.Note([1]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+        counter.Note([2]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "1", "2"], recounts.Runs);   // nothing counted twice
+        Assert.Equal(3, heard);
+    }
+
+    /// <summary>A delay that completes when <see cref="Pass"/> is called, and records nothing else.</summary>
+    private sealed class HeldDelay
+    {
+        private readonly ConcurrentQueue<TaskCompletionSource> _waits = new();
+
+        public Task Delay(TimeSpan span, CancellationToken ct)
+        {
+            var wait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waits.Enqueue(wait);
+            return wait.Task.WaitAsync(ct);
+        }
+
+        /// <summary>Completes once someone waits.</summary>
+        public async Task Waiting()
+        {
+            var limit = DateTime.UtcNow + Timeout;
+            while (_waits.IsEmpty && DateTime.UtcNow < limit) await Task.Delay(1, Ct);
+            Assert.False(_waits.IsEmpty, "Nothing waits.");
+        }
+
+        public async Task Pass()
+        {
+            await Waiting();
+            Assert.True(_waits.TryDequeue(out var wait));
+            wait.SetResult();
+        }
+    }
+
+    private sealed class Recounts
+    {
+        public ConcurrentQueue<string> Runs { get; } = new();
+
+        public async Task Run(IReadOnlyCollection<long>? tags, Func<CancellationToken, Task> between, CancellationToken ct)
+        {
+            await between(ct);
+            ct.ThrowIfCancellationRequested();
+            Runs.Enqueue(tags is null ? "all" : string.Join(',', tags.Order()));
+        }
+    }
+
+    private static Task Go(CancellationToken ct) => Task.CompletedTask;
+
+    [Fact]
+    public async Task Counts_follow_a_burst_of_changes_once()
+    {
+        var (delay, recounts) = (new HeldDelay(), new Recounts());
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        await counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct);
+        Assert.Equal(["all"], recounts.Runs);
+
+        for (var i = 0; i < 25; i++) counter.Note([i % 3]);
+        await delay.Waiting();
+        for (var i = 0; i < 25; i++) counter.Note([i % 4]);
+        await delay.Pass();   // changes arrived while it waited: it waits again
+        Assert.Equal(["all"], recounts.Runs);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "0,1,2,3"], recounts.Runs);
+        Assert.Equal(TimeSpan.FromSeconds(1), MatchCounter.Debounce);
+    }
+
+    [Fact]
+    public async Task Nothing_is_recounted_before_the_first_run_and_changes_are_kept_for_it()
+    {
+        var (delay, recounts) = (new HeldDelay(), new Recounts());
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+
+        counter.Note([1]);
+        counter.NoteAll();
+        await Task.Delay(100, Ct);   // only gives a wrong implementation the time to show it
+        Assert.Empty(recounts.Runs);
+
+        var seen = false;
+        var first = counter.StartAsync(_ =>
+        {
+            if (!seen) counter.Note([7]);   // a change while the first run is under way
+            seen = true;
+            return Task.CompletedTask;
+        }, Ct);
+        await first.WaitAsync(Timeout, Ct);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "7"], recounts.Runs);
+    }
+
+    [Fact]
+    public async Task Closing_stops_the_work()
+    {
+        var recounts = new Recounts();
+        var instant = new InstantDelay();
+        var counter = new MatchCounter(recounts.Run, instant.Delay);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var busy = false;
+        await counter.StartAsync(async ct =>
+        {
+            if (!busy) return;
+            waiting.TrySetResult();
+            await Task.Delay(System.Threading.Timeout.Infinite, ct);   // an import that never ends
+        }, Ct).WaitAsync(Timeout, Ct);
+        busy = true;
+        counter.Note([1]);
+        await waiting.Task.WaitAsync(Timeout, Ct);
+
+        await counter.DisposeAsync().AsTask().WaitAsync(Timeout, Ct);
+        counter.Note([2]);   // nothing more after closing
+
+        Assert.Equal(["all"], recounts.Runs);
+    }
+
+    /// <summary>A recount that fails while <see cref="Broken"/>, after telling what it was asked for.</summary>
+    private sealed class FailingRecounts
+    {
+        private readonly Recounts _inner = new();
+
+        public volatile bool Broken;
+        public ConcurrentQueue<string> Runs => _inner.Runs;
+        public Action? Failing { get; set; }
+
+        public async Task Run(IReadOnlyCollection<long>? tags, Func<CancellationToken, Task> between, CancellationToken ct)
+        {
+            await _inner.Run(tags, between, ct);
+            if (!Broken) return;
+            Failing?.Invoke();
+            throw new IOException("The disk is full.");
+        }
+    }
+
+    [Fact]
+    public async Task The_tags_of_a_failed_recount_are_counted_with_the_next_change()
+    {
+        var (delay, recounts) = (new HeldDelay(), new FailingRecounts());
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        await counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct);
+        recounts.Broken = true;
+        counter.Note([1, 2]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);   // not tried again by itself
+        Assert.Equal(["all", "1,2"], recounts.Runs);
+
+        recounts.Broken = false;
+        counter.Note([3]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "1,2", "1,2,3"], recounts.Runs);
+    }
+
+    [Fact]
+    public async Task A_change_during_a_failing_recount_takes_its_tags_along_once()
+    {
+        var (delay, recounts) = (new HeldDelay(), new FailingRecounts());
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        await counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct);
+        recounts.Broken = true;
+        recounts.Failing = () =>
+        {
+            recounts.Failing = null;
+            recounts.Broken = false;
+            counter.Note([3]);
+        };
+        counter.Note([1]);
+        await delay.Pass();
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "1", "1,3"], recounts.Runs);
+    }
+
+    [Fact]
+    public async Task A_failed_first_run_is_made_up_for_with_the_next_change()
+    {
+        var (delay, recounts) = (new HeldDelay(), new FailingRecounts { Broken = true });
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        await Assert.ThrowsAsync<IOException>(() => counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct));
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+        Assert.Equal(["all"], recounts.Runs);
+
+        recounts.Broken = false;
+        counter.Note([5]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "all"], recounts.Runs);
+    }
 }

@@ -16,11 +16,14 @@
       <SolidColorBrush x:Key="DropHighlightBrush" Color="#FF4C9AE8" />
       <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#CC1B1B1C" />
       <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFEDEDEF" />
-      <SolidColorBrush x:Key="NamespaceArtistBrush" Color="#FFD98A80" />
-      <SolidColorBrush x:Key="NamespaceCharacterBrush" Color="#FF8CC196" />
-      <SolidColorBrush x:Key="NamespaceCopyrightBrush" Color="#FFB89BD6" />
-      <SolidColorBrush x:Key="NamespaceGeneralBrush" Color="#FF8DAFD8" />
-      <SolidColorBrush x:Key="NamespaceMetaBrush" Color="#FFD6AE74" />
+      <SolidColorBrush x:Key="TagBlueBrush" Color="#FF8DAFD8" />
+      <SolidColorBrush x:Key="TagRedBrush" Color="#FFD98A80" />
+      <SolidColorBrush x:Key="TagGreenBrush" Color="#FF8CC196" />
+      <SolidColorBrush x:Key="TagPurpleBrush" Color="#FFB89BD6" />
+      <SolidColorBrush x:Key="TagAmberBrush" Color="#FFD6AE74" />
+      <SolidColorBrush x:Key="TagTealBrush" Color="#FF7FBFBC" />
+      <SolidColorBrush x:Key="TagPinkBrush" Color="#FFD893B4" />
+      <SolidColorBrush x:Key="TagGreyBrush" Color="#FFA9A9B0" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FFFAFAFA" />
@@ -36,11 +39,14 @@
       <SolidColorBrush x:Key="DropHighlightBrush" Color="#FF1F6FD1" />
       <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#CC1B1B1C" />
       <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFFAFAFA" />
-      <SolidColorBrush x:Key="NamespaceArtistBrush" Color="#FFA8473B" />
-      <SolidColorBrush x:Key="NamespaceCharacterBrush" Color="#FF3E7D4B" />
-      <SolidColorBrush x:Key="NamespaceCopyrightBrush" Color="#FF7350A0" />
-      <SolidColorBrush x:Key="NamespaceGeneralBrush" Color="#FF3F6A9E" />
-      <SolidColorBrush x:Key="NamespaceMetaBrush" Color="#FF8F6420" />
+      <SolidColorBrush x:Key="TagBlueBrush" Color="#FF3F6A9E" />
+      <SolidColorBrush x:Key="TagRedBrush" Color="#FFA8473B" />
+      <SolidColorBrush x:Key="TagGreenBrush" Color="#FF397647" />
+      <SolidColorBrush x:Key="TagPurpleBrush" Color="#FF7350A0" />
+      <SolidColorBrush x:Key="TagAmberBrush" Color="#FF8F6420" />
+      <SolidColorBrush x:Key="TagTealBrush" Color="#FF2B7572" />
+      <SolidColorBrush x:Key="TagPinkBrush" Color="#FFA0466F" />
+      <SolidColorBrush x:Key="TagGreyBrush" Color="#FF5E5E66" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
@@ -89,12 +95,38 @@
   <x:Double x:Key="SettingsWidth">520</x:Double>
   <x:Double x:Key="ProgressBarHeight">4</x:Double>
   <x:Double x:Key="ReportListMaxHeight">240</x:Double>
+  <x:Double x:Key="DialogListMaxHeight">280</x:Double>
   <x:Double x:Key="ThumbWindowWidth">640</x:Double>
   <x:Double x:Key="ThumbWindowHeight">560</x:Double>
   <x:Double x:Key="PeekWidth">900</x:Double>
   <x:Double x:Key="PeekHeight">600</x:Double>
   <x:Double x:Key="InspectorLabelWidth">88</x:Double>
   <x:Double x:Key="InspectorListMaxHeight">240</x:Double>
+  <!-- The tag suggestion list. -->
+  <Thickness x:Key="TagRowPadding">8,4</Thickness>
+  <Thickness x:Key="TagRowColumnMargin">8,0,0,0</Thickness>
+  <Thickness x:Key="TagRowMarkThickness">2,0,0,0</Thickness>
+  <x:Double x:Key="AnnouncerHeight">0</x:Double>
+  <x:Double x:Key="TagRowHeight">28</x:Double>
+  <x:Double x:Key="TagGroupMaxWidth">88</x:Double>
+  <x:Double x:Key="TagListMaxHeight">320</x:Double>
+  <!-- The tag panel. -->
+  <Thickness x:Key="TagHeaderMargin">0,8,0,0</Thickness>
+  <Thickness x:Key="TagButtonPadding">4,2</Thickness>
+  <Thickness x:Key="TagNoteMargin">4,0,0,4</Thickness>
+  <Thickness x:Key="TagBoxSlotPadding">0,0,0,8</Thickness>
+  <x:Double x:Key="SearchListWidth">360</x:Double>
+  <!-- The Tags page. The row height is fixed: the list keeps its place by it. -->
+  <Thickness x:Key="TagsPageRowPadding">8,0</Thickness>
+  <!-- The rows' padding and mark, so that the column titles stand over their columns. -->
+  <Thickness x:Key="TagsPageHeaderMargin">10,0,8,4</Thickness>
+  <Thickness x:Key="TagsPageCellMargin">0,0,8,0</Thickness>
+  <x:Double x:Key="TagsPageRowHeight">28</x:Double>
+  <x:Double x:Key="TagsPageSynonymMaxWidth">140</x:Double>
+  <GridLength x:Key="TagsPageGroupColumn">96</GridLength>
+  <GridLength x:Key="TagsPageNumberColumn">68</GridLength>
+  <!-- The selected tag's actions and rules under the list: a fixed height, so that selecting does not move the list. -->
+  <x:Double x:Key="TagsPageDetailHeight">168</x:Double>
   <x:Double x:Key="FontSizeSmall">12</x:Double>
   <x:Double x:Key="FontSizeBody">13</x:Double>
   <x:Double x:Key="FontSizeHeading">16</x:Double>

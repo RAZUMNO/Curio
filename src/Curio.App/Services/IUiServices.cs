@@ -19,6 +19,15 @@ public interface IDialogService
     /// <summary>The import options dialog; true when the user chose Import.</summary>
     Task<bool> ShowImportOptionsAsync(ViewModels.ImportOptionsViewModel vm);
 
+    /// <summary>Rename, add synonym or add parent; completes when the window closed: true when the change was made.</summary>
+    Task<bool> ShowTagNameAsync(ViewModels.TagNameDialogViewModel vm);
+
+    /// <summary>"Clear unused tags": true to delete the ticked ones.</summary>
+    Task<bool> ShowUnusedTagsAsync(ViewModels.UnusedTagsViewModel vm);
+
+    /// <summary>The "Restore a backup" window: the chosen file, or null when cancelled.</summary>
+    Task<Curio.Data.Library.BackupFile?> PickBackupAsync(ViewModels.RestoreBackupViewModel vm);
+
     /// <summary>Shows the settings window; completes when it closed.</summary>
     Task ShowSettingsAsync(ViewModels.SettingsViewModel vm);
 

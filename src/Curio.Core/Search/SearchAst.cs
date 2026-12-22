@@ -1,3 +1,5 @@
+using Curio.Core.Tags;
+
 namespace Curio.Core.Search;
 
 /// <summary>A node of a parsed search query (spec §11). Terms separated by whitespace are ANDed; a group's <c>|</c> is OR.</summary>
@@ -73,8 +75,34 @@ public sealed record HashPredicate(HashAlgoFilter Algo, byte[] Hash) : Predicate
 /// <summary><c>name:text</c> or <c>name:"text with spaces"</c>: a case-insensitive "contains" on the arrival name. The text keeps its case.</summary>
 public sealed record NamePredicate(string Text) : Predicate;
 
-/// <summary>A word with no predicate (<c>cat</c>). It is valid, but matches nothing until tags exist.</summary>
-public sealed record BareWordPredicate(string Word) : Predicate;
+/// <summary>
+/// Files that show the tag <see cref="Name"/> (canonical). <see cref="Group"/> is the canonical group that was typed; null: the
+/// name in any group.
+/// </summary>
+public sealed record TagPredicate(string? Group, string Name) : Predicate;
+
+/// <summary>
+/// <c>blue_*</c>, <c>*_eyes</c>, <c>artist:*</c>: any tag whose name fits. <see cref="Parts"/> is the canonical text between
+/// the stars, one more than there are stars. Equality compares the parts (a record would compare the list reference).
+/// </summary>
+public sealed record TagPatternPredicate(string? Group, IReadOnlyList<string> Parts) : Predicate
+{
+    public bool Equals(TagPatternPredicate? other) => other is not null && Group == other.Group && Parts.SequenceEqual(other.Parts);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Group);
+        foreach (var part in Parts) hash.Add(part);
+        return hash.ToHashCode();
+    }
+}
+
+/// <summary><c>tags:</c>: the number of tags given to the file.</summary>
+public sealed record TagCountPredicate(CompareOp Op, long Value) : Predicate;
+
+/// <summary><c>rating:</c>: the file's rating; null is <c>rating:none</c>.</summary>
+public sealed record RatingPredicate(FileRating? Rating) : Predicate;
 
 public enum TypeFilter { Image, Video, Animation, Format }
 
@@ -94,6 +122,13 @@ public sealed record SearchChip(int Start, int Length, string Text, string? Erro
 
 /// <summary>
 /// The parse of one search text. <see cref="Query"/> is null when any chip has an error; empty text gives
-/// <c>AndNode([])</c> (matches everything). <see cref="HasBareWords"/> tells the App to hint that bare words match nothing yet.
+/// <c>AndNode([])</c> (matches everything). <see cref="Tags"/> lists every tag term, also beside an error.
 /// </summary>
-public sealed record ParseResult(SearchNode? Query, IReadOnlyList<SearchChip> Chips, bool HasBareWords);
+public sealed record ParseResult(SearchNode? Query, IReadOnlyList<SearchChip> Chips, IReadOnlyList<TagTerm> Tags);
+
+/// <summary>
+/// One tag term of the input, also inside a group or after a minus, for the unknown-tag warning and its fix.
+/// <see cref="Chip"/> is an index into <see cref="ParseResult.Chips"/>; <see cref="Start"/> and <see cref="Length"/> are the
+/// word in the input, without its minus.
+/// </summary>
+public sealed record TagTerm(int Chip, int Start, int Length, string? Group, string Name);

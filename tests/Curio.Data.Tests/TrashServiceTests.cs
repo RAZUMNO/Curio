@@ -87,6 +87,44 @@ public class TrashServiceTests
     }
 
     [Fact]
+    public async Task Trash_restore_and_purge_tell_the_tags_of_the_file()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await File.WriteAllTextAsync(f.Src("a.txt"), "tagged", Ct);
+        var id = (await f.Import(f.Src("a.txt"))).FileId!.Value;
+        var (a, b) = (TagSeed.Tag(f.Session.Db, "a"), TagSeed.Tag(f.Session.Db, "b"));
+        TagSeed.Give(f.Session.Db, a, id);
+        TagSeed.Give(f.Session.Db, b, id);
+        var told = new List<string>();
+        f.Session.FileStatesChanged += tags => told.Add($"{string.Join(',', tags.Order())} {f.Count("SELECT count(*) FROM files WHERE status='trashed'")}");
+        var trash = new TrashService(f.Session, f.NearMatch);
+
+        await trash.TrashAsync(id);
+        await trash.RestoreAsync(id);
+        await trash.TrashAsync(id);
+        f.Clock.NowMs += 31 * Day;
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+
+        // Each after its commit; the purged file's tags were read before its rows went.
+        Assert.Equal([$"{a},{b} 1", $"{a},{b} 0", $"{a},{b} 1", $"{a},{b} 0"], told);
+    }
+
+    // The listener still has to hear that states changed, or its sets of trashed files stay as they were.
+    [Fact]
+    public async Task A_change_of_states_is_told_when_its_tags_cannot_be_read()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("ALTER TABLE file_tags RENAME TO file_tags_gone", tx).RunNonQuery(), Ct);
+        var told = new List<int>();
+        f.Session.FileStatesChanged += tags => told.Add(tags.Count);
+
+        f.Session.RaiseFileStatesChangedOf([1]);
+
+        Assert.Equal([0], told);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("ALTER TABLE file_tags_gone RENAME TO file_tags", tx).RunNonQuery(), Ct);
+    }
+
+    [Fact]
     public async Task Trash_restore_purge_cycle()
     {
         await using var f = await PipelineFixture.CreateAsync();

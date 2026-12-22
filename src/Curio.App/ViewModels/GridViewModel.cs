@@ -46,6 +46,7 @@ public sealed partial class GridViewModel : ObservableObject
     // they no longer belong to. Forgotten by the next search once no such work runs.
     private readonly HashSet<long> _trashed = [];
     private readonly HashSet<long> _restored = [];
+    private readonly HashSet<long> _archived = [];   // left the Inbox view; a stream that read before may still bring them
     private CancellationTokenSource? _cts;
     private Task _run = Task.CompletedTask;
     private SearchRequest? _request;
@@ -57,12 +58,13 @@ public sealed partial class GridViewModel : ObservableObject
     private bool _painted;
     private bool _closed;
 
-    public GridViewModel(LibraryHost host, UiContext ui)
-        : this(host, ui, host.Search)
+    public GridViewModel(LibraryHost host, UiContext ui, UndoHistory? history = null)
+        : this(host, ui, host.Search, history: history)
     {
     }
 
-    internal GridViewModel(LibraryHost host, UiContext ui, ISearchEngine search, ITileSource? tiles = null, ILoopSource? loops = null)
+    internal GridViewModel(LibraryHost host, UiContext ui, ISearchEngine search, ITileSource? tiles = null, ILoopSource? loops = null,
+        UndoHistory? history = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(ui);
@@ -80,7 +82,7 @@ public sealed partial class GridViewModel : ObservableObject
         ApplyPlayMode();
         host.SettingsChanged += OnSettingsChanged;
         Selection = new SelectionModel<FileTile> { SingleSelect = false };
-        Commands = new TileCommands(this, host, ui);
+        Commands = new TileCommands(this, host, ui, history ?? new UndoHistory());
         Selection.SelectionChanged += (_, _) => Commands.NotifyCanExecuteChanged();
         MakeThumbnailCommand = new RelayCommand(MakeThumbnail);
         CountText = Count(0);
@@ -103,6 +105,14 @@ public sealed partial class GridViewModel : ObservableObject
 
     /// <summary>"Make a thumbnail…" of the one selected video or animation.</summary>
     public ICommand MakeThumbnailCommand { get; }
+
+    /// <summary>"Archive" and "Return to Inbox" of the selection; the page sets them (null in tests of the grid alone).</summary>
+    public ICommand? ArchiveCommand { get; set; }
+
+    public ICommand? UnarchiveCommand { get; set; }
+
+    /// <summary>The search shown is of the Inbox.</summary>
+    internal bool IsInboxView => _request?.View == LibraryView.Inbox;
 
     /// <summary>"Make a thumbnail…" was asked for this file, and the library's files are free.</summary>
     public event Action<long>? MakeThumbnailRequested;
@@ -221,6 +231,32 @@ public sealed partial class GridViewModel : ObservableObject
     /// <summary>The files are restored: their tiles leave the Trash view.</summary>
     internal void RemoveRestored(IReadOnlyCollection<long> ids) => Remove(ids);
 
+    /// <summary>The files were archived: in the Inbox view their tiles leave, as trashed ones do.</summary>
+    public void RemoveArchived(IReadOnlyCollection<long> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (_closed || !IsInboxView) return;
+        var gone = ids.ToHashSet();
+        _archived.UnionWith(gone);
+        RemoveAndRefocus(gone, Remove, someStayed: false);
+    }
+
+    /// <summary>
+    /// Takes the tiles of <paramref name="gone"/> out with <paramref name="remove"/> and focuses the file that follows.
+    /// </summary>
+    internal void RemoveAndRefocus(HashSet<long> gone, Action<IReadOnlyCollection<long>> remove, bool someStayed)
+    {
+        var first = 0;
+        while (first < Items.Count && !gone.Contains(Items.IdAt(first))) first++;
+        if (first == Items.Count) return;   // none of them is shown here
+        remove(gone);
+        // Focus only, never the selection: a second key press must not take the next file.
+        // What could not be moved stays selected, and the focused tile may be among those gone: focus the first that stayed.
+        if (Items.Count == 0) return;
+        if (Selection.Count == 0) RequestFocus(Math.Min(first, Items.Count - 1));
+        else if (someStayed) RequestFocus(Selection.SelectedIndex);
+    }
+
     /// <summary>Remembers which way the files went, for the streams that may still bring them.</summary>
     internal void Moved(IReadOnlyCollection<long> ids, bool toTrash)
     {
@@ -281,7 +317,8 @@ public sealed partial class GridViewModel : ObservableObject
     private long[] Belonging(long[] ids)
     {
         var gone = IsTrashView ? _restored : _trashed;
-        return gone.Count == 0 ? ids : [.. ids.Where(id => !gone.Contains(id))];
+        var archived = IsInboxView && _archived.Count > 0;
+        return gone.Count == 0 && !archived ? ids : [.. ids.Where(id => !gone.Contains(id) && !(archived && _archived.Contains(id)))];
     }
 
     private Task Start(SearchRequest request, Mode mode)
@@ -297,6 +334,7 @@ public sealed partial class GridViewModel : ObservableObject
         _request = request;
         _streaming = true;
         _refreshPending = false;
+        _archived.Clear();   // this stream reads what was committed
         if (!Commands.IsWorking)
         {
             _trashed.Clear();

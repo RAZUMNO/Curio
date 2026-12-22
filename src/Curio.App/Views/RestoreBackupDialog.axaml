@@ -1,0 +1,49 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Curio.App.ViewModels"
+        xmlns:res="using:Curio.App.Resources"
+        x:Class="Curio.App.Views.RestoreBackupDialog"
+        x:DataType="vm:RestoreBackupViewModel"
+        Title="{x:Static res:Strings.RestoreDialogTitle}"
+        Width="{StaticResource DialogWidth}" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space2}">
+    <TextBlock x:Name="WarningText" Text="{x:Static res:Strings.RestoreWarning}" TextWrapping="Wrap" IsVisible="{Binding !IsEmpty}"
+               FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
+    <TextBlock x:Name="EmptyText" Text="{x:Static res:Strings.RestoreEmpty}" IsVisible="{Binding IsEmpty}"
+               FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" />
+    <ListBox x:Name="BackupList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
+             IsVisible="{Binding !IsEmpty}" MaxHeight="{StaticResource DialogListMaxHeight}"
+             AutomationProperties.Name="{x:Static res:Strings.RestoreListName}">
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem" x:DataType="vm:BackupRow">
+          <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+        </Style>
+      </ListBox.Styles>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:BackupRow">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Size}"
+                       FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <TextBlock Text="{Binding Title}"
+                       FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
+          </DockPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
+      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel"
+              IsCancel="True" IsDefault="True" />
+      <Button x:Name="RestoreButton" Content="{x:Static res:Strings.ConfirmRestoreButton}" Click="OnRestore"
+              IsEnabled="{Binding CanRestore}" IsVisible="{Binding !IsEmpty}" />
+    </StackPanel>
+  </StackPanel>
+</Window>

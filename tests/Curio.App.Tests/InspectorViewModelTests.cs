@@ -21,6 +21,15 @@ internal sealed class FakeClipboardText : IClipboardText
         Texts.Add(text);
         return Task.CompletedTask;
     }
+
+    /// <summary>What a paste reads.</summary>
+    public string? Text { get; set; }
+
+    /// <summary>Set to hold a paste's reading until the test completes it.</summary>
+    public TaskCompletionSource<string?>? Held { get; set; }
+
+    public Task<string?> GetTextAsync() =>
+        Error is not null ? Task.FromException<string?>(Error) : Held?.Task ?? Task.FromResult(Text);
 }
 
 public sealed class InspectorViewModelTests

@@ -160,6 +160,7 @@ public sealed class ImportReviewActions
         }
 
         var target = r.Existing!;
+        _s.RaiseFileStatesChangedOf([target.Id]);
         MirrorIndex(r.Sha, r.Known);
         _s.Crash.Hit(CrashPoint.RestoreAfterDb);
         using (await _s.StopReadersAsync(target.Id).ConfigureAwait(false))

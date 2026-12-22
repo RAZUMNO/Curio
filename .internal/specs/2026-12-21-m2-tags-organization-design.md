@@ -308,7 +308,7 @@ prototype numbers; the M2a benchmark (§11) replaces them.
   whose result is cached until any tag changes. `rating:` and `tags:` terms are sets of the same
   kind, read from their indexes and dropped when a rating or tag count changes.
 - **Warm-up:** after the first grid paint, at the lowest priority and yielding to imports and
-  searches, it loads the most recently and most often used tags, up to 16 MB **(C)**.
+  searches, it loads the most recently and most often used tags, up to 8 MB **(C)** (16 MB missed the idle-memory budget, measured 2026-12-22).
 - **Folders** (M2b) use the same kind of set, published by `FolderService`.
 - **Consistency:** `TagService` tells the index about each committed change, and the index drops
   the affected sets; the next search reads them again. Dropping works in any order, patching
@@ -662,3 +662,33 @@ Applied on 2026-12-22, together with the re-check:
 - Overall: **High** for the data model, rules and folders; **Medium** for the tag index until the
   M2a benchmark runs in .NET and the callback has run on Windows.
 - Re-checked 2026-12-22 against the merged M1b (§14); the App parts now rest on real code.
+
+## Build amendments (M2a, 2026-12-22)
+
+Where what was built differs from the text above, and why. Numbers are Linux; nothing of M2a has run on Windows.
+
+- §3.1: names are cleaned with `DisplayText.SanitizeName`, not `SanitizeForDisplay`: it removes a superset of characters.
+- §3.1, §5.1: a full-width colon splits a group like `:`: a Japanese input method types it.
+- §3.4: "Change group" is part of Rename (`group:name`; no prefix means general): one dialog instead of two.
+- §3.4: Add synonym on tag X makes the typed tag a synonym of X: the panel shows only preferred tags.
+- §4: 0004 also adds `ix_tags_count` and `ix_tags_length` for the suggestion budget; `ix_tags_count` slows 1,000 files to the Trash from about 0.96 s to 1.3–1.6 s.
+- §4: 0004 rebuilds `findings` so that Check library can record wrong tag counts.
+- §5.1: a `-` before `_` does not negate, because `-_-` is a tag; a quoted `"artist:wlop"` still means the group.
+- §5.3: warm-up loads up to 8 MB, not 16: 16 MB missed the idle-memory budget.
+- §5.3: the far end with 50,000 matches takes 36–53 ms against its 30 ms; no setting of the three numbers fixes it (bead `ts-uee.28`).
+- §6.1: the search box's list sits under the whole search bar, so that it does not cover the chips.
+- §6.1: suggestions for starts or groups with more than 1,000 tags walk by file count, to stay under 10 ms.
+- §6.1: a closest name compares all names of similar length for 3 to 10 characters (trigrams miss swapped letters), and is not offered under 3.
+- §6.1: a pasted tag without a group is general (no other-group lookup); a paste takes at most 200 lines of 200 characters.
+- §6.2: a general tag clicked or picked for a search matches that name in every group: the grammar has no "general only".
+- §6.3: editing the tags or rating of one file shows no message, so that it does not cover the panel; Ctrl+Z still works.
+- §6.5: a rename, merge, delete or group change is undone only while no newer structure change stands, and a rule or added group only while no newer change builds on it: undoing out of order gave wrong results.
+- §6.6: reading the Tags page's ids takes longer than the plan's 10 ms (12 ms by name, up to 140 ms by last use), off the UI thread.
+- §9: a restore cut short is finished at the next open, so that a crash cannot leave the library without a database.
+- §9: a library whose rules already loop opens with the rules off and a banner, instead of failing.
+- §11: the NativeAOT self-test of `in_set` has run on linux-x64 only; Windows CI is not running.
+- §11: idle memory with 15 million tag rows was 224 MB at 16 MB warm-up; 8 MB gave 202–204 MB in a trial build, and the merged code (`4c49150`) measures 205 MB. Not measured on Windows.
+- §6.5: undoing a group delete is refused when a general tag made since starts with the group's prefix: it could no longer be typed.
+- §9: the rotation never deletes the backup just made. Backups stamped later than now (a wrong clock) take none of the 7 + 4 places and are kept by the same rule among themselves, so the folder holds at most 23. A backup is due when none is stamped within 24 hours of now, before or after.
+- §9: the daily backup is also made while the library stays open, after another `quick_check`; a failed one is tried again a day later.
+- §8: the tag recount of "Check library" waits for searches only, not for imports, and the tab says "Counting tags…".

@@ -20,7 +20,7 @@
   <data name="RightPaneJobs" xml:space="preserve"><value>Jobs</value></data>
   <data name="RightPaneReview" xml:space="preserve"><value>Review</value></data>
   <data name="RightPaneCheck" xml:space="preserve"><value>Check</value></data>
-  <data name="SearchPlaceholder" xml:space="preserve"><value>Search, e.g. name:holiday type:video size:&gt;2mb</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Search tags and files, e.g. blue_sky artist:name type:video size:&gt;2mb</value></data>
   <data name="EmptyLibrary" xml:space="preserve"><value>No files yet. Drop files here to import them.</value></data>
   <data name="InspectorEmpty" xml:space="preserve"><value>Select a file to see its details.</value></data>
   <data name="StatusItemCount" xml:space="preserve"><value>{0:N0} files</value></data>
@@ -78,6 +78,7 @@
   <data name="ToastBackupRestored" xml:space="preserve"><value>Restored the backup {0}.</value></data>
   <data name="ToastBackupMissing" xml:space="preserve"><value>No backup was found in {0}.</value></data>
   <data name="ToastRestoreFailed" xml:space="preserve"><value>The backup could not be restored: {0}</value></data>
+  <data name="ToastRestoreUnfinished" xml:space="preserve"><value>The restore is not finished: a file could not be renamed. Curio finishes it the next time the library is opened.</value></data>
   <data name="ToastMoveResumed" xml:space="preserve"><value>The files folder move finished.</value></data>
   <data name="ToastMoveCleanupPending" xml:space="preserve"><value>The files folder moved, but some files are still in the old folder {0}. Keep that folder: Curio could not confirm that every file in it was copied.</value></data>
   <data name="ToastMoveStillPending" xml:space="preserve"><value>The move still cannot continue: {0}</value></data>
@@ -85,6 +86,17 @@
   <data name="ToastMoveAbandonFailed" xml:space="preserve"><value>The move could not be abandoned: {0}</value></data>
   <data name="ToastFilesSkipped" xml:space="preserve"><value>{0:N0} items have no local file path and were skipped.</value></data>
   <data name="PickFilesTitle" xml:space="preserve"><value>Choose files to add</value></data>
+  <data name="RestoreMenu" xml:space="preserve"><value>Restore a backup…</value></data>
+  <data name="RestoreDialogTitle" xml:space="preserve"><value>Restore a backup</value></data>
+  <data name="RestoreWarning" xml:space="preserve"><value>Everything you changed in Curio after the time you choose is lost, such as tags and settings. Where your files and backups are kept stays as it is now. Imports still waiting are cancelled, and files in the Trash stay there for the full period again. Files imported since then come back without their tags and names, and some may wait in Import review. No picture or video is deleted. The database you use now is kept and can be chosen here again.</value></data>
+  <data name="RestoreEmpty" xml:space="preserve"><value>No backups yet.</value></data>
+  <data name="RestoreListName" xml:space="preserve"><value>Backups</value></data>
+  <data name="RestoreReplacedOn" xml:space="preserve"><value>Replaced on {0}</value></data>
+  <data name="RestoreRowName" xml:space="preserve"><value>{0}, {1}</value></data>
+  <data name="RestoreGone" xml:space="preserve"><value>That backup is no longer there, so nothing was changed.</value></data>
+  <data name="RestoreRefusedUnusable" xml:space="preserve"><value>That backup is damaged or is not a Curio library, so nothing was changed.</value></data>
+  <data name="RestoreRefusedTooNew" xml:space="preserve"><value>That backup was made by a newer version of Curio, so nothing was changed.</value></data>
+  <data name="RestoreListFailed" xml:space="preserve"><value>The backups could not be read: {0}</value></data>
   <data name="ConfirmRestoreTitle" xml:space="preserve"><value>Restore a backup</value></data>
   <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The newest backup that can be read replaces the damaged database. Changes made since that backup are lost, and imports still waiting are cancelled. No files are deleted: files the backup does not know are taken back into the library or wait in Import review, and files in the Trash stay there for the full period again. The damaged database stays beside it. Restore the backup?</value></data>
   <data name="ConfirmRestoreButton" xml:space="preserve"><value>Restore backup</value></data>
@@ -176,12 +188,12 @@
   <data name="ReasonKindHeld" xml:space="preserve"><value>Held for review.</value></data>
   <data name="ReasonKindOther" xml:space="preserve"><value>Imported.</value></data>
   <data name="StatusItemCountStreaming" xml:space="preserve"><value>{0:N0} files…</value></data>
-  <data name="SearchBareWordHint" xml:space="preserve"><value>Tag search comes in a later version. Use name: to search file names.</value></data>
   <data name="SearchDeletedOn" xml:space="preserve"><value>You deleted this file on {0}</value></data>
   <data name="SearchSkippedOn" xml:space="preserve"><value>You skipped this file on {0}</value></data>
   <data name="SearchDeleted" xml:space="preserve"><value>You deleted this file</value></data>
   <data name="SearchSkipped" xml:space="preserve"><value>You skipped this file</value></data>
   <data name="SearchFailed" xml:space="preserve"><value>Search failed: {0}</value></data>
+  <data name="SearchErrorBadPattern" xml:space="preserve"><value>Add part of a tag name or a group to the *, such as blue_* or artist:*.</value></data>
   <data name="SearchErrorUnknownPredicate" xml:space="preserve"><value>There is no search term with this name.</value></data>
   <data name="SearchErrorBadValue" xml:space="preserve"><value>The value after the colon is missing or not valid.</value></data>
   <data name="SearchErrorBadOperator" xml:space="preserve"><value>This search term does not take &lt;, &gt; or =.</value></data>
@@ -209,6 +221,17 @@
   <data name="ToastTrashedOne" xml:space="preserve"><value>Moved 1 file to the Trash.</value></data>
   <data name="ToastTrashedMany" xml:space="preserve"><value>Moved {0:N0} files to the Trash.</value></data>
   <data name="ToastUndo" xml:space="preserve"><value>Undo</value></data>
+  <data name="UndoAlreadyBackOne" xml:space="preserve"><value>This file is already back.</value></data>
+  <data name="UndoAlreadyBackMany" xml:space="preserve"><value>These files are already back.</value></data>
+  <data name="UndoBlocked" xml:space="preserve"><value>This can't be undone yet. Undo the newer change to these tags first.</value></data>
+  <data name="UndoNotRestoredOne" xml:space="preserve"><value>1 file could not be restored: {0}</value></data>
+  <data name="UndoNotRestoredMany" xml:space="preserve"><value>{0:N0} files could not be restored. The first reason: {1}</value></data>
+  <data name="UndoFailed" xml:space="preserve"><value>This could not be undone: {0}</value></data>
+  <data name="UndoNameTaken" xml:space="preserve"><value>This can't be undone: another tag has that name now.</value></data>
+  <data name="UndoGoneFileOne" xml:space="preserve"><value>1 file no longer exists.</value></data>
+  <data name="UndoGoneFileMany" xml:space="preserve"><value>{0:N0} files no longer exist.</value></data>
+  <data name="UndoGoneOtherOne" xml:space="preserve"><value>1 tag, file or rule could not be put back, because it no longer exists or fits.</value></data>
+  <data name="UndoGoneOtherMany" xml:space="preserve"><value>{0:N0} tags, files or rules could not be put back, because they no longer exist or fit.</value></data>
   <data name="ToastLibraryBusy" xml:space="preserve"><value>The library is moving its files; try again when it finishes.</value></data>
   <data name="ToastTrashFailedOne" xml:space="preserve"><value>1 file could not be moved to the Trash.</value></data>
   <data name="ToastTrashFailedMany" xml:space="preserve"><value>{0:N0} files could not be moved to the Trash.</value></data>
@@ -510,4 +533,265 @@
   <data name="ToastBackupUnusable" xml:space="preserve"><value>None of the backups can be read, so nothing was changed.</value></data>
   <data name="StartRestoreOlder" xml:space="preserve"><value>Restore an older backup…</value></data>
   <data name="ConfirmRestoreOlderMessage" xml:space="preserve"><value>The backup restored before does not open either. The next older backup replaces it; the database that does not open stays beside it. No files are deleted. Restore the older backup?</value></data>
+  <data name="TagsBoxLabel" xml:space="preserve"><value>Add tags</value></data>
+  <data name="TagsBoxPlaceholder" xml:space="preserve"><value>Add tags, e.g. sky, artist:name</value></data>
+  <data name="TagsSuggestionName" xml:space="preserve"><value>{0}, {1}, {2}</value></data>
+  <data name="TagsSynonymName" xml:space="preserve"><value>{0}, synonym of {1}, {2}, {3}</value></data>
+  <data name="TagsSuggestionNew" xml:space="preserve"><value>new {0} tag {1}</value></data>
+  <data name="TagsFileCountOne" xml:space="preserve"><value>{0:N0} file</value></data>
+  <data name="TagsFileCount" xml:space="preserve"><value>{0:N0} files</value></data>
+  <data name="TagsBoxWhichGroup" xml:space="preserve"><value>Several groups have “{0}”. Pick one from the list.</value></data>
+  <data name="TagsBoxNoName" xml:space="preserve"><value>“{0}” has no name. Nothing was added.</value></data>
+  <data name="TagsBoxTooLong" xml:space="preserve"><value>“{0}…” is longer than {1} characters. Nothing was added.</value></data>
+  <data name="TagsBoxQuoteOpen" xml:space="preserve"><value>A quote is not closed. Nothing was added.</value></data>
+  <data name="TagsBoxFailed" xml:space="preserve"><value>The tags could not be read. Nothing was added.</value></data>
+  <data name="TagsBoxSuggestFailed" xml:space="preserve"><value>The tag suggestions could not be read.</value></data>
+  <!-- Task 16: the tag panel, the rating picker and tag edits. -->
+  <data name="UndoNever" xml:space="preserve"><value>This can no longer be undone.</value></data>
+  <data name="TagsUndoTooLargeTitle" xml:space="preserve"><value>Change that many files?</value></data>
+  <data name="TagsUndoTooLargeMessage" xml:space="preserve"><value>This can't be undone. Continue?</value></data>
+  <data name="TagsUndoTooLargeContinue" xml:space="preserve"><value>Continue</value></data>
+  <data name="TagsEditFailed" xml:space="preserve"><value>The change could not be saved: {0}</value></data>
+  <data name="TagsEditPartly" xml:space="preserve"><value>Only part of the change was saved: {0}</value></data>
+  <data name="TagsStoppedNone" xml:space="preserve"><value>Stopped. No file was changed.</value></data>
+  <data name="TagsStoppedOne" xml:space="preserve"><value>Stopped. 1 file was changed.</value></data>
+  <data name="TagsStoppedMany" xml:space="preserve"><value>Stopped. {0:N0} files were changed.</value></data>
+  <data name="TagsAddedMany" xml:space="preserve"><value>Added tags to {0:N0} files.</value></data>
+  <data name="TagsRemovedMany" xml:space="preserve"><value>Removed tags from {0:N0} files.</value></data>
+  <data name="RatingSetMany" xml:space="preserve"><value>Changed the rating of {0:N0} files.</value></data>
+  <data name="TagsArchivedOne" xml:space="preserve"><value>Archived 1 file.</value></data>
+  <data name="TagsArchivedMany" xml:space="preserve"><value>Archived {0:N0} files.</value></data>
+  <data name="TagsUnarchivedOne" xml:space="preserve"><value>Returned 1 file to the Inbox.</value></data>
+  <data name="TagsUnarchivedMany" xml:space="preserve"><value>Returned {0:N0} files to the Inbox.</value></data>
+  <data name="TagsProgressAdding" xml:space="preserve"><value>Tagging {0:N0} of {1:N0} files</value></data>
+  <data name="TagsProgressRemoving" xml:space="preserve"><value>Removing tags: {0:N0} of {1:N0} files</value></data>
+  <data name="RatingProgress" xml:space="preserve"><value>Rating {0:N0} of {1:N0} files</value></data>
+  <data name="TagsProgressArchiving" xml:space="preserve"><value>Archiving {0:N0} of {1:N0} files</value></data>
+  <data name="TagsProgressUnarchiving" xml:space="preserve"><value>Returning {0:N0} of {1:N0} files to the Inbox</value></data>
+  <data name="TagsPanelNone" xml:space="preserve"><value>No tags yet.</value></data>
+  <data name="TagsPanelCounting" xml:space="preserve"><value>Counting tags…</value></data>
+  <data name="TagsPanelFailed" xml:space="preserve"><value>The tags of these files could not be read.</value></data>
+  <data name="TagsPanelTrash" xml:space="preserve"><value>Files in the Trash can't be tagged.</value></data>
+  <data name="TagsPanelAll" xml:space="preserve"><value>all {0:N0}</value></data>
+  <data name="TagsPanelSome" xml:space="preserve"><value>{0:N0} of {1:N0}</value></data>
+  <data name="TagsPanelFrom" xml:space="preserve"><value>from {0}</value></data>
+  <data name="TagsPanelFromRules" xml:space="preserve"><value>from rules</value></data>
+  <data name="TagsPanelRemove" xml:space="preserve"><value>Remove {0}</value></data>
+  <data name="TagsPanelAddAll" xml:space="preserve"><value>Add to all</value></data>
+  <data name="TagsPanelAddAllName" xml:space="preserve"><value>Add {0} to all</value></data>
+  <data name="TagsPanelSearch" xml:space="preserve"><value>Search for {0}</value></data>
+  <data name="TagsMenuAddToSearch" xml:space="preserve"><value>Add to search</value></data>
+  <data name="TagsMenuExclude" xml:space="preserve"><value>Exclude from search</value></data>
+  <data name="TagsMenuRename" xml:space="preserve"><value>Rename…</value></data>
+  <data name="TagsMenuSynonym" xml:space="preserve"><value>Add synonym…</value></data>
+  <data name="TagsMenuParent" xml:space="preserve"><value>Add parent…</value></data>
+  <data name="TagsMoreInAll" xml:space="preserve"><value>{0:N0} more in All files</value></data>
+  <data name="TagsCancelEdit" xml:space="preserve"><value>Cancel</value></data>
+  <data name="RatingLabel" xml:space="preserve"><value>Rating</value></data>
+  <data name="RatingNone" xml:space="preserve"><value>Not rated</value></data>
+  <data name="RatingGeneral" xml:space="preserve"><value>General</value></data>
+  <data name="RatingSensitive" xml:space="preserve"><value>Sensitive</value></data>
+  <data name="RatingQuestionable" xml:space="preserve"><value>Questionable</value></data>
+  <data name="RatingExplicit" xml:space="preserve"><value>Explicit</value></data>
+  <data name="RatingMixed" xml:space="preserve"><value>mixed</value></data>
+  <!-- Task 18: search box -->
+  <data name="SearchNoTag" xml:space="preserve"><value>No tag {0}.</value></data>
+  <data name="SearchNoTagDidYouMean" xml:space="preserve"><value>No tag {0}. Did you mean {1}?</value></data>
+  <!-- Task 19a: the Tags page. -->
+  <data name="NavTags" xml:space="preserve"><value>Tags</value></data>
+  <data name="BannerTagRulesLoop" xml:space="preserve"><value>Tag rules are off because they form a loop. Remove one of them on the Tags page.</value></data>
+  <data name="TagsPageTitle" xml:space="preserve"><value>Tags</value></data>
+  <data name="TagsPageFilter" xml:space="preserve"><value>Filter tags, e.g. sky or artist:</value></data>
+  <data name="TagsPageSort" xml:space="preserve"><value>Sort by</value></data>
+  <data name="TagsPageDirection" xml:space="preserve"><value>Sort direction</value></data>
+  <data name="TagsPageSortName" xml:space="preserve"><value>Name</value></data>
+  <data name="TagsPageSortFiles" xml:space="preserve"><value>Files</value></data>
+  <data name="TagsPageSortCreated" xml:space="preserve"><value>Date added</value></data>
+  <data name="TagsPageSortUsed" xml:space="preserve"><value>Last used</value></data>
+  <data name="TagsPageCountOne" xml:space="preserve"><value>1 tag</value></data>
+  <data name="TagsPageCount" xml:space="preserve"><value>{0:N0} tags</value></data>
+  <data name="TagsPageNoTags" xml:space="preserve"><value>No tags yet. Tags you add to files are listed here.</value></data>
+  <data name="TagsPageNoMatch" xml:space="preserve"><value>No tag matches the filter.</value></data>
+  <data name="TagsPageReadFailed" xml:space="preserve"><value>The tags could not be read.</value></data>
+  <data name="TagsPageColumnName" xml:space="preserve"><value>Name</value></data>
+  <data name="TagsPageColumnGroup" xml:space="preserve"><value>Group</value></data>
+  <data name="TagsPageColumnFiles" xml:space="preserve"><value>Files</value></data>
+  <data name="TagsPageColumnSynonyms" xml:space="preserve"><value>Synonyms</value></data>
+  <data name="TagsPageColumnParents" xml:space="preserve"><value>Parents</value></data>
+  <data name="TagsPageSynonymOf" xml:space="preserve"><value>synonym of {0}</value></data>
+  <data name="TagsPageRowName" xml:space="preserve"><value>{0}, {1}, {2}</value></data>
+  <data name="TagsPageRowNameSynonym" xml:space="preserve"><value>{0}, {1}</value></data>
+  <data name="TagsPageRowLoading" xml:space="preserve"><value>Loading tag</value></data>
+  <data name="TagsPageGroups" xml:space="preserve"><value>Groups</value></data>
+  <data name="TagsPageAddGroup" xml:space="preserve"><value>Add group…</value></data>
+  <data name="TagsPageNewGroup" xml:space="preserve"><value>New group</value></data>
+  <data name="TagsPageGroupTitle" xml:space="preserve"><value>Group “{0}”</value></data>
+  <data name="TagsPageBuiltInGroup" xml:space="preserve"><value>Group “{0}” is built in: only its colour can change.</value></data>
+  <data name="TagsPageEditGroup" xml:space="preserve"><value>Edit group {0}, {1}</value></data>
+  <data name="TagsPageGroupName" xml:space="preserve"><value>Group name</value></data>
+  <data name="TagsPageColor" xml:space="preserve"><value>Colour</value></data>
+  <data name="TagsPageDeleteGroup" xml:space="preserve"><value>Delete group</value></data>
+  <data name="TagsPageColorBlue" xml:space="preserve"><value>Blue</value></data>
+  <data name="TagsPageColorRed" xml:space="preserve"><value>Red</value></data>
+  <data name="TagsPageColorGreen" xml:space="preserve"><value>Green</value></data>
+  <data name="TagsPageColorPurple" xml:space="preserve"><value>Purple</value></data>
+  <data name="TagsPageColorAmber" xml:space="preserve"><value>Amber</value></data>
+  <data name="TagsPageColorTeal" xml:space="preserve"><value>Teal</value></data>
+  <data name="TagsPageColorPink" xml:space="preserve"><value>Pink</value></data>
+  <data name="TagsPageColorGrey" xml:space="preserve"><value>Grey</value></data>
+  <data name="TagsPageGroupAdded" xml:space="preserve"><value>Group “{0}” added.</value></data>
+  <data name="TagsPageGroupChanged" xml:space="preserve"><value>Group “{0}” changed.</value></data>
+  <data name="TagsPageGroupDeleted" xml:space="preserve"><value>Group “{0}” deleted. Its tags are now general tags.</value></data>
+  <data name="TagsPageMoveTagsTitle" xml:space="preserve"><value>Move tags into the group?</value></data>
+  <data name="TagsPageMoveTagsOne" xml:space="preserve"><value>1 general tag starts with “{0}:”. Without moving it into the new group, the group cannot be added.</value></data>
+  <data name="TagsPageMoveTagsMany" xml:space="preserve"><value>{0:N0} general tags start with “{1}:”. Without moving them into the new group, the group cannot be added.</value></data>
+  <data name="TagsPageMoveTagsConfirm" xml:space="preserve"><value>Move and add</value></data>
+  <data name="TagsPageMergeTitle" xml:space="preserve"><value>Merge tags?</value></data>
+  <data name="TagsPageMergeOne" xml:space="preserve"><value>A tag of “{0}” has the same name as a general tag. Deleting the group merges the two.</value></data>
+  <data name="TagsPageMergeMany" xml:space="preserve"><value>{1:N0} tags of “{0}” have the same names as general tags. Deleting the group merges them.</value></data>
+  <data name="TagsPageMergeConfirm" xml:space="preserve"><value>Merge and delete</value></data>
+  <data name="TagsPageTooLargeToUndo" xml:space="preserve"><value>This is too large to undo.</value></data>
+  <data name="TagsPageGroupNeedsName" xml:space="preserve"><value>Type a name for the group.</value></data>
+  <data name="TagsPageGroupReserved" xml:space="preserve"><value>“{0}” cannot be a group: it is a search word, or cannot be typed before a tag name.</value></data>
+  <data name="TagsPageGroupTaken" xml:space="preserve"><value>There is a group “{0}” already.</value></data>
+  <data name="TagsPageGroupNothingLeft" xml:space="preserve"><value>A general tag is “{0}:” and nothing more. Rename it first.</value></data>
+  <data name="TagsPageGroupNamesCollide" xml:space="preserve"><value>Two tags would get the same name in “{0}”. Rename one of them first.</value></data>
+  <data name="TagsPageGroupUntypableOne" xml:space="preserve"><value>A tag of “{0}” starts with another group’s name, so it cannot be a general tag. Rename it first.</value></data>
+  <data name="TagsPageGroupUntypableMany" xml:space="preserve"><value>{1:N0} tags of “{0}” start with another group’s name, so they cannot be general tags. Rename them first.</value></data>
+  <data name="TagsPageGroupIsBuiltIn" xml:space="preserve"><value>Built-in groups cannot be deleted.</value></data>
+  <data name="TagsPageGroupLoop" xml:space="preserve"><value>The tags of “{0}” cannot be merged: their rules would form a loop.</value></data>
+  <data name="TagsPageGroupGone" xml:space="preserve"><value>That group no longer exists.</value></data>
+  <data name="TagsPageGroupFailed" xml:space="preserve"><value>The group could not be changed: {0}</value></data>
+  <data name="CommonSave" xml:space="preserve"><value>Save</value></data>
+  <!-- Task 17: archive, copy and paste tags -->
+  <data name="GridArchive" xml:space="preserve"><value>Archive</value></data>
+  <data name="GridUnarchive" xml:space="preserve"><value>Return to Inbox</value></data>
+  <data name="TagsCopiedOne" xml:space="preserve"><value>Copied 1 tag.</value></data>
+  <data name="TagsCopiedMany" xml:space="preserve"><value>Copied {0:N0} tags.</value></data>
+  <data name="TagsCopyNone" xml:space="preserve"><value>This file has no tags to copy.</value></data>
+  <data name="TagsClipboardFailed" xml:space="preserve"><value>The clipboard could not be used. Try again.</value></data>
+  <data name="TagsPasteNothing" xml:space="preserve"><value>There are no tags on the clipboard.</value></data>
+  <data name="TagsPasteNotAList" xml:space="preserve"><value>The clipboard does not hold a tag list: one tag per line, at most 200 lines of 200 characters.</value></data>
+  <!-- Task 20: tag counts in Check library -->
+  <data name="CheckTitleTagCounts" xml:space="preserve"><value>Tag counts</value></data>
+  <data name="CheckTagCounts" xml:space="preserve"><value>Tag counts were wrong on {0}. Fixed.</value></data>
+  <data name="CheckTagCountsBoth" xml:space="preserve"><value>{0} and {1}</value></data>
+  <data name="CheckTagCountsOneFile" xml:space="preserve"><value>1 file</value></data>
+  <data name="CheckTagCountsFiles" xml:space="preserve"><value>{0:N0} files</value></data>
+  <data name="CheckTagCountsOneTag" xml:space="preserve"><value>1 tag</value></data>
+  <data name="CheckTagCountsTags" xml:space="preserve"><value>{0:N0} tags</value></data>
+  <!-- Task 19b: rename, merge, rules, delete and clear unused. -->
+  <data name="TagsDialogRenameTitle" xml:space="preserve"><value>Rename tag</value></data>
+  <data name="TagsDialogSynonymTitle" xml:space="preserve"><value>Add synonym</value></data>
+  <data name="TagsDialogParentTitle" xml:space="preserve"><value>Add parent</value></data>
+  <data name="TagsDialogRenamePrompt" xml:space="preserve"><value>New name for “{0}”. Start it with a group, such as artist:, to move the tag there. Without one it is a general tag.</value></data>
+  <data name="TagsDialogSynonymPrompt" xml:space="preserve"><value>Another name for “{0}”. A file given that name shows the same as a file given “{0}”.</value></data>
+  <data name="TagsDialogParentPrompt" xml:space="preserve"><value>Files tagged “{0}” also show the parent you name here.</value></data>
+  <data name="TagsDialogName" xml:space="preserve"><value>Tag name</value></data>
+  <data name="TagsDialogKeepSynonym" xml:space="preserve"><value>Keep the old name as a synonym</value></data>
+  <data name="TagsDialogRename" xml:space="preserve"><value>Rename</value></data>
+  <data name="TagsDialogMerge" xml:space="preserve"><value>Merge</value></data>
+  <data name="TagsDialogAdd" xml:space="preserve"><value>Add</value></data>
+  <data name="TagsDialogExistsOne" xml:space="preserve"><value>{0} already exists on 1 file.</value></data>
+  <data name="TagsDialogExists" xml:space="preserve"><value>{0} already exists on {1:N0} files.</value></data>
+  <data name="TagsDialogMergeMoves" xml:space="preserve"><value>Merging moves its files and rules to “{0}” and deletes “{1}”.</value></data>
+  <data name="TagsDialogMergeKeeps" xml:space="preserve"><value>Merging moves its files and rules to “{0}” and keeps it as a synonym.</value></data>
+  <data name="TagsDialogSourceUse" xml:space="preserve"><value>“{0}” is {1} and has {2}.</value></data>
+  <data name="TagsUseNoFile" xml:space="preserve"><value>on no file</value></data>
+  <data name="TagsUseOneFile" xml:space="preserve"><value>on 1 file</value></data>
+  <data name="TagsUseFiles" xml:space="preserve"><value>on {0:N0} files</value></data>
+  <data name="TagsUseNoRules" xml:space="preserve"><value>no rules</value></data>
+  <data name="TagsUseOneRule" xml:space="preserve"><value>1 rule</value></data>
+  <data name="TagsUseRules" xml:space="preserve"><value>{0:N0} rules</value></data>
+  <data name="TagsCanUndo" xml:space="preserve"><value>You can undo this.</value></data>
+  <data name="TagsCannotUndo" xml:space="preserve"><value>This can’t be undone.</value></data>
+  <data name="TagsDialogNewTag" xml:space="preserve"><value>“{0}” is a new tag.</value></data>
+  <data name="TagsDialogExistingNone" xml:space="preserve"><value>“{0}” is on no file.</value></data>
+  <data name="TagsDialogExistingOne" xml:space="preserve"><value>“{0}” is on 1 file.</value></data>
+  <data name="TagsDialogExisting" xml:space="preserve"><value>“{0}” is on {1:N0} files.</value></data>
+  <data name="TagsDialogSynonymShowsOne" xml:space="preserve"><value>“{0}” is on 1 file. That file will show what “{1}” shows.</value></data>
+  <data name="TagsDialogSynonymShows" xml:space="preserve"><value>“{0}” is on {2:N0} files. They will show what “{1}” shows.</value></data>
+  <data name="TagsDialogNeedsName" xml:space="preserve"><value>Type a name.</value></data>
+  <data name="TagsDialogTooLong" xml:space="preserve"><value>That name is longer than {0} characters.</value></data>
+  <data name="TagsDialogSeveral" xml:space="preserve"><value>Several groups have “{0}”. Type the group too, or pick one from the list.</value></data>
+  <data name="TagsDialogBadName" xml:space="preserve"><value>That name cannot be used: a general tag cannot start with a group’s name, and a group must exist.</value></data>
+  <data name="TagsDialogMergeByButton" xml:space="preserve"><value>Enter does not merge. To merge, press the Merge button.</value></data>
+  <data name="TagsDialogChanged" xml:space="preserve"><value>This changed while the window was open. Check what it says now, then press {0} again.</value></data>
+  <data name="TagsDialogSelfSynonym" xml:space="preserve"><value>A tag cannot be its own synonym.</value></data>
+  <data name="TagsDialogSelfParent" xml:space="preserve"><value>A tag cannot be its own parent.</value></data>
+  <data name="TagsDialogLoop" xml:space="preserve"><value>This would make a loop: {0}.</value></data>
+  <data name="TagsDialogMergeLoop" xml:space="preserve"><value>Merging would make a loop: {0}.</value></data>
+  <data name="TagsDialogHasSynonym" xml:space="preserve"><value>“{0}” is already a synonym of “{1}”. Remove that rule first.</value></data>
+  <data name="TagsDialogAlreadySynonym" xml:space="preserve"><value>“{0}” is already a synonym of “{1}”.</value></data>
+  <data name="TagsDialogAlreadyParent" xml:space="preserve"><value>“{0}” already has the parent “{1}”.</value></data>
+  <data name="TagsDialogGone" xml:space="preserve"><value>That tag no longer exists. Nothing was changed.</value></data>
+  <data name="TagsDialogRenamedMeanwhile" xml:space="preserve"><value>That tag was renamed meanwhile. Close this window and try again.</value></data>
+  <data name="TagsActionFailed" xml:space="preserve"><value>The tags could not be changed: {0}</value></data>
+  <data name="TagsDoneRenamed" xml:space="preserve"><value>Renamed “{0}” to “{1}”.</value></data>
+  <data name="TagsDoneMerged" xml:space="preserve"><value>Merged “{0}” into “{1}”.</value></data>
+  <data name="TagsDoneSynonym" xml:space="preserve"><value>“{0}” is now a synonym of “{1}”.</value></data>
+  <data name="TagsDoneParent" xml:space="preserve"><value>“{0}” now has the parent “{1}”.</value></data>
+  <data name="TagsDoneSynonymRemoved" xml:space="preserve"><value>“{0}” is no longer a synonym of “{1}”.</value></data>
+  <data name="TagsDoneParentRemoved" xml:space="preserve"><value>“{0}” no longer has the parent “{1}”.</value></data>
+  <data name="TagsDoneRuleGone" xml:space="preserve"><value>That rule was already removed.</value></data>
+  <data name="TagsDoneDeletedOne" xml:space="preserve"><value>Deleted the tag “{0}”.</value></data>
+  <data name="TagsDoneDeleted" xml:space="preserve"><value>Deleted {0:N0} tags.</value></data>
+  <data name="TagsDoneClearedOne" xml:space="preserve"><value>Deleted 1 unused tag.</value></data>
+  <data name="TagsDoneCleared" xml:space="preserve"><value>Deleted {0:N0} unused tags.</value></data>
+  <data name="TagsDoneKeptOne" xml:space="preserve"><value>1 was kept: it is in use now or gone.</value></data>
+  <data name="TagsDoneKept" xml:space="preserve"><value>{0:N0} were kept: they are in use now or gone.</value></data>
+  <data name="TagsDoneNoneCleared" xml:space="preserve"><value>No tag was deleted: the ticked ones are in use now or gone.</value></data>
+  <data name="TagsNoneUnused" xml:space="preserve"><value>There are no unused tags.</value></data>
+  <data name="TagsDeleteTitleOne" xml:space="preserve"><value>Delete tag?</value></data>
+  <data name="TagsDeleteTitle" xml:space="preserve"><value>Delete tags?</value></data>
+  <data name="TagsDeleteQuestionOne" xml:space="preserve"><value>Delete “{0}”?</value></data>
+  <data name="TagsDeleteQuestion" xml:space="preserve"><value>Delete {0:N0} tags?</value></data>
+  <data name="TagsDeleteOneIs" xml:space="preserve"><value>It is {0}.</value></data>
+  <data name="TagsDeleteManyAre" xml:space="preserve"><value>Together they are {0}.</value></data>
+  <data name="TagsDeleteThatTrashed" xml:space="preserve"><value>That file is in the Trash.</value></data>
+  <data name="TagsDeleteTrashedOne" xml:space="preserve"><value>1 of them is in the Trash.</value></data>
+  <data name="TagsDeleteTrashed" xml:space="preserve"><value>{0:N0} of them are in the Trash.</value></data>
+  <data name="TagsDeleteNoRules" xml:space="preserve"><value>No rules go with it.</value></data>
+  <data name="TagsDeleteManyNoRules" xml:space="preserve"><value>No rules go with them.</value></data>
+  <data name="TagsDeleteOneRule" xml:space="preserve"><value>1 rule is deleted too.</value></data>
+  <data name="TagsDeleteRules" xml:space="preserve"><value>{0:N0} rules are deleted too.</value></data>
+  <data name="TagsDeleteFilesStay" xml:space="preserve"><value>The files themselves stay.</value></data>
+  <data name="TagsDeleteConfirm" xml:space="preserve"><value>Delete</value></data>
+  <data name="TagsDeleteGone" xml:space="preserve"><value>Nothing was deleted: a tag no longer exists.</value></data>
+  <data name="TagsDetailNone" xml:space="preserve"><value>Select a tag to see its rules, or to rename or delete it.</value></data>
+  <data name="TagsDetailMany" xml:space="preserve"><value>{0:N0} tags selected.</value></data>
+  <data name="TagsDetailNoRules" xml:space="preserve"><value>No rules.</value></data>
+  <data name="TagsRuleSynonymOf" xml:space="preserve"><value>Synonym of {0}</value></data>
+  <data name="TagsRuleSynonym" xml:space="preserve"><value>Synonym: {0}</value></data>
+  <data name="TagsRuleParent" xml:space="preserve"><value>Parent: {0}</value></data>
+  <data name="TagsRuleChild" xml:space="preserve"><value>Child: {0}</value></data>
+  <data name="TagsRuleRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="TagsRuleRemoveName" xml:space="preserve"><value>Remove the rule “{0}”</value></data>
+  <data name="TagsRules" xml:space="preserve"><value>Rules</value></data>
+  <data name="TagsPageDelete" xml:space="preserve"><value>Delete…</value></data>
+  <data name="TagsPageClearUnused" xml:space="preserve"><value>Clear unused tags…</value></data>
+  <data name="TagsUnusedTitle" xml:space="preserve"><value>Clear unused tags</value></data>
+  <data name="TagsUnusedIntroOne" xml:space="preserve"><value>1 tag is on no file and has no rule. It is deleted if ticked.</value></data>
+  <data name="TagsUnusedIntro" xml:space="preserve"><value>{0:N0} tags are on no file and have no rule. The ticked ones are deleted.</value></data>
+  <data name="TagsUnusedDeleteOne" xml:space="preserve"><value>Delete 1 tag</value></data>
+  <data name="TagsUnusedDelete" xml:space="preserve"><value>Delete {0:N0} tags</value></data>
+  <data name="TagsUnusedDeleteNone" xml:space="preserve"><value>Delete</value></data>
+  <data name="TagsUnusedName" xml:space="preserve"><value>{0}, unused tag, ticked</value></data>
+  <data name="TagsChangedMeanwhile" xml:space="preserve"><value>This changed meanwhile.</value></data>
+  <data name="TagsUnusedNameUnticked" xml:space="preserve"><value>{0}, unused tag, not ticked</value></data>
+  <data name="TagsUndoWhenDone" xml:space="preserve"><value>Undoing when this step ends</value></data>
+  <data name="TagsUndoWhenDoneAfter" xml:space="preserve"><value>{0}. Undoing when this step ends</value></data>
+  <data name="TagsBoxTooMany" xml:space="preserve"><value>More than {0:N0} tags at once. Nothing was added.</value></data>
+  <data name="TagsPanelPartlyFromRules" xml:space="preserve"><value>partly from rules</value></data>
+  <data name="CheckCountingTags" xml:space="preserve"><value>Counting tags…</value></data>
+  <data name="TagsDialogWaiting" xml:space="preserve"><value>Waiting for another change to finish. Cancel stops this one.</value></data>
+  <data name="UndoRunning" xml:space="preserve"><value>Undoing…</value></data>
+  <data name="UndoRunningFiles" xml:space="preserve"><value>Undoing {0:N0} of {1:N0} files…</value></data>
+  <data name="UndoWhileChanging" xml:space="preserve"><value>A change is still being made. Press Ctrl+Z again when it has finished.</value></data>
+  <data name="TagsUndoMarkedAdding" xml:space="preserve"><value>{0}. The tagging that waits will be undone</value></data>
+  <data name="TagsUndoMarkedRemoving" xml:space="preserve"><value>{0}. The tag removal that waits will be undone</value></data>
+  <data name="TagsUndoMarkedRating" xml:space="preserve"><value>{0}. The rating change that waits will be undone</value></data>
+  <data name="TagsUndoMarkedArchiving" xml:space="preserve"><value>{0}. The archiving that waits will be undone</value></data>
+  <data name="TagsUndoMarkedUnarchiving" xml:space="preserve"><value>{0}. The return to the Inbox that waits will be undone</value></data>
+  <data name="TagsEditFailedUndone" xml:space="preserve"><value>The change failed part way: {0} The part that was saved has been undone.</value></data>
 </root>

@@ -13,16 +13,23 @@ public sealed class DatabaseTooNewException(int databaseVersion, int appVersion)
 /// <summary>Applies embedded NNNN_name.sql scripts in order, one transaction each (spec §4).</summary>
 public static class Migrator
 {
+    /// <summary>The newest schema version the embedded scripts under <paramref name="resourcePrefix"/> make.</summary>
+    public static int Newest(string resourcePrefix) => Scripts(typeof(Migrator).Assembly, resourcePrefix).LastOrDefault().Version;
+
+    private static List<(string Name, int Version)> Scripts(System.Reflection.Assembly asm, string resourcePrefix) =>
+    [
+        .. asm.GetManifestResourceNames()
+            .Where(n => n.StartsWith(resourcePrefix, StringComparison.Ordinal) && n.EndsWith(".sql", StringComparison.Ordinal))
+            .Select(n => (Name: n, Version: int.Parse(n.AsSpan(resourcePrefix.Length, 4))))
+            .OrderBy(s => s.Version),
+    ];
+
     public static int Migrate(SqliteConnection conn, string resourcePrefix, Action? beforeFirstMigration)
         => Migrate(conn, typeof(Migrator).Assembly, resourcePrefix, beforeFirstMigration);
 
     public static int Migrate(SqliteConnection conn, System.Reflection.Assembly asm, string resourcePrefix, Action? beforeFirstMigration)
     {
-        var scripts = asm.GetManifestResourceNames()
-            .Where(n => n.StartsWith(resourcePrefix, StringComparison.Ordinal) && n.EndsWith(".sql", StringComparison.Ordinal))
-            .Select(n => (Name: n, Version: int.Parse(n.AsSpan(resourcePrefix.Length, 4))))
-            .OrderBy(s => s.Version)
-            .ToList();
+        var scripts = Scripts(asm, resourcePrefix);
         var duplicate = scripts.GroupBy(s => s.Version).FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null)
             throw new InvalidOperationException($"Duplicate migration version {duplicate.Key:D4} under '{resourcePrefix}'.");

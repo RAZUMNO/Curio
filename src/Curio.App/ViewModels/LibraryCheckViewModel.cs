@@ -24,7 +24,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
     private static readonly TimeSpan ProgressEvery = TimeSpan.FromMilliseconds(100);
 
     private static readonly string[] KindOrder =
-        [LibraryCheck.Missing, LibraryCheck.HashMismatch, LibraryCheck.CheckFailed, LibraryCheck.UnknownInTrash, MoveFilesRoot.LeftoversFinding];
+        [LibraryCheck.Missing, LibraryCheck.HashMismatch, LibraryCheck.CheckFailed, LibraryCheck.UnknownInTrash, MoveFilesRoot.LeftoversFinding, LibraryCheck.TagCountsWrong];
 
     private readonly LibraryHost _host;
     private readonly UiContext _ui;
@@ -51,6 +51,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         CancelCommand = new RelayCommand(Cancel, () => _run is { IsCancellationRequested: false });
         ShowInFolderCommand = new AsyncRelayCommand<FindingViewModel>(ShowInFolderAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         host.Maintenance.StartupChecksFinished += OnStartupChecksFinished;
+        host.Check.CountingTags = OnCountingTags;
         _ = RefreshAsync();
     }
 
@@ -138,6 +139,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         {
             _closed = true;
             _host.Maintenance.StartupChecksFinished -= OnStartupChecksFinished;
+            _host.Check.CountingTags = null;
             _closing.Cancel();
             CheckCommand.NotifyCanExecuteChanged();
         }
@@ -397,6 +399,14 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
             _ui.Toasts.Show(new ToastMessage(Strings.ToastRevealFailed, []));
         }
     }
+
+    // The files are read and the bar is full: the tab says what still runs. Before the run's end is posted, so never after it.
+    private void OnCountingTags() => _ui.Dispatcher.Post(() =>
+    {
+        if (_closed || !IsChecking) return;
+        Progress = 1;
+        StatusText = Strings.CheckCountingTags;
+    });
 
     // Raised on a worker.
     private void OnStartupChecksFinished() => _ui.Dispatcher.Post(() => _ = AfterStartupChecksAsync());

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Curio.Core.Tags;
 
 namespace Curio.Core.Search;
 
@@ -8,6 +9,10 @@ namespace Curio.Core.Search;
 /// no database. It never throws and runs in linear time: the text is cut into tokens by a hand-written scanner (no regexes),
 /// the limits (<see cref="MaxChars"/>, <see cref="MaxTerms"/>, <see cref="MaxDepth"/>) are checked while scanning, and the
 /// recursive-descent parser then recurses at most <see cref="MaxDepth"/> levels.
+/// <para>
+/// A word that is no search term is a tag (M2 spec §5.1). Brackets inside a word belong to it; <c>(</c> opens a group only
+/// at the start of a term. Unquoted stars make a name pattern. Any form of the colon works (<see cref="TagName.IsColon"/>).
+/// </para>
 /// </summary>
 public static class SearchParser
 {
@@ -18,7 +23,7 @@ public static class SearchParser
     /// <summary>Digits allowed in the number of an <c>imported:7d</c> span (bigger spans are far outside any library's history).</summary>
     private const int MaxSpanDigits = 6;
 
-    public static ParseResult Parse(string text, DateTimeOffset now, TimeZoneInfo zone)
+    public static ParseResult Parse(string text, DateTimeOffset now, TimeZoneInfo zone, SearchVocabulary? vocabulary = null)
     {
         text ??= "";
         if (text.Length > MaxChars) return TooComplex(text);
@@ -26,11 +31,11 @@ public static class SearchParser
         var tokens = Lex(text, out var tooComplex);
         if (tooComplex) return TooComplex(text);
 
-        return new Parser(text, tokens, now, zone).Run();
+        return new Parser(text, tokens, now, zone, vocabulary ?? SearchVocabulary.BuiltIn).Run();
     }
 
     private static ParseResult TooComplex(string text) =>
-        new(null, [new SearchChip(0, text.Length, text, SearchErrors.TooComplex)], false);
+        new(null, [new SearchChip(0, text.Length, text, SearchErrors.TooComplex)], []);
 
     // ------------------------------------------------------------------------------------------------------------
     // Stage 1: the lexer
@@ -40,10 +45,11 @@ public static class SearchParser
     /// <summary>
     /// One token. For a <see cref="TokenKind.Word"/>: <see cref="Text"/> is the word with quotes removed and escapes resolved,
     /// <see cref="Colon"/> the index in <see cref="Text"/> of its first unquoted colon (-1: none), <see cref="RawColon"/> the
-    /// index of that colon in the input.
+    /// index of that colon in the input, <see cref="Stars"/> the places in <see cref="Text"/> of its unquoted stars (null: none).
     /// </summary>
     private readonly record struct Token(
-        TokenKind Kind, int Start, int Length, string Text, int Colon, int RawColon, bool WasQuoted, bool QuoteError);
+        TokenKind Kind, int Start, int Length, string Text, int Colon, int RawColon, bool WasQuoted, bool QuoteError,
+        int[]? Stars = null);
 
     private static Token[] Lex(string s, out bool tooComplex)
     {
@@ -91,8 +97,10 @@ public static class SearchParser
             }
 
             // A minus negates the term that follows it directly (a word or a group); a lone "-" is an ordinary word,
-            // and so is the "-" right after a minus ("--a" is "not the word -a").
-            if (c == '-' && !afterMinus && i + 1 < s.Length && !char.IsWhiteSpace(s[i + 1]) && s[i + 1] is not (')' or '|'))
+            // and so is the "-" right after a minus ("--a" is "not the word -a"). "-_" starts a word, so that the tag
+            // "-_-" can be typed. The names that start with "_" are those of underscores only ("___"): to leave one
+            // out, it is quoted (-"___").
+            if (c == '-' && !afterMinus && i + 1 < s.Length && !char.IsWhiteSpace(s[i + 1]) && s[i + 1] is not (')' or '|' or '_'))
             {
                 tokens.Add(new Token(TokenKind.Minus, i, 1, "-", -1, -1, false, false));
                 i++;
@@ -116,11 +124,14 @@ public static class SearchParser
         var rawColon = -1;
         var wasQuoted = false;
         var quoteError = false;
+        var inner = 0;               // brackets opened inside the word
+        List<int>? stars = null;
 
         while (i < s.Length)
         {
             var c = s[i];
-            if (char.IsWhiteSpace(c) || c is '(' or ')' or '|') break;
+            if (char.IsWhiteSpace(c)) break;
+            if (c is ')' or '|' && inner == 0) break;
 
             if (c == '"')
             {
@@ -152,7 +163,10 @@ public static class SearchParser
                 continue;
             }
 
-            if (c == ':' && colon < 0)
+            if (c == '(' && i > start) inner++;
+            else if (c == ')') inner--;
+            else if (c == '*') (stars ??= []).Add(sb.Length);
+            else if (colon < 0 && TagName.IsColon(c))
             {
                 colon = sb.Length;
                 rawColon = i;
@@ -162,21 +176,22 @@ public static class SearchParser
             i++;
         }
 
-        return new Token(TokenKind.Word, start, i - start, sb.ToString(), colon, rawColon, wasQuoted, quoteError);
+        return new Token(TokenKind.Word, start, i - start, sb.ToString(), colon, rawColon, wasQuoted, quoteError,
+            stars?.ToArray());
     }
 
     // ------------------------------------------------------------------------------------------------------------
     // Stage 2: recursive descent over the tokens
 
-    private sealed class Parser(string text, Token[] tokens, DateTimeOffset now, TimeZoneInfo zone)
+    private sealed class Parser(string text, Token[] tokens, DateTimeOffset now, TimeZoneInfo zone, SearchVocabulary vocabulary)
     {
+        private readonly List<SearchChip> _chips = [];
+        private readonly List<TagTerm> _tags = [];
         private int _pos;
         private string? _error;
-        private bool _hasBareWords;
 
         public ParseResult Run()
         {
-            var chips = new List<SearchChip>();
             var terms = new List<SearchNode>();
             var anyError = false;
 
@@ -204,10 +219,10 @@ public static class SearchParser
                 }
 
                 if (_error is not null) anyError = true;
-                chips.Add(new SearchChip(first.Start, end - first.Start, text.Substring(first.Start, end - first.Start), _error));
+                _chips.Add(new SearchChip(first.Start, end - first.Start, text.Substring(first.Start, end - first.Start), _error));
             }
 
-            return new ParseResult(anyError ? null : new AndNode(terms), chips, _hasBareWords);
+            return new ParseResult(anyError ? null : new AndNode(terms), _chips, _tags);
         }
 
         /// <summary>Adds a term to its parent's list; an AND from a plain group is spliced in (<c>( a b )</c> is <c>a b</c>).</summary>
@@ -306,7 +321,7 @@ public static class SearchParser
         {
             if (t.Colon <= 0)
             {
-                // No predicate name: a status keyword, or a bare word (also ":x", where the name part is empty).
+                // No predicate name: a status keyword, or a tag (also ":d", where the name part is empty).
                 if (t.Colon < 0 && !t.WasQuoted)
                 {
                     if (t.Text.Equals("inbox", StringComparison.OrdinalIgnoreCase)) return new StatusPredicate(FileStatusFilter.Inbox);
@@ -314,8 +329,7 @@ public static class SearchParser
                     if (t.Text.Equals("trashed", StringComparison.OrdinalIgnoreCase)) return new StatusPredicate(FileStatusFilter.Trashed);
                 }
 
-                _hasBareWords = true;
-                return new BareWordPredicate(t.Text);
+                return ParseTag(t, t.Text);
             }
 
             var name = t.Text.AsSpan(0, t.Colon);
@@ -331,16 +345,117 @@ public static class SearchParser
             if (name.Equals("md5", StringComparison.OrdinalIgnoreCase)) return ParseHash(HashAlgoFilter.Md5, 32, value);
             if (name.Equals("sha256", StringComparison.OrdinalIgnoreCase)) return ParseHash(HashAlgoFilter.Sha256, 64, value);
             if (name.Equals("pixel", StringComparison.OrdinalIgnoreCase)) return ParseHash(HashAlgoFilter.Pixel, 64, value);
+            if (name.Equals("tag", StringComparison.OrdinalIgnoreCase)) return ParseTag(t, value.ToString());
+            if (name.Equals("tags", StringComparison.OrdinalIgnoreCase)) return ParseTagCount(value);
+            if (name.Equals("rating", StringComparison.OrdinalIgnoreCase)) return ParseRating(value);
 
-            Fail(SearchErrors.UnknownPredicate);
+            // Kept for later search words: folders (M2b) and URLs.
+            var reserved = name.Equals("folder", StringComparison.OrdinalIgnoreCase) || name.Equals("url", StringComparison.OrdinalIgnoreCase);
+
+            // An unknown prefix is part of a tag name (re:zero), unless an operator follows: that was meant as a search word.
+            if (reserved || (TagName.Split(t.Text, vocabulary.Groups).Group is null && OperatorFollowsColon(t)))
+            {
+                Fail(SearchErrors.UnknownPredicate);
+                return null;
+            }
+
+            return ParseTag(t, t.Text);
+        }
+
+        // ---- tags ----
+
+        /// <summary>A tag or a name pattern. <paramref name="typed"/> is the end of the word: all of it, or what follows <c>tag:</c>.</summary>
+        private Predicate? ParseTag(Token t, string typed)
+        {
+            var split = TagName.Split(typed, vocabulary.Groups);
+            if (t.Stars is not null) return ParsePattern(t, split);
+
+            if (TagName.Canonical(split.Rest) is not { } name)
+            {
+                Fail(SearchErrors.BadValue);
+                return null;
+            }
+
+            _tags.Add(new TagTerm(_chips.Count, t.Start, t.Length, split.Group, name));
+            return new TagPredicate(split.Group, name);
+        }
+
+        private Predicate? ParsePattern(Token t, TagSplit split)
+        {
+            // No group or search word holds a star, so every star of the word is in the rest, which is the word's end.
+            var from = t.Text.Length - split.Rest.Length;
+            var parts = new string[t.Stars!.Length + 1];
+            for (var i = 0; i < parts.Length; i++)
+            {
+                var to = i < t.Stars.Length ? t.Stars[i] : t.Text.Length;
+                parts[i] = TagName.CanonicalPart(t.Text[from..to]);
+                from = to + 1;
+            }
+
+            // Names have no underscores at their ends (those of underscores only are not reached by a pattern's edge).
+            parts[0] = parts[0].TrimStart('_');
+            parts[^1] = parts[^1].TrimEnd('_');
+
+            // No name is longer; and SQLite refuses a very long pattern as "too complex".
+            if (parts.Sum(p => p.Length) > TagName.MaxLength)
+            {
+                Fail(SearchErrors.BadValue);
+                return null;
+            }
+
+            if (split.Group is null && Array.TrueForAll(parts, p => p.Length == 0))
+            {
+                Fail(SearchErrors.BadPattern);
+                return null;
+            }
+
+            return new TagPatternPredicate(split.Group, parts);
+        }
+
+        private Predicate? ParseTagCount(ReadOnlySpan<char> value)
+        {
+            var op = TakeOperator(ref value);
+            if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var count))
+            {
+                Fail(SearchErrors.BadValue);
+                return null;
+            }
+
+            return new TagCountPredicate(op, count);
+        }
+
+        private Predicate? ParseRating(ReadOnlySpan<char> value)
+        {
+            if (StartsWithOperator(value))
+            {
+                Fail(SearchErrors.BadOperator);
+                return null;
+            }
+
+            if (value.Equals("none", StringComparison.OrdinalIgnoreCase)) return new RatingPredicate(null);
+
+            foreach (var rating in Enum.GetValues<FileRating>())
+            {
+                var word = rating.ToString();
+                if (value.Equals(word, StringComparison.OrdinalIgnoreCase)
+                    || value.Equals(word.AsSpan(0, 1), StringComparison.OrdinalIgnoreCase))
+                {
+                    return new RatingPredicate(rating);
+                }
+            }
+
+            Fail(SearchErrors.BadValue);
             return null;
         }
 
+        /// <summary>Looked for in the input as typed, so a quoted value that starts with "&lt;" is not an operator.</summary>
+        private bool OperatorFollowsColon(Token t) =>
+            t.RawColon + 1 < t.Start + t.Length && text[t.RawColon + 1] is '<' or '>' or '=';
+
         private Predicate? ParseName(Token t, ReadOnlySpan<char> value)
         {
-            // An operator is looked for in the input as typed, so name:"<x" (quoted) is a name that starts with "<".
-            var rawAfterColon = t.RawColon + 1 < t.Start + t.Length ? text[t.RawColon + 1] : '\0';
-            if (rawAfterColon is '<' or '>' or '=')
+            // name:"<x" (quoted) is a name that starts with "<".
+            if (OperatorFollowsColon(t))
             {
                 Fail(SearchErrors.BadOperator);
                 return null;
