@@ -18,6 +18,7 @@ public static class ExportNames
 
     private const int MinShortened = 8;
     private const string Fallback = "_";
+    private const int ClassIdLength = 38; // {8-4-4-4-12}
 
     /// <summary>One folder or file name made from <paramref name="raw"/>, at most <see cref="MaxPart"/> long.</summary>
     public static string Part(string raw)
@@ -30,7 +31,7 @@ public static class ExportNames
     /// The path below <paramref name="target"/>, with "/" between the parts: the <paramref name="folders"/>, then the
     /// <paramref name="parts"/>, of which the last is the file name, then "." and the stored <paramref name="ext"/>. Null when
     /// the full path cannot be kept within <see cref="MaxPath"/>, or when <paramref name="ext"/> is not an extension that the
-    /// library stores.
+    /// library stores. The caller passes the stored extension: an empty one is not refused and adds nothing.
     /// </summary>
     public static string? Join(string target, IReadOnlyList<string> folders, IReadOnlyList<string> parts, string ext)
     {
@@ -56,15 +57,9 @@ public static class ExportNames
     }
 
     /// <summary>
-    /// <paramref name="relPath"/> (from <see cref="Join"/>) with " (n)" before the extension. The name is shortened so that it
-    /// stays within <see cref="MaxPart"/> and the relative path within <see cref="MaxPath"/>. Use the overload with the target
-    /// for a path that is going to be written: only that one can hold the full path to the limit.
-    /// </summary>
-    public static string Numbered(string relPath, int n) => Number(relPath, n, MaxPath).Path;
-
-    /// <summary>
-    /// <see cref="Numbered(string, int)"/> for the path below <paramref name="target"/>: null when the full path cannot be
-    /// kept within <see cref="MaxPath"/>.
+    /// <paramref name="relPath"/> (from <see cref="Join"/>) with " (n)" before the extension, for the path below
+    /// <paramref name="target"/>. The name is shortened so that it stays within <see cref="MaxPart"/> and the full path within
+    /// <see cref="MaxPath"/>; null when the full path cannot be kept within it.
     /// </summary>
     public static string? Numbered(string target, string relPath, int n)
     {
@@ -122,13 +117,40 @@ public static class ExportNames
         Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
         || rune.Value is 0x115F or 0x1160 or 0x3164 or 0xFFA0;
 
-    // A cleaned name cut to max units, never inside a surrogate pair, with no dot or space at the end, not empty and not a
-    // device name. The order matters: the cut can leave any of the three.
+    // A cleaned name cut to max units, never inside a surrogate pair, with no dot or space at the end, with something to
+    // see, not a device name and not ending in a class id. The order matters: a cut can leave any of these.
     private static string Fit(string cleaned, int max)
     {
         var name = Cut(cleaned, max);
-        if (name.Length == 0) return Fallback;
-        return WindowsPathRules.IsReservedName(name) ? Cut(Fallback + name, max) : name;
+        if (!HasSomethingToSee(name)) return Fallback;
+        if (WindowsPathRules.IsReservedName(name)) name = Cut(Fallback + name, max);
+        return WithoutClassId(name);
+    }
+
+    // Variation selectors, the combining grapheme joiner and the blank braille pattern are not format characters and stay in
+    // a name that shows something (an emoji needs U+FE0F); a name of nothing else would look like no name at all.
+    private static bool HasSomethingToSee(string name)
+    {
+        foreach (var rune in name.EnumerateRunes())
+        {
+            if (!Rune.IsWhiteSpace(rune)
+                && rune.Value is not (0x034F or 0x2800 or (>= 0x180B and <= 0x180F) or (>= 0xFE00 and <= 0xFE0F)
+                    or (>= 0xE0100 and <= 0xE01EF)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Explorer shows "name.{class id}" as a shell object instead of the folder or file that it is.
+    private static string WithoutClassId(string name)
+    {
+        var dot = name.Length - ClassIdLength - 1;
+        return dot >= 0 && name[dot] == '.' && Guid.TryParseExact(name.AsSpan(dot + 1), "B", out _)
+            ? string.Concat(name.AsSpan(0, dot), "_", name.AsSpan(dot + 1))
+            : name;
     }
 
     private static string Cut(string text, int max)

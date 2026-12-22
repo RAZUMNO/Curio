@@ -164,19 +164,22 @@ public sealed class NamePattern
         }
     }
 
+    /// <summary>The rating as names and text files write it; "" when there is none.</summary>
+    public static string RatingWord(FileRating? rating) => rating switch
+    {
+        FileRating.General => "general",
+        FileRating.Sensitive => "sensitive",
+        FileRating.Questionable => "questionable",
+        FileRating.Explicit => "explicit",
+        _ => "",
+    };
+
     private static string Value(Token token, ExportValues values)
     {
         var value = token.Kind switch
         {
             TokenKind.Name => values.Name,
-            TokenKind.Rating => values.Rating switch
-            {
-                FileRating.General => "general",
-                FileRating.Sensitive => "sensitive",
-                FileRating.Questionable => "questionable",
-                FileRating.Explicit => "explicit",
-                _ => "",
-            },
+            TokenKind.Rating => RatingWord(values.Rating),
             TokenKind.Number => values.Number,
             TokenKind.Date => values.Date,
             TokenKind.Sha256 => values.Sha256,
