@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Core.Time;
@@ -136,21 +135,7 @@ public sealed partial class TagService : IAsyncDisposable
         });
     }
 
-    private void Raise(TagsChanged change)
-    {
-        foreach (var listener in Changed?.GetInvocationList() ?? [])
-        {
-            try
-            {
-                ((Action<TagsChanged>)listener)(change);
-            }
-            catch (Exception e) when (e is not OutOfMemoryException)
-            {
-                // The edit is committed: a listener's fault must not lose the caller its undo step, or the others their news.
-                Trace.TraceError($"A listener of tag changes failed: {e}");
-            }
-        }
-    }
+    private void Raise(TagsChanged change) => Listeners.Raise(Changed, change, "tag");
 
     private static void Check(TagRequest request)
     {

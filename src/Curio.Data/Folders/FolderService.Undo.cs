@@ -1,0 +1,201 @@
+using Curio.Core.Undo;
+using Curio.Data.Sql;
+using Curio.Data.Tags;
+using Microsoft.Data.Sqlite;
+
+namespace Curio.Data.Folders;
+
+/// <summary>
+/// Putting a <see cref="FolderDelta"/> back, as far as it still can be. A folder that is gone counts as gone; a parent
+/// that is gone is replaced by the top; what was changed again since is left as it is.
+/// </summary>
+public sealed partial class FolderService
+{
+    internal Task<UndoResult> UndoAsync(FolderDelta step, IProgress<int>? progress, CancellationToken ct) => Task.Run(async () =>
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        FoldersChanged? news = null;
+        try
+        {
+            _closing.Token.ThrowIfCancellationRequested();   // a running undo finishes; one that had to wait does not start
+            if (!step.Structure) return await UndoFilesAsync(step, progress, n => news = n, ct).ConfigureAwait(false);
+
+            var (result, changed, tree, number) = await _db.Writer.RunAsync((c, tx) =>
+            {
+                var (undone, what) = step.Created.Count > 0 ? TakeCreated(c, tx, step)
+                    : step.Deleted.Count > 0 ? PutDeleted(c, tx, step)
+                    : PutChanged(c, tx, step);
+                return (undone, what, what is null ? null : FolderRows.Load(c, tx), what is null ? 0 : ++_snapshots);
+            }, ct).ConfigureAwait(false);
+            if (changed is not null)
+            {
+                _index.FoldersChanged(Folders(step.Created, step.Deleted));
+                Publish(tree!, number);
+                news = changed;
+            }
+
+            if (result.Restored > 0) progress?.Report(result.Restored);
+            return result;
+        }
+        finally
+        {
+            _gate.Release();
+            if (news is not null) Raise(news);
+        }
+    });
+
+    private static (UndoResult, FoldersChanged?) TakeCreated(SqliteConnection c, SqliteTransaction tx, FolderDelta step)
+    {
+        if (FolderRows.Row(c, tx, step.Created[0].Id) is not { } folder) return (new UndoResult(0, 1), null);
+        using (var cmd = c.Cmd("""
+            SELECT EXISTS (SELECT 1 FROM folder_files WHERE folder_id = $id) OR EXISTS (SELECT 1 FROM folders WHERE parent_id = $id)
+            """, tx).P("$id", folder.Id))
+        {
+            if ((long)cmd.ExecuteScalar()! != 0) return (new UndoResult(0, 0, Kept: true), null);
+        }
+
+        Delete(c, tx, folder);
+        return (new UndoResult(0, 0), new FoldersChanged(true, false, []));
+    }
+
+    private static (UndoResult, FoldersChanged?) PutDeleted(SqliteConnection c, SqliteTransaction tx, FolderDelta step)
+    {
+        var top = step.Deleted[0];
+        if (FolderRows.Exists(c, tx, top.Id)) return (new UndoResult(0, 0), null);   // it is back already
+        if (top.Parent is { } parent && !FolderRows.Exists(c, tx, parent)) top = top with { Parent = null };
+        if (FolderRows.Child(c, tx, top.Parent, top.Key) is not null) return (new UndoResult(0, 0, NameTaken: true), null);
+
+        var siblings = FolderRows.Siblings(c, tx, top.Parent);
+        siblings.Insert(Math.Clamp(top.Position, 0, siblings.Count), top.Id);
+        FolderRows.Insert(c, tx, top);
+        foreach (var folder in step.Deleted.Skip(1)) FolderRows.Insert(c, tx, folder);
+        FolderRows.Number(c, tx, siblings);
+        var (put, gone) = PutRows(c, tx, step.Removed);
+        return (new UndoResult(put.Distinct().Count(), gone.Count), new FoldersChanged(true, false, Holding(step.Removed)));
+    }
+
+    // A rename or a move: only what the step set, and only where the folder still has it.
+    private static (UndoResult, FoldersChanged?) PutChanged(SqliteConnection c, SqliteTransaction tx, FolderDelta step)
+    {
+        var (old, set) = step.Changed!.Value;
+        if (FolderRows.Row(c, tx, old.Id) is not { } now) return (new UndoResult(0, 1), null);
+        var done = (new UndoResult(0, 0), new FoldersChanged(true, false, []));
+        if (old.Name != set.Name)
+        {
+            if (now.Name != set.Name) return (new UndoResult(0, 0), null);
+            if (FolderRows.Child(c, tx, now.Parent, old.Key) is { } other && other != old.Id)
+                return (new UndoResult(0, 0, NameTaken: true), null);
+            SetName(c, tx, old.Id, old.Name, old.Key);
+            return done;
+        }
+
+        // Within one parent the place is what was moved; to another parent it was only where the folder went.
+        if (now.Parent != set.Parent || (old.Parent == set.Parent && now.Position != set.Position)) return (new UndoResult(0, 0), null);
+        var parent = old.Parent;
+        if (parent is { } p)
+        {
+            var tree = FolderRows.Load(c, tx);
+            if (tree.Get(p) is null) parent = null;
+            // A newer move put the old parent below this folder; undoing that one unblocks this.
+            else if (tree.IsInside(p, old.Id)) return (new UndoResult(0, 0, Blocked: true), null);
+        }
+
+        if (FolderRows.Child(c, tx, parent, now.Key) is { } namesake && namesake != old.Id)
+            return (new UndoResult(0, 0, NameTaken: true), null);
+        Place(c, tx, now, parent, old.Position);
+        return done;
+    }
+
+    private async Task<UndoResult> UndoFilesAsync(
+        FolderDelta step, IProgress<int>? progress, Action<FoldersChanged> tell, CancellationToken ct)
+    {
+        var restored = new HashSet<long>();
+        var goneFiles = new HashSet<long>();
+        var goneFolders = new HashSet<long>();
+        var touched = new HashSet<long>();
+        var adding = step.Removed.Count > 0;
+        var rows = adding ? step.Removed : step.Added;
+        try
+        {
+            foreach (var part in rows.Chunk(TagService.ChunkRows))
+            {
+                ct.ThrowIfCancellationRequested();
+                long[] folders = [.. part.Select(r => r.Folder).Distinct()];
+                try
+                {
+                    var (done, gone, missing) = await _db.Writer.RunAsync((c, tx) =>
+                    {
+                        var missing = folders.Where(f => !FolderRows.Exists(c, tx, f)).ToList();
+                        var (done, gone) = adding ? PutRows(c, tx, part) : (TakeRows(c, tx, part), []);
+                        return (done, gone, missing);
+                    }, ct).ConfigureAwait(false);
+                    restored.UnionWith(done);
+                    goneFiles.UnionWith(gone);
+                    goneFolders.UnionWith(missing);
+                    if (done.Count > 0) touched.UnionWith(folders.Except(missing));
+                }
+                finally
+                {
+                    _index.FoldersChanged(folders);
+                }
+
+                progress?.Report(restored.Count);
+            }
+
+            return new UndoResult(restored.Count, goneFiles.Count + goneFolders.Count);
+        }
+        finally
+        {
+            if (touched.Count > 0) tell(new FoldersChanged(false, false, [.. touched]));
+        }
+    }
+
+    // Puts rows back with their place and time. Returns the files put back and those that no longer exist; a row whose
+    // folder is gone, or whose file is in the folder again, is left out.
+    private static (List<long> Put, HashSet<long> Gone) PutRows(SqliteConnection c, SqliteTransaction tx, IReadOnlyList<MembershipRow> rows)
+    {
+        var gone = new HashSet<long>();
+        using (var cmd = c.Cmd("SELECT value FROM json_each($files) WHERE value NOT IN (SELECT id FROM files)", tx)
+                   .P("$files", TagRows.Json(rows.Select(r => r.File))))
+        using (var r = cmd.ExecuteReader())
+        {
+            while (r.Read()) gone.Add(r.GetInt64(0));
+        }
+
+        var put = new List<long>();
+        using (var cmd = c.Cmd("""
+            INSERT INTO folder_files(folder_id, file_id, position, added_at)
+            SELECT id, $file, $position, $at FROM folders WHERE id = $folder
+            ON CONFLICT DO NOTHING
+            """, tx).P("$folder", 0L).P("$file", 0L).P("$position", 0L).P("$at", 0L))
+        {
+            foreach (var row in rows.Where(r => !gone.Contains(r.File)))
+            {
+                cmd.Parameters["$folder"].Value = row.Folder;
+                cmd.Parameters["$file"].Value = row.File;
+                cmd.Parameters["$position"].Value = row.Position;
+                cmd.Parameters["$at"].Value = row.AddedAt;
+                if (cmd.ExecuteNonQuery() == 1) put.Add(row.File);
+            }
+        }
+
+        return (put, gone);
+    }
+
+    // Only the very rows of the step (same time): a file put into the folder again since is a later edit's and stays.
+    private static List<long> TakeRows(SqliteConnection c, SqliteTransaction tx, IReadOnlyList<MembershipRow> rows)
+    {
+        var taken = new List<long>();
+        using var cmd = c.Cmd("DELETE FROM folder_files WHERE folder_id = $folder AND file_id = $file AND added_at = $at", tx)
+            .P("$folder", 0L).P("$file", 0L).P("$at", 0L);
+        foreach (var row in rows)
+        {
+            cmd.Parameters["$folder"].Value = row.Folder;
+            cmd.Parameters["$file"].Value = row.File;
+            cmd.Parameters["$at"].Value = row.AddedAt;
+            if (cmd.ExecuteNonQuery() == 1) taken.Add(row.File);
+        }
+
+        return taken;
+    }
+}

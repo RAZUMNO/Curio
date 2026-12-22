@@ -306,4 +306,79 @@ public class TagIndexTests
 
         Assert.Empty(Cached(index, tags));
     }
+
+    private static void Put(SqliteDatabase db, long folder, long file) => FolderSeed.Put(db, folder, file);
+
+    [Fact]
+    public async Task Folder_sets_are_dropped_one_by_one()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewLibrary(tmp);
+        var f = Files(s.Db, 3);
+        var (a, b) = (FolderSeed.Folder(s.Db, "a"), FolderSeed.Folder(s.Db, "b"));
+        FolderSeed.Put(s.Db, a, f[1], f[0]);
+        Put(s.Db, b, f[0]);
+        var index = new TagIndex(s.Db);
+        var query = new SetKey.Query(SetSource.Folders, "SELECT DISTINCT file_id FROM folder_files WHERE $v = $v ORDER BY file_id", "");
+        var (setA, setB) = (new SetKey.Folder(a), new SetKey.Folder(b));
+        Assert.Equal(Ints(f[0], f[1]), await Ids(index, setA));   // ascending, whatever the own order
+        Assert.Equal(Ints(f[0]), await Ids(index, setB));
+        Assert.Equal(Ints(f[0], f[1]), await Ids(index, query));
+        var tag = TagSeed.Tag(s.Db, "t");
+        await Ids(index, new SetKey.Tag(tag));
+        Put(s.Db, a, f[2]);
+        Put(s.Db, b, f[2]);
+
+        index.FoldersChanged([a]);
+
+        Assert.False(index.IsCached(setA));
+        Assert.True(index.IsCached(setB));
+        Assert.False(index.IsCached(query));
+        Assert.True(index.IsCached(new SetKey.Tag(tag)));
+        Assert.Equal(Ints(f), await Ids(index, setA));
+        Assert.Equal(Ints(f[0]), await Ids(index, setB));
+        Assert.Equal(Ints(f), await Ids(index, query));
+    }
+
+    [Fact]
+    public async Task A_folder_change_during_a_load_is_seen()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewLibrary(tmp);
+        var f = Files(s.Db, 2);
+        var a = FolderSeed.Folder(s.Db, "a");
+        Put(s.Db, a, f[0]);
+        var index = new TagIndex(s.Db);
+        var loads = 0;
+        index.Loaded = () =>
+        {
+            if (++loads > 1) return;
+            Put(s.Db, a, f[1]);
+            index.FoldersChanged([a]);
+        };
+
+        Assert.Equal(Ints(f), await Ids(index, new SetKey.Folder(a)));
+        Assert.Equal(2, loads);
+    }
+
+    [Fact]
+    public async Task Folder_readers_finish_under_constant_change()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewLibrary(tmp);
+        var f = Files(s.Db, 1);
+        var a = FolderSeed.Folder(s.Db, "a");
+        Put(s.Db, a, f[0]);
+        var index = new TagIndex(s.Db);
+        var loads = 0;
+        index.Loaded = () =>
+        {
+            loads++;
+            index.FoldersChanged([a]);
+        };
+
+        Assert.Equal(Ints(f), await Ids(index, new SetKey.Folder(a)).WaitAsync(TimeSpan.FromSeconds(30), Ct));
+        Assert.Equal(3, loads);
+    }
+
 }

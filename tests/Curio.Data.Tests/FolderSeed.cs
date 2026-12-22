@@ -1,4 +1,4 @@
-using System.Text;
+using Curio.Core.Folders;
 using Microsoft.Data.Sqlite;
 using Curio.Data.Sql;
 
@@ -15,7 +15,7 @@ public static class FolderSeed
             VALUES ('manual', $parent, $name, $key,
                     (SELECT ifnull(max(position) + 1, 0) FROM folders WHERE kind = 'manual' AND parent_id IS $parent), 0)
             RETURNING id
-            """, tx).P("$parent", parent).P("$name", name).P("$key", Key(name));
+            """, tx).P("$parent", parent).P("$name", name).P("$key", FolderName.Key(name));
         return (long)cmd.ExecuteScalar()!;
     });
 
@@ -27,7 +27,7 @@ public static class FolderSeed
             VALUES ('smart', $name, $key, (SELECT ifnull(max(position) + 1, 0) FROM folders WHERE kind = 'smart'),
                     $query, 'all', 'imported', 1, 0)
             RETURNING id
-            """, tx).P("$name", name).P("$key", Key(name)).P("$query", query);
+            """, tx).P("$name", name).P("$key", FolderName.Key(name)).P("$query", query);
         return (long)cmd.ExecuteScalar()!;
     });
 
@@ -45,8 +45,6 @@ public static class FolderSeed
 
         return 0;
     });
-
-    private static string Key(string name) => name.Normalize(NormalizationForm.FormKC).Trim().ToLowerInvariant();
 
     private static T Write<T>(SqliteDatabase db, Func<SqliteConnection, SqliteTransaction, T> work) =>
         db.Writer.RunAsync(work).GetAwaiter().GetResult();
