@@ -228,8 +228,10 @@ public class LibraryHostTests
         await using (var host = await f.OpenAsync(progress: plain)) { }
         Assert.Equal([OpenStage.Locking, OpenStage.Repairing, OpenStage.Ready], plain.Stages);
 
-        // A library from before migration 0003: what 0003 and 0004 added is taken out again.
+        // A library from before migration 0003: what 0003, 0004 and 0005 added is taken out again.
         f.Sql("""
+            DROP TABLE export_items; DROP TABLE folder_files; DROP TABLE folders;
+            ALTER TABLE import_review DROP COLUMN folder_target;
             DROP TABLE quarantined;
             DROP TRIGGER files_status_tag_counts; DROP TRIGGER files_delete_tag_counts;
             DROP TABLE tag_parents; DROP TABLE tag_aliases; DROP TABLE tag_rejections; DROP TABLE file_tags; DROP TABLE tag_origins;
@@ -241,7 +243,7 @@ public class LibraryHostTests
         var migrating = new RecordingProgress();
         await using (var host = await f.OpenAsync(progress: migrating))
         {
-            Assert.Equal(4, host.Session.Db.UserVersion);
+            Assert.Equal(5, host.Session.Db.UserVersion);
         }
 
         Assert.Equal([OpenStage.Locking, OpenStage.Migrating, OpenStage.Repairing, OpenStage.Ready], migrating.Stages);
