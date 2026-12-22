@@ -98,6 +98,8 @@ are interfaces in Core, with Windows implementations plus Linux dev/test fallbac
                     (LRU, default 2 GB cap); disposable, regenerated on demand
   files/00…ff/<sha256>.<ext>    sharded by the first byte of SHA-256; the files root
                     is a setting (default <Library>/files), see "Locations" below
+  files/.curio-library   which library the files folder belongs to: a small JSON file with
+                    the library's random id (proposed 2026-12-22, M1b)
   files/.staging/   in-flight imports (see write order, §7); always inside the files root
   .view/            temporary numbered hard links so external viewers step through files
                     in grid order (M3); same volume as the files root, never in a sync folder
