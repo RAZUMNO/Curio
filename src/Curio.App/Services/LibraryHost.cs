@@ -618,7 +618,7 @@ public sealed class LibraryHost : IAsyncDisposable
                     var backups = session.Backups;   // replaced when the backup folder setting changes: read it fresh
                     if (!backups.IsDailyDue()) return;
                     await backups.CreateAsync("daily").ConfigureAwait(false);
-                    backups.Rotate(7);
+                    backups.Rotate();
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {

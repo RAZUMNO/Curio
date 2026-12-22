@@ -852,7 +852,7 @@ public class LibraryHostTests
         var before = Directory.GetFiles(Path.Combine(f.Root, "backups")).Select(Path.GetFileName).Order().ToList();
         Assert.Equal(7, before.Count);
         DamageLibrary(f);
-        f.Clock.Advance(TimeSpan.FromHours(25));   // a daily backup is due, and Rotate(7) would drop the oldest good one
+        f.Clock.Advance(TimeSpan.FromHours(25));   // a daily backup is due, and Rotate would drop the oldest good one
 
         await using (var host = await f.OpenAsync(options: Quick(f)))
         {
