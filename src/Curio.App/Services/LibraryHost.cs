@@ -239,7 +239,7 @@ public sealed class LibraryHost : IAsyncDisposable
             if (!_heldForFiles) return true;
             try
             {
-                await ResumeMoveAsync(Move, _notices, ct).ConfigureAwait(false);
+                await ResumeMoveAsync(Move, _notices, _options, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -383,7 +383,7 @@ public sealed class LibraryHost : IAsyncDisposable
             var near = new NearMatchIndex(session.Db, session.Clock);
             parts.Near = near;
             var move = new MoveFilesRoot(session, scheduler, platform.SyncDetector, platform.FreeSpace);
-            await ResumeMoveAsync(move, notices, ct).ConfigureAwait(false);
+            await ResumeMoveAsync(move, notices, options, ct).ConfigureAwait(false);
 
             Done("move.resumed");
 
@@ -456,10 +456,12 @@ public sealed class LibraryHost : IAsyncDisposable
         }
     }
 
-    private static async Task ResumeMoveAsync(MoveFilesRoot move, NoticeHub notices, CancellationToken ct)
+    // Nothing a pending move refuses, for whatever reason, keeps the library closed: it becomes a notice and the move waits.
+    private static async Task ResumeMoveAsync(MoveFilesRoot move, NoticeHub notices, HostOptions options, CancellationToken ct)
     {
         try
         {
+            if (options.ResumeMoveHook is { } hook && move.PendingTarget is not null) await hook().ConfigureAwait(false);
             // A move the user gave up is never run: its abandon, cut short, is finished instead.
             if (move.AbandonRequested)
             {
@@ -469,9 +471,8 @@ public sealed class LibraryHost : IAsyncDisposable
             }
             else await move.ResumePendingAsync(NoProgress.Instance, ct).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
-                                      or InvalidOperationException
-                                      { Message: MoveFilesRoot.UnreachableRoot or MoveFilesRoot.LinkedFiles or MoveFilesRoot.TargetNotOurs })
+        catch (Exception e) when (e is MoveRefusedException or ArgumentException or IOException or UnauthorizedAccessException
+                                      or FilesRootUnavailableException)
         {
             // The move stays pending (the old root is still the library's): an unplugged drive, a folder that cannot be
             // listed or a link must not make the library impossible to open, or Abandon (which needs it open) could never run.

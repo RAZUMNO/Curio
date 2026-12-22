@@ -219,7 +219,7 @@ public sealed class MoveFilesRoot
     /// <c>move_files_root.*</c> keys above (followed by the parameter name), for M1b to localize. Only an earlier move's
     /// pending cleanup may have run (verified old copies deleted) before a <see cref="CleanupPending"/> or
     /// <see cref="NonEmptyTarget"/> refusal.</exception>
-    /// <exception cref="InvalidOperationException">Refused before anything is written or deleted (the message is the key):
+    /// <exception cref="MoveRefusedException">Refused before anything is written or deleted (the message is the key):
     /// <see cref="UnreachableRoot"/> (the files root cannot be reached) or <see cref="LinkedFiles"/> (a library folder is or
     /// holds a link). Found only by the re-scan for late arrivals, they leave the move pending instead.</exception>
     /// <exception cref="IOException">A file or a library folder could not be read, listed, copied or verified (also
@@ -247,7 +247,7 @@ public sealed class MoveFilesRoot
             var pending = ReadSetting(PendingKey);
             Validate(oldRoot, target, nameof(newRoot));
             // Before anything is written: with its drive away, the folder would be taken for a new, empty one.
-            if (Unreachable(target)) throw new InvalidOperationException(TargetUnreachable);
+            if (Unreachable(target)) throw new MoveRefusedException(TargetUnreachable);
             RequireProvenFolder();
             var resuming = pending is not null && LibraryPaths.SamePath(pending, target);
             // Before anything deletes or writes: the target of a move gone on with must still be that move's.
@@ -375,12 +375,12 @@ public sealed class MoveFilesRoot
     {
         // A folder that cannot be reached at all refuses the move and no more: the drive may be back at the next try.
         if (!LibraryPaths.CanReachFilesRoot(_s.Files, _s.Layout.FilesRoot) || !_s.ProveFilesRoot())
-            throw new InvalidOperationException(UnreachableRoot);
+            throw new MoveRefusedException(UnreachableRoot);
     }
 
     private void RequireProvenFolder()
     {
-        if (_s.FilesRootNeedsConfirmation()) throw new InvalidOperationException(FolderNotProven);
+        if (_s.FilesRootNeedsConfirmation()) throw new MoveRefusedException(FolderNotProven);
     }
 
     private bool IsEndOfMove(string folder, string? moveId, string role) =>
@@ -396,17 +396,17 @@ public sealed class MoveFilesRoot
     /// The id to go on with at the pending move's target. An unused target is started again under the stored id, so that the
     /// folder marked before (on a drive that is away now) stays this move's; null only when none is stored.
     /// </summary>
-    /// <exception cref="InvalidOperationException"><see cref="TargetNotOurs"/>.</exception>
+    /// <exception cref="MoveRefusedException"><see cref="TargetNotOurs"/>.</exception>
     private string? ResumableId(string target)
     {
         var moveId = ReadSetting(SettingsRepository.MoveIdKey);
         if (IsTargetOf(target, moveId) || IsUnusedTarget(target)) return moveId;
-        throw new InvalidOperationException(TargetNotOurs);
+        throw new MoveRefusedException(TargetNotOurs);
     }
 
     private void RequireTarget(string target, string moveId)
     {
-        if (!IsTargetOf(target, moveId)) throw new InvalidOperationException(TargetNotOurs);
+        if (!IsTargetOf(target, moveId)) throw new MoveRefusedException(TargetNotOurs);
     }
 
     // The old root takes the move's id only when it is, or can be shown to be, this library's folder: a mark written on
@@ -417,7 +417,7 @@ public sealed class MoveFilesRoot
         await _s.ClaimFilesRootAsync(_s.Layout).ConfigureAwait(false);
         if (_s.Marker(oldRoot).Verdict != MarkerVerdict.Ours) return false;
         if (!LibraryMarker.TryWrite(_s.Files, oldRoot, libraryId, moveId, LibraryMarker.Source))
-            throw new InvalidOperationException(OldRootNotWritable);
+            throw new MoveRefusedException(OldRootNotWritable);
         return true;
     }
 
@@ -436,7 +436,7 @@ public sealed class MoveFilesRoot
     /// </summary>
     /// <returns>What is left: a target that cannot be reached keeps the move pending (and abandoned: the next call tries
     /// again), else the files the target still holds because no twin in the files root could be proven.</returns>
-    /// <exception cref="InvalidOperationException"><see cref="AlreadySwitched"/>: only the switched move's cleanup is left.</exception>
+    /// <exception cref="MoveRefusedException"><see cref="AlreadySwitched"/>: only the switched move's cleanup is left.</exception>
     public async Task<AbandonResult> AbandonPendingAsync(CancellationToken ct)
     {
         var files = _s.Files;
@@ -451,7 +451,7 @@ public sealed class MoveFilesRoot
         {
             if (ReadSetting(PendingKey) is not { } pending)
             {
-                if (ReadSetting(CleanupKey) is not null) throw new InvalidOperationException(AlreadySwitched);
+                if (ReadSetting(CleanupKey) is not null) throw new MoveRefusedException(AlreadySwitched);
                 return new AbandonResult(null, false, 0);
             }
 
@@ -1023,31 +1023,31 @@ public sealed class MoveFilesRoot
     /// folder that cannot be listed, or an owned folder that is or holds a reparse point (a link, to a file or a folder)
     /// stops the scan.
     /// </summary>
-    /// <exception cref="InvalidOperationException"><see cref="UnreachableRoot"/> or <see cref="LinkedFiles"/>.</exception>
+    /// <exception cref="MoveRefusedException"><see cref="UnreachableRoot"/> or <see cref="LinkedFiles"/>.</exception>
     /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: the root or a folder exists but cannot be listed.</exception>
     private List<Source> Scan(string root)
     {
         var files = _s.Files;
-        if (!LibraryPaths.CanReachFilesRoot(files, root)) throw new InvalidOperationException(UnreachableRoot);
+        if (!LibraryPaths.CanReachFilesRoot(files, root)) throw new MoveRefusedException(UnreachableRoot);
         var list = new List<Source>();
         foreach (var folder in OwnedFolders)
         {
             var dir = Path.Combine(root, folder);
             // A folder link's files live elsewhere (the listing follows it): not the library's to copy, nor to delete after.
-            if (files.IsReparsePoint(dir)) throw new InvalidOperationException(LinkedFiles);
+            if (files.IsReparsePoint(dir)) throw new MoveRefusedException(LinkedFiles);
             var listed = files.Enumerate(dir).OrderBy(st => st.Path, StringComparer.Ordinal).ToList();
             var names = listed.Select(st => Path.GetFileName(st.Path)).ToHashSet(StringComparer.Ordinal);
             // An entry the file listing skipped (a folder, or a reparse point) that is a reparse point: a link to a file or a folder.
             if (files.EnumerateEntries(dir).Any(e => !names.Contains(Path.GetFileName(e)) && files.IsReparsePoint(e)))
-                throw new InvalidOperationException(LinkedFiles);
+                throw new MoveRefusedException(LinkedFiles);
             foreach (var st in listed) list.Add(new Source(Path.Combine(folder, Path.GetFileName(st.Path)), st.Path, st.Size));
         }
 
         return list;
     }
 
-    /// <summary>True for the refusals <see cref="Scan"/> throws as <see cref="InvalidOperationException"/>.</summary>
-    private static bool IsScanRefusal(Exception e) => e is InvalidOperationException { Message: UnreachableRoot or LinkedFiles };
+    /// <summary>True for the refusals <see cref="Scan"/> throws.</summary>
+    private static bool IsScanRefusal(Exception e) => e is MoveRefusedException { Message: UnreachableRoot or LinkedFiles };
 
     // Only empty folders go; IFileStore covers files, and no file is deleted here.
     private static void TryRemoveEmptyFolder(string folder)

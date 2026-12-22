@@ -96,7 +96,7 @@ public class FilesRootRecoveryTests
         }
         else
         {
-            var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
+            var e = await Assert.ThrowsAsync<MoveRefusedException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
             Assert.Equal(MoveFilesRoot.TargetUnreachable, e.Message);
             Assert.False(Directory.Exists(drive));
         }
@@ -138,7 +138,7 @@ public class FilesRootRecoveryTests
         var move = Move(f, jobs);
         full = root;
 
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.RunAsync(target, new Progress<double>(), Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => move.RunAsync(target, new Progress<double>(), Ct));
 
         Assert.Equal(MoveFilesRoot.OldRootNotWritable, e.Message);
         Assert.Equal(root, f.Session.Layout.FilesRoot);
@@ -193,7 +193,7 @@ public class FilesRootRecoveryTests
         await f.PointFilesRootAsync(root);
         await using var jobs = Jobs(f);
         var move = Move(f, jobs);
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.RunAsync(f.Src("target"), new Progress<double>(), Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => move.RunAsync(f.Src("target"), new Progress<double>(), Ct));
 
         Assert.Equal(MoveFilesRoot.FolderNotProven, e.Message);
         Assert.Null(move.PendingTarget);
@@ -302,7 +302,7 @@ public class FilesRootRecoveryTests
 
         if (resume)
         {
-            var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
+            var e = await Assert.ThrowsAsync<MoveRefusedException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
             Assert.Equal(MoveFilesRoot.TargetNotOurs, e.Message);
         }
         else

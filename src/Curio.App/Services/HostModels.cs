@@ -99,6 +99,9 @@ internal sealed record HostOptions
     /// <summary>Called with the name of each start-up and shutdown step as it completes; an exception it throws fails that step.</summary>
     public Action<string>? Step { get; init; }
 
+    /// <summary>Runs (and may throw) before a pending files-root move is resumed, standing in for the move.</summary>
+    public Func<Task>? ResumeMoveHook { get; init; }
+
     /// <summary>Wraps the analyzer the import pipeline uses (the maintenance steps use the real one).</summary>
     public Func<Curio.Data.Library.LibrarySession, IMediaAnalyzer, IMediaAnalyzer>? WrapAnalyzer { get; init; }
 

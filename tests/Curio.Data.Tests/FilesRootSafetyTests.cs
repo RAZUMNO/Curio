@@ -131,7 +131,7 @@ public class FilesRootSafetyTests
         var target = f.Src("target");
         await using var jobs = Jobs(f);
 
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Move(f, jobs).RunAsync(target, new Progress<double>(), Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => Move(f, jobs).RunAsync(target, new Progress<double>(), Ct));
 
         Assert.Equal(MoveFilesRoot.UnreachableRoot, e.Message);
         Assert.Equal(there, Snapshot(root));
@@ -160,7 +160,7 @@ public class FilesRootSafetyTests
         await using var jobs = Jobs(f);
         var move = Move(f, jobs);
 
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.RunAsync(target, new Progress<double>(), Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => move.RunAsync(target, new Progress<double>(), Ct));
 
         Assert.Equal(MoveFilesRoot.UnreachableRoot, e.Message);
         Assert.Equal(there, Snapshot(root));
@@ -188,7 +188,7 @@ public class FilesRootSafetyTests
         Swap(root, emptyFolder ? EmptyStructure(f) : OtherLibrary(f));
         var there = Snapshot(root);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
+        await Assert.ThrowsAsync<MoveRefusedException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
 
         Assert.Equal(copies, Snapshot(target));
         Assert.Equal(there, Snapshot(root));
@@ -209,7 +209,7 @@ public class FilesRootSafetyTests
         var old = Snapshot(root);
         Swap(target, EmptyStructure(f));
 
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
 
         Assert.Equal(MoveFilesRoot.UnreachableRoot, e.Message);
         Assert.Equal(old, Snapshot(root));
@@ -255,7 +255,7 @@ public class FilesRootSafetyTests
         await using var jobs = Jobs(f);
 
         var move = Move(f, jobs);
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.RunAsync(f.Src("target"), new Progress<double>(), Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => move.RunAsync(f.Src("target"), new Progress<double>(), Ct));
 
         Assert.Equal(MoveFilesRoot.FolderNotProven, e.Message);
         Assert.Null(move.PendingTarget);

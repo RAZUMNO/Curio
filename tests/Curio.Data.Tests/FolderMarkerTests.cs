@@ -121,7 +121,7 @@ public class FolderMarkerTests
         var there = Snapshot(target);
         var mine = Snapshot(root);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
+        await Assert.ThrowsAsync<MoveRefusedException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
 
         Assert.Equal(there, Snapshot(target));
         Assert.Equal(mine, Snapshot(root));
@@ -341,7 +341,7 @@ public class FolderMarkerTests
         File.Delete(Path.Combine(target, Marker));
         var there = Snapshot(target);
 
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => move.ResumePendingAsync(new Progress<double>(), Ct));
         Assert.Equal(MoveFilesRoot.TargetNotOurs, e.Message);
         Assert.True((await move.AbandonPendingAsync(Ct)).TargetNotOurs);
         Assert.Equal(there, Snapshot(target));

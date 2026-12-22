@@ -1169,7 +1169,7 @@ public class MoveFilesRootTests
         await CrashAfterSwitchAsync(f, jobs);
         var move = Move(f, jobs);
 
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.AbandonPendingAsync(Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => move.AbandonPendingAsync(Ct));
 
         Assert.Equal(MoveFilesRoot.AlreadySwitched, e.Message);
         Assert.Equal(oldRoot, move.PendingCleanupRoot);
@@ -1383,7 +1383,7 @@ public class MoveFilesRootTests
         Directory.CreateDirectory(NewRoot(f));
         await using var jobs = Jobs(f);
 
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
 
         Assert.Equal(MoveFilesRoot.UnreachableRoot, e.Message);
         Assert.Equal((oldRoot, (string?)null), (f.Session.Layout.FilesRoot, f.Session.Settings.FilesRoot));
@@ -1418,7 +1418,7 @@ public class MoveFilesRootTests
         var oldRoot = f.Session.Layout.FilesRoot;
         await using var jobs = Jobs(f);
 
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
 
         Assert.Equal(MoveFilesRoot.LinkedFiles, e.Message);
         Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
@@ -1464,7 +1464,7 @@ public class MoveFilesRootTests
         var oldRoot = layout.FilesRoot;
         await using var jobs = Jobs(f);
 
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
+        var e = await Assert.ThrowsAsync<MoveRefusedException>(() => Move(f, jobs).RunAsync(NewRoot(f), new Progress<double>(), Ct));
 
         Assert.Equal(MoveFilesRoot.LinkedFiles, e.Message);
         Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
