@@ -127,7 +127,7 @@ at a time (scratch build, one run each) shows that the warm-up is:
 With the warm-up limit (`LibraryHost.WarmUpBytes`, 16 MB, a (C) choice of the spec) set otherwise in a scratch build:
 16 MB 217 MB, **8 MB 202 and 204 MB** (inside the budget: +14 to +16 over 188), 4 MB 206 MB. The limit is 8 MB
 since then; the merged code (`4c49150`) measures **205 MB** (102 private) after 60 and 90 s, and 299 ms cold and 228 ms warm to
-the first grid paint. The working set peaks at 496 MB during the first minute (match counts of all tags with rules).
+the first grid paint. The working set peaks at 496 MB (M1b: 446 MB).
 
 ## M1 search budgets, run again
 
