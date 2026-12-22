@@ -25,7 +25,7 @@ public class SearchSnapshotTests
             var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
             Assert.Contains("type:image", texts);
             Assert.Contains("widht:>100", texts);
-            Assert.Contains(Strings.SearchErrorUnknownPredicate + Environment.NewLine + Strings.SearchBareWordHint, texts);
+            Assert.Contains(Strings.SearchErrorUnknownPredicate, texts);
             Assert.Contains(window.GetVisualDescendants().OfType<Control>(), c => ToolTip.GetTip(c) as string == Strings.SearchErrorUnknownPredicate);
             var frame = Snapshots.Capture(window, "search-bar-chips");
             Assert.True(Snapshots.DistinctColors(frame) >= 4);

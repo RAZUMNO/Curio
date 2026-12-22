@@ -15,6 +15,9 @@ public static class SearchErrors
     /// <summary>An operator (<c>&lt; &gt; &lt;= &gt;= =</c>) on a predicate that takes none (<c>type</c>, <c>name</c>, hashes).</summary>
     public const string BadOperator = "bad_operator";
 
+    /// <summary>A name pattern with nothing but stars (<c>*</c>, <c>tag:*</c>).</summary>
+    public const string BadPattern = "bad_pattern";
+
     /// <summary>A <c>md5:</c>, <c>sha256:</c> or <c>pixel:</c> value that is not 32 or 64 hex digits.</summary>
     public const string BadHash = "bad_hash";
 

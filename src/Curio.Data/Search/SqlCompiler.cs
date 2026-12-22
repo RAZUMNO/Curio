@@ -192,7 +192,8 @@ internal static class SqlCompiler
                 case ImportedPredicate i: Imported(i); break;
                 case HashPredicate h: Hash(h); break;
                 case NamePredicate n: Name(n); break;
-                case BareWordPredicate: Sql.Append('0'); break;   // matches nothing until tags exist
+                // Task 13 compiles these; until then they match nothing.
+                case TagPredicate or TagPatternPredicate or TagCountPredicate or RatingPredicate: Sql.Append('0'); break;
                 default: throw new ArgumentException($"Unknown predicate {predicate.GetType().Name}.", nameof(predicate));
             }
         }

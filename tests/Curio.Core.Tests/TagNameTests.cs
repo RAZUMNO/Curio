@@ -94,6 +94,12 @@ public class TagNameTests
     [InlineData("re:zero", null, "re:zero")]
     [InlineData(":d", null, ":d")]
     [InlineData("blue_eyes", null, "blue_eyes")]
+    [InlineData("artist\uFF1Awlop", "artist", "wlop")]          // full-width colon, Japanese input
+    [InlineData("artist\uFE55wlop", "artist", "wlop")]          // the other forms that NFKC folds to ':'
+    [InlineData("artist\uFE13wlop", "artist", "wlop")]
+    [InlineData("artist\uFF1Are:zero", "artist", "re:zero")]
+    [InlineData("artist:re\uFF1Azero", "artist", "re\uFF1Azero")]
+    [InlineData("re\uFF1Azero", null, "re\uFF1Azero")]
     public void Split_only_at_known_groups(string text, string? group, string rest) =>
         Assert.Equal(new TagSplit(group, rest), TagName.Split(text, Groups));
 

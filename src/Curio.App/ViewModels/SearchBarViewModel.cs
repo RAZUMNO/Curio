@@ -47,7 +47,7 @@ public sealed partial class SearchBarViewModel : ObservableObject
 
     public ObservableCollection<ChipViewModel> Chips { get; } = [];
 
-    /// <summary>The lines under the chips: a failed search, else the first error and the bare-word hint; null when there is nothing to say.</summary>
+    /// <summary>The lines under the chips: a failed search, else the first error; null when there is nothing to say.</summary>
     public string? Hint => _failure ?? _queryHint;
 
     public bool HasHint => Hint is not null;
@@ -199,9 +199,7 @@ public sealed partial class SearchBarViewModel : ObservableObject
             foreach (var chip in chips) Chips.Add(chip);
         }
 
-        var lines = new[] { chips.FirstOrDefault(c => c.HasError)?.ErrorText, result.HasBareWords ? Strings.SearchBareWordHint : null }
-            .Where(l => l is not null).ToArray();
-        _queryHint = lines.Length == 0 ? null : string.Join(Environment.NewLine, lines);
+        _queryHint = chips.FirstOrDefault(c => c.HasError)?.ErrorText;
         HintChanged();
         return result;
     }
@@ -217,6 +215,7 @@ public sealed partial class SearchBarViewModel : ObservableObject
         SearchErrors.UnknownPredicate => Strings.SearchErrorUnknownPredicate,
         SearchErrors.BadOperator => Strings.SearchErrorBadOperator,
         SearchErrors.BadHash => Strings.SearchErrorBadHash,
+        SearchErrors.BadPattern => Strings.SearchErrorBadPattern,
         SearchErrors.BadDate => Strings.SearchErrorBadDate,
         SearchErrors.UnbalancedGroup => Strings.SearchErrorUnbalancedGroup,
         SearchErrors.UnbalancedQuote => Strings.SearchErrorUnbalancedQuote,
