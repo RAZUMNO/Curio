@@ -63,6 +63,9 @@ public sealed partial class TagService
     /// </summary>
     public bool RulesBroken => _rulesBroken;
 
+    /// <summary>The rules as of the last change.</summary>
+    internal TagGraph Graph => _index.Graph;
+
     private void Use((TagGraph Graph, bool Broken) rules) => (_index.Graph, _rulesBroken) = (rules.Graph, rules.Broken);
 
     /// <summary>Raised on a worker thread after the index was told.</summary>
