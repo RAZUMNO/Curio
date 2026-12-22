@@ -68,10 +68,18 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         return type.Kind switch
         {
             MediaKind.Image => await MakeImageAsync(path, type.Ext, maxSide, atMs, ct).ConfigureAwait(false),
-            MediaKind.Video => await MakeVideoAsync(path, maxSide, atMs, ct).ConfigureAwait(false),
+            MediaKind.Video => await MakeVideoAsync(path, maxSide, atMs, exact: false, ct).ConfigureAwait(false),
             MediaKind.Vector => await MakeVectorAsync(path, maxSide, ct).ConfigureAwait(false),
             _ => null,
         };
+    }
+
+    public Task<EncodedThumb?> MakePreviewAsync(string path, FileType type, int maxSide, long atMs, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSide);
+        ct.ThrowIfCancellationRequested();
+        return type.Kind == MediaKind.Video ? MakeVideoAsync(path, maxSide, atMs, exact: true, ct) : MakeAsync(path, type, maxSide, atMs, ct);
     }
 
     /// <summary>
@@ -215,7 +223,7 @@ public sealed class ThumbnailMaker : IThumbnailMaker
         }
     }
 
-    private async Task<EncodedThumb?> MakeVideoAsync(string path, int maxSide, long? atMs, CancellationToken ct)
+    private async Task<EncodedThumb?> MakeVideoAsync(string path, int maxSide, long? atMs, bool exact, CancellationToken ct)
     {
         if (_video is null)
         {
@@ -236,7 +244,10 @@ public sealed class ThumbnailMaker : IThumbnailMaker
             return null;
         }
 
-        if (await _video.GrabFramePngAsync(path, at, maxSide, ct).ConfigureAwait(false) is not { } png)
+        var grab = exact
+            ? _video.GrabExactFramePngAsync(path, at, maxSide, ct)
+            : _video.GrabFramePngAsync(path, at, maxSide, ct);
+        if (await grab.ConfigureAwait(false) is not { } png)
         {
             return null;
         }

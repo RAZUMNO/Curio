@@ -112,7 +112,7 @@ public sealed class MakeThumbnailViewModelTests : IAsyncDisposable
         var vm = await OpenAsync(await VideoAsync(), new FrameMaker());
 
         Assert.False(vm.IsAnimation);
-        Assert.Equal((65_000L, 6_500L), (vm.Maximum, vm.Position));   // starts on the automatic frame
+        Assert.Equal((64_900L, 6_500L), (vm.Maximum, vm.Position));   // starts on the automatic frame
         Assert.True(vm.HasRange);
         vm.Step(1, fine: false);
         Assert.Equal(7_500, vm.Position);
@@ -121,9 +121,9 @@ public sealed class MakeThumbnailViewModelTests : IAsyncDisposable
         vm.Position = 0;
         vm.Step(-1, fine: false);
         Assert.Equal(0, vm.Position);
-        vm.Position = 64_900;
+        vm.Position = 64_800;
         vm.Step(1, fine: false);
-        Assert.Equal(65_000, vm.Position);
+        Assert.Equal(64_900, vm.Position);   // a little before the end: the very end may have no frame
     }
 
     [AvaloniaFact]
@@ -151,6 +151,18 @@ public sealed class MakeThumbnailViewModelTests : IAsyncDisposable
         {
             window.Close();
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(90_000_000L, "25:00:00.0")]
+    [InlineData(long.MaxValue / 1000, "10000:00:00.0")]
+    public async Task A_long_video_says_its_hours(long duration, string shown)
+    {
+        var vm = await OpenAsync(await VideoAsync(duration), new FrameMaker { Result = _ => null });
+
+        vm.Position = vm.Maximum;
+
+        Assert.EndsWith(" of " + shown, vm.PositionText);
     }
 
     [AvaloniaTheory]
@@ -379,6 +391,38 @@ public sealed class MakeThumbnailViewModelTests : IAsyncDisposable
         Assert.Equal((6_500L, ThumbSpec.LargeSide), (request.AtMs, request.MaxSide));
         Assert.True(marker.Entered > 0);
         Assert.NotNull(vm.Preview);
+    }
+
+    [AvaloniaFact]
+    public async Task A_time_without_a_frame_is_not_shown_or_offered_as_the_first_frame()
+    {
+        var id = await VideoAsync();
+        using var black = Image.Black(64, 48, bands: 3);
+        var probe = new EndlessProbe(black.WriteToBuffer(".png"), lastFrameMs: 30_000);
+        var vm = new MakeThumbnailViewModel(_f.Host, _f.Ui, id,
+            new ThumbnailService(_f.Host.Session, new ThumbnailMaker(new DecodeMemoryGate(), new CountingMarker(), probe)));
+        _open.Add(vm);
+        await vm.Idle;
+        Assert.NotNull(vm.Preview);
+
+        vm.Position = 60_000;
+        await UntilAsync(() => vm.HasMessage, "the message");
+        await vm.Idle;
+
+        Assert.Null(vm.Preview);
+        Assert.Equal(Strings.ThumbCannotShow, vm.Message);
+        Assert.False(vm.UseCommand.CanExecute(null));
+    }
+
+    /// <summary>A video whose frames stop at <paramref name="lastFrameMs"/>: the fallback grab gives the first one, the exact grab none.</summary>
+    private sealed class EndlessProbe(byte[] frame, long lastFrameMs) : IVideoProbe
+    {
+        public Task<VideoInfo?> ProbeAsync(string path, CancellationToken ct) => Task.FromResult<VideoInfo?>(null);
+
+        public Task<byte[]?> GrabFramePngAsync(string path, long atMs, int maxSide, CancellationToken ct) => Task.FromResult<byte[]?>(frame);
+
+        public Task<byte[]?> GrabExactFramePngAsync(string path, long atMs, int maxSide, CancellationToken ct) =>
+            Task.FromResult<byte[]?>(atMs <= lastFrameMs ? frame : null);
     }
 
     [AvaloniaFact]

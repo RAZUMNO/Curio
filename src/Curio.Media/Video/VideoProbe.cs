@@ -57,8 +57,16 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner) : IVide
         // Seeking past the last frame (a wrong duration) emits nothing: the first frame is better than none.
         if (atMs > 0 && !result.TimedOut && result.Stdout.Length == 0)
             result = await GrabAsync(input, 0, maxSide, ct).ConfigureAwait(false);
-        return result is { TimedOut: false, ExitCode: 0, Stdout.Length: > 0 } ? result.Stdout : null;
+        return Frame(result);
     }
+
+    public async Task<byte[]?> GrabExactFramePngAsync(string path, long atMs, int maxSide, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSide);
+        return Input(path) is { } input ? Frame(await GrabAsync(input, Math.Max(0, atMs), maxSide, ct).ConfigureAwait(false)) : null;
+    }
+
+    private static byte[]? Frame(ProcessResult result) => result is { TimedOut: false, ExitCode: 0, Stdout.Length: > 0 } ? result.Stdout : null;
 
     /// <remarks><c>0:V:0</c> (capital V) is the first video stream that is not an attached picture: cover art is skipped
     /// here as in <see cref="Parse"/>, even when it comes before the video.</remarks>

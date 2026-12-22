@@ -42,6 +42,17 @@ public sealed class VideoProbeTests : IDisposable
     private static ProcessResult Empty => new(0, [], "", TimedOut: false);
 
     [Fact]
+    public async Task A_chosen_time_without_a_frame_gives_none_instead_of_the_first_one()
+    {
+        _runner.Returns(Empty);
+        _runner.Returns(Ok(""));   // never asked for
+
+        Assert.Null(await ((IVideoProbe)Probe()).GrabExactFramePngAsync(Video(), 9_000, 768, Ct));
+
+        Assert.Single(_runner.Calls);
+    }
+
+    [Fact]
     public async Task Probe_args_use_full_path_whitelist_and_file_prefix()
     {
         _runner.Returns(Ok(Recorded("tiny.mp4")));

@@ -195,7 +195,7 @@ public sealed class ThumbnailService : IAsyncDisposable
         if (!_s.FilesRootAvailable) return null;
         using var gate = _s.Maintenance.TryEnterShared();   // a move must not find the file open
         if (gate is null || Readable(fileId) is not { } file) return null;
-        return await _maker.MakeAsync(file.Path, TypeOf(file.Source), ThumbSpec.LargeSide, atMs, ct).ConfigureAwait(false);
+        return await _maker.MakePreviewAsync(file.Path, TypeOf(file.Source), ThumbSpec.LargeSide, atMs, ct).ConfigureAwait(false);
     }
 
     private (ThumbSource Source, string Path)? Readable(long fileId)

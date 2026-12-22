@@ -24,6 +24,8 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
     private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(150);
     private const long SecondMs = 1000;
     private const long FineMs = 100;
+    private const long EndMarginMs = 100;                       // the very end of a video may have no frame
+    private const long LongestMs = 10_000L * 3_600 * SecondMs;  // a longer length is nonsense from the file (10,000 hours)
 
     private readonly ThumbnailService _thumbs;
     private readonly UiContext _ui;
@@ -107,7 +109,7 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
 
     public string PositionText => !HasRange ? ""
         : IsAnimation ? string.Format(CultureInfo.CurrentCulture, Strings.ThumbFrameOf, Position + 1, Maximum + 1)
-        : string.Format(CultureInfo.CurrentCulture, Strings.ThumbTimeOf, Time(Position), Time(Maximum));
+        : string.Format(CultureInfo.CurrentCulture, Strings.ThumbTimeOf, Time(Position), Time(_durationMs ?? 0));
 
     [ObservableProperty]
     public partial Bitmap? Preview { get; private set; }
@@ -218,7 +220,7 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
 
         _loaded = true;
         IsAnimation = choice.IsAnimation;
-        _durationMs = choice.DurationMs;
+        _durationMs = choice.DurationMs is { } length ? Math.Min(length, LongestMs) : null;
         if (IsAnimation)
         {
             _starts = Starts(choice.DelaysMs);
@@ -228,7 +230,7 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
         }
         else
         {
-            Maximum = Math.Max(0, _durationMs ?? 0);
+            Maximum = Math.Max(0, (_durationMs ?? 0) - EndMarginMs);
             _position = Math.Clamp(choice.ThumbTimeMs ?? Core.Import.VideoFrames.AutomaticFrameMs(_durationMs), 0, Maximum);
         }
 
@@ -387,6 +389,9 @@ public sealed partial class MakeThumbnailViewModel : ObservableObject
     private static string Time(long ms)
     {
         var time = TimeSpan.FromMilliseconds(ms);
-        return time.ToString(time.TotalHours >= 1 ? @"h\:mm\:ss\.f" : @"m\:ss\.f", CultureInfo.CurrentCulture);
+        // TimeSpan's h starts again after a day, so the hours are counted apart.
+        return time.TotalHours >= 1
+            ? ((long)time.TotalHours).ToString(CultureInfo.CurrentCulture) + time.ToString(@"\:mm\:ss\.f", CultureInfo.CurrentCulture)
+            : time.ToString(@"m\:ss\.f", CultureInfo.CurrentCulture);
     }
 }

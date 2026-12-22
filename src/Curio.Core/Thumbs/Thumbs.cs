@@ -43,6 +43,13 @@ public interface IThumbnailMaker
     Task<EncodedThumb?> MakeAsync(string path, FileType type, int maxSide, long? atMs, CancellationToken ct);
 
     /// <summary>
+    /// As <see cref="MakeAsync"/> for a time the user is choosing: null when a video has no frame at <paramref name="atMs"/>,
+    /// where <see cref="MakeAsync"/> may show the first one.
+    /// </summary>
+    Task<EncodedThumb?> MakePreviewAsync(string path, FileType type, int maxSide, long atMs, CancellationToken ct) =>
+        MakeAsync(path, type, maxSide, atMs, ct);
+
+    /// <summary>
     /// The delays (as stored) of the frames of an animation that <see cref="MakeAsync"/> can show, in order; null for
     /// anything else.
     /// </summary>

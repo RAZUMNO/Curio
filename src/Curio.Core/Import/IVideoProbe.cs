@@ -17,6 +17,13 @@ public interface IVideoProbe
 
     /// <summary>One frame at <paramref name="atMs"/> as PNG bytes, fitted within <paramref name="maxSide"/> px (never upscaled).</summary>
     Task<byte[]?> GrabFramePngAsync(string path, long atMs, int maxSide, CancellationToken ct);
+
+    /// <summary>
+    /// The frame at exactly <paramref name="atMs"/> for a time the user is choosing: null when there is none there, where
+    /// <see cref="GrabFramePngAsync"/> may fall back to the first frame.
+    /// </summary>
+    Task<byte[]?> GrabExactFramePngAsync(string path, long atMs, int maxSide, CancellationToken ct) =>
+        GrabFramePngAsync(path, atMs, maxSide, ct);
 }
 
 public static class VideoFrames
