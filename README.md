@@ -1,16 +1,15 @@
 # Curio
 
 **A fast, local-first media library for Windows 11.** Curio collects your images and
-videos into one place, remembers every file it has ever seen, and (as it grows) lets
-you tag, search, de-duplicate and find the original source of anything in your
-collection.
+videos into one place, remembers every file it has ever seen, and lets you tag and search
+them. Finding duplicates and the original source of a file is planned.
 
 It is built for big collections: designed and benchmarked against half a million
 files, with a native UI and no Electron.
 
-> **Status: early development.** You can import, browse, search and clean up a library,
-> but there are no tags and no full-size viewer yet. See
-> [Where it stands](#where-it-stands) for what works today and what is planned.
+> **Status: early development.** You can import, browse, tag, search and clean up a
+> library. There are no folders, export or full-size viewer yet. See
+> [Where it stands](#where-it-stands).
 
 ---
 
@@ -43,6 +42,18 @@ between drives without breaking anything.
 - Executables and scripts are never stored with a runnable extension, and files that
   are too large to decode safely are refused a full decode.
 
+### Tag your files
+
+- Tags in groups (`artist:`, `character:`, `series:`, `meta`, and your own), with
+  suggestions as you type. Japanese and other names work.
+- Tag one file or thousands at once, rate files, and archive them out of the Inbox.
+- A synonym or a parent tag applies to every file without changing its tags, and removing
+  the rule undoes it.
+- Rename, merge and delete tags on the Tags page. Ctrl+Z undoes changes made since the
+  library was opened.
+- Copy the tags of one file and paste them onto others.
+- Curio keeps daily and weekly backups, and **Restore a backup…** goes back to one.
+
 ### Find anything
 
 Search uses a small query language:
@@ -55,13 +66,18 @@ imported:7d name:"wallpaper"         imported this week, with "wallpaper" in a f
 md5:3b5d…                            look up a file by hash (it even tells you if you deleted it)
 ```
 
-Tags join this language in the next milestone, along with namespaces
-(`artist:`, `character:`, `series:`), aliases and implications.
+Tags are part of the same language:
+
+```text
+saber -sketch                        files tagged saber and not sketch
+character:saber rating:g             a tag in one group, rated general
+blue_*                               any tag that starts with blue_
+tags:0                               files with no tags yet
+```
 
 ### Where it is going
 
-- **Tags and folders:** booru-style tags with autocomplete, bulk tagging, virtual and
-  smart folders, an inbox for new files, and export to real folders.
+- **Folders and export:** virtual and smart folders, and export to real folders.
 - **A real viewer:** zoom and pan, animated images, video playback through libmpv, and
   "open in IrfanView / mpv / VLC" that steps through files in grid order.
 - **Online sources:** search and download from Danbooru, Gelbooru, yande.re, then Pixiv
@@ -102,7 +118,8 @@ where it left off. An import you cancel stops and does not resume.
 | M0 Foundation | App shell, Windows 11 look (Mica, dark/light), a thumbnail grid that scrolls 500,000 items smoothly, CI with a NativeAOT Windows build | **Done** |
 | M1a Library engine | Library folder, database, import pipeline, all hashes, near-duplicate hold, trash, library check, backups | **Done** |
 | M1b See and find | Thumbnails for images and videos, previews that play in the grid, import and review screens, search, settings | **Built**, not yet tested on Windows |
-| M2 Tags and organization | Tags, namespaces, autocomplete, folders, inbox, export | Planned. Curio becomes a usable local tagger here. |
+| M2a Tags | Tags, groups, synonyms and parents, suggestions, bulk tagging, rating, Inbox and archive, tag search, restoring a backup | **Built**, not yet tested on Windows |
+| M2b Organize | Folders, smart folders, folder import, export | Planned |
 | M3 Viewer | In-app image and video viewer, external viewers | Planned |
 | M4–M6 Online | Accounts, downloads, booru sites, reverse image search | Planned |
 | M7–M8 Duplicates and AI | Compare screen, alternates, "find similar" | Planned |
@@ -119,8 +136,13 @@ Measured on a synthetic library of 500,000 files, not assumed:
 - under **150 MB** of memory when idle with the grid open
 - an install of **120 MB** or less
 
-Results so far are in [docs/benchmarks](docs/benchmarks/). Not met yet: idle memory
-measured 188 MB on Linux, and Windows has not been measured.
+Results so far are in [docs/benchmarks](docs/benchmarks/), all measured on Linux. Not met
+yet: idle memory (about 190 MB without tags, more with many tags), and one rare tag search
+(50,000 matches at the far end of the sort, 36–53 ms). Windows has not been measured.
+
+The Windows checks of M1 ([M1.md](docs/windows-smoke/M1.md)) and of M2a
+([M2a.md](docs/windows-smoke/M2a.md)) are still open. GitHub CI has stopped running, and
+nothing built since has run on Windows.
 
 ---
 
@@ -156,8 +178,9 @@ dotnet test --filter "Category=Performance"      # the 500k-file benchmarks
 
 UI tests run headless and save screenshots to `artifacts/snapshots/`.
 
-Ready-made Windows builds come from the CI workflow: open the latest green run under
-**Actions**, and download the `Curio-win-x64` artifact.
+Windows builds come from the CI workflow (the `Curio-win-x64` artifact of a green run
+under **Actions**). CI is not running at the moment, so there is no build of the current
+code.
 
 ---
 

@@ -135,6 +135,7 @@ and not M2a.
 
 ## Open
 
-- The two misses above: the 50,000 far end, and idle memory with many tags (a warm-up limit of 8 MB would meet it).
+- The two misses above: the 50,000 far end, and idle memory with many tags. The warm-up limit was lowered to 8 MB
+  afterwards (the figures above are with 16 MB); idle memory has not been measured again on that code.
 - **Windows:** start-up, idle memory and every timing here are Linux numbers; the NativeAOT build has to be measured on the
   user's PC.
