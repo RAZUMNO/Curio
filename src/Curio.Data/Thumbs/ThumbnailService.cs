@@ -297,21 +297,31 @@ public sealed class ThumbnailService : IAsyncDisposable, IFileReaders
         }
 
         var lease = new Lease(this, ids);
-        foreach (var reader in readers) Cancel(reader.Cts);
+        var handedOut = false;
         try
         {
-            await Task.WhenAll(tasks).WaitAsync(StopWait).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            Trace.TraceWarning($"Thumbnails: a render did not stop within {StopWait.TotalSeconds:0.#} s; the file may still be open.");
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            // How a stopped render ended does not matter here, only that it did.
-        }
+            foreach (var reader in readers) Cancel(reader.Cts);
+            try
+            {
+                await Task.WhenAll(tasks).WaitAsync(StopWait).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                Trace.TraceWarning($"Thumbnails: a render did not stop within {StopWait.TotalSeconds:0.#} s; the file may still be open.");
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // How a stopped render ended does not matter here, only that it did.
+            }
 
-        return lease;
+            handedOut = true;
+            return lease;
+        }
+        finally
+        {
+            // Never handed out: nobody else could let the files be read again.
+            if (!handedOut) lease.Dispose();
+        }
     }
 
     private static void Cancel(CancellationTokenSource cts)
@@ -323,6 +333,11 @@ public sealed class ThumbnailService : IAsyncDisposable, IFileReaders
         catch (ObjectDisposedException)
         {
             // It ended meanwhile.
+        }
+        catch (AggregateException e)
+        {
+            // A callback on the token threw. The token is cancelled all the same, and the others' callbacks ran.
+            Trace.TraceWarning($"Thumbnails: stopping a render: {e.Message}");
         }
     }
 

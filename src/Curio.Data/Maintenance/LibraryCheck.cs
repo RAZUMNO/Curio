@@ -268,7 +268,11 @@ public sealed class LibraryCheck
             try
             {
                 var (fileId, kind, detail) = SweepTrashFile(st.Path, sha, ext, keepAll);
-                if (fileId is long id) TrashPlacement.PlaceFile(_s, id);
+                if (fileId is long id)
+                {
+                    using var stopped = await _s.StopReadersAsync(id).ConfigureAwait(false);
+                    TrashPlacement.PlaceFile(_s, id);
+                }
                 else if (kind is not null) found.Add(new PathFinding(kind, st.Path, detail));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -470,6 +474,7 @@ public sealed class LibraryCheck
         {
             try
             {
+                using var stopped = await _s.StopReadersAsync(row.Id).ConfigureAwait(false);
                 TrashPlacement.PlaceFile(_s, row.Id);
             }
             catch (IOException e)

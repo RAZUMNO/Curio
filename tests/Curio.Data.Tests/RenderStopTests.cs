@@ -54,6 +54,7 @@ public class RenderStopTests
     {
         private int _calls;
         public bool Deaf;
+        public bool ThrowsOnCancel;
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource End { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -63,6 +64,7 @@ public class RenderStopTests
             files.Open.AddOrUpdate(path, 1, (_, n) => n + 1);
             try
             {
+                if (ThrowsOnCancel) ct.Register(() => throw new InvalidOperationException("a faulty callback"));   // never taken back
                 Started.SetResult();
                 await (Deaf ? End.Task : End.Task.WaitAsync(ct));
                 return new EncodedThumb([1], 8, 8);
@@ -76,6 +78,26 @@ public class RenderStopTests
         public Task<EncodedThumb?> MakeAsync(string path, FileType type, int maxSide, long? atMs, CancellationToken ct) => RenderAsync(path, ct);
         public Task<EncodedThumb?> MakeAsync(string path, FileType type, int? frameCount, long? durationMs, CancellationToken ct) => RenderAsync(path, ct);
         public bool LacksDecoder(string path, FileType type) => false;
+    }
+
+    private static async Task<(long Id, string Stored, string Trashed)> AddAsync(LibrarySession session, string status)
+    {
+        var bytes = new byte[] { 1, 2, 3, (byte)status.Length };
+        var sha = Hash256.FromBytes(SHA256.HashData(bytes));
+        var file = new NewFile(sha, Md5Hash.FromBytes(MD5.HashData(bytes)), "gif", bytes.Length, "image/gif", 64, 48, null, 5, null, null, null,
+            null, DecodeState.Ok, 1, null);
+        var id = await session.Db.Writer.RunAsync((c, tx) =>
+        {
+            var newId = FilesRepository.Insert(c, tx, file, 1);
+            if (status == "trashed") FilesRepository.SetStatus(c, tx, newId, "trashed", "inbox", 1, 1);
+            return newId;
+        }, Ct);
+        var stored = session.Layout.StoredPath(sha, "gif");
+        var trashed = session.Layout.TrashPath(sha, "gif");
+        var path = status == "trashed" ? trashed : stored;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllBytesAsync(path, bytes, Ct);
+        return (id, stored, trashed);
     }
 
     private sealed class Fixture : IAsyncDisposable
@@ -98,25 +120,7 @@ public class RenderStopTests
             return f;
         }
 
-        public async Task<(long Id, string Stored, string Trashed)> AddAsync(string status = "inbox")
-        {
-            var bytes = new byte[] { 1, 2, 3, (byte)status.Length };
-            var sha = Hash256.FromBytes(SHA256.HashData(bytes));
-            var file = new NewFile(sha, Md5Hash.FromBytes(MD5.HashData(bytes)), "gif", bytes.Length, "image/gif", 64, 48, null, 5, null, null, null,
-                null, DecodeState.Ok, 1, null);
-            var id = await Session.Db.Writer.RunAsync((c, tx) =>
-            {
-                var newId = FilesRepository.Insert(c, tx, file, 1);
-                if (status == "trashed") FilesRepository.SetStatus(c, tx, newId, "trashed", "inbox", 1, 1);
-                return newId;
-            }, Ct);
-            var stored = Session.Layout.StoredPath(sha, "gif");
-            var trashed = Session.Layout.TrashPath(sha, "gif");
-            var path = status == "trashed" ? trashed : stored;
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await File.WriteAllBytesAsync(path, bytes, Ct);
-            return (id, stored, trashed);
-        }
+        public Task<(long Id, string Stored, string Trashed)> AddAsync(string status = "inbox") => RenderStopTests.AddAsync(Session, status);
 
         public string Status(long id)
         {
@@ -178,6 +182,50 @@ public class RenderStopTests
 
         Assert.False(File.Exists(trashed));
         Assert.Null(await waiter);
+    }
+
+    [Fact]
+    public async Task A_cancel_callback_that_throws_leaves_the_file_usable()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var (id, _, trashed) = await f.AddAsync();
+        f.Maker.ThrowsOnCancel = true;
+        var waiter = f.Thumbs.GetAsync(id, ThumbKind.T256, Ct);
+        await f.Maker.Started.Task;
+
+        await f.Trash.TrashAsync(id).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.True(File.Exists(trashed));
+        await waiter.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.NotNull(await f.Thumbs.GetAsync(id, ThumbKind.T256, Ct).WaitAsync(TimeSpan.FromSeconds(30), Ct));   // not held back for good
+    }
+
+    // The row says one place and the file is in the other (a trash or restore whose move never ran), while a render reads it.
+    [Theory]
+    [InlineData("trashed", false)]   // the shard's slice moves it to .trash
+    [InlineData("inbox", false)]     // the shard's slice moves it back
+    [InlineData("inbox", true)]      // the .trash sweep moves it back
+    public async Task The_library_check_stops_the_render_before_it_moves_a_misplaced_file(string status, bool sweep)
+    {
+        var files = new HeldFiles();
+        var maker = new HoldingMaker(files);
+        await using var p = await PipelineFixture.CreateAsync(files: files);
+        await using var thumbs = new ThumbnailService(p.Session, maker, maker) { StopWait = TimeSpan.FromMilliseconds(500) };
+        var (id, stored, trashed) = await AddAsync(p.Session, status);
+        var (from, to) = status == "trashed" ? (trashed, stored) : (stored, trashed);
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        File.Move(from, to);
+        var waiter = thumbs.GetAsync(id, ThumbKind.T256, Ct);
+        await maker.Started.Task;
+
+        var check = new LibraryCheck(p.Session, p.Pipeline);
+        if (sweep) await check.CheckTrashAsync(Ct);
+        else await check.RunStartupSlicesAsync(Ct);
+
+        Assert.True(File.Exists(from));
+        Assert.False(File.Exists(to));
+        Assert.NotNull(await waiter.WaitAsync(TimeSpan.FromSeconds(30), Ct));
+        maker.End.TrySetResult();
     }
 
     [Fact]
