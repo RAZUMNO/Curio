@@ -273,6 +273,9 @@ public sealed class LibraryHost : IAsyncDisposable
             await using (hold.ConfigureAwait(false))
             {
                 report = await new RelocateFilesRoot(Session).RunAsync(newRoot, verifyAll, progress, ct).ConfigureAwait(false);
+                // A restored library is marked again by the switch: looked at now, while imports are still held.
+                if (report.Result == RelocateResult.Switched && Session.FilesRootAvailable)
+                    await LookAtRelocatedAsync().ConfigureAwait(false);
             }
 
             if (report.Result != RelocateResult.Switched) return report;
@@ -288,6 +291,19 @@ public sealed class LibraryHost : IAsyncDisposable
 
             return report;
         }, ct);
+
+    // The switch is made: a failure here is tried again at the next open, and the report stays "switched".
+    private async Task LookAtRelocatedAsync()
+    {
+        try
+        {
+            TellRestore(_notices, await Check.RepairStagingAsync().ConfigureAwait(false));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The new files folder could not be looked at yet: {e.Message}");
+        }
+    }
 
     /// <summary>Raised, on a worker thread, when "Rebuild thumbnails" failed.</summary>
     public event Action? RebuildFailed;

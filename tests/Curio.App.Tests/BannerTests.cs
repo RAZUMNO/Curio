@@ -77,6 +77,16 @@ public class BannerTests
         Assert.Equal(Strings.BannerRestoreBackup, Assert.Single(HostNoticeText.Actions(notice, Actions())).Label);
     }
 
+    // Final review L-4: the banner says "use Locate folder", so it has that button.
+    [Fact]
+    public void The_restored_banner_offers_Locate_folder_only_when_it_names_an_unfinished_move()
+    {
+        var moved = new RestoredNotice(0, 0, 0, "D:\\files", true);
+
+        Assert.Equal(Strings.BannerFilesRootLocate, Assert.Single(HostNoticeText.Actions(moved, Actions())).Label);
+        Assert.Empty(HostNoticeText.Actions(moved with { MoveTarget = null }, Actions()));
+    }
+
     [Fact]
     public void Backup_failed_and_ffmpeg_banners_are_warnings_and_dismissable()
     {

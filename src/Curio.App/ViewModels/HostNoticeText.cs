@@ -92,6 +92,7 @@ public static class HostNoticeText
                 new BannerAction(Strings.BannerFilesRootLocate, actions.LocateFilesRoot),
                 new BannerAction(Strings.BannerFilesRootAnyway, actions.UseFilesRootAnyway),
             ],
+            RestoredNotice { MoveTarget: not null } => [new BannerAction(Strings.BannerFilesRootLocate, actions.LocateFilesRoot)],
             PauseNotice pause => [new BannerAction(Strings.BannerResume, () => actions.ResumeJobs(pause.JobType))],
             _ => [],
         };

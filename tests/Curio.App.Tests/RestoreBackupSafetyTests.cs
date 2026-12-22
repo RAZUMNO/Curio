@@ -108,4 +108,39 @@ public sealed class RestoreBackupSafetyTests
         Assert.DoesNotContain(".trash", copy, StringComparison.Ordinal);
         Assert.Equal(["inbox"], f.Rows("SELECT status FROM files"));
     }
+
+    // Final review L-4: relocating marks a restored library again; it is looked at in the same session, not at the next open.
+    [Fact]
+    public async Task Relocating_an_open_restored_library_looks_at_the_new_folder_at_once()
+    {
+        using var f = new HostFixture();
+        await using (var h = await f.OpenAsync(create: true))
+        {
+            await Import(h, Picture(f, "a.png", 11));
+            Backup(f, h);
+        }
+
+        await LibraryRestore.RestoreNewestAsync(f.Root, new FileStore(), f.Clock);
+        await using var host = await f.OpenAsync();
+        var away = Path.Combine(f.Tmp.Path, "copied");
+        foreach (var folder in new[] { ".staging", ".trash" }) Directory.CreateDirectory(Path.Combine(away, folder));
+        foreach (var path in Directory.GetFiles(f.FilesRoot, "*", SearchOption.AllDirectories))
+        {
+            var to = Path.Combine(away, Path.GetRelativePath(f.FilesRoot, path));
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Copy(path, to);
+        }
+
+        var notices = new List<HostNotice>();
+        host.Notice += notices.Add;
+        notices.Clear();   // what was found at the open
+
+        var report = await host.RelocateFilesRootAsync(away, verifyAll: false, new Progress<double>(), Ct);
+
+        Assert.Equal(Curio.Data.Maintenance.RelocateResult.Switched, report.Result);
+        Assert.True(Assert.Single(notices.OfType<RestoredNotice>()).Complete);
+        foreach (var stored in Directory.GetFiles(away, "*.png", SearchOption.AllDirectories)) File.Delete(stored);
+        await host.Check.VerifyAllAsync(new Progress<double>(), Ct);
+        Assert.Equal([Curio.Data.Maintenance.LibraryCheck.Missing], host.Check.ListFindings().Select(x => x.Kind));
+    }
 }
