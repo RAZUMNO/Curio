@@ -222,6 +222,11 @@
   <data name="ToastTrashedOne" xml:space="preserve"><value>Moved 1 file to the Trash.</value></data>
   <data name="ToastTrashedMany" xml:space="preserve"><value>Moved {0:N0} files to the Trash.</value></data>
   <data name="ToastUndo" xml:space="preserve"><value>Undo</value></data>
+  <data name="UndoAlreadyBackOne" xml:space="preserve"><value>This file is already back.</value></data>
+  <data name="UndoAlreadyBackMany" xml:space="preserve"><value>These files are already back.</value></data>
+  <data name="UndoBlocked" xml:space="preserve"><value>This can't be undone yet. Undo the newer change to these tags first.</value></data>
+  <data name="UndoNotRestoredOne" xml:space="preserve"><value>1 file could not be restored: {0}</value></data>
+  <data name="UndoNotRestoredMany" xml:space="preserve"><value>{0:N0} files could not be restored. The first reason: {1}</value></data>
   <data name="UndoFailed" xml:space="preserve"><value>This could not be undone: {0}</value></data>
   <data name="UndoNameTaken" xml:space="preserve"><value>This can't be undone: another tag has that name now.</value></data>
   <data name="UndoGoneFileOne" xml:space="preserve"><value>1 file no longer exists.</value></data>

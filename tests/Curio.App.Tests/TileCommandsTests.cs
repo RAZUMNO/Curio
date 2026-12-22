@@ -24,16 +24,35 @@ public sealed class TileCommandsTests : IAsyncDisposable
 
     private static SearchRequest In(LibraryView view) => new(new AndNode([]), view, SortOrder.Default);
 
+    private GatedSearch? _search;
+
     private async Task<GridViewModel> OpenAsync(int count, LibraryView view = LibraryView.Inbox, string status = "inbox")
     {
         _host = await _fixture.OpenAsync(create: true);
         await SeedAsync(_host, count, status);
         var ui = new UiContext(AvaloniaUiDispatcher.Instance, new FakeDialogService(), _toasts,
             new AppSettingsStore(Path.Combine(_fixture.Tmp.Path, "settings.json")));
-        _grid = new GridViewModel(_host, ui, _history);
+        _search = new GatedSearch(_host.Search);
+        _grid = new GridViewModel(_host, ui, _search, history: _history);
         _grid.Selection.Source = _grid.Items;   // the view does this in the app
         await Settled(_grid.RunAsync(In(view)));
         return _grid;
+    }
+
+    /// <summary>The library's search, which a test can keep from answering.</summary>
+    private sealed class GatedSearch(ISearchEngine real) : ISearchEngine
+    {
+        public TaskCompletionSource? Gate { get; set; }
+
+        public async IAsyncEnumerable<long[]> StreamIdsAsync(SearchRequest request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            if (Gate is { } gate) await gate.Task.WaitAsync(ct);
+            await foreach (var chunk in real.StreamIdsAsync(request, ct)) yield return chunk;
+        }
+
+        public Task<IReadOnlyList<DeletedHashNotice>> DeletedHashesAsync(SearchNode? query, CancellationToken ct) =>
+            real.DeletedHashesAsync(query, ct);
     }
 
     public async ValueTask DisposeAsync()
@@ -322,7 +341,7 @@ public sealed class TileCommandsTests : IAsyncDisposable
         await Settled(grid.Commands.UndoAsync());
 
         Assert.Equal([2L], WithStatus("trashed"));
-        Assert.Equal(Strings.ToastNotRestoredOne, _toasts.Shown[^1].Text);
+        Assert.Equal("1 file could not be restored: SQLite Error 19: 'refused'.", _toasts.Shown[^1].Text);
         Assert.True(_history.CanUndo);
         await SqlAsync("DROP TRIGGER refuse");
         await Settled(grid.Commands.UndoAsync());
@@ -346,6 +365,142 @@ public sealed class TileCommandsTests : IAsyncDisposable
         Assert.Equal(purged == 1 ? "1 file no longer exists." : "2 files no longer exist.", _toasts.Shown[^1].Text);
         Assert.DoesNotContain(_toasts.Shown, t => t.Text == Strings.ToastNotRestoredOne);
         Assert.False(_history.CanUndo);
+    }
+
+    [AvaloniaFact]
+    public async Task A_trash_undo_that_fails_for_several_files_shows_the_first_reason()
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 1, 2);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        await SqlAsync("CREATE TRIGGER refuse BEFORE UPDATE ON files BEGIN SELECT RAISE(ABORT, 'refused ' || old.id); END");
+
+        await Settled(grid.Commands.UndoAsync());
+
+        Assert.Equal("2 files could not be restored. The first reason: SQLite Error 19: 'refused 2'.", _toasts.Shown[^1].Text);
+    }
+
+    [AvaloniaFact]
+    public async Task A_trash_undo_that_fails_still_says_which_files_no_longer_exist()
+    {
+        var grid = await OpenAsync(4);
+        Select(grid, 1, 2, 3);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        await SqlAsync("DELETE FROM files WHERE id = 1");
+        await SqlAsync("CREATE TRIGGER refuse BEFORE UPDATE ON files WHEN old.id = 2 BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        await Settled(grid.Commands.UndoAsync());
+
+        Assert.Single(_toasts.Shown, t => t.Text == "1 file no longer exists.");
+        await SqlAsync("DROP TRIGGER refuse");
+        await Settled(grid.Commands.UndoAsync());
+        Assert.Empty(WithStatus("trashed"));
+        Assert.Single(_toasts.Shown, t => t.Text == "1 file no longer exists.");   // said once
+    }
+
+    [AvaloniaFact]
+    public async Task A_stopped_trash_undo_is_offered_only_once_its_step_is_back()
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 1, 2);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        var offered = _toasts.Shown[^1];
+        IDisposable? busy = null;
+        var files = 0;
+        grid.Commands.Moving = _ =>
+        {
+            // The library gets busy as the second file's turn comes.
+            if (++files == 2) busy = _host.Session.Maintenance.EnterExclusiveAsync(Ct).GetAwaiter().GetResult();
+        };
+        var read = _search!.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var undo = grid.Commands.UndoAsync();
+        await UntilAsync(() => { Dispatcher.UIThread.RunJobs(); return _toasts.Shown[^1] is { Actions.Count: > 0 } last && last != offered; },
+            "the new offer");
+        Assert.Single(WithStatus("trashed"));
+        busy!.Dispose();
+        grid.Commands.Moving = null;
+        var click = _toasts.Shown[^1].Actions[0].Run();
+        await UntilAsync(() => { Dispatcher.UIThread.RunJobs(); return WithStatus("trashed").Length == 0; }, "the click's restore");
+
+        read.SetResult();
+        await Settled(Task.WhenAll(undo, click));
+        Assert.False(_history.CanUndo);
+        Assert.Equal([3L, 2, 1], Shown(grid));
+    }
+
+    [AvaloniaFact]
+    public async Task A_dels_toast_goes_when_its_step_is_dropped_from_the_history()
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 1);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        var toast = _toasts.Shown[^1];
+        for (var i = 0; i < 99; i++) _history.Push(new FakeStep("tags"));
+        Assert.True(_toasts.IsPending(toast));
+
+        _history.Push(new FakeStep("tags"));
+
+        Assert.False(_toasts.IsPending(toast));
+    }
+
+    [AvaloniaFact]
+    public async Task A_dels_toast_stays_while_its_step_only_waits_to_run()
+    {
+        var grid = await OpenAsync(3);
+        Select(grid, 1);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        var toast = _toasts.Shown[^1];
+        var slow = new FakeStep("tags") { Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        _history.Push(slow);
+
+        var first = grid.Commands.UndoAsync();
+        var second = grid.Commands.UndoAsync();
+        Assert.True(_toasts.IsPending(toast));
+
+        slow.Hold.SetResult();
+        await Settled(Task.WhenAll(first, second));
+        Assert.False(_toasts.IsPending(toast));
+        Assert.Empty(WithStatus("trashed"));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1, "This file is already back.")]
+    [InlineData(2, "These files are already back.")]
+    public async Task Undoing_a_del_whose_files_are_back_already_says_so(int count, string expected)
+    {
+        var grid = await OpenAsync(3);
+        long[] ids = [.. new long[] { 1, 2 }.Take(count)];
+        Select(grid, ids);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        foreach (var id in ids) await _host.Trash.RestoreAsync(id);
+
+        await Settled(grid.Commands.UndoAsync());
+
+        Assert.Equal(expected, _toasts.Shown[^1].Text);
+        Assert.False(_history.CanUndo);
+    }
+
+    [AvaloniaFact]
+    public async Task A_blocked_undo_keeps_the_step_and_says_what_to_do()
+    {
+        var grid = await OpenAsync(1);
+        var older = new FakeStep("older");
+        var blocked = new FakeStep("blocked") { Result = new UndoResult(0, 0, Blocked: true) };
+        _history.Push(older);
+        _history.Push(blocked);
+        var newer = new FakeStep("newer");
+        _history.Push(newer);
+
+        await Settled(grid.Commands.UndoAsync(blocked));
+
+        Assert.Equal("This can't be undone yet. Undo the newer change to these tags first.", Assert.Single(_toasts.Shown).Text);
+        Assert.True(_history.Contains(blocked));
+        await Settled(grid.Commands.UndoAsync());       // back at its place: the newer one is still first
+        Assert.Equal(1, newer.Runs);
+        await Settled(grid.Commands.UndoAsync());
+        Assert.Equal(2, blocked.Runs);
+        Assert.Equal(0, older.Runs);
     }
 
     public static TheoryData<string, int, bool, string?> UndoAnswers => new()

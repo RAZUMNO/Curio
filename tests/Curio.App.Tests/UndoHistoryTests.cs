@@ -3,6 +3,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Curio.App.Services;
+using Curio.App.ViewModels;
 using Curio.Core.Undo;
 
 namespace Curio.App.Tests;
@@ -226,5 +227,41 @@ public class UndoHistoryTests
         step.Hold.SetResult();
 
         await p.PumpAsync(() => closing.IsCompleted, "the close");
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_during_a_trash_undo_waits_for_the_file_in_hand()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(2);
+        var library = p.Library;
+        var commands = p.Grid.Commands;
+        p.Grid.Selection.SelectRange(0, 1);
+        await commands.TrashSelectedAsync();
+        Dispatcher.UIThread.RunJobs();
+        var offer = p.Toasts.Shown[^1];
+        using var release = new ManualResetEventSlim();
+        var started = 0;
+        commands.Moving = _ =>
+        {
+            Interlocked.Increment(ref started);
+            release.Wait(TimeSpan.FromSeconds(30));
+        };
+        p.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        await p.PumpAsync(() => Volatile.Read(ref started) == 1, "the restore");
+        var host = library.Host!;
+
+        var closing = p.Shell.CloseLibraryAsync();
+        await p.SettleAsync();
+        Assert.False(closing.IsCompleted);
+        var shown = p.Toasts.Shown.Count;
+        release.Set();
+
+        await p.PumpAsync(() => closing.IsCompleted, "the close");
+        await closing;
+        Assert.Equal(1, started);                        // the second file was not started
+        Assert.Equal(shown, p.Toasts.Shown.Count);       // nothing of this library is said or offered afterwards
+        Assert.False(p.Toasts.IsPending(offer));
+        await p.Shell.OpenLibraryAsync(new HostOpenRequest(host.Session.Layout.LibraryRoot, false));
+        await p.PumpAsync(() => p.Shell.CurrentPage is LibraryPageViewModel { Grid.Items.Count: 1 }, "the restored file");
     }
 }

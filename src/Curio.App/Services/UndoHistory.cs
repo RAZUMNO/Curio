@@ -8,8 +8,8 @@ namespace Curio.App.Services;
 
 /// <summary>
 /// The undo steps of one open library's session, newest last (spec §6.5). Undos run one after the other; a step leaves the
-/// list as soon as it is asked for, so it is undone once, and goes back to its place when its undo threw. All members are
-/// for the UI thread.
+/// list as soon as it is asked for, so it is undone once, and goes back to its place when its undo threw or was blocked.
+/// All members are for the UI thread.
 /// </summary>
 public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
 {
@@ -19,6 +19,9 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
 
     /// <summary>A step came or went.</summary>
     public event Action? Changed;
+
+    /// <summary>A step was dropped for the limits (not: taken out to run).</summary>
+    internal event Action<IUndoStep>? Dropped;
 
     public bool CanUndo => _steps.Count > 0;
 
@@ -80,7 +83,9 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
         if (IsClosed) return null;
         try
         {
-            return await entry.Step.UndoAsync(null, ct);
+            var result = await entry.Step.UndoAsync(null, ct);
+            if (result.Blocked) PutBack(entry);
+            return result;
         }
         catch
         {
@@ -100,7 +105,12 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
 
     private void Trim()
     {
-        while (_steps.Count > maxSteps || _steps.Sum(e => e.Step.Bytes) > maxBytes) _steps.RemoveAt(0);
+        while (_steps.Count > maxSteps || _steps.Sum(e => e.Step.Bytes) > maxBytes)
+        {
+            var dropped = _steps[0].Step;
+            _steps.RemoveAt(0);
+            Dropped?.Invoke(dropped);
+        }
     }
 
     private int IndexOf(IUndoStep step) => _steps.FindIndex(e => ReferenceEquals(e.Step, step));
@@ -144,6 +154,7 @@ internal static class UndoReport
 
     private static string? Text(string kind, UndoResult result)
     {
+        if (result.Blocked) return Strings.UndoBlocked;
         if (result.NameTaken) return Strings.UndoNameTaken;
         if (result.Gone == 0) return null;
         // A change of files counts files; a change of the tags themselves may count tags and rules too.
