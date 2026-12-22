@@ -50,7 +50,7 @@ internal static class LibraryMarker
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
-    /// <summary>The library's id, or null before the first open stored one.</summary>
+    /// <summary>The library's id, or null while it has none (nothing was marked with one yet).</summary>
     public static string? ReadId(SqliteConnection c) => SettingsRepository.Read(c, null, IdKey);
 
     /// <summary>True for the identity file and a temporary copy of it left by a crash.</summary>
@@ -58,29 +58,40 @@ internal static class LibraryMarker
         string.Equals(name, FileName, StringComparison.OrdinalIgnoreCase)
         || (name.StartsWith(FileName + ".", StringComparison.OrdinalIgnoreCase) && name.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase));
 
+    /// <param name="libraryId">The library's id; a library without one owns no marked folder, so every mark reads
+    /// <see cref="MarkerVerdict.Foreign"/> to it until it takes that id over (<see cref="LibrarySession.TakeOverIdAsync"/>).</param>
     public static MarkerState Read(IFileStore files, string root, string? libraryId)
+    {
+        var (owner, move, unreadable) = ReadFile(files, root);
+        if (unreadable) return new MarkerState(MarkerVerdict.Unreadable);
+        if (owner is null) return new MarkerState(MarkerVerdict.None);
+        return new MarkerState(string.Equals(owner, libraryId, StringComparison.OrdinalIgnoreCase) ? MarkerVerdict.Ours : MarkerVerdict.Foreign, move);
+    }
+
+    /// <summary>The library id the folder's identity file names; null without a readable one.</summary>
+    public static string? ReadOwner(IFileStore files, string root) => ReadFile(files, root).Owner;
+
+    private static (string? Owner, string? Move, bool Unreadable) ReadFile(IFileStore files, string root)
     {
         var path = Path.Combine(root, FileName);
         try
         {
-            if (!files.Exists(path)) return new MarkerState(MarkerVerdict.None);
+            if (!files.Exists(path)) return (null, null, false);
             var buffer = new byte[MaxBytes + 1];
             int length;
             using (var stream = files.OpenRead(path)) length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
             if (length > MaxBytes || JsonSerializer.Deserialize(buffer.AsSpan(0, length), MarkerJson.Default.MarkerFile) is not { Library: { } owner } marker
                 || !Guid.TryParseExact(owner, "N", out _))
             {
-                return new MarkerState(MarkerVerdict.Unreadable);
+                return (null, null, true);
             }
 
-            if (libraryId is null) return new MarkerState(MarkerVerdict.None);
-            return new MarkerState(string.Equals(owner, libraryId, StringComparison.OrdinalIgnoreCase) ? MarkerVerdict.Ours : MarkerVerdict.Foreign,
-                marker.Move);
+            return (owner, marker.Move, false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
             Trace.TraceWarning($"'{path}' cannot be read: {e.Message}");
-            return new MarkerState(MarkerVerdict.Unreadable);
+            return (null, null, true);
         }
     }
 

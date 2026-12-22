@@ -252,7 +252,7 @@ public sealed class MoveFilesRoot
             if (pending is not null && !LibraryPaths.SamePath(pending, target))
                 Trace.TraceWarning($"Move files root: the unfinished move to '{pending}' is replaced by a move to '{target}'; its copies stay there.");
 
-            var libraryId = LibraryId();
+            var libraryId = await _s.EnsureLibraryIdAsync().ConfigureAwait(false);
             moveId ??= LibraryMarker.NewId();
             await _s.Db.Writer.RunAsync((c, tx) =>
             {
@@ -272,7 +272,7 @@ public sealed class MoveFilesRoot
             ProveRoot();
             RequireTarget(target, moveId);
             DropStaleCopies(target, verified, ct);
-            var oldMarked = MarkOldRoot(oldRoot, libraryId, moveId);
+            var oldMarked = await MarkOldRootAsync(oldRoot, libraryId, moveId).ConfigureAwait(false);
             _s.Crash.Hit(CrashPoint.MoveAfterOldMarker);
             ProveRoot();
             RequireTarget(target, moveId);
@@ -340,7 +340,7 @@ public sealed class MoveFilesRoot
             ProveRoot();
             // A crash right after the switch leaves the move's id in the new root's mark.
             if (_s.Marker(_s.Layout.FilesRoot) is { Verdict: MarkerVerdict.Ours, Move: not null })
-                LibraryMarker.TryWrite(_s.Files, _s.Layout.FilesRoot, LibraryId());
+                LibraryMarker.TryWrite(_s.Files, _s.Layout.FilesRoot, await _s.EnsureLibraryIdAsync().ConfigureAwait(false));
             result = ReadSetting(CleanupKey) is { } oldRoot
                 ? await CleanUpAsync(oldRoot, _s.Layout.FilesRoot, null, report, ct).ConfigureAwait(false)
                 : MoveResult.NothingPending;
@@ -356,12 +356,6 @@ public sealed class MoveFilesRoot
         // A folder that cannot be reached at all refuses the move and no more: the drive may be back at the next try.
         if (!LibraryPaths.CanReachFilesRoot(_s.Files, _s.Layout.FilesRoot) || !_s.ProveFilesRoot())
             throw new InvalidOperationException(UnreachableRoot);
-    }
-
-    private string LibraryId()
-    {
-        using var c = _s.Db.OpenReader();
-        return LibraryMarker.ReadId(c) ?? throw new InvalidOperationException("The library has no id.");   // every open stores one
     }
 
     private bool IsTargetOf(string target, string? moveId) =>
@@ -388,9 +382,9 @@ public sealed class MoveFilesRoot
 
     // The old root takes the move's id only when it is, or can be shown to be, this library's folder: a mark written on
     // weak evidence could claim another library's.
-    private bool MarkOldRoot(string oldRoot, string libraryId, string moveId)
+    private async Task<bool> MarkOldRootAsync(string oldRoot, string libraryId, string moveId)
     {
-        _s.ClaimFilesRoot(_s.Layout);
+        await _s.ClaimFilesRootAsync(_s.Layout).ConfigureAwait(false);
         return _s.Marker(oldRoot).Verdict == MarkerVerdict.Ours && LibraryMarker.TryWrite(_s.Files, oldRoot, libraryId, moveId);
     }
 
@@ -496,7 +490,7 @@ public sealed class MoveFilesRoot
 
             // Marks first, keys after: cut short between, the unused target is simply forgotten next time.
             if (ours && target is not null && IsTargetOf(target, moveId)) LibraryMarker.Remove(files, target);
-            if (IsTargetOf(root, moveId)) LibraryMarker.TryWrite(files, root, LibraryId());
+            if (IsTargetOf(root, moveId)) LibraryMarker.TryWrite(files, root, await _s.EnsureLibraryIdAsync().ConfigureAwait(false));
             await _s.Db.Writer.RunAsync((c, tx) =>
             {
                 SettingsRepository.Remove(c, tx, PendingKey);

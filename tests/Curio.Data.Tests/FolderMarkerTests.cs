@@ -428,6 +428,97 @@ public class FolderMarkerTests
         Assert.Contains(LibraryMarker.ReadId(c)!, mark);
     }
 
+    // ---- a database with no library id (an older backup restored, an M1a library) and a marked folder
+
+    private static async Task ForgetLibraryIdAsync(PipelineFixture f) =>
+        await f.Session.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Remove(c, tx, LibraryMarker.IdKey); return 0; }, Ct);
+
+    private static string? LibraryId(PipelineFixture f)
+    {
+        using var c = f.Session.Db.OpenReader();
+        return LibraryMarker.ReadId(c);
+    }
+
+    [Fact]
+    public async Task A_database_without_an_id_takes_it_from_the_folder_that_shows_its_files()
+    {
+        await using var f = await ElsewhereAsync();
+        await ImportAsync(f, 3);
+        var root = f.Session.Layout.FilesRoot;
+        var mark = MarkOf(root);
+        await ForgetLibraryIdAsync(f);
+
+        await f.PointFilesRootAsync(root);
+
+        Assert.True(f.Session.FilesRootAvailable);
+        Assert.False(f.Session.DeletionsOff());
+        Assert.Contains(LibraryId(f)!, mark);
+        Assert.Equal(mark, MarkOf(root));
+    }
+
+    [Fact]
+    public async Task A_database_without_an_id_takes_none_from_another_librarys_folder()
+    {
+        await using var f = await ElsewhereAsync();
+        await ImportAsync(f, 3);
+        var root = f.Session.Layout.FilesRoot;
+        Directory.Delete(root, recursive: true);
+        Stranger(Path.Combine(root, "ab"), "theirs 1");
+        Directory.CreateDirectory(Path.Combine(root, ".staging"));
+        Directory.CreateDirectory(Path.Combine(root, ".trash"));
+        MarkForeign(root);
+        var there = Snapshot(root);
+        await ForgetLibraryIdAsync(f);
+
+        await f.PointFilesRootAsync(root);
+
+        Assert.False(f.Session.FilesRootAvailable);
+        Assert.True(f.Session.FilesRootIsForeign);
+        Assert.True(f.Session.DeletionsOff());
+        Assert.Null(LibraryId(f));
+        Assert.False(await f.Session.AttachFilesRootAsync(() => Task.CompletedTask, useAnyway: true));
+        Assert.Null(LibraryId(f));
+        Assert.Equal(there, Snapshot(root));
+    }
+
+    [Fact]
+    public async Task A_database_without_an_id_takes_it_when_its_folder_comes_back()
+    {
+        await using var f = await ElsewhereAsync();
+        await ImportAsync(f, 3);
+        var root = f.Session.Layout.FilesRoot;
+        var mark = MarkOf(root);
+        await ForgetLibraryIdAsync(f);
+        var away = f.Src("unplugged");
+        Directory.Move(root, away);
+        await f.PointFilesRootAsync(root);
+        Assert.False(f.Session.FilesRootAvailable);
+        Assert.Null(LibraryId(f));
+
+        Directory.Move(away, root);
+
+        Assert.True(await f.Session.AttachFilesRootAsync(() => Task.CompletedTask));
+        Assert.Contains(LibraryId(f)!, mark);
+    }
+
+    [Fact]
+    public async Task A_database_without_an_id_is_relocated_to_its_marked_folder()
+    {
+        await using var f = await ElsewhereAsync();
+        await ImportAsync(f, 3);
+        var root = f.Session.Layout.FilesRoot;
+        var mark = MarkOf(root);
+        await ForgetLibraryIdAsync(f);
+        var moved = f.Src("moved");
+        Directory.Move(root, moved);
+        await f.PointFilesRootAsync(root);
+        var report = await new RelocateFilesRoot(f.Session).RunAsync(moved, verifyAll: false, new Progress<double>(), Ct);
+
+        Assert.Equal(RelocateResult.Switched, report.Result);
+        Assert.Contains(LibraryId(f)!, mark);
+        Assert.False(f.Session.DeletionsOff());
+    }
+
     private sealed class CrashOnce(string point) : ICrashPoints
     {
         private bool _done;

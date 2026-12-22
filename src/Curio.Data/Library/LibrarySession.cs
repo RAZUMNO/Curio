@@ -115,22 +115,65 @@ public sealed class LibrarySession : IAsyncDisposable
         HasDefaultFilesRoot || Marker(Layout.FilesRoot).Verdict == MarkerVerdict.Ours || FilesRootProbe.ShowsOurFiles(Files, Db, Layout);
 
     /// <summary>
+    /// A database without an id (an older backup restored, or a library from before the mark) takes over the id of the
+    /// folder's mark when the folder shows a file of this library (<see cref="FilesRootProbe.ShowsOurFiles"/>); without that
+    /// it stays without one, and the folder stays another library's to it.
+    /// </summary>
+    internal Task TakeOverIdAsync(LibraryLayout layout) => TakeOverIdAsync(Files, Db, layout);
+
+    private static async Task TakeOverIdAsync(IFileStore files, SqliteDatabase db, LibraryLayout layout)
+    {
+        try
+        {
+            using (var c = db.OpenReader())
+            {
+                if (LibraryMarker.ReadId(c) is not null) return;
+            }
+
+            if (LibraryMarker.ReadOwner(files, layout.FilesRoot) is { } owner && FilesRootProbe.ShowsOurFiles(files, db, layout))
+                await StoreIdAsync(db, owner).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            Trace.TraceWarning($"No id is taken from '{layout.FilesRoot}': {e.Message}");
+        }
+    }
+
+    /// <summary>The library's id, made and stored now if it has none: only for a caller about to put it on a folder.</summary>
+    internal async Task<string> EnsureLibraryIdAsync()
+    {
+        using (var c = Db.OpenReader())
+        {
+            if (LibraryMarker.ReadId(c) is { } id) return id;
+        }
+
+        return await StoreIdAsync(Db, LibraryMarker.NewId()).ConfigureAwait(false);
+    }
+
+    /// <summary>Stores <paramref name="id"/> unless there is one; returns the id the library has then.</summary>
+    private static Task<string> StoreIdAsync(SqliteDatabase db, string id) => db.Writer.RunAsync((conn, tx) =>
+    {
+        if (SettingsRepository.Read(conn, tx, LibraryMarker.IdKey) is { } already) return already;
+        SettingsRepository.Put(conn, tx, LibraryMarker.IdKey, id);
+        return id;
+    });
+
+    /// <summary>
     /// Writes this library's mark into the folder taken up at <paramref name="layout"/> when that is safe: a folder with no
     /// mark that shows a file of the library, or (the library being empty) holds no stored name at all; an unreadable mark
     /// only with a file to show; either on the user's word. Another library's mark is never replaced. Failing changes nothing.
     /// </summary>
-    internal void ClaimFilesRoot(LibraryLayout layout, bool userSaysSo = false)
+    internal async Task ClaimFilesRootAsync(LibraryLayout layout, bool userSaysSo = false)
     {
         try
         {
             using var c = Db.OpenReader();
-            if (LibraryMarker.ReadId(c) is not { } id) return;
-            var verdict = LibraryMarker.Read(Files, layout.FilesRoot, id).Verdict;
+            var verdict = LibraryMarker.Read(Files, layout.FilesRoot, LibraryMarker.ReadId(c)).Verdict;
             if (verdict is MarkerVerdict.Ours or MarkerVerdict.Foreign) return;
             if (userSaysSo || FilesRootProbe.ShowsOurFiles(Files, Db, layout)
                 || (verdict == MarkerVerdict.None && FilesRootProbe.LibraryIsEmpty(c) && !FilesRootProbe.HoldsStoredNames(Files, layout)))
             {
-                LibraryMarker.TryWrite(Files, layout.FilesRoot, id);
+                LibraryMarker.TryWrite(Files, layout.FilesRoot, await EnsureLibraryIdAsync().ConfigureAwait(false));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
@@ -266,16 +309,12 @@ public sealed class LibrarySession : IAsyncDisposable
                 });
             }
 
-            await db.Writer.RunAsync((conn, tx) =>
-            {
-                if (SettingsRepository.Read(conn, tx, LibraryMarker.IdKey) is null) SettingsRepository.Put(conn, tx, LibraryMarker.IdKey, LibraryMarker.NewId());
-                return 0;
-            });
             var settings = await new SettingsRepository(db, root).LoadAsync();
             var layout = Resolve(root, settings);
             // A new library makes its folders (unless another library's mark is there); an existing one only when the folder
             // there is its own.
             bool available;
+            if (!create) await TakeOverIdAsync(files, db, layout);
             using (var c = db.OpenReader())
             {
                 available = create ? LibraryMarker.Read(files, layout.FilesRoot, LibraryMarker.ReadId(c)).Verdict != MarkerVerdict.Foreign
@@ -285,7 +324,7 @@ public sealed class LibrarySession : IAsyncDisposable
             if (available) EnsureRootFolders(files, layout);
             thumbs = await OpenThumbsAsync(defaults.ThumbsDb, clock, files);
             var session = new LibrarySession(lck, layout, db, thumbs, settings, clock, files) { _filesRootAvailable = available };
-            if (available) session.ClaimFilesRoot(layout);
+            if (available) await session.ClaimFilesRootAsync(layout);
             return session;
         }
         catch
@@ -338,6 +377,7 @@ public sealed class LibrarySession : IAsyncDisposable
             var vouched = _vouched;
             try
             {
+                await TakeOverIdAsync(layout).ConfigureAwait(false);
                 if (useAnyway)
                 {
                     // Another library's mark outweighs the user's word.
@@ -356,7 +396,7 @@ public sealed class LibrarySession : IAsyncDisposable
                 }
 
                 EnsureRootFolders(Files, layout);
-                ClaimFilesRoot(layout, userSaysSo: useAnyway);
+                await ClaimFilesRootAsync(layout, userSaysSo: useAnyway).ConfigureAwait(false);
                 if (useAnyway && vouched is not null) vouched = vouched with { Marked = Marker(layout.FilesRoot).Verdict == MarkerVerdict.Ours };
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)

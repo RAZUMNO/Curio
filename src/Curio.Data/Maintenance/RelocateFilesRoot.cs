@@ -111,7 +111,11 @@ public sealed class RelocateFilesRoot(LibrarySession session)
             return Refused(RelocateResult.Unreachable);
         }
 
-        if (_s.Marker(target).Verdict == MarkerVerdict.Foreign) return Refused(RelocateResult.NotThisLibrary) with { OtherLibrary = true };
+        // A database without an id cannot tell whose a mark is yet: that waits until its files are found there.
+        bool hasId;
+        using (var c = _s.Db.OpenReader()) hasId = LibraryMarker.ReadId(c) is not null;
+        if (hasId && _s.Marker(target).Verdict == MarkerVerdict.Foreign)
+            return Refused(RelocateResult.NotThisLibrary) with { OtherLibrary = true };
 
         var layout = current.WithFilesRoot(target);
         var expected = Expected(layout);
@@ -164,14 +168,19 @@ public sealed class RelocateFilesRoot(LibrarySession session)
 
         // The rule the next open uses: never switch to a folder it would refuse. With files reported missing left out,
         // this is also what refuses a folder of strangers when nothing was left to compare.
-        if (!FilesRootProbe.IsUsable(files, _s.Db, layout, recorded: false)) return new RelocateReport(RelocateResult.NotThisLibrary, expected.Count, 0, 0);
+        await _s.TakeOverIdAsync(layout).ConfigureAwait(false);
+        if (!FilesRootProbe.IsUsable(files, _s.Db, layout, recorded: false))
+        {
+            return new RelocateReport(RelocateResult.NotThisLibrary, expected.Count, 0, 0)
+                { OtherLibrary = _s.Marker(target).Verdict == MarkerVerdict.Foreign };
+        }
 
         ct.ThrowIfCancellationRequested();
         files.EnsureDirectory(layout.StagingDir);
         files.EnsureDirectory(layout.TrashDir);
         await SwitchAsync(current.FilesRoot, target, ct).ConfigureAwait(false);
         _s.SwitchFilesRoot(target);
-        _s.ClaimFilesRoot(_s.Layout);
+        await _s.ClaimFilesRootAsync(_s.Layout).ConfigureAwait(false);
         progress.Report(1);
         return new RelocateReport(RelocateResult.Switched, expected.Count, 0, 0);
     }
