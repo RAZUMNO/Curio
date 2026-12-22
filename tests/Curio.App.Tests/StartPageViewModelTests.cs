@@ -1,3 +1,4 @@
+using System.Globalization;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
@@ -46,6 +47,24 @@ public class StartPageViewModelTests
         Assert.Equal([new HostOpenRequest(folder, false)], opens);
         Assert.Equal([Strings.StartOpenTitle], dialogs.FolderTitles);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_folder_picker_that_fails_says_so(bool create)
+    {
+        var (page, dialogs, opens) = Make();
+        dialogs.PickError = new InvalidOperationException("no portal");
+
+        await (create ? page.CreateCommand : page.OpenCommand).ExecuteAsync(null);
+
+        Assert.Empty(opens);
+        Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.StartErrorPick, "no portal"), page.ErrorText);
+    }
+
+    [Fact]
+    public void The_restore_confirmation_says_which_backup() =>
+        Assert.StartsWith("The newest backup that can be read replaces the damaged database.", Strings.ConfirmRestoreMessage, StringComparison.Ordinal);
 
     [Fact]
     public async Task Cancelled_picker_does_nothing()

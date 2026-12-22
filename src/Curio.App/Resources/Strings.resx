@@ -38,6 +38,7 @@
   <data name="StartErrorNotALibrary" xml:space="preserve"><value>That folder is not a Curio library.</value></data>
   <data name="StartErrorAlreadyExists" xml:space="preserve"><value>That folder already holds a library. Open it instead of creating a new one.</value></data>
   <data name="StartErrorUnreadable" xml:space="preserve"><value>The library could not be read: {0}</value></data>
+  <data name="StartErrorPick" xml:space="preserve"><value>The folder could not be chosen: {0}</value></data>
   <data name="StartErrorUnknown" xml:space="preserve"><value>The library could not be opened: {0}</value></data>
   <data name="OpenStageOpening" xml:space="preserve"><value>Opening library…</value></data>
   <data name="OpenStageMigrating" xml:space="preserve"><value>Updating the library database. Don't close the app.</value></data>
@@ -85,7 +86,7 @@
   <data name="ToastFilesSkipped" xml:space="preserve"><value>{0:N0} items have no local file path and were skipped.</value></data>
   <data name="PickFilesTitle" xml:space="preserve"><value>Choose files to add</value></data>
   <data name="ConfirmRestoreTitle" xml:space="preserve"><value>Restore the newest backup</value></data>
-  <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The newest backup replaces the damaged database. Changes made since that backup are lost, and imports still waiting are cancelled. No files are deleted: files the backup does not know are taken back into the library or wait in Import review, and files in the Trash stay there for the full period again. The damaged database stays beside it. Restore the backup?</value></data>
+  <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The newest backup that can be read replaces the damaged database. Changes made since that backup are lost, and imports still waiting are cancelled. No files are deleted: files the backup does not know are taken back into the library or wait in Import review, and files in the Trash stay there for the full period again. The damaged database stays beside it. Restore the backup?</value></data>
   <data name="ConfirmRestoreButton" xml:space="preserve"><value>Restore backup</value></data>
   <data name="ConfirmAbandonMoveTitle" xml:space="preserve"><value>Abandon the unfinished move</value></data>
   <data name="ConfirmAbandonMoveMessage" xml:space="preserve"><value>The files folder stays where it is and the copies the move already made in the new folder are deleted. Abandon the move?</value></data>

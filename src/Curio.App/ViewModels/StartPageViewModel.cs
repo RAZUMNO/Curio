@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -60,20 +61,29 @@ public sealed partial class StartPageViewModel : ObservableObject
     };
 
     [RelayCommand]
-    private async Task CreateAsync()
-    {
-        if (await _dialogs.PickFolderAsync(Strings.StartCreateTitle) is { } folder)
-        {
-            await _open(new HostOpenRequest(folder, Create: true));
-        }
-    }
+    private Task CreateAsync() => PickAndOpenAsync(Strings.StartCreateTitle, create: true);
 
     [RelayCommand]
-    private async Task OpenAsync()
+    private Task OpenAsync() => PickAndOpenAsync(Strings.StartOpenTitle, create: false);
+
+    // The platform's folder picker can fail (no portal, a shell error): the page says so instead of the app ending.
+    private async Task PickAndOpenAsync(string title, bool create)
     {
-        if (await _dialogs.PickFolderAsync(Strings.StartOpenTitle) is { } folder)
+        string? folder;
+        try
         {
-            await _open(new HostOpenRequest(folder, Create: false));
+            folder = await _dialogs.PickFolderAsync(title);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Start page: the folder picker failed: {e}");
+            ErrorText = string.Format(CultureInfo.CurrentCulture, Strings.StartErrorPick, e.Message);
+            return;
+        }
+
+        if (folder is not null)
+        {
+            await _open(new HostOpenRequest(folder, create));
         }
     }
 }
