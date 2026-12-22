@@ -1,3 +1,5 @@
+using Curio.Core.Folders;
+
 namespace Curio.Core.Import;
 
 public enum ImportOutcomeKind { Imported, AlreadyInLibrary, SamePixels, OriginalExists, HeldForReview, Skipped, Failed }
@@ -79,4 +81,4 @@ public sealed record ImportOutcome(ImportOutcomeKind Kind, long? FileId = null, 
     public const string StoredMovePendingPrefix = ImportReasons.StoredMovePending + ImportReasons.DetailSeparator;
 }
 
-public sealed record ImportRequest(string SourcePath, string ArrivalName, bool DeleteOriginal);
+public sealed record ImportRequest(string SourcePath, string ArrivalName, bool DeleteOriginal, FolderTarget? Folder = null);

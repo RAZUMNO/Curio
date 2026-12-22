@@ -7,6 +7,8 @@ using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Data.Tags;
 using Curio.Core.Files;
+using Curio.Core.Folders;
+using Curio.Data.Folders;
 using Curio.Core.Jobs;
 using Curio.Core.Thumbs;
 using Curio.Data.Import;
@@ -74,6 +76,59 @@ public class LibraryHostTests
         host.Notice += seen.Add;
         Assert.Single(seen.OfType<FilesRootUnavailableNotice>());
         Assert.True(host.Scheduler.IsPaused(Curio.Data.Import.ImportPipeline.JobType));
+    }
+
+    [Fact]
+    public async Task Imports_into_folders_reach_the_folder_tree()
+    {
+        using var f = new HostFixture();
+        string Payload(string name, string folder)
+        {
+            var path = Path.Combine(f.Tmp.Path, name);
+            File.WriteAllText(path, name);
+            return JsonSerializer.Serialize(new ImportJobPayload(path, name, false, new FolderTarget(null, [folder])),
+                JobJson.Default.ImportJobPayload);
+        }
+
+        static async Task HasAsync(LibraryHost host, string folder)
+        {
+            var until = DateTime.UtcNow + Timeout;
+            while (host.Folders.Tree.Find([folder]) is null && DateTime.UtcNow < until) await Task.Delay(20, Ct);
+            Assert.NotNull(host.Folders.Tree.Find([folder]));
+        }
+
+        // Queued before the open: it may run before the host has its folder service.
+        await using (var first = await f.OpenAsync(create: true))
+        {
+            first.Scheduler.Pause(ImportPipeline.JobType, "test");
+            await first.Scheduler.EnqueueManyAsync(ImportPipeline.JobType, [Payload("early.txt", "Early")]);
+        }
+
+        await using var host = await f.OpenAsync();
+        await HasAsync(host, "Early");
+
+        var told = new TaskCompletionSource<FoldersChanged>(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Folders.Changed += change =>
+        {
+            if (change.Files.Count > 0 && host.Folders.Tree.Find(["Late"]) is not null) told.TrySetResult(change);
+        };
+        await host.Scheduler.EnqueueManyAsync(ImportPipeline.JobType, [Payload("late.txt", "Late")]);
+        await told.Task.WaitAsync(Timeout, Ct);
+
+        // An action of Import review tells the folders too.
+        using var img = ReviewFixture.Photo(400, 300, 11);
+        var original = Path.Combine(f.Tmp.Path, "orig.png");
+        var half = Path.Combine(f.Tmp.Path, "half.jpg");
+        img.WriteToFile(original);
+        using (var small = img.Resize(0.5)) small.Jpegsave(half, q: 75);
+        await host.Pipeline.ImportAsync(new Core.Import.ImportRequest(original, "orig.png", false), Ct);
+        await host.Pipeline.ImportAsync(new Core.Import.ImportRequest(half, "half.jpg", false, new FolderTarget(null, ["Held"])), Ct);
+        long id;
+        using (var c = host.Session.Db.OpenReader()) id = Assert.Single(Curio.Data.Repositories.ImportReviewRepository.List(c)).Id;
+
+        await host.Review.ImportAnywayAsync(id);
+
+        await HasAsync(host, "Held");
     }
 
     [Fact]
