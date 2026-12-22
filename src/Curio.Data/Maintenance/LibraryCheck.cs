@@ -729,11 +729,16 @@ public sealed partial class LibraryCheck
     private async Task<bool> CheckDatabaseAsync(CancellationToken ct)
     {
         var lines = new List<string>();
-        using (var c = _s.Db.OpenReader())
-        using (var cmd = c.Cmd("PRAGMA quick_check(20)"))
-        using (var r = cmd.ExecuteReader())
+        try
         {
+            using var c = _s.Db.OpenReader();
+            using var cmd = c.Cmd("PRAGMA quick_check(20)");
+            using var r = cmd.ExecuteReader();
             while (r.Read()) lines.Add(r.GetString(0));
+        }
+        catch (SqliteException e) when (e.SqliteErrorCode is 10 or 11 or 26)   // SQLITE_IOERR, _CORRUPT, _NOTADB: some damage stops the check itself
+        {
+            lines.Add(e.Message);
         }
 
         var failure = lines is ["ok"] ? null : string.Join('\n', lines);

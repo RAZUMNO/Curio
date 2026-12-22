@@ -73,7 +73,7 @@ public static class TagPageQueries
             var way = descending ? " DESC" : "";
             var order = sort switch
             {
-                TagSort.Files => $"t.file_count{way}, t.name, t.id",
+                TagSort.Files => $"COALESCE(t.match_count, t.file_count){way}, t.name, t.id",
                 TagSort.Created => $"t.created_at{way}, t.name, t.id",
                 TagSort.LastUsed => $"t.last_used IS NULL, t.last_used{way}, t.name, t.id",
                 _ => $"t.name{way}, t.id{way}",

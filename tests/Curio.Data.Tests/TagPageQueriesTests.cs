@@ -27,10 +27,10 @@ public sealed class TagPageQueriesTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private void Set(long tag, long files, long created, long? used) => _db.Writer.RunAsync((c, tx) =>
+    private void Set(long tag, long files, long created, long? used, long? matches = null) => _db.Writer.RunAsync((c, tx) =>
     {
-        using var cmd = c.Cmd("UPDATE tags SET file_count = $f, created_at = $c, last_used = $u WHERE id = $id", tx)
-            .P("$f", files).P("$c", created).P("$u", used).P("$id", tag);
+        using var cmd = c.Cmd("UPDATE tags SET file_count = $f, created_at = $c, last_used = $u, match_count = $m WHERE id = $id", tx)
+            .P("$f", files).P("$c", created).P("$u", used).P("$m", matches).P("$id", tag);
         return cmd.ExecuteNonQuery();
     }, Ct).GetAwaiter().GetResult();
 
@@ -50,7 +50,16 @@ public sealed class TagPageQueriesTests : IDisposable
             {
                 var id = TagSeed.Tag(_db, name, group);
                 var tag = new Seeded(id, group, name, random.Next(3), random.Next(4), random.Next(3) == 0 ? null : random.Next(4));
-                Set(id, tag.Files, tag.Created, tag.Used);
+                // Shown and sorted by: the files that show the tag when a rule touches it, else those given it.
+                if (random.Next(3) == 0)
+                {
+                    Set(id, 9 - tag.Files, tag.Created, tag.Used, matches: tag.Files);
+                }
+                else
+                {
+                    Set(id, tag.Files, tag.Created, tag.Used);
+                }
+
                 seeded.Add(tag);
             }
 
