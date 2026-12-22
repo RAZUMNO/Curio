@@ -1845,6 +1845,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - The preview for a video comes from `GrabFramePngAsync(path, ms, 768)` through the gate and marker; for an animation from `IThumbnailMaker.MakeAsync(path, type, 768, atMs)`; a frame that fails shows "This frame can't be shown".
 - Snapshot `make-thumbnail` of the window with an animation.
 
+**As built:** The preview goes through `ThumbnailService.RenderPreviewAsync` (guarded, one at a time). `IThumbnailMaker` has a default method `ReadFrameDelaysAsync`. `InvalidateAsync` takes an optional token, and `ThumbnailService` does not store a render whose thumbnail time changed while it ran.
+
 - [ ] **Step 1: Write the failing tests** — `RepositoriesTests`: `Set_thumb_time_and_reset`. `ThumbnailServiceTests`: `Invalidate_regenerates_t256_with_new_key_and_drops_t768`. `MakeThumbnailViewModelTests`: `Video_slider_range_and_steps`, `Animation_steps_by_frame`, `Preview_debounced`, `Use_frame_stores_time_and_updates_tile`, `Reset_stores_null`, `Hashes_and_loop_unchanged`, `Failed_frame_shows_message`, `Menu_only_for_video_and_animation`. `MakeThumbnailSnapshotTests`: `make-thumbnail`.
 - [ ] **Step 2: Run** `dotnet test --filter "FullyQualifiedName~MakeThumbnail|FullyQualifiedName~ThumbnailServiceTests|FullyQualifiedName~RepositoriesTests"` → FAIL (new tests).
 - [ ] **Step 3: Implement.**
