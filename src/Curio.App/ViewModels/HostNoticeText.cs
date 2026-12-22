@@ -9,12 +9,13 @@ using Curio.Data.Thumbs;
 namespace Curio.App.ViewModels;
 
 /// <summary>What the shell does when a banner's action is pressed.</summary>
-public sealed record HostNoticeActions(Func<Task> RestoreBackup, Func<Task> RetryMove, Func<Task> AbandonMove, Func<string, Task> ResumeJobs);
+public sealed record HostNoticeActions(Func<Task> RestoreBackup, Func<Task> RetryMove, Func<Task> AbandonMove, Func<string, Task> ResumeJobs,
+    Func<Task> RecheckFilesRoot, Func<Task> LocateFilesRoot);
 
 /// <summary>
 /// A <see cref="HostNotice"/> as the banner the user sees: the sentence, the tone, whether it can be dismissed and its
 /// actions. A notice without a sentence makes no banner: a resume, and the pauses that have their own handling
-/// (<c>files_root_unavailable</c> is Task 21's) or no user-facing job type.
+/// (<c>files_root_unavailable</c>: <see cref="FilesRootUnavailableNotice"/> says it) or no user-facing job type.
 /// </summary>
 public static class HostNoticeText
 {
@@ -25,6 +26,7 @@ public static class HostNoticeText
         MovePendingNotice move => string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, MoveErrorText.For(move.Error)),
         BackupFailedNotice backup => string.Format(CultureInfo.CurrentCulture, Strings.BannerBackupFailed, backup.Detail),
         FfmpegNotice => Strings.BannerFfmpeg,
+        FilesRootUnavailableNotice files => string.Format(CultureInfo.CurrentCulture, Strings.BannerFilesRoot, files.FilesRoot),
         PauseNotice { JobType: ImportPipeline.JobType, Reason: "disk_full" } => Strings.BannerPauseDiskFull,
         PauseNotice { JobType: ImportPipeline.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseStoreError,
         PauseNotice { JobType: ThumbnailService.RebuildJobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseRebuildStoreError,
@@ -36,7 +38,7 @@ public static class HostNoticeText
         SyncFolderNotice { Target: SyncTarget.Database } => BannerTone.Warning,
         SyncFolderNotice => BannerTone.Info,
         IntegrityNotice => BannerTone.Error,
-        MovePendingNotice or BackupFailedNotice or FfmpegNotice or PauseNotice => BannerTone.Warning,
+        MovePendingNotice or BackupFailedNotice or FfmpegNotice or FilesRootUnavailableNotice or PauseNotice => BannerTone.Warning,
         _ => BannerTone.Info,
     };
 
@@ -52,6 +54,11 @@ public static class HostNoticeText
             [
                 new BannerAction(Strings.BannerMoveRetry, actions.RetryMove),
                 new BannerAction(Strings.BannerMoveAbandon, actions.AbandonMove),
+            ],
+            FilesRootUnavailableNotice =>
+            [
+                new BannerAction(Strings.BannerFilesRootRetry, actions.RecheckFilesRoot),
+                new BannerAction(Strings.BannerFilesRootLocate, actions.LocateFilesRoot),
             ],
             PauseNotice pause => [new BannerAction(Strings.BannerResume, () => actions.ResumeJobs(pause.JobType))],
             _ => [],

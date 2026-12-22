@@ -21,6 +21,9 @@ public interface IDialogService
     /// <summary>Shows the settings window; completes when it closed.</summary>
     Task ShowSettingsAsync(ViewModels.SettingsViewModel vm);
 
+    /// <summary>The "Locate folder" window; completes when it closed.</summary>
+    Task ShowRelocateAsync(ViewModels.RelocateViewModel vm);
+
     /// <summary>Shows the progress of a files-root move; completes when the window closed.</summary>
     Task ShowMoveProgressAsync(ViewModels.MoveFilesRootViewModel vm);
 }

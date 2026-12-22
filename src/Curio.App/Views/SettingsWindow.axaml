@@ -37,6 +37,8 @@
         <Button x:Name="MoveButton" Grid.Column="1" Content="{x:Static res:Strings.SettingsMoveButton}"
                 Command="{Binding MoveFilesRootCommand}" Margin="{StaticResource BannerDismissMargin}" />
       </Grid>
+      <Button x:Name="ForgetOldFolderButton" Content="{x:Static res:Strings.CheckForgetOldFolder}"
+              Command="{Binding ForgetOldFolderCommand}" IsVisible="{Binding CanForgetOldFolder}" />
 
       <TextBlock Text="{x:Static res:Strings.SettingsBackupFolder}" />
       <Grid ColumnDefinitions="*,Auto">

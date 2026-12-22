@@ -60,6 +60,9 @@ public sealed record IntegrityNotice(string Detail) : HostNotice;
 /// <summary>An unfinished files-root move could not be resumed (target unplugged or refused): <paramref name="Error"/> is why.</summary>
 public sealed record MovePendingNotice(string Target, string Error) : HostNotice;
 
+/// <summary>The library opened without its files folder <paramref name="FilesRoot"/> (unplugged, missing or not this library's).</summary>
+public sealed record FilesRootUnavailableNotice(string FilesRoot) : HostNotice;
+
 /// <summary>A job type paused (<paramref name="Reason"/>: <c>disk_full</c>, <c>store_error</c>, ...) or, with a null reason, resumed.</summary>
 public sealed record PauseNotice(string JobType, string? Reason) : HostNotice;
 

@@ -45,6 +45,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         Verify = (progress, ct) => host.Check.VerifyAllAsync(progress, ct);
         Reveal = RevealInFolder.Show;
         CheckCommand = new AsyncRelayCommand(CheckAsync, () => !_closed && !IsChecking);
+        ForgetOldFolderCommand = new AsyncRelayCommand(ForgetOldFolderAsync, () => !_closed);
         CancelCommand = new RelayCommand(Cancel, () => _run is { IsCancellationRequested: false });
         ShowInFolderCommand = new AsyncRelayCommand<FindingViewModel>(ShowInFolderAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         host.Maintenance.StartupChecksFinished += OnStartupChecksFinished;
@@ -90,6 +91,12 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
 
     public IAsyncRelayCommand<FindingViewModel> ShowInFolderCommand { get; }
 
+    public IAsyncRelayCommand ForgetOldFolderCommand { get; }
+
+    /// <summary>True while an earlier move's old copies are still recorded.</summary>
+    [ObservableProperty]
+    public partial bool CanForgetOldFolder { get; private set; }
+
     /// <summary>The library has a newer file than the last reading saw (a check adopted one).</summary>
     public event Action? LibraryChanged;
 
@@ -128,6 +135,15 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
             .ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
+    private async Task ForgetOldFolderAsync()
+    {
+        if (_closed) return;
+        var forget = ForgetOldFolder.RunAsync(_host, _ui, () => _closed);
+        _reads.Add(forget);
+        await forget;
+        await RefreshAsync();
+    }
+
     // On a worker thread.
     private Reading Read()
     {
@@ -147,7 +163,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
             rows.AddRange(group.Items);
         }
 
-        return new Reading(groups, rows, found.Count, newest);
+        return new Reading(groups, rows, found.Count, newest, _host.Move.PendingCleanupRoot is not null);
     }
 
     private static FindingViewModel Item(FindingWithFile found, LibraryLayout layout)
@@ -196,6 +212,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         foreach (var group in reading.Groups) Groups.Add(group);
         Rows = reading.Rows;
         Count = reading.Count;
+        CanForgetOldFolder = reading.CleanupPending;
         var grew = reading.NewestFile > _newestFile;
         _newestFile = reading.NewestFile;
         if (grew) LibraryChanged?.Invoke();
@@ -204,6 +221,12 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
     private async Task CheckAsync()
     {
         if (_closed || IsChecking) return;
+        if (!_host.Session.FilesRootAvailable)
+        {
+            StatusText = Strings.ToastFilesUnavailable;
+            return;
+        }
+
         // A files-root move holds the files: the check would only wait for it, so it says so like the other actions.
         if (_host.Session.Maintenance.TryEnterShared() is not { } free)
         {
@@ -308,6 +331,13 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
     private async Task ShowInFolderAsync(FindingViewModel? item)
     {
         if (_closed || item?.RevealPath is not { } path) return;
+        // Explorer would open some folder above the missing one. Other places (an old files folder) still open.
+        if (!_host.Session.FilesRootAvailable && LibraryPaths.IsSameOrInside(path, _host.Session.Layout.FilesRoot))
+        {
+            _ui.Toasts.Show(new ToastMessage(Strings.ToastFilesUnavailable, []));
+            return;
+        }
+
         var reveal = Reveal;
         try
         {
@@ -349,7 +379,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         return done.Task;
     }
 
-    private sealed record Reading(List<FindingGroupViewModel> Groups, List<ICheckRow> Rows, int Count, long NewestFile);
+    private sealed record Reading(List<FindingGroupViewModel> Groups, List<ICheckRow> Rows, int Count, long NewestFile, bool CleanupPending);
 
     /// <summary>The check's latest progress, read by the ticker.</summary>
     private sealed class Latest : IProgress<double>

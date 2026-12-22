@@ -52,6 +52,11 @@ public sealed class DialogService(Func<Window?> owner, IToastService? toasts = n
         if (Top() is { } window) await new SettingsWindow { DataContext = vm }.ShowDialog(window);
     }
 
+    public async Task ShowRelocateAsync(RelocateViewModel vm)
+    {
+        if (Top() is { } window) await new RelocateDialog { DataContext = vm }.ShowDialog(window);
+    }
+
     public async Task ShowMoveProgressAsync(MoveFilesRootViewModel vm)
     {
         if (Top() is { } window) await new MoveFilesRootDialog { DataContext = vm }.ShowDialog(window);

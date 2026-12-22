@@ -32,6 +32,11 @@ namespace Curio.App.Services;
 /// failure at any step closes whatever was opened and lets go of the library lock.
 /// </para>
 /// <para>
+/// A library whose files folder is not there opens degraded (<see cref="LibrarySession.FilesRootAvailable"/>): a
+/// <see cref="FilesRootUnavailableNotice"/>, imports and rebuilds paused, and nothing that needs the files acts until
+/// <see cref="RecheckFilesRootAsync"/> or <see cref="RelocateFilesRootAsync"/> finds it.
+/// </para>
+/// <para>
 /// Shutdown (<see cref="DisposeAsync"/>): maintenance → job scheduler (drains: running jobs stop) → import pipeline (its
 /// commit batcher commits what is pending, so that import's job resumes at the next open instead of failing) → near-match
 /// index → thumbnail service (its renders stop) → library session (<c>thumbs.db</c>, then <c>library.db</c>). A step that
@@ -52,6 +57,8 @@ public sealed class LibraryHost : IAsyncDisposable
     private readonly Parts _parts;
     private readonly NoticeHub _notices;
     private readonly HostOptions _options;
+    private readonly PlatformServices _platform;
+    private volatile bool _heldForFiles;   // the job types were paused because the library opened without its files
     private readonly object _disposeLock = new();
     private Task? _disposing;
 
@@ -62,6 +69,8 @@ public sealed class LibraryHost : IAsyncDisposable
         _parts = parts;
         _notices = notices;
         _options = options;
+        _platform = platform;
+        _heldForFiles = !parts.Session!.FilesRootAvailable;
         Session = parts.Session!;
         Scheduler = parts.Scheduler!;
         Pipeline = parts.Pipeline!;
@@ -178,6 +187,59 @@ public sealed class LibraryHost : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Looks for the files folder again (<see cref="LibrarySession.FilesRootAvailable"/>). When it is this library's:
+    /// repairs <c>.staging</c>, resumes an unfinished files-root move (a failure becomes a <see cref="MovePendingNotice"/>),
+    /// lets imports and rebuilds run again, and returns true. Else nothing changes and it returns false. One call at a
+    /// time (the shell tracks it, and cancels and awaits it before the host is disposed).
+    /// </summary>
+    public Task<bool> RecheckFilesRootAsync(CancellationToken ct = default) =>
+        Task.Run(async () =>
+        {
+            if (!Session.FilesRootAvailable
+                && !await Session.AttachFilesRootAsync(async () => await Check.RepairStagingAsync().ConfigureAwait(false)).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            if (!_heldForFiles) return true;
+            await ResumeMoveAsync(Move, _notices, ct).ConfigureAwait(false);
+            _heldForFiles = false;
+            Scheduler.Resume(ImportPipeline.JobType);
+            Scheduler.Resume(ThumbnailService.RebuildJobType);
+            CheckSyncFolder(_platform, _notices, Session.Layout.FilesRoot, SyncTarget.FilesRoot);
+            return true;
+        }, ct);
+
+    /// <summary>
+    /// "Locate folder": <see cref="RelocateFilesRoot"/> with imports held, then, after a switch, what
+    /// <see cref="RecheckFilesRootAsync"/> does. A cancellation or a failure before the switch changes nothing and throws;
+    /// after it, the report says <see cref="RelocateResult.Switched"/> whatever happens.
+    /// </summary>
+    public Task<RelocateReport> RelocateFilesRootAsync(string newRoot, bool verifyAll, IProgress<double> progress, CancellationToken ct) =>
+        Task.Run(async () =>
+        {
+            RelocateReport report;
+            var hold = await Scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
+            await using (hold.ConfigureAwait(false))
+            {
+                report = await new RelocateFilesRoot(Session).RunAsync(newRoot, verifyAll, progress, ct).ConfigureAwait(false);
+            }
+
+            if (report.Result != RelocateResult.Switched) return report;
+            try
+            {
+                await RecheckFilesRootAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Trace.TraceWarning($"The files folder was changed, but the library did not come back yet: {e.Message}");
+            }
+
+            return report;
+        }, ct);
+
     /// <summary>Raised on the UI thread after the settings window saved (grid playback reads the app settings again).</summary>
     public event Action? SettingsChanged;
 
@@ -253,19 +315,7 @@ public sealed class LibraryHost : IAsyncDisposable
             var near = new NearMatchIndex(session.Db, session.Clock);
             parts.Near = near;
             var move = new MoveFilesRoot(session, scheduler, platform.SyncDetector, platform.FreeSpace);
-            try
-            {
-                // A move the user gave up is never run: its abandon, cut short, is finished instead.
-                if (move.AbandonRequested) await move.AbandonPendingAsync(ct).ConfigureAwait(false);
-                else await move.ResumePendingAsync(NoProgress.Instance, ct).ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
-                                          or InvalidOperationException { Message: MoveFilesRoot.UnreachableRoot or MoveFilesRoot.LinkedFiles })
-            {
-                // The move stays pending (the old root is still the library's): an unplugged drive, a folder that cannot be
-                // listed or a link must not make the library impossible to open, or Abandon (which needs it open) could never run.
-                notices.Add(new MovePendingNotice(move.PendingTarget ?? move.PendingCleanupRoot ?? "", e.Message));
-            }
+            await ResumeMoveAsync(move, notices, ct).ConfigureAwait(false);
 
             Done("move.resumed");
 
@@ -296,6 +346,14 @@ public sealed class LibraryHost : IAsyncDisposable
             // Later tasks register their job types (previews, ...) here too.
             Done("handlers.registered");
 
+            // Without its files folder the library opens degraded: what needs the files waits, and its jobs stay queued.
+            if (!session.FilesRootAvailable)
+            {
+                notices.Add(new FilesRootUnavailableNotice(session.Layout.FilesRoot));
+                scheduler.Pause(ImportPipeline.JobType, LibrarySession.FilesRootUnavailableReason);
+                scheduler.Pause(ThumbnailService.RebuildJobType, LibrarySession.FilesRootUnavailableReason);
+            }
+
             await scheduler.ResumeAsync().ConfigureAwait(false);
             Done("jobs.resumed");
 
@@ -316,6 +374,23 @@ public sealed class LibraryHost : IAsyncDisposable
             if (e is OperationCanceledException or LibraryOpenException) throw;
             if (MapFailure(e, request.Create, inSessionOpen) is { } mapped) throw mapped;
             throw;
+        }
+    }
+
+    private static async Task ResumeMoveAsync(MoveFilesRoot move, NoticeHub notices, CancellationToken ct)
+    {
+        try
+        {
+            // A move the user gave up is never run: its abandon, cut short, is finished instead.
+            if (move.AbandonRequested) await move.AbandonPendingAsync(ct).ConfigureAwait(false);
+            else await move.ResumePendingAsync(NoProgress.Instance, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+                                      or InvalidOperationException { Message: MoveFilesRoot.UnreachableRoot or MoveFilesRoot.LinkedFiles })
+        {
+            // The move stays pending (the old root is still the library's): an unplugged drive, a folder that cannot be
+            // listed or a link must not make the library impossible to open, or Abandon (which needs it open) could never run.
+            notices.Add(new MovePendingNotice(move.PendingTarget ?? move.PendingCleanupRoot ?? "", e.Message));
         }
     }
 
@@ -451,6 +526,7 @@ public sealed class LibraryHost : IAsyncDisposable
             new("thumbnail_eviction", async (_, ct) =>
             {
                 ct.ThrowIfCancellationRequested();
+                if (!session.FilesRootAvailable) return;   // what is evicted could not be made again
                 await session.Thumbs.EvictToCapAsync(session.Settings.ThumbCacheCapBytes).ConfigureAwait(false);
             }, Writes: false),
         ];

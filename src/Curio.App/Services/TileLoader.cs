@@ -78,6 +78,19 @@ public sealed class TileLoader
         }
     }
 
+    /// <summary>Asks again for the thumbnails of the realized tiles that show none (the files folder is back).</summary>
+    public void Reload()
+    {
+        if (_closed) return;
+        foreach (var load in _loads.Values)
+        {
+            if (load.Tile.Thumbnail is not null) continue;
+            load.Cancel.Cancel();
+            load.Cancel = new CancellationTokenSource();
+            StartThumb(load);
+        }
+    }
+
     /// <summary>Tiles that are realized now (tests).</summary>
     internal int LoadedCount => _loads.Count;
 

@@ -53,6 +53,17 @@ public sealed class FakeDialogService : IDialogService
         return SettingsDialog?.Invoke(vm) ?? Task.CompletedTask;
     }
 
+    /// <summary>Runs while the "Locate folder" window "is open"; null closes it at once.</summary>
+    public Func<RelocateViewModel, Task>? RelocateDialog { get; set; }
+
+    public List<RelocateViewModel> RelocateDialogs { get; } = [];
+
+    public Task ShowRelocateAsync(RelocateViewModel vm)
+    {
+        RelocateDialogs.Add(vm);
+        return RelocateDialog?.Invoke(vm) ?? Task.CompletedTask;
+    }
+
     public Task ShowMoveProgressAsync(MoveFilesRootViewModel vm)
     {
         MoveDialogs.Add(vm);

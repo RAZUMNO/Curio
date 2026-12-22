@@ -402,4 +402,32 @@
   <data name="MoveCancelledPending" xml:space="preserve"><value>The move was cancelled. The library still uses the current folder; you can continue or abandon the move from the banner.</value></data>
   <data name="MoveCancelledReason" xml:space="preserve"><value>It was cancelled.</value></data>
   <data name="MoveAlreadyRunning" xml:space="preserve"><value>Another move of the files folder is still running.</value></data>
+  <data name="BannerFilesRoot" xml:space="preserve"><value>The files folder {0} is not available. Imports are paused.</value></data>
+  <data name="BannerFilesRootRetry" xml:space="preserve"><value>Try again</value></data>
+  <data name="BannerFilesRootLocate" xml:space="preserve"><value>Locate folder…</value></data>
+  <data name="ToastFilesUnavailable" xml:space="preserve"><value>The files folder is not available, so this cannot be done now. Nothing was changed.</value></data>
+  <data name="ToastFilesStillUnavailable" xml:space="preserve"><value>The files folder {0} is still not available.</value></data>
+  <data name="ToastFilesBack" xml:space="preserve"><value>The files folder is available again. Imports continue.</value></data>
+  <data name="RelocatePickTitle" xml:space="preserve"><value>Choose the folder that holds your files</value></data>
+  <data name="RelocateTitle" xml:space="preserve"><value>Locate the files folder</value></data>
+  <data name="RelocateIntro" xml:space="preserve"><value>Curio checks that {0} holds this library's files before it uses it. No file in it is deleted, moved or changed.</value></data>
+  <data name="RelocateVerifyAll" xml:space="preserve"><value>Check the contents of every file (slower)</value></data>
+  <data name="RelocateStart" xml:space="preserve"><value>Use this folder</value></data>
+  <data name="RelocateSwitched" xml:space="preserve"><value>Curio now uses this folder.</value></data>
+  <data name="RelocateSwitchedUnavailable" xml:space="preserve"><value>Curio now points to this folder but cannot use it yet. Close the library and open it again.</value></data>
+  <data name="RelocateNotThisLibrary" xml:space="preserve"><value>This is not this library's files folder, or it is a folder Curio uses for something else. Nothing was changed. Choose the folder that holds your files.</value></data>
+  <data name="RelocateOtherFileOne" xml:space="preserve"><value>1 file in this folder differs from the library's, so the folder was not used. Choose the folder that holds your files.</value></data>
+  <data name="RelocateOtherFiles" xml:space="preserve"><value>{0:N0} files in this folder differ from the library's, so the folder was not used. Choose the folder that holds your files.</value></data>
+  <data name="RelocateMissingOne" xml:space="preserve"><value>1 of {1:N0} files is missing or has a different size in this folder, so the folder was not used. Copy the whole files folder there, then try again.</value></data>
+  <data name="RelocateMissing" xml:space="preserve"><value>{0:N0} of {1:N0} files are missing or have a different size in this folder, so the folder was not used. Copy the whole files folder there, then try again.</value></data>
+  <data name="RelocateMovePending" xml:space="preserve"><value>An unfinished files folder move must be finished or abandoned first. Use the banner about the move above the files.</value></data>
+  <data name="RelocateUnreachable" xml:space="preserve"><value>This folder cannot be read, or is not a files folder: it has no .staging or .trash folder inside. Choose the folder that holds your files.</value></data>
+  <data name="RelocateCancelled" xml:space="preserve"><value>Cancelled. Nothing was changed.</value></data>
+  <data name="RelocateBusy" xml:space="preserve"><value>Another operation on the files folder is running. Try again when it finishes.</value></data>
+  <data name="RelocateFailed" xml:space="preserve"><value>The folder could not be used, and nothing was changed: {0}</value></data>
+  <data name="CheckForgetOldFolder" xml:space="preserve"><value>Forget the old files folder</value></data>
+  <data name="ForgetOldFolderTitle" xml:space="preserve"><value>Forget the old files folder</value></data>
+  <data name="ForgetOldFolderMessage" xml:space="preserve"><value>The old copies stay where they are; Curio stops reminding you.</value></data>
+  <data name="ForgetOldFolderConfirm" xml:space="preserve"><value>Forget</value></data>
+  <data name="ToastOldFolderForgotten" xml:space="preserve"><value>Curio no longer reminds you about the old files folder.</value></data>
 </root>

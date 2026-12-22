@@ -28,7 +28,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private Task? _openTask;
     private Task? _disposing;
     private Task? _restoring;
-    private Task _move = Task.CompletedTask;          // "Try again" or "Abandon the move", on a worker
+    private Task _move = Task.CompletedTask;          // the one operation on the files folder at a time: move, retry, abandon, recheck, relocate
+    private RelocateViewModel? _relocate;             // while its window is open
     private CancellationTokenSource? _moveCancel;
     private LibraryToasts? _toasts;                   // the open library's
     private bool _opening;
@@ -51,7 +52,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         };
         _platform = platform;
         _demoItemCount = demoItemCount;
-        _noticeActions = new HostNoticeActions(RestoreBackupAsync, RetryMoveAsync, AbandonMoveAsync, ResumeJobsAsync);
+        _noticeActions = new HostNoticeActions(RestoreBackupAsync, RetryMoveAsync, AbandonMoveAsync, ResumeJobsAsync,
+            RecheckFilesRootAsync, LocateFilesRootAsync);
         CurrentPage = demoItemCount is { } count ? NewLibraryPage(null, count) : NewStartPage();
     }
 
@@ -300,6 +302,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _toasts?.Close();
         _toasts = null;
         _moveCancel?.Cancel();
+        _relocate?.RequestClose();
         // A running search is cancelled and awaited too: it reads the database the host is about to close.
         var imports = Task.WhenAll(page?.Import?.CloseAsync() ?? Task.CompletedTask, page?.Jobs?.CloseAsync() ?? Task.CompletedTask,
             page?.CloseSearchAsync() ?? Task.CompletedTask, page?.Inspector?.CloseAsync() ?? Task.CompletedTask,
@@ -614,6 +617,133 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (done) ForgetBanners(n => n is MovePendingNotice);
         if (CurrentPage is LibraryPageViewModel { CheckPanel: { } check }) _ = check.RefreshAsync();
         _toasts?.Show(new ToastMessage(text, []));
+    }
+
+    // ---- the files folder is not there
+
+    private async Task RecheckFilesRootAsync()
+    {
+        if (Busy || _host is not { } host) return;
+        if (!_move.IsCompleted)
+        {
+            _toasts?.Show(new ToastMessage(Strings.RelocateBusy, []));
+            return;
+        }
+
+        using var cancel = new CancellationTokenSource();
+        var token = cancel.Token;
+        var check = Task.Run(() => host.RecheckFilesRootAsync(token), CancellationToken.None);
+        _move = check;
+        _moveCancel = cancel;
+        var back = false;
+        string? error = null;
+        try
+        {
+            back = await check;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The files folder could not be checked: {e}");
+            error = e.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(_moveCancel, cancel)) _moveCancel = null;
+        }
+
+        if (!ReferenceEquals(_host, host)) return;
+        if (back)
+        {
+            await ShowFilesStateAsync(host);
+            _toasts?.Show(new ToastMessage(Strings.ToastFilesBack, []));
+        }
+        else
+        {
+            var text = error is null
+                ? string.Format(CultureInfo.CurrentCulture, Strings.ToastFilesStillUnavailable, host.Session.Layout.FilesRoot)
+                : string.Format(CultureInfo.CurrentCulture, Strings.ToastActionFailed, error);
+            _toasts?.Show(new ToastMessage(text, []));
+        }
+    }
+
+    private async Task LocateFilesRootAsync()
+    {
+        if (Busy || _host is not { } host || _relocate is not null) return;
+        if (await _ui.Dialogs.PickFolderAsync(Strings.RelocatePickTitle) is not { } target) return;
+        if (Busy || !ReferenceEquals(_host, host) || _relocate is not null) return;
+        var relocate = new RelocateViewModel(target,
+            (root, verifyAll, progress, ct) => StartRelocate(host, root, verifyAll, progress, ct),
+            () => host.Session.FilesRootAvailable, _ui.Dispatcher);
+        _relocate = relocate;
+        try
+        {
+            await _ui.Dialogs.ShowRelocateAsync(relocate);
+        }
+        finally
+        {
+            if (ReferenceEquals(_relocate, relocate)) _relocate = null;
+        }
+    }
+
+    // A relocation, tracked like a move: one at a time, cancelled and awaited when the library closes.
+    private Task<RelocateReport>? StartRelocate(LibraryHost host, string target, bool verifyAll, IProgress<double> progress, CancellationToken ct)
+    {
+        if (Busy || !ReferenceEquals(_host, host) || !_move.IsCompleted) return null;
+        var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var token = cancel.Token;
+        var work = Task.Run(() => host.RelocateFilesRootAsync(target, verifyAll, progress, token), CancellationToken.None);
+        _moveCancel = cancel;
+        var relocation = FinishRelocateAsync(host, work, cancel);
+        _move = relocation;
+        return relocation;
+    }
+
+    private async Task<RelocateReport> FinishRelocateAsync(LibraryHost host, Task<RelocateReport> work, CancellationTokenSource cancel)
+    {
+        try
+        {
+            var report = await work;
+            if (report.Result == RelocateResult.Switched && ReferenceEquals(_host, host))
+            {
+                ForgetBanners(n => n is SyncFolderNotice { Target: SyncTarget.FilesRoot });
+                await ShowFilesStateAsync(host);
+            }
+
+            return report;
+        }
+        finally
+        {
+            if (ReferenceEquals(_moveCancel, cancel)) _moveCancel = null;
+            cancel.Dispose();
+        }
+    }
+
+    // What the files coming back changes on screen. A files folder that is still not usable keeps its banner.
+    private async Task ShowFilesStateAsync(LibraryHost host)
+    {
+        try
+        {
+            var (available, pending, hit) = await Task.Run(() =>
+                (host.Session.FilesRootAvailable, host.Move.PendingTarget ?? host.Move.PendingCleanupRoot,
+                    host.SyncDetector.Detect(host.Session.Layout.FilesRoot)));
+            if (!ReferenceEquals(_host, host) || !available) return;
+            ForgetBanners(n => n is FilesRootUnavailableNotice);
+            if (pending is null) ForgetBanners(n => n is MovePendingNotice);
+            if (hit is not null) AddBanner(new SyncFolderNotice(hit, SyncTarget.FilesRoot));
+            if (CurrentPage is not LibraryPageViewModel page) return;
+            if (page.Grid is { } grid)
+            {
+                grid.Tiles.Reload();   // the placeholders of files that can be read again
+                _ = grid.RefreshAsync();
+            }
+
+            _ = page.CheckPanel?.RefreshAsync();
+            _ = page.Review?.RefreshAsync();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The screen could not be brought up to date after the files folder came back: {e.Message}");
+        }
     }
 
     /// <summary>Reports the open stages to the opening page (from the worker thread that opens the library).</summary>

@@ -29,6 +29,8 @@
                 ToolTip.Tip="{x:Static res:Strings.CheckLibraryTip}" Margin="{StaticResource ChipMargin}" />
         <Button x:Name="CancelCheck" Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}"
                 IsVisible="{Binding IsChecking}" Margin="{StaticResource ChipMargin}" />
+        <Button x:Name="ForgetOldFolderButton" Content="{x:Static res:Strings.CheckForgetOldFolder}"
+                Command="{Binding ForgetOldFolderCommand}" IsVisible="{Binding CanForgetOldFolder}" Margin="{StaticResource ChipMargin}" />
       </WrapPanel>
       <ProgressBar x:Name="CheckProgress" Maximum="1" Value="{Binding ProgressValue}" IsVisible="{Binding IsChecking}"
                    MinWidth="0" Height="{StaticResource ProgressBarHeight}" MinHeight="0"

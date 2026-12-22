@@ -70,9 +70,17 @@ public sealed class TileCommands
 
     private bool CanRestore => !_closed && _grid.IsTrashView && _grid.Selection.Count > 0;
 
-    public Task TrashSelectedAsync() => CanTrash ? Enqueue(Take(_grid.SelectedIds()), toTrash: true, undo: false) : Task.CompletedTask;
+    public Task TrashSelectedAsync() => CanTrash && !Refused() ? Enqueue(Take(_grid.SelectedIds()), toTrash: true, undo: false) : Task.CompletedTask;
 
-    public Task RestoreSelectedAsync() => CanRestore ? Enqueue(Take(_grid.SelectedIds()), toTrash: false, undo: false) : Task.CompletedTask;
+    public Task RestoreSelectedAsync() => CanRestore && !Refused() ? Enqueue(Take(_grid.SelectedIds()), toTrash: false, undo: false) : Task.CompletedTask;
+
+    // Moving to or from the Trash moves the file: without the files folder nothing is taken, asked or offered.
+    private bool Refused()
+    {
+        if (_host.Session.FilesRootAvailable) return false;
+        Toast(Strings.ToastFilesUnavailable);
+        return true;
+    }
 
     /// <summary>
     /// Restores what the last Del trashed, while its toast is up. While a Del still runs it is that one (the newest not

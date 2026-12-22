@@ -173,6 +173,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         {
             await settings.CloseAsync();
             if (ReferenceEquals(Settings, settings)) Settings = null;
+            if (!_closing.IsCancellationRequested) _ = CheckPanel?.RefreshAsync();   // "Forget the old files folder" may have been used
         }
     }
 

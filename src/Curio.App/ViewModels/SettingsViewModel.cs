@@ -76,9 +76,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         BrowseBackupCommand = new AsyncRelayCommand(BrowseBackupAsync, () => !_closed);
         MoveFilesRootCommand = new AsyncRelayCommand(MoveFilesRootAsync, () => !_closed);
         RebuildThumbnailsCommand = new AsyncRelayCommand(RebuildAsync, () => !_closed && !RebuildQueued);
+        ForgetOldFolderCommand = new AsyncRelayCommand(ForgetOldFolderAsync, () => !_closed);
         StartMove = static (h, target, progress, ct) => Task.Run(() => h.Move.RunAsync(target, progress, ct), CancellationToken.None);
 
         RebuildQueued = true;   // until the store said otherwise
+        Track(CheckCleanupAsync());
         Track(CheckRebuildAsync());
         Track(ReadSizesAsync());
         Track(CheckBackupSyncAsync(BackupFolder));
@@ -94,6 +96,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     public IAsyncRelayCommand MoveFilesRootCommand { get; }
 
     public IAsyncRelayCommand RebuildThumbnailsCommand { get; }
+
+    public IAsyncRelayCommand ForgetOldFolderCommand { get; }
+
+    /// <summary>True while an earlier move's old copies are still recorded.</summary>
+    [ObservableProperty]
+    public partial bool CanForgetOldFolder { get; private set; }
 
     /// <summary>How "Move files root…" runs the move.</summary>
     public MoveStarter StartMove { get; init; }
@@ -289,6 +297,21 @@ public sealed partial class SettingsViewModel : ObservableObject
         decimal.TryParse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
             CultureInfo.CurrentCulture, out var v) && v >= min && v <= max ? v : null;
 
+    private async Task CheckCleanupAsync()
+    {
+        var pending = await Task.Run(() => _host.Move.PendingCleanupRoot is not null, _closing.Token);
+        if (!_closed) CanForgetOldFolder = pending;
+    }
+
+    private async Task ForgetOldFolderAsync()
+    {
+        if (_closed) return;
+        var forget = ForgetOldFolder.RunAsync(_host, _ui, () => _closed);
+        Track(forget);
+        await forget;
+        if (!_closed) await CheckCleanupAsync();
+    }
+
     private async Task ReadSizesAsync()
     {
         var size = await Task.Run(_host.Session.Thumbs.Size, _closing.Token);
@@ -371,6 +394,12 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private async Task MoveFilesRootAsync()
     {
+        if (!_host.Session.FilesRootAvailable)
+        {
+            StatusText = Strings.ToastFilesUnavailable;
+            return;
+        }
+
         if (await _ui.Dialogs.PickFolderAsync(Strings.SettingsMovePickTitle) is not { } target || _closed) return;
         if (!await _ui.Dialogs.ConfirmAsync(Strings.SettingsMoveConfirmTitle, Strings.SettingsMoveConfirmMessage, Strings.SettingsMoveConfirmButton) || _closed)
             return;
@@ -395,6 +424,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     private async Task RebuildAsync()
     {
         if (_closed || RebuildQueued) return;
+        // A rebuild would only queue and wait: said now instead.
+        if (!_host.Session.FilesRootAvailable)
+        {
+            StatusText = Strings.ToastFilesUnavailable;
+            return;
+        }
         RebuildQueued = true;   // at once, so a second press adds no second job
         var rebuild = EnqueueRebuildAsync();
         Track(rebuild);
@@ -456,6 +491,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         SaveCommand.NotifyCanExecuteChanged();
         BrowseBackupCommand.NotifyCanExecuteChanged();
         MoveFilesRootCommand.NotifyCanExecuteChanged();
+        ForgetOldFolderCommand.NotifyCanExecuteChanged();
         RebuildThumbnailsCommand.NotifyCanExecuteChanged();
     }
 }

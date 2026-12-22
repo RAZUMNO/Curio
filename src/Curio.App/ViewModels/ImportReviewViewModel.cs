@@ -331,6 +331,13 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         if (_closed) return Task.CompletedTask;
         long[] taken = [.. ids.Where(id => !_busy.Contains(id) && Find(id) is { } item && item.Kind == ImportReasons.InTrash == inTrash)];
         if (taken.Length == 0) return Task.CompletedTask;
+        // Every action moves or deletes the held copy: without the files folder the item is left as it is.
+        if (!_host.Session.FilesRootAvailable)
+        {
+            _ui.Toasts.Show(new ToastMessage(Strings.ToastFilesUnavailable, []));
+            return Task.CompletedTask;
+        }
+
         _busy.UnionWith(taken);
         foreach (var id in taken) Find(id)!.Problem = null;
         var previous = _work;
