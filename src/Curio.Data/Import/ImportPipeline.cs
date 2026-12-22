@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Curio.Core.Files;
+using Curio.Core.Folders;
 using Curio.Core.Hashing;
 using Curio.Core.Import;
 using Curio.Core.Jobs;
@@ -78,6 +79,7 @@ public sealed class ImportPipeline : IAsyncDisposable
     private readonly object _nearLock = new();
     private readonly ResourceGates _gates = new();
     private readonly CommitBatcher _batcher;
+    private readonly FolderNews _folderNews;
 
     /// <summary>Commits the pipeline asked for that are not finished yet (waiting for or inside their batch transaction).</summary>
     public int PendingCommits => _batcher.Pending;
@@ -87,6 +89,9 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// claims and locks (the host queues the preview loop). It must not block; its failure never changes an outcome.
     /// </summary>
     public Action<long, FileType>? OnImported { get; set; }
+
+    /// <summary>Tests only: the wait between two tellings of <see cref="ImportServices.FoldersCommitted"/>.</summary>
+    internal Func<TimeSpan, CancellationToken, Task> FolderNewsDelay { get; set; } = Task.Delay;
 
     /// <param name="quarantinedPaths">Staged paths whose decode crashed the app before (spec §9.3); stored without decoding.</param>
     public ImportPipeline(LibrarySession session, ImportServices services, NearMatchIndex nearMatch, IReadOnlySet<string> quarantinedPaths)
@@ -100,6 +105,7 @@ public sealed class ImportPipeline : IAsyncDisposable
         _near = nearMatch;
         _quarantined = quarantinedPaths;
         _batcher = new CommitBatcher(session.Db.Writer);
+        _folderNews = new FolderNews(services.FoldersCommitted, () => FolderNewsDelay);
     }
 
     /// <summary>The <c>import</c> job handler: the job's outcome is the <see cref="ImportJobResult"/> JSON of the import's outcome.</summary>
@@ -118,7 +124,7 @@ public sealed class ImportPipeline : IAsyncDisposable
             return new ImportJobResult(nameof(ImportOutcomeKind.Skipped), ImportReasons.OriginalRemoved, null, nameof(OriginalAction.None)).ToJson();
         }
 
-        var o = await ImportAsync(new ImportRequest(p.SourcePath, p.ArrivalName, p.DeleteOriginal), ct).ConfigureAwait(false);
+        var o = await ImportAsync(new ImportRequest(p.SourcePath, p.ArrivalName, p.DeleteOriginal, p.Folder), ct).ConfigureAwait(false);
         return ImportJobResult.From(o).ToJson();
     };
 
@@ -287,7 +293,7 @@ public sealed class ImportPipeline : IAsyncDisposable
             {
                 await _batcher.CommitAsync((c, tx) => ImportReviewRepository.Add(c, tx,
                     new ReviewItem(0, ImportReasons.NearMatch, Path.GetFileName(staged), file, req.ArrivalName, req.SourcePath,
-                        h.Ref.FileId, h.Ref.Sha256?.ToArray(), h.Distance), _s.Clock.NowMs)).ConfigureAwait(false);
+                        h.Ref.FileId, h.Ref.Sha256?.ToArray(), h.Distance) { FolderTargets = Targets(req) }, _s.Clock.NowMs)).ConfigureAwait(false);
                 a.Held();
                 return new ImportOutcome(ImportOutcomeKind.HeldForReview, h.Ref.FileId, ImportReasons.NearMatch);
             }
@@ -296,9 +302,15 @@ public sealed class ImportPipeline : IAsyncDisposable
         // 9. Commit, then rename (spec §9.2 write order).
         file = file with { DiskMtime = _s.Files.Stat(staged)?.LastWriteMs ?? _s.Clock.NowMs };   // a rename keeps the mtime
         long id;
+        Placed placed;
         try
         {
-            id = await _batcher.CommitAsync((c, tx) => CommitNew(c, tx, file, req.ArrivalName, _s.Clock.NowMs)).ConfigureAwait(false);
+            (id, placed) = await _batcher.CommitAsync((c, tx) =>
+            {
+                var now = _s.Clock.NowMs;
+                var added = CommitNew(c, tx, file, req.ArrivalName, now);
+                return (added, FolderPlacement.PlaceIn(c, tx, Targets(req), added, now));
+            }).ConfigureAwait(false);
         }
         catch (SqliteException e) when (e.SqliteErrorCode == SqliteConstraint)
         {
@@ -313,6 +325,7 @@ public sealed class ImportPipeline : IAsyncDisposable
             return new ImportOutcome(ImportOutcomeKind.Failed, Reason: conflict);
         }
 
+        _folderNews.Add(placed);
         a.KeepStaged();                    // the row needs these bytes until the rename (start-up repair finishes it)
         a.NearIndex?.Promote(copy.Sha256, id);
         a.NearIndex = null;
@@ -715,6 +728,7 @@ public sealed class ImportPipeline : IAsyncDisposable
                 a.KeepStaged();
             }
 
+            if (req.Folder is { } place) await PlaceHeldAsync(sha, place).ConfigureAwait(false);
             return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: AlreadyHeld);
         }
 
@@ -724,7 +738,11 @@ public sealed class ImportPipeline : IAsyncDisposable
         {
             case KnownHashStatus.InLibrary or KnownHashStatus.SamePixels when target is not null:
                 if (target.Status != "trashed"
-                    && await CommitLiveMatchAsync(target.Id, (c, tx, _) => FileNamesRepository.Add(c, tx, target.Id, req.ArrivalName, "import", now))
+                    && await CommitLiveMatchAsync(target.Id, (c, tx, _) =>
+                        {
+                            FileNamesRepository.Add(c, tx, target.Id, req.ArrivalName, "import", now);
+                            return FolderPlacement.PlaceIn(c, tx, Targets(req), target.Id, now);
+                        })
                         .ConfigureAwait(false) is { } live)
                 {
                     return Resolved(live, copy.Sha256, staged, a);
@@ -735,6 +753,15 @@ public sealed class ImportPipeline : IAsyncDisposable
                 var analysed = await analyse().ConfigureAwait(false);
                 return await TrashedMatchAsync(req, NewFileFrom(copy, ext, mime, analysed, zone), staged, target, a, ct).ConfigureAwait(false);
             case KnownHashStatus.Replaced:
+                // Nothing is recorded; only a folder asked for takes the replacement, unless that is in the Trash.
+                if (req.Folder is not null && k.ReplacedByFileId is long replacement)
+                {
+                    _folderNews.Add(await _batcher.CommitAsync((c, tx) =>
+                        FilesRepository.GetById(c, tx, replacement) is { Status: not "trashed" }
+                            ? FolderPlacement.PlaceIn(c, tx, Targets(req), replacement, now)
+                            : Placed.Nowhere).ConfigureAwait(false));
+                }
+
                 return new ImportOutcome(ImportOutcomeKind.OriginalExists, k.ReplacedByFileId);
             case KnownHashStatus.Deleted when k.DoNotReimport:
                 // Analysed first, so the review row is complete and Import anyway can commit it as it is. The remembered
@@ -744,7 +771,8 @@ public sealed class ImportPipeline : IAsyncDisposable
                 var file = NewFileFrom(copy, ext, mime, analysis, zone) with { PHash = analysis.PHash ?? k.PHash };
                 if (file.PHash is { } ph) await JoinNearIndexAsync(copy.Sha256, ph, null, a, ct).ConfigureAwait(false);
                 await _batcher.CommitAsync((c, tx) => ImportReviewRepository.Add(c, tx,
-                    new ReviewItem(0, PreviouslyDeleted, Path.GetFileName(staged), file, req.ArrivalName, req.SourcePath, null, sha, 0), now))
+                    new ReviewItem(0, PreviouslyDeleted, Path.GetFileName(staged), file, req.ArrivalName, req.SourcePath, null, sha, 0)
+                        { FolderTargets = Targets(req) }, now))
                     .ConfigureAwait(false);
                 a.Held();
                 return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: PreviouslyDeleted);
@@ -803,7 +831,11 @@ public sealed class ImportPipeline : IAsyncDisposable
         if (target is null) return null;
         var now = _s.Clock.NowMs;
         if (target.Status != "trashed"
-            && await CommitLiveMatchAsync(target.Id, (c, tx, row) => RecordMatch(c, tx, row, f, req.ArrivalName, now)).ConfigureAwait(false) is { } live)
+            && await CommitLiveMatchAsync(target.Id, (c, tx, row) =>
+                {
+                    RecordMatch(c, tx, row, f, req.ArrivalName, now);
+                    return FolderPlacement.PlaceIn(c, tx, Targets(req), row.Id, now);
+                }).ConfigureAwait(false) is { } live)
         {
             return Resolved(live, f.Sha256, staged, a);
         }
@@ -819,15 +851,35 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// (<see cref="TrashedMatchAsync"/>, which reads it again and applies <see cref="LiveMatch"/>), so the original is never
     /// recycled against a trashed copy.
     /// </summary>
-    private Task<FileRow?> CommitLiveMatchAsync(long targetId, Action<SqliteConnection, SqliteTransaction, FileRow> record)
+    private async Task<FileRow?> CommitLiveMatchAsync(long targetId, Func<SqliteConnection, SqliteTransaction, FileRow, Placed> record)
     {
         _s.Crash.Hit(CrashPoint.ImportBeforeMatchCommit);
-        return _batcher.CommitAsync<FileRow?>((c, tx) =>
+        var (live, placed) = await _batcher.CommitAsync<(FileRow?, Placed)>((c, tx) =>
         {
-            if (FilesRepository.GetById(c, tx, targetId) is not { Status: not "trashed" } row) return null;
-            record(c, tx, row);
-            return row;
-        });
+            if (FilesRepository.GetById(c, tx, targetId) is not { Status: not "trashed" } row) return (null, Placed.Nowhere);
+            return (row, record(c, tx, row));
+        }).ConfigureAwait(false);
+        _folderNews.Add(placed);
+        return live;
+    }
+
+    private static IReadOnlyList<FolderTarget> Targets(ImportRequest req) => req.Folder is { } folder ? [folder] : [];
+
+    /// <summary>
+    /// Another place for bytes that wait in Import review. The hold was seen on a reader and its actions take no claim: when
+    /// it has ended by now with the bytes in the library, that file is put there instead.
+    /// </summary>
+    private async Task PlaceHeldAsync(byte[] sha, FolderTarget target)
+    {
+        var now = _s.Clock.NowMs;
+        _folderNews.Add(await _batcher.CommitAsync((c, tx) =>
+        {
+            if (ImportReviewRepository.AddFolderTarget(c, tx, sha, target)) return Placed.Nowhere;
+            return KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha) is { FileId: long id }
+                   && FilesRepository.GetById(c, tx, id) is { Status: not "trashed" }
+                ? FolderPlacement.PlaceIn(c, tx, [target], id, now)
+                : Placed.Nowhere;
+        }).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -845,20 +897,21 @@ public sealed class ImportPipeline : IAsyncDisposable
     {
         if (f.PHash is { } ph) await JoinNearIndexAsync(f.Sha256, ph, null, a, ct).ConfigureAwait(false);
         var now = _s.Clock.NowMs;
-        var (live, matchId) = await _batcher.CommitAsync((c, tx) =>
+        var (live, matchId, placed) = await _batcher.CommitAsync((c, tx) =>
         {
             var row = FilesRepository.GetById(c, tx, match.Id);
             if (LiveMatch(c, tx, row, f) is { } target)
             {
                 RecordMatch(c, tx, target, f, req.ArrivalName, now);
-                return (target, (long?)target.Id);
+                return (target, (long?)target.Id, FolderPlacement.PlaceIn(c, tx, Targets(req), target.Id, now));
             }
 
             long? id = row?.Id;
             ImportReviewRepository.Add(c, tx, new ReviewItem(0, InTrash, Path.GetFileName(staged), f, req.ArrivalName, req.SourcePath,
-                id, id is null ? match.Sha256.ToArray() : null, null), now);
-            return ((FileRow?)null, id);
+                id, id is null ? match.Sha256.ToArray() : null, null) { FolderTargets = Targets(req) }, now);
+            return ((FileRow?)null, id, Placed.Nowhere);
         }).ConfigureAwait(false);
+        _folderNews.Add(placed);
 
         if (live is not null) return Resolved(live, f.Sha256, staged, a);
         a.Held();
@@ -1063,6 +1116,7 @@ public sealed class ImportPipeline : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _batcher.DisposeAsync().ConfigureAwait(false);
+        _folderNews.Flush();
         _gates.Dispose();
     }
 

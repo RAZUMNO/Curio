@@ -455,7 +455,11 @@ public sealed class LibraryHost : IAsyncDisposable
             var quarantined = new HashSet<string>(quarantine.QuarantinedPaths(), StringComparer.OrdinalIgnoreCase);
             var analyzer = options.WrapAnalyzer?.Invoke(session, media.Analyzer) ?? media.Analyzer;
             var services = new ImportServices(new StagingCopier(files), new FileTypeSniffer(), analyzer, new MarkOfTheWeb(), platform.RecycleBin,
-                platform.FreeSpace);
+                platform.FreeSpace)
+            {
+                // Jobs resume before the folders are opened; what they commit until then is in what the open reads.
+                FoldersCommitted = (tree, folders) => parts.Folders?.Committed(tree, false, folders),
+            };
             var pipeline = new ImportPipeline(session, services, near, quarantined);
             parts.Pipeline = pipeline;
             parts.Thumbs = new ThumbnailService(session, media.Thumbnails, media.Loops);
@@ -505,6 +509,7 @@ public sealed class LibraryHost : IAsyncDisposable
             parts.Folders = await FolderService.OpenAsync(session.Db, tagIndex, session.Clock).ConfigureAwait(false);
             var folders = parts.Folders;
             parts.Tags.SmartFoldersRewritten = smart => folders.Committed(tree: false, smart, []);
+            parts.Folders.Committed(tree: true, smart: false, []);   // an import may have committed while it was read
             if (parts.Tags.RulesBroken) notices.Add(new TagRulesNotice());
             Done("tags.opened");
 
@@ -520,7 +525,11 @@ public sealed class LibraryHost : IAsyncDisposable
             check.BetweenSlices = maintenance.WaitWhileSearchingAsync;
             check.CountsRepaired = () => tagIndex.Changed([], SetSource.Counts);
             progress.Report(OpenStage.Ready);
-            var review = new ImportReviewActions(session, near) { OnImported = loopQueue.Add };
+            var review = new ImportReviewActions(session, near)
+            {
+                OnImported = loopQueue.Add,
+                FoldersCommitted = (tree, folders) => parts.Folders.Committed(tree, false, folders),
+            };
             var opened = new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, review, trash,
                 check, move, new SearchEngine(session.Db, tagIndex), tagIndex,
                 notices.Complete());

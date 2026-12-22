@@ -134,6 +134,8 @@ public sealed class PipelineFixture : IAsyncDisposable
     public FakeRecycleBin Bin { get; } = new();
     public FakeMotw Motw { get; } = new();
     public HashSet<string> Quarantined { get; } = [];
+    /// <summary>What <see cref="ImportServices.FoldersCommitted"/> was told, in order.</summary>
+    public List<(bool Tree, long[] Folders)> FolderNews { get; } = [];
     public HookedAnalyzer Analyzer { get; private set; } = null!;
     public LibrarySession Session { get; private set; } = null!;
     public ImportPipeline Pipeline { get; private set; } = null!;
@@ -152,7 +154,10 @@ public sealed class PipelineFixture : IAsyncDisposable
         Directory.CreateDirectory(f.SrcDir);
         f.Session = await LibrarySession.CreateAsync(Path.Combine(f._tmp.Path, "lib"), f.Clock, files ?? new FileStore());
         f.Analyzer = new HookedAnalyzer(new MediaAnalyzer(new DecodeMemoryGate(), new QuarantineMarkers(f.Session.Layout, f.Session.Files), video, fallback));
-        f._services = new ImportServices(copier ?? new StagingCopier(f.Session.Files), new FileTypeSniffer(), f.Analyzer, f.Motw, f.Bin, f.Space);
+        f._services = new ImportServices(copier ?? new StagingCopier(f.Session.Files), new FileTypeSniffer(), f.Analyzer, f.Motw, f.Bin, f.Space)
+        {
+            FoldersCommitted = (tree, folders) => { lock (f.FolderNews) f.FolderNews.Add((tree, [.. folders.Order()])); },
+        };
         f.NearMatch = nearLoader is null ? new NearMatchIndex(f.Session.Db, f.Session.Clock) : new NearMatchIndex(nearLoader, f.Session.Clock, 300_000);
         f.Pipeline = new ImportPipeline(f.Session, f._services, f.NearMatch, f.Quarantined);
         return f;
