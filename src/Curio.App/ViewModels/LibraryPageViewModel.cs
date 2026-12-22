@@ -54,6 +54,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (host is not null) (Search, Grid) = StartSearch(host, ui);
         if (host is not null) Inspector = new InspectorViewModel(host, ui);
         if (Grid is not null) FollowSelection(Grid, Inspector!);
+        if (host is not null) Review = StartReview(host, ui);
         if (Jobs is not null)
         {
             Jobs.BatchFinished += OnBatchFinished;
@@ -96,8 +97,13 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     /// <summary>The Jobs tab: batches, their progress and reports; null in demo mode.</summary>
     public JobsViewModel? Jobs { get; }
 
-    /// <summary>Slot of the Review tab (Task 18).</summary>
-    public object? Review => null;
+    /// <summary>The Review tab: the newcomers waiting for a decision; null in demo mode.</summary>
+    public ImportReviewViewModel? Review { get; }
+
+    /// <summary>The Review tab's header, with how many items wait.</summary>
+    public string ReviewHeader => Review is { Count: > 0 } review
+        ? string.Format(CultureInfo.CurrentCulture, Strings.RightPaneReviewCount, review.Count)
+        : Strings.RightPaneReview;
 
     /// <summary>Slot of the Check tab (Task 19).</summary>
     public object? CheckPanel => null;
@@ -204,6 +210,23 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (Jobs is not null) Jobs.BatchFinished += _ => Follow();
     }
 
+    private ImportReviewViewModel StartReview(LibraryHost host, UiContext ui)
+    {
+        var review = new ImportReviewViewModel(host, ui);
+        review.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ImportReviewViewModel.Count)) OnPropertyChanged(nameof(ReviewHeader));
+        };
+        review.OpenRequested += () => RightPane.SelectedTab = RightPaneTab.Review;
+        review.LibraryChanged += () => Grid?.RefreshIfUndisturbed();
+        // Items a running batch held show when the tab is looked at, not only when the batch ends.
+        RightPane.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(RightPaneViewModel.SelectedTab) && RightPane.SelectedTab == RightPaneTab.Review) _ = review.RefreshAsync();
+        };
+        return review;
+    }
+
     private static LibraryView? ViewOf(NavItem item) => item.Key switch
     {
         "inbox" => LibraryView.Inbox,
@@ -217,6 +240,14 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     {
         var report = Jobs!.Batches.FirstOrDefault(b => b.BatchId == batchId)?.Report;
         if (report?.ByKind.GetValueOrDefault(ImportOutcomeKind.Imported) > 0) Grid?.RefreshIfUndisturbed();
+        if (report?.ByKind.GetValueOrDefault(ImportOutcomeKind.HeldForReview) > 0) _ = ShowHeldAsync(report);
+    }
+
+    private async Task ShowHeldAsync(ImportReport report)
+    {
+        if (Review is not { } review) return;
+        await review.RefreshAsync();
+        await InTrashPrompt.ShowAsync(review, review.HeldInTrash(report), Ui);
     }
 
     // A long import shows its files as they arrive, not only at its end: read at once, then at most every few seconds.

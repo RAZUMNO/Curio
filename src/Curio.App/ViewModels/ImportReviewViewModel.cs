@@ -1,0 +1,461 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using Avalonia.Controls.Selection;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Curio.App.Resources;
+using Curio.App.Services;
+using Curio.Core.Import;
+using Curio.Core.Thumbs;
+using Curio.Data.Import;
+using Curio.Data.Library;
+
+namespace Curio.App.ViewModels;
+
+/// <summary>A choice of the kind filter; a null <see cref="Kind"/> shows everything.</summary>
+public sealed record ReviewFilter(string? Kind, string Title);
+
+/// <summary>
+/// The Review tab: the newcomers waiting for a decision, newest first. Each action takes the selected items at the moment
+/// of the press, only those of the kinds the button is for, and leaves out the ones already being worked on; the items are
+/// handled one at a time on a worker, and one whose action failed stays with the reason. Lists are read off the UI thread.
+/// <see cref="CloseAsync"/> (the library is closing) finishes the item in hand and stops. Public members are for the UI thread.
+/// </summary>
+public sealed partial class ImportReviewViewModel : ObservableObject
+{
+    private readonly LibraryHost _host;
+    private readonly UiContext _ui;
+    private readonly CancellationTokenSource _closing = new();
+    private readonly HashSet<long> _busy = [];
+    private readonly List<Task> _reads = [];
+    private readonly Dictionary<long, ReviewItemViewModel> _byId = [];
+    private List<ReviewItemViewModel> _all = [];   // newest first
+    private Task _work = Task.CompletedTask;
+    private Task _latestRead = Task.CompletedTask;
+    private int _version;
+    private bool _closed;
+    private ReviewPeekViewModel? _peek;
+    private (ToastMessage Toast, long[] Ids)? _offer;
+
+    public ImportReviewViewModel(LibraryHost host, UiContext ui)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(ui);
+        _host = host;
+        _ui = ui;
+        RenderStaged = (path, type, side, ct) => host.Thumbs.RenderStagedAsync(path, type, side, ct);
+        MatchThumb = (id, ct) => host.Thumbs.GetAsync(id, ThumbKind.T768, ct);
+        Filters =
+        [
+            new ReviewFilter(null, Strings.ReviewFilterAll),
+            new ReviewFilter(ImportReasons.NearMatch, Strings.ReviewFilterNear),
+            new ReviewFilter(ImportReasons.PreviouslyDeleted, Strings.ReviewFilterDeleted),
+            new ReviewFilter(ImportReasons.InTrash, Strings.ReviewFilterTrash),
+        ];
+        SelectedFilter = Filters[0];
+        Selection = new SelectionModel<ReviewItemViewModel> { SingleSelect = false };
+        Selection.SelectionChanged += (_, _) => UpdateActions();
+        SkipCommand = Command(SkipAsync, () => ShowImportActions);
+        ImportAnywayCommand = Command(ImportAnywayAsync, () => ShowImportActions);
+        RestoreCommand = Command(RestoreAsync, () => ShowTrashActions);
+        DiscardCommand = Command(DiscardAsync, () => ShowTrashActions);
+        LaterCommand = new RelayCommand(Later, () => ShowTrashActions);
+        PeekCommand = new RelayCommand(Peek, () => CanPeek);
+        _ = RefreshAsync();
+    }
+
+    public ObservableCollection<ReviewItemViewModel> Items { get; } = [];
+
+    public SelectionModel<ReviewItemViewModel> Selection { get; }
+
+    public IReadOnlyList<ReviewFilter> Filters { get; }
+
+    [ObservableProperty]
+    public partial ReviewFilter SelectedFilter { get; set; }
+
+    public string? KindFilter
+    {
+        get => SelectedFilter.Kind;
+        set => SelectedFilter = Filters.First(f => f.Kind == value);
+    }
+
+    /// <summary>How many items wait, whatever the filter shows: the tab header.</summary>
+    [ObservableProperty]
+    public partial int Count { get; private set; }
+
+    public bool IsEmpty => Items.Count == 0;
+
+    public string EmptyText => Count == 0 ? Strings.ReviewEmpty : Strings.ReviewEmptyKind;
+
+    public bool ShowImportActions => !_closed && Selected().Any(i => i.Kind != ImportReasons.InTrash);
+
+    public bool ShowTrashActions => !_closed && Selected().Any(i => i.Kind == ImportReasons.InTrash);
+
+    public bool CanPeek => !_closed && Selection.Count == 1;
+
+    public IAsyncRelayCommand SkipCommand { get; }
+
+    public IAsyncRelayCommand ImportAnywayCommand { get; }
+
+    public IAsyncRelayCommand RestoreCommand { get; }
+
+    public IAsyncRelayCommand DiscardCommand { get; }
+
+    public IRelayCommand LaterCommand { get; }
+
+    public IRelayCommand PeekCommand { get; }
+
+    /// <summary>Asks to show the Review tab (the in-Trash prompt).</summary>
+    public event Action? OpenRequested;
+
+    /// <summary>Files entered the library or came back from the Trash.</summary>
+    public event Action? LibraryChanged;
+
+    public event Action<ReviewPeekViewModel>? PeekRequested;
+
+    /// <summary>Test seam: the peek's render of a held copy.</summary>
+    internal Func<string, FileType, int, CancellationToken, Task<EncodedThumb?>> RenderStaged { get; set; }
+
+    /// <summary>Test seam: the peek's thumbnail of a library file.</summary>
+    internal Func<long, CancellationToken, Task<EncodedThumb?>> MatchThumb { get; set; }
+
+    /// <summary>Test seam: called on the worker as an item's action starts.</summary>
+    internal Action<long>? Acting { get; set; }
+
+    /// <summary>Reads the list again; completes once it is shown (or a newer reading is).</summary>
+    public Task RefreshAsync()
+    {
+        if (_closed) return Task.CompletedTask;
+        var version = ++_version;
+        var read = Task.Run(() =>
+        {
+            using var c = _host.Session.Db.OpenReader();
+            return ReviewItemViewModel.Read(c, _host.Session.Layout);
+        });
+        _reads.RemoveAll(t => t.IsCompleted);
+        _reads.Add(read);
+        return _latestRead = ShowAsync(read, version);
+    }
+
+    /// <summary>The held in-Trash items that <paramref name="report"/>'s batch made.</summary>
+    internal long[] HeldInTrash(ImportReport report)
+    {
+        var sources = report.Problems
+            .Where(p => p.Kind == nameof(ImportOutcomeKind.HeldForReview) && ImportReasons.Code(p.Reason) == ImportReasons.InTrash)
+            .Select(p => p.SourcePath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // An older hold may name the same trashed file: the source tells this batch's apart.
+        return [.. _all.Where(i => i.Kind == ImportReasons.InTrash && i.Entry.Item.MatchFileId is long id && report.InTrashFileIds.Contains(id)
+                                   && i.SourcePath is { } s && sources.Contains(s)).Select(i => i.Id)];
+    }
+
+    internal ReviewItemViewModel? Find(long id) => _byId.GetValueOrDefault(id);
+
+    /// <summary>Shows the in-Trash items only, all selected, and asks for the tab.</summary>
+    internal void ShowInTrash()
+    {
+        if (_closed) return;
+        KindFilter = ImportReasons.InTrash;
+        Selection.SelectAll();
+        OpenRequested?.Invoke();
+    }
+
+    /// <summary>A toast that offers actions on <paramref name="ids"/>: withdrawn once none of them waits any more.</summary>
+    internal void Offer(ToastMessage toast, long[] ids) => _offer = (toast, ids);
+
+    internal Task RestoreAsync(IReadOnlyList<long> ids) => Enqueue(ids, inTrash: true, ReviewAction.Restore);
+
+    internal Task DiscardAsync(IReadOnlyList<long> ids) => Enqueue(ids, inTrash: true, ReviewAction.Discard);
+
+    /// <summary>Finishes the item in hand, stops, closes the peek and completes when the library is let go.</summary>
+    internal Task CloseAsync()
+    {
+        if (!_closed)
+        {
+            _closed = true;
+            _closing.Cancel();
+            _peek?.Close();
+            UpdateActions();
+        }
+
+        return Task.WhenAll(_reads.Append(_work))
+            .ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    partial void OnSelectedFilterChanged(ReviewFilter value)
+    {
+        if (Selection is null) return;   // set in the constructor, before the list exists
+        Selection.Clear();
+        Items.Clear();
+        foreach (var item in _all.Where(Shown)) Items.Add(item);
+        ListChanged();
+    }
+
+    private IAsyncRelayCommand Command(Func<Task> run, Func<bool> can) =>
+        new AsyncRelayCommand(run, can, AsyncRelayCommandOptions.AllowConcurrentExecutions);
+
+    private IEnumerable<ReviewItemViewModel> Selected() => Selection.SelectedItems.OfType<ReviewItemViewModel>();
+
+    private bool Shown(ReviewItemViewModel item) => KindFilter is null || item.Kind == KindFilter;
+
+    private async Task ShowAsync(Task<List<ReviewEntry>> read, int version)
+    {
+        List<ReviewEntry> entries;
+        try
+        {
+            entries = await read.ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Review: the list could not be read: {e}");
+            return;
+        }
+
+        if (version != _version)
+        {
+            await _latestRead.ConfigureAwait(false);
+            return;
+        }
+
+        await PostAsync(() =>
+        {
+            if (!_closed && version == _version) Apply(entries);
+        }).ConfigureAwait(false);
+    }
+
+    private Task PostAsync(Action action)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ui.Dispatcher.Post(() =>
+        {
+            try
+            {
+                action();
+            }
+            finally
+            {
+                done.SetResult();
+            }
+        });
+        return done.Task;
+    }
+
+    // Keeps the rows that stay (their selection and their problem with them).
+    private void Apply(List<ReviewEntry> entries)
+    {
+        var all = new List<ReviewItemViewModel>(entries.Count);
+        foreach (var entry in entries)
+        {
+            if (_byId.TryGetValue(entry.Item.Id, out var item)) item.Update(entry);
+            else _byId[entry.Item.Id] = item = new ReviewItemViewModel(entry);
+            all.Add(item);
+        }
+
+        var kept = all.Select(i => i.Id).ToHashSet();
+        foreach (var gone in _byId.Keys.Where(id => !kept.Contains(id)).ToList()) _byId.Remove(gone);
+        _all = all;
+        for (var i = Items.Count - 1; i >= 0; i--)
+        {
+            if (!kept.Contains(Items[i].Id)) Items.RemoveAt(i);
+        }
+
+        // Not in the constructor: a source subscribes on the UI thread only, and the page is also built off it in tests. Set
+        // before the list view exists too, so that the in-Trash prompt can select.
+        if (Selection.Source is null && _all.Count > 0) Selection.Source = Items;
+        var at = 0;
+        foreach (var item in _all.Where(Shown))
+        {
+            if (at >= Items.Count || !ReferenceEquals(Items[at], item)) Items.Insert(at, item);
+            at++;
+        }
+
+        ListChanged();
+    }
+
+    private void Remove(long id)
+    {
+        if (!_byId.Remove(id, out var item)) return;
+        _all.Remove(item);
+        Items.Remove(item);
+        ListChanged();
+    }
+
+    private void ListChanged()
+    {
+        Count = _all.Count;
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(EmptyText));
+        if (_offer is var (toast, ids) && !ids.Any(_byId.ContainsKey))
+        {
+            _offer = null;
+            (_ui.Toasts as IToastTracker)?.Withdraw(toast);
+        }
+
+        UpdateActions();
+    }
+
+    private void UpdateActions()
+    {
+        OnPropertyChanged(nameof(ShowImportActions));
+        OnPropertyChanged(nameof(ShowTrashActions));
+        OnPropertyChanged(nameof(CanPeek));
+        SkipCommand?.NotifyCanExecuteChanged();
+        ImportAnywayCommand?.NotifyCanExecuteChanged();
+        RestoreCommand?.NotifyCanExecuteChanged();
+        DiscardCommand?.NotifyCanExecuteChanged();
+        LaterCommand?.NotifyCanExecuteChanged();
+        PeekCommand?.NotifyCanExecuteChanged();
+    }
+
+    private long[] SelectedIds() => [.. Selected().Select(i => i.Id)];
+
+    private Task SkipAsync() => Enqueue(SelectedIds(), inTrash: false, ReviewAction.Skip);
+
+    private Task ImportAnywayAsync() => Enqueue(SelectedIds(), inTrash: false, ReviewAction.ImportAnyway);
+
+    private Task RestoreAsync() => RestoreAsync(SelectedIds());
+
+    private Task DiscardAsync() => DiscardAsync(SelectedIds());
+
+    private void Later()
+    {
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (Items[i].Kind == ImportReasons.InTrash) Selection.Deselect(i);
+        }
+    }
+
+    private Task Enqueue(IReadOnlyList<long> ids, bool inTrash, ReviewAction action)
+    {
+        if (_closed) return Task.CompletedTask;
+        long[] taken = [.. ids.Where(id => !_busy.Contains(id) && Find(id) is { } item && item.Kind == ImportReasons.InTrash == inTrash)];
+        if (taken.Length == 0) return Task.CompletedTask;
+        _busy.UnionWith(taken);
+        foreach (var id in taken) Find(id)!.Problem = null;
+        var previous = _work;
+        var ct = _closing.Token;
+        // Waits for nothing that needs the UI thread: closing awaits it from there.
+        var work = Task.Run(async () =>
+        {
+            await previous.ConfigureAwait(false);
+            return await ActAsync(taken, action, ct).ConfigureAwait(false);
+        }, CancellationToken.None);
+        _work = work;
+        return CompleteAsync(work, taken, action);
+    }
+
+    // Never throws.
+    private async Task<Result> ActAsync(long[] ids, ReviewAction action, CancellationToken ct)
+    {
+        var result = new Result();
+        foreach (var id in ids)
+        {
+            if (ct.IsCancellationRequested) break;
+            try
+            {
+                Acting?.Invoke(id);
+                var outcome = action switch
+                {
+                    ReviewAction.ImportAnyway => await _host.Review.ImportAnywayAsync(id).ConfigureAwait(false),
+                    ReviewAction.Restore => await _host.Review.RestoreFromTrashAsync(id).ConfigureAwait(false),
+                    _ => null,
+                };
+                if (action == ReviewAction.Skip) await _host.Review.SkipAsync(id).ConfigureAwait(false);
+                else if (action == ReviewAction.Discard) await _host.Review.DiscardAsync(id).ConfigureAwait(false);
+                if (outcome is { Kind: ImportOutcomeKind.Failed })
+                {
+                    result.Failed[id] = outcome.Reason == ImportReviewActions.StagedFileMissing
+                        ? Strings.ReviewStagedMissing
+                        : ReasonText.For(nameof(ImportOutcomeKind.Failed), outcome.Reason);
+                }
+                else
+                {
+                    _ui.Dispatcher.Post(() =>
+                    {
+                        if (!_closed) Remove(id);
+                    });
+                }
+            }
+            catch (LibraryBusyException)
+            {
+                result.Busy = true;
+                break;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Trace.TraceWarning($"Review: {action} of item {id} failed: {e}");
+                result.Failed[id] = ReasonText.For(nameof(ImportOutcomeKind.Failed), ImportReasons.ForFailure(e, ""));
+            }
+        }
+
+        return result;
+    }
+
+    private async Task CompleteAsync(Task<Result> work, long[] ids, ReviewAction action)
+    {
+        var result = await work.ConfigureAwait(false);
+        Task refresh = Task.CompletedTask;
+        await PostAsync(() =>
+        {
+            _busy.ExceptWith(ids);
+            if (_closed) return;
+            refresh = RefreshAsync();
+        }).ConfigureAwait(false);
+        await refresh.ConfigureAwait(false);
+        await PostAsync(() =>
+        {
+            if (_closed) return;
+            foreach (var (id, reason) in result.Failed)
+            {
+                // An item still there says why itself; a row that is gone (stored, but not moved yet) is told in a toast.
+                if (Find(id) is { } item) item.Problem = reason;
+                else _ui.Toasts.Show(new ToastMessage(reason, []));
+            }
+
+            if (result.Busy) _ui.Toasts.Show(new ToastMessage(Strings.ToastLibraryBusy, []));
+            if (action is ReviewAction.ImportAnyway or ReviewAction.Restore) LibraryChanged?.Invoke();
+        }).ConfigureAwait(false);
+    }
+
+    private void Peek()
+    {
+        if (!CanPeek || Selected().FirstOrDefault() is not { } item) return;
+        _peek?.Close();
+        var entry = item.Entry;
+        var layout = _host.Session.Layout;
+        Func<CancellationToken, Task<EncodedThumb?>> Staged(Curio.Data.Repositories.ReviewItem held)
+        {
+            // A quarantined copy stopped the app once: it is never decoded again.
+            if (held.File.DecodeState != DecodeState.Ok) return static _ => Task.FromResult<EncodedThumb?>(null);
+            var path = Path.Combine(layout.StagingDir, held.StagedName);
+            var type = FileType.FromStored(held.File.Mime, held.File.Ext);
+            var render = RenderStaged;
+            return ct => render(path, type, ThumbSpec.LargeSide, ct);
+        }
+
+        var match = entry.Match;
+        var thumb = MatchThumb;
+        var (title, load) = match.Kind switch
+        {
+            ReviewMatchKind.File => (Strings.ReviewPeekMatch, (Func<CancellationToken, Task<EncodedThumb?>>?)(ct => thumb(match.FileId!.Value, ct))),
+            ReviewMatchKind.TrashedFile => (Strings.ReviewPeekTrashed, ct => thumb(match.FileId!.Value, ct)),
+            ReviewMatchKind.Held => (Strings.ReviewPeekHeld, Staged(match.Staged!)),
+            ReviewMatchKind.Skipped => (Strings.ReviewPeekSkipped, null),
+            _ => (Strings.ReviewPeekDeleted, null),
+        };
+        _peek = new ReviewPeekViewModel(_ui.Dispatcher, item.Name, title, match.Hash, Staged(entry.Item), load);
+        _reads.RemoveAll(t => t.IsCompleted);
+        _reads.Add(_peek.Loaded);   // closing waits for every peek still being made, also a replaced one
+        PeekRequested?.Invoke(_peek);
+    }
+
+    private enum ReviewAction { Skip, ImportAnyway, Restore, Discard }
+
+    private sealed class Result
+    {
+        public Dictionary<long, string> Failed { get; } = [];
+
+        public bool Busy { get; set; }
+    }
+}

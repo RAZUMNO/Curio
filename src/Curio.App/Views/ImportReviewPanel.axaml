@@ -1,0 +1,80 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             x:Class="Curio.App.Views.ImportReviewPanel"
+             x:DataType="vm:ImportReviewViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Border.warning">
+      <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
+      <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
+    </Style>
+    <Style Selector="ListBox#ReviewList > ListBoxItem" x:DataType="vm:ReviewItemViewModel">
+      <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
+      <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+    </Style>
+    <Style Selector="WrapPanel > Button">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+      <Setter Property="Margin" Value="{StaticResource ChipMargin}" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <ComboBox x:Name="KindFilter" DockPanel.Dock="Top" HorizontalAlignment="Stretch" ItemsSource="{Binding Filters}"
+              SelectedItem="{Binding SelectedFilter}" Margin="{StaticResource SidebarMenuMargin}"
+              AutomationProperties.Name="{x:Static res:Strings.ReviewFilterName}">
+      <ComboBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:ReviewFilter">
+          <TextBlock Text="{Binding Title}" />
+        </DataTemplate>
+      </ComboBox.ItemTemplate>
+    </ComboBox>
+
+    <WrapPanel x:Name="Actions" DockPanel.Dock="Bottom">
+      <Button x:Name="Peek" Content="{x:Static res:Strings.ReviewPeek}" Command="{Binding PeekCommand}"
+              ToolTip.Tip="{x:Static res:Strings.ReviewPeekTip}" />
+      <Button x:Name="ImportAnyway" Content="{x:Static res:Strings.ReviewImportAnyway}" Command="{Binding ImportAnywayCommand}"
+              IsVisible="{Binding ShowImportActions}" ToolTip.Tip="{x:Static res:Strings.ReviewImportAnywayTip}" />
+      <Button x:Name="Skip" Content="{x:Static res:Strings.ReviewSkip}" Command="{Binding SkipCommand}"
+              IsVisible="{Binding ShowImportActions}" ToolTip.Tip="{x:Static res:Strings.ReviewSkipTip}" />
+      <Button x:Name="Restore" Content="{x:Static res:Strings.ReviewRestore}" Command="{Binding RestoreCommand}"
+              IsVisible="{Binding ShowTrashActions}" ToolTip.Tip="{x:Static res:Strings.ReviewRestoreTip}" />
+      <Button x:Name="Discard" Content="{x:Static res:Strings.ReviewDiscard}" Command="{Binding DiscardCommand}"
+              IsVisible="{Binding ShowTrashActions}" ToolTip.Tip="{x:Static res:Strings.ReviewDiscardTip}" />
+      <Button x:Name="Later" Content="{x:Static res:Strings.ReviewLater}" Command="{Binding LaterCommand}"
+              IsVisible="{Binding ShowTrashActions}" ToolTip.Tip="{x:Static res:Strings.ReviewLaterTip}" />
+    </WrapPanel>
+
+    <Panel>
+      <TextBlock Classes="secondary" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" />
+      <!-- A ListBox virtualizes its rows. -->
+      <ListBox x:Name="ReviewList" ItemsSource="{Binding Items}" Selection="{Binding Selection}" SelectionMode="Multiple"
+               Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               AutomationProperties.Name="{x:Static res:Strings.RightPaneReview}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ReviewItemViewModel">
+            <StackPanel Spacing="{StaticResource Space1}">
+              <TextBlock Text="{Binding Name}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+              <TextBlock Classes="secondary" Text="{Binding RealType}" IsVisible="{Binding HasRealType}" />
+              <TextBlock Classes="secondary" Text="{Binding Explanation}" />
+              <Border Classes="warning" IsVisible="{Binding HasWarning}">
+                <TextBlock Text="{Binding Warning}" />
+              </Border>
+              <Border Classes="warning" IsVisible="{Binding HasProblem}">
+                <TextBlock Text="{Binding Problem}" />
+              </Border>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Panel>
+  </DockPanel>
+</UserControl>

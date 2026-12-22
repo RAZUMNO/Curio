@@ -273,4 +273,48 @@
   <data name="InspectorTotalSize" xml:space="preserve"><value>Total size: {0}</value></data>
   <data name="InspectorFailed" xml:space="preserve"><value>The details of this file could not be read.</value></data>
   <data name="ToastCopyFailed" xml:space="preserve"><value>The hash could not be copied.</value></data>
+  <data name="RightPaneReviewCount" xml:space="preserve"><value>Review ({0:N0})</value></data>
+  <data name="ReviewFilterName" xml:space="preserve"><value>Show</value></data>
+  <data name="ReviewFilterAll" xml:space="preserve"><value>All kinds</value></data>
+  <data name="ReviewFilterNear" xml:space="preserve"><value>Look-alikes</value></data>
+  <data name="ReviewFilterDeleted" xml:space="preserve"><value>Deleted before</value></data>
+  <data name="ReviewFilterTrash" xml:space="preserve"><value>In the Trash</value></data>
+  <data name="ReviewEmpty" xml:space="preserve"><value>Nothing is waiting for review.</value></data>
+  <data name="ReviewEmptyKind" xml:space="preserve"><value>Nothing of this kind is waiting.</value></data>
+  <data name="ReviewNearFile" xml:space="preserve"><value>Looks like a file you already have (difference {0} of 64)</value></data>
+  <data name="ReviewNearTrashed" xml:space="preserve"><value>Looks like a file in the Trash (difference {0} of 64)</value></data>
+  <data name="ReviewNearHeld" xml:space="preserve"><value>Looks like another file waiting here (difference {0} of 64)</value></data>
+  <data name="ReviewNearDeleted" xml:space="preserve"><value>Looks like a file you deleted (difference {0} of 64)</value></data>
+  <data name="ReviewNearSkipped" xml:space="preserve"><value>Looks like a file you skipped (difference {0} of 64)</value></data>
+  <data name="ReviewPreviouslyDeleted" xml:space="preserve"><value>You deleted this file before</value></data>
+  <data name="ReviewFoundInStorage" xml:space="preserve"><value>Found in the library's storage, but you had deleted or replaced it</value></data>
+  <data name="ReviewInTrash" xml:space="preserve"><value>This file is in the Trash</value></data>
+  <data name="ReviewTrashRestored" xml:space="preserve"><value>This file was in the Trash and is back in the library</value></data>
+  <data name="ReviewTrashPurged" xml:space="preserve"><value>This file was in the Trash and has since been deleted</value></data>
+  <data name="ReviewOnlyCopy" xml:space="preserve"><value>Curio holds the only copy of this file. Skipping it deletes it.</value></data>
+  <data name="ReviewRealType" xml:space="preserve"><value>Really a .{0} file</value></data>
+  <data name="ReviewPeek" xml:space="preserve"><value>Compare…</value></data>
+  <data name="ReviewPeekTip" xml:space="preserve"><value>See the new file beside what it matches (one item selected).</value></data>
+  <data name="ReviewImportAnyway" xml:space="preserve"><value>Import anyway</value></data>
+  <data name="ReviewImportAnywayTip" xml:space="preserve"><value>Adds the selected look-alikes and deleted files to the library.</value></data>
+  <data name="ReviewSkip" xml:space="preserve"><value>Skip and delete copy</value></data>
+  <data name="ReviewSkipTip" xml:space="preserve"><value>Deletes the copy Curio is holding and does not import this file again. Your original is not touched now, but if the import already removed it, this can delete your last copy.</value></data>
+  <data name="ReviewRestore" xml:space="preserve"><value>Restore now</value></data>
+  <data name="ReviewRestoreTip" xml:space="preserve"><value>Brings the file back from the Trash; the held copy is then not needed.</value></data>
+  <data name="ReviewDiscard" xml:space="preserve"><value>Discard new copy</value></data>
+  <data name="ReviewDiscardShort" xml:space="preserve"><value>Discard</value></data>
+  <data name="ReviewDiscardTip" xml:space="preserve"><value>Deletes the new copy Curio is holding and records nothing. The import did not remove your original, and a file in the Trash stays there.</value></data>
+  <data name="ReviewLater" xml:space="preserve"><value>Later</value></data>
+  <data name="ReviewLaterTip" xml:space="preserve"><value>Leaves it here to decide later.</value></data>
+  <data name="ReviewStagedMissing" xml:space="preserve"><value>The held copy is missing. Import the original again, or skip or discard this item.</value></data>
+  <data name="ReviewToastInTrash" xml:space="preserve"><value>{0} is in the Trash. Restore it, or discard the new copy?</value></data>
+  <data name="ReviewPeekTitle" xml:space="preserve"><value>Compare</value></data>
+  <data name="ReviewPeekNew" xml:space="preserve"><value>New file</value></data>
+  <data name="ReviewPeekMatch" xml:space="preserve"><value>In your library</value></data>
+  <data name="ReviewPeekTrashed" xml:space="preserve"><value>In the Trash</value></data>
+  <data name="ReviewPeekHeld" xml:space="preserve"><value>Also waiting here</value></data>
+  <data name="ReviewPeekDeleted" xml:space="preserve"><value>Deleted file</value></data>
+  <data name="ReviewPeekSkipped" xml:space="preserve"><value>Skipped file</value></data>
+  <data name="ReviewPeekLoading" xml:space="preserve"><value>Loading…</value></data>
+  <data name="ReviewNoPreview" xml:space="preserve"><value>No preview</value></data>
 </root>

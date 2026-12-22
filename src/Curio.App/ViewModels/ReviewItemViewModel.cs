@@ -1,0 +1,139 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Curio.App.Resources;
+using Curio.Core.Hashing;
+using Curio.Core.Import;
+using Curio.Core.Library;
+using Curio.Core.Text;
+using Curio.Data.Repositories;
+
+namespace Curio.App.ViewModels;
+
+/// <summary>What a held item matches, as found when the list was read.</summary>
+public enum ReviewMatchKind { File, TrashedFile, Held, Deleted, Skipped }
+
+/// <summary>
+/// The other side of a held item: a library file (<see cref="FileId"/>), another item waiting here (<see cref="Staged"/>),
+/// or a file that is gone, known by <see cref="Hash"/> (hex).
+/// </summary>
+public sealed record ReviewMatch(ReviewMatchKind Kind, long? FileId = null, ReviewItem? Staged = null, string? Hash = null);
+
+/// <summary>One row of Import review, as read from the library (off the UI thread).</summary>
+public sealed record ReviewEntry(ReviewItem Item, ReviewMatch Match, bool FromLibraryCheck);
+
+/// <summary>A held newcomer in the Review list.</summary>
+public sealed partial class ReviewItemViewModel : ObservableObject
+{
+    internal ReviewItemViewModel(ReviewEntry entry)
+    {
+        Entry = entry;
+        Id = entry.Item.Id;
+        Kind = entry.Item.Kind;
+        Name = NameText.Of(entry.Item.ArrivalName);
+        var own = DisplayText.SplitName(DisplayText.SanitizeName(entry.Item.ArrivalName)).Extension;
+        RealType = string.Equals(own, entry.Item.File.Ext, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : Format(Strings.ReviewRealType, entry.Item.File.Ext);
+        Explanation = Explain(entry);
+        Warning = entry.FromLibraryCheck ? Strings.ReviewOnlyCopy : null;
+    }
+
+    public long Id { get; }
+
+    public string Kind { get; }
+
+    public string Name { get; }
+
+    /// <summary>Says the file's own type when the name's extension differs.</summary>
+    public string? RealType { get; }
+
+    public bool HasRealType => RealType is not null;
+
+    /// <summary>For a file the library check held: Curio has its only copy.</summary>
+    public string? Warning { get; }
+
+    public bool HasWarning => Warning is not null;
+
+    [ObservableProperty]
+    public partial string Explanation { get; private set; }
+
+    /// <summary>Why the last action on this item failed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProblem))]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
+    public partial string? Problem { get; internal set; }
+
+    public bool HasProblem => Problem is not null;
+
+    public string AccessibleName => string.Join(' ', new[] { Name, RealType, Explanation, Warning, Problem }.Where(t => t is not null));
+
+    public int? Distance => Entry.Item.Distance;
+
+    public long? MatchFileId => Entry.Match.FileId;
+
+    public string? SourcePath => Entry.Item.SourcePath;
+
+    internal ReviewEntry Entry { get; private set; }
+
+    /// <summary>A later reading of the same row: what it matches may have changed.</summary>
+    internal void Update(ReviewEntry entry)
+    {
+        Entry = entry;
+        Explanation = Explain(entry);
+        OnPropertyChanged(nameof(AccessibleName));
+    }
+
+    private static string Explain(ReviewEntry e) => e.Item.Kind switch
+    {
+        ImportReasons.InTrash => e.Match.Kind switch
+        {
+            ReviewMatchKind.TrashedFile => Strings.ReviewInTrash,
+            ReviewMatchKind.File => Strings.ReviewTrashRestored,
+            _ => Strings.ReviewTrashPurged,
+        },
+        ImportReasons.PreviouslyDeleted => e.FromLibraryCheck ? Strings.ReviewFoundInStorage : Strings.ReviewPreviouslyDeleted,
+        _ => Format(e.Match.Kind switch
+        {
+            ReviewMatchKind.File => Strings.ReviewNearFile,
+            ReviewMatchKind.TrashedFile => Strings.ReviewNearTrashed,
+            ReviewMatchKind.Held => Strings.ReviewNearHeld,
+            ReviewMatchKind.Skipped => Strings.ReviewNearSkipped,
+            _ => Strings.ReviewNearDeleted,
+        }, e.Item.Distance ?? 0),
+    };
+
+    private static string Format(string format, object value) => string.Format(CultureInfo.CurrentCulture, format, value);
+
+    /// <summary>Reads the list, newest first, and what each item matches. Blocking: call it on a worker.</summary>
+    internal static List<ReviewEntry> Read(Microsoft.Data.Sqlite.SqliteConnection c, LibraryLayout layout)
+    {
+        var items = ImportReviewRepository.List(c);
+        var heldBySha = items.GroupBy(i => i.File.Sha256).ToDictionary(g => g.Key, g => g.ToList());
+        return [.. items.Reverse().Select(i => new ReviewEntry(i, Resolve(c, i, heldBySha), IsFromLibraryCheck(i, layout)))];
+    }
+
+    private static ReviewMatch Resolve(Microsoft.Data.Sqlite.SqliteConnection c, ReviewItem item, Dictionary<Hash256, List<ReviewItem>> held)
+    {
+        var row = item.MatchFileId is long id ? FilesRepository.GetById(c, null, id) : null;
+        Hash256? sha = item.MatchHash is { } bytes ? Hash256.FromBytes(bytes) : null;
+        // A newcomer that looked like another held one finds it stored by now, or still waiting.
+        if (row is null && sha is { } s && item.Kind == ImportReasons.NearMatch) row = FilesRepository.GetBySha(c, null, s);
+        if (row is not null) return new ReviewMatch(row.Status == "trashed" ? ReviewMatchKind.TrashedFile : ReviewMatchKind.File, row.Id);
+        if (sha is not { } hash) return new ReviewMatch(ReviewMatchKind.Deleted);
+        if (held.TryGetValue(hash, out var same) && same.FirstOrDefault(h => h.Id != item.Id) is { } other)
+            return new ReviewMatch(ReviewMatchKind.Held, Staged: other);
+        var known = KnownHashesRepository.Get(c, null, HashAlgo.Sha256, hash.ToArray());
+        return new ReviewMatch(known?.Status == KnownHashStatus.Ignored ? ReviewMatchKind.Skipped : ReviewMatchKind.Deleted, Hash: hash.ToHex());
+    }
+
+    // The library check holds a file it found in the store: its "source" is that store file, named by its own hash in its
+    // shard folder (a files-root move since then changes only what comes before).
+    private static bool IsFromLibraryCheck(ReviewItem item, LibraryLayout layout)
+    {
+        if (item.Kind != ImportReasons.PreviouslyDeleted || item.SourcePath is not { } source) return false;
+        var stored = layout.StoredPath(item.File.Sha256, item.File.Ext);
+        var name = Path.GetFileName(stored);
+        return item.ArrivalName == name && Path.GetFileName(source) == name
+               && Path.GetFileName(Path.GetDirectoryName(source)) == LibraryLayout.Shard(item.File.Sha256);
+    }
+}

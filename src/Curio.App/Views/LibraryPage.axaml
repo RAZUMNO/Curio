@@ -23,6 +23,9 @@
     <DataTemplate DataType="vm:JobsViewModel" x:DataType="vm:JobsViewModel">
       <views:JobsPanel />
     </DataTemplate>
+    <DataTemplate DataType="vm:ImportReviewViewModel" x:DataType="vm:ImportReviewViewModel">
+      <views:ImportReviewPanel />
+    </DataTemplate>
   </UserControl.DataTemplates>
   <UserControl.Styles>
     <Style Selector="Border#Sidebar">
@@ -189,7 +192,7 @@
           <TabItem Header="{x:Static res:Strings.RightPaneJobs}">
             <ContentControl x:Name="JobsSlot" Content="{Binding Jobs}" />
           </TabItem>
-          <TabItem Header="{x:Static res:Strings.RightPaneReview}">
+          <TabItem x:Name="ReviewTab" Header="{Binding ReviewHeader}">
             <ContentControl x:Name="ReviewSlot" Content="{Binding Review}" />
           </TabItem>
           <TabItem Header="{x:Static res:Strings.RightPaneCheck}">
