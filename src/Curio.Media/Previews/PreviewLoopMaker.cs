@@ -14,7 +14,8 @@ namespace Curio.Media.Previews;
 /// 10 frames a second, sRGB, no metadata.
 /// <list type="bullet">
 /// <item>GIF and animated WebP (libvips): only the frames that start within the first <see cref="MaxMs"/> ms, at most
-/// <see cref="MaxFrames"/> and within the animation work cap, then re-timed by timestamp (frames dropped or repeated).</item>
+/// <see cref="MaxSourceFrames"/>, within the animation work cap and the gate budget, then re-timed by timestamp (frames
+/// dropped or repeated).</item>
 /// <item>APNG (libvips reads only its default image): ffmpeg writes raw RGBA of the first 10 s.</item>
 /// <item>Video: ffmpeg writes raw RGBA of up to four one-second moments (<see cref="Moments"/>).</item>
 /// </list>
@@ -36,8 +37,11 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
     /// <summary>How much of an animation a loop shows.</summary>
     public const int MaxMs = 10_000;
 
-    /// <summary>Most frames read from an animation, and most frames of a loop.</summary>
+    /// <summary>Most frames of a loop.</summary>
     public const int MaxFrames = MaxMs / FrameMs;
+
+    /// <summary>Most frames read from an animation: 10 s at 60 frames a second.</summary>
+    public const int MaxSourceFrames = 600;
 
     private const int WebpQuality = 70;
     private const int FramesPerMoment = 1000 / FrameMs;
@@ -109,8 +113,11 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
             return null;
         }
 
-        var (frames, ticks) = Timing(header.DelaysMs, (long)header.Width * header.Height, _workCap());
-        // Besides the reads: the shrunk frames, the loop's frames and the encoder's copy of them.
+        // Besides the reads: the shrunk frames, the loop's frames and the encoder's copy of them. The work cap also keeps
+        // the shrunk frames within what the budget has left.
+        var spare = (gate.BudgetBytes - peak) / (4L * Side * Side) - 2 * MaxFrames;
+        var framePixels = (long)header.Width * header.Height;
+        var (frames, ticks) = Timing(header.DelaysMs, framePixels, Math.Min(_workCap(), Math.Max(1, spare) * framePixels));
         var weight = SaturatingAdd(peak, 4L * Side * Side * (frames + 2 * ticks.Length));
         if (weight > gate.BudgetBytes)
         {
@@ -133,10 +140,10 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
             return null;
         }
 
-        var pages = new Image[frames];
+        var pages = new Image[frames];   // only the frames the loop shows are filled
         try
         {
-            for (var i = 0; i < frames; i++)
+            foreach (var i in ticks.Distinct())
             {
                 using var page = stack.ExtractArea(0, i * frameHeight, stack.Width, frameHeight);
                 if (header.Orientation == 1)
@@ -162,13 +169,13 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
     }
 
     /// <summary>
-    /// How many source frames to read (those that start within <see cref="MaxMs"/>, at most <see cref="MaxFrames"/> and
+    /// How many source frames to read (those that start within <see cref="MaxMs"/>, at most <see cref="MaxSourceFrames"/> and
     /// within <paramref name="workCap"/> decoded pixels, at least one) and, for each tick of the loop, which of them is on
     /// screen then. Delays count as browsers show them (<see cref="AnimationTiming.EffectiveDelayMs"/>).
     /// </summary>
     internal static (int Frames, int[] Ticks) Timing(int[] delaysMs, long framePixels, long workCap)
     {
-        var most = (int)Math.Clamp(workCap / Math.Max(1, framePixels), 1, MaxFrames);
+        var most = (int)Math.Clamp(workCap / Math.Max(1, framePixels), 1, MaxSourceFrames);
         var ends = new List<long>(most);
         long end = 0;
         foreach (var delay in delaysMs)

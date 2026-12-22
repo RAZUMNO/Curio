@@ -105,6 +105,26 @@ public sealed class PreviewLoopMakerTests : IDisposable
         Assert.Equal(10_000, back.Delays.Sum());
     }
 
+    [Fact]
+    public async Task A_30_fps_animation_loops_its_first_10_seconds()
+    {
+        var p = Animation("fast.gif", 40, 30, 400, 30);   // 12 s
+
+        var loop = await Maker().MakeAsync(p, Gif, 400, null, Ct);
+
+        Assert.Equal(10_000, Read(loop!).Delays.Sum());
+    }
+
+    [Fact]
+    public void At_most_600_source_frames_are_read_for_at_most_100_loop_frames()
+    {
+        var (frames, ticks) = PreviewLoopMaker.Timing([.. Enumerable.Repeat(11, 2000)], 1, long.MaxValue);
+
+        Assert.Equal(600, frames);
+        Assert.Equal(66, ticks.Length);   // 600 x 11 ms = 6.6 s
+        Assert.InRange(ticks[^1], 590, 599);
+    }
+
     [Theory]
     [InlineData(0, 20)]       // no delay plays as 100 ms, as browsers do
     [InlineData(5000, 100)]   // 2 x 5 s: capped at 10 s, each frame repeated
