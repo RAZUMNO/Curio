@@ -1812,6 +1812,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - Hidden or cleared tiles release their decoder and buffer at once.
 - Changing Play in grid in Settings applies without reopening.
 
+**As built:** Playback runs only when a clock is passed in (`UiContext.Playback`, `ShellViewModel(playback:)`), so snapshot tests stay still. `ResultsGrid` handles window minimize and activation and subscribes to `LibraryHost.SettingsChanged`; `MainWindow` and `LibraryHost` are unchanged. Loop frames are decoded outside the gate and marker (the app's own cache data, size checked first).
+
 **Design:**
 - `WebpFrameDecoder`: `SKCodec.Create(new SKMemoryStream(bytes))`, `codec.FrameInfo` for delays, `codec.GetPixels(info, ptr, new SKCodecOptions(i, priorFrame))` with the `RequiredFrame` rule; keep one `SKBitmap` per tile and hand Avalonia a `WriteableBitmap` copy (or Avalonia's Skia interop if public in 12.2.1; check the API) on the UI thread.
 - `AnimationSettings.Windows.cs`: `[LibraryImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SystemParametersInfo(uint action, uint param, out int value, uint winIni);` with `SPI_GETCLIENTAREAANIMATION = 0x1042`; guarded by `OperatingSystem.IsWindows()`.
