@@ -279,6 +279,12 @@ public sealed partial class TagBoxViewModel : ObservableObject, ITagSuggestionLi
         var pickedPart = picked is null ? -1 : _askedPart ?? Math.Max(0, parts.Count - 1);
         if (picked is not null && parts.Count == 0) parts.Add(new Part("", ""));
         if (parts.Count == 0) return;
+        // The clipboard's limit too: every name is looked up, one after another.
+        if (parts.Count > TagList.MaxLines)
+        {
+            Refuse(string.Format(CultureInfo.CurrentCulture, Strings.TagsBoxTooMany, TagList.MaxLines));
+            return;
+        }
 
         _submitting = true;
         var version = _version;
@@ -409,7 +415,9 @@ public sealed partial class TagBoxViewModel : ObservableObject, ITagSuggestionLi
         var shown = DisplayText.SanitizeName(part).Trim();
         if (TagName.CanonicalPart(rest).Trim('_').Length <= TagName.MaxLength)
             return string.Format(CultureInfo.CurrentCulture, Strings.TagsBoxNoName, shown);
-        var cut = char.IsHighSurrogate(shown[ShownNameLength - 1]) ? ShownNameLength - 1 : ShownNameLength;
+        // What was typed can be short although the name is too long: some characters stand for many once normalized.
+        var cut = Math.Min(ShownNameLength, shown.Length);
+        if (cut > 0 && char.IsHighSurrogate(shown[cut - 1])) cut--;
         return string.Format(CultureInfo.CurrentCulture, Strings.TagsBoxTooLong, shown[..cut], TagName.MaxLength);
     }
 

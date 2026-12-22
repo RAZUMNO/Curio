@@ -417,4 +417,36 @@ public class SearchSuggestionTests
             }
         }
     }
+
+    [Fact]
+    public void What_was_looked_up_for_a_text_that_is_gone_is_forgotten()
+    {
+        var bar = Bar();
+        Type(bar, "gone");
+        Type(bar, "other");
+        _tags.Queries.Clear();
+
+        Type(bar, "gone");
+
+        Assert.Contains("find *:gone", _tags.Queries);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Changed_tags_keep_the_picked_row_while_its_tag_is_listed(bool before)
+    {
+        var bar = Bar();
+        Type(bar, "sab");
+        bar.Next();
+        bar.Next();
+        Assert.Equal("sabaku", bar.Suggestions[bar.SelectedIndex].Request.Tag.Name);
+        if (before) _tags.GroupList.Add(new(9, "re", "re", "grey", 4, false));
+        else _tags.Add("sabre");
+
+        bar.TagsChanged();
+
+        Assert.Equal(1, bar.SelectedIndex);
+        Assert.Equal("sabaku", bar.Suggestions[1].Request.Tag.Name);
+    }
 }

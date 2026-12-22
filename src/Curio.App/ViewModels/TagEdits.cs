@@ -60,6 +60,9 @@ public sealed class TagEdits
 
     public event Action? ActivityChanged;
 
+    /// <summary>A large edit runs, which <see cref="Cancel"/> stops half way.</summary>
+    public bool CanCancel => !_closed && _jobs.Exists(j => j.Large);
+
     public event Action<EditDone>? Done;
 
     /// <summary>True while an edit was asked for and has not ended.</summary>
@@ -90,14 +93,28 @@ public sealed class TagEdits
     public void Cancel() => _jobs.FirstOrDefault(j => j.Large)?.Cancel.Cancel();
 
     /// <summary>
-    /// Ctrl+Z while an edit runs: the newest one not asked for yet is undone as soon as it ends. False when none runs.
+    /// Ctrl+Z while an edit runs: the newest one not asked for yet is undone as soon as it ends, and the status bar says so.
+    /// False when none runs, or when the history has a step newer than it (a Del that finished meanwhile): that one is the
+    /// newest. True without doing anything when every running edit is to be undone already, or the newest is too large to
+    /// keep: an older step is never what the user meant.
     /// </summary>
     internal bool UndoRunning()
     {
-        if (_jobs.LastOrDefault(j => !j.UndoAsked) is not { } job) return false;
-        job.UndoAsked = true;
+        if (_jobs.Count == 0) return false;
+        var job = _jobs.LastOrDefault(j => !j.UndoAsked) ?? _jobs[0];
+        if (NewerStep(job)) return false;
+        if (job.Keepable && !job.UndoAsked)
+        {
+            job.UndoAsked = true;
+            Say();
+        }
+
         return true;
     }
+
+    // Whether the newest step came after the edit was asked for. Those of edits asked before it did not, whenever they end.
+    private bool NewerStep(Job job) =>
+        _undo.Newest is { } newest && _undo.NewestOrder > job.AskedAt && !job.Older.Contains(newest);
 
     /// <summary>The library is closing: cancels what runs, and completes when it let go of the library.</summary>
     public Task CloseAsync()
@@ -133,7 +150,8 @@ public sealed class TagEdits
             }
         }
 
-        var job = new Job(kind, ids.Length, pairs > ProgressAbove, CancellationTokenSource.CreateLinkedTokenSource(_closing.Token));
+        var job = new Job(kind, ids.Length, pairs > ProgressAbove, _undo.Fits(pairs * BytesPerPair), _undo.Pushed,
+            CancellationTokenSource.CreateLinkedTokenSource(_closing.Token));
         _jobs.Add(job);
         Say();
         var work = WorkAsync(_work, job, ids, edit);
@@ -179,7 +197,12 @@ public sealed class TagEdits
         if (_closed) return Task.CompletedTask;
         Say();
         var step = result.Undo;
-        if (step is not null) _undo.Push(step);
+        if (step is not null)
+        {
+            foreach (var later in _jobs) later.Older.Add(step);   // before the push: its handlers may ask
+            _undo.Push(step);
+        }
+
         var undoing = Task.CompletedTask;
         if (job.UndoAsked && step is not null && _undo.Contains(step)) undoing = UndoStep(step);
         else Tell(job.Kind, result, error);
@@ -242,11 +265,11 @@ public sealed class TagEdits
         if (offer is not null) (_ui.Toasts as IToastTracker)?.Withdraw(offer.Toast);
     }
 
-    // The status bar follows the oldest large edit: the one that runs.
+    // The status bar follows the oldest large edit: the one that runs. An edit to be undone is said too, large or not.
     private void Say()
     {
         var job = _closed ? null : _jobs.FirstOrDefault(j => j.Large);
-        var text = job is null ? null : string.Format(CultureInfo.CurrentCulture, job.Kind switch
+        var progress = job is null ? null : string.Format(CultureInfo.CurrentCulture, job.Kind switch
         {
             UndoKinds.TagsAdded => Strings.TagsProgressAdding,
             UndoKinds.TagsRemoved => Strings.TagsProgressRemoving,
@@ -254,6 +277,9 @@ public sealed class TagEdits
             UndoKinds.Archived => Strings.TagsProgressArchiving,
             _ => Strings.TagsProgressUnarchiving,
         }, job.Done, job.Files);
+        var text = _closed || !_jobs.Exists(j => j.UndoAsked) ? progress
+            : progress is null ? Strings.TagsUndoWhenDone
+            : string.Format(CultureInfo.CurrentCulture, Strings.TagsUndoWhenDoneAfter, progress);
         if (text == ActivityText) return;
         ActivityText = text;
         ActivityChanged?.Invoke();
@@ -261,11 +287,14 @@ public sealed class TagEdits
 
     private sealed record Offer(ToastMessage Toast, IUndoStep Step);
 
-    private sealed class Job(string kind, int files, bool large, CancellationTokenSource cancel)
+    private sealed class Job(string kind, int files, bool large, bool keepable, long askedAt, CancellationTokenSource cancel)
     {
         public string Kind { get; } = kind;
         public int Files { get; } = files;
         public bool Large { get; } = large;
+        public bool Keepable { get; } = keepable;                 // small enough to be a step of the history
+        public long AskedAt { get; } = askedAt;                   // UndoHistory.Pushed when it was asked for
+        public HashSet<IUndoStep> Older { get; } = [];            // steps of edits asked before, pushed since
         public CancellationTokenSource Cancel { get; } = cancel;
         public int Done { get; set; }
         public bool UndoAsked { get; set; }

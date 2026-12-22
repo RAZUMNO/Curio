@@ -90,7 +90,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     public ICommand? CancelEditCommand { get; private set; }
 
     /// <summary>A large edit's progress shows, so it can be cancelled.</summary>
-    public bool CanCancelEdit => Edits?.ActivityText is not null;
+    public bool CanCancelEdit => Edits?.CanCancel == true;
 
     public ICommand? ArchiveCommand { get; private set; }
 
@@ -306,7 +306,11 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             if (_fromTag && request.View != LibraryView.All) _counting = Task.WhenAll(_counting, CountMoreAsync(host, ui, request));
         };
         // Raised on a worker thread; a closed bar ignores it.
-        host.Tags.Changed += _ => ui.Dispatcher.Post(search.TagsChanged);
+        host.Tags.Changed += _ => ui.Dispatcher.Post(() =>
+        {
+            DropMore();
+            search.TagsChanged();
+        });
         search.SubmitNow();
         StatusText = grid.CountText;
         return (search, grid);
@@ -328,6 +332,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             UpdateActivity();
         };
         tags.TagClicked += OnTagClicked;
+        // An edit or an undo changes what either count would be: the link goes rather than say what is no longer true.
+        edits.Done += _ => DropMore();
+        Undo.Changed += DropMore;
         StartArchiveAndClipboard(host, ui, grid, edits);
         CancelEditCommand = new RelayCommand(edits.Cancel);
         // Ctrl+Z means the newest: an edit that still runs is undone when it ends (a Del that runs comes first).

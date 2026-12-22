@@ -321,4 +321,67 @@ public class TagPanelViewModelTests
         Assert.Empty(f.Panel.Entries);
         held.SetResult();
     }
+
+    [AvaloniaFact]
+    public async Task The_picker_says_mixed_only_when_it_is_known_to_be()
+    {
+        await using var f = await TagFixture.OpenAsync(2);
+        Assert.Equal("", f.Panel.RatingPlaceholder);
+        f.Sql($"UPDATE files SET rating = 3 WHERE id = {f.Files[0]}");
+        await f.ShowAsync(f.Files);
+        Assert.Equal("Mixed", f.Panel.RatingPlaceholder, ignoreCase: true);
+        Assert.Equal(Strings.RatingMixed, f.Panel.RatingPlaceholder);
+
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Panel.Counting = ct => held.Task.WaitAsync(ct);
+        f.Panel.Show([.. Enumerable.Range(1, TagPanelViewModel.CountingAbove + 1).Select(i => (long)i)], false);
+        Assert.Equal("", f.Panel.RatingPlaceholder);           // counting
+        f.Panel.Counting = null;
+        await f.ShowAsync(f.Files);
+
+        f.Panel.Counting = _ => Task.FromException(new InvalidOperationException("boom"));
+        f.Panel.Show([f.Files[0]], false);
+        await f.SettleAsync();
+        Assert.True(f.Panel.HasFailed);
+        Assert.Equal("", f.Panel.RatingPlaceholder);
+    }
+
+    [AvaloniaFact]
+    public async Task A_tag_given_to_some_and_brought_to_others_says_partly_from_rules()
+    {
+        await using var f = await TagFixture.OpenAsync(3);
+        await f.GiveAsync([f.Files[0], f.Files[1]], Tag("saber", "character"));
+        await f.GiveAsync([f.Files[0]], Tag("fate", "series"));
+        await f.Host.Tags.AddParentAsync(f.Id("saber"), f.Id("fate"), Ct);
+
+        await f.ShowAsync(f.Files[0], f.Files[1]);
+
+        Assert.Equal("partly from rules", f.Item("fate").Row.Note);
+        Assert.EndsWith("partly from rules", f.Item("fate").Row.AccessibleName);
+        Assert.False(f.Item("fate").Row.IsDimmed);
+        Assert.Null(f.Item("saber").Row.Note);
+    }
+
+    [AvaloniaFact]
+    public async Task Counts_written_later_are_read_again_until_the_library_closes()
+    {
+        await using var f = await TagFixture.OpenAsync(1);
+        await f.GiveAsync(f.Files, Tag("saber", "character"));
+        var fate = await f.EnsureAsync("fate", "series");
+        await f.Host.Tags.AddParentAsync(f.Id("saber"), fate, Ct);
+        await f.ShowAsync(f.Files[0]);
+        Assert.Equal("", f.Item("fate").Row.CountText);
+
+        await f.Host.Matches.StartAsync(_ => Task.CompletedTask, Ct);
+        await f.PumpAsync(() => f.Item("fate").Row.CountText == "1", "the count");
+
+        var closing = f.Panel.CloseAsync();
+        await f.PumpAsync(() => closing.IsCompleted, "closing");
+        var reads = 0;
+        f.Panel.Counting = _ => { reads++; return Task.CompletedTask; };
+        f.Host.Matches.NoteAll();
+        await f.Host.Matches.WhenIdle;
+        await f.SettleAsync();
+        Assert.Equal(0, reads);
+    }
 }

@@ -308,7 +308,7 @@ prototype numbers; the M2a benchmark (§11) replaces them.
   whose result is cached until any tag changes. `rating:` and `tags:` terms are sets of the same
   kind, read from their indexes and dropped when a rating or tag count changes.
 - **Warm-up:** after the first grid paint, at the lowest priority and yielding to imports and
-  searches, it loads the most recently and most often used tags, up to 16 MB **(C)**.
+  searches, it loads the most recently and most often used tags, up to 8 MB **(C)** (16 MB missed the idle-memory budget, measured 2026-12-22).
 - **Folders** (M2b) use the same kind of set, published by `FolderService`.
 - **Consistency:** `TagService` tells the index about each committed change, and the index drops
   the affected sets; the next search reads them again. Dropping works in any order, patching
