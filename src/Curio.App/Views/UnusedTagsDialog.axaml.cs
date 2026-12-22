@@ -46,8 +46,16 @@ public partial class UnusedTagsDialog : Window
         if (!_closing) Close(delete);
     }
 
+    // The list takes Enter for its selection, so it would never reach the default button: it answers no from here too.
     private void OnListKey(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            _vm?.Cancel();
+            return;
+        }
+
         if (e.Key != Key.Space || UnusedList.SelectedItem is not UnusedTagViewModel item) return;
         item.IsTicked = !item.IsTicked;
         e.Handled = true;

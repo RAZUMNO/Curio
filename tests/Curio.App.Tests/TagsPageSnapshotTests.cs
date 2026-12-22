@@ -171,6 +171,219 @@ public class TagsPageSnapshotTests
         }
     }
 
+    private static double TopOf(ListBox list, long id) => list.GetVisualDescendants().OfType<ListBoxItem>()
+        .Single(i => ((TagRowViewModel)i.DataContext!).Id == id).TranslatePoint(default, list)!.Value.Y;
+
+    private static double RowHeight(ListBox list) => list.GetRealizedContainers().First().Bounds.Height;
+
+    private static async Task<(ScrollViewer Scroll, int Top)> ScrolledToAsync(TagsPageFixture f, ListBox list, int index)
+    {
+        var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+        var row = RowHeight(list);
+        scroll.Offset = new Vector(0, index * row);
+        Dispatcher.UIThread.RunJobs();
+        await UntilAsync(() => list.GetVisualDescendants().OfType<ListBoxItem>().All(i => ((TagRowViewModel)i.DataContext!).IsLoaded), "the rows");
+        return (scroll, index);
+    }
+
+    [AvaloniaFact]
+    public async Task Renaming_the_top_row_does_not_take_the_view_with_it()
+    {
+        await using var f = await OpenAsync();
+        var (window, list) = await ShowManyAsync(f, 300);
+        try
+        {
+            var (scroll, top) = await ScrolledToAsync(f, list, 150);
+            var (first, second) = (f.Tags.Rows.IdAt(top), f.Tags.Rows.IdAt(top + 1));
+            var (offset, at) = (scroll.Offset.Y, TopOf(list, second));
+
+            await f.Host.Tags.RenameAsync(first, new TagRequest(new TagRef("", "zzz"), "zzz"), false, Ct);
+            await f.SettledAsync();
+
+            Assert.Equal(299, f.Tags.Rows.IndexOfId(first));
+            Assert.InRange(scroll.Offset.Y, offset - RowHeight(list), offset);
+            Assert.Equal(at, TopOf(list, second));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task A_new_count_of_the_top_row_does_not_take_the_view_with_it_under_the_files_sort()
+    {
+        await using var f = await OpenAsync();
+        await SearchTestSupport.SeedAsync(f.Host, 1);
+        var (window, list) = await ShowManyAsync(f, 300);
+        try
+        {
+            f.Tags.SortIndex = (int)TagSort.Files;
+            await f.SettledAsync();
+            var (scroll, top) = await ScrolledToAsync(f, list, 150);
+            var (first, second) = (f.Tags.Rows.IdAt(top), f.Tags.Rows.IdAt(top + 1));
+            var (offset, at) = (scroll.Offset.Y, TopOf(list, second));
+            var name = f.Tags.Rows[top].Name;
+
+            await f.Host.Tags.AddAsync([1], [new TagRequest(new TagRef("", name), name)], null, Ct);
+            await f.SettledAsync();
+
+            Assert.Equal(0, f.Tags.Rows.IndexOfId(first));
+            Assert.InRange(scroll.Offset.Y, offset - RowHeight(list), offset + 1);
+            Assert.Equal(at, TopOf(list, second));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void Press(Window window, PhysicalKey key)
+    {
+        window.KeyPressQwerty(key, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static async Task ActAsync(TagsPageFixture f)
+    {
+        var running = f.Tags.Actions.Running;
+        await UntilAsync(() => running.IsCompleted, "the action");
+        await running;
+        await f.SettledAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task After_del_the_row_in_the_same_place_has_the_focus_and_the_selection()
+    {
+        await using var f = await OpenAsync();
+        var (window, list) = await ShowManyAsync(f, 4);
+        try
+        {
+            f.Tags.Selection.Select(1);
+            list.ContainerFromIndex(1)!.Focus();
+            Press(window, PhysicalKey.Delete);
+            await ActAsync(f);
+
+            Assert.Equal(["t0000", "t0002", "t0003"], await f.NamesAsync());
+            Assert.True(list.ContainerFromIndex(1)!.IsFocused);
+            Assert.Equal([1], f.Tags.Selection.SelectedIndexes);
+
+            Press(window, PhysicalKey.ArrowDown);
+            Press(window, PhysicalKey.Delete);
+            await ActAsync(f);
+
+            // The last row went: the one before it takes over.
+            Assert.Equal(["t0000", "t0002"], await f.NamesAsync());
+            Assert.True(list.ContainerFromIndex(1)!.IsFocused);
+            Assert.Equal([1], f.Tags.Selection.SelectedIndexes);
+
+            f.Tags.Selection.Clear();
+            f.Tags.Selection.SelectRange(0, 1);
+            Press(window, PhysicalKey.Delete);
+            await ActAsync(f);
+
+            Assert.Empty(f.Tags.Rows);
+            Assert.True(Named<TextBox>(window, "TagFilter").IsFocused);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("TagRename")]
+    [InlineData("TagDelete")]
+    [InlineData("ClearUnused")]
+    public async Task A_button_keeps_the_focus_while_its_window_is_open(string button)
+    {
+        await using var f = await OpenAsync();
+        var (window, _) = await ShowManyAsync(f, 3);
+        try
+        {
+            f.Tags.Selection.Select(0);
+            await UntilAsync(() => f.Tags.Detail.HasOne, "the detail");
+            Dispatcher.UIThread.RunJobs();
+            var open = new TaskCompletionSource<bool>();
+            f.Dialogs.TagNameDialog = _ => open.Task;
+            f.Dialogs.UnusedDialog = _ => open.Task;
+            f.Dialogs.Confirm = () => open.Task;
+            var pressed = Named<Button>(window, button);
+            pressed.Focus(NavigationMethod.Tab);
+            Press(window, PhysicalKey.Enter);
+            await UntilAsync(() => f.Dialogs.TagNameDialogs.Count + f.Dialogs.UnusedDialogs.Count + f.Dialogs.Confirms.Count == 1, "the window");
+
+            Assert.True(pressed.IsEffectivelyEnabled);
+            Assert.True(pressed.IsFocused);
+
+            open.SetResult(false);
+            await ActAsync(f);
+            Assert.True(pressed.IsFocused);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task The_delete_button_leaves_the_focus_on_the_row_in_the_same_place()
+    {
+        await using var f = await OpenAsync();
+        var (window, list) = await ShowManyAsync(f, 3);
+        try
+        {
+            f.Tags.Selection.Select(1);
+            await UntilAsync(() => f.Tags.Detail.HasOne, "the detail");
+            Dispatcher.UIThread.RunJobs();
+            Named<Button>(window, "TagDelete").Focus(NavigationMethod.Tab);
+            Press(window, PhysicalKey.Enter);
+            await ActAsync(f);
+
+            Assert.Equal(2, f.Tags.Rows.Count);
+            Assert.True(list.ContainerFromIndex(1)!.IsFocused);
+            Assert.Equal([1], f.Tags.Selection.SelectedIndexes);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task A_failed_read_says_so_without_covering_the_rows()
+    {
+        await using var f = await OpenAsync();
+        var (window, list) = await ShowManyAsync(f, 3);
+        try
+        {
+            await f.Host.Session.Db.Writer.RunAsync((c, tx) => Rename(c, tx, "tag_groups", "tag_groups_away"), Ct);
+            f.Tags.Reload();
+            await f.SettledAsync();
+
+            Assert.True(f.Tags.IsEmpty);
+            var message = Named<TextBlock>(window, "TagsEmpty");
+            Assert.Equal(Strings.TagsPageReadFailed, message.Text);
+            Assert.Equal(3, f.Tags.Rows.Count);
+            Assert.True(message.TranslatePoint(new Point(0, message.Bounds.Height), window)!.Value.Y
+                <= list.ContainerFromIndex(0)!.TranslatePoint(default, window)!.Value.Y);
+
+            await f.Host.Session.Db.Writer.RunAsync((c, tx) => Rename(c, tx, "tag_groups_away", "tag_groups"), Ct);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static int Rename(Microsoft.Data.Sqlite.SqliteConnection c, Microsoft.Data.Sqlite.SqliteTransaction tx, string from, string to)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = $"ALTER TABLE {from} RENAME TO {to}";
+        return cmd.ExecuteNonQuery();
+    }
+
     [AvaloniaFact]
     public async Task Only_the_rows_on_screen_get_containers()
     {

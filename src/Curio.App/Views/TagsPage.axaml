@@ -34,7 +34,8 @@
       <Setter Property="BorderThickness" Value="{StaticResource DropBorderThickness}" />
       <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
-    <Style Selector="ListBox#RuleList > ListBoxItem">
+    <Style Selector="ListBox#RuleList > ListBoxItem" x:DataType="vm:TagRuleLineViewModel">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Text}" />
       <Setter Property="Padding" Value="{StaticResource TagRowPadding}" />
       <Setter Property="Focusable" Value="False" />
     </Style>
@@ -197,7 +198,10 @@
       </DockPanel>
     </Border>
 
-    <Panel>
+    <DockPanel>
+      <!-- Above the rows, never over them: after a failed read the old rows stay. -->
+      <TextBlock DockPanel.Dock="Top" x:Name="TagsEmpty" Classes="secondary" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}"
+                 Margin="{StaticResource SidebarMenuMargin}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
       <ListBox x:Name="TagList" Background="Transparent" SelectionMode="Multiple" AutoScrollToSelectedItem="False"
                AutomationProperties.Name="{x:Static res:Strings.TagsPageTitle}"
                ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -233,8 +237,6 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
-      <TextBlock x:Name="TagsEmpty" Classes="secondary" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}"
-                 HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
-    </Panel>
+    </DockPanel>
   </DockPanel>
 </UserControl>

@@ -93,11 +93,13 @@ public sealed class TagRowList : IReadOnlyList<TagRowViewModel>, IList, INotifyC
 
     internal TagRowViewModel? Cached(long id) => _rows.GetValueOrDefault(id);
 
-    internal void Replace(long[] ids, bool keepPlace)
+    /// <param name="reselect">Run before <see cref="Replaced"/>, which sees the list with its selection.</param>
+    internal void Replace(long[] ids, bool keepPlace, Action reselect)
     {
         Replacing?.Invoke(keepPlace);
         _ids = ids;
         CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        reselect();
         Replaced?.Invoke(keepPlace);
     }
 

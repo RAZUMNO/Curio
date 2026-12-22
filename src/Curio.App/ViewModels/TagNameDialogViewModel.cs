@@ -378,7 +378,7 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
                     ? string.Format(culture, Strings.TagsDialogExistsOne, name)
                     : string.Format(culture, Strings.TagsDialogExists, name, target.FileCount),
                 string.Format(culture, Strings.TagsDialogSourceUse, subject, TagActions.OnFiles(Source.Use.Files), TagActions.Rules(Source.Use.Rules)),
-                string.Format(culture, KeepSynonym ? Strings.TagsDialogMergeKeeps : Strings.TagsDialogMergeMoves, name),
+                string.Format(culture, KeepSynonym ? Strings.TagsDialogMergeKeeps : Strings.TagsDialogMergeMoves, name, subject),
                 Source.CanUndo ? Strings.TagsCanUndo : Strings.TagsCannotUndo);
         }
 

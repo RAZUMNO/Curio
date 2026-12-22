@@ -11,14 +11,16 @@ namespace Curio.App.Views;
 
 /// <summary>
 /// The Tags page's input: Enter or a double click on a tag searches for it, F2 renames it, Del deletes the selection, Down in the filter goes to the list, and in
-/// the group editor Enter saves and Esc closes. When the list is read again it stays where it was, with the focus on the
-/// same tag.
+/// the group editor Enter saves and Esc closes. When the list is read again it stays where it was (a tag that moved does not
+/// take the view with it), with the focus on the same tag, or on the row in its place when it is gone.
 /// </summary>
 public partial class TagsPage : UserControl
 {
     private TagsPageViewModel? _page;
-    private (long Id, double Y)? _anchor;
-    private long? _focused;
+    private List<(long Id, int Index, double Y)> _shown = [];   // the rows in view before the list is replaced
+    private (long Id, int Index, bool InList)? _focused;
+    private double _offset;
+    private int _count;
 
     public TagsPage()
     {
@@ -65,20 +67,29 @@ public partial class TagsPage : UserControl
     private static TagRowViewModel? RowOf(object? source) =>
         (source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext as TagRowViewModel;
 
-    // The tag at the top of the view and where it is, and the tag that has the focus.
+    // The rows in view and where they are, and the tag that has the focus (or whose button has it).
     private void OnReplacing(bool keepPlace)
     {
-        _anchor = null;
+        _shown = [];
         _focused = null;
-        if (!keepPlace) return;
-        _focused = RowOf(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Visual focus && TagList.IsVisualAncestorOf(focus) ? focus : null)?.Id;
-        if (Scroll is not { } scroll) return;
-        _anchor = TagList.GetRealizedContainers()
-            .Select(c => (Row: c.DataContext as TagRowViewModel, At: c.TranslatePoint(default, scroll), c.Bounds.Height))
-            .Where(c => c.Row is not null && c.At is { } at && at.Y + c.Height > 0)
+        if (!keepPlace || _page is null || Scroll is not { } scroll) return;
+        _offset = scroll.Offset.Y;
+        _count = _page.Rows.Count;
+        _shown = [.. TagList.GetRealizedContainers()
+            .Select(c => (Row: c.DataContext as TagRowViewModel, At: c.TranslatePoint(default, scroll), c.Bounds.Height, Control: c))
+            .Where(c => c.Row is not null && c.At is { } at && at.Y + c.Height > 0 && at.Y < scroll.Viewport.Height)
             .OrderBy(c => c.At!.Value.Y)
-            .Select(c => ((long, double)?)(c.Row!.Id, c.At!.Value.Y))
-            .FirstOrDefault();
+            .Select(c => (c.Row!.Id, TagList.IndexFromContainer(c.Control), c.At!.Value.Y))];
+
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Visual focus) return;
+        if (TagList.IsVisualAncestorOf(focus))
+        {
+            if (RowOf(focus) is { } row) _focused = (row.Id, _page.Rows.IndexOfId(row.Id), true);
+        }
+        else if (TagButtons.IsVisualAncestorOf(focus) && _page.Selection.SelectedIndex is var at and >= 0 && at < _count)
+        {
+            _focused = (_page.Rows.IdAt(at), at, false);
+        }
     }
 
     private void OnReplaced(bool keepPlace)
@@ -91,16 +102,52 @@ public partial class TagsPage : UserControl
         }
 
         TagList.UpdateLayout();
-        if (_anchor is { } anchor && _page.Rows.IndexOfId(anchor.Id) is var index and >= 0
-            && this.TryFindResource("TagsPageRowHeight", out var height) && height is double row)
+        if (this.TryFindResource("TagsPageRowHeight", out var height) && height is double row)
         {
-            scroll.Offset = new Vector(0, Math.Max(0, (index * row) - anchor.Y));
+            scroll.Offset = new Vector(0, Math.Max(0, Anchored(row) ?? _offset));
             TagList.UpdateLayout();
         }
 
-        if (_focused is not { } id) return;
-        if (_page.Rows.IndexOfId(id) is var at and >= 0 && TagList.ContainerFromIndex(at) is { } container) container.Focus();
-        else TagList.Focus();
+        RestoreFocus(_page);
+    }
+
+    // The offset that leaves in place the first row in view that kept its place: still followed by the same row, and not
+    // moved further than the rows added or removed (or moved within the view) explain. Null when no row did.
+    private double? Anchored(double rowHeight)
+    {
+        var slack = Math.Abs(_page!.Rows.Count - _count) + _shown.Count;
+        var left = _shown.Select(r => (r.Index, r.Y, Now: _page.Rows.IndexOfId(r.Id))).Where(r => r.Now >= 0).ToList();
+        for (var i = 0; i + 1 < left.Count; i++)
+        {
+            var (index, y, now) = left[i];
+            if (left[i + 1].Now == now + 1 && Math.Abs(now - index) <= slack) return (now * rowHeight) - y;
+        }
+
+        return null;
+    }
+
+    private void RestoreFocus(TagsPageViewModel page)
+    {
+        if (_focused is not var (id, index, inList)) return;
+        var at = page.Rows.IndexOfId(id);
+        if (at >= 0 && !inList) return;   // the button keeps the focus
+        if (at >= 0 && TagList.ContainerFromIndex(at) is { } same)
+        {
+            same.Focus();
+            return;
+        }
+
+        if (page.Rows.Count == 0)
+        {
+            TagFilter.Focus();
+            return;
+        }
+
+        // Gone, or moved out of view: the row in its place takes the focus, and the selection when nothing else has it.
+        var target = Math.Min(index, page.Rows.Count - 1);
+        if (at < 0 && page.Selection.Count == 0) page.Selection.Select(target);
+        TagList.ScrollIntoView(target);
+        TagList.ContainerFromIndex(target)?.Focus();
     }
 
     private void OnDoubleTapped(object? sender, TappedEventArgs e)

@@ -138,7 +138,7 @@ public class TagActionsTests
                 string.Join('\n',
                     "saber already exists on 1 file.",
                     "“sabre” is on 2 files and has 1 rule.",
-                    "Merging moves its files and rules to “saber” and deletes it.",
+                    "Merging moves its files and rules to “saber” and deletes “sabre”.",
                     "You can undo this."),
                 vm.Notice);
 
@@ -222,7 +222,7 @@ public class TagActionsTests
             Assert.Equal((Strings.TagsDialogSynonymTitle, Strings.TagsDialogAdd, ""), (vm.Title, vm.ConfirmText, vm.Text));
             Assert.False(vm.CanKeepSynonym);
             await TypeAsync(vm, "fgo");
-            Assert.Equal("“fgo” is on 2 files. They will show “series:fate_grand_order”.", vm.Notice);
+            Assert.Equal("“fgo” is on 2 files. They will show what “series:fate_grand_order” shows.", vm.Notice);
             await vm.ConfirmAsync(byEnter: true);
         };
 
@@ -425,6 +425,8 @@ public class TagActionsTests
         Assert.Equal(2, f.Dialogs.Confirms.Count);
         Assert.Contains("It is on 1 file.", f.Dialogs.Confirms[0].Message, StringComparison.Ordinal);
         Assert.Contains("It is on 2 files.", f.Dialogs.Confirms[1].Message, StringComparison.Ordinal);
+        Assert.StartsWith(Strings.TagsChangedMeanwhile + " ", f.Dialogs.Confirms[1].Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Strings.TagsChangedMeanwhile, f.Dialogs.Confirms[0].Message, StringComparison.Ordinal);
         Assert.Equal(Strings.TagsDeleteGone, f.Toasts.Shown[^1].Text);
     }
 
@@ -497,6 +499,41 @@ public class TagActionsTests
         f.Tags.Selection.Select(1);
         await UntilAsync(() => f.Tags.Detail.HasSelection && !f.Tags.Detail.HasOne, "two");
         Assert.Equal(Format(Strings.TagsDetailMany, 2), f.Tags.Detail.Title);
+    }
+
+    [AvaloniaFact]
+    public async Task Remove_leaves_a_synonym_rule_that_is_no_longer_what_its_line_says()
+    {
+        await using var f = await SeededAsync();
+        var (a, b, c) = (await f.TagAsync("aaa"), await f.TagAsync("bbb"), await f.TagAsync("ccc"));
+        await f.Host.Tags.AddSynonymAsync(a, b, Ct);
+        var line = new TagRule(TagRuleKind.SynonymOf, a, b, new TagRef("", "bbb"), "bbb");
+        await f.Host.Tags.RemoveSynonymAsync(a, Ct);
+        await f.Host.Tags.AddSynonymAsync(a, c, Ct);
+
+        await ActAsync(f, f.Tags.Actions.RemoveRuleAsync(line));
+
+        Assert.Equal(["aaa aaa 0 = ccc", "bbb bbb 0", "ccc ccc 0"], await TagsAsync(f));
+        Assert.Equal(Strings.TagsDoneRuleGone, f.Toasts.Shown[^1].Text);
+        Assert.False(f.Page.Undo.CanUndo);
+    }
+
+    [AvaloniaFact]
+    public async Task The_synonym_prompt_is_true_for_a_tag_that_is_a_synonym_itself()
+    {
+        await using var f = await SeededAsync();
+        var (a, b) = (await f.TagAsync("aaa"), await f.TagAsync("bbb"));
+        await f.Host.Tags.AddSynonymAsync(a, b, Ct);
+        f.Dialogs.TagNameDialog = vm =>
+        {
+            Assert.Equal("Another name for “aaa”. A file given that name shows the same as a file given “aaa”.", vm.Prompt);
+            vm.Cancel();
+            return Task.CompletedTask;
+        };
+
+        await ActAsync(f, f.Tags.Actions.AddSynonymAsync(a));
+        Assert.Single(f.Dialogs.TagNameDialogs);
+        Assert.Empty(f.Toasts.Shown);   // an assertion that failed in the window would show as a failed action
     }
 
     [AvaloniaFact]

@@ -455,6 +455,55 @@ public class TagServiceStructureTests
     }
 
     [Fact]
+    public async Task A_group_is_added_only_when_no_more_tags_would_move_than_agreed()
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = await Tag(lib, "re:a");
+        var b = await Tag(lib, "re:b");
+        var before = Dump(lib);
+
+        Refused(await lib.Tags.AddGroupAsync("re", "teal", [a], Ct), TagRefusalKind.GroupHasLookalikes, a, b);
+        Assert.Equal(before, Dump(lib));
+
+        // Fewer than agreed is no reason to stop.
+        Done(await lib.Tags.AddGroupAsync("re", "teal", [a, b, 999], Ct));
+        Assert.Equal(["re,a,a,0", "re,b,b,0"], Names(lib));
+    }
+
+    [Fact]
+    public async Task A_group_is_deleted_only_when_no_more_tags_would_merge_than_agreed()
+    {
+        await using var lib = await Lib.NewAsync();
+        Done(await lib.Tags.AddGroupAsync("cast", "pink", false, Ct));
+        var group = Group(lib, "cast");
+        var (ann, bob) = (await Tag(lib, "ann", "cast"), await Tag(lib, "bob", "cast"));
+        await Tag(lib, "ann");
+        await Tag(lib, "bob");
+        var before = Dump(lib);
+
+        Refused(await lib.Tags.DeleteGroupAsync(group, [ann], Ct), TagRefusalKind.NameTaken, ann, bob);
+        Assert.Equal(before, Dump(lib));
+
+        Done(await lib.Tags.DeleteGroupAsync(group, [ann, bob, 999], Ct));
+        Assert.Equal([",ann,ann,0", ",bob,bob,0"], Names(lib));
+    }
+
+    [Fact]
+    public async Task A_synonym_rule_is_removed_only_while_it_points_where_expected()
+    {
+        await using var lib = await Lib.NewAsync();
+        var (a, b, c) = (await Tag(lib, "a"), await Tag(lib, "b"), await Tag(lib, "c"));
+        Done(await lib.Tags.AddSynonymAsync(a, c, Ct));
+        var before = Dump(lib);
+
+        Assert.Equal(new TagChange(null, null), await lib.Tags.RemoveSynonymAsync(a, b, Ct));
+        Assert.Equal(before, Dump(lib));
+
+        Done(await lib.Tags.RemoveSynonymAsync(a, c, Ct));
+        Assert.Empty(Synonyms(lib));
+    }
+
+    [Fact]
     public async Task Deleting_a_group_merges_only_when_told()
     {
         await using var lib = await Lib.NewAsync();
