@@ -779,7 +779,6 @@
   <data name="TagsUnusedName" xml:space="preserve"><value>{0}, unused tag, ticked</value></data>
   <data name="TagsChangedMeanwhile" xml:space="preserve"><value>This changed meanwhile.</value></data>
   <data name="TagsUnusedNameUnticked" xml:space="preserve"><value>{0}, unused tag, not ticked</value></data>
-  <data name="TagsUnusedName" xml:space="preserve"><value>{0}, unused tag</value></data>
   <data name="TagsUndoWhenDone" xml:space="preserve"><value>Undoing when this step ends</value></data>
   <data name="TagsUndoWhenDoneAfter" xml:space="preserve"><value>{0}. Undoing when this step ends</value></data>
   <data name="TagsBoxTooMany" xml:space="preserve"><value>More than {0:N0} tags at once. Nothing was added.</value></data>
