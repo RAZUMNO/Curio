@@ -571,4 +571,29 @@ public class TagRulesBannerTests
         await shell.CloseLibraryAsync();
         Assert.True(page.TagsPage.IsClosed);
     }
+
+    [AvaloniaFact]
+    public async Task A_tag_files_have_through_a_rule_shows_those_files_in_the_list_and_the_suggestions()
+    {
+        await using var f = await TagsPageFixture.OpenAsync();
+        var tag = await f.TagAsync("parent");
+        var child = await f.TagAsync("child");
+        await f.Host.Tags.AddParentAsync(child, tag, TestContext.Current.CancellationToken);
+        await f.Host.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"UPDATE tags SET match_count = 5 WHERE id = {tag}";
+            return cmd.ExecuteNonQuery();
+        }, TestContext.Current.CancellationToken);
+
+        await f.ShowAsync();
+        var row = (await f.RowsAsync()).Single(r => r.Name == "parent");
+        var suggestion = Assert.Single(await new LibraryTagSource(f.Host.Suggest, f.Host.Tags)
+            .SuggestAsync("parent", 5, TestContext.Current.CancellationToken));
+
+        Assert.Equal("5", row.FilesText);
+        Assert.Contains("5 files", row.AccessibleName);
+        Assert.Equal(5, suggestion.FileCount);
+    }
 }

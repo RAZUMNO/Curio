@@ -115,15 +115,30 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
 
     /// <summary>True while the change is made: nothing can be pressed.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanPress))]
+    [NotifyPropertyChangedFor(nameof(CanPress), nameof(CanCancel))]
     public partial bool IsBusy { get; private set; }
 
     public bool CanPress => !IsBusy;
 
+    /// <summary>The change is asked for while another one holds the library's tags.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCancel))]
+    public partial bool IsWaiting { get; private set; }
+
+    /// <summary>Also while the change waits: cancelling then stops it before it is made.</summary>
+    public bool CanCancel => !IsBusy || IsWaiting;
+
+    /// <summary>Whether a change asked for now has to wait.</summary>
+    internal Func<bool> MustWait { get; set; } = () => false;
+
     public ObservableCollection<TagSuggestionViewModel> Suggestions { get; } = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Announcement))]
     public partial int SelectedIndex { get; set; } = -1;
+
+    /// <summary>The picked row for a screen reader: the focus stays in the text, so the list itself says nothing.</summary>
+    public string? Announcement => SelectedIndex >= 0 && SelectedIndex < Suggestions.Count ? Suggestions[SelectedIndex].AccessibleName : null;
 
     internal bool IsClosed { get; private set; }
 
@@ -160,7 +175,7 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
 
     public void Cancel()
     {
-        if (!IsBusy) Close(false);
+        if (CanCancel) Close(false);
     }
 
     /// <summary>The library is closing: the window goes, whatever it is doing.</summary>
@@ -206,6 +221,7 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
                 return;
             }
 
+            IsWaiting = MustWait();
             var error = await Apply(new TagNameChoice(found.Request!, found.Existing, KeepSynonym), _closing.Token);
             if (IsClosed) return;
             if (error is null)
@@ -231,6 +247,7 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
         }
         finally
         {
+            IsWaiting = false;
             IsBusy = false;
         }
     }
@@ -326,25 +343,24 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
         var (group, rest) = TagName.Split(text, groups);
         if (TagName.Canonical(rest) is not { } name)
         {
-            var tooLong = TagName.CanonicalPart(rest).Trim('_').Length > TagName.MaxLength;
+            var tooLong = TagNaming.IsTooLong(rest);
             return new Found(null, null, tooLong
                 ? string.Format(CultureInfo.CurrentCulture, Strings.TagsDialogTooLong, TagName.MaxLength)
                 : Strings.TagsDialogNeedsName);
         }
 
         var display = TagName.Display(rest);
-        var existing = await _source.FindAsync(group ?? "", name, ct).ConfigureAwait(false);
-        if (existing is null && group is null && Action != TagAction.Rename)
+        TagInfo? existing;
+        if (group is null && Action != TagAction.Rename)
         {
-            var others = new List<TagInfo>();
-            foreach (var other in groups)
-            {
-                if (await _source.FindAsync(other, name, ct).ConfigureAwait(false) is { } tag) others.Add(tag);
-            }
-
-            if (others.Count > 1)
+            var found = await TagNaming.FindBareAsync(_source, name, groups, ct).ConfigureAwait(false);
+            if (found.Count > 1)
                 return new Found(null, null, string.Format(CultureInfo.CurrentCulture, Strings.TagsDialogSeveral, DisplayText.SanitizeName(display)));
-            existing = others.Count == 1 ? others[0] : null;
+            existing = found.Count == 1 ? found[0] : null;
+        }
+        else
+        {
+            existing = await _source.FindAsync(group ?? "", name, ct).ConfigureAwait(false);
         }
 
         // A rename writes the name as typed; a tag that exists keeps its own shown form.
@@ -392,11 +408,12 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
                 : string.Format(culture, Strings.TagsDialogSynonymShows, name, subject, tag.FileCount);
         }
 
-        return tag.FileCount switch
+        var files = tag.MatchCount ?? tag.FileCount;
+        return files switch
         {
             0 => string.Format(culture, Strings.TagsDialogExistingNone, name),
             1 => string.Format(culture, Strings.TagsDialogExistingOne, name),
-            _ => string.Format(culture, Strings.TagsDialogExisting, name, tag.FileCount),
+            _ => string.Format(culture, Strings.TagsDialogExisting, name, files),
         };
     }
 

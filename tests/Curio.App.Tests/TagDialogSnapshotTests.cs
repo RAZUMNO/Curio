@@ -255,4 +255,26 @@ public class TagDialogSnapshotTests
             window.Close();
         }
     }
+
+    [AvaloniaFact]
+    public async Task The_picked_suggestion_is_announced()
+    {
+        await using var f = await SeededAsync();
+        var fate = await IdAsync(f, "series", "fate");
+
+        await WithNameDialogAsync(f, () => fate, id => f.Tags.Actions.AddSynonymAsync(id), "dark", async (vm, window) =>
+        {
+            vm.Text = "saber";
+            await ReadAsync(vm);
+            var announcer = Named<TextBlock>(window, "Announcer");
+            Assert.True(string.IsNullOrEmpty(announcer.Text));
+
+            vm.Next();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(vm.Suggestions[0].AccessibleName, announcer.Text);
+        });
+
+        Assert.Empty(f.Toasts.Shown);   // a failure in the window would show as a failed action
+    }
 }

@@ -584,4 +584,86 @@ public class TagActionsTests
         Assert.Empty(f.Dialogs.Confirms);
         Assert.Equal(["aaa aaa 1"], await TagsAsync(f));
     }
+
+    // Holds the database's writer, so that whoever asks for a change keeps the tag service's gate until released.
+    private static (Task Held, ManualResetEventSlim Hold) HoldWriter(TagsPageFixture f)
+    {
+        var hold = new ManualResetEventSlim();   // not disposed: the writer may still be about to wait on it
+        var held = f.Host.Session.Db.Writer.RunAsync((_, _) => hold.Wait(TimeSpan.FromSeconds(30)) ? 1 : 0, Ct);
+        return (held, hold);
+    }
+
+    [AvaloniaFact]
+    public async Task Cancel_works_while_the_rename_waits_for_another_change()
+    {
+        await using var f = await SeededAsync();
+        var tag = await GiveAsync(f, "aaa", "", 1);
+        var (held, hold) = HoldWriter(f);
+        var other = f.TagAsync("other");
+        await Task.Delay(100, Ct);
+        f.Dialogs.TagNameDialog = async vm =>
+        {
+            await TypeAsync(vm, "renamed");
+            var confirm = vm.ConfirmAsync(byEnter: false);
+            await UntilAsync(() => vm.IsBusy, "the change");
+            await Task.Delay(100, Ct);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            vm.Cancel();
+
+            Assert.True(vm.IsClosed);
+            await UntilAsync(() => confirm.IsCompleted, "the cancelled change");
+        };
+
+        try
+        {
+            var action = f.Tags.Actions.RenameAsync(tag);
+            await UntilAsync(() => action.IsCompleted, "the action");
+            await action;
+        }
+        finally
+        {
+            hold.Set();
+        }
+
+        await held;
+        await other;
+        await f.SettledAsync();
+        Assert.Equal(["aaa aaa 1", "other other 0"], await TagsAsync(f));
+        Assert.Empty(f.Toasts.Shown);
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_z_while_a_delete_runs_leaves_the_step_before_it_and_says_so()
+    {
+        await using var f = await SeededAsync();
+        var older = await f.TagAsync("older");
+        var doomed = await f.TagAsync("doomed");
+        f.Dialogs.ConfirmAnswer = true;
+        await ActAsync(f, f.Tags.Actions.DeleteAsync([older]));
+        var (held, hold) = HoldWriter(f);
+        try
+        {
+            var delete = f.Tags.Actions.DeleteAsync([doomed]);
+            await UntilAsync(() => f.Dialogs.Confirms.Count == 2, "the question");
+            await Task.Delay(100, Ct);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            f.Page.UndoCommand!.Execute(null);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("A change is still being made. Press Ctrl+Z again when it has finished.", f.Page.ActivityText);
+            Assert.True(f.Page.Undo.CanUndo);
+            hold.Set();
+            await ActAsync(f, delete);
+        }
+        finally
+        {
+            hold.Set();
+        }
+
+        await held;
+        Assert.Equal("", f.Page.ActivityText);
+        Assert.Empty(await TagsAsync(f));
+    }
 }

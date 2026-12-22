@@ -428,4 +428,50 @@ public class TagPanelPageTests
         Assert.True(focused == list || list.IsVisualAncestorOf(focused), $"The focus is on {focused}.");
     }
 
+
+    [AvaloniaFact]
+    public async Task Undoing_a_large_edit_says_so_and_a_second_ctrl_z_undoes_nothing_older()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(3);
+        var ids = await IdsAsync(p);
+        await p.Library.Edits!.AddAsync(ids, [Tag("older")]);
+        await p.Library.Edits.AddAsync(ids, [.. Enumerable.Range(0, 1_700).Select(i => Tag("t" + i))]);
+        using var hold = new ManualResetEventSlim();
+        var held = p.Library.Host!.Session.Db.Writer.RunAsync((_, _) => hold.Wait(TimeSpan.FromSeconds(30)) ? 1 : 0, Ct);
+        try
+        {
+            p.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+            Assert.Equal("Undoing…", p.Library.ActivityText);
+            p.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        }
+        finally
+        {
+            hold.Set();
+        }
+
+        await held;
+        await p.PumpAsync(() => p.Library.ActivityText == "", "the undo");
+        Assert.Equal(3, Pairs(p));
+        Assert.True(p.Library.Undo.CanUndo);
+    }
+
+    [AvaloniaFact]
+    public async Task Cancel_shows_only_beside_the_edits_own_progress()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(3);
+        var ids = await IdsAsync(p);
+        var (edit, hold) = HoldLargeEdit(p, ids);
+        using var _ = hold;
+        await p.PumpAsync(() => p.Library.CanCancelEdit, "the progress");
+
+        p.Library.ShowFilesActivity("Moving the files folder");
+        Assert.False(p.Library.CanCancelEdit);
+        Assert.False(Find<Button>(p, "CancelEditButton").IsVisible);
+        p.Library.ShowFilesActivity(null);
+        Assert.True(p.Library.CanCancelEdit);
+        Assert.True(Find<Button>(p, "CancelEditButton").IsVisible);
+
+        hold.Set();
+        await p.PumpAsync(() => edit.IsCompleted, "the edit");
+    }
 }

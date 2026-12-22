@@ -10,7 +10,7 @@ namespace Curio.App.Views;
 /// <summary>
 /// The rename, synonym and parent window (<c>ShowDialog&lt;bool&gt;</c>). The name box keeps the focus: Down, Up and Tab move
 /// in the suggestions, Enter writes a picked one into the box or confirms, but never a merge. It cannot be closed while the
-/// change is made.
+/// change is made; while it still waits for another one, closing stops it.
 /// </summary>
 public partial class TagNameDialog : Window
 {
@@ -55,7 +55,7 @@ public partial class TagNameDialog : Window
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
-        if (_vm is { IsBusy: true, IsClosed: false }) e.Cancel = true;
+        if (_vm is { CanCancel: false, IsClosed: false }) e.Cancel = true;
         else _closing = true;
     }
 

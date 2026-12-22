@@ -201,10 +201,21 @@ public sealed class TagEdits
         }
 
         var undoing = Task.CompletedTask;
-        if (job.UndoAsked && step is not null && _undo.Contains(step)) undoing = UndoStep(step);
+        if (job.UndoAsked && step is not null && _undo.Contains(step))
+            undoing = error is null ? UndoStep(step) : UndoFailedAsync(job.Kind, result, error);
         else Tell(job.Kind, result, error);
         Done?.Invoke(new EditDone(ids, job.Kind, result));
         return undoing;
+    }
+
+    // The user asked for the undo before knowing of the failure: both are said.
+    private async Task UndoFailedAsync(string kind, EditResult result, Exception error)
+    {
+        var step = result.Undo!;
+        await UndoStep(step);
+        if (_closed) return;
+        if (_undo.Contains(step)) Tell(kind, result, error);   // the undo did not work: its Undo is offered
+        else _ui.Toasts.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, Strings.TagsEditFailedUndone, error.Message), []));
     }
 
     private void Tell(string kind, EditResult result, Exception? error)
@@ -253,9 +264,18 @@ public sealed class TagEdits
             UndoKinds.Archived => Strings.TagsProgressArchiving,
             _ => Strings.TagsProgressUnarchiving,
         }, job.Done, job.Files);
-        var text = _closed || !_jobs.Exists(j => j.UndoAsked) ? progress
+        var marked = _closed ? null : job is { UndoAsked: true } ? job : _jobs.FirstOrDefault(j => j.UndoAsked);
+        // "This step" is the one whose progress shows; another one marked for undo is named.
+        var text = marked is null ? progress
             : progress is null ? Strings.TagsUndoWhenDone
-            : string.Format(CultureInfo.CurrentCulture, Strings.TagsUndoWhenDoneAfter, progress);
+            : string.Format(CultureInfo.CurrentCulture, marked == job ? Strings.TagsUndoWhenDoneAfter : marked.Kind switch
+            {
+                UndoKinds.TagsAdded => Strings.TagsUndoMarkedAdding,
+                UndoKinds.TagsRemoved => Strings.TagsUndoMarkedRemoving,
+                UndoKinds.Rating => Strings.TagsUndoMarkedRating,
+                UndoKinds.Archived => Strings.TagsUndoMarkedArchiving,
+                _ => Strings.TagsUndoMarkedUnarchiving,
+            }, progress);
         if (text == ActivityText) return;
         ActivityText = text;
         ActivityChanged?.Invoke();

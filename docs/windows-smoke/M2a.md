@@ -80,8 +80,8 @@ Write your answers in the table at the end.
 ## Rating, archive, the tag's menu
 
 24. Click one tile; under the tags set **Rating** to **Explicit**. Expected: it stays chosen.
-25. In **Inbox**, click a tile and press **A**. Expected: it leaves the Inbox, the next one is
-    selected, and the message says "Archived 1 file." Click **Undo**. Expected: it is back.
+25. In **Inbox**, click a tile and press **A**. Expected: it leaves the Inbox, the next one gets
+    the focus frame (it is not selected), and the message says "Archived 1 file." Click **Undo**. Expected: it is back.
 26. Archive two selected tiles with **A**. Open **All files**, select them and press Shift+A.
     Expected: "Returned 2 files to the Inbox."
 27. In **Inbox**, hold **A** down for 3 seconds. Expected: only one file is archived. Hold **A**

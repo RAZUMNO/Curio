@@ -7,6 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace Curio.Data.Tags;
 
 /// <param name="Target">The preferred tag when this one is a synonym; otherwise null.</param>
+/// <param name="FileCount">The files that show the tag, where counted; else those given it.</param>
 public sealed record TagSuggestion(long Tag, TagRef Ref, string Display, long FileCount, TagRef? Target);
 
 /// <summary>
@@ -244,7 +245,8 @@ public sealed class TagSuggest(SqliteDatabase db, TagService tags)
             foreach (var row in Rows(cmd, CancellationToken.None)) targets[row.Id] = row.Ref;
         }
 
-        return [.. rows.Select(r => new TagSuggestion(r.Id, r.Ref, r.Display, r.FileCount,
+        // The count shown is that of the files that show the tag; the order stays by the files given it.
+        return [.. rows.Select(r => new TagSuggestion(r.Id, r.Ref, r.Display, r.MatchCount ?? r.FileCount,
             targets.TryGetValue(graph.Resolve(r.Id), out var target) ? target : null))];
     }
 

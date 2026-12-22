@@ -233,4 +233,45 @@ public class TagEditsTests
 
         Assert.Equal(["91"], f.Query("SELECT count(*) FROM file_tags"));
     }
+
+    [AvaloniaFact]
+    public async Task Ctrl_z_that_marks_a_waiting_edit_names_it_and_not_the_one_whose_progress_shows()
+    {
+        await using var f = await TagFixture.OpenAsync(6_000);
+        using var hold = new ManualResetEventSlim();
+        f.Edits.Progressed = _ => hold.Wait(TestContext.Current.CancellationToken);
+        var large = f.Edits.AddAsync(f.Files, [Tag("sky")]);
+        var rating = f.Edits.RateAsync([f.Files[0]], FileRating.Explicit);
+        try
+        {
+            Assert.True(f.Edits.UndoRunning());
+
+            Assert.Equal("Tagging 0 of 6,000 files. The rating change that waits will be undone", f.Edits.ActivityText);
+        }
+        finally
+        {
+            hold.Set();
+        }
+
+        await f.PumpAsync(() => large.IsCompleted && rating.IsCompleted, "the edits");
+        Assert.Equal(["6000"], f.Query("SELECT count(*) FROM file_tags"));
+    }
+
+    [AvaloniaFact]
+    public async Task An_edit_marked_for_undo_that_fails_part_way_says_both()
+    {
+        await using var f = await TagFixture.OpenAsync(6_000);
+        f.Sql($"CREATE TRIGGER full BEFORE INSERT ON file_tags WHEN new.file_id > {f.Files[5_500]} BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
+
+        var edit = f.Edits.AddAsync(f.Files, [Tag("sky")]);
+        Assert.True(f.Edits.UndoRunning());
+        await f.PumpAsync(() => edit.IsCompleted);
+
+        var toast = Assert.Single(f.Toasts.Shown);
+        Assert.StartsWith("The change failed part way: ", toast.Text);
+        Assert.Contains("the disk is full", toast.Text);
+        Assert.EndsWith("The part that was saved has been undone.", toast.Text);
+        Assert.Empty(toast.Actions);
+        Assert.Equal(["0"], f.Query("SELECT count(*) FROM file_tags"));
+    }
 }

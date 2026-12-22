@@ -136,6 +136,12 @@ public sealed partial class TagGroupsViewModel : ObservableObject
 
     internal Task Idle => _work;
 
+    /// <summary>True while a change runs, its questions included.</summary>
+    internal bool IsBusy => _busy;
+
+    /// <summary>A change ended.</summary>
+    internal event Action? Ended;
+
     [RelayCommand]
     public void BeginAdd()
     {
@@ -272,6 +278,7 @@ public sealed partial class TagGroupsViewModel : ObservableObject
         finally
         {
             _busy = false;
+            Ended?.Invoke();
         }
     }
 

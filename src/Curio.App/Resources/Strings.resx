@@ -783,4 +783,14 @@
   <data name="TagsUndoWhenDoneAfter" xml:space="preserve"><value>{0}. Undoing when this step ends</value></data>
   <data name="TagsBoxTooMany" xml:space="preserve"><value>More than {0:N0} tags at once. Nothing was added.</value></data>
   <data name="TagsPanelPartlyFromRules" xml:space="preserve"><value>partly from rules</value></data>
+  <data name="TagsDialogWaiting" xml:space="preserve"><value>Waiting for another change to finish. Cancel stops this one.</value></data>
+  <data name="UndoRunning" xml:space="preserve"><value>Undoing…</value></data>
+  <data name="UndoRunningFiles" xml:space="preserve"><value>Undoing {0:N0} of {1:N0} files…</value></data>
+  <data name="UndoWhileChanging" xml:space="preserve"><value>A change is still being made. Press Ctrl+Z again when it has finished.</value></data>
+  <data name="TagsUndoMarkedAdding" xml:space="preserve"><value>{0}. The tagging that waits will be undone</value></data>
+  <data name="TagsUndoMarkedRemoving" xml:space="preserve"><value>{0}. The tag removal that waits will be undone</value></data>
+  <data name="TagsUndoMarkedRating" xml:space="preserve"><value>{0}. The rating change that waits will be undone</value></data>
+  <data name="TagsUndoMarkedArchiving" xml:space="preserve"><value>{0}. The archiving that waits will be undone</value></data>
+  <data name="TagsUndoMarkedUnarchiving" xml:space="preserve"><value>{0}. The return to the Inbox that waits will be undone</value></data>
+  <data name="TagsEditFailedUndone" xml:space="preserve"><value>The change failed part way: {0} The part that was saved has been undone.</value></data>
 </root>

@@ -20,11 +20,24 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
     private readonly HashSet<long> _waiting = [];   // the orders of the steps taken out to run and not finished
     private readonly List<IUndoStep> _queued = [];   // taken out and not started: its offer stays until it is
     private Task _running = Task.CompletedTask;
+    private readonly List<LargeUndo> _large = [];    // asked for and not finished, oldest first
     private long _pushed;
     private (ToastMessage Toast, IUndoStep Step, IToastService Toasts)? _offer;
 
     /// <summary>A step came or went.</summary>
     public event Action? Changed;
+
+    /// <summary><see cref="ActivityText"/> changed.</summary>
+    public event Action? ActivityChanged;
+
+    /// <summary>An undo that takes long enough to be told runs or waits: another Ctrl+Z is not for an older step yet.</summary>
+    public bool IsUndoingLarge => _large.Count > 0;
+
+    /// <summary>"Undoing…" while a large undo runs, else null.</summary>
+    public string? ActivityText => IsClosed || _large.Count == 0 ? null
+        : _large[0] is { Done: > 0, Files: > 1 } undo
+            ? string.Format(CultureInfo.CurrentCulture, Strings.UndoRunningFiles, undo.Done, undo.Files)
+            : Strings.UndoRunning;
 
     /// <summary>A step was dropped for the limits (not: taken out to run).</summary>
     internal event Action<IUndoStep>? Dropped;
@@ -103,7 +116,15 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
         _steps.RemoveAt(index);
         _waiting.Add(entry.Order);
         _queued.Add(step);
-        var run = RunAsync(_running, entry, ct);
+        // Told as long edits are: many files, or many rows of them.
+        var large = step.Files > LargeFiles || step.Bytes > LargeBytes ? new LargeUndo(step.Files) : null;
+        if (large is not null)
+        {
+            _large.Add(large);
+            ActivityChanged?.Invoke();
+        }
+
+        var run = RunAsync(_running, entry, large, ct);
         _running = run;
         OnChanged();
         return run;
@@ -125,7 +146,7 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
         static async Task EndedAsync(Task running) => await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
-    private async Task<UndoResult?> RunAsync(Task previous, Entry entry, CancellationToken ct)
+    private async Task<UndoResult?> RunAsync(Task previous, Entry entry, LargeUndo? large, CancellationToken ct)
     {
         await previous.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
         try
@@ -133,7 +154,14 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
             _queued.Remove(entry.Step);
             if (IsClosed) return null;
             if (ReferenceEquals(_offer?.Step, entry.Step)) WithdrawOffer();
-            var result = await entry.Step.UndoAsync(null, ct);
+            // Progress<T> posts to the UI thread this runs on.
+            var progress = large is null ? null : new Progress<int>(done =>
+            {
+                if (!_large.Contains(large)) return;
+                large.Done = done;
+                ActivityChanged?.Invoke();
+            });
+            var result = await entry.Step.UndoAsync(progress, ct);
             // Only undoing a newer step can unblock one; without any, it never can be undone.
             if (result.Blocked && (_steps.Exists(e => e.Order > entry.Order) || _waiting.Any(o => o > entry.Order))) PutBack(entry);
             return result;
@@ -146,6 +174,7 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
         finally
         {
             _waiting.Remove(entry.Order);
+            if (large is not null && _large.Remove(large)) ActivityChanged?.Invoke();
         }
     }
 
@@ -177,6 +206,15 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
     private int IndexOf(IUndoStep step) => _steps.FindIndex(e => ReferenceEquals(e.Step, step));
 
     private readonly record struct Entry(long Order, IUndoStep Step);
+
+    private const int LargeFiles = 1_000;
+    private const long LargeBytes = 32L * 5_000;
+
+    private sealed class LargeUndo(int files)
+    {
+        public int Files { get; } = files;
+        public int Done { get; set; }
+    }
 }
 
 /// <summary>Thrown by a step that could not finish and has said so itself: it stays in the history, nothing more is shown.</summary>
