@@ -16,11 +16,14 @@
       <SolidColorBrush x:Key="DropHighlightBrush" Color="#FF4C9AE8" />
       <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#CC1B1B1C" />
       <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFEDEDEF" />
-      <SolidColorBrush x:Key="NamespaceArtistBrush" Color="#FFD98A80" />
-      <SolidColorBrush x:Key="NamespaceCharacterBrush" Color="#FF8CC196" />
-      <SolidColorBrush x:Key="NamespaceCopyrightBrush" Color="#FFB89BD6" />
-      <SolidColorBrush x:Key="NamespaceGeneralBrush" Color="#FF8DAFD8" />
-      <SolidColorBrush x:Key="NamespaceMetaBrush" Color="#FFD6AE74" />
+      <SolidColorBrush x:Key="TagBlueBrush" Color="#FF8DAFD8" />
+      <SolidColorBrush x:Key="TagRedBrush" Color="#FFD98A80" />
+      <SolidColorBrush x:Key="TagGreenBrush" Color="#FF8CC196" />
+      <SolidColorBrush x:Key="TagPurpleBrush" Color="#FFB89BD6" />
+      <SolidColorBrush x:Key="TagAmberBrush" Color="#FFD6AE74" />
+      <SolidColorBrush x:Key="TagTealBrush" Color="#FF7FBFBC" />
+      <SolidColorBrush x:Key="TagPinkBrush" Color="#FFD893B4" />
+      <SolidColorBrush x:Key="TagGreyBrush" Color="#FFA9A9B0" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FFFAFAFA" />
@@ -36,11 +39,14 @@
       <SolidColorBrush x:Key="DropHighlightBrush" Color="#FF1F6FD1" />
       <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#CC1B1B1C" />
       <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFFAFAFA" />
-      <SolidColorBrush x:Key="NamespaceArtistBrush" Color="#FFA8473B" />
-      <SolidColorBrush x:Key="NamespaceCharacterBrush" Color="#FF3E7D4B" />
-      <SolidColorBrush x:Key="NamespaceCopyrightBrush" Color="#FF7350A0" />
-      <SolidColorBrush x:Key="NamespaceGeneralBrush" Color="#FF3F6A9E" />
-      <SolidColorBrush x:Key="NamespaceMetaBrush" Color="#FF8F6420" />
+      <SolidColorBrush x:Key="TagBlueBrush" Color="#FF3F6A9E" />
+      <SolidColorBrush x:Key="TagRedBrush" Color="#FFA8473B" />
+      <SolidColorBrush x:Key="TagGreenBrush" Color="#FF397647" />
+      <SolidColorBrush x:Key="TagPurpleBrush" Color="#FF7350A0" />
+      <SolidColorBrush x:Key="TagAmberBrush" Color="#FF8F6420" />
+      <SolidColorBrush x:Key="TagTealBrush" Color="#FF2B7572" />
+      <SolidColorBrush x:Key="TagPinkBrush" Color="#FFA0466F" />
+      <SolidColorBrush x:Key="TagGreyBrush" Color="#FF5E5E66" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
