@@ -153,6 +153,18 @@ public sealed class VideoProbeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_lower_pixel_limit_bounds_the_frame_grab()
+    {
+        _runner.ReturnsStdout(Png);
+
+        await new VideoProbe(_tools, _runner, () => 1_000_000).GrabFramePngAsync(Video(), 0, 256, Ct);
+
+        var args = Assert.Single(_runner.Calls).Args.ToList();
+        Assert.Equal("1000000", args[args.IndexOf("-max_pixels") + 1]);
+        Assert.True(args.IndexOf("-max_pixels") < args.IndexOf("-i"));
+    }
+
+    [Fact]
     public async Task Frame_args_seek_and_scale()
     {
         _runner.ReturnsStdout(Png);
@@ -163,7 +175,7 @@ public sealed class VideoProbeTests : IDisposable
         var call = Assert.Single(_runner.Calls);
         Assert.Equal(_tools.FfmpegPath, call.Exe);
         Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-ss", "1.234",
-            "-i", "file:" + Path.GetFullPath(Video()), "-map", "0:V:0", "-frames:v", "1",
+            "-threads", "1", "-max_pixels", "67108864", "-i", "file:" + Path.GetFullPath(Video()), "-map", "0:V:0", "-frames:v", "1",
             "-vf", "scale=w='min(512,iw)':h='min(512,ih)':force_original_aspect_ratio=decrease",
             "-f", "image2pipe", "-c:v", "png", "-"], call.Args);
         Assert.Equal(VideoProbe.FrameTimeout, call.Timeout);

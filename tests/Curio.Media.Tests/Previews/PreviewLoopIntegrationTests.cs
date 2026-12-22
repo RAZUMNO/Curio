@@ -54,6 +54,16 @@ public sealed class PreviewLoopIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_stream_over_max_pixels_gives_no_frame()
+    {
+        var tools = TestFfmpeg.Require();
+        var fixture = Fixture("tiny.mp4");   // 64 x 48
+
+        Assert.NotNull(await new VideoProbe(tools, new ProcessRunner()).GrabFramePngAsync(fixture, 0, 256, Ct));
+        Assert.Null(await new VideoProbe(tools, new ProcessRunner(), () => 100).GrabFramePngAsync(fixture, 0, 256, Ct));
+    }
+
+    [Fact]
     public async Task Broken_video_makes_no_loop()
     {
         Assert.Null(await Maker().MakeAsync(Fixture("broken.mkv"), new("video/x-matroska", "mkv", MediaKind.Video), null, null, Ct));

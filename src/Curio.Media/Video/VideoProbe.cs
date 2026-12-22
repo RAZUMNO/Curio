@@ -13,13 +13,17 @@ namespace Curio.Media.Video;
 /// image sequences) reads it as a pattern and would open sibling files. The library only passes staged and stored paths,
 /// which are named by their hash.
 /// </summary>
-public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner) : IVideoProbe
+public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner, Func<long>? pixelLimit = null) : IVideoProbe
 {
     /// <summary>The tools this probe runs (<see cref="Imaging.MediaAnalyzer.Capability"/> names their build).</summary>
     internal FfmpegTools Tools => tools;
 
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(20);
+
+    // A frame grab has no gate and does not know the size beforehand, so it takes no picture whose canvases would not fit
+    // the decode budget's default, nor one over the library's pixel limit.
+    private const long MostGrabPixels = (1L << 30) / (FfmpegMemory.Canvases * 4);
 
     private const long ProbeStdoutCap = 4L << 20;
     private const long FrameStdoutCap = 64L << 20;
@@ -73,7 +77,8 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner) : IVide
     private Task<ProcessResult> GrabAsync(string input, long atMs, int maxSide, CancellationToken ct) =>
         runner.RunAsync(tools.FfmpegPath,
             ["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe",
-             "-ss", (atMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture), "-i", input,
+             "-ss", (atMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture),
+             .. FfmpegMemory.InputLimits(Math.Min(pixelLimit?.Invoke() ?? long.MaxValue, MostGrabPixels)), "-i", input,
              "-map", "0:V:0", "-frames:v", "1",
              "-vf", $"scale=w='min({maxSide},iw)':h='min({maxSide},ih)':force_original_aspect_ratio=decrease",
              "-f", "image2pipe", "-c:v", "png", "-"],

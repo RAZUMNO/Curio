@@ -64,7 +64,7 @@ public static class PlatformFactory
         var runner = new ProcessRunner();
         if (tools.Status == FfmpegStatus.Ready)
         {
-            video = new VideoProbe(tools, runner);
+            video = new VideoProbe(tools, runner, () => session.Settings.PixelLimit);
             fallback = new FfmpegImageDecoder(tools, runner);
             usable = tools;
         }

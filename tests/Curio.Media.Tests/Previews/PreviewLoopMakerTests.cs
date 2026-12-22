@@ -247,6 +247,9 @@ public sealed class PreviewLoopMakerTests : IDisposable
 
     private static string Value(FakeProcessRunner.Call call, string option) => call.Args[call.Args.ToList().IndexOf(option) + 1];
 
+    private static readonly string PixelLimit =
+        new Curio.Core.Library.LibrarySettings().PixelLimit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     private IReadOnlyList<FakeProcessRunner.Call> Ffmpegs => [.. _ffmpeg.Runner.Calls.Where(c => c.Exe == _ffmpeg.Tools.FfmpegPath)];
 
     [Theory]
@@ -276,7 +279,7 @@ public sealed class PreviewLoopMakerTests : IDisposable
         await Maker().MakeAsync(path, Mp4, null, 1000, Ct);
 
         var call = Assert.Single(Ffmpegs);
-        Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-ss", "0", "-t", "1", "-i", "file:" + path,
+        Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-ss", "0", "-t", "1", "-threads", "1", "-max_pixels", PixelLimit, "-i", "file:" + path,
             "-map", "0:V:0", "-an", "-vf", "fps=10,scale=256:144", "-frames:v", "10", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], call.Args);
         Assert.Equal(TimeSpan.FromSeconds(20), call.Timeout);
         Assert.Equal(256 * 144 * 4 * 10 + 1, call.MaxStdoutBytes);
@@ -286,7 +289,7 @@ public sealed class PreviewLoopMakerTests : IDisposable
     [InlineData(100, 50, 0, 100, 50)]        // never upscaled
     [InlineData(1920, 1080, 90, 144, 256)]   // the probe's size as displayed
     [InlineData(65535, 1, 0, 256, 1)]
-    [InlineData(65535, 4000, 0, 256, 16)]
+    [InlineData(65535, 1000, 0, 256, 4)]
     public async Task Video_frame_size_fits_256(int w, int h, int rotation, int outW, int outH)
     {
         _ffmpeg.Runner.Returns(ProbeOf(w, h, 1.0, rotation)).Returns(FakeFfmpeg.Ok(Frames(outW, outH, 1)));
@@ -388,8 +391,29 @@ public sealed class PreviewLoopMakerTests : IDisposable
         var back = Read(loop!);
         Assert.Equal((256, 128, 2), (back.Width, back.Height, back.Frames));
         var call = Assert.Single(_ffmpeg.Runner.Calls);
-        Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-t", "10", "-f", "apng", "-i", "file:" + path,
+        Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-t", "10", "-f", "apng", "-threads", "1", "-max_pixels", PixelLimit, "-i", "file:" + path,
             "-map", "0:V:0", "-an", "-vf", "fps=10,scale=256:128", "-frames:v", "100", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], call.Args);
+    }
+
+    [Fact]
+    public async Task An_apng_whose_canvases_are_over_the_budget_starts_no_process()
+    {
+        // 4000 x 4000: the loop's own frames fit the budget, ffmpeg's RGBA canvases (256 MB) do not.
+        var still = File.ReadAllBytes(PngFiles.ZeroPng(_dir, "z.png", 4000, 4000, 8, 6));
+        var path = Path.Combine(_dir, "big.png");
+        File.WriteAllBytes(path, PngFiles.Apng(still, still));
+
+        Assert.Null(await Maker(gate: new DecodeMemoryGate(200L << 20)).MakeAsync(path, Png, 2, null, Ct));
+        Assert.Empty(_ffmpeg.Runner.Calls);
+    }
+
+    [Fact]
+    public async Task A_video_whose_canvases_are_over_the_budget_is_not_decoded()
+    {
+        _ffmpeg.Runner.Returns(ProbeOf(4000, 4000, 1));
+
+        Assert.Null(await Maker(gate: new DecodeMemoryGate(200L << 20)).MakeAsync(Path.Combine(_dir, "v.mp4"), Mp4, null, 1000, Ct));
+        Assert.Empty(Ffmpegs);
     }
 
     [Fact]

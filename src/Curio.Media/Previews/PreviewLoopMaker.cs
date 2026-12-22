@@ -217,8 +217,9 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
         }
 
         var (width, height) = Fit(header.Width, header.Height);
+        var canvases = FfmpegMemory.CanvasBytes(header.Width, header.Height, header.BitDepth > 8 ? 8 : 4);
         // One frame is a still, not a loop.
-        return await FfmpegLoopAsync(path, width, height, ["-t", "10", "-f", "apng"], [null], MaxFrames, minFrames: 2, ct)
+        return await FfmpegLoopAsync(path, width, height, canvases, ["-t", "10", "-f", "apng"], [null], MaxFrames, minFrames: 2, ct)
             .ConfigureAwait(false);
     }
 
@@ -233,7 +234,8 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
 
         var (width, height) = Fit(info.Width.Value, info.Height.Value);
         var moments = Moments(durationMs ?? info.DurationMs);
-        return await FfmpegLoopAsync(path, width, height, ["-t", "1"], [.. moments.Select(m => (long?)m)], FramesPerMoment, minFrames: 1, ct)
+        var canvases = FfmpegMemory.CanvasBytes(info.Width.Value, info.Height.Value, 4);
+        return await FfmpegLoopAsync(path, width, height, canvases, ["-t", "1"], [.. moments.Select(m => (long?)m)], FramesPerMoment, minFrames: 1, ct)
             .ConfigureAwait(false);
     }
 
@@ -266,7 +268,7 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
     /// frames, joined into one loop. A run that fails or writes no whole frames is left out; one that times out ends it all.
     /// When every seek gave nothing (a duration that lies), the start of the file is read instead.
     /// </summary>
-    private async Task<EncodedThumb?> FfmpegLoopAsync(string path, int width, int height, string[] inputOptions, IReadOnlyList<long?> starts,
+    private async Task<EncodedThumb?> FfmpegLoopAsync(string path, int width, int height, long canvasBytes, string[] inputOptions, IReadOnlyList<long?> starts,
         int framesPerRun, int minFrames, CancellationToken ct)
     {
         if (VideoProbe.FileInput(tools!, path, nameof(PreviewLoopMaker)) is not { } input)
@@ -277,7 +279,8 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
         var frameBytes = (long)width * height * 4;
         var runBytes = frameBytes * framesPerRun;
         // The frames arrive in this process: stdout's buffer (doubling, then copied out), the joined frames and the encoder's.
-        var weight = 5 * runBytes * starts.Count;
+        // ffmpeg's own pictures count too, though they are in its process (FfmpegMemory bounds them).
+        var weight = SaturatingAdd(5 * runBytes * starts.Count, canvasBytes);
         if (weight > gate.BudgetBytes || runBytes >= StdoutCap)
         {
             return null;
@@ -294,6 +297,7 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
             }
 
             args.AddRange(inputOptions);
+            args.AddRange(FfmpegMemory.InputLimits(_pixelLimit()));
             args.AddRange(["-i", input, "-map", "0:V:0", "-an",
                 "-vf", string.Create(CultureInfo.InvariantCulture, $"fps={FramesPerMoment},scale={width}:{height}"),
                 "-frames:v", framesPerRun.ToString(CultureInfo.InvariantCulture), "-f", "rawvideo", "-pix_fmt", "rgba", "-"]);
