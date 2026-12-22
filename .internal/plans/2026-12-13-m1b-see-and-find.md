@@ -1646,6 +1646,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - In-Trash prompt (user decision 2026-12-11): when a finished batch held exactly one `in_trash` item, a toast offers Restore now / Discard / Later (Later closes it; the item stays in Review); when it held several, the Review tab opens filtered to in-Trash items with all of them selected.
 - Snapshot `review-near-match` of the panel with a near match (spec §12).
 
+**As built:** Skip's button reads "Skip and delete copy" where the held copy may be the last one (a delete-originals batch already recycled the original). Library-check holds have no mark in the data: they are recognised by their source being the file's own store name. The in-Trash prompt takes the screen from the batch report toast, gives way after 6 s and returns. Task 19 calls `Review.RefreshAsync()` after a check adopts or holds files.
+
 **Design:**
 - Reading the list: `ImportReviewRepository.List` on a reader connection off the UI thread. Map `ReviewItem` to the row view-model; the arrival name through `DisplayText.SanitizeName`.
 - The prompt keys on the batch's held `in_trash` items: Task 7a records the trashed file's id in `ImportJobResult.FileId` and `ImportReport.InTrashFileIds` lists them, so take the review rows of kind `in_trash` whose `match_file_id` is in that list (and whose `SourcePath` is one of the batch's sources, since an older hold may name the same trashed file).
