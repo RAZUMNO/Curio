@@ -90,6 +90,13 @@ public class LibraryCheckViewModelTests
         Assert.True(vm.CanConfirmFolder);
         Assert.Equal(Strings.CheckFolderNotProven, Assert.Single(Group(vm, "check_failed").Items).Explanation);
 
+        // J-M4: a failure is told, never passed on to the UI thread.
+        dialogs.Confirm = () => Task.FromException<bool>(new IOException("no dialog"));
+        await vm.ConfirmFolderCommand.ExecuteAsync(null);
+        Assert.Equal(string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.ToastActionFailed, "no dialog"),
+            ((FakeToastService)f.Ui.Toasts).Shown[^1].Text);
+        dialogs.Confirm = null;
+
         dialogs.ConfirmAnswer = false;
         await vm.ConfirmFolderCommand.ExecuteAsync(null);
         Assert.False(File.Exists(Path.Combine(folder, ".curio-library")));

@@ -15,6 +15,9 @@ public sealed class FakeDialogService : IDialogService
 
     public bool ConfirmAnswer { get; set; } = true;
 
+    /// <summary>What a folder picker throws, or null.</summary>
+    public Exception? PickError { get; set; }
+
     public IReadOnlyList<string> FolderTitles => _folderTitles;
 
     public IReadOnlyList<(string Title, string Message, string ConfirmText)> Confirms => _confirms;
@@ -102,6 +105,7 @@ public sealed class FakeDialogService : IDialogService
     public Task<string?> PickFolderAsync(string title)
     {
         _folderTitles.Add(title);
+        if (PickError is { } error) throw error;
         return Task.FromResult(FolderAnswers.Count > 0 ? FolderAnswers.Dequeue() : null);
     }
 }

@@ -46,8 +46,8 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         Verify = (progress, ct) => host.Check.VerifyAllAsync(progress, ct);
         Reveal = RevealInFolder.Show;
         CheckCommand = new AsyncRelayCommand(CheckAsync, () => !_closed && !IsChecking);
-        ForgetOldFolderCommand = new AsyncRelayCommand(ForgetOldFolderAsync, () => !_closed);
-        ConfirmFolderCommand = new AsyncRelayCommand(ConfirmFolderAsync, () => !_closed);
+        ForgetOldFolderCommand = new AsyncRelayCommand(() => Guarded.RunAsync(ForgetOldFolderAsync, Tell), () => !_closed);
+        ConfirmFolderCommand = new AsyncRelayCommand(() => Guarded.RunAsync(ConfirmFolderAsync, Tell), () => !_closed);
         CancelCommand = new RelayCommand(Cancel, () => _run is { IsCancellationRequested: false });
         ShowInFolderCommand = new AsyncRelayCommand<FindingViewModel>(ShowInFolderAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         host.Maintenance.StartupChecksFinished += OnStartupChecksFinished;
@@ -144,6 +144,11 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
 
         return Task.WhenAll(_reads.Append(_work))
             .ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private void Tell(string problem)
+    {
+        if (!_closed) _ui.Toasts.Show(new ToastMessage(problem, []));
     }
 
     private async Task ForgetOldFolderAsync()

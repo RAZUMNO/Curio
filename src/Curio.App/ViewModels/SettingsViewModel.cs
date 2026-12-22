@@ -72,11 +72,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         DefaultBackupText = string.Format(culture, Strings.SettingsBackupDefault, LibraryPaths.DefaultLayout(host.Session.Layout.LibraryRoot).BackupFolder);
         _loaded = Edited.ToDictionary(n => n, Value);
 
-        SaveCommand = new AsyncRelayCommand(SaveAsync, () => !_closed && _errors.Count == 0);
-        BrowseBackupCommand = new AsyncRelayCommand(BrowseBackupAsync, () => !_closed);
-        MoveFilesRootCommand = new AsyncRelayCommand(MoveFilesRootAsync, () => !_closed);
-        RebuildThumbnailsCommand = new AsyncRelayCommand(RebuildAsync, () => !_closed && !RebuildQueued);
-        ForgetOldFolderCommand = new AsyncRelayCommand(ForgetOldFolderAsync, () => !_closed);
+        SaveCommand = new AsyncRelayCommand(() => Guarded.RunAsync(SaveAsync, Tell), () => !_closed && _errors.Count == 0);
+        BrowseBackupCommand = new AsyncRelayCommand(() => Guarded.RunAsync(BrowseBackupAsync, Tell), () => !_closed);
+        MoveFilesRootCommand = new AsyncRelayCommand(() => Guarded.RunAsync(MoveFilesRootAsync, Tell), () => !_closed);
+        RebuildThumbnailsCommand = new AsyncRelayCommand(() => Guarded.RunAsync(RebuildAsync, Tell), () => !_closed && !RebuildQueued);
+        ForgetOldFolderCommand = new AsyncRelayCommand(() => Guarded.RunAsync(ForgetOldFolderAsync, Tell), () => !_closed);
         StartMove = static (h, target, progress, ct) => Task.Run(() => h.Move.RunAsync(target, progress, ct), CancellationToken.None);
 
         RebuildQueued = true;   // until the store said otherwise
@@ -337,6 +337,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         var folder = await _ui.Dialogs.PickFolderAsync(Strings.SettingsBackupPickTitle);
         if (folder is not null && !_closed) BackupFolder = folder;
+    }
+
+    private void Tell(string problem)
+    {
+        if (!_closed) StatusText = problem;
     }
 
     private Task SaveAsync()

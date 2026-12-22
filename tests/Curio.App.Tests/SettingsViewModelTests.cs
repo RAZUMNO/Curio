@@ -60,6 +60,22 @@ public class SettingsViewModelTests
 {
     private static string F(string format, params object[] args) => string.Format(CultureInfo.CurrentCulture, format, args);
 
+    // Final review J-M4: an exception that leaves a command ends the app.
+    [Fact]
+    public async Task A_command_that_fails_says_so_instead_of_throwing()
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var vm = await f.OpenAsync();
+        f.Dialogs.PickError = new IOException("no picker");
+
+        await vm.BrowseBackupCommand.ExecuteAsync(null);
+        Assert.Equal(F(Strings.ToastActionFailed, "no picker"), vm.StatusText);
+
+        f.Dialogs.PickError = new UnauthorizedAccessException("no access");
+        await vm.MoveFilesRootCommand.ExecuteAsync(null);
+        Assert.Equal(F(Strings.ToastActionFailed, "no access"), vm.StatusText);
+    }
+
     [Fact]
     public async Task Loads_current_values()
     {
