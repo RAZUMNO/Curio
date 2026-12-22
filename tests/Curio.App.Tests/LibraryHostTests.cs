@@ -1012,7 +1012,7 @@ public class LibraryHostTests
 
         var before = Directory.GetFiles(Path.Combine(f.Root, "backups")).Select(Path.GetFileName).Order().ToList();
         Assert.Equal(7, before.Count);
-        f.Sql("INSERT INTO tags(group_id, name, display, created_at) VALUES (1, 'cat', 'cat', 0), (1, 'animal', 'animal', 0);" +
+        f.Sql("INSERT INTO tags(group_id, name, display, created_at, file_count) VALUES (1, 'cat', 'cat', 0, 5), (1, 'animal', 'animal', 0, 0);" +
               "INSERT INTO tag_parents(child_id, parent_id, created_at) SELECT c.id, a.id, 0 FROM tags c, tags a WHERE c.name = 'cat' AND a.name = 'animal'");
         DamageLibrary(f);
         f.Clock.Advance(TimeSpan.FromHours(25));   // a daily backup is due, and Rotate would drop the oldest good one
@@ -1027,6 +1027,12 @@ public class LibraryHostTests
             Assert.Single(notices.OfType<IntegrityNotice>());
             Assert.Empty(notices.OfType<BackupFailedNotice>());
             Assert.Equal(["animal -", "cat -"], Matches(host));   // no match counts written into a damaged database
+
+            await host.Check.VerifyAllAsync(new Progress<double>(), Ct);   // "Check library" repairs no count in it either
+            using var c = host.Session.Db.OpenReader();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT file_count FROM tags WHERE name = 'cat'";
+            Assert.Equal(5L, cmd.ExecuteScalar());
         }
 
         Assert.Equal(before, Directory.GetFiles(Path.Combine(f.Root, "backups")).Select(Path.GetFileName).Order().ToList());   // no copy of the damage, no good one gone
