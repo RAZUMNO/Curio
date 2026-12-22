@@ -114,6 +114,11 @@ jobs:
         shell: bash
         run: bash scripts/check-publish-size.sh artifacts/publish/win-x64 120
 
+      - name: Check licence notices
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/check-publish-notices.sh artifacts/publish/win-x64
+
       # The self-tests run the published app's native paths before any window (src/Curio.App/SelfTests.cs). The expected
       # lines are the values the JIT tests pin (SelfTestTests, SelfTestsTests). `2>&1` keeps the one-line failure reason.
       - name: NativeAOT media self-test (ST-M1-4)

@@ -290,6 +290,10 @@ licence() { # title, files...
   licence "Brotli $BROTLI_VERSION (MIT)" "$src/brotli/LICENSE"
   licence "Little CMS $LCMS2_VERSION (MIT)" "$src/lcms2/LICENSE"
   licence "zlib $ZLIB_VERSION (zlib licence)" "$src/zlib/LICENSE"
+  # The Windows exes link the mingw-w64 runtime and winpthreads statically; Debian's copyright file holds the notices of both.
+  if [[ $target == win64 ]]; then
+    licence "mingw-w64 runtime and winpthreads (ZPL-2.1, MIT, BSD and others)" /usr/share/doc/mingw-w64-common/copyright
+  fi
 } >"$out/ffmpeg-LICENSES.txt"
 
 if [[ -f /.dockerenv ]]; then where="container $BUILD_IMAGE"; else where="native host ($(. /etc/os-release && echo "$PRETTY_NAME"))"; fi
