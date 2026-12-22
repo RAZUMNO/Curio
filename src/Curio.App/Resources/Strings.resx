@@ -333,6 +333,8 @@
   <data name="ReviewConfirmDeleteMany" xml:space="preserve"><value>The originals of {0:N0} files are not where they were, so the copies Curio is holding may be the only ones left. Deleting them can't be undone. If the import sent the originals to the Recycle Bin, you can restore them from there.</value></data>
   <data name="ReviewConfirmDeleteButton" xml:space="preserve"><value>Delete</value></data>
   <data name="ReviewConfirmCheckFailed" xml:space="preserve"><value>Curio couldn't check your originals, so nothing was deleted. Try again.</value></data>
+  <data name="ReviewLibraryCopyRepaired" xml:space="preserve"><value>The library's copy of {0} was missing or damaged, so Curio put the held copy in its place.</value></data>
+  <data name="ReviewLibraryCopyKept" xml:space="preserve"><value>The library's own copy of this file is missing or damaged and could not be replaced. Curio kept the held copy.</value></data>
   <data name="ReviewStagedMissing" xml:space="preserve"><value>The held copy is missing. Import the original again, or skip or discard this item.</value></data>
   <data name="ReviewToastInTrash" xml:space="preserve"><value>{0} is in the Trash. Restore it, or discard the new copy?</value></data>
   <data name="ReviewPeekTitle" xml:space="preserve"><value>Compare</value></data>

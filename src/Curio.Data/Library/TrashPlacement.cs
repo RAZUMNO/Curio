@@ -132,11 +132,10 @@ internal static class TrashPlacement
     }
 
     /// <summary>
-    /// For a copy of a row's bytes that no row references any more (an Import review item's held copy once its review row is
-    /// gone), under any extension: when the row with these bytes has no file where its status says (the store, or
-    /// <c>.trash</c> when trashed), the copy becomes that file, moved there under the row's extension, and this returns true.
-    /// It returns false, touching nothing, when no row has these bytes, the row's file is in place, or the copy is gone: the
-    /// copy is not needed. Same caller rules as <see cref="PlaceFile(LibrarySession, long)"/>, including the maintenance gate.
+    /// For a new copy of a row's bytes (an import's staged one): when the row with these bytes has no file where its status
+    /// says, the copy becomes that file, under the row's extension, and this returns true. It returns false, touching
+    /// nothing, when no row has these bytes, a file is there, or the copy is gone. Same caller rules as
+    /// <see cref="PlaceFile(LibrarySession, long)"/>.
     /// </summary>
     /// <exception cref="IOException">The move failed; the copy stays where it is.</exception>
     internal static bool PlaceCopyIfMissing(LibrarySession session, string copyPath, Hash256 sha)
@@ -154,6 +153,72 @@ internal static class TrashPlacement
             return true;
         }
     }
+
+    /// <summary>
+    /// For a copy of a row's bytes that an Import review item holds and is about to drop, under any extension. The row's own
+    /// file counts only when it verifies (size, then SHA-256) where its status says (the store, or <c>.trash</c> when
+    /// trashed). Without a file there the copy becomes that file, under the row's extension; over a damaged one it does so
+    /// only when the copy verifies, the damaged file being set aside and removed once the copy is in place. It touches
+    /// nothing when no row has these bytes, the row's file verifies, or the copy is gone: the copy is not needed. Hashes
+    /// files: never on the UI thread. Same caller rules as <see cref="PlaceFile(LibrarySession, long)"/>, including the
+    /// maintenance gate.
+    /// </summary>
+    /// <exception cref="HeldCopyKeptException">The copy is needed (or that cannot be told) and could not be put in place;
+    /// both files stay.</exception>
+    internal static HeldCopyUse PlaceCopyIfNeeded(LibrarySession session, string copyPath, Hash256 sha)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var files = session.Files;
+        lock (session.TrashMoves)
+        {
+            FileRow? row;
+            using (var c = session.Db.OpenReader()) row = FilesRepository.GetBySha(c, null, sha);
+            if (row is null || !files.Exists(copyPath)) return HeldCopyUse.NotNeeded;
+            var layout = session.Layout;
+            var target = row.Status == "trashed" ? layout.TrashPath(row.Sha256, row.Ext) : layout.StoredPath(row.Sha256, row.Ext);
+            try
+            {
+                if (!files.Exists(target))
+                {
+                    files.MoveAtomic(copyPath, target);
+                    return HeldCopyUse.Placed;
+                }
+
+                if (Verifies(files, target, row)) return HeldCopyUse.NotNeeded;
+                if (!Verifies(files, copyPath, row))
+                    throw new HeldCopyKeptException($"Neither '{target}' nor the held copy '{copyPath}' holds the file's bytes; both are kept.");
+                var aside = $"{target}.damaged-{Guid.NewGuid():N}";
+                files.MoveAtomic(target, aside);
+                try
+                {
+                    files.MoveAtomic(copyPath, target);
+                }
+                catch
+                {
+                    files.MoveAtomic(aside, target);
+                    throw;
+                }
+
+                try
+                {
+                    files.Delete(aside);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Trace.TraceWarning($"Import review: the damaged '{aside}' stays: {e.Message}");
+                }
+
+                return HeldCopyUse.Replaced;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && e is not HeldCopyKeptException)
+            {
+                throw new HeldCopyKeptException($"The held copy '{copyPath}' could not be put at '{target}': {e.Message}", e);
+            }
+        }
+    }
+
+    private static bool Verifies(IFileStore files, string path, FileRow row) =>
+        files.Stat(path) is { } stat && stat.Size == row.Size && Sha256Of(files, path) == row.Sha256;
 
     /// <summary><see cref="PlaceFile(LibrarySession, long)"/> with the caller's <paramref name="layout"/> snapshot.</summary>
     internal static void PlaceFile(LibrarySession s, long fileId, LibraryLayout layout)
@@ -208,6 +273,30 @@ internal static class TrashPlacement
         return Hash256.FromBytes(SHA256.HashData(stream));
     }
 
+    /// <summary>What <see cref="PlaceCopyIfNeeded"/> did with a held copy: left it, or made it the row's missing or damaged file.</summary>
+    internal enum HeldCopyUse { NotNeeded, Placed, Replaced }
+
     /// <summary>What <see cref="PlaceStaged"/> did: nothing (no row), moved the staged file into place, or deleted it because the row's file was already there.</summary>
     internal enum StagedPlacement { NoRow, Moved, AlreadyInPlace }
+}
+
+/// <summary>
+/// A held copy is the only good copy of a library file, or may be, and could not be put in its place: it is kept, and so is
+/// what is in the library.
+/// </summary>
+public sealed class HeldCopyKeptException : IOException
+{
+    public HeldCopyKeptException()
+    {
+    }
+
+    public HeldCopyKeptException(string message)
+        : base(message)
+    {
+    }
+
+    public HeldCopyKeptException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
 }

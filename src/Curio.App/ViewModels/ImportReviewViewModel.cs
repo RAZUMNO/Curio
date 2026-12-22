@@ -478,8 +478,10 @@ public sealed partial class ImportReviewViewModel : ObservableObject
                     ReviewAction.Restore => await _host.Review.RestoreFromTrashAsync(id).ConfigureAwait(false),
                     _ => null,
                 };
-                if (action == ReviewAction.Skip) await _host.Review.SkipAsync(id).ConfigureAwait(false);
-                else if (action == ReviewAction.Discard) await _host.Review.DiscardAsync(id).ConfigureAwait(false);
+                var repaired = outcome?.Reason == ImportReviewActions.LibraryCopyRepaired;
+                if (action == ReviewAction.Skip) repaired = await _host.Review.SkipAsync(id).ConfigureAwait(false);
+                else if (action == ReviewAction.Discard) repaired = await _host.Review.DiscardAsync(id).ConfigureAwait(false);
+                if (repaired) result.Repaired.Add(names[id]);
                 if (outcome is { Kind: ImportOutcomeKind.Failed })
                 {
                     var reason = outcome.Reason == ImportReviewActions.StagedFileMissing
@@ -508,6 +510,11 @@ public sealed partial class ImportReviewViewModel : ObservableObject
             {
                 result.Unavailable = true;
                 break;
+            }
+            catch (HeldCopyKeptException e)
+            {
+                Trace.TraceWarning($"Review: {action} of item {id} kept the held copy: {e.Message}");
+                result.Failed[id] = new Failure(Strings.ReviewLibraryCopyKept, Format(Strings.ReviewToastFailed, names[id], Strings.ReviewLibraryCopyKept));
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -553,6 +560,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
                 if (item is null || tellByToast) _ui.Toasts.Show(new ToastMessage(item is null ? failure.Gone ?? failure.OnToast : failure.OnToast, []));
             }
 
+            foreach (var name in result.Repaired) _ui.Toasts.Show(new ToastMessage(Format(Strings.ReviewLibraryCopyRepaired, name), []));
             if (result.Unavailable) _ui.Toasts.Show(new ToastMessage(Strings.ToastFilesUnavailable, []));
             if (result.Busy) _ui.Toasts.Show(new ToastMessage(Strings.ToastLibraryBusy, []));
             if (action is ReviewAction.ImportAnyway or ReviewAction.Restore) LibraryChanged?.Invoke();
@@ -600,6 +608,8 @@ public sealed partial class ImportReviewViewModel : ObservableObject
     private sealed class Result
     {
         public Dictionary<long, Failure> Failed { get; } = [];
+
+        public List<string> Repaired { get; } = [];
 
         public bool Busy { get; set; }
 

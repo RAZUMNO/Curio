@@ -94,6 +94,33 @@ public class ReviewRecheckTests
         Assert.Empty(vm.Items);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Discard_beside_a_damaged_library_copy_says_what_it_did(bool heldDamagedToo)
+    {
+        await using var f = await ReviewFixture.CreateAsync();
+        await f.InTrashAsync();
+        var vm = await f.PanelAsync();
+        Alter(Assert.Single(Directory.GetFiles(f.Host.Session.Layout.TrashDir)));
+        if (heldDamagedToo) Alter(Assert.Single(Directory.GetFiles(f.Host.Session.Layout.StagingDir)));
+        vm.Selection.Select(0);
+
+        await vm.DiscardCommand.ExecuteAsync(null);
+
+        var name = string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.ReviewLibraryCopyRepaired, "binned.png");
+        if (heldDamagedToo)
+        {
+            Assert.Equal(Strings.ReviewLibraryCopyKept, Assert.Single(vm.Items).Problem);
+            Assert.Equal(1, f.StagedFiles);
+        }
+        else
+        {
+            Assert.Empty(vm.Items);
+            Assert.Contains(f.Toasts.Shown, t => t.Text == name);
+        }
+    }
+
     [AvaloniaFact]
     public async Task Skip_with_the_drive_away_keeps_the_item_and_says_so()
     {

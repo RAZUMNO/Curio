@@ -36,6 +36,12 @@ public sealed class ImportReviewActions
     /// <summary>Reason of the Skipped outcome of Restore now on an item that is not an <c>in_trash</c> hold: nothing changes.</summary>
     public const string NotInTrash = "not_in_trash";
 
+    /// <summary>
+    /// Reason of an outcome of Restore now or Import anyway whose held copy became the library's file, which was missing or
+    /// damaged.
+    /// </summary>
+    public const string LibraryCopyRepaired = "library_copy_repaired";
+
     private readonly LibrarySession _s;
     private readonly NearMatchIndex _near;
 
@@ -93,16 +99,20 @@ public sealed class ImportReviewActions
     /// call, or a call after Import anyway, does nothing. On an <c>in_trash</c> item it discards (<see cref="DiscardAsync"/>):
     /// those bytes or pixels are a trashed file's, which the user may still restore, so they are not ignored.
     /// </summary>
+    /// <returns>True when the held copy became the library's file, which was missing or damaged.</returns>
     /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing changed.</exception>
-    public Task SkipAsync(long reviewId) => EndHoldAsync(reviewId, ignore: true);
+    /// <exception cref="HeldCopyKeptException">The held copy is needed and could not be put in place; nothing changed.</exception>
+    public Task<bool> SkipAsync(long reviewId) => EndHoldAsync(reviewId, ignore: true);
 
     /// <summary>
     /// Discard: ends the hold and records nothing (no name, no hash row); the review row goes, then the staged copy is
     /// deleted (as for Skip), so importing the same file again holds it again. Meant for <c>in_trash</c> items; it ends any
     /// other hold the same way. A second call, or a call after another action, does nothing.
     /// </summary>
+    /// <returns>As <see cref="SkipAsync"/>.</returns>
     /// <exception cref="LibraryBusyException">A files-root move holds or waits for the library's files; nothing changed.</exception>
-    public Task DiscardAsync(long reviewId) => EndHoldAsync(reviewId, ignore: false);
+    /// <exception cref="HeldCopyKeptException">The held copy is needed and could not be put in place; nothing changed.</exception>
+    public Task<bool> DiscardAsync(long reviewId) => EndHoldAsync(reviewId, ignore: false);
 
     /// <summary>The shared lease every action holds from before it reads the files root until its file step is done.</summary>
     /// <exception cref="FilesRootUnavailableException">The files folder is not there; nothing changed. Skip and Discard also
@@ -134,8 +144,9 @@ public sealed class ImportReviewActions
         _s.Crash.Hit(CrashPoint.RestoreAfterDb);
         using (await _s.StopReadersAsync(target.Id).ConfigureAwait(false))
             TrashPlacement.PlaceFile(_s, target.Id, layout);
-        DropHeldCopy(r.Staged, r.Sha, target);
-        return new ImportOutcome(target.Sha256 == r.Sha ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, target.Id);
+        var repaired = DropHeldCopy(r.Staged, r.Sha, target);
+        return new ImportOutcome(target.Sha256 == r.Sha ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, target.Id,
+            repaired ? LibraryCopyRepaired : null);
     }
 
     /// <summary>
@@ -156,8 +167,8 @@ public sealed class ImportReviewActions
             case AnywayStep.AlreadyStored:
                 var existing = r.Existing ?? throw new UnreachableException("An AlreadyStored result names the stored row.");
                 MirrorIndex(r.Sha, r.Known);
-                DropHeldCopy(r.Staged, r.Sha, existing);
-                return new ImportOutcome(ImportOutcomeKind.AlreadyInLibrary, existing.Id);
+                var repaired = DropHeldCopy(r.Staged, r.Sha, existing);
+                return new ImportOutcome(ImportOutcomeKind.AlreadyInLibrary, existing.Id, repaired ? LibraryCopyRepaired : null);
             case AnywayStep.Committed:
                 _near.IfLoaded(i => i.Promote(r.Sha, r.FileId));
                 _s.Crash.Hit(CrashPoint.ReviewImportAfterCommit);
@@ -194,15 +205,26 @@ public sealed class ImportReviewActions
         }
     }
 
-    private async Task EndHoldAsync(long reviewId, bool ignore)
+    private async Task<bool> EndHoldAsync(long reviewId, bool ignore)
     {
         using var gate = EnterGate();
         var layout = _s.Layout;   // fixed while the gate is held
         RequireHeldCopyOrProof(reviewId, layout);
+        // Before the hold ends: a library file that does not verify takes the held copy now, or the item stays.
+        var repaired = RepairFromHeldCopy(reviewId, layout);
         var r = await _s.Db.Writer.RunAsync((c, tx) => EndHold(c, tx, reviewId, ignore, layout)).ConfigureAwait(false);
-        if (r is null) return;
+        if (r is null) return repaired;
         MirrorIndex(r.Sha, r.Known);
-        DropHeldCopy(r.Staged, r.Sha, r.Existing);
+        return DropHeldCopy(r.Staged, r.Sha, r.Existing) || repaired;
+    }
+
+    private bool RepairFromHeldCopy(long reviewId, LibraryLayout layout)
+    {
+        ReviewItem? item;
+        using (var c = _s.Db.OpenReader()) item = ImportReviewRepository.Get(c, null, reviewId);
+        return item is not null
+               && TrashPlacement.PlaceCopyIfNeeded(_s, Path.Combine(layout.StagingDir, item.StagedName), item.File.Sha256)
+                   != TrashPlacement.HeldCopyUse.NotNeeded;
     }
 
     // A held copy that is not found is gone only when the folder is the library's: a drive pulled since the last look hides
@@ -314,30 +336,31 @@ public sealed class ImportReviewActions
     }
 
     /// <summary>
-    /// Drops the held copy <paramref name="staged"/> of <paramref name="sha"/> once its review row is gone, unless it is the
-    /// last copy of a library file: when <paramref name="row"/> (the file the action resolved against, read in its
-    /// transaction) has these very bytes, under whatever extension, and its file is not where its status says, the held copy
-    /// becomes that file (<see cref="TrashPlacement.PlaceCopyIfMissing"/>, under the row's extension); the caller holds the
-    /// <see cref="MaintenanceGate"/> shared. When the move fails, the copy stays in <c>.staging</c>: start-up repair puts one
-    /// under the row's extension in place or deletes it once the row's file is there, and the library check reports one under
+    /// Drops the held copy <paramref name="staged"/> of <paramref name="sha"/> once its review row is gone, unless it is
+    /// needed: when <paramref name="row"/> (the file the action resolved against, read in its transaction) has these very
+    /// bytes, under whatever extension, and its file does not verify where its status says, the held copy becomes that file
+    /// (<see cref="TrashPlacement.PlaceCopyIfNeeded"/>, under the row's extension; true then); the caller holds the
+    /// <see cref="MaintenanceGate"/> shared. When that fails, the copy stays in <c>.staging</c>: start-up repair puts one
+    /// under the row's extension in place or deletes it once the row's file verifies, and the library check reports one under
     /// another extension on the row while the row's file is missing (spec §8).
     /// </summary>
-    private void DropHeldCopy(string staged, Hash256 sha, FileRow? row)
+    private bool DropHeldCopy(string staged, Hash256 sha, FileRow? row)
     {
         if (row is not null && row.Sha256 == sha)
         {
             try
             {
-                if (TrashPlacement.PlaceCopyIfMissing(_s, staged, sha)) return;
+                if (TrashPlacement.PlaceCopyIfNeeded(_s, staged, sha) != TrashPlacement.HeldCopyUse.NotNeeded) return true;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (HeldCopyKeptException e)
             {
-                Trace.TraceWarning($"Import review: '{staged}' is the last copy of file {row.Id} but could not be put in place; it stays for start-up repair: {e.Message}");
-                return;
+                Trace.TraceWarning($"Import review: the held copy of file {row.Id} is kept for start-up repair: {e.Message}");
+                return false;
             }
         }
 
         TryDelete(staged);
+        return false;
     }
 
     // Best effort: the DB no longer references the file, and the library check removes a leftover (spec §8).
