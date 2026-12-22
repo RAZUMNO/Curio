@@ -35,6 +35,36 @@ public class LibraryHostTests
 
     // ---- opening, creating and refusing
 
+    // Final review J-M6: lost after the open looked and before the host listens, the folder must not pass for there.
+    [Fact]
+    public async Task A_files_folder_lost_while_the_library_opens_is_told_and_holds_the_file_jobs()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        Curio.Data.Library.LibrarySession? opening = null;
+        var options = f.Options() with
+        {
+            WrapAnalyzer = (session, analyzer) =>
+            {
+                opening = session;
+                return analyzer;
+            },
+            Step = step =>
+            {
+                if (step != "sync.checked") return;
+                Directory.Move(f.FilesRoot, f.FilesRoot + "-away");
+                Assert.False(opening!.ProveFilesRoot());
+            },
+        };
+
+        await using var host = await f.OpenAsync(options: options);
+
+        var seen = new List<HostNotice>(host.StartupNotices);
+        host.Notice += seen.Add;
+        Assert.Single(seen.OfType<FilesRootUnavailableNotice>());
+        Assert.True(host.Scheduler.IsPaused(Curio.Data.Import.ImportPipeline.JobType));
+    }
+
     [Fact]
     public async Task Creates_and_opens()
     {

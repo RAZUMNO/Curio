@@ -94,6 +94,8 @@ public sealed class LibraryHost : IAsyncDisposable
         Search = search;
         StartupNotices = startupNotices;
         Session.FilesRootLost += OnFilesRootLost;
+        // Lost during the open, after it was looked at and before anyone listened.
+        if (!Session.FilesRootAvailable && !startupNotices.OfType<FilesRootUnavailableNotice>().Any()) OnFilesRootLost();
     }
 
     // The files folder went away while the library was open: from now on it is the degraded library it would open as.

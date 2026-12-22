@@ -312,6 +312,42 @@ public class ShellViewModelTests
         }
     }
 
+    // Final review J-M5: closing the window while the first library is let go must not open the second.
+    [Fact]
+    public async Task Closing_the_window_while_another_library_is_being_opened_opens_none()
+    {
+        using var f = new HostFixture();
+        using var tmp = new TempDir();
+        var secondRoot = Path.Combine(f.Tmp.Path, "second");
+        var opened = new List<string>();
+        using var disposing = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var steps = new StepLog();
+        steps.At("dispose.library", () =>
+        {
+            disposing.Set();
+            release.Wait(TimeSpan.FromSeconds(30));
+        });
+        var shell = UiTestHarness.Shell(TempSettings(tmp), f.Platform());
+        shell.OpenForTests = (r, p, ct) =>
+        {
+            opened.Add(r.Root);
+            return LibraryHost.OpenAsync(r, f.Platform(), p, ct, f.Options(steps));
+        };
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, true));
+
+        var open = shell.OpenLibraryAsync(new HostOpenRequest(secondRoot, true));
+        Assert.True(disposing.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        var close = shell.RequestCloseAsync();
+        release.Set();
+        await open;
+
+        Assert.True(await close);
+        Assert.Equal([f.Root], opened);
+        Assert.False(shell.HasLibrary);
+        Assert.False(Directory.Exists(secondRoot));
+    }
+
     [Fact]
     public void Demo_mode_shows_library_page_without_host()
     {
