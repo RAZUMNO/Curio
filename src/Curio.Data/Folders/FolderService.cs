@@ -61,6 +61,7 @@ public sealed partial class FolderService : IAsyncDisposable
             using var c = db.OpenReader();
             using var tx = c.BeginTransaction(deferred: true);
             index.Folders = service._tree = FolderRows.Load(c, tx);
+            service._smart = LoadSmart(c, tx);
             return service;
         });
     }
@@ -70,6 +71,9 @@ public sealed partial class FolderService : IAsyncDisposable
 
     /// <summary>Raised on a worker thread after the index was told.</summary>
     public event Action<FoldersChanged>? Changed;
+
+    /// <summary>Tests only: runs inside the transaction of a folder change after it rewrote saved texts.</summary>
+    internal Action? AfterRewrite { get; set; }
 
     /// <summary>Tests only: runs after <see cref="Committed"/>'s reload has read, before what it read is shown.</summary>
     internal Action? ReloadRead { get; set; }
@@ -126,6 +130,7 @@ public sealed partial class FolderService : IAsyncDisposable
             if (tree.Children(old.Parent).Any(f => f.Id != folder && f.Key == renamed.Key)) return Refused(FolderRefusal.NameTaken);
             SetName(c, tx, folder, renamed.Name, renamed.Key);
             step.Changed = (old, renamed);
+            Rewrite(c, tx, tree, step);
             return (null, folder);
         }, ct);
     }
@@ -146,8 +151,17 @@ public sealed partial class FolderService : IAsyncDisposable
             if (parent == old.Parent && place == old.Position) return (null, folder);
             Place(c, tx, old, parent, place);
             step.Changed = (old, old with { Parent = parent, Position = place });
+            Rewrite(c, tx, tree, step);
             return (null, folder);
         }, ct);
+
+    // The saved texts follow the renamed or moved folder; a move within its parent leaves its path as it was.
+    private void Rewrite(SqliteConnection c, SqliteTransaction tx, FolderTree before, FolderDelta step)
+    {
+        var folder = step.Changed!.Value.Old.Id;
+        step.Queries.AddRange(SmartRewrite.Folder(c, tx, before.PathOf(folder), FolderRows.Load(c, tx).PathOf(folder)));
+        AfterRewrite?.Invoke();
+    }
 
     /// <summary>Deletes the folder and all below it. The files stay in the library.</summary>
     public Task<FolderChange> DeleteAsync(long folder, CancellationToken ct) =>
@@ -211,14 +225,15 @@ public sealed partial class FolderService : IAsyncDisposable
 
             try
             {
-                if (change.Tree)
+                if (change.Tree || change.Smart)
                 {
                     // Read on the writer: no commit can lie between the snapshot and its number.
-                    var (tree, number) = await _db.Writer.RunAsync((c, tx) => (FolderRows.Load(c, tx), ++_snapshots), _closing.Token)
+                    var (tree, smart, number) = await _db.Writer.RunAsync((c, tx) => (
+                        change.Tree ? FolderRows.Load(c, tx) : null, change.Smart ? LoadSmart(c, tx) : null, ++_snapshots), _closing.Token)
                         .ConfigureAwait(false);
                     ReloadRead?.Invoke();
-                    Publish(tree, number);
-                    _index.FoldersChanged([]);   // what was made from the older tree meanwhile
+                    Publish(tree, smart, number);
+                    if (change.Tree) _index.FoldersChanged([]);   // what was made from the older tree meanwhile
                 }
 
                 Raise(change);
@@ -234,14 +249,23 @@ public sealed partial class FolderService : IAsyncDisposable
         }
     }
 
-    private void Publish(FolderTree tree, long number)
+    // Each of the two is replaced only by a newer read; null: not read.
+    private void Publish(FolderTree? tree, IReadOnlyList<SmartFolder>? smart, long number)
     {
         lock (_publish)
         {
-            if (number <= _published) return;
-            _published = number;
-            _index.Folders = tree;
-            _tree = tree;
+            if (tree is not null && number > _published)
+            {
+                _published = number;
+                _index.Folders = tree;
+                _tree = tree;
+            }
+
+            if (smart is not null && number > _publishedSmart)
+            {
+                _publishedSmart = number;
+                _smart = smart;
+            }
         }
     }
 
@@ -261,20 +285,20 @@ public sealed partial class FolderService : IAsyncDisposable
         await _gate.WaitAsync(linked.Token).ConfigureAwait(false);
         var step = new FolderDelta(this, kind);
         (FolderRefusal? Refusal, long? Folder) result;
-        var committed = false;
+        FoldersChanged? news = null;
         try
         {
-            (FolderTree Tree, long Number) after;
+            Snapshot after;
             (result, after) = await _db.Writer.RunAsync((c, tx) =>
             {
                 var done = work(c, tx, FolderRows.Load(c, tx), step);
-                return (done, step.IsEmpty ? default : (FolderRows.Load(c, tx), ++_snapshots));
+                return (done, step.IsEmpty ? default : Read(c, tx, step.Structure, step.OfSmart || step.Queries.Count > 0));
             }, linked.Token).ConfigureAwait(false);
             if (!step.IsEmpty)
             {
-                committed = true;
-                _index.FoldersChanged(Folders(step.Created, step.Deleted));
-                Publish(after.Tree, after.Number);
+                news = new FoldersChanged(step.Structure, after.Smart is not null, Holding(step.Removed));
+                if (step.Structure) _index.FoldersChanged(Folders(step.Created, step.Deleted));
+                Publish(after.Tree, after.Smart, after.Number);
             }
         }
         finally
@@ -282,10 +306,16 @@ public sealed partial class FolderService : IAsyncDisposable
             _gate.Release();
         }
 
-        if (committed) Raise(new FoldersChanged(true, false, Holding(step.Removed)));
+        if (news is not null) Raise(news);
         step.Seal();
         return new FolderChange(result.Refusal, result.Folder, step.IsEmpty ? null : step);
     });
+
+    private readonly record struct Snapshot(FolderTree? Tree, IReadOnlyList<SmartFolder>? Smart, long Number);
+
+    // What a change left, numbered; only inside the writer.
+    private Snapshot Read(SqliteConnection c, SqliteTransaction tx, bool tree, bool smart) =>
+        new(tree ? FolderRows.Load(c, tx) : null, smart ? LoadSmart(c, tx) : null, ++_snapshots);
 
     private static long[] Folders(IEnumerable<FolderRow> one, IEnumerable<FolderRow> other) => [.. one.Concat(other).Select(f => f.Id)];
 

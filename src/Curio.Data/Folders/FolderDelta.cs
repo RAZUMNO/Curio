@@ -25,6 +25,15 @@ internal sealed class FolderDelta(FolderService service, string kind) : IUndoSte
     /// <summary>A renamed or moved folder as it was and as the step left it.</summary>
     public (FolderRow Old, FolderRow New)? Changed { get; set; }
 
+    public SmartRow? SmartCreated { get; set; }
+    public SmartRow? SmartDeleted { get; set; }
+
+    /// <summary>A renamed, moved or updated smart folder as it was and as the step left it.</summary>
+    public (SmartRow Old, SmartRow New)? SmartChanged { get; set; }
+
+    /// <summary>The saved texts that a rename or a move of a folder wrote anew.</summary>
+    public List<QueryChange> Queries { get; } = [];
+
     public List<MembershipRow> Added { get; } = [];
     public List<MembershipRow> Removed { get; } = [];
 
@@ -38,12 +47,21 @@ internal sealed class FolderDelta(FolderService service, string kind) : IUndoSte
     public long Bytes =>
         40L * (Added.Count + Removed.Count)
         + 100L * Moved.Count
-        + 200L * (Created.Count + Deleted.Count + (Changed is null ? 0 : 2));
+        + 200L * (Created.Count + Deleted.Count + (Changed is null ? 0 : 2))
+        + Queries.Sum(q => 100L + 2L * (q.Old.Length + q.New.Length))
+        + (SmartCreated is { } created ? Size(created) : 0)
+        + (SmartDeleted is { } deleted ? Size(deleted) : 0)
+        + (SmartChanged is var (old, set) ? Size(old) + Size(set) : 0);
+
+    private static long Size(SmartRow row) => 200L + 2L * row.Query.Length;
 
     public bool IsEmpty => Bytes == 0;
 
     /// <summary>The step is of the folders themselves.</summary>
     public bool Structure => Created.Count + Deleted.Count > 0 || Changed is not null;
+
+    /// <summary>The step is of a smart folder itself.</summary>
+    public bool OfSmart => SmartCreated is not null || SmartDeleted is not null || SmartChanged is not null;
 
     public Task<UndoResult> UndoAsync(IProgress<int>? progress, CancellationToken ct) => service.UndoAsync(this, progress, ct);
 

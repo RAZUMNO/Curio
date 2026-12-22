@@ -19,19 +19,22 @@ public sealed partial class FolderService
         {
             _closing.Token.ThrowIfCancellationRequested();   // a running undo finishes; one that had to wait does not start
             if (step.Moved.Count > 0) return await UndoOrderAsync(step, progress, n => news = n, ct).ConfigureAwait(false);
-            if (!step.Structure) return await UndoFilesAsync(step, progress, n => news = n, ct).ConfigureAwait(false);
+            if (!step.Structure && !step.OfSmart) return await UndoFilesAsync(step, progress, n => news = n, ct).ConfigureAwait(false);
 
-            var (result, changed, tree, number) = await _db.Writer.RunAsync((c, tx) =>
+            var (result, changed, after) = await _db.Writer.RunAsync((c, tx) =>
             {
-                var (undone, what) = step.Created.Count > 0 ? TakeCreated(c, tx, step)
+                var (undone, what) = step.OfSmart ? PutSmart(c, tx, step)
+                    : step.Created.Count > 0 ? TakeCreated(c, tx, step)
                     : step.Deleted.Count > 0 ? PutDeleted(c, tx, step)
                     : PutChanged(c, tx, step);
-                return (undone, what, what is null ? null : FolderRows.Load(c, tx), what is null ? 0 : ++_snapshots);
+                // The texts go back only with the folder's name or place.
+                if (what is not null && SmartRewrite.Restore(c, tx, step.Queries)) what = what with { Smart = true };
+                return (undone, what, what is null ? default : Read(c, tx, what.Tree, what.Smart));
             }, ct).ConfigureAwait(false);
             if (changed is not null)
             {
-                _index.FoldersChanged(Folders(step.Created, step.Deleted));
-                Publish(tree!, number);
+                if (changed.Tree) _index.FoldersChanged(Folders(step.Created, step.Deleted));
+                Publish(after.Tree, after.Smart, after.Number);
                 news = changed;
             }
 
