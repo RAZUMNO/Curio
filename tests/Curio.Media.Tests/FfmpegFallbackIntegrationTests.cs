@@ -41,6 +41,41 @@ public sealed class FfmpegFallbackIntegrationTests : IDisposable
         return a;
     }
 
+    /// <summary>ffmpeg with every SIMD path switched off, as on an older CPU.</summary>
+    private sealed class NoSimdRunner : IProcessRunner
+    {
+        public Task<ProcessResult> RunAsync(string exe, IReadOnlyList<string> args, TimeSpan timeout, long maxStdoutBytes, CancellationToken ct) =>
+            new ProcessRunner().RunAsync(exe, Path.GetFileNameWithoutExtension(exe) == "ffmpeg" ? ["-cpuflags", "0", .. args] : args,
+                timeout, maxStdoutBytes, ct);
+    }
+
+    // The pixel hash of a YUV source must not depend on the PC (final review K-3): libswscale's fast paths round
+    // differently from its C code (and AVX-512 from AVX2) unless asked to be exact.
+    [Theory]
+    [InlineData("heic")]
+    [InlineData("heic grid")]
+    [InlineData("avif")]
+    public async Task The_frame_is_the_same_with_and_without_simd(string kind)
+    {
+        var path = kind switch
+        {
+            "avif" => Fixture("sample.avif"),
+            "heic" => Fixture("sample.heic"),
+            _ => Path.Combine(_dir, "grid.heic"),
+        };
+        if (kind == "heic grid")
+        {
+            await File.WriteAllBytesAsync(path, HeifFiles.Build(columns: 3, rows: 2, output: (180, 100), quarterTurns: 1), Ct);
+        }
+
+        var simd = await Decoder().DecodeAsync(path, Limits.PixelLimit, Ct);
+        var plain = await new FfmpegImageDecoder(TestFfmpeg.Require(7, 1), new NoSimdRunner()).DecodeAsync(path, Limits.PixelLimit, Ct);
+
+        Assert.NotNull(simd);
+        Assert.NotNull(plain);
+        Assert.Equal(plain.Rgba, simd.Rgba);
+    }
+
     [Fact]
     public async Task Bmp_imports_with_hashes_and_t256()
     {

@@ -25,6 +25,10 @@ libvips prints "error in tile" warnings to stderr for the HEIC sample; the step 
 decode: an ffprobe header check, then one frame as raw RGBA (exactly width x height x 4 bytes, orientation applied), under
 the decode memory gate.
 
+The YUV to RGB conversion names its scaler with `flags=bicubic+accurate_rnd+bitexact`, so a frame and its pixel hash do
+not depend on the CPU's SIMD paths (compared with `-cpuflags 0` by `FfmpegFallbackIntegrationTests`). The K-4 change to
+`build.sh` changes `<cfg>`, so lossy ffmpeg pixel hashes made before are recomputed.
+
 **Sizes and memory** (final review 2026-12-22). ffprobe decodes a frame to answer (a 17 KB JPEG XL of 16,000 x 16,000 took
 it 0.9 GB and 10 s). So the size the file's own header claims is read first, in managed code (BMP header; JPEG XL size
 header and orientation; the largest `ispe` of a HEIF, turned by `irot`): over the pixel limit, or with a frame over the gate's

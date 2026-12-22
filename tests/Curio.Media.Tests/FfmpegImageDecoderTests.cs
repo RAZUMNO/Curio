@@ -82,7 +82,8 @@ public sealed class FfmpegImageDecoderTests : IDisposable
             {
                 Assert.Equal(_ff.Tools.FfmpegPath, decode.Exe);
                 Assert.Equal(["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-threads", "2", "-max_pixels", cap, "-i", input,
-                    "-map", "0:0", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], decode.Args);
+                    "-filter_complex", "[0:0]scale=flags=bicubic+accurate_rnd+bitexact,format=rgba[frame]", "-map", "[frame]",
+                    "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], decode.Args);
                 Assert.Equal(TimeSpan.FromSeconds(20), decode.Timeout);
                 Assert.Equal(3 * 2 * 4 + 1, decode.MaxStdoutBytes);
             });
@@ -301,7 +302,7 @@ public sealed class FfmpegImageDecoderTests : IDisposable
         var frame = await Decoder().DecodeAsync(Image("a.heic"), Limit, Ct);
 
         Assert.Equal((8, 6, false), (frame?.Width, frame?.Height, frame?.MultiFrame));
-        Assert.Equal("0:1", _ff.Runner.Calls[1].Args[_ff.Runner.Calls[1].Args.ToList().IndexOf("-map") + 1]);
+        Assert.Equal(FfmpegImageDecoder.ToRgba("0:1"), _ff.Runner.Calls[1].Args[_ff.Runner.Calls[1].Args.ToList().IndexOf("-filter_complex") + 1]);
     }
 
     /// <summary>Two 64x64 HEVC tiles composed into a 100x50 grid (the primary item) turned a quarter.</summary>
@@ -337,7 +338,7 @@ public sealed class FfmpegImageDecoderTests : IDisposable
 
         Assert.Equal((50, 100, false, $"ffmpeg/{FakeFfmpeg.DecoderVersion}/hevc"), (frame?.Width, frame?.Height, frame?.MultiFrame, frame?.DecoderId));
         var args = _ff.Runner.Calls[1].Args.ToList();
-        Assert.Equal("[0:g:0]", args[args.IndexOf("-map") + 1]);
+        Assert.StartsWith("[0:g:0]scale=", args[args.IndexOf("-filter_complex") + 1]);
     }
 
     // Review r1 Minor 2: ffmpeg picks its decoder by content, so the probe's codec must be one the sniffed format uses.

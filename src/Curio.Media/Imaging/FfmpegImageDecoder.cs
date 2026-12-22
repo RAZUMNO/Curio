@@ -207,7 +207,7 @@ public sealed class FfmpegImageDecoder(FfmpegTools tools, IProcessRunner runner)
         var result = await runner.RunAsync(tools.FfmpegPath,
             ["-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe",
              .. FfmpegMemory.InputLimits(info.MaxPixels > 0 ? info.MaxPixels : FfmpegMemory.CapFor(info.Width, info.Height)), "-i", input,
-             "-map", info.Map, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
+             "-filter_complex", ToRgba(info.Map), "-map", "[frame]", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
             FfmpegMemory.TimeoutFor(DecodeTimeout, (long)info.Width * info.Height), expected + 1, ct).ConfigureAwait(false);
         if (result.TimedOut || result.ExitCode != 0 || result.Stdout.LongLength != expected)
         {
@@ -219,6 +219,15 @@ public sealed class FfmpegImageDecoder(FfmpegTools tools, IProcessRunner runner)
         return new DecodedFrame(info.Width, info.Height, result.Stdout, IsOpaque(result.Stdout), DecoderId(info.Codec),
             ProfileKnown: !info.HasIccProfile || headerIcc is not null, headerIcc, info.MultiFrame);
     }
+
+    /// <summary>
+    /// The filter graph from <paramref name="map"/> (a stream, or a tile grid's label) to the frame. It names the scaler for
+    /// the YUV to RGB conversion and asks it to be exact, so that a frame (and with it the pixel hash) is the same on every
+    /// CPU (final review K-3; <c>-sws_flags</c> does not reach a tile grid's scaler). The container's crop and the rotation
+    /// are still applied by ffmpeg before it.
+    /// </summary>
+    internal static string ToRgba(string map) =>
+        $"{(map.StartsWith('[') ? map : $"[{map}]")}scale=flags=bicubic+accurate_rnd+bitexact,format=rgba[frame]";
 
     private string DecoderId(string codec) => $"{DecoderIds.Ffmpeg}/{tools.DecoderVersion}/{codec}";
 
