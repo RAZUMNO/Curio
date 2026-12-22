@@ -426,7 +426,7 @@
   <data name="RelocateVerifyAll" xml:space="preserve"><value>Check the contents of every file (slower)</value></data>
   <data name="RelocateStart" xml:space="preserve"><value>Use this folder</value></data>
   <data name="RelocateSwitched" xml:space="preserve"><value>Curio now uses this folder.</value></data>
-  <data name="RelocateSwitchedUnavailable" xml:space="preserve"><value>Curio now points to this folder but cannot use it yet. Close the library and open it again.</value></data>
+  <data name="RelocateSwitchedUnavailable" xml:space="preserve"><value>Curio now points to this folder but cannot use it yet. Press Try again on the banner when the folder is ready.</value></data>
   <data name="RelocateNotThisLibrary" xml:space="preserve"><value>This is not this library's files folder, or it is a folder Curio uses for something else. Nothing was changed. Choose the folder that holds your files.</value></data>
   <data name="RelocateOtherFileOne" xml:space="preserve"><value>1 file in this folder differs from the library's, so the folder was not used. Choose the folder that holds your files.</value></data>
   <data name="RelocateOtherFiles" xml:space="preserve"><value>{0:N0} files in this folder differ from the library's, so the folder was not used. Choose the folder that holds your files.</value></data>
@@ -442,4 +442,17 @@
   <data name="ForgetOldFolderMessage" xml:space="preserve"><value>The old copies stay where they are; Curio stops reminding you.</value></data>
   <data name="ForgetOldFolderConfirm" xml:space="preserve"><value>Forget</value></data>
   <data name="ToastOldFolderForgotten" xml:space="preserve"><value>Curio no longer reminds you about the old files folder.</value></data>
+  <data name="BannerFilesRootAnyway" xml:space="preserve"><value>Use this folder anyway…</value></data>
+  <data name="ConfirmUseAnywayTitle" xml:space="preserve"><value>Use this folder anyway?</value></data>
+  <data name="ConfirmUseAnywayMessage" xml:space="preserve"><value>{0:N0} of {1:N0} files are not in {2}. If they are on another drive or in another folder, connect the drive or copy them back, then press Try again. If you use this folder anyway, Library check lists the missing files. Curio deletes nothing.</value></data>
+  <data name="ConfirmUseAnywayMessageOne" xml:space="preserve"><value>1 of {0:N0} files is not in {1}. If it is on another drive or in another folder, connect the drive or copy it back, then press Try again. If you use this folder anyway, Library check lists the missing file. Curio deletes nothing.</value></data>
+  <data name="ConfirmUseAnywayMessageNone" xml:space="preserve"><value>Every file of this library is in {0}, but the folder also holds files the library does not know. Use it only if it is this library’s own files folder. Library check then takes those files in or lists them.</value></data>
+  <data name="ConfirmUseAnywayButton" xml:space="preserve"><value>Use this folder anyway</value></data>
+  <data name="ToastFilesAnywayUnreachable" xml:space="preserve"><value>The folder {0} cannot be opened, so it cannot be used. Connect its drive or restore the folder, then press Try again.</value></data>
+  <data name="ToastFilesAnyway" xml:space="preserve"><value>Curio is using this folder. Library check lists what is missing. Imports continue.</value></data>
+  <data name="StatusFinishingMove" xml:space="preserve"><value>Finishing the move of the files folder…</value></data>
+  <data name="BannerAbandonUnreachable" xml:space="preserve"><value>The move to {0} that you abandoned is not cleared up yet: that folder cannot be reached. Your files stay where they are. Connect its drive and open the library again.</value></data>
+  <data name="BannerAbandonDone" xml:space="preserve"><value>The move to {0} that you abandoned is cleared up.</value></data>
+  <data name="BannerAbandonKeptOne" xml:space="preserve"><value>The move to {0} was abandoned. 1 file stays in that folder, because Curio could not confirm that it is also in your files folder.</value></data>
+  <data name="BannerAbandonKept" xml:space="preserve"><value>The move to {1} was abandoned. {0:N0} files stay in that folder, because Curio could not confirm that they are also in your files folder.</value></data>
 </root>

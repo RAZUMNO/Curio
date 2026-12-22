@@ -64,6 +64,12 @@ public sealed record MovePendingNotice(string Target, string Error) : HostNotice
 /// <summary>The library opened without its files folder <paramref name="FilesRoot"/> (unplugged, missing or not this library's).</summary>
 public sealed record FilesRootUnavailableNotice(string FilesRoot) : HostNotice;
 
+/// <summary>
+/// What became of a files-root move the user abandoned and the open finished: <paramref name="Unreachable"/> when its
+/// folder cannot be reached (it is tried again at the next open), else how many files stay there.
+/// </summary>
+public sealed record MoveAbandonedNotice(string Target, bool Unreachable, int Kept) : HostNotice;
+
 /// <summary>A job type paused (<paramref name="Reason"/>: <c>disk_full</c>, <c>store_error</c>, ...) or, with a null reason, resumed.</summary>
 public sealed record PauseNotice(string JobType, string? Reason) : HostNotice;
 

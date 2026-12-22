@@ -44,6 +44,8 @@ public sealed class MaintenanceRunner : IAsyncDisposable
     private int _searches;
     private int _busy;
     private Task _run = Task.CompletedTask;
+    private Task _again = Task.CompletedTask;
+    private volatile bool _writesBlocked;
     private Task? _disposing;
 
     /// <param name="steps">In the order they run.</param>
@@ -103,6 +105,45 @@ public sealed class MaintenanceRunner : IAsyncDisposable
     /// <summary>Test seam: searches that started and have not ended.</summary>
     internal int ActiveSearches => Volatile.Read(ref _searches);
 
+    /// <summary>
+    /// Runs the named steps once more, in their order, after the first pass (and after an earlier call's): for the work a
+    /// pass skipped because the files folder was not there.
+    /// </summary>
+    public void RunAgain(IReadOnlyCollection<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        lock (_cts)
+        {
+            if (_disposing is not null) return;
+            var token = _cts.Token;
+            var previous = _again;
+            _again = Task.Run(() => RunAgainAsync(previous, names, token));
+        }
+    }
+
+    /// <summary>Completes when the steps asked for again are done.</summary>
+    internal Task WhenRunAgainFinishedAsync
+    {
+        get
+        {
+            lock (_cts) return _again;
+        }
+    }
+
+    private async Task RunAgainAsync(Task previous, IReadOnlyCollection<string> names, CancellationToken ct)
+    {
+        try
+        {
+            await previous.ConfigureAwait(false);
+            await _finished.Task.WaitAsync(ct).ConfigureAwait(false);
+            await RunStepsAsync(_steps.Where(s => names.Contains(s.Name)), ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // disposed
+        }
+    }
+
     public ValueTask DisposeAsync()
     {
         lock (_cts) _disposing ??= DisposeCoreAsync();
@@ -115,6 +156,7 @@ public sealed class MaintenanceRunner : IAsyncDisposable
         try
         {
             await _run.ConfigureAwait(false);
+            await _again.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -137,39 +179,7 @@ public sealed class MaintenanceRunner : IAsyncDisposable
         try
         {
             await _delay(StartDelay, ct).ConfigureAwait(false);
-            SetBusy(true);
-            var writesBlocked = false;
-            foreach (var step in _steps)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (writesBlocked && step.Writes)
-                {
-                    Trace.TraceWarning($"Maintenance: '{step.Name}' is skipped, the library failed its integrity check.");
-                    continue;
-                }
-
-                await WaitWhileBusyAsync(ct).ConfigureAwait(false);
-                try
-                {
-                    await step.Run(WaitWhileBusyAsync, ct).ConfigureAwait(false);
-                }
-                catch (MaintenanceWritesBlockedException)
-                {
-                    writesBlocked = true;
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception e)
-                {
-                    Trace.TraceWarning($"Maintenance: '{step.Name}' failed, the next step runs: {e}");
-                }
-
-                if (step.Name == CheckStepName) Raise(StartupChecksFinished, nameof(StartupChecksFinished));
-            }
-
-            SetBusy(false);
+            await RunStepsAsync(_steps, ct).ConfigureAwait(false);
             try
             {
                 _settled?.Invoke();
@@ -202,6 +212,47 @@ public sealed class MaintenanceRunner : IAsyncDisposable
         {
             SetBusy(false);
             _finished.TrySetResult();
+        }
+    }
+
+    private async Task RunStepsAsync(IEnumerable<MaintenanceStep> steps, CancellationToken ct)
+    {
+        SetBusy(true);
+        try
+        {
+            foreach (var step in steps)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (_writesBlocked && step.Writes)
+                {
+                    Trace.TraceWarning($"Maintenance: '{step.Name}' is skipped, the library failed its integrity check.");
+                    continue;
+                }
+
+                await WaitWhileBusyAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    await step.Run(WaitWhileBusyAsync, ct).ConfigureAwait(false);
+                }
+                catch (MaintenanceWritesBlockedException)
+                {
+                    _writesBlocked = true;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception e)
+                {
+                    Trace.TraceWarning($"Maintenance: '{step.Name}' failed, the next step runs: {e}");
+                }
+
+                if (step.Name == CheckStepName) Raise(StartupChecksFinished, nameof(StartupChecksFinished));
+            }
+        }
+        finally
+        {
+            SetBusy(false);
         }
     }
 

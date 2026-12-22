@@ -54,7 +54,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _platform = platform;
         _demoItemCount = demoItemCount;
         _noticeActions = new HostNoticeActions(RestoreBackupAsync, RetryMoveAsync, AbandonMoveAsync, ResumeJobsAsync,
-            RecheckFilesRootAsync, LocateFilesRootAsync);
+            RecheckFilesRootAsync, LocateFilesRootAsync, UseFilesRootAnywayAsync);
         CurrentPage = demoItemCount is { } count ? NewLibraryPage(null, count) : NewStartPage();
     }
 
@@ -127,6 +127,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _closing = true;
         try
         {
+            // Unsaved settings: the same question as closing their window.
+            if (CurrentPage is LibraryPageViewModel { Settings: { } settings } && !await settings.CanCloseAsync()) return false;
             ShowClosing();
             CancelOpen();
             await WaitForAsync(_openTask);
@@ -206,6 +208,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             var cts = new CancellationTokenSource();
             _openCts = cts;
             var opening = new OpeningPageViewModel(_ui.Dispatcher, CancelOpen);
+            if (_closing) opening.ShowClosing();   // the window was closed while the library before this one was let go
             CurrentPage = opening;
             try
             {
@@ -570,7 +573,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private Task RetryMoveAsync()
     {
         if (Busy || _host is not { } host) return Task.CompletedTask;
-        return RunMoveAsync(host, async ct => MoveResumedText(await host.Move.ResumePendingAsync(NoProgress.Instance, ct)),
+        return RunMoveAsync(host, async ct => (MoveResumedText(await host.Move.ResumePendingAsync(NoProgress.Instance, ct)), true),
             Strings.ToastMoveStillPending);
     }
 
@@ -582,27 +585,37 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (Busy || !ReferenceEquals(_host, host)) return;
         await RunMoveAsync(host, async ct =>
         {
-            await host.Move.AbandonPendingAsync(ct);
-            return Strings.ToastMoveAbandoned;
+            var result = await host.Move.AbandonPendingAsync(ct);
+            if (result.Target is not { } target || (!result.TargetUnreachable && result.KeptCount == 0)) return (Strings.ToastMoveAbandoned, true);
+            // An unreachable target keeps the move pending, and its banner.
+            return (HostNoticeText.Abandoned(target, result.TargetUnreachable, result.KeptCount), !result.TargetUnreachable);
         }, Strings.ToastMoveAbandonFailed);
     }
 
-    // One move operation at a time, on a worker (it lists and hashes files), with a token that CloseHostAsync cancels before
-    // it waits for the task. The worker never needs the UI thread, so that wait cannot deadlock.
-    private async Task RunMoveAsync(LibraryHost host, Func<CancellationToken, Task<string>> work, string failed)
+    // Says why an action did nothing: one operation on the files folder runs at a time.
+    private bool FilesFolderBusy()
     {
-        if (!_move.IsCompleted) return;
+        if (_move.IsCompleted) return false;
+        _toasts?.Show(new ToastMessage(Strings.RelocateBusy, []));
+        return true;
+    }
+
+    // One move operation at a time, on a worker (it lists and hashes files), with a token that CloseHostAsync cancels before
+    // it waits for the task. The worker never needs the UI thread, so that wait cannot deadlock. The work says what to tell
+    // and whether the pending move is over.
+    private async Task RunMoveAsync(LibraryHost host, Func<CancellationToken, Task<(string Text, bool Over)>> work, string failed)
+    {
+        if (FilesFolderBusy()) return;
         using var cancel = new CancellationTokenSource();
         var token = cancel.Token;
         var move = Task.Run(() => work(token), CancellationToken.None);
         _move = move;
         _moveCancel = cancel;
         string text;
-        var done = false;
+        var over = false;
         try
         {
-            text = await move;
-            done = true;
+            (text, over) = await move;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -615,25 +628,82 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
 
         if (!ReferenceEquals(_host, host)) return;   // the library was closed meanwhile: nothing of it is told any more
-        if (done) ForgetBanners(n => n is MovePendingNotice);
+        if (over) ForgetBanners(n => n is MovePendingNotice);
         if (CurrentPage is LibraryPageViewModel { CheckPanel: { } check }) _ = check.RefreshAsync();
         _toasts?.Show(new ToastMessage(text, []));
     }
 
     // ---- the files folder is not there
 
-    private async Task RecheckFilesRootAsync()
+    private Task RecheckFilesRootAsync()
     {
-        if (Busy || _host is not { } host) return;
-        if (!_move.IsCompleted)
+        if (Busy || _host is not { } host || FilesFolderBusy()) return Task.CompletedTask;
+        return BringBackAsync(host, host.RecheckFilesRootAsync, Strings.ToastFilesBack,
+            () => string.Format(CultureInfo.CurrentCulture, Strings.ToastFilesStillUnavailable, host.Session.Layout.FilesRoot));
+    }
+
+    // "Use this folder anyway": only for the folder the library records, and only after saying what is not in it.
+    private async Task UseFilesRootAnywayAsync()
+    {
+        if (Busy || _host is not { } host || FilesFolderBusy()) return;
+        var folder = host.Session.Layout.FilesRoot;
+        using var cancel = new CancellationTokenSource();
+        var count = host.CountMissingFilesAsync(cancel.Token);
+        _move = count;
+        _moveCancel = cancel;
+        (int Missing, int Total)? counted;
+        try
         {
-            _toasts?.Show(new ToastMessage(Strings.RelocateBusy, []));
+            counted = await count;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The files folder could not be looked through: {e}");
+            _toasts?.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, Strings.ToastActionFailed, e.Message), []));
+            return;
+        }
+        finally
+        {
+            if (ReferenceEquals(_moveCancel, cancel)) _moveCancel = null;
+        }
+
+        if (!ReferenceEquals(_host, host)) return;
+        var unreachable = string.Format(CultureInfo.CurrentCulture, Strings.ToastFilesAnywayUnreachable, folder);
+        if (counted is not { } files)
+        {
+            _toasts?.Show(new ToastMessage(unreachable, []));
             return;
         }
 
+        var message = files.Missing switch
+        {
+            0 => string.Format(CultureInfo.CurrentCulture, Strings.ConfirmUseAnywayMessageNone, folder),
+            1 => string.Format(CultureInfo.CurrentCulture, Strings.ConfirmUseAnywayMessageOne, files.Total, folder),
+            _ => string.Format(CultureInfo.CurrentCulture, Strings.ConfirmUseAnywayMessage, files.Missing, files.Total, folder),
+        };
+        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmUseAnywayTitle, message, Strings.ConfirmUseAnywayButton)) return;
+        if (Busy || !ReferenceEquals(_host, host) || FilesFolderBusy()) return;
+        await BringBackAsync(host, host.UseFilesRootAnywayAsync, Strings.ToastFilesAnyway, () => unreachable);
+    }
+
+    private async Task BringBackAsync(LibraryHost host, Func<CancellationToken, Task<bool>> bringBack, string done, Func<string> notBack)
+    {
         using var cancel = new CancellationTokenSource();
         var token = cancel.Token;
-        var check = Task.Run(() => host.RecheckFilesRootAsync(token), CancellationToken.None);
+        var page = CurrentPage as LibraryPageViewModel;
+        var check = Task.Run(async () =>
+        {
+            // A pending move runs to its end here, which can take long: the status bar says so.
+            if (host.Move.PendingTarget is not null) _ui.Dispatcher.Post(() =>
+            {
+                if (ReferenceEquals(_host, host)) page?.ShowFilesActivity(Strings.StatusFinishingMove);
+            });
+            return await bringBack(token);
+        }, CancellationToken.None);
         _move = check;
         _moveCancel = cancel;
         var back = false;
@@ -653,16 +723,15 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
 
         if (!ReferenceEquals(_host, host)) return;
+        page?.ShowFilesActivity(null);
         if (back)
         {
             await ShowFilesStateAsync(host);
-            _toasts?.Show(new ToastMessage(Strings.ToastFilesBack, []));
+            _toasts?.Show(new ToastMessage(done, []));
         }
         else
         {
-            var text = error is null
-                ? string.Format(CultureInfo.CurrentCulture, Strings.ToastFilesStillUnavailable, host.Session.Layout.FilesRoot)
-                : string.Format(CultureInfo.CurrentCulture, Strings.ToastActionFailed, error);
+            var text = error is null ? notBack() : string.Format(CultureInfo.CurrentCulture, Strings.ToastActionFailed, error);
             _toasts?.Show(new ToastMessage(text, []));
         }
     }

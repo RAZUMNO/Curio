@@ -33,6 +33,12 @@ public enum MoveOutcome
     MovedCleanupPending,
 }
 
+/// <summary>What <see cref="MoveFilesRoot.AbandonPendingAsync"/> did.</summary>
+/// <param name="Target">The abandoned move's target, or null when none was pending.</param>
+/// <param name="TargetUnreachable">The target cannot be reached: the move stays pending until it can.</param>
+/// <param name="KeptCount">Files still in the target's library folders.</param>
+public sealed record AbandonResult(string? Target, bool TargetUnreachable, int KeptCount);
+
 /// <param name="KeptCount">Files left in the old root's library folders (kept, or not reached before a cancellation).</param>
 /// <param name="PendingCleanupRoot">The old root whose cleanup is pending, or null.</param>
 public sealed record MoveResult(MoveOutcome Outcome, int KeptCount, string? PendingCleanupRoot)
@@ -307,8 +313,10 @@ public sealed class MoveFilesRoot
     /// The files root is never touched, and a target file without a verified twin stays (it is not provably the move's
     /// copy of a library file). Does nothing when no move is pending; cancellation leaves the move pending.
     /// </summary>
+    /// <returns>What is left: a target that cannot be reached keeps the move pending (and abandoned: the next call tries
+    /// again), else the files the target still holds because no twin in the files root could be proven.</returns>
     /// <exception cref="InvalidOperationException"><see cref="AlreadySwitched"/>: only the switched move's cleanup is left.</exception>
-    public async Task AbandonPendingAsync(CancellationToken ct)
+    public async Task<AbandonResult> AbandonPendingAsync(CancellationToken ct)
     {
         var files = _s.Files;
         // Remembered first, whatever the token says: cut short, it is finished at the next open.
@@ -323,9 +331,10 @@ public sealed class MoveFilesRoot
             if (ReadSetting(PendingKey) is not { } pending)
             {
                 if (ReadSetting(CleanupKey) is not null) throw new InvalidOperationException(AlreadySwitched);
-                return;
+                return new AbandonResult(null, false, 0);
             }
 
+            if (LibraryPaths.Normalize(pending) is { } asked && Unreachable(asked)) return new AbandonResult(pending, true, 0);
             var root = _s.Layout.FilesRoot;
             // Without the files root no copy can be proven a duplicate: all of them stay, and only the move is given up.
             if (_s.FilesRootAvailable && LibraryPaths.Normalize(pending) is { } target && !LibraryPaths.AreNested(target, root))
@@ -364,6 +373,26 @@ public sealed class MoveFilesRoot
                 SettingsRepository.Remove(c, tx, AbandonKey);
                 return 0;
             }, ct).ConfigureAwait(false);
+            return new AbandonResult(pending, false, CountLeft(pending, root));
+        }
+    }
+
+    // The target's drive (or the folder above it) is not there: what it holds cannot be cleared up now, nor forgotten.
+    private static bool Unreachable(string target) =>
+        !Directory.Exists(target) && !(Path.GetDirectoryName(target) is { } parent && Directory.Exists(parent));
+
+    // What the abandoned target still holds in the library's folders.
+    private int CountLeft(string pending, string root)
+    {
+        if (LibraryPaths.Normalize(pending) is not { } target || LibraryPaths.AreNested(target, root)) return 0;
+        try
+        {
+            return OwnedFolders.Sum(folder => _s.Files.Enumerate(Path.Combine(target, folder)).Count());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"Move files root: '{target}' cannot be listed: {e.Message}");
+            return 0;
         }
     }
 

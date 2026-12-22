@@ -199,7 +199,10 @@ public class ShellMoveTests
         Assert.False(f.Store.BlockedInline, "the move ran on the UI thread");
         var banner = f.Banner;
         await banner.Actions[1].RunCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        Assert.Single(f.Dialogs.Confirms);   // asked, and then nothing: a move runs already
+        Assert.Single(f.Dialogs.Confirms);   // asked, and refused: a move runs already
+        var refused = f.Toasts.Current!;
+        Assert.Equal(Strings.RelocateBusy, refused.Text);   // and says so (A-1)
+        f.Toasts.Close(refused);
 
         f.Store.Release();
         await first;

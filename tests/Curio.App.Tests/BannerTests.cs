@@ -294,5 +294,5 @@ public class BannerTests
     }
 
     private static HostNoticeActions Actions() => new(() => Task.CompletedTask, () => Task.CompletedTask, () => Task.CompletedTask, _ => Task.CompletedTask,
-        () => Task.CompletedTask, () => Task.CompletedTask);
+        () => Task.CompletedTask, () => Task.CompletedTask, () => Task.CompletedTask);
 }

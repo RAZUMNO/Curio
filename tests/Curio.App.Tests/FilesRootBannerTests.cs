@@ -93,9 +93,9 @@ internal sealed class UnpluggedFixture : IAsyncDisposable
         return await Host.Scheduler.EnqueueAsync(ImportPipeline.JobType, payload);
     }
 
-    public BannerViewModel Banner => Shell.Banners.Single(b => b.Actions.Count == 2 && b.Actions[1].Label == Strings.BannerFilesRootLocate);
+    public BannerViewModel Banner => Shell.Banners.Single(b => b.Actions.Count == 3 && b.Actions[1].Label == Strings.BannerFilesRootLocate);
 
-    public bool HasBanner => Shell.Banners.Any(b => b.Actions.Count == 2 && b.Actions[1].Label == Strings.BannerFilesRootLocate);
+    public bool HasBanner => Shell.Banners.Any(b => b.Actions.Count == 3 && b.Actions[1].Label == Strings.BannerFilesRootLocate);
 
     public List<string> Rows(string sql) => Fixture.Rows(sql);
 
@@ -201,6 +201,184 @@ public class FilesRootBannerTests
         Assert.Equal(["done"], f.Rows($"SELECT state FROM jobs WHERE id = {job}"));
     }
 
+    // Once the switch is made the library comes back, whatever is cancelled after it (T21-2).
+    [Fact]
+    public async Task A_cancel_after_the_switch_still_resumes_imports()
+    {
+        await using var f = await UnpluggedFixture.CreateAsync();
+        var host = await f.OpenHostAsync();
+        using var cancel = new CancellationTokenSource();
+        var full = 0;
+        var progress = new Then(value =>
+        {
+            if (value >= 1 && ++full == 2) cancel.Cancel();   // 1 once when everything was hashed, again after the switch
+        });
+
+        var report = await host.RelocateFilesRootAsync(f.Away, verifyAll: false, progress, cancel.Token);
+
+        Assert.Equal(RelocateResult.Switched, report.Result);
+        Assert.True(cancel.IsCancellationRequested);
+        Assert.False(host.Scheduler.IsPaused(ImportPipeline.JobType));
+        Assert.False(host.Scheduler.IsPaused(PreviewLoopJob.JobType));
+    }
+
+    // A drive pulled while the library is open (T21-a).
+    [Fact]
+    public async Task A_files_folder_lost_while_open_pauses_and_says_so()
+    {
+        await using var f = await UnpluggedFixture.CreateAsync();
+        f.PlugIn();
+        var host = await f.OpenHostAsync();
+        var notices = new List<HostNotice>();
+        host.Notice += notices.Add;
+        Directory.Move(f.FilesRoot, f.Away);
+        Directory.CreateDirectory(Path.Combine(f.FilesRoot, ".trash"));
+        f.Fixture.Clock.Advance(TimeSpan.FromDays(400));
+
+        Assert.Equal(0, await host.Trash.PurgeAsync(Ct));
+
+        Assert.False(host.Session.FilesRootAvailable);
+        Assert.True(host.Scheduler.IsPaused(ImportPipeline.JobType));
+        Assert.Contains(new FilesRootUnavailableNotice(f.FilesRoot), notices);
+        Assert.Equal(["3"], f.Rows("SELECT count(*) FROM files"));
+    }
+
+    // Most files deleted outside the app: the recorded folder can be taken on the user's word (T21-b).
+    [Fact]
+    public async Task Use_anyway_takes_the_recorded_folder_and_deletes_and_forgets_nothing()
+    {
+        await using var f = await UnpluggedFixture.CreateAsync();
+        f.PlugIn();
+        foreach (var file in Directory.GetFiles(f.FilesRoot, "*", SearchOption.AllDirectories)) File.Delete(file);
+        foreach (var shard in Directory.GetDirectories(f.FilesRoot).Where(d => Path.GetFileName(d).Length == 2)) Directory.Delete(shard);
+        var temp = Path.Combine(f.FilesRoot, ".staging", $"{Guid.NewGuid():N}.part");
+        await File.WriteAllTextAsync(temp, "half a copy", Ct);
+        f.Fixture.Clock.Advance(TimeSpan.FromDays(400));
+        var host = await f.OpenHostAsync();
+        Assert.False(host.Session.FilesRootAvailable);
+        Assert.Equal((4, 4), await host.CountMissingFilesAsync(Ct));
+
+        Assert.True(await host.UseFilesRootAnywayAsync(Ct));
+
+        Assert.True(host.Session.FilesRootAvailable);
+        Assert.False(host.Scheduler.IsPaused(ImportPipeline.JobType));
+        Assert.True(File.Exists(temp), "nothing is deleted from staging on this attach");
+        Assert.Equal(0, await host.Trash.PurgeAsync(Ct));
+        Assert.Equal(["3"], f.Rows("SELECT count(*) FROM files"));
+
+        await host.Check.RunStartupSlicesAsync(Ct);
+        Assert.True(host.Session.FilesRootAvailable);
+        Assert.Equal(["3"], f.Rows("SELECT count(*) FROM findings WHERE kind='missing' AND file_id IS NOT NULL"));
+    }
+
+    [Fact]
+    public async Task Use_anyway_refuses_a_folder_that_cannot_be_reached()
+    {
+        await using var f = await UnpluggedFixture.CreateAsync();
+        var host = await f.OpenHostAsync();
+
+        Assert.Null(await host.CountMissingFilesAsync(Ct));
+        Assert.False(await host.UseFilesRootAnywayAsync(Ct));
+
+        Assert.False(host.Session.FilesRootAvailable);
+        Assert.False(Directory.Exists(f.FilesRoot));
+    }
+
+    [Fact]
+    public async Task Banner_use_anyway_asks_with_the_number_of_missing_files()
+    {
+        await using var f = await UnpluggedFixture.CreateAsync();
+        f.PlugIn();
+        foreach (var file in Directory.GetFiles(f.FilesRoot, "*", SearchOption.AllDirectories)) File.Delete(file);
+        foreach (var shard in Directory.GetDirectories(f.FilesRoot).Where(d => Path.GetFileName(d).Length == 2)) Directory.Delete(shard);
+        await f.OpenShellAsync();
+        f.Dialogs.ConfirmAnswer = false;
+
+        await f.Banner.Actions[2].RunCommand.ExecuteAsync(null);
+
+        Assert.Equal((Strings.ConfirmUseAnywayTitle, Format(Strings.ConfirmUseAnywayMessage, 4, 4, f.FilesRoot), Strings.ConfirmUseAnywayButton),
+            f.Dialogs.Confirms[^1]);
+        Assert.True(f.HasBanner);
+
+        f.Dialogs.ConfirmAnswer = true;
+        await f.Banner.Actions[2].RunCommand.ExecuteAsync(null);
+
+        Assert.False(f.HasBanner);
+        Assert.Equal(Strings.ToastFilesAnyway, f.Toasts.Shown[^1].Text);
+    }
+
+    [Fact]
+    public async Task Banner_use_anyway_says_when_the_folder_cannot_be_reached()
+    {
+        await using var f = await UnpluggedFixture.CreateAsync();
+        await f.OpenShellAsync();
+
+        await f.Banner.Actions[2].RunCommand.ExecuteAsync(null);
+
+        Assert.Empty(f.Dialogs.Confirms);
+        Assert.Equal(Format(Strings.ToastFilesAnywayUnreachable, f.FilesRoot), f.Toasts.Shown[^1].Text);
+    }
+
+    // With no file there is nothing to protect: "Try again" makes the folder again, an existing one is left alone (T21-c).
+    [Fact]
+    public async Task Try_again_recreates_the_folder_of_an_empty_library()
+    {
+        using var fixture = new HostFixture();
+        await fixture.CreateAndCloseAsync();
+        Directory.Delete(fixture.FilesRoot, recursive: true);
+        await using var host = await fixture.OpenAsync();
+        Assert.False(host.Session.FilesRootAvailable);
+
+        Assert.True(await host.RecheckFilesRootAsync(Ct));
+
+        Assert.True(Directory.Exists(Path.Combine(fixture.FilesRoot, ".staging")));
+    }
+
+    [Fact]
+    public async Task Try_again_takes_over_no_existing_folder_for_an_empty_library()
+    {
+        using var fixture = new HostFixture();
+        await fixture.CreateAndCloseAsync();
+        Directory.Delete(fixture.FilesRoot, recursive: true);
+        Directory.CreateDirectory(fixture.FilesRoot);
+        await using var host = await fixture.OpenAsync();
+
+        Assert.False(await host.RecheckFilesRootAsync(Ct));
+
+        Assert.Empty(Directory.EnumerateFileSystemEntries(fixture.FilesRoot));
+    }
+
+    // The start-up check and purge were skipped while the folder was away: they run once it is back (T21-d).
+    [Fact]
+    public async Task Coming_back_runs_the_skipped_startup_check_and_purge()
+    {
+        await using var f = await UnpluggedFixture.CreateAsync();
+        f.Fixture.Clock.Advance(TimeSpan.FromDays(400));
+        var options = f.Fixture.Options() with
+        {
+            MaintenanceDelay = (span, ct) =>
+                span == MaintenanceRunner.IdleDropInterval ? Task.Delay(System.Threading.Timeout.Infinite, ct) : Task.CompletedTask,
+        };
+        var host = await f.OpenHostAsync(options);
+        host.Maintenance.Start();
+        await host.Maintenance.WhenFinishedAsync.WaitAsync(Timeout, Ct);
+        Assert.Equal(["3"], f.Rows("SELECT count(*) FROM files"));
+        var live = Directory.GetFiles(f.Away, "*.txt", SearchOption.AllDirectories).First(p => !p.Contains(".trash") && !p.Contains(".staging"));
+        File.Delete(live);
+
+        f.PlugIn();
+        Assert.True(await host.RecheckFilesRootAsync(Ct));
+        await host.Maintenance.WhenRunAgainFinishedAsync.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["1"], f.Rows("SELECT count(*) FROM findings WHERE kind='missing'"));
+        Assert.Equal(["2"], f.Rows("SELECT count(*) FROM files"));
+    }
+
+    private sealed class Then(Action<double> then) : IProgress<double>
+    {
+        public void Report(double value) => then(value);
+    }
+
     // ---- the banner
 
     [Fact]
@@ -210,7 +388,7 @@ public class FilesRootBannerTests
         await f.OpenShellAsync();
         var banner = f.Banner;
         Assert.Equal(Format(Strings.BannerFilesRoot, f.FilesRoot), banner.Text);
-        Assert.Equal([Strings.BannerFilesRootRetry, Strings.BannerFilesRootLocate], banner.Actions.Select(a => a.Label));
+        Assert.Equal([Strings.BannerFilesRootRetry, Strings.BannerFilesRootLocate, Strings.BannerFilesRootAnyway], banner.Actions.Select(a => a.Label));
         Assert.False(banner.Dismissable);
 
         await banner.Actions[0].RunCommand.ExecuteAsync(null);

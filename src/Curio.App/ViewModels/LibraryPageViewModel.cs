@@ -366,10 +366,19 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         UpdateActivity();
     }
 
+    private string? _filesActivity;
+
+    /// <summary>The status bar text of work on the files folder; null when it ended.</summary>
+    internal void ShowFilesActivity(string? text)
+    {
+        _filesActivity = text;
+        UpdateActivity();
+    }
+
     // A move to or from the Trash is the user's own doing and comes before an import. "Closing…" stays.
     private void UpdateActivity()
     {
-        if (ActivityText != Strings.StatusClosing) ActivityText = Grid?.Commands.ActivityText ?? Jobs?.ActivityText ?? "";
+        if (ActivityText != Strings.StatusClosing) ActivityText = _filesActivity ?? Grid?.Commands.ActivityText ?? Jobs?.ActivityText ?? "";
     }
 
     partial void OnSelectedViewChanged(NavItem? value)

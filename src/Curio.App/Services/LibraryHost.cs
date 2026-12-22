@@ -55,6 +55,12 @@ public sealed class LibraryHost : IAsyncDisposable
     /// </summary>
     private static readonly int SchedulerConcurrency = Math.Max(2, Environment.ProcessorCount);
 
+    private static readonly string[] FileJobTypes = [ImportPipeline.JobType, ThumbnailService.RebuildJobType, PreviewLoopJob.JobType];
+
+    /// <summary>The maintenance steps that skip their work while the files folder is not there.</summary>
+    private static readonly string[] FileSteps =
+        [MaintenanceRunner.CheckStepName, "trash_purge", "pixel_hash_recompute", "reanalysis", "thumbnail_eviction"];
+
     private readonly Parts _parts;
     private readonly NoticeHub _notices;
     private readonly HostOptions _options;
@@ -87,6 +93,20 @@ public sealed class LibraryHost : IAsyncDisposable
         Move = move;
         Search = search;
         StartupNotices = startupNotices;
+        Session.FilesRootLost += OnFilesRootLost;
+    }
+
+    // The files folder went away while the library was open: from now on it is the degraded library it would open as.
+    private void OnFilesRootLost()
+    {
+        _heldForFiles = true;
+        HoldForFiles(Scheduler);
+        _notices.Add(new FilesRootUnavailableNotice(Session.Layout.FilesRoot));
+    }
+
+    private static void HoldForFiles(JobScheduler scheduler)
+    {
+        foreach (var type in FileJobTypes) scheduler.Pause(type, LibrarySession.FilesRootUnavailableReason);
     }
 
     public LibrarySession Session { get; }
@@ -191,25 +211,43 @@ public sealed class LibraryHost : IAsyncDisposable
     /// <summary>
     /// Looks for the files folder again (<see cref="LibrarySession.FilesRootAvailable"/>). When it is this library's:
     /// repairs <c>.staging</c>, resumes an unfinished files-root move (a failure becomes a <see cref="MovePendingNotice"/>),
-    /// lets imports and rebuilds run again, and returns true. Else nothing changes and it returns false. One call at a
-    /// time (the shell tracks it, and cancels and awaits it before the host is disposed).
+    /// lets imports and rebuilds run again, runs the start-up maintenance that was skipped, and returns true. Else nothing
+    /// changes and it returns false. One call at a time (the shell tracks it, and cancels and awaits it before the host is
+    /// disposed). Once the folder is taken up the library always comes back, also when <paramref name="ct"/> stops the move.
     /// </summary>
-    public Task<bool> RecheckFilesRootAsync(CancellationToken ct = default) =>
+    public Task<bool> RecheckFilesRootAsync(CancellationToken ct = default) => ComeBackAsync(useAnyway: false, ct);
+
+    /// <summary>
+    /// "Use this folder anyway": like <see cref="RecheckFilesRootAsync"/>, taking the recorded folder on the user's word
+    /// although files are missing from it (<see cref="LibrarySession.FilesRootVouched"/>). False when it cannot be reached.
+    /// </summary>
+    public Task<bool> UseFilesRootAnywayAsync(CancellationToken ct = default) => ComeBackAsync(useAnyway: true, ct);
+
+    /// <summary>What <see cref="LibrarySession.CountMissingFiles"/> finds, on a worker.</summary>
+    public Task<(int Missing, int Total)?> CountMissingFilesAsync(CancellationToken ct = default) =>
+        Task.Run(() => Session.CountMissingFiles(ct), ct);
+
+    private Task<bool> ComeBackAsync(bool useAnyway, CancellationToken ct) =>
         Task.Run(async () =>
         {
             if (!Session.FilesRootAvailable
-                && !await Session.AttachFilesRootAsync(async () => await Check.RepairStagingAsync().ConfigureAwait(false)).ConfigureAwait(false))
+                && !await Session.AttachFilesRootAsync(async () => await Check.RepairStagingAsync().ConfigureAwait(false), useAnyway).ConfigureAwait(false))
             {
                 return false;
             }
 
-            ct.ThrowIfCancellationRequested();
             if (!_heldForFiles) return true;
-            await ResumeMoveAsync(Move, _notices, ct).ConfigureAwait(false);
-            _heldForFiles = false;
-            Scheduler.Resume(ImportPipeline.JobType);
-            Scheduler.Resume(ThumbnailService.RebuildJobType);
-            Scheduler.Resume(PreviewLoopJob.JobType);
+            try
+            {
+                await ResumeMoveAsync(Move, _notices, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _heldForFiles = false;
+                foreach (var type in FileJobTypes) Scheduler.Resume(type);
+                Maintenance.RunAgain(FileSteps);
+            }
+
             CheckSyncFolder(_platform, _notices, Session.Layout.FilesRoot, SyncTarget.FilesRoot);
             return true;
         }, ct);
@@ -232,7 +270,8 @@ public sealed class LibraryHost : IAsyncDisposable
             if (report.Result != RelocateResult.Switched) return report;
             try
             {
-                await RecheckFilesRootAsync(ct).ConfigureAwait(false);
+                // Not ct: the switch is made, so the library comes back whatever was cancelled meanwhile.
+                await RecheckFilesRootAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -359,9 +398,7 @@ public sealed class LibraryHost : IAsyncDisposable
             if (!session.FilesRootAvailable)
             {
                 notices.Add(new FilesRootUnavailableNotice(session.Layout.FilesRoot));
-                scheduler.Pause(ImportPipeline.JobType, LibrarySession.FilesRootUnavailableReason);
-                scheduler.Pause(ThumbnailService.RebuildJobType, LibrarySession.FilesRootUnavailableReason);
-                scheduler.Pause(PreviewLoopJob.JobType, LibrarySession.FilesRootUnavailableReason);
+                HoldForFiles(scheduler);
             }
 
             await scheduler.ResumeAsync().ConfigureAwait(false);
@@ -393,7 +430,11 @@ public sealed class LibraryHost : IAsyncDisposable
         try
         {
             // A move the user gave up is never run: its abandon, cut short, is finished instead.
-            if (move.AbandonRequested) await move.AbandonPendingAsync(ct).ConfigureAwait(false);
+            if (move.AbandonRequested)
+            {
+                var abandoned = await move.AbandonPendingAsync(ct).ConfigureAwait(false);
+                if (abandoned.Target is { } target) notices.Add(new MoveAbandonedNotice(target, abandoned.TargetUnreachable, abandoned.KeptCount));
+            }
             else await move.ResumePendingAsync(NoProgress.Instance, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException

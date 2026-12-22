@@ -10,7 +10,7 @@ namespace Curio.App.ViewModels;
 
 /// <summary>What the shell does when a banner's action is pressed.</summary>
 public sealed record HostNoticeActions(Func<Task> RestoreBackup, Func<Task> RetryMove, Func<Task> AbandonMove, Func<string, Task> ResumeJobs,
-    Func<Task> RecheckFilesRoot, Func<Task> LocateFilesRoot);
+    Func<Task> RecheckFilesRoot, Func<Task> LocateFilesRoot, Func<Task> UseFilesRootAnyway);
 
 /// <summary>
 /// A <see cref="HostNotice"/> as the banner the user sees: the sentence, the tone, whether it can be dismissed and its
@@ -26,11 +26,21 @@ public static class HostNoticeText
         MovePendingNotice move => string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, MoveErrorText.For(move.Error)),
         BackupFailedNotice backup => string.Format(CultureInfo.CurrentCulture, Strings.BannerBackupFailed, backup.Detail),
         FfmpegNotice => Strings.BannerFfmpeg,
+        MoveAbandonedNotice abandoned => Abandoned(abandoned.Target, abandoned.Unreachable, abandoned.Kept),
         FilesRootUnavailableNotice files => string.Format(CultureInfo.CurrentCulture, Strings.BannerFilesRoot, files.FilesRoot),
         PauseNotice { JobType: ImportPipeline.JobType, Reason: "disk_full" } => Strings.BannerPauseDiskFull,
         PauseNotice { JobType: ImportPipeline.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseStoreError,
         PauseNotice { JobType: ThumbnailService.RebuildJobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseRebuildStoreError,
         _ => null,
+    };
+
+    /// <summary>What abandoning the move to <paramref name="target"/> came to, for the banner and the toast.</summary>
+    public static string Abandoned(string target, bool unreachable, int kept) => (unreachable, kept) switch
+    {
+        (true, _) => string.Format(CultureInfo.CurrentCulture, Strings.BannerAbandonUnreachable, target),
+        (false, 0) => string.Format(CultureInfo.CurrentCulture, Strings.BannerAbandonDone, target),
+        (false, 1) => string.Format(CultureInfo.CurrentCulture, Strings.BannerAbandonKeptOne, target),
+        _ => string.Format(CultureInfo.CurrentCulture, Strings.BannerAbandonKept, kept, target),
     };
 
     public static BannerTone Tone(HostNotice notice) => notice switch
@@ -39,10 +49,11 @@ public static class HostNoticeText
         SyncFolderNotice => BannerTone.Info,
         IntegrityNotice => BannerTone.Error,
         MovePendingNotice or BackupFailedNotice or FfmpegNotice or FilesRootUnavailableNotice or PauseNotice => BannerTone.Warning,
+        MoveAbandonedNotice { Unreachable: true } => BannerTone.Warning,
         _ => BannerTone.Info,
     };
 
-    public static bool Dismissable(HostNotice notice) => notice is BackupFailedNotice or FfmpegNotice;
+    public static bool Dismissable(HostNotice notice) => notice is BackupFailedNotice or FfmpegNotice or MoveAbandonedNotice;
 
     public static IReadOnlyList<BannerAction> Actions(HostNotice notice, HostNoticeActions actions)
     {
@@ -59,6 +70,7 @@ public static class HostNoticeText
             [
                 new BannerAction(Strings.BannerFilesRootRetry, actions.RecheckFilesRoot),
                 new BannerAction(Strings.BannerFilesRootLocate, actions.LocateFilesRoot),
+                new BannerAction(Strings.BannerFilesRootAnyway, actions.UseFilesRootAnyway),
             ],
             PauseNotice pause => [new BannerAction(Strings.BannerResume, () => actions.ResumeJobs(pause.JobType))],
             _ => [],
