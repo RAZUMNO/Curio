@@ -59,7 +59,8 @@ public sealed class TileLoader
 
     /// <summary>
     /// A tile's side on screen in device pixels: T256 up to 256, T768 above. A change that matters reloads what the
-    /// realized tiles show.
+    /// realized tiles show; each keeps its picture until the new one is there. What was decoded stays cached (the cap
+    /// evicts it), so that a size that goes back and forth costs nothing.
     /// </summary>
     public int TilePixelSize
     {
@@ -72,11 +73,8 @@ public sealed class TileLoader
             {
                 load.Cancel.Cancel();
                 load.Cancel = new CancellationTokenSource();
-                Release(load);
+                StartThumb(load);
             }
-
-            _cache.Clear();   // nothing shows any of it now
-            foreach (var load in _loads.Values) StartThumb(load);
         }
     }
 
@@ -203,7 +201,7 @@ public sealed class TileLoader
     private void StartThumb(Load load)
     {
         if (_closed || load.Tile.Info is not { State: DecodeState.Ok }) return;
-        var key = new ThumbCacheKey(load.Tile.Id, _decodeSide == 0 ? ThumbKind.T256 : ThumbKind.T768);
+        var key = new ThumbCacheKey(load.Tile.Id, _decodeSide == 0 ? ThumbKind.T256 : ThumbKind.T768, _decodeSide);
         if (_cache.TryGet(key) is { } cached) Show(load, key, cached);
         else Track(LoadThumbAsync(load, key, _decodeSide, load.Cancel.Token));
     }
@@ -254,11 +252,18 @@ public sealed class TileLoader
         });
     }
 
+    // One pin per load. The picture shown before is let go only once the tile draws the new one.
     private void Show(Load load, ThumbCacheKey key, Bitmap bitmap)
     {
-        _cache.Pin(key);
-        load.Pinned = key;
+        var before = load.Pinned;
+        if (before != key)
+        {
+            _cache.Pin(key);
+            load.Pinned = key;
+        }
+
         load.Tile.Thumbnail = bitmap;
+        if (before is not null && before != key) _cache.Unpin(before);
     }
 
     private static Bitmap DecodeBitmap(EncodedThumb thumb, int side)

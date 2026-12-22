@@ -17,7 +17,7 @@ namespace Curio.App.Tests;
 /// <summary>The real window over a real library: keys, focus, selection, and when the grid reads the search again.</summary>
 public class GridRefreshTests
 {
-    private sealed class Page : IAsyncDisposable
+    internal sealed class Page : IAsyncDisposable
     {
         private readonly HostFixture _f = new();
 
@@ -335,5 +335,85 @@ public class GridRefreshTests
         await p.SettleAsync();
 
         Assert.True(p.Scroll.Offset.Y > 2_000, $"the grid jumped to {p.Scroll.Offset.Y}");
+    }
+
+    [AvaloniaFact]
+    public async Task A_long_del_does_not_pull_the_focus_back_to_the_grid()
+    {
+        await using var p = await Page.OpenAsync(5);
+        p.ClickTile(1);
+        using var release = new ManualResetEventSlim();
+        p.Grid.Commands.Moving = _ => release.Wait(TimeSpan.FromSeconds(30));
+        p.Press(Key.Delete, PhysicalKey.Delete);
+        var button = p.Window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "LibraryMenuButton");
+        button.Focus(NavigationMethod.Tab);
+        Dispatcher.UIThread.RunJobs();
+
+        release.Set();
+        await p.PumpAsync(() => p.Grid.Items.Count == 4, "the removal");
+        await p.SettleAsync();
+
+        Assert.Same(button, p.Window.FocusManager!.GetFocusedElement());
+    }
+
+    [AvaloniaFact]
+    public async Task A_del_that_partly_fails_leaves_the_focus_on_a_tile()
+    {
+        await using var p = await Page.OpenAsync(5);
+        var keep = p.Grid.Items.IdAt(3);
+        await p.Library.Host!.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"CREATE TRIGGER stuck BEFORE UPDATE ON files WHEN OLD.id = {keep} BEGIN SELECT RAISE(ABORT, 'stuck'); END";
+            return cmd.ExecuteNonQuery();
+        }, TestContext.Current.CancellationToken);
+        p.ClickTile(1);
+        p.Grid.Selection.Select(3);
+        Dispatcher.UIThread.RunJobs();
+
+        p.Press(Key.Delete, PhysicalKey.Delete);
+        await p.PumpAsync(() => p.Grid.Items.Count == 4, "the removal");
+        await p.PumpAsync(() => p.FocusedIndex >= 0, "the focus");
+
+        Assert.Equal([keep], p.Grid.SelectedIds());
+    }
+
+    [AvaloniaFact]
+    public async Task A_reading_in_place_that_moves_the_focused_tile_far_away_keeps_the_focus_in_the_grid()
+    {
+        await using var p = await Page.OpenAsync(5);
+        p.ClickTile(2);
+        p.Grid.Selection.Clear();
+        await SeedAsync(p.Library.Host!, 300);
+
+        await p.ImportBatchAsync("Imported");
+        await p.PumpAsync(() => p.Grid.Items.Count == 305, "the imported files");
+        await p.SettleAsync();
+
+        Assert.True(p.FocusedIndex >= 0, "the focus was lost");
+        Assert.Equal(0, p.Scroll.Offset.Y);
+        Assert.Equal(0, p.Grid.Selection.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task Tiles_have_names_for_screen_readers()
+    {
+        await using var p = await Page.OpenAsync(0);
+        await p.Library.Host!.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO files(sha256, storage, ext, md5, size, mime, width, height, duration_ms, status, imported_at, modified_at, disk_mtime)
+                VALUES(randomblob(32), 'store', 'mp4', randomblob(16), 1, 'video/mp4', 1, 1, 83000, 'inbox', 2, 2, 2),
+                      (randomblob(32), 'store', 'png', randomblob(16), 1, 'image/png', 1, 1, NULL, 'inbox', 1, 1, 1)
+                """;
+            return cmd.ExecuteNonQuery();
+        }, TestContext.Current.CancellationToken);
+        await p.RerunAsync();
+        string? Name(int i) => p.List.ContainerFromIndex(i) is { } c ? Avalonia.Automation.AutomationProperties.GetName(c) : null;
+
+        await p.PumpAsync(() => p.Grid.Items.Count == 2 && Name(0) == "Video, 1:23" && Name(1) == "Image", "the names");
     }
 }

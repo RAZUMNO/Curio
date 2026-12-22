@@ -18,6 +18,8 @@ namespace Curio.App.ViewModels;
 /// </summary>
 public sealed class TileCommands
 {
+    private const int ProgressAbove = 100;   // smaller requests are over before the line could be read
+
     private readonly GridViewModel _grid;
     private readonly LibraryHost _host;
     private readonly UiContext _ui;
@@ -53,6 +55,11 @@ public sealed class TileCommands
 
     private bool Offered => _undo is { } offer && (_ui.Toasts is not IToastTracker toasts || toasts.IsPending(offer.Toast));
 
+    /// <summary>"Moving 340 of 5,000 to the Trash…" while a large request runs, else null.</summary>
+    public string? ActivityText { get; private set; }
+
+    public event Action? ActivityChanged;
+
     /// <summary>Test seam: called on the worker as a file's move starts.</summary>
     internal Action<long>? Moving { get; set; }
 
@@ -87,6 +94,7 @@ public sealed class TileCommands
         _closed = true;
         _closing.Cancel();
         Withdraw();
+        Say(null);
         return _work;
     }
 
@@ -139,9 +147,12 @@ public sealed class TileCommands
     private async Task<Result> MoveAsync(long[] ids, bool toTrash, CancellationToken ct)
     {
         var result = new Result();
-        foreach (var id in ids)
+        var step = Math.Max(1, ids.Length / 100);
+        for (var i = 0; i < ids.Length; i++)
         {
             if (ct.IsCancellationRequested) break;
+            var id = ids[i];
+            if (ids.Length > ProgressAbove && i % step == 0) Progress(toTrash, i, ids.Length);
             Moving?.Invoke(id);
             try
             {
@@ -170,6 +181,22 @@ public sealed class TileCommands
         }
 
         return result;
+    }
+
+    private void Progress(bool toTrash, int done, int total)
+    {
+        var text = string.Format(CultureInfo.CurrentCulture, toTrash ? Strings.StatusTrashing : Strings.StatusRestoring, done, total);
+        _ui.Dispatcher.Post(() =>
+        {
+            if (!_closed) Say(text);
+        });
+    }
+
+    private void Say(string? text)
+    {
+        if (text == ActivityText) return;
+        ActivityText = text;
+        ActivityChanged?.Invoke();
     }
 
     private string? StatusOf(long id)
@@ -214,6 +241,7 @@ public sealed class TileCommands
     {
         if (deletion is not null) _deleting.Remove(deletion);
         _busy.ExceptWith(ids);
+        Say(null);
         if (_closed) return Task.CompletedTask;
         List<long> moved = [.. result.Done, .. result.AlreadyThere];
         _grid.Moved(moved, toTrash);
@@ -221,7 +249,7 @@ public sealed class TileCommands
         if (moved.Count > 0)
         {
             // Files that left the view lose their tiles; files that now belong in it are read.
-            if (!undo && toTrash != _grid.IsTrashView) RemoveAndRefocus(moved, toTrash);
+            if (!undo && toTrash != _grid.IsTrashView) RemoveAndRefocus(moved, toTrash, result.Failed > 0 || result.Busy);
             else reading = _grid.RefreshAsync();
         }
 
@@ -262,7 +290,7 @@ public sealed class TileCommands
         return Task.CompletedTask;
     }
 
-    private void RemoveAndRefocus(List<long> moved, bool toTrash)
+    private void RemoveAndRefocus(List<long> moved, bool toTrash, bool someStayed)
     {
         var gone = moved.ToHashSet();
         var first = 0;
@@ -271,7 +299,10 @@ public sealed class TileCommands
         if (toTrash) _grid.RemoveTrashed(gone);
         else _grid.RemoveRestored(gone);
         // Focus only, never the selection: a second Del must not take the next file.
-        if (_grid.Selection.Count == 0 && _grid.Items.Count > 0) _grid.RequestFocus(Math.Min(first, _grid.Items.Count - 1));
+        // What could not be moved stays selected, and the focused tile may be among those gone: focus the first that stayed.
+        if (_grid.Items.Count == 0) return;
+        if (_grid.Selection.Count == 0) _grid.RequestFocus(Math.Min(first, _grid.Items.Count - 1));
+        else if (someStayed) _grid.RequestFocus(_grid.Selection.SelectedIndex);
     }
 
     private void OfferUndo(long[] ids)

@@ -41,4 +41,10 @@ internal static class Snapshots
 
         return seen.Count;
     }
+
+    public static uint PixelAt(WriteableBitmap bitmap, int x, int y)
+    {
+        using var fb = bitmap.Lock();
+        return (uint)Marshal.ReadInt32(fb.Address + (y * fb.RowBytes) + (x * 4));
+    }
 }

@@ -27,6 +27,22 @@ public static class TileBadges
         };
     }
 
+    /// <summary>The name a screen reader says for a tile: what it is, and its badge ("Video, 1:23").</summary>
+    public static string Name(TileInfo? info, string? badge)
+    {
+        var kind = info is null ? Strings.GridNameOther : PlaceholderFor(info) switch
+        {
+            TilePlaceholder.Image => Strings.GridNameImage,
+            TilePlaceholder.Video => Strings.GridNameVideo,
+            TilePlaceholder.Animation => Strings.GridNameAnimation,
+            TilePlaceholder.Vector => Strings.GridNameVector,
+            TilePlaceholder.Unsupported => Strings.GridNameUnsupported,
+            TilePlaceholder.Quarantined => Strings.GridNameQuarantined,
+            _ => Strings.GridNameOther,
+        };
+        return badge is null ? kind : string.Format(CultureInfo.CurrentCulture, Strings.GridNameWithBadge, kind, badge);
+    }
+
     public static TilePlaceholder PlaceholderFor(TileInfo t)
     {
         ArgumentNullException.ThrowIfNull(t);

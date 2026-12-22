@@ -331,6 +331,98 @@ public sealed class GridViewModelTests : IAsyncDisposable
         await page.CloseSearchAsync();
     }
 
+    [Fact]
+    public async Task A_reading_asked_while_a_new_search_still_streams_is_a_new_search_too()
+    {
+        var grid = await GridAsync();
+        _search.Notices = [new DeletedHashNotice(HashAlgoFilter.Md5, false, null)];
+        var found = 0;
+        grid.DeletedFound += _ => found++;
+        var failures = new List<string>();
+        grid.Failed += failures.Add;
+        var first = grid.RunAsync(Everything);
+        var old = await _search.NextAsync();
+        old.Send(1, 2);
+        await UntilAsync(() => grid.Items.Count == 2);
+
+        var second = grid.RefreshAsync();   // an Undo
+        var next = await _search.NextAsync();
+        next.Send(1);
+        next.Fail(new InvalidOperationException("boom"));
+        await Task.WhenAll(first, second);
+
+        Assert.Empty(grid.Items);           // the partial list does not count as the result
+        Assert.False(grid.FoundNothing);
+        Assert.Equal(["boom"], failures);
+        Assert.Equal(2, found);             // the deleted-file lines are asked for again
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public async Task A_new_search_drops_the_selection_and_appending_brings_none_back()
+    {
+        var ui = new QueuedUiDispatcher();
+        var grid = await GridAsync(ui);
+        grid.Selection.Source = grid.Items;
+        var first = grid.RunAsync(Everything);
+        var stream = await _search.NextAsync();
+        stream.Send(1, 2, 3);
+        stream.Finish();
+        await first;
+        ui.RunAll();
+        grid.Selection.SelectRange(0, 1);
+        Assert.Equal([1L, 2], grid.SelectedIds());
+
+        var second = grid.RunAsync(Everything);
+        stream = await _search.NextAsync();
+        Assert.Equal(0, grid.Selection.Count);
+        stream.Send(1, 2);
+        stream.Send(3, 4);
+        stream.Finish();
+        await second;
+        ui.RunAll();
+
+        Assert.Equal(4, grid.Items.Count);
+        Assert.Equal(0, grid.Selection.Count);
+        Assert.Empty(grid.SelectedIds());
+    }
+
+    /// <summary>The real engine, held after its first chunk until the reader gives up.</summary>
+    private sealed class HeldSearch(ISearchEngine real) : ISearchEngine
+    {
+        public TaskCompletionSource Holding { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async IAsyncEnumerable<long[]> StreamIdsAsync(SearchRequest request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            await foreach (var chunk in real.StreamIdsAsync(request, ct))
+            {
+                yield return chunk;
+                Holding.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+        }
+
+        public Task<IReadOnlyList<DeletedHashNotice>> DeletedHashesAsync(SearchNode? query, CancellationToken ct) =>
+            real.DeletedHashesAsync(query, ct);
+    }
+
+    [Fact]
+    public async Task Close_ends_a_real_stream_that_is_in_the_middle()
+    {
+        var host = await HostAsync();
+        await SeedAsync(host, 2_000);
+        var search = new HeldSearch(host.Search);
+        var grid = new GridViewModel(host, Ui(ImmediateUiDispatcher.Instance, _fixture.Tmp.Path), search);
+        var run = grid.RunAsync(Everything);
+        await search.Holding.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.False(run.IsCompleted);
+
+        await grid.CloseAsync().WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.True(run.IsCompleted);
+        Assert.Equal(0, host.Maintenance.ActiveSearches);
+    }
+
     /// <summary>Counts what was posted to a queued dispatcher.</summary>
     private sealed class CountingQueue(QueuedUiDispatcher inner) : IUiDispatcher
     {

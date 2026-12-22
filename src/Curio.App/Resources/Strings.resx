@@ -211,4 +211,22 @@
   <data name="ToastTrashFailedMany" xml:space="preserve"><value>{0} files could not be moved to the Trash</value></data>
   <data name="ToastNotRestoredOne" xml:space="preserve"><value>1 file could not be restored</value></data>
   <data name="ToastNotRestoredMany" xml:space="preserve"><value>{0} files could not be restored</value></data>
+  <data name="EmptyImporting" xml:space="preserve"><value>Importing…</value></data>
+  <data name="EmptyNoMatch" xml:space="preserve"><value>Nothing matches this search.</value></data>
+  <data name="EmptyTrash" xml:space="preserve"><value>The Trash is empty.</value></data>
+  <data name="EmptyInbox" xml:space="preserve"><value>The Inbox is empty.</value></data>
+  <data name="EmptyNoFilesHere" xml:space="preserve"><value>No files here. Drop files here to import them.</value></data>
+  <data name="StatusItemCountOne" xml:space="preserve"><value>1 file</value></data>
+  <data name="StatusItemCountStreamingOne" xml:space="preserve"><value>1 file…</value></data>
+  <data name="ToastImportPartial" xml:space="preserve"><value>Not all files could be added: {0}</value></data>
+  <data name="StatusTrashing" xml:space="preserve"><value>Moving {0:N0} of {1:N0} to the Trash…</value></data>
+  <data name="StatusRestoring" xml:space="preserve"><value>Restoring {0:N0} of {1:N0}…</value></data>
+  <data name="GridNameImage" xml:space="preserve"><value>Image</value></data>
+  <data name="GridNameVideo" xml:space="preserve"><value>Video</value></data>
+  <data name="GridNameAnimation" xml:space="preserve"><value>Animation</value></data>
+  <data name="GridNameVector" xml:space="preserve"><value>Vector image</value></data>
+  <data name="GridNameOther" xml:space="preserve"><value>File</value></data>
+  <data name="GridNameUnsupported" xml:space="preserve"><value>Unsupported file</value></data>
+  <data name="GridNameQuarantined" xml:space="preserve"><value>File that is not opened</value></data>
+  <data name="GridNameWithBadge" xml:space="preserve"><value>{0}, {1}</value></data>
 </root>

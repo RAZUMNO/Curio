@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -19,6 +20,7 @@ public partial class ResultsGrid : UserControl
     // What each container was realized with: the container may have let go of its data context by the time it is cleared.
     private readonly Dictionary<Control, FileTile> _shown = [];
     private GridViewModel? _grid;
+    private TopLevel? _topLevel;
 
     public ResultsGrid()
     {
@@ -30,6 +32,29 @@ public partial class ResultsGrid : UserControl
         Tiles.AddHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged);
         Tiles.KeyDown += OnKeyDown;
     }
+
+    // A screen with another scaling changes a tile's size in pixels without any change of layout.
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _topLevel = TopLevel.GetTopLevel(this);
+        if (_topLevel is not null) _topLevel.ScalingChanged += OnScalingChanged;
+        UpdateTileSize();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (_topLevel is not null) _topLevel.ScalingChanged -= OnScalingChanged;
+        _topLevel = null;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnScalingChanged(object? sender, EventArgs e) => UpdateTileSize();
+
+    // True when the focus is in this grid or nowhere: only then may the grid take it.
+    private bool MayTakeFocus() =>
+        TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Control focused
+        || focused is TopLevel || TopLevel.GetTopLevel(focused) is null || ReferenceEquals(focused, this) || this.IsVisualAncestorOf(focused);
 
     protected override void OnDataContextChanged(EventArgs e)
     {
@@ -100,7 +125,7 @@ public partial class ResultsGrid : UserControl
 
     private void OnFocusRequested(int index)
     {
-        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
+        if (!MayTakeFocus()) return;   // the user went elsewhere meanwhile
         Tiles.UpdateLayout();
         Tiles.ScrollIntoView(index);
         // Not a directional navigation: the tile is focused, not selected.
@@ -116,8 +141,11 @@ public partial class ResultsGrid : UserControl
         var id = tile.Id;
         Dispatcher.UIThread.Post(() =>
         {
-            if (!ReferenceEquals(_grid, grid)) return;
+            if (!ReferenceEquals(_grid, grid) || !MayTakeFocus()) return;
             var again = _shown.FirstOrDefault(p => p.Value.Id == id).Key;
+            // Pushed out of what is shown (new files above it): the focus stays in the grid, where the user is.
+            if (again is null && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not ListBoxItem { IsVisible: true })
+                again = Tiles.ContainerFromIndex(0);
             again?.Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Background);
     }

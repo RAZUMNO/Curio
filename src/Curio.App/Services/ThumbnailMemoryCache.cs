@@ -3,7 +3,8 @@ using Curio.Core.Thumbs;
 
 namespace Curio.App.Services;
 
-public sealed record ThumbCacheKey(long FileId, ThumbKind Kind);
+/// <summary><paramref name="Side"/>: the longest side the stored picture was decoded to; 0 as it is stored.</summary>
+public sealed record ThumbCacheKey(long FileId, ThumbKind Kind, int Side = 0);
 
 /// <summary>
 /// Decoded thumbnails, least recently used evicted first once they take more than the cap (width × height × 4 bytes each).

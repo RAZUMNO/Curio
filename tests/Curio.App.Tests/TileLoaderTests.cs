@@ -1,4 +1,11 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using Curio.App.Controls;
+using Curio.App.Views;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Curio.App.Services;
@@ -111,7 +118,7 @@ public class TileLoaderTests
 
         Assert.Null(tile.Thumbnail);
         Assert.Equal(0, cache.Bytes);
-        lock (made) Assert.Equal(made, disposed);
+        lock (made) Assert.Empty(made);   // cancelled before the decode
         await loader.CloseAsync();
     }
 
@@ -249,5 +256,121 @@ public class TileLoaderTests
         Assert.Equal(TilePlaceholder.Unsupported, tile.Placeholder);
         Assert.Empty(source.ThumbCalls);
         await loader.CloseAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task A_size_change_keeps_the_old_picture_until_the_new_one_arrives_and_keeps_the_cache()
+    {
+        var source = new FakeTileSource();
+        var (loader, _, disposed) = Loader(source);
+        var tile = new FileTile(1);
+        loader.Realized(tile);
+        await PumpAsync(() => tile.Thumbnail is not null);
+        var small = tile.Thumbnail!;
+        source.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        loader.TilePixelSize = 400;
+        await PumpAsync(() => source.ThumbCalls.Count == 2, "the larger request");
+        Assert.Same(small, tile.Thumbnail);
+        source.Gate.SetResult();
+        await PumpAsync(() => !ReferenceEquals(tile.Thumbnail, small), "the larger thumbnail");
+        var large = tile.Thumbnail!;
+        loader.TilePixelSize = 200;
+        Assert.Same(small, tile.Thumbnail);      // from the cache, at once
+        loader.TilePixelSize = 400;
+        Assert.Same(large, tile.Thumbnail);
+
+        Assert.Equal(2, source.ThumbCalls.Count);
+        Assert.Empty(disposed);
+        await loader.CloseAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task A_thumbnail_started_twice_for_one_tile_is_pinned_once()
+    {
+        var source = new FakeTileSource();
+        var disposed = new List<Bitmap>();
+        var cache = new ThumbnailMemoryCache(1) { Release = disposed.Add };   // anything unpinned goes at once
+        var ui = new QueuedUiDispatcher();
+        var loader = new TileLoader(source, cache, ui);
+        var tile = new FileTile(1) { Info = source.Info(1) };
+        loader.Realized(tile);                // the information is still to be read
+        loader.TilePixelSize = 400;           // starts the thumbnail all the same
+        await PumpAsync(() => { ui.RunAll(); return source.InfoCalls.Count == 1; }, "the information");
+        await loader.IdleAsync();
+        ui.RunAll();                          // ... which starts it a second time
+        await loader.IdleAsync();
+        ui.RunAll();
+        Assert.NotNull(tile.Thumbnail);
+
+        loader.Cleared(tile);
+
+        Assert.Equal(0, cache.Bytes);
+        await loader.CloseAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task A_change_of_the_screen_scaling_alone_reloads_larger_thumbnails()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var source = new FakeTileSource();
+        var vm = new GridViewModel(host, SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, f.Tmp.Path), new FakeSearchEngine(), source);
+        var view = new ResultsGrid { DataContext = vm };
+        var window = new Window { Width = 600, Height = 400, Content = view };
+        window.Show();
+        try
+        {
+            vm.Items.Append([1, 2, 3]);
+            await PumpAsync(() => vm.Items[0].Thumbnail is not null, "the thumbnails");
+            Assert.All(source.ThumbCalls, c => Assert.Equal(ThumbKind.T256, c.Kind));
+
+            window.SetRenderScaling(2);
+
+            await PumpAsync(() => source.ThumbCalls.Any(c => c.Kind == ThumbKind.T768), "the larger thumbnails");
+        }
+        finally
+        {
+            window.Close();
+            await vm.CloseAsync();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task A_theme_change_redraws_a_tile_with_the_new_brushes()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var source = new FakeTileSource { HasThumb = _ => false };
+        var vm = new GridViewModel(host, SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, f.Tmp.Path), new FakeSearchEngine(), source);
+        var view = new ResultsGrid { DataContext = vm };
+        var window = new Window { Width = 600, Height = 400, Content = view, RequestedThemeVariant = ThemeVariant.Light };
+        window.Show();
+        try
+        {
+            vm.Items.Append([1]);
+            await PumpAsync(() => vm.Items[0].Info is not null, "the information");
+            var tile = view.GetVisualDescendants().OfType<TileView>().Single();
+            var light = (tile.Background, tile.IconBrush);
+            uint Corner()
+            {
+                var frame = window.CaptureRenderedFrame()!;
+                var at = tile.TranslatePoint(new Avalonia.Point(tile.Bounds.Width / 2, 10), window)!.Value;
+                return Snapshots.PixelAt(frame, (int)at.X, (int)at.Y);
+            }
+
+            var before = Corner();
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.NotEqual(light.Background?.ToString(), tile.Background?.ToString());
+            Assert.NotEqual(light.IconBrush?.ToString(), tile.IconBrush?.ToString());
+            Assert.NotEqual(before, Corner());
+        }
+        finally
+        {
+            window.Close();
+            await vm.CloseAsync();
+        }
     }
 }

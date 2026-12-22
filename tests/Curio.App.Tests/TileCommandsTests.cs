@@ -416,4 +416,42 @@ public sealed class TileCommandsTests : IAsyncDisposable
         Assert.Equal([300L], grid.SelectedIds());
         Assert.Equal(1_100, WithStatus("trashed").Length);
     }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_large_move_says_how_far_it_is(bool toTrash)
+    {
+        var grid = await OpenAsync(150, toTrash ? LibraryView.Inbox : LibraryView.Trash, toTrash ? "inbox" : "trashed");
+        using var release = new ManualResetEventSlim();
+        var moved = 0;
+        grid.Commands.Moving = _ =>
+        {
+            if (Interlocked.Increment(ref moved) == 41) release.Wait(TimeSpan.FromSeconds(30));
+        };
+        grid.Selection.SelectRange(0, 149);
+
+        var move = toTrash ? grid.Commands.TrashSelectedAsync() : grid.Commands.RestoreSelectedAsync();
+        var expected = Format2(toTrash ? Strings.StatusTrashing : Strings.StatusRestoring, 40, 150);
+        await UntilAsync(() => { Dispatcher.UIThread.RunJobs(); return grid.Commands.ActivityText == expected; }, "the progress");
+        release.Set();
+        await Settled(move);
+
+        Assert.Null(grid.Commands.ActivityText);
+    }
+
+    [AvaloniaFact]
+    public async Task A_small_move_says_nothing_about_its_progress()
+    {
+        var grid = await OpenAsync(5);
+        var said = new List<string?>();
+        grid.Commands.ActivityChanged += () => said.Add(grid.Commands.ActivityText);
+        grid.Selection.SelectRange(0, 4);
+
+        await Settled(grid.Commands.TrashSelectedAsync());
+
+        Assert.All(said, Assert.Null);
+    }
+
+    private static string Format2(string format, int a, int b) => string.Format(CultureInfo.CurrentCulture, format, a, b);
 }

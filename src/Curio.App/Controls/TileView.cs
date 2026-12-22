@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Controls;
@@ -108,6 +110,7 @@ public sealed class TileView : Control
     {
         base.OnAttachedToVisualTree(e);
         Follow(DataContext as FileTile);
+        NameContainer();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -130,6 +133,7 @@ public sealed class TileView : Control
         if (_tile is not null) _tile.PropertyChanged += OnTileChanged;
         _text = null;
         ShowTip();
+        NameContainer();
         InvalidateVisual();
     }
 
@@ -137,7 +141,15 @@ public sealed class TileView : Control
     {
         if (e.PropertyName == nameof(FileTile.Badge)) _text = null;
         else if (e.PropertyName == nameof(FileTile.Tooltip)) ShowTip();
+        if (e.PropertyName is nameof(FileTile.Badge) or nameof(FileTile.Info)) NameContainer();
         InvalidateVisual();
+    }
+
+    // The tile draws itself, so the container that gets the focus carries its name.
+    private void NameContainer()
+    {
+        if (_tile is not null && this.FindAncestorOfType<ListBoxItem>() is { } container)
+            AutomationProperties.SetName(container, TileBadges.Name(_tile.Info, _tile.Badge));
     }
 
     // Almost no tile has one.

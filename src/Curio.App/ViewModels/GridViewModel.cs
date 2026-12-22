@@ -31,6 +31,7 @@ public sealed partial class GridViewModel : ObservableObject
     private SearchRequest? _request;
     private int _current;   // the number of the latest search; written on the UI thread
     private bool _streaming;
+    private Mode _mode;     // of the latest search
     private bool _refreshPending;
     private bool _painted;
     private bool _closed;
@@ -201,6 +202,9 @@ public sealed partial class GridViewModel : ObservableObject
     private Task Start(SearchRequest request, Mode mode)
     {
         if (_closed) return Task.CompletedTask;
+        // A new search that is still streaming has shown only part of its result: reading it again is that search anew.
+        if (_streaming && _mode == Mode.New) mode = Mode.New;
+        _mode = mode;
         var previous = (Task: _run, Cts: _cts);
         previous.Cts?.Cancel();
         var cts = _cts = new CancellationTokenSource();
