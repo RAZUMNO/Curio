@@ -10,7 +10,7 @@ using Curio.Data.Repositories;
 namespace Curio.App.ViewModels;
 
 /// <summary>What a held item matches, as found when the list was read.</summary>
-public enum ReviewMatchKind { File, TrashedFile, Held, Deleted, Skipped }
+public enum ReviewMatchKind { File, TrashedFile, Held, Deleted, Skipped, Replaced }
 
 /// <summary>
 /// The other side of a held item: a library file (<see cref="FileId"/>), another item waiting here (<see cref="Staged"/>),
@@ -91,13 +91,20 @@ public sealed partial class ReviewItemViewModel : ObservableObject
             ReviewMatchKind.File => Strings.ReviewTrashRestored,
             _ => Strings.ReviewTrashPurged,
         },
-        ImportReasons.PreviouslyDeleted => e.FromLibraryCheck ? Strings.ReviewFoundInStorage : Strings.ReviewPreviouslyDeleted,
+        ImportReasons.PreviouslyDeleted when !e.FromLibraryCheck => Strings.ReviewPreviouslyDeleted,
+        ImportReasons.PreviouslyDeleted => e.Match.Kind switch
+        {
+            ReviewMatchKind.Skipped => Strings.ReviewFoundSkipped,
+            ReviewMatchKind.Replaced => Strings.ReviewFoundReplaced,
+            _ => Strings.ReviewFoundInStorage,
+        },
         _ => Format(e.Match.Kind switch
         {
             ReviewMatchKind.File => Strings.ReviewNearFile,
             ReviewMatchKind.TrashedFile => Strings.ReviewNearTrashed,
             ReviewMatchKind.Held => Strings.ReviewNearHeld,
             ReviewMatchKind.Skipped => Strings.ReviewNearSkipped,
+            ReviewMatchKind.Replaced => Strings.ReviewNearReplaced,
             _ => Strings.ReviewNearDeleted,
         }, e.Item.Distance ?? 0),
     };
@@ -123,7 +130,13 @@ public sealed partial class ReviewItemViewModel : ObservableObject
         if (held.TryGetValue(hash, out var same) && same.FirstOrDefault(h => h.Id != item.Id) is { } other)
             return new ReviewMatch(ReviewMatchKind.Held, Staged: other);
         var known = KnownHashesRepository.Get(c, null, HashAlgo.Sha256, hash.ToArray());
-        return new ReviewMatch(known?.Status == KnownHashStatus.Ignored ? ReviewMatchKind.Skipped : ReviewMatchKind.Deleted, Hash: hash.ToHex());
+        var gone = known?.Status switch
+        {
+            KnownHashStatus.Ignored => ReviewMatchKind.Skipped,
+            KnownHashStatus.Replaced => ReviewMatchKind.Replaced,
+            _ => ReviewMatchKind.Deleted,
+        };
+        return new ReviewMatch(gone, Hash: hash.ToHex());
     }
 
     // The library check holds a file it found in the store: its "source" is that store file, named by its own hash in its

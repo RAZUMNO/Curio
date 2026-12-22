@@ -18,7 +18,7 @@ internal static class InTrashPrompt
         if (heldReviewIds.Count == 0) return Task.CompletedTask;
         if (heldReviewIds.Count > 1)
         {
-            review.ShowInTrash();
+            review.ShowInTrash(heldReviewIds);
             return Task.CompletedTask;
         }
 

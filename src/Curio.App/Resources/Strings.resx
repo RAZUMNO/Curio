@@ -300,7 +300,10 @@
   <data name="ReviewNearDeleted" xml:space="preserve"><value>Looks like a file you deleted (difference {0} of 64)</value></data>
   <data name="ReviewNearSkipped" xml:space="preserve"><value>Looks like a file you skipped (difference {0} of 64)</value></data>
   <data name="ReviewPreviouslyDeleted" xml:space="preserve"><value>You deleted this file before</value></data>
-  <data name="ReviewFoundInStorage" xml:space="preserve"><value>Found in the library's storage, but you had deleted or replaced it</value></data>
+  <data name="ReviewFoundInStorage" xml:space="preserve"><value>Found in the library's storage, but you had deleted it</value></data>
+  <data name="ReviewFoundReplaced" xml:space="preserve"><value>Found in the library's storage, but you had replaced it</value></data>
+  <data name="ReviewFoundSkipped" xml:space="preserve"><value>Found in the library's storage, but you had skipped it</value></data>
+  <data name="ReviewNearReplaced" xml:space="preserve"><value>Looks like a file you replaced (difference {0} of 64)</value></data>
   <data name="ReviewInTrash" xml:space="preserve"><value>This file is in the Trash</value></data>
   <data name="ReviewTrashRestored" xml:space="preserve"><value>This file was in the Trash and is back in the library</value></data>
   <data name="ReviewTrashPurged" xml:space="preserve"><value>This file was in the Trash and has since been deleted</value></data>
@@ -313,7 +316,7 @@
   <data name="ReviewSkip" xml:space="preserve"><value>Skip and delete copy</value></data>
   <data name="ReviewSkipTip" xml:space="preserve"><value>Deletes the copy Curio is holding and does not import this file again. Your original is not touched now, but if the import already removed it, this can delete your last copy.</value></data>
   <data name="ReviewRestore" xml:space="preserve"><value>Restore now</value></data>
-  <data name="ReviewRestoreTip" xml:space="preserve"><value>Brings the file back from the Trash; the held copy is then not needed.</value></data>
+  <data name="ReviewRestoreTip" xml:space="preserve"><value>Brings the file back from the Trash; the held copy is then not needed. If the Trash has deleted it meanwhile, the held copy is imported as a new file.</value></data>
   <data name="ReviewDiscard" xml:space="preserve"><value>Discard new copy</value></data>
   <data name="ReviewDiscardShort" xml:space="preserve"><value>Discard</value></data>
   <data name="ReviewDiscardTip" xml:space="preserve"><value>Deletes the new copy Curio is holding and records nothing. The import did not remove your original, and a file in the Trash stays there.</value></data>
@@ -338,6 +341,7 @@
   <data name="ReviewPeekTrashed" xml:space="preserve"><value>In the Trash</value></data>
   <data name="ReviewPeekHeld" xml:space="preserve"><value>Also waiting here</value></data>
   <data name="ReviewPeekDeleted" xml:space="preserve"><value>Deleted file</value></data>
+  <data name="ReviewPeekReplaced" xml:space="preserve"><value>Replaced file</value></data>
   <data name="ReviewPeekSkipped" xml:space="preserve"><value>Skipped file</value></data>
   <data name="ReviewPeekLoading" xml:space="preserve"><value>Loading…</value></data>
   <data name="ReviewNoPreview" xml:space="preserve"><value>No preview</value></data>

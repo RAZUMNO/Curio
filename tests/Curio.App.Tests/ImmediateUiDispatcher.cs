@@ -29,6 +29,22 @@ public sealed class QueuedUiDispatcher : IUiDispatcher
         lock (_lock) _queue.Enqueue(action);
     }
 
+    public int Count
+    {
+        get
+        {
+            lock (_lock) return _queue.Count;
+        }
+    }
+
+    /// <summary>Runs the oldest posted action, if any.</summary>
+    public void RunOne()
+    {
+        Action? next;
+        lock (_lock) _queue.TryDequeue(out next);
+        next?.Invoke();
+    }
+
     /// <summary>Runs what was posted, including what those actions post.</summary>
     public void RunAll()
     {

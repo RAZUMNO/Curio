@@ -37,7 +37,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
     private int _version;
     private bool _closed;
     private ReviewPeekViewModel? _peek;
-    private (ToastMessage Toast, long[] Ids)? _offer;
+    private readonly List<(ToastMessage Toast, long[] Ids)> _offers = [];
 
     public ImportReviewViewModel(LibraryHost host, UiContext ui)
     {
@@ -153,17 +153,22 @@ public sealed partial class ImportReviewViewModel : ObservableObject
 
     internal ReviewItemViewModel? Find(long id) => _byId.GetValueOrDefault(id);
 
-    /// <summary>Shows the in-Trash items only, all selected, and asks for the tab.</summary>
-    internal void ShowInTrash()
+    /// <summary>Shows the in-Trash items only, those of <paramref name="ids"/> selected, and asks for the tab.</summary>
+    internal void ShowInTrash(IReadOnlyCollection<long> ids)
     {
         if (_closed) return;
         KindFilter = ImportReasons.InTrash;
-        Selection.SelectAll();
+        Selection.Clear();
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (ids.Contains(Items[i].Id)) Selection.Select(i);
+        }
+
         OpenRequested?.Invoke();
     }
 
     /// <summary>A toast that offers actions on <paramref name="ids"/>: withdrawn once none of them waits any more.</summary>
-    internal void Offer(ToastMessage toast, long[] ids) => _offer = (toast, ids);
+    internal void Offer(ToastMessage toast, long[] ids) => _offers.Add((toast, ids));
 
     /// <param name="tellByToast">The action comes from a toast, maybe with the tab unopened: a failure is said on a toast too.</param>
     internal Task RestoreAsync(IReadOnlyList<long> ids, bool tellByToast = false) => Enqueue(ids, inTrash: true, ReviewAction.Restore, tellByToast);
@@ -204,7 +209,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
 
     private async Task ShowAsync(Task<List<ReviewEntry>> read, int version)
     {
-        List<ReviewEntry> entries;
+        List<ReviewEntry>? entries;
         try
         {
             entries = await read.ConfigureAwait(false);
@@ -212,19 +217,18 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceWarning($"Review: the list could not be read: {e}");
-            return;
+            entries = null;
         }
 
-        if (version != _version)
-        {
-            await _latestRead.ConfigureAwait(false);
-            return;
-        }
-
+        // Decided on the UI thread, where newer readings start: one overtaken (also while this was posted) is waited for.
+        Task? newer = null;
         await PostAsync(() =>
         {
-            if (!_closed && version == _version) Apply(entries);
+            if (_closed) return;
+            if (version != _version) newer = _latestRead;
+            else if (entries is not null) Apply(entries);
         }).ConfigureAwait(false);
+        if (newer is not null) await newer.ConfigureAwait(false);
     }
 
     private Task PostAsync(Action action)
@@ -289,10 +293,11 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         Count = _all.Count;
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(EmptyText));
-        if (_offer is var (toast, ids) && !ids.Any(_byId.ContainsKey))
+        for (var i = _offers.Count - 1; i >= 0; i--)
         {
-            _offer = null;
-            (_ui.Toasts as IToastTracker)?.Withdraw(toast);
+            if (_offers[i].Ids.Any(_byId.ContainsKey)) continue;
+            (_ui.Toasts as IToastTracker)?.Withdraw(_offers[i].Toast);
+            _offers.RemoveAt(i);
         }
 
         UpdateActions();
@@ -533,6 +538,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
             ReviewMatchKind.TrashedFile => (Strings.ReviewPeekTrashed, ct => thumb(match.FileId!.Value, ct)),
             ReviewMatchKind.Held => (Strings.ReviewPeekHeld, Staged(match.Staged!)),
             ReviewMatchKind.Skipped => (Strings.ReviewPeekSkipped, null),
+            ReviewMatchKind.Replaced => (Strings.ReviewPeekReplaced, null),
             _ => (Strings.ReviewPeekDeleted, null),
         };
         _peek = new ReviewPeekViewModel(_ui.Dispatcher, item.Name, title, match.Hash, Staged(entry.Item), load);
