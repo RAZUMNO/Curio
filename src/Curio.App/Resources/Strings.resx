@@ -420,6 +420,7 @@
   <data name="SettingsSave" xml:space="preserve"><value>Save</value></data>
   <data name="SettingsBusy" xml:space="preserve"><value>The library is busy; try again in a moment.</value></data>
   <data name="SettingsSaveFailed" xml:space="preserve"><value>The settings could not be saved: {0}</value></data>
+  <data name="SettingsPlaySaveFailed" xml:space="preserve"><value>"Play in grid" could not be saved: {0}</value></data>
   <data name="SettingsDiscardTitle" xml:space="preserve"><value>Discard changes</value></data>
   <data name="SettingsDiscardMessage" xml:space="preserve"><value>Your changes to the settings are not saved. Discard them?</value></data>
   <data name="SettingsDiscardConfirm" xml:space="preserve"><value>Discard</value></data>

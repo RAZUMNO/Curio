@@ -350,6 +350,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     private async Task SaveCoreAsync()
     {
         StatusText = null;
+        // A move since the folder was typed (from this window or not) can have put it inside the files root, where the data
+        // layer would silently use the default instead.
+        Validate(nameof(BackupFolder));
+        if (_errors.Count > 0) return;
         // The current settings, not the ones the window opened with: only what the user edited here is replaced.
         var current = _host.Session.Settings;
         var next = current;
@@ -369,7 +373,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             if (next != current) await Task.Run(() => _host.Session.SaveSettingsAsync(next));
             if (next.ThumbCacheCapBytes < current.ThumbCacheCapBytes) await EvictAsync();
-            if (IsEdited(nameof(PlayInGrid))) _ui.AppSettings.Save(_ui.AppSettings.Load() with { PlayInGrid = PlayInGrid });
         }
         catch (LibraryBusyException)
         {
@@ -388,9 +391,38 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (IsEdited(nameof(PlayInGrid)) && await SavePlaySettingAsync() is { } failure)
+        {
+            // The library took its part: that is announced and no longer counts as a change. The window stays for the rest.
+            foreach (var name in Edited)
+            {
+                if (name != nameof(PlayInGrid)) _loaded[name] = Value(name);
+            }
+
+            if (next != current) _host.RaiseSettingsChanged();
+            StatusText = string.Format(CultureInfo.CurrentCulture, Strings.SettingsPlaySaveFailed, failure);
+            return;
+        }
+
         _saved = true;
         _host.RaiseSettingsChanged();
         if (!_closed) CloseRequested?.Invoke();
+    }
+
+    // The app's own settings file, apart from the library's: null when saved, else why not.
+    private async Task<string?> SavePlaySettingAsync()
+    {
+        var (store, play) = (_ui.AppSettings, PlayInGrid);
+        try
+        {
+            await Task.Run(() => store.Save(store.Load() with { PlayInGrid = play }));
+            return null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"App settings could not be saved: {e}");
+            return e.Message;
+        }
     }
 
     // A lowered cap applies now, not at the next cached thumbnail. Best effort: the settings are saved whatever happens.
@@ -427,7 +459,12 @@ public sealed partial class SettingsViewModel : ObservableObject
             Track(run);
             var shown = _ui.Dialogs.ShowMoveProgressAsync(move);
             await run;
-            if (!_closed) FilesRoot = _host.Session.Layout.FilesRoot;
+            if (!_closed)
+            {
+                FilesRoot = _host.Session.Layout.FilesRoot;
+                Validate(nameof(BackupFolder));   // a folder typed before can be inside the new root
+            }
+
             await shown;
         }
         finally

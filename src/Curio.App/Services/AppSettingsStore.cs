@@ -39,7 +39,9 @@ public sealed class AppSettingsStore(string path)
 
             try
             {
-                return JsonSerializer.Deserialize(text, AppJson.Default.AppSettings) ?? throw new JsonException("The file holds null.");
+                var settings = JsonSerializer.Deserialize(text, AppJson.Default.AppSettings) ?? throw new JsonException("The file holds null.");
+                // The converter also takes numbers, so a hand-edited file can name no value at all.
+                return settings.PlayInGrid is { } play && !Enum.IsDefined(play) ? settings with { PlayInGrid = null } : settings;
             }
             catch (JsonException e)
             {
