@@ -249,7 +249,8 @@ CREATE TABLE export_items (
   used to find files.
 - **Size:** about 27 bytes per (file, tag) row including the second index, measured. A library
   of 50,000 files with 30 tags each adds about 40 MB; 500,000 files add about 400 MB, which
-  each of the 7 backups also carries.
+  each backup also carries. With up to 11 backups (T8) that is about 0.9 GB of backups for 50,000
+  files and 9 GB for 500,000.
 
 ## 5. Search
 
@@ -373,7 +374,9 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
 - Alt+Left / Alt+Right move to the previous or next file and keep the focus in the box.
 - Ctrl+Shift+C copies the given tags of the file as text, one per line; Ctrl+Shift+V adds
   copied tags to the selection.
-- The search box uses the same suggestion list for its tag terms.
+- The search box uses the same suggestion list for its tag terms. Spaces separate terms there, so
+  `blue eyes` means two tags. When the plain words just typed form the start of one tag, the list offers
+  it (`blue_eyes`) in place of all of them, and so does the unknown-tag warning **(C)**.
 
 ### 6.2 Tag panel
 
@@ -532,8 +535,11 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
   tagging and settings changed since are lost. It closes the library and uses M1b's
   `LibraryRestore` for the chosen file. The replaced database stays beside it as
   `library-replaced-<time>.db`, is never rotated away, and is listed too, so a restore can be
-  reversed **(C)**. Files the backup does not know wait in Import review, as M1b does, and nothing
-  is deleted until the files were looked at.
+  reversed **(C)**. Files imported after that backup are taken in again by the start-up check, without
+  their tags and names; only those the backup remembers as deleted or skipped, and leftovers from
+  the Trash, wait in Import review. Nothing is deleted until the files were looked at.
+- **Where things are stays current:** the restored database takes over today's files folder and backup
+  folder settings, so a backup from before a move does not look for the files in the old place **(C)**.
 - Every value from the user reaches SQL as a parameter. FTS and `LIKE` text is escaped as in
   M1's `SqlCompiler`.
 - Tag, folder and file names shown on screen are sanitized (bidi and control characters).
