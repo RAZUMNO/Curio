@@ -203,7 +203,7 @@ public class DegradedLibraryTests
         Assert.Equal(LibrarySession.FilesRootUnavailableReason, pause.Reason);
         await using var jobs = new JobScheduler(new JobStore(f.Session.Db, f.Session.Clock), 1);
         var move = new MoveFilesRoot(f.Session, jobs, new NoSyncDetector(), new FakeFreeSpace());
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var refused = await Assert.ThrowsAsync<MoveRefusedException>(() =>
             move.RunAsync(Away(f) + "-target", new Progress<double>(), Ct));
         Assert.Equal(MoveFilesRoot.UnreachableRoot, refused.Message);
 
