@@ -607,7 +607,7 @@ public sealed class MakeThumbnailViewModelTests : IAsyncDisposable
     public async Task Menu_only_for_video_and_animation()
     {
         _f = await CheckFixture.CreateAsync();
-        await SeedAsync(_f.Host, 6);
+        await SeedAsync(_f.Host, 7);
         await _f.SqlAsync("""
             UPDATE files SET mime='video/mp4', decode_state='ok', frame_count=NULL WHERE id=1;
             UPDATE files SET mime='image/gif', decode_state='ok', frame_count=3 WHERE id=2;
@@ -615,6 +615,7 @@ public sealed class MakeThumbnailViewModelTests : IAsyncDisposable
             UPDATE files SET mime='image/png', decode_state='ok', frame_count=1 WHERE id=4;
             UPDATE files SET mime='video/mp4', decode_state='quarantined' WHERE id=5;
             UPDATE files SET mime='video/mp4', decode_state='unsupported' WHERE id=6;
+            UPDATE files SET mime='image/png', decode_state='ok', frame_count=3 WHERE id=7;   -- an APNG: only its first picture can be read
             """);
         var ui = Ui(AvaloniaUiDispatcher.Instance, _f.Tmp) with { Toasts = _f.Toasts };
         var grid = new GridViewModel(_f.Host, ui);
@@ -625,7 +626,7 @@ public sealed class MakeThumbnailViewModelTests : IAsyncDisposable
         {
             await grid.RunAsync(new SearchRequest(new AndNode([]), LibraryView.All, SortOrder.Default));
             FileTile[] Shown() => [.. view.GetVisualDescendants().OfType<ListBoxItem>().Select(i => i.DataContext).OfType<FileTile>()];
-            await UntilAsync(() => Shown() is { Length: 6 } tiles && tiles.All(t => t.Info is not null), "the tiles");
+            await UntilAsync(() => Shown() is { Length: 7 } tiles && tiles.All(t => t.Info is not null), "the tiles");
             var list = view.FindControl<ListBox>("Tiles")!;
             var menu = list.ContextMenu!;
             var item = menu.Items.OfType<MenuItem>().Single(m => m.Name == "MakeThumbnailMenuItem");
@@ -654,7 +655,7 @@ public sealed class MakeThumbnailViewModelTests : IAsyncDisposable
             var asked = new List<long>();
             grid.MakeThumbnailRequested += asked.Add;
             grid.Selection.Clear();
-            grid.Selection.Select(Enumerable.Range(0, 6).First(i => grid.Items.IdAt(i) == 1));
+            grid.Selection.Select(Enumerable.Range(0, 7).First(i => grid.Items.IdAt(i) == 1));
             using (await _f.Host.Session.Maintenance.EnterExclusiveAsync(Ct))
             {
                 grid.MakeThumbnailCommand.Execute(null);

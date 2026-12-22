@@ -107,10 +107,11 @@ public sealed partial class GridViewModel : ObservableObject
     /// <summary>"Make a thumbnail…" was asked for this file, and the library's files are free.</summary>
     public event Action<long>? MakeThumbnailRequested;
 
-    /// <summary>One file is selected, it is a video or an animation and its thumbnails are made.</summary>
+    /// <summary>One file is selected, it is a video or a GIF or WebP animation and its thumbnails are made.</summary>
     public bool CanMakeThumbnail =>
         Selection.Count == 1 && Selection.SelectedItem?.Info is { State: DecodeState.Ok } info
-        && TileBadges.KindOf(info.Mime, info.FrameCount) is TilePlaceholder.Video or TilePlaceholder.Animation;
+        && TileBadges.KindOf(info.Mime, info.FrameCount) is TilePlaceholder.Video or TilePlaceholder.Animation
+        && info.Mime != "image/png";   // an APNG: only its default picture can be read, so there is nothing to choose
 
     /// <summary>"1,234 files…" while ids stream in, "1,234 files" when they are all there.</summary>
     [ObservableProperty]
