@@ -103,6 +103,31 @@ public sealed class FallbackHeaderTests : IDisposable
     public void Reads_a_turned_heic() =>
         Assert.Equal((64, 64), FallbackHeader.Read(Write("t.heic", HeifFiles.Build(quarterTurns: 1)), "heic"));
 
+    // Final review L-6: a file of many meta boxes is not read through, only its first one is the picture's.
+    [Fact]
+    public void Only_the_first_meta_box_of_a_heif_is_read()
+    {
+        static byte[] Box(string type, params byte[][] content)
+        {
+            var body = content.SelectMany(c => c).ToArray();
+            var box = new byte[8 + body.Length];
+            BinaryPrimitives.WriteUInt32BigEndian(box, (uint)box.Length);
+            System.Text.Encoding.ASCII.GetBytes(type, box.AsSpan(4));
+            body.CopyTo(box, 8);
+            return box;
+        }
+
+        static byte[] Meta(uint side)
+        {
+            var size = new byte[12];
+            BinaryPrimitives.WriteUInt32BigEndian(size.AsSpan(4), side);
+            BinaryPrimitives.WriteUInt32BigEndian(size.AsSpan(8), side);
+            return Box("meta", new byte[4], Box("iprp", Box("ipco", Box("ispe", size))));
+        }
+
+        Assert.Equal((64, 64), FallbackHeader.Read(Write("two.heic", [.. Meta(64), .. Meta(9000)]), "heic"));
+    }
+
     [Theory]
     [InlineData("bmp", new byte[] { (byte)'B', (byte)'M', 0 })]
     [InlineData("jxl", new byte[] { 0xFF })]

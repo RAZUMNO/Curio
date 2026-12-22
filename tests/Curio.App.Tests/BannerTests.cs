@@ -87,6 +87,16 @@ public class BannerTests
         Assert.Empty(HostNoticeText.Actions(moved with { MoveTarget = null }, Actions()));
     }
 
+    // Final review L-6: an unreadable backup is passed over, so no title or banner promises "the newest backup".
+    [Fact]
+    public void Restore_texts_do_not_promise_the_newest_backup()
+    {
+        foreach (var text in new[] { Strings.BannerIntegrity, Strings.BannerRestoreBackup, Strings.ConfirmRestoreTitle })
+        {
+            Assert.DoesNotContain("newest backup", text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     [Fact]
     public void Backup_failed_and_ffmpeg_banners_are_warnings_and_dismissable()
     {

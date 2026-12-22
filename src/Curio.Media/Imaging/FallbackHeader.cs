@@ -132,7 +132,8 @@ internal static class FallbackHeader
         foreach (var (type, start, length) in Boxes(stream, 0, stream.Length))
         {
             if (type == "moov") return null;
-            if (type != "meta" || length is < 4 or > MaxBoxBytes) continue;
+            if (type != "meta") continue;
+            if (length is < 4 or > MaxBoxBytes) break;
             var meta = new byte[length];
             stream.Position = start;
             stream.ReadExactly(meta);
@@ -158,6 +159,8 @@ internal static class FallbackHeader
                     }
                 }
             }
+
+            break;   // a file has one; many large ones would each be read
         }
 
         return turned ? Size(largest.Height, largest.Width) : Size(largest.Width, largest.Height);
