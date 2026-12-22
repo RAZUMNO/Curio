@@ -101,6 +101,61 @@ public class DegradedLibraryTests
         Assert.True(f.Session.FilesRootAvailable);
     }
 
+    private static async Task<PipelineFixture> ManyAsync(int count)
+    {
+        var f = await PipelineFixture.CreateAsync();
+        for (var i = 0; i < count; i++)
+        {
+            await File.WriteAllTextAsync(f.Src($"{i}.txt"), "many " + i, Ct);
+            await f.Import(f.Src($"{i}.txt"));
+        }
+
+        return f;
+    }
+
+    // The folder structure without the files (a half-restored drive): every file would look missing.
+    [Fact]
+    public async Task A_folder_skeleton_without_the_files_is_not_taken_for_the_librarys()
+    {
+        await using var f = await ManyAsync(8);
+        foreach (var file in Directory.GetFiles(f.Session.Layout.FilesRoot, "*", SearchOption.AllDirectories)) File.Delete(file);
+
+        await ReopenAsync(f);
+
+        Assert.False(f.Session.FilesRootAvailable);
+    }
+
+    // Another library on the same drive letter can hold one of the same pictures.
+    [Fact]
+    public async Task One_shared_file_does_not_make_a_folder_the_librarys()
+    {
+        await using var f = await ManyAsync(20);
+        var files = Directory.GetFiles(f.Session.Layout.FilesRoot, "*.txt", SearchOption.AllDirectories);
+        foreach (var file in files[1..]) File.Delete(file);
+
+        await ReopenAsync(f);
+
+        Assert.False(f.Session.FilesRootAvailable);
+    }
+
+    // Start-up repair has to run before anything may use the returned folder.
+    [Fact]
+    public async Task Staging_repair_runs_while_the_folder_is_attached()
+    {
+        var (f, _, _, root) = await UnpluggedAsync();
+        await using var _f = f;
+        Directory.Move(Away(f), root);
+        var temp = f.Session.Layout.StagingTempPath(Guid.NewGuid());
+        await File.WriteAllTextAsync(temp, "half a copy", Ct);
+        var repaired = 0;
+
+        Assert.True(await f.Session.AttachFilesRootAsync(async () =>
+            repaired = (await new LibraryCheck(f.Session, f.Pipeline).RepairStagingAsync()).Deleted));
+
+        Assert.Equal(1, repaired);
+        Assert.False(File.Exists(temp));
+    }
+
     [Fact]
     public async Task Attach_brings_the_library_back_when_the_files_are_there_again()
     {

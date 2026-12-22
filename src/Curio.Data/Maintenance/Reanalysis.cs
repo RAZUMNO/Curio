@@ -81,9 +81,8 @@ public sealed class Reanalysis
     /// <returns>The number of files that became readable.</returns>
     public async Task<int> RunAsync(Func<CancellationToken, Task> betweenFiles, CancellationToken ct)
     {
-        if (!_s.FilesRootAvailable) return 0;   // and the pass stays due
-
         ArgumentNullException.ThrowIfNull(betweenFiles);
+        if (!_s.FilesRootAvailable) return 0;   // and the pass stays due
         var capability = _analyzer.Capability;
         string? stored, due;
         using (var c = _s.Db.OpenReader())

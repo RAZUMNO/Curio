@@ -51,6 +51,10 @@ public sealed class LibrarySession : IAsyncDisposable
     /// <see cref="AttachFilesRootAsync"/> sets it again. A drive that goes away while the library is open does not clear it.
     /// </summary>
     public bool FilesRootAvailable => _filesRootAvailable;
+
+    /// <summary>True while <see cref="AttachFilesRootAsync"/> runs its start-up work: staging repair may run then.</summary>
+    internal bool Attaching { get; private set; }
+
     public SqliteDatabase Db { get; }
 
     /// <summary><c>thumbs.db</c> (spec §4): disposable, never backed up, closed before <see cref="Db"/>.</summary>
@@ -212,7 +216,16 @@ public sealed class LibrarySession : IAsyncDisposable
                 return false;
             }
 
-            await beforeAvailable().ConfigureAwait(false);
+            Attaching = true;
+            try
+            {
+                await beforeAvailable().ConfigureAwait(false);
+            }
+            finally
+            {
+                Attaching = false;
+            }
+
             _filesRootAvailable = true;
             return true;
         }

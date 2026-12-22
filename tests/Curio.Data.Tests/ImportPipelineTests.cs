@@ -307,6 +307,22 @@ public class ImportPipelineTests
         Assert.Equal(1, f.Count("SELECT count(*) FROM files WHERE decode_state='quarantined' AND phash IS NULL AND pixel_hash IS NULL AND mime='image/png'"));
     }
 
+    // The set names paths under the files root of the open; a relocation or a move changes that root while the library is open.
+    [Fact]
+    public async Task A_quarantined_name_is_not_decoded_after_the_files_root_changed()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        using (var img = PipelineFixture.Photoish(120, 80, 14)) img.WriteToFile(f.Src("a.png"));
+        var elsewhere = f.Session.Layout.WithFilesRoot(Path.Combine(f.Session.Layout.LibraryRoot, "old-root"));
+        f.Quarantined.Add(elsewhere.StagedPath(Sha(f.Src("a.png")), "png"));
+        await f.PointFilesRootAsync(f.Session.Layout.FilesRoot);   // the pipeline reads its set when it is built
+
+        await f.Import(f.Src("a.png"));
+
+        Assert.Equal(0, f.Analyzer.Calls);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files WHERE decode_state='quarantined'"));
+    }
+
     [Fact]
     public async Task Originals_are_recycled_only_when_the_library_keeps_their_bytes()
     {

@@ -13,7 +13,7 @@ public enum RelocateResult
     /// <summary>The library's files folder is now the new one.</summary>
     Switched,
 
-    /// <summary>A file holds other bytes than the library's, or the folder is one the library itself uses.</summary>
+    /// <summary>A file holds other bytes than the library's, the folder shows none of the library's files, or it is one the library itself uses.</summary>
     NotThisLibrary,
 
     /// <summary>Files are not there, or have another size.</summary>
@@ -85,7 +85,8 @@ public sealed class RelocateFilesRoot(LibrarySession session)
         // The library folder (or one holding it) and the backup folders are the library's for other things.
         if (LibraryPaths.IsSameOrInside(current.LibraryRoot, target)
             || LibraryPaths.IsSameOrInside(target, current.BackupTempDir)
-            || LibraryPaths.IsSameOrInside(current.BackupFolder, target))
+            || LibraryPaths.IsSameOrInside(current.BackupFolder, target)
+            || LibraryPaths.IsSameOrInside(LibraryPaths.DefaultLayout(current.LibraryRoot).BackupFolder, target))
         {
             return Refused(RelocateResult.NotThisLibrary);
         }
@@ -108,7 +109,17 @@ public sealed class RelocateFilesRoot(LibrarySession session)
         {
             ct.ThrowIfCancellationRequested();
             var e = expected[i];
-            var stats = e.Places.Select(files.Stat).OfType<FileStat>().ToList();
+            List<FileStat> stats;
+            try
+            {
+                stats = e.Places.Select(files.Stat).OfType<FileStat>().ToList();
+            }
+            catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"Relocate: '{e.Places[0]}' cannot be looked at: {x.Message}");
+                stats = [];
+            }
+
             if (stats.Count == 0) missing++;
             else if (stats.FindIndex(st => st.Size == e.Size) is var at && at < 0) sizes++;
             else found.Add((stats[at].Path, e));
@@ -138,6 +149,10 @@ public sealed class RelocateFilesRoot(LibrarySession session)
 
         if (other > 0) return new RelocateReport(RelocateResult.NotThisLibrary, expected.Count, unread, other);
         if (unread > 0) return new RelocateReport(RelocateResult.MissingFiles, expected.Count, unread, 0);
+
+        // The rule the next open uses: never switch to a folder it would refuse. With files reported missing left out,
+        // this is also what refuses a folder of strangers when nothing was left to compare.
+        if (!FilesRootProbe.IsUsable(files, _s.Db, layout)) return new RelocateReport(RelocateResult.NotThisLibrary, expected.Count, 0, 0);
 
         ct.ThrowIfCancellationRequested();
         files.EnsureDirectory(layout.StagingDir);

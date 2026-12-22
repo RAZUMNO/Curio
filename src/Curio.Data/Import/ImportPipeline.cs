@@ -115,6 +115,14 @@ public sealed class ImportPipeline : IAsyncDisposable
         return ImportJobResult.From(o).ToJson();
     };
 
+    // By name (the bytes and extension): the set's paths are under the files root of the open, which a relocation or a move
+    // changes while the library is open. It holds a few names at most.
+    private bool IsQuarantined(string path)
+    {
+        var name = Path.GetFileName(path);
+        return _quarantined.Any(q => Path.GetFileName(q.AsSpan()).Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>
     /// Imports one file. Cancellation and <see cref="PauseQueueException"/> propagate; a full disk anywhere becomes
     /// <see cref="PauseQueueException"/> with reason <c>disk_full</c>; any other failure is a <see cref="ImportOutcomeKind.Failed"/> outcome.
@@ -227,7 +235,7 @@ public sealed class ImportPipeline : IAsyncDisposable
 
         _s.Crash.Hit(CrashPoint.ImportAfterStage);
 
-        var state = _quarantined.Contains(staged) ? DecodeState.Quarantined
+        var state = IsQuarantined(staged) ? DecodeState.Quarantined
             : type is null ? DecodeState.Unsupported
             : DecodeState.Ok;
 
@@ -387,7 +395,7 @@ public sealed class ImportPipeline : IAsyncDisposable
 
             var hold = k is { Status: KnownHashStatus.Deleted or KnownHashStatus.Ignored or KnownHashStatus.Replaced };
             var type = _svc.Sniffer.Sniff(head);
-            var state = _quarantined.Contains(storedPath) ? DecodeState.Quarantined
+            var state = IsQuarantined(storedPath) ? DecodeState.Quarantined
                 : type is null ? DecodeState.Unsupported
                 : DecodeState.Ok;
             var analysis = await AnalyseAsync(type, storedPath, state, settings, ct).ConfigureAwait(false);

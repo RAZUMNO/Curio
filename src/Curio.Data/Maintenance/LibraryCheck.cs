@@ -106,7 +106,7 @@ public sealed class LibraryCheck
     public async Task<StagingRepairResult> RepairStagingAsync()
     {
         using var gate = await _s.Maintenance.EnterSharedAsync(CancellationToken.None).ConfigureAwait(false);
-        if (!_s.FilesRootAvailable) return new StagingRepairResult(0, 0, 0);
+        if (!_s.FilesRootAvailable && !_s.Attaching) return new StagingRepairResult(0, 0, 0);
         var layout = _s.Layout;
         var files = _s.Files;
         int finished = 0, deleted = 0, kept = 0;

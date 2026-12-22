@@ -225,6 +225,48 @@ public class RelocateFilesRootTests
         Assert.Equal(new RelocateReport(RelocateResult.Switched, 3, 0, 0), await RunAsync(f, moved));
     }
 
+    // With every file recorded missing nothing is left to compare: a folder of strangers must still be refused.
+    [Fact]
+    public async Task A_stranger_is_refused_even_when_every_file_is_recorded_missing()
+    {
+        var (f, old, moved) = await MovedByHandAsync();
+        await using var _f = f;
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.Cmd("SELECT id FROM files", tx);
+            var ids = new List<long>();
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read()) ids.Add(r.GetInt64(0));
+            }
+
+            foreach (var id in ids) FindingsRepository.Add(c, tx, LibraryCheck.Missing, id, "x", null, 1);
+            return 0;
+        }, Ct);
+        var stranger = moved + "-stranger";
+        Directory.CreateDirectory(Path.Combine(stranger, ".trash"));
+
+        Assert.Equal(RelocateResult.NotThisLibrary, (await RunAsync(f, stranger)).Result);
+        Assert.Equal(old, FilesRootRow(f));
+    }
+
+    // The default backup folder is Curio's own, also while a custom one is set.
+    [Fact]
+    public async Task Refuses_the_default_backup_folder()
+    {
+        var (f, old, _) = await MovedByHandAsync();
+        await using var _f = f;
+        var library = f.Session.Layout.LibraryRoot;
+        await f.Session.SaveSettingsAsync(f.Session.Settings with { BackupFolder = Path.Combine(library, "..", "my-backups") });
+        var backups = Path.Combine(library, "backups");
+        Directory.CreateDirectory(Path.Combine(backups, ".trash"));
+
+        var report = await RunAsync(f, backups);
+
+        Assert.Equal(new RelocateReport(RelocateResult.NotThisLibrary, 0, 0, 0), report);
+        Assert.Equal(old, FilesRootRow(f));
+    }
+
     [Fact]
     public async Task Rewrites_findings_paths()
     {
