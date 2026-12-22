@@ -15,12 +15,13 @@ public partial class ImportReviewPanel : UserControl
     {
         InitializeComponent();
         ReviewList.DoubleTapped += (_, _) => Compare();
-        ReviewList.KeyDown += (_, e) =>
+        // Before the list's own handling, which takes Enter for the selection and leaves nothing to hear.
+        ReviewList.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
             e.Handled = true;
             Compare();
-        };
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
