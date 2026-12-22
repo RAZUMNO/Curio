@@ -410,7 +410,7 @@ public sealed class LibraryCheck
 
         var rowIds = rows.ToDictionary(r => r.Sha256, r => r.Id);
         var found = new List<PathFinding>();
-        var adopt = listed.Count > 0 && _s.MayAdopt();
+        bool? adopt = null;   // asked at the first file without a row: it may list the whole folder
         foreach (var (name, st) in listed.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
@@ -423,7 +423,7 @@ public sealed class LibraryCheck
                 continue;
             }
 
-            if (!adopt)
+            if (!(adopt ??= _s.MayAdopt()))
             {
                 found.Add(new PathFinding(CheckFailed, st.Path, FolderNotProven));
                 continue;
