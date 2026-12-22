@@ -170,6 +170,43 @@ public class MigratorTests
         Assert.Equal(1L, (long)b.Cmd("PRAGMA user_version").RunScalar()!);
     }
 
+    // 0004 rebuilds the findings table: what an M1 library had found stays.
+    [Fact]
+    public async Task Findings_of_a_version_3_library_survive_the_tag_migration()
+    {
+        using var tmp = new TempDir();
+        using (var c = Connect(tmp, "library.db"))
+        {
+            c.Open();
+            foreach (var script in new[] { "0001_initial.sql", "0002_search.sql", "0003_quarantine.sql" })
+            {
+                using var stream = typeof(Migrator).Assembly.GetManifestResourceStream(Prefix + script)!;
+                using var reader = new StreamReader(stream);
+                c.Cmd(reader.ReadToEnd()).RunNonQuery();
+            }
+
+            c.Cmd("PRAGMA user_version = 3").RunNonQuery();
+            c.Cmd("INSERT INTO files(id, sha256, ext, md5, size, mime, imported_at, modified_at, disk_mtime) VALUES (7, zeroblob(32), 'png', zeroblob(16), 5, 'image/png', 11, 11, 11)").RunNonQuery();
+            c.Cmd("""
+                INSERT INTO findings(id, kind, file_id, path, detail, found_at)
+                VALUES (3, 'missing', 7, NULL, 'gone', 21), (5, 'unknown_in_trash', NULL, '/lib/files/.trash/x', NULL, 22)
+                """).RunNonQuery();
+        }
+
+        await using var s = await Curio.Data.Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new Curio.Media.Files.FileStore());
+
+        Assert.Equal(4, s.Db.UserVersion);
+        var rows = new List<string>();
+        using (var c = s.Db.OpenReader())
+        using (var cmd = c.Cmd("SELECT id, kind, file_id, path, detail, found_at FROM findings ORDER BY id"))
+        using (var r = cmd.ExecuteReader())
+        {
+            while (r.Read()) rows.Add(string.Join('|', Enumerable.Range(0, 6).Select(i => r.IsDBNull(i) ? "-" : r.GetValue(i).ToString())));
+        }
+
+        Assert.Equal(["3|missing|7|-|gone|21", "5|unknown_in_trash|-|/lib/files/.trash/x|-|22"], rows);
+    }
+
     /// <summary>An unpooled connection: closing it lets go of the file, as the folder's teardown checks (<see cref="TempDir"/>).</summary>
     private static SqliteConnection Connect(TempDir tmp, string name) =>
         new(new SqliteConnectionStringBuilder { DataSource = tmp.File(name), Pooling = false }.ToString());

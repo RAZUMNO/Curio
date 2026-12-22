@@ -70,7 +70,7 @@ public sealed class LibrarySession : IAsyncDisposable
     internal void RaiseFileStatesChangedOf(IReadOnlyCollection<long> files)
     {
         if (FileStatesChanged is null) return;
-        IReadOnlyCollection<long> tags;
+        IReadOnlyCollection<long> tags = [];
         try
         {
             using var c = Db.OpenReader();
@@ -78,9 +78,8 @@ public sealed class LibrarySession : IAsyncDisposable
         }
         catch (SqliteException e)
         {
-            // Committed all the same: the counts of those tags are right again after the next start.
+            // Committed all the same, so it is told, without tags: their counts are right again after the next start.
             Trace.TraceWarning($"The tags of files that entered or left the Trash could not be read: {e.Message}");
-            return;
         }
 
         RaiseFileStatesChanged(tags);

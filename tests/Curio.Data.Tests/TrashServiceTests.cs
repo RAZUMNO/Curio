@@ -109,6 +109,21 @@ public class TrashServiceTests
         Assert.Equal([$"{a},{b} 1", $"{a},{b} 0", $"{a},{b} 1", $"{a},{b} 0"], told);
     }
 
+    // The listener still has to hear that states changed, or its sets of trashed files stay as they were.
+    [Fact]
+    public async Task A_change_of_states_is_told_when_its_tags_cannot_be_read()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("ALTER TABLE file_tags RENAME TO file_tags_gone", tx).RunNonQuery(), Ct);
+        var told = new List<int>();
+        f.Session.FileStatesChanged += tags => told.Add(tags.Count);
+
+        f.Session.RaiseFileStatesChangedOf([1]);
+
+        Assert.Equal([0], told);
+        await f.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("ALTER TABLE file_tags_gone RENAME TO file_tags", tx).RunNonQuery(), Ct);
+    }
+
     [Fact]
     public async Task Trash_restore_purge_cycle()
     {

@@ -46,7 +46,17 @@ public sealed class TagIndex(SqliteDatabase db, long capBytes = 64L << 20)
 
     /// <summary>The sets of <paramref name="keys"/> as of one moment: no committed change that was told to the index lies between them.</summary>
     /// <remarks>Never call it from inside <see cref="WriteQueue.RunAsync"/>: its last try reads on the writer and would wait for itself.</remarks>
-    public async Task<IReadOnlyDictionary<SetKey, FileSet>> GetAsync(IReadOnlyCollection<SetKey> keys, CancellationToken ct)
+    public Task<IReadOnlyDictionary<SetKey, FileSet>> GetAsync(IReadOnlyCollection<SetKey> keys, CancellationToken ct) =>
+        GetAsync(keys, keep: true, ct);
+
+    /// <summary>
+    /// As <see cref="GetAsync(IReadOnlyCollection{SetKey}, CancellationToken)"/> for background work: uses cached sets,
+    /// but neither adds a set to the cache nor counts as a use of one, so that it pushes out nothing the search needs.
+    /// </summary>
+    internal Task<IReadOnlyDictionary<SetKey, FileSet>> ReadAsync(IReadOnlyCollection<SetKey> keys, CancellationToken ct) =>
+        GetAsync(keys, keep: false, ct);
+
+    private async Task<IReadOnlyDictionary<SetKey, FileSet>> GetAsync(IReadOnlyCollection<SetKey> keys, bool keep, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(keys);
         for (var attempt = 1; ; attempt++)
@@ -63,6 +73,7 @@ public sealed class TagIndex(SqliteDatabase db, long capBytes = 64L << 20)
                     else
                     {
                         found[key] = node.Value.Set;
+                        if (!keep) continue;
                         _recent.Remove(node);
                         _recent.AddFirst(node);
                     }
@@ -94,7 +105,7 @@ public sealed class TagIndex(SqliteDatabase db, long capBytes = 64L << 20)
                 foreach (var (key, set) in loaded)
                 {
                     found[key] = set;
-                    Store(key, set);
+                    if (keep) Store(key, set);
                 }
 
                 return found;

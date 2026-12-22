@@ -446,4 +446,80 @@ public class MaintenanceRunnerTests
 
         Assert.Equal(["all"], recounts.Runs);
     }
+
+    /// <summary>A recount that fails while <see cref="Broken"/>, after telling what it was asked for.</summary>
+    private sealed class FailingRecounts
+    {
+        private readonly Recounts _inner = new();
+
+        public volatile bool Broken;
+        public ConcurrentQueue<string> Runs => _inner.Runs;
+        public Action? Failing { get; set; }
+
+        public async Task Run(IReadOnlyCollection<long>? tags, Func<CancellationToken, Task> between, CancellationToken ct)
+        {
+            await _inner.Run(tags, between, ct);
+            if (!Broken) return;
+            Failing?.Invoke();
+            throw new IOException("The disk is full.");
+        }
+    }
+
+    [Fact]
+    public async Task The_tags_of_a_failed_recount_are_counted_with_the_next_change()
+    {
+        var (delay, recounts) = (new HeldDelay(), new FailingRecounts());
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        await counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct);
+        recounts.Broken = true;
+        counter.Note([1, 2]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);   // not tried again by itself
+        Assert.Equal(["all", "1,2"], recounts.Runs);
+
+        recounts.Broken = false;
+        counter.Note([3]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "1,2", "1,2,3"], recounts.Runs);
+    }
+
+    [Fact]
+    public async Task A_change_during_a_failing_recount_takes_its_tags_along_once()
+    {
+        var (delay, recounts) = (new HeldDelay(), new FailingRecounts());
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        await counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct);
+        recounts.Broken = true;
+        recounts.Failing = () =>
+        {
+            recounts.Failing = null;
+            recounts.Broken = false;
+            counter.Note([3]);
+        };
+        counter.Note([1]);
+        await delay.Pass();
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "1", "1,3"], recounts.Runs);
+    }
+
+    [Fact]
+    public async Task A_failed_first_run_is_made_up_for_with_the_next_change()
+    {
+        var (delay, recounts) = (new HeldDelay(), new FailingRecounts { Broken = true });
+        await using var counter = new MatchCounter(recounts.Run, delay.Delay);
+        await Assert.ThrowsAsync<IOException>(() => counter.StartAsync(Go, Ct).WaitAsync(Timeout, Ct));
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+        Assert.Equal(["all"], recounts.Runs);
+
+        recounts.Broken = false;
+        counter.Note([5]);
+        await delay.Pass();
+        await counter.WhenIdle.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["all", "all"], recounts.Runs);
+    }
 }

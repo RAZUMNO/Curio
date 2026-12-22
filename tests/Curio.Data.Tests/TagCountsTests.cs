@@ -1,3 +1,4 @@
+using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Data.Tags;
 using Lib = Curio.Data.Tests.TagServiceFilesTests.Lib;
@@ -101,6 +102,137 @@ public class TagCountsTests
 
         Assert.Equal(2, batches);
         Assert.Equal("200", Assert.Single(lib.Query("SELECT count(*) FROM tags WHERE match_count IS NOT NULL")));
+    }
+
+    // The stored count of every tag against the naive one, after recounting only what the changes named.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Recounts_of_changed_tags_keep_every_count_equal_to_a_naive_one(int seed)
+    {
+        await using var lib = await Lib.NewAsync();
+        var files = lib.Files(40);
+        var random = new Random(seed);
+        var tags = Enumerable.Range(0, 14).Select(i => TagSeed.Tag(lib.Db, "t" + i)).ToList();
+        foreach (var tag in tags) TagSeed.Give(lib.Db, tag, [.. files.Where(_ => random.Next(8) == 0)]);
+        for (var i = 0; i < 3; i++) TagSeed.Synonym(lib.Db, tags[i], tags[3 + i]);
+        for (var i = 6; i < 10; i++) TagSeed.Parent(lib.Db, tags[i], tags[i + 1]);
+        await lib.OpenTagsAsync();
+        await Recompute(lib);
+        var changed = new HashSet<long>();
+        lib.Tags.Changed += e => changed.UnionWith(e.Tags);
+
+        for (var step = 0; step < 150; step++)
+        {
+            var alive = lib.Query("SELECT id FROM tags ORDER BY id").Select(long.Parse).ToArray();
+            long Any() => alive[random.Next(alive.Length)];
+            long[] some = [.. files.Where(_ => random.Next(10) == 0)];
+            var what = random.Next(8);
+            switch (what)
+            {
+                case 0:
+                    var name = lib.Query($"SELECT name FROM tags WHERE id = {Any()}")[0];
+                    await lib.Tags.AddAsync(some, [new TagRequest(new TagRef("", name), name)], null, Ct);
+                    break;
+                case 1: await lib.Tags.RemoveAsync(some, [Any()], null, Ct); break;
+                case 2: await lib.Tags.AddSynonymAsync(Any(), Any(), Ct); break;
+                case 3: await lib.Tags.AddParentAsync(Any(), Any(), Ct); break;
+                case 4:
+                    foreach (var tag in alive.Where(_ => random.Next(2) == 0)) await lib.Tags.RemoveSynonymAsync(tag, Ct);
+                    break;
+                case 5:
+                    var rule = lib.Query("SELECT child_id, parent_id FROM tag_parents ORDER BY random() LIMIT 1");
+                    if (rule.Count > 0)
+                    {
+                        var ends = rule[0].Split(',').Select(long.Parse).ToArray();
+                        await lib.Tags.RemoveParentAsync(ends[0], ends[1], Ct);
+                    }
+
+                    break;
+                case 6:
+                    // The Trash, as the App tells it: the tags given to the files.
+                    var file = files[random.Next(files.Length)];
+                    lib.Execute($"UPDATE files SET status = iif(status = 'trashed', 'archived', 'trashed') WHERE id = {file}");
+                    lib.Index.Changed([], SetSource.Status);
+                    changed.UnionWith(lib.Query($"SELECT tag_id FROM file_tags WHERE file_id = {file}").Select(long.Parse));
+                    break;
+                default:
+                    if (alive.Length > 8 && random.Next(3) == 0) await lib.Tags.MergeAsync(Any(), Any(), random.Next(2) == 0, Ct);
+                    break;
+            }
+
+            if (changed.Count == 0) continue;
+            await Recompute(lib, [.. changed]);
+            changed.Clear();
+
+            var (expected, actual) = (Naive(lib), Matches(lib));
+            Assert.True(expected.SequenceEqual(actual),
+                $"step {step} (change {what}): expected {string.Join(" ", expected)}; got {string.Join(" ", actual)}");
+        }
+    }
+
+    [Fact]
+    public async Task Synonyms_of_an_affected_tag_are_recounted_too()
+    {
+        await using var lib = await Lib.NewAsync();
+        var files = lib.Files(3);
+        var (old, name, older, child) = (TagSeed.Tag(lib.Db, "old"), TagSeed.Tag(lib.Db, "name"), TagSeed.Tag(lib.Db, "older"),
+            TagSeed.Tag(lib.Db, "child"));
+        TagSeed.Synonym(lib.Db, old, name);
+        TagSeed.Synonym(lib.Db, older, old);
+        TagSeed.Parent(lib.Db, child, name);
+        await lib.OpenTagsAsync();
+        await Recompute(lib);
+
+        TagSeed.Give(lib.Db, name, files[0], files[1]);
+        lib.Index.Changed([name]);
+        await Recompute(lib, name);
+        Assert.Equal([$"{old},2", $"{name},2", $"{older},2", $"{child},0"], Matches(lib));
+
+        TagSeed.Give(lib.Db, child, files[2]);   // shows the parent, and so its synonyms
+        lib.Index.Changed([child]);
+        await Recompute(lib, child);
+        Assert.Equal([$"{old},3", $"{name},3", $"{older},3", $"{child},1"], Matches(lib));
+    }
+
+    [Fact]
+    public async Task A_recount_neither_fills_nor_reorders_the_set_cache()
+    {
+        await using var lib = await Lib.NewAsync();
+        var files = lib.Files(10);
+        var tags = Enumerable.Range(0, 3).Select(i => TagSeed.Tag(lib.Db, "t" + i)).ToArray();
+        foreach (var tag in tags) TagSeed.Give(lib.Db, tag, [.. files.Take(4)]);
+        TagSeed.Parent(lib.Db, tags[0], tags[1]);
+        await lib.OpenTagsAsync();
+        var keys = tags.Select(t => (SetKey)new SetKey.Tag(t)).ToArray();
+        var size = (await new TagIndex(lib.Db).GetAsync([keys[0]], Ct))[keys[0]].Bytes;
+        var index = new TagIndex(lib.Db, 2 * size) { Graph = lib.Index.Graph };
+        await index.GetAsync([keys[0]], Ct);
+        await index.GetAsync([keys[1]], Ct);
+
+        await TagCounts.RecomputeMatchesAsync(lib.Db, index, null, Go, Ct);
+
+        Assert.Equal(["4", "4"], lib.Query("SELECT match_count FROM tags WHERE match_count IS NOT NULL"));
+        Assert.Equal(2 * size, index.Bytes);
+        await index.GetAsync([keys[2]], Ct);   // the one used longest ago goes
+        Assert.False(index.IsCached(keys[0]), "the recount made the first set the most recently used one");
+        Assert.True(index.IsCached(keys[1]));
+    }
+
+    [Fact]
+    public async Task A_recount_reads_its_sets_in_small_groups()
+    {
+        await using var lib = await Lib.NewAsync();
+        var parent = TagSeed.Tag(lib.Db, "parent");
+        for (var i = 0; i < 99; i++) TagSeed.Parent(lib.Db, TagSeed.Tag(lib.Db, "t" + i), parent);
+        await lib.OpenTagsAsync();
+        var loads = 0;
+        lib.Index.Loaded = () => loads++;
+
+        await Recompute(lib);
+
+        Assert.True(loads >= 5, $"100 sets in {loads} loads");
     }
 
     [Fact]

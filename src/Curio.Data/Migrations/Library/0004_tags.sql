@@ -29,6 +29,8 @@ CREATE TABLE tags (
   UNIQUE (group_id, name)
 ) STRICT;
 CREATE INDEX ix_tags_name  ON tags(name);
+CREATE INDEX ix_tags_count ON tags(file_count DESC, name);   -- suggestions for a start that many names have
+CREATE INDEX ix_tags_length ON tags(length(name), name);     -- the names that a mistyped one is compared with
 CREATE INDEX ix_tags_used  ON tags(last_used DESC) WHERE last_used IS NOT NULL;
 
 CREATE VIRTUAL TABLE tags_fts USING fts5(name, content = 'tags', content_rowid = 'id', tokenize = 'trigram');

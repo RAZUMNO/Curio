@@ -687,21 +687,37 @@ public sealed partial class LibraryCheck
     {
         await BetweenSlices(ct).ConfigureAwait(false);
         if (!await CheckDatabaseAsync(ct).ConfigureAwait(false)) return;
+        var (files, tags) = (0, 0);
+        var finished = false;
         try
         {
-            var (files, tags) = await TagCounts.CheckAsync(_s.Db, repair: true, BetweenSlices, ct).ConfigureAwait(false);
-            var detail = files + tags > 0 ? string.Create(CultureInfo.InvariantCulture, $"{files},{tags}") : null;
-            var now = _s.Clock.NowMs;
-            await _s.Db.Writer.RunAsync((c, tx) =>
-            {
-                FindingsRepository.SetLibrary(c, tx, TagCountsWrong, detail, now);
-                return 0;
-            }, ct).ConfigureAwait(false);
+            await TagCounts.CheckAsync(_s.Db, repair: true, BetweenSlices, (f, t) => (files, tags) = (f, t), ct).ConfigureAwait(false);
+            finished = true;
         }
         finally
         {
-            CountsRepaired?.Invoke();
+            try
+            {
+                // Stopped part way, what was repaired is listed; with nothing repaired the last finding stays.
+                if (finished || files + tags > 0) await RecordTagCountsAsync(files, tags).ConfigureAwait(false);
+            }
+            finally
+            {
+                CountsRepaired?.Invoke();
+            }
         }
+    }
+
+    // Also after a stop, so never cancelled.
+    private Task RecordTagCountsAsync(int files, int tags)
+    {
+        var detail = files + tags > 0 ? string.Create(CultureInfo.InvariantCulture, $"{files},{tags}") : null;
+        var now = _s.Clock.NowMs;
+        return _s.Db.Writer.RunAsync((c, tx) =>
+        {
+            FindingsRepository.SetLibrary(c, tx, TagCountsWrong, detail, now);
+            return 0;
+        }, CancellationToken.None);
     }
 
     /// <summary><c>PRAGMA quick_check</c> (spec §9.1): a failure is one <c>check_failed</c> finding without file or path, cleared once it passes.</summary>
