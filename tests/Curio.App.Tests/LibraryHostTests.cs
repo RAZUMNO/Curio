@@ -225,11 +225,20 @@ public class LibraryHostTests
         await using (var host = await f.OpenAsync(progress: plain)) { }
         Assert.Equal([OpenStage.Locking, OpenStage.Repairing, OpenStage.Ready], plain.Stages);
 
-        f.Sql("DROP TABLE quarantined; PRAGMA user_version = 2");   // a library from before migration 0003
+        // A library from before migration 0003: what 0003 and 0004 added is taken out again.
+        f.Sql("""
+            DROP TABLE quarantined;
+            DROP TRIGGER files_status_tag_counts; DROP TRIGGER files_delete_tag_counts;
+            DROP TABLE tag_parents; DROP TABLE tag_aliases; DROP TABLE tag_rejections; DROP TABLE file_tags; DROP TABLE tag_origins;
+            DROP TABLE tags_fts; DROP TABLE tags; DROP TABLE tag_groups;
+            DROP INDEX ix_files_rating; DROP INDEX ix_files_tag_count;
+            ALTER TABLE files DROP COLUMN rating; ALTER TABLE files DROP COLUMN tag_count;
+            PRAGMA user_version = 2
+            """);
         var migrating = new RecordingProgress();
         await using (var host = await f.OpenAsync(progress: migrating))
         {
-            Assert.Equal(3, host.Session.Db.UserVersion);
+            Assert.Equal(4, host.Session.Db.UserVersion);
         }
 
         Assert.Equal([OpenStage.Locking, OpenStage.Migrating, OpenStage.Repairing, OpenStage.Ready], migrating.Stages);
