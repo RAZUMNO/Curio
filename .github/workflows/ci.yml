@@ -159,6 +159,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
           if ($out.Trim() -ne 'recycled=ok') { throw "unexpected output: $out" }
 
+      # SQLite calls back into the app for every row (the in_set function of tag search).
+      - name: NativeAOT tag search self-test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-tag-search 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
+          if ($out.Trim() -ne 'tag search ok: 334 of 1000') { throw "unexpected output: $out" }
+
       - name: NativeAOT format matrix (spec §7.5)
         if: runner.os == 'Windows'
         shell: pwsh

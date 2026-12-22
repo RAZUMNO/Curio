@@ -2,6 +2,7 @@ using System.Globalization;
 using Curio.App.Services;
 using Curio.Core.Files;
 using Curio.Core.Import;
+using Curio.Data.Search;
 using Curio.Media.Imaging;
 using Curio.Media.Platform;
 using Curio.Media.Video;
@@ -48,9 +49,13 @@ internal static class SelfTests
                     return Thumbs(output, error);
                 case ["--self-test-recycle", var dir]:
                     return Recycle(dir, output, error);
+                case ["--self-test-tag-search"]:
+                    await output.WriteLineAsync(TagSearchSelfTest.Run()).ConfigureAwait(false);
+                    return 0;
                 default:
                     return Fail(error, Unusable, "usage: --self-test-media <png> | --self-test-formats <dir> | "
-                        + "--self-test-video <dir> | --self-test-thumbs | --self-test-recycle <dir>");
+                        + "--self-test-video <dir> | --self-test-thumbs | --self-test-recycle <dir> | "
+                        + "--self-test-tag-search");
             }
         }
         catch (Exception e)
