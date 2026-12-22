@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:views="using:Curio.App.Views"
+             xmlns:res="using:Curio.App.Resources"
+             x:Class="Curio.App.Views.TagBox"
+             x:DataType="vm:TagBoxViewModel">
+  <StackPanel Spacing="{StaticResource Space1}">
+    <!-- AcceptsReturn keeps the line breaks of pasted text; Enter itself is taken before the box sees it. -->
+    <TextBox x:Name="TagText" Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap"
+             PlaceholderText="{x:Static res:Strings.TagsBoxPlaceholder}"
+             AutomationProperties.Name="{x:Static res:Strings.TagsBoxLabel}" />
+    <Popup x:Name="Drop" PlacementTarget="{Binding #TagText}" Placement="Bottom" IsOpen="{Binding IsOpen, Mode=OneWay}"
+           Width="{Binding #TagText.Bounds.Width}">
+      <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource SeparatorBrush}"
+              BorderThickness="{StaticResource HairlineBorderThickness}" CornerRadius="{StaticResource TileRadius}">
+        <views:TagSuggestionList />
+      </Border>
+    </Popup>
+    <TextBlock x:Name="Message" Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
+               FontSize="{StaticResource FontSizeSmall}" AutomationProperties.LiveSetting="Polite" />
+    <!-- Heard, not seen. -->
+    <TextBlock x:Name="Announcer" Text="{Binding Announcement}" Opacity="0" IsHitTestVisible="False"
+               Height="{StaticResource AnnouncerHeight}" AutomationProperties.LiveSetting="Polite" />
+  </StackPanel>
+</UserControl>

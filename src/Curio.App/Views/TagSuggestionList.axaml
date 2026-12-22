@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:views="using:Curio.App.Views"
+             x:Class="Curio.App.Views.TagSuggestionList"
+             x:DataType="vm:ITagSuggestionList">
+  <!-- The rows never take the focus: the text box above keeps it and handles the keys. -->
+  <UserControl.Styles>
+    <Style Selector="ListBoxItem" x:DataType="vm:TagSuggestionViewModel">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Padding" Value="{StaticResource TagRowPadding}" />
+      <Setter Property="MinHeight" Value="{StaticResource TagRowHeight}" />
+      <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+      <Setter Property="BorderThickness" Value="{StaticResource TagRowMarkThickness}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <!-- Not the theme's accent fill, on which the group colours cannot be read: a surface they are checked against,
+         and a bar at the row's edge. -->
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource DropHighlightBrush}" />
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="TextBlock.name">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    </Style>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <ListBox x:Name="Rows" ItemsSource="{Binding Suggestions}" SelectedIndex="{Binding SelectedIndex, Mode=OneWay}"
+           Focusable="False" Background="Transparent" MaxHeight="{StaticResource TagListMaxHeight}"
+           ScrollViewer.HorizontalScrollBarVisibility="Disabled" Grid.IsSharedSizeScope="True">
+    <ListBox.ItemTemplate>
+      <DataTemplate x:DataType="vm:TagSuggestionViewModel">
+        <!-- The shared widths line the groups and counts up from row to row. -->
+        <Grid ToolTip.Tip="{Binding AccessibleName}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" SharedSizeGroup="TagGroup" />
+            <ColumnDefinition Width="Auto" SharedSizeGroup="TagCount" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Classes="name" Text="{Binding Line}" IsVisible="{Binding IsTag}" />
+          <TextBlock Grid.Column="1" Margin="{StaticResource TagRowColumnMargin}" MaxWidth="{StaticResource TagGroupMaxWidth}"
+                     Text="{Binding GroupText}" views:TagColor.Key="{Binding ColorKey}" IsVisible="{Binding IsTag}" />
+          <TextBlock Grid.Column="2" Margin="{StaticResource TagRowColumnMargin}" Classes="secondary" HorizontalAlignment="Right"
+                     Text="{Binding CountText}" IsVisible="{Binding IsTag}" />
+          <TextBlock Grid.ColumnSpan="3" Classes="name" Text="{Binding Text}" IsVisible="{Binding IsNew}"
+                     views:TagColor.Key="{Binding ColorKey}" TextWrapping="Wrap" />
+        </Grid>
+      </DataTemplate>
+    </ListBox.ItemTemplate>
+  </ListBox>
+</UserControl>

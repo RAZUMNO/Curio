@@ -534,4 +534,17 @@
   <data name="ToastBackupUnusable" xml:space="preserve"><value>None of the backups can be read, so nothing was changed.</value></data>
   <data name="StartRestoreOlder" xml:space="preserve"><value>Restore an older backup…</value></data>
   <data name="ConfirmRestoreOlderMessage" xml:space="preserve"><value>The backup restored before does not open either. The next older backup replaces it; the database that does not open stays beside it. No files are deleted. Restore the older backup?</value></data>
+  <data name="TagsBoxLabel" xml:space="preserve"><value>Add tags</value></data>
+  <data name="TagsBoxPlaceholder" xml:space="preserve"><value>Add tags, e.g. sky, artist:name</value></data>
+  <data name="TagsSuggestionName" xml:space="preserve"><value>{0}, {1}, {2}</value></data>
+  <data name="TagsSynonymName" xml:space="preserve"><value>{0}, synonym of {1}, {2}, {3}</value></data>
+  <data name="TagsSuggestionNew" xml:space="preserve"><value>new {0} tag {1}</value></data>
+  <data name="TagsFileCountOne" xml:space="preserve"><value>{0:N0} file</value></data>
+  <data name="TagsFileCount" xml:space="preserve"><value>{0:N0} files</value></data>
+  <data name="TagsBoxWhichGroup" xml:space="preserve"><value>Several groups have “{0}”. Pick one from the list.</value></data>
+  <data name="TagsBoxNoName" xml:space="preserve"><value>“{0}” has no name. Nothing was added.</value></data>
+  <data name="TagsBoxTooLong" xml:space="preserve"><value>“{0}…” is longer than {1} characters. Nothing was added.</value></data>
+  <data name="TagsBoxQuoteOpen" xml:space="preserve"><value>A quote is not closed. Nothing was added.</value></data>
+  <data name="TagsBoxFailed" xml:space="preserve"><value>The tags could not be read. Nothing was added.</value></data>
+  <data name="TagsBoxSuggestFailed" xml:space="preserve"><value>The tag suggestions could not be read.</value></data>
 </root>
