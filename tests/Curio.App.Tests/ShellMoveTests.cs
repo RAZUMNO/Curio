@@ -25,6 +25,9 @@ internal sealed class BlockingStore : IFileStore, IDisposable
     /// <summary>Runs with the path before each <see cref="OpenRead"/>.</summary>
     public Action<string>? BeforeRead { get; set; }
 
+    /// <summary>Runs with the folder before each <see cref="Enumerate"/>.</summary>
+    public Action<string>? BeforeList { get; set; }
+
     public TaskCompletionSource Blocked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>True on the thread and for the time of a call whose stack a move must not run on.</summary>
@@ -57,7 +60,7 @@ internal sealed class BlockingStore : IFileStore, IDisposable
     public void Delete(string path) { Record("delete " + path); _inner.Delete(path); }
     public bool Exists(string path) { Record("exists " + path); return _inner.Exists(path); }
     public FileStat? Stat(string path) { Record("stat " + path); return _inner.Stat(path); }
-    public IEnumerable<FileStat> Enumerate(string directory) { Record("list " + directory); return _inner.Enumerate(directory); }
+    public IEnumerable<FileStat> Enumerate(string directory) { Record("list " + directory); BeforeList?.Invoke(directory); return _inner.Enumerate(directory); }
     public IEnumerable<string> EnumerateEntries(string directory) { Record("list " + directory); return _inner.EnumerateEntries(directory); }
     public bool IsLink(string path) => _inner.IsLink(path);
     public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);

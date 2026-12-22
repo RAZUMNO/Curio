@@ -85,6 +85,17 @@
   <data name="ToastMoveAbandonFailed" xml:space="preserve"><value>The move could not be abandoned: {0}</value></data>
   <data name="ToastFilesSkipped" xml:space="preserve"><value>{0:N0} items have no local file path and were skipped.</value></data>
   <data name="PickFilesTitle" xml:space="preserve"><value>Choose files to add</value></data>
+  <data name="RestoreMenu" xml:space="preserve"><value>Restore a backup…</value></data>
+  <data name="RestoreDialogTitle" xml:space="preserve"><value>Restore a backup</value></data>
+  <data name="RestoreWarning" xml:space="preserve"><value>Everything you changed in Curio after the time you choose is lost, such as tags and settings. Where your files and backups are kept stays as it is now. Files imported since then come back without their tags and names, and some may wait in Import review. No picture or video is deleted. The database you use now is kept and can be chosen here again.</value></data>
+  <data name="RestoreEmpty" xml:space="preserve"><value>No backups yet.</value></data>
+  <data name="RestoreListName" xml:space="preserve"><value>Backups</value></data>
+  <data name="RestoreReplacedOn" xml:space="preserve"><value>Replaced on {0}</value></data>
+  <data name="RestoreRowName" xml:space="preserve"><value>{0}, {1}</value></data>
+  <data name="RestoreGone" xml:space="preserve"><value>That backup is no longer there, so nothing was changed.</value></data>
+  <data name="RestoreRefusedUnusable" xml:space="preserve"><value>That backup is damaged or is not a Curio library, so nothing was changed.</value></data>
+  <data name="RestoreRefusedTooNew" xml:space="preserve"><value>That backup was made by a newer version of Curio, so nothing was changed.</value></data>
+  <data name="RestoreListFailed" xml:space="preserve"><value>The backups could not be read: {0}</value></data>
   <data name="ConfirmRestoreTitle" xml:space="preserve"><value>Restore a backup</value></data>
   <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The newest backup that can be read replaces the damaged database. Changes made since that backup are lost, and imports still waiting are cancelled. No files are deleted: files the backup does not know are taken back into the library or wait in Import review, and files in the Trash stay there for the full period again. The damaged database stays beside it. Restore the backup?</value></data>
   <data name="ConfirmRestoreButton" xml:space="preserve"><value>Restore backup</value></data>

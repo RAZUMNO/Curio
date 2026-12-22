@@ -187,6 +187,20 @@ public sealed class LibraryHost : IAsyncDisposable
         return await Task.Run(() => LibraryRestore.RestoreNewestAsync(normalized, platform.Files, platform.Clock, olderThan)).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Restores one of the files of <see cref="BackupService.List"/> over a library that is not open (<see cref="LibraryRestore"/>:
+    /// the database stays beside it as <c>library-replaced-…</c>) and returns the file's name.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">The file is not there any more (<see cref="LibraryRestore.NoBackup"/>).</exception>
+    /// <exception cref="InvalidDataException">The file is damaged, not ours, or of a newer Curio.</exception>
+    /// <exception cref="LibraryInUseException">The library is open.</exception>
+    public static async Task<string> RestoreBackupAsync(string root, string backupPath, PlatformServices platform)
+    {
+        ArgumentNullException.ThrowIfNull(platform);
+        var normalized = LibraryPaths.Normalize(root) ?? throw new ArgumentException("The library folder is not a full path.", nameof(root));
+        return await Task.Run(() => LibraryRestore.RestoreAsync(normalized, backupPath, platform.Files, platform.Clock)).ConfigureAwait(false);
+    }
+
     /// <summary>Closes the library in the order described on the class; throws what failed, after every step ran.</summary>
     public ValueTask DisposeAsync()
     {

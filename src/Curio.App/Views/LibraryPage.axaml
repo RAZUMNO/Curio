@@ -100,6 +100,8 @@
                           Command="{Binding CloseLibraryCommand}" />
                 <MenuItem x:Name="OpenAnotherMenuItem" Header="{x:Static res:Strings.LibraryMenuOpenAnother}"
                           Command="{Binding OpenAnotherCommand}" />
+                <MenuItem x:Name="RestoreBackupMenuItem" Header="{x:Static res:Strings.RestoreMenu}"
+                          Command="{Binding RestoreBackupCommand}" />
                 <MenuItem x:Name="SettingsMenuItem" Header="{x:Static res:Strings.LibraryMenuSettings}"
                           Command="{Binding OpenSettingsCommand}" />
               </MenuFlyout>

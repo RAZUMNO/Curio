@@ -153,6 +153,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     /// <summary>The shell's "Open another library…" (null in demo mode).</summary>
     public Func<Task>? OpenAnotherRequested { get; set; }
 
+    /// <summary>The shell's "Restore a backup…" (null in demo mode).</summary>
+    public Func<Task>? RestoreRequested { get; set; }
+
     /// <summary>How a move from the settings runs; the shell tracks it (null: the settings window's own).</summary>
     public MoveStarter? StartMove { get; set; }
 
@@ -185,6 +188,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     [RelayCommand]
     private Task OpenAnother() => OpenAnotherRequested?.Invoke() ?? Task.CompletedTask;
+
+    [RelayCommand]
+    private Task RestoreBackup() => RestoreRequested?.Invoke() ?? Task.CompletedTask;
 
     /// <summary>The library is closing: closes the "Make a thumbnail" window and waits for what it does.</summary>
     internal Task CloseThumbnailAsync() => MakeThumbnail?.CloseAsync() ?? Task.CompletedTask;

@@ -1,5 +1,6 @@
 using Curio.App.Services;
 using Curio.App.ViewModels;
+using Curio.Data.Library;
 
 namespace Curio.App.Tests;
 
@@ -88,6 +89,17 @@ public sealed class FakeDialogService : IDialogService
     public Func<Task<bool>>? Confirm { get; set; }
 
     public bool LastCancelByDefault { get; private set; }
+
+    /// <summary>The "Restore a backup" window; null cancels it.</summary>
+    public Func<RestoreBackupViewModel, Task<BackupFile?>>? BackupDialog { get; set; }
+
+    public List<RestoreBackupViewModel> BackupDialogs { get; } = [];
+
+    public Task<BackupFile?> PickBackupAsync(RestoreBackupViewModel vm)
+    {
+        BackupDialogs.Add(vm);
+        return BackupDialog?.Invoke(vm) ?? Task.FromResult<BackupFile?>(null);
+    }
 
     public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool cancelByDefault = false)
     {

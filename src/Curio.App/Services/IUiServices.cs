@@ -19,6 +19,9 @@ public interface IDialogService
     /// <summary>The import options dialog; true when the user chose Import.</summary>
     Task<bool> ShowImportOptionsAsync(ViewModels.ImportOptionsViewModel vm);
 
+    /// <summary>The "Restore a backup" window: the chosen file, or null when cancelled.</summary>
+    Task<Curio.Data.Library.BackupFile?> PickBackupAsync(ViewModels.RestoreBackupViewModel vm);
+
     /// <summary>Shows the settings window; completes when it closed.</summary>
     Task ShowSettingsAsync(ViewModels.SettingsViewModel vm);
 
