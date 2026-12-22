@@ -26,8 +26,8 @@ internal static class InTrashPrompt
         long[] ids = [item.Id];
         var toast = new ToastMessage(string.Format(CultureInfo.CurrentCulture, Strings.ReviewToastInTrash, item.Name),
         [
-            new ToastAction(Strings.ReviewRestore, () => review.RestoreAsync(ids)),
-            new ToastAction(Strings.ReviewDiscardShort, () => review.DiscardAsync(ids)),
+            new ToastAction(Strings.ReviewRestore, () => review.RestoreAsync(ids, tellByToast: true)),
+            new ToastAction(Strings.ReviewDiscardShort, () => review.DiscardAsync(ids, tellByToast: true)),
             new ToastAction(Strings.ReviewLater, () => Task.CompletedTask),
         ]);
         review.Offer(toast, ids);

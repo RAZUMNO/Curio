@@ -318,6 +318,12 @@
   <data name="ReviewDiscardTip" xml:space="preserve"><value>Deletes the new copy Curio is holding and records nothing. The import did not remove your original, and a file in the Trash stays there.</value></data>
   <data name="ReviewLater" xml:space="preserve"><value>Later</value></data>
   <data name="ReviewLaterTip" xml:space="preserve"><value>Leaves it here to decide later.</value></data>
+  <data name="ReviewSkipFailed" xml:space="preserve"><value>Couldn't skip {0}. Try again.</value></data>
+  <data name="ReviewImportFailed" xml:space="preserve"><value>Couldn't import {0}. Try again.</value></data>
+  <data name="ReviewRestoreFailed" xml:space="preserve"><value>Couldn't restore {0} from the Trash. Try again.</value></data>
+  <data name="ReviewDiscardFailed" xml:space="preserve"><value>Couldn't discard the new copy of {0}. Try again.</value></data>
+  <data name="ReviewRestoreUnplaced" xml:space="preserve"><value>{0} is back in the library, but its file couldn't be put in place. Check library, in the Check tab, finishes it.</value></data>
+  <data name="ReviewToastFailed" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="ReviewStagedMissing" xml:space="preserve"><value>The held copy is missing. Import the original again, or skip or discard this item.</value></data>
   <data name="ReviewToastInTrash" xml:space="preserve"><value>{0} is in the Trash. Restore it, or discard the new copy?</value></data>
   <data name="ReviewPeekTitle" xml:space="preserve"><value>Compare</value></data>

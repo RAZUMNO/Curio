@@ -164,9 +164,11 @@ public sealed partial class ImportReviewViewModel : ObservableObject
     /// <summary>A toast that offers actions on <paramref name="ids"/>: withdrawn once none of them waits any more.</summary>
     internal void Offer(ToastMessage toast, long[] ids) => _offer = (toast, ids);
 
-    internal Task RestoreAsync(IReadOnlyList<long> ids) => Enqueue(ids, inTrash: true, ReviewAction.Restore);
+    /// <param name="tellByToast">The action comes from a toast, maybe with the tab unopened: a failure is said on a toast too.</param>
+    internal Task RestoreAsync(IReadOnlyList<long> ids, bool tellByToast = false) => Enqueue(ids, inTrash: true, ReviewAction.Restore, tellByToast);
 
-    internal Task DiscardAsync(IReadOnlyList<long> ids) => Enqueue(ids, inTrash: true, ReviewAction.Discard);
+    /// <inheritdoc cref="RestoreAsync(IReadOnlyList{long}, bool)"/>
+    internal Task DiscardAsync(IReadOnlyList<long> ids, bool tellByToast = false) => Enqueue(ids, inTrash: true, ReviewAction.Discard, tellByToast);
 
     /// <summary>Finishes the item in hand, stops, closes the peek and completes when the library is let go.</summary>
     internal Task CloseAsync()
@@ -326,7 +328,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         }
     }
 
-    private Task Enqueue(IReadOnlyList<long> ids, bool inTrash, ReviewAction action)
+    private Task Enqueue(IReadOnlyList<long> ids, bool inTrash, ReviewAction action, bool tellByToast = false)
     {
         if (_closed) return Task.CompletedTask;
         long[] taken = [.. ids.Where(id => !_busy.Contains(id) && Find(id) is { } item && item.Kind == ImportReasons.InTrash == inTrash)];
@@ -339,6 +341,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         }
 
         _busy.UnionWith(taken);
+        var names = taken.ToDictionary(id => id, id => Find(id)!.Name);
         foreach (var id in taken) Find(id)!.Problem = null;
         var previous = _work;
         var ct = _closing.Token;
@@ -346,14 +349,14 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         var work = Task.Run(async () =>
         {
             await previous.ConfigureAwait(false);
-            return await ActAsync(taken, action, ct).ConfigureAwait(false);
+            return await ActAsync(taken, names, action, ct).ConfigureAwait(false);
         }, CancellationToken.None);
         _work = work;
-        return CompleteAsync(work, taken, action);
+        return CompleteAsync(work, taken, names, action, tellByToast);
     }
 
     // Never throws.
-    private async Task<Result> ActAsync(long[] ids, ReviewAction action, CancellationToken ct)
+    private async Task<Result> ActAsync(long[] ids, Dictionary<long, string> names, ReviewAction action, CancellationToken ct)
     {
         var result = new Result();
         foreach (var id in ids)
@@ -372,9 +375,10 @@ public sealed partial class ImportReviewViewModel : ObservableObject
                 else if (action == ReviewAction.Discard) await _host.Review.DiscardAsync(id).ConfigureAwait(false);
                 if (outcome is { Kind: ImportOutcomeKind.Failed })
                 {
-                    result.Failed[id] = outcome.Reason == ImportReviewActions.StagedFileMissing
+                    var reason = outcome.Reason == ImportReviewActions.StagedFileMissing
                         ? Strings.ReviewStagedMissing
                         : ReasonText.For(nameof(ImportOutcomeKind.Failed), outcome.Reason);
+                    result.Failed[id] = new Failure(reason, Format(Strings.ReviewToastFailed, names[id], reason));
                 }
                 else
                 {
@@ -389,17 +393,33 @@ public sealed partial class ImportReviewViewModel : ObservableObject
                 result.Busy = true;
                 break;
             }
+            catch (FilesRootUnavailableException)
+            {
+                result.Unavailable = true;
+                break;
+            }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 Trace.TraceWarning($"Review: {action} of item {id} failed: {e}");
-                result.Failed[id] = ReasonText.For(nameof(ImportOutcomeKind.Failed), ImportReasons.ForFailure(e, ""));
+                var text = Format(action switch
+                {
+                    ReviewAction.Skip => Strings.ReviewSkipFailed,
+                    ReviewAction.ImportAnyway => Strings.ReviewImportFailed,
+                    ReviewAction.Restore => Strings.ReviewRestoreFailed,
+                    _ => Strings.ReviewDiscardFailed,
+                }, names[id]);
+                // A row that is gone had its change committed: only putting the file in place can have failed.
+                var gone = action is ReviewAction.Restore or ReviewAction.ImportAnyway ? Format(Strings.ReviewRestoreUnplaced, names[id]) : text;
+                result.Failed[id] = new Failure(text, text, gone);
             }
         }
 
         return result;
     }
 
-    private async Task CompleteAsync(Task<Result> work, long[] ids, ReviewAction action)
+    private static string Format(string format, params object[] args) => string.Format(CultureInfo.CurrentCulture, format, args);
+
+    private async Task CompleteAsync(Task<Result> work, long[] ids, Dictionary<long, string> names, ReviewAction action, bool tellByToast)
     {
         var result = await work.ConfigureAwait(false);
         Task refresh = Task.CompletedTask;
@@ -413,13 +433,16 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         await PostAsync(() =>
         {
             if (_closed) return;
-            foreach (var (id, reason) in result.Failed)
+            foreach (var (id, failure) in result.Failed)
             {
-                // An item still there says why itself; a row that is gone (stored, but not moved yet) is told in a toast.
-                if (Find(id) is { } item) item.Problem = reason;
-                else _ui.Toasts.Show(new ToastMessage(reason, []));
+                // An item still there says why itself (and on a toast when the press was on one); a row that is gone
+                // (stored, but not moved yet) is told in a toast.
+                var item = Find(id);
+                if (item is not null) item.Problem = failure.OnItem;
+                if (item is null || tellByToast) _ui.Toasts.Show(new ToastMessage(item is null ? failure.Gone ?? failure.OnToast : failure.OnToast, []));
             }
 
+            if (result.Unavailable) _ui.Toasts.Show(new ToastMessage(Strings.ToastFilesUnavailable, []));
             if (result.Busy) _ui.Toasts.Show(new ToastMessage(Strings.ToastLibraryBusy, []));
             if (action is ReviewAction.ImportAnyway or ReviewAction.Restore) LibraryChanged?.Invoke();
         }).ConfigureAwait(false);
@@ -459,10 +482,15 @@ public sealed partial class ImportReviewViewModel : ObservableObject
 
     private enum ReviewAction { Skip, ImportAnyway, Restore, Discard }
 
+    /// <summary>What to say of a failed item: beside it, on a toast, and on a toast once its row is gone.</summary>
+    private sealed record Failure(string OnItem, string OnToast, string? Gone = null);
+
     private sealed class Result
     {
-        public Dictionary<long, string> Failed { get; } = [];
+        public Dictionary<long, Failure> Failed { get; } = [];
 
         public bool Busy { get; set; }
+
+        public bool Unavailable { get; set; }
     }
 }

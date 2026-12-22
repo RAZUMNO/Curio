@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Curio.App.Resources;
 using Curio.App.Services;
@@ -27,8 +28,9 @@ public sealed partial class ReviewPeekViewModel : ObservableObject
         MatchNote = match is null ? null : Strings.ReviewPeekLoading;
         var ct = _cts.Token;
         Loaded = Task.WhenAll(
-            LoadAsync(newcomer, ct, t => (NewImage, NewNote) = (t, t is null ? Strings.ReviewNoPreview : null)),
-            match is null ? Task.CompletedTask : LoadAsync(match, ct, t => (MatchImage, MatchNote) = (t, t is null ? Strings.ReviewNoPreview : null)));
+            LoadAsync(newcomer, ct, (t, b) => (NewImage, NewNote, NewBitmap) = (t, b is null ? Strings.ReviewNoPreview : null, b)),
+            match is null ? Task.CompletedTask
+                : LoadAsync(match, ct, (t, b) => (MatchImage, MatchNote, MatchBitmap) = (t, b is null ? Strings.ReviewNoPreview : null, b)));
     }
 
     public string Name { get; }
@@ -45,6 +47,13 @@ public sealed partial class ReviewPeekViewModel : ObservableObject
 
     [ObservableProperty]
     public partial EncodedThumb? MatchImage { get; private set; }
+
+    /// <summary><see cref="NewImage"/> decoded; null when it cannot be.</summary>
+    [ObservableProperty]
+    public partial Bitmap? NewBitmap { get; private set; }
+
+    [ObservableProperty]
+    public partial Bitmap? MatchBitmap { get; private set; }
 
     [ObservableProperty]
     public partial string? NewNote { get; private set; }
@@ -63,16 +72,23 @@ public sealed partial class ReviewPeekViewModel : ObservableObject
         if (_closed) return;
         _closed = true;
         _cts.Cancel();
-        Closed?.Invoke();
+        Closed?.Invoke();   // the window lets go of the pictures first
+        NewBitmap?.Dispose();
+        MatchBitmap?.Dispose();
     }
 
     // Never throws.
-    private async Task LoadAsync(Func<CancellationToken, Task<EncodedThumb?>> make, CancellationToken ct, Action<EncodedThumb?> show)
+    private async Task LoadAsync(Func<CancellationToken, Task<EncodedThumb?>> make, CancellationToken ct, Action<EncodedThumb?, Bitmap?> show)
     {
         EncodedThumb? thumb = null;
+        Bitmap? bitmap = null;
         try
         {
-            thumb = await Task.Run(() => make(ct), ct).ConfigureAwait(false);
+            (thumb, bitmap) = await Task.Run(async () =>
+            {
+                var made = await make(ct).ConfigureAwait(false);
+                return (made, made is null ? null : Decode(made));
+            }, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -83,13 +99,40 @@ public sealed partial class ReviewPeekViewModel : ObservableObject
             Trace.TraceWarning($"Review: a preview could not be made: {e.Message}");
         }
 
-        if (ct.IsCancellationRequested) return;
+        if (ct.IsCancellationRequested)
+        {
+            bitmap?.Dispose();
+            return;
+        }
+
         var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _ui.Post(() =>
         {
-            if (!_closed) show(thumb);
-            shown.SetResult();
+            try
+            {
+                if (_closed) bitmap?.Dispose();
+                else show(thumb, bitmap);
+            }
+            finally
+            {
+                shown.SetResult();
+            }
         });
         await shown.Task.ConfigureAwait(false);
+    }
+
+    // A damaged cached thumbnail shows as no preview, never as a crash.
+    private static Bitmap? Decode(EncodedThumb thumb)
+    {
+        try
+        {
+            using var bytes = new MemoryStream(thumb.Data, writable: false);
+            return new Bitmap(bytes);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Review: a preview could not be decoded: {e.Message}");
+            return null;
+        }
     }
 }
