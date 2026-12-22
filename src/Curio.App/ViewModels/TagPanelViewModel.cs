@@ -96,6 +96,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
             new(FileRating.Questionable, Strings.RatingQuestionable), new(FileRating.Explicit, Strings.RatingExplicit),
         ];
         host.Tags.Changed += OnTagsChanged;
+        host.Matches.Written += OnCountsWritten;
         edits.Done += OnEditDone;
     }
 
@@ -122,6 +123,10 @@ public sealed partial class TagPanelViewModel : ObservableObject
     /// <summary>The picker's choice; null while the files differ ("mixed") or nothing is read.</summary>
     [ObservableProperty]
     public partial RatingChoice? Rating { get; set; }
+
+    /// <summary>What the picker shows without a choice: "mixed" only when the files are known to differ.</summary>
+    [ObservableProperty]
+    public partial string RatingPlaceholder { get; private set; } = "";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEdit))]
@@ -187,6 +192,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
         {
             _closed = true;
             _host.Tags.Changed -= OnTagsChanged;
+            _host.Matches.Written -= OnCountsWritten;
             _edits.Done -= OnEditDone;
             Stop();
         }
@@ -203,6 +209,12 @@ public sealed partial class TagPanelViewModel : ObservableObject
     private void OnTagsChanged(TagsChanged change) => _ui.Dispatcher.Post(() =>
     {
         if (!_closed && HasFiles) Read();
+    });
+
+    // Only one file's rows show counts that rules make; the list on screen changes only where a count did.
+    private void OnCountsWritten() => _ui.Dispatcher.Post(() =>
+    {
+        if (!_closed && _files.Length == 1) Read();
     });
 
     private void OnEditDone(EditDone done)
@@ -226,6 +238,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
         Entries = [];
         HasNoTags = false;
         Failure = null;
+        RatingPlaceholder = "";
         SetRating(null);
     }
 
@@ -313,13 +326,14 @@ public sealed partial class TagPanelViewModel : ObservableObject
             : string.Format(culture, Strings.TagsPanelSome, shown, given.Files);
 
         string? note = null;
-        if (direct < shown)
+        if (direct == 0)
         {
             note = one && from.TryGetValue(tag.Id, out var sources) && sources.Count > 0
                 ? string.Format(culture, Strings.TagsPanelFrom,
                     string.Join(", ", sources.Select(s => tags.TryGetValue(s, out var source) ? DisplayText.SanitizeName(source.Display) : "")))
                 : Strings.TagsPanelFromRules;
         }
+        else if (direct < shown) note = Strings.TagsPanelPartlyFromRules;
 
         var countSaid = !one ? count
             : total is null ? null
@@ -357,6 +371,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
         }
 
         HasNoTags = groups.Count == 0;
+        RatingPlaceholder = rating.Mixed ? Strings.RatingMixed : "";
         SetRating(rating.Mixed ? null : Ratings.First(r => r.Value == rating.Value));
 
         static IEnumerable<object> Flat(TagPanelGroup g) => g.Tags.Cast<object>().Prepend(g.Header);

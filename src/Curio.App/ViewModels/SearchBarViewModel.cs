@@ -196,9 +196,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         _outdated = true;
         Parse();
         LookUp();
-        if (!IsOpen) return;
-        _listFor = null;
-        UpdateList();
+        if (IsOpen) ReloadList();
     }
 
     /// <summary>Searches the text now, unless it has an error.</summary>
@@ -511,6 +509,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         _looking = null;
         var known = !_outdated;
         var stretches = Stretches();
+        Forget(stretches);
         if (known && _parsed.Tags.All(t => _answers.ContainsKey((t.Group, t.Name)))
             && Runs(stretches, _answers).All(run => Parts(run.Count).All(p => _joined.ContainsKey(Joined(run.GetRange(p.From, p.Count))))))
         {
@@ -521,6 +520,15 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         var answers = known ? new Dictionary<(string? Group, string Name), Answer>(_answers) : [];
         var joined = known ? new Dictionary<string, TagRef?>(_joined) : [];
         Run(LookUpAsync(_tags, [.. _parsed.Tags], stretches, answers, joined, _lookVersion, _looking.Token));
+    }
+
+    // Keeps only what was looked up for the text as it is now, so that typing for long does not pile answers up.
+    private void Forget(List<List<TagTerm>> stretches)
+    {
+        var terms = _parsed.Tags.Select(t => (t.Group, t.Name)).ToHashSet();
+        foreach (var key in _answers.Keys.Where(k => !terms.Contains(k)).ToList()) _answers.Remove(key);
+        var names = Runs(stretches, _answers).SelectMany(run => Parts(run.Count).Select(p => Joined(run.GetRange(p.From, p.Count)))).ToHashSet();
+        foreach (var name in _joined.Keys.Where(n => !names.Contains(n)).ToList()) _joined.Remove(name);
     }
 
     // The dictionaries are this call's own until it posts them.
@@ -590,6 +598,18 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         Run(SuggestAsync(_tags!, WordsUpTo(term), _listVersion, _suggesting.Token));
     }
 
+    // Reads the open list again for the same term. The rows and the pick stay until the new rows are there.
+    private void ReloadList()
+    {
+        var term = TermAtCaret();
+        if (term < 0 || _tags is null) return;
+        _listVersion++;
+        _suggesting?.Cancel();
+        _suggesting?.Dispose();
+        _suggesting = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        Run(SuggestAsync(_tags, WordsUpTo(term), _listVersion, _suggesting.Token));
+    }
+
     // Closes the list until the caret is in another term or the text changes.
     private void Dismiss()
     {
@@ -650,10 +670,13 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
 
     private void Show(List<(TagSuggestionViewModel Row, int Start, int End)> rows)
     {
+        // Rows read again keep the pick while its tag is listed; those of a new text start without one.
+        TagRef? picked = !_stale && SelectedIndex >= 0 && SelectedIndex < Suggestions.Count ? Suggestions[SelectedIndex].Request.Tag : null;
         SelectedIndex = -1;
         _ranges = [.. rows.Select(r => (r.Start, r.End))];
         Suggestions.Clear();
         foreach (var row in rows) Suggestions.Add(row.Row);
+        SelectedIndex = rows.FindIndex(r => r.Row.Request.Tag == picked);
         _stale = false;
         IsOpen = rows.Count > 0;
     }

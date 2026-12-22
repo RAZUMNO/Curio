@@ -99,7 +99,7 @@
                  Width="{StaticResource InspectorLabelWidth}" VerticalAlignment="Center" />
       <ComboBox x:Name="RatingPicker" ItemsSource="{Binding Ratings}" SelectedItem="{Binding Rating}"
                 IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch"
-                PlaceholderText="{x:Static res:Strings.RatingMixed}"
+                PlaceholderText="{Binding RatingPlaceholder}"
                 AutomationProperties.Name="{x:Static res:Strings.RatingLabel}">
         <ComboBox.ItemTemplate>
           <DataTemplate x:DataType="vm:RatingChoice">

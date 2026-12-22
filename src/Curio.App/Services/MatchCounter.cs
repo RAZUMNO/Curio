@@ -24,6 +24,9 @@ public sealed class MatchCounter(
     private Func<CancellationToken, Task>? _between;              // set once the first run is over
     private Task _work = Task.CompletedTask;
 
+    /// <summary>Counts were written. Raised on the counter's own thread.</summary>
+    public event Action? Written;
+
     /// <summary>These tags changed: their files or their rules. From any thread.</summary>
     public void Note(IReadOnlyCollection<long> tags)
     {
@@ -101,7 +104,7 @@ public sealed class MatchCounter(
         var stopped = false;
         try
         {
-            await recompute(null, between, linked.Token).ConfigureAwait(false);
+            await RecountAsync(null, between, linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
@@ -121,6 +124,12 @@ public sealed class MatchCounter(
                 }
             }
         }
+    }
+
+    private async Task RecountAsync(long[]? tags, Func<CancellationToken, Task> between, CancellationToken ct)
+    {
+        await recompute(tags, between, ct).ConfigureAwait(false);
+        Written?.Invoke();
     }
 
     private async Task FollowAsync(Func<CancellationToken, Task> between)
@@ -154,7 +163,7 @@ public sealed class MatchCounter(
 
                 try
                 {
-                    await recompute(tags, between, ct).ConfigureAwait(false);
+                    await RecountAsync(tags, between, ct).ConfigureAwait(false);
                 }
                 catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException))
                 {

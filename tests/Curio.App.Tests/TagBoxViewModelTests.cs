@@ -1,4 +1,5 @@
 using System.Globalization;
+using Curio.App.Resources;
 using Curio.App.ViewModels;
 using Curio.Core.Tags;
 using Curio.Data.Tags;
@@ -436,5 +437,36 @@ public sealed class TagBoxViewModelTests : IDisposable
         box.SubmitCommand.Execute(null);
 
         Assert.Equal(["submitting", "submitted"], order);
+    }
+
+    [Fact]
+    public void A_name_that_grows_when_normalized_is_refused_as_too_long()
+    {
+        var box = Box();
+        var typed = new string('\uFDFA', 12);
+        Type(box, typed);
+
+        box.SubmitCommand.Execute(null);
+
+        Assert.Empty(_submitted);
+        Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.TagsBoxTooLong, typed, TagName.MaxLength), box.Message);
+    }
+
+    [Fact]
+    public void More_than_200_names_are_refused_before_any_is_looked_up()
+    {
+        var box = Box();
+        box.Text = string.Join(",", Enumerable.Range(0, 201).Select(i => "n" + i));
+        _source.Queries.Clear();
+
+        box.SubmitCommand.Execute(null);
+
+        Assert.Empty(_submitted);
+        Assert.Empty(_source.Queries);
+        Assert.Equal("More than 200 tags at once. Nothing was added.", box.Message);
+
+        box.Text = string.Join(",", Enumerable.Range(0, 200).Select(i => "n" + i));
+        box.SubmitCommand.Execute(null);
+        Assert.Equal(200, Assert.Single(_submitted).Count);
     }
 }

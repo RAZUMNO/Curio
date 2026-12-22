@@ -286,4 +286,100 @@ public class TagPanelPageTests
         Assert.Equal(toasts, p.Toasts.Shown.Count);
         held.SetResult();
     }
+
+    // Tags every file with so many tags that the status bar shows the edit, and holds it after its first transaction.
+    private static (Task Edit, Held Hold) HoldLargeEdit(GridRefreshTests.Page p, IReadOnlyList<long> ids)
+    {
+        var hold = new ManualResetEventSlim();   // not disposed: the worker may still be about to wait on it
+        var written = false;
+        p.Library.Edits!.Progressed = _ =>
+        {
+            Volatile.Write(ref written, true);
+            hold.Wait(Ct);
+        };
+        var edit = p.Library.Edits.AddAsync(ids, [.. Enumerable.Range(0, 1_700).Select(i => Tag("t" + i))]);
+        var start = Environment.TickCount64;
+        while (!Volatile.Read(ref written))
+        {
+            Assert.True(Environment.TickCount64 - start < 30_000, "timed out waiting for the edit");
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+
+        return (edit, new Held(hold));
+    }
+
+    // Released also when the test fails, so that the library can close.
+    private sealed class Held(ManualResetEventSlim hold) : IDisposable
+    {
+        public void Set() => hold.Set();
+
+        public void Dispose() => hold.Set();
+    }
+
+    private static int Pairs(GridRefreshTests.Page p)
+    {
+        using var c = p.Library.Host!.Session.Db.OpenReader();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT count(*) FROM file_tags";
+        return Convert.ToInt32(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [AvaloniaFact]
+    public async Task A_del_that_finishes_during_a_held_edit_is_what_ctrl_z_undoes()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(3);
+        var ids = await IdsAsync(p);
+        await SelectAsync(p, 0);
+        var (edit, hold) = HoldLargeEdit(p, ids);
+        using var _ = hold;
+        await p.Grid.Commands.TrashSelectedAsync();
+        await p.PumpAsync(() => p.Grid.Items.Count == 2, "the Del");
+
+        p.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        await p.PumpAsync(() => p.Grid.Items.Count == 3, "the file back");
+        hold.Set();
+        await p.PumpAsync(() => edit.IsCompleted, "the edit");
+
+        Assert.Equal(3 * 1_700, Pairs(p));      // the tagging stands
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_z_during_a_held_edit_says_that_it_will_be_undone()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(3);
+        var ids = await IdsAsync(p);
+        await SelectAsync(p, 0);
+        var (edit, hold) = HoldLargeEdit(p, ids);
+        using var _ = hold;
+        await p.PumpAsync(() => p.Library.ActivityText.StartsWith("Tagging", StringComparison.Ordinal), "the progress");
+
+        p.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.EndsWith(" of 3 files. Undoing when this step ends", p.Library.ActivityText);
+        p.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        hold.Set();
+        await p.PumpAsync(() => edit.IsCompleted && Pairs(p) == 0, "the undo");
+        Assert.Equal("", p.Library.ActivityText);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_link_to_all_files_goes_when_an_edit_or_an_undo_changes_the_files(bool undo)
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(3);
+        var ids = await IdsAsync(p);
+        await p.Library.Edits!.AddAsync(ids, [Tag("sky")]);
+        await p.Library.Host!.Tags.SetArchivedAsync([ids[1]], true, null, Ct);
+        await p.RerunAsync();
+        await p.PumpAsync(() => p.Grid.Items.Count == 2);
+        await SelectAsync(p, 0);
+        await p.PumpAsync(() => p.Library.Tags!.Entries.Count == 2, "the list");
+        p.Library.Tags!.Groups[0].Tags[0].Search.Execute(null);
+        await p.PumpAsync(() => p.Library.MoreText is not null, "the count");
+
+        if (undo) p.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        else await p.Library.Edits.RateAsync([ids[0]], FileRating.General);
+        await p.PumpAsync(() => p.Library.MoreText is null, "the link to go");
+    }
 }

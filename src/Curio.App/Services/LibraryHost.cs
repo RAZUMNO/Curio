@@ -97,6 +97,7 @@ public sealed class LibraryHost : IAsyncDisposable
         Search = search;
         Tags = parts.Tags!;
         TagIndex = tagIndex;
+        Matches = parts.Matches!;
         StartupNotices = startupNotices;
         Session.FilesRootLost += OnFilesRootLost;
         // Lost during the open, after it was looked at and before anyone listened.
@@ -145,6 +146,9 @@ public sealed class LibraryHost : IAsyncDisposable
 
     /// <summary>The file sets the search reads; <see cref="Tags"/> keeps it current.</summary>
     public TagIndex TagIndex { get; }
+
+    /// <summary>Writes the match counts, and says when it did.</summary>
+    internal MatchCounter Matches { get; }
 
     /// <summary>Suggestions for the tag box and the search box.</summary>
     public TagSuggest Suggest => field ??= new TagSuggest(Session.Db, Tags);

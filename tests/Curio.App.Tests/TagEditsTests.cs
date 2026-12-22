@@ -180,4 +180,57 @@ public class TagEditsTests
         await f.Edits.AddAsync(f.Files, [Tag("late")]);
         Assert.Equal(["5000"], f.Query("SELECT count(*) FROM file_tags"));
     }
+
+    [AvaloniaFact]
+    public async Task A_second_ctrl_z_during_an_edit_undoes_nothing_older()
+    {
+        await using var f = await TagFixture.OpenAsync(2);
+        await f.Edits.AddAsync(f.Files, [Tag("older")]);
+        await f.SettleAsync();
+
+        var edit = f.Edits.AddAsync(f.Files, [Tag("newer")]);
+        Assert.True(f.Edits.UndoRunning());
+        Assert.Equal("Undoing when this step ends", f.Edits.ActivityText);   // also for a small edit
+        Assert.False(f.Edits.CanCancel);                                     // there is nothing to stop half way
+        Assert.True(f.Edits.UndoRunning());                                  // taken, and nothing else happens
+        await f.PumpAsync(() => edit.IsCompleted);
+
+        Assert.Null(f.Edits.ActivityText);
+        Assert.Equal(["older", "older"], f.Query("SELECT t.name FROM file_tags ft JOIN tags t ON t.id = ft.tag_id"));
+        Assert.True(f.Undo.CanUndo);
+    }
+
+    [AvaloniaFact]
+    public async Task The_step_of_an_edit_asked_before_does_not_count_as_newer()
+    {
+        await using var f = await TagFixture.OpenAsync(2);
+        var first = f.Edits.AddAsync(f.Files, [Tag("first")]);
+        using var hold = new ManualResetEventSlim();
+        var second = f.Edits.AddAsync(f.Files, [.. Enumerable.Range(0, 3_000).Select(i => Tag("second" + i))]);
+        f.Edits.Progressed = _ => hold.Wait(TestContext.Current.CancellationToken);
+        await f.PumpAsync(() => first.IsCompleted, "the first edit");
+
+        Assert.True(f.Edits.UndoRunning());
+        hold.Set();
+        await f.PumpAsync(() => second.IsCompleted);
+
+        Assert.Equal(["first"], f.Query("SELECT DISTINCT t.name FROM file_tags ft JOIN tags t ON t.id = ft.tag_id"));
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_z_during_an_edit_too_large_to_undo_promises_nothing_and_undoes_nothing_older()
+    {
+        await using var f = await TagFixture.OpenAsync(3, undoBytes: 2_000);
+        await f.Edits.AddAsync([f.Files[0]], [Tag("older")]);
+        await f.SettleAsync();
+        Assert.True(f.Undo.CanUndo);
+        f.Dialogs.ConfirmAnswer = true;
+
+        var edit = f.Edits.AddAsync(f.Files, [.. Enumerable.Range(0, 30).Select(i => Tag("many" + i))]);
+        Assert.True(f.Edits.UndoRunning());
+        Assert.Null(f.Edits.ActivityText);
+        await f.PumpAsync(() => edit.IsCompleted);
+
+        Assert.Equal(["91"], f.Query("SELECT count(*) FROM file_tags"));
+    }
 }

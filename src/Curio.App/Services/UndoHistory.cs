@@ -32,6 +32,12 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
 
     internal bool IsClosed { get; private set; }
 
+    /// <summary>The order of the last push; pushes are numbered from 1.</summary>
+    internal long Pushed => _pushed;
+
+    /// <summary>The order of <see cref="Newest"/>, 0 when there is none.</summary>
+    internal long NewestOrder => _steps.Count > 0 ? _steps[^1].Order : 0;
+
     public bool Contains(IUndoStep step) => IndexOf(step) >= 0;
 
     /// <summary>False for a step too large to keep: the caller asks first, and then does not push it.</summary>
