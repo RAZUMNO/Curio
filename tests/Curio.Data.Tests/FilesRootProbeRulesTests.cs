@@ -111,10 +111,12 @@ public class FilesRootProbeRulesTests
         await ImportAsync(f, 1);
         Assert.True(Relocatable(f));
 
-        Stranger(Path.Combine(f.Session.Layout.FilesRoot, "ab"));
+        var stranger = Stranger(Path.Combine(f.Session.Layout.FilesRoot, "ab"));
 
         Assert.False(Relocatable(f));
         Assert.True(Usable(f));
+        await f.ReopenAndRepairAsync();
+        Assert.True(File.Exists(stranger));
     }
 
     [Fact]
