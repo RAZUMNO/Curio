@@ -1,0 +1,176 @@
+using Curio.Core.Search;
+using Curio.Core.Tags;
+using Curio.Data.Sql;
+using Microsoft.Data.Sqlite;
+
+namespace Curio.Data.Tags;
+
+/// <summary>What a set in the index holds: a tag's files, or the files a term's own SQL finds (a pattern, a rating, a count).</summary>
+public abstract record SetKey
+{
+    public sealed record Tag(long Id) : SetKey;
+
+    /// <param name="Sql">Returns ascending distinct file ids; built from enums only, values are in <paramref name="Value"/> ($v).</param>
+    public sealed record Query(SetSource Source, string Sql, string Value) : SetKey;
+}
+
+/// <summary>What a query set is made from, and so which change drops it.</summary>
+public enum SetSource { Tags, Counts, Ratings, Status }
+
+/// <summary>
+/// The file sets the search reads, cached up to <paramref name="capBytes"/>. Safe from any thread. Whoever commits a change
+/// tells it through <see cref="Changed"/>.
+/// </summary>
+public sealed class TagIndex(SqliteDatabase db, long capBytes = 64L << 20)
+{
+    private const int Tries = 4;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<SetKey, LinkedListNode<(SetKey Key, FileSet Set)>> _sets = [];
+    private readonly LinkedList<(SetKey Key, FileSet Set)> _recent = new();   // most recently used first
+    private readonly Dictionary<long, long> _tagChanged = [];                 // tag → the change that touched it last
+    private readonly long[] _sourceChanged = new long[4];
+    private long _change;
+    private long _bytes;
+    private volatile TagGraph _graph = TagGraph.Empty;
+
+    /// <summary>Tests only: runs after a load off the writer has read its rows, before they are stored.</summary>
+    internal Action? Loaded { get; set; }
+
+    public TagGraph Graph
+    {
+        get => _graph;
+        set => _graph = value;
+    }
+
+    public long Bytes { get { lock (_gate) return _bytes; } }
+
+    /// <summary>The sets of <paramref name="keys"/> as of one moment: no committed change that was told to the index lies between them.</summary>
+    /// <remarks>Never call it from inside <see cref="WriteQueue.RunAsync"/>: its last try reads on the writer and would wait for itself.</remarks>
+    public async Task<IReadOnlyDictionary<SetKey, FileSet>> GetAsync(IReadOnlyCollection<SetKey> keys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        for (var attempt = 1; ; attempt++)
+        {
+            var found = new Dictionary<SetKey, FileSet>();
+            var missing = new List<SetKey>();
+            long since;
+            lock (_gate)
+            {
+                since = _change;
+                foreach (var key in keys)
+                {
+                    if (!_sets.TryGetValue(key, out var node)) missing.Add(key);
+                    else
+                    {
+                        found[key] = node.Value.Set;
+                        _recent.Remove(node);
+                        _recent.AddFirst(node);
+                    }
+                }
+            }
+
+            if (missing.Count == 0) return found;
+            // The last try reads all of them on the writer, where no commit can come between, so changes cannot put it off again.
+            if (attempt == Tries)
+            {
+                return await db.Writer.RunAsync((c, tx) =>
+                {
+                    foreach (var (key, set) in Load(c, tx, keys, ct)) found[key] = set;
+                    return found;
+                }, ct).ConfigureAwait(false);
+            }
+
+            var loaded = await Task.Run(() =>
+            {
+                using var c = db.OpenReader();
+                using var tx = c.BeginTransaction(deferred: true);   // one snapshot for all of them
+                var sets = Load(c, tx, missing, ct);
+                Loaded?.Invoke();
+                return sets;
+            }, ct).ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (keys.Any(k => ChangedSince(k, since))) continue;
+                foreach (var (key, set) in loaded)
+                {
+                    found[key] = set;
+                    Store(key, set);
+                }
+
+                return found;
+            }
+        }
+    }
+
+    /// <summary>Told after every commit that touched tag rows, counts, ratings or states. In any order, from any thread.</summary>
+    public void Changed(IReadOnlyCollection<long> tags, params ReadOnlySpan<SetSource> sources)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        lock (_gate)
+        {
+            _change++;
+            foreach (var tag in tags)
+            {
+                _tagChanged[tag] = _change;
+                Drop(new SetKey.Tag(tag));
+            }
+
+            foreach (var source in sources)
+            {
+                _sourceChanged[(int)source] = _change;
+                foreach (var key in _sets.Keys.Where(k => k is SetKey.Query q && q.Source == source).ToList()) Drop(key);
+            }
+        }
+    }
+
+    private bool ChangedSince(SetKey key, long since) => key switch
+    {
+        SetKey.Tag tag => _tagChanged.TryGetValue(tag.Id, out var at) && at > since,
+        SetKey.Query query => _sourceChanged[(int)query.Source] > since,
+        _ => true,
+    };
+
+    private void Store(SetKey key, FileSet set)
+    {
+        Drop(key);
+        if (set.Bytes > capBytes) return;
+        _sets[key] = _recent.AddFirst((key, set));
+        _bytes += set.Bytes;
+        while (_bytes > capBytes) Drop(_recent.Last!.Value.Key);
+    }
+
+    private void Drop(SetKey key)
+    {
+        if (!_sets.Remove(key, out var node)) return;
+        _recent.Remove(node);
+        _bytes -= node.Value.Set.Bytes;
+    }
+
+    private static List<(SetKey, FileSet)> Load(SqliteConnection c, SqliteTransaction tx, IReadOnlyCollection<SetKey> keys, CancellationToken ct)
+    {
+        var loaded = new List<(SetKey, FileSet)>();
+        var ids = new List<long>();
+        foreach (var key in keys)
+        {
+            ct.ThrowIfCancellationRequested();
+            ids.Clear();
+            var (sql, value) = key switch
+            {
+                SetKey.Tag tag => ("SELECT DISTINCT file_id FROM file_tags WHERE tag_id = $v ORDER BY file_id", (object)tag.Id),
+                SetKey.Query query => (query.Sql, query.Value),
+                _ => throw new ArgumentException($"Unknown set {key.GetType().Name}.", nameof(keys)),
+            };
+            using var cmd = c.Cmd(sql, tx).P("$v", value);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if ((ids.Count & 0xFFFF) == 0xFFFF) ct.ThrowIfCancellationRequested();
+                ids.Add(r.GetInt64(0));
+            }
+
+            loaded.Add((key, FileSet.FromSorted(ids)));
+        }
+
+        return loaded;
+    }
+}
