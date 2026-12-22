@@ -1679,6 +1679,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - No fix actions beyond those M1a has; the panel does not delete anything.
 - Snapshot `check-panel` with a missing file and move leftovers.
 
+**As built:** `LibraryCheck` makes the background check and "Check library" take turns per step. The `move_leftovers` text also warns that a file reported missing or changed may have its only good copy in the old folder. `RevealInFolder` starts Explorer by full path with `/select,"<path>"` always quoted (not `ArgumentList`, which leaves commas unquoted). `MaintenanceRunner.StartupChecksFinished` refreshes the panel. The leftovers finding stays after the user deletes the old folder: Task 21 covers it.
+
 **Design:**
 - Progress throttle: keep the latest value in a field; a 100 ms timer posts it if changed.
 - `explorer.exe /select,<path>` needs `/select,` and the path as separate list items in `ProcessStartInfo.ArgumentList` (Explorer parses the joined command line); document why.
