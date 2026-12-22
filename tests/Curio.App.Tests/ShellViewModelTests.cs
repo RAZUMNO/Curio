@@ -181,7 +181,7 @@ public class ShellViewModelTests
         var steps = new StepLog();
         shell.OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, f.Platform(), p, ct, f.Options(steps));
         var restoring = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        shell.RestoreForTests = (_, _) => restoring.Task;
+        shell.RestoreForTests = (_, _, _) => restoring.Task;
         await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, true));
         var page = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
         string? atDispose = null;

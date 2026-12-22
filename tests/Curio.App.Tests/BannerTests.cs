@@ -273,7 +273,7 @@ public class BannerTests
         using var tmp = new TempDir();
         var toasts = new FakeToastService();
         var shell = UiTestHarness.Shell(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")), f.Platform(), toasts: toasts);
-        shell.RestoreForTests = (_, _) => Task.FromException<string>(new NotSupportedException("no backup store"));
+        shell.RestoreForTests = (_, _, _) => Task.FromException<string>(new NotSupportedException("no backup store"));
         try
         {
             await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));

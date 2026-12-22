@@ -178,11 +178,11 @@ public sealed class LibraryHost : IAsyncDisposable
     /// </summary>
     /// <exception cref="FileNotFoundException">There is no backup (<see cref="LibraryRestore.NoBackup"/>).</exception>
     /// <exception cref="LibraryInUseException">The library is open.</exception>
-    public static async Task<string> RestoreNewestBackupAsync(string root, PlatformServices platform)
+    public static async Task<string> RestoreNewestBackupAsync(string root, PlatformServices platform, string? olderThan = null)
     {
         ArgumentNullException.ThrowIfNull(platform);
         var normalized = LibraryPaths.Normalize(root) ?? throw new ArgumentException("The library folder is not a full path.", nameof(root));
-        return await Task.Run(() => LibraryRestore.RestoreNewestAsync(normalized, platform.Files, platform.Clock)).ConfigureAwait(false);
+        return await Task.Run(() => LibraryRestore.RestoreNewestAsync(normalized, platform.Files, platform.Clock, olderThan)).ConfigureAwait(false);
     }
 
     /// <summary>Closes the library in the order described on the class; throws what failed, after every step ran.</summary>

@@ -170,13 +170,24 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: the folder exists but cannot be listed.</exception>
     public static string? NewestIn(IFileStore files, string folder)
     {
+        return NewestFirst(files, folder).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The backups in <paramref name="folder"/>, newest first (as <see cref="NewestIn"/>); with
+    /// <paramref name="olderThan"/> (a backup's file name) only those older than that one.
+    /// </summary>
+    public static IEnumerable<string> NewestFirst(IFileStore files, string folder, string? olderThan = null)
+    {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(folder);
-        return files.Enumerate(folder)
+        var all = files.Enumerate(folder)
             .Select(f => f.Path)
             .Where(p => BackupName().IsMatch(Path.GetFileName(p)))
-            .OrderByDescending(SortKey)
-            .FirstOrDefault();
+            .OrderByDescending(SortKey);
+        if (olderThan is null || !BackupName().IsMatch(olderThan)) return all;
+        var limit = SortKey(olderThan);
+        return all.Where(p => Comparer<(string, int)>.Default.Compare(SortKey(p), limit) < 0);
     }
 
     private IEnumerable<string> Backups() =>

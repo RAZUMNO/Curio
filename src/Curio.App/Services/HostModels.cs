@@ -41,6 +41,27 @@ public sealed class LibraryOpenException(OpenFailure failure, string? detail, Ex
 
     /// <summary>The underlying message (for <see cref="OpenFailure.Unreadable"/>), or null.</summary>
     public string? Detail { get; } = detail;
+
+    private const int SqliteCorrupt = 11;   // SQLITE_CORRUPT
+    private const int SqliteNotADb = 26;    // SQLITE_NOTADB
+
+    /// <summary>
+    /// The database file itself is damaged (also when a migration failed on that): a backup can replace it. Not for a busy,
+    /// locked or inaccessible one, which a backup would not help.
+    /// </summary>
+    public bool DatabaseDamaged
+    {
+        get
+        {
+            if (Failure != OpenFailure.Unreadable) return false;
+            for (var e = InnerException; e is not null; e = e.InnerException)
+            {
+                if (e is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: SqliteCorrupt or SqliteNotADb }) return true;
+            }
+
+            return false;
+        }
+    }
 }
 
 /// <summary>Which of the two library locations a <see cref="SyncFolderNotice"/> is about.</summary>

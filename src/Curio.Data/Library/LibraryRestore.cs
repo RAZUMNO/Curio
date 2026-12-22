@@ -30,6 +30,8 @@ public static class LibraryRestore
     private const string TempSuffix = ".restore-tmp";
 
     /// <summary>Restores (see the class remarks) and returns the restored backup's file name.</summary>
+    /// <param name="olderThan">A backup's file name (one restored before that still does not open): only older ones are
+    /// looked at.</param>
     /// <exception cref="LibraryInUseException">The library is open; nothing was changed.</exception>
     /// <exception cref="FileNotFoundException"><see cref="NoBackup"/>: there is no backup in the folder it looked in, which is the
     /// exception's <see cref="FileNotFoundException.FileName"/> (the damaged database's configured backup folder, or the default
@@ -38,21 +40,21 @@ public static class LibraryRestore
     /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: copying or renaming failed. A failure before the
     /// renames leaves <c>library.db</c> as it was; a failure of any rename puts back what had moved. The temporary
     /// copy is removed or replaced by the next attempt.</exception>
-    public static Task<string> RestoreNewestAsync(string libraryRoot, IFileStore files, IClock clock)
+    public static Task<string> RestoreNewestAsync(string libraryRoot, IFileStore files, IClock clock, string? olderThan = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(libraryRoot);
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(clock);
-        return Task.Run(() => Restore(libraryRoot, files, clock));
+        return Task.Run(() => Restore(libraryRoot, files, clock, olderThan));
     }
 
-    private static string Restore(string libraryRoot, IFileStore files, IClock clock)
+    private static string Restore(string libraryRoot, IFileStore files, IClock clock, string? olderThan)
     {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(libraryRoot));
         var layout = LibraryPaths.DefaultLayout(root);
         using var lck = LibraryLock.Acquire(layout.LockFile);
         var folder = ConfiguredBackupFolder(root, layout);
-        var backup = BackupService.NewestIn(files, folder) ?? throw new FileNotFoundException(NoBackup, folder);
+        var backup = BackupService.NewestFirst(files, folder, olderThan).FirstOrDefault() ?? throw new FileNotFoundException(NoBackup, folder);
 
         var temp = layout.LibraryDb + TempSuffix;
         if (files.Exists(temp)) files.Delete(temp);

@@ -26,8 +26,27 @@ public sealed partial class StartPageViewModel : ObservableObject
 
     public bool HasError => ErrorText is not null;
 
+    private Func<Task>? _restore;
+
+    /// <summary>The restore button of a damaged library: its text, or null when there is none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRestore))]
+    public partial string? RestoreText { get; private set; }
+
+    public bool CanRestore => RestoreText is not null;
+
     /// <summary>Shows why a library did not open (<see cref="OpenFailure"/>).</summary>
     public void ShowFailure(OpenFailure failure, string? detail) => ErrorText = Text(failure, detail);
+
+    /// <summary>Offers to restore a backup over the damaged library; <paramref name="older"/> when one was tried already.</summary>
+    internal void OfferRestore(Func<Task> restore, bool older)
+    {
+        _restore = restore;
+        RestoreText = older ? Strings.StartRestoreOlder : Strings.BannerRestoreBackup;
+    }
+
+    [RelayCommand]
+    private Task RestoreAsync() => _restore?.Invoke() ?? Task.CompletedTask;
 
     /// <summary>The sentence for a failure: one per kind, with the detail for an unreadable library.</summary>
     public static string Text(OpenFailure failure, string? detail) => failure switch

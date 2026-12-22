@@ -1,0 +1,120 @@
+using Curio.App.Resources;
+using Curio.App.Services;
+using Curio.App.ViewModels;
+using Curio.Data.Library;
+using Curio.Data.Tests;
+using Curio.Media.Files;
+using Microsoft.Data.Sqlite;
+
+namespace Curio.App.Tests;
+
+/// <summary>A library whose database does not open can still be restored, from the start page (final review J-I2).</summary>
+public sealed class DamagedLibraryStartPageTests
+{
+    private static async Task<(HostFixture F, FakeDialogService Dialogs, ShellViewModel Shell, TempDir Tmp)> ShellAsync()
+    {
+        var f = new HostFixture();
+        var tmp = new TempDir();
+        var dialogs = new FakeDialogService();
+        var shell = UiTestHarness.Shell(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")), f.Platform(), dialogs);
+        shell.OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, f.Platform(), p, ct, f.Options());
+        await f.CreateAndCloseAsync();
+        return (f, dialogs, shell, tmp);
+    }
+
+    private static void Backup(HostFixture f, string sql = "")
+    {
+        if (sql.Length > 0) f.Sql(sql);
+        var folder = Path.Combine(f.Root, "backups");
+        Directory.CreateDirectory(folder);
+        using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.Combine(f.Root, "library.db"), Pooling = false }.ToString());
+        c.Open();
+        using var cmd = c.CreateCommand();
+        f.Clock.Advance(TimeSpan.FromSeconds(2));
+        cmd.CommandText = $"VACUUM INTO '{Path.Combine(folder, $"library-{DateTimeOffset.FromUnixTimeMilliseconds(f.Clock.NowMs).UtcDateTime:yyyyMMdd-HHmmss}.db")}'";
+        cmd.ExecuteNonQuery();
+    }
+
+    private static void Damage(HostFixture f)
+    {
+        var garbage = new byte[8192];
+        Array.Fill(garbage, (byte)0x5A);
+        File.WriteAllBytes(Path.Combine(f.Root, "library.db"), garbage);
+    }
+
+    [Fact]
+    public async Task A_damaged_database_offers_the_restore_and_opens_after_it()
+    {
+        var (f, dialogs, shell, tmp) = await ShellAsync();
+        using var _ = f;
+        using var __ = tmp;
+        Backup(f);
+        Damage(f);
+
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
+        var page = Assert.IsType<StartPageViewModel>(shell.CurrentPage);
+        Assert.Equal(Strings.BannerRestoreBackup, page.RestoreText);
+
+        dialogs.ConfirmAnswer = false;
+        await page.RestoreCommand.ExecuteAsync(null);
+        Assert.Same(page, shell.CurrentPage);   // declined: nothing happened
+        Assert.Empty(Directory.GetFiles(f.Root, "library-damaged-*"));
+
+        dialogs.ConfirmAnswer = true;
+        await page.RestoreCommand.ExecuteAsync(null);
+
+        Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
+        Assert.Equal(Strings.ConfirmRestoreMessage, dialogs.Confirms[^1].Message);
+        await shell.CloseLibraryAsync();
+    }
+
+    [Fact]
+    public async Task A_restored_backup_that_does_not_open_either_is_followed_by_the_next_older_one()
+    {
+        var (f, dialogs, shell, tmp) = await ShellAsync();
+        using var _ = f;
+        using var __ = tmp;
+        Backup(f, "INSERT OR REPLACE INTO settings(key, value) VALUES ('trash_days', '11')");
+        Backup(f, "INSERT OR REPLACE INTO settings(key, value) VALUES ('trash_days', '12')");
+        Damage(f);
+        var asked = new List<string?>();
+        shell.RestoreForTests = async (root, platform, olderThan) =>
+        {
+            asked.Add(olderThan);
+            var name = await LibraryHost.RestoreNewestBackupAsync(root, platform, olderThan);
+            if (olderThan is null) Damage(f);   // what was restored does not open either
+            return name;
+        };
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
+        await Assert.IsType<StartPageViewModel>(shell.CurrentPage).RestoreCommand.ExecuteAsync(null);
+
+        var again = Assert.IsType<StartPageViewModel>(shell.CurrentPage);
+        Assert.Equal(Strings.StartRestoreOlder, again.RestoreText);
+        await again.RestoreCommand.ExecuteAsync(null);
+
+        Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
+        Assert.Equal(Strings.ConfirmRestoreOlderMessage, dialogs.Confirms[^1].Message);
+        Assert.Equal(2, asked.Count);
+        Assert.NotNull(asked[1]);
+        await shell.CloseLibraryAsync();
+        Assert.Equal(["11"], f.Rows("SELECT value FROM settings WHERE key = 'trash_days'"));
+    }
+
+    [Theory]
+    [InlineData(5, false)]    // SQLITE_BUSY
+    [InlineData(14, false)]   // SQLITE_CANTOPEN
+    [InlineData(11, true)]    // SQLITE_CORRUPT
+    [InlineData(26, true)]    // SQLITE_NOTADB
+    public async Task Only_a_damaged_database_is_offered_the_restore(int code, bool offered)
+    {
+        var (f, _, shell, tmp) = await ShellAsync();
+        using var __ = f;
+        using var ___ = tmp;
+        shell.OpenForTests = (_, _, _) => Task.FromException<LibraryHost>(
+            new LibraryOpenException(OpenFailure.Unreadable, "x", new SqliteException("x", code)));
+
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
+
+        Assert.Equal(offered, Assert.IsType<StartPageViewModel>(shell.CurrentPage).CanRestore);
+    }
+}

@@ -85,7 +85,7 @@
   <data name="ToastFilesSkipped" xml:space="preserve"><value>{0:N0} items have no local file path and were skipped.</value></data>
   <data name="PickFilesTitle" xml:space="preserve"><value>Choose files to add</value></data>
   <data name="ConfirmRestoreTitle" xml:space="preserve"><value>Restore the newest backup</value></data>
-  <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The library closes and the newest backup replaces the damaged database. Changes made since that backup are lost, and imports still waiting are cancelled. No files are deleted: files the backup does not know are taken back into the library or wait in Import review, and files in the Trash stay there for the full period again. The damaged database stays beside it. Restore the backup?</value></data>
+  <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The newest backup replaces the damaged database. Changes made since that backup are lost, and imports still waiting are cancelled. No files are deleted: files the backup does not know are taken back into the library or wait in Import review, and files in the Trash stay there for the full period again. The damaged database stays beside it. Restore the backup?</value></data>
   <data name="ConfirmRestoreButton" xml:space="preserve"><value>Restore backup</value></data>
   <data name="ConfirmAbandonMoveTitle" xml:space="preserve"><value>Abandon the unfinished move</value></data>
   <data name="ConfirmAbandonMoveMessage" xml:space="preserve"><value>The files folder stays where it is and the copies the move already made in the new folder are deleted. Abandon the move?</value></data>
@@ -503,4 +503,6 @@
   <data name="ReviewFromRestore" xml:space="preserve"><value>The restored backup did not know this file</value></data>
   <data name="ReviewPeekNone" xml:space="preserve"><value>Nothing to compare</value></data>
   <data name="ReviewStoredInstead" xml:space="preserve"><value>The matching file in the Trash has no good copy, so Curio added {0} as a new file instead.</value></data>
+  <data name="StartRestoreOlder" xml:space="preserve"><value>Restore an older backup…</value></data>
+  <data name="ConfirmRestoreOlderMessage" xml:space="preserve"><value>The backup restored before does not open either. The next older backup replaces it; the database that does not open stays beside it. No files are deleted. Restore the older backup?</value></data>
 </root>

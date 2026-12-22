@@ -28,6 +28,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private Task? _openTask;
     private Task? _disposing;
     private Task? _restoring;
+    private readonly Dictionary<string, string> _restored = new(StringComparer.OrdinalIgnoreCase);   // library folder -> backup put there
     private Task _move = Task.CompletedTask;          // the one operation on the files folder at a time: move, retry, abandon, recheck, relocate
     private RelocateViewModel? _relocate;             // while its window is open
     private CancellationTokenSource? _moveCancel;
@@ -84,7 +85,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     internal Func<TimeSpan, CancellationToken, Task>? DelayForTests { get; set; }
 
     /// <summary>Test seam: replaces <see cref="LibraryHost.RestoreNewestBackupAsync"/>.</summary>
-    internal Func<string, PlatformServices, Task<string>>? RestoreForTests { get; set; }
+    internal Func<string, PlatformServices, string?, Task<string>>? RestoreForTests { get; set; }
 
     /// <summary>Opens the library remembered in the app settings, when there is one. Called once after the window shows.</summary>
     public Task StartAsync()
@@ -215,6 +216,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
                 var open = OpenForTests ?? ((r, progress, ct) => LibraryHost.OpenAsync(r, _platform, progress, ct));
                 var host = await open(request, new StageProgress(opening), cts.Token);
                 _host = host;
+                _restored.Remove(request.Root);
                 // A notice posted just before the library closed must not land on the next library: add it only while this
                 // host is still the open one.
                 var handler = new Action<HostNotice>(notice => _ui.Dispatcher.Post(() =>
@@ -277,6 +279,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     {
         var start = NewStartPage();
         start.ShowFailure(e.Failure, e.Detail);
+        if (e.DatabaseDamaged) start.OfferRestore(() => RestoreClosedAsync(request.Root), _restored.ContainsKey(request.Root));
         CurrentPage = start;
         if (e.Failure == OpenFailure.NotALibrary) ForgetIfRemembered(request.Root);
     }
@@ -447,7 +450,24 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         var root = host.Session.Layout.LibraryRoot;
         if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmRestoreTitle, Strings.ConfirmRestoreMessage, Strings.ConfirmRestoreButton)) return;
         if (Busy || !ReferenceEquals(_host, host)) return;
-        var restore = RestoreCoreAsync(root);
+        await TrackRestoreAsync(root, olderThan: null);
+    }
+
+    // From the start page: the library is not open and does not open. A backup restored before that still does not is
+    // passed over for the next older one.
+    private async Task RestoreClosedAsync(string root)
+    {
+        if (Busy || CurrentPage is not StartPageViewModel page) return;
+        var olderThan = _restored.GetValueOrDefault(root);
+        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmRestoreTitle,
+                olderThan is null ? Strings.ConfirmRestoreMessage : Strings.ConfirmRestoreOlderMessage, Strings.ConfirmRestoreButton)) return;
+        if (Busy || !ReferenceEquals(CurrentPage, page)) return;
+        await TrackRestoreAsync(root, olderThan);
+    }
+
+    private async Task TrackRestoreAsync(string root, string? olderThan)
+    {
+        var restore = RestoreCoreAsync(root, olderThan);
         _restoring = restore;
         try
         {
@@ -459,7 +479,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task RestoreCoreAsync(string root)
+    private async Task RestoreCoreAsync(string root, string? olderThan)
     {
         await CloseHostAsync();
         var restoring = new OpeningPageViewModel(_ui.Dispatcher, () => { });
@@ -469,7 +489,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         try
         {
             var restore = RestoreForTests ?? LibraryHost.RestoreNewestBackupAsync;
-            var backup = await restore(root, _platform);
+            var backup = await restore(root, _platform, olderThan);
+            _restored[root] = backup;
             Toast(string.Format(CultureInfo.CurrentCulture, Strings.ToastBackupRestored, backup));
         }
         catch (FileNotFoundException e) when (e.Message == LibraryRestore.NoBackup)

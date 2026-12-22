@@ -23,6 +23,8 @@
               Command="{Binding CreateCommand}" IsDefault="True" />
       <Button x:Name="OpenButton" Content="{x:Static res:Strings.StartOpen}"
               Command="{Binding OpenCommand}" />
+      <Button x:Name="RestoreButton" Content="{Binding RestoreText}" IsVisible="{Binding CanRestore}"
+              Command="{Binding RestoreCommand}" />
       <TextBlock x:Name="ErrorText" Text="{Binding ErrorText}" IsVisible="{Binding HasError}"
                  TextWrapping="Wrap" TextAlignment="Center" FontSize="{StaticResource FontSizeBody}"
                  Foreground="{DynamicResource TextPrimaryBrush}" />
