@@ -25,7 +25,7 @@ public sealed record MergeSource(TagUse Use, bool CanUndo);
 /// another tag's name turns into a merge, which only the button labelled so confirms, never Enter in the text.
 /// UI thread only; the reads run on worker threads and are posted back.
 /// </summary>
-public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSuggestionList
+public sealed partial class TagNameDialogViewModel : ObservableObject, INameDialogViewModel
 {
     private const int Limit = 6;
 
@@ -75,6 +75,11 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
     public TagAction Action { get; }
 
     public TagInfo Tag { get; }
+
+    public string InputName => Strings.TagsDialogName;
+
+    // A rename of a tag in a group usually changes its name, not the group.
+    public int NameStart => Tag.Ref.Group.Length > 0 ? Text.IndexOf(':', StringComparison.Ordinal) + 1 : 0;
 
     /// <summary>Read again when the merge is confirmed.</summary>
     internal MergeSource Source { get; set; }
@@ -143,7 +148,7 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
     /// <summary>The picked row for a screen reader: the focus stays in the text, so the list itself says nothing.</summary>
     public string? Announcement => SelectedIndex >= 0 && SelectedIndex < Suggestions.Count ? Suggestions[SelectedIndex].AccessibleName : null;
 
-    internal bool IsClosed { get; private set; }
+    public bool IsClosed { get; private set; }
 
     /// <summary>The window is to close: true when the change was made.</summary>
     public event Action<bool>? Closed;
@@ -182,7 +187,7 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, ITagSugge
     }
 
     /// <summary>The library is closing: the window goes, whatever it is doing.</summary>
-    internal void Dismiss() => Close(false);
+    public void Dismiss() => Close(false);
 
     /// <param name="byEnter">Enter in the text box, not the button: it never merges.</param>
     public async Task ConfirmAsync(bool byEnter)

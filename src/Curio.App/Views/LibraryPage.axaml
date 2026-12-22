@@ -14,6 +14,9 @@
     <DataTemplate DataType="vm:SearchBarViewModel" x:DataType="vm:SearchBarViewModel">
       <views:SearchBar />
     </DataTemplate>
+    <DataTemplate DataType="vm:FolderTreeViewModel" x:DataType="vm:FolderTreeViewModel">
+      <views:FolderTree />
+    </DataTemplate>
     <DataTemplate DataType="vm:GridViewModel" x:DataType="vm:GridViewModel">
       <views:ResultsGrid />
     </DataTemplate>
@@ -127,7 +130,7 @@
           </Button>
           <ContentControl x:Name="SidebarCommands" DockPanel.Dock="Top" Content="{Binding SidebarCommands}"
                           Margin="{StaticResource SidebarMenuMargin}" />
-          <ListBox x:Name="NavigationList" ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedView}"
+          <ListBox x:Name="NavigationList" DockPanel.Dock="Top" ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedView}"
                    Background="Transparent">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:NavItem">
@@ -135,6 +138,8 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+          <!-- Task 15's smart folders go under the tree. -->
+          <ContentControl x:Name="FolderSlot" Content="{Binding Folders}" />
         </DockPanel>
       </Border>
 

@@ -16,6 +16,21 @@ public sealed class FakeDialogService : IDialogService
 
     public bool ConfirmAnswer { get; set; } = true;
 
+    /// <summary>What the user does in the folder name dialog; null cancels it.</summary>
+    public Func<FolderNameViewModel, Task>? OnFolderName { get; set; }
+
+    public List<FolderNameViewModel> FolderNames { get; } = [];
+
+    public async Task<bool> ShowFolderNameAsync(FolderNameViewModel vm)
+    {
+        FolderNames.Add(vm);
+        var done = false;
+        vm.Closed += d => done = d;
+        if (OnFolderName is { } act) await act(vm);
+        if (!vm.IsClosed) vm.Cancel();
+        return done;
+    }
+
     /// <summary>What a folder picker throws, or null.</summary>
     public Exception? PickError { get; set; }
 

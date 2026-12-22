@@ -9,6 +9,53 @@
   <data name="NavAllFiles" xml:space="preserve"><value>All files</value></data>
   <data name="NavTrash" xml:space="preserve"><value>Trash</value></data>
   <data name="NavFolders" xml:space="preserve"><value>Folders</value></data>
+  <data name="FoldersNew" xml:space="preserve"><value>New folder</value></data>
+  <data name="FoldersNewSub" xml:space="preserve"><value>New subfolder</value></data>
+  <data name="FoldersRename" xml:space="preserve"><value>Rename</value></data>
+  <data name="FoldersDelete" xml:space="preserve"><value>Delete</value></data>
+  <data name="FoldersCreate" xml:space="preserve"><value>Create</value></data>
+  <data name="FoldersNewTitle" xml:space="preserve"><value>New folder</value></data>
+  <data name="FoldersNewSubTitle" xml:space="preserve"><value>New subfolder</value></data>
+  <data name="FoldersNewPrompt" xml:space="preserve"><value>Name the new folder.</value></data>
+  <data name="FoldersNewSubPrompt" xml:space="preserve"><value>Name the new folder in {0}.</value></data>
+  <data name="FoldersRenameTitle" xml:space="preserve"><value>Rename folder</value></data>
+  <data name="FoldersRenamePrompt" xml:space="preserve"><value>New name for {0}.</value></data>
+  <data name="FoldersNameBox" xml:space="preserve"><value>Folder name</value></data>
+  <data name="FoldersIncludeSubfolders" xml:space="preserve"><value>Include subfolders</value></data>
+  <data name="FoldersIn" xml:space="preserve"><value>in {0}</value></data>
+  <data name="FoldersCloseScope" xml:space="preserve"><value>✕</value></data>
+  <data name="FoldersCloseScopeName" xml:space="preserve"><value>Close the folder {0}</value></data>
+  <data name="FoldersScopeMenu" xml:space="preserve"><value>Folder options</value></data>
+  <data name="FoldersExpand" xml:space="preserve"><value>Open</value></data>
+  <data name="FoldersCollapse" xml:space="preserve"><value>Close</value></data>
+  <data name="FoldersTree" xml:space="preserve"><value>Folders</value></data>
+  <data name="FoldersNameInvalid" xml:space="preserve"><value>A folder name can’t be empty, contain / or be longer than 200 characters.</value></data>
+  <data name="FoldersNameTaken" xml:space="preserve"><value>There is already a folder with this name here.</value></data>
+  <data name="FoldersIntoItself" xml:space="preserve"><value>A folder can’t be moved into itself.</value></data>
+  <data name="FoldersGone" xml:space="preserve"><value>This folder no longer exists.</value></data>
+  <data name="FoldersFailed" xml:space="preserve"><value>The folders could not be changed: {0}</value></data>
+  <data name="FoldersDoneCreated" xml:space="preserve"><value>Created the folder {0}.</value></data>
+  <data name="FoldersDoneRenamed" xml:space="preserve"><value>Renamed the folder to {0}.</value></data>
+  <data name="FoldersDoneMoved" xml:space="preserve"><value>Moved the folder {0}.</value></data>
+  <data name="FoldersDoneDeleted" xml:space="preserve"><value>Deleted the folder {0}.</value></data>
+  <data name="FoldersDeleteTitle" xml:space="preserve"><value>Delete folder?</value></data>
+  <data name="FoldersDeleteQuestion" xml:space="preserve"><value>Delete the folder {0}?</value></data>
+  <data name="FoldersDeleteOneSubfolder" xml:space="preserve"><value>Its subfolder is deleted too.</value></data>
+  <data name="FoldersDeleteSubfolders" xml:space="preserve"><value>Its {0:N0} subfolders are deleted too.</value></data>
+  <data name="FoldersDeleteOneFile" xml:space="preserve"><value>1 file is in it or below it.</value></data>
+  <data name="FoldersDeleteFiles" xml:space="preserve"><value>{0:N0} files are in it or below it.</value></data>
+  <data name="FoldersDeleteNoFile" xml:space="preserve"><value>No file is deleted; files stay in your library.</value></data>
+  <data name="FoldersDeleteConfirm" xml:space="preserve"><value>Delete</value></data>
+  <data name="SearchSortMyOrder" xml:space="preserve"><value>My order</value></data>
+  <data name="SearchNoFolder" xml:space="preserve"><value>No folder {0}.</value></data>
+  <data name="SearchNoFolderDidYouMean" xml:space="preserve"><value>No folder {0}. Did you mean {1}?</value></data>
+  <data name="EmptyFolder" xml:space="preserve"><value>This folder is empty. Drag files onto it, press F on selected files, or import files while it is open.</value></data>
+  <data name="UndoBlockedFolder" xml:space="preserve"><value>This can't be undone yet. Undo the newer change to these folders first.</value></data>
+  <data name="UndoNameTakenFolder" xml:space="preserve"><value>This can't be undone: another folder has that name now.</value></data>
+  <data name="UndoFolderKept" xml:space="preserve"><value>The folder was kept, because it holds files or folders by now.</value></data>
+  <data name="UndoGoneFolder" xml:space="preserve"><value>The folder no longer exists.</value></data>
+  <data name="UndoGoneFolderItemOne" xml:space="preserve"><value>1 file or folder no longer exists.</value></data>
+  <data name="UndoGoneFolderItemMany" xml:space="preserve"><value>{0:N0} files or folders no longer exist.</value></data>
   <data name="NavSmartFolders" xml:space="preserve"><value>Smart folders</value></data>
   <data name="NavDownloads" xml:space="preserve"><value>Downloads</value></data>
   <data name="NavLaterTooltip" xml:space="preserve"><value>Arrives in a later version</value></data>

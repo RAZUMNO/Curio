@@ -24,6 +24,9 @@ public enum EmptyReason
     InboxEmpty,
     TrashEmpty,
 
+    /// <summary>The open folder has no file (and the search has no terms).</summary>
+    EmptyFolder,
+
     /// <summary>A search with terms found nothing.</summary>
     NoMatch,
 }
@@ -437,6 +440,7 @@ public sealed partial class GridViewModel : ObservableObject
         {
             var filtered = request.Query is not (null or AndNode { Terms.Count: 0 });
             EmptyReason = filtered ? EmptyReason.NoMatch
+                : request.Folder is not null ? EmptyReason.EmptyFolder
                 : request.View == LibraryView.Trash ? EmptyReason.TrashEmpty
                 : !anyFile ? EmptyReason.NoFiles
                 : request.View == LibraryView.Inbox ? EmptyReason.InboxEmpty
