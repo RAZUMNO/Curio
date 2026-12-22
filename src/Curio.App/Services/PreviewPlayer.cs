@@ -285,7 +285,10 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     {
         foreach (var entry in _order)
         {
-            if (entry.State == State.Playing) entry.Rebase(now);
+            if (entry.State != State.Playing) continue;
+            entry.Rebase(now);
+            // The frame being decoded is not the one held yet: the clock is set again from it when it lands.
+            entry.RebaseOnLanding = entry.Decoding;
         }
     }
 
@@ -458,6 +461,8 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         entry.Decoding = false;
         entry.Running = false;
         _active--;
+        var rebase = entry.RebaseOnLanding;
+        entry.RebaseOnLanding = false;
         if (entry.Released)
         {
             Free(entry);
@@ -472,6 +477,7 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         else
         {
             entry.Current = frame;
+            if (rebase) entry.Rebase(clock.UtcNow);
             using (var pixels = entry.Canvas!.PeekPixels())
             using (var locked = entry.Frame!.Lock())   // the lock the renderer takes too
             {
@@ -511,6 +517,9 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         public bool Released { get => _released; set => _released = value; }
         /// <summary>A decode waits for its turn or runs.</summary>
         public bool Decoding { get; set; }
+
+        /// <summary>A pause ended while a decode was in flight.</summary>
+        public bool RebaseOnLanding { get; set; }
 
         /// <summary>A worker is using the buffers now.</summary>
         public bool Running { get; set; }

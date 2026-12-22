@@ -795,6 +795,27 @@ public class ThumbnailServiceTests
     }
 
     [Fact]
+    public async Task A_rebuild_pauses_at_the_file_where_the_files_folder_was_lost()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new CountingMaker();
+        var svc = new ThumbnailService(s, maker) { RebuildSlice = 1 };
+        var first = (await AddFileAsync(s, [1, 1, 1])).Id;
+        await AddFileAsync(s, [2, 1, 1]);
+        var job = await NewRebuildJobAsync(s);
+        maker.OnCall = _ =>
+        {
+            Directory.Move(s.Layout.FilesRoot, s.Layout.FilesRoot + "-away");
+            Assert.False(s.ProveFilesRoot());
+        };
+
+        await Assert.ThrowsAsync<PauseQueueException>(() => svc.AsRebuildHandler()(job, new ListProgress(), Ct));
+
+        Assert.Equal(first, AfterIdOf(await StoredJobAsync(s, job.Id)));
+    }
+
+    [Fact]
     public async Task A_new_rebuild_job_does_not_resume_an_older_unfinished_one()
     {
         using var tmp = new TempDir();

@@ -497,6 +497,28 @@ public class PreviewPlayerTests
     }
 
     [AvaloniaFact]
+    public void A_decode_in_flight_across_a_pause_goes_on_from_the_frame_it_lands_on()
+    {
+        var player = Player(loop: Loops.Webp(64, 48, 100, 100, 100, 100, 100, 100, 100, 100));
+        var tile = Tile(1);
+        player.Visible(tile);
+        TickUntilShown(tile);
+        _hold = true;
+        Tick();               // asks for frame 1, which is slow
+
+        player.WindowMinimized = true;
+        _clock.Tick(5_050);
+        player.WindowMinimized = false;
+        Tick(5);              // still decoding
+        _hold = false;
+        RunHeld();
+        Assert.Equal(Loops.Level(1), Shown(tile));
+        Tick();
+
+        Assert.Equal(Loops.Level(2), Shown(tile));   // not wherever the clock went while it decoded
+    }
+
+    [AvaloniaFact]
     public void After_a_scroll_it_goes_on_from_the_frame_it_showed()
     {
         var player = Player(loop: Loops.Webp(64, 48, 100, 100, 100, 100, 100, 100, 100, 100));

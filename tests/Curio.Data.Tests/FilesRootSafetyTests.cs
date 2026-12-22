@@ -274,7 +274,8 @@ public class FilesRootSafetyTests
         await f.ReopenAndRepairAsync();
 
         Assert.True(f.Session.FilesRootAvailable);
-        Assert.True(File.Exists(stranger) || folder == "ab");   // a shard's stranger may be adopted
+        // A shard's stranger may be adopted, but its bytes stay in the folder.
+        Assert.Contains("someone else's", Directory.EnumerateFiles(f.Session.Layout.FilesRoot, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
     }
 
     [Theory]
@@ -439,6 +440,35 @@ public class FilesRootSafetyTests
         await trash.TrashAsync(1);
         f.Clock.NowMs += 400 * Day;
         Assert.Equal(0, await trash.PurgeAsync(Ct));   // its file is absent: not forgotten
+    }
+
+    // Nothing of the vouched files is there to judge by: the mark written on the user's word tells the folder apart.
+    [Fact]
+    public async Task A_folder_vouched_for_with_nothing_to_judge_by_is_still_told_from_another()
+    {
+        await using var f = await VouchedAsync();
+
+        Swap(f.Session.Layout.FilesRoot, EmptyStructure(f));
+
+        Assert.False(f.Session.ProveFilesRoot());
+    }
+
+    // In a folder without a mark, a staged copy of bytes the library only remembers may be another library's.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_remembered_hash_counts_for_a_staged_copy_only_in_a_marked_folder(bool marked)
+    {
+        await using var f = await ElsewhereAsync();
+        var ids = await ImportAsync(f, 2);
+        var trash = new TrashService(f.Session, f.NearMatch);
+        await trash.TrashAsync(ids[0]);
+        f.Clock.NowMs += 400 * Day;
+        Assert.Equal(1, await trash.PurgeAsync(Ct));
+        Stranger(f.Session.Layout.StagingDir, "mine 0");   // the purged bytes
+        if (!marked) f.ForgetMarker();
+
+        Assert.Equal(!marked, f.Session.DeletionsOff());
     }
 
     // ---- C-I2: a move whose abandon was asked for does not block "Locate folder"
