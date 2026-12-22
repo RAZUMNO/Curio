@@ -39,6 +39,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             new NavItem("inbox", Strings.NavInbox),
             new NavItem("all", Strings.NavAllFiles),
             new NavItem("trash", Strings.NavTrash),
+            new NavItem("tags", Strings.NavTags),
             new NavItem("folders", Strings.NavFolders, false, Strings.NavLaterTooltip),
             new NavItem("smart", Strings.NavSmartFolders, false, Strings.NavLaterTooltip),
             new NavItem("downloads", Strings.NavDownloads, false, Strings.NavLaterTooltip),
@@ -55,6 +56,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (host is not null) (Search, Grid) = StartSearch(host, ui);
         if (host is not null) Inspector = new InspectorViewModel(host, ui);
         if (Grid is not null) FollowSelection(Grid, Inspector!);
+        if (host is not null) TagsPage = StartTags(host, ui);
         if (host is not null) Review = StartReview(host, ui);
         if (host is not null) CheckPanel = StartCheck(host, ui);
         if (Jobs is not null)
@@ -101,6 +103,12 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     /// <summary>The Info tab: the selected file's details; null in demo mode.</summary>
     public InspectorViewModel? Inspector { get; }
+
+    /// <summary>The Tags page, which takes the grid's place while <see cref="IsTagsView"/>; null in demo mode.</summary>
+    public TagsPageViewModel? TagsPage { get; }
+
+    [ObservableProperty]
+    public partial bool IsTagsView { get; private set; }
 
     /// <summary>The Jobs tab: batches, their progress and reports; null in demo mode.</summary>
     public JobsViewModel? Jobs { get; }
@@ -302,6 +310,21 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         return review;
     }
 
+    // A tag opened on the Tags page is searched in All files.
+    private TagsPageViewModel StartTags(LibraryHost host, UiContext ui)
+    {
+        var tags = new TagsPageViewModel(host, ui, Undo, step => Grid!.Commands.UndoAsync(step));
+        tags.SearchRequested += tag =>
+        {
+            if (Search is null) return;
+            Search.Text = SearchText.QuoteTag(tag);
+            var changesView = Search.View != LibraryView.All;
+            SelectedView = NavItems.First(n => n.Key == "all");
+            if (!changesView) Search.SubmitNow();   // the sidebar's change searches by itself
+        };
+        return tags;
+    }
+
     private LibraryCheckViewModel StartCheck(LibraryHost host, UiContext ui)
     {
         var check = new LibraryCheckViewModel(host, ui);
@@ -408,6 +431,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
         if (value is null) return;
         _lastEnabled = value;
+        IsTagsView = TagsPage is not null && value.Key == "tags";
+        if (IsTagsView) TagsPage!.Show();
+        else TagsPage?.Hide();
         if (Search is not null && ViewOf(value) is { } view) Search.View = view;
     }
 }

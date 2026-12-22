@@ -493,7 +493,7 @@ public sealed class LibraryHost : IAsyncDisposable
             // Before the first search. Looping rules (a damaged table) leave the tags usable, without rules.
             var tagIndex = new TagIndex(session.Db);
             parts.Tags = await TagService.OpenAsync(session.Db, tagIndex, session.Clock).ConfigureAwait(false);
-            if (parts.Tags.RulesBroken) notices.Add(new IntegrityNotice(Strings.TagsRulesLoop));
+            if (parts.Tags.RulesBroken) notices.Add(new TagRulesNotice());
             Done("tags.opened");
 
             var trash = new TrashService(session, near);

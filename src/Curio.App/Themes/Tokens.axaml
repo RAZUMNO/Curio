@@ -110,6 +110,15 @@
   <x:Double x:Key="TagRowHeight">28</x:Double>
   <x:Double x:Key="TagGroupMaxWidth">88</x:Double>
   <x:Double x:Key="TagListMaxHeight">320</x:Double>
+  <!-- The Tags page. The row height is fixed: the list keeps its place by it. -->
+  <Thickness x:Key="TagsPageRowPadding">8,0</Thickness>
+  <!-- The rows' padding and mark, so that the column titles stand over their columns. -->
+  <Thickness x:Key="TagsPageHeaderMargin">10,0,8,4</Thickness>
+  <Thickness x:Key="TagsPageCellMargin">0,0,8,0</Thickness>
+  <x:Double x:Key="TagsPageRowHeight">28</x:Double>
+  <x:Double x:Key="TagsPageSynonymMaxWidth">140</x:Double>
+  <GridLength x:Key="TagsPageGroupColumn">96</GridLength>
+  <GridLength x:Key="TagsPageNumberColumn">68</GridLength>
   <x:Double x:Key="FontSizeSmall">12</x:Double>
   <x:Double x:Key="FontSizeBody">13</x:Double>
   <x:Double x:Key="FontSizeHeading">16</x:Double>
