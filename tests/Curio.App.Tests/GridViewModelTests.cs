@@ -24,9 +24,12 @@ public sealed class GridViewModelTests : IAsyncDisposable
         _fixture.Dispose();
     }
 
-    private static string Done(int count) => string.Format(CultureInfo.CurrentCulture, Strings.StatusItemCount, count);
+    private static string Done(int count) =>
+        count == 1 ? Strings.StatusItemCountOne : string.Format(CultureInfo.CurrentCulture, Strings.StatusItemCount, count);
 
-    private static string Streaming(int count) => string.Format(CultureInfo.CurrentCulture, Strings.StatusItemCountStreaming, count);
+    private static string Streaming(int count) => count == 1
+        ? Strings.StatusItemCountStreamingOne
+        : string.Format(CultureInfo.CurrentCulture, Strings.StatusItemCountStreaming, count);
 
     private static long[] Ids(long from, int count) => [.. Enumerable.Range(0, count).Select(i => from + i)];
 

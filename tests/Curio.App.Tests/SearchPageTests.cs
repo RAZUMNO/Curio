@@ -46,7 +46,7 @@ public class SearchPageTests
             var bar = page.Search!;
             bar.Text = "name:nothing";
             bar.SubmitNow();
-            await PumpAsync(() => !page.IsEmpty);
+            await PumpAsync(() => view.FindControl<TextBlock>("EmptyState")!.Text == Curio.App.Resources.Strings.EmptyNoMatch);
 
             await SeedAsync(page.Host!, 40);
             Dispatcher.UIThread.RunJobs();

@@ -6,6 +6,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
@@ -31,7 +32,8 @@ public class GridRefreshTests
         public ScrollViewer Scroll => List.GetVisualDescendants().OfType<ScrollViewer>().First();
         public TextBox Search => Window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "SearchText");
 
-        public static async Task<Page> OpenAsync(int files, string status = "inbox")
+        public static async Task<Page> OpenAsync(int files, string status = "inbox",
+            Func<TimeSpan, CancellationToken, Task>? delay = null)
         {
             var f = new HostFixture();
             var toasts = new FakeToastService();
@@ -40,6 +42,7 @@ public class GridRefreshTests
             {
                 OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, f.Platform(), p, ct, f.Options()),
             };
+            if (delay is not null) shell.DelayForTests = delay;
             var window = new MainWindow { DataContext = shell };
             window.Show();
             var page = new Page(f) { Shell = shell, Window = window, Toasts = toasts };
@@ -415,5 +418,77 @@ public class GridRefreshTests
         string? Name(int i) => p.List.ContainerFromIndex(i) is { } c ? Avalonia.Automation.AutomationProperties.GetName(c) : null;
 
         await p.PumpAsync(() => p.Grid.Items.Count == 2 && Name(0) == "Video, 1:23" && Name(1) == "Image", "the names");
+    }
+
+    private static string? EmptyText(Page p)
+    {
+        var line = p.Window.GetVisualDescendants().OfType<LibraryPage>().Single().FindControl<TextBlock>("EmptyState")!;
+        return line.IsVisible ? line.Text : null;
+    }
+
+    [AvaloniaFact]
+    public async Task An_empty_view_says_why_it_is_empty()
+    {
+        await using var p = await Page.OpenAsync(0);
+        await p.PumpAsync(() => EmptyText(p) == Strings.EmptyLibrary, "the empty library");
+        await SeedAsync(p.Library.Host!, 2);
+        await p.RerunAsync();
+        await p.PumpAsync(() => p.Grid.Items.Count == 2);
+
+        p.Library.Search!.Text = "name:nothing";
+        p.Library.Search.SubmitNow();
+        await p.PumpAsync(() => EmptyText(p) == Strings.EmptyNoMatch, "no hits");
+        p.Library.Search.Text = "";      // typed, not searched yet: the grid still shows the search
+        Assert.Equal(Strings.EmptyNoMatch, EmptyText(p));
+        p.Library.Search.SubmitNow();
+        await p.PumpAsync(() => p.Grid.Items.Count == 2);
+
+        p.Library.SelectedView = p.Library.NavItems[2];
+        await p.PumpAsync(() => EmptyText(p) == Strings.EmptyTrash, "the empty Trash");
+
+        p.Library.SelectedView = p.Library.NavItems[0];
+        await p.PumpAsync(() => p.Grid.Items.Count == 2);
+        p.Grid.Selection.SelectRange(0, 1);
+        _ = p.Grid.Commands.TrashSelectedAsync();
+        await p.PumpAsync(() => EmptyText(p) == Strings.EmptyInbox, "the emptied Inbox");
+
+        await p.RerunAsync();            // read anew, not only emptied
+        await p.SettleAsync();
+        Assert.Equal(Strings.EmptyInbox, EmptyText(p));
+        p.Library.SelectedView = p.Library.NavItems[1];
+        await p.PumpAsync(() => EmptyText(p) == Strings.EmptyNoFilesHere, "all files, all of them in the Trash");
+    }
+
+    [AvaloniaFact]
+    public async Task A_first_import_fills_the_grid_while_it_runs()
+    {
+        var delay = new ManualDelay();
+        await using var p = await Page.OpenAsync(0, delay: delay.Delay);
+        var host = p.Library.Host!;
+        using var next = new SemaphoreSlim(0);
+        host.Scheduler.Register("grid_refresh_test", async (_, _, ct) =>
+        {
+            await next.WaitAsync(ct);
+            return new ImportJobResult("Imported", null, 1, "None").ToJson();
+        });
+        await host.Scheduler.EnqueueManyAsync("grid_refresh_test", ["{}", "{}", "{}"], batchId: await host.Jobs.NextBatchIdAsync());
+        await p.PumpAsync(() => EmptyText(p) == Strings.EmptyImporting, "the importing line");
+
+        await SeedAsync(host, 2);
+        next.Release();
+        await p.PumpAsync(() => p.Grid.Items.Count == 2, "the first files");
+        Assert.Null(EmptyText(p));
+        var wait = Assert.Single(delay.Calls);
+        Assert.Equal(TimeSpan.FromSeconds(3), wait.Span);
+
+        await SeedAsync(host, 1);
+        next.Release();
+        await p.PumpAsync(() => p.Library.ActivityText.Contains('2', StringComparison.Ordinal), "the second job");
+        await p.SettleAsync();
+        Assert.Equal(2, p.Grid.Items.Count);   // not again before the wait is over
+
+        delay.Fire();
+        await p.PumpAsync(() => p.Grid.Items.Count == 3, "the next reading");
+        next.Release();
     }
 }

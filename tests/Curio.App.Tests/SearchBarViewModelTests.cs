@@ -131,7 +131,7 @@ public class SearchBarViewModelTests
         bar.Text = "cat";
         bar.SubmitNow();
 
-        Assert.Equal("Tag search arrives in M2; use name: to search file names", bar.Hint);
+        Assert.Equal("Tag search comes in a later version. Use name: to search file names.", bar.Hint);
         Assert.Equal(new BareWordPredicate("cat"), Assert.Single(Predicates(Assert.Single(_requests))));
         bar.Text = "cat foo:1";
         Assert.Equal(Strings.SearchErrorUnknownPredicate + Environment.NewLine + Strings.SearchBareWordHint, bar.Hint);
@@ -243,5 +243,24 @@ public class SearchBarViewModelTests
         bar.SubmitNow();
 
         Assert.Empty(_requests);
+    }
+
+    [Fact]
+    public void A_late_failure_or_deleted_line_is_dropped_once_the_text_changed()
+    {
+        var bar = Bar();
+        bar.Text = "type:image";
+        bar.SubmitNow();
+
+        bar.Text = "type:image foo:1";   // the search of "type:image" still runs
+        bar.ShowFailure("boom");
+        bar.ShowDeleted([new DeletedHashNotice(HashAlgoFilter.Md5, false, null)]);
+
+        Assert.Equal(Strings.SearchErrorUnknownPredicate, bar.Hint);
+        Assert.Empty(bar.DeletedMessages);
+
+        bar.View = LibraryView.Trash;    // runs the last good query again: its failure is news
+        bar.ShowFailure("boom");
+        Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.SearchFailed, "boom"), bar.Hint);
     }
 }

@@ -5,8 +5,25 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.Core.Search;
+using Curio.Data.Queries;
 
 namespace Curio.App.ViewModels;
+
+/// <summary>Why the grid's search shows nothing.</summary>
+public enum EmptyReason
+{
+    /// <summary>The library has no file at all.</summary>
+    NoFiles,
+
+    /// <summary>"All files" is empty while the Trash is not.</summary>
+    NoFilesHere,
+
+    InboxEmpty,
+    TrashEmpty,
+
+    /// <summary>A search with terms found nothing.</summary>
+    NoMatch,
+}
 
 /// <summary>
 /// The grid of one library: runs a search and streams its ids into <see cref="Items"/>, holds the selection, loads what the
@@ -54,7 +71,7 @@ public sealed partial class GridViewModel : ObservableObject
         Selection = new SelectionModel<FileTile> { SingleSelect = false };
         Commands = new TileCommands(this, host, ui);
         Selection.SelectionChanged += (_, _) => Commands.NotifyCanExecuteChanged();
-        CountText = Count(Strings.StatusItemCount, 0);
+        CountText = Count(0);
     }
 
     public ResultList Items { get; } = new();
@@ -76,6 +93,10 @@ public sealed partial class GridViewModel : ObservableObject
     /// <summary>True when the last search finished without finding anything.</summary>
     [ObservableProperty]
     public partial bool FoundNothing { get; private set; }
+
+    /// <summary>Why, when <see cref="FoundNothing"/>: about the search that ran, not what the box holds now.</summary>
+    [ObservableProperty]
+    public partial EmptyReason EmptyReason { get; private set; }
 
     /// <summary>True while the grid shows the Trash.</summary>
     [ObservableProperty]
@@ -173,8 +194,9 @@ public sealed partial class GridViewModel : ObservableObject
         // Above a thousand the list announces one Reset, which empties the selection: it is put back.
         if (ids.Count > 1_000) KeepingSelection(() => Items.RemoveIds(ids));
         else Items.RemoveIds(ids);
-        CountText = Count(_streaming ? Strings.StatusItemCountStreaming : Strings.StatusItemCount, Items.Count);
-        if (!_streaming) FoundNothing = Items.Count == 0;
+        CountText = Count(Items.Count, _streaming);
+        // Files that left a view are still in the library.
+        if (!_streaming) SetFoundNothing(anyFile: true);
         Commands.NotifyCanExecuteChanged();
     }
 
@@ -224,7 +246,7 @@ public sealed partial class GridViewModel : ObservableObject
             Items.Reset();
             IsTrashView = request.View == LibraryView.Trash;
             FoundNothing = false;
-            CountText = Count(Strings.StatusItemCountStreaming, 0);
+            CountText = Count(0, streaming: true);
             Commands.NotifyCanExecuteChanged();
         }
 
@@ -245,10 +267,12 @@ public sealed partial class GridViewModel : ObservableObject
             try
             {
                 var all = new List<long>();
+                var found = 0;
                 await Task.Run(async () =>
                 {
                     await foreach (var chunk in _search.StreamIdsAsync(request, ct).WithCancellation(ct).ConfigureAwait(false))
                     {
+                        found += chunk.Length;
                         if (mode != Mode.New)
                         {
                             all.AddRange(chunk);
@@ -258,11 +282,13 @@ public sealed partial class GridViewModel : ObservableObject
                         Post(number, () =>
                         {
                             Items.Append(Belonging(chunk));
-                            CountText = Count(Strings.StatusItemCountStreaming, Items.Count);
+                            CountText = Count(Items.Count, streaming: true);
                         });
                     }
                 }, ct).ConfigureAwait(false);
-                Post(number, () => Finished(mode, all));
+                // Only an empty result needs to know whether there is anything to show at all.
+                var anyFile = found > 0 || await AnyFileAsync(ct).ConfigureAwait(false);
+                Post(number, () => Finished(mode, all, anyFile));
             }
             finally
             {
@@ -280,7 +306,7 @@ public sealed partial class GridViewModel : ObservableObject
             {
                 _streaming = false;
                 if (mode == Mode.New) Items.Reset();   // a failed reading in place leaves what is shown
-                CountText = Count(Strings.StatusItemCount, Items.Count);
+                CountText = Count(Items.Count);
                 Failed?.Invoke(e.Message);
             });
         }
@@ -290,7 +316,36 @@ public sealed partial class GridViewModel : ObservableObject
         }
     }
 
-    private void Finished(Mode mode, List<long> all)
+    // A failure to look says nothing about the search: assume there are files, which claims less.
+    private async Task<bool> AnyFileAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await FileQueries.AnyAsync(_host.Session.Db, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
+        {
+            Trace.TraceWarning($"The library's files could not be looked for: {e.Message}");
+            return true;
+        }
+    }
+
+    private void SetFoundNothing(bool anyFile)
+    {
+        if (Items.Count == 0 && _request is { } request)
+        {
+            var filtered = request.Query is not (null or AndNode { Terms.Count: 0 });
+            EmptyReason = filtered ? EmptyReason.NoMatch
+                : request.View == LibraryView.Trash ? EmptyReason.TrashEmpty
+                : !anyFile ? EmptyReason.NoFiles
+                : request.View == LibraryView.Inbox ? EmptyReason.InboxEmpty
+                : EmptyReason.NoFilesHere;
+        }
+
+        FoundNothing = Items.Count == 0;
+    }
+
+    private void Finished(Mode mode, List<long> all, bool anyFile)
     {
         _streaming = false;
         if (mode == Mode.InPlace || (mode == Mode.InPlaceIfUndisturbed && Undisturbed))
@@ -299,8 +354,8 @@ public sealed partial class GridViewModel : ObservableObject
             KeepingSelection(() => Items.Replace(ids));
         }
 
-        CountText = Count(Strings.StatusItemCount, Items.Count);
-        FoundNothing = Items.Count == 0;
+        CountText = Count(Items.Count);
+        SetFoundNothing(anyFile);
         Commands.NotifyCanExecuteChanged();
         if (!_refreshPending) return;
         _refreshPending = false;
@@ -329,7 +384,11 @@ public sealed partial class GridViewModel : ObservableObject
         if (number == Volatile.Read(ref _current)) action();
     });
 
-    private static string Count(string format, int count) => string.Format(CultureInfo.CurrentCulture, format, count);
+    /// <summary>"1 file", "1,234 files", and with an ellipsis while ids still stream in.</summary>
+    internal static string Count(int count, bool streaming = false) =>
+        count == 1
+            ? streaming ? Strings.StatusItemCountStreamingOne : Strings.StatusItemCountOne
+            : string.Format(CultureInfo.CurrentCulture, streaming ? Strings.StatusItemCountStreaming : Strings.StatusItemCount, count);
 
     private enum Mode { New, InPlace, InPlaceIfUndisturbed }
 }

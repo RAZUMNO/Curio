@@ -49,4 +49,25 @@ public class ReasonTextTests
     [InlineData("Imported")]
     public void A_missing_reason_still_reads_as_a_sentence(string kind) =>
         Assert.False(string.IsNullOrWhiteSpace(ReasonText.For(kind, null)));
+
+    [Fact]
+    public void The_task_16_toasts_are_sentences_and_their_counts_are_grouped()
+    {
+        string[] toasts =
+        [
+            Curio.App.Resources.Strings.ToastTrashedOne, Curio.App.Resources.Strings.ToastTrashedMany, Curio.App.Resources.Strings.ToastLibraryBusy,
+            Curio.App.Resources.Strings.ToastTrashFailedOne, Curio.App.Resources.Strings.ToastTrashFailedMany,
+            Curio.App.Resources.Strings.ToastNotRestoredOne, Curio.App.Resources.Strings.ToastNotRestoredMany,
+        ];
+        Assert.All(toasts, t => Assert.EndsWith(".", t, StringComparison.Ordinal));
+        Assert.All(new[]
+        {
+            Curio.App.Resources.Strings.ToastTrashedMany, Curio.App.Resources.Strings.ToastTrashFailedMany,
+            Curio.App.Resources.Strings.ToastNotRestoredMany, Curio.App.Resources.Strings.ToastFilesSkipped,
+        }, t => Assert.Contains("{0:N0}", t, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_previously_deleted_file_is_said_to_wait_in_review() =>
+        Assert.Equal("You deleted this file before. It waits for your decision in Review.", Curio.App.Resources.Strings.ReasonPreviouslyDeleted);
 }

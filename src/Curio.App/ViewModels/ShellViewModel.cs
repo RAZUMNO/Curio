@@ -71,6 +71,9 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Test seam: replaces <see cref="LibraryHost.OpenAsync(HostOpenRequest, PlatformServices, IProgress{OpenStage}, CancellationToken)"/>.</summary>
     internal Func<HostOpenRequest, IProgress<OpenStage>, CancellationToken, Task<LibraryHost>>? OpenForTests { get; set; }
 
+    /// <summary>Test seam: how the library page waits.</summary>
+    internal Func<TimeSpan, CancellationToken, Task>? DelayForTests { get; set; }
+
     /// <summary>Test seam: replaces <see cref="LibraryHost.RestoreNewestBackupAsync"/>.</summary>
     internal Func<string, PlatformServices, Task<string>>? RestoreForTests { get; set; }
 
@@ -353,7 +356,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private LibraryPageViewModel NewLibraryPage(LibraryHost? host, int demoItemCount = 0)
     {
         _toasts = new LibraryToasts(_ui.Toasts);
-        return new(host, _ui with { Toasts = _toasts }, demoItemCount)
+        return new(host, _ui with { Toasts = _toasts, Delay = DelayForTests ?? _ui.Delay }, demoItemCount)
         {
             CloseLibraryRequested = CloseLibraryAsync,
             OpenAnotherRequested = OpenAnotherLibraryAsync,

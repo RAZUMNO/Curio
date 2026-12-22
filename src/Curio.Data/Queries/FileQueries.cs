@@ -15,6 +15,19 @@ public static class FileQueries
     /// <summary>Ids per statement.</summary>
     private const int Chunk = 500;
 
+    /// <summary>Whether the library holds any file, whatever its status. Runs on a worker thread.</summary>
+    public static Task<bool> AnyAsync(SqliteDatabase db, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return Task.Run(() =>
+        {
+            using var c = db.OpenReader();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT EXISTS(SELECT 1 FROM files)";
+            return cmd.ExecuteScalar() is long and not 0;
+        }, ct);
+    }
+
     /// <summary>
     /// The tile information of <paramref name="ids"/>, in the order asked, without the ids that no longer exist: one
     /// statement per 500 ids. Runs on a worker thread.

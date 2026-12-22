@@ -53,7 +53,7 @@ public sealed partial class ImportOptionsViewModel : ObservableObject
     public bool CanImport => !Scanning && !IsCancelled && Scan is { Files.Count: > 0 };
 
     public string CountText => Scanning
-        ? string.Format(CultureInfo.CurrentCulture, Strings.ImportScanning, FoundCount)
+        ? FoundCount == 1 ? Strings.ImportScanningOne : string.Format(CultureInfo.CurrentCulture, Strings.ImportScanning, FoundCount)
         : FoundCount == 1
             ? Strings.ImportFoundOne
             : string.Format(CultureInfo.CurrentCulture, Strings.ImportFound, FoundCount);

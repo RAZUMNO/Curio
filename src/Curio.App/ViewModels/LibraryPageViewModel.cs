@@ -19,8 +19,13 @@ namespace Curio.App.ViewModels;
 /// </summary>
 public sealed partial class LibraryPageViewModel : ObservableObject
 {
+    private static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(3);
+
+    private readonly CancellationTokenSource _closing = new();
     private NavItem _lastEnabled;
     private bool _reverting;
+    private bool _waiting;       // a reading during an import was asked for less than ReadEvery ago
+    private bool _moreArrived;   // and more jobs ended since
 
     public LibraryPageViewModel(LibraryHost? host, UiContext ui, int demoItemCount = 0)
     {
@@ -43,11 +48,15 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         Jobs = host is null ? null : new JobsViewModel(host, ui, RightPane);
         Import = host is null ? null : new ImportCommandsViewModel(host, ui, RightPane, Jobs);
         Items = demoItemCount > 0 ? Enumerable.Range(0, demoItemCount).ToArray() : [];
-        StatusText = string.Format(CultureInfo.CurrentCulture, Strings.StatusItemCount, Items.Count);
+        StatusText = GridViewModel.Count(Items.Count);
         ActivityText = "";
         if (Jobs is not null) Jobs.PropertyChanged += OnJobsChanged;
         if (host is not null) (Search, Grid) = StartSearch(host, ui);
-        if (Jobs is not null) Jobs.BatchFinished += OnBatchFinished;
+        if (Jobs is not null)
+        {
+            Jobs.BatchFinished += OnBatchFinished;
+            Jobs.Progressed += OnImportProgressed;
+        }
     }
 
     /// <summary>The open library, or null in demo mode.</summary>
@@ -96,13 +105,20 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     public bool IsPlaceholderGrid => Host is null && Items.Count > 0;
 
-    /// <summary>
-    /// Nothing to show: an empty demo library, or a library whose Inbox or "All files" holds nothing (not a search that
-    /// found nothing, and not an empty Trash).
-    /// </summary>
-    public bool IsEmpty => Grid is null
-        ? Items.Count == 0
-        : Grid.FoundNothing && string.IsNullOrWhiteSpace(Search!.Text) && Search.View != LibraryView.Trash;
+    /// <summary>Nothing to show: an empty demo library, or a search that found nothing.</summary>
+    public bool IsEmpty => Grid?.FoundNothing ?? Items.Count == 0;
+
+    /// <summary>Why there is nothing, about the search that ran; only meant while <see cref="IsEmpty"/>.</summary>
+    public string EmptyText => Grid?.EmptyReason switch
+    {
+        null => Strings.EmptyLibrary,
+        EmptyReason.NoMatch => Strings.EmptyNoMatch,
+        EmptyReason.TrashEmpty => Strings.EmptyTrash,
+        _ when Jobs?.ActivityText is not null => Strings.EmptyImporting,
+        EmptyReason.InboxEmpty => Strings.EmptyInbox,
+        EmptyReason.NoFilesHere => Strings.EmptyNoFilesHere,
+        _ => Strings.EmptyLibrary,
+    };
 
     /// <summary>False until Task 17 fills the Info tab (the view shows a hint instead).</summary>
     public bool HasInspector => Inspector is not null;
@@ -132,6 +148,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     /// <summary>The library is closing: stops the search bar and waits for the running search to let go of the library.</summary>
     internal Task CloseSearchAsync()
     {
+        _closing.Cancel();
         Search?.Close();
         return Grid?.CloseAsync() ?? Task.CompletedTask;
     }
@@ -148,8 +165,13 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         grid.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(GridViewModel.CountText)) StatusText = grid.CountText;
-            if (e.PropertyName == nameof(GridViewModel.FoundNothing)) OnPropertyChanged(nameof(IsEmpty));
+            if (e.PropertyName is nameof(GridViewModel.FoundNothing) or nameof(GridViewModel.EmptyReason))
+            {
+                OnPropertyChanged(nameof(EmptyText));
+                OnPropertyChanged(nameof(IsEmpty));
+            }
         };
+        grid.Commands.ActivityChanged += UpdateActivity;
         search.SearchRequested += request => _ = grid.RunAsync(request);
         search.SubmitNow();
         StatusText = grid.CountText;
@@ -171,13 +193,47 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (report?.ByKind.GetValueOrDefault(ImportOutcomeKind.Imported) > 0) Grid?.RefreshIfUndisturbed();
     }
 
+    // A long import shows its files as they arrive, not only at its end: read at once, then at most every few seconds.
+    private void OnImportProgressed()
+    {
+        if (_waiting) _moreArrived = true;
+        else _ = ReadWhileImportingAsync();
+    }
+
+    private async Task ReadWhileImportingAsync()
+    {
+        _waiting = true;
+        try
+        {
+            do
+            {
+                _moreArrived = false;
+                Grid?.RefreshIfUndisturbed();
+                await Ui.Delay(ReadEvery, _closing.Token);
+            }
+            while (_moreArrived);
+        }
+        catch (OperationCanceledException)
+        {
+            // the library is closing
+        }
+        finally
+        {
+            _waiting = false;
+        }
+    }
+
     private void OnJobsChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // "Closing…" stays once the library is being let go.
-        if (e.PropertyName == nameof(JobsViewModel.ActivityText) && ActivityText != Strings.StatusClosing)
-        {
-            ActivityText = Jobs!.ActivityText ?? "";
-        }
+        if (e.PropertyName != nameof(JobsViewModel.ActivityText)) return;
+        OnPropertyChanged(nameof(EmptyText));
+        UpdateActivity();
+    }
+
+    // A move to or from the Trash is the user's own doing and comes before an import. "Closing…" stays.
+    private void UpdateActivity()
+    {
+        if (ActivityText != Strings.StatusClosing) ActivityText = Grid?.Commands.ActivityText ?? Jobs?.ActivityText ?? "";
     }
 
     partial void OnSelectedViewChanged(NavItem? value)

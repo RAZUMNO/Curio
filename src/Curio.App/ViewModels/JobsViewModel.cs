@@ -100,6 +100,9 @@ public sealed partial class JobsViewModel : ObservableObject
 
     public bool HasNoBatches => Batches.Count == 0;
 
+    /// <summary>A batch that still runs has ended more jobs than before (UI thread).</summary>
+    public event Action? Progressed;
+
     /// <summary>A batch that ran while the library was open has ended (UI thread).</summary>
     public event Action<long>? BatchFinished;
 
@@ -327,6 +330,7 @@ public sealed partial class JobsViewModel : ObservableObject
     {
         if (_closed) return;
         var finished = new List<BatchViewModel>();
+        var progressed = false;
         foreach (var change in changes)
         {
             lock (_lock)
@@ -349,6 +353,7 @@ public sealed partial class JobsViewModel : ObservableObject
                 Batches.Insert(at, batch);
             }
 
+            progressed |= change.Report is null && change.Done > batch.Done;
             batch.Total = change.Total;
             batch.Done = change.Done;
             if (change.Report is null) continue;
@@ -364,6 +369,7 @@ public sealed partial class JobsViewModel : ObservableObject
 
         ActivityText = activity;
         OnPropertyChanged(nameof(HasNoBatches));
+        if (progressed) Progressed?.Invoke();
         foreach (var batch in finished)
         {
             BatchFinished?.Invoke(batch.BatchId);

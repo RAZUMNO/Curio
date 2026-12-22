@@ -27,4 +27,7 @@ public sealed class AvaloniaUiDispatcher : IUiDispatcher
 public sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs, IToastService Toasts, AppSettingsStore AppSettings)
 {
     public IClipboardFiles Clipboard { get; init; } = NoClipboardFiles.Instance;
+
+    /// <summary>How a view-model waits (tests end it by hand).</summary>
+    public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
 }

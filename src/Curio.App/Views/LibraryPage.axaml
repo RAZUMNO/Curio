@@ -159,7 +159,7 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <TextBlock x:Name="EmptyState" Text="{x:Static res:Strings.EmptyLibrary}"
+          <TextBlock x:Name="EmptyState" Text="{Binding EmptyText}"
                      IsVisible="{Binding IsEmpty}"
                      HorizontalAlignment="Center" VerticalAlignment="Center"
                      Foreground="{DynamicResource TextSecondaryBrush}" />

@@ -27,6 +27,7 @@ public sealed partial class SearchBarViewModel : ObservableObject
     private SearchNode? _lastQuery = new AndNode([]);
     private string? _queryHint;
     private string? _failure;
+    private string _requestedText = "";   // the box as it was when the latest search was asked for
     private bool _closed;
 
     /// <param name="delay">The debounce wait (tests end it by hand).</param>
@@ -86,8 +87,10 @@ public sealed partial class SearchBarViewModel : ObservableObject
     /// <summary>F5: reads the current search again.</summary>
     public void Refresh() => SearchAgain();
 
+    /// <summary>Nothing is shown once the box's text changed since the search was asked for: it is about another text.</summary>
     public void ShowFailure(string message)
     {
+        if (Text != _requestedText) return;
         _failure = string.Format(CultureInfo.CurrentCulture, Strings.SearchFailed, message);
         HintChanged();
     }
@@ -95,6 +98,7 @@ public sealed partial class SearchBarViewModel : ObservableObject
     public void ShowDeleted(IReadOnlyList<DeletedHashNotice> notices)
     {
         ArgumentNullException.ThrowIfNull(notices);
+        if (Text != _requestedText) return;
         DeletedMessages = [.. notices.Select(Message)];
     }
 
@@ -177,6 +181,7 @@ public sealed partial class SearchBarViewModel : ObservableObject
     private void Request(SearchNode? query)
     {
         _lastQuery = query;
+        _requestedText = Text;
         _failure = null;
         DeletedMessages = [];
         HintChanged();

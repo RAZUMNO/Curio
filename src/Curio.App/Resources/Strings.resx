@@ -82,10 +82,10 @@
   <data name="ToastMoveStillPending" xml:space="preserve"><value>The move still cannot continue: {0}</value></data>
   <data name="ToastMoveAbandoned" xml:space="preserve"><value>The unfinished move was abandoned; the files stay where they are.</value></data>
   <data name="ToastMoveAbandonFailed" xml:space="preserve"><value>The move could not be abandoned: {0}</value></data>
-  <data name="ToastFilesSkipped" xml:space="preserve"><value>{0} items have no local file path and were skipped.</value></data>
+  <data name="ToastFilesSkipped" xml:space="preserve"><value>{0:N0} items have no local file path and were skipped.</value></data>
   <data name="PickFilesTitle" xml:space="preserve"><value>Choose files to add</value></data>
   <data name="ConfirmRestoreTitle" xml:space="preserve"><value>Restore the newest backup</value></data>
-  <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The library closes, the newest backup replaces the damaged database, and the damaged database stays beside it. Restore the backup?</value></data>
+  <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The library closes and the newest backup replaces the damaged database. Changes made since that backup are lost. The damaged database stays beside it. Restore the backup?</value></data>
   <data name="ConfirmRestoreButton" xml:space="preserve"><value>Restore backup</value></data>
   <data name="ConfirmAbandonMoveTitle" xml:space="preserve"><value>Abandon the unfinished move</value></data>
   <data name="ConfirmAbandonMoveMessage" xml:space="preserve"><value>The files folder stays where it is and the copies the move already made in the new folder are deleted. Abandon the move?</value></data>
@@ -110,7 +110,7 @@
   <data name="ImportScanFailed" xml:space="preserve"><value>The files could not be listed: {0}</value></data>
   <data name="ToastImportFailed" xml:space="preserve"><value>The import could not start: {0}</value></data>
   <data name="ToastFileSkippedOne" xml:space="preserve"><value>1 item has no local file path and was skipped.</value></data>
-  <data name="BannerPauseDiskFull" xml:space="preserve"><value>The disk is full. Imports are paused; staged files are kept.</value></data>
+  <data name="BannerPauseDiskFull" xml:space="preserve"><value>The disk is full. Imports are paused; files already copied are kept.</value></data>
   <data name="BannerPauseStoreError" xml:space="preserve"><value>Imports are paused: the library database could not be written.</value></data>
   <data name="BannerResume" xml:space="preserve"><value>Resume</value></data>
   <data name="StatusImporting" xml:space="preserve"><value>Importing {0:N0} of {1:N0}…</value></data>
@@ -152,7 +152,7 @@
   <data name="RowOriginalUnknown" xml:space="preserve"><value>Curio cannot tell what happened to the original.</value></data>
   <data name="RowDeletedPermanently" xml:space="preserve"><value>The original was deleted permanently. Please report this.</value></data>
   <data name="ReasonNearMatch" xml:space="preserve"><value>Looks almost the same as a file you already have or deleted.</value></data>
-  <data name="ReasonPreviouslyDeleted" xml:space="preserve"><value>You deleted this file before and chose not to import it again.</value></data>
+  <data name="ReasonPreviouslyDeleted" xml:space="preserve"><value>You deleted this file before. It waits for your decision in Review.</value></data>
   <data name="ReasonInTrash" xml:space="preserve"><value>The same file is in the Trash.</value></data>
   <data name="ReasonAlreadyHeld" xml:space="preserve"><value>This file is already waiting in review.</value></data>
   <data name="ReasonIgnored" xml:space="preserve"><value>You chose to skip this file before.</value></data>
@@ -173,7 +173,7 @@
   <data name="ReasonKindHeld" xml:space="preserve"><value>Held for review.</value></data>
   <data name="ReasonKindOther" xml:space="preserve"><value>Imported.</value></data>
   <data name="StatusItemCountStreaming" xml:space="preserve"><value>{0:N0} files…</value></data>
-  <data name="SearchBareWordHint" xml:space="preserve"><value>Tag search arrives in M2; use name: to search file names</value></data>
+  <data name="SearchBareWordHint" xml:space="preserve"><value>Tag search comes in a later version. Use name: to search file names.</value></data>
   <data name="SearchDeletedOn" xml:space="preserve"><value>You deleted this file on {0}</value></data>
   <data name="SearchSkippedOn" xml:space="preserve"><value>You skipped this file on {0}</value></data>
   <data name="SearchDeleted" xml:space="preserve"><value>You deleted this file</value></data>
@@ -203,14 +203,14 @@
   <data name="GridQuarantinedTooltip" xml:space="preserve"><value>This file crashed the image decoder; it is not opened again</value></data>
   <data name="GridMoveToTrash" xml:space="preserve"><value>Move to Trash</value></data>
   <data name="GridRestore" xml:space="preserve"><value>Restore</value></data>
-  <data name="ToastTrashedOne" xml:space="preserve"><value>Moved 1 file to the Trash</value></data>
-  <data name="ToastTrashedMany" xml:space="preserve"><value>Moved {0} files to the Trash</value></data>
+  <data name="ToastTrashedOne" xml:space="preserve"><value>Moved 1 file to the Trash.</value></data>
+  <data name="ToastTrashedMany" xml:space="preserve"><value>Moved {0:N0} files to the Trash.</value></data>
   <data name="ToastUndo" xml:space="preserve"><value>Undo</value></data>
-  <data name="ToastLibraryBusy" xml:space="preserve"><value>The library is moving its files; try again when it finishes</value></data>
-  <data name="ToastTrashFailedOne" xml:space="preserve"><value>1 file could not be moved to the Trash</value></data>
-  <data name="ToastTrashFailedMany" xml:space="preserve"><value>{0} files could not be moved to the Trash</value></data>
-  <data name="ToastNotRestoredOne" xml:space="preserve"><value>1 file could not be restored</value></data>
-  <data name="ToastNotRestoredMany" xml:space="preserve"><value>{0} files could not be restored</value></data>
+  <data name="ToastLibraryBusy" xml:space="preserve"><value>The library is moving its files; try again when it finishes.</value></data>
+  <data name="ToastTrashFailedOne" xml:space="preserve"><value>1 file could not be moved to the Trash.</value></data>
+  <data name="ToastTrashFailedMany" xml:space="preserve"><value>{0:N0} files could not be moved to the Trash.</value></data>
+  <data name="ToastNotRestoredOne" xml:space="preserve"><value>1 file could not be restored.</value></data>
+  <data name="ToastNotRestoredMany" xml:space="preserve"><value>{0:N0} files could not be restored.</value></data>
   <data name="EmptyImporting" xml:space="preserve"><value>Importing…</value></data>
   <data name="EmptyNoMatch" xml:space="preserve"><value>Nothing matches this search.</value></data>
   <data name="EmptyTrash" xml:space="preserve"><value>The Trash is empty.</value></data>
@@ -229,4 +229,5 @@
   <data name="GridNameUnsupported" xml:space="preserve"><value>Unsupported file</value></data>
   <data name="GridNameQuarantined" xml:space="preserve"><value>File that is not opened</value></data>
   <data name="GridNameWithBadge" xml:space="preserve"><value>{0}, {1}</value></data>
+  <data name="ImportScanningOne" xml:space="preserve"><value>Scanning… 1 file</value></data>
 </root>
