@@ -67,9 +67,10 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
     {
         if (!Directory.Exists(directory)) yield break;
         // IgnoreInaccessible would make a folder that cannot be read look empty.
-        var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = false, IgnoreInaccessible = false };
+        var options = new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = false, IgnoreInaccessible = false };
         foreach (var fi in new DirectoryInfo(directory).EnumerateFiles("*", options))
         {
+            if (Links.IsLink(fi.FullName, fi.Attributes)) continue;
             yield return new FileStat(fi.FullName, fi.Length, ToUnixMs(fi));
         }
     }
@@ -81,10 +82,10 @@ public class FileStore(int retries = 5, int baseDelayMs = 50) : IFileStore
         return Directory.EnumerateFileSystemEntries(directory, "*", options);
     }
 
-    public bool IsReparsePoint(string path)
+    public bool IsLink(string path)
     {
         var attributes = new FileInfo(path).Attributes;   // the entry's own (a link is not followed); −1 when nothing is there
-        return (int)attributes != -1 && attributes.HasFlag(FileAttributes.ReparsePoint);
+        return (int)attributes != -1 && Links.IsLink(path, attributes);
     }
 
     public void EnsureDirectory(string directory) => Directory.CreateDirectory(directory);

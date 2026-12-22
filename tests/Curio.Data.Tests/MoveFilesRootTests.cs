@@ -1195,7 +1195,7 @@ public class MoveFilesRootTests
         public bool Exists(string path) => _inner.Exists(path);
         public FileStat? Stat(string path) => _inner.Stat(path);
         public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
-        public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
+        public bool IsLink(string path) => _inner.IsLink(path);
         public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
     }
 

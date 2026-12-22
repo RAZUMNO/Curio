@@ -350,7 +350,7 @@ public class LibraryHostTests
         public IEnumerable<string> EnumerateEntries(string directory) =>
             unplugged && Armed && string.Equals(directory, Path.GetDirectoryName(folder), StringComparison.Ordinal) ? [] : _inner.EnumerateEntries(directory);
         public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
-        public bool IsReparsePoint(string path) => (linked && Hit(path)) || _inner.IsReparsePoint(path);
+        public bool IsLink(string path) => (linked && Hit(path)) || _inner.IsLink(path);
 
         public IEnumerable<FileStat> Enumerate(string directory) =>
             unreadable && Hit(directory) ? throw new UnauthorizedAccessException("Access to the path is denied.") : _inner.Enumerate(directory);

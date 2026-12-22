@@ -130,7 +130,7 @@ public sealed class LibraryHostMoveRefusalTests
         public Core.Files.FileStat? Stat(string path) => _inner.Stat(path);
         public IEnumerable<Core.Files.FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
         public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
-        public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
+        public bool IsLink(string path) => _inner.IsLink(path);
         public Stream OpenRead(string path) => _inner.OpenRead(path);
         public Stream CreateNew(string path) { Check(path); return _inner.CreateNew(path); }
         public void MoveAtomic(string from, string to) { Check(to); _inner.MoveAtomic(from, to); }

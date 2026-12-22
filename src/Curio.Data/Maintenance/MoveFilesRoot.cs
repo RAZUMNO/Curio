@@ -125,8 +125,8 @@ public sealed class MoveFilesRoot
 
     /// <summary>
     /// <see cref="InvalidOperationException"/> message key: a library folder of the files root (a shard folder, <c>.staging</c>
-    /// or <c>.trash</c>) is, or holds, a link or another reparse point, to a file or to a folder
-    /// (<see cref="IFileStore.IsReparsePoint"/>). What lies behind a link is not the library's to copy or to delete. Replace
+    /// or <c>.trash</c>) is, or holds, a link (not a cloud placeholder), to a file or to a folder
+    /// (<see cref="IFileStore.IsLink"/>). What lies behind a link is not the library's to copy or to delete. Replace
     /// each such link with what it points to first.
     /// </summary>
     public const string LinkedFiles = "move_files_root.linked_files";
@@ -1020,7 +1020,7 @@ public sealed class MoveFilesRoot
     /// <summary>
     /// The files in the owned folders of <paramref name="root"/>, folder by folder, each in name order. Never takes a folder
     /// it cannot see for an empty one: a root that cannot be reached (<see cref="LibraryPaths.CanReachFilesRoot"/>), a
-    /// folder that cannot be listed, or an owned folder that is or holds a reparse point (a link, to a file or a folder)
+    /// folder that cannot be listed, or an owned folder that is or holds a link (to a file or a folder)
     /// stops the scan.
     /// </summary>
     /// <exception cref="MoveRefusedException"><see cref="UnreachableRoot"/> or <see cref="LinkedFiles"/>.</exception>
@@ -1034,11 +1034,11 @@ public sealed class MoveFilesRoot
         {
             var dir = Path.Combine(root, folder);
             // A folder link's files live elsewhere (the listing follows it): not the library's to copy, nor to delete after.
-            if (files.IsReparsePoint(dir)) throw new MoveRefusedException(LinkedFiles);
+            if (files.IsLink(dir)) throw new MoveRefusedException(LinkedFiles);
             var listed = files.Enumerate(dir).OrderBy(st => st.Path, StringComparer.Ordinal).ToList();
             var names = listed.Select(st => Path.GetFileName(st.Path)).ToHashSet(StringComparer.Ordinal);
-            // An entry the file listing skipped (a folder, or a reparse point) that is a reparse point: a link to a file or a folder.
-            if (files.EnumerateEntries(dir).Any(e => !names.Contains(Path.GetFileName(e)) && files.IsReparsePoint(e)))
+            // An entry the file listing skipped (a folder, or a link) that is a link: a link to a file or a folder.
+            if (files.EnumerateEntries(dir).Any(e => !names.Contains(Path.GetFileName(e)) && files.IsLink(e)))
                 throw new MoveRefusedException(LinkedFiles);
             foreach (var st in listed) list.Add(new Source(Path.Combine(folder, Path.GetFileName(st.Path)), st.Path, st.Size));
         }

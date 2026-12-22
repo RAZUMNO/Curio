@@ -73,17 +73,23 @@ public sealed partial class ImportOptionsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Unreadable folders, files that are the library's own, or why the scan failed.</summary>
+    /// <summary>Unreadable folders, links left alone, files that are the library's own, or why the scan failed.</summary>
     public IReadOnlyList<string> ProblemLines
     {
         get
         {
-            var lines = new List<string>(3);
+            var lines = new List<string>(4);
             if (_error is not null) lines.Add(_error);
             if (Scan is { UnreadableFolders: var folders and > 0 })
             {
                 lines.Add(folders == 1 ? Strings.ImportUnreadableOne
                     : string.Format(CultureInfo.CurrentCulture, Strings.ImportUnreadable, folders));
+            }
+
+            if (Scan is { SkippedLinks: var links and > 0 })
+            {
+                lines.Add(links == 1 ? Strings.ImportSkippedLinksOne
+                    : string.Format(CultureInfo.CurrentCulture, Strings.ImportSkippedLinks, links));
             }
 
             if (Scan is { InsideLibrary: var inside and > 0 })

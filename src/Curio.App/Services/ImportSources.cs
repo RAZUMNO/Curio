@@ -9,7 +9,7 @@ namespace Curio.App.Services;
 
 /// <summary>What a scan found: the files to import (full paths), and what the options dialog tells about the rest.</summary>
 public sealed record ImportScan(IReadOnlyList<string> Files, int InsideLibrary, int UnreadableFolders,
-    IReadOnlyDictionary<RecycleVolumeState, int> VolumeStates);
+    IReadOnlyDictionary<RecycleVolumeState, int> VolumeStates, int SkippedLinks = 0);
 
 /// <summary>Turns the paths the user chose (files and folders) into one batch of import jobs.</summary>
 public sealed class ImportSources(LibraryHost host)
@@ -54,6 +54,7 @@ public sealed class ImportSources(LibraryHost host)
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var inside = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unreadable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var links = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sinceReport = Stopwatch.StartNew();
 
         bool Within(string path) => walls.Any(w => LibraryPaths.IsSameOrInside(path, w));
@@ -102,7 +103,12 @@ public sealed class ImportSources(LibraryHost host)
                 continue;
             }
 
-            if (FolderWalker.IsLink(info, attributes)) continue;
+            if (FolderWalker.IsLink(info, attributes))
+            {
+                links.Add(path);
+                continue;
+            }
+
             if (!attributes.HasFlag(FileAttributes.Directory))
             {
                 Add(path);
@@ -111,7 +117,7 @@ public sealed class ImportSources(LibraryHost host)
 
             // A folder of the library itself: nothing is taken from it, its files are only counted for the dialog.
             var isLibrary = Within(path) || Within(FolderWalker.Real(path));
-            foreach (var file in FolderWalker.Enumerate(path, isLibrary ? [] : excluded, f => unreadable.Add(f), ct)) Add(file);
+            foreach (var file in FolderWalker.Enumerate(path, isLibrary ? [] : excluded, f => unreadable.Add(f), ct, l => links.Add(l))) Add(file);
         }
 
         var states = new Dictionary<RecycleVolumeState, int>();
@@ -123,7 +129,7 @@ public sealed class ImportSources(LibraryHost host)
         }
 
         found.Report(files.Count);
-        return new ImportScan(files, inside.Count, unreadable.Count, states);
+        return new ImportScan(files, inside.Count, unreadable.Count, states, links.Count);
     }
 
     // The library folder and the files root; while a files-root move is unfinished, its other folder holds library files too.

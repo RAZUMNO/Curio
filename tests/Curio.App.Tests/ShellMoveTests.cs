@@ -59,7 +59,7 @@ internal sealed class BlockingStore : IFileStore, IDisposable
     public FileStat? Stat(string path) { Record("stat " + path); return _inner.Stat(path); }
     public IEnumerable<FileStat> Enumerate(string directory) { Record("list " + directory); return _inner.Enumerate(directory); }
     public IEnumerable<string> EnumerateEntries(string directory) { Record("list " + directory); return _inner.EnumerateEntries(directory); }
-    public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
+    public bool IsLink(string path) => _inner.IsLink(path);
     public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
     public void Dispose()
     {

@@ -105,6 +105,8 @@
   <data name="ImportNoteRecycleUnknown" xml:space="preserve"><value>Curio could not check the Recycle Bin of some drives; originals that cannot go there stay where they are.</value></data>
   <data name="ImportUnreadable" xml:space="preserve"><value>{0:N0} items could not be read</value></data>
   <data name="ImportUnreadableOne" xml:space="preserve"><value>1 item could not be read</value></data>
+  <data name="ImportSkippedLinks" xml:space="preserve"><value>{0:N0} links were not followed</value></data>
+  <data name="ImportSkippedLinksOne" xml:space="preserve"><value>1 link was not followed</value></data>
   <data name="ImportInsideLibrary" xml:space="preserve"><value>{0:N0} files are already inside the library folder</value></data>
   <data name="ImportInsideLibraryOne" xml:space="preserve"><value>1 file is already inside the library folder</value></data>
   <data name="ImportScanFailed" xml:space="preserve"><value>The files could not be listed: {0}</value></data>

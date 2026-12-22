@@ -188,7 +188,7 @@ public sealed class FileStoreTests : IDisposable
 
     /// <summary>Final review M1-b: links to files and to folders (dangling ones too) are reparse points; plain entries and missing paths are not.</summary>
     [Fact]
-    public void IsReparsePoint_tells_links_from_plain_files_and_folders()
+    public void IsLink_tells_links_from_plain_files_and_folders()
     {
         var file = Path.Combine(_dir, "file"); File.WriteAllText(file, "x");
         var folder = Directory.CreateDirectory(Path.Combine(_dir, "folder")).FullName;
@@ -209,7 +209,7 @@ public sealed class FileStoreTests : IDisposable
 
         var store = new FileStore();
         Assert.Equal([false, false, false, true, true, true],
-            new[] { file, folder, Path.Combine(_dir, "missing"), fileLink, folderLink, dangling }.Select(store.IsReparsePoint));
+            new[] { file, folder, Path.Combine(_dir, "missing"), fileLink, folderLink, dangling }.Select(store.IsLink));
     }
 
     /// <summary>

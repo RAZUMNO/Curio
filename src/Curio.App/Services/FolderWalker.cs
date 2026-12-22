@@ -1,10 +1,11 @@
 namespace Curio.App.Services;
 
+using Curio.Core.Files;
 using Curio.Data.Library;
 
 /// <summary>
 /// The files under a folder, for an import (spec §10): depth first in name order, without hidden and system entries (and,
-/// outside Windows, names that start with a dot). A link or reparse point is never followed and never returned, and nothing
+/// outside Windows, names that start with a dot). A link (<see cref="Links"/>: not a cloud placeholder) is never followed and never returned, and nothing
 /// inside an excluded folder (the library's) is, also when the walk reaches it through a link above the folder given.
 /// </summary>
 public static class FolderWalker
@@ -19,17 +20,19 @@ public static class FolderWalker
 
     /// <summary>
     /// Lazy. <paramref name="unreadable"/> gets each folder that cannot be listed and each entry that cannot be looked at,
-    /// and the walk goes on.
+    /// and the walk goes on. <paramref name="linkSkipped"/> gets each link that was left alone.
     /// </summary>
     /// <exception cref="OperationCanceledException">Thrown as soon as <paramref name="ct"/> is cancelled.</exception>
-    public static IEnumerable<string> Enumerate(string root, IReadOnlyList<string> excluded, Action<string> unreadable, CancellationToken ct)
+    public static IEnumerable<string> Enumerate(string root, IReadOnlyList<string> excluded, Action<string> unreadable, CancellationToken ct,
+        Action<string>? linkSkipped = null)
     {
         ArgumentNullException.ThrowIfNull(excluded);
         ArgumentNullException.ThrowIfNull(unreadable);
-        return Walk(root, excluded, unreadable, ct);
+        return Walk(root, excluded, unreadable, ct, linkSkipped);
     }
 
-    private static IEnumerable<string> Walk(string root, IReadOnlyList<string> excluded, Action<string> unreadable, CancellationToken ct)
+    private static IEnumerable<string> Walk(string root, IReadOnlyList<string> excluded, Action<string> unreadable, CancellationToken ct,
+        Action<string>? linkSkipped)
     {
         ct.ThrowIfCancellationRequested();
         if (LibraryPaths.Normalize(root) is not { } start) yield break;
@@ -66,7 +69,13 @@ public static class FolderWalker
                 continue;
             }
 
-            if (IsSkipped(entry, a) || IsLink(entry, a)) continue;
+            if (IsSkipped(entry, a)) continue;
+            if (IsLink(entry, a))
+            {
+                linkSkipped?.Invoke(entry.FullName);
+                continue;
+            }
+
             if (entry is DirectoryInfo folder)
             {
                 if (!Excluded(folder.FullName)) Push(pending, folder, unreadable, ct);
@@ -78,9 +87,8 @@ public static class FolderWalker
         }
     }
 
-    /// <summary>True for a symbolic link, a junction or any other reparse point.</summary>
-    internal static bool IsLink(FileSystemInfo info, FileAttributes attributes) =>
-        attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null;
+    /// <summary>True for a symbolic link, a junction or a mount point (<see cref="Links"/>).</summary>
+    internal static bool IsLink(FileSystemInfo info, FileAttributes attributes) => Links.IsLink(info.FullName, attributes);
 
     /// <summary>
     /// <paramref name="path"/> (normalised) with every link along it replaced by what it points to. A part that cannot be

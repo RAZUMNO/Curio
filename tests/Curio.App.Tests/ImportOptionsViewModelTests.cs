@@ -87,6 +87,20 @@ public class ImportOptionsViewModelTests
     }
 
     [Fact]
+    public void Says_how_many_links_were_not_followed()
+    {
+        using var tmp = new TempDir();
+        var one = new ImportOptionsViewModel(Settings(tmp));
+        var two = new ImportOptionsViewModel(Settings(tmp));
+
+        one.Complete(Found(0) with { SkippedLinks = 1 });
+        two.Complete(Found(1) with { SkippedLinks = 2 });
+
+        Assert.Equal(["1 link was not followed"], one.ProblemLines);
+        Assert.Equal(["2 links were not followed"], two.ProblemLines);
+    }
+
+    [Fact]
     public void Shows_unreadable_folders_and_files_inside_the_library()
     {
         using var tmp = new TempDir();

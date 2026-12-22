@@ -112,6 +112,31 @@ public class ImportSourcesTests
         var scan = await Scan(host, link);
 
         Assert.Empty(scan.Files);
+        Assert.Equal(1, scan.SkippedLinks);
+    }
+
+    [Fact]
+    public async Task Links_inside_a_dropped_folder_are_counted_and_not_followed()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var outside = Write(f.Tmp.Path, "elsewhere/secret.png");
+        var picked = Path.Combine(f.Tmp.Path, "picked");
+        var plain = Write(picked, "plain.png");
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(picked, "file-link.png"), outside);
+            Directory.CreateSymbolicLink(Path.Combine(picked, "folder-link"), Path.GetDirectoryName(outside)!);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip($"Links cannot be created here: {e.Message}");
+        }
+
+        var scan = await Scan(host, picked);
+
+        Assert.Equal([plain], scan.Files);
+        Assert.Equal(2, scan.SkippedLinks);
     }
 
     [Fact]
