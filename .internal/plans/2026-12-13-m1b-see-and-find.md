@@ -1711,6 +1711,8 @@ bash scripts/bd-save.sh && git add src/Curio.Core/Jobs/JobScheduler.cs src/Curio
 - Keyboard: Esc closes (asks to discard unsaved changes), Enter saves when valid, every control reachable with Tab in visual order.
 - Snapshot `settings-window`.
 
+**As built:** The cache cap range is 0.25-64 GB (the Data layer's maximum is 64). Save writes only the fields the user edited and closes the window. A move started here uses the shell's one tracked move operation; starting the same move again clears an unfinished abandon. A lowered cap applies at the next cached thumbnail or the start-up eviction. `LibraryHost.SettingsChanged` has no listener until Task 23. A `thumbs_rebuild` pause shows a banner too.
+
 **Design:**
 - Edit a copy (`LibrarySettings with { … }`); the dialog never writes `files_root` directly.
 - Cache sizes are read off the UI thread when the window opens and after a rebuild is queued.
