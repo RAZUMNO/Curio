@@ -231,3 +231,26 @@ public sealed class EnumerateFaultStore(Func<string, bool> fails) : IFileStore
     public IEnumerable<FileStat> Enumerate(string directory) =>
         fails(directory) ? throw new IOException("injected Enumerate failure") : _inner.Enumerate(directory);
 }
+
+/// <summary>Delegates to a real store and runs <c>beforeCreate</c> with the path before every <see cref="CreateNew"/>.</summary>
+public sealed class CreateHookStore(Action<string> beforeCreate) : IFileStore
+{
+    private readonly FileStore _inner = new();
+
+    public Stream OpenRead(string path) => _inner.OpenRead(path);
+    public void Flush(Stream stream) => _inner.Flush(stream);
+    public void MoveAtomic(string from, string to) => _inner.MoveAtomic(from, to);
+    public void Delete(string path) => _inner.Delete(path);
+    public bool Exists(string path) => _inner.Exists(path);
+    public FileStat? Stat(string path) => _inner.Stat(path);
+    public IEnumerable<FileStat> Enumerate(string directory) => _inner.Enumerate(directory);
+    public IEnumerable<string> EnumerateEntries(string directory) => _inner.EnumerateEntries(directory);
+    public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
+    public void EnsureDirectory(string directory) => _inner.EnsureDirectory(directory);
+
+    public Stream CreateNew(string path)
+    {
+        beforeCreate(path);
+        return _inner.CreateNew(path);
+    }
+}

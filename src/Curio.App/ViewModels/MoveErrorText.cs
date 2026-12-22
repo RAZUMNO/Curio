@@ -30,6 +30,9 @@ public static class MoveErrorText
             MoveFilesRoot.AlreadySwitched => Strings.MoveErrorAlreadySwitched,
             MoveFilesRoot.TargetNotOurs => Strings.MoveErrorTargetNotOurs,
             MoveFilesRoot.ForeignTarget => Strings.MoveErrorForeignTarget,
+            MoveFilesRoot.TargetUnreachable => Strings.MoveErrorTargetUnreachable,
+            MoveFilesRoot.OldRootNotWritable => Strings.MoveErrorOldRootNotWritable,
+            MoveFilesRoot.FolderNotProven => Strings.MoveErrorFolderNotProven,
             _ => Strings.MoveErrorOther,
         };
     }

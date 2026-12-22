@@ -143,6 +143,22 @@ public sealed class MoveFilesRoot
     /// </summary>
     public const string TargetNotOurs = "move_files_root.target_not_ours";
 
+    /// <summary>Message key: neither the target nor the folder above it is there: its drive is not connected.</summary>
+    public const string TargetUnreachable = "move_files_root.target_unreachable";
+
+    /// <summary>
+    /// Message key: the files root is this library's and carries its mark, but the move's id cannot be written into it (a
+    /// full drive: the mark needs a few KB; or a program holds it). Nothing is switched; the move stays pending.
+    /// </summary>
+    public const string OldRootNotWritable = "move_files_root.old_root_not_writable";
+
+    /// <summary>
+    /// Message key: the files root is a custom folder without this library's mark that holds stored files the library does
+    /// not know, perhaps another library's. A move would take them along: the user confirms the folder first
+    /// (<c>LibrarySession.ConfirmFilesRootAsync</c>).
+    /// </summary>
+    public const string FolderNotProven = "move_files_root.folder_not_proven";
+
     /// <summary>Message key: the target carries another library's mark.</summary>
     public const string ForeignTarget = "move_files_root.foreign_target";
 
@@ -216,7 +232,7 @@ public sealed class MoveFilesRoot
         var target = LibraryPaths.Normalize(newRoot) ?? throw new ArgumentException(InvalidTarget, nameof(newRoot));
         // Starting this move again takes back an unfinished abandon of it, also when the start is then refused or cancelled:
         // otherwise the next open would abandon the move the user has just asked for.
-        if (PendingTarget is { } asked && LibraryPaths.SamePath(asked, target)) await ForgetAbandonAsync().ConfigureAwait(false);
+        if (PendingTarget is { } asked && LibraryPaths.SamePath(asked, target) && !Unreachable(target)) await ForgetAbandonAsync().ConfigureAwait(false);
         var report = new MoveProgress(progress, CopyShare);
         MoveResult result;
         var hold = await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
@@ -230,6 +246,9 @@ public sealed class MoveFilesRoot
             var oldRoot = _s.Layout.FilesRoot;   // fixed while the gate is held
             var pending = ReadSetting(PendingKey);
             Validate(oldRoot, target, nameof(newRoot));
+            // Before anything is written: with its drive away, the folder would be taken for a new, empty one.
+            if (Unreachable(target)) throw new InvalidOperationException(TargetUnreachable);
+            RequireProvenFolder();
             var resuming = pending is not null && LibraryPaths.SamePath(pending, target);
             // Before anything deletes or writes: the target of a move gone on with must still be that move's.
             var moveId = resuming ? ResumableId(target) : null;
@@ -264,7 +283,7 @@ public sealed class MoveFilesRoot
             _s.Crash.Hit(CrashPoint.MoveAfterPending);
             _s.Files.EnsureDirectory(target);
             // Unmarked, a resume could not tell this target's copies from another folder's files: then nothing is copied.
-            if (!LibraryMarker.TryWrite(_s.Files, target, libraryId, moveId))
+            if (!LibraryMarker.TryWrite(_s.Files, target, libraryId, moveId, LibraryMarker.Target))
                 throw new IOException($"The new files folder '{target}' cannot be written to.");
             _s.Crash.Hit(CrashPoint.MoveAfterTargetMarker);
             var verified = await CopyAllAsync(oldRoot, target, moveId, sources, report, ct).ConfigureAwait(false);
@@ -273,6 +292,7 @@ public sealed class MoveFilesRoot
             RequireTarget(target, moveId);
             DropStaleCopies(target, verified, ct);
             var oldMarked = await MarkOldRootAsync(oldRoot, libraryId, moveId).ConfigureAwait(false);
+            RequireProvenFolder();   // a file the library does not know may have come in during the copy
             _s.Crash.Hit(CrashPoint.MoveAfterOldMarker);
             ProveRoot();
             RequireTarget(target, moveId);
@@ -358,20 +378,29 @@ public sealed class MoveFilesRoot
             throw new InvalidOperationException(UnreachableRoot);
     }
 
-    private bool IsTargetOf(string target, string? moveId) =>
-        moveId is not null && _s.Marker(target) is { Verdict: MarkerVerdict.Ours } mark && mark.Move == moveId;
+    private void RequireProvenFolder()
+    {
+        if (_s.FilesRootNeedsConfirmation()) throw new InvalidOperationException(FolderNotProven);
+    }
+
+    private bool IsEndOfMove(string folder, string? moveId, string role) =>
+        moveId is not null && _s.Marker(folder) is { Verdict: MarkerVerdict.Ours } mark && mark.Move == moveId && mark.Role == role;
+
+    private bool IsTargetOf(string target, string? moveId) => IsEndOfMove(target, moveId, LibraryMarker.Target);
 
     /// <summary>No mark but perhaps ours, and nothing else: there is nothing there to lose.</summary>
     private bool IsUnusedTarget(string target) =>
         _s.Marker(target).Verdict is MarkerVerdict.None or MarkerVerdict.Ours && !_s.Files.Exists(target) && IsEmptyFolder(_s.Files, target);
 
-    /// <summary>The id to go on with at the pending move's target, or null to start it there afresh.</summary>
+    /// <summary>
+    /// The id to go on with at the pending move's target. An unused target is started again under the stored id, so that the
+    /// folder marked before (on a drive that is away now) stays this move's; null only when none is stored.
+    /// </summary>
     /// <exception cref="InvalidOperationException"><see cref="TargetNotOurs"/>.</exception>
     private string? ResumableId(string target)
     {
         var moveId = ReadSetting(SettingsRepository.MoveIdKey);
-        if (IsTargetOf(target, moveId)) return moveId;
-        if (IsUnusedTarget(target)) return null;
+        if (IsTargetOf(target, moveId) || IsUnusedTarget(target)) return moveId;
         throw new InvalidOperationException(TargetNotOurs);
     }
 
@@ -381,11 +410,15 @@ public sealed class MoveFilesRoot
     }
 
     // The old root takes the move's id only when it is, or can be shown to be, this library's folder: a mark written on
-    // weak evidence could claim another library's.
+    // weak evidence could claim another library's. One that carries the library's mark must take the id: without it the
+    // cleanup could not tell the folder again, and would never run.
     private async Task<bool> MarkOldRootAsync(string oldRoot, string libraryId, string moveId)
     {
         await _s.ClaimFilesRootAsync(_s.Layout).ConfigureAwait(false);
-        return _s.Marker(oldRoot).Verdict == MarkerVerdict.Ours && LibraryMarker.TryWrite(_s.Files, oldRoot, libraryId, moveId);
+        if (_s.Marker(oldRoot).Verdict != MarkerVerdict.Ours) return false;
+        if (!LibraryMarker.TryWrite(_s.Files, oldRoot, libraryId, moveId, LibraryMarker.Source))
+            throw new InvalidOperationException(OldRootNotWritable);
+        return true;
     }
 
     private async Task ForgetAbandonAsync()
@@ -430,6 +463,12 @@ public sealed class MoveFilesRoot
             // Only the folder marked as this move's is touched. Another one with something in it keeps the move pending: the
             // drive with the copies may come back.
             var ours = target is not null && IsTargetOf(target, moveId);
+            // One mark at both paths is one folder: its "copies" are the originals.
+            if (ours && _s.Marker(target!) == _s.Marker(root))
+            {
+                Trace.TraceWarning($"Move files root: '{target}' and the files root '{root}' show one mark; nothing there is touched.");
+                return new AbandonResult(pending, false, null) { TargetNotOurs = true };
+            }
             if (target is not null && !ours && !IsUnusedTargetOrUnlisted(target))
             {
                 Trace.TraceWarning($"Move files root: '{target}' is not the folder of the abandoned move; nothing there is touched.");
@@ -488,16 +527,18 @@ public sealed class MoveFilesRoot
                 TryRemoveEmptyFolder(tempDir);
             }
 
-            // Marks first, keys after: cut short between, the unused target is simply forgotten next time.
-            if (ours && target is not null && IsTargetOf(target, moveId)) LibraryMarker.Remove(files, target);
-            if (IsTargetOf(root, moveId)) LibraryMarker.TryWrite(files, root, await _s.EnsureLibraryIdAsync().ConfigureAwait(false));
+            // Keys first, marks after: cut short between, a mark keeps a move id nothing asks for. The other way round, a
+            // target with kept files would have lost the mark the next try asks for.
             await _s.Db.Writer.RunAsync((c, tx) =>
             {
                 SettingsRepository.Remove(c, tx, PendingKey);
                 SettingsRepository.Remove(c, tx, AbandonKey);
                 SettingsRepository.Remove(c, tx, SettingsRepository.MoveIdKey);
                 return 0;
-            }, ct).ConfigureAwait(false);
+            }, CancellationToken.None).ConfigureAwait(false);
+            if (ours && target is not null && IsTargetOf(target, moveId)) LibraryMarker.Remove(files, target);
+            if (IsEndOfMove(root, moveId, LibraryMarker.Source))
+                LibraryMarker.TryWrite(files, root, await _s.EnsureLibraryIdAsync().ConfigureAwait(false));
             return new AbandonResult(pending, false, CountLeft(pending, root));
         }
     }
@@ -820,7 +861,7 @@ public sealed class MoveFilesRoot
         var markedId = ReadSetting(SettingsRepository.MoveCleanupIdKey);
         bool StillTheOldRoot() => markedId is null
             ? _s.Marker(oldRoot).Verdict is MarkerVerdict.None or MarkerVerdict.Unreadable
-            : IsTargetOf(oldRoot, markedId);
+            : IsEndOfMove(oldRoot, markedId, LibraryMarker.Source);
         if (!StillTheOldRoot())
         {
             if (old.Count == 0) return await EndCleanupAsync(null).ConfigureAwait(false);

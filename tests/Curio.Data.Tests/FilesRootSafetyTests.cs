@@ -242,7 +242,8 @@ public class FilesRootSafetyTests
         Assert.Equal(there, Snapshot(root));
     }
 
-    // With no file of its own a library cannot prove any folder: the move then deletes only what is the library's.
+    // With no file of its own a library cannot prove any folder. Moving would copy the strangers into a marked folder, where
+    // the check takes them in and the cleanup then deletes the originals: the move is refused.
     [Fact]
     public async Task A_move_of_an_empty_library_keeps_the_files_of_whoever_is_in_its_folder()
     {
@@ -253,9 +254,12 @@ public class FilesRootSafetyTests
         var there = Snapshot(root);
         await using var jobs = Jobs(f);
 
-        var result = await Move(f, jobs).RunAsync(f.Src("target"), new Progress<double>(), Ct);
+        var move = Move(f, jobs);
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => move.RunAsync(f.Src("target"), new Progress<double>(), Ct));
 
-        Assert.Equal(MoveOutcome.MovedCleanupPending, result.Outcome);
+        Assert.Equal(MoveFilesRoot.FolderNotProven, e.Message);
+        Assert.Null(move.PendingTarget);
+        Assert.False(Directory.Exists(f.Src("target")));
         Assert.Equal(there, Snapshot(root));
     }
 

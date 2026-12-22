@@ -136,6 +136,25 @@ internal static class FilesRootProbe
         return false;
     }
 
+    /// <summary>
+    /// A shard, <c>.staging</c> or <c>.trash</c> holds a stored name the library does not know: no row and no held item (in
+    /// <c>.trash</c>, where a purge can leave a file, a remembered hash counts too).
+    /// </summary>
+    internal static bool HoldsUnknownNames(IFileStore files, SqliteConnection c, LibraryLayout layout)
+    {
+        var held = ImportReviewRepository.StagedNames(c);
+        var heldShas = new HashSet<Hash256>();
+        foreach (var name in held)
+        {
+            if (LibraryLayout.TryParseStoreName(name, out var sha, out _)) heldShas.Add(sha);
+        }
+
+        return Shards(files, layout).Append(layout.StagingDir).Append(layout.TrashDir).Any(folder =>
+            files.Enumerate(folder).Any(st =>
+                LibraryLayout.TryParseStoreName(Path.GetFileName(st.Path), out var sha, out _) && !heldShas.Contains(sha)
+                && (folder == layout.TrashDir ? !IsRecorded(c, sha) : FilesRepository.GetBySha(c, null, sha) is null)));
+    }
+
     /// <summary>Some file in a shard, <c>.staging</c> or <c>.trash</c> is named like a stored one.</summary>
     internal static bool HoldsStoredNames(IFileStore files, LibraryLayout layout) =>
         Shards(files, layout).Append(layout.StagingDir).Append(layout.TrashDir).SelectMany(files.Enumerate)

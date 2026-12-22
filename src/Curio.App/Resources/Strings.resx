@@ -477,8 +477,16 @@
   <data name="ToastRebuildFailed" xml:space="preserve"><value>Rebuilding thumbnails failed. Thumbnails are still made as they are shown; you can start the rebuild again in Settings.</value></data>
   <data name="BannerFilesRootForeign" xml:space="preserve"><value>The files folder {0} belongs to another Curio library, so it is not used. Imports are paused. Choose this library's folder with Locate folder. If you are sure this folder is this library's, delete the file .curio-library in it and press Try again.</value></data>
   <data name="MoveErrorTargetNotOurs" xml:space="preserve"><value>The folder the move was copying to now holds something else or has lost Curio's mark, so Curio did not touch it. Your files stay where they are. Reconnect the drive with the copies and try again, or move to another folder.</value></data>
+  <data name="MoveErrorTargetUnreachable" xml:space="preserve"><value>The new folder cannot be reached. Connect the drive it is on and try again.</value></data>
+  <data name="MoveErrorOldRootNotWritable" xml:space="preserve"><value>Curio could not write to the current files folder, so nothing was switched. The old drive may be full: it needs a few KB of free space. Free some space and try again.</value></data>
+  <data name="MoveErrorFolderNotProven" xml:space="preserve"><value>The files folder holds files the library does not know, so Curio did not move it. Open Library check and use "This is my files folder" if the folder belongs to this library alone, then move again.</value></data>
   <data name="MoveErrorForeignTarget" xml:space="preserve"><value>The new folder belongs to another Curio library. Choose an empty folder.</value></data>
   <data name="RelocateOtherLibrary" xml:space="preserve"><value>This folder belongs to another Curio library, so it was not used. Nothing was changed. Choose the folder that holds your files.</value></data>
-  <data name="CheckFolderNotProven" xml:space="preserve"><value>The library has no record of this file, and nothing shows that this files folder is the library's own. Curio did not add the file and left it alone.</value></data>
+  <data name="CheckFolderNotProven" xml:space="preserve"><value>The library has no record of this file, and nothing shows that this files folder is the library's own. Curio did not add the file and left it alone. If the folder belongs to this library alone, use "This is my files folder" above.</value></data>
+  <data name="CheckConfirmFolder" xml:space="preserve"><value>This is my files folder…</value></data>
+  <data name="ConfirmOwnFolderTitle" xml:space="preserve"><value>Is this your files folder?</value></data>
+  <data name="ConfirmOwnFolderMessage" xml:space="preserve"><value>{0} holds files this library does not know. Say yes only if the folder belongs to this library alone, not to another Curio library. Curio then takes the unknown files in, and moving the files folder takes them along.</value></data>
+  <data name="ConfirmOwnFolderButton" xml:space="preserve"><value>This is my folder</value></data>
+  <data name="ToastFolderNotConfirmed" xml:space="preserve"><value>The files folder could not be marked as this library's.</value></data>
   <data name="ReviewOriginalChanged" xml:space="preserve"><value>The original file changed or went away just now, so Curio kept its copy. Try again to decide.</value></data>
 </root>

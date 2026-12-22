@@ -71,6 +71,44 @@ public class LibraryCheckViewModelTests
     }
 
     [Fact]
+    public async Task A_folder_with_unknown_files_is_taken_as_the_librarys_on_the_users_word()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var f = await CheckFixture.CreateAsync();
+        await f.ImportAsync("a.png", 11);
+        var folder = Path.Combine(f.Tmp, "drive");
+        await f.Host.Move.RunAsync(folder, new Progress<double>(), ct);
+        File.Delete(Path.Combine(folder, ".curio-library"));
+        var bytes = System.Text.Encoding.UTF8.GetBytes("not in the library");
+        var sha = Curio.Core.Hashing.Hash256.FromBytes(System.Security.Cryptography.SHA256.HashData(bytes));
+        var stray = f.Host.Session.Layout.StoredPath(sha, "txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(stray)!);
+        await File.WriteAllBytesAsync(stray, bytes, ct);
+        await f.Host.Check.VerifyAllAsync(new Progress<double>(), ct);
+        var dialogs = (FakeDialogService)f.Ui.Dialogs;
+        var vm = await f.PanelAsync();
+        Assert.True(vm.CanConfirmFolder);
+        Assert.Equal(Strings.CheckFolderNotProven, Assert.Single(Group(vm, "check_failed").Items).Explanation);
+
+        dialogs.ConfirmAnswer = false;
+        await vm.ConfirmFolderCommand.ExecuteAsync(null);
+        Assert.False(File.Exists(Path.Combine(folder, ".curio-library")));
+
+        dialogs.ConfirmAnswer = true;
+        await vm.ConfirmFolderCommand.ExecuteAsync(null);
+
+        var asked = dialogs.Confirms[^1];
+        Assert.Equal(Strings.ConfirmOwnFolderTitle, asked.Title);
+        Assert.Contains(folder, asked.Message);
+        Assert.True(File.Exists(Path.Combine(folder, ".curio-library")));
+        Assert.False(vm.CanConfirmFolder);
+        Assert.Equal(0, vm.Count);
+        using var c = f.Host.Session.Db.OpenReader();
+        using var cmd = c.Cmd("SELECT count(*) FROM files");
+        Assert.Equal(2L, cmd.ExecuteScalar());
+    }
+
+    [Fact]
     public async Task Groups_findings_by_kind()
     {
         await using var f = await CheckFixture.CreateAsync();

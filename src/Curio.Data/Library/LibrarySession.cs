@@ -108,11 +108,54 @@ public sealed class LibrarySession : IAsyncDisposable
     public bool FilesRootIsForeign => Marker(Layout.FilesRoot).Verdict == MarkerVerdict.Foreign;
 
     /// <summary>
-    /// Files the library has no row for may be taken into it from the shard folders: the folder is the library's default one,
-    /// carries its mark, or shows a file of its own.
+    /// Files the library has no row for may be taken into it from the shard folders: the folder is the library's default one
+    /// or carries its mark, or it shows a file of its own and holds no stored name the library does not know.
     /// </summary>
     internal bool MayAdopt() =>
-        HasDefaultFilesRoot || Marker(Layout.FilesRoot).Verdict == MarkerVerdict.Ours || FilesRootProbe.ShowsOurFiles(Files, Db, Layout);
+        HasDefaultFilesRoot || Marker(Layout.FilesRoot).Verdict == MarkerVerdict.Ours
+        || (FilesRootProbe.ShowsOurFiles(Files, Db, Layout) && !HoldsUnknownNames(Layout));
+
+    private bool HoldsUnknownNames(LibraryLayout layout)
+    {
+        using var c = Db.OpenReader();
+        return FilesRootProbe.HoldsUnknownNames(Files, c, layout);
+    }
+
+    /// <summary>
+    /// True while the files folder is a custom one without this library's mark that holds stored files the library does not
+    /// know, perhaps another library's: nothing there is taken in, marked or moved until the user says that the folder is
+    /// this library's (<see cref="ConfirmFilesRootAsync"/>). Looks at every name in the folder: call it off the UI thread.
+    /// </summary>
+    public bool FilesRootNeedsConfirmation()
+    {
+        if (!FilesRootAvailable && !Attaching) return false;
+        var layout = Layout;
+        try
+        {
+            return !HasDefaultFilesRoot && Marker(layout.FilesRoot).Verdict is MarkerVerdict.None or MarkerVerdict.Unreadable
+                   && HoldsUnknownNames(layout);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            Trace.TraceWarning($"The files folder '{layout.FilesRoot}' cannot be judged: {e.Message}");
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The user's word that the files folder is this library's own, unknown stored files and all: it takes the library's
+    /// mark, and the next check takes those files in. False when the folder is not the library's (another library's mark) or
+    /// takes no mark.
+    /// </summary>
+    /// <exception cref="LibraryBusyException">A files-root move or relocation holds the files; nothing changed.</exception>
+    public async Task<bool> ConfirmFilesRootAsync()
+    {
+        using var gate = Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
+        if (!ProveFilesRoot()) return false;
+        var layout = Layout;
+        await ClaimFilesRootAsync(layout, userSaysSo: true).ConfigureAwait(false);
+        return Marker(layout.FilesRoot).Verdict == MarkerVerdict.Ours;
+    }
 
     /// <summary>
     /// A database without an id (an older backup restored, or a library from before the mark) takes over the id of the
@@ -161,7 +204,8 @@ public sealed class LibrarySession : IAsyncDisposable
     /// <summary>
     /// Writes this library's mark into the folder taken up at <paramref name="layout"/> when that is safe: a folder with no
     /// mark that shows a file of the library, or (the library being empty) holds no stored name at all; an unreadable mark
-    /// only with a file to show; either on the user's word. Another library's mark is never replaced. Failing changes nothing.
+    /// only with a file to show; either on the user's word. A custom folder that holds a stored name the library does not
+    /// know takes the mark on the user's word only. Another library's mark is never replaced. Failing changes nothing.
     /// </summary>
     internal async Task ClaimFilesRootAsync(LibraryLayout layout, bool userSaysSo = false)
     {
@@ -170,7 +214,8 @@ public sealed class LibrarySession : IAsyncDisposable
             using var c = Db.OpenReader();
             var verdict = LibraryMarker.Read(Files, layout.FilesRoot, LibraryMarker.ReadId(c)).Verdict;
             if (verdict is MarkerVerdict.Ours or MarkerVerdict.Foreign) return;
-            if (userSaysSo || FilesRootProbe.ShowsOurFiles(Files, Db, layout)
+            var ownFolder = LibraryPaths.SamePath(layout.FilesRoot, LibraryPaths.DefaultLayout(layout.LibraryRoot).FilesRoot);
+            if (userSaysSo || (FilesRootProbe.ShowsOurFiles(Files, Db, layout) && (ownFolder || !HoldsUnknownNames(layout)))
                 || (verdict == MarkerVerdict.None && FilesRootProbe.LibraryIsEmpty(c) && !FilesRootProbe.HoldsStoredNames(Files, layout)))
             {
                 LibraryMarker.TryWrite(Files, layout.FilesRoot, await EnsureLibraryIdAsync().ConfigureAwait(false));
@@ -516,7 +561,8 @@ public sealed class LibrarySession : IAsyncDisposable
     {
         try
         {
-            if (!LibraryPaths.CanReachFilesRoot(Files, layout.FilesRoot)) return false;
+            // Another library's mark outweighs the user's word.
+            if (!LibraryPaths.CanReachFilesRoot(Files, layout.FilesRoot) || Marker(layout.FilesRoot).Verdict == MarkerVerdict.Foreign) return false;
             using var c = Db.OpenReader();
             var kept = vouched.Files.Where(v => FilesRepository.GetBySha(c, null, v.Sha) is not null).ToList();
             using (var cmd = c.Cmd("SELECT sha256, ext FROM files WHERE id > $id AND storage='store' ORDER BY id DESC LIMIT 16")

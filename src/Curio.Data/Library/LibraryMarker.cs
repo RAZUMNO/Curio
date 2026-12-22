@@ -24,11 +24,15 @@ internal enum MarkerVerdict
 }
 
 /// <param name="Move">The id of the files-root move that is writing into, or emptying, this folder; else null.</param>
-internal readonly record struct MarkerState(MarkerVerdict Verdict, string? Move = null);
+/// <param name="Role">Which end of that move the folder is (<see cref="LibraryMarker.Source"/> or
+/// <see cref="LibraryMarker.Target"/>); else null. Two paths that reach one folder read one role, so neither passes for the
+/// other end.</param>
+internal readonly record struct MarkerState(MarkerVerdict Verdict, string? Move = null, string? Role = null);
 
 internal sealed record MarkerFile(
     [property: JsonPropertyName("library")] string? Library,
-    [property: JsonPropertyName("move"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Move);
+    [property: JsonPropertyName("move"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Move,
+    [property: JsonPropertyName("role"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Role = null);
 
 [JsonSerializable(typeof(MarkerFile))]
 internal sealed partial class MarkerJson : JsonSerializerContext;
@@ -45,6 +49,16 @@ internal static class LibraryMarker
     /// <summary>Raw settings row: the library's random id (<c>N</c> format).</summary>
     internal const string IdKey = "library_id";
 
+    /// <summary>The role of the folder a move copies from.</summary>
+    public const string Source = "source";
+
+    /// <summary>The role of the folder a move copies to.</summary>
+    public const string Target = "target";
+
+    private const int Attempts = 4;
+    private const int RetryDelayMs = 50;
+    private const int SharingViolation = unchecked((int)0x80070020);
+    private const int LockViolation = unchecked((int)0x80070021);
     private const int MaxBytes = 4096;
     private const string TempSuffix = ".tmp";
 
@@ -62,63 +76,75 @@ internal static class LibraryMarker
     /// <see cref="MarkerVerdict.Foreign"/> to it until it takes that id over (<see cref="LibrarySession.TakeOverIdAsync"/>).</param>
     public static MarkerState Read(IFileStore files, string root, string? libraryId)
     {
-        var (owner, move, unreadable) = ReadFile(files, root);
+        var (owner, move, role, unreadable) = ReadFile(files, root);
         if (unreadable) return new MarkerState(MarkerVerdict.Unreadable);
         if (owner is null) return new MarkerState(MarkerVerdict.None);
-        return new MarkerState(string.Equals(owner, libraryId, StringComparison.OrdinalIgnoreCase) ? MarkerVerdict.Ours : MarkerVerdict.Foreign, move);
+        return new MarkerState(string.Equals(owner, libraryId, StringComparison.OrdinalIgnoreCase) ? MarkerVerdict.Ours : MarkerVerdict.Foreign, move, role);
     }
 
     /// <summary>The library id the folder's identity file names; null without a readable one.</summary>
     public static string? ReadOwner(IFileStore files, string root) => ReadFile(files, root).Owner;
 
-    private static (string? Owner, string? Move, bool Unreadable) ReadFile(IFileStore files, string root)
+    private static (string? Owner, string? Move, string? Role, bool Unreadable) ReadFile(IFileStore files, string root)
     {
         var path = Path.Combine(root, FileName);
         try
         {
-            if (!files.Exists(path)) return (null, null, false);
+            if (!files.Exists(path)) return (null, null, null, false);
             var buffer = new byte[MaxBytes + 1];
             int length;
             using (var stream = files.OpenRead(path)) length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
             if (length > MaxBytes || JsonSerializer.Deserialize(buffer.AsSpan(0, length), MarkerJson.Default.MarkerFile) is not { Library: { } owner } marker
                 || !Guid.TryParseExact(owner, "N", out _))
             {
-                return (null, null, true);
+                return (null, null, null, true);
             }
 
-            return (owner, marker.Move, false);
+            return (owner, marker.Move, marker.Role, false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
             Trace.TraceWarning($"'{path}' cannot be read: {e.Message}");
-            return (null, null, true);
+            return (null, null, null, true);
         }
     }
 
     /// <summary>
-    /// Writes the identity file through a temporary file, flushed and then renamed over it. False (traced) when the folder
-    /// does not take it, say a read-only one. Whether it may be written is the caller's to decide (<see cref="Read"/>).
+    /// Writes the identity file through a temporary file, flushed and then renamed over it, trying again while another
+    /// program holds it (a virus scanner: Windows then refuses the rename). False (traced) when the folder does not take it,
+    /// say a read-only one. Whether it may be written is the caller's to decide (<see cref="Read"/>).
     /// </summary>
-    public static bool TryWrite(IFileStore files, string root, string libraryId, string? move = null)
+    /// <param name="role">With <paramref name="move"/>: <see cref="Source"/> or <see cref="Target"/>.</param>
+    public static bool TryWrite(IFileStore files, string root, string libraryId, string? move = null, string? role = null)
     {
         var path = Path.Combine(root, FileName);
-        var temp = $"{path}.{Guid.NewGuid():N}{TempSuffix}";
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            using (var stream = files.CreateNew(temp))
+            var temp = $"{path}.{Guid.NewGuid():N}{TempSuffix}";
+            try
             {
-                stream.Write(JsonSerializer.SerializeToUtf8Bytes(new MarkerFile(libraryId, move), MarkerJson.Default.MarkerFile));
-                files.Flush(stream);
-            }
+                using (var stream = files.CreateNew(temp))
+                {
+                    stream.Write(JsonSerializer.SerializeToUtf8Bytes(new MarkerFile(libraryId, move, role), MarkerJson.Default.MarkerFile));
+                    files.Flush(stream);
+                }
 
-            File.Move(temp, path, overwrite: true);   // IFileStore never overwrites
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Trace.TraceWarning($"'{path}' cannot be written: {e.Message}");
-            TryDelete(files, temp);
-            return false;
+                File.Move(temp, path, overwrite: true);   // IFileStore never overwrites
+                return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                TryDelete(files, temp);
+                // A sharing violation, or the access denial a rename over an open file gives.
+                if (attempt < Attempts && (e is UnauthorizedAccessException || e.HResult is SharingViolation or LockViolation))
+                {
+                    Thread.Sleep(RetryDelayMs * attempt);
+                    continue;
+                }
+
+                Trace.TraceWarning($"'{path}' cannot be written: {e.Message}");
+                return false;
+            }
         }
     }
 

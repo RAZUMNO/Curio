@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
@@ -46,6 +47,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         Reveal = RevealInFolder.Show;
         CheckCommand = new AsyncRelayCommand(CheckAsync, () => !_closed && !IsChecking);
         ForgetOldFolderCommand = new AsyncRelayCommand(ForgetOldFolderAsync, () => !_closed);
+        ConfirmFolderCommand = new AsyncRelayCommand(ConfirmFolderAsync, () => !_closed);
         CancelCommand = new RelayCommand(Cancel, () => _run is { IsCancellationRequested: false });
         ShowInFolderCommand = new AsyncRelayCommand<FindingViewModel>(ShowInFolderAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         host.Maintenance.StartupChecksFinished += OnStartupChecksFinished;
@@ -97,6 +99,15 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
     [ObservableProperty]
     public partial bool CanForgetOldFolder { get; private set; }
 
+    public IAsyncRelayCommand ConfirmFolderCommand { get; }
+
+    /// <summary>
+    /// True while the files folder holds files the library does not know and nothing shows the folder is its own: the user
+    /// can say that it is (<see cref="LibrarySession.ConfirmFilesRootAsync"/>).
+    /// </summary>
+    [ObservableProperty]
+    public partial bool CanConfirmFolder { get; private set; }
+
     /// <summary>The library has a newer file than the last reading saw (a check adopted one).</summary>
     public event Action? LibraryChanged;
 
@@ -144,6 +155,32 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         await RefreshAsync();
     }
 
+    private async Task ConfirmFolderAsync()
+    {
+        if (_closed || IsChecking) return;
+        var folder = NameText.Of(_host.Session.Layout.FilesRoot);
+        var message = string.Format(CultureInfo.CurrentCulture, Strings.ConfirmOwnFolderMessage, folder);
+        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmOwnFolderTitle, message, Strings.ConfirmOwnFolderButton) || _closed) return;
+        var session = _host.Session;
+        var confirm = Task.Run(session.ConfirmFilesRootAsync);
+        _reads.Add(confirm);
+        try
+        {
+            if (!await confirm)
+            {
+                _ui.Toasts.Show(new ToastMessage(Strings.ToastFolderNotConfirmed, []));
+                return;
+            }
+        }
+        catch (LibraryBusyException)
+        {
+            _ui.Toasts.Show(new ToastMessage(Strings.ToastLibraryBusy, []));
+            return;
+        }
+
+        await CheckAsync();
+    }
+
     // On a worker thread.
     private Reading Read()
     {
@@ -163,7 +200,8 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
             rows.AddRange(group.Items);
         }
 
-        return new Reading(groups, rows, found.Count, newest, _host.Move.PendingCleanupRoot is not null);
+        return new Reading(groups, rows, found.Count, newest, _host.Move.PendingCleanupRoot is not null,
+            _host.Session.FilesRootNeedsConfirmation());
     }
 
     private static FindingViewModel Item(FindingWithFile found, LibraryLayout layout)
@@ -213,6 +251,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         Rows = reading.Rows;
         Count = reading.Count;
         CanForgetOldFolder = reading.CleanupPending;
+        CanConfirmFolder = reading.Unproven;
         var grew = reading.NewestFile > _newestFile;
         _newestFile = reading.NewestFile;
         if (grew) LibraryChanged?.Invoke();
@@ -379,7 +418,7 @@ public sealed partial class LibraryCheckViewModel : ObservableObject
         return done.Task;
     }
 
-    private sealed record Reading(List<FindingGroupViewModel> Groups, List<ICheckRow> Rows, int Count, long NewestFile, bool CleanupPending);
+    private sealed record Reading(List<FindingGroupViewModel> Groups, List<ICheckRow> Rows, int Count, long NewestFile, bool CleanupPending, bool Unproven);
 
     /// <summary>The check's latest progress, read by the ticker.</summary>
     private sealed class Latest : IProgress<double>

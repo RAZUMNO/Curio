@@ -144,7 +144,7 @@ internal sealed class HostFixture : IDisposable
         var move = Guid.NewGuid().ToString("N");
         Sql($"INSERT INTO settings(key, value) VALUES ('files_root_move_id', '{move}')");
         Directory.CreateDirectory(target);
-        File.WriteAllText(Path.Combine(target, ".curio-library"), $$"""{"library":"{{library}}","move":"{{move}}"}""");
+        File.WriteAllText(Path.Combine(target, ".curio-library"), $$"""{"library":"{{library}}","move":"{{move}}","role":"target"}""");
     }
 
     public void Dispose() => Tmp.Dispose();
