@@ -43,6 +43,12 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
     /// <summary>Most frames read from an animation: 10 s at 60 frames a second.</summary>
     public const int MaxSourceFrames = 600;
 
+    /// <summary>
+    /// The most one loop's ffmpeg runs take together: it does not bind at 20 s a run; a video over 3840 x 2160 (60 s a run)
+    /// gets what is left of it.
+    /// </summary>
+    internal static readonly TimeSpan LoopBudget = TimeSpan.FromSeconds(120);
+
     private const int WebpQuality = 70;
     private const int FramesPerMoment = 1000 / FrameMs;
     private const long StdoutCap = 64L << 20;
@@ -52,6 +58,9 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
     private readonly Func<long> _pixelLimit = pixelLimit ?? (() => Defaults.PixelLimit);
     private readonly Func<long> _workCap = animationWorkCap ?? (() => Defaults.AnimationWorkCap);
+
+    /// <summary>The clock of <see cref="LoopBudget"/>; tests move their own.</summary>
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>Test seam: gets the picture about to be encoded, inside the marker.</summary>
     internal Action<Image>? BeforeEncode { get; init; }
@@ -311,8 +320,17 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
         var maxPixels = Math.Min(_pixelLimit(), (gate.BudgetBytes - frameCopies) / (FfmpegMemory.Canvases * (long)source.BytesPerPixel));
         using var lease = await gate.EnterAsync(weight, ct).ConfigureAwait(false);
         var frames = new MemoryStream();
+        var perRun = VideoProbe.TimeoutFor((long)source.Width * source.Height);
+        var started = Time.GetTimestamp();
         async Task<bool> RunAsync(long? at)
         {
+            var left = LoopBudget - Time.GetElapsedTime(started);
+            if (left <= TimeSpan.Zero)
+            {
+                Trace.TraceWarning($"Preview loop: '{path}' used up its time.");
+                return false;
+            }
+
             var args = new List<string> { "-v", "error", "-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe" };
             if (at is { } ms)
             {
@@ -325,7 +343,7 @@ public sealed class PreviewLoopMaker(DecodeMemoryGate gate, IDecodeMarker marker
                 "-vf", string.Create(CultureInfo.InvariantCulture, $"fps={FramesPerMoment},scale={width}:{height}")]);
             args.AddRange(outputOptions);
             args.AddRange(["-frames:v", framesPerRun.ToString(CultureInfo.InvariantCulture), "-f", "rawvideo", "-pix_fmt", "rgba", "-"]);
-            var result = await runner.RunAsync(tools!.FfmpegPath, args, VideoProbe.FrameTimeout, runBytes + 1, ct).ConfigureAwait(false);
+            var result = await runner.RunAsync(tools!.FfmpegPath, args, left < perRun ? left : perRun, runBytes + 1, ct).ConfigureAwait(false);
             if (result.TimedOut)
             {
                 Trace.TraceWarning($"Preview loop: ffmpeg timed out on '{path}'.");

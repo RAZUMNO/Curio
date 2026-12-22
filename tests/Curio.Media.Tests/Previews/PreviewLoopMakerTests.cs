@@ -349,6 +349,56 @@ public sealed class PreviewLoopMakerTests : IDisposable
         Assert.Equal(300, Read(loop!).Delays.Sum());
     }
 
+    // A clock the fake ffmpeg moves on by what each run "takes".
+    private sealed class ManualTime : TimeProvider
+    {
+        private long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _ticks;
+
+        public void Advance(TimeSpan by) => _ticks += by.Ticks;
+    }
+
+    private sealed class SlowRuns(IProcessRunner inner, ManualTime time, TimeSpan each) : IProcessRunner
+    {
+        public async Task<ProcessResult> RunAsync(string exe, IReadOnlyList<string> args, TimeSpan timeout, long maxStdoutBytes, CancellationToken ct)
+        {
+            var result = await inner.RunAsync(exe, args, timeout, maxStdoutBytes, ct);
+            if (args.Contains("rawvideo")) time.Advance(each);
+            return result;
+        }
+    }
+
+    [Theory]
+    [InlineData(3840, 2160, 20)]
+    [InlineData(7680, 4320, 60)]
+    public async Task A_loop_moment_waits_by_the_videos_size(int w, int h, int seconds)
+    {
+        _ffmpeg.Runner.Returns(ProbeOf(w, h, 1.0)).Returns(FakeFfmpeg.Ok(Frames(256, 144, 10)));
+
+        await Maker().MakeAsync(Path.Combine(_dir, "v.mp4"), Mp4, null, 1000, Ct);
+
+        Assert.Equal(TimeSpan.FromSeconds(seconds), Assert.Single(Ffmpegs).Timeout);
+    }
+
+    [Fact]
+    public async Task The_moments_of_a_large_video_share_two_minutes()
+    {
+        var time = new ManualTime();
+        _ffmpeg.Runner.Returns(ProbeOf(7680, 4320, 60)).Returns(FakeFfmpeg.Ok(Frames(256, 144, 10)))
+            .Returns(FakeFfmpeg.Ok(Frames(256, 144, 10))).Returns(FakeFfmpeg.Ok(Frames(256, 144, 10)));
+        var maker = new PreviewLoopMaker(new DecodeMemoryGate(), new RecordingMarker(), _ffmpeg.Tools,
+            new SlowRuns(_ffmpeg.Runner, time, TimeSpan.FromSeconds(50))) { Time = time };
+
+        var loop = await maker.MakeAsync(Path.Combine(_dir, "v.mp4"), Mp4, null, 60_000, Ct);
+
+        // 50 s each: the third gets the 20 s left, and there is no fourth.
+        Assert.Equal([60, 60, 20], Ffmpegs.Select(c => (int)c.Timeout.TotalSeconds));
+        Assert.Equal(3000, Read(loop!).Delays.Sum());
+    }
+
     [Fact]
     public async Task A_timeout_stops_and_makes_no_loop()
     {

@@ -183,6 +183,23 @@ public sealed class VideoProbeTests : IDisposable
         Assert.Equal(64L << 20, call.MaxStdoutBytes);
     }
 
+    [Theory]
+    [InlineData(3840, 2160, 20)]
+    [InlineData(2160, 3840, 20)]
+    [InlineData(4096, 2160, 60)]
+    [InlineData(7680, 4320, 60)]
+    public async Task A_frame_grab_of_a_probed_video_waits_by_its_size(int width, int height, int seconds)
+    {
+        _runner.Returns(Ok($$"""{"streams":[{"codec_type":"video","width":{{width}},"height":{{height}}}]}"""))
+            .Returns(Empty).ReturnsStdout(Png);
+        var probe = Probe();
+        await probe.ProbeAsync(Video(), Ct);
+
+        await probe.GrabFramePngAsync(Video(), 9_000, 256, Ct);
+
+        Assert.Equal([TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(seconds)], _runner.Calls.Skip(1).Select(c => c.Timeout));
+    }
+
     [Fact]
     public async Task Frame_retries_at_zero_when_seek_returns_nothing()
     {

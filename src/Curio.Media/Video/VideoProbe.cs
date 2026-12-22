@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -20,6 +21,21 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner, Func<lo
 
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>The frame timeout above <see cref="LargeFramePixels"/>: an 8K long-GOP grab takes close to 20 s.</summary>
+    public static readonly TimeSpan LargeFrameTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>3840 x 2160.</summary>
+    private const long LargeFramePixels = 3840L * 2160;
+
+    private const int RememberedSizes = 256;
+
+    // Pixels of the videos probed here, by full path: a grab's timeout goes by them. The library's paths are named by
+    // content, so a size does not change under its path.
+    private readonly ConcurrentDictionary<string, long> _sizes = new(StringComparer.Ordinal);
+
+    /// <summary>How long one ffmpeg run over a video of this many pixels may take.</summary>
+    internal static TimeSpan TimeoutFor(long pixels) => pixels > LargeFramePixels ? LargeFrameTimeout : FrameTimeout;
 
     private const long ProbeStdoutCap = 4L << 20;
     private const long FrameStdoutCap = 64L << 20;
@@ -44,7 +60,15 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner, Func<lo
             return null;
         }
 
-        return output is null ? null : Parse(output);
+        var info = output is null ? null : Parse(output);
+        if (info is { Width: { } width, Height: { } height })
+        {
+            if (_sizes.Count >= RememberedSizes)
+                _sizes.Clear();
+            _sizes[input] = (long)width * height;
+        }
+
+        return info;
     }
 
     public async Task<byte[]?> GrabFramePngAsync(string path, long atMs, int maxSide, CancellationToken ct)
@@ -80,7 +104,7 @@ public sealed class VideoProbe(FfmpegTools tools, IProcessRunner runner, Func<lo
              "-map", "0:V:0", "-frames:v", "1",
              "-vf", $"scale=w='min({maxSide},iw)':h='min({maxSide},ih)':force_original_aspect_ratio=decrease",
              "-f", "image2pipe", "-c:v", "png", "-"],
-            FrameTimeout, FrameStdoutCap, ct);
+            TimeoutFor(_sizes.GetValueOrDefault(input)), FrameStdoutCap, ct);
 
     /// <summary>The <c>file:</c> input for <paramref name="path"/>, or null (with a trace line) when nothing may run on it.</summary>
     private string? Input(string path) => FileInput(tools, path, nameof(VideoProbe));

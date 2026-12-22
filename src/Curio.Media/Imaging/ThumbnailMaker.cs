@@ -231,23 +231,16 @@ public sealed class ThumbnailMaker : IThumbnailMaker
             return null;
         }
 
-        long at;
-        VideoInfo? probed = null;
-        if (atMs is { } chosen)
-        {
-            at = chosen;
-        }
-        else if (await _video.ProbeAsync(path, ct).ConfigureAwait(false) is { } info)
-        {
-            at = VideoFrames.AutomaticFrameMs(info.DurationMs);
-            probed = info;
-        }
-        else
+        // Probed for a chosen time too: the grab's gate weight and timeout go by the size.
+        var probed = await _video.ProbeAsync(path, ct).ConfigureAwait(false);
+        if (probed is null && atMs is null)
         {
             return null;
         }
 
-        // Weighed when the size is known (the automatic frame); a chosen time is bounded by ffmpeg's own pixel cap.
+        var at = atMs ?? VideoFrames.AutomaticFrameMs(probed!.DurationMs);
+
+        // Without a probe a chosen time is bounded by ffmpeg's own pixel cap.
         long? weight = null;
         if (probed is not null)
         {
