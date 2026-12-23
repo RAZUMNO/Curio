@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.Core.Folders;
 using Curio.Core.Text;
 using Curio.Core.Undo;
 using Curio.Data.Folders;
@@ -127,6 +128,100 @@ public sealed class FolderEdits
         Report(change, _ => Format(Strings.FoldersDoneMoved, Shown(name)));
     });
 
+    /// <summary>
+    /// Asks for a name and saves the search. A taken name is offered for "Update": <paramref name="replacing"/> is told the
+    /// one that gets another search, <paramref name="saved"/> the id that now has this one.
+    /// </summary>
+    public Task SaveSmartAsync(SmartSearch search, Action<SmartFolder> replacing, Action<long> saved) => RunAsync(async ct =>
+    {
+        var dialog = new FolderNameViewModel(Strings.SmartFolderSaveTitle, Strings.SmartFolderSavePrompt, Strings.SmartFolderSave)
+        {
+            InputName = Strings.SmartFolderNameBox,
+            Notice = search.Text.Length == 0 ? Strings.SmartFolderSavesEmpty : Format(Strings.SmartFolderSaves, Shown(search.Text)),
+        };
+        SmartFolder? Named(string typed) => FolderName.Clean(typed) is { } clean
+            ? _host.Folders.Smart.FirstOrDefault(s => FolderName.Key(s.Name) == FolderName.Key(clean))
+            : null;
+        dialog.Apply = async (typed, _) =>
+        {
+            var existing = dialog.IsOffering ? Named(typed) : null;
+            if (existing is not null) replacing(existing);
+            var change = await Work(existing is null
+                ? _host.Folders.SaveSmartAsync(typed, search, ct)
+                : _host.Folders.UpdateSmartAsync(existing.Id, search, ct));
+            if (ct.IsCancellationRequested) return "";
+            if (change.Refusal == FolderRefusal.NameTaken && Named(typed) is { } taken)
+            {
+                dialog.Offer(Strings.SmartFolderUpdate);
+                return Format(Strings.SmartFolderTakenOffer, Shown(taken.Name));
+            }
+
+            if (change.Refusal is { } refusal) return SmartRefusal(refusal);
+            saved(change.Folder!.Value);
+            Report(change, _ => Format(existing is null ? Strings.SmartFolderDoneSaved : Strings.SmartFolderDoneUpdated,
+                Shown(SmartName(change.Folder.Value))), SmartRefusal);
+            return null;
+        };
+        await ShowNameAsync(dialog);
+    });
+
+    public Task UpdateSmartAsync(long id, SmartSearch search) => RunAsync(async ct =>
+    {
+        var change = await Work(_host.Folders.UpdateSmartAsync(id, search, ct));
+        if (ct.IsCancellationRequested) return;
+        Report(change, _ => Format(Strings.SmartFolderDoneUpdated, Shown(SmartName(id))), SmartRefusal);
+    });
+
+    public Task RenameSmartAsync(long id) => RunAsync(async ct =>
+    {
+        if (_host.Folders.Smart.FirstOrDefault(s => s.Id == id) is not { } smart)
+        {
+            Say(Strings.SmartFolderGone);
+            return;
+        }
+
+        var dialog = new FolderNameViewModel(Strings.SmartFolderRenameTitle, Format(Strings.SmartFolderRenamePrompt, Shown(smart.Name)),
+            Strings.FoldersRename, smart.Name)
+        {
+            InputName = Strings.SmartFolderNameBox,
+        };
+        dialog.Apply = async (typed, _) =>
+        {
+            var change = await Work(_host.Folders.RenameSmartAsync(id, typed, ct));
+            if (ct.IsCancellationRequested) return "";
+            if (change.Refusal is { } refusal) return SmartRefusal(refusal);
+            Report(change, _ => Format(Strings.SmartFolderDoneRenamed, Shown(SmartName(id))), SmartRefusal);
+            return null;
+        };
+        await ShowNameAsync(dialog);
+    });
+
+    /// <summary>Without a question: it deletes only the saved search, and can be undone.</summary>
+    public Task DeleteSmartAsync(long id) => RunAsync(async ct =>
+    {
+        var name = SmartName(id);
+        var change = await Work(_host.Folders.DeleteSmartAsync(id, ct));
+        if (ct.IsCancellationRequested) return;
+        Report(change, _ => Format(Strings.SmartFolderDoneDeleted, Shown(name)), SmartRefusal);
+    });
+
+    /// <summary>Puts the smart folder at <paramref name="index"/> among the others.</summary>
+    public Task MoveSmartAsync(long id, int index) => RunAsync(async ct =>
+    {
+        var change = await Work(_host.Folders.MoveSmartAsync(id, index, ct));
+        if (ct.IsCancellationRequested) return;
+        Report(change, _ => Format(Strings.SmartFolderDoneMoved, Shown(SmartName(id))), SmartRefusal);
+    });
+
+    private string SmartName(long id) => _host.Folders.Smart.FirstOrDefault(s => s.Id == id)?.Name ?? "";
+
+    private static string SmartRefusal(FolderRefusal refusal) => refusal switch
+    {
+        FolderRefusal.NameInvalid => Strings.SmartFolderNameInvalid,
+        FolderRefusal.NameTaken => Strings.SmartFolderNameTaken,
+        _ => Strings.SmartFolderGone,
+    };
+
     /// <summary>The library is closing: closes an open dialog, cancels the change in hand and waits until it let go.</summary>
     internal async Task CloseAsync()
     {
@@ -148,6 +243,11 @@ public sealed class FolderEdits
             if (result.Undo is not null) Report(result, done);
             return null;
         };
+        await ShowNameAsync(dialog);
+    }
+
+    private async Task ShowNameAsync(FolderNameViewModel dialog)
+    {
         _nameDialog = dialog;
         try
         {
@@ -162,11 +262,11 @@ public sealed class FolderEdits
     }
 
     // A step, or why there is none.
-    private void Report(FolderChange change, Func<FolderChange, string> done)
+    private void Report(FolderChange change, Func<FolderChange, string> done, Func<FolderRefusal, string>? refused = null)
     {
         if (change.Refusal is { } refusal)
         {
-            Say(Refusal(refusal));
+            Say((refused ?? Refusal)(refusal));
             return;
         }
 

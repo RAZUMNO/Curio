@@ -13,6 +13,11 @@ public sealed partial class LibraryPageViewModel
     /// <summary>The changes of the folders; null in demo mode.</summary>
     public FolderEdits? FolderChanges { get; private set; }
 
+    /// <summary>The sidebar's saved searches; null in demo mode.</summary>
+    public SmartFoldersViewModel? SmartFolders { get; private set; }
+
+    private bool _rewriting;   // the search being asked for is the one on screen, written another way
+
     private HashSet<long> _scoped = [];   // the folders whose files the open folder shows
 
     private void StartFolders(LibraryHost host, UiContext ui, GridViewModel grid, SearchBarViewModel search)
@@ -22,8 +27,25 @@ public sealed partial class LibraryPageViewModel
         search.FolderTree = () => host.Folders.Tree;
         // Raised on a worker thread; a closed page ignores it. Posted, so it runs once all of this is wired.
         host.Folders.Changed += change => ui.Dispatcher.Post(() => OnFoldersChanged(change));
+        if (Import is { } import) import.OpenFolder = () => search.Folder is { } open ? host.Folders.Tree.Get(open.Folder) : null;
         tree.OpenRequested += OpenFolder;
         edits.Ended += OnTagChangeEnded;
+        var smart = SmartFolders = new SmartFoldersViewModel(() => host.Folders.Smart, search, edits,
+            folder => host.Folders.Tree.PathOf(folder));
+        search.SmartFolders = smart;
+        smart.OpenRequested += OpenSmart;
+        smart.Rewritten += text =>
+        {
+            _rewriting = true;
+            try
+            {
+                search.ShowRewritten(text);
+            }
+            finally
+            {
+                _rewriting = false;
+            }
+        };
         tree.Refresh();   // what changed while it was made
     }
 
@@ -41,6 +63,23 @@ public sealed partial class LibraryPageViewModel
         _scoped = ScopedFolders(scope);
         search.SetScope(scope, LibraryView.All);
         Folders!.SetCurrent(folder);
+        SmartFolders?.Forget();
+    }
+
+    // The saved search takes the place of what is shown; the sidebar marks its view too.
+    private void OpenSmart(SmartSearch saved)
+    {
+        if (_closing.IsCancellationRequested || Search is not { } search) return;
+        if (search.Folder is { } scope)
+        {
+            scope.Detach();
+            _scoped = [];
+            Folders?.SetCurrent(null);
+        }
+
+        search.Restore(saved.Text, saved.View, saved.Sort);
+        // The bar has that view already: this only moves the sidebar's mark and leaves the Tags page.
+        SelectedView = NavItems.First(n => ViewOf(n) == saved.View);
     }
 
     private void CloseFolder() => SelectedView = NavItems.First(n => n.Key == "all");
@@ -62,6 +101,8 @@ public sealed partial class LibraryPageViewModel
     {
         if (_closing.IsCancellationRequested) return;
         Folders?.Refresh();
+        if (change.Smart) SmartFolders?.Refresh();
+        if (change.Tree && Review is { Count: > 0 } review) _ = review.RefreshAsync();   // it names where held files go
         if (Search is not { } search) return;
         if (change.Tree) search.FoldersChanged();
         if (search.Folder is not { } scope) return;
@@ -83,6 +124,7 @@ public sealed partial class LibraryPageViewModel
     internal Task CloseFoldersAsync()
     {
         Folders?.Close();
+        SmartFolders?.Close();
         return FolderChanges?.CloseAsync() ?? Task.CompletedTask;
     }
 }

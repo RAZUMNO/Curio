@@ -135,7 +135,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         var read = Task.Run(() =>
         {
             using var c = _host.Session.Db.OpenReader();
-            return ReviewItemViewModel.Read(c, _host.Session.Layout);
+            return ReviewItemViewModel.Read(c, _host.Session.Layout, _host.Folders.Tree);
         });
         _reads.RemoveAll(t => t.IsCompleted);
         _reads.Add(read);

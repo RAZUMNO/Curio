@@ -143,6 +143,42 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
     /// <summary>"My order" has one direction.</summary>
     public bool CanPickDirection => Sort != SortKey.FolderOrder;
 
+    /// <summary>The saved searches, for "Save this search" and "Update" at the box; null without a library.</summary>
+    [ObservableProperty]
+    public partial SmartFoldersViewModel? SmartFolders { get; internal set; }
+
+    /// <summary>The text has an error chip.</summary>
+    internal bool HasError => _parsed.Chips.Any(c => c.ErrorCode is not null);
+
+    /// <summary>Puts a saved search back: out of any folder, its view, text and sort, and searches once.</summary>
+    internal void Restore(string text, LibraryView view, SortOrder sort)
+    {
+        if (Folder is { } old) old.PropertyChanged -= OnScopeChanged;
+        _scoping = true;
+        try
+        {
+            Folder = null;
+            View = view;
+            SortIndex = (int)sort.Key;
+            DirectionIndex = sort.Descending ? 0 : 1;
+            Text = text;
+        }
+        finally
+        {
+            _scoping = false;
+        }
+
+        Dismiss();
+        SearchAgain();
+    }
+
+    /// <summary>The saved text on screen was rewritten: shows the new one and searches it at once.</summary>
+    internal void ShowRewritten(string text)
+    {
+        Text = text;
+        SearchAgain();
+    }
+
     /// <summary>The library's folders, for the warnings of <c>folder:</c> terms.</summary>
     internal Func<FolderTree>? FolderTree { get; set; }
 
@@ -354,7 +390,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
             return;
         }
 
-        if (oldValue is 0 or 1) SearchAgain();
+        if (oldValue is 0 or 1 && !_scoping) SearchAgain();
     }
 
     partial void OnViewChanged(LibraryView value)

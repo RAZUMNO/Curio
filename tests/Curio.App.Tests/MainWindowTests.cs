@@ -54,7 +54,7 @@ public class MainWindowTests
 
             Assert.Equal(220, page.FindControl<Border>("Sidebar")!.Bounds.Width, 0.5);
             Assert.Equal(300, page.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
-            Assert.Equal(6, page.FindControl<ListBox>("NavigationList")!.ItemCount);
+            Assert.Equal(5, page.FindControl<ListBox>("NavigationList")!.ItemCount);
             Assert.False(page.FindControl<TextBlock>("EmptyState")!.IsVisible);
             var grid = (VirtualizingUniformGrid)page.FindControl<ListBox>("FileGrid")!.ItemsPanelRoot!;
             Assert.True(grid.RealizedCount > 0);
@@ -164,7 +164,7 @@ public class MainWindowTests
         {
             var nav = page.FindControl<ListBox>("NavigationList")!;
             var items = nav.GetVisualDescendants().OfType<ListBoxItem>().ToList();
-            Assert.Equal(6, items.Count);
+            Assert.Equal(5, items.Count);
             Assert.All(items.Take(4), item => Assert.True(item.IsEnabled));
             foreach (var item in items.Skip(4))
             {

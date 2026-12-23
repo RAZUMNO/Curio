@@ -5,6 +5,7 @@ using Curio.Core.Text;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.Core.Files;
+using Curio.Core.Folders;
 
 namespace Curio.App.ViewModels;
 
@@ -18,13 +19,38 @@ public sealed partial class ImportOptionsViewModel : ObservableObject
     private readonly CancellationTokenSource _cancel = new();
     private readonly TaskCompletionSource _scanFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? _error;
+    private readonly FolderNode? _openFolder;
 
-    public ImportOptionsViewModel(AppSettingsStore settings)
+    public ImportOptionsViewModel(AppSettingsStore settings, FolderNode? openFolder = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
-        DeleteOriginals = settings.Load().DeleteOriginals;
+        _openFolder = openFolder;
+        var stored = settings.Load();
+        DeleteOriginals = stored.DeleteOriginals;
+        RecreateFolders = stored.RecreateFolders;
+        PutInto = openFolder is not null;
     }
+
+    /// <summary>"Recreate folders in Curio", remembered.</summary>
+    [ObservableProperty]
+    public partial bool RecreateFolders { get; set; }
+
+    /// <summary>A folder was chosen or dropped, which the scan tells.</summary>
+    public bool OffersRecreate => Scan is { HasFolders: true };
+
+    /// <summary>"Put into &lt;folder&gt;": on whenever it is offered, and not remembered.</summary>
+    [ObservableProperty]
+    public partial bool PutInto { get; set; }
+
+    /// <summary>A folder was open when the import was asked for.</summary>
+    public bool OffersPutInto => _openFolder is not null;
+
+    public string PutIntoText => _openFolder is null ? ""
+        : string.Format(CultureInfo.CurrentCulture, Strings.ImportPutInto, DisplayText.SanitizeName(_openFolder.Name));
+
+    /// <summary>The folder the files go into or below; null: as if none were open.</summary>
+    public long? Into => PutInto ? _openFolder?.Id : null;
 
     /// <summary>Raised once, when the import is cancelled; the dialog closes.</summary>
     public event Action? Cancelled;
@@ -145,7 +171,9 @@ public sealed partial class ImportOptionsViewModel : ObservableObject
         try
         {
             var settings = _settings.Load();
-            if (settings.DeleteOriginals != delete) _settings.Save(settings with { DeleteOriginals = delete });
+            var recreate = OffersRecreate ? RecreateFolders : settings.RecreateFolders;
+            if (settings.DeleteOriginals != delete || settings.RecreateFolders != recreate)
+                _settings.Save(settings with { DeleteOriginals = delete, RecreateFolders = recreate });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -159,6 +187,7 @@ public sealed partial class ImportOptionsViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(VolumeNotes));
         OnPropertyChanged(nameof(ProblemLines));
+        OnPropertyChanged(nameof(OffersRecreate));
         OnPropertyChanged(nameof(CanImport));
         _scanFinished.TrySetResult();
     }

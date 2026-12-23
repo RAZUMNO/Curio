@@ -39,6 +39,11 @@
       <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
+    <Style Selector="Button.save">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
     <Style Selector="TextBlock">
       <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
       <Setter Property="TextWrapping" Value="Wrap" />
@@ -100,32 +105,45 @@
                    Height="{StaticResource AnnouncerHeight}" AutomationProperties.LiveSetting="Polite" />
       </Panel>
     </DockPanel>
-    <ItemsControl ItemsSource="{Binding Chips}">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate>
-          <WrapPanel />
-        </ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="vm:ChipViewModel">
-          <Panel>
-            <Border Classes="chip" Classes.error="{Binding HasError}" Classes.warning="{Binding HasWarning}"
-                    IsVisible="{Binding CannotFix}" ToolTip.Tip="{Binding Tip}">
-              <Panel>
-                <TextBlock Text="{Binding Text}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                           MaxWidth="{StaticResource ChipMaxWidth}" IsVisible="{Binding !HasWarning}" />
-                <!-- A warning is a sentence: all of it shows. -->
-                <TextBlock Text="{Binding WarningText}" IsVisible="{Binding HasWarning}" />
-              </Panel>
-            </Border>
-            <Button Classes="fix" IsVisible="{Binding CanFix}" Command="{Binding FixCommand}" ToolTip.Tip="{Binding Tip}"
-                    AutomationProperties.Name="{Binding Shown}">
-              <TextBlock Text="{Binding WarningText}" />
-            </Button>
-          </Panel>
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{StaticResource Space1}" VerticalAlignment="Top">
+        <Button x:Name="SaveSearchButton" Classes="save" Content="{x:Static res:Strings.SmartFolderSaveSearch}"
+                IsVisible="{Binding SmartFolders.CanSave, FallbackValue=False}" IsEnabled="{Binding SmartFolders.CanPress, FallbackValue=False}"
+                Command="{Binding SmartFolders.SaveCommand}" />
+        <Button x:Name="UpdateSearchButton" Classes="save" Content="{x:Static res:Strings.SmartFolderUpdate}"
+                IsVisible="{Binding SmartFolders.CanUpdate, FallbackValue=False}" IsEnabled="{Binding SmartFolders.CanPress, FallbackValue=False}"
+                Command="{Binding SmartFolders.UpdateCommand}" />
+        <Button x:Name="SaveAsNewButton" Classes="save" Content="{x:Static res:Strings.SmartFolderSaveAsNew}"
+                IsVisible="{Binding SmartFolders.CanUpdate, FallbackValue=False}" IsEnabled="{Binding SmartFolders.CanPress, FallbackValue=False}"
+                Command="{Binding SmartFolders.SaveCommand}" />
+      </StackPanel>
+      <ItemsControl ItemsSource="{Binding Chips}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ChipViewModel">
+            <Panel>
+              <Border Classes="chip" Classes.error="{Binding HasError}" Classes.warning="{Binding HasWarning}"
+                      IsVisible="{Binding CannotFix}" ToolTip.Tip="{Binding Tip}">
+                <Panel>
+                  <TextBlock Text="{Binding Text}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                             MaxWidth="{StaticResource ChipMaxWidth}" IsVisible="{Binding !HasWarning}" />
+                  <!-- A warning is a sentence: all of it shows. -->
+                  <TextBlock Text="{Binding WarningText}" IsVisible="{Binding HasWarning}" />
+                </Panel>
+              </Border>
+              <Button Classes="fix" IsVisible="{Binding CanFix}" Command="{Binding FixCommand}" ToolTip.Tip="{Binding Tip}"
+                      AutomationProperties.Name="{Binding Shown}">
+                <TextBlock Text="{Binding WarningText}" />
+              </Button>
+            </Panel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </DockPanel>
     <TextBlock x:Name="Hint" Classes="secondary" Text="{Binding Hint}" IsVisible="{Binding HasHint}" />
     <ItemsControl x:Name="DeletedMessages" ItemsSource="{Binding DeletedMessages}">
       <ItemsControl.ItemTemplate>

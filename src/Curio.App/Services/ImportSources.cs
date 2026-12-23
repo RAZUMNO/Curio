@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Curio.Core.Files;
+using Curio.Core.Folders;
 using Curio.Core.Jobs;
 using Curio.Data.Import;
 using Curio.Data.Library;
@@ -9,7 +10,17 @@ namespace Curio.App.Services;
 
 /// <summary>What a scan found: the files to import (full paths), and what the options dialog tells about the rest.</summary>
 public sealed record ImportScan(IReadOnlyList<string> Files, int InsideLibrary, int UnreadableFolders,
-    IReadOnlyDictionary<RecycleVolumeState, int> VolumeStates, int SkippedLinks = 0);
+    IReadOnlyDictionary<RecycleVolumeState, int> VolumeStates, int SkippedLinks = 0)
+{
+    /// <summary>At least one folder was chosen or dropped.</summary>
+    public bool HasFolders { get; init; }
+
+    /// <summary>
+    /// For each file, in the order of <see cref="Files"/>, the names from the chosen folder down to the file's own; null for a
+    /// file that was chosen itself. Files of one folder share one list.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<string>?> Places { get; init; } = [];
+}
 
 /// <summary>Turns the paths the user chose (files and folders) into one batch of import jobs.</summary>
 public sealed class ImportSources(LibraryHost host)
@@ -33,16 +44,36 @@ public sealed class ImportSources(LibraryHost host)
     /// the batch and its size before the first job is added and disposed when the last one is in (or adding failed): jobs
     /// go in slices, so until then the batch is not complete.
     /// </summary>
-    public async Task<long> EnqueueAsync(ImportScan scan, bool deleteOriginals, Func<long, int, IDisposable>? enqueuing = null)
+    public async Task<long> EnqueueAsync(ImportScan scan, bool deleteOriginals, Func<long, int, IDisposable>? enqueuing = null,
+        bool recreateFolders = false, long? into = null)
     {
         ArgumentNullException.ThrowIfNull(scan);
         var payloads = await Task.Run(() => scan.Files
-            .Select(f => JsonSerializer.Serialize(new ImportJobPayload(f, Path.GetFileName(f), deleteOriginals), JobJson.Default.ImportJobPayload))
+            .Select((f, i) =>
+            {
+                var payload = new ImportJobPayload(f, Path.GetFileName(f), deleteOriginals,
+                    Target(recreateFolders && i < scan.Places.Count ? scan.Places[i] : null, into));
+                return JsonSerializer.Serialize(payload, JobJson.Default.ImportJobPayload);
+            })
             .ToArray()).ConfigureAwait(false);
         var batch = await host.Jobs.NextBatchIdAsync().ConfigureAwait(false);
         using var tracked = enqueuing?.Invoke(batch, payloads.Length);
         await host.Scheduler.EnqueueManyAsync(ImportPipeline.JobType, payloads, batchId: batch).ConfigureAwait(false);
         return batch;
+    }
+
+    // Below the folder the user picked, or from the top; a file with no place of its own goes into that folder itself.
+    private static FolderTarget? Target(IReadOnlyList<string>? place, long? into) =>
+        place is not null ? new FolderTarget(into, place) : into is not null ? new FolderTarget(into, []) : null;
+
+    /// <summary>What the tree made for a chosen folder is called: its own name, for a drive its letter.</summary>
+    internal static string TopName(string chosen)
+    {
+        ArgumentNullException.ThrowIfNull(chosen);
+        // "D:\" has no file name, and only Windows knows its "\" as a separator.
+        var bare = chosen.TrimEnd('\\', '/');
+        var name = bare is [_, ':'] && char.IsAsciiLetter(bare[0]) ? bare[..1] : Path.GetFileName(Path.TrimEndingDirectorySeparator(chosen));
+        return FolderName.FromDisk(name);
     }
 
     private ImportScan Scan(IReadOnlyList<string> paths, IProgress<int> found, CancellationToken ct)
@@ -51,6 +82,9 @@ public sealed class ImportSources(LibraryHost host)
         var walls = excluded.SelectMany(e => new[] { e, RealPaths.Real(e) }).ToArray();
         var realFolders = new Dictionary<string, string>(StringComparer.Ordinal);
         var files = new List<string>();
+        var places = new List<IReadOnlyList<string>?>();
+        var folderPlaces = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);   // by the joined names
+        var hasFolders = false;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var inside = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unreadable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -68,7 +102,23 @@ public sealed class ImportSources(LibraryHost host)
             return Within(Path.Combine(real, Path.GetFileName(file)));
         }
 
-        void Add(string file)
+        // The chosen folder's name and those of the folders below it, as Curio keeps them.
+        IReadOnlyList<string> PlaceOf(string top, string below)
+        {
+            List<string> names = [TopName(top)];
+            var relative = Path.GetRelativePath(top, below);
+            if (relative != ".")
+            {
+                names.AddRange(relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)
+                    .Select(FolderName.FromDisk));
+            }
+
+            var key = string.Join('/', names);   // no name holds a "/"
+            if (!folderPlaces.TryGetValue(key, out var shared)) folderPlaces[key] = shared = names;
+            return shared;
+        }
+
+        void Add(string file, IReadOnlyList<string>? place = null)
         {
             if (InLibrary(file))
             {
@@ -78,6 +128,7 @@ public sealed class ImportSources(LibraryHost host)
 
             if (!seen.Add(file)) return;
             files.Add(file);
+            places.Add(place);
             if (files.Count == 1 || sinceReport.Elapsed >= ReportEvery)
             {
                 found.Report(files.Count);
@@ -117,7 +168,15 @@ public sealed class ImportSources(LibraryHost host)
 
             // A folder of the library itself: nothing is taken from it, its files are only counted for the dialog.
             var isLibrary = Within(path) || Within(RealPaths.Real(path));
-            foreach (var file in FolderWalker.Enumerate(path, isLibrary ? [] : excluded, f => unreadable.Add(f), ct, l => links.Add(l))) Add(file);
+            hasFolders = true;
+            string? folder = null;   // the walk gives a folder's files together
+            IReadOnlyList<string>? place = null;
+            foreach (var file in FolderWalker.Enumerate(path, isLibrary ? [] : excluded, f => unreadable.Add(f), ct, l => links.Add(l)))
+            {
+                var parent = Path.GetDirectoryName(file) ?? path;
+                if (parent != folder) (folder, place) = (parent, PlaceOf(path, parent));
+                Add(file, place);
+            }
         }
 
         var states = new Dictionary<RecycleVolumeState, int>();
@@ -129,7 +188,7 @@ public sealed class ImportSources(LibraryHost host)
         }
 
         found.Report(files.Count);
-        return new ImportScan(files, inside.Count, unreadable.Count, states, links.Count);
+        return new ImportScan(files, inside.Count, unreadable.Count, states, links.Count) { HasFolders = hasFolders, Places = places };
     }
 
     // The library folder and the files root; while a files-root move is unfinished, its other folder holds library files too.

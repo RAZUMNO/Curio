@@ -254,6 +254,10 @@ internal static class UndoReport
 
     private static string? Text(string kind, UndoResult result)
     {
+        var smart = kind is UndoKinds.SmartSaved or UndoKinds.SmartUpdated or UndoKinds.SmartRenamed or UndoKinds.SmartMoved
+            or UndoKinds.SmartDeleted;
+        if (smart && result.NameTaken) return Strings.UndoNameTakenSmart;
+        if (smart && result.Gone > 0) return Strings.UndoGoneSmart;
         var folder = kind is UndoKinds.FolderCreated or UndoKinds.FolderRenamed or UndoKinds.FolderMoved or UndoKinds.FolderDeleted;
         if (result.Blocked) return folder ? Strings.UndoBlockedFolder : Strings.UndoBlocked;
         if (result.NameTaken) return folder ? Strings.UndoNameTakenFolder : Strings.UndoNameTaken;

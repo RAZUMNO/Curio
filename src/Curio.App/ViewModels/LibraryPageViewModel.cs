@@ -44,7 +44,6 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             new NavItem("all", Strings.NavAllFiles),
             new NavItem("trash", Strings.NavTrash),
             new NavItem("tags", Strings.NavTags),
-            new NavItem("smart", Strings.NavSmartFolders, false, Strings.NavLaterTooltip),
             new NavItem("downloads", Strings.NavDownloads, false, Strings.NavLaterTooltip),
         ];
         _lastEnabled = _lastFiles = NavItems[0];
@@ -304,7 +303,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         search.SearchRequested += request =>
         {
             DropMore();
-            _ = grid.RunAsync(request);
+            _ = _rewriting ? grid.ReplaceAsync(request) : grid.RunAsync(request);
             if (_fromTag && request.View != LibraryView.All) _counting = Task.WhenAll(_counting, CountMoreAsync(host, ui, request));
         };
         // Raised on a worker thread; a closed bar ignores it.

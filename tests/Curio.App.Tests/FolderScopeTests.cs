@@ -81,7 +81,7 @@ public class FolderScopeTests
         var (f, _, _) = await SeedAsync();
         await using var _f = f;
         await f.OpenFolderAsync("Fate", 3);
-        f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "smart");
+        f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "downloads");
         Assert.Null(f.Page.SelectedView);
         Assert.NotNull(f.Search.Folder);
     }

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.Core.Folders;
 using Curio.Core.Text;
 
 namespace Curio.App.ViewModels;
@@ -34,6 +35,9 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
         _sources = new ImportSources(host);
         _jobs = jobs;
     }
+
+    /// <summary>The folder the page shows, which an import offers to put its files into; null: none.</summary>
+    internal Func<FolderNode?>? OpenFolder { get; set; }
 
     [RelayCommand]
     private Task AddFiles() => ImportAsync(_ui.Dialogs.PickFilesAsync);
@@ -72,16 +76,18 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
         if (_closed || _choosing) return;
         _choosing = true;
         ImportScan scan;
-        bool delete;
+        bool delete, recreate;
+        long? into;
         try
         {
+            var open = OpenFolder?.Invoke();   // the folder that was open when the user asked
             var paths = await choose();
             if (_closed) return;
             var usable = paths.Where(p => !string.IsNullOrEmpty(p)).ToArray();
             ToastSkipped(paths.Count - usable.Length);
             if (usable.Length == 0) return;
 
-            var options = new ImportOptionsViewModel(_ui.AppSettings);
+            var options = new ImportOptionsViewModel(_ui.AppSettings, open);
             _options = options;
             _ = ScanAsync(options, usable);
             var accepted = await _ui.Dialogs.ShowImportOptionsAsync(options);
@@ -93,6 +99,7 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
 
             scan = options.Scan!;
             delete = options.Remember();
+            (recreate, into) = (options.RecreateFolders, options.Into);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -106,7 +113,7 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
             _choosing = false;
         }
 
-        var enqueue = EnqueueAsync(scan, delete);
+        var enqueue = EnqueueAsync(scan, delete, recreate, into);
         _enqueuing = Task.WhenAll(_enqueuing, enqueue);
         await enqueue;
     }
@@ -130,11 +137,11 @@ public sealed partial class ImportCommandsViewModel : ObservableObject
         }
     }
 
-    private async Task EnqueueAsync(ImportScan scan, bool delete)
+    private async Task EnqueueAsync(ImportScan scan, bool delete, bool recreate, long? into)
     {
         try
         {
-            await _sources.EnqueueAsync(scan, delete, _jobs is null ? null : _jobs.TrackEnqueue);
+            await _sources.EnqueueAsync(scan, delete, _jobs is null ? null : _jobs.TrackEnqueue, recreate, into);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

@@ -58,6 +58,28 @@
   <data name="UndoGoneFolderItemOne" xml:space="preserve"><value>1 file or folder no longer exists.</value></data>
   <data name="UndoGoneFolderItemMany" xml:space="preserve"><value>{0:N0} files or folders no longer exist.</value></data>
   <data name="NavSmartFolders" xml:space="preserve"><value>Smart folders</value></data>
+  <data name="SmartFolderSaveSearch" xml:space="preserve"><value>Save this search</value></data>
+  <data name="SmartFolderUpdate" xml:space="preserve"><value>Update</value></data>
+  <data name="SmartFolderSaveAsNew" xml:space="preserve"><value>Save as new</value></data>
+  <data name="SmartFolderSaveTitle" xml:space="preserve"><value>Save this search</value></data>
+  <data name="SmartFolderSavePrompt" xml:space="preserve"><value>Name this search.</value></data>
+  <data name="SmartFolderSave" xml:space="preserve"><value>Save</value></data>
+  <data name="SmartFolderNameBox" xml:space="preserve"><value>Name</value></data>
+  <data name="SmartFolderSaves" xml:space="preserve"><value>Saves the search: {0}</value></data>
+  <data name="SmartFolderSavesEmpty" xml:space="preserve"><value>Saves an empty search.</value></data>
+  <data name="SmartFolderTakenOffer" xml:space="preserve"><value>There is already a smart folder named {0}. Press Update to give it this search.</value></data>
+  <data name="SmartFolderRenameTitle" xml:space="preserve"><value>Rename smart folder</value></data>
+  <data name="SmartFolderRenamePrompt" xml:space="preserve"><value>New name for {0}.</value></data>
+  <data name="SmartFolderNameInvalid" xml:space="preserve"><value>A name can’t be empty, contain / or be longer than 200 characters.</value></data>
+  <data name="SmartFolderNameTaken" xml:space="preserve"><value>There is already a smart folder with this name.</value></data>
+  <data name="SmartFolderGone" xml:space="preserve"><value>This smart folder no longer exists.</value></data>
+  <data name="SmartFolderDoneSaved" xml:space="preserve"><value>Saved the search {0}.</value></data>
+  <data name="SmartFolderDoneUpdated" xml:space="preserve"><value>Updated the smart folder {0}.</value></data>
+  <data name="SmartFolderDoneRenamed" xml:space="preserve"><value>Renamed the smart folder to {0}.</value></data>
+  <data name="SmartFolderDoneMoved" xml:space="preserve"><value>Moved the smart folder {0}.</value></data>
+  <data name="SmartFolderDoneDeleted" xml:space="preserve"><value>Deleted the smart folder {0}.</value></data>
+  <data name="UndoGoneSmart" xml:space="preserve"><value>The smart folder no longer exists.</value></data>
+  <data name="UndoNameTakenSmart" xml:space="preserve"><value>This can't be undone: another smart folder has that name now.</value></data>
   <data name="NavDownloads" xml:space="preserve"><value>Downloads</value></data>
   <data name="NavLaterTooltip" xml:space="preserve"><value>Arrives in a later version</value></data>
   <data name="LibraryMenu" xml:space="preserve"><value>Library</value></data>
@@ -159,6 +181,9 @@
   <data name="ImportScanning" xml:space="preserve"><value>Scanning… {0:N0} files</value></data>
   <data name="ImportFound" xml:space="preserve"><value>{0:N0} files</value></data>
   <data name="ImportFoundOne" xml:space="preserve"><value>1 file</value></data>
+  <data name="ImportRecreateFolders" xml:space="preserve"><value>Recreate folders in Curio</value></data>
+  <data name="ImportPutInto" xml:space="preserve"><value>Put into {0}</value></data>
+  <data name="ImportReviewGoesTo" xml:space="preserve"><value>Goes to {0}</value></data>
   <data name="ImportDeleteOriginals" xml:space="preserve"><value>Send originals to the Recycle Bin after import</value></data>
   <data name="ImportConfirm" xml:space="preserve"><value>Import</value></data>
   <data name="ImportNoteNoRecycleBin" xml:space="preserve"><value>Some files are on a drive without a Recycle Bin; those originals stay where they are.</value></data>
