@@ -441,8 +441,12 @@ import starts and is dropped after 5 minutes without imports, so it costs no idl
 - Made by a background job after import, below thumbnail priority; stored under the LRU
   cap and regenerated on demand.
 - Grid playback: only visible tiles; each tile keeps its current frame and decodes the next
-  off the UI thread on one shared timer (SkiaSharp `SKCodec` frame decoding); tiles show
-  `t256` while scrolling fast; playback pauses when the window is minimized.
+  off the UI thread on one shared timer (SkiaSharp `SKCodec` frame decoding); tiles that play
+  keep playing while the grid scrolls, and no new loop is read until it rests; playback pauses
+  when the window is minimized.
+- Setting **Keep playing while scrolling** (on by default, for a PC that stutters): off, the
+  playing tiles hold the frame they show, nothing is decoded, and 200 ms after the last scroll
+  they go on from that frame. It has no effect with *Play in grid* Off.
 - Setting **Play in grid**: Off / GIFs only / GIFs and videos. Default *GIFs and videos*,
   or *Off* when Windows "Animation effects" is off.
 - Budget: decoded preview frames ≤ 64 MB (tested). The architecture spec's idle-RAM
@@ -557,7 +561,7 @@ and the library check leave it consistent.
 - **Panels.** Jobs (progress, cancel, batch reports), Import review (newcomer beside its
   match, Skip / Import anyway / peek), Library check (findings).
 - **Settings.** Files root, backup folder, trash days, remember deleted files, near-match
-  threshold, pixel limit, thumbnail cache cap, Play in grid.
+  threshold, pixel limit, thumbnail cache cap, Play in grid, Keep playing while scrolling.
 - All text in `Strings.resx`; colours, sizes and spacing from `Themes/Tokens.axaml`;
   compiled bindings only.
 
@@ -631,6 +635,7 @@ sync folder (`ts-tm3`).
 | Thumbnail cache cap (`t768` + loops) | 2 GB |
 | In-memory thumbnail cache | 128 MB |
 | Play in grid | GIFs and videos (Off if Windows animations are off) |
+| Keep playing while scrolling | on |
 | Delete originals after import | off (remembered per user) |
 
 ## 16. Changes to the architecture spec
@@ -811,6 +816,13 @@ sync folder (`ts-tm3`).
   be determined (a size policy, or no `MaxCapacity`, with the volume size unreadable; the policy replaces `MaxCapacity`, so no fallback to it), or a settings or policy key cannot be read.
   Only the "is the bin turned off" question is left to the sink when its inputs are unknown. A volume whose bin is turned off
   also answers "cannot recycle" up front, for the import dialog's note.
+- §7.3 tiles keep playing while the grid scrolls instead of showing `t256`; no new loop is read
+  until the grid rests for 200 ms (user feedback from the Windows check, 2026-12-23).
+- §7.3 that is now a setting, **Keep playing while scrolling**, on by default, so that a low-end
+  PC can turn it off (user request, 2026-12-23).
+- §7 A reading of new files that is left out because a tile is selected or the grid is scrolled
+  runs once nothing is selected and the grid is at its top; a click beside the tiles or Esc in
+  the grid clears the selection (user report from the Windows check, 2026-12-23).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

@@ -124,6 +124,12 @@ public sealed class ResultList : IReadOnlyList<FileTile>, IList, INotifyCollecti
         KeepingPlaceReset();
     }
 
+    /// <summary>
+    /// The tile of a file, also one a coming <see cref="Replace"/> will bring: the list hands out this instance for as long
+    /// as the caller holds it.
+    /// </summary>
+    internal FileTile TileOf(long id) => Tile(id);
+
     public long IdAt(int index)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);

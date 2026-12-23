@@ -34,7 +34,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     private const decimal PixelsPerMegapixel = 1_000_000;
     private static readonly TimeSpan RebuildPollEvery = TimeSpan.FromSeconds(1);
     private static readonly string[] Edited =
-        [nameof(BackupFolder), nameof(TrashDays), nameof(RememberDeleted), nameof(NearMatchThreshold), nameof(PixelLimitMegapixels), nameof(ThumbCacheCapGb), nameof(PlayInGrid)];
+        [nameof(BackupFolder), nameof(TrashDays), nameof(RememberDeleted), nameof(NearMatchThreshold), nameof(PixelLimitMegapixels), nameof(ThumbCacheCapGb), nameof(PlayInGrid), nameof(PlayWhileScrolling)];
+    private static readonly string[] AppLevel = [nameof(PlayInGrid), nameof(PlayWhileScrolling)];   // kept in the app's own file
 
     private readonly LibraryHost _host;
     private readonly UiContext _ui;
@@ -69,7 +70,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         NearMatchThreshold = s.NearMatchDistance.ToString(culture);
         PixelLimitMegapixels = (s.PixelLimit / PixelsPerMegapixel).ToString("0.######", culture);
         ThumbCacheCapGb = (s.ThumbCacheCapBytes / BytesPerGb).ToString("0.############", culture);
-        PlayInGrid = ui.AppSettings.Load().PlayInGrid;
+        var app = ui.AppSettings.Load();
+        PlayInGrid = app.PlayInGrid;
+        PlayWhileScrolling = app.PlayWhileScrolling;
         FilesRoot = host.Session.Layout.FilesRoot;
         DefaultBackupText = string.Format(culture, Strings.SettingsBackupDefault, LibraryPaths.DefaultLayout(host.Session.Layout.LibraryRoot).BackupFolder);
         _loaded = Edited.ToDictionary(n => n, Value);
@@ -134,8 +137,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     public partial string ThumbCacheCapGb { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SelectedPlayOption))]
+    [NotifyPropertyChangedFor(nameof(SelectedPlayOption), nameof(CanPlayWhileScrolling))]
     public partial PlayInGrid? PlayInGrid { get; set; }
+
+    [ObservableProperty]
+    public partial bool PlayWhileScrolling { get; set; }
+
+    /// <summary>With "Play in grid" Off nothing plays, so there is nothing to choose.</summary>
+    public bool CanPlayWhileScrolling => PlayInGrid != Services.PlayInGrid.Off;
 
     public PlayOption SelectedPlayOption
     {
@@ -207,7 +216,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         nameof(NearMatchThreshold) => NearMatchThreshold,
         nameof(PixelLimitMegapixels) => PixelLimitMegapixels,
         nameof(ThumbCacheCapGb) => ThumbCacheCapGb,
-        _ => PlayInGrid,
+        nameof(PlayInGrid) => PlayInGrid,
+        _ => PlayWhileScrolling,
     };
 
     private bool IsEdited(string name) => !Equals(_loaded[name], Value(name));
@@ -400,12 +410,12 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        if (IsEdited(nameof(PlayInGrid)) && await SavePlaySettingAsync() is { } failure)
+        if (AppLevel.Any(IsEdited) && await SavePlaySettingsAsync() is { } failure)
         {
             // The library took its part: that is announced and no longer counts as a change. The window stays for the rest.
             foreach (var name in Edited)
             {
-                if (name != nameof(PlayInGrid)) _loaded[name] = Value(name);
+                if (!AppLevel.Contains(name)) _loaded[name] = Value(name);
             }
 
             if (next != current) _host.RaiseSettingsChanged();
@@ -419,12 +429,19 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     // The app's own settings file, apart from the library's: null when saved, else why not.
-    private async Task<string?> SavePlaySettingAsync()
+    private async Task<string?> SavePlaySettingsAsync()
     {
-        var (store, play) = (_ui.AppSettings, PlayInGrid);
+        var (store, play, scrolling) = (_ui.AppSettings, PlayInGrid, PlayWhileScrolling);
+        var (playEdited, scrollingEdited) = (IsEdited(nameof(PlayInGrid)), IsEdited(nameof(PlayWhileScrolling)));
         try
         {
-            await Task.Run(() => store.Save(store.Load() with { PlayInGrid = play }));
+            await Task.Run(() =>
+            {
+                var saved = store.Load();
+                if (playEdited) saved = saved with { PlayInGrid = play };
+                if (scrollingEdited) saved = saved with { PlayWhileScrolling = scrolling };
+                store.Save(saved);
+            });
             return null;
         }
         catch (Exception e) when (e is not OutOfMemoryException)

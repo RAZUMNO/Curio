@@ -33,7 +33,7 @@ public class GridRefreshTests
         public TextBox Search => Window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "SearchText");
 
         public static async Task<Page> OpenAsync(int files, string status = "inbox",
-            Func<TimeSpan, CancellationToken, Task>? delay = null, IClipboardText? clipboardText = null)
+            Func<TimeSpan, CancellationToken, Task>? delay = null, IClipboardText? clipboardText = null, bool noCheck = false)
         {
             var f = new HostFixture();
             var toasts = new FakeToastService();
@@ -41,7 +41,9 @@ public class GridRefreshTests
                 new AppSettingsStore(Path.Combine(f.Tmp.Path, "settings.json")), f.Platform(), toasts,
                 clipboardText: clipboardText)
             {
-                OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, f.Platform(), p, ct, f.Options()),
+                // The library check reads the grid again when it is done; noCheck keeps it from starting.
+                OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, f.Platform(), p, ct,
+                    noCheck ? f.Options() with { MaintenanceDelay = new ManualDelay().Delay } : f.Options()),
             };
             if (delay is not null) shell.DelayForTests = delay;
             var window = new MainWindow { DataContext = shell };
@@ -190,6 +192,159 @@ public class GridRefreshTests
         Assert.Equal(300, p.Grid.Items.Count);
         Assert.Equal(offset, p.Scroll.Offset);
         if (case_ == "selected") Assert.Equal(1, p.Grid.Selection.Count);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("selected")]
+    [InlineData("scrolled")]
+    public async Task What_arrived_while_the_grid_was_disturbed_shows_once_it_no_longer_is(string case_)
+    {
+        // The wait between an import's readings never ends here: no later reading comes to the rescue.
+        await using var p = await Page.OpenAsync(300, delay: new ManualDelay().Delay, noCheck: true);
+        if (case_ == "selected") p.ClickTile(2);
+        else p.Scroll.Offset = new Avalonia.Vector(0, 500);
+        Dispatcher.UIThread.RunJobs();
+        await SeedAsync(p.Library.Host!, 2);
+        await p.ImportBatchAsync("Imported");
+        await p.SettleAsync();
+        Assert.Equal(300, p.Grid.Items.Count);
+
+        if (case_ == "selected") p.Grid.Selection.Clear();
+        else p.Scroll.Offset = default;
+
+        await p.PumpAsync(() => p.Grid.Items.Count == 302, "the imported files");
+    }
+
+    private static Avalonia.Point BelowTheTiles(Page p) =>
+        p.List.TranslatePoint(new Avalonia.Point(p.List.Bounds.Width / 2, p.List.Bounds.Height - 20), p.Window)!.Value;
+
+    private static void Click(Page p, Avalonia.Point at, MouseButton button = MouseButton.Left, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        p.Window.MouseDown(at, button, modifiers);
+        p.Window.MouseUp(at, button, modifiers);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
+    public async Task A_click_on_empty_space_clears_the_selection_and_keeps_the_focus()
+    {
+        await using var p = await Page.OpenAsync(3, delay: new ManualDelay().Delay, noCheck: true);
+        p.ClickTile(1);
+        await SeedAsync(p.Library.Host!, 2);
+        await p.ImportBatchAsync("Imported");
+        await p.SettleAsync();
+        Assert.Equal(3, p.Grid.Items.Count);
+        var id = p.Grid.Items.IdAt(1);
+
+        Click(p, BelowTheTiles(p));
+
+        Assert.Equal(0, p.Grid.Selection.Count);
+        await p.PumpAsync(() => p.Grid.Items.Count == 5, "the imported files");
+        await p.SettleAsync();
+        Assert.True(p.FocusedIndex >= 0, "the focus was lost");
+        Assert.Equal(id, p.Grid.Items.IdAt(p.FocusedIndex));
+    }
+
+    [AvaloniaFact]
+    public async Task A_click_on_empty_space_from_the_search_box_leaves_the_focus_in_the_grid()
+    {
+        await using var p = await Page.OpenAsync(3);
+        p.ClickTile(1);
+        p.Search.Focus();
+        Dispatcher.UIThread.RunJobs();
+
+        Click(p, BelowTheTiles(p));
+
+        Assert.Equal(0, p.Grid.Selection.Count);
+        Assert.False(p.Search.IsFocused);
+        p.Press(Key.A, PhysicalKey.A, RawInputModifiers.Control);
+        Assert.Equal(3, p.Grid.Selection.Count);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(MouseButton.Left, RawInputModifiers.Control)]
+    [InlineData(MouseButton.Left, RawInputModifiers.Shift)]
+    [InlineData(MouseButton.Right, RawInputModifiers.None)]
+    public async Task Another_click_on_empty_space_keeps_the_selection(MouseButton button, RawInputModifiers modifiers)
+    {
+        await using var p = await Page.OpenAsync(3);
+        p.ClickTile(1);
+
+        Click(p, BelowTheTiles(p), button, modifiers);
+
+        Assert.Equal(1, p.Grid.Selection.Count);
+        p.List.ContextMenu!.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_click_on_the_scroll_bar_keeps_the_selection()
+    {
+        await using var p = await Page.OpenAsync(300);
+        p.ClickTile(1);
+        await p.SettleAsync();
+        var bar = p.Scroll.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
+            .Single(b => b.Orientation == Avalonia.Layout.Orientation.Vertical);
+        var at = bar.TranslatePoint(new Avalonia.Point(bar.Bounds.Width / 2, bar.Bounds.Height * 0.7), p.Window)!.Value;
+        p.Window.MouseMove(at);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(bar, ((Avalonia.Visual)p.Window.InputHitTest(at)!).GetVisualAncestors());
+
+        Click(p, at);
+
+        Assert.Equal(1, p.Grid.Selection.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task A_click_in_the_context_menu_keeps_the_selection()
+    {
+        await using var p = await Page.OpenAsync(3);
+        p.ClickTile(1);
+        RightClick(p, 1);
+        var menu = p.List.ContextMenu!;
+        Assert.True(menu.IsOpen);
+        var item = menu.Items.OfType<MenuItem>().First(i => i.IsVisible && i.Bounds.Height > 0);
+        var top = TopLevel.GetTopLevel(item)!;
+        Assert.Same(p.Window, top);
+        var at = item.TranslatePoint(new Avalonia.Point(4, item.Bounds.Height / 2), p.Window)!.Value;
+
+        p.Window.MouseDown(at, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(1, p.Grid.Selection.Count);
+        menu.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Esc_in_the_grid_clears_the_selection()
+    {
+        await using var p = await Page.OpenAsync(3);
+        p.ClickTile(1);
+        var unhandled = 0;
+        p.Window.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) unhandled++;
+        };
+
+        p.Press(Key.Escape, PhysicalKey.Escape);
+
+        Assert.Equal(0, p.Grid.Selection.Count);
+        Assert.Equal(0, unhandled);
+        Assert.Equal(1, p.FocusedIndex);
+        p.Press(Key.Escape, PhysicalKey.Escape);   // nothing to clear: left to others
+        Assert.Equal(1, unhandled);
+    }
+
+    [AvaloniaFact]
+    public async Task Esc_in_the_search_box_keeps_the_selection()
+    {
+        await using var p = await Page.OpenAsync(3);
+        p.ClickTile(1);
+        p.Search.Focus();
+        Dispatcher.UIThread.RunJobs();
+
+        p.Press(Key.Escape, PhysicalKey.Escape);
+
+        Assert.Equal(1, p.Grid.Selection.Count);
     }
 
     [AvaloniaFact]

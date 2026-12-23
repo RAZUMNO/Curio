@@ -99,6 +99,101 @@ public class GridPerformanceTests(ITestOutputHelper output)
         }
     }
 
+    // Scrolling while the viewport is full of playing tiles. The offset goes back and forth by one step, so that tiles stay
+    // in view and go on playing (of a page step, only the row the two pages share). Every step ticks the player, and a step
+    // takes 16 ms of real time: decodes run on their worker threads meanwhile, and their frames are put on screen by the
+    // next step, inside what it measures. With the setting off nothing may be decoded.
+    // Timed against the budget: the UI thread's own work of a step (scroll, layout, the tick, what was posted to it). The
+    // headless platform's software rendering of the tiles is reported apart, as for the tick below: it costs some 20 ms a
+    // frame whether anything plays or not (the app draws with the GPU), and only lands in a step because of its real time.
+    [AvaloniaTheory]
+    [InlineData(120.0, 8.0, true)]
+    [InlineData(120.0, 8.0, false)]
+    [InlineData(800.0, 16.0, true)]
+    [InlineData(800.0, 16.0, false)]
+    public async Task Scroll_step_over_playing_tiles_stays_under_budget(double stepPx, double budgetMs, bool playWhileScrolling)
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var source = new FakeTileSource { Info = id => new TileInfo(id, "video/mp4", "mp4", 64, 48, 61_000, 100, DecodeState.Ok, "inbox") };
+        var clock = new ManualPlaybackClock();
+        var loop = Loops.Webp(256, 192, [.. Enumerable.Repeat(100, 10)]);
+        var posted = new QueuedUiDispatcher();
+        var ui = SearchTestSupport.Ui(posted, f.Tmp.Path) with { Playback = clock };
+        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, new FakeLoopSource { Loop = _ => loop });
+        vm.Player.PlayWhileScrolling = playWhileScrolling;
+        var view = new ResultsGrid { DataContext = vm };
+        var window = new Window { Width = 1280, Height = 800, Content = view };
+        window.Show();
+        try
+        {
+            vm.Items.Append([.. Enumerable.Range(1, 100_000).Select(i => (long)i)]);
+            Dispatcher.UIThread.RunJobs();
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().First();
+            const double from = 4_000;
+            scroll.Offset = new Avalonia.Vector(0, from);
+            Dispatcher.UIThread.RunJobs();
+            var start = Environment.TickCount64;
+            while (vm.Player.InViewCount == 0 || PlayingInView() < vm.Player.InViewCount)
+            {
+                Assert.True(Environment.TickCount64 - start < 30_000, $"only {PlayingInView()} of {vm.Player.InViewCount} tiles play");
+                clock.Tick();
+                posted.RunAll();
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(5, TestContext.Current.CancellationToken);
+            }
+
+            var full = PlayingInView();
+            var (sw, render) = (new Stopwatch(), new Stopwatch());
+
+            // The thread sleeps between steps, so that what the workers post is run, and timed, by a step.
+            double Step(int i)
+            {
+                sw.Restart();
+                scroll.Offset = new Avalonia.Vector(0, from + (i % 2 * stepPx));
+                window.UpdateLayout();
+                clock.Tick(16);
+                posted.RunAll();
+                window.UpdateLayout();
+                sw.Stop();
+                var ms = sw.Elapsed.TotalMilliseconds;
+                render.Start();
+                Dispatcher.UIThread.RunJobs();   // the render, when one is due
+                render.Stop();
+                var left = 16 - (ms + 1);
+                if (left > 0) Thread.Sleep(TimeSpan.FromMilliseconds(left));
+                return ms;
+            }
+
+            for (var i = 1; i <= 30; i++) Step(i);   // warm-up
+            var decoded = vm.Player.FramesDecoded;
+            render.Reset();
+            var times = new double[200];
+            for (var i = 0; i < times.Length; i++) times[i] = Step(31 + i);
+            decoded = vm.Player.FramesDecoded - decoded;
+            var playing = PlayingInView();
+
+            var avg = times.Average();
+            Array.Sort(times);
+            output.WriteLine($"Playing tiles {stepPx}px step, play while scrolling {(playWhileScrolling ? "on" : "off")}: "
+                + $"avg {avg:F2}, p50 {times[times.Length / 2]:F2}, p95 {times[times.Length * 95 / 100]:F2}, max {times[^1]:F2} ms "
+                + $"({full} playing at rest, {playing} after the steps, {decoded} frames decoded); headless software render "
+                + $"{render.Elapsed.TotalMilliseconds / times.Length:F2} ms per step on top");
+            if (playWhileScrolling) Assert.True(decoded > 0, "nothing was decoded while scrolling");
+            else Assert.Equal(0, decoded);
+            Assert.True(playing > 0, "no playing tile stayed in view");
+            Assert.True(avg < budgetMs, $"avg {avg:F2} ms per {stepPx}px step (budget {budgetMs} ms)");
+        }
+        finally
+        {
+            await vm.CloseAsync();
+            window.Close();
+        }
+
+        int PlayingInView() => view.GetVisualDescendants().OfType<ListBoxItem>()
+            .Count(c => c.DataContext is FileTile { PreviewFrame: not null });
+    }
+
     // What playing costs the UI thread per tick of the shared timer: starting 40 decodes (which run elsewhere), then
     // copying the 40 frames, telling the tiles and drawing them.
     [AvaloniaFact]

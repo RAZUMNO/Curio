@@ -110,14 +110,15 @@ public class PlaybackGridTests
     }
 
     [AvaloniaFact]
-    public async Task Scrolling_shows_stills_and_then_plays_what_came_into_view()
+    public async Task Scrolling_keeps_playing_and_then_plays_what_came_into_view()
     {
         await using var g = await Grid.ShowAsync();
         await g.PlayViewportAsync();
         var first = g.Vm.Items[0];
 
-        g.ScrollTo(100);
-        Assert.Empty(g.Playing);
+        var playing = g.Playing;
+        g.ScrollTo(10);   // every tile stays in view
+        Assert.Equal(playing, g.Playing);
         await g.PlayViewportAsync();
 
         g.ScrollTo(5_000);
@@ -190,6 +191,22 @@ public class PlaybackGridTests
         g.Ui.AppSettings.Save(g.Ui.AppSettings.Load() with { PlayInGrid = PlayInGrid.GifsAndVideos });
         g.Host.RaiseSettingsChanged();
         await g.PlayViewportAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task Play_while_scrolling_is_applied_at_start_and_when_saved()
+    {
+        await using var g = await Grid.ShowAsync();
+        Assert.True(g.Vm.Player.PlayWhileScrolling);
+
+        g.Ui.AppSettings.Save(g.Ui.AppSettings.Load() with { PlayWhileScrolling = false });
+        g.Host.RaiseSettingsChanged();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(g.Vm.Player.PlayWhileScrolling);
+
+        var again = new GridViewModel(g.Host, g.Ui);
+        Assert.False(again.Player.PlayWhileScrolling);
+        await again.CloseAsync();
     }
 
     [AvaloniaFact]

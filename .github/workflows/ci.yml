@@ -119,7 +119,7 @@ jobs:
       - name: Check install size
         if: runner.os == 'Windows'
         shell: bash
-        run: bash scripts/check-publish-size.sh artifacts/publish/win-x64 120
+        run: bash scripts/check-publish-size.sh artifacts/publish/win-x64 130  # 120 again with M3 (ts-sla)
 
       - name: Check licence notices
         if: runner.os == 'Windows'

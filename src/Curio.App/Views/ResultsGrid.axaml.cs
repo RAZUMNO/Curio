@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -17,7 +18,7 @@ public sealed record DraggedFiles(IReadOnlyList<long> Ids);
 /// The grid of search results. A new search (a <c>Reset</c> of the items) scrolls to the top, so that no earlier position
 /// (the End, for one) is applied to the new result; removals and readings in place keep the scroll position. The containers
 /// tell the tile loader which tiles are on screen. Del moves the selection to the Trash, A archives it and Shift+A returns it
-/// to the Inbox (once per press: a held key does nothing more). The first layout tells the
+/// to the Inbox (once per press: a held key does nothing more). A click beside the tiles and Esc clear the selection. The first layout tells the
 /// view-model the grid was painted.
 /// </summary>
 public partial class ResultsGrid : UserControl
@@ -45,6 +46,7 @@ public partial class ResultsGrid : UserControl
         Tiles.SizeChanged += (_, _) => UpdateTileSize();
         Tiles.AddHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged);
         Tiles.KeyDown += OnKeyDown;
+        Tiles.AddHandler(PointerPressedEvent, OnEmptySpacePressed, RoutingStrategies.Bubble);
         // Also the A that the list itself takes (Ctrl+A): what repeats of it is not a new press.
         Tiles.AddHandler(KeyDownEvent, OnAnyKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
         Tiles.ContextMenu!.Opening += OnMenuOpening;
@@ -252,6 +254,14 @@ public partial class ResultsGrid : UserControl
         }
 
         if (e.Handled || e.Source is TextBox) return;
+        // With nothing selected Esc is left to whoever wants it.
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && _grid is { Selection.Count: > 0 })
+        {
+            e.Handled = true;
+            _grid.Selection.Clear();
+            return;
+        }
+
         var command = (e.Key, e.KeyModifiers) switch
         {
             (Key.Delete, KeyModifiers.None) => _grid?.Commands.TrashCommand,
@@ -263,6 +273,29 @@ public partial class ResultsGrid : UserControl
         if (command is null || !command.CanExecute(null)) return;
         e.Handled = true;
         command.Execute(null);
+    }
+
+    // A left click beside the tiles clears the selection. Not by touch (a swipe that scrolls starts so), and not in the
+    // context menu, whose presses reach the list too though it is not inside it.
+    private void OnEmptySpacePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_grid is null || e.KeyModifiers != KeyModifiers.None || e.Pointer.Type == PointerType.Touch
+            || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
+            || e.Source is not Visual source || !(ReferenceEquals(source, Tiles) || Tiles.IsVisualAncestorOf(source))
+            || source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not null
+            || source.FindAncestorOfType<ScrollBar>(includeSelf: true) is not null) return;
+        _grid.Selection.Clear();
+        // Nothing here takes the focus: from a text box it goes to a tile, so that the keys reach the grid.
+        if (FocusedIndex < 0) FirstWholeTile()?.Focus(NavigationMethod.Pointer);
+    }
+
+    // The first tile that is all in view: focusing it scrolls nothing.
+    private Control? FirstWholeTile()
+    {
+        if (Tiles.Scroll is not ScrollViewer scroll || Tiles.ItemsPanelRoot is not { } panel
+            || scroll.TranslatePoint(default, panel) is not { } origin) return null;
+        var area = new Rect(origin, scroll.Bounds.Size);
+        return _shown.Keys.Where(c => c.IsVisible && area.Contains(c.Bounds)).MinBy(Tiles.IndexFromContainer);
     }
 
     private void OnArchiveKey(KeyEventArgs e)

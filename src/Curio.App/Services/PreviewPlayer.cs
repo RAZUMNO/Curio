@@ -29,9 +29,11 @@ public sealed class LibraryLoopSource(LibraryHost host) : ILoopSource
 }
 
 /// <summary>
-/// Plays the preview loops of the tiles on screen, on one timer at 10 frames a second. A tile that stayed visible for a
-/// moment has its loop read (a few at a time, none while the grid scrolls or stills load); its frames are then decoded off
-/// the UI thread, a few tiles at a time, into a bitmap of its own that is copied to the one the tile draws on the UI thread. A
+/// Plays the preview loops of the tiles on screen, on one timer at 10 frames a second, also while the grid scrolls (unless
+/// <see cref="PlayWhileScrolling"/> is off: then tiles hold their picture until the grid has rested for 200 ms). A tile
+/// that stayed visible for a moment has its loop read (a few at a time, none while the grid scrolls or stills load); its
+/// frames are then decoded off the UI thread, a few tiles at a time, into a bitmap of its own that is copied to the one the
+/// tile draws on the UI thread. A
 /// frame that is not ready by the next tick is passed over. The two buffers of every playing tile together stay within the
 /// budget; tiles beyond it stay still. Buffers and decoder are freed as soon as the tile is hidden, or when its running
 /// decode ends. With nothing to play, or the window minimized, the timer stops.
@@ -57,8 +59,9 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     private IDisposable? _timer;
     private PlayInGrid _mode = PlayInGrid.GifsAndVideos;
     private DateTime _scrollUntil;
-    private bool _scrolling;
     private bool _minimized;
+    private bool _playWhileScrolling = true;
+    private bool _held;    // a scroll stopped the pictures: the clock is taken up again when it is over
     private bool _full;    // a loop did not fit the budget: nothing more is read until a buffer is freed
     private bool _closed;
     private int _loading;
@@ -102,6 +105,27 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         }
     }
 
+    /// <summary>Whether tiles go on playing while the grid scrolls. Applies at once.</summary>
+    public bool PlayWhileScrolling
+    {
+        get => _playWhileScrolling;
+        set
+        {
+            if (_playWhileScrolling == value) return;
+            _playWhileScrolling = value;
+            var now = clock.UtcNow;
+            if (Holding(now))
+            {
+                _held = true;
+            }
+            else if (_held)
+            {
+                _held = false;
+                Resume(now);
+            }
+        }
+    }
+
     /// <summary>A minimized window plays nothing.</summary>
     public bool WindowMinimized
     {
@@ -133,13 +157,14 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         UpdateTimer();
     }
 
-    /// <summary>The grid moved: every tile shows its still until it has rested for 200 ms.</summary>
+    /// <summary>
+    /// The grid moved: no new loop is read until it has rested for 200 ms. Tiles that play go on playing, or, without
+    /// <see cref="PlayWhileScrolling"/>, hold their picture that long.
+    /// </summary>
     public void ScrollActivity()
     {
         _scrollUntil = clock.UtcNow + ScrollPause;
-        if (_scrolling) return;
-        _scrolling = true;
-        foreach (var entry in _order) entry.Tile.PreviewFrame = null;
+        if (!_playWhileScrolling) _held = true;
     }
 
     /// <summary>Asks again for the loops of the files that had none (the files folder is back).</summary>
@@ -251,18 +276,9 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         var now = clock.UtcNow;
         var stalled = now - _lastTick > Stall;
         _lastTick = now;
-        if (_scrolling)
-        {
-            if (now < _scrollUntil) return;
-            _scrolling = false;
-            stalled = true;
-            foreach (var entry in _order)
-            {
-                if (entry.State == State.Playing && entry.Current >= 0) entry.Tile.PreviewFrame = entry.Frame;
-            }
-        }
-
-        if (stalled) Resume(now);
+        var holding = Holding(now);
+        if (stalled || (_held && !holding)) Resume(now);
+        _held = holding;
         // Stills come first: a loop still being read or made gives its turn up and is asked for again afterwards.
         if (HoldRequests())
         {
@@ -274,9 +290,11 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
 
         foreach (var entry in _order)
         {
-            if (entry.State != State.Playing || entry.Decoding) continue;
+            if (holding || entry.State != State.Playing || entry.Decoding) continue;
             var due = entry.FrameAt(now);
-            if (due != entry.Current) Decode(entry, due);
+            if (due == entry.Shown) continue;
+            if (due == entry.Current) Present(entry);   // made already, when a scroll kept it off the screen
+            else Decode(entry, due);
         }
 
         Pump();
@@ -295,10 +313,13 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         }
     }
 
+    private bool Holding(DateTime now) => !_playWhileScrolling && now < _scrollUntil;
+
     private void Pump()
     {
-        if (_closed || _minimized || _scrolling || _loading >= MaxLoading || HoldRequests()) return;
+        if (_closed || _minimized || _loading >= MaxLoading || HoldRequests()) return;
         var now = clock.UtcNow;
+        if (now < _scrollUntil) return;   // the grid has not rested yet
         foreach (var entry in _order.ToArray())
         {
             if (_full || _loading >= MaxLoading) return;
@@ -365,7 +386,7 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
                 var (canvas, frame) = Allocate(decoder.Width, decoder.Height);
                 entry.Start(decoder, canvas, frame, bytes, clock.UtcNow);
                 DecodedBytes += bytes;
-                Decode(entry, 0);
+                if (!Holding(clock.UtcNow)) Decode(entry, 0);   // else by the first tick after the scroll
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -430,6 +451,14 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         {
             var (entry, target) = next;
             if (entry.Released) continue;   // freed when it was dropped
+            if (Holding(clock.UtcNow))
+            {
+                // Nothing is decoded during the scroll: asked for again after it.
+                entry.Decoding = false;
+                entry.RebaseOnLanding = false;
+                continue;
+            }
+
             entry.Running = true;
             _active++;
             var (decoder, canvas, from) = (entry.Decoder!, entry.Canvas!, entry.Current < target ? entry.Current + 1 : 0);
@@ -480,23 +509,31 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         else
         {
             entry.Current = frame;
-            if (rebase) entry.Rebase(clock.UtcNow);
-            using (var pixels = entry.Canvas!.PeekPixels())
-            using (var locked = entry.Frame!.Lock())   // the lock the renderer takes too
+            // During a scroll the picture stays as it is; the canvas keeps the frame for after it.
+            if (!Holding(clock.UtcNow))
             {
-                pixels.ReadPixels(new SKImageInfo(pixels.Width, pixels.Height, SKColorType.Bgra8888, SKAlphaType.Premul),
-                    locked.Address, locked.RowBytes);
-            }
-
-            if (!_scrolling)
-            {
-                if (ReferenceEquals(entry.Tile.PreviewFrame, entry.Frame)) entry.Tile.FrameChanged();
-                else entry.Tile.PreviewFrame = entry.Frame;
+                Present(entry);
+                if (rebase) entry.Rebase(clock.UtcNow);
             }
         }
 
         StartDecodes();
         UpdateTimer();
+    }
+
+    // Copies the canvas, which no worker is writing now, to the bitmap the tile draws.
+    private static void Present(Entry entry)
+    {
+        using (var pixels = entry.Canvas!.PeekPixels())
+        using (var locked = entry.Frame!.Lock())   // the lock the renderer takes too
+        {
+            pixels.ReadPixels(new SKImageInfo(pixels.Width, pixels.Height, SKColorType.Bgra8888, SKAlphaType.Premul),
+                locked.Address, locked.RowBytes);
+        }
+
+        entry.Shown = entry.Current;
+        if (ReferenceEquals(entry.Tile.PreviewFrame, entry.Frame)) entry.Tile.FrameChanged();
+        else entry.Tile.PreviewFrame = entry.Frame;
     }
 
     private void Track(Task task)
@@ -531,8 +568,11 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         public WriteableBitmap? Frame { get; set; }
         public long Bytes { get; set; }
 
-        /// <summary>The frame the canvas and the bitmap hold; -1 before the first.</summary>
+        /// <summary>The frame the canvas holds; -1 before the first.</summary>
         public int Current { get; set; } = -1;
+
+        /// <summary>The frame the bitmap holds, that is, the one on screen; -1 before the first.</summary>
+        public int Shown { get; set; } = -1;
 
         public void Start(WebpFrameDecoder decoder, SKBitmap canvas, WriteableBitmap frame, long bytes, DateTime now)
         {
@@ -542,13 +582,13 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
             State = State.Playing;
             Decoder = decoder;
             Bytes = bytes;
-            Current = -1;
+            (Current, Shown) = (-1, -1);
             _started = now;
             (Canvas, Frame, _ends) = (canvas, frame, ends);
         }
 
-        /// <summary>Sets the clock so that the frame on screen at <paramref name="now"/> is the one the buffers hold.</summary>
-        public void Rebase(DateTime now) => _started = now - TimeSpan.FromMilliseconds(Current > 0 ? _ends[Current - 1] : 0);
+        /// <summary>Sets the clock so that the frame due at <paramref name="now"/> is the one on screen.</summary>
+        public void Rebase(DateTime now) => _started = now - TimeSpan.FromMilliseconds(Shown > 0 ? _ends[Shown - 1] : 0);
 
         /// <summary>The frame on screen at <paramref name="now"/>; half a tick of slack, as the timer is not exact.</summary>
         public int FrameAt(DateTime now)

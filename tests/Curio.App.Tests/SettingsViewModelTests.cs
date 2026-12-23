@@ -300,6 +300,38 @@ public class SettingsViewModelTests
     }
 
     [Fact]
+    public async Task Play_while_scrolling_is_loaded_and_saved_with_the_app_settings()
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var vm = await f.OpenAsync();
+        Assert.True(vm.PlayWhileScrolling);
+        Assert.False(vm.IsDirty);
+        f.AppSettings.Save(new AppSettings { PlayInGrid = PlayInGrid.GifsOnly });   // saved meanwhile
+
+        vm.PlayWhileScrolling = false;
+        Assert.True(vm.IsDirty);
+        await vm.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(new AppSettings { PlayInGrid = PlayInGrid.GifsOnly, PlayWhileScrolling = false }, f.AppSettings.Load());
+        Assert.False((await f.OpenAsync()).PlayWhileScrolling);
+    }
+
+    [Fact]
+    public async Task Play_while_scrolling_has_nothing_to_do_with_play_in_grid_off()
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var vm = await f.OpenAsync();
+        var told = new List<string?>();
+        vm.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+        Assert.True(vm.CanPlayWhileScrolling);
+
+        vm.PlayInGrid = PlayInGrid.Off;
+
+        Assert.False(vm.CanPlayWhileScrolling);
+        Assert.Contains(nameof(vm.CanPlayWhileScrolling), told);
+    }
+
+    [Fact]
     public async Task Busy_library_message()
     {
         await using var f = await SettingsFixture.CreateAsync();
