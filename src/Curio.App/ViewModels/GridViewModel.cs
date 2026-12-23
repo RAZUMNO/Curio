@@ -65,6 +65,9 @@ public sealed partial class GridViewModel : ObservableObject
     private bool _streaming;
     private Mode _mode;     // of the latest search
     private bool _refreshPending;
+    private bool _skipped;   // a reading of what arrived was left out, the grid being disturbed
+    private bool _catchUpPosted;
+    private bool _atTop = true;
     private bool _painted;
     private bool _closed;
     private FileTile[] _prepared = [];   // held, so that they are the same tiles when the grid realizes them
@@ -96,7 +99,11 @@ public sealed partial class GridViewModel : ObservableObject
         host.SettingsChanged += OnSettingsChanged;
         Selection = new SelectionModel<FileTile> { SingleSelect = false };
         Commands = new TileCommands(this, host, ui, history ?? new UndoHistory());
-        Selection.SelectionChanged += (_, _) => Commands.NotifyCanExecuteChanged();
+        Selection.SelectionChanged += (_, _) =>
+        {
+            Commands.NotifyCanExecuteChanged();
+            CatchUp();
+        };
         MakeThumbnailCommand = new RelayCommand(MakeThumbnail);
         CountText = Count(0);
     }
@@ -193,7 +200,15 @@ public sealed partial class GridViewModel : ObservableObject
     public partial bool IsTrashView { get; private set; }
 
     /// <summary>Set by the view: the grid is scrolled to its top.</summary>
-    public bool AtTop { get; set; } = true;
+    public bool AtTop
+    {
+        get => _atTop;
+        set
+        {
+            _atTop = value;
+            CatchUp();
+        }
+    }
 
     /// <summary>Raised once, after the grid was first laid out.</summary>
     public event Action? FirstPaint;
@@ -237,13 +252,15 @@ public sealed partial class GridViewModel : ObservableObject
 
     /// <summary>
     /// New files arrived: reads the search again in place, but only when nothing of the user's would be lost, that is the
-    /// grid is empty, or at its top with nothing selected. While a search still streams, decided once it ended.
+    /// grid is empty, or at its top with nothing selected. While a search still streams, decided once it ended. A reading
+    /// left out runs once the grid is that way again, unless another search or reading started meanwhile.
     /// </summary>
     public void RefreshIfUndisturbed()
     {
         if (_closed || _request is null) return;
         if (_streaming) _refreshPending = true;
         else if (Undisturbed) _ = Start(_request, Mode.InPlaceIfUndisturbed);
+        else _skipped = true;
     }
 
     /// <summary>Applies "Play in grid" again, asking Windows anew when it is not set.</summary>
@@ -283,6 +300,7 @@ public sealed partial class GridViewModel : ObservableObject
     public Task CloseAsync()
     {
         _closed = true;
+        _skipped = false;
         _current++;
         _prepared = [];
         _cts?.Cancel();
@@ -353,6 +371,21 @@ public sealed partial class GridViewModel : ObservableObject
 
     private bool Undisturbed => Items.Count == 0 || (AtTop && Selection.Count == 0);
 
+    // Posted: a step that empties the selection to fill it again is over by then, and no reading starts inside a
+    // selection or scroll event.
+    private void CatchUp()
+    {
+        if (!_skipped || _catchUpPosted || !Undisturbed) return;
+        _catchUpPosted = true;
+        _ui.Dispatcher.Post(() =>
+        {
+            _catchUpPosted = false;
+            if (!_skipped || !Undisturbed) return;
+            _skipped = false;
+            RefreshIfUndisturbed();
+        });
+    }
+
     private void Remove(IReadOnlyCollection<long> ids)
     {
         // Above a thousand the list announces one Reset, which empties the selection: it is put back.
@@ -362,6 +395,7 @@ public sealed partial class GridViewModel : ObservableObject
         // Files that left a view are still in the library.
         if (!_streaming) SetFoundNothing(anyFile: true);
         Commands.NotifyCanExecuteChanged();
+        CatchUp();   // the last tiles may be gone
     }
 
     private void KeepingSelection(Action change)
@@ -401,6 +435,7 @@ public sealed partial class GridViewModel : ObservableObject
         _request = request;
         _streaming = true;
         _refreshPending = false;
+        _skipped = false;    // and what a skipped reading would have brought
         _archived.Clear();   // this stream reads what was committed
         _leftFolder.Clear();
         IsFolderView = request.Folder is not null;
@@ -556,6 +591,10 @@ public sealed partial class GridViewModel : ObservableObject
         {
             long[] ids = Belonging([.. all]);
             KeepingSelection(() => Items.Replace(ids));
+        }
+        else if (mode == Mode.InPlaceIfUndisturbed)
+        {
+            _skipped = true;
         }
 
         CountText = Count(Items.Count);

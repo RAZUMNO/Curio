@@ -45,6 +45,9 @@ internal sealed class FakeSearchEngine : ISearchEngine
 
     public IReadOnlyList<DeletedHashNotice> Notices { get; set; } = [];
 
+    /// <summary>How many streams searches opened.</summary>
+    public int Opened { get; private set; }
+
     /// <summary>The next stream a search opened.</summary>
     public async Task<FakeStream> NextAsync() => await _streams.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
@@ -52,6 +55,7 @@ internal sealed class FakeSearchEngine : ISearchEngine
     {
         var stream = new FakeStream(request) { Token = ct };
         _streams.Writer.TryWrite(stream);
+        Opened++;
         return stream.ReadAsync(ct);
     }
 

@@ -204,5 +204,76 @@ public class GridReadAgainTests
 
         Assert.Equal(Grid.Old.Length, g.Vm.Items.Count);
         Assert.Equal(1, g.Vm.Selection.Count);
+
+        g.Tiles.Gate.SetResult();
+        g.Vm.Selection.Clear();
+        await g.PumpAsync(() => g.Search.Opened == 3, "the skipped reading to start");
+        await g.AnswerAsync(Grid.With(300));
+        await g.PumpAsync(() => g.Vm.Items.Count == Grid.Old.Length + 300, "the skipped reading");
+    }
+
+    // A reading in place that was skipped, and the list as it was.
+    private static async Task<Grid> SkippedAsync()
+    {
+        var g = await Grid.ShowAsync();
+        g.Vm.Selection.Select(0);
+        g.Vm.RefreshIfUndisturbed();
+        return g;
+    }
+
+    [AvaloniaFact]
+    public async Task A_skipped_reading_runs_once_when_nothing_is_selected()
+    {
+        await using var g = await SkippedAsync();
+        await g.SettleAsync();
+        Assert.Equal(1, g.Search.Opened);
+
+        g.Vm.Selection.Clear();
+        Assert.Equal(1, g.Search.Opened);   // not inside the selection's event
+        await g.PumpAsync(() => g.Search.Opened == 2, "the skipped reading to start");
+        await g.AnswerAsync(Grid.With(3));
+        await g.PumpAsync(() => g.Vm.Items.Count == Grid.Old.Length + 3, "the reading");
+
+        g.Vm.Selection.Select(0);
+        g.Vm.Selection.Clear();
+        await g.SettleAsync();
+        Assert.Equal(2, g.Search.Opened);
+    }
+
+    [AvaloniaFact]
+    public async Task A_selection_cleared_and_set_again_in_one_step_reads_nothing()
+    {
+        await using var g = await SkippedAsync();
+
+        g.Vm.Selection.Clear();
+        g.Vm.Selection.Select(1);
+        await g.SettleAsync();
+
+        Assert.Equal(1, g.Search.Opened);
+    }
+
+    [AvaloniaFact]
+    public async Task Another_search_forgets_a_skipped_reading()
+    {
+        await using var g = await SkippedAsync();
+
+        var search = g.Vm.RunAsync(Everything);
+        await g.AnswerAsync([7, 8]);
+        await g.PumpAsync(() => search.IsCompleted && g.Vm.Items.Count == 2, "the new search");
+        await g.SettleAsync();
+
+        Assert.Equal(2, g.Search.Opened);
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_forgets_a_skipped_reading()
+    {
+        await using var g = await SkippedAsync();
+
+        g.Vm.Selection.Clear();
+        await g.Vm.CloseAsync();
+        await g.SettleAsync();
+
+        Assert.Equal(1, g.Search.Opened);
     }
 }

@@ -820,6 +820,9 @@ sync folder (`ts-tm3`).
   until the grid rests for 200 ms (user feedback from the Windows check, 2026-12-23).
 - §7.3 that is now a setting, **Keep playing while scrolling**, on by default, so that a low-end
   PC can turn it off (user request, 2026-12-23).
+- §7 A reading of new files that is left out because a tile is selected or the grid is scrolled
+  runs once nothing is selected and the grid is at its top; a click beside the tiles or Esc in
+  the grid clears the selection (user report from the Windows check, 2026-12-23).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and
