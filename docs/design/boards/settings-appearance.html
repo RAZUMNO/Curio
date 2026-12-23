@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Settings: Appearance</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&display=swap">
+<style>
+*{box-sizing:border-box}body{margin:0;width:1440px;height:900px;background:url(assets/previews/curio-default.webp) center/cover;font:400 15px/21px 'Golos Text',sans-serif;color:#EDF2F1;overflow:hidden}
+.back{position:absolute;inset:0;background:#0B0F10F0;display:flex;align-items:center;justify-content:center}
+.win{width:880px;height:664px;background:#182021;border:1px solid #323E3F;border-radius:8px;display:grid;grid-template:52px 1fr 64px/204px 1fr;overflow:hidden}
+.top{grid-column:1/3;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 20px;background:#1E2526;font-weight:600;font-size:17px}
+.side{background:#1E2526;padding:12px 0}.side div{height:40px;padding:0 20px;display:flex;align-items:center;color:#A3B1AF;font-weight:500}
+.side .on{background:#182021;color:#EDF2F1;box-shadow:inset 3px 0 #E5B552}
+.main{padding:20px 24px 0}.h{font-weight:600;font-size:16px;margin:0 0 10px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin-bottom:22px}
+.card{position:relative;background:#121718;border:1px solid #323E3F;border-radius:5px;padding:7px 7px 0;text-align:left}
+.card img{display:block;width:100%;height:154px;object-fit:cover;object-position:left top;border-radius:3px}
+.card span{display:flex;height:34px;align-items:center;justify-content:space-between;padding:0 4px;font-weight:500}
+.card.on{outline:3px solid #E5B552;outline-offset:-1px}.tick{position:absolute;right:0;top:0;width:32px;height:32px;background:#E5B552;color:#1C1606;border-radius:0 5px 0 6px;display:grid;place-items:center}
+.seg{display:inline-flex;background:#1E2526;border:1px solid #323E3F;border-radius:6px;padding:3px}.seg b{font-weight:500;padding:6px 18px;border-radius:4px;color:#C9D3D1}.seg .on{background:#E5B552;color:#1C1606;font-weight:600}
+.row{display:flex;align-items:center;gap:18px}.dim{color:#A3B1AF;font-size:14px}
+.foot{grid-column:1/3;border-top:1px solid #323E3F;display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:0 20px;background:#1E2526}
+.b{height:38px;padding:0 20px;border-radius:6px;background:#2D3738;display:flex;align-items:center;font-weight:600}.b.def{background:#E5B552;color:#1C1606;outline:2px solid #FFF;outline-offset:2px}
+</style></head><body><div class="back"><div class="win">
+<div class="top">Settings<svg width="44" height="32" viewBox="-16 -10 44 32" stroke="#EDF2F1" stroke-width="1.3"><path d="M1 1l10 10M11 1L1 11"/></svg></div>
+<div class="side"><div class="on">Appearance</div><div>Library folder</div><div>Import and Trash</div><div>Grid and previews</div></div>
+<div class="main"><p class="h">Theme</p>
+<div class="cards">
+<div class="card on"><img src="assets/previews/curio-default.webp" alt=""><i class="tick"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8.500l3.500 3.500L13 4.500"/></svg></i><span>Curio</span></div>
+<div class="card"><img src="assets/previews/silver-palace.webp" alt=""><span>Silver Palace<em class="dim" style="font-style:normal">Night only</em></span></div>
+<div class="card"><img src="assets/previews/endfield-dark.webp" alt=""><span>Arknights: Endfield</span></div>
+<div class="card"><img src="assets/previews/blue-archive-day.webp" alt=""><span>Blue Archive</span></div></div>
+<div class="row"><span class="h" style="margin:0">Light or dark</span><div class="seg"><b>Light</b><b class="on">Dark</b><b>Same as Windows</b></div></div>
+</div>
+<div class="foot"><span class="dim" style="margin-right:auto">The theme changes as soon as you pick it.</span><div class="b">Cancel</div><div class="b def">Save</div></div>
+</div></div></body></html>
