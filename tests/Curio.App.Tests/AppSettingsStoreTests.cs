@@ -15,6 +15,7 @@ public class AppSettingsStoreTests
         Assert.Null(settings.LastLibraryPath);
         Assert.False(settings.DeleteOriginals);
         Assert.Null(settings.PlayInGrid);   // null follows the Windows animation setting
+        Assert.True(settings.PlayWhileScrolling);
     }
 
     [Fact]
@@ -32,6 +33,20 @@ public class AppSettingsStoreTests
 
         store.Save(saved with { PlayInGrid = null });
         Assert.Null(store.Load().PlayInGrid);
+    }
+
+    [Fact]
+    public void Play_while_scrolling_is_on_unless_the_file_says_off()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        var store = new AppSettingsStore(path);
+        File.WriteAllText(path, "{ \"DeleteOriginals\": true }");   // written before the setting existed
+
+        Assert.True(store.Load().PlayWhileScrolling);
+
+        store.Save(store.Load() with { PlayWhileScrolling = false });
+        Assert.False(store.Load().PlayWhileScrolling);
     }
 
     [Fact]

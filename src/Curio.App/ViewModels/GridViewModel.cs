@@ -89,7 +89,9 @@ public sealed partial class GridViewModel : ObservableObject
         {
             HoldRequests = () => Tiles.IsLoadingThumbnails,
         };
-        _playSetting = ui.AppSettings.Load().PlayInGrid;
+        var settings = ui.AppSettings.Load();
+        _playSetting = settings.PlayInGrid;
+        Player.PlayWhileScrolling = settings.PlayWhileScrolling;
         ApplyPlayMode();
         host.SettingsChanged += OnSettingsChanged;
         Selection = new SelectionModel<FileTile> { SingleSelect = false };
@@ -258,10 +260,11 @@ public sealed partial class GridViewModel : ObservableObject
 
     private void OnSettingsChanged()
     {
-        var setting = _ui.AppSettings.Load().PlayInGrid;
+        var settings = _ui.AppSettings.Load();
         _ui.Dispatcher.Post(() =>
         {
-            _playSetting = setting;
+            _playSetting = settings.PlayInGrid;
+            Player.PlayWhileScrolling = settings.PlayWhileScrolling;
             ApplyPlayMode();
         });
     }

@@ -85,6 +85,11 @@
           </DataTemplate>
         </ComboBox.ItemTemplate>
       </ComboBox>
+      <CheckBox x:Name="PlayWhileScrollingBox" IsChecked="{Binding PlayWhileScrolling}" IsEnabled="{Binding CanPlayWhileScrolling}"
+                Content="{x:Static res:Strings.SettingsPlayWhileScrolling}"
+                AutomationProperties.Name="{x:Static res:Strings.SettingsPlayWhileScrolling}"
+                AutomationProperties.HelpText="{x:Static res:Strings.SettingsPlayWhileScrollingHint}" />
+      <TextBlock Classes="note" Text="{x:Static res:Strings.SettingsPlayWhileScrollingHint}" />
 
       <TextBlock Classes="error" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}"
                  IsVisible="{Binding StatusText, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />

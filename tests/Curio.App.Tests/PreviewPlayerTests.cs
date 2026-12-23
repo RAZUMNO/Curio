@@ -209,6 +209,151 @@ public class PreviewPlayerTests
         Assert.Equal([Loops.Level(1), Loops.Level(2), Loops.Level(3), Loops.Level(4), Loops.Level(6)], seen);
     }
 
+    private static readonly byte[] Eight = Loops.Webp(64, 48, 100, 100, 100, 100, 100, 100, 100, 100);
+
+    // A scroll that goes on for a while, then the 200 ms pause after it, at the end of which the clock is taken up again.
+    private void ScrollFor(PreviewPlayer player, int ticks)
+    {
+        for (var i = 0; i < ticks; i++)
+        {
+            player.ScrollActivity();
+            Tick();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Without_playing_while_scrolling_a_tile_holds_its_picture_and_goes_on_after_the_pause()
+    {
+        var player = Player(loop: Eight);
+        player.PlayWhileScrolling = false;
+        var tile = Tile(1);
+        player.Visible(tile);
+        TickUntilShown(tile);
+        var (picture, decoded) = (tile.PreviewFrame, player.FramesDecoded);
+
+        for (var i = 0; i < 5; i++)
+        {
+            player.ScrollActivity();
+            Tick();
+            Assert.Same(picture, tile.PreviewFrame);
+            Assert.Equal(Loops.Level(0), Shown(tile));
+        }
+
+        Assert.Equal(decoded, player.FramesDecoded);
+        Tick();   // 200 ms after the last scroll
+        Assert.Equal(Loops.Level(0), Shown(tile));
+        Tick();
+
+        Assert.Equal(Loops.Level(1), Shown(tile));   // no catching up
+        Assert.Equal(decoded + 1, player.FramesDecoded);
+    }
+
+    [AvaloniaFact]
+    public void A_scroll_that_no_tick_saw_is_not_caught_up_on_either()
+    {
+        var player = Player(loop: Eight);
+        player.PlayWhileScrolling = false;
+        var tile = Tile(1);
+        player.Visible(tile);
+        TickUntilShown(tile);
+
+        player.ScrollActivity();
+        _clock.Tick(400);   // the UI thread was busy: the first tick comes after the pause
+        _ui.RunAll();
+        Tick();
+
+        Assert.Equal(Loops.Level(1), Shown(tile));
+    }
+
+    [AvaloniaFact]
+    public void A_decode_in_flight_when_a_scroll_starts_leaves_the_picture_and_the_clock_alone()
+    {
+        var player = Player(loop: Eight);
+        player.PlayWhileScrolling = false;
+        var tile = Tile(1);
+        player.Visible(tile);
+        TickUntilShown(tile);
+        var decoded = player.FramesDecoded;
+        _hold = true;
+        Tick();   // asks for frame 1
+        player.ScrollActivity();
+        _hold = false;
+        RunHeld();
+        Assert.Equal(Loops.Level(0), Shown(tile));
+
+        ScrollFor(player, 4);
+        Assert.Equal(Loops.Level(0), Shown(tile));
+        Tick(2);
+
+        Assert.Equal(Loops.Level(1), Shown(tile));
+        Assert.Equal(decoded + 1, player.FramesDecoded);   // the frame made meanwhile is used
+        Tick();
+        Assert.Equal(Loops.Level(2), Shown(tile));
+    }
+
+    [AvaloniaFact]
+    public void A_first_frame_that_lands_during_a_scroll_is_shown_after_it()
+    {
+        var player = Player();
+        player.PlayWhileScrolling = false;
+        var tile = Tile(1);
+        _hold = true;
+        player.Visible(tile);
+        Settle();   // the loop is being read
+
+        player.ScrollActivity();
+        _hold = false;
+        RunHeld();
+        Assert.Null(tile.PreviewFrame);
+        Assert.Equal(0, player.FramesDecoded);
+        Tick(2);   // the second is 200 ms after the scroll
+
+        Assert.Equal(Loops.Level(0), Shown(tile));
+    }
+
+    [AvaloniaFact]
+    public void Decodes_that_wait_for_a_turn_are_not_run_during_a_scroll()
+    {
+        var player = Player(loop: Eight);
+        player.PlayWhileScrolling = false;
+        FileTile[] tiles = [.. Enumerable.Range(1, 8).Select(i => Tile(i))];
+        foreach (var tile in tiles) player.Visible(tile);
+        Tick(20);
+        var before = tiles.Select(Shown).ToArray();
+        var decoded = player.FramesDecoded;
+        _hold = true;
+        Tick();   // four run, four wait
+
+        player.ScrollActivity();
+        _hold = false;
+        RunHeld();
+
+        Assert.Equal(decoded + 4, player.FramesDecoded);
+        Assert.Equal(before, tiles.Select(Shown));
+        Tick(3);
+        Assert.All(tiles.Zip(before), pair => Assert.NotEqual(pair.Second, Shown(pair.First)));
+    }
+
+    [AvaloniaFact]
+    public void Switching_play_while_scrolling_applies_at_once()
+    {
+        var player = Player(loop: Eight);
+        var tile = Tile(1);
+        player.Visible(tile);
+        TickUntilShown(tile);
+        ScrollFor(player, 1);
+        Assert.Equal(Loops.Level(1), Shown(tile));
+
+        player.PlayWhileScrolling = false;
+        ScrollFor(player, 3);
+        Assert.Equal(Loops.Level(1), Shown(tile));
+
+        player.ScrollActivity();
+        player.PlayWhileScrolling = true;
+        ScrollFor(player, 1);
+        Assert.Equal(Loops.Level(2), Shown(tile));
+    }
+
     [AvaloniaFact]
     public void A_loop_read_before_a_scroll_starts_during_it()
     {

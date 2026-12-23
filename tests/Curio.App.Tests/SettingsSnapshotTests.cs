@@ -52,7 +52,7 @@ public class SettingsSnapshotTests
             Dispatcher.UIThread.RunJobs();
             vm.TrashDays = "31";   // Save enabled
             var order = new List<string>();
-            for (var i = 0; i < 14; i++)
+            for (var i = 0; i < 15; i++)
             {
                 window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
                 Dispatcher.UIThread.RunJobs();
@@ -62,7 +62,7 @@ public class SettingsSnapshotTests
             Assert.Equal(
             [
                 "FilesRootBox", "MoveButton", "BackupBox", "BrowseButton", "TrashDaysBox", "RememberBox", "NearMatchBox",
-                "PixelLimitBox", "CacheCapBox", "RebuildButton", "PlayBox", "CancelButton", "SaveButton", "FilesRootBox",
+                "PixelLimitBox", "CacheCapBox", "RebuildButton", "PlayBox", "PlayWhileScrollingBox", "CancelButton", "SaveButton", "FilesRootBox",
             ], order);
         }
         finally

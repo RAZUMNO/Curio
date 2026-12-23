@@ -628,10 +628,12 @@
   <data name="SettingsPlayOff" xml:space="preserve"><value>Off</value></data>
   <data name="SettingsPlayGifsOnly" xml:space="preserve"><value>GIFs only</value></data>
   <data name="SettingsPlayGifsAndVideos" xml:space="preserve"><value>GIFs and videos</value></data>
+  <data name="SettingsPlayWhileScrolling" xml:space="preserve"><value>Keep playing while scrolling</value></data>
+  <data name="SettingsPlayWhileScrollingHint" xml:space="preserve"><value>Turn this off if scrolling is not smooth on this PC.</value></data>
   <data name="SettingsSave" xml:space="preserve"><value>Save</value></data>
   <data name="SettingsBusy" xml:space="preserve"><value>The library is busy; try again in a moment.</value></data>
   <data name="SettingsSaveFailed" xml:space="preserve"><value>The settings could not be saved: {0}</value></data>
-  <data name="SettingsPlaySaveFailed" xml:space="preserve"><value>"Play in grid" could not be saved: {0}</value></data>
+  <data name="SettingsPlaySaveFailed" xml:space="preserve"><value>The playback settings could not be saved: {0}</value></data>
   <data name="SettingsDiscardTitle" xml:space="preserve"><value>Discard changes</value></data>
   <data name="SettingsDiscardMessage" xml:space="preserve"><value>Your changes to the settings are not saved. Discard them?</value></data>
   <data name="SettingsDiscardConfirm" xml:space="preserve"><value>Discard</value></data>

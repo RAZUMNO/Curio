@@ -194,6 +194,22 @@ public class PlaybackGridTests
     }
 
     [AvaloniaFact]
+    public async Task Play_while_scrolling_is_applied_at_start_and_when_saved()
+    {
+        await using var g = await Grid.ShowAsync();
+        Assert.True(g.Vm.Player.PlayWhileScrolling);
+
+        g.Ui.AppSettings.Save(g.Ui.AppSettings.Load() with { PlayWhileScrolling = false });
+        g.Host.RaiseSettingsChanged();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(g.Vm.Player.PlayWhileScrolling);
+
+        var again = new GridViewModel(g.Host, g.Ui);
+        Assert.False(again.Player.PlayWhileScrolling);
+        await again.CloseAsync();
+    }
+
+    [AvaloniaFact]
     public async Task What_Windows_says_is_asked_again_when_the_window_is_activated()
     {
         await using var g = await Grid.ShowAsync();
