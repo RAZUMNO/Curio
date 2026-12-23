@@ -20,8 +20,10 @@ public interface IUndoStep
 
 /// <param name="Restored">Files put back.</param>
 /// <param name="Gone">Files or tags that no longer exist, and rules that can no longer be put back.</param>
-/// <param name="NameTaken">A tag's old name is used by another tag by now, so nothing was changed.</param>
-public sealed record UndoResult(int Restored, int Gone, bool NameTaken = false, bool Blocked = false);
+/// <param name="NameTaken">An old name of a tag or folder is used by another one by now, so nothing was changed.</param>
+/// <param name="Kept">A folder that the step had made holds files or folders by now, or a smart folder it had saved was
+/// changed since, so it stays.</param>
+public sealed record UndoResult(int Restored, int Gone, bool NameTaken = false, bool Blocked = false, bool Kept = false);
 
 public static class UndoKinds
 {
@@ -38,4 +40,16 @@ public static class UndoKinds
     public const string RuleRemoved = "rule_removed";
     public const string GroupChanged = "group_changed";
     public const string TagsCleared = "tags_cleared";
+    public const string FolderCreated = "folder_created";
+    public const string FolderRenamed = "folder_renamed";
+    public const string FolderMoved = "folder_moved";
+    public const string FolderDeleted = "folder_deleted";
+    public const string FolderFilesAdded = "folder_files_added";
+    public const string FolderFilesRemoved = "folder_files_removed";
+    public const string FolderOrder = "folder_order";
+    public const string SmartSaved = "smart_saved";
+    public const string SmartUpdated = "smart_updated";
+    public const string SmartRenamed = "smart_renamed";
+    public const string SmartMoved = "smart_moved";
+    public const string SmartDeleted = "smart_deleted";
 }

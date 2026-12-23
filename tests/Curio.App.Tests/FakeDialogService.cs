@@ -16,6 +16,45 @@ public sealed class FakeDialogService : IDialogService
 
     public bool ConfirmAnswer { get; set; } = true;
 
+    /// <summary>What the user does in the folder name dialog; null cancels it.</summary>
+    public Func<FolderNameViewModel, Task>? OnFolderName { get; set; }
+
+    public List<FolderNameViewModel> FolderNames { get; } = [];
+
+    public async Task<bool> ShowFolderNameAsync(FolderNameViewModel vm)
+    {
+        FolderNames.Add(vm);
+        var done = false;
+        vm.Closed += d => done = d;
+        if (OnFolderName is { } act) await act(vm);
+        if (!vm.IsClosed) vm.Cancel();
+        return done;
+    }
+
+    /// <summary>What the user does in the "Add to folder" picker; null cancels it.</summary>
+    public Func<FolderPickerViewModel, Task>? OnFolderPicker { get; set; }
+
+    public List<FolderPickerViewModel> FolderPickers { get; } = [];
+
+    public async Task<bool> ShowFolderPickerAsync(FolderPickerViewModel vm)
+    {
+        FolderPickers.Add(vm);
+        if (OnFolderPicker is { } act) await act(vm);
+        if (!vm.IsClosed) vm.Cancel();
+        return vm.Chosen is not null;
+    }
+
+    /// <summary>Stands for the user in the export dialog; null closes it at once.</summary>
+    public Func<ExportViewModel, Task>? ExportDialog { get; set; }
+
+    public List<ExportViewModel> ExportDialogs { get; } = [];
+
+    public Task ShowExportAsync(ExportViewModel vm)
+    {
+        ExportDialogs.Add(vm);
+        return ExportDialog?.Invoke(vm) ?? Task.CompletedTask;
+    }
+
     /// <summary>What a folder picker throws, or null.</summary>
     public Exception? PickError { get; set; }
 

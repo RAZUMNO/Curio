@@ -12,7 +12,8 @@ namespace Curio.Data.Search;
 /// seek on <c>(sort key, id)</c> from the last row of the one before (never <c>OFFSET</c>, which rereads every skipped row).
 /// Each chunk is one statement on its own pooled connection and no transaction is kept open between chunks, so a writer is
 /// never held up by a grid that is not being scrolled, and the library can be closed while a stream is paused. The sort keys
-/// are the expressions the indexes of migration 0002 are declared with (<see cref="SqlCompiler.SortExpression"/>).
+/// are the expressions the indexes of migration 0002 are declared with (<see cref="SqlCompiler.SortExpression"/>); a folder's
+/// own order (<see cref="SortKey.FolderOrder"/>) seeks on <c>(position, file_id)</c> of migration 0005 instead.
 /// </summary>
 public sealed class SearchEngine(SqliteDatabase db, TagIndex? tags = null) : ISearchEngine
 {
@@ -40,12 +41,19 @@ public sealed class SearchEngine(SqliteDatabase db, TagIndex? tags = null) : ISe
     public async IAsyncEnumerable<long[]> StreamIdsAsync(SearchRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var ownOrder = request.Sort.Key == SortKey.FolderOrder;
+        if (ownOrder && request.Folder is not { WithSubfolders: false })
+            throw new ArgumentException("A folder's own order needs one folder, without its subfolders.", nameof(request));
+        // In its own order the folder is what the statement reads; in every other the folder is one more term of the query.
+        if (!ownOrder && request.Folder is { } scope) request = request with { Query = Within(scope, request.Query) };
+        // The user can reorder the folder between two chunks, and a file moved down would be read twice.
+        var given = ownOrder ? new HashSet<long>() : null;
         // The sets are taken once: every chunk agrees with the first, whatever is edited meanwhile.
         var plan = SetPlan.Needs(request.Query)
             ? await Task.Run(() => SetPlan.BuildAsync(request.Query!, _tags, db, ct), ct).ConfigureAwait(false)
             : null;
         FileSet[] sets = plan is null ? [] : [.. plan.Terms.Select(t => t.Set)];
-        var listable = plan?.ListSlot is { } slot ? sets[slot].Count : (int?)null;
+        var listable = !ownOrder && plan?.ListSlot is { } slot ? sets[slot].Count : (int?)null;
         var asList = listable <= ListUpTo;
         var maxCalls = !asList && listable <= GiveUpUpTo ? GiveUpAfter : long.MaxValue;
         var (firstSql, parameters) = BuildStatement(request, seek: false, plan, asList);
@@ -82,9 +90,16 @@ public sealed class SearchEngine(SqliteDatabase db, TagIndex? tags = null) : ISe
             (lastKey, lastId) = (rows[^1].Key, rows[^1].Id);
             var more = rows.Count == limit;
             limit = Chunk;
-            yield return ids;
+            if (given is not null) ids = [.. ids.Where(given.Add)];
+            if (ids.Length > 0) yield return ids;
             if (!more) yield break;
         }
+    }
+
+    private static AndNode Within(FolderScope scope, SearchNode? query)
+    {
+        var folder = new PredicateNode(new FolderIdPredicate(scope.Folder, scope.WithSubfolders));
+        return new AndNode(query is null ? [folder] : [folder, query]);
     }
 
     /// <summary>
@@ -94,6 +109,7 @@ public sealed class SearchEngine(SqliteDatabase db, TagIndex? tags = null) : ISe
     internal static (string Sql, IReadOnlyList<SqliteParameter> Parameters) BuildStatement(SearchRequest request, bool seek, SetPlan? plan = null, bool asList = false)
     {
         var query = plan?.Query ?? request.Query;
+        if (request.Sort.Key == SortKey.FolderOrder) return OwnOrderStatement(request, query, seek, plan);
         var listSlot = asList ? plan?.ListSlot : null;
         var (where, parameters) = SqlCompiler.Compile(query, request.View, request.Sort.Key, plan?.Terms, listSlot);
         var key = SqlCompiler.SortExpression(request.Sort.Key);
@@ -117,6 +133,19 @@ public sealed class SearchEngine(SqliteDatabase db, TagIndex? tags = null) : ISe
             SELECT * FROM ({select} AND {key} {comparison} $k {order})
             LIMIT $limit
             """, parameters);
+    }
+
+    // CROSS JOIN fixes folder_files as the outer loop, so that ix_folder_files_order gives the order and nothing is sorted.
+    // No set is written as a list of ids here: the folder drives.
+    private static (string, IReadOnlyList<SqliteParameter>) OwnOrderStatement(SearchRequest request, SearchNode? query, bool seek, SetPlan? plan)
+    {
+        var (where, parameters) = SqlCompiler.Compile(query, request.View, request.Sort.Key, plan?.Terms);
+        var after = seek ? "AND (ff.position, ff.file_id) > ($k, $id) " : "";
+        return ($"""
+            SELECT files.id, ff.position AS k FROM folder_files ff CROSS JOIN files ON files.id = ff.file_id
+             WHERE ff.folder_id = $folder {after}AND ({where})
+             ORDER BY ff.position, ff.file_id LIMIT $limit
+            """, [.. parameters, new SqliteParameter("$folder", request.Folder!.Folder)]);
     }
 
     /// <summary>

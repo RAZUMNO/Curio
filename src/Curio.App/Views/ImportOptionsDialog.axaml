@@ -28,6 +28,13 @@
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
+    <CheckBox x:Name="RecreateFoldersBox" IsVisible="{Binding OffersRecreate}" IsChecked="{Binding RecreateFolders}"
+              Content="{x:Static res:Strings.ImportRecreateFolders}" />
+    <!-- A text block: a plain string would take an underscore of the folder's name as an access key. -->
+    <CheckBox x:Name="PutIntoBox" IsVisible="{Binding OffersPutInto}" IsChecked="{Binding PutInto}"
+              AutomationProperties.Name="{Binding PutIntoText}">
+      <TextBlock Text="{Binding PutIntoText}" TextWrapping="Wrap" />
+    </CheckBox>
     <CheckBox x:Name="DeleteOriginalsBox" IsChecked="{Binding DeleteOriginals}"
               Content="{x:Static res:Strings.ImportDeleteOriginals}" />
     <ItemsControl x:Name="VolumeNotes" ItemsSource="{Binding VolumeNotes}">

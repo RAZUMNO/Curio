@@ -44,6 +44,10 @@ public sealed partial class MoveFilesRootViewModel : ObservableObject
     [ObservableProperty]
     public partial string? ResultText { get; private set; }
 
+    /// <summary>Why nothing moves yet, or null.</summary>
+    [ObservableProperty]
+    public partial string? WaitingText { get; private set; }
+
     public IRelayCommand CancelCommand { get; }
 
     /// <summary>Completes when the move ended, however it ended.</summary>
@@ -62,6 +66,8 @@ public sealed partial class MoveFilesRootViewModel : ObservableObject
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _cancel.Token);
         string text;
+        // Before the start, which may wait at once.
+        _host.Move.WaitingForExport += OnWaitingForExport;
         try
         {
             if (_start(_host, _target, new Percent(this), linked.Token) is not { } move)
@@ -86,11 +92,20 @@ public sealed partial class MoveFilesRootViewModel : ObservableObject
             text = FailureText(e.Message);
         }
 
+        finally
+        {
+            _host.Move.WaitingForExport -= OnWaitingForExport;
+        }
+
+        WaitingText = null;
         ResultText = text;
         IsRunning = false;
         CancelCommand.NotifyCanExecuteChanged();
         _done.TrySetResult();
     }
+
+    private void OnWaitingForExport(bool waiting) =>
+        _ui.Post(() => WaitingText = waiting && IsRunning ? Strings.MoveWaitingForExport : null);
 
     // A read of the closed library fails; nobody looks at the text then.
     private async Task<bool> PendingAsync()

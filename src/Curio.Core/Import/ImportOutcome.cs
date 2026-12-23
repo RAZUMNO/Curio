@@ -1,3 +1,5 @@
+using Curio.Core.Folders;
+
 namespace Curio.Core.Import;
 
 public enum ImportOutcomeKind { Imported, AlreadyInLibrary, SamePixels, OriginalExists, HeldForReview, Skipped, Failed }
@@ -5,7 +7,10 @@ public enum ImportOutcomeKind { Imported, AlreadyInLibrary, SamePixels, Original
 /// <summary>What happened to the user's original when the import asked to delete it (spec §5 step 8, ST-M1-3).</summary>
 public enum OriginalAction
 {
-    /// <summary>Not asked, or the outcome keeps no copy of the original (OriginalExists, Skipped, Failed).</summary>
+    /// <summary>
+    /// Not asked, or the outcome keeps no copy of the original (OriginalExists, Skipped, Failed). A Skipped
+    /// <c>hold_gone</c> outcome says why the original stayed instead.
+    /// </summary>
     None,
 
     Recycled,
@@ -79,4 +84,4 @@ public sealed record ImportOutcome(ImportOutcomeKind Kind, long? FileId = null, 
     public const string StoredMovePendingPrefix = ImportReasons.StoredMovePending + ImportReasons.DetailSeparator;
 }
 
-public sealed record ImportRequest(string SourcePath, string ArrivalName, bool DeleteOriginal);
+public sealed record ImportRequest(string SourcePath, string ArrivalName, bool DeleteOriginal, FolderTarget? Folder = null);

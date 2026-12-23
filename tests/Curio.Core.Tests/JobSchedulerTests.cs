@@ -174,6 +174,19 @@ public class JobSchedulerTests
     }
 
     [Fact]
+    public async Task The_reason_of_a_pause_can_be_read_until_resumed()
+    {
+        await using var s = new JobScheduler(new MemoryJobStore(), 1);
+        Assert.Null(s.PauseReason("t"));
+        s.Pause("t", "disk_full");
+        s.Pause("t", "another");
+        Assert.Equal("disk_full", s.PauseReason("t"));
+        Assert.Null(s.PauseReason("other"));
+        s.Resume("t");
+        Assert.Null(s.PauseReason("t"));
+    }
+
+    [Fact]
     public async Task Pause_requeues_the_job_and_holds_its_type_until_resumed()
     {
         var store = new MemoryJobStore();
@@ -1408,6 +1421,30 @@ public class JobSchedulerTests
             Assert.All(ids, id => Assert.Equal(last.GetValueOrDefault(id, JobState.Queued), store.Get(id).State));
         }
     }
+
+    [Fact]
+    public async Task A_job_queued_again_while_it_still_ends_runs_again()
+    {
+        var store = new MemoryJobStore();
+        await using var jobs = new JobScheduler(store, 1);
+        var runs = 0;
+        jobs.Register("t", (_, _, _) => ++runs == 1 ? throw new InvalidOperationException("aside") : Task.FromResult<string?>("ok"));
+        Task<bool>? again = null;
+        jobs.StateChanged += (id, state, _) =>
+        {
+            // Raised while the scheduler still holds the job.
+            if (state == JobState.Failed)
+                again = jobs.RequeueAsync(() => Task.FromResult<JobRecord?>(new JobRecord(id, "t", "", JobState.Queued, null, 0, 1, null, null)));
+        };
+
+        await jobs.EnqueueAsync("t", "");
+        await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.True(await again!.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, runs);
+    }
+
 }
 
 public sealed class MemoryJobStore : IJobStore

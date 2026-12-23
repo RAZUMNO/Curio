@@ -5,9 +5,12 @@ using Microsoft.Data.Sqlite;
 using Curio.App.Services;
 using Curio.Core.Search;
 using Curio.Core.Tags;
+using Curio.Data.Folders;
 using Curio.Data.Tags;
 using Curio.Core.Files;
+using Curio.Core.Folders;
 using Curio.Core.Jobs;
+using Curio.Data.Export;
 using Curio.Core.Thumbs;
 using Curio.Data.Import;
 using Curio.Data.Library;
@@ -17,6 +20,7 @@ using Curio.Media.Files;
 using Curio.Media.Tests;
 using Curio.Media.Video;
 using Curio.TestSupport;
+using SortKey = Curio.Core.Search.SortKey;
 
 namespace Curio.App.Tests;
 
@@ -74,6 +78,60 @@ public class LibraryHostTests
         host.Notice += seen.Add;
         Assert.Single(seen.OfType<FilesRootUnavailableNotice>());
         Assert.True(host.Scheduler.IsPaused(Curio.Data.Import.ImportPipeline.JobType));
+        Assert.True(host.Scheduler.IsPaused(ExportJob.JobType));
+    }
+
+    [Fact]
+    public async Task Imports_into_folders_reach_the_folder_tree()
+    {
+        using var f = new HostFixture();
+        string Payload(string name, string folder)
+        {
+            var path = Path.Combine(f.Tmp.Path, name);
+            File.WriteAllText(path, name);
+            return JsonSerializer.Serialize(new ImportJobPayload(path, name, false, new FolderTarget(null, [folder])),
+                JobJson.Default.ImportJobPayload);
+        }
+
+        static async Task HasAsync(LibraryHost host, string folder)
+        {
+            var until = DateTime.UtcNow + Timeout;
+            while (host.Folders.Tree.Find([folder]) is null && DateTime.UtcNow < until) await Task.Delay(20, Ct);
+            Assert.NotNull(host.Folders.Tree.Find([folder]));
+        }
+
+        // Queued before the open: it may run before the host has its folder service.
+        await using (var first = await f.OpenAsync(create: true))
+        {
+            first.Scheduler.Pause(ImportPipeline.JobType, "test");
+            await first.Scheduler.EnqueueManyAsync(ImportPipeline.JobType, [Payload("early.txt", "Early")]);
+        }
+
+        await using var host = await f.OpenAsync();
+        await HasAsync(host, "Early");
+
+        var told = new TaskCompletionSource<FoldersChanged>(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Folders.Changed += change =>
+        {
+            if (change.Files.Count > 0 && host.Folders.Tree.Find(["Late"]) is not null) told.TrySetResult(change);
+        };
+        await host.Scheduler.EnqueueManyAsync(ImportPipeline.JobType, [Payload("late.txt", "Late")]);
+        await told.Task.WaitAsync(Timeout, Ct);
+
+        // An action of Import review tells the folders too.
+        using var img = ReviewFixture.Photo(400, 300, 11);
+        var original = Path.Combine(f.Tmp.Path, "orig.png");
+        var half = Path.Combine(f.Tmp.Path, "half.jpg");
+        img.WriteToFile(original);
+        using (var small = img.Resize(0.5)) small.Jpegsave(half, q: 75);
+        await host.Pipeline.ImportAsync(new Core.Import.ImportRequest(original, "orig.png", false), Ct);
+        await host.Pipeline.ImportAsync(new Core.Import.ImportRequest(half, "half.jpg", false, new FolderTarget(null, ["Held"])), Ct);
+        long id;
+        using (var c = host.Session.Db.OpenReader()) id = Assert.Single(Curio.Data.Repositories.ImportReviewRepository.List(c)).Id;
+
+        await host.Review.ImportAnywayAsync(id);
+
+        await HasAsync(host, "Held");
     }
 
     [Fact]
@@ -228,8 +286,10 @@ public class LibraryHostTests
         await using (var host = await f.OpenAsync(progress: plain)) { }
         Assert.Equal([OpenStage.Locking, OpenStage.Repairing, OpenStage.Ready], plain.Stages);
 
-        // A library from before migration 0003: what 0003 and 0004 added is taken out again.
+        // A library from before migration 0003: what 0003, 0004 and 0005 added is taken out again.
         f.Sql("""
+            DROP TABLE export_items; DROP TABLE folder_files; DROP TABLE folders;
+            ALTER TABLE import_review DROP COLUMN folder_target;
             DROP TABLE quarantined;
             DROP TRIGGER files_status_tag_counts; DROP TRIGGER files_delete_tag_counts;
             DROP TABLE tag_parents; DROP TABLE tag_aliases; DROP TABLE tag_rejections; DROP TABLE file_tags; DROP TABLE tag_origins;
@@ -241,7 +301,7 @@ public class LibraryHostTests
         var migrating = new RecordingProgress();
         await using (var host = await f.OpenAsync(progress: migrating))
         {
-            Assert.Equal(4, host.Session.Db.UserVersion);
+            Assert.Equal(5, host.Session.Db.UserVersion);
         }
 
         Assert.Equal([OpenStage.Locking, OpenStage.Migrating, OpenStage.Repairing, OpenStage.Ready], migrating.Stages);
@@ -595,6 +655,30 @@ public class LibraryHostTests
         Assert.Empty(second);
     }
 
+    // ---- folders
+
+    [Fact]
+    public async Task Host_opens_and_closes_folders()
+    {
+        using var f = new HostFixture();
+        var host = await f.OpenAsync(create: true);
+        var files = SearchSeed.InsertMany(host.Session.Db, 3, (_, _) => { });
+        var request = new SearchRequest(SearchParser.Parse("folder:Fate", DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc).Query, LibraryView.All, SortOrder.Default);
+        Assert.Empty(await Collect(host, request));
+
+        var folder = (await host.Folders.CreateAsync(null, "Fate", Ct)).Folder!.Value;
+        await host.Folders.AddFilesAsync(folder, [files[1]], null, Ct);
+
+        // The service and the search share one index.
+        Assert.Equal([files[1]], await Collect(host, request));
+        Assert.Equal([files[1]], await Collect(host, new SearchRequest(null, LibraryView.All, new SortOrder(SortKey.FolderOrder, false), new FolderScope(folder, false))));
+        Assert.Same(host.Folders.Tree, host.TagIndex.Folders);
+
+        var folders = host.Folders;
+        await host.DisposeAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => folders.CreateAsync(null, "late", Ct));
+    }
+
     // ---- tags
 
     [Fact]
@@ -611,6 +695,21 @@ public class LibraryHostTests
         Assert.Equal([files[1]], await Collect(host, request));
         Assert.NotNull(host.TagIndex);
         Assert.Empty(host.StartupNotices.OfType<IntegrityNotice>());
+    }
+
+    [Fact]
+    public async Task A_tag_rename_reaches_the_hosts_smart_folders()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var cat = await host.Tags.EnsureTagAsync(new TagRequest(new TagRef("", "cat"), "cat"), Ct);
+        await host.Folders.SaveSmartAsync("Cats", new SmartSearch("cat", LibraryView.All, SortOrder.Default), Ct);
+        var told = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Folders.Changed += change => { if (change.Smart) told.TrySetResult(host.Folders.Smart[0].Search.Text); };
+
+        await host.Tags.RenameAsync(cat, new TagRequest(new TagRef("", "dog"), "dog"), false, Ct);
+
+        Assert.Equal("dog", await told.Task.WaitAsync(Timeout, Ct));
     }
 
     [Fact]
@@ -731,6 +830,120 @@ public class LibraryHostTests
         await check.WaitAsync(Timeout, Ct);
     }
 
+    // ---- export
+
+    private sealed class SettableSpace : Curio.Core.Files.IFreeSpace
+    {
+        public long Bytes { get; set; } = long.MaxValue;
+        public long AvailableBytes(string directory) => Bytes;
+    }
+
+    // Imports one image and returns its id.
+    private static async Task<long> ImportOneAsync(HostFixture f, LibraryHost host)
+    {
+        var source = PngFiles.ZeroPng(f.Tmp.Path, "picture.png", 16, 16, 8, 2);
+        await host.Scheduler.EnqueueAsync(Curio.Data.Import.ImportPipeline.JobType, ImportPayload(source));
+        await host.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
+        return long.Parse(Assert.Single(f.Rows("SELECT id FROM files")), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [Fact]
+    public async Task An_export_writes_the_files_and_a_refused_target_enqueues_nothing()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var id = await ImportOneAsync(f, host);
+        var target = Directory.CreateDirectory(Path.Combine(f.Tmp.Path, "out")).FullName;
+
+        var refused = await host.ExportAsync(new ExportRequest(f.FilesRoot, [id], null, false, "{name}", false));
+        var started = await host.ExportAsync(new ExportRequest(target + Path.DirectorySeparatorChar, [id], null, false, "{name}", false));
+        await host.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
+
+        Assert.Equal(new ExportStart(ExportTargetProblem.InsideLibrary, null), refused);
+        Assert.Null(started.Problem);
+        Assert.NotNull(started.BatchId);
+        Assert.Equal(["done"], f.Rows("SELECT state FROM jobs WHERE type = 'export'"));
+        Assert.Equal(["exported"], f.Rows("SELECT done FROM export_items"));
+        Assert.Equal(["picture.png"], Directory.GetFiles(target).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task An_export_set_aside_holds_no_job_type_stays_so_after_a_restart_and_is_continued()
+    {
+        using var f = new HostFixture();
+        var space = new SettableSpace();
+        var target = Directory.CreateDirectory(Path.Combine(f.Tmp.Path, "out")).FullName;
+        var notices = new List<HostNotice>();
+        await using (var host = await LibraryHost.OpenAsync(new HostOpenRequest(f.Root, true), f.Platform() with { FreeSpace = space },
+                         new RecordingProgress(), Ct, f.Options()))
+        {
+            host.Notice += n => { lock (notices) notices.Add(n); };
+            var id = await ImportOneAsync(f, host);
+            space.Bytes = 0;
+            await host.ExportAsync(new ExportRequest(target, [id], null, false, "{name}", false));
+            await host.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
+
+            lock (notices) Assert.DoesNotContain(notices, n => n is PauseNotice);
+            Assert.False(host.Scheduler.IsPaused(Curio.Data.Export.ExportJob.JobType));
+            Assert.False(host.Scheduler.IsPaused(Curio.Data.Import.ImportPipeline.JobType));
+            Assert.Empty(Directory.GetFileSystemEntries(target));
+        }
+
+        await using var again = await f.OpenAsync();
+        await again.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
+        Assert.Equal(["failed|disk_full"], f.Rows("SELECT state || '|' || last_error FROM jobs WHERE type = 'export'"));
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+        var job = long.Parse(Assert.Single(f.Rows("SELECT id FROM jobs WHERE type = 'export'")), System.Globalization.CultureInfo.InvariantCulture);
+
+        await again.ContinueExportAsync(job);
+        await again.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
+
+        Assert.Equal(["done"], f.Rows("SELECT state FROM jobs WHERE type = 'export'"));
+        Assert.Equal(["picture.png"], Directory.GetFiles(target).Select(Path.GetFileName));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_cancelled_export_that_was_not_running_loses_its_temporary_file(bool atOpen)
+    {
+        using var f = new HostFixture();
+        var space = new SettableSpace();
+        var target = Directory.CreateDirectory(Path.Combine(f.Tmp.Path, "out")).FullName;
+        Task<LibraryHost> Open(bool create) => LibraryHost.OpenAsync(new HostOpenRequest(f.Root, create),
+            f.Platform() with { FreeSpace = space }, new RecordingProgress(), Ct, f.Options());
+
+        var host = await Open(create: true);
+        var id = await ImportOneAsync(f, host);
+        space.Bytes = 0;
+        await host.ExportAsync(new ExportRequest(target, [id], null, false, "{name}", false));
+        await host.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
+        var job = long.Parse(Assert.Single(f.Rows("SELECT id FROM jobs WHERE type = 'export'")), System.Globalization.CultureInfo.InvariantCulture);
+        var token = Assert.Single(f.Rows($"SELECT json_extract(payload, '$.Token') FROM jobs WHERE id = {job}"));
+        var part = Path.Combine(target, $"~curio-{token}-0.part");
+        File.WriteAllText(part, "left by a crash");
+
+        // Queued again, with its planned rows, and not running.
+        host.Scheduler.Pause(Curio.Data.Export.ExportJob.JobType, Curio.Core.Jobs.JobScheduler.StoreErrorReason);
+        await host.ContinueExportAsync(job);
+        Assert.Equal(["queued"], f.Rows($"SELECT state FROM jobs WHERE id = {job}"));
+
+        if (atOpen)
+        {
+            await host.DisposeAsync();
+            f.Sql($"UPDATE jobs SET state = 'cancelled' WHERE id = {job}");
+            host = await Open(create: false);
+        }
+        else
+        {
+            Assert.True(host.Scheduler.Cancel(job));
+        }
+
+        await host.DisposeAsync();   // waits for the clean-up
+
+        Assert.False(File.Exists(part));
+    }
+
     private sealed class Reports(Action<int> report) : IProgress<int>
     {
         public void Report(int value) => report(value);
@@ -756,7 +969,7 @@ public class LibraryHostTests
         await host.DisposeAsync();   // a second dispose does nothing
 
         Assert.Equal(
-            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
+            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.export_sweeps", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.folders", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));
         AssertLockIsFree(f.Root);
     }
@@ -776,7 +989,7 @@ public class LibraryHostTests
         Assert.Contains(e.InnerExceptions, x => x is InvalidOperationException);
         Assert.Contains(e.InnerExceptions, x => x is IOException);
         Assert.Equal(
-            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.library"],
+            ["dispose.maintenance", "dispose.match_counts", "dispose.scheduler", "dispose.export_sweeps", "dispose.loop_queue", "dispose.pipeline", "dispose.near_match", "dispose.thumbnails", "dispose.tags", "dispose.folders", "dispose.library"],
             steps.Steps.Where(s => s.StartsWith("dispose.", StringComparison.Ordinal)));   // the later steps still ran
         AssertLockIsFree(f.Root);   // the library closed and let go of its lock
         await host.DisposeAsync();  // nothing is retried

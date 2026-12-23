@@ -55,6 +55,9 @@ public sealed class ImportReviewActions
     /// <summary>As <see cref="ImportPipeline.OnImported"/>, for the files "Import anyway" stores.</summary>
     public Action<long, FileType>? OnImported { get; set; }
 
+    /// <summary>As <see cref="ImportServices.FoldersCommitted"/>, for the folders an action puts a held file into.</summary>
+    public Action<bool, IReadOnlyCollection<long>>? FoldersCommitted { get; set; }
+
     public ImportReviewActions(LibrarySession session, NearMatchIndex nearMatch)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -77,6 +80,7 @@ public sealed class ImportReviewActions
         using var gate = EnterGate();
         var layout = _s.Layout;   // fixed while the gate is held: a files-root move needs it exclusively
         var r = await _s.Db.Writer.RunAsync((c, tx) => CommitHeld(c, tx, reviewId, layout)).ConfigureAwait(false);
+        Tell(r.Placed);
         return r.Step == AnywayStep.Restore ? await RestoreAsync(reviewId, anyKind: true, layout).ConfigureAwait(false) : FinishCommit(r, reviewId);
     }
 
@@ -153,6 +157,7 @@ public sealed class ImportReviewActions
         var hollow = held is not null && matched is not null && matched.Sha256 != held.File.Sha256
                      && !await HasGoodFileAsync(matched, layout).ConfigureAwait(false);
         var r = await _s.Db.Writer.RunAsync((c, tx) => RestoreHeld(c, tx, reviewId, anyKind, hollow ? matched!.Id : null, layout)).ConfigureAwait(false);
+        Tell(r.Placed);
         if (r.Step != AnywayStep.Restored)
         {
             var outcome = FinishCommit(r, reviewId);
@@ -234,6 +239,20 @@ public sealed class ImportReviewActions
         }
     }
 
+    // After the commit. As for OnImported: a failure here never changes the outcome.
+    private void Tell(Placed placed)
+    {
+        if (!placed.Tree && placed.Folders.Count == 0) return;
+        try
+        {
+            FoldersCommitted?.Invoke(placed.Tree, placed.Folders);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Import review: the folder changes could not be told: {e.Message}");
+        }
+    }
+
     // As the pipeline: the follow-up's failure never changes the outcome.
     private void Announce(long fileId, FileType? moving)
     {
@@ -306,9 +325,10 @@ public sealed class ImportReviewActions
         if (FilesRepository.GetBySha(c, tx, f.Sha256) is { } existing)
         {
             FileNamesRepository.Add(c, tx, existing.Id, item.ArrivalName, "import", now);
+            var there = FolderPlacement.PlaceIn(c, tx, item.FolderTargets, existing.Id, now);
             ImportReviewRepository.Delete(c, tx, item.Id);
             return new AnywayResult(AnywayStep.AlreadyStored, f.Sha256, staged, stored, 0, existing,
-                KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, f.Sha256.ToArray()));
+                KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, f.Sha256.ToArray())) { Placed = there };
         }
 
         // Never a row pointing at nothing. A held item keeps no mtime; a rename keeps the staged file's.
@@ -317,8 +337,9 @@ public sealed class ImportReviewActions
         // is analysed again (plan Task 6b). At worst one needless pass for an SVG the pre-scan refused or that timed out.
         var due = f.DecodeState == DecodeState.Unsupported && FileType.FromStored(f.Mime, f.Ext).Kind == MediaKind.Vector;
         var id = ImportPipeline.CommitNew(c, tx, f with { DiskMtime = stat.LastWriteMs, ReanalysisDue = due }, item.ArrivalName, now);
+        var placed = FolderPlacement.PlaceIn(c, tx, item.FolderTargets, id, now);
         ImportReviewRepository.Delete(c, tx, item.Id);
-        return new AnywayResult(AnywayStep.Committed, f.Sha256, staged, stored, id, null, null, ImportPipeline.MovingType(f));
+        return new AnywayResult(AnywayStep.Committed, f.Sha256, staged, stored, id, null, null, ImportPipeline.MovingType(f)) { Placed = placed };
     }
 
     // Writer thread: Restore now's DB step. The review row and its match are read again inside the transaction.
@@ -336,9 +357,10 @@ public sealed class ImportReviewActions
         var now = _s.Clock.NowMs;
         TrashPlacement.RestoreRow(c, tx, target, now);   // no change when restored meanwhile
         ImportPipeline.RecordMatch(c, tx, target, f, item.ArrivalName, now);
+        var placed = FolderPlacement.PlaceIn(c, tx, item.FolderTargets, target.Id, now);
         ImportReviewRepository.Delete(c, tx, reviewId);
         return new AnywayResult(AnywayStep.Restored, f.Sha256, Path.Combine(layout.StagingDir, item.StagedName), "", target.Id,
-            FilesRepository.GetById(c, tx, target.Id), KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, f.Sha256.ToArray()));
+            FilesRepository.GetById(c, tx, target.Id), KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, f.Sha256.ToArray())) { Placed = placed };
     }
 
     // Writer thread; null when the review row is gone.
@@ -428,6 +450,8 @@ public sealed class ImportReviewActions
 
     private sealed record AnywayResult(AnywayStep Step, Hash256 Sha, string Staged, string Stored, long FileId, FileRow? Existing, KnownHash? Known, FileType? Moving = null)
     {
+        public Placed Placed { get; init; } = Placed.Nowhere;
+
         public static readonly AnywayResult Gone = new(AnywayStep.Gone, default, "", "", 0, null, null);
         public static readonly AnywayResult NotInTrash = new(AnywayStep.NotInTrash, default, "", "", 0, null, null);
         public static readonly AnywayResult Restore = new(AnywayStep.Restore, default, "", "", 0, null, null);

@@ -16,8 +16,11 @@ public sealed record ReportProblemRow(string Name, string Text, bool CanReview)
     public string AccessibleName => $"{Name}. {Text}";
 }
 
-/// <summary>One import batch in the Jobs panel: its progress while it runs, its report once every job ended.</summary>
-public sealed partial class BatchViewModel : ObservableObject
+/// <summary>
+/// One import batch in the Jobs panel: its progress while it runs, its report once every job ended. An export's batch is an
+/// <see cref="ExportBatchViewModel"/>.
+/// </summary>
+public partial class BatchViewModel : ObservableObject
 {
     private readonly Func<long, Task> _cancel;
     private readonly Func<BatchViewModel, Task> _dismiss;
@@ -76,7 +79,7 @@ public sealed partial class BatchViewModel : ObservableObject
 
     public bool HasProblems => Problems.Count > 0;
 
-    public string ProblemsHeader => string.Format(CultureInfo.CurrentCulture, Strings.JobsProblemsHeader, Problems.Count);
+    public virtual string ProblemsHeader => string.Format(CultureInfo.CurrentCulture, Strings.JobsProblemsHeader, Problems.Count);
 
     [RelayCommand]
     private Task Cancel() => _cancel(BatchId);

@@ -44,8 +44,6 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             new NavItem("all", Strings.NavAllFiles),
             new NavItem("trash", Strings.NavTrash),
             new NavItem("tags", Strings.NavTags),
-            new NavItem("folders", Strings.NavFolders, false, Strings.NavLaterTooltip),
-            new NavItem("smart", Strings.NavSmartFolders, false, Strings.NavLaterTooltip),
             new NavItem("downloads", Strings.NavDownloads, false, Strings.NavLaterTooltip),
         ];
         _lastEnabled = _lastFiles = NavItems[0];
@@ -60,6 +58,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (host is not null) (Search, Grid) = StartSearch(host, ui);
         if (host is not null) Inspector = new InspectorViewModel(host, ui);
         if (Grid is not null) StartTags(host!, ui, Grid);
+        if (Grid is not null) StartFolders(host!, ui, Grid, Search!);
+        if (Grid is not null) StartExport(Grid, Folders!);
         if (Grid is not null) FollowSelection(Grid, Inspector!);
         if (host is not null) TagsPage = StartTags(host, ui);
         StartTagActions();
@@ -183,6 +183,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         _ when Jobs?.ActivityText is not null => Strings.EmptyImporting,
         EmptyReason.InboxEmpty => Strings.EmptyInbox,
         EmptyReason.NoFilesHere => Strings.EmptyNoFilesHere,
+        EmptyReason.EmptyFolder => Strings.EmptyFolder,
         _ => Strings.EmptyLibrary,
     };
 
@@ -303,7 +304,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         search.SearchRequested += request =>
         {
             DropMore();
-            _ = grid.RunAsync(request);
+            _ = _rewriting ? grid.ReplaceAsync(request) : grid.RunAsync(request);
             if (_fromTag && request.View != LibraryView.All) _counting = Task.WhenAll(_counting, CountMoreAsync(host, ui, request));
         };
         // Raised on a worker thread; a closed bar ignores it.
@@ -346,7 +347,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
                 if (!grid.Commands.IsDeleting)
                 {
                     // A rename, merge, delete or group change has no step yet: the one before it is not what is meant.
-                    if (IsChangingTags)
+                    if (IsChanging)
                     {
                         _undoRefused = true;
                         UpdateActivity();
@@ -662,7 +663,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     }
 
     // A long import shows its files as they arrive, not only at its end: read at once, then at most every few seconds.
-    private void OnImportProgressed()
+    private void OnImportProgressed() => ReadSoon();
+
+    private void ReadSoon()
     {
         if (_waiting) _moreArrived = true;
         else _ = ReadWhileImportingAsync();
@@ -676,7 +679,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             do
             {
                 _moreArrived = false;
-                Grid?.RefreshIfUndisturbed();
+                ReadArrived();
                 await Ui.Delay(ReadEvery, _closing.Token);
             }
             while (_moreArrived);
@@ -701,11 +704,12 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     private string? _filesActivity;
     private bool _undoRefused;   // Ctrl+Z was pressed while a change of the tags ran
 
-    private bool IsChangingTags => TagsPage is { } page && (page.Actions.IsBusy || page.GroupList.IsBusy);
+    private bool IsChanging => TagsPage is { } page && (page.Actions.IsBusy || page.GroupList.IsBusy)
+        || FolderChanges is { IsBusy: true };
 
     private void OnTagChangeEnded()
     {
-        if (!_undoRefused || IsChangingTags) return;
+        if (!_undoRefused || IsChanging) return;
         _undoRefused = false;
         UpdateActivity();
     }
@@ -732,7 +736,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         {
             // The views that arrive in a later version cannot be selected: put the previous one back.
             _reverting = true;
-            SelectedView = _lastEnabled;
+            SelectedView = Search?.Folder is null ? _lastEnabled : null;
             _reverting = false;
             return;
         }
@@ -743,6 +747,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         IsTagsView = TagsPage is not null && value.Key == "tags";
         if (IsTagsView) TagsPage!.Show();
         else TagsPage?.Hide();
-        if (Search is not null && ViewOf(value) is { } view) Search.View = view;
+        if (Search?.Folder is not null) LeaveFolder(ViewOf(value));
+        else if (Search is not null && ViewOf(value) is { } view) Search.View = view;
     }
 }

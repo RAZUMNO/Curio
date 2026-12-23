@@ -16,7 +16,8 @@ public class TagSchemaTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public async Task Every_earlier_version_migrates_to_tags(int version)
+    [InlineData(4)]
+    public async Task Upgrades_from_every_earlier_version(int version)
     {
         using var tmp = new TempDir();
         List<string> before;
@@ -42,21 +43,37 @@ public class TagSchemaTests
                 """).RunNonQuery();
             if (version >= 2) c.Cmd("UPDATE known_hashes SET status_changed_at = 17").RunNonQuery();
             if (version >= 3) c.Cmd("INSERT INTO quarantined(name, found_at) VALUES ('ab.png', 18)").RunNonQuery();
+            c.Cmd("""
+                INSERT INTO import_review(id, kind, staged_name, sha256, md5, size, mime, ext, arrival_name, created_at)
+                VALUES (5, 'in_trash', 'held.png', randomblob(32), randomblob(16), 8, 'image/png', 'png', 'held.png', 19);
+                INSERT INTO jobs(id, type, payload, state, created_at, updated_at) VALUES (6, 'import', '{}', 'queued', 20, 21);
+                """).RunNonQuery();
+            if (version >= 4)
+                c.Cmd("""
+                    INSERT INTO tags(id, group_id, name, display, created_at) VALUES (8, 1, 'sky', 'sky', 22);
+                    INSERT INTO file_tags(tag_id, file_id, origin_id, added_at) VALUES (8, 7, 1, 23);
+                    UPDATE files SET rating = 2, tag_count = 1 WHERE id = 7;
+                    UPDATE tags SET file_count = 1 WHERE id = 8;
+                    """).RunNonQuery();
             before = Dump(c, version);
         }
 
         await using var s = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore());
 
-        Assert.Equal(4, s.Db.UserVersion);
+        Assert.Equal(5, s.Db.UserVersion);
         using (var c = s.Db.OpenReader())
         {
             Assert.Equal(before, Dump(c, version));
-            Assert.Equal(2L, (long)c.Cmd("SELECT count(*) FROM files WHERE rating IS NULL AND tag_count = 0").RunScalar()!);
+            if (version < 4)
+                Assert.Equal(2L, (long)c.Cmd("SELECT count(*) FROM files WHERE rating IS NULL AND tag_count = 0").RunScalar()!);
+            Assert.Equal(["5|"], Rows(c, "SELECT id, folder_target FROM import_review"));
+            Assert.Equal(0L, (long)c.Cmd("SELECT (SELECT count(*) FROM folders) + (SELECT count(*) FROM folder_files) + (SELECT count(*) FROM export_items)").RunScalar()!);
         }
 
         using var backup = Connect(Assert.Single(Directory.GetFiles(s.Layout.BackupFolder)), SqliteOpenMode.ReadOnly);
         backup.Open();
         Assert.Equal((long)version, (long)backup.Cmd("PRAGMA user_version").RunScalar()!);
+        Assert.Equal(before, Dump(backup, version));
     }
 
     [Fact]
@@ -237,6 +254,11 @@ public class TagSchemaTests
         .. Rows(c, "SELECT algo, hex(hash), status, file_id, first_seen FROM known_hashes ORDER BY algo, hash"),
         .. version >= 2 ? Rows(c, "SELECT algo, hex(hash), status_changed_at FROM known_hashes ORDER BY algo, hash") : [],
         .. version >= 3 ? Rows(c, "SELECT name, found_at FROM quarantined ORDER BY name") : [],
+        .. Rows(c, "SELECT id, kind, staged_name, hex(sha256), hex(md5), size, mime, ext, arrival_name, created_at FROM import_review ORDER BY id"),
+        .. Rows(c, "SELECT id, type, payload, state, created_at, updated_at FROM jobs ORDER BY id"),
+        .. version >= 4 ? Rows(c, "SELECT id, group_id, name, display, file_count, created_at FROM tags ORDER BY id") : [],
+        .. version >= 4 ? Rows(c, "SELECT tag_id, file_id, origin_id, added_at FROM file_tags ORDER BY tag_id") : [],
+        .. version >= 4 ? Rows(c, "SELECT id, rating, tag_count FROM files ORDER BY id") : [],
     ];
 
     private static List<string> Rows(SqliteConnection c, string sql)

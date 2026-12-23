@@ -60,6 +60,50 @@ public class ImportSourcesTests
     private static Task<ImportScan> Scan(LibraryHost host, params string[] paths) =>
         new ImportSources(host).ScanAsync(paths, new CountProgress(), TestContext.Current.CancellationToken);
 
+    private static string[] Placed(ImportScan scan) => [.. scan.Places.Select(p => p is null ? "-" : string.Join('/', p))];
+
+    [Fact]
+    public async Task A_chosen_folder_gives_each_file_its_place_below_it()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var art = Path.Combine(f.Tmp.Path, "one", "Art");
+        Write(art, "top.png");
+        Write(art, "Fate/a.png");
+        Write(art, "Fate/b.png");
+        var other = Path.Combine(f.Tmp.Path, "two", "Art");
+        Write(other, "Fate/c.png");
+        var loose = Write(f.Tmp.Path, "loose.png");
+
+        var scan = await Scan(host, loose, art, other);
+
+        Assert.True(scan.HasFolders);
+        Assert.Equal(scan.Files.Count, scan.Places.Count);
+        var places = scan.Files.Zip(Placed(scan)).ToDictionary(p => Path.GetFileName(p.First), p => p.Second);
+        Assert.Equal(("-", "Art", "Art/Fate", "Art/Fate", "Art/Fate"),
+            (places["loose.png"], places["top.png"], places["a.png"], places["b.png"], places["c.png"]));
+        // One list per folder, not per file; two chosen folders of the same name share it.
+        Assert.Single(scan.Places.Where(p => p is { Count: 2 }).Distinct(ReferenceEqualityComparer.Instance));
+    }
+
+    [Fact]
+    public async Task Files_chosen_alone_give_no_folder()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var scan = await Scan(host, Write(f.Tmp.Path, "a.png"), Write(f.Tmp.Path, "b.png"));
+        Assert.False(scan.HasFolders);
+        Assert.Equal(["-", "-"], Placed(scan));
+    }
+
+    [Theory]
+    [InlineData(@"D:\", "D")]
+    [InlineData("D:", "D")]
+    [InlineData("/home/me/Art/", "Art")]
+    [InlineData("/", "Folder")]
+    public void The_tree_starts_with_the_chosen_folders_own_name(string chosen, string name) =>
+        Assert.Equal(name, ImportSources.TopName(chosen));
+
     [Fact]
     public async Task Mixed_files_and_folders_expand()
     {

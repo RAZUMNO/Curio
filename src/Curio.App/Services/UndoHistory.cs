@@ -254,12 +254,25 @@ internal static class UndoReport
 
     private static string? Text(string kind, UndoResult result)
     {
-        if (result.Blocked) return Strings.UndoBlocked;
-        if (result.NameTaken) return Strings.UndoNameTaken;
+        var smart = kind is UndoKinds.SmartSaved or UndoKinds.SmartUpdated or UndoKinds.SmartRenamed or UndoKinds.SmartMoved
+            or UndoKinds.SmartDeleted;
+        if (smart && result.NameTaken) return Strings.UndoNameTakenSmart;
+        if (smart && result.Gone > 0) return Strings.UndoGoneSmart;
+        var folder = kind is UndoKinds.FolderCreated or UndoKinds.FolderRenamed or UndoKinds.FolderMoved or UndoKinds.FolderDeleted;
+        if (result.Blocked) return folder ? Strings.UndoBlockedFolder : Strings.UndoBlocked;
+        if (result.NameTaken) return folder ? Strings.UndoNameTakenFolder : Strings.UndoNameTaken;
+        if (result.Kept) return kind == UndoKinds.SmartSaved ? Strings.UndoSmartKept : Strings.UndoFolderKept;
         if (result.Gone == 0) return null;
+        if (kind is UndoKinds.FolderCreated or UndoKinds.FolderRenamed or UndoKinds.FolderMoved) return Strings.UndoGoneFolder;
+        // Undoing files put into or taken out of a folder: the files or the folder may be gone.
+        if (kind is UndoKinds.FolderFilesAdded or UndoKinds.FolderFilesRemoved or UndoKinds.FolderOrder)
+        {
+            return result.Gone == 1 ? Strings.UndoGoneFolderItemOne
+                : string.Format(CultureInfo.CurrentCulture, Strings.UndoGoneFolderItemMany, result.Gone);
+        }
         // A change of files counts files; a change of the tags themselves may count tags and rules too.
         var files = kind is UndoKinds.TagsAdded or UndoKinds.TagsRemoved or UndoKinds.Rating
-            or UndoKinds.Archived or UndoKinds.Unarchived or UndoKinds.Trash;
+            or UndoKinds.Archived or UndoKinds.Unarchived or UndoKinds.Trash or UndoKinds.FolderDeleted;
         if (result.Gone == 1) return files ? Strings.UndoGoneFileOne : Strings.UndoGoneOtherOne;
         return string.Format(CultureInfo.CurrentCulture, files ? Strings.UndoGoneFileMany : Strings.UndoGoneOtherMany, result.Gone);
     }

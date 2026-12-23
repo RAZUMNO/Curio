@@ -9,7 +9,180 @@
   <data name="NavAllFiles" xml:space="preserve"><value>All files</value></data>
   <data name="NavTrash" xml:space="preserve"><value>Trash</value></data>
   <data name="NavFolders" xml:space="preserve"><value>Folders</value></data>
+  <data name="FoldersNew" xml:space="preserve"><value>New folder</value></data>
+  <data name="FoldersNewSub" xml:space="preserve"><value>New subfolder</value></data>
+  <data name="FoldersRename" xml:space="preserve"><value>Rename</value></data>
+  <data name="FoldersDelete" xml:space="preserve"><value>Delete</value></data>
+  <data name="FoldersCreate" xml:space="preserve"><value>Create</value></data>
+  <data name="FoldersNewTitle" xml:space="preserve"><value>New folder</value></data>
+  <data name="FoldersNewSubTitle" xml:space="preserve"><value>New subfolder</value></data>
+  <data name="FoldersNewPrompt" xml:space="preserve"><value>Name the new folder.</value></data>
+  <data name="FoldersNewSubPrompt" xml:space="preserve"><value>Name the new folder in {0}.</value></data>
+  <data name="FoldersRenameTitle" xml:space="preserve"><value>Rename folder</value></data>
+  <data name="FoldersRenamePrompt" xml:space="preserve"><value>New name for {0}.</value></data>
+  <data name="FoldersNameBox" xml:space="preserve"><value>Folder name</value></data>
+  <data name="FoldersIncludeSubfolders" xml:space="preserve"><value>Include subfolders</value></data>
+  <data name="FoldersIn" xml:space="preserve"><value>in {0}</value></data>
+  <data name="FoldersCloseScope" xml:space="preserve"><value>✕</value></data>
+  <data name="FoldersCloseScopeName" xml:space="preserve"><value>Close the folder {0}</value></data>
+  <data name="FoldersScopeMenu" xml:space="preserve"><value>Folder options</value></data>
+  <data name="FoldersAddTo" xml:space="preserve"><value>Add to folder…</value></data>
+  <data name="FoldersRemoveFrom" xml:space="preserve"><value>Remove from folder</value></data>
+  <data name="FoldersPickerTitle" xml:space="preserve"><value>Add to folder</value></data>
+  <data name="FoldersPickerPrompt" xml:space="preserve"><value>Add {0} to a folder.</value></data>
+  <data name="FoldersPickerBox" xml:space="preserve"><value>Type to find or create a folder</value></data>
+  <data name="FoldersPickerCreate" xml:space="preserve"><value>Create {0}</value></data>
+  <data name="FoldersPickerNone" xml:space="preserve"><value>No folder to show. Type a folder name to create one.</value></data>
+  <data name="FoldersPickerAdd" xml:space="preserve"><value>Add</value></data>
+  <data name="FoldersAddedOne" xml:space="preserve"><value>Added to {0}.</value></data>
+  <data name="FoldersAddedMany" xml:space="preserve"><value>Added {0:N0} files to {1}.</value></data>
+  <data name="FoldersAlreadyThere" xml:space="preserve"><value>Already in {0}.</value></data>
+  <data name="FoldersRemovedOne" xml:space="preserve"><value>Removed 1 file from {0}.</value></data>
+  <data name="FoldersRemovedMany" xml:space="preserve"><value>Removed {0:N0} files from {1}.</value></data>
+  <data name="FoldersStayOne" xml:space="preserve"><value>1 file stays here, because it is in a subfolder.</value></data>
+  <data name="FoldersStayMany" xml:space="preserve"><value>{0:N0} files stay here, because they are in a subfolder.</value></data>
+  <data name="FoldersMovedOne" xml:space="preserve"><value>Moved 1 file in {0}.</value></data>
+  <data name="FoldersMovedMany" xml:space="preserve"><value>Moved {0:N0} files in {1}.</value></data>
+  <data name="FoldersExpand" xml:space="preserve"><value>Open</value></data>
+  <data name="FoldersCollapse" xml:space="preserve"><value>Close</value></data>
+  <data name="FoldersTree" xml:space="preserve"><value>Folders</value></data>
+  <data name="FoldersNameInvalid" xml:space="preserve"><value>A folder name can’t be empty, contain / or be longer than 200 characters.</value></data>
+  <data name="FoldersNameTaken" xml:space="preserve"><value>There is already a folder with this name here.</value></data>
+  <data name="FoldersIntoItself" xml:space="preserve"><value>A folder can’t be moved into itself.</value></data>
+  <data name="FoldersGone" xml:space="preserve"><value>This folder no longer exists.</value></data>
+  <data name="FoldersFailed" xml:space="preserve"><value>The folders could not be changed: {0}</value></data>
+  <data name="FoldersDoneCreated" xml:space="preserve"><value>Created the folder {0}.</value></data>
+  <data name="FoldersDoneRenamed" xml:space="preserve"><value>Renamed the folder to {0}.</value></data>
+  <data name="FoldersDoneMoved" xml:space="preserve"><value>Moved the folder {0}.</value></data>
+  <data name="FoldersDoneDeleted" xml:space="preserve"><value>Deleted the folder {0}.</value></data>
+  <data name="FoldersDeleteTitle" xml:space="preserve"><value>Delete folder?</value></data>
+  <data name="FoldersDeleteQuestion" xml:space="preserve"><value>Delete the folder {0}?</value></data>
+  <data name="FoldersDeleteOneSubfolder" xml:space="preserve"><value>Its subfolder is deleted too.</value></data>
+  <data name="FoldersDeleteSubfolders" xml:space="preserve"><value>Its {0:N0} subfolders are deleted too.</value></data>
+  <data name="FoldersDeleteOneFile" xml:space="preserve"><value>1 file is in it or below it.</value></data>
+  <data name="FoldersDeleteFiles" xml:space="preserve"><value>{0:N0} files are in it or below it.</value></data>
+  <data name="FoldersDeleteNoFile" xml:space="preserve"><value>No file is deleted; files stay in your library.</value></data>
+  <data name="FoldersDeleteConfirm" xml:space="preserve"><value>Delete</value></data>
+  <data name="GridExport" xml:space="preserve"><value>Export…</value></data>
+  <data name="ExportTitle" xml:space="preserve"><value>Export</value></data>
+  <data name="ExportTarget" xml:space="preserve"><value>Export to</value></data>
+  <data name="ExportChoose" xml:space="preserve"><value>Choose…</value></data>
+  <data name="ExportChooseTitle" xml:space="preserve"><value>Choose where to export</value></data>
+  <data name="ExportPattern" xml:space="preserve"><value>Name pattern</value></data>
+  <data name="ExportReset" xml:space="preserve"><value>Reset</value></data>
+  <data name="ExportTokens" xml:space="preserve"><value>Parts you can put into the name</value></data>
+  <data name="ExportPreview" xml:space="preserve"><value>First names</value></data>
+  <data name="ExportTextFiles" xml:space="preserve"><value>Write a text file with tags</value></data>
+  <data name="ExportConfirm" xml:space="preserve"><value>Export</value></data>
+  <data name="ExportFilesOne" xml:space="preserve"><value>1 file, {1}</value></data>
+  <data name="ExportFilesMany" xml:space="preserve"><value>{0:N0} files, {1}</value></data>
+  <data name="ExportNothing" xml:space="preserve"><value>There is nothing to export.</value></data>
+  <data name="ExportFree" xml:space="preserve"><value>{0} free</value></data>
+  <data name="ExportNoSpace" xml:space="preserve"><value>There is not enough free space there.</value></data>
+  <data name="ExportPreviewFailed" xml:space="preserve"><value>The preview could not be made.</value></data>
+  <data name="ExportPatternEmpty" xml:space="preserve"><value>Type a name pattern.</value></data>
+  <data name="ExportPatternUnknown" xml:space="preserve"><value>There is no "{0}".</value></data>
+  <data name="ExportPatternUnclosedToken" xml:space="preserve"><value>"{0}" is not closed with "}}".</value></data>
+  <data name="ExportPatternUnclosedBracket" xml:space="preserve"><value>The "[" is not closed with "]".</value></data>
+  <data name="ExportPatternStray" xml:space="preserve"><value>There is a "{0}" without its opening bracket. Write it twice to have the character itself.</value></data>
+  <data name="ExportPatternNested" xml:space="preserve"><value>A "[" cannot be inside another "[".</value></data>
+  <data name="ExportPatternTooLong" xml:space="preserve"><value>The pattern is longer than 500 characters.</value></data>
+  <data name="ExportTargetMissing" xml:space="preserve"><value>That folder is not there.</value></data>
+  <data name="ExportTargetNotAFolder" xml:space="preserve"><value>That is a file, not a folder.</value></data>
+  <data name="ExportTargetInLibrary" xml:space="preserve"><value>Choose a folder outside the library.</value></data>
+  <data name="ExportTargetTooLong" xml:space="preserve"><value>The path of that folder is too long.</value></data>
+  <data name="ExportAfterMove" xml:space="preserve"><value>The library is being moved: the export will start when that is done.</value></data>
+  <data name="ExportStarted" xml:space="preserve"><value>The export has started.</value></data>
+  <data name="ExportStartsAfterRunning" xml:space="preserve"><value>The export will start after the one that is running.</value></data>
+  <data name="ExportStartsAfterFilesFolder" xml:space="preserve"><value>The export will start when the files folder is there again.</value></data>
+  <data name="ExportStartsAfterDatabase" xml:space="preserve"><value>The export will start when the library database can be written again.</value></data>
+  <data name="ExportContinue" xml:space="preserve"><value>Continue</value></data>
+  <data name="ExportFolderGone" xml:space="preserve"><value>The export failed: that folder is no longer there.</value></data>
+  <data name="ExportPatternGone" xml:space="preserve"><value>The export failed: the name pattern no longer works. A tag group it names may have been deleted.</value></data>
+  <data name="ExportGoneName" xml:space="preserve"><value>A file that was deleted</value></data>
+  <data name="ExportStartsAfterMove" xml:space="preserve"><value>The export will start when the library has been moved.</value></data>
+  <data name="ExportRunning" xml:space="preserve"><value>Exporting {0:N0} of {1:N0}</value></data>
+  <data name="ExportPreparing" xml:space="preserve"><value>Preparing the export…</value></data>
+  <data name="ExportWaiting" xml:space="preserve"><value>Waiting to start.</value></data>
+  <data name="ExportPaused" xml:space="preserve"><value>Paused.</value></data>
+  <data name="ExportPausedDiskFull" xml:space="preserve"><value>Paused: the disk of the export folder is full.</value></data>
+  <data name="ExportPausedTargetMissing" xml:space="preserve"><value>Paused: the export folder is not there.</value></data>
+  <data name="ExportToastPausedDiskFull" xml:space="preserve"><value>The export to {0} is paused: the disk is full.</value></data>
+  <data name="ExportToastPausedTargetMissing" xml:space="preserve"><value>The export to {0} is paused: that folder is not there.</value></data>
+  <data name="ExportPausedStoreError" xml:space="preserve"><value>Paused: the library database could not be written.</value></data>
+  <data name="ExportPausedFilesMissing" xml:space="preserve"><value>Paused: the files folder is not there.</value></data>
+  <data name="ExportLineExported" xml:space="preserve"><value>{0:N0} exported</value></data>
+  <data name="ExportLineAlreadyThere" xml:space="preserve"><value>{0:N0} already there</value></data>
+  <data name="ExportLineRenamed" xml:space="preserve"><value>{0:N0} saved under another name</value></data>
+  <data name="ExportLineMissing" xml:space="preserve"><value>{0:N0} missing</value></data>
+  <data name="ExportLineDamaged" xml:space="preserve"><value>{0:N0} damaged</value></data>
+  <data name="ExportLineInTrash" xml:space="preserve"><value>{0:N0} in the Trash</value></data>
+  <data name="ExportLineFailed" xml:space="preserve"><value>{0:N0} failed</value></data>
+  <data name="ExportLineTextWrittenOne" xml:space="preserve"><value>1 text file written</value></data>
+  <data name="ExportLineTextWrittenMany" xml:space="preserve"><value>{0:N0} text files written</value></data>
+  <data name="ExportLineTextLeftOne" xml:space="preserve"><value>1 text file left alone</value></data>
+  <data name="ExportLineTextLeftMany" xml:space="preserve"><value>{0:N0} text files left alone</value></data>
+  <data name="ExportNothingDone" xml:space="preserve"><value>Nothing was exported.</value></data>
+  <data name="ExportCancelled" xml:space="preserve"><value>Cancelled.</value></data>
+  <data name="ExportFailed" xml:space="preserve"><value>The export failed.</value></data>
+  <data name="ExportMoreProblems" xml:space="preserve"><value>and {0:N0} more</value></data>
+  <data name="ExportReasonMissing" xml:space="preserve"><value>The file is missing from the library.</value></data>
+  <data name="ExportReasonDamaged" xml:space="preserve"><value>The copy in the library is damaged, so it was not exported.</value></data>
+  <data name="ExportReasonInTrash" xml:space="preserve"><value>It was moved to the Trash.</value></data>
+  <data name="ExportReasonGone" xml:space="preserve"><value>It is no longer in the library.</value></data>
+  <data name="ExportReasonTextFailed" xml:space="preserve"><value>The file was exported, but its text file could not be written.</value></data>
+  <data name="ExportReasonOutside" xml:space="preserve"><value>Its folder leads out of the export folder, or into the library.</value></data>
+  <data name="ExportReasonNotAFolder" xml:space="preserve"><value>A file is in the way of a folder with this name.</value></data>
+  <data name="ExportReasonNameTaken" xml:space="preserve"><value>Other files already have this name and its numbered forms.</value></data>
+  <data name="ExportReasonBadName" xml:space="preserve"><value>Windows does not allow this name.</value></data>
+  <data name="ExportReasonPathTooLong" xml:space="preserve"><value>The path would be too long for Windows.</value></data>
+  <data name="ExportReasonAccessDenied" xml:space="preserve"><value>Windows did not allow it to be written there.</value></data>
+  <data name="ExportReasonIo" xml:space="preserve"><value>It could not be written.</value></data>
+  <data name="ExportReasonTooLarge" xml:space="preserve"><value>It is too large for that drive's format (FAT32 drives take files up to 4 GB).</value></data>
+  <data name="ExportReasonOther" xml:space="preserve"><value>It could not be exported.</value></data>
+  <data name="ExportOpenFolder" xml:space="preserve"><value>Open folder</value></data>
+  <data name="ExportToast" xml:space="preserve"><value>Export finished: {0}.</value></data>
+  <data name="ExportToastNothing" xml:space="preserve"><value>Export finished: nothing was exported.</value></data>
+  <data name="ExportToastCancelledNone" xml:space="preserve"><value>Export cancelled. No file was finished.</value></data>
+  <data name="ExportToastCancelledOne" xml:space="preserve"><value>Export cancelled. 1 file was finished.</value></data>
+  <data name="ExportToastCancelledMany" xml:space="preserve"><value>Export cancelled. {0:N0} files were finished.</value></data>
+  <data name="JobsClearFinished" xml:space="preserve"><value>Clear finished</value></data>
+  <data name="SearchSortMyOrder" xml:space="preserve"><value>My order</value></data>
+  <data name="SearchNoFolder" xml:space="preserve"><value>No folder {0}.</value></data>
+  <data name="SearchNoFolderDidYouMean" xml:space="preserve"><value>No folder {0}. Did you mean {1}?</value></data>
+  <data name="EmptyFolder" xml:space="preserve"><value>This folder is empty. Drag files onto it, press F on selected files, or import files while it is open.</value></data>
+  <data name="UndoBlockedFolder" xml:space="preserve"><value>This can't be undone yet. Undo the newer change to these folders first.</value></data>
+  <data name="UndoNameTakenFolder" xml:space="preserve"><value>This can't be undone: another folder has that name now.</value></data>
+  <data name="UndoFolderKept" xml:space="preserve"><value>The folder was kept, because it holds files or folders by now.</value></data>
+  <data name="UndoSmartKept" xml:space="preserve"><value>The smart folder was kept, because it was changed since.</value></data>
+  <data name="UndoGoneFolder" xml:space="preserve"><value>The folder no longer exists.</value></data>
+  <data name="UndoGoneFolderItemOne" xml:space="preserve"><value>1 file or folder no longer exists.</value></data>
+  <data name="UndoGoneFolderItemMany" xml:space="preserve"><value>{0:N0} files or folders no longer exist.</value></data>
   <data name="NavSmartFolders" xml:space="preserve"><value>Smart folders</value></data>
+  <data name="SmartFolderSaveSearch" xml:space="preserve"><value>Save this search</value></data>
+  <data name="SmartFolderUpdate" xml:space="preserve"><value>Update</value></data>
+  <data name="SmartFolderUpdateNamed" xml:space="preserve"><value>Update {0}</value></data>
+  <data name="SmartFolderSaveAsNew" xml:space="preserve"><value>Save as new</value></data>
+  <data name="SmartFolderSaveTitle" xml:space="preserve"><value>Save this search</value></data>
+  <data name="SmartFolderSavePrompt" xml:space="preserve"><value>Name this search.</value></data>
+  <data name="SmartFolderSave" xml:space="preserve"><value>Save</value></data>
+  <data name="SmartFolderNameBox" xml:space="preserve"><value>Name</value></data>
+  <data name="SmartFolderSaves" xml:space="preserve"><value>Saves the search: {0}</value></data>
+  <data name="SmartFolderSavesEmpty" xml:space="preserve"><value>Saves an empty search.</value></data>
+  <data name="SmartFolderSavesSubfolders" xml:space="preserve"><value>It will include the folder's subfolders too.</value></data>
+  <data name="SmartFolderTakenOffer" xml:space="preserve"><value>There is already a smart folder named {0}. Press Update to give it this search.</value></data>
+  <data name="SmartFolderRenameTitle" xml:space="preserve"><value>Rename smart folder</value></data>
+  <data name="SmartFolderRenamePrompt" xml:space="preserve"><value>New name for {0}.</value></data>
+  <data name="SmartFolderNameInvalid" xml:space="preserve"><value>A name can’t be empty, contain / or be longer than 200 characters.</value></data>
+  <data name="SmartFolderNameTaken" xml:space="preserve"><value>There is already a smart folder with this name.</value></data>
+  <data name="SmartFolderGone" xml:space="preserve"><value>This smart folder no longer exists.</value></data>
+  <data name="SmartFolderDoneSaved" xml:space="preserve"><value>Saved the search {0}.</value></data>
+  <data name="SmartFolderDoneUpdated" xml:space="preserve"><value>Updated the smart folder {0}.</value></data>
+  <data name="SmartFolderDoneRenamed" xml:space="preserve"><value>Renamed the smart folder to {0}.</value></data>
+  <data name="SmartFolderDoneMoved" xml:space="preserve"><value>Moved the smart folder {0}.</value></data>
+  <data name="SmartFolderDoneDeleted" xml:space="preserve"><value>Deleted the smart folder {0}.</value></data>
+  <data name="UndoGoneSmart" xml:space="preserve"><value>The smart folder no longer exists.</value></data>
+  <data name="UndoNameTakenSmart" xml:space="preserve"><value>This can't be undone: another smart folder has that name now.</value></data>
   <data name="NavDownloads" xml:space="preserve"><value>Downloads</value></data>
   <data name="NavLaterTooltip" xml:space="preserve"><value>Arrives in a later version</value></data>
   <data name="LibraryMenu" xml:space="preserve"><value>Library</value></data>
@@ -111,6 +284,9 @@
   <data name="ImportScanning" xml:space="preserve"><value>Scanning… {0:N0} files</value></data>
   <data name="ImportFound" xml:space="preserve"><value>{0:N0} files</value></data>
   <data name="ImportFoundOne" xml:space="preserve"><value>1 file</value></data>
+  <data name="ImportRecreateFolders" xml:space="preserve"><value>Recreate folders in Curio</value></data>
+  <data name="ImportPutInto" xml:space="preserve"><value>Put into {0}</value></data>
+  <data name="ImportReviewGoesTo" xml:space="preserve"><value>Goes to {0}</value></data>
   <data name="ImportDeleteOriginals" xml:space="preserve"><value>Send originals to the Recycle Bin after import</value></data>
   <data name="ImportConfirm" xml:space="preserve"><value>Import</value></data>
   <data name="ImportNoteNoRecycleBin" xml:space="preserve"><value>Some files are on a drive without a Recycle Bin; those originals stay where they are.</value></data>
@@ -129,11 +305,12 @@
   <data name="BannerPauseStoreError" xml:space="preserve"><value>Imports are paused: the library database could not be written.</value></data>
   <data name="BannerResume" xml:space="preserve"><value>Resume</value></data>
   <data name="StatusImporting" xml:space="preserve"><value>Importing {0:N0} of {1:N0}…</value></data>
-  <data name="JobsEmpty" xml:space="preserve"><value>No imports.</value></data>
+  <data name="JobsEmpty" xml:space="preserve"><value>No imports or exports.</value></data>
   <data name="JobsProgress" xml:space="preserve"><value>{0:N0} of {1:N0}</value></data>
   <data name="JobsProblemsHeader" xml:space="preserve"><value>Problem files ({0:N0})</value></data>
   <data name="JobsReview" xml:space="preserve"><value>Review</value></data>
   <data name="ToastShowReport" xml:space="preserve"><value>Show report</value></data>
+  <data name="ToastShowJobs" xml:space="preserve"><value>Show jobs</value></data>
   <data name="ReportSeparator" xml:space="preserve"><value> · </value></data>
   <data name="ReportImported" xml:space="preserve"><value>Imported {0:N0}</value></data>
   <data name="ReportAlreadyInLibrary" xml:space="preserve"><value>{0:N0} already in the library</value></data>
@@ -170,6 +347,7 @@
   <data name="ReasonPreviouslyDeleted" xml:space="preserve"><value>You deleted this file before. It waits for your decision in Review.</value></data>
   <data name="ReasonInTrash" xml:space="preserve"><value>The same file is in the Trash.</value></data>
   <data name="ReasonAlreadyHeld" xml:space="preserve"><value>This file is already waiting in review.</value></data>
+  <data name="ReasonHoldGone" xml:space="preserve"><value>This file was waiting in review, and that ended while it was being imported.</value></data>
   <data name="ReasonIgnored" xml:space="preserve"><value>You chose to skip this file before.</value></data>
   <data name="ReasonOriginalRemoved" xml:space="preserve"><value>The original was no longer there when the import resumed.</value></data>
   <data name="ReasonCancelled" xml:space="preserve"><value>Cancelled.</value></data>
@@ -203,6 +381,7 @@
   <data name="SearchErrorUnbalancedQuote" xml:space="preserve"><value>A quote is not closed.</value></data>
   <data name="SearchErrorEmptyGroup" xml:space="preserve"><value>A bracket group or one of its choices is empty.</value></data>
   <data name="SearchErrorTooComplex" xml:space="preserve"><value>The search is too long or too deeply nested.</value></data>
+  <data name="SearchErrorBadFolder" xml:space="preserve"><value>Name a folder, such as folder:Art/Sketches, or write folder:none.</value></data>
   <data name="SearchSortLabel" xml:space="preserve"><value>Sort by</value></data>
   <data name="SearchSortImported" xml:space="preserve"><value>Imported</value></data>
   <data name="SearchSortSize" xml:space="preserve"><value>Size</value></data>
@@ -412,6 +591,8 @@
   <data name="CheckLeftovers" xml:space="preserve"><value>The old files folder still holds copies; you can delete it yourself once you've checked the new one. Curio could not delete them all, or could not confirm that each one is safe in the new folder, and tries again when the library is opened. Run Check library first: if a file is reported missing or changed, its good copy may be in the old folder.</value></data>
   <data name="CheckUnknownProblem" xml:space="preserve"><value>Curio recorded a problem that it cannot describe.</value></data>
   <data name="BannerPauseRebuildStoreError" xml:space="preserve"><value>Rebuilding thumbnails is paused: the library database could not be written.</value></data>
+  <data name="ExportBannerStoreError" xml:space="preserve"><value>Exports are paused: the library database could not be written.</value></data>
+  <data name="ExportBannerRetry" xml:space="preserve"><value>Try again</value></data>
   <data name="BannerPauseLoopStoreError" xml:space="preserve"><value>Making video and animation previews is paused: the library database could not be written.</value></data>
   <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
   <data name="SettingsFilesRoot" xml:space="preserve"><value>Files folder</value></data>
@@ -455,6 +636,7 @@
   <data name="SettingsDiscardMessage" xml:space="preserve"><value>Your changes to the settings are not saved. Discard them?</value></data>
   <data name="SettingsDiscardConfirm" xml:space="preserve"><value>Discard</value></data>
   <data name="MoveTitle" xml:space="preserve"><value>Moving the files folder</value></data>
+  <data name="MoveWaitingForExport" xml:space="preserve"><value>Waiting for the running export to finish.</value></data>
   <data name="MoveTarget" xml:space="preserve"><value>New folder: {0}</value></data>
   <data name="MoveFailed" xml:space="preserve"><value>The files folder was not moved. {0}</value></data>
   <data name="MoveCancelled" xml:space="preserve"><value>The move was cancelled. The library still uses the current folder.</value></data>

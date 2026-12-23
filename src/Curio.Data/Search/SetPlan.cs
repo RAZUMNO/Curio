@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Curio.Core.Folders;
 using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Data.Sql;
@@ -14,7 +15,7 @@ namespace Curio.Data.Search;
 internal sealed record SetNode(int Slot) : SearchNode;
 
 /// <summary>
-/// A query with its tag, pattern, tag count and rating terms worked out as file sets (spec §5.3): each largest part made
+/// A query with its tag, pattern, tag count, rating and folder terms worked out as file sets (spec §5.3): each largest part made
 /// only of such terms is one <see cref="SetTerm"/>, the rest stays as M1b's tree. The plan holds its sets, so every
 /// statement built from it sees the same files whatever is edited meanwhile.
 /// </summary>
@@ -22,6 +23,9 @@ internal sealed class SetPlan
 {
     /// <summary>A pattern that fits more tags than this is read as one set, not one per tag.</summary>
     private const int TagsPerPattern = 200;
+
+    /// <summary>A folder with more folders than this in it is read as one set, not one per folder.</summary>
+    private const int FoldersPerTerm = 200;
 
     private SetPlan(SearchNode query, IReadOnlyList<SetTerm> terms)
     {
@@ -51,12 +55,12 @@ internal sealed class SetPlan
         _ => false,
     };
 
-    /// <summary>Reads the tags the query names and their files. Blocks on SQLite: call it on a worker.</summary>
+    /// <summary>Reads the tags and folders the query names and their files. Blocks on SQLite: call it on a worker.</summary>
     public static async Task<SetPlan> BuildAsync(SearchNode query, TagIndex index, SqliteDatabase db, CancellationToken ct)
     {
         var predicates = new HashSet<Predicate>();
         Collect(query, predicates);
-        var wanted = Keys(predicates, index.Graph, db, ct);
+        var wanted = Keys(predicates, index.Graph, index.Folders, db, ct);   // one tree for the whole plan
         var sets = await index.GetAsync([.. wanted.Values.SelectMany(w => w.Keys).Distinct()], ct).ConfigureAwait(false);
         var values = wanted.ToDictionary(
             w => w.Key, w => new SetTerm(FileSet.Union([.. w.Value.Keys.Select(k => sets[k])]), w.Value.Not));
@@ -66,7 +70,8 @@ internal sealed class SetPlan
         return new SetPlan(node ?? Leaf(term!.Value, terms), terms);
     }
 
-    private static bool IsSetPredicate(Predicate p) => p is TagPredicate or TagPatternPredicate or TagCountPredicate or RatingPredicate;
+    private static bool IsSetPredicate(Predicate p) => p is TagPredicate or TagPatternPredicate or TagCountPredicate or RatingPredicate
+        or FolderPredicate or FolderIdPredicate;
 
     private static void Collect(SearchNode node, HashSet<Predicate> into)
     {
@@ -85,7 +90,7 @@ internal sealed class SetPlan
 
     // What each predicate reads from the index, and whether it matches the files outside that.
     private static Dictionary<Predicate, (SetKey[] Keys, bool Not)> Keys(
-        HashSet<Predicate> predicates, TagGraph graph, SqliteDatabase db, CancellationToken ct)
+        HashSet<Predicate> predicates, TagGraph graph, FolderTree folders, SqliteDatabase db, CancellationToken ct)
     {
         var wanted = new Dictionary<Predicate, (SetKey[], bool)>();
         using var c = db.OpenReader();
@@ -99,6 +104,9 @@ internal sealed class SetPlan
                 TagPatternPredicate p => (Pattern(Expand(graph, Matching(c, p))), false),
                 RatingPredicate r => Rating(r.Rating),
                 TagCountPredicate n => Count(n.Op, n.Value),
+                FolderPredicate { Path: null } => InNoFolder(),
+                FolderPredicate f => (Folders(folders.Find(f.Path) is { } found ? folders.WithDescendants(found.Id) : []), false),
+                FolderIdPredicate f => (Folders(f.WithSubfolders ? folders.WithDescendants(f.Folder) : folders.Get(f.Folder) is null ? [] : [f.Folder]), false),
                 _ => throw new ArgumentException($"Unknown set predicate {predicate.GetType().Name}.", nameof(predicates)),
             };
         }
@@ -144,6 +152,15 @@ internal sealed class SetPlan
         ? PerTag(tags)
         : [new SetKey.Query(SetSource.Tags,
             "SELECT DISTINCT file_id FROM file_tags WHERE tag_id IN (SELECT value FROM json_each($v)) ORDER BY file_id", TagRows.Json(tags))];
+
+    private static SetKey[] Folders(IReadOnlyList<long> folders) => folders.Count <= FoldersPerTerm
+        ? [.. folders.Select(f => (SetKey)new SetKey.Folder(f))]
+        : [new SetKey.Query(SetSource.Folders,
+            "SELECT DISTINCT file_id FROM folder_files WHERE folder_id IN (SELECT value FROM json_each($v)) ORDER BY file_id", TagRows.Json(folders))];
+
+    // As for rating:none: the set holds the files that are in a folder, because an import adds others without telling the index.
+    private static (SetKey[], bool) InNoFolder() =>
+        ([new SetKey.Query(SetSource.Folders, "SELECT DISTINCT file_id FROM folder_files ORDER BY file_id", "")], true);
 
     // "none" is every file that is not rated: an import adds such files without telling the index.
     private static (SetKey[], bool) Rating(FileRating? rating) => rating is { } r

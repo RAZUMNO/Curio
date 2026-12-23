@@ -1,3 +1,4 @@
+using Curio.Data.Folders;
 using Curio.Data.Sql;
 using Microsoft.Data.Sqlite;
 
@@ -172,9 +173,13 @@ internal static class TagRows
             """, tx).P("$by", by).P("$files", json).P("$tag", tag)) cmd.ExecuteNonQuery();
     }
 
-    /// <summary>True for the tag <c>t</c> that no file has and no rule names.</summary>
+    /// <summary>
+    /// True for the tag <c>t</c> that no file has and no rule names, and that is not among <c>$kept</c>, the tags the smart
+    /// folders name (<see cref="SmartRewrite.Named"/>).
+    /// </summary>
     internal const string Unused = """
         NOT EXISTS (SELECT 1 FROM file_tags WHERE tag_id = t.id)
+        AND t.id NOT IN (SELECT value FROM json_each($kept))
         AND NOT EXISTS (SELECT 1 FROM tag_aliases WHERE tag_id = t.id) AND NOT EXISTS (SELECT 1 FROM tag_aliases WHERE target_id = t.id)
         AND NOT EXISTS (SELECT 1 FROM tag_parents WHERE child_id = t.id) AND NOT EXISTS (SELECT 1 FROM tag_parents WHERE parent_id = t.id)
         """;

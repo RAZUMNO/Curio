@@ -14,6 +14,12 @@
     <DataTemplate DataType="vm:SearchBarViewModel" x:DataType="vm:SearchBarViewModel">
       <views:SearchBar />
     </DataTemplate>
+    <DataTemplate DataType="vm:FolderTreeViewModel" x:DataType="vm:FolderTreeViewModel">
+      <views:FolderTree />
+    </DataTemplate>
+    <DataTemplate DataType="vm:SmartFoldersViewModel" x:DataType="vm:SmartFoldersViewModel">
+      <views:SmartFolders />
+    </DataTemplate>
     <DataTemplate DataType="vm:GridViewModel" x:DataType="vm:GridViewModel">
       <views:ResultsGrid />
     </DataTemplate>
@@ -73,6 +79,7 @@
     </Style>
   </UserControl.Styles>
 
+  <Panel>
   <DockPanel>
     <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Height="{StaticResource StatusBarHeight}"
             BorderThickness="{StaticResource StatusBarBorderThickness}" BorderBrush="{DynamicResource SeparatorBrush}"
@@ -127,7 +134,7 @@
           </Button>
           <ContentControl x:Name="SidebarCommands" DockPanel.Dock="Top" Content="{Binding SidebarCommands}"
                           Margin="{StaticResource SidebarMenuMargin}" />
-          <ListBox x:Name="NavigationList" ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedView}"
+          <ListBox x:Name="NavigationList" DockPanel.Dock="Top" ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedView}"
                    Background="Transparent">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:NavItem">
@@ -135,6 +142,9 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+          <!-- Under the tree, which takes the rest of the height. -->
+          <ContentControl x:Name="SmartSlot" DockPanel.Dock="Bottom" Content="{Binding SmartFolders}" />
+          <ContentControl x:Name="FolderSlot" Content="{Binding Folders}" />
         </DockPanel>
       </Border>
 
@@ -242,4 +252,13 @@
       </Border>
     </Grid>
   </DockPanel>
+    <!-- How many files the pointer drags. -->
+    <Canvas IsHitTestVisible="False">
+      <Border x:Name="DragLabel" IsVisible="False" Background="{DynamicResource BadgeBackgroundBrush}"
+              CornerRadius="{StaticResource TileRadius}" Padding="{StaticResource DragLabelPadding}">
+        <TextBlock x:Name="DragLabelText" FontSize="{StaticResource FontSizeSmall}"
+                   Foreground="{DynamicResource BadgeTextBrush}" />
+      </Border>
+    </Canvas>
+  </Panel>
 </UserControl>

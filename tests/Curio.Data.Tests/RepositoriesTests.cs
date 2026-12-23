@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Curio.Core.Jobs;
 using Curio.Core.Hashing;
 using Curio.Core.Import;
 using Curio.Data.Library;
@@ -19,6 +20,23 @@ public class RepositoriesTests
 
     private static Task<T> Run<T>(LibrarySession s, Func<SqliteConnection, SqliteTransaction, T> work) =>
         s.Db.Writer.RunAsync(work, TestContext.Current.CancellationToken);
+
+    // The Jobs panel looks often: it does not read an export's list of ids each time.
+    [Fact]
+    public async Task The_status_of_a_batch_comes_without_the_payload()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var jobs = new JobStore(s.Db, s.Clock);
+        var id = await jobs.AddAsync("export", "a long payload", 1, 5);
+        await jobs.SetStateAsync(id, JobState.Running);
+        await jobs.SetStateAsync(id, JobState.Failed, error: "disk_full");
+
+        var status = await jobs.FirstStatusOfBatchAsync(5);
+
+        Assert.Equal(new JobRecord(id, "export", "", JobState.Failed, null, 1, 1, "disk_full", 5), status);
+        Assert.Null(await jobs.FirstStatusOfBatchAsync(6));
+    }
 
     [Fact]
     public async Task Upsert_sets_status_changed_at_only_when_status_changes()

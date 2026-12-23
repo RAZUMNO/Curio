@@ -86,7 +86,7 @@ public class ImportReasonsTests
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(15, codes.Length);
+        Assert.Equal(16, codes.Length);
         Assert.Equal(codes, ImportReasons.All.Order(StringComparer.Ordinal));
     }
 

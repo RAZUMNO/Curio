@@ -692,3 +692,50 @@ Where what was built differs from the text above, and why. Numbers are Linux; no
 - §9: the rotation never deletes the backup just made. Backups stamped later than now (a wrong clock) take none of the 7 + 4 places and are kept by the same rule among themselves, so the folder holds at most 23. A backup is due when none is stamped within 24 hours of now, before or after.
 - §9: the daily backup is also made while the library stays open, after another `quick_check`; a failed one is tried again a day later.
 - §8: the tag recount of "Check library" waits for searches only, not for imports, and the tab says "Counting tags…".
+
+## Build amendments (M2b, 2026-12-23)
+
+Where what was built differs from the text above, and why. Nothing of M2b has run on Windows.
+
+**Choices made while planning (the user can overrule):**
+
+- §5.1: `folder:` takes the path from the top (`folder:Fate/Saber`). A folder of that name deeper in the tree is offered by the warning. A folder really called "none" is `folder:/none`.
+- §5.4: moving a folder rewrites smart folders as renaming does, because both change its path. A move within the same parent rewrites nothing.
+- §5.4: when a renamed tag's old name still exists in another group, a saved bare name becomes `(old|new)`, so that it finds the same files.
+- §7.1: "My order" is offered while one folder is open without its subfolders: it has none, or "Include subfolders" is off. It always runs ascending, and a search saved with it is stored as "Imported".
+- §7.2: saving a search while a folder is open puts `folder:…` in front of the saved text. The term includes subfolders, even when "Include subfolders" was off.
+- §7.3: a held file remembers every place it was imported to, not only the first.
+- §7.3: while a folder is open the import window offers "Put into <folder>", ticked; it is not remembered.
+- §8.1: exporting a folder puts its own files directly into the target; subfolders become folders there. `{number}` counts in each folder, its width fits the largest. A folder is exported in "My order", a selection in grid order.
+- §8.1: `{date}` is `2026-12-22`, in local time. A picture in two exported subfolders is written into both.
+- §4: `export_items` also has `text_file` and `detail`.
+- §6.5: undo covers folders and smart folders. Undoing "new folder" keeps the folder when files or folders came into it meanwhile.
+- §8.3: a missing export target stops the export instead of failing every file.
+- §8.1: the text-file tick box always starts off; only the pattern is remembered.
+
+**Search and folders:**
+
+- §5.4: a renamed tag whose new name another tag has too is written with its group (`artist:dog`). A grouped term whose tag moves to general becomes the bare name, which matches any group: the grammar has no "general only". A general tag that moves into a new group of its own prefix keeps its text, which already reads as that tag.
+- §6.5: a removal undone out of order (under a newer move) places the files behind their old neighbours, so the order can differ from before.
+- §7.1: in "My order" a reorder while the list is still loading can leave a file out until the next search; the grid searches again when the open folder changes.
+- §7.1: a folder name must hold something visible; a name of only invisible characters is refused (an imported one becomes "Folder").
+- §7.1: the folder picker lists the exactly typed folder first. The folders used last come first otherwise, for this session only.
+- §7.1: a tile drag scrolls the grid ("My order") and the folder tree near their edges. No drag starts in the Trash view or by touch.
+- §7.3: news from imports reaches the grid at the pace of import progress, not at once.
+- §7.3: imports with "send originals to the Recycle Bin" now check again, right before recycling, that a held file is still held or stored (an older race).
+
+**Export:**
+
+- §8.2: the target is refused inside the library folder, the files folder and also the backup folder. Aliases into them (`subst`, mapped drives, `\\localhost\c$`, 8.3 names) are resolved through Windows' final paths, and any folder that carries the marks of a Curio library is refused (`.curio-library`, or `library.db` beside `thumbs.db` or a `files` folder). A network share rooted below those marks stays open.
+- §8.2: a name part ending like a shell object id (`.{…}`) gets `_` for the dot; a part with nothing visible becomes `_`.
+- §8.1: `{number}`, `{date}` and `{hash}` win over a user group of the same name, which then cannot be used in a pattern. There is no token for general tags.
+- §8.1: folders whose names clean to the same text merge; their files are numbered apart.
+- §8.3, §8.4: with text files on, a numbered name is taken only when its `.txt` is free too, so that no picture ends up beside another's tags.
+- §8.3, §9: a full target disk or a missing target does not pause the export queue. That export is set aside with "Continue" and "Cancel", and the next one starts. A missing files folder still pauses all exports.
+- §8.3: a file too big for the target's file system (FAT32) fails with its own reason instead of pausing for ever.
+- §8.3: files trashed or purged between pressing Export and the planning are listed in the report.
+- §8.3: a files-folder move waits for a running export to finish.
+- §8.3: an export does not wait behind queued imports.
+- Jobs panel: a "Clear finished" button was added (the plan assumed one existed).
+- §8.3: another program swapping a folder for a junction between the last check and the write remains the accepted residual risk (stress test, Security).
+

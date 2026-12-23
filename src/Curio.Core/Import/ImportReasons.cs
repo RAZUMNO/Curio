@@ -22,6 +22,9 @@ public static class ImportReasons
     /// <summary>HeldForReview or Skipped: these bytes already wait in Import review.</summary>
     public const string AlreadyHeld = "already_held";
 
+    /// <summary>Skipped: these bytes waited in Import review, and that wait ended (Skip or Discard) while they arrived.</summary>
+    public const string HoldGone = "hold_gone";
+
     /// <summary>Skipped: the user chose to skip these bytes before.</summary>
     public const string Ignored = "ignored";
 
@@ -58,7 +61,7 @@ public static class ImportReasons
     /// <summary>Every reason code above (not <see cref="DetailSeparator"/>).</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        NearMatch, PreviouslyDeleted, InTrash, AlreadyHeld, Ignored, OriginalRemoved, Cancelled, SourceMissing, SourceChanged,
+        NearMatch, PreviouslyDeleted, InTrash, AlreadyHeld, HoldGone, Ignored, OriginalRemoved, Cancelled, SourceMissing, SourceChanged,
         AccessDenied, IoError, CommitConflict, StoredMovePending, Error, NoOutcome,
     ];
 

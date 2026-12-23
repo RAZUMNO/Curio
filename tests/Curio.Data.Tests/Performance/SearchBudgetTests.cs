@@ -47,7 +47,7 @@ public class SearchBudgetTests(SearchBenchmarkLibrary library, ITestOutputHelper
     private const string PredicateQuery = "type:image width:>1000";
 
     private static readonly (SortKey Key, bool Descending)[] Sorts =
-        [.. from key in Enum.GetValues<SortKey>() from down in new[] { true, false } select (key, down)];
+        [.. from key in Enum.GetValues<SortKey>().Where(k => k != SortKey.FolderOrder) from down in new[] { true, false } select (key, down)];
 
     [Fact]
     public async Task First_page_of_a_predicate_query()

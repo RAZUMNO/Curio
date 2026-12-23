@@ -1,3 +1,4 @@
+using Curio.Core.Folders;
 using Curio.Core.Tags;
 
 namespace Curio.Core.Search;
@@ -104,6 +105,29 @@ public sealed record TagCountPredicate(CompareOp Op, long Value) : Predicate;
 /// <summary><c>rating:</c>: the file's rating; null is <c>rating:none</c>.</summary>
 public sealed record RatingPredicate(FileRating? Rating) : Predicate;
 
+/// <summary>
+/// <c>folder:</c>: the files of the folder at <see cref="Path"/> (names from the top, as typed) and of those below it; null
+/// is <c>folder:none</c>. Equality compares the names by their keys.
+/// </summary>
+public sealed record FolderPredicate(IReadOnlyList<string>? Path) : Predicate
+{
+    public bool Equals(FolderPredicate? other) =>
+        other is not null && (Path is null || other.Path is null
+            ? Path is null && other.Path is null
+            : Path.Select(FolderName.Key).SequenceEqual(other.Path.Select(FolderName.Key), StringComparer.Ordinal));
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Path is null);
+        foreach (var name in Path ?? []) hash.Add(FolderName.Key(name), StringComparer.Ordinal);
+        return hash.ToHashCode();
+    }
+}
+
+/// <summary>The folder that is open, by its id. Never from the parser.</summary>
+public sealed record FolderIdPredicate(long Folder, bool WithSubfolders) : Predicate;
+
 public enum TypeFilter { Image, Video, Animation, Format }
 
 public enum CompareField { Width, Height, SizeBytes, DurationMs }
@@ -122,9 +146,11 @@ public sealed record SearchChip(int Start, int Length, string Text, string? Erro
 
 /// <summary>
 /// The parse of one search text. <see cref="Query"/> is null when any chip has an error; empty text gives
-/// <c>AndNode([])</c> (matches everything). <see cref="Tags"/> lists every tag term, also beside an error.
+/// <c>AndNode([])</c> (matches everything). <see cref="Tags"/> lists every tag term and <see cref="Folders"/> every folder
+/// term with a path, also beside an error.
 /// </summary>
-public sealed record ParseResult(SearchNode? Query, IReadOnlyList<SearchChip> Chips, IReadOnlyList<TagTerm> Tags);
+public sealed record ParseResult(
+    SearchNode? Query, IReadOnlyList<SearchChip> Chips, IReadOnlyList<TagTerm> Tags, IReadOnlyList<FolderTerm> Folders);
 
 /// <summary>
 /// One tag term of the input, also inside a group or after a minus, for the unknown-tag warning and its fix.
@@ -132,3 +158,9 @@ public sealed record ParseResult(SearchNode? Query, IReadOnlyList<SearchChip> Ch
 /// word in the input, without its minus.
 /// </summary>
 public sealed record TagTerm(int Chip, int Start, int Length, string? Group, string Name);
+
+/// <summary>
+/// One <c>folder:</c> term of the input, like a <see cref="TagTerm"/>: the span is the word without its minus, <c>folder:</c>
+/// included.
+/// </summary>
+public sealed record FolderTerm(int Chip, int Start, int Length, IReadOnlyList<string> Path);

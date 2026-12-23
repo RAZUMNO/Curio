@@ -1,6 +1,10 @@
+using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using Curio.Core.Folders;
 using Curio.Core.Hashing;
 using Curio.Core.Import;
+using Curio.Core.Jobs;
 using Curio.Data.Sql;
 
 namespace Curio.Data.Repositories;
@@ -11,19 +15,23 @@ namespace Curio.Data.Repositories;
 /// for a held item, and the consumer must set it when the file is stored.
 /// </summary>
 public sealed record ReviewItem(long Id, string Kind, string StagedName, NewFile File, string ArrivalName, string? SourcePath,
-    long? MatchFileId, byte[]? MatchHash, int? Distance);
+    long? MatchFileId, byte[]? MatchHash, int? Distance)
+{
+    /// <summary>The folders the file goes to when the hold ends with it in the library, each once.</summary>
+    public IReadOnlyList<FolderTarget> FolderTargets { get; init; } = [];
+}
 
 public static class ImportReviewRepository
 {
-    private const string Columns = "id, kind, staged_name, sha256, md5, size, mime, ext, width, height, duration_ms, frame_count, has_audio, phash, pixel_hash, pixel_hash_decoder, arrival_name, source_path, match_file_id, match_hash, distance, motw_zone, decode_state";
+    private const string Columns = "id, kind, staged_name, sha256, md5, size, mime, ext, width, height, duration_ms, frame_count, has_audio, phash, pixel_hash, pixel_hash_decoder, arrival_name, source_path, match_file_id, match_hash, distance, motw_zone, decode_state, folder_target";
 
     public static long Add(SqliteConnection c, SqliteTransaction? tx, ReviewItem r, long nowMs)
     {
         var f = r.File;
         using var cmd = c.Cmd("""
             INSERT INTO import_review(kind, staged_name, sha256, md5, size, mime, ext, width, height, duration_ms, frame_count, has_audio,
-                                      phash, pixel_hash, pixel_hash_decoder, arrival_name, source_path, match_file_id, match_hash, distance, motw_zone, decode_state, created_at)
-            VALUES($k, $sn, $sha, $md5, $size, $mime, $ext, $w, $h, $dur, $fc, $audio, $ph, $px, $pxd, $an, $sp, $mf, $mh, $d, $mz, $ds, $now)
+                                      phash, pixel_hash, pixel_hash_decoder, arrival_name, source_path, match_file_id, match_hash, distance, motw_zone, decode_state, folder_target, created_at)
+            VALUES($k, $sn, $sha, $md5, $size, $mime, $ext, $w, $h, $dur, $fc, $audio, $ph, $px, $pxd, $an, $sp, $mf, $mh, $d, $mz, $ds, $ft, $now)
             RETURNING id
             """, tx)
             .P("$k", r.Kind).P("$sn", r.StagedName).P("$sha", f.Sha256.ToArray()).P("$md5", f.Md5.ToArray()).P("$size", f.Size)
@@ -31,7 +39,7 @@ public static class ImportReviewRepository
             .P("$audio", f.HasAudio is null ? null : f.HasAudio.Value ? 1 : 0)
             .P("$ph", f.PHash is null ? null : unchecked((long)f.PHash.Value)).P("$px", f.PixelHash?.ToArray()).P("$pxd", f.PixelHashDecoder)
             .P("$an", r.ArrivalName).P("$sp", r.SourcePath).P("$mf", r.MatchFileId).P("$mh", r.MatchHash).P("$d", r.Distance)
-            .P("$mz", f.MotwZone).P("$ds", FilesRepository.ToDb(f.DecodeState)).P("$now", nowMs);
+            .P("$mz", f.MotwZone).P("$ds", FilesRepository.ToDb(f.DecodeState)).P("$ft", ToDb(r.FolderTargets)).P("$now", nowMs);
         return (long)cmd.ExecuteScalar()!;
     }
 
@@ -39,6 +47,24 @@ public static class ImportReviewRepository
         Read(c.Cmd($"SELECT {Columns} FROM import_review WHERE id=$id", tx).P("$id", id)).FirstOrDefault();
 
     public static IReadOnlyList<ReviewItem> List(SqliteConnection c) => Read(c.Cmd($"SELECT {Columns} FROM import_review ORDER BY id"));
+
+    /// <summary>Adds a place to the review row of this SHA-256, once. False when no row holds these bytes.</summary>
+    public static bool AddFolderTarget(SqliteConnection c, SqliteTransaction? tx, byte[] sha256, FolderTarget target)
+    {
+        long id;
+        IReadOnlyList<FolderTarget> targets;
+        using (var cmd = c.Cmd("SELECT id, folder_target FROM import_review WHERE sha256=$sha ORDER BY id LIMIT 1", tx).P("$sha", sha256))
+        using (var r = cmd.ExecuteReader())
+        {
+            if (!r.Read()) return false;
+            (id, targets) = (r.GetInt64(0), Targets(r.GetInt64(0), r.GetStringOrNull(1)));
+        }
+
+        if (targets.Contains(target)) return true;
+        using var update = c.Cmd("UPDATE import_review SET folder_target=$ft WHERE id=$id", tx).P("$ft", ToDb([.. targets, target])).P("$id", id);
+        update.ExecuteNonQuery();
+        return true;
+    }
 
     public static void Delete(SqliteConnection c, SqliteTransaction? tx, long id)
     {
@@ -66,6 +92,30 @@ public static class ImportReviewRepository
         return set;
     }
 
+    private static string? ToDb(IReadOnlyList<FolderTarget> targets) =>
+        targets.Count == 0 ? null : JsonSerializer.Serialize([.. targets], JobJson.Default.ListFolderTarget);
+
+    // Text that cannot be read costs the places, never the held file.
+    private static IReadOnlyList<FolderTarget> Targets(long id, string? stored)
+    {
+        if (stored is null) return [];
+        try
+        {
+            if (JsonSerializer.Deserialize(stored, JobJson.Default.ListFolderTarget) is { } read
+                && read.All(t => t is not null && t.Path.All(name => name is not null)))
+            {
+                return read;
+            }
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException)
+        {
+            // Traced below.
+        }
+
+        Trace.TraceWarning($"Import review item {id}: its folders cannot be read and are left out.");
+        return [];
+    }
+
     private static List<ReviewItem> Read(SqliteCommand cmd)
     {
         using (cmd)
@@ -82,7 +132,7 @@ public static class ImportReviewRepository
                     audio is null ? null : audio == 1, ph is null ? null : unchecked((ulong)ph.Value),
                     px is null ? null : Hash256.FromBytes(px), r.GetStringOrNull(15), FilesRepository.DecodeStateFromDb(r.GetString(22)), 0, r.GetInt32OrNull(21));
                 list.Add(new ReviewItem(r.GetInt64(0), r.GetString(1), r.GetString(2), file, r.GetString(16), r.GetStringOrNull(17),
-                    r.GetInt64OrNull(18), r.GetBlobOrNull(19), r.GetInt32OrNull(20)));
+                    r.GetInt64OrNull(18), r.GetBlobOrNull(19), r.GetInt32OrNull(20)) { FolderTargets = Targets(r.GetInt64(0), r.GetStringOrNull(23)) });
             }
 
             return list;

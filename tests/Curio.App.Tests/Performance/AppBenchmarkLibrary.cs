@@ -13,7 +13,8 @@ public sealed class AppBenchmarkCollection : ICollectionFixture<AppBenchmarkLibr
 /// <summary>
 /// A 500,000-file library with every stored file on disk (sparse), so that the start-up check finds nothing missing. Its
 /// only backup is two days old: a daily one is due. With <c>CURIO_BENCH_TAGS=1</c> it has the tags of
-/// <see cref="SyntheticTags"/> too (docs/benchmarks/m2-tags.md).
+/// <see cref="SyntheticTags"/> too, and with <c>CURIO_BENCH_FOLDERS=1</c> the folders of <see cref="SyntheticFolders"/>
+/// (docs/benchmarks/m2-tags.md).
 /// </summary>
 public sealed class AppBenchmarkLibrary : IAsyncLifetime
 {
@@ -31,7 +32,8 @@ public sealed class AppBenchmarkLibrary : IAsyncLifetime
     {
         var sw = Stopwatch.StartNew();
         await SyntheticLibrary.CreateAsync(Root, Files, seed: 25, storedFiles: true,
-            tags: Environment.GetEnvironmentVariable("CURIO_BENCH_TAGS") == "1");
+            tags: Environment.GetEnvironmentVariable("CURIO_BENCH_TAGS") == "1",
+            folders: Environment.GetEnvironmentVariable("CURIO_BENCH_FOLDERS") == "1");
         GeneratedSeconds = sw.Elapsed.TotalSeconds;
         _oldBackups = Backups();
     }

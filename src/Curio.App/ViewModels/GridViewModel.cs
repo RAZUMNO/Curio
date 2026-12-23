@@ -24,6 +24,9 @@ public enum EmptyReason
     InboxEmpty,
     TrashEmpty,
 
+    /// <summary>The open folder has no file (and the search has no terms).</summary>
+    EmptyFolder,
+
     /// <summary>A search with terms found nothing.</summary>
     NoMatch,
 }
@@ -47,6 +50,7 @@ public sealed partial class GridViewModel : ObservableObject
     private readonly HashSet<long> _trashed = [];
     private readonly HashSet<long> _restored = [];
     private readonly HashSet<long> _archived = [];   // left the Inbox view; a stream that read before may still bring them
+    private readonly HashSet<long> _leftFolder = [];   // taken out of the open folder, the same way
     private CancellationTokenSource? _cts;
     private Task _run = Task.CompletedTask;
     private SearchRequest? _request;
@@ -111,6 +115,46 @@ public sealed partial class GridViewModel : ObservableObject
 
     public ICommand? UnarchiveCommand { get; set; }
 
+    /// <summary>"Add to folder…" (F) of the selection; the page sets these three.</summary>
+    public ICommand? AddToFolderCommand { get; set; }
+
+    /// <summary>"Remove from folder" (Shift+Del): the selection leaves the open folder.</summary>
+    public ICommand? RemoveFromFolderCommand { get; set; }
+
+    /// <summary>Tiles dropped between tiles in "My order": the folder, the files and the file they go before.</summary>
+    internal Func<long, IReadOnlyList<long>, long?, Task>? MoveInFolder { get; set; }
+
+    /// <summary>The open folder the search shown is in, or null.</summary>
+    internal FolderScope? ShownFolder => _request?.Folder;
+
+    /// <summary>The search shown is of a folder.</summary>
+    [ObservableProperty]
+    public partial bool IsFolderView { get; private set; }
+
+    /// <summary>Tiles can be moved: the folder's own order is shown, all of it.</summary>
+    // Not while a new result arrives: "the end" would not be the end. A reading in place still shows the whole list.
+    public bool CanReorder => !_closed && !(_streaming && _mode == Mode.New) && _request is { Folder: not null, Sort.Key: Curio.Core.Search.SortKey.FolderOrder };
+
+    /// <summary>Moves the files before the tile at <paramref name="index"/> (the count: to the end).</summary>
+    public Task MoveToAsync(IReadOnlyList<long> files, int index)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        if (!CanReorder || MoveInFolder is not { } move) return Task.CompletedTask;
+        return move(_request!.Folder!.Folder, files, index >= 0 && index < Items.Count ? Items.IdAt(index) : null);
+    }
+
+    /// <summary>The files left the folder: their tiles leave its view.</summary>
+    internal void RemoveFromFolder(long folder, IReadOnlyCollection<long> ids)
+    {
+        if (_closed || ShownFolder?.Folder != folder) return;
+        var gone = ids.ToHashSet();
+        _leftFolder.UnionWith(gone);
+        RemoveAndRefocus(gone, Remove, someStayed: Selection.Count > 0);
+    }
+
+    /// <summary>"Export…" of the selection; the page sets it.</summary>
+    public ICommand? ExportCommand { get; set; }
+
     /// <summary>The search shown is of the Inbox.</summary>
     internal bool IsInboxView => _request?.View == LibraryView.Inbox;
 
@@ -170,6 +214,13 @@ public sealed partial class GridViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(request);
         return Start(request, Mode.New);
+    }
+
+    /// <summary>The same search written another way: read in place, keeping the scroll position and the selection.</summary>
+    public Task ReplaceAsync(SearchRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Start(request, Mode.InPlace);
     }
 
     /// <summary>Reads the current search again, in place.</summary>
@@ -318,7 +369,9 @@ public sealed partial class GridViewModel : ObservableObject
     {
         var gone = IsTrashView ? _restored : _trashed;
         var archived = IsInboxView && _archived.Count > 0;
-        return gone.Count == 0 && !archived ? ids : [.. ids.Where(id => !gone.Contains(id) && !(archived && _archived.Contains(id)))];
+        return gone.Count == 0 && !archived && _leftFolder.Count == 0
+            ? ids
+            : [.. ids.Where(id => !gone.Contains(id) && !_leftFolder.Contains(id) && !(archived && _archived.Contains(id)))];
     }
 
     private Task Start(SearchRequest request, Mode mode)
@@ -335,6 +388,8 @@ public sealed partial class GridViewModel : ObservableObject
         _streaming = true;
         _refreshPending = false;
         _archived.Clear();   // this stream reads what was committed
+        _leftFolder.Clear();
+        IsFolderView = request.Folder is not null;
         if (!Commands.IsWorking)
         {
             _trashed.Clear();
@@ -437,6 +492,7 @@ public sealed partial class GridViewModel : ObservableObject
         {
             var filtered = request.Query is not (null or AndNode { Terms.Count: 0 });
             EmptyReason = filtered ? EmptyReason.NoMatch
+                : request.Folder is not null ? EmptyReason.EmptyFolder
                 : request.View == LibraryView.Trash ? EmptyReason.TrashEmpty
                 : !anyFile ? EmptyReason.NoFiles
                 : request.View == LibraryView.Inbox ? EmptyReason.InboxEmpty

@@ -6,9 +6,11 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.Core.Folders;
 using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Core.Text;
+using Curio.Data.Tags;
 using SortKey = Curio.Core.Search.SortKey;
 
 namespace Curio.App.ViewModels;
@@ -45,7 +47,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
 
     private readonly CancellationTokenSource _closing = new();
     private readonly List<Task> _running = [];
-    private ParseResult _parsed = new(null, [], []);
+    private ParseResult _parsed = new(null, [], [], []);
 
     private CancellationTokenSource? _suggesting;
     private (string Text, int Start)? _listFor;   // the term the list is about, open or not
@@ -58,11 +60,15 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
     // for words that could be one name, the tag of that name.
     private Dictionary<(string? Group, string Name), Answer> _answers = [];
     private Dictionary<string, TagRef?> _joined = [];
+    private Dictionary<string, FolderAnswer> _folderAnswers = [];
     private CancellationTokenSource? _looking;
     private int _lookVersion;
     private bool _outdated;                       // the answers were given before the tags changed
 
     private readonly record struct Answer(bool Exists, TagRef? Close);
+
+    // Fix: the whole term to write instead, when the folder does not exist; Name: what to call it.
+    private readonly record struct FolderAnswer(bool Exists, string? Fix, string? Name);
 
     /// <param name="tags">The library's tags and groups; null (no library): the built-in groups and no suggestions.</param>
     /// <param name="delay">The debounce wait (tests end it by hand).</param>
@@ -124,6 +130,106 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
     [ObservableProperty]
     public partial LibraryView View { get; set; } = LibraryView.Inbox;
 
+    /// <summary>The open folder, which the search is in; null: all of the view.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFolder), nameof(OffersMyOrder))]
+    public partial FolderScopeViewModel? Folder { get; private set; }
+
+    public bool HasFolder => Folder is not null;
+
+    /// <summary>The sort list has "My order".</summary>
+    public bool OffersMyOrder => Folder is { OffersMyOrder: true };
+
+    /// <summary>"My order" has one direction.</summary>
+    public bool CanPickDirection => Sort != SortKey.FolderOrder;
+
+    /// <summary>The saved searches, for "Save this search" and "Update" at the box; null without a library.</summary>
+    [ObservableProperty]
+    public partial SmartFoldersViewModel? SmartFolders { get; internal set; }
+
+    /// <summary>The text has an error chip.</summary>
+    internal bool HasError => _parsed.Chips.Any(c => c.ErrorCode is not null);
+
+    /// <summary>Puts a saved search back: out of any folder, its view, text and sort, and searches once.</summary>
+    internal void Restore(string text, LibraryView view, SortOrder sort)
+    {
+        if (Folder is { } old) old.PropertyChanged -= OnScopeChanged;
+        _scoping = true;
+        try
+        {
+            Folder = null;
+            View = view;
+            SortIndex = (int)sort.Key;
+            DirectionIndex = sort.Descending ? 0 : 1;
+            Text = text;
+        }
+        finally
+        {
+            _scoping = false;
+        }
+
+        Dismiss();
+        SearchAgain();
+    }
+
+    /// <summary>The saved text on screen was rewritten: shows the new one and searches it at once.</summary>
+    internal void ShowRewritten(string text)
+    {
+        Text = text;
+        SearchAgain();
+    }
+
+    /// <summary>The library's folders, for the warnings of <c>folder:</c> terms.</summary>
+    internal Func<FolderTree>? FolderTree { get; set; }
+
+    private SortKey _sortBefore = SortOrder.Default.Key;   // what "My order" replaced
+    private bool _scoping;                                  // several things change; one search follows
+
+    /// <summary>Puts the search into a folder (or out of it) and into a view, and searches once.</summary>
+    internal void SetScope(FolderScopeViewModel? scope, LibraryView? view)
+    {
+        if (Folder is { } old) old.PropertyChanged -= OnScopeChanged;
+        _scoping = true;
+        try
+        {
+            if (Folder?.Folder != scope?.Folder) LeaveMyOrder();
+            Folder = scope;
+            if (view is { } wanted) View = wanted;
+        }
+        finally
+        {
+            _scoping = false;
+        }
+
+        if (scope is not null) scope.PropertyChanged += OnScopeChanged;
+        SearchAgain();
+    }
+
+    private void OnScopeChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(FolderScopeViewModel.IncludeSubfolders) or nameof(FolderScopeViewModel.HasSubfolders))) return;
+        var left = false;
+        _scoping = true;
+        try
+        {
+            if (!OffersMyOrder) left = LeaveMyOrder();
+        }
+        finally
+        {
+            _scoping = false;
+        }
+
+        OnPropertyChanged(nameof(OffersMyOrder));
+        if (left || e.PropertyName == nameof(FolderScopeViewModel.IncludeSubfolders)) SearchAgain();
+    }
+
+    private bool LeaveMyOrder()
+    {
+        if (Sort != SortKey.FolderOrder) return false;
+        SortIndex = (int)_sortBefore;
+        return true;
+    }
+
     public ICommand SubmitCommand { get; }
 
     public event Action<SearchRequest>? SearchRequested;
@@ -183,14 +289,19 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
     {
         if (_closed || _stale || index < 0 || index >= Suggestions.Count) return;
         var (start, end) = _ranges[index];
-        Replace(start, end, Suggestions[index].Request.Tag, spaceAfter: true);
+        Replace(start, end, SearchText.QuoteTag(Suggestions[index].Request.Tag), spaceAfter: true);
     }
 
     /// <summary>
     /// Tags or groups changed: the box is read again, its warnings and its list too. It does not search: an edit of tags
     /// never moves what the grid shows.
     /// </summary>
-    public void TagsChanged()
+    public void TagsChanged() => ReadAgain();
+
+    /// <summary>Folders were made, renamed, moved or deleted: the warnings are read again.</summary>
+    public void FoldersChanged() => ReadAgain();
+
+    private void ReadAgain()
     {
         if (_closed) return;
         _outdated = true;
@@ -266,7 +377,9 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
             return;
         }
 
-        if (Enum.IsDefined((SortKey)oldValue)) SearchAgain();
+        if ((SortKey)newValue == SortKey.FolderOrder) _sortBefore = (SortKey)oldValue;
+        OnPropertyChanged(nameof(CanPickDirection));
+        if (Enum.IsDefined((SortKey)oldValue) && !_scoping) SearchAgain();
     }
 
     partial void OnDirectionIndexChanged(int oldValue, int newValue)
@@ -277,10 +390,13 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
             return;
         }
 
-        if (oldValue is 0 or 1) SearchAgain();
+        if (oldValue is 0 or 1 && !_scoping) SearchAgain();
     }
 
-    partial void OnViewChanged(LibraryView value) => SearchAgain();
+    partial void OnViewChanged(LibraryView value)
+    {
+        if (!_scoping) SearchAgain();
+    }
 
     private async Task SearchLaterAsync(CancellationTokenSource pending)
     {
@@ -322,8 +438,12 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         _failure = null;
         DeletedMessages = [];
         HintChanged();
-        SearchRequested?.Invoke(new SearchRequest(query, View, new SortOrder(Sort, Descending)));
+        SearchRequested?.Invoke(new SearchRequest(query, View, new SortOrder(Sort, Descending), Scope()));
     }
+
+    // "My order" is of the folder's own files, also when it has no subfolders and "Include subfolders" is on.
+    private FolderScope? Scope() =>
+        Folder is not { Scope: var scope } ? null : Sort == SortKey.FolderOrder ? scope with { WithSubfolders = false } : scope;
 
     // Parses the box and brings the chips and the hint up to date.
     private ParseResult Parse()
@@ -365,6 +485,16 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         }
 
         var warnings = new Dictionary<int, (string, ICommand?)>();
+        foreach (var term in _parsed.Folders.OrderBy(t => t.Start))
+        {
+            if (warnings.ContainsKey(term.Chip) || !_folderAnswers.TryGetValue(FolderKey(term), out var answer) || answer.Exists) continue;
+            var typed = DisplayText.SanitizeName(string.Join('/', term.Path));
+            warnings[term.Chip] = answer.Fix is { } written
+                ? (string.Format(CultureInfo.CurrentCulture, Strings.SearchNoFolderDidYouMean, typed, DisplayText.SanitizeName(answer.Name!)),
+                    new FixTerm(this, Text, term.Start, term.Start + term.Length, written))
+                : (string.Format(CultureInfo.CurrentCulture, Strings.SearchNoFolder, typed), null);
+        }
+
         foreach (var term in _parsed.Tags.OrderBy(t => t.Start))
         {
             if (warnings.ContainsKey(term.Chip) || !_answers.TryGetValue((term.Group, term.Name), out var answer) || answer.Exists) continue;
@@ -374,7 +504,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
             var name = DisplayText.SanitizeName(term.Group is null ? term.Name : $"{term.Group}:{term.Name}");
             warnings[term.Chip] = fix is { } f
                 ? (string.Format(CultureInfo.CurrentCulture, Strings.SearchNoTagDidYouMean, name, DisplayText.SanitizeName(f.Tag.ToString())),
-                    new FixTag(this, Text, f.Start, f.End, f.Tag))
+                    new FixTerm(this, Text, f.Start, f.End, SearchText.QuoteTag(f.Tag)))
                 : (string.Format(CultureInfo.CurrentCulture, Strings.SearchNoTag, name), null);
         }
 
@@ -382,7 +512,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
     }
 
     // A record, so that a chip built again from the same text is equal to the one shown.
-    private sealed record FixTag(SearchBarViewModel Bar, string Text, int Start, int End, TagRef Tag) : ICommand
+    private sealed record FixTerm(SearchBarViewModel Bar, string Text, int Start, int End, string Written) : ICommand
     {
         public event EventHandler? CanExecuteChanged
         {
@@ -395,16 +525,15 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         public void Execute(object? parameter)
         {
             if (Bar._closed || Bar.Text != Text) return;
-            Bar.Replace(Start, End, Tag, spaceAfter: false);
+            Bar.Replace(Start, End, Written, spaceAfter: false);
             Bar.Dismiss();
             Bar.SubmitNow();
         }
     }
 
-    // Puts the tag's name where [start, end) is, with the caret behind it (and, for a pick, behind a space).
-    private void Replace(int start, int end, TagRef tag, bool spaceAfter)
+    // Puts the term where [start, end) is, with the caret behind it (and, for a pick, behind a space).
+    private void Replace(int start, int end, string written, bool spaceAfter)
     {
-        var written = SearchText.QuoteTag(tag);
         var rest = Text[end..];
         var caret = start + written.Length;
         if (spaceAfter)
@@ -511,6 +640,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         var stretches = Stretches();
         Forget(stretches);
         if (known && _parsed.Tags.All(t => _answers.ContainsKey((t.Group, t.Name)))
+            && _parsed.Folders.All(t => _folderAnswers.ContainsKey(FolderKey(t)))
             && Runs(stretches, _answers).All(run => Parts(run.Count).All(p => _joined.ContainsKey(Joined(run.GetRange(p.From, p.Count))))))
         {
             return;
@@ -519,7 +649,9 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         _looking = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         var answers = known ? new Dictionary<(string? Group, string Name), Answer>(_answers) : [];
         var joined = known ? new Dictionary<string, TagRef?>(_joined) : [];
-        Run(LookUpAsync(_tags, [.. _parsed.Tags], stretches, answers, joined, _lookVersion, _looking.Token));
+        var folders = known ? new Dictionary<string, FolderAnswer>(_folderAnswers) : [];
+        Run(LookUpAsync(_tags, [.. _parsed.Tags], [.. _parsed.Folders], FolderTree?.Invoke(), stretches, answers, joined, folders,
+            _lookVersion, _looking.Token));
     }
 
     // Keeps only what was looked up for the text as it is now, so that typing for long does not pile answers up.
@@ -529,15 +661,24 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         foreach (var key in _answers.Keys.Where(k => !terms.Contains(k)).ToList()) _answers.Remove(key);
         var names = Runs(stretches, _answers).SelectMany(run => Parts(run.Count).Select(p => Joined(run.GetRange(p.From, p.Count)))).ToHashSet();
         foreach (var name in _joined.Keys.Where(n => !names.Contains(n)).ToList()) _joined.Remove(name);
+        var paths = _parsed.Folders.Select(FolderKey).ToHashSet();
+        foreach (var path in _folderAnswers.Keys.Where(p => !paths.Contains(p)).ToList()) _folderAnswers.Remove(path);
     }
 
     // The dictionaries are this call's own until it posts them.
-    private async Task LookUpAsync(ITagSource tags, TagTerm[] terms, List<List<TagTerm>> stretches,
-        Dictionary<(string? Group, string Name), Answer> answers, Dictionary<string, TagRef?> joined, int version, CancellationToken ct)
+    private async Task LookUpAsync(ITagSource tags, TagTerm[] terms, FolderTerm[] folderTerms, FolderTree? tree,
+        List<List<TagTerm>> stretches, Dictionary<(string? Group, string Name), Answer> answers, Dictionary<string, TagRef?> joined,
+        Dictionary<string, FolderAnswer> folders, int version, CancellationToken ct)
     {
         try
         {
             await _delay(Debounce, ct).ConfigureAwait(false);
+            foreach (var term in folderTerms)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (tree is not null && !folders.ContainsKey(FolderKey(term))) folders[FolderKey(term)] = LookUpFolder(tree, term.Path);
+            }
+
             foreach (var term in terms)
             {
                 ct.ThrowIfCancellationRequested();
@@ -560,7 +701,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
             _ui.Post(() =>
             {
                 if (version != _lookVersion || _closed) return;
-                (_answers, _joined, _outdated) = (answers, joined, false);
+                (_answers, _joined, _folderAnswers, _outdated) = (answers, joined, folders, false);
                 ShowChips();
             });
         }
@@ -572,6 +713,38 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         {
             Trace.TraceWarning($"Looking up the searched tags failed: {e}");
         }
+    }
+
+    private static string FolderKey(FolderTerm term) => string.Join('/', term.Path.Select(FolderName.Key));
+
+    // A folder of the typed name anywhere comes first, else the one with the closest name (as the warning of a tag does).
+    private static FolderAnswer LookUpFolder(FolderTree tree, IReadOnlyList<string> path)
+    {
+        if (tree.Find(path) is not null) return new FolderAnswer(true, null, null);
+        var found = tree.Named(path[^1]) is [var named, ..] ? named : Closest(tree, FolderName.Key(path[^1]));
+        if (found is null) return new FolderAnswer(false, null, null);
+        var full = tree.PathOf(found.Id);
+        return new FolderAnswer(false, SearchText.QuoteFolder(full), string.Join('/', full));
+    }
+
+    private static FolderNode? Closest(FolderTree tree, string key)
+    {
+        var typed = key.EnumerateRunes().ToArray();
+        if (typed.Length < 3) return null;
+        var allowed = TagSuggest.Allowed(typed.Length);
+        FolderNode? best = null;
+        var distance = allowed + 1;
+        // Level by level, so that of two equally close names the one nearer the top wins.
+        var queue = new Queue<FolderNode>(tree.Children(null));
+        while (queue.TryDequeue(out var node))
+        {
+            foreach (var child in tree.Children(node.Id)) queue.Enqueue(child);
+            if (Math.Abs(node.Key.Length - key.Length) > 2 * allowed) continue;
+            var d = TagSuggest.Distance(typed, [.. node.Key.EnumerateRunes()]);
+            if (d < distance) (best, distance) = (node, d);
+        }
+
+        return best;
     }
 
     // ---- the list ----
@@ -706,6 +879,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         SearchErrors.BadHash => Strings.SearchErrorBadHash,
         SearchErrors.BadPattern => Strings.SearchErrorBadPattern,
         SearchErrors.BadDate => Strings.SearchErrorBadDate,
+        SearchErrors.BadFolder => Strings.SearchErrorBadFolder,
         SearchErrors.UnbalancedGroup => Strings.SearchErrorUnbalancedGroup,
         SearchErrors.UnbalancedQuote => Strings.SearchErrorUnbalancedQuote,
         SearchErrors.EmptyGroup => Strings.SearchErrorEmptyGroup,

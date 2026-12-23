@@ -1,3 +1,4 @@
+using Curio.Core.Folders;
 using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Data.Sql;
@@ -5,17 +6,19 @@ using Microsoft.Data.Sqlite;
 
 namespace Curio.Data.Tags;
 
-/// <summary>What a set in the index holds: a tag's files, or the files a term's own SQL finds (a pattern, a rating, a count).</summary>
+/// <summary>What a set in the index holds: a tag's files, a folder's own files, or the files a term's own SQL finds (a pattern, a rating, a count).</summary>
 public abstract record SetKey
 {
     public sealed record Tag(long Id) : SetKey;
+
+    public sealed record Folder(long Id) : SetKey;
 
     /// <param name="Sql">Returns ascending distinct file ids; built from enums only, values are in <paramref name="Value"/> ($v).</param>
     public sealed record Query(SetSource Source, string Sql, string Value) : SetKey;
 }
 
 /// <summary>What a query set is made from, and so which change drops it.</summary>
-public enum SetSource { Tags, Counts, Ratings, Status }
+public enum SetSource { Tags, Counts, Ratings, Status, Folders }
 
 /// <summary>
 /// The file sets the search reads, cached up to <paramref name="capBytes"/>. Safe from any thread. Whoever commits a change
@@ -27,11 +30,12 @@ public sealed class TagIndex(SqliteDatabase db, long capBytes = 64L << 20)
     private readonly Lock _gate = new();
     private readonly Dictionary<SetKey, LinkedListNode<(SetKey Key, FileSet Set)>> _sets = [];
     private readonly LinkedList<(SetKey Key, FileSet Set)> _recent = new();   // most recently used first
-    private readonly Dictionary<long, long> _tagChanged = [];                 // tag → the change that touched it last
-    private readonly long[] _sourceChanged = new long[4];
+    private readonly Dictionary<SetKey, long> _keyChanged = [];               // tag or folder → the change that touched it last
+    private readonly long[] _sourceChanged = new long[Enum.GetValues<SetSource>().Length];
     private long _change;
     private long _bytes;
     private volatile TagGraph _graph = TagGraph.Empty;
+    private volatile FolderTree _folders = FolderTree.Empty;
 
     /// <summary>Tests only: runs after a load off the writer has read its rows, before they are stored.</summary>
     internal Action? Loaded { get; set; }
@@ -40,6 +44,16 @@ public sealed class TagIndex(SqliteDatabase db, long capBytes = 64L << 20)
     {
         get => _graph;
         set => _graph = value;
+    }
+
+    /// <summary>
+    /// The folders, as <c>FolderService</c> last read them. Setting it drops no set: a set made from the tree must have the
+    /// folder ids it took from it in its key.
+    /// </summary>
+    public FolderTree Folders
+    {
+        get => _folders;
+        set => _folders = value;
     }
 
     public long Bytes { get { lock (_gate) return _bytes; } }
@@ -162,26 +176,41 @@ public sealed class TagIndex(SqliteDatabase db, long capBytes = 64L << 20)
         lock (_gate)
         {
             _change++;
-            foreach (var tag in tags)
-            {
-                _tagChanged[tag] = _change;
-                Drop(new SetKey.Tag(tag));
-            }
-
-            foreach (var source in sources)
-            {
-                _sourceChanged[(int)source] = _change;
-                foreach (var key in _sets.Keys.Where(k => k is SetKey.Query q && q.Source == source).ToList()) Drop(key);
-            }
+            foreach (var tag in tags) Touch(new SetKey.Tag(tag));
+            foreach (var source in sources) Touch(source);
         }
     }
 
-    private bool ChangedSince(SetKey key, long since) => key switch
+    /// <summary>
+    /// Told after every commit that changed which files are in these folders, or the folders themselves (an empty list:
+    /// only what is made from all folders). In any order, from any thread.
+    /// </summary>
+    public void FoldersChanged(IReadOnlyCollection<long> folders)
     {
-        SetKey.Tag tag => _tagChanged.TryGetValue(tag.Id, out var at) && at > since,
-        SetKey.Query query => _sourceChanged[(int)query.Source] > since,
-        _ => true,
-    };
+        ArgumentNullException.ThrowIfNull(folders);
+        lock (_gate)
+        {
+            _change++;
+            foreach (var folder in folders) Touch(new SetKey.Folder(folder));
+            Touch(SetSource.Folders);
+        }
+    }
+
+    private void Touch(SetKey key)
+    {
+        _keyChanged[key] = _change;
+        Drop(key);
+    }
+
+    private void Touch(SetSource source)
+    {
+        _sourceChanged[(int)source] = _change;
+        foreach (var key in _sets.Keys.Where(k => k is SetKey.Query q && q.Source == source).ToList()) Drop(key);
+    }
+
+    private bool ChangedSince(SetKey key, long since) => key is SetKey.Query query
+        ? _sourceChanged[(int)query.Source] > since
+        : _keyChanged.TryGetValue(key, out var at) && at > since;
 
     private void Store(SetKey key, FileSet set)
     {
@@ -210,6 +239,7 @@ public sealed class TagIndex(SqliteDatabase db, long capBytes = 64L << 20)
             var (sql, value) = key switch
             {
                 SetKey.Tag tag => ("SELECT DISTINCT file_id FROM file_tags WHERE tag_id = $v ORDER BY file_id", (object)tag.Id),
+                SetKey.Folder folder => ("SELECT file_id FROM folder_files WHERE folder_id = $v ORDER BY file_id", folder.Id),
                 SetKey.Query query => (query.Sql, query.Value),
                 _ => throw new ArgumentException($"Unknown set {key.GetType().Name}.", nameof(keys)),
             };

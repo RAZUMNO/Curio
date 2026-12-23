@@ -22,6 +22,15 @@ public interface IDialogService
     /// <summary>Rename, add synonym or add parent; completes when the window closed: true when the change was made.</summary>
     Task<bool> ShowTagNameAsync(ViewModels.TagNameDialogViewModel vm);
 
+    /// <summary>A folder's name; completes when the window closed: true when the change was made.</summary>
+    Task<bool> ShowFolderNameAsync(ViewModels.FolderNameViewModel vm);
+
+    /// <summary>"Add to folder"; completes when the window closed: true when something was chosen.</summary>
+    Task<bool> ShowFolderPickerAsync(ViewModels.FolderPickerViewModel vm);
+
+    /// <summary>The export dialog; completes when it closed.</summary>
+    Task ShowExportAsync(ViewModels.ExportViewModel vm);
+
     /// <summary>"Clear unused tags": true to delete the ticked ones.</summary>
     Task<bool> ShowUnusedTagsAsync(ViewModels.UnusedTagsViewModel vm);
 

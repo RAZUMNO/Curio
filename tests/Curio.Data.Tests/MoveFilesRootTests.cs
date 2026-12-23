@@ -4,6 +4,7 @@ using Curio.Core.Files;
 using Curio.Core.Hashing;
 using Curio.Core.Import;
 using Curio.Core.Jobs;
+using Curio.Data.Export;
 using Curio.Data.Import;
 using Curio.Data.Library;
 using Curio.Data.Maintenance;
@@ -289,6 +290,73 @@ public class MoveFilesRootTests
         await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
 
         Assert.True(ran);
+    }
+
+    // Imports stand still for no longer than the move itself takes: it waits for the export before it holds them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Imports_go_on_while_a_move_waits_for_a_running_export(bool abandon)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        var store = new JobStore(f.Session.Db, f.Session.Clock);
+        await using var jobs = new JobScheduler(store, 2);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var export = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var imported = 0;
+        var exports = 0;
+        jobs.Register(ExportJob.JobType, async (_, _, _) =>
+        {
+            Interlocked.Increment(ref exports);
+            started.TrySetResult();
+            await export.Task;
+            return null;
+        }, maxRunning: 1);
+        jobs.Register(ImportPipeline.JobType, (_, _, _) => { Interlocked.Increment(ref imported); return Task.FromResult<string?>(null); });
+        var move = new MoveFilesRoot(f.Session, jobs, new NoSync(), new FakeFreeSpace());
+        var waits = new List<bool>();
+        move.WaitingForExport += waiting => { lock (waits) waits.Add(waiting); };
+        await jobs.EnqueueAsync(ExportJob.JobType, "{}");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var oldRoot = f.Session.Layout.FilesRoot;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        Task moving = abandon ? move.AbandonPendingAsync(cancel.Token) : move.RunAsync(NewRoot(f), new Progress<double>(), cancel.Token);
+        await jobs.EnqueueAsync(ImportPipeline.JobType, "{}");
+        for (var i = 0; i < 500 && Volatile.Read(ref imported) == 0; i++) await Task.Delay(10, Ct);
+
+        Assert.Equal(1, Volatile.Read(ref imported));
+        Assert.False(moving.IsCompleted);
+        if (!abandon) lock (waits) Assert.Equal([true], waits);
+
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => moving);
+
+        if (!abandon) lock (waits) Assert.Equal([true, false], waits);
+        Assert.Equal(oldRoot, f.Session.Layout.FilesRoot);
+        Assert.Null(move.PendingTarget);
+        // Nothing stays held: both kinds run again.
+        export.SetResult();
+        await jobs.EnqueueAsync(ExportJob.JobType, "{}");
+        await jobs.EnqueueAsync(ImportPipeline.JobType, "{}");
+        await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.Equal((2, 2), (exports, imported));
+    }
+
+    [Fact]
+    public async Task A_move_without_a_running_export_says_nothing_of_one()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await SeedAsync(f);
+        await using var jobs = Jobs(f);
+        var move = new MoveFilesRoot(f.Session, jobs, new NoSync(), new FakeFreeSpace());
+        var waits = 0;
+        move.WaitingForExport += _ => waits++;
+
+        await move.RunAsync(NewRoot(f), new Progress<double>(), Ct);
+
+        Assert.Equal(0, waits);
     }
 
     [Fact]

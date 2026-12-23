@@ -65,6 +65,7 @@
               <TextBlock Text="{Binding Name}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
               <TextBlock Classes="secondary" Text="{Binding RealType}" IsVisible="{Binding HasRealType}" />
               <TextBlock Classes="secondary" Text="{Binding Explanation}" />
+              <TextBlock Classes="secondary" Text="{Binding Place}" IsVisible="{Binding HasPlace}" />
               <Border Classes="warning" IsVisible="{Binding HasWarning}">
                 <TextBlock Text="{Binding Warning}" />
               </Border>

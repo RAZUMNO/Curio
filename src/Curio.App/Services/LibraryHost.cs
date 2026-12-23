@@ -5,6 +5,8 @@ using Curio.Core.Import;
 using Curio.Core.Jobs;
 using Curio.Core.Search;
 using Curio.App.Resources;
+using Curio.Data.Export;
+using Curio.Data.Folders;
 using Curio.Data.Import;
 using Curio.Data.Library;
 using Curio.Data.Maintenance;
@@ -39,7 +41,7 @@ namespace Curio.App.Services;
 /// <see cref="RecheckFilesRootAsync"/> or <see cref="RelocateFilesRootAsync"/> finds it.
 /// </para>
 /// <para>
-/// Shutdown (<see cref="DisposeAsync"/>): maintenance → match counts (a recount stops) → job scheduler (drains: running jobs stop) → loop queue (preview
+/// Shutdown (<see cref="DisposeAsync"/>): maintenance → match counts (a recount stops) → job scheduler (drains: running jobs stop) → export clean-ups → loop queue (preview
 /// loop jobs still being written) → import pipeline (its
 /// commit batcher commits what is pending, so that import's job resumes at the next open instead of failing) → near-match
 /// index → thumbnail service (its renders stop) → tag service (its running edits are cancelled, a running undo is finished) →
@@ -58,7 +60,7 @@ public sealed class LibraryHost : IAsyncDisposable
     /// </summary>
     private static readonly int SchedulerConcurrency = Math.Max(2, Environment.ProcessorCount);
 
-    private static readonly string[] FileJobTypes = [ImportPipeline.JobType, ThumbnailService.RebuildJobType, PreviewLoopJob.JobType];
+    private static readonly string[] FileJobTypes = [ImportPipeline.JobType, ThumbnailService.RebuildJobType, PreviewLoopJob.JobType, ExportJob.JobType];
 
     /// <summary>The maintenance steps that skip their work while the files folder is not there.</summary>
     private static readonly string[] FileSteps =
@@ -96,6 +98,8 @@ public sealed class LibraryHost : IAsyncDisposable
         Move = move;
         Search = search;
         Tags = parts.Tags!;
+        Folders = parts.Folders!;
+        Exports = parts.Exports!;
         TagIndex = tagIndex;
         Matches = parts.Matches!;
         StartupNotices = startupNotices;
@@ -143,6 +147,99 @@ public sealed class LibraryHost : IAsyncDisposable
     /// undo before the database closes.
     /// </summary>
     public TagService Tags { get; }
+
+    /// <summary>The folder tree and what is in it.</summary>
+    public FolderService Folders { get; }
+
+    /// <summary>Plans exports and previews their names.</summary>
+    public ExportPlanner Exports { get; }
+
+    /// <summary>Whether an export may write into <paramref name="target"/>. Looks at the disk.</summary>
+    public ExportTargetProblem? CheckExportTarget(string target) => ExportTarget.Check(target, Session.Layout, new FinalPaths());
+
+    /// <summary>
+    /// Starts an export as one job in a batch of its own (spec §8). A target that cannot be written into is refused, and
+    /// nothing is enqueued.
+    /// </summary>
+    public Task<ExportStart> ExportAsync(ExportRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Task.Run(async () =>
+        {
+            if (CheckExportTarget(request.Target) is { } problem) return new ExportStart(problem, null);
+            var full = request with { Target = LibraryPaths.Normalize(request.Target)! };
+            var batch = await Jobs.NextBatchIdAsync().ConfigureAwait(false);
+            var wait = WhatExportsWaitFor();   // before this one is among them
+            await Scheduler.EnqueueAsync(ExportJob.JobType, ExportJob.Payload(full), ExportJob.Priority, batch).ConfigureAwait(false);
+            return new ExportStart(null, batch, wait);
+        });
+    }
+
+    private ExportWait WhatExportsWaitFor() =>
+        IsMovingFiles ? ExportWait.Move
+        : Scheduler.PauseReason(ExportJob.JobType) switch
+        {
+            LibrarySession.FilesRootUnavailableReason => ExportWait.FilesFolder,
+            not null => ExportWait.Database,
+            null => Scheduler.IsActive(ExportJob.JobType) ? ExportWait.Running : ExportWait.None,
+        };
+
+    // One at a time, so that a cancel never falls between a job's row being queued again and the scheduler having it.
+    private readonly SemaphoreSlim _exportGate = new(1, 1);
+
+    /// <summary>Queues an export that is set aside again: the same job, with its rows. Nothing for any other job.</summary>
+    public Task ContinueExportAsync(long jobId) => Task.Run(async () =>
+    {
+        await _exportGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await Scheduler.RequeueAsync(() => Jobs.RequeueAsync(jobId, ExportJob.SetAsideReasons)).ConfigureAwait(false);
+        }
+        finally
+        {
+            _exportGate.Release();
+        }
+    });
+
+    /// <summary>Cancels an export that is queued, running or set aside, and removes its temporary file.</summary>
+    public Task CancelExportAsync(long jobId) => Task.Run(async () =>
+    {
+        await _exportGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // The scheduler no longer has a job that is set aside: it says nothing of its end, so its file is swept here.
+            if (await Jobs.CancelFailedAsync(jobId, ExportJob.SetAsideReasons).ConfigureAwait(false)) _parts.Sweeps!.Add(jobId);
+            else Scheduler.Cancel(jobId);
+        }
+        finally
+        {
+            _exportGate.Release();
+        }
+    });
+
+    /// <summary>The bytes free where <paramref name="folder"/> is, or null when that cannot be told. Looks at the disk.</summary>
+    public long? FreeSpaceAt(string folder)
+    {
+        try
+        {
+            return _platform.FreeSpace.AvailableBytes(folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Trace.TraceWarning($"The free space of '{folder}' is not known: {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>A files-folder move or relocation holds the library's files, or waits for them.</summary>
+    public bool IsMovingFiles
+    {
+        get
+        {
+            using var gate = Session.Maintenance.TryEnterShared();
+            return gate is null;
+        }
+    }
 
     /// <summary>The file sets the search reads; <see cref="Tags"/> keeps it current.</summary>
     public TagIndex TagIndex { get; }
@@ -450,7 +547,11 @@ public sealed class LibraryHost : IAsyncDisposable
             var quarantined = new HashSet<string>(quarantine.QuarantinedPaths(), StringComparer.OrdinalIgnoreCase);
             var analyzer = options.WrapAnalyzer?.Invoke(session, media.Analyzer) ?? media.Analyzer;
             var services = new ImportServices(new StagingCopier(files), new FileTypeSniffer(), analyzer, new MarkOfTheWeb(), platform.RecycleBin,
-                platform.FreeSpace);
+                platform.FreeSpace)
+            {
+                // Jobs resume before the folders are opened; what they commit until then is in what the open reads.
+                FoldersCommitted = (tree, folders) => parts.Folders?.Committed(tree, false, folders),
+            };
             var pipeline = new ImportPipeline(session, services, near, quarantined);
             parts.Pipeline = pipeline;
             parts.Thumbs = new ThumbnailService(session, media.Thumbnails, media.Loops);
@@ -487,6 +588,8 @@ public sealed class LibraryHost : IAsyncDisposable
                 HoldForFiles(scheduler);
             }
 
+            // An export needs the tags and folders, which are opened below: its jobs are queued now and held until then.
+            var exportsWait = await scheduler.HoldAsync(ExportJob.JobType, ct).ConfigureAwait(false);
             await scheduler.ResumeAsync().ConfigureAwait(false);
             Done("jobs.resumed");
 
@@ -497,8 +600,26 @@ public sealed class LibraryHost : IAsyncDisposable
             // Before the first search. Looping rules (a damaged table) leave the tags usable, without rules.
             var tagIndex = new TagIndex(session.Db);
             parts.Tags = await TagService.OpenAsync(session.Db, tagIndex, session.Clock).ConfigureAwait(false);
+            parts.Folders = await FolderService.OpenAsync(session.Db, tagIndex, session.Clock).ConfigureAwait(false);
+            var folders = parts.Folders;
+            parts.Tags.SmartFoldersRewritten = smart => folders.Committed(tree: false, smart, []);
+            parts.Folders.Committed(tree: true, smart: false, []);   // an import may have committed while it was read
             if (parts.Tags.RulesBroken) notices.Add(new TagRulesNotice());
             Done("tags.opened");
+
+            var exports = new ExportPlanner(session.Db, parts.Tags, folders, TimeZoneInfo.Local);
+            parts.Exports = exports;
+            var export = new ExportJob(session, exports, parts.Tags, new MarkOfTheWeb(), platform.FreeSpace, new FinalPaths());
+            var sweeps = new ExportSweeps(export);
+            parts.Sweeps = sweeps;
+            scheduler.Register(ExportJob.JobType, export.AsJobHandler(), maxRunning: 1);
+            // A cancelled export that was not running has no one else to remove its temporary file.
+            scheduler.StateChanged += (id, state, _) =>
+            {
+                if (state == JobState.Cancelled) sweeps.Add(id);
+            };
+            sweeps.Add(null);
+            await exportsWait.DisposeAsync().ConfigureAwait(false);
 
             var trash = new TrashService(session, near);
             var counter = new MatchCounter(
@@ -512,7 +633,11 @@ public sealed class LibraryHost : IAsyncDisposable
             check.BetweenSlices = maintenance.WaitWhileSearchingAsync;
             check.CountsRepaired = () => tagIndex.Changed([], SetSource.Counts);
             progress.Report(OpenStage.Ready);
-            var review = new ImportReviewActions(session, near) { OnImported = loopQueue.Add };
+            var review = new ImportReviewActions(session, near)
+            {
+                OnImported = loopQueue.Add,
+                FoldersCommitted = (tree, folders) => parts.Folders.Committed(tree, false, folders),
+            };
             var opened = new LibraryHost(parts, notices, options, maintenance, media, platform, jobs, review, trash,
                 check, move, new SearchEngine(session.Db, tagIndex), tagIndex,
                 notices.Complete());
@@ -773,6 +898,11 @@ public sealed class LibraryHost : IAsyncDisposable
         public MatchCounter? Matches { get; set; }
 
         public TagService? Tags { get; set; }
+        public FolderService? Folders { get; set; }
+
+        public ExportPlanner? Exports { get; set; }
+
+        public ExportSweeps? Sweeps { get; set; }
 
         public Task DisposeAsync(Action<string>? step, bool rethrow) => CloseAsync(step, rethrow);
 
@@ -783,11 +913,13 @@ public sealed class LibraryHost : IAsyncDisposable
             await Close("dispose.maintenance", Maintenance is null ? null : Maintenance.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.match_counts", Matches is null ? null : Matches.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.scheduler", Scheduler is null ? null : Scheduler.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.export_sweeps", Sweeps is null ? null : Sweeps.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.loop_queue", Loops is null ? null : Loops.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.pipeline", Pipeline is null ? null : Pipeline.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.near_match", Near is null ? null : Near.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.thumbnails", Thumbs is null ? null : Thumbs.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.tags", Tags is null ? null : Tags.DisposeAsync).ConfigureAwait(false);
+            await Close("dispose.folders", Folders is null ? null : Folders.DisposeAsync).ConfigureAwait(false);
             await Close("dispose.library", Session is null ? null : Session.DisposeAsync).ConfigureAwait(false);
             Closing?.Dispose();
             if (errors.Count == 0) return;
@@ -813,6 +945,40 @@ public sealed class LibraryHost : IAsyncDisposable
                     errors.Add(e);
                 }
             }
+        }
+    }
+
+    /// <summary>The clean-ups of cancelled exports, one after another; closing waits for them.</summary>
+    private sealed class ExportSweeps(ExportJob export) : IAsyncDisposable
+    {
+        private readonly object _lock = new();
+        private Task _last = Task.CompletedTask;
+
+        /// <summary>Sweeps the job, or with null every cancelled export.</summary>
+        public void Add(long? job)
+        {
+            lock (_lock) _last = Then(_last, job);
+        }
+
+        private async Task Then(Task before, long? job)
+        {
+            await before.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            try
+            {
+                if (job is { } id) await export.SweepAsync(id).ConfigureAwait(false);
+                else await export.SweepCancelledAsync().ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Trace.TraceWarning($"A cancelled export was not cleaned up: {e.Message}");   // tried again at the next open
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Task last;
+            lock (_lock) last = _last;
+            await last.ConfigureAwait(false);
         }
     }
 

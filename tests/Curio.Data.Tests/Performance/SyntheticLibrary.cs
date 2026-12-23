@@ -45,7 +45,8 @@ public static class SyntheticLibrary
     /// <param name="tags">
     /// Also tags and ratings (<see cref="SyntheticTags"/>): 100,000 tags, 30 a file, a parent with 200 children, 10% rated.
     /// </param>
-    public static async Task<string> CreateAsync(string folder, int files, int seed, bool storedFiles, bool tags = false)
+    /// <param name="folders">Also folders with files in them (<see cref="SyntheticFolders"/>).</param>
+    public static async Task<string> CreateAsync(string folder, int files, int seed, bool storedFiles, bool tags = false, bool folders = false)
     {
         var past = new PastClock(SystemClock.Instance.NowMs - TwoDaysMs);
         var fileStore = new FileStore();
@@ -59,6 +60,7 @@ public static class SyntheticLibrary
         var sampled = new HashSet<long>(Enumerable.Range(0, 16).Select(i => 1 + i * (long)Math.Max(1, files / 16)));
         WriteRows(layout, files, seed, past.NowMs, id => storedFiles || sampled.Contains(id));
         if (tags) SyntheticTags.Write(layout, files, seed, past.NowMs);
+        if (folders) SyntheticFolders.Write(layout, files, seed, past.NowMs);
 
         await using (var session = await LibrarySession.OpenAsync(folder, past, fileStore))
         {

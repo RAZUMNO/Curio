@@ -120,6 +120,30 @@ public sealed partial class JobScheduler : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Queues a finished job again. <paramref name="revive"/> makes it Queued in the store and returns it, or null when it is
+    /// not one that may run again; false then. A job whose end is still being saved or told is waited for first.
+    /// </summary>
+    public async Task<bool> RequeueAsync(Func<Task<JobRecord?>> revive)
+    {
+        ArgumentNullException.ThrowIfNull(revive);
+        ThrowIfDisposed();
+        await _enqueueGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (await revive().ConfigureAwait(false) is not { } job) return false;
+            Task ending;
+            lock (_lock) ending = _running.TryGetValue(job.Id, out var run) ? run.Task : Task.CompletedTask;
+            await ending.ConfigureAwait(false);
+            lock (_lock) Add(job with { State = JobState.Queued });
+            return true;
+        }
+        finally
+        {
+            _enqueueGate.Release();
+        }
+    }
+
     /// <summary>Re-queues every job the store holds as Queued or Running (a Running job at start-up was interrupted). Jobs already known here are skipped, so each runs once.</summary>
     public async Task ResumeAsync()
     {
@@ -184,6 +208,12 @@ public sealed partial class JobScheduler : IAsyncDisposable
     public bool IsPaused(string type)
     {
         lock (_lock) return _paused.ContainsKey(type);
+    }
+
+    /// <summary>Why <paramref name="type"/> is paused, or null when it is not.</summary>
+    public string? PauseReason(string type)
+    {
+        lock (_lock) return _paused.GetValueOrDefault(type);
     }
 
     /// <summary>

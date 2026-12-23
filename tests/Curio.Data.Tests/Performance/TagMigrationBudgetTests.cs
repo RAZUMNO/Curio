@@ -38,7 +38,7 @@ public class TagMigrationBudgetTests(ITestOutputHelper output)
         var version = Migrator.Migrate(c, Prefix, null);
         output.WriteLine($"migration to {version}: {sw.Elapsed.TotalSeconds:F2} s");
 
-        Assert.Equal(4, version);
+        Assert.Equal(5, version);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");
     }
 }

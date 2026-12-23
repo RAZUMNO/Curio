@@ -88,6 +88,34 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
         return Task.FromResult((long)cmd.ExecuteScalar()! != 0);
     }
 
+    /// <summary>
+    /// Makes a failed job Queued again when its <c>last_error</c> is one of <paramref name="errors"/>, and returns it; null
+    /// otherwise. Call it through <see cref="JobScheduler.RequeueAsync"/>, which then runs it.
+    /// </summary>
+    public Task<JobRecord?> RequeueAsync(long id, IReadOnlyList<string> errors) => db.Writer.RunAsync((c, tx) =>
+    {
+        using var cmd = WhereFailedWith(c, tx, "state='queued', last_error=NULL", id, errors, $" RETURNING {Columns}");
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? Record(r) : null;
+    });
+
+    /// <summary>Cancels such a job; false when it is not failed with one of <paramref name="errors"/>.</summary>
+    public Task<bool> CancelFailedAsync(long id, IReadOnlyList<string> errors) => db.Writer.RunAsync((c, tx) =>
+    {
+        using var cmd = WhereFailedWith(c, tx, "state='cancelled', last_error=NULL", id, errors, "");
+        return cmd.ExecuteNonQuery() > 0;
+    });
+
+    private SqliteCommand WhereFailedWith(
+        SqliteConnection c, SqliteTransaction tx, string set, long id, IReadOnlyList<string> errors, string tail)
+    {
+        var names = string.Join(',', Enumerable.Range(0, errors.Count).Select(i => "$e" + i.ToString(CultureInfo.InvariantCulture)));
+        var cmd = c.Cmd($"UPDATE jobs SET {set}, updated_at=$now WHERE id=$id AND state='failed' AND last_error IN ({names}){tail}", tx)
+            .P("$now", clock.NowMs).P("$id", id);
+        for (var i = 0; i < errors.Count; i++) cmd.P("$e" + i.ToString(CultureInfo.InvariantCulture), errors[i]);
+        return cmd;
+    }
+
     public Task<IReadOnlyList<JobRecord>> LoadUnfinishedAsync() =>
         Task.FromResult(Read($"SELECT {Columns} FROM jobs WHERE state IN ('queued','running') ORDER BY id"));
 
@@ -125,6 +153,18 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
         return Task.FromResult<IReadOnlyList<long>>(ids);
     }
 
+    /// <summary>The batch's first job (an export is a batch of one), or null. Reads synchronously: call it off the UI thread.</summary>
+    public Task<JobRecord?> FirstOfBatchAsync(long batchId) =>
+        Task.FromResult(Read($"SELECT {Columns} FROM jobs WHERE batch_id=$b ORDER BY id LIMIT 1", cmd => cmd.P("$b", batchId)).FirstOrDefault());
+
+    /// <summary>
+    /// <see cref="FirstOfBatchAsync"/> without the payload (it comes back empty), which holds every file of a large export:
+    /// for who looks often. Reads synchronously: call it off the UI thread.
+    /// </summary>
+    public Task<JobRecord?> FirstStatusOfBatchAsync(long batchId) => Task.FromResult(Read(
+        "SELECT id,type,'',state,outcome,priority,attempts,last_error,batch_id FROM jobs WHERE batch_id=$b ORDER BY id LIMIT 1",
+        cmd => cmd.P("$b", batchId)).FirstOrDefault());
+
     /// <summary>
     /// How many jobs the batch has and how many of them are finished (Done, Failed or Cancelled): the Jobs panel's progress,
     /// without reading the jobs themselves. Reads synchronously: call it off the UI thread.
@@ -160,12 +200,11 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
         using var cmd = c.Cmd(sql);
         bind?.Invoke(cmd);
         using var r = cmd.ExecuteReader();
-        while (r.Read())
-        {
-            list.Add(new JobRecord(r.GetInt64(0), r.GetString(1), r.GetString(2), Enum.Parse<JobState>(r.GetString(3), ignoreCase: true),
-                r.GetStringOrNull(4), r.GetInt32(5), r.GetInt32(6), r.GetStringOrNull(7), r.GetInt64OrNull(8)));
-        }
-
+        while (r.Read()) list.Add(Record(r));
         return list;
     }
+
+    private static JobRecord Record(SqliteDataReader r) =>
+        new(r.GetInt64(0), r.GetString(1), r.GetString(2), Enum.Parse<JobState>(r.GetString(3), ignoreCase: true),
+            r.GetStringOrNull(4), r.GetInt32(5), r.GetInt32(6), r.GetStringOrNull(7), r.GetInt64OrNull(8));
 }

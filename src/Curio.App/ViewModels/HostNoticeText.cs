@@ -3,6 +3,7 @@ using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.Core.Files;
 using Curio.Core.Jobs;
+using Curio.Data.Export;
 using Curio.Data.Import;
 using Curio.Data.Thumbs;
 
@@ -35,6 +36,7 @@ public static class HostNoticeText
         PauseNotice { JobType: ImportPipeline.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseStoreError,
         PauseNotice { JobType: ThumbnailService.RebuildJobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseRebuildStoreError,
         PauseNotice { JobType: PreviewLoopJob.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.BannerPauseLoopStoreError,
+        PauseNotice { JobType: ExportJob.JobType, Reason: JobScheduler.StoreErrorReason } => Strings.ExportBannerStoreError,
         _ => null,
     };
 
@@ -94,6 +96,8 @@ public static class HostNoticeText
                 new BannerAction(Strings.BannerFilesRootAnyway, actions.UseFilesRootAnyway),
             ],
             RestoredNotice { MoveTarget: not null } => [new BannerAction(Strings.BannerFilesRootLocate, actions.LocateFilesRoot)],
+            PauseNotice { JobType: ExportJob.JobType } pause =>
+                [new BannerAction(Strings.ExportBannerRetry, () => actions.ResumeJobs(pause.JobType))],
             PauseNotice pause => [new BannerAction(Strings.BannerResume, () => actions.ResumeJobs(pause.JobType))],
             _ => [],
         };

@@ -202,8 +202,9 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   (user, 2026-12-21, M2 spec T1).
 - `files.rating` (general, sensitive, questionable, explicit or none) is a property of the file,
   not a tag (user, 2026-12-21); `files.tag_count` counts the tags given to it.
-- `folders` (tree: manual collection **or** smart folder = saved query),
-  `folder_files` (manual membership, ordered).
+- `folders` (a tree of manual collections, and a flat list of smart folders = saved queries),
+  `folder_files` (manual membership, ordered); `export_items` (the planned names and outcomes
+  of an export job).
 - `relations` — duplicate decisions (`better` | `same` | `not_duplicate`), stored so
   they never resurface; `alternate_groups` + `alternate_members` (with an optional
   label such as "outfit: swimsuit"); parent/child; `version_of` (M11).
@@ -283,6 +284,10 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
    URLs and relations are merged into the kept file.
 6. **Viewer:** zoom, pan, fit modes, animated formats, libmpv video, filmstrip,
    slideshow; "Open with…" uses the system default or a per-type external program.
+7. **Export** a selection or a folder as ordinary files (M2): names from a pattern of tags and
+   properties, planned once, then copied by a resumable job with a hash check and the Mark of the
+   Web restored. It never overwrites, deletes only its own temporary files and never writes into
+   the library. A target that is gone or full sets only that export aside (M2 spec §8).
 
 ## 9. UI/UX principles
 
@@ -291,8 +296,9 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   (uniform cells keep arrow-key navigation predictable; Ctrl+wheel resizes); right
   **inspector** (preview, tags grouped and coloured by namespace, add-tag box with
   autocomplete and counts, URLs, relations, file info).
-- **Keyboard-first:** arrows/Enter in the grid, `T` focuses tag entry, `A` archives, Del =
-  trash (undoable), Ctrl+Z for tag edits, number keys in duplicate review; a **Ctrl+K command
+- **Keyboard-first:** arrows/Enter in the grid, `T` focuses tag entry, `A` archives, `F` adds
+  to a folder, Shift+Del takes out of the open folder, Ctrl+E exports, Del =
+  trash (undoable), Ctrl+Z for tag and folder edits, number keys in duplicate review; a **Ctrl+K command
   palette** comes in M10 (user, 2026-12-21).
 - **Bulk = single:** selecting many files shows every tag with an "n of m"
   partial indicator; the same actions apply.
@@ -328,7 +334,8 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   (low-privilege AppContainer worker) is on the backlog and is revisited in M10.
 - Optional downloads (AI model, gallery-dl) come only from pinned URLs and are
   SHA-256 verified before use.
-- Export/filename templates sanitized; no path traversal outside the target folder.
+- Export/filename templates sanitized; no path traversal outside the target folder, and never
+  into the library, its files folder or its backups, also through an alias (M2).
 - Polite networking: identifiable User-Agent, per-site rate limits, honour
   `Retry-After`; respect each site's API terms.
 
@@ -431,6 +438,8 @@ languages (e.g. Russian).
 - 2026-12-21, user-approved in the M2 brainstorm (`ts-793`, applied 2026-12-22): live tag rules,
   rating as a file property, folder import recreates folders, 4 weekly backups, command palette
   moved to M10, tag index required (§5–§9, §12). Details: M2 spec.
+- 2026-12-23, as built in M2b (not a user decision): smart folders are a flat list, export
+  workflow and its walls written down (§6, §8–§10). Details: M2 spec, "Build amendments (M2b)".
 
 ### Deferred / Parking Lot
 - Sandboxed out-of-process decoder (backlog, decision in M10).

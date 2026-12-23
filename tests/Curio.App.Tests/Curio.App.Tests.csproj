@@ -29,6 +29,7 @@
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
     <!-- The 500,000-file library and the timing helpers of the M1 benchmarks. -->
     <Compile Include="..\Curio.Data.Tests\Performance\SyntheticLibrary.cs" Link="Performance\SyntheticLibrary.cs" />
+    <Compile Include="..\Curio.Data.Tests\Performance\SyntheticFolders.cs" Link="Performance\SyntheticFolders.cs" />
     <Compile Include="..\Curio.Data.Tests\Performance\Measure.cs" Link="Performance\Measure.cs" />
   </ItemGroup>
 </Project>

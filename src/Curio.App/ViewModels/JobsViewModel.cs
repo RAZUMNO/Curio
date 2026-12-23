@@ -1,17 +1,20 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.Core.Import;
 using Curio.Core.Jobs;
+using Curio.Data.Export;
 
 namespace Curio.App.ViewModels;
 
 /// <summary>
-/// The Jobs panel: every batch the job store still holds, its progress and, once all its jobs ended, its report.
+/// The Jobs panel: every batch the job store still holds (imports and exports), its progress and, once all its jobs ended,
+/// its report. <see cref="ActivityText"/>, <see cref="Progressed"/> and <see cref="BatchFinished"/> are about imports only.
 /// <para>
 /// The store is the truth: the scheduler saves a job's state before it says so, so a change only marks the panel dirty and
 /// a worker reads the counts again, at most once per <see cref="Interval"/>, then posts one update to the UI. A change that
@@ -27,6 +30,7 @@ namespace Curio.App.ViewModels;
 public sealed partial class JobsViewModel : ObservableObject
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(100);
+    private const long ExportReadMs = 500;
 
     private readonly LibraryHost _host;
     private readonly UiContext _ui;
@@ -48,6 +52,7 @@ public sealed partial class JobsViewModel : ObservableObject
 
     private readonly Dictionary<long, Known> _known = [];     // worker loop only
     private string? _postedActivity;                          // worker loop only
+    private readonly Dictionary<long, KnownExport> _exports = [];   // worker loop only
     private int _dirty = 1;
     private volatile bool _closed;
     private Task? _closingTask;
@@ -62,6 +67,8 @@ public sealed partial class JobsViewModel : ObservableObject
         _ui = ui;
         _rightPane = rightPane;
         host.Scheduler.StateChanged += OnStateChanged;   // before the first read, so that no change falls between
+        host.Scheduler.PauseChanged += OnPauseChanged;
+        ClearFinishedCommand = new AsyncRelayCommand(ClearFinishedAsync);
         var ct = _closing.Token;
         _loop = Task.Run(async () =>
         {
@@ -86,6 +93,17 @@ public sealed partial class JobsViewModel : ObservableObject
             lock (_lock) return _ended.Count;
         }
     }
+
+    /// <summary>Test seam: the clock that paces the reading of an export's progress, in milliseconds.</summary>
+    internal Func<long> Now { get; set; } = () => Environment.TickCount64;
+
+    /// <summary>Test seam: opens the file manager (called on a worker).</summary>
+    internal Action<string> Reveal { get; set; } = RevealInFolder.Show;
+
+    /// <summary>Dismisses every finished batch.</summary>
+    public IAsyncRelayCommand ClearFinishedCommand { get; }
+
+    public bool HasFinished => Batches.Any(b => b.Finished);
 
     /// <summary>True from <see cref="CloseAsync"/> on.</summary>
     internal bool IsClosed => _closed;
@@ -123,6 +141,13 @@ public sealed partial class JobsViewModel : ObservableObject
         return new Enqueue(this, batchId);
     }
 
+    /// <summary>An export was enqueued as this batch: its end is news. Any thread.</summary>
+    public void ExportStarted(long batchId)
+    {
+        lock (_lock) _tracked.Add(batchId);
+        MarkDirty();
+    }
+
     /// <summary>
     /// Stops listening and reading; completes when the running cancels and dismissals let go of the library, among them the
     /// repeat cancel of a batch that was cancelled while it was still being added.
@@ -132,6 +157,7 @@ public sealed partial class JobsViewModel : ObservableObject
         if (_closingTask is not null) return _closingTask;
         _closed = true;
         _host.Scheduler.StateChanged -= OnStateChanged;
+        _host.Scheduler.PauseChanged -= OnPauseChanged;
         _closing.Cancel();
         return _closingTask = FinishAsync();
     }
@@ -166,6 +192,8 @@ public sealed partial class JobsViewModel : ObservableObject
         MarkDirty();
     }
 
+    private void OnPauseChanged(string type, string? reason) => MarkDirty();
+
     private void MarkDirty() => Interlocked.Exchange(ref _dirty, 1);
 
     // ---- the worker
@@ -175,6 +203,8 @@ public sealed partial class JobsViewModel : ObservableObject
         var first = true;
         while (!ct.IsCancellationRequested)
         {
+            // A running export's progress changes without a word from the scheduler.
+            if (_exports.Values.Any(e => e.Running && Now() - e.ReadAt >= ExportReadMs)) MarkDirty();
             if (Interlocked.Exchange(ref _dirty, 0) == 1)
             {
                 try
@@ -229,6 +259,7 @@ public sealed partial class JobsViewModel : ObservableObject
         var ids = new SortedSet<long>(await _host.Jobs.ListOpenBatchIdsAsync().ConfigureAwait(false));
         ids.UnionWith(enqueuing.Keys);
         ids.UnionWith(_known.Keys);
+        ids.UnionWith(_exports.Keys);
 
         var changes = new List<Change>();
         var clean = true;
@@ -238,6 +269,7 @@ public sealed partial class JobsViewModel : ObservableObject
             if (dismissed.Contains(id))
             {
                 _known.Remove(id);
+                _exports.Remove(id);
                 continue;
             }
 
@@ -267,10 +299,17 @@ public sealed partial class JobsViewModel : ObservableObject
     // What to tell the UI about one batch, or null when nothing changed.
     private async Task<Change?> ReadBatchAsync(long id, bool first, int generation, Dictionary<long, int> enqueuing, HashSet<long> tracked)
     {
+        if (_exports.TryGetValue(id, out var export)) return await ReadExportAsync(id, export, first, tracked).ConfigureAwait(false);
         var seen = _known.TryGetValue(id, out var known);
         if (seen && known.Finished) return null;
         StoreStepForTests?.Invoke("read", id);
         var (total, done) = await _host.Jobs.CountBatchAsync(id).ConfigureAwait(false);
+        if (!seen && total > 0 && await _host.Jobs.FirstOfBatchAsync(id).ConfigureAwait(false) is { Type: ExportJob.JobType } job)
+        {
+            var target = JsonSerializer.Deserialize(job.Payload, JobJson.Default.ExportJobPayload)?.Target ?? "";
+            return await ReadExportAsync(id, new KnownExport(job.Id, target), first, tracked).ConfigureAwait(false);
+        }
+
         var adding = enqueuing.TryGetValue(id, out var expected);
         if (total == 0 && !adding) return _known.Remove(id) ? new Change(id, 0, 0, Removed: true) : null;
 
@@ -310,6 +349,114 @@ public sealed partial class JobsViewModel : ObservableObject
         return change;
     }
 
+    // An export is one job; how far it is stands in its rows, which are read at most every ExportReadMs while it runs, and
+    // once more when it stopped. One that is set aside is Failed in the store, and not finished here.
+    private async Task<Change?> ReadExportAsync(long id, KnownExport known, bool first, HashSet<long> tracked)
+    {
+        if (known.Finished) return null;
+        var job = await _host.Jobs.FirstStatusOfBatchAsync(id).ConfigureAwait(false);
+        if (job is null) return _exports.Remove(id) ? new Change(id, 0, 0, Removed: true) : null;
+        var setAside = ExportJob.IsSetAside(job);
+        var finished = !setAside && job.State is JobState.Done or JobState.Failed or JobState.Cancelled;
+        var running = job.State == JobState.Running;
+        var (done, total, readAt) = (known.Done, known.Total, known.ReadAt);
+        // It may have run and stopped again between two looks: then it has one attempt more.
+        var stopped = !running && (known.Running || job.Attempts != known.Attempts);
+        if (finished || known.Posted is null || stopped || (running && Now() - readAt >= ExportReadMs))
+        {
+            StoreStepForTests?.Invoke("progress", id);
+            readAt = Now();
+            (done, total) = await ExportReports.ProgressAsync(_host.Session.Db, known.JobId, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        var state = finished ? null : ExportReportText.State(job, _host.Scheduler.PauseReason(ExportJob.JobType));
+        var posted = new ExportChange(known.Target, done, total, state, setAside ? job.LastError : null, job.Attempts);
+        ExportResult? result = null;
+        if (finished)
+        {
+            StoreStepForTests?.Invoke("report", id);
+            var report = await ExportReports.ReadAsync(_host.Session.Db, known.JobId, CancellationToken.None).ConfigureAwait(false);
+            var problems = await ExportReports.ProblemCountAsync(_host.Session.Db, known.JobId, CancellationToken.None).ConfigureAwait(false);
+            bool ran;
+            lock (_lock) ran = _ended.Contains(known.JobId);
+            result = new ExportResult(
+                ExportReportText.Headline(job.State, report, job.LastError),
+                [.. report.Problems.Select(p => new ReportProblemRow(
+                    p.Path.Length == 0 ? Strings.ExportGoneName : NameText.Of(p.Path), ExportReportText.Reason(p.Outcome, p.Detail), false))],
+                problems, ExportReportText.Toast(job.State, report, job.LastError), !first || tracked.Contains(id) || ran);
+        }
+
+        _exports[id] = known with
+        {
+            Done = done, Total = total, ReadAt = readAt, Posted = posted, Finished = finished, Running = running, Attempts = job.Attempts,
+        };
+        return !finished && posted == known.Posted ? null : new Change(id, done, total) { Export = posted, Result = result };
+    }
+
+    private void ApplyExport(Change change, List<ExportBatchViewModel> finished, List<(ExportBatchViewModel, string)> setAside)
+    {
+        var export = change.Export!;
+        if (!_byId.TryGetValue(change.BatchId, out var known) || known is not ExportBatchViewModel batch)
+        {
+            batch = new ExportBatchViewModel(change.BatchId, export.Target, CancelAsync, DismissAsync, OpenFolderAsync, ContinueAsync);
+            Add(batch);
+        }
+
+        batch.Total = export.Total;
+        batch.Done = export.Done;
+        batch.StateText = export.State;
+        // Set aside now, found so at the first look, or set aside again after a run that was not seen.
+        if (export.SetAside is { } reason && (!batch.IsSetAside || batch.Attempts != export.Attempts)) setAside.Add((batch, reason));
+        batch.IsSetAside = export.SetAside is not null;
+        if (!batch.IsSetAside) WithdrawPausedToast(batch);
+        batch.Attempts = export.Attempts;
+        if (change.Result is not { } result) return;
+        batch.Headline = result.Headline;
+        batch.ProblemCount = result.ProblemCount;
+        batch.Problems = result.Problems;
+        batch.Finished = true;
+        if (result.Announce && _announced.Add(change.BatchId))
+        {
+            batch.Toast = result.Toast;
+            finished.Add(batch);
+        }
+    }
+
+    private void WithdrawPausedToast(ExportBatchViewModel batch)
+    {
+        if (batch.PausedToast is not { } toast) return;
+        (_ui.Toasts as IToastTracker)?.Withdraw(toast);
+        batch.PausedToast = null;
+    }
+
+    private void Add(BatchViewModel batch)
+    {
+        _byId[batch.BatchId] = batch;
+        var at = 0;
+        while (at < Batches.Count && Batches[at].BatchId > batch.BatchId) at++;
+        Batches.Insert(at, batch);
+    }
+
+    private async Task OpenFolderAsync(string folder)
+    {
+        if (_closed) return;
+        var reveal = Reveal;
+        try
+        {
+            await Task.Run(() => reveal(folder)).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"Open folder failed for '{folder}': {e.Message}");
+            if (!_closed) _ui.Toasts.Show(new ToastMessage(Strings.ToastRevealFailed, []));
+        }
+    }
+
+    private async Task ClearFinishedAsync()
+    {
+        foreach (var batch in Batches.Where(b => b.Finished).ToList()) await DismissAsync(batch);
+    }
+
     private IReadOnlyList<ReportProblemRow> Rows(ImportReport report)
     {
         var review = new RelayCommand(() => _rightPane.SelectedTab = RightPaneTab.Review);
@@ -330,6 +477,8 @@ public sealed partial class JobsViewModel : ObservableObject
     {
         if (_closed) return;
         var finished = new List<BatchViewModel>();
+        var exported = new List<ExportBatchViewModel>();
+        var setAside = new List<(ExportBatchViewModel Batch, string Reason)>();
         var progressed = false;
         foreach (var change in changes)
         {
@@ -340,17 +489,25 @@ public sealed partial class JobsViewModel : ObservableObject
 
             if (change.Removed)
             {
-                if (_byId.Remove(change.BatchId, out var gone)) Batches.Remove(gone);
+                if (_byId.Remove(change.BatchId, out var gone))
+                {
+                    Batches.Remove(gone);
+                    if (gone is ExportBatchViewModel export) WithdrawPausedToast(export);
+                }
+
+                continue;
+            }
+
+            if (change.Export is not null)
+            {
+                ApplyExport(change, exported, setAside);
                 continue;
             }
 
             if (!_byId.TryGetValue(change.BatchId, out var batch))
             {
                 batch = new BatchViewModel(change.BatchId, CancelAsync, DismissAsync);
-                _byId[change.BatchId] = batch;
-                var at = 0;
-                while (at < Batches.Count && Batches[at].BatchId > change.BatchId) at++;
-                Batches.Insert(at, batch);
+                Add(batch);
             }
 
             progressed |= change.Report is null && change.Done > batch.Done;
@@ -369,12 +526,28 @@ public sealed partial class JobsViewModel : ObservableObject
 
         ActivityText = activity;
         OnPropertyChanged(nameof(HasNoBatches));
+        OnPropertyChanged(nameof(HasFinished));
         if (progressed) Progressed?.Invoke();
         foreach (var batch in finished)
         {
             BatchFinished?.Invoke(batch.BatchId);
             _ui.Toasts.Show(new ToastMessage(ImportReportText.Toast(batch.Report!),
                 [new ToastAction(Strings.ToastShowReport, () => ShowReport(batch))]) { IsReport = true });
+        }
+
+        foreach (var (batch, reason) in setAside)
+        {
+            // Not a report: no later one may take its place while the export waits.
+            WithdrawPausedToast(batch);
+            batch.PausedToast = new ToastMessage(ExportReportText.SetAsideToast(reason, batch.TargetName),
+                [new ToastAction(Strings.ToastShowJobs, () => ShowReport(batch))]);
+            _ui.Toasts.Show(batch.PausedToast);
+        }
+
+        foreach (var batch in exported)
+        {
+            _ui.Toasts.Show(new ToastMessage(batch.Toast!,
+                [new ToastAction(Strings.ExportOpenFolder, () => OpenFolderAsync(batch.Target))]) { IsReport = true });
         }
     }
 
@@ -402,6 +575,14 @@ public sealed partial class JobsViewModel : ObservableObject
         return Run(() => CancelJobsAsync(batchId), "cancelled");
     }
 
+    private Task ContinueAsync(long batchId) => Run(async () =>
+    {
+        StoreStepForTests?.Invoke("continue", batchId);
+        if (await _host.Jobs.FirstStatusOfBatchAsync(batchId).ConfigureAwait(false) is { } job)
+            await _host.ContinueExportAsync(job.Id).ConfigureAwait(false);
+        MarkDirty();   // a job that only waits says nothing by itself
+    }, "continued");
+
     // Runs to its end also while the panel closes: a job left queued would be imported at the next open.
     private async Task CancelJobsAsync(long batchId)
     {
@@ -410,7 +591,10 @@ public sealed partial class JobsViewModel : ObservableObject
         // Last first: queued jobs leave the queue before a free slot reaches them.
         for (var i = jobs.Count - 1; i >= 0; i--)
         {
-            if (jobs[i].State is JobState.Queued or JobState.Running) _host.Scheduler.Cancel(jobs[i].Id);
+            var unfinished = jobs[i].State is JobState.Queued or JobState.Running;
+            if (jobs[i].Type == ExportJob.JobType && (unfinished || ExportJob.IsSetAside(jobs[i])))
+                await _host.CancelExportAsync(jobs[i].Id).ConfigureAwait(false);
+            else if (unfinished) _host.Scheduler.Cancel(jobs[i].Id);
         }
 
         MarkDirty();
@@ -436,7 +620,9 @@ public sealed partial class JobsViewModel : ObservableObject
         {
             if (_closed || !_byId.Remove(batch.BatchId)) return;
             Batches.Remove(batch);
+            if (batch is ExportBatchViewModel export) WithdrawPausedToast(export);
             OnPropertyChanged(nameof(HasNoBatches));
+            OnPropertyChanged(nameof(HasFinished));
         });
     }
 
@@ -466,8 +652,35 @@ public sealed partial class JobsViewModel : ObservableObject
 
     private readonly record struct Known(int Done, int Total, bool Finished);
 
+    private sealed record KnownExport(long JobId, string Target)
+    {
+        public int Done { get; init; }
+
+        public int Total { get; init; }
+
+        public long ReadAt { get; init; }
+
+        public ExportChange? Posted { get; init; }
+
+        public bool Finished { get; init; }
+
+        public bool Running { get; init; }
+
+        public int Attempts { get; init; }
+    }
+
+    // SetAside: why it is, or null. Attempts tells one setting aside from the next.
+    private sealed record ExportChange(string Target, int Done, int Total, string? State, string? SetAside, int Attempts);
+
+    private sealed record ExportResult(
+        IReadOnlyList<string> Headline, IReadOnlyList<ReportProblemRow> Problems, int ProblemCount, string Toast, bool Announce);
+
     private sealed record Change(long BatchId, int Done, int Total, bool Removed = false)
     {
+        public ExportChange? Export { get; init; }
+
+        public ExportResult? Result { get; init; }
+
         public ImportReport? Report { get; init; }
 
         public IReadOnlyList<string> Headline { get; init; } = [];

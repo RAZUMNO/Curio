@@ -140,3 +140,66 @@ and not M2a.
 - The far end with 50,000 matches (bead ts-uee.28).
 - **Windows:** start-up, idle memory and every timing here are Linux numbers; the NativeAOT build has to be measured on the
   user's PC.
+
+---
+
+# M2b benchmarks: folders, smart folders and export
+
+Budgets on 500,000 files with 2,000 folders and 600,000 memberships. Measured on 2026-12-23 on the code of `edfa641` with
+the benchmarks of `ts-uee.48` (test code only on top), on the same machine as above (a Linux cloud container, not the
+target PC), .NET SDK 10.0.405, Release, nothing else building.
+
+## Summary
+
+| Measure | Budget | Result (median) | |
+|---|---|---|---|
+| First page, folder with 20,000 files below it (40 subfolders), sets loaded | < 30 ms | 2.2–3.2 ms (all 8 sorts) | met |
+| The same with two tags | < 30 ms | 4.8–5.8 ms (all 8 sorts) | met |
+| The same, cold (nothing in memory): alone / with two tags | reported | 22 / 249 ms | |
+| "My order", first page of a folder with 100,000 files | < 30 ms | 1.2 ms (with two tags 8.8 ms) | met |
+| 10,000 files added to a folder; undone | < 1 s | 78 ms; 37 ms | met |
+| A tag renamed that 200 smart folders name; undone | < 200 ms | 6 ms (worst 63 ms); 1.3 ms | met |
+| A folder with 50 folders and 50,000 memberships deleted; undone | < 2 s | 0.30 s; 0.56 s | met |
+| Import of 2,000 small text files into a folder against without one | at most 10 % slower | 9.5, 8.5, 6.7 % (3 runs of 15 pairs) | met, little room |
+| Export of 100,000 files planned: `{name}` / a tag pattern with text files | < 10 s | 1.1 s / 5.0 s | met |
+| Idle memory growth from the tree of 2,000 folders | < 5 MB | **about +8 MB** | **missed** |
+
+## Method
+
+- **Library:** the tagged library above plus `SyntheticFolders`: `big` (100,000 files, its own order shuffled), `below`
+  (40 folders with 500 different files each), `removed` (49 folders, 50,000 memberships), `empty`, and 1,906 more folders
+  (40 at the top, the rest below them) sharing 430,000 memberships. 70 s to generate.
+- **Data benchmarks:** `FolderBudgetTests`, one warming run and then the median of 9 for searches (first page, 512 ids,
+  All view); 5 for cold (database pages dropped, a new index); 9 for adding, renaming and deleting; 3 for planning.
+- **Import:** `FolderImportBudgetTests`, 2,000 text files into a fresh library, with and without the target `Pictures/2026`,
+  in turns; the median of 15 each. Text files make the import itself as small as it gets, so this is the worst case of
+  the ratio. Runs of 7 pairs gave 6.3 % and 12.6 %: a run varies by ±15 %.
+- **App:** NativeAOT `linux-x64` on Xvfb, `VmRSS` 90 s after start, library without tags.
+
+```bash
+dotnet test tests/Curio.Data.Tests -c Release --filter "Category=Performance&FullyQualifiedName~Folder" --logger "console;verbosity=detailed"
+dotnet publish src/Curio.App -c Release -r linux-x64 -o /tmp/curio-aot
+CURIO_BENCH_FOLDERS=1 CURIO_BENCH_APP=/tmp/curio-aot/Curio.App dotnet test tests/Curio.App.Tests -c Release \
+  --filter "FullyQualifiedName~Idle_working_set" --logger "console;verbosity=detailed"
+```
+
+## Causes and limits
+
+- **Import, little room:** putting a file into a two-level folder costs about 50 µs inside the commit (measured apart:
+  47–70 µs): a lookup per level and the insert, each command prepared again for every file. A whole text-file import is
+  about 0.5 ms.
+- **Cold with two tags:** nearly all of it is reading the file sets of the two tags (200,000 and 150,000 files) from disk,
+  as for a tag search (first use of a large tag above).
+- **Idle memory** (`VmRSS`, MB):
+
+  | Library | Runs | Median |
+  |---|---|---|
+  | no folders | 192, 196, 189, 196, 188 | 192 |
+  | 2,000 folders, no memberships | 204, 197, 200 | 200 |
+  | 2,000 folders, 600,000 memberships | 202, 193, 201, 204 | 201.5 |
+
+  The memberships add nothing. The tree itself is 780 KB (managed heap, `Memory_of_the_folder_tree`), and the sidebar makes
+  rows only for visible folders (44 top-level here), so **what the other megabytes are is not established**. Runs of the
+  same build spread over 8–11 MB, so the difference of 8–9 MB is only roughly known. No fix was made. The 150 MB idle
+  budget of the app is missed on Linux with or without folders (see `m1-library.md`).
+- **Windows:** every number here is a Linux number.

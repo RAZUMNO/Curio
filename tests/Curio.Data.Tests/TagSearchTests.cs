@@ -314,7 +314,7 @@ public class TagSearchTests : IAsyncLifetime
         using var c = Db.OpenReader();
         using var inSet = new InSet(c, [.. plan.Terms.Select(t => t.Set)]);
         foreach (var view in Enum.GetValues<LibraryView>())
-        foreach (var key in Enum.GetValues<SortKey>())
+        foreach (var key in Enum.GetValues<SortKey>().Where(k => k != SortKey.FolderOrder))
         foreach (var descending in new[] { true, false })
         foreach (var seek in new[] { false, true })
         {
