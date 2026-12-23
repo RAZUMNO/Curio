@@ -220,6 +220,14 @@ public class FolderPickerTests
         await f.OpenFolderAsync("Fate", 4);
 
         Select(f, 0, 1, 2, 3);
+        var menu = Tiles(f).ContextMenu!;
+        menu.Open(Tiles(f));
+        Dispatcher.UIThread.RunJobs();
+        var item = menu.Items.OfType<MenuItem>().Single(i => i.Name == "RemoveFromFolderMenuItem");
+        Assert.True(item.IsVisible);
+        Assert.Equal(Strings.FoldersRemoveFrom, item.Header);
+        menu.Close();
+        Tiles(f).ContainerFromIndex(0)!.Focus(NavigationMethod.Tab);
         ShiftDel(f);
         await f.SettledAsync();
         await f.ShowsAsync(2);

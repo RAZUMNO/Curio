@@ -7,6 +7,9 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Curio.App.Resources;
+using Curio.App.Services;
+using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Core.Search;
 using SortKey = Curio.Core.Search.SortKey;
@@ -364,5 +367,37 @@ public class TileDragTests
         Assert.True(Line(f).IsVisible);
         end.SetResult();   // Escape
         await f.UntilAsync(() => !Label(f).IsVisible && !Line(f).IsVisible, "the marks to go");
+    }
+
+    [AvaloniaFact]
+    public async Task Shift_Del_in_My_order_leaves_the_rest_in_order()
+    {
+        var (f, fate, order) = await OrderedAsync();
+        await using var _f = f;
+        Click(f, 1);
+        f.Press(Key.Delete, PhysicalKey.Delete, RawInputModifiers.Shift);
+        await f.SettledAsync();
+        long[] left = [order[0], order[2], order[3], order[4]];
+        await f.UntilAsync(() => Ids(f).SequenceEqual(left), "the rest");
+        Assert.Equal(left, Stored(f, fate));
+        Assert.Empty(Selected(f));   // a second Shift+Del must not take the next file
+
+        f.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        await f.UntilAsync(() => Ids(f).SequenceEqual(order), "the order of before");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, 0)]
+    [InlineData(true, 3)]
+    public async Task A_change_too_large_to_undo_is_asked_about(bool go, int added)
+    {
+        await using var f = await FolderFixture.OpenAsync();
+        var fate = await f.FolderAsync("Fate");
+        var edits = new FolderEdits(f.Host, f.Page.Ui, new UndoHistory(maxBytes: 100));
+        f.Dialogs.ConfirmAnswer = go;
+        await edits.AddFilesAsync(fate, f.Files[..3]);
+        Assert.Equal(Strings.TagsUndoTooLargeMessage, Assert.Single(f.Dialogs.Confirms).Message);
+        Assert.Equal(added, f.Query("SELECT count(*) FROM folder_files"));
+        await edits.CloseAsync();
     }
 }
