@@ -57,7 +57,11 @@ public static class ImportReviewRepository
             ? i
             : i with { FolderTargets = [.. i.FolderTargets.Select(t => FolderRows.Resolve(c, tx, t))] })];
 
-    /// <summary>Adds a place to the review row of this SHA-256, once. False when no row holds these bytes.</summary>
+    /// <summary>
+    /// Adds a place to the review row of this SHA-256, unless it names the same folders now as one that is there
+    /// (<see cref="FolderRows.Resolve"/>; <see cref="FolderTarget.Since"/> alone does not make it another one). False when no
+    /// row holds these bytes.
+    /// </summary>
     public static bool AddFolderTarget(SqliteConnection c, SqliteTransaction? tx, byte[] sha256, FolderTarget target)
     {
         long id;
@@ -69,11 +73,15 @@ public static class ImportReviewRepository
             (id, targets) = (r.GetInt64(0), Targets(r.GetInt64(0), r.GetStringOrNull(1)));
         }
 
-        if (targets.Contains(target)) return true;
+        var added = FolderRows.Resolve(c, tx, target);
+        if (targets.Any(t => SamePlace(FolderRows.Resolve(c, tx, t), added))) return true;
         using var update = c.Cmd("UPDATE import_review SET folder_target=$ft WHERE id=$id", tx).P("$ft", ToDb([.. targets, target])).P("$id", id);
         update.ExecuteNonQuery();
         return true;
     }
+
+    private static bool SamePlace(FolderTarget a, FolderTarget b) =>
+        a.ParentFolderId == b.ParentFolderId && a.Path.SequenceEqual(b.Path, StringComparer.Ordinal);
 
     public static void Delete(SqliteConnection c, SqliteTransaction? tx, long id)
     {

@@ -326,6 +326,7 @@ public class FolderMovesTests
     {
         await using var lib = await Lib.NewAsync();
         await lib.Create("Saber", await lib.Create("Fate"));
+        var queued = lib.Ask("Fate", "Saber");
         var deleted = (await lib.Folders.DeleteAsync(lib.Id("Fate", "Saber"), Ct)).Undo!;
         var fate = lib.Id("Fate");
         var parent = (await lib.Folders.DeleteAsync(fate, Ct)).Undo!;
@@ -334,8 +335,35 @@ public class FolderMovesTests
 
         Assert.Equal([$"{fate}|saber"], Rows(lib, "SELECT parent_id || '|' || name_key FROM folder_moves"));
         await Undo(parent);
-        await lib.RunAll([lib.Ask(new FolderTarget(null, ["Fate", "Saber"]), out string _)]);
-        Assert.Equal(["Fate:0", "Fate/Saber:1", "Saber:0"], lib.Shown());   // asked after it: by names
+        await lib.RunAll([queued]);
+        Assert.Equal(["Fate:0", "Saber:1"], lib.Shown());   // asked before it left: the folder is followed to the top
+
+        await lib.RunAll([lib.Ask("Fate", "Saber")]);
+        Assert.Equal(["Fate:0", "Fate/Saber:1", "Saber:1"], lib.Shown());   // asked after it: by names
+    }
+
+    [Theory]
+    [InlineData("an unrelated rename", 1)]
+    [InlineData("the folder renamed", 2)]
+    public async Task A_held_file_remembers_a_place_once_but_two_folders_of_one_name_both(string what, int places)
+    {
+        await using var lib = await Lib.NewAsync();
+        await lib.Create("Fate");
+        await lib.Create("Other");
+        var sha = new byte[32];
+        await lib.F.Session.Db.Writer.RunAsync((c, tx) => c.Cmd("""
+            INSERT INTO import_review(kind, staged_name, sha256, md5, size, mime, ext, arrival_name, created_at)
+            VALUES ('in_trash', 'held.png', zeroblob(32), zeroblob(16), 8, 'image/png', 'png', 'held.png', 19)
+            """, tx).RunNonQuery(), Ct);
+        async Task Add() => Assert.True(await lib.F.Session.Db.Writer.RunAsync((c, tx) => ImportReviewRepository.AddFolderTarget(
+            c, tx, sha, new FolderTarget(null, ["Fate"], lib.Folders.Tree.Moves)), Ct));
+
+        await Add();
+        await lib.Rename("X", what == "the folder renamed" ? "Fate" : "Other");
+        await Add();
+
+        using var reader = lib.F.Session.Db.OpenReader();
+        Assert.Equal(places, Assert.Single(ImportReviewRepository.List(reader)).FolderTargets.Count);
     }
 
     private static string[] Rows(Lib lib, string sql)

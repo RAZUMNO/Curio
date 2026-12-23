@@ -15,6 +15,14 @@ public class FolderMovesModelTests
 
     private static readonly string[] Names = ["a", "b", "c", "d"];
 
+    private sealed class Import(FolderTarget target, int asked)
+    {
+        public FolderTarget Target { get; } = target;
+        public int Asked { get; } = asked;
+        public long? First { get; set; }          // where its first file went
+        public bool Disturbed { get; set; }       // since it was asked, something that may rightly split it
+    }
+
     private sealed class Model
     {
         private readonly Dictionary<long, (long Parent, string Key)> _last = [];   // where each folder was seen last
@@ -63,19 +71,22 @@ public class FolderMovesModelTests
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(6)]
-    public async Task Imports_end_where_the_model_says(int seed)
+    [InlineData(7, false)]
+    [InlineData(8, false)]
+    [InlineData(9, false)]
+    public async Task Imports_end_where_the_model_says(int seed, bool deletes = true)
     {
         await using var lib = await FolderLib.NewAsync();
         var random = new Random(seed);
         var model = new Model();
         var files = lib.Files(200);
-        var imports = new (FolderTarget Target, int Asked)[2];
+        var imports = new Import[2];
         var steps = new List<IUndoStep>();
-        var (followed, committed) = (0, 0);
+        var (followed, committed, together) = (0, 0, 0);
 
         string[] Path() => [.. Enumerable.Range(0, random.Next(1, 4)).Select(_ => Names[random.Next(2)])];
         List<long> All() => [.. lib.Query("SELECT id FROM folders WHERE kind = 'manual' ORDER BY id").Select(long.Parse)];
-        void Ask(int i, int step) => imports[i] = (new FolderTarget(null, Path(), lib.Folders.Tree.Moves), step);
+        void Ask(int i, int step) => imports[i] = new Import(new FolderTarget(null, Path(), lib.Folders.Tree.Moves), step);
 
         Ask(0, 0);
         Ask(1, 0);
@@ -85,10 +96,16 @@ public class FolderMovesModelTests
             long? Any() => all.Count == 0 || random.Next(4) == 0 ? null : all[random.Next(all.Count)];
             var choice = random.Next(12);
             FolderChange? change = null;
-            if (choice == 0) change = await lib.Folders.CreateAsync(Any(), Names[random.Next(4)], Ct);
+            if (choice == 0)
+            {
+                var name = Names[random.Next(4)];
+                change = await lib.Folders.CreateAsync(Any(), name, Ct);
+                // A folder made by hand on the path can be where the import goes from then on.
+                foreach (var one in imports) one.Disturbed |= one.Target.Path.Contains(name);
+            }
             else if (choice <= 2 && Any() is { } renamed) change = await lib.Folders.RenameAsync(renamed, Names[random.Next(4)], Ct);
             else if (choice <= 4 && Any() is { } moved) change = await lib.Folders.MoveAsync(moved, Any(), random.Next(3), Ct);
-            else if (choice == 5 && all.Count > 3 && Any() is { } deleted) change = await lib.Folders.DeleteAsync(deleted, Ct);
+            else if (choice == 5 && deletes && all.Count > 3 && Any() is { } deleted) change = await lib.Folders.DeleteAsync(deleted, Ct);
             else if (choice <= 7 && steps.Count > 0)
             {
                 var back = random.Next(steps.Count);
@@ -98,7 +115,8 @@ public class FolderMovesModelTests
             else if (choice == 8) Ask(random.Next(2), step);
             else if (choice > 8)
             {
-                var (target, asked) = imports[random.Next(2)];
+                var import = imports[random.Next(2)];
+                var (target, asked) = (import.Target, import.Asked);
                 var expected = model.Find(asked, [.. target.Path.Select(FolderName.Key)], out var follows);
                 var before = All();
                 var file = files[committed++];
@@ -115,15 +133,28 @@ public class FolderMovesModelTests
                 if (expected is { } id) Assert.True(id == placed, $"seed {seed}, step {step}: {string.Join('/', target.Path)} went to {placed}, not {id}");
                 else Assert.DoesNotContain(placed, before);
                 Assert.Equal(placed, again);
+                // Whatever the rule, renames and moves alone never split the files of one import.
+                if (!import.Disturbed && import.First is { } first)
+                {
+                    Assert.True(first == placed, $"seed {seed}, step {step}: {string.Join('/', target.Path)} split between {first} and {placed}");
+                    together++;
+                }
+
+                import.First ??= placed;
                 if (follows) followed++;
                 else Assert.Equal(target, shown);
             }
 
-            if (change?.Undo is { } undo) steps.Add(undo);
+            if (change?.Undo is { } undo && (deletes || choice != 0)) steps.Add(undo);   // undoing a creation deletes
+            // A deleted folder (also a creation undone) is made anew by its names.
+            if (all.Except(All()).Any())
+                foreach (var one in imports) one.Disturbed = true;
             model.See(lib, step);
         }
 
         lib.AssertSound();
         Assert.True(followed > 0, $"seed {seed} never followed a moved folder");
+        // With deletions few imports stay undisturbed for two commits; without them the invariant must have been put to work.
+        if (!deletes) Assert.True(together > 5, $"seed {seed} committed an undisturbed import twice only {together} times");
     }
 }
