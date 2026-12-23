@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
+using Curio.App.Services;
 
 namespace Curio.App.ViewModels;
 
@@ -67,6 +68,9 @@ public sealed partial class ExportBatchViewModel : BatchViewModel
 
     /// <summary>How often the job has started.</summary>
     internal int Attempts { get; set; }
+
+    /// <summary>The notice that it is set aside, while that is so.</summary>
+    internal ToastMessage? PausedToast { get; set; }
 
     /// <summary>What the toast says at the end.</summary>
     internal string? Toast { get; set; }

@@ -102,9 +102,9 @@ internal sealed class ExportPanelFixture : IAsyncDisposable
         return ids;
     }
 
-    public JobsViewModel Panel(IUiDispatcher? dispatcher = null)
+    public JobsViewModel Panel(IUiDispatcher? dispatcher = null, IToastService? toasts = null)
     {
-        var ui = new UiContext(dispatcher ?? new CountingDispatcher(), new FakeDialogService(), Toasts,
+        var ui = new UiContext(dispatcher ?? new CountingDispatcher(), new FakeDialogService(), toasts ?? Toasts,
             new AppSettingsStore(Path.Combine(_fixture.Tmp.Path, "settings.json")));
         var panel = new JobsViewModel(Host, ui, RightPane) { Reveal = path => { lock (Revealed) Revealed.Add(path); } };
         _panels.Add(panel);
@@ -300,7 +300,101 @@ public class ExportJobsTests
         await ContinueAsync(Find(panel, id)!);
 
         await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count == 2, "the second toast");
+        Assert.False(f.Toasts.IsPending(f.Toasts.Shown[0]));
         Assert.All(f.Toasts.Shown, t => Assert.Equal(F(Strings.ExportToastPausedTargetMissing, "Holiday"), t.Text));
+    }
+
+    // The real queue, whose timers never run out: what was not closed or withdrawn is still there.
+    private static ToastService RealToasts() =>
+        new(ImmediateUiDispatcher.Instance, (_, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct));
+
+    // Closes one toast after the other: the texts of all that were still to be seen.
+    private static List<string> Drain(ToastService toasts)
+    {
+        var texts = new List<string>();
+        while (toasts.Current is { } toast)
+        {
+            texts.Add(toast.Text);
+            toasts.Close(toast);
+        }
+
+        return texts;
+    }
+
+    [Fact]
+    public async Task The_notice_of_a_paused_export_outlasts_later_reports()
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        using var toasts = RealToasts();
+        f.Space.Bytes = 0;
+        var panel = f.Panel(toasts: toasts);
+        var id = await f.ExportAsync();
+        await JobsFixture.WaitAsync(() => toasts.Current is not null, "the toast");
+
+        f.Space.Bytes = long.MaxValue;
+        await FinishedAsync(panel, await f.ExportAsync());
+        await FinishedAsync(panel, await f.ExportAsync());
+        await Task.Delay(300, Ct);
+
+        Assert.True(Find(panel, id)!.IsSetAside);
+        var texts = Drain(toasts);
+        Assert.Equal(2, texts.Count);   // the newest report only, and the notice
+        Assert.Single(texts, t => t == F(Strings.ExportToastPausedDiskFull, "Holiday"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_notice_of_a_paused_export_goes_when_it_is_continued_or_cancelled(bool cancel)
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        using var toasts = RealToasts();
+        var panel = f.Panel(toasts: toasts);
+        var id = await SetAsideAsync(f, panel);
+        await JobsFixture.WaitAsync(() => toasts.Current is not null, "the toast");
+        Directory.CreateDirectory(f.Target);
+
+        // Held, so that nothing of a continued export ends and brings a toast of its own.
+        await using var hold = cancel ? null : await f.Host.Scheduler.HoldAsync(ExportJob.JobType, Ct);
+        if (cancel)
+        {
+            await CancelAsync(Find(panel, id)!);
+            await FinishedAsync(panel, id);
+        }
+        else
+        {
+            await ContinueAsync(Find(panel, id)!);
+        }
+
+        await JobsFixture.WaitAsync(() => !Find(panel, id)!.IsSetAside, "the export to go on");
+        await Task.Delay(300, Ct);
+
+        Assert.DoesNotContain(F(Strings.ExportToastPausedTargetMissing, "Holiday"), Drain(toasts));
+    }
+
+    [Fact]
+    public async Task Two_exports_set_aside_both_tell_of_it_when_the_library_opens()
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        var first = f.Panel();
+        long a, b;
+        await using (await f.Host.Scheduler.HoldAsync(ExportJob.JobType, Ct))
+        {
+            a = await f.ExportAsync();
+            b = await f.ExportAsync();
+            Directory.Delete(f.Target);
+        }
+
+        await JobsFixture.WaitAsync(() => Find(first, a) is { IsSetAside: true } && Find(first, b) is { IsSetAside: true }, "both set aside");
+        await f.ReopenAsync();
+        using var toasts = RealToasts();
+        var panel = f.Panel(toasts: toasts);
+        await JobsFixture.WaitAsync(() => Find(panel, a) is { IsSetAside: true } && Find(panel, b) is { IsSetAside: true }
+                                          && toasts.Current is not null, "both again");
+        await Task.Delay(300, Ct);
+
+        var text = F(Strings.ExportToastPausedTargetMissing, "Holiday");
+        Assert.Equal([text, text], Drain(toasts));
     }
 
     [Fact]

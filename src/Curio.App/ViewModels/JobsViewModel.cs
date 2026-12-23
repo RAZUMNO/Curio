@@ -408,6 +408,7 @@ public sealed partial class JobsViewModel : ObservableObject
         // Set aside now, found so at the first look, or set aside again after a run that was not seen.
         if (export.SetAside is { } reason && (!batch.IsSetAside || batch.Attempts != export.Attempts)) setAside.Add((batch, reason));
         batch.IsSetAside = export.SetAside is not null;
+        if (!batch.IsSetAside) WithdrawPausedToast(batch);
         batch.Attempts = export.Attempts;
         if (change.Result is not { } result) return;
         batch.Headline = result.Headline;
@@ -419,6 +420,13 @@ public sealed partial class JobsViewModel : ObservableObject
             batch.Toast = result.Toast;
             finished.Add(batch);
         }
+    }
+
+    private void WithdrawPausedToast(ExportBatchViewModel batch)
+    {
+        if (batch.PausedToast is not { } toast) return;
+        (_ui.Toasts as IToastTracker)?.Withdraw(toast);
+        batch.PausedToast = null;
     }
 
     private void Add(BatchViewModel batch)
@@ -481,7 +489,12 @@ public sealed partial class JobsViewModel : ObservableObject
 
             if (change.Removed)
             {
-                if (_byId.Remove(change.BatchId, out var gone)) Batches.Remove(gone);
+                if (_byId.Remove(change.BatchId, out var gone))
+                {
+                    Batches.Remove(gone);
+                    if (gone is ExportBatchViewModel export) WithdrawPausedToast(export);
+                }
+
                 continue;
             }
 
@@ -524,8 +537,11 @@ public sealed partial class JobsViewModel : ObservableObject
 
         foreach (var (batch, reason) in setAside)
         {
-            _ui.Toasts.Show(new ToastMessage(ExportReportText.SetAsideToast(reason, batch.TargetName),
-                [new ToastAction(Strings.ToastShowJobs, () => ShowReport(batch))]) { IsReport = true });
+            // Not a report: no later one may take its place while the export waits.
+            WithdrawPausedToast(batch);
+            batch.PausedToast = new ToastMessage(ExportReportText.SetAsideToast(reason, batch.TargetName),
+                [new ToastAction(Strings.ToastShowJobs, () => ShowReport(batch))]);
+            _ui.Toasts.Show(batch.PausedToast);
         }
 
         foreach (var batch in exported)
@@ -604,6 +620,7 @@ public sealed partial class JobsViewModel : ObservableObject
         {
             if (_closed || !_byId.Remove(batch.BatchId)) return;
             Batches.Remove(batch);
+            if (batch is ExportBatchViewModel export) WithdrawPausedToast(export);
             OnPropertyChanged(nameof(HasNoBatches));
             OnPropertyChanged(nameof(HasFinished));
         });
