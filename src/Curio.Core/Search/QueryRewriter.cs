@@ -14,10 +14,13 @@ public static class QueryRewriter
     /// <summary>
     /// <paramref name="renamed"/> maps each renamed (moved, merged) tag to what it is now; <paramref name="before"/> holds the
     /// groups the text was written with. A bare name means the tag of that name in any group: it gets every new name, and
-    /// keeps the old one too while <paramref name="nameStillUsed"/> says that another tag has it.
+    /// keeps the old one too while <paramref name="nameStillUsed"/> says that another tag has it. A new name that another tag
+    /// has too (<paramref name="nameShared"/>) is written with the group of the renamed one, so that it finds no more than
+    /// before; a general tag has no such form and stays bare.
     /// </summary>
     public static string Tags(
-        string text, SearchVocabulary before, IReadOnlyDictionary<TagRef, TagRef> renamed, Func<string, bool> nameStillUsed)
+        string text, SearchVocabulary before, IReadOnlyDictionary<TagRef, TagRef> renamed, Func<string, bool> nameStillUsed,
+        Func<TagRef, bool>? nameShared = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(before);
@@ -37,7 +40,7 @@ public static class QueryRewriter
                   && Writable(to, groups)
                     ? SearchText.QuoteTag(to)
                     : null
-                : Bare(term.Name, [.. byName[term.Name]], groups, nameStillUsed);
+                : Bare(term.Name, [.. byName[term.Name]], groups, nameStillUsed, nameShared);
             if (written is not null) edits.Add((term.Start, term.Length, written));
         }
 
@@ -69,7 +72,8 @@ public static class QueryRewriter
         tag.Group.Length > 0 || TagName.Split(tag.Name, groups).Group is null;
 
     // What a term without a group becomes; null: it stays.
-    private static string? Bare(string name, TagRef[] targets, HashSet<string> groups, Func<string, bool> nameStillUsed)
+    private static string? Bare(
+        string name, TagRef[] targets, HashSet<string> groups, Func<string, bool> nameStillUsed, Func<TagRef, bool>? nameShared)
     {
         var names = targets.Select(t => t.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         if (names.Count == 0) return null;
@@ -80,7 +84,12 @@ public static class QueryRewriter
         var written = new List<string>(names.Count);
         foreach (var each in names)
         {
-            if (Writable(new TagRef("", each), groups))
+            var named = targets.Where(t => t.Name == each).Distinct().OrderBy(t => t.Group, StringComparer.Ordinal).ToList();
+            if (each != name && nameShared is not null && named.TrueForAll(t => t.Group.Length > 0) && named.Exists(t => nameShared(t)))
+            {
+                written.AddRange(named.Select(SearchText.QuoteTag));
+            }
+            else if (Writable(new TagRef("", each), groups))
             {
                 written.Add(SearchText.QuoteTag(new TagRef("", each)));
             }

@@ -122,6 +122,21 @@ public class SmartRewriteTests
     }
 
     [Theory]
+    [InlineData("artist", "artist:dog")]
+    [InlineData("", "dog")]   // a general tag has no exact form
+    public async Task A_new_name_that_another_group_has_is_written_with_its_group(string group, string expected)
+    {
+        await using var lib = await Lib.NewAsync();
+        var cat = await lib.Tag("cat");
+        await lib.Tag("dog", "character");
+        await lib.Save("cat z");
+
+        Done(await lib.Tags.RenameAsync(cat, Request("dog", group), false, Ct));
+
+        Assert.Equal([$"{expected} z"], lib.Stored());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Keeping_the_synonym_rewrites_nothing(bool merge)

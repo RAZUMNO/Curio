@@ -80,6 +80,22 @@ public class QueryRewriterTests
     }
 
     [Theory]
+    [InlineData("cat", "cat", "artist/dog", "artist:dog")]
+    [InlineData("-cat", "cat", "artist/dog", "-artist:dog")]
+    [InlineData("cat", "cat", "dog", "dog")]                        // a general tag has no exact form
+    [InlineData("cat", "cat", "artist/cat", "cat")]                 // the name is the same: nothing to write
+    public void A_new_name_that_another_tag_has_is_written_with_its_group(string text, string from, string to, string expected) =>
+        Assert.Equal(expected, QueryRewriter.Tags(text, Before, new Dictionary<TagRef, TagRef> { [Tag(from)] = Tag(to) }, _ => false, _ => true));
+
+    [Fact]
+    public void The_old_name_stays_bare_beside_a_new_name_with_its_group()
+    {
+        var renamed = new Dictionary<TagRef, TagRef> { [new("", "cat")] = new("artist", "dog") };
+        Assert.Equal("(cat|artist:dog)", QueryRewriter.Tags("cat", Before, renamed, _ => true, _ => true));
+        Assert.Equal("dog", QueryRewriter.Tags("cat", Before, renamed, _ => false, _ => false));
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("artist:w* wl* *op -artist:*")]
     [InlineData("name:wlop type:png folder:wlop rating:e tags:>1")]

@@ -460,6 +460,7 @@ public class FolderTreeTests
     public static TheoryData<string, UndoResult, string> Wordings => new()
     {
         { UndoKinds.FolderCreated, new UndoResult(0, 0, Kept: true), Strings.UndoFolderKept },
+        { UndoKinds.SmartSaved, new UndoResult(0, 0, Kept: true), Strings.UndoSmartKept },
         { UndoKinds.FolderRenamed, new UndoResult(0, 0, NameTaken: true), Strings.UndoNameTakenFolder },
         { UndoKinds.FolderDeleted, new UndoResult(0, 0, NameTaken: true), Strings.UndoNameTakenFolder },
         { UndoKinds.FolderMoved, new UndoResult(0, 1), Strings.UndoGoneFolder },

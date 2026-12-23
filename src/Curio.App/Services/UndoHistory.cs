@@ -257,7 +257,7 @@ internal static class UndoReport
         var folder = kind is UndoKinds.FolderCreated or UndoKinds.FolderRenamed or UndoKinds.FolderMoved or UndoKinds.FolderDeleted;
         if (result.Blocked) return folder ? Strings.UndoBlockedFolder : Strings.UndoBlocked;
         if (result.NameTaken) return folder ? Strings.UndoNameTakenFolder : Strings.UndoNameTaken;
-        if (result.Kept) return Strings.UndoFolderKept;
+        if (result.Kept) return kind == UndoKinds.SmartSaved ? Strings.UndoSmartKept : Strings.UndoFolderKept;
         if (result.Gone == 0) return null;
         if (kind is UndoKinds.FolderCreated or UndoKinds.FolderRenamed or UndoKinds.FolderMoved) return Strings.UndoGoneFolder;
         // Undoing files put into or taken out of a folder: the files or the folder may be gone.

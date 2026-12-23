@@ -21,7 +21,8 @@ public interface IUndoStep
 /// <param name="Restored">Files put back.</param>
 /// <param name="Gone">Files or tags that no longer exist, and rules that can no longer be put back.</param>
 /// <param name="NameTaken">An old name of a tag or folder is used by another one by now, so nothing was changed.</param>
-/// <param name="Kept">A folder that the step had made holds files or folders by now, so it stays.</param>
+/// <param name="Kept">A folder that the step had made holds files or folders by now, or a smart folder it had saved was
+/// changed since, so it stays.</param>
 public sealed record UndoResult(int Restored, int Gone, bool NameTaken = false, bool Blocked = false, bool Kept = false);
 
 public static class UndoKinds

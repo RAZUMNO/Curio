@@ -25,6 +25,9 @@ internal sealed class FolderDelta(FolderService service, string kind) : IUndoSte
     /// <summary>A renamed or moved folder as it was and as the step left it.</summary>
     public (FolderRow Old, FolderRow New)? Changed { get; set; }
 
+    /// <summary>The path of a renamed or moved folder before the step, where the step rewrote the saved texts.</summary>
+    public IReadOnlyList<string>? PathBefore { get; set; }
+
     public SmartRow? SmartCreated { get; set; }
     public SmartRow? SmartDeleted { get; set; }
 

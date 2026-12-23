@@ -23,12 +23,13 @@ public sealed partial class FolderService
 
             var (result, changed, after) = await _db.Writer.RunAsync((c, tx) =>
             {
+                var written = step.PathBefore is null ? null : PathNow(c, tx, step);
                 var (undone, what) = step.OfSmart ? PutSmart(c, tx, step)
                     : step.Created.Count > 0 ? TakeCreated(c, tx, step)
                     : step.Deleted.Count > 0 ? PutDeleted(c, tx, step)
                     : PutChanged(c, tx, step);
-                // The texts go back only with the folder's name or place.
-                if (what is not null && SmartRewrite.Restore(c, tx, step.Queries)) what = what with { Smart = true };
+                // The texts follow the folder, and only when its name or place went back.
+                if (what is not null && written is not null && FollowBack(c, tx, step, written)) what = what with { Smart = true };
                 return (undone, what, what is null ? default : Read(c, tx, what.Tree, what.Smart));
             }, ct).ConfigureAwait(false);
             if (changed is not null)
@@ -47,6 +48,24 @@ public sealed partial class FolderService
             if (news is not null) Raise(news);
         }
     });
+
+    // The path of the renamed or moved folder; null when it is gone.
+    private static IReadOnlyList<string>? PathNow(SqliteConnection c, SqliteTransaction tx, FolderDelta step)
+    {
+        var folder = step.Changed!.Value.Old.Id;
+        var tree = FolderRows.Load(c, tx);
+        return tree.Get(folder) is null ? null : tree.PathOf(folder);
+    }
+
+    // Back at the path it had, the old texts come back. Elsewhere (the old parent is gone, or was renamed since) the old
+    // texts would name no folder, so the texts are written anew for where it is now.
+    private static bool FollowBack(SqliteConnection c, SqliteTransaction tx, FolderDelta step, IReadOnlyList<string> written)
+    {
+        var path = PathNow(c, tx, step)!;
+        return path.SequenceEqual(step.PathBefore!, StringComparer.Ordinal)
+            ? SmartRewrite.Restore(c, tx, step.Queries)
+            : SmartRewrite.Folder(c, tx, written, path).Count > 0;
+    }
 
     private static (UndoResult, FoldersChanged?) TakeCreated(SqliteConnection c, SqliteTransaction tx, FolderDelta step)
     {

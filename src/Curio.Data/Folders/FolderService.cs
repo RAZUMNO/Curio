@@ -158,15 +158,16 @@ public sealed partial class FolderService : IAsyncDisposable
             if (parent == old.Parent && place == old.Position) return (null, folder);
             Place(c, tx, old, parent, place);
             step.Changed = (old, old with { Parent = parent, Position = place });
-            Rewrite(c, tx, tree, step);
+            if (parent != old.Parent) Rewrite(c, tx, tree, step);
             return (null, folder);
         }, ct);
 
-    // The saved texts follow the renamed or moved folder; a move within its parent leaves its path as it was.
+    // The saved texts follow the folder that was renamed or moved to another parent.
     private void Rewrite(SqliteConnection c, SqliteTransaction tx, FolderTree before, FolderDelta step)
     {
         var folder = step.Changed!.Value.Old.Id;
-        step.Queries.AddRange(SmartRewrite.Folder(c, tx, before.PathOf(folder), FolderRows.Load(c, tx).PathOf(folder)));
+        step.PathBefore = before.PathOf(folder);
+        step.Queries.AddRange(SmartRewrite.Folder(c, tx, step.PathBefore, FolderRows.Load(c, tx).PathOf(folder)));
         AfterRewrite?.Invoke();
     }
 

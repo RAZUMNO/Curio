@@ -53,6 +53,7 @@
   <data name="UndoBlockedFolder" xml:space="preserve"><value>This can't be undone yet. Undo the newer change to these folders first.</value></data>
   <data name="UndoNameTakenFolder" xml:space="preserve"><value>This can't be undone: another folder has that name now.</value></data>
   <data name="UndoFolderKept" xml:space="preserve"><value>The folder was kept, because it holds files or folders by now.</value></data>
+  <data name="UndoSmartKept" xml:space="preserve"><value>The smart folder was kept, because it was changed since.</value></data>
   <data name="UndoGoneFolder" xml:space="preserve"><value>The folder no longer exists.</value></data>
   <data name="UndoGoneFolderItemOne" xml:space="preserve"><value>1 file or folder no longer exists.</value></data>
   <data name="UndoGoneFolderItemMany" xml:space="preserve"><value>{0:N0} files or folders no longer exist.</value></data>

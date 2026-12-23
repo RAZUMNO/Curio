@@ -36,11 +36,21 @@ internal static class SmartRewrite
         if (moved.Count == 0) return [];
 
         using var used = c.Cmd("SELECT EXISTS (SELECT 1 FROM tags WHERE name = $name)", tx).P("$name", "");
-        return Rewrite(c, tx, text => QueryRewriter.Tags(text, before, moved, name =>
-        {
-            used.Parameters["$name"].Value = name;
-            return (long)used.ExecuteScalar()! != 0;
-        }));
+        using var shared = c.Cmd("""
+            SELECT EXISTS (SELECT 1 FROM tags t JOIN tag_groups g ON g.id = t.group_id WHERE t.name = $name AND g.name <> $group)
+            """, tx).P("$name", "").P("$group", "");
+        return Rewrite(c, tx, text => QueryRewriter.Tags(text, before, moved,
+            name =>
+            {
+                used.Parameters["$name"].Value = name;
+                return (long)used.ExecuteScalar()! != 0;
+            },
+            tag =>
+            {
+                shared.Parameters["$name"].Value = tag.Name;
+                shared.Parameters["$group"].Value = tag.Group;
+                return (long)shared.ExecuteScalar()! != 0;
+            }));
     }
 
     public static List<QueryChange> Folder(SqliteConnection c, SqliteTransaction tx, IReadOnlyList<string> from, IReadOnlyList<string> to)

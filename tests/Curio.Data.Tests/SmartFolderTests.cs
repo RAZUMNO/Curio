@@ -191,6 +191,55 @@ public class SmartFolderTests
     }
 
     [Fact]
+    public async Task Undo_of_a_move_whose_old_parent_is_gone_writes_the_new_path()
+    {
+        await using var lib = await FolderLib.NewAsync();
+        var old = await lib.Create("Old");
+        var art = await lib.Create("Art", old);
+        var shelf = await lib.Create("Shelf");
+        await Save(lib, "S", Search("folder:Old/Art cat"));
+        var change = await lib.Folders.MoveAsync(art, shelf, 0, Ct);
+        await Save(lib, "Later", Search("folder:Shelf/Art dog"));
+        await lib.Folders.DeleteAsync(old, Ct);
+
+        await FolderLib.Undo(change.Undo);   // the folder lands at the top: "folder:Old/Art" would find nothing
+
+        Assert.Equal(["folder:Art cat", "folder:Art dog"], lib.Folders.Smart.Select(s => s.Search.Text));
+    }
+
+    [Fact]
+    public async Task A_move_within_its_parent_rewrites_nothing()
+    {
+        await using var lib = await FolderLib.NewAsync();
+        await lib.Create("A");
+        var b = await lib.Create("B");
+        var rewrites = 0;
+        lib.Folders.AfterRewrite = () => rewrites++;
+
+        var change = await lib.Folders.MoveAsync(b, null, 0, Ct);
+
+        Assert.Equal(0, rewrites);
+        Assert.Equal(new UndoResult(0, 0), await FolderLib.Undo(change.Undo));
+    }
+
+    [Theory]
+    [InlineData("edited")]
+    [InlineData("renamed")]
+    public async Task Undo_of_a_save_keeps_a_smart_folder_changed_since(string how)
+    {
+        await using var lib = await FolderLib.NewAsync();
+        var saved = await lib.Folders.SaveSmartAsync("One", Search("a"), Ct);
+        var id = saved.Folder!.Value;
+        if (how == "edited") await lib.Folders.UpdateSmartAsync(id, Search("b"), Ct);
+        else await lib.Folders.RenameSmartAsync(id, "Uno", Ct);
+        var before = Rows(lib);
+
+        Assert.Equal(new UndoResult(0, 0, Kept: true), await FolderLib.Undo(saved.Undo));
+
+        Assert.Equal(before, Rows(lib));
+    }
+
+    [Fact]
     public async Task A_folder_rename_that_fails_after_the_rewrite_changes_nothing()
     {
         await using var lib = await FolderLib.NewAsync();

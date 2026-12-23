@@ -114,7 +114,9 @@ public sealed partial class FolderService
         var done = (new UndoResult(0, 0), new FoldersChanged(false, true, []));
         if (step.SmartCreated is { } created)
         {
-            if (SmartRowOf(c, tx, created.Id) is null) return (new UndoResult(0, 1), null);
+            if (SmartRowOf(c, tx, created.Id) is not { } saved) return (new UndoResult(0, 1), null);
+            // Renamed or given another search since: that would be lost with it.
+            if (saved.Name != created.Name || saved.Saved != created.Saved) return (new UndoResult(0, 0, Kept: true), null);
             DeleteSmart(c, tx, created.Id);
             return done;
         }
