@@ -16,11 +16,6 @@
       <Setter Property="Padding" Value="{StaticResource TagRowPadding}" />
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
     </Style>
-    <!-- Not the theme's accent fill, behind which the tick is hard to see. -->
-    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    </Style>
   </Window.Styles>
 
   <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space2}">

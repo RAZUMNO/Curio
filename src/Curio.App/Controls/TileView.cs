@@ -30,6 +30,7 @@ public sealed class TileView : Control
 
     private FileTile? _tile;
     private FormattedText? _text;
+    private Pen? _iconPen;
 
     static TileView()
     {
@@ -123,6 +124,7 @@ public sealed class TileView : Control
     {
         base.OnPropertyChanged(change);
         if (change.Property == BadgeForegroundProperty || change.Property == FontSizeProperty) _text = null;
+        if (change.Property == IconBrushProperty) _iconPen = null;
     }
 
     private void Follow(FileTile? tile)
@@ -170,12 +172,14 @@ public sealed class TileView : Control
             var scale = Math.Min(bounds.Width / size.Width, bounds.Height / size.Height);
             context.DrawImage(image, new Rect(size), bounds.CenterRect(new Rect(size * scale)));
         }
-        else if (Icon is { } icon && IconBrush is { } brush && icon.Bounds is { Width: > 0, Height: > 0 } art)
+        else if (Icon is { } icon && IconBrush is { } brush)
         {
-            var scale = IconSize / Math.Max(art.Width, art.Height);
-            var at = bounds.Center - (art.Center * scale);
+            // An outline on the icons' 20 grid, as ThemeIcon draws it.
+            _iconPen ??= new Pen(brush, 2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            var scale = IconSize / 20;
+            var at = bounds.Center - (new Point(10, 10) * scale);
             using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(at.X, at.Y)))
-                context.DrawGeometry(brush, null, icon);
+                context.DrawGeometry(null, _iconPen, icon);
         }
 
         if (_tile?.Badge is { } badge) DrawBadge(context, bounds, badge);

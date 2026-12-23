@@ -1,11 +1,39 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- What a tile draws when it has no thumbnail (24 x 24 outlines, filled with the secondary text brush). -->
-  <StreamGeometry x:Key="PlaceholderImageGeometry">F0 M3,4 H21 V20 H3 Z M5,6 V18 H19 V6 Z M6,17 L10,11 L13,15 L15,13 L18,17 Z</StreamGeometry>
-  <StreamGeometry x:Key="PlaceholderVideoGeometry">M7,4 L20,12 L7,20 Z</StreamGeometry>
-  <StreamGeometry x:Key="PlaceholderAnimationGeometry">F0 M3,3 H16 V7 H21 V21 H8 V16 H3 Z M5,5 V14 H14 V5 Z M10,16 V19 H19 V9 H16 V16 Z</StreamGeometry>
-  <StreamGeometry x:Key="PlaceholderVectorGeometry">M3,17 H7 V21 H3 Z M17,3 H21 V7 H17 Z M5,17 C5,9 9,5 17,4 L17,6 C10,7 7,10 7,17 Z</StreamGeometry>
-  <StreamGeometry x:Key="PlaceholderOtherGeometry">F0 M5,2 H15 L20,7 V22 H5 Z M7,4 V20 H18 V8 H14 V4 Z</StreamGeometry>
-  <StreamGeometry x:Key="PlaceholderUnsupportedGeometry">F0 M5,2 H15 L20,7 V22 H5 Z M7,4 V20 H18 V8 H14 V4 Z</StreamGeometry>
-  <StreamGeometry x:Key="PlaceholderQuarantinedGeometry">F0 M12,2 L23,21 H1 Z M11,9 V15 H13 V9 Z M11,16.5 V18.5 H13 V16.5 Z</StreamGeometry>
+  <!-- Curio's icons: outlines on a 20 x 20 grid, stroked 2 wide with round caps and corners (ThemeIcon). Those of the
+       board are its own paths, scaled from its 16 grid; the second group, and the tile placeholders, it does not have. -->
+  <StreamGeometry x:Key="InboxGeometry">M2.5,11.25 l2.5,-7.5 h10 l2.5,7.5 v5 H2.5 z M2.5,11.25 h4.375 l1.25,2.5 h3.75 l1.25,-2.5 H17.5</StreamGeometry>
+  <StreamGeometry x:Key="FilesGeometry">M3.125,3.125 h5.625 v5.625 H3.125 z M11.25,3.125 h5.625 v5.625 H11.25 z M3.125,11.25 h5.625 v5.625 H3.125 z M11.25,11.25 h5.625 v5.625 H11.25 z</StreamGeometry>
+  <StreamGeometry x:Key="TagsGeometry">M3.125,3.125 H10 l6.875,6.875 L10,16.875 3.125,10 z M6.625,6.625 h0.013</StreamGeometry>
+  <StreamGeometry x:Key="TrashGeometry">M3.125,5.625 h13.75 M7.5,5.625 V3.125 h5 v2.5 M5,5.625 l0.75,11.25 h8.5 l0.75,-11.25</StreamGeometry>
+  <StreamGeometry x:Key="SearchGeometry">M3.5,8.75 a5.25,5.25 0 1 0 10.5,0 a5.25,5.25 0 1 0 -10.5,0 z M12.75,12.75 L17.5,17.5</StreamGeometry>
+  <StreamGeometry x:Key="PlusGeometry">M10,3.75 v12.5 M3.75,10 h12.5</StreamGeometry>
+  <StreamGeometry x:Key="ArrowGeometry">M5,7.5 l5,5 5,-5</StreamGeometry>
+  <StreamGeometry x:Key="JobsGeometry">M2.875,10 a7.125,7.125 0 1 0 14.25,0 a7.125,7.125 0 1 0 -14.25,0 z M10,6 V10 l2.75,1.875</StreamGeometry>
+  <StreamGeometry x:Key="ReviewGeometry">M1.875,10 C4.375,6.25,6.875,4.75,10,4.75 S15.625,6.25,18.125,10 C15.625,13.75,13.125,15.25,10,15.25 S4.375,13.75,1.875,10 z M7.75,10 a2.25,2.25 0 1 0 4.5,0 a2.25,2.25 0 1 0 -4.5,0 z</StreamGeometry>
+  <StreamGeometry x:Key="CheckGeometry">M10,2.25 l6.875,2.5 v5 c0,4,-2.75,6.625,-6.875,8.125 C5.875,16.375,3.125,13.75,3.125,9.75 v-5 z M6.875,10 l2.375,2.375 L13.5,7.875</StreamGeometry>
+  <StreamGeometry x:Key="SunGeometry">M6.5,10 a3.5,3.5 0 1 0 7,0 a3.5,3.5 0 1 0 -7,0 z M10,1.875 v2.125 M10,16 v2.125 M1.875,10 h2.125 M16,10 h2.125 M4.25,4.25 l1.5,1.5 M14.25,14.25 l1.5,1.5 M4.25,15.75 l1.5,-1.5 M14.25,5.75 l1.5,-1.5</StreamGeometry>
+  <StreamGeometry x:Key="MoonGeometry">M16.875,12.25 A7.5,7.5 0 0 1 7.75,3.125 a7.25,7.25 0 1 0 9.125,9.125 z</StreamGeometry>
+  <StreamGeometry x:Key="SettingsGeometry">M2.5,5.625 h7.5 M15,5.625 h2.5 M2.5,14.375 h2.5 M10,14.375 h7.5 M10.25,5.625 a2.25,2.25 0 1 0 4.5,0 a2.25,2.25 0 1 0 -4.5,0 z M5.25,14.375 a2.25,2.25 0 1 0 4.5,0 a2.25,2.25 0 1 0 -4.5,0 z</StreamGeometry>
+  <StreamGeometry x:Key="CloseGeometry">M5,5 l10,10 M15,5 l-10,10</StreamGeometry>
+  <StreamGeometry x:Key="PickGeometry">M3.75,10.625 l4.125,4.125 L16.25,6.25</StreamGeometry>
+
+  <StreamGeometry x:Key="SortGeometry">M6.25,16.25 V3.75 M3.125,6.875 L6.25,3.75 l3.125,3.125 M13.75,3.75 v12.5 M10.625,13.125 L13.75,16.25 l3.125,-3.125</StreamGeometry>
+  <StreamGeometry x:Key="FolderGeometry">M2.5,4.375 h5.25 l2,2.5 H17.5 V16.25 H2.5 z</StreamGeometry>
+  <StreamGeometry x:Key="InfoGeometry">M2.875,10 a7.125,7.125 0 1 0 14.25,0 a7.125,7.125 0 1 0 -14.25,0 z M10,9.375 v4.375 M10,6.25 h0.013</StreamGeometry>
+  <StreamGeometry x:Key="MoreGeometry">M4.375,10 h0.013 M10,10 h0.013 M15.625,10 h0.013</StreamGeometry>
+  <StreamGeometry x:Key="CopyGeometry">M6.875,6.875 h10 v10 h-10 z M13.125,6.875 v-3.75 h-10 v10 h3.75</StreamGeometry>
+  <StreamGeometry x:Key="RestoreGeometry">M3.125,5.625 h13.75 M7.5,5.625 V3.125 h5 v2.5 M5,5.625 l0.75,11.25 h8.5 l0.75,-11.25 M10,14.375 V9.375 M7.5,11.875 l2.5,-2.5 2.5,2.5</StreamGeometry>
+  <StreamGeometry x:Key="UndoGeometry">M6.875,3.75 L3.125,7.5 l3.75,3.75 M3.125,7.5 H12.5 a4.375,4.375 0 0 1 0,8.75 H7.5</StreamGeometry>
+  <StreamGeometry x:Key="WarningGeometry">M10,2.875 l7.875,14 H2.125 z M10,8.125 v3.75 M10,14.375 h0.013</StreamGeometry>
+  <StreamGeometry x:Key="ErrorGeometry">M2.875,10 a7.125,7.125 0 1 0 14.25,0 a7.125,7.125 0 1 0 -14.25,0 z M7.5,7.5 l5,5 M12.5,7.5 l-5,5</StreamGeometry>
+
+  <!-- What a tile draws when it has no thumbnail. -->
+  <StreamGeometry x:Key="PlaceholderImageGeometry">M3.125,3.75 h13.75 v12.5 h-13.75 z M3.125,14.375 L7.5,10 l3.75,3.75 1.875,-1.875 3.75,3.75 M11.875,7.5 a1.25,1.25 0 1 0 2.5,0 a1.25,1.25 0 1 0 -2.5,0 z</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderVideoGeometry">M6.25,4.375 L15.625,10 6.25,15.625 z</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderAnimationGeometry">M3.125,3.125 h10 v10 h-10 z M16.875,6.875 v10 h-10</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderVectorGeometry">M2.125,14.625 h3.25 v3.25 H2.125 z M14.625,2.125 h3.25 v3.25 h-3.25 z M3.75,14.625 C3.75,8.625,8.625,3.75,14.625,3.75</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderOtherGeometry">M4.375,2.5 h7.5 l3.75,3.75 v11.25 h-11.25 z M11.875,2.5 v3.75 h3.75</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderUnsupportedGeometry">M4.375,2.5 h7.5 l3.75,3.75 v11.25 h-11.25 z M11.875,2.5 v3.75 h3.75 M7.5,10 l5,5 M12.5,10 l-5,5</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderQuarantinedGeometry">M10,2.875 l7.875,14 H2.125 z M10,8.125 v3.75 M10,14.375 h0.013</StreamGeometry>
 </ResourceDictionary>

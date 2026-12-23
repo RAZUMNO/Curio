@@ -30,7 +30,7 @@
   <DockPanel>
     <Button x:Name="ClearFinishedButton" DockPanel.Dock="Top" HorizontalAlignment="Right"
             Content="{x:Static res:Strings.JobsClearFinished}" Command="{Binding ClearFinishedCommand}"
-            IsVisible="{Binding HasFinished}" FontSize="{StaticResource FontSizeSmall}" Padding="{StaticResource TagButtonPadding}" />
+            IsVisible="{Binding HasFinished}" FontSize="{StaticResource FontSizeSmall}" Padding="{StaticResource TagButtonPadding}" MinHeight="0" />
     <Panel>
     <TextBlock Classes="secondary" Text="{x:Static res:Strings.JobsEmpty}" IsVisible="{Binding HasNoBatches}" />
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">

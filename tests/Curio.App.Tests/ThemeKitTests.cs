@@ -1,12 +1,16 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Curio.App.Controls;
 using Curio.App.Services;
 using Curio.App.Themes;
@@ -293,6 +297,239 @@ public class ThemeKitTests
         }
     }
 
+    public static TheoryData<Type> ListedControls() => new(
+        typeof(Button), typeof(ToggleButton), typeof(TextBox), typeof(ComboBox), typeof(ComboBoxItem), typeof(CheckBox),
+        typeof(ListBoxItem), typeof(ContextMenu), typeof(MenuFlyoutPresenter), typeof(MenuItem), typeof(Separator),
+        typeof(ToolTip), typeof(ScrollBar), typeof(ProgressBar), typeof(Slider), typeof(Expander), typeof(HyperlinkButton),
+        typeof(GridSplitter));
+
+    [AvaloniaTheory, MemberData(nameof(ListedControls))]
+    public void Every_listed_control_has_a_look_of_the_pack(Type control)
+    {
+        var pack = App.Themes.Pack;
+        foreach (var variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+        {
+            Assert.True(pack.TryGetResource(control, variant, out var own), $"{control.Name} has no look in the pack");
+            Assert.True(Application.Current!.TryFindResource(control, variant, out var resolved));
+            Assert.Same(own, resolved);   // not FluentTheme's
+        }
+    }
+
+    [AvaloniaFact]
+    public void Segments_are_drawn_by_the_pack()
+    {
+        var list = new ListBox { ItemsSource = new[] { "Light", "Dark" }, Classes = { "segments" } };
+        var window = new Window { Content = list };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(App.Themes.Pack.TryGetResource("SegmentItem", ThemeVariant.Dark, out var theme));
+            Assert.Same(theme, list.ItemContainerTheme);
+            var items = list.GetVisualDescendants().OfType<ListBoxItem>().ToList();
+            Assert.Equal(items[0].Bounds.Y, items[1].Bounds.Y);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void A_selected_row_has_a_bar_and_a_selected_tile_a_frame()
+    {
+        var rows = new ListBox { ItemsSource = new[] { "Paintings" }, SelectedIndex = 0 };
+        var grid = new Curio.App.Views.ResultsGrid { Height = 250 };
+        var window = new Window { Content = new StackPanel { Children = { rows, grid } }, Width = 400, Height = 400 };
+        try
+        {
+            window.Show();
+            var tiles = grid.FindControl<ListBox>("Tiles")!;
+            tiles.ItemsSource = new[] { new Curio.App.ViewModels.FileTile(1) };
+            tiles.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            Border Mark(ListBox list) => list.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Mark");
+
+            var bar = Mark(rows);
+            Assert.True(bar.IsVisible);
+            Assert.Equal(3, bar.Bounds.Width);
+
+            var frame = Mark(tiles);
+            var item = tiles.GetVisualDescendants().OfType<ListBoxItem>().Single();
+            Assert.True(frame.IsVisible);
+            Assert.Equal(new Thickness(2), frame.BorderThickness);
+            // Inside the keyboard's outline, around the whole tile.
+            Assert.Equal(item.Bounds.Width - 4, frame.Bounds.Width);
+            Assert.Equal(item.Bounds.Height - 4, frame.Bounds.Height);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Keyboard_focus_shows_an_outline_and_a_click_does_not()
+    {
+        var first = new Button { Content = "First" };
+        var second = new Button { Content = "Second" };
+        var window = new Window { Content = new StackPanel { Children = { first, second } }, Width = 300, Height = 200 };
+        bool Outlined() => window.GetVisualDescendants().OfType<Border>().Any(b => b.Name == "FocusOutline");
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var at = first.TranslatePoint(new Point(5, 5), window)!.Value;
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(first.IsFocused);
+            Assert.False(Outlined());
+
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(second.IsFocused);
+            var outline = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "FocusOutline");
+            Assert.Equal(new Thickness(2), outline.BorderThickness);
+            Assert.Equal(Token("FocusBrush"), ((ISolidColorBrush)outline.BorderBrush!).Color);
+            // 2 px of line and 2 px of gap around the button.
+            Assert.Equal(second.Bounds.Width + 8, outline.Bounds.Width);
+            Assert.Equal(second.Bounds.Height + 8, outline.Bounds.Height);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void An_icon_follows_a_theme_change()
+    {
+        var themes = WithOtherPack();
+        var icon = new ThemeIcon { IconKey = "InboxGeometry" };
+        var window = new Window { Content = icon };
+        try
+        {
+            themes.Apply("curio", ThemeMode.Dark);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var curio = icon.Geometry;
+            Assert.NotNull(curio);
+
+            themes.Apply("other", ThemeMode.Dark);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(OtherPack.Inbox, icon.Geometry);
+
+            themes.Apply("curio", ThemeMode.Dark);
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(icon.Geometry);
+            Assert.NotSame(OtherPack.Inbox, icon.Geometry);
+        }
+        finally
+        {
+            window.Close();
+            Restore();
+        }
+    }
+
+    public static TheoryData<string> States() => new(
+        "button disabled", "main disabled", "toggle checked", "place checked", "panel checked", "switch checked",
+        "checkbox checked", "checkbox disabled", "row selected", "segment selected", "menu item checked", "field disabled");
+
+    [AvaloniaTheory, MemberData(nameof(States))]
+    public void Disabled_and_checked_look_different_in_grey(string state)
+    {
+        foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Light })
+        {
+            App.Themes.Apply("curio", mode);
+            try
+            {
+                var plain = Greys(Sample(state, on: false));
+                var shown = Greys(Sample(state, on: true));
+
+                // Lightness alone: a change of hue with the same lightness does not count.
+                // 20 pixels is a small mark, such as a menu's tick.
+                var differing = plain.Zip(shown).Count(p => Math.Abs(p.First - p.Second) > 12);
+                Assert.True(differing >= 20, $"{state} in {mode}: {differing} pixels differ");
+            }
+            finally
+            {
+                Restore();
+            }
+        }
+    }
+
+    private static Control Sample(string state, bool on)
+    {
+        ToggleButton Toggle(string? kind)
+        {
+            var toggle = new ToggleButton { Content = "With subfolders", IsChecked = on };
+            if (kind is not null) toggle.Classes.Add(kind);
+            return toggle;
+        }
+
+        switch (state)
+        {
+            case "button disabled": return new Button { Content = "Restore", IsEnabled = !on };
+            case "main disabled": return new Button { Content = "Restore", Classes = { "main" }, IsEnabled = !on };
+            case "toggle checked": return Toggle(null);
+            case "place checked": return Toggle("place");
+            case "panel checked": return Toggle("panel");
+            case "switch checked": return Toggle("switch");
+            case "checkbox checked": return new CheckBox { Content = "Remember", IsChecked = on };
+            case "checkbox disabled": return new CheckBox { Content = "Remember", IsEnabled = !on };
+            case "field disabled": return new TextBox { Text = "rousseau_tiger_buffalo", IsEnabled = !on };
+            case "menu item checked":
+                var menu = new MenuFlyoutPresenter();
+                menu.Items.Add(new MenuItem { Header = "With subfolders", ToggleType = MenuItemToggleType.CheckBox, IsChecked = on });
+                return menu;
+            default:
+                var list = new ListBox { ItemsSource = new[] { "Paintings", "Botanical" } };
+                if (state == "segment selected") list.Classes.Add("segments");
+                list.SelectedIndex = on ? 0 : -1;
+                return list;
+        }
+    }
+
+    private static int[] Greys(Control control)
+    {
+        control.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        control.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
+        var window = new Window { Content = new Border { Padding = new Thickness(8), Child = control }, Width = 280, Height = 120 };
+        window[!Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty] =
+            new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("ChromeBrush");
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            using var frame = window.CaptureRenderedFrame()!;
+            var greys = new int[280 * 120];
+            for (var y = 0; y < 120; y++)
+            {
+                for (var x = 0; x < 280; x++)
+                {
+                    var px = Snapshots.PixelAt(frame, x, y);
+                    greys[(y * 280) + x] = (int)(((px & 0xFF) + (2 * ((px >> 8) & 0xFF)) + ((px >> 16) & 0xFF)) / 4);
+                }
+            }
+
+            return greys;
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static Color Token(string key)
+    {
+        Assert.True(Application.Current!.TryGetResource(key, Application.Current.ActualThemeVariant, out var value));
+        return ((ISolidColorBrush)value!).Color;
+    }
+
     private static void Restore() => App.Themes.Apply("curio", ThemeMode.System);
 
     private static ThemeService WithOtherPack()
@@ -351,8 +588,11 @@ public class ThemeKitTests
 
     private sealed class OtherPack : ThemePack
     {
+        public static Geometry Inbox { get; } = Geometry.Parse("M0,0 L20,20");
+
         public OtherPack()
         {
+            Resources["InboxGeometry"] = Inbox;
             Resources["SurfaceBaseBrush"] = new SolidColorBrush(Colors.Magenta);
             Add(new Style(x => x.OfType<Button>()) { Setters = { new Setter(Control.TagProperty, "other") } });
         }

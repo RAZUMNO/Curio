@@ -27,6 +27,11 @@ public static class TokenKeys
 
     public static IReadOnlyList<string> Icons { get; } =
     [
+        "InboxGeometry", "FilesGeometry", "TagsGeometry", "TrashGeometry", "SearchGeometry",
+        "PlusGeometry", "ArrowGeometry", "JobsGeometry", "ReviewGeometry", "CheckGeometry",
+        "SunGeometry", "MoonGeometry", "SettingsGeometry", "CloseGeometry", "PickGeometry",
+        "SortGeometry", "FolderGeometry", "InfoGeometry", "MoreGeometry", "CopyGeometry",
+        "RestoreGeometry", "UndoGeometry", "WarningGeometry", "ErrorGeometry",
         "PlaceholderImageGeometry", "PlaceholderVideoGeometry", "PlaceholderAnimationGeometry", "PlaceholderVectorGeometry",
         "PlaceholderOtherGeometry", "PlaceholderUnsupportedGeometry", "PlaceholderQuarantinedGeometry",
     ];

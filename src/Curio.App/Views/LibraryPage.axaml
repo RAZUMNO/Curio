@@ -51,19 +51,9 @@
     <Style Selector="ListBox#FileGrid > ListBoxItem">
       <Setter Property="Padding" Value="{StaticResource TilePadding}" />
     </Style>
-    <Style Selector="GridSplitter">
-      <Setter Property="Background" Value="{DynamicResource SeparatorBrush}" />
-      <Setter Property="MinWidth" Value="{StaticResource GridSplitterWidth}" />
-    </Style>
     <Style Selector="TabControl#RightTabs > TabItem">
       <Setter Property="FontSize" Value="{StaticResource FontSizeTabHeader}" />
       <Setter Property="Padding" Value="{StaticResource TabHeaderPadding}" />
-    </Style>
-    <Style Selector="Button.link">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
-      <Setter Property="Foreground" Value="{DynamicResource TagBlueBrush}" />
     </Style>
     <Style Selector="Border.banner">
       <Setter Property="Background" Value="{DynamicResource BannerInfoBrush}" />
@@ -90,7 +80,7 @@
                    FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
         <Button x:Name="CancelEditButton" DockPanel.Dock="Right" Content="{x:Static res:Strings.TagsCancelEdit}"
                 Command="{Binding CancelEditCommand}" IsVisible="{Binding CanCancelEdit}"
-                Padding="{StaticResource TagButtonPadding}" VerticalAlignment="Center"
+                Padding="{StaticResource TagButtonPadding}" VerticalAlignment="Center" MinHeight="0"
                 Margin="{StaticResource TagRowColumnMargin}" FontSize="{StaticResource FontSizeSmall}" />
         <Button x:Name="MoreInAllLink" DockPanel.Dock="Left" Classes="link"
                 Command="{Binding ShowMoreCommand}" IsVisible="{Binding HasMore}" VerticalAlignment="Center"

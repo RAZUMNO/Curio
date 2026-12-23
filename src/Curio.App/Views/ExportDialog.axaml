@@ -24,6 +24,7 @@
       <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
     </Style>
     <Style Selector="Button.token">
+      <Setter Property="MinHeight" Value="0" />
       <Setter Property="Padding" Value="{StaticResource TagButtonPadding}" />
       <Setter Property="Margin" Value="{StaticResource ChipMargin}" />
       <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />

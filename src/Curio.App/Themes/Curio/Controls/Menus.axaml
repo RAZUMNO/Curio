@@ -1,0 +1,142 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ctl="using:Curio.App.Controls"
+                    xmlns:conv="using:Avalonia.Controls.Converters">
+  <!-- ContextMenu, MenuFlyout, MenuItem, Separator and ToolTip: the panel's surface and a 1 px line, no shadow. -->
+  <conv:PlatformKeyGestureConverter x:Key="KeyText" />
+
+  <ControlTemplate x:Key="MenuTemplate" TargetType="MenuBase">
+    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+            Padding="{TemplateBinding Padding}">
+      <ScrollViewer>
+        <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                        KeyboardNavigation.TabNavigation="Continue" />
+      </ScrollViewer>
+    </Border>
+  </ControlTemplate>
+
+  <ControlTheme x:Key="{x:Type ContextMenu}" TargetType="ContextMenu">
+    <Setter Property="Template" Value="{StaticResource MenuTemplate}" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />
+    <Setter Property="Padding" Value="{StaticResource PopupPadding}" />
+    <Setter Property="MinWidth" Value="{StaticResource PopupMinWidth}" />
+    <Setter Property="WindowManagerAddShadowHint" Value="False" />
+    <!-- It takes the keys, and the focus goes back where it was when it closes. -->
+    <Setter Property="Focusable" Value="True" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type MenuFlyoutPresenter}" TargetType="MenuFlyoutPresenter">
+    <Setter Property="Template" Value="{StaticResource MenuTemplate}" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />
+    <Setter Property="Padding" Value="{StaticResource PopupPadding}" />
+    <Setter Property="MinWidth" Value="{StaticResource PopupMinWidth}" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type MenuItem}" TargetType="MenuItem">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
+    <Setter Property="Padding" Value="{StaticResource RowPadding}" />
+    <Setter Property="MinHeight" Value="{StaticResource RowHeight}" />
+    <Setter Property="Template">
+      <ControlTemplate TargetType="MenuItem">
+        <Panel Name="Root">
+          <Border Name="PART_LayoutRoot" Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Panel Width="{StaticResource MenuMarkWidth}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <ContentPresenter Name="PART_IconPresenter" Content="{TemplateBinding Icon}" />
+                <ctl:ThemeIcon Name="Tick" IconKey="PickGeometry" IsVisible="False" />
+                <Border Name="Dot" Width="6" Height="6" CornerRadius="3" Background="{DynamicResource AccentBrush}" IsVisible="False" />
+              </Panel>
+              <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="1" Content="{TemplateBinding Header}"
+                                ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalAlignment="Center"
+                                RecognizesAccessKey="True" />
+              <TextBlock Name="PART_InputGestureText" Grid.Column="2" Margin="{StaticResource GestureMargin}"
+                         VerticalAlignment="Center" FontSize="{StaticResource FontSizeSecondary}"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
+                         Text="{TemplateBinding InputGesture, Converter={StaticResource KeyText}}" />
+              <ctl:ThemeIcon Name="Chevron" Grid.Column="3" IconKey="ArrowGeometry" RenderTransform="rotate(-90deg)"
+                             Margin="{StaticResource FieldArrowMargin}" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+          <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}" Placement="RightEdgeAlignedTop"
+                 IsLightDismissEnabled="False" WindowManagerAddShadowHint="False">
+            <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource SeparatorBrush}"
+                    BorderThickness="{StaticResource HairlineBorderThickness}" CornerRadius="{DynamicResource ControlRadius}"
+                    Padding="{StaticResource PopupPadding}" MinWidth="{StaticResource PopupMinWidth}">
+              <ScrollViewer>
+                <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+              </ScrollViewer>
+            </Border>
+          </Popup>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <!-- :selected is the row under the pointer or the arrow keys. -->
+    <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="^:checked /template/ ctl|ThemeIcon#Tick">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="^:radio:checked /template/ ctl|ThemeIcon#Tick">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="^:radio:checked /template/ Border#Dot">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="^:empty /template/ ctl|ThemeIcon#Chevron">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="^:disabled /template/ Panel#Root">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type Separator}" TargetType="Separator">
+    <Setter Property="Background" Value="{DynamicResource SeparatorBrush}" />
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Margin" Value="{StaticResource MenuSeparatorMargin}" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Separator">
+        <Border Background="{TemplateBinding Background}" Height="{TemplateBinding Height}" />
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type ToolTip}" TargetType="ToolTip">
+    <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+    <Setter Property="Padding" Value="{StaticResource TooltipPadding}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    <Setter Property="MaxWidth" Value="{StaticResource TooltipMaxWidth}" />
+    <Setter Property="Template">
+      <ControlTemplate TargetType="ToolTip">
+        <Border Name="PART_LayoutRoot" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" TextWrapping="Wrap" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+</ResourceDictionary>

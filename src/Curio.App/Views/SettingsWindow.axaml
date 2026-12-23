@@ -96,7 +96,7 @@
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                   Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
         <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" />
-        <Button x:Name="SaveButton" Content="{x:Static res:Strings.SettingsSave}" Command="{Binding SaveCommand}" Classes="accent" />
+        <Button x:Name="SaveButton" Content="{x:Static res:Strings.SettingsSave}" Command="{Binding SaveCommand}" Classes="main" />
       </StackPanel>
     </StackPanel>
   </ScrollViewer>

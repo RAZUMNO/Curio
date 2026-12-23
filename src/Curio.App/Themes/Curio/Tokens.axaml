@@ -40,6 +40,8 @@
       <SolidColorBrush x:Key="TagTealBrush" Color="#FF74CBC4" />
       <SolidColorBrush x:Key="TagPinkBrush" Color="#FFEE9CC0" />
       <SolidColorBrush x:Key="TilePlaceholderBrush" Color="#FF0D1112" />
+      <SolidColorBrush x:Key="LiftBrush" Color="#24FFFFFF" />
+      <SolidColorBrush x:Key="PressBrush" Color="#24000000" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <SolidColorBrush x:Key="ChromeBrush" Color="#FFDCE4E3" />
@@ -77,10 +79,18 @@
       <SolidColorBrush x:Key="TagTealBrush" Color="#FF09625C" />
       <SolidColorBrush x:Key="TagPinkBrush" Color="#FFA02F68" />
       <SolidColorBrush x:Key="TilePlaceholderBrush" Color="#FFE3EAE8" />
+      <SolidColorBrush x:Key="LiftBrush" Color="#1FFFFFFF" />
+      <SolidColorBrush x:Key="PressBrush" Color="#24000000" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
   <CornerRadius x:Key="TileRadius">5</CornerRadius>
+  <!-- Fields, buttons and popups; the small ones inside them; a row or an item; a place's tab, which joins the page. -->
+  <CornerRadius x:Key="ControlRadius">7</CornerRadius>
+  <CornerRadius x:Key="SmallRadius">6</CornerRadius>
+  <CornerRadius x:Key="ItemRadius">5</CornerRadius>
+  <CornerRadius x:Key="PlaceRadius">8,8,0,0</CornerRadius>
+  <CornerRadius x:Key="FocusRadius">9</CornerRadius>
 
   <!-- Golos Text (THIRD-PARTY.md), then the Windows UI fonts for the scripts it has no letters for. -->
   <FontFamily x:Key="ContentControlThemeFontFamily">avares://Curio.App/Assets/Fonts#Golos Text, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>

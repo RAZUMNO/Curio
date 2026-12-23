@@ -11,6 +11,10 @@
       <Setter Property="Height" Value="{StaticResource FolderRowHeight}" />
       <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
     </Style>
+    <!-- The open smart folder has its own mark. -->
+    <Style Selector="ListBox#SmartList > ListBoxItem /template/ Border#Mark">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
     <Style Selector="Border.smartRow">
       <Setter Property="BorderThickness" Value="{StaticResource TagRowMarkThickness}" />
       <Setter Property="BorderBrush" Value="Transparent" />

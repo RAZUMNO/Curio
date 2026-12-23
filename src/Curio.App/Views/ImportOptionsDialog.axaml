@@ -49,7 +49,7 @@
                 Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
       <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" />
       <Button x:Name="ImportButton" Content="{x:Static res:Strings.ImportConfirm}" Click="OnImport"
-              IsEnabled="{Binding CanImport}" Classes="accent" />
+              IsEnabled="{Binding CanImport}" Classes="main" />
     </StackPanel>
   </StackPanel>
 </Window>

@@ -33,7 +33,7 @@
       <Button x:Name="CloseButton" Content="{x:Static res:Strings.CommonClose}" Click="OnClose"
               IsVisible="{Binding !IsRunning}" IsCancel="{Binding !IsRunning}" />
       <Button x:Name="StartButton" Content="{x:Static res:Strings.RelocateStart}" Command="{Binding StartCommand}"
-              IsVisible="{Binding CanChoose}" Classes="accent" />
+              IsVisible="{Binding CanChoose}" Classes="main" />
     </StackPanel>
   </StackPanel>
 </Window>

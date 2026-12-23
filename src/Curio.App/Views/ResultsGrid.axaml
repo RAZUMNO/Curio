@@ -9,6 +9,17 @@
     <Style Selector="ListBox#Tiles > ListBoxItem">
       <Setter Property="Padding" Value="{StaticResource TilePadding}" />
     </Style>
+    <!-- A tile is framed all round, not barred at one side. -->
+    <Style Selector="ListBox#Tiles > ListBoxItem /template/ Border#Mark">
+      <Setter Property="Width" Value="NaN" />
+      <!-- Inside the keyboard's outline, so that a selected file with the focus shows both. -->
+      <Setter Property="Margin" Value="{StaticResource FocusOutlineThickness}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="{StaticResource FocusOutlineThickness}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
+    </Style>
     <Style Selector="ctl|TileView">
       <Setter Property="Background" Value="{DynamicResource TilePlaceholderBrush}" />
       <Setter Property="IconBrush" Value="{DynamicResource TextSecondaryBrush}" />
