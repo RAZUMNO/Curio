@@ -341,7 +341,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             page?.Settings?.CloseAsync() ?? Task.CompletedTask, page?.CloseThumbnailAsync() ?? Task.CompletedTask,
             page?.Undo.CloseAsync() ?? Task.CompletedTask, page?.Edits?.CloseAsync() ?? Task.CompletedTask,
             page?.Tags?.CloseAsync() ?? Task.CompletedTask, page?.TagsPage?.CloseAsync() ?? Task.CompletedTask,
-            page?.CloseFoldersAsync() ?? Task.CompletedTask, _move);
+            page?.CloseFoldersAsync() ?? Task.CompletedTask, page?.CloseExportAsync() ?? Task.CompletedTask, _move);
         var host = _host;
         _host = null;
         if (host is not null && _noticeHandler is not null) host.Notice -= _noticeHandler;

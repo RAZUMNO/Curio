@@ -499,12 +499,12 @@ public class FolderTreeTests
         var menu = f.List.ContextMenu!;
         Assert.True(menu.IsOpen);
         var items = menu.Items.OfType<MenuItem>().ToList();
-        Assert.Equal([Strings.FoldersNewSub, Strings.FoldersRename, Strings.FoldersIncludeSubfolders, Strings.FoldersDelete],
+        Assert.Equal([Strings.FoldersNewSub, Strings.FoldersRename, Strings.GridExport, Strings.FoldersIncludeSubfolders, Strings.FoldersDelete],
             items.Select(i => i.Header as string));
-        Assert.True(items[2].IsChecked);
-        items[2].IsChecked = false;
+        Assert.True(items[3].IsChecked);
+        items[3].IsChecked = false;
         Assert.False(f.Tree.IncludeSubfolders);
-        items[3].Command!.Execute(null);
+        items[4].Command!.Execute(null);
         await f.SettledAsync();
         await f.UntilAsync(() => f.Tree.Rows.Count == 1);
         Assert.Equal(["A"], f.RowNames());

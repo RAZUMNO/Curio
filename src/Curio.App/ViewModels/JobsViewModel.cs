@@ -123,6 +123,13 @@ public sealed partial class JobsViewModel : ObservableObject
         return new Enqueue(this, batchId);
     }
 
+    /// <summary>An export was enqueued as this batch: its end is news. Any thread.</summary>
+    public void ExportStarted(long batchId)
+    {
+        lock (_lock) _tracked.Add(batchId);
+        MarkDirty();
+    }
+
     /// <summary>
     /// Stops listening and reading; completes when the running cancels and dismissals let go of the library, among them the
     /// repeat cancel of a batch that was cancelled while it was still being added.

@@ -171,6 +171,30 @@ public sealed class LibraryHost : IAsyncDisposable
         });
     }
 
+    /// <summary>The bytes free where <paramref name="folder"/> is, or null when that cannot be told. Looks at the disk.</summary>
+    public long? FreeSpaceAt(string folder)
+    {
+        try
+        {
+            return _platform.FreeSpace.AvailableBytes(folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Trace.TraceWarning($"The free space of '{folder}' is not known: {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>A files-folder move or relocation holds the library's files, or waits for them.</summary>
+    public bool IsMovingFiles
+    {
+        get
+        {
+            using var gate = Session.Maintenance.TryEnterShared();
+            return gate is null;
+        }
+    }
+
     /// <summary>The file sets the search reads; <see cref="Tags"/> keeps it current.</summary>
     public TagIndex TagIndex { get; }
 

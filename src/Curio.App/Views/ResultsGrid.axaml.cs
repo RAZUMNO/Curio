@@ -242,6 +242,14 @@ public partial class ResultsGrid : UserControl
             return;
         }
 
+        if (!e.Handled && e.Key == Key.E && e.KeyModifiers == KeyModifiers.Control && e.Source is not TextBox
+            && _grid?.ExportCommand is { } export && export.CanExecute(null))
+        {
+            e.Handled = true;
+            export.Execute(null);
+            return;
+        }
+
         if (e.Handled || e.Key != Key.Delete || e.KeyModifiers != KeyModifiers.None || e.Source is TextBox) return;
         if (_grid?.Commands.TrashCommand is not { } trash || !trash.CanExecute(null)) return;
         e.Handled = true;

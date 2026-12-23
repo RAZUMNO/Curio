@@ -61,6 +61,7 @@
         <ContextMenu x:Name="FolderMenu">
           <MenuItem x:Name="NewSubfolderItem" Header="{x:Static res:Strings.FoldersNewSub}" Command="{Binding NewSubfolderCommand}" />
           <MenuItem x:Name="RenameFolderItem" Header="{x:Static res:Strings.FoldersRename}" Command="{Binding RenameCommand}" />
+          <MenuItem x:Name="ExportFolderItem" Header="{x:Static res:Strings.GridExport}" Command="{Binding ExportCommand}" />
           <MenuItem x:Name="IncludeSubfoldersItem" Header="{x:Static res:Strings.FoldersIncludeSubfolders}" ToggleType="CheckBox"
                     IsChecked="{Binding IncludeSubfolders, Mode=TwoWay}" />
           <Separator />

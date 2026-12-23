@@ -31,6 +31,17 @@ public sealed class FakeDialogService : IDialogService
         return done;
     }
 
+    /// <summary>Stands for the user in the export dialog; null closes it at once.</summary>
+    public Func<ExportViewModel, Task>? ExportDialog { get; set; }
+
+    public List<ExportViewModel> ExportDialogs { get; } = [];
+
+    public Task ShowExportAsync(ExportViewModel vm)
+    {
+        ExportDialogs.Add(vm);
+        return ExportDialog?.Invoke(vm) ?? Task.CompletedTask;
+    }
+
     /// <summary>What a folder picker throws, or null.</summary>
     public Exception? PickError { get; set; }
 

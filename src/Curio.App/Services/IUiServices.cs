@@ -25,6 +25,9 @@ public interface IDialogService
     /// <summary>A folder's name; completes when the window closed: true when the change was made.</summary>
     Task<bool> ShowFolderNameAsync(ViewModels.FolderNameViewModel vm);
 
+    /// <summary>The export dialog; completes when it closed.</summary>
+    Task ShowExportAsync(ViewModels.ExportViewModel vm);
+
     /// <summary>"Clear unused tags": true to delete the ticked ones.</summary>
     Task<bool> ShowUnusedTagsAsync(ViewModels.UnusedTagsViewModel vm);
 

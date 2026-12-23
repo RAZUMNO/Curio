@@ -162,6 +162,7 @@ public sealed partial class FolderTreeViewModel : ObservableObject
         NewSubfolderCommand = new RelayCommand(() => { if (Cursor is { } row) _ = edits.NewAsync(row.Id); });
         RenameCommand = new RelayCommand(() => { if (Cursor is { } row) _ = edits.RenameAsync(row.Id); });
         DeleteCommand = new RelayCommand(() => { if (Cursor is { } row) _ = edits.DeleteAsync(row.Id); });
+        ExportCommand = new RelayCommand(() => { if (Cursor is { } row) ExportRequested?.Invoke(row.Id); });
         edits.Created += OnCreated;
         Refresh();
     }
@@ -179,6 +180,11 @@ public sealed partial class FolderTreeViewModel : ObservableObject
     public ICommand RenameCommand { get; }
 
     public ICommand DeleteCommand { get; }
+
+    public ICommand ExportCommand { get; }
+
+    /// <summary>"Export…" of a folder was chosen.</summary>
+    public event Action<long>? ExportRequested;
 
     /// <summary>The user opened a folder.</summary>
     public event Action<long>? OpenRequested;

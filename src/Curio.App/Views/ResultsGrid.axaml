@@ -34,6 +34,8 @@
         <ContextMenu>
           <MenuItem Name="MakeThumbnailMenuItem" Header="{x:Static res:Strings.GridMakeThumbnail}"
                     Command="{Binding MakeThumbnailCommand}" />
+          <MenuItem Name="ExportMenuItem" Header="{x:Static res:Strings.GridExport}" InputGesture="Ctrl+E"
+                    Command="{Binding ExportCommand}" IsVisible="{Binding !IsTrashView}" />
           <MenuItem Name="ArchiveMenuItem" Header="{x:Static res:Strings.GridArchive}" InputGesture="A"
                     Command="{Binding ArchiveCommand}" IsVisible="{Binding !IsTrashView}" />
           <MenuItem Name="UnarchiveMenuItem" Header="{x:Static res:Strings.GridUnarchive}" InputGesture="Shift+A"
