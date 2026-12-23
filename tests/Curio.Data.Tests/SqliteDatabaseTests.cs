@@ -55,10 +55,10 @@ public class SqliteDatabaseTests
         using var tmp = new TempDir();
         await using var db = new SqliteDatabase(tmp.File("library.db"));
         using (var c = db.OpenReader())
-            Assert.Equal(6, Migrator.Migrate(c, Prefix, null));
+            Assert.Equal(7, Migrator.Migrate(c, Prefix, null));
         await db.Writer.RunAsync((c, tx) => c.Cmd("INSERT INTO settings(key, value) VALUES ('k', 'v')", tx).RunNonQuery(), TestContext.Current.CancellationToken)
             .WaitAsync(Bound, TestContext.Current.CancellationToken);
-        Assert.Equal(6, db.UserVersion);
+        Assert.Equal(7, db.UserVersion);
     }
 
     [Fact]

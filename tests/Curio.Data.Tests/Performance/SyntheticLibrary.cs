@@ -5,6 +5,7 @@ using SQLitePCL;
 using Curio.Core.Hashing;
 using Curio.Core.Library;
 using Curio.Core.Search;
+using Curio.Core.Tags;
 using Curio.Core.Thumbs;
 using Curio.Core.Time;
 using Curio.Data.Library;
@@ -388,10 +389,10 @@ public static class SyntheticTags
             {
                 tag.Transaction = tx;
                 tag.CommandText = """
-                    INSERT INTO tags(id, group_id, name, display, file_count, last_used, created_at)
-                    VALUES($id, $group, $name, $name, $count, $used, $created)
+                    INSERT INTO tags(id, group_id, name, sort_key, display, file_count, last_used, created_at)
+                    VALUES($id, $group, $name, $key, $name, $count, $used, $created)
                     """;
-                foreach (var p in new[] { "$id", "$group", "$name", "$count", "$used", "$created" })
+                foreach (var p in new[] { "$id", "$group", "$name", "$count", "$used", "$created", "$key" })
                     tag.Parameters.Add(new SqliteParameter { ParameterName = p });
                 for (var i = 0; i < Tags; i++)
                 {
@@ -399,7 +400,7 @@ public static class SyntheticTags
                     var live = 0;
                     for (var at = start[i]; at < start[i + 1]; at++) live += trashed[byTag[at]] ? 0 : 1;
                     object used = random.Next(10) < 3 ? newestMs - random.Next(1_000_000_000) : DBNull.Value;
-                    object[] values = [i + 1, group, name, live, used, newestMs - random.Next(1_000_000_000)];
+                    object[] values = [i + 1, group, name, live, used, newestMs - random.Next(1_000_000_000), TagName.SortKey(name)];
                     for (var p = 0; p < values.Length; p++) tag.Parameters[p].Value = values[p];
                     tag.ExecuteNonQuery();
                 }

@@ -416,7 +416,7 @@ public class FolderMovesTests
         await using var s = await Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_000), new Media.Files.FileStore());
         await using var folders = await FolderService.OpenAsync(s.Db, new TagIndex(s.Db), new FakeClock(1_000));
 
-        Assert.Equal(6, s.Db.UserVersion);
+        Assert.Equal(7, s.Db.UserVersion);
         Assert.Equal(0, folders.Tree.Moves);
         Assert.Null((await folders.RenameAsync(1, "X", Ct)).Refusal);
         using (var c = s.Db.OpenReader())

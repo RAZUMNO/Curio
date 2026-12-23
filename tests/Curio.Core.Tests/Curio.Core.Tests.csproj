@@ -17,4 +17,8 @@
     <Using Include="Xunit" />
     <None Include="..\fixtures\**\*" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\NaturalOrder.cs" Link="Shared\NaturalOrder.cs" />
+  </ItemGroup>
+
 </Project>

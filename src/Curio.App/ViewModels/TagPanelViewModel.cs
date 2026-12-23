@@ -293,13 +293,15 @@ public sealed partial class TagPanelViewModel : ObservableObject
             : [];
 
         var result = new List<TagPanelGroup>();
+        // As the user's language orders words, with the numbers in them counted as numbers.
+        var byName = CultureInfo.CurrentCulture.CompareInfo.GetStringComparer(CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
         var byGroup = tags.Values.GroupBy(t => t.Ref.Group, StringComparer.Ordinal).ToDictionary(g => g.Key, StringComparer.Ordinal);
         foreach (var group in groups)
         {
             if (!byGroup.TryGetValue(group.Name, out var members)) continue;
             var title = DisplayText.SanitizeName(group.Display);
             var items = members
-                .OrderBy(t => t.Display, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.Id)
+                .OrderBy(t => t.Display, byName).ThenBy(t => t.Id)
                 .Select(t => Item(t, title, files, readOnly, given, graph, from, tags))
                 .ToList();
             result.Add(new TagPanelGroup(new TagPanelHeader(title, group.Color), items));

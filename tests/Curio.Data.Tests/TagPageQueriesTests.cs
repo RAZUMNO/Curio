@@ -3,6 +3,7 @@ using Curio.Data.Library;
 using Curio.Media.Files;
 using Curio.Data.Sql;
 using Curio.Data.Tags;
+using Curio.TestSupport;
 using Xunit;
 
 namespace Curio.Data.Tests;
@@ -43,7 +44,7 @@ public sealed class TagPageQueriesTests : IDisposable
     {
         var random = new Random(7);
         string[] groups = ["", "artist", "character"];
-        string[] names = ["saber", "sab", "zed", "alpha", "blue_eyes", "eye", "セイバー", "青い目", "a", "b_2", "100%_real", "x\\y"];
+        string[] names = ["saber", "sab", "zed", "alpha", "blue_eyes", "eye", "セイバー", "青い目", "a", "b_2", "100%_real", "x\\y", "zz2", "zz3", "zz19", "zz20", "zz200", "zz007", "zz7"];
         var seeded = new List<Seeded>();
         foreach (var group in groups)
             foreach (var name in names)
@@ -66,9 +67,10 @@ public sealed class TagPageQueriesTests : IDisposable
         return seeded;
     }
 
-    // The order of SQLite's binary collation: by code point.
-    private static readonly Comparer<string> Binary = Comparer<string>.Create((a, b) =>
-        System.Text.Encoding.UTF8.GetBytes(a).AsSpan().SequenceCompareTo(System.Text.Encoding.UTF8.GetBytes(b)));
+    // Numbers count as numbers; names that differ only in leading zeros go by code point, as SQLite's binary collation.
+    private static readonly Comparer<string> Natural = Comparer<string>.Create((a, b) => NaturalOrder.Compare(a, b) is var n && n != 0
+        ? n
+        : System.Text.Encoding.UTF8.GetBytes(a).AsSpan().SequenceCompareTo(System.Text.Encoding.UTF8.GetBytes(b)));
 
     [Theory]
     [InlineData(TagSort.Name)]
@@ -95,12 +97,27 @@ public sealed class TagPageQueriesTests : IDisposable
                     _ => 0,
                 };
                 if (first != 0) return first;
-                if (sort == TagSort.Name) return Sign(Binary.Compare(a.Name, b.Name) is var n && n != 0 ? n : a.Id.CompareTo(b.Id));
-                var name = Binary.Compare(a.Name, b.Name);
+                if (sort == TagSort.Name) return Sign(Natural.Compare(a.Name, b.Name) is var n && n != 0 ? n : a.Id.CompareTo(b.Id));
+                var name = Natural.Compare(a.Name, b.Name);
                 return name != 0 ? name : a.Id.CompareTo(b.Id);
             });
             Assert.Equal(expected.Select(t => t.Id), await Ids(sort: sort, descending: descending));
         }
+    }
+
+    [Fact]
+    public async Task Names_with_numbers_go_in_the_order_of_the_numbers()
+    {
+        string[] names = ["zz200", "zz20", "zz3", "zz19", "zz2", "zz21"];
+        var ids = names.ToDictionary(n => n, n => TagSeed.Tag(_db, n));
+        long[] inOrder = [ids["zz2"], ids["zz3"], ids["zz19"], ids["zz20"], ids["zz21"], ids["zz200"]];
+
+        Assert.Equal(inOrder, await Ids());
+        Assert.Equal(inOrder.Reverse(), await Ids(descending: true));
+        Assert.Equal(inOrder, await Ids("zz"));
+        Assert.Equal(inOrder, (await TagPageQueries.UnusedAsync(_db, Ct)).Select(t => t.Id));
+        foreach (var id in ids.Values.Where(i => i != ids["zz2"])) TagSeed.Parent(_db, ids["zz2"], id);
+        Assert.Equal(inOrder[1..], (await TagPageQueries.RulesAsync(_db, ids["zz2"], Ct)).Select(r => r.Other));
     }
 
     [Theory]
@@ -199,8 +216,10 @@ public sealed class TagPageQueriesTests : IDisposable
         {
             using var cmd = c.Cmd("""
                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)
-                INSERT INTO tags(group_id, name, display, file_count, created_at, last_used)
-                SELECT 1 + i % 5, printf('tag_%08d', abs(random() % 100000000)) || i, 'x', abs(random() % 1000), i, iif(i % 7 = 0, i, NULL) FROM n
+                , m(i, digits) AS (SELECT i, printf('%08d', abs(random() % 100000000)) || i FROM n)
+                INSERT INTO tags(group_id, name, sort_key, display, file_count, created_at, last_used)
+                SELECT 1 + i % 5, 'tag_' || digits, 'tag_0' || char(48 + length(ltrim(digits, '0'))) || ltrim(digits, '0'), 'x',
+                       abs(random() % 1000), i, iif(i % 7 = 0, i, NULL) FROM m
                 """, tx);
             return cmd.ExecuteNonQuery();
         }, Ct);

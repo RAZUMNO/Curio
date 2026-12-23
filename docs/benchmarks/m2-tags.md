@@ -99,6 +99,12 @@ there, and the walk tried first adds 2–10 ms. Trials with `GiveUpAfter` 10,000
 | Restoring them: tagged / without tags | 1.30–1.48 s / 0.57 s |
 | The same two, tagged, without `ix_tags_count` | 0.96–0.97 s; 0.92–0.93 s (2 runs) |
 
+**Again with tags ordered by number (`ts-uee.54`, migration 0007, 2026-12-23),** before and after on the same day and
+machine: a keystroke in the suggestions 0.71–0.87 → 0.63–0.93 ms; ids of the Tags page by name 11.4 → 10.4 ms, by last use
+156 → 109 ms; merge 2.9 → 2.7 s and its undo 7.2 → 6.9 s; delete 2.7 → 2.6 s and its undo 5.6 → 5.3 s; 1,000 files to the
+Trash, tagged 1.68 → 1.76 s, restored 1.59 → 1.67 s (without tags 0.83 → 0.72 s: the runs spread this much). `library.db`
+grew from 1,089 to 1,102 MB. Migration 0007 takes 0.57 s for 100,000 tags.
+
 ## App: start-up and idle memory
 
 Same day, same method. Times are medians of 5 starts.

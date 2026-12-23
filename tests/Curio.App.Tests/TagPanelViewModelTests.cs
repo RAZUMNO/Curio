@@ -29,6 +29,17 @@ public class TagPanelViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task Tags_with_numbers_are_listed_in_the_order_of_the_numbers()
+    {
+        await using var f = await TagFixture.OpenAsync(1);
+        await f.GiveAsync(f.Files, Tag("zz200"), Tag("zz20"), Tag("zz3"), new Curio.Data.Tags.TagRequest(new Curio.Core.Tags.TagRef("", "zz19"), "Zz19"), Tag("zz2"));
+
+        await f.ShowAsync(f.Files[0]);
+
+        Assert.Equal(["[general]", "zz2 1", "zz3 1", "Zz19 1", "zz20 1", "zz200 1"], f.Lines());
+    }
+
+    [AvaloniaFact]
     public async Task A_tag_that_only_a_rule_adds_is_dimmed_names_its_source_and_has_no_remove()
     {
         await using var f = await TagFixture.OpenAsync(2);

@@ -45,6 +45,30 @@ public class TagSuggestTests
     }
 
     [Fact]
+    public async Task Tags_of_one_file_count_go_in_the_order_of_their_numbers()
+    {
+        await using var lib = await Lib.NewAsync();
+        foreach (var name in new[] { "zz200", "zz20", "zz3", "zz19", "zz2" }) Tag(lib, name, 1);
+        Tag(lib, "zz100", 2);
+        lib.Execute("UPDATE tags SET last_used = 1");
+
+        string[] inOrder = ["zz100", "zz2", "zz3", "zz19", "zz20", "zz200"];
+        Assert.Equal(inOrder, await Names(lib, "zz"));
+        Assert.Equal(inOrder, (await new TagSuggest(lib.Db, lib.Tags) { WalkAbove = 0 }.SuggestAsync("zz", 10, Ct)).Select(s => s.Ref.Name));
+        Assert.Equal(["zz2", "zz3", "zz19", "zz20", "zz100", "zz200"], (await Suggest(lib).RecentAsync(10, Ct)).Select(s => s.Ref.Name));
+    }
+
+    [Fact]
+    public async Task Of_two_names_as_close_and_as_used_the_lower_number_is_meant()
+    {
+        await using var lib = await Lib.NewAsync();
+        Tag(lib, "figure_10", 1);
+        Tag(lib, "figure_9", 1);
+
+        Assert.Equal("figure_9", await Closest(lib, "figure_"));
+    }
+
+    [Fact]
     public async Task A_suggestion_holds_the_shown_form_and_count()
     {
         await using var lib = await Lib.NewAsync();
@@ -251,7 +275,7 @@ public class TagSuggestTests
     {
         await using var lib = await Lib.NewAsync();
         var random = new Random(14);
-        string[] parts = ["a", "b", "ab", "_c", "青", "%"];
+        string[] parts = ["a", "b", "ab", "_c", "青", "%", "2", "10"];
         var groups = new[] { "", "artist", "character" };
         var made = new HashSet<(string, string)>();
         for (var i = 0; i < 250; i++)

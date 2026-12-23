@@ -342,10 +342,11 @@ public sealed partial class TagService
             }
 
             using var cmd = c.Cmd("""
-                INSERT INTO tags(id, group_id, name, display, match_count, last_used, created_at)
-                SELECT $id, id, $name, $display, $match, $used, $created FROM tag_groups WHERE name = $group
+                INSERT INTO tags(id, group_id, name, sort_key, display, match_count, last_used, created_at)
+                SELECT $id, id, $name, $key, $display, $match, $used, $created FROM tag_groups WHERE name = $group
                 """, tx)
-                .P("$id", tag.Id).P("$group", tag.Group).P("$name", tag.Name).P("$display", tag.Display)
+                .P("$id", tag.Id).P("$group", tag.Group).P("$name", tag.Name)
+                .P("$key", TagName.SortKey(tag.Name)).P("$display", tag.Display)
                 .P("$match", tag.MatchCount).P("$used", tag.LastUsed).P("$created", tag.CreatedAt);
             if (cmd.ExecuteNonQuery() == 0) throw new StepBlocked();   // its group is gone
         }
@@ -368,9 +369,10 @@ public sealed partial class TagService
         {
             run.Touched.Add(old.Id);
             using var cmd = c.Cmd("""
-                UPDATE OR IGNORE tags SET group_id = (SELECT id FROM tag_groups WHERE name = $group), name = $name, display = $display
+                UPDATE OR IGNORE tags SET group_id = (SELECT id FROM tag_groups WHERE name = $group), name = $name, sort_key = $key,
+                       display = $display
                  WHERE id = $id
-                """, tx).P("$id", old.Id).P("$group", old.Group).P("$name", old.Name).P("$display", old.Display);
+                """, tx).P("$id", old.Id).P("$group", old.Group).P("$name", old.Name).P("$key", TagName.SortKey(old.Name)).P("$display", old.Display);
             if (cmd.ExecuteNonQuery() != 0) continue;
             // Ignored: another tag has the name, or the tag's group is gone. No row: the tag is.
             if (UndoRun.Exists(c, tx, old.Id) && Find(c, tx, old.Group, old.Name) is not null) throw new NameTaken();

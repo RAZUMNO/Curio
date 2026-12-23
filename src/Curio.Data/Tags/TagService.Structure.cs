@@ -532,8 +532,9 @@ public sealed partial class TagService
         {
             step.TagsRenamed.Add(new OldTagName(tag.Id, tag.Group, tag.Name, tag.Display));
             using var cmd = c.Cmd("""
-                UPDATE tags SET group_id = (SELECT id FROM tag_groups WHERE name = $group), name = $name, display = $display WHERE id = $id
-                """, tx).P("$group", group).P("$name", name).P("$display", display).P("$id", tag.Id);
+                UPDATE tags SET group_id = (SELECT id FROM tag_groups WHERE name = $group), name = $name, sort_key = $key, display = $display
+                 WHERE id = $id
+                """, tx).P("$group", group).P("$name", name).P("$key", TagName.SortKey(name)).P("$display", display).P("$id", tag.Id);
             cmd.ExecuteNonQuery();
         }
 

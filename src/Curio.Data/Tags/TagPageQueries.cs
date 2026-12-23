@@ -48,7 +48,8 @@ public static class TagPageQueries
 {
     /// <summary>
     /// The tags whose name contains <paramref name="filter"/>, in order. A group prefix (<c>artist:</c>) limits them to
-    /// that group, as in the tag box; so does <paramref name="group"/>. Ties go by name, then id; tags never used come last.
+    /// that group, as in the tag box; so does <paramref name="group"/>. Names go in the order of
+    /// <see cref="TagName.SortKey"/>. Ties go by name, then id; tags never used come last.
     /// </summary>
     public static Task<long[]> IdsAsync(SqliteDatabase db, string filter, long? group, TagSort sort, bool descending, CancellationToken ct)
     {
@@ -72,12 +73,13 @@ public static class TagPageQueries
                     : "t.name LIKE $like ESCAPE '\\'");
 
             var way = descending ? " DESC" : "";
+            const string ByName = "t.sort_key, t.name, t.id";
             var order = sort switch
             {
-                TagSort.Files => $"COALESCE(t.match_count, t.file_count){way}, t.name, t.id",
-                TagSort.Created => $"t.created_at{way}, t.name, t.id",
-                TagSort.LastUsed => $"t.last_used IS NULL, t.last_used{way}, t.name, t.id",
-                _ => $"t.name{way}, t.id{way}",
+                TagSort.Files => $"COALESCE(t.match_count, t.file_count){way}, {ByName}",
+                TagSort.Created => $"t.created_at{way}, {ByName}",
+                TagSort.LastUsed => $"t.last_used IS NULL, t.last_used{way}, {ByName}",
+                _ => $"t.sort_key{way}, t.name{way}, t.id{way}",
             };
             // One row holding every id: stepping through 100,000 rows costs several times the query itself. SQLite keeps the
             // subquery's order for the aggregate; the tests compare every order with a sort of their own.
@@ -169,7 +171,7 @@ public static class TagPageQueries
                         UNION ALL SELECT 2, parent_id FROM tag_parents WHERE child_id = $tag
                         UNION ALL SELECT 3, child_id FROM tag_parents WHERE parent_id = $tag) AS rule
                   JOIN tags t ON t.id = rule.other JOIN tag_groups g ON g.id = t.group_id
-                 ORDER BY rule.kind, t.name, t.id
+                 ORDER BY rule.kind, t.sort_key, t.name, t.id
                 """).P("$tag", tag);
             using var r = cmd.ExecuteReader();
             var rules = new List<TagRule>();
@@ -195,7 +197,7 @@ public static class TagPageQueries
                 SELECT t.id, g.name, t.name, t.display, t.file_count, t.match_count
                   FROM tags t JOIN tag_groups g ON g.id = t.group_id
                  WHERE {TagRows.Unused}
-                 ORDER BY g.position, g.id, t.name, t.id
+                 ORDER BY g.position, g.id, t.sort_key, t.name, t.id
                 """, tx).P("$kept", SmartRewrite.Named(c, tx));
             using var r = cmd.ExecuteReader();
             var tags = new List<TagInfo>();

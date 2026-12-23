@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Curio.Core.Tags;
 using Curio.Data.Sql;
 
 namespace Curio.Data.Tests;
@@ -13,9 +14,9 @@ public static class TagSeed
     public static long Tag(SqliteDatabase db, string name, string group = "") => Write(db, (c, tx) =>
     {
         using var cmd = c.Cmd("""
-            INSERT INTO tags(group_id, name, display, created_at)
-            SELECT id, $name, $name, 0 FROM tag_groups WHERE name = $group RETURNING id
-            """, tx).P("$name", name).P("$group", group);
+            INSERT INTO tags(group_id, name, sort_key, display, created_at)
+            SELECT id, $name, $key, $name, 0 FROM tag_groups WHERE name = $group RETURNING id
+            """, tx).P("$name", name).P("$key", TagName.SortKey(name)).P("$group", group);
         return (long)(cmd.ExecuteScalar() ?? throw new ArgumentException($"No tag group '{group}'.", nameof(group)));
     });
 

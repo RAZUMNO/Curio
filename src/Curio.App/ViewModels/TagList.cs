@@ -48,6 +48,7 @@ internal static class TagList
         [
             .. tags.Values
                 .OrderBy(t => order.GetValueOrDefault(t.Ref.Group, int.MaxValue))
+                .ThenBy(t => TagName.SortKey(t.Ref.Name), StringComparer.Ordinal)
                 .ThenBy(t => t.Ref.Name, StringComparer.Ordinal)
                 .Select(t => t.Ref.ToString()),
         ];

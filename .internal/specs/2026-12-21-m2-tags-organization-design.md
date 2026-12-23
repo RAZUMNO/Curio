@@ -147,9 +147,12 @@ CREATE TABLE tags (
   match_count INTEGER,                   -- the same through rules; NULL when no rule touches the tag
   last_used   INTEGER,                   -- last time the user added it (recent tags, warm-up)
   created_at  INTEGER NOT NULL,
-  UNIQUE (group_id, name)
+  UNIQUE (group_id, name),
+  sort_key    TEXT    NOT NULL DEFAULT ''    -- the name with its numbers marked, to order by (0007)
 ) STRICT;
 CREATE INDEX ix_tags_name ON tags(name);
+CREATE INDEX ix_tags_sort ON tags(sort_key, name);
+CREATE INDEX ix_tags_group_sort ON tags(group_id, sort_key, name);
 
 CREATE VIRTUAL TABLE tags_fts USING fts5(
   name, content = 'tags', content_rowid = 'id', tokenize = 'trigram');
@@ -371,7 +374,8 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
   exactly one other group has the name, Enter uses that tag (`saber` → `character:saber`)
   instead of creating a second one. If several groups have it, the list asks which **(C)**.
 - Suggestions (10): the exact name, then names that start with the text, then names that
-  contain it; by file count within each. A synonym shows its target:
+  contain it; by file count within each, then by name. Wherever tags are listed by name, the
+  numbers in names count as numbers (`zz2`, `zz3`, `zz19`, `zz20`). A synonym shows its target:
   `fgo → fate/grand_order`. Typing `artist:wl` limits them to that group.
 - Start-of-name matches use `ix_tags_name`; contains-matches use the trigram table from three
   characters on. One or two non-ASCII characters (Japanese) fall back to a `LIKE` scan.
@@ -690,6 +694,7 @@ Where what was built differs from the text above, and why. Numbers are Linux; no
 - §3.4: Add synonym on tag X makes the typed tag a synonym of X: the panel shows only preferred tags.
 - §4: 0004 also adds `ix_tags_count` and `ix_tags_length` for the suggestion budget; `ix_tags_count` slows 1,000 files to the Trash from about 0.96 s to 1.3–1.6 s.
 - §4: 0004 rebuilds `findings` so that Check library can record wrong tag counts.
+- §4, §6: tags are ordered by name with numbers as numbers (bead `ts-uee.54`). Migration `0007_tag_sort_key` stores `sort_key` (`TagName.SortKey`: each run of ASCII digits becomes `0`, a character for its number of significant digits, then those digits), adds `ix_tags_sort` and `ix_tags_group_sort` (without the second, the page of one large group took 120 ms, not 8) and puts `sort_key` into `ix_tags_count`. The migration fills the keys from C# in its own transaction, not by a SQL function, because of NativeAOT. Names that differ only in leading zeros go by name. The tag panel orders the shown names by the user's culture, numbers as numbers.
 - §5.1: a `-` before `_` does not negate, because `-_-` is a tag; a quoted `"artist:wlop"` still means the group.
 - §5.3: warm-up loads up to 8 MB, not 16: 16 MB missed the idle-memory budget.
 - §5.3: the far end with 50,000 matches takes 36–53 ms against its 30 ms; no setting of the three numbers fixes it (bead `ts-uee.28`).
