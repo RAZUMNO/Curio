@@ -5,6 +5,7 @@ using Curio.Core.Folders;
 using Curio.Core.Hashing;
 using Curio.Core.Import;
 using Curio.Core.Jobs;
+using Curio.Data.Folders;
 using Curio.Data.Sql;
 
 namespace Curio.Data.Repositories;
@@ -43,10 +44,18 @@ public static class ImportReviewRepository
         return (long)cmd.ExecuteScalar()!;
     }
 
+    /// <summary>The row, its folders as they are named now (<see cref="FolderRows.Resolve"/>).</summary>
     public static ReviewItem? Get(SqliteConnection c, SqliteTransaction? tx, long id) =>
-        Read(c.Cmd($"SELECT {Columns} FROM import_review WHERE id=$id", tx).P("$id", id)).FirstOrDefault();
+        Now(c, tx, Read(c.Cmd($"SELECT {Columns} FROM import_review WHERE id=$id", tx).P("$id", id))).FirstOrDefault();
 
-    public static IReadOnlyList<ReviewItem> List(SqliteConnection c) => Read(c.Cmd($"SELECT {Columns} FROM import_review ORDER BY id"));
+    /// <summary>Every row, as <see cref="Get"/> gives it.</summary>
+    public static IReadOnlyList<ReviewItem> List(SqliteConnection c) =>
+        Now(c, null, Read(c.Cmd($"SELECT {Columns} FROM import_review ORDER BY id")));
+
+    private static List<ReviewItem> Now(SqliteConnection c, SqliteTransaction? tx, List<ReviewItem> items) =>
+        [.. items.Select(i => i.FolderTargets.Count == 0
+            ? i
+            : i with { FolderTargets = [.. i.FolderTargets.Select(t => FolderRows.Resolve(c, tx, t))] })];
 
     /// <summary>Adds a place to the review row of this SHA-256, once. False when no row holds these bytes.</summary>
     public static bool AddFolderTarget(SqliteConnection c, SqliteTransaction? tx, byte[] sha256, FolderTarget target)

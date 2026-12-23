@@ -15,8 +15,9 @@ public sealed class FolderTree
     private readonly ILookup<string, FolderNode> _byName;
     private readonly List<FolderNode> _top;
 
-    public FolderTree(IEnumerable<FolderNode> nodes)
+    public FolderTree(IEnumerable<FolderNode> nodes, long moves = 0)
     {
+        Moves = moves;
         ArgumentNullException.ThrowIfNull(nodes);
         var top = new List<FolderNode>();
         var below = new Dictionary<long, List<FolderNode>>();
@@ -47,6 +48,9 @@ public sealed class FolderTree
     public static FolderTree Empty { get; } = new([]);
 
     public int Count => _nodes.Count;
+
+    /// <summary>The number of the latest rename or move written down when the tree was read; 0: none.</summary>
+    public long Moves { get; }
 
     public FolderNode? Get(long id) => _nodes.GetValueOrDefault(id);
 

@@ -16,7 +16,7 @@ public class MigratorTests
         using (var c = Connect(tmp, "library.db"))
         {
             c.Open();
-            Assert.Equal(5, Migrator.Migrate(c, Prefix, () => called = true));
+            Assert.Equal(6, Migrator.Migrate(c, Prefix, () => called = true));
             Assert.False(called);   // empty DB: no backup needed
             var tables = new List<string>();
             using (var cmd = c.Cmd("SELECT name FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY name"))
@@ -25,9 +25,9 @@ public class MigratorTests
                 while (r.Read()) tables.Add(r.GetString(0));
             }
 
-            foreach (var t in new[] { "files", "file_names", "file_names_fts", "known_hashes", "import_review", "jobs", "settings", "findings", "quarantined", "folders", "folder_files", "export_items", "file_names_ai", "file_names_ad" })
+            foreach (var t in new[] { "files", "file_names", "file_names_fts", "known_hashes", "import_review", "jobs", "settings", "findings", "quarantined", "folders", "folder_files", "folder_moves", "export_items", "file_names_ai", "file_names_ad" })
                 Assert.Contains(t, tables);
-            Assert.Equal(5, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
+            Assert.Equal(6, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
             Assert.False(called);
         }
     }
@@ -69,9 +69,9 @@ public class MigratorTests
         c.Open();
         c.Cmd("CREATE TABLE legacy(x INTEGER)").RunNonQuery();
         var calls = 0;
-        Assert.Equal(5, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(6, Migrator.Migrate(c, Prefix, () => calls++));
         Assert.Equal(1, calls);
-        Assert.Equal(5, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(6, Migrator.Migrate(c, Prefix, () => calls++));
         Assert.Equal(1, calls);
     }
 
@@ -143,7 +143,7 @@ public class MigratorTests
 
         await using var s = await Curio.Data.Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new Curio.Media.Files.FileStore());
 
-        Assert.Equal(5, s.Db.UserVersion);
+        Assert.Equal(6, s.Db.UserVersion);
         using (var c = s.Db.OpenReader())
         {
             Assert.Equal(7L, (long)c.Cmd("SELECT id FROM files").RunScalar()!);
@@ -195,7 +195,7 @@ public class MigratorTests
 
         await using var s = await Curio.Data.Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new Curio.Media.Files.FileStore());
 
-        Assert.Equal(5, s.Db.UserVersion);
+        Assert.Equal(6, s.Db.UserVersion);
         var rows = new List<string>();
         using (var c = s.Db.OpenReader())
         using (var cmd = c.Cmd("SELECT id, kind, file_id, path, detail, found_at FROM findings ORDER BY id"))

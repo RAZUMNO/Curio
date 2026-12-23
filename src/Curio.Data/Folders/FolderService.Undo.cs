@@ -91,6 +91,9 @@ public sealed partial class FolderService
         var siblings = FolderRows.Siblings(c, tx, top.Parent);
         siblings.Insert(Math.Clamp(top.Position, 0, siblings.Count), top.Id);
         FolderRows.Insert(c, tx, top);
+        // Back at the top because its parent is gone: a move, should the parent come back.
+        if (top.Parent != step.Deleted[0].Parent)
+            FolderRows.Left(c, tx, step.Deleted[0].Parent, top.Key, top.Id);
         foreach (var folder in step.Deleted.Skip(1)) FolderRows.Insert(c, tx, folder);
         FolderRows.Number(c, tx, siblings);
         var (put, gone) = PutRows(c, tx, step.Removed);

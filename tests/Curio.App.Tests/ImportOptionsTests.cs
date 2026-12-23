@@ -297,6 +297,31 @@ public class ImportOptionsTests
         await PumpAsync(panel.CloseAsync());
     }
 
+    [AvaloniaFact]
+    public async Task Import_review_names_a_renamed_folder_by_its_present_name()
+    {
+        await using var f = await ReviewFixture.CreateAsync();
+        var art = (await f.Host.Folders.CreateAsync(null, "Art", Ct)).Folder!.Value;
+        using (var img = ReviewFixture.Photo(400, 300, 5))
+        {
+            img.WriteToFile(f.Src("orig.png"));
+            using var half = img.Resize(0.5);
+            half.WriteToFile(f.Src("small.jpg"));
+        }
+
+        Assert.Equal(ImportOutcomeKind.Imported, (await f.ImportAsync(f.Src("orig.png"))).Kind);
+        var held = await f.Host.Pipeline.ImportAsync(
+            new ImportRequest(f.Src("small.jpg"), "small.jpg", false, Folder: Below(null, "Art", "Fate")), Ct);
+        Assert.Equal(ImportOutcomeKind.HeldForReview, held.Kind);
+        Assert.Null((await f.Host.Folders.RenameAsync(art, "Pictures", Ct)).Refusal);
+
+        var panel = new ImportReviewViewModel(f.Host, f.Ui);
+        await PumpAsync(panel.RefreshAsync());
+
+        Assert.Equal("Goes to Pictures/Fate", Assert.Single(panel.Items).Place);
+        await PumpAsync(panel.CloseAsync());
+    }
+
     [Fact]
     public void Places_of_a_held_file_are_named_from_the_tree()
     {
