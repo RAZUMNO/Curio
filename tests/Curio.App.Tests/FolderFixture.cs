@@ -30,7 +30,8 @@ internal sealed class FolderFixture : IAsyncDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static async Task<FolderFixture> OpenAsync(int files = 6, string variant = "dark")
+    public static async Task<FolderFixture> OpenAsync(int files = 6, string variant = "dark",
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         var f = new FolderFixture();
         f.Host = await f._files.OpenAsync(create: true);
@@ -39,7 +40,7 @@ internal sealed class FolderFixture : IAsyncDisposable
         var ui = new UiContext(AvaloniaUiDispatcher.Instance, new FakeDialogService(), new FakeToastService(),
             new AppSettingsStore(f.SettingsPath))
         {
-            Delay = (_, _) => Task.CompletedTask,
+            Delay = delay ?? ((_, _) => Task.CompletedTask),
         };
         f.Page = new LibraryPageViewModel(f.Host, ui);
         f.Window = new Window

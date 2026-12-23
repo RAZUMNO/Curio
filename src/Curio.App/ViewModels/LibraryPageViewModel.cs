@@ -663,7 +663,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     }
 
     // A long import shows its files as they arrive, not only at its end: read at once, then at most every few seconds.
-    private void OnImportProgressed()
+    private void OnImportProgressed() => ReadSoon();
+
+    private void ReadSoon()
     {
         if (_waiting) _moreArrived = true;
         else _ = ReadWhileImportingAsync();
@@ -677,7 +679,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             do
             {
                 _moreArrived = false;
-                Grid?.RefreshIfUndisturbed();
+                ReadArrived();
                 await Ui.Delay(ReadEvery, _closing.Token);
             }
             while (_moreArrived);

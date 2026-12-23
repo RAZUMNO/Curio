@@ -58,11 +58,11 @@ public class ReviewQueueTests
             var older = vm.RefreshAsync();
             await JobsFixture.WaitAsync(() => ui.Count >= 1, "the older reading to be posted");
             var newer = vm.RefreshAsync();
-            await JobsFixture.WaitAsync(() => ui.Count >= 2, "the newer reading to be posted");
 
-            ui.RunOne();   // the older one, overtaken while it waited
-            await Task.Delay(100, TestContext.Current.CancellationToken);
+            ui.RunOne();   // the older one, overtaken while it waited: only now does the newer one read
+            await JobsFixture.WaitAsync(() => ui.Count >= 1, "the newer reading to be posted");
 
+            Assert.Empty(vm.Items);
             Assert.False(newer.IsCompleted);
             Assert.False(older.IsCompleted, "it completed before the newer reading was shown");
             ui.RunAll();
