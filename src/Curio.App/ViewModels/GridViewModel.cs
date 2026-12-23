@@ -504,7 +504,7 @@ public sealed partial class GridViewModel : ObservableObject
         {
             try
             {
-                if (token.IsCancellationRequested || number != _current || !Replaces(mode)) return;
+                if (token.IsCancellationRequested || number != _current || !Replaces(mode) || !AtTop) return;   // scrolled down, the first tiles are not in view
                 var screenful = Tiles.LoadedCount is > 0 and var realized ? Math.Min(realized, MaxPrepared) : PreparedIntoEmptyGrid;
                 _prepared = [.. Belonging([.. all.Take(screenful)]).Distinct().Select(Items.TileOf)];
                 await Tiles.PrepareAsync(_prepared, token).ConfigureAwait(false);
