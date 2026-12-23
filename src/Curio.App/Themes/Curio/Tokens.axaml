@@ -1,0 +1,87 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Curio's colours: the variables of docs/design/boards/curio-default.html. The tag colours are darker or lighter than
+       the board's where a tag would be hard to read; the banners and the danger colours are not on it.
+       TilePlaceholderBrush is MatBrush under its old name. -->
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="ChromeBrush" Color="#FF1E2526" />
+      <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FF121718" />
+      <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FF182021" />
+      <SolidColorBrush x:Key="FieldBrush" Color="#FF121718" />
+      <SolidColorBrush x:Key="HoverBrush" Color="#FF2D3738" />
+      <SolidColorBrush x:Key="SelectedBrush" Color="#FF3A4038" />
+      <SolidColorBrush x:Key="ChipBrush" Color="#FF28383A" />
+      <SolidColorBrush x:Key="MatBrush" Color="#FF0D1112" />
+      <SolidColorBrush x:Key="SeparatorBrush" Color="#FF323E3F" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFEDF2F1" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FFA3B1AF" />
+      <SolidColorBrush x:Key="AccentBrush" Color="#FFE5B552" />
+      <SolidColorBrush x:Key="OnAccentBrush" Color="#FF1C1606" />
+      <SolidColorBrush x:Key="ShadeBrush" Color="#9E040809" />
+      <SolidColorBrush x:Key="FocusBrush" Color="#FFEDF2F1" />
+      <SolidColorBrush x:Key="DangerBrush" Color="#FFEC8A74" />
+      <SolidColorBrush x:Key="OnDangerBrush" Color="#FF210B06" />
+      <SolidColorBrush x:Key="ErrorTextBrush" Color="#FFF2917C" />
+      <SolidColorBrush x:Key="BannerInfoBrush" Color="#FF1F3A41" />
+      <SolidColorBrush x:Key="BannerWarningBrush" Color="#FF463A1C" />
+      <SolidColorBrush x:Key="BannerErrorBrush" Color="#FF4B2724" />
+      <SolidColorBrush x:Key="DropHighlightBrush" Color="#FFE5B552" />
+      <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#D60A1010" />
+      <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="FolderBackBrush" Color="#FF2C4344" />
+      <SolidColorBrush x:Key="FolderFrontBrush" Color="#FF54797A" />
+      <SolidColorBrush x:Key="TagRedBrush" Color="#FFF2917C" />
+      <SolidColorBrush x:Key="TagPurpleBrush" Color="#FFC3A2F0" />
+      <SolidColorBrush x:Key="TagGreenBrush" Color="#FF7FCF92" />
+      <SolidColorBrush x:Key="TagBlueBrush" Color="#FF7DB7F2" />
+      <SolidColorBrush x:Key="TagGreyBrush" Color="#FFB7C6C3" />
+      <SolidColorBrush x:Key="TagAmberBrush" Color="#FFE3BE7A" />
+      <SolidColorBrush x:Key="TagTealBrush" Color="#FF74CBC4" />
+      <SolidColorBrush x:Key="TagPinkBrush" Color="#FFEE9CC0" />
+      <SolidColorBrush x:Key="TilePlaceholderBrush" Color="#FF0D1112" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="ChromeBrush" Color="#FFDCE4E3" />
+      <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FFF1F5F4" />
+      <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="HoverBrush" Color="#FFCBD6D4" />
+      <SolidColorBrush x:Key="SelectedBrush" Color="#FFBFDFDB" />
+      <SolidColorBrush x:Key="ChipBrush" Color="#FFDEE8E6" />
+      <SolidColorBrush x:Key="MatBrush" Color="#FFE3EAE8" />
+      <SolidColorBrush x:Key="SeparatorBrush" Color="#FFC5D0CE" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FF16211F" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF4F5F5C" />
+      <SolidColorBrush x:Key="AccentBrush" Color="#FF00706A" />
+      <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="ShadeBrush" Color="#661E2C2A" />
+      <SolidColorBrush x:Key="FocusBrush" Color="#FF16211F" />
+      <SolidColorBrush x:Key="DangerBrush" Color="#FF9E3420" />
+      <SolidColorBrush x:Key="OnDangerBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="ErrorTextBrush" Color="#FF9E3420" />
+      <SolidColorBrush x:Key="BannerInfoBrush" Color="#FFDCECEF" />
+      <SolidColorBrush x:Key="BannerWarningBrush" Color="#FFF7E9C4" />
+      <SolidColorBrush x:Key="BannerErrorBrush" Color="#FFF7DDD6" />
+      <SolidColorBrush x:Key="DropHighlightBrush" Color="#FF00706A" />
+      <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#D60A1010" />
+      <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="FolderBackBrush" Color="#FF3F6361" />
+      <SolidColorBrush x:Key="FolderFrontBrush" Color="#FF6E9896" />
+      <SolidColorBrush x:Key="TagRedBrush" Color="#FF9E3420" />
+      <SolidColorBrush x:Key="TagPurpleBrush" Color="#FF6D40B0" />
+      <SolidColorBrush x:Key="TagGreenBrush" Color="#FF19622E" />
+      <SolidColorBrush x:Key="TagBlueBrush" Color="#FF195C9F" />
+      <SolidColorBrush x:Key="TagGreyBrush" Color="#FF4D5B58" />
+      <SolidColorBrush x:Key="TagAmberBrush" Color="#FF7D5300" />
+      <SolidColorBrush x:Key="TagTealBrush" Color="#FF09625C" />
+      <SolidColorBrush x:Key="TagPinkBrush" Color="#FFA02F68" />
+      <SolidColorBrush x:Key="TilePlaceholderBrush" Color="#FFE3EAE8" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+
+  <CornerRadius x:Key="TileRadius">5</CornerRadius>
+
+  <!-- Golos Text (THIRD-PARTY.md), then the Windows UI fonts for the scripts it has no letters for. -->
+  <FontFamily x:Key="ContentControlThemeFontFamily">avares://Curio.App/Assets/Fonts#Golos Text, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
+</ResourceDictionary>

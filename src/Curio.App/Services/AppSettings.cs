@@ -36,6 +36,14 @@ public sealed record AppSettings
     /// <summary>The name pattern of the last export.</summary>
     /// <remarks>Not <c>init</c>, like <see cref="IncludeSubfolders"/>.</remarks>
     public string ExportPattern { get; set; } = "{name}";
+
+    /// <summary>The theme, by its key; a word this version does not know means the default one.</summary>
+    /// <remarks>Not <c>init</c>, like <see cref="IncludeSubfolders"/>.</remarks>
+    public string Theme { get; set; } = "curio";
+
+    /// <summary>"system", "light" or "dark"; anything else means "system".</summary>
+    /// <remarks>A word and not an enum, so that a settings file of another version still loads. Not <c>init</c>.</remarks>
+    public string ThemeMode { get; set; } = "system";
 }
 
 /// <summary>Source-generated JSON for <see cref="AppSettings"/> (NativeAOT: no reflection).</summary>

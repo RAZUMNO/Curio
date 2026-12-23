@@ -1,0 +1,13 @@
+<themes:ThemePack xmlns="https://github.com/avaloniaui"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:themes="using:Curio.App.Themes"
+                  x:Class="Curio.App.Themes.Curio.CurioTheme">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Tokens.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Icons.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+</themes:ThemePack>

@@ -1,15 +1,15 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="Curio.App.App"
-             RequestedThemeVariant="Default">
+             x:Class="Curio.App.App">
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://Curio.App/Themes/Tokens.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Shared.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
+    <!-- ThemeService puts the theme pack after it: Fluent is only the safety net under the pack. -->
     <FluentTheme />
   </Application.Styles>
 </Application>

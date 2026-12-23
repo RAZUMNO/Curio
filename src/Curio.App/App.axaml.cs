@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Curio.App.Services;
+using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 
@@ -9,7 +10,15 @@ namespace Curio.App;
 
 public partial class App : Application
 {
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    /// <summary>The theme that shows. Set by <see cref="Initialize"/>, so that tests and tools have one too.</summary>
+    public static ThemeService Themes { get; private set; } = null!;
+
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        Themes = new ThemeService(this, store: null);
+        Themes.Apply(ThemeList.Default.Key, ThemeMode.System);
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -24,6 +33,9 @@ public partial class App : Application
             var dispatcher = AvaloniaUiDispatcher.Instance;
             var platform = PlatformFactory.CreateDefault();
             var settings = new AppSettingsStore(AppSettingsStore.DefaultPath());
+            // Before the first window, so that it never shows in another theme or mode.
+            Themes = new ThemeService(this, settings);
+            Themes.ApplyStored();
             var toasts = new ToastService(dispatcher);
             MainWindow? window = null;
             var dialogs = new DialogService(() => window, toasts);

@@ -45,6 +45,23 @@ public class ThemeTokenTests
         }
     }
 
+    [AvaloniaFact]
+    public void Text_sizes_are_the_shared_ones()
+    {
+        double[] sizes =
+        [
+            .. Curio.App.Themes.TokenKeys.Metrics.Where(k => k.StartsWith("FontSize", StringComparison.Ordinal)).Select(k =>
+            {
+                Assert.True(Application.Current!.TryGetResource(k, ThemeVariant.Dark, out var value), $"{k} missing");
+                return (double)value!;
+            }),
+        ];
+
+        Assert.Equal([12, 13, 14, 15, 16, 20, 26], sizes);
+        Assert.True(Application.Current!.TryGetResource("FontSizeBody", ThemeVariant.Dark, out var body));
+        Assert.Equal(14d, body);
+    }
+
     [AvaloniaTheory]
     [InlineData("dark")]
     [InlineData("light")]

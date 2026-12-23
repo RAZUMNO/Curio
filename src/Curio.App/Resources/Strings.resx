@@ -978,4 +978,5 @@
   <data name="TagsUndoMarkedArchiving" xml:space="preserve"><value>{0}. The archiving that waits will be undone</value></data>
   <data name="TagsUndoMarkedUnarchiving" xml:space="preserve"><value>{0}. The return to the Inbox that waits will be undone</value></data>
   <data name="TagsEditFailedUndone" xml:space="preserve"><value>The change failed part way: {0} The part that was saved has been undone.</value></data>
+  <data name="ThemeCurio" xml:space="preserve"><value>Curio</value></data>
 </root>
