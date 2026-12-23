@@ -64,4 +64,32 @@ public class FolderNameTests
         Assert.Equal("a\uFF0Fb", FolderName.FromDisk("a\uFF0Fb"));
         Assert.Equal("a/b", FolderName.Key("a\uFF0Fb"));
     }
+
+    [Theory]
+    [InlineData("\u200B")]
+    [InlineData("\u2060\uFEFF")]
+    [InlineData("\u3164 \u115F")]
+    [InlineData("\u200D\u200C")]
+    [InlineData("\uFE0F\u2800\u034F")]
+    public void A_name_with_nothing_to_see_is_no_name(string name)
+    {
+        Assert.Null(FolderName.Clean(name));
+        Assert.Equal(FolderName.Fallback, FolderName.FromDisk(name));
+    }
+
+    [Theory]
+    [InlineData("Fa\u200Bte")]
+    [InlineData("\uFEFFFate\u2060")]
+    [InlineData("Fate\u200C\u200D")]
+    public void Key_ignores_zero_width_characters(string name) => Assert.Equal("fate", FolderName.Key(name));
+
+    [Theory]
+    [InlineData("\U0001F468\u200D\U0001F469")]
+    [InlineData("\U0001F3F3\uFE0F\u200D\U0001F308")]
+    [InlineData("\U0001F469\U0001F3FD\u200D\U0001F4BB")]
+    public void Key_keeps_the_joiner_of_an_emoji_sequence(string name)
+    {
+        Assert.Contains('\u200D', FolderName.Key(name));
+        Assert.Equal(name, FolderName.Clean(name));
+    }
 }

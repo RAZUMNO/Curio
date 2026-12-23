@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 using Curio.Core.Text;
 
@@ -12,11 +13,13 @@ public static class FolderName
     /// <summary>The name of a folder on disk of which nothing can be shown.</summary>
     public const string Fallback = "Folder";
 
+    private static readonly SearchValues<char> ZeroWidth = SearchValues.Create("\u200B\u200C\u200D\u2060\uFEFF");
+
     /// <summary>A typed name as it is kept; null when nothing is left, more than <see cref="MaxLength"/> is, or it holds a "/".</summary>
     public static string? Clean(string typed)
     {
         var name = Shown(typed);
-        return name.Length is 0 or > MaxLength || name.Contains('/', StringComparison.Ordinal) ? null : name;
+        return !DisplayText.HasSomethingToSee(name) || name.Length > MaxLength || name.Contains('/', StringComparison.Ordinal) ? null : name;
     }
 
     /// <summary>A folder's name from disk as a name that <see cref="Clean"/> takes. Never fails.</summary>
@@ -29,16 +32,16 @@ public static class FolderName
             shown = shown[..cut].TrimEnd();
         }
 
-        return shown.Length == 0 ? Fallback : shown;
+        return DisplayText.HasSomethingToSee(shown) ? shown : Fallback;
     }
 
     /// <summary>
-    /// The form that names are matched and kept unique by: NFKC, trimmed, lowercase. It can hold a "/" (from a full-width
-    /// one), so paths are compared name by name.
+    /// The form that names are matched and kept unique by: NFKC, trimmed, lowercase, without zero-width characters (but for
+    /// the joiner of an emoji sequence). It can hold a "/" (from a full-width one), so paths are compared name by name.
     /// </summary>
     public static string Key(string name)
     {
-        var key = WellFormed(name).Normalize(NormalizationForm.FormKC);
+        var key = WithoutZeroWidth(WellFormed(name)).Normalize(NormalizationForm.FormKC);
         // Lowercasing can leave letters and marks that compose: repeat until a key is its own key.
         while (true)
         {
@@ -47,6 +50,26 @@ public static class FolderName
             key = next;
         }
     }
+
+    // Zero width space, non-joiner, joiner, word joiner and byte order mark: two names that differ by them look the same.
+    private static string WithoutZeroWidth(string text)
+    {
+        if (text.AsSpan().IndexOfAny(ZeroWidth) < 0) return text;
+        var kept = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (!ZeroWidth.Contains(text[i]) || (text[i] == '\u200D' && JoinsEmoji(text, i))) kept.Append(text[i]);
+        }
+
+        return kept.ToString();
+    }
+
+    // Between a picture (maybe with its variation selector or skin tone) and the next picture.
+    private static bool JoinsEmoji(string text, int at) =>
+        Rune.DecodeLastFromUtf16(text.AsSpan(0, at), out var before, out _) == OperationStatus.Done
+        && (before.Value is 0xFE0F or (>= 0x1F3FB and <= 0x1F3FF) || Rune.GetUnicodeCategory(before) == UnicodeCategory.OtherSymbol)
+        && Rune.DecodeFromUtf16(text.AsSpan(at + 1), out var after, out _) == OperationStatus.Done
+        && Rune.GetUnicodeCategory(after) == UnicodeCategory.OtherSymbol;
 
     private static string Shown(string name) => DisplayText.SanitizeName(WellFormed(name)).Trim();
 
