@@ -202,6 +202,12 @@ public sealed class MoveFilesRoot
         _space = freeSpace;
     }
 
+    /// <summary>
+    /// True when a move or an abandon starts to wait for the running export to finish, false when that wait is over, also
+    /// by a cancellation. Raised on the caller's thread or a worker.
+    /// </summary>
+    public event Action<bool>? WaitingForExport;
+
     /// <summary>Test hook: after this many files were copied (not found copied already) the run fails with an <see cref="IOException"/>; −1 is off.</summary>
     internal int ThrowAfterFilesForTests { get; set; } = -1;
 
@@ -210,7 +216,7 @@ public sealed class MoveFilesRoot
 
     /// <summary>
     /// Moves the files root to <paramref name="newRoot"/>, reporting progress from 0 to 1 (by bytes while copying). Waits for
-    /// running imports and for the maintenance gate first. Before the switch, cancellation, an I/O error or a crash leave
+    /// the running export, then for running imports, and for the maintenance gate first. Before the switch, cancellation, an I/O error or a crash leave
     /// the move pending: the old root stays the library's, and <see cref="ResumePendingAsync"/> (or this method with the
     /// same target) goes on from there. Once the switch committed the move is done: a cancellation only stops the cleanup,
     /// and the result says <see cref="MoveOutcome.MovedCleanupPending"/>. A different target replaces an unfinished move;
@@ -236,11 +242,11 @@ public sealed class MoveFilesRoot
         if (PendingTarget is { } asked && LibraryPaths.SamePath(asked, target) && !Unreachable(target)) await ForgetAbandonAsync().ConfigureAwait(false);
         var report = new MoveProgress(progress, CopyShare);
         MoveResult result;
-        var hold = await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
-        await using (hold.ConfigureAwait(false))
+        // Exports first: waiting for a long one holds nothing else back, so imports go on meanwhile.
+        await using ((await HoldExportsAsync(ct).ConfigureAwait(false)).ConfigureAwait(false))
+        await using ((await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
         // Preview loops read the stored files, and an open file cannot be moved or removed on Windows.
         await using ((await _scheduler.HoldAsync(PreviewLoopJob.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
-        await using ((await _scheduler.HoldAsync(ExportJob.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
         {
             if (WhileHeldForTests is { } hook) await hook().ConfigureAwait(false);
@@ -372,6 +378,21 @@ public sealed class MoveFilesRoot
         return result;
     }
 
+    private async Task<IAsyncDisposable> HoldExportsAsync(CancellationToken ct)
+    {
+        var hold = _scheduler.HoldAsync(ExportJob.JobType, ct);
+        if (hold.IsCompleted) return await hold.ConfigureAwait(false);
+        WaitingForExport?.Invoke(true);
+        try
+        {
+            return await hold.ConfigureAwait(false);
+        }
+        finally
+        {
+            WaitingForExport?.Invoke(false);
+        }
+    }
+
     // Under the exclusive gate, before anything that trusts the files under the files root: they must be the library's.
     private void ProveRoot()
     {
@@ -430,7 +451,7 @@ public sealed class MoveFilesRoot
     }
 
     /// <summary>
-    /// Gives up an unfinished (not yet switched) move. Under the import hold and the exclusive gate, as a move: each file
+    /// Gives up an unfinished (not yet switched) move. Under the same holds and the exclusive gate as a move: each file
     /// in the target's library folders whose twin at the same place in the files root verifies (size and SHA-256) is
     /// deleted, the move's temporary folder is emptied, emptied library folders go, and the pending target is forgotten.
     /// The files root is never touched, and a target file without a verified twin stays (it is not provably the move's
@@ -445,11 +466,11 @@ public sealed class MoveFilesRoot
         // Remembered first, whatever the token says: cut short, it is finished at the next open.
         if (ReadSetting(PendingKey) is not null)
             await _s.Db.Writer.RunAsync((c, tx) => { SettingsRepository.Put(c, tx, AbandonKey, "1"); return 0; }, CancellationToken.None).ConfigureAwait(false);
-        var hold = await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false);
-        await using (hold.ConfigureAwait(false))
+        // Exports first: waiting for a long one holds nothing else back, so imports go on meanwhile.
+        await using ((await HoldExportsAsync(ct).ConfigureAwait(false)).ConfigureAwait(false))
+        await using ((await _scheduler.HoldAsync(ImportPipeline.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
         // Preview loops read the stored files, and an open file cannot be moved or removed on Windows.
         await using ((await _scheduler.HoldAsync(PreviewLoopJob.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
-        await using ((await _scheduler.HoldAsync(ExportJob.JobType, ct).ConfigureAwait(false)).ConfigureAwait(false))
         using (await _s.Maintenance.EnterExclusiveAsync(ct).ConfigureAwait(false))
         {
             if (ReadSetting(PendingKey) is not { } pending)

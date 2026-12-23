@@ -253,7 +253,8 @@ public class ExportPlannerTests
         var f = lib.File("f.png", size: 3);
         var job = lib.Job();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => lib.Planner.PlanAsync(job, Selection([f], "{nope}"), Ct));
+        var failed = await Assert.ThrowsAsync<InvalidOperationException>(() => lib.Planner.PlanAsync(job, Selection([f], "{nope}"), Ct));
+        Assert.Equal("export_pattern_invalid", failed.Message);
         var preview = await lib.Planner.PreviewAsync(Selection([f], "{nope}"), 5, Ct);
 
         Assert.Empty(lib.Rows(job));

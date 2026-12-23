@@ -784,6 +784,25 @@ public class ExportJobTests
         Assert.Equal(ExportJob.FolderGoneReason, failed.Message);
     }
 
+    // The drive was pulled mid-copy, and the file was trashed before "Continue": no run looks at its folder again.
+    [Fact]
+    public async Task A_temporary_file_left_behind_goes_even_when_its_file_is_trashed_meanwhile()
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = lib.Add("a", "one");
+        var b = lib.Add("b", "two");
+        lib.Execute($"UPDATE files SET rating = 0 WHERE id IN ({a}, {b})");
+        var job = await lib.EnqueueAsync(lib.Request([a, b], "{rating}/{name}"));
+        lib.Session.Crash = new CrashOnce(CrashPoint.ExportAfterCopy);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => lib.RunAsync(job));
+        Assert.Single(lib.Tree(), n => n.EndsWith(".part", StringComparison.Ordinal));
+        lib.Execute($"UPDATE files SET status = 'trashed' WHERE id = {a}");
+
+        await lib.RunAsync(job);
+
+        Assert.Equal(["general/", "general/b.png"], lib.Tree());
+    }
+
     [Fact]
     public async Task A_full_library_disk_pauses_exports_for_the_database()
     {
@@ -1138,7 +1157,9 @@ public class ExportJobTests
     [InlineData(1L << 40, "file_too_large")]   // room enough: the file system cannot take a file this big
     [InlineData(long.MaxValue, null)]          // the free space is not known
     [InlineData(null, null)]                   // really full
-    public async Task Disk_full_with_room_to_spare_fails_the_file_and_goes_on(long? free, string? detail)
+    [InlineData(1L << 40, "file_too_large", unchecked((int)0x800700DF))]   // Windows says so itself, whatever the free space
+    [InlineData(long.MaxValue, "file_too_large", unchecked((int)0x800700DF))]
+    public async Task Disk_full_with_room_to_spare_fails_the_file_and_goes_on(long? free, string? detail, int hresult = unchecked((int)0x80070070))
     {
         await using var lib = await Lib.NewAsync();
         var big = lib.Add("big", new string('x', 3 << 20));
@@ -1147,7 +1168,7 @@ public class ExportJobTests
         {
             if (!path.EndsWith("-0.part", StringComparison.Ordinal)) return stream;
             lib.Space.Bytes = free ?? 10;   // the free space from now on, after the check before the copy
-            return new FailingWrite(stream, 1 << 20, new IOException("full", unchecked((int)0x80070070)));
+            return new FailingWrite(stream, 1 << 20, new IOException("full", hresult));
         };
         var job = await lib.EnqueueAsync(lib.Request([big, small]));
 

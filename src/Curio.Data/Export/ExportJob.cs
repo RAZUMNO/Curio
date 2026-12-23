@@ -44,6 +44,12 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
     /// <summary>The <c>last_error</c> of an export of a folder that was deleted before its names were planned.</summary>
     public const string FolderGoneReason = "export_folder_gone";
 
+    /// <summary>
+    /// The <c>last_error</c> of an export whose pattern no longer works when its names are planned: a tag group it names was
+    /// deleted meanwhile.
+    /// </summary>
+    public const string PatternInvalidReason = "export_pattern_invalid";
+
     /// <summary>An export that ended only until its target can be written to again.</summary>
     public static bool IsSetAside(JobRecord job)
     {
@@ -74,6 +80,9 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
     public const string TextWritten = "written";
     public const string TextLeftAlone = "left_alone";
     public const string TextFailed = "failed";
+
+    // HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE): what the drive's format cannot hold.
+    private const int ErrorFileTooLarge = unchecked((int)0x800700DF);
 
     private const int MaxNames = 1_000;
     private const int BufferBytes = 1 << 20;
@@ -116,9 +125,16 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
         }
 
         if (payload?.Token is not { } token || item is null) return;
+        if (RealTarget(payload.Target) is { } target) RemoveLeftPart(jobId, target, token, item);
+    });
+
+    // The temporary file that a run which stopped may have left for `item`, if its folder is there and may be written into.
+    // `target` is a real path.
+    private void RemoveLeftPart(long jobId, string target, string token, Item item)
+    {
         try
         {
-            if (RealTarget(payload.Target) is not { } target || Parts(item.Path) is not { } parts) return;
+            if (Parts(item.Path) is not { } parts) return;
             var (folder, failure) = Folder(target, parts, new ExportWalls(session.Layout, finals), create: false);
             if (failure is null) DeletePart(Path.Combine(folder, PartName(token, item.Seq)));
         }
@@ -126,7 +142,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
         {
             System.Diagnostics.Trace.TraceWarning($"A temporary file of export {jobId} stays: {e.Message}");
         }
-    });
+    }
 
     /// <summary><see cref="SweepAsync"/> for every cancelled export with files left: at open.</summary>
     public async Task SweepCancelledAsync()
@@ -158,6 +174,8 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
             var target = RealTarget(request.Target) ?? throw new ExportSetAsideException(TargetMissingReason);
             List<Item> items;
             using (var c = session.Db.OpenReader()) items = Pending(c, job.Id, -1);
+            // Its file may be gone or in the Trash by now: then nothing below would come to its folder.
+            if (items.Count > 0) RemoveLeftPart(job.Id, target, token, items[0]);
             var run = new Run(job.Id, request, token, target);
             if (request.TextFiles) LoadNames(run);
             try
@@ -293,9 +311,9 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
                         {
                             if (!await CopyAsync(stored, part, file, written, ct).ConfigureAwait(false)) return new Result(Damaged);
                         }
-                        catch (IOException e) when (DiskFull.Is(e) && HasRoom(folder, file.Size - written.Value))
+                        catch (IOException e) when (e.HResult == ErrorFileTooLarge || (DiskFull.Is(e) && HasRoom(folder, file.Size - written.Value)))
                         {
-                            // "Full" with room to spare: this drive's format cannot hold a file this big (FAT32: 4 GB).
+                            // Said outright, or "full" with room to spare: this drive's format cannot hold a file this big (FAT32: 4 GB).
                             return new Result(Failed, TooLarge);
                         }
 

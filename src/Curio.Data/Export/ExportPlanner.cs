@@ -52,8 +52,10 @@ public sealed class ExportPlanner(SqliteDatabase db, TagService tags, FolderServ
     /// Writes the rows of the job, all in one transaction; nothing when it has rows already, so that a job that starts again
     /// keeps its names. Files of a selection that are in the Trash or gone by now get a row with that outcome.
     /// </summary>
-    /// <exception cref="ArgumentException">The pattern has an error.</exception>
-    /// <exception cref="InvalidOperationException">The folder is gone (<see cref="ExportJob.FolderGoneReason"/>).</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The folder is gone (<see cref="ExportJob.FolderGoneReason"/>) or the pattern has an error
+    /// (<see cref="ExportJob.PatternInvalidReason"/>).
+    /// </exception>
     public Task PlanAsync(long jobId, ExportRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -65,8 +67,7 @@ public sealed class ExportPlanner(SqliteDatabase db, TagService tags, FolderServ
             {
                 if (Planned(c, tx, jobId)) return;
                 var pattern = Parse(request);
-                if (pattern.Error is { } error)
-                    throw new ArgumentException($"The pattern has an error: {error.Problem} at {error.Start}.", nameof(request));
+                if (pattern.Error is not null) throw new InvalidOperationException(ExportJob.PatternInvalidReason);
                 if (request.Files is null && request.Folder is { } folder && folders.Tree.Get(folder) is null)
                     throw new InvalidOperationException(ExportJob.FolderGoneReason);
                 var sources = Sources(c, tx, request, ct);
