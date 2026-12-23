@@ -54,12 +54,14 @@ right and are not in the folders yet: the counts are then lower by that number.
    Expected: the other photos appear in `Landscapes`; photos Curio already had are added to it
    too, without a second copy. No folder `many` is made.
 
-9. In PowerShell, make copies to import:
-   `mkdir C:\curio-test\again; 1..3 | ForEach-Object { $i = $_; Get-ChildItem C:\curio-test\many -File | ForEach-Object { Copy-Item $_.FullName "C:\curio-test\again\$i-$($_.Name)" } }`
-   Click **All files**, drag `again` onto the window and click **Import**. As soon as `again` is
-   in the sidebar, and while the **Jobs** tab still counts, rename it to `Once more`. Expected:
-   when the import is done, the sidebar has `Once more` with all the files and no folder
-   `again`. (If it is done before you can rename, try again with more copies and another name.)
+9. Make a folder `C:\curio-test\again` with copies of at least 500 other photos, none of them
+   in `many` (Curio must not have them yet: files it has are imported too fast, and copies of
+   one file count once). Click **All files**, drag `again` onto the window, tick
+   **Recreate folders in Curio** and click **Import**. As soon as `again` is in the sidebar, and
+   while the **Jobs** tab still counts, rename it to `Once more`. Expected: when the import is
+   done, there is no folder `again`, and `Once more` has every different photo of `again`, less
+   those waiting on the **Review** tab. (If it is done before you can rename, try again with
+   more new photos and another folder name.)
 
 ## Folders by hand
 
