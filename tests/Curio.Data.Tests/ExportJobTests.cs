@@ -1097,7 +1097,7 @@ public class ExportJobTests
         lib.Execute($"UPDATE files SET rating = 0 WHERE id = {a}");
         var pattern = change == "parent_link" ? "{rating}/{rating}/{name}" : "{rating}/{name}";
         var rel = change == "parent_link" ? "general/general/a.png" : "general/a.png";
-        var existing = Path.Combine(lib.Target, rel);
+        var existing = Path.GetFullPath(Path.Combine(lib.Target, rel));   // Windows: with the separators the job uses
         Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
         File.WriteAllText(existing, "thrs");   // the same size: its bytes are compared
         var outside = Directory.CreateDirectory(Path.Combine(lib.Root, "outside")).FullName;

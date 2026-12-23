@@ -620,7 +620,7 @@
   <data name="SettingsPixelLimit" xml:space="preserve"><value>Largest image, in megapixels</value></data>
   <data name="SettingsPixelLimitRange" xml:space="preserve"><value>Enter a number from 1 to 2000.</value></data>
   <data name="SettingsCacheCap" xml:space="preserve"><value>Thumbnail cache limit, in GB</value></data>
-  <data name="SettingsCacheCapRange" xml:space="preserve"><value>Enter a number from 0.25 to 64.</value></data>
+  <data name="SettingsCacheCapRange" xml:space="preserve"><value>Enter a number from {0} to {1}.</value></data>
   <data name="SettingsCacheSizes" xml:space="preserve"><value>Small thumbnails {0} · cached {1} · database file {2}</value></data>
   <data name="SettingsRebuild" xml:space="preserve"><value>Rebuild thumbnails</value></data>
   <data name="SettingsPlay" xml:space="preserve"><value>Play in grid</value></data>
