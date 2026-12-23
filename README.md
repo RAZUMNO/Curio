@@ -70,7 +70,7 @@ between drives without breaking anything.
 - Build file names from a pattern such as `{artist}/{name}`, with a preview, and optionally
   write a text file with the tags beside each file.
 - An export never overwrites a file and never writes into the library. Files downloaded from
-  the internet keep Windows' mark saying so.
+  the internet keep Windows' mark saying so on NTFS drives.
 - Exports run in the background and go on after a restart. If the target drive is pulled out,
   the export pauses, Curio tells you, and it waits until you press **Continue**.
 

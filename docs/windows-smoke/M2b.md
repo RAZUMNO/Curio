@@ -37,6 +37,9 @@ Exports are shown on the **Jobs** tab on the right. Write your answers in the ta
 
 ## Importing folders
 
+In steps 5 to 7, photos that look like one Curio already has wait on the **Review** tab on the
+right and are not in the folders yet: the counts are then lower by that number.
+
 5. In Explorer, drag the folder `art` onto the Curio window. Expected: the import window shows
    **Recreate folders in Curio**, ticked. Click **Import**. Expected: in the sidebar under
    **Folders** there is `art`; its arrow shows `Fate` and `Landscapes`, and `Saber` under `Fate`.
@@ -91,7 +94,8 @@ Exports are shown on the **Jobs** tab on the right. Write your answers in the ta
 ## Export
 
 20. Click the picture you saved from the website (it is in `Art work` → `Fate`), add a tag to it
-    with **T**, then press Ctrl+E. Click **Choose…** and pick `C:\curio-test\out`. Tick
+    with **T**, press Enter, then **Esc**, then Ctrl+E (it works only with the focus on the
+    tiles). Click **Choose…** and pick `C:\curio-test\out`. Tick
     **Write a text file with tags** and click **Export**. Expected: the message "The export has
     started.", then "Export finished: …" with **Open folder**. In `out`: the picture, and a
     `.txt` file of the same name with the tag.
@@ -132,9 +136,10 @@ Exports are shown on the **Jobs** tab on the right. Write your answers in the ta
 28. In PowerShell, make copies to import:
     `mkdir C:\curio-test\more; 1..3 | ForEach-Object { $i = $_; Get-ChildItem C:\curio-test\many -File | ForEach-Object { Copy-Item $_.FullName "C:\curio-test\more\$i-$($_.Name)" } }`
     Then drag `more` onto the window and click **Import**.
-29. While it runs, click **All files**, press Ctrl+A, press Ctrl+E, choose `out3`, click
-    **Reset** and **Export**. Expected: both run; the **Jobs** tab shows "Exporting … of …".
-30. Export everything again, to `out4`. While it counts, close the window. Expected: "Closing…"
+29. While it runs, click **All files**, click a tile, press Ctrl+A, then Ctrl+E, choose
+    `out3`, click **Reset** and **Export**. Expected: both run; the **Jobs** tab shows "Exporting … of …".
+30. Export everything again (click **All files**, click a tile, press Ctrl+A, then Ctrl+E),
+    to `out4`. While it counts, close the window. Expected: "Closing…"
     and the window closes within a few seconds. Start Curio again. Expected: the export goes on
     and finishes. In PowerShell:
     `Get-ChildItem C:\curio-test\out4 -Recurse -Filter "~curio-*"` — Expected: nothing.
@@ -143,7 +148,8 @@ Exports are shown on the **Jobs** tab on the right. Write your answers in the ta
 
 ## Pulling out the stick
 
-31. Plug in the stick and make a folder `curio` on it. Select all files, press Ctrl+E, choose
+31. Plug in the stick and make a folder `curio` on it. Click **All files**, click a
+    tile, press Ctrl+A, then Ctrl+E, choose
     that folder and click **Export**. While the **Jobs** tab counts, pull the stick out.
     Expected: the message "The export to curio is paused: that folder is not there." with
     **Show jobs**, and on that export, "Paused: the export folder is not there." with
