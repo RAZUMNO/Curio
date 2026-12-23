@@ -444,6 +444,9 @@ import starts and is dropped after 5 minutes without imports, so it costs no idl
   off the UI thread on one shared timer (SkiaSharp `SKCodec` frame decoding); tiles that play
   keep playing while the grid scrolls, and no new loop is read until it rests; playback pauses
   when the window is minimized.
+- Setting **Keep playing while scrolling** (on by default, for a PC that stutters): off, the
+  playing tiles hold the frame they show, nothing is decoded, and 200 ms after the last scroll
+  they go on from that frame. It has no effect with *Play in grid* Off.
 - Setting **Play in grid**: Off / GIFs only / GIFs and videos. Default *GIFs and videos*,
   or *Off* when Windows "Animation effects" is off.
 - Budget: decoded preview frames ≤ 64 MB (tested). The architecture spec's idle-RAM
@@ -558,7 +561,7 @@ and the library check leave it consistent.
 - **Panels.** Jobs (progress, cancel, batch reports), Import review (newcomer beside its
   match, Skip / Import anyway / peek), Library check (findings).
 - **Settings.** Files root, backup folder, trash days, remember deleted files, near-match
-  threshold, pixel limit, thumbnail cache cap, Play in grid.
+  threshold, pixel limit, thumbnail cache cap, Play in grid, Keep playing while scrolling.
 - All text in `Strings.resx`; colours, sizes and spacing from `Themes/Tokens.axaml`;
   compiled bindings only.
 
@@ -632,6 +635,7 @@ sync folder (`ts-tm3`).
 | Thumbnail cache cap (`t768` + loops) | 2 GB |
 | In-memory thumbnail cache | 128 MB |
 | Play in grid | GIFs and videos (Off if Windows animations are off) |
+| Keep playing while scrolling | on |
 | Delete originals after import | off (remembered per user) |
 
 ## 16. Changes to the architecture spec
@@ -814,6 +818,8 @@ sync folder (`ts-tm3`).
   also answers "cannot recycle" up front, for the import dialog's note.
 - §7.3 tiles keep playing while the grid scrolls instead of showing `t256`; no new loop is read
   until the grid rests for 200 ms (user feedback from the Windows check, 2026-12-23).
+- §7.3 that is now a setting, **Keep playing while scrolling**, on by default, so that a low-end
+  PC can turn it off (user request, 2026-12-23).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and
