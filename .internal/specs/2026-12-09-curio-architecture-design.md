@@ -21,7 +21,7 @@ presets, TagStudio.
 
 | Constraint | Consequence |
 |---|---|
-| Target: Windows 11 (x64) | DPAPI, WebView2, DirectML and Mica are available and used |
+| Target: Windows 11 (x64) | DPAPI, WebView2 and DirectML are available and used |
 | AI development happens in **Linux cloud sessions** | Everything must build, run and be tested on Linux; Windows-only parts sit behind interfaces with Linux fallbacks or fakes |
 | No Electron; fast, small footprint | Native UI toolkit, NativeAOT release builds, native media libraries |
 | ~50k files expected, but use best-in-class techniques | Design and benchmark against **500k** synthetic files (10× headroom) |
@@ -292,10 +292,12 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 
 ## 9. UI/UX principles
 
-- **Three panes:** left sidebar (Inbox, All files, Folders, Smart folders,
-  Downloads); centre search bar with tag chips over a **uniform virtualized grid**
+- **Header and three panes** (new-look spec §6): the header has the library menu, the places
+  (Inbox, All files, Tags, Trash; Downloads from M4) with counts, the search, Add files, and
+  Jobs, Review, Check; left sidebar (Folders and Smart folders with cover pictures and
+  counts); centre title row over a **uniform virtualized grid**
   (uniform cells keep arrow-key navigation predictable; Ctrl+wheel resizes); right
-  **inspector** (preview, tags grouped and coloured by namespace, add-tag box with
+  **inspector** (preview, tags as chips grouped and coloured by namespace, add-tag box with
   autocomplete and counts, URLs, relations, file info).
 - **Keyboard-first:** arrows/Enter in the grid, `T` focuses tag entry, `A` archives, `F` adds
   to a folder, Shift+Del takes out of the open folder, Ctrl+E exports, Del =
@@ -303,13 +305,12 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   palette** comes in M10 (user, 2026-12-21).
 - **Bulk = single:** selecting many files shows every tag with an "n of m"
   partial indicator; the same actions apply.
-- **Never block:** jobs panel and status-bar activity indicator; toasts; no modal spinners.
-- **Visual language (must not look AI-generated):** Windows 11 feel (Mica, Segoe UI
-  Variable, system accent colour), one icon family (Fluent System Icons), neutral
-  chrome so the content supplies colour, 4 px spacing grid, 1 px separators instead
-  of cards and drop shadows; **no gradients, glassmorphism or emoji**; motion only
-  where it means something (≤150 ms); muted booru namespace colours. Dark and light
-  themes.
+- **Never block:** jobs panel; messages and running work beside the page title; no modal spinners.
+- **Visual language (must not look AI-generated)** (user, 2026-12-23): four themes to choose
+  from, **Curio** (default), Silver Palace, Arknights: Endfield and Blue Archive, each with
+  its own font, icons, controls and tile. They are described in
+  `2026-12-23-new-look-design.md`, which wins over this section. For all of them: 4 px
+  spacing grid, no glassmorphism or emoji, motion only where it means something (≤150 ms).
 - Sources consulted: Tropy forum (uniform grid ↔ keyboard navigation), GNOME Photos
   grid design notes, Lightroom Library and Immich bulk-action patterns.
 
@@ -347,8 +348,8 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 - Online: recorded HTTP fixtures; **no live network in CI** (deterministic, no
   account bans). Optional manual "live smoke" command per adapter.
 - UI: `Avalonia.Headless` view-model tests plus PNG render snapshots, so cloud
-  sessions can check the visual result. Snapshots use a bundled open font (Inter)
-  for deterministic rendering; the real app uses Segoe UI Variable on Windows.
+  sessions can check the visual result. Each theme brings its own open font, so
+  snapshots look like the app on Windows.
 - GitHub Actions: **Linux** job (build + all tests) and **Windows** job (build +
   **full test suite** including Windows-only tests + NativeAOT `win-x64` publish +
   install-size check, uploaded as an artifact).
@@ -363,7 +364,8 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 | M0 | Foundation | solution skeleton, CI (Linux + Windows, AOT publish gate, size check), conventions, `.resx` strings, Avalonia shell + theme, headless screenshot harness (bundled font), `VirtualizingUniformGrid` spike (500k items, 60 fps) | — |
 | M1 | Library core | library folder (files-root and backup-folder settings, sync-folder warning), schema + migrations, import pipeline, hashing (SHA-256, MD5, pixel hash), arrival names, `known_hashes`, thumbnails (image + video), virtualized grid, basic search | M0 |
 | M2 | Tags & organization | tag groups, live synonyms/parents, tag editor + autocomplete, rating, bulk tagging, query language, virtual + smart folders, inbox/archive, export, weekly backups | M1 |
-| M3 | Viewer | in-app image viewer (animated), libmpv video, open in external program with grid-order navigation (`.view/` folder; list presets for IrfanView, mpv, VLC) | M1 |
+| MD | New look | theme kit and four themes, new page layout, messages beside the title, counts and covers; MD-a: the Curio theme on every screen, MD-b: the three game themes. **M3 and every later milestone build their screens with the theme kit, in all four themes** | M2 |
+| M3 | Viewer | in-app image viewer (animated), libmpv video, open in external program with grid-order navigation (`.view/` folder; list presets for IrfanView, mpv, VLC) | M1, MD |
 | M4 | Network & accounts | HTTP stack + redaction, typed failures, download manager (download by URL), optional gallery-dl fallback, DPAPI secrets, cookies.txt, WebView2 login + Cloudflare flow, site health | M1 |
 | M5 | Booru integration | Danbooru, Gelbooru, yande.re adapters; search/browse UI; download with tags + URLs; MD5 lookup | M2, M4 |
 | M6 | Reverse image search | ImagePrep, IQDB, SauceNAO, ascii2d, apply tags, replace-with-original + hash history | M5 |
@@ -441,6 +443,9 @@ languages (e.g. Russian).
   moved to M10, tag index required (§5–§9, §12). Details: M2 spec.
 - 2026-12-23, as built in M2b (not a user decision): smart folders are a flat list, export
   workflow and its walls written down (§6, §8–§10). Details: M2 spec, "Build amendments (M2b)".
+- 2026-12-23, user-approved (PR 21, `ts-8lt`): new milestone MD between M2 and M3 with four
+  themes; visual language, panes, messages and snapshot font changed (§9, §11, §12). Details:
+  new-look spec.
 
 ### Deferred / Parking Lot
 - Sandboxed out-of-process decoder (backlog, decision in M10).

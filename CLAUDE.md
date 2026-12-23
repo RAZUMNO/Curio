@@ -105,12 +105,14 @@ Code layout (`Curio.slnx`): `src/Curio.App` (Avalonia UI, NativeAOT) references
 
 ## Conventions & Patterns
 
-- **One milestone epic at a time** (M0–M10 in `bd`, see spec §12). Flow per milestone:
+- **One milestone epic at a time** (M0–M10 and MD in `bd`, see spec §12). Flow per milestone:
   brainstorm → spec in `.internal/specs/` → plan in `.internal/plans/` → TDD per bead.
 - Bead IDs in every commit message; run `bash scripts/bd-save.sh` before committing.
 - No live network in tests; use recorded HTTP fixtures.
 - Never log or store secrets in plaintext (spec §10).
 - User-visible text lives in `src/Curio.App/Resources/Strings.resx` (`LocalizationTests`
-  flag hard-coded text); colours, sizes and spacing come from `Themes/Tokens.axaml`.
+  flag hard-coded text); colours, sizes and spacing come from the theme tokens
+  (`src/Curio.App/Themes/`: today `Tokens.axaml`; from MD-a on `Shared.axaml` and one pack
+  per theme). Views never name a colour, font or theme.
 - Warnings are errors and non-test projects are AOT-compatible: no `NoWarn`, no `#pragma`
   suppressions, no reflection-based bindings (compiled bindings with `x:DataType`).
