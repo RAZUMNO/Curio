@@ -31,6 +31,12 @@
       <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="FolderBackBrush" Color="#FF2C4344" />
       <SolidColorBrush x:Key="FolderFrontBrush" Color="#FF54797A" />
+      <!-- The folder icon's card label, brass and print: the same in both modes. -->
+      <SolidColorBrush x:Key="FolderPrintBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="FolderSheenBrush" Color="#57FFFFFF" />
+      <SolidColorBrush x:Key="FolderLabelBrush" Color="#FFF6EFDC" />
+      <SolidColorBrush x:Key="FolderInkBrush" Color="#FF6B6148" />
+      <SolidColorBrush x:Key="FolderBrassBrush" Color="#FFD9A640" />
       <SolidColorBrush x:Key="TagRedBrush" Color="#FFF2917C" />
       <SolidColorBrush x:Key="TagPurpleBrush" Color="#FFC3A2F0" />
       <SolidColorBrush x:Key="TagGreenBrush" Color="#FF7FCF92" />
@@ -70,6 +76,12 @@
       <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="FolderBackBrush" Color="#FF3F6361" />
       <SolidColorBrush x:Key="FolderFrontBrush" Color="#FF6E9896" />
+      <!-- The folder icon's card label, brass and print: the same in both modes. -->
+      <SolidColorBrush x:Key="FolderPrintBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="FolderSheenBrush" Color="#57FFFFFF" />
+      <SolidColorBrush x:Key="FolderLabelBrush" Color="#FFF6EFDC" />
+      <SolidColorBrush x:Key="FolderInkBrush" Color="#FF6B6148" />
+      <SolidColorBrush x:Key="FolderBrassBrush" Color="#FFD9A640" />
       <SolidColorBrush x:Key="TagRedBrush" Color="#FF9E3420" />
       <SolidColorBrush x:Key="TagPurpleBrush" Color="#FF6D40B0" />
       <SolidColorBrush x:Key="TagGreenBrush" Color="#FF19622E" />
@@ -91,6 +103,9 @@
   <CornerRadius x:Key="ItemRadius">5</CornerRadius>
   <CornerRadius x:Key="PlaceRadius">8,8,0,0</CornerRadius>
   <CornerRadius x:Key="FocusRadius">9</CornerRadius>
+  <!-- The outline of the button Enter would press, a count badge and a key cap. -->
+  <CornerRadius x:Key="EnterRadius">13</CornerRadius>
+  <CornerRadius x:Key="BadgeRadius">4</CornerRadius>
 
   <!-- Golos Text (THIRD-PARTY.md), then the Windows UI fonts for the scripts it has no letters for. -->
   <FontFamily x:Key="ContentControlThemeFontFamily">avares://Curio.App/Assets/Fonts#Golos Text, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>

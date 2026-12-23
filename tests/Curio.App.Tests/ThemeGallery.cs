@@ -5,6 +5,8 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.Input;
 using Curio.App.Controls;
 using Curio.App.Themes;
 
@@ -58,10 +60,97 @@ internal static class ThemeGallery
             Text("Icons"),
             Icons());
 
-        var body = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Margin = new Thickness(16), Children = { left, right } };
-        var window = new Window { Content = body, Width = 1040, Height = 940 };
+        var cover = new Bitmap(Path.Combine(RepoPaths.Root, "docs", "design", "boards", "assets", "coral.jpg"));
+        var parts = Column(
+            Text("Enter"),
+            Row(Enter(Button("Normal")), Enter(Button("main", "main")), Enter(Button("Delete", "danger"))),
+            Text("banner"),
+            Banner("info", "A newer backup is available."),
+            Banner("warning", "This library is in a synced folder."),
+            Banner("error", "The disk is full."),
+            Text("chip and fix"),
+            Row(Chip(null, "tiger"), Chip("warning", "Unknown tag"), Chip("error", "Not a number"), Fix("Did you mean \"tiger\"?")),
+            Text("tag chip"),
+            Row(Tag("henri rousseau", "red", "1"), Hover(Tag("jungle", "blue", "1")), Tag("saber", "green", "4", implied: true)),
+            Row(Tag("fate", "purple", "12 of 40", add: true), Tag("oil painting", "grey", "6"), Tag("sketch", "amber", null, remove: false)),
+            Text("badge and key cap"),
+            Row(Badge("GIF"), Badge("0:42"), Badge("12"), KeyCap("T"), KeyCap("A"), KeyCap("Del")),
+            Text("heading and secondary"),
+            Row(Classed("heading", "Smart folders"), Classed("secondary", "20 files")),
+            Text("folder icon: with cover, empty, smart"),
+            Row(new FolderIcon { Cover = cover }, new FolderIcon(), new FolderIcon { Cover = cover, IsSmart = true },
+                new FolderIcon { IsSmart = true }),
+            Text("empty state"),
+            new EmptyNote
+            {
+                IconKey = "TrashGeometry", Title = "The Trash is empty.", Text = "Files you delete wait here.",
+                Content = Button("Add files", "main"), HorizontalAlignment = HorizontalAlignment.Left,
+            });
+        parts.Width = 380;
+
+        var body = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 24, Margin = new Thickness(16), Children = { left, right, parts },
+        };
+        var window = new Window { Content = body, Width = 1600, Height = 940 };
         window[!TemplatedControl.BackgroundProperty] = new DynamicResourceExtension("SurfaceBaseBrush");
         return window;
+    }
+
+    private static Button Enter(Button button)
+    {
+        button.Classes.Add("enter");
+        button.Margin = new Thickness(6);
+        return button;
+    }
+
+    private static Border Banner(string kind, string text)
+    {
+        var banner = new Border { Child = new TextBlock { Text = text } };
+        banner.Classes.AddRange(["banner", kind]);
+        return banner;
+    }
+
+    private static Border Chip(string? kind, string text)
+    {
+        var chip = new Border { Child = new TextBlock { Text = text } };
+        chip.Classes.Add("chip");
+        if (kind is not null) chip.Classes.Add(kind);
+        return chip;
+    }
+
+    private static Button Fix(string text) => Button(text, "fix");
+
+    private static TagChip Tag(string text, string color, string? count, bool implied = false, bool add = false, bool remove = true)
+    {
+        var nothing = new RelayCommand(() => { });
+        return new TagChip
+        {
+            Text = text, ColorKey = color, CountText = count, IsImplied = implied, Command = nothing,
+            AddCommand = add ? nothing : null, AddName = add ? "Add to all" : null,
+            RemoveCommand = remove ? nothing : null, RemoveName = remove ? "Remove" : null,
+        };
+    }
+
+    private static Border Badge(string text)
+    {
+        var badge = new Border { Child = new TextBlock { Text = text } };
+        badge.Classes.Add("badge");
+        return badge;
+    }
+
+    private static Border KeyCap(string text)
+    {
+        var cap = new Border { Child = new TextBlock { Text = text } };
+        cap.Classes.Add("keycap");
+        return cap;
+    }
+
+    private static TextBlock Classed(string kind, string text)
+    {
+        var block = new TextBlock { Text = text };
+        block.Classes.Add(kind);
+        return block;
     }
 
     private static StackPanel Column(params Control[] children)

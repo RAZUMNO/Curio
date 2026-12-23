@@ -38,6 +38,33 @@ public class ThemeSnapshotTests
     [AvaloniaTheory]
     [InlineData(ThemeMode.Dark, "dark")]
     [InlineData(ThemeMode.Light, "light")]
+    public void The_enter_outline_in_a_dialog(ThemeMode mode, string name)
+    {
+        App.Themes.Apply("curio", mode);
+        var dialog = new Views.ConfirmDialog("Clear unused tags?",
+            "3 tags are on no file: lonely, test, untitled. This cannot be undone.", "Clear", cancelByDefault: true);
+        try
+        {
+            dialog.Show();
+            Dispatcher.UIThread.RunJobs();
+            Snapshots.Capture(dialog, $"mda-enter-default-{name}");
+
+            dialog.FindControl<Button>("ConfirmButton")!.Focus(Avalonia.Input.NavigationMethod.Tab);
+            Dispatcher.UIThread.RunJobs();
+            Snapshots.Capture(dialog, $"mda-enter-moved-{name}");
+
+            Assert.Contains("enter", dialog.FindControl<Button>("ConfirmButton")!.Classes);
+        }
+        finally
+        {
+            dialog.Close();
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ThemeMode.Dark, "dark")]
+    [InlineData(ThemeMode.Light, "light")]
     public void The_popups(ThemeMode mode, string name)
     {
         App.Themes.Apply("curio", mode);

@@ -15,7 +15,7 @@
     <TextBlock x:Name="MessageText" TextWrapping="Wrap"
                FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
-                Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
+                Spacing="{StaticResource Space3}" Margin="{StaticResource DialogButtonsMargin}">
       <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" />
       <Button x:Name="ConfirmButton" Click="OnConfirm" IsDefault="True" />
     </StackPanel>

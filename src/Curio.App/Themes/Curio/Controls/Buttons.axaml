@@ -12,6 +12,10 @@
                         HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                         VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
       <Border Name="Shade" CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False" />
+      <!-- Shown on the button Enter would press (Parts.axaml). Outside the button, so nothing moves. -->
+      <Border Name="EnterOutline" Margin="{StaticResource EnterOutlineMargin}"
+              BorderThickness="{StaticResource EnterOutlineThickness}" BorderBrush="{DynamicResource FocusBrush}"
+              CornerRadius="{DynamicResource EnterRadius}" IsVisible="False" IsHitTestVisible="False" />
     </Panel>
   </ControlTemplate>
 

@@ -147,4 +147,26 @@
   <!-- The keyboard's outline: 2 px wide, 2 px away from what it marks. -->
   <Thickness x:Key="FocusOutlineThickness">2</Thickness>
   <Thickness x:Key="FocusOutlineMargin">-4</Thickness>
+  <!-- The button Enter would press: a 3 px outline, 3 px away. It takes no room. -->
+  <Thickness x:Key="EnterOutlineThickness">3</Thickness>
+  <Thickness x:Key="EnterOutlineMargin">-6</Thickness>
+  <!-- Curio's own parts. -->
+  <x:Double x:Key="TagChipHeight">26</x:Double>
+  <x:Double x:Key="TagDotSize">6</x:Double>
+  <Thickness x:Key="TagChipPadding">11,0,0,0</Thickness>
+  <Thickness x:Key="TagChipNamePadding">6,0,2,0</Thickness>
+  <Thickness x:Key="TagChipCountMargin">4,0,0,0</Thickness>
+  <x:Double x:Key="TagChipButtonWidth">23</x:Double>
+  <x:Double x:Key="TagChipEndWidth">7</x:Double>
+  <x:Double x:Key="TagChipIconSize">9</x:Double>
+  <x:Double x:Key="FolderIconWidth">38.64</x:Double>
+  <x:Double x:Key="FolderIconHeight">33.6</x:Double>
+  <x:Double x:Key="EmptyNoteIconSize">56</x:Double>
+  <x:Double x:Key="EmptyNoteGap">14</x:Double>
+  <x:Double x:Key="EmptyNoteMaxWidth">420</x:Double>
+  <Thickness x:Key="BadgeLabelPadding">7,0</Thickness>
+  <x:Double x:Key="BadgeHeight">20</x:Double>
+  <Thickness x:Key="KeyCapPadding">5,0</Thickness>
+  <x:Double x:Key="KeyCapMinWidth">24</x:Double>
+  <x:Double x:Key="KeyCapHeight">19</x:Double>
 </ResourceDictionary>

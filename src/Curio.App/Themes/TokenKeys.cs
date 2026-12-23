@@ -21,7 +21,8 @@ public static class TokenKeys
         "SeparatorBrush", "TextPrimaryBrush", "TextSecondaryBrush", "AccentBrush", "OnAccentBrush", "ShadeBrush",
         "FocusBrush", "DangerBrush", "OnDangerBrush", "ErrorTextBrush",
         "BannerInfoBrush", "BannerWarningBrush", "BannerErrorBrush", "DropHighlightBrush",
-        "BadgeBackgroundBrush", "BadgeTextBrush", "FolderBackBrush", "FolderFrontBrush",
+        "BadgeBackgroundBrush", "BadgeTextBrush", "FolderBackBrush", "FolderFrontBrush", "FolderPrintBrush",
+        "FolderSheenBrush", "FolderLabelBrush", "FolderInkBrush", "FolderBrassBrush",
         .. Tags,
     ];
 

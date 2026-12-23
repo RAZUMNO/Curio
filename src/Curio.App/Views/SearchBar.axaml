@@ -6,38 +6,8 @@
              x:Class="Curio.App.Views.SearchBar"
              x:DataType="vm:SearchBarViewModel">
   <UserControl.Styles>
-    <Style Selector="Border.chip">
-      <Setter Property="Background" Value="{DynamicResource TilePlaceholderBrush}" />
-      <Setter Property="CornerRadius" Value="{StaticResource TileRadius}" />
-      <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
+    <Style Selector="Border.chip, Button.fix">
       <Setter Property="Margin" Value="{StaticResource ChipMargin}" />
-    </Style>
-    <Style Selector="Border.chip.error">
-      <Setter Property="Background" Value="{DynamicResource BannerErrorBrush}" />
-    </Style>
-    <Style Selector="Border.chip.warning">
-      <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
-    </Style>
-    <!-- The fix is the whole chip: outlined, so that it looks like something to press. -->
-    <Style Selector="Button.fix">
-      <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource TextSecondaryBrush}" />
-      <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
-      <Setter Property="CornerRadius" Value="{StaticResource TileRadius}" />
-      <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
-      <Setter Property="Margin" Value="{StaticResource ChipMargin}" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="Cursor" Value="Hand" />
-    </Style>
-    <Style Selector="Button.fix:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource DropHighlightBrush}" />
-    </Style>
-    <Style Selector="Button.fix:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
     <Style Selector="Border#Scope Button">
       <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />

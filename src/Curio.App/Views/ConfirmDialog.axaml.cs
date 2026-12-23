@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Curio.App.Controls;
 
 namespace Curio.App.Views;
 
@@ -10,6 +11,7 @@ public partial class ConfirmDialog : Window
     {
         InitializeComponent();
         Enter.Attach(this, CancelButton);
+        EnterMark.Attach(this);
     }
 
     internal EnterGuard Enter { get; } = new();

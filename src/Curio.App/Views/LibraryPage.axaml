@@ -55,18 +55,6 @@
       <Setter Property="FontSize" Value="{StaticResource FontSizeTabHeader}" />
       <Setter Property="Padding" Value="{StaticResource TabHeaderPadding}" />
     </Style>
-    <Style Selector="Border.banner">
-      <Setter Property="Background" Value="{DynamicResource BannerInfoBrush}" />
-    </Style>
-    <Style Selector="Border.banner.info">
-      <Setter Property="Background" Value="{DynamicResource BannerInfoBrush}" />
-    </Style>
-    <Style Selector="Border.banner.warning">
-      <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
-    </Style>
-    <Style Selector="Border.banner.error">
-      <Setter Property="Background" Value="{DynamicResource BannerErrorBrush}" />
-    </Style>
   </UserControl.Styles>
 
   <Panel>
@@ -148,8 +136,7 @@
             <DataTemplate x:DataType="vm:BannerViewModel">
               <Border Classes="banner" Classes.info="{Binding IsInfo}" Classes.warning="{Binding IsWarning}"
                       Classes.error="{Binding IsError}"
-                      Margin="{StaticResource BannerMargin}" Padding="{StaticResource BannerPadding}"
-                      CornerRadius="{StaticResource TileRadius}">
+                      Margin="{StaticResource BannerMargin}">
                 <DockPanel>
                   <Button DockPanel.Dock="Right" Content="{x:Static res:Strings.CommonDismiss}"
                           Command="{Binding DismissCommand}" IsVisible="{Binding Dismissable}"

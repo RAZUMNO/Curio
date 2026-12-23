@@ -73,4 +73,7 @@
       </ItemsPanelTemplate>
     </Setter>
   </Style>
+
+  <!-- Last: the button Enter would press outdoes the button kinds above. -->
+  <StyleInclude Source="avares://Curio.App/Themes/Curio/Controls/Parts.axaml" />
 </themes:ThemePack>
