@@ -169,10 +169,53 @@ public sealed class LibraryHost : IAsyncDisposable
             if (CheckExportTarget(request.Target) is { } problem) return new ExportStart(problem, null);
             var full = request with { Target = LibraryPaths.Normalize(request.Target)! };
             var batch = await Jobs.NextBatchIdAsync().ConfigureAwait(false);
+            var wait = WhatExportsWaitFor();   // before this one is among them
             await Scheduler.EnqueueAsync(ExportJob.JobType, ExportJob.Payload(full), ExportJob.Priority, batch).ConfigureAwait(false);
-            return new ExportStart(null, batch);
+            return new ExportStart(null, batch, wait);
         });
     }
+
+    private ExportWait WhatExportsWaitFor() =>
+        IsMovingFiles ? ExportWait.Move
+        : Scheduler.PauseReason(ExportJob.JobType) switch
+        {
+            LibrarySession.FilesRootUnavailableReason => ExportWait.FilesFolder,
+            not null => ExportWait.Database,
+            null => Scheduler.IsActive(ExportJob.JobType) ? ExportWait.Running : ExportWait.None,
+        };
+
+    // One at a time, so that a cancel never falls between a job's row being queued again and the scheduler having it.
+    private readonly SemaphoreSlim _exportGate = new(1, 1);
+
+    /// <summary>Queues an export that is set aside again: the same job, with its rows. Nothing for any other job.</summary>
+    public Task ContinueExportAsync(long jobId) => Task.Run(async () =>
+    {
+        await _exportGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await Scheduler.RequeueAsync(() => Jobs.RequeueAsync(jobId, ExportJob.SetAsideReasons)).ConfigureAwait(false);
+        }
+        finally
+        {
+            _exportGate.Release();
+        }
+    });
+
+    /// <summary>Cancels an export that is queued, running or set aside, and removes its temporary file.</summary>
+    public Task CancelExportAsync(long jobId) => Task.Run(async () =>
+    {
+        await _exportGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // The scheduler no longer has a job that is set aside: it says nothing of its end, so its file is swept here.
+            if (await Jobs.CancelFailedAsync(jobId, ExportJob.SetAsideReasons).ConfigureAwait(false)) _parts.Sweeps!.Add(jobId);
+            else Scheduler.Cancel(jobId);
+        }
+        finally
+        {
+            _exportGate.Release();
+        }
+    });
 
     /// <summary>The bytes free where <paramref name="folder"/> is, or null when that cannot be told. Looks at the disk.</summary>
     public long? FreeSpaceAt(string folder)

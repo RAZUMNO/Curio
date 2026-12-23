@@ -99,7 +99,10 @@ public sealed record MoveAbandonedNotice(string Target, bool Unreachable, int? K
 public sealed record PauseNotice(string JobType, string? Reason) : HostNotice;
 
 /// <summary>What <see cref="LibraryHost.ExportAsync"/> did: the batch of the new job, or why the target was refused.</summary>
-public sealed record ExportStart(Curio.Data.Export.ExportTargetProblem? Problem, long? BatchId);
+public sealed record ExportStart(Curio.Data.Export.ExportTargetProblem? Problem, long? BatchId, ExportWait Wait = ExportWait.None);
+
+/// <summary>What an export that was just started waits for: another export, the move of the library, or what pauses all.</summary>
+public enum ExportWait { None, Running, Move, FilesFolder, Database }
 
 /// <summary>The files and a restored database were brought together (<see cref="Curio.Data.Maintenance.RestoreReconcileResult"/>).</summary>
 public sealed record RestoredNotice(int Held, int LiveAgain, int SetAside, string? MoveTarget, bool Complete) : HostNotice;

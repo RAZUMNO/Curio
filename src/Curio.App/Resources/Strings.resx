@@ -93,12 +93,18 @@
   <data name="ExportTargetTooLong" xml:space="preserve"><value>The path of that folder is too long.</value></data>
   <data name="ExportAfterMove" xml:space="preserve"><value>The library is being moved: the export will start when that is done.</value></data>
   <data name="ExportStarted" xml:space="preserve"><value>The export has started.</value></data>
+  <data name="ExportStartsAfterRunning" xml:space="preserve"><value>The export will start after the one that is running.</value></data>
+  <data name="ExportStartsAfterFilesFolder" xml:space="preserve"><value>The export will start when the files folder is there again.</value></data>
+  <data name="ExportStartsAfterDatabase" xml:space="preserve"><value>The export will start when the library database can be written again.</value></data>
+  <data name="ExportContinue" xml:space="preserve"><value>Continue</value></data>
+  <data name="ExportFolderGone" xml:space="preserve"><value>The export failed: that folder is no longer there.</value></data>
+  <data name="ExportGoneName" xml:space="preserve"><value>A file that was deleted</value></data>
   <data name="ExportStartsAfterMove" xml:space="preserve"><value>The export will start when the library has been moved.</value></data>
   <data name="ExportRunning" xml:space="preserve"><value>Exporting {0:N0} of {1:N0}</value></data>
   <data name="ExportPreparing" xml:space="preserve"><value>Preparing the export…</value></data>
   <data name="ExportWaiting" xml:space="preserve"><value>Waiting to start.</value></data>
   <data name="ExportPaused" xml:space="preserve"><value>Paused.</value></data>
-  <data name="ExportPausedDiskFull" xml:space="preserve"><value>Paused: a disk is full.</value></data>
+  <data name="ExportPausedDiskFull" xml:space="preserve"><value>Paused: the disk of the export folder is full.</value></data>
   <data name="ExportPausedTargetMissing" xml:space="preserve"><value>Paused: the export folder is not there.</value></data>
   <data name="ExportPausedStoreError" xml:space="preserve"><value>Paused: the library database could not be written.</value></data>
   <data name="ExportPausedFilesMissing" xml:space="preserve"><value>Paused: the files folder is not there.</value></data>
@@ -579,8 +585,6 @@
   <data name="CheckLeftovers" xml:space="preserve"><value>The old files folder still holds copies; you can delete it yourself once you've checked the new one. Curio could not delete them all, or could not confirm that each one is safe in the new folder, and tries again when the library is opened. Run Check library first: if a file is reported missing or changed, its good copy may be in the old folder.</value></data>
   <data name="CheckUnknownProblem" xml:space="preserve"><value>Curio recorded a problem that it cannot describe.</value></data>
   <data name="BannerPauseRebuildStoreError" xml:space="preserve"><value>Rebuilding thumbnails is paused: the library database could not be written.</value></data>
-  <data name="ExportBannerDiskFull" xml:space="preserve"><value>Exports are paused: a disk is full. Files already exported are kept. Free some space, then try again.</value></data>
-  <data name="ExportBannerTargetMissing" xml:space="preserve"><value>Exports are paused: the export folder is not there. Connect the drive or restore the folder, then try again.</value></data>
   <data name="ExportBannerStoreError" xml:space="preserve"><value>Exports are paused: the library database could not be written.</value></data>
   <data name="ExportBannerRetry" xml:space="preserve"><value>Try again</value></data>
   <data name="BannerPauseLoopStoreError" xml:space="preserve"><value>Making video and animation previews is paused: the library database could not be written.</value></data>

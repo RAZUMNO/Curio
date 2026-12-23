@@ -12,12 +12,15 @@ namespace Curio.App.ViewModels;
 public sealed partial class ExportBatchViewModel : BatchViewModel
 {
     public ExportBatchViewModel(
-        long batchId, string target, Func<long, Task> cancel, Func<BatchViewModel, Task> dismiss, Func<string, Task> openFolder)
+        long batchId, string target, Func<long, Task> cancel, Func<BatchViewModel, Task> dismiss, Func<string, Task> openFolder,
+        Func<long, Task> resume)
         : base(batchId, cancel, dismiss)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(openFolder);
+        ArgumentNullException.ThrowIfNull(resume);
         Target = target;
+        ContinueCommand = new AsyncRelayCommand(() => resume(BatchId));
         OpenFolderCommand = new AsyncRelayCommand(() => openFolder(Target));
         PropertyChanged += (_, e) =>
         {
@@ -32,13 +35,24 @@ public sealed partial class ExportBatchViewModel : BatchViewModel
 
     public IAsyncRelayCommand OpenFolderCommand { get; }
 
-    /// <summary>"Exporting 120 of 3,000"; before the names are planned, that it is being prepared.</summary>
-    public string RunningText => Total == 0
-        ? Strings.ExportPreparing
-        : string.Format(CultureInfo.CurrentCulture, Strings.ExportRunning, Done, Total);
+    /// <summary>Queues an export that is set aside again.</summary>
+    public IAsyncRelayCommand ContinueCommand { get; }
+
+    /// <summary>The export waits until the user has seen to its target.</summary>
+    [ObservableProperty]
+    public partial bool IsSetAside { get; set; }
+
+    /// <summary>
+    /// "Exporting 120 of 3,000"; before the names are planned, that it is being prepared, or null while
+    /// <see cref="StateText"/> says that it waits.
+    /// </summary>
+    public string? RunningText => Total > 0 ? string.Format(CultureInfo.CurrentCulture, Strings.ExportRunning, Done, Total)
+        : StateText is null ? Strings.ExportPreparing
+        : null;
 
     /// <summary>Why nothing is being written: paused, or waiting for its turn.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RunningText))]
     public partial string? StateText { get; set; }
 
     /// <summary>All problem files, of which <see cref="BatchViewModel.Problems"/> holds the first.</summary>

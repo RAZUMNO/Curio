@@ -232,42 +232,164 @@ public class ExportJobsTests
         f.Space.Release.Set();
     }
 
+    // An export whose target folder is gone when it starts: set aside.
+    private static async Task<long> SetAsideAsync(ExportPanelFixture f, JobsViewModel panel)
+    {
+        long id;
+        await using (await f.Host.Scheduler.HoldAsync(ExportJob.JobType, Ct))
+        {
+            id = await f.ExportAsync();
+            Directory.Delete(f.Target);
+        }
+
+        await JobsFixture.WaitAsync(() => Find(panel, id) is { IsSetAside: true }, "the export to be set aside");
+        return id;
+    }
+
+    private static Task ContinueAsync(ExportBatchViewModel batch) => batch.ContinueCommand.ExecuteAsync(null);
+
+    private static Task CancelAsync(ExportBatchViewModel batch) =>
+        ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)batch.CancelCommand).ExecuteAsync(null);
+
     [Fact]
-    public async Task An_export_is_still_there_after_a_restart()
+    public async Task An_export_without_room_is_set_aside_the_next_one_runs_and_Continue_finishes_it()
     {
         await using var f = await ExportPanelFixture.OpenAsync();
         f.Space.Bytes = 0;
+        var panel = f.Panel();
         var id = await f.ExportAsync();
-        await f.Host.Scheduler.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await JobsFixture.WaitAsync(() => Find(panel, id) is { IsSetAside: true }, "the export to be set aside");
+        var batch = Find(panel, id)!;
+        Assert.Equal(Strings.ExportPausedDiskFull, batch.StateText);
+        Assert.False(batch.Finished);
+        Assert.False(panel.HasFinished);
+        Assert.False(f.Host.Scheduler.IsPaused(ExportJob.JobType));
+        Assert.Empty(f.Toasts.Shown);
+        var jobs = f.Rows($"SELECT id FROM jobs WHERE batch_id = {id}");
+
+        f.Space.Bytes = long.MaxValue;
+        await FinishedAsync(panel, await f.ExportAsync());
+        Assert.True(batch.IsSetAside);
+
+        await ContinueAsync(batch);
+
+        await FinishedAsync(panel, id);
+        Assert.False(batch.IsSetAside);
+        Assert.Null(batch.StateText);
+        Assert.Equal(jobs, f.Rows($"SELECT id FROM jobs WHERE batch_id = {id}"));
+    }
+
+    [Fact]
+    public async Task An_export_set_aside_is_still_there_after_a_restart()
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        var id = await SetAsideAsync(f, f.Panel());
 
         await f.ReopenAsync();
         var panel = f.Panel();
 
-        await JobsFixture.WaitAsync(() => Find(panel, id) is { Total: 2, StateText: not null }, "the paused export");
-        Assert.Equal(F(Strings.ExportRunning, 0, 2), Find(panel, id)!.RunningText);
-        Assert.Equal("Holiday", Find(panel, id)!.TargetName);
+        await JobsFixture.WaitAsync(() => Find(panel, id) is { IsSetAside: true, Total: 2 }, "the export");
+        var batch = Find(panel, id)!;
+        Assert.Equal(F(Strings.ExportRunning, 0, 2), batch.RunningText);
+        Assert.Equal(Strings.ExportPausedTargetMissing, batch.StateText);
+        Assert.Equal("Holiday", batch.TargetName);
+        Directory.CreateDirectory(f.Target);
+        await ContinueAsync(batch);
+        await FinishedAsync(panel, id);
+        Assert.Equal(2, Directory.GetFiles(f.Target).Length);
+    }
+
+    [Fact]
+    public async Task Cancel_of_an_export_set_aside_removes_its_temporary_file_and_reports_it_cancelled()
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        var panel = f.Panel();
+        var id = await SetAsideAsync(f, panel);
+        var token = Assert.Single(f.Rows($"SELECT json_extract(payload, '$.' || (SELECT key FROM json_each(payload) WHERE lower(key) = 'token')) FROM jobs WHERE batch_id = {id}"));
+        Directory.CreateDirectory(f.Target);
+        var part = Path.Combine(f.Target, $"~curio-{token}-0.part");
+        await File.WriteAllTextAsync(part, "half", Ct);
+
+        await CancelAsync(Find(panel, id)!);
+
+        var batch = await FinishedAsync(panel, id);
+        Assert.Equal(Strings.ExportCancelled, batch.Headline[0]);
+        await JobsFixture.WaitAsync(() => !File.Exists(part), "the temporary file to go");
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count > 0, "the toast");
+        Assert.Equal(Strings.ExportToastCancelledNone, Assert.Single(f.Toasts.Shown).Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_export_that_does_not_run_is_not_read_again_and_again(bool setAside)
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        var now = 1_000L;
+        var reads = 0;
+        var panel = f.Panel();
+        panel.Now = () => Interlocked.Read(ref now);
+        panel.StoreStepForTests = (step, _) =>
+        {
+            if (step == "progress") Interlocked.Increment(ref reads);
+        };
+        if (setAside)
+        {
+            await SetAsideAsync(f, panel);
+        }
+        else
+        {
+            f.Host.Scheduler.Pause(ExportJob.JobType, JobScheduler.StoreErrorReason);
+            var waiting = await f.ExportAsync();
+            await JobsFixture.WaitAsync(() => Find(panel, waiting)?.StateText is not null, "the pause");
+        }
+
+        await Task.Delay(300, Ct);
+        var before = Volatile.Read(ref reads);
+        Interlocked.Add(ref now, 10_000);
+        await Task.Delay(400, Ct);
+
+        Assert.Equal(before, Volatile.Read(ref reads));
+    }
+
+    [Theory]
+    [InlineData(null, 0, true)]
+    [InlineData("state", 0, false)]
+    [InlineData("state", 3, true)]
+    public void Nothing_is_being_prepared_while_it_waits(string? state, int total, bool shown)
+    {
+        var batch = new ExportBatchViewModel(1, "/t", _ => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask,
+            _ => Task.CompletedTask)
+        {
+            Total = total,
+        };
+        var changed = new List<string?>();
+        batch.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        batch.StateText = state;
+
+        Assert.Equal(shown, batch.RunningText is not null);
+        if (state is not null) Assert.Contains(nameof(ExportBatchViewModel.RunningText), changed);
     }
 
     [Fact]
     public async Task A_paused_export_says_why_itself_and_goes_on_when_resumed()
     {
         await using var f = await ExportPanelFixture.OpenAsync();
-        f.Host.Scheduler.Pause(ImportPipeline.JobType, "store_error");
-        f.Space.Bytes = 0;
+        f.Host.Scheduler.Pause(ExportJob.JobType, JobScheduler.StoreErrorReason);
         var panel = f.Panel();
         var id = await f.ExportAsync();
+        await JobsFixture.WaitAsync(() => Find(panel, id)?.StateText == Strings.ExportPausedStoreError, "the pause");
+        Assert.False(Find(panel, id)!.IsSetAside);
+        Assert.Null(Find(panel, id)!.RunningText);
 
-        await JobsFixture.WaitAsync(() => Find(panel, id)?.StateText == Strings.ExportPausedDiskFull, "the pause");
-
-        f.Space.Bytes = long.MaxValue;
         f.Host.Scheduler.Resume(ExportJob.JobType);
+
         var batch = await FinishedAsync(panel, id);
         Assert.Null(batch.StateText);
     }
 
     [Theory]
-    [InlineData(ExportJob.DiskFullReason, nameof(Strings.ExportPausedDiskFull))]
-    [InlineData(ExportJob.TargetMissingReason, nameof(Strings.ExportPausedTargetMissing))]
     [InlineData(JobScheduler.StoreErrorReason, nameof(Strings.ExportPausedStoreError))]
     [InlineData("files_root_unavailable", nameof(Strings.ExportPausedFilesMissing))]
     public async Task Every_reason_of_a_pause_has_its_words(string reason, string key)
@@ -279,6 +401,49 @@ public class ExportJobsTests
 
         var expected = Strings.ResourceManager.GetString(key, Strings.Culture);
         await JobsFixture.WaitAsync(() => Find(panel, id)?.StateText == expected, "the pause text");
+    }
+
+    [Fact]
+    public async Task An_export_of_a_folder_that_is_gone_says_so()
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        var panel = f.Panel();
+        var start = await f.Host.ExportAsync(new ExportRequest(f.Target, null, 999, false, "{number}", false));
+
+        var batch = await FinishedAsync(panel, start.BatchId!.Value);
+
+        Assert.Equal([Strings.ExportFolderGone], batch.Headline);
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count > 0, "the toast");
+        Assert.Equal(Strings.ExportFolderGone, Assert.Single(f.Toasts.Shown).Text);
+    }
+
+    [Fact]
+    public async Task A_file_that_was_gone_before_the_export_started_is_named_as_such()
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        var panel = f.Panel();
+        var id = await f.ExportAsync(f.Files[0], 9999);
+
+        var batch = await FinishedAsync(panel, id);
+
+        Assert.Equal((Strings.ExportGoneName, Strings.ExportReasonGone), (batch.Problems[0].Name, batch.Problems[0].Text));
+    }
+
+    [Fact]
+    public async Task The_start_of_an_export_says_what_it_waits_for()
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        var request = new ExportRequest(f.Target, f.Files, null, false, "{number}", false);
+        f.Space.HoldAt = 1;
+
+        Assert.Equal(ExportWait.None, (await f.Host.ExportAsync(request)).Wait);
+        Assert.Equal(ExportWait.Running, (await f.Host.ExportAsync(request)).Wait);
+        f.Host.Scheduler.Pause(ExportJob.JobType, JobScheduler.StoreErrorReason);
+        Assert.Equal(ExportWait.Database, (await f.Host.ExportAsync(request)).Wait);
+        f.Host.Scheduler.Resume(ExportJob.JobType);
+        f.Host.Scheduler.Pause(ExportJob.JobType, "files_root_unavailable");
+        Assert.Equal(ExportWait.FilesFolder, (await f.Host.ExportAsync(request)).Wait);
+        f.Space.Release.Set();
     }
 
     [Fact]
@@ -413,7 +578,7 @@ public class ExportJobsTests
         var panel = f.Panel();
         await FinishedAsync(panel, await f.ExportAsync());
         await f.Host.Scheduler.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
-        f.Host.Scheduler.Pause(ExportJob.JobType, ExportJob.DiskFullReason);
+        f.Host.Scheduler.Pause(ExportJob.JobType, JobScheduler.StoreErrorReason);
         var waiting = await f.ExportAsync();
         await JobsFixture.WaitAsync(() => panel.Batches.Count == 3 && panel.Batches.Count(b => b.Finished) == 2, "the three batches");
         Assert.True(panel.HasFinished);
@@ -469,6 +634,7 @@ public class ExportJobsTests
         await f.Host.Scheduler.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
         f.Space.Bytes = 0;
         var paused = await f.ExportAsync();
+        await f.Host.Scheduler.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
         foreach (var (name, variant) in new[] { ("jobs-export", ThemeVariant.Dark), ("jobs-export-light", ThemeVariant.Light) })
         {
             var window = new Window { Width = 320, Height = 640, RequestedThemeVariant = variant, Content = new JobsPanel { DataContext = panel } };
@@ -483,6 +649,9 @@ public class ExportJobsTests
                 Assert.Contains(Strings.ExportPausedDiskFull, texts);
                 Assert.Contains(F(Strings.ExportRunning, 0, 2), texts);
                 Assert.Contains("Holiday", texts);
+                var buttons = window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content);
+                Assert.Contains(Strings.ExportContinue, buttons);
+                Assert.Contains(Strings.CommonCancel, buttons);
                 var frame = Snapshots.Capture(window, name);
                 Assert.True(Snapshots.DistinctColors(frame) >= 3);
             }

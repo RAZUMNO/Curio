@@ -204,7 +204,7 @@ public sealed partial class JobsViewModel : ObservableObject
         while (!ct.IsCancellationRequested)
         {
             // A running export's progress changes without a word from the scheduler.
-            if (_exports.Values.Any(e => !e.Finished && Now() - e.ReadAt >= ExportReadMs)) MarkDirty();
+            if (_exports.Values.Any(e => e.Running && Now() - e.ReadAt >= ExportReadMs)) MarkDirty();
             if (Interlocked.Exchange(ref _dirty, 0) == 1)
             {
                 try
@@ -349,23 +349,28 @@ public sealed partial class JobsViewModel : ObservableObject
         return change;
     }
 
-    // An export is one job; how far it is stands in its rows, which are read at most every ExportReadMs while it goes on.
+    // An export is one job; how far it is stands in its rows, which are read at most every ExportReadMs while it runs, and
+    // once more when it stopped. One that is set aside is Failed in the store, and not finished here.
     private async Task<Change?> ReadExportAsync(long id, KnownExport known, bool first, HashSet<long> tracked)
     {
         if (known.Finished) return null;
         var job = await _host.Jobs.FirstOfBatchAsync(id).ConfigureAwait(false);
         if (job is null) return _exports.Remove(id) ? new Change(id, 0, 0, Removed: true) : null;
-        var finished = job.State is JobState.Done or JobState.Failed or JobState.Cancelled;
+        var setAside = ExportJob.IsSetAside(job);
+        var finished = !setAside && job.State is JobState.Done or JobState.Failed or JobState.Cancelled;
+        var running = job.State == JobState.Running;
         var (done, total, readAt) = (known.Done, known.Total, known.ReadAt);
-        if (finished || known.Posted is null || Now() - readAt >= ExportReadMs)
+        // It may have run and stopped again between two looks: then it has one attempt more.
+        var stopped = !running && (known.Running || job.Attempts != known.Attempts);
+        if (finished || known.Posted is null || stopped || (running && Now() - readAt >= ExportReadMs))
         {
             StoreStepForTests?.Invoke("progress", id);
             readAt = Now();
             (done, total) = await ExportReports.ProgressAsync(_host.Session.Db, known.JobId, CancellationToken.None).ConfigureAwait(false);
         }
 
-        var state = finished ? null : ExportReportText.State(job.State, _host.Scheduler.PauseReason(ExportJob.JobType));
-        var posted = new ExportChange(known.Target, done, total, state);
+        var state = finished ? null : ExportReportText.State(job, _host.Scheduler.PauseReason(ExportJob.JobType));
+        var posted = new ExportChange(known.Target, done, total, state, setAside);
         ExportResult? result = null;
         if (finished)
         {
@@ -375,12 +380,16 @@ public sealed partial class JobsViewModel : ObservableObject
             bool ran;
             lock (_lock) ran = _ended.Contains(known.JobId);
             result = new ExportResult(
-                ExportReportText.Headline(job.State, report),
-                [.. report.Problems.Select(p => new ReportProblemRow(NameText.Of(p.Path), ExportReportText.Reason(p.Outcome, p.Detail), false))],
-                problems, ExportReportText.Toast(job.State, report), !first || tracked.Contains(id) || ran);
+                ExportReportText.Headline(job.State, report, job.LastError),
+                [.. report.Problems.Select(p => new ReportProblemRow(
+                    p.Path.Length == 0 ? Strings.ExportGoneName : NameText.Of(p.Path), ExportReportText.Reason(p.Outcome, p.Detail), false))],
+                problems, ExportReportText.Toast(job.State, report, job.LastError), !first || tracked.Contains(id) || ran);
         }
 
-        _exports[id] = known with { Done = done, Total = total, ReadAt = readAt, Posted = posted, Finished = finished };
+        _exports[id] = known with
+        {
+            Done = done, Total = total, ReadAt = readAt, Posted = posted, Finished = finished, Running = running, Attempts = job.Attempts,
+        };
         return !finished && posted == known.Posted ? null : new Change(id, done, total) { Export = posted, Result = result };
     }
 
@@ -389,13 +398,14 @@ public sealed partial class JobsViewModel : ObservableObject
         var export = change.Export!;
         if (!_byId.TryGetValue(change.BatchId, out var known) || known is not ExportBatchViewModel batch)
         {
-            batch = new ExportBatchViewModel(change.BatchId, export.Target, CancelAsync, DismissAsync, OpenFolderAsync);
+            batch = new ExportBatchViewModel(change.BatchId, export.Target, CancelAsync, DismissAsync, OpenFolderAsync, ContinueAsync);
             Add(batch);
         }
 
         batch.Total = export.Total;
         batch.Done = export.Done;
         batch.StateText = export.State;
+        batch.IsSetAside = export.SetAside;
         if (change.Result is not { } result) return;
         batch.Headline = result.Headline;
         batch.ProblemCount = result.ProblemCount;
@@ -539,6 +549,14 @@ public sealed partial class JobsViewModel : ObservableObject
         return Run(() => CancelJobsAsync(batchId), "cancelled");
     }
 
+    private Task ContinueAsync(long batchId) => Run(async () =>
+    {
+        StoreStepForTests?.Invoke("continue", batchId);
+        if (await _host.Jobs.FirstOfBatchAsync(batchId).ConfigureAwait(false) is { } job)
+            await _host.ContinueExportAsync(job.Id).ConfigureAwait(false);
+        MarkDirty();   // a job that only waits says nothing by itself
+    }, "continued");
+
     // Runs to its end also while the panel closes: a job left queued would be imported at the next open.
     private async Task CancelJobsAsync(long batchId)
     {
@@ -547,7 +565,10 @@ public sealed partial class JobsViewModel : ObservableObject
         // Last first: queued jobs leave the queue before a free slot reaches them.
         for (var i = jobs.Count - 1; i >= 0; i--)
         {
-            if (jobs[i].State is JobState.Queued or JobState.Running) _host.Scheduler.Cancel(jobs[i].Id);
+            var unfinished = jobs[i].State is JobState.Queued or JobState.Running;
+            if (jobs[i].Type == ExportJob.JobType && (unfinished || ExportJob.IsSetAside(jobs[i])))
+                await _host.CancelExportAsync(jobs[i].Id).ConfigureAwait(false);
+            else if (unfinished) _host.Scheduler.Cancel(jobs[i].Id);
         }
 
         MarkDirty();
@@ -615,9 +636,13 @@ public sealed partial class JobsViewModel : ObservableObject
         public ExportChange? Posted { get; init; }
 
         public bool Finished { get; init; }
+
+        public bool Running { get; init; }
+
+        public int Attempts { get; init; }
     }
 
-    private sealed record ExportChange(string Target, int Done, int Total, string? State);
+    private sealed record ExportChange(string Target, int Done, int Total, string? State, bool SetAside);
 
     private sealed record ExportResult(
         IReadOnlyList<string> Headline, IReadOnlyList<ReportProblemRow> Problems, int ProblemCount, string Toast, bool Announce);

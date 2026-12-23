@@ -120,8 +120,6 @@ public class BannerTests
     }
 
     [Theory]
-    [InlineData("disk_full", nameof(Strings.ExportBannerDiskFull))]
-    [InlineData("export_target_missing", nameof(Strings.ExportBannerTargetMissing))]
     [InlineData("store_error", nameof(Strings.ExportBannerStoreError))]
     public async Task A_paused_export_says_what_to_do_and_can_be_tried_again(string reason, string key)
     {

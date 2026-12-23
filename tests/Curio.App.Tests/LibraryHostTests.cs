@@ -868,7 +868,7 @@ public class LibraryHostTests
     }
 
     [Fact]
-    public async Task A_paused_export_is_told_leaves_imports_running_and_goes_on_after_a_restart()
+    public async Task An_export_set_aside_holds_no_job_type_stays_so_after_a_restart_and_is_continued()
     {
         using var f = new HostFixture();
         var space = new SettableSpace();
@@ -883,13 +883,19 @@ public class LibraryHostTests
             await host.ExportAsync(new ExportRequest(target, [id], null, false, "{name}", false));
             await host.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
 
-            lock (notices) Assert.Contains(new PauseNotice("export", "disk_full"), notices);
+            lock (notices) Assert.DoesNotContain(notices, n => n is PauseNotice);
+            Assert.False(host.Scheduler.IsPaused(Curio.Data.Export.ExportJob.JobType));
             Assert.False(host.Scheduler.IsPaused(Curio.Data.Import.ImportPipeline.JobType));
             Assert.Empty(Directory.GetFileSystemEntries(target));
         }
 
-        // The held type is released once tags and folders are open: the saved job then runs.
         await using var again = await f.OpenAsync();
+        await again.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
+        Assert.Equal(["failed|disk_full"], f.Rows("SELECT state || '|' || last_error FROM jobs WHERE type = 'export'"));
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+        var job = long.Parse(Assert.Single(f.Rows("SELECT id FROM jobs WHERE type = 'export'")), System.Globalization.CultureInfo.InvariantCulture);
+
+        await again.ContinueExportAsync(job);
         await again.Scheduler.WhenIdleAsync().WaitAsync(Timeout, Ct);
 
         Assert.Equal(["done"], f.Rows("SELECT state FROM jobs WHERE type = 'export'"));
@@ -916,6 +922,11 @@ public class LibraryHostTests
         var token = Assert.Single(f.Rows($"SELECT json_extract(payload, '$.Token') FROM jobs WHERE id = {job}"));
         var part = Path.Combine(target, $"~curio-{token}-0.part");
         File.WriteAllText(part, "left by a crash");
+
+        // Queued again, with its planned rows, and not running.
+        host.Scheduler.Pause(Curio.Data.Export.ExportJob.JobType, Curio.Core.Jobs.JobScheduler.StoreErrorReason);
+        await host.ContinueExportAsync(job);
+        Assert.Equal(["queued"], f.Rows($"SELECT state FROM jobs WHERE id = {job}"));
 
         if (atOpen)
         {

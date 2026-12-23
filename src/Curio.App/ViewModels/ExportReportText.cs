@@ -10,30 +10,36 @@ namespace Curio.App.ViewModels;
 public static class ExportReportText
 {
     /// <summary>Why a job that has not ended writes nothing, or null when it runs.</summary>
-    public static string? State(JobState state, string? pauseReason) => pauseReason switch
+    public static string? State(JobRecord job, string? pauseReason)
     {
-        _ when state == JobState.Running => null,
-        null => Strings.ExportWaiting,
-        ExportJob.DiskFullReason => Strings.ExportPausedDiskFull,
-        ExportJob.TargetMissingReason => Strings.ExportPausedTargetMissing,
-        JobScheduler.StoreErrorReason => Strings.ExportPausedStoreError,
-        LibrarySession.FilesRootUnavailableReason => Strings.ExportPausedFilesMissing,
-        _ => Strings.ExportPaused,
-    };
+        ArgumentNullException.ThrowIfNull(job);
+        if (ExportJob.IsSetAside(job))
+            return job.LastError == ExportJob.DiskFullReason ? Strings.ExportPausedDiskFull : Strings.ExportPausedTargetMissing;
+        return pauseReason switch
+        {
+            _ when job.State == JobState.Running => null,
+            null => Strings.ExportWaiting,
+            JobScheduler.StoreErrorReason => Strings.ExportPausedStoreError,
+            LibrarySession.FilesRootUnavailableReason => Strings.ExportPausedFilesMissing,
+            _ => Strings.ExportPaused,
+        };
+    }
 
     /// <summary>The report's lines: only what is not zero.</summary>
-    public static IReadOnlyList<string> Headline(JobState state, ExportReport report)
+    public static IReadOnlyList<string> Headline(JobState state, ExportReport report, string? error = null)
     {
         ArgumentNullException.ThrowIfNull(report);
+        if (error == ExportJob.FolderGoneReason) return [Strings.ExportFolderGone];
         var lines = Lines(report);
         if (state == JobState.Cancelled) return [Strings.ExportCancelled, .. lines];
         if (state == JobState.Failed) return [Strings.ExportFailed, .. lines];
         return lines.Count > 0 ? lines : [Strings.ExportNothingDone];
     }
 
-    public static string Toast(JobState state, ExportReport report)
+    public static string Toast(JobState state, ExportReport report, string? error = null)
     {
         ArgumentNullException.ThrowIfNull(report);
+        if (error == ExportJob.FolderGoneReason) return Strings.ExportFolderGone;
         if (state == JobState.Failed) return Strings.ExportFailed;
         if (state == JobState.Cancelled)
         {

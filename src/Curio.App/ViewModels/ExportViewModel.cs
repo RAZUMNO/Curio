@@ -261,7 +261,6 @@ public sealed partial class ExportViewModel : ObservableObject
         try
         {
             Remember();
-            var moving = _host.IsMovingFiles;
             var start = await _host.ExportAsync(Request());
             if (IsClosed) return;
             if (start.Problem is { } problem)
@@ -271,7 +270,14 @@ public sealed partial class ExportViewModel : ObservableObject
             }
 
             Started?.Invoke(start.BatchId!.Value);
-            Toast(moving ? Strings.ExportStartsAfterMove : Strings.ExportStarted);
+            Toast(start.Wait switch
+            {
+                ExportWait.Running => Strings.ExportStartsAfterRunning,
+                ExportWait.Move => Strings.ExportStartsAfterMove,
+                ExportWait.FilesFolder => Strings.ExportStartsAfterFilesFolder,
+                ExportWait.Database => Strings.ExportStartsAfterDatabase,
+                _ => Strings.ExportStarted,
+            });
             Cancel();
         }
         catch (Exception e) when (e is not OutOfMemoryException)

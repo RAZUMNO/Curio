@@ -42,11 +42,15 @@
               <StackPanel Spacing="{StaticResource Space2}">
                 <TextBlock Text="{Binding TargetName}" ToolTip.Tip="{Binding Target}" />
                 <StackPanel IsVisible="{Binding Running}" Spacing="{StaticResource Space2}">
-                  <TextBlock Text="{Binding RunningText}" />
+                  <TextBlock Text="{Binding RunningText}" IsVisible="{Binding RunningText, Converter={x:Static ObjectConverters.IsNotNull}}" />
                   <ProgressBar Maximum="{Binding Total}" Value="{Binding Done}" MinWidth="0"
                                Height="{StaticResource ProgressBarHeight}" MinHeight="0" />
                   <TextBlock Classes="secondary" Text="{Binding StateText}" IsVisible="{Binding StateText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                  <Button Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}" />
+                  <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                    <Button Content="{x:Static res:Strings.ExportContinue}" Command="{Binding ContinueCommand}"
+                            IsVisible="{Binding IsSetAside}" />
+                    <Button Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}" />
+                  </StackPanel>
                 </StackPanel>
                 <StackPanel IsVisible="{Binding Finished}" Spacing="{StaticResource Space2}">
                   <ItemsControl ItemsSource="{Binding Headline}">
