@@ -20,6 +20,13 @@ jobs:
   # The bundled minimal LGPL ffmpeg/ffprobe (spec §9.3), built from pinned, hash-checked tarballs inside a container
   # pinned by digest (scripts/ffmpeg/versions.sh). Rebuilt only when scripts/ffmpeg changes.
   ffmpeg:
+    # A push to a claude/** branch already runs the checks, and GitHub shows them on its pull request, so the
+    # pull_request run is skipped for those branches. Other pull requests (Dependabot, forks) run here.
+    # build-test needs this job, so it is skipped too.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      !startsWith(github.head_ref, 'claude/')
     strategy:
       fail-fast: false
       matrix:
