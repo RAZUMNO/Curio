@@ -145,6 +145,8 @@ right and are not in the folders yet: the counts are then lower by that number.
 29. In PowerShell, make copies to import:
     `mkdir C:\curio-test\more; 1..3 | ForEach-Object { $i = $_; Get-ChildItem C:\curio-test\many -File | ForEach-Object { Copy-Item $_.FullName "C:\curio-test\more\$i-$($_.Name)" } }`
     Then drag `more` onto the window and click **Import**.
+    Curio knows these photos, so this can be quick. If it ends before you get to the next step,
+    import a folder of photos that Curio does not have yet instead.
 30. While it runs, click **All files**, click a tile, press Ctrl+A, then Ctrl+E, choose
     `out3`, click **Reset** and **Export**. Expected: both run; the **Jobs** tab shows "Exporting … of …".
 31. Export everything again (click **All files**, click a tile, press Ctrl+A, then Ctrl+E),
