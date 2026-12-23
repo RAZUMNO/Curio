@@ -618,6 +618,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 
 **Acceptance Criteria:** with 500,000 files, 2,000 folders and 600,000 memberships, medians are measured and written down for: a folder with 20,000 files below it alone and with two tags (budget 30 ms with the sets loaded), the same cold, "My order" of a folder with 100,000 files (first page 30 ms), adding 10,000 files to a folder (1 s), renaming a tag with 200 smart folders (200 ms), deleting and undoing a folder with 50,000 memberships (2 s), an import commit with and without a folder target (at most 10 % slower), planning 100,000 files (10 s). Idle memory grows by less than 5 MB from the tree. A missed budget is reported with its cause, not hidden.
 
+**As built:** all budgets met except idle memory, about +8 MB instead of under 5 (the tree itself is 780 KB, the rest is unexplained; `ts-uee.50`). An import into a folder is 6.7 to 9.5 % slower, close to its budget.
+
 - [ ] **Step 1: Write the benchmarks.** - [ ] **Step 2: Run** `dotnet test tests/Curio.Data.Tests --filter "Category=Performance&FullyQualifiedName~Folder" --logger "console;verbosity=detailed"`. - [ ] **Step 3: Write the results.**
 - [ ] **Step 4: Commit** `perf(ts-uee.48): measure folders, smart folders and export`.
 
