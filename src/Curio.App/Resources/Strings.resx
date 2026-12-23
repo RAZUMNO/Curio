@@ -217,6 +217,7 @@
   <data name="ReasonPreviouslyDeleted" xml:space="preserve"><value>You deleted this file before. It waits for your decision in Review.</value></data>
   <data name="ReasonInTrash" xml:space="preserve"><value>The same file is in the Trash.</value></data>
   <data name="ReasonAlreadyHeld" xml:space="preserve"><value>This file is already waiting in review.</value></data>
+  <data name="ReasonHoldGone" xml:space="preserve"><value>This file was waiting in review, and that ended while it was being imported.</value></data>
   <data name="ReasonIgnored" xml:space="preserve"><value>You chose to skip this file before.</value></data>
   <data name="ReasonOriginalRemoved" xml:space="preserve"><value>The original was no longer there when the import resumed.</value></data>
   <data name="ReasonCancelled" xml:space="preserve"><value>Cancelled.</value></data>

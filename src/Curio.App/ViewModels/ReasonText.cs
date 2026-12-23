@@ -31,6 +31,7 @@ public static class ReasonText
             ImportReasons.PreviouslyDeleted => Strings.ReasonPreviouslyDeleted,
             ImportReasons.InTrash => Strings.ReasonInTrash,
             ImportReasons.AlreadyHeld => Strings.ReasonAlreadyHeld,
+            ImportReasons.HoldGone => Strings.ReasonHoldGone,
             ImportReasons.Ignored => Strings.ReasonIgnored,
             ImportReasons.OriginalRemoved => Strings.ReasonOriginalRemoved,
             ImportReasons.Cancelled => Strings.ReasonCancelled,

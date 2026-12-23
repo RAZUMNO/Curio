@@ -233,8 +233,89 @@ public class FolderImportTests
         release.Set();
         await anyway;
 
-        Assert.Equal("already_held", (await import).Reason);
+        var o = await import;
+        Assert.Equal((ImportOutcomeKind.AlreadyInLibrary, id), (o.Kind, o.FileId));
         Assert.Equal([$"Late:{id}"], Folders(f));
+    }
+
+    [Theory]
+    [InlineData("near_match", false)]
+    [InlineData("near_match", true)]
+    [InlineData("in_trash", true)]
+    public async Task The_original_stays_when_its_hold_ends_while_the_same_bytes_arrive(string kind, bool discard)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await HoldAsync(f, kind);
+        Sql(f, "UPDATE import_review SET folder_target=NULL");
+        var source = f.Src(kind == "near_match" ? "small.jpg" : "orig.png");
+        var item = Held(f);
+        var actions = new ImportReviewActions(f.Session, f.NearMatch);
+
+        // The writer is held while the import reads the hold, with the end of the hold queued ahead of the import's commit.
+        using var release = new ManualResetEventSlim();
+        var blocker = f.Session.Db.Writer.RunAsync((_, _) => release.Wait(TimeSpan.FromSeconds(60), Ct), Ct);
+        var end = discard ? actions.DiscardAsync(item.Id) : actions.SkipAsync(item.Id);
+        var import = Import(f, Path.GetFileName(source), To("Late"), deleteOriginal: true);
+        while (f.Pipeline.PendingCommits == 0 && !import.IsCompleted) await Task.Delay(5, Ct);
+        release.Set();
+        await blocker;
+        await end;
+        var o = await import;
+
+        Assert.Empty(f.Bin.Recycled);
+        Assert.True(File.Exists(source));
+        Assert.Empty(Folders(f));
+        Assert.Equal((ImportOutcomeKind.Skipped, "hold_gone"), (o.Kind, o.Reason));
+        Assert.Equal(kind == "in_trash" ? OriginalAction.KeptLibraryCopyInTrash : OriginalAction.KeptLibraryCopyMissing, o.Original);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_hold_that_ends_before_the_original_would_go_keeps_it(bool repeat, bool discard)
+    {
+        PipelineFixture f = null!;
+        string? source = null;
+        var armed = false;
+        var looks = 0;
+        var endAt = 1;
+        var files = new StatHookStore(path =>
+        {
+            if (path != source) return;
+            looks++;
+            if (!armed || looks < endAt) return;
+            using (var c = f.Session.Db.OpenReader())
+                if (ImportReviewRepository.List(c).Count == 0) return;
+            armed = false;
+            var actions = new ImportReviewActions(f.Session, f.NearMatch);
+            var id = Held(f).Id;
+            (discard ? actions.DiscardAsync(id) : actions.SkipAsync(id)).GetAwaiter().GetResult();
+        });
+        await using var fixture = f = await PipelineFixture.CreateAsync(files: files);
+        using var img = PipelineFixture.Photoish(400, 300, 4);
+        img.WriteToFile(f.Src("orig.png"));
+        await f.Import(f.Src("orig.png"));
+        using (var half = img.Resize(0.5)) half.Jpegsave(f.Src("small.jpg"), q: 75);
+        source = f.Src("small.jpg");
+        if (repeat)
+        {
+            // A repeat's row is there from the start. It looks at its source once more when the original is to go.
+            await f.Import(source);
+            looks = 0;
+            await f.Import(source);
+            (looks, endAt) = (0, looks + 1);
+        }
+
+        armed = true;
+
+        var o = await Import(f, "small.jpg", null, deleteOriginal: true);
+
+        Assert.False(armed);   // the hold did end inside the window
+        Assert.Empty(f.Bin.Recycled);
+        Assert.True(File.Exists(source));
+        Assert.Equal((ImportOutcomeKind.HeldForReview, OriginalAction.KeptLibraryCopyMissing), (o.Kind, o.Original));
     }
 
     [Theory]

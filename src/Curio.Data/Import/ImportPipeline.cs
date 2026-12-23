@@ -62,8 +62,11 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// <summary>Reason of an adoption whose bytes are held in Import review: their held copy is there (Skipped), or was restored from the stored file (HeldForReview).</summary>
     internal const string AlreadyHeld = ImportReasons.AlreadyHeld;
 
-    /// <summary>Reason of a Skipped adoption: the hold whose missing copy it would restore ended meanwhile (Skip or Import anyway); the next check looks again.</summary>
-    internal const string HoldGone = "hold_gone";
+    /// <summary>
+    /// Reason of a Skipped outcome whose hold ended meanwhile: an adoption that would restore its missing copy (Skip or Import
+    /// anyway; the next check looks again), or an import of held bytes that the library has no live file for (Skip or Discard).
+    /// </summary>
+    internal const string HoldGone = ImportReasons.HoldGone;
 
     private const string PreviouslyDeleted = ImportReasons.PreviouslyDeleted;
 
@@ -325,10 +328,10 @@ public sealed class ImportPipeline : IAsyncDisposable
             return new ImportOutcome(ImportOutcomeKind.Failed, Reason: conflict);
         }
 
-        _folderNews.Add(placed);
         a.KeepStaged();                    // the row needs these bytes until the rename (start-up repair finishes it)
         a.NearIndex?.Promote(copy.Sha256, id);
         a.NearIndex = null;
+        _folderNews.Add(placed);
         _s.Crash.Hit(CrashPoint.ImportAfterCommit);
         try
         {
@@ -728,7 +731,18 @@ public sealed class ImportPipeline : IAsyncDisposable
                 a.KeepStaged();
             }
 
-            if (req.Folder is { } place) await PlaceHeldAsync(sha, place).ConfigureAwait(false);
+            if (req.Folder is { } place)
+            {
+                var (waiting, live) = await PlaceHeldAsync(sha, place).ConfigureAwait(false);
+                if (live is not null)
+                {
+                    a.LibraryCopyInTrash = false;
+                    return new ImportOutcome(live.Sha256 == copy.Sha256 ? ImportOutcomeKind.AlreadyInLibrary : ImportOutcomeKind.SamePixels, live.Id);
+                }
+
+                if (!waiting) return new ImportOutcome(ImportOutcomeKind.Skipped, Reason: HoldGone);
+            }
+
             return new ImportOutcome(ImportOutcomeKind.HeldForReview, Reason: AlreadyHeld);
         }
 
@@ -867,19 +881,22 @@ public sealed class ImportPipeline : IAsyncDisposable
 
     /// <summary>
     /// Another place for bytes that wait in Import review. The hold was seen on a reader and its actions take no claim: when
-    /// it has ended by now with the bytes in the library, that file is put there instead.
+    /// it has ended by now with the bytes in the library, that file is put there instead. Says whether the hold still waits,
+    /// and if not, which live file the library has for these bytes (null when it has none).
     /// </summary>
-    private async Task PlaceHeldAsync(byte[] sha, FolderTarget target)
+    private async Task<(bool Waiting, FileRow? Live)> PlaceHeldAsync(byte[] sha, FolderTarget target)
     {
         var now = _s.Clock.NowMs;
-        _folderNews.Add(await _batcher.CommitAsync((c, tx) =>
+        var (waiting, live, placed) = await _batcher.CommitAsync<(bool, FileRow?, Placed)>((c, tx) =>
         {
-            if (ImportReviewRepository.AddFolderTarget(c, tx, sha, target)) return Placed.Nowhere;
+            if (ImportReviewRepository.AddFolderTarget(c, tx, sha, target)) return (true, null, Placed.Nowhere);
             return KnownHashesRepository.Get(c, tx, HashAlgo.Sha256, sha) is { FileId: long id }
-                   && FilesRepository.GetById(c, tx, id) is { Status: not "trashed" }
-                ? FolderPlacement.PlaceIn(c, tx, [target], id, now)
-                : Placed.Nowhere;
-        }).ConfigureAwait(false));
+                   && FilesRepository.GetById(c, tx, id) is { Status: not "trashed" } row
+                ? (false, row, FolderPlacement.PlaceIn(c, tx, [target], id, now))
+                : (false, null, Placed.Nowhere);
+        }).ConfigureAwait(false);
+        _folderNews.Add(placed);
+        return (waiting, live);
     }
 
     /// <summary>
@@ -985,11 +1002,14 @@ public sealed class ImportPipeline : IAsyncDisposable
     /// import an <see cref="InTrash"/> hold keeps waiting (<see cref="ImportState.LibraryCopyInTrash"/>), or whose library
     /// file has no good copy in the store when the original would go (<see cref="LibraryCopyProblem"/>), or whose size or
     /// last-write time is no longer the one it was copied with (an edit saved since: the library holds the earlier bytes).
+    /// A held file's original goes only while the hold, or a live file, still has its bytes (<see cref="HeldCopyProblem"/>);
+    /// when the hold ended while the import ran (<see cref="ImportReasons.HoldGone"/>), the outcome also says why it stayed.
     /// </summary>
     private ImportOutcome RecycleOriginal(ImportOutcome o, ImportRequest req, LibraryLayout layout, ImportState a)
     {
-        if (!req.DeleteOriginal || o.Kind is not (ImportOutcomeKind.Imported or ImportOutcomeKind.AlreadyInLibrary
-                or ImportOutcomeKind.SamePixels or ImportOutcomeKind.HeldForReview))
+        var holdGone = o is { Kind: ImportOutcomeKind.Skipped, Reason: HoldGone };
+        if (!req.DeleteOriginal || (!holdGone && o.Kind is not (ImportOutcomeKind.Imported or ImportOutcomeKind.AlreadyInLibrary
+                or ImportOutcomeKind.SamePixels or ImportOutcomeKind.HeldForReview)))
         {
             return o;
         }
@@ -1012,6 +1032,10 @@ public sealed class ImportPipeline : IAsyncDisposable
             Trace.TraceWarning($"Import: '{req.SourcePath}' changed after it was copied (size {copied.Size}, last write {copied.LastWriteMs}; now {now.Size}, {now.LastWriteMs}); the original is kept.");
             return o with { Original = OriginalAction.KeptSourceChanged };
         }
+
+        if (holdGone) return o with { Original = HeldCopyProblem(a, layout) ?? OriginalAction.KeptLibraryCopyMissing };
+        // Read last: Skip and Discard drop the held copy, and they may have done so since this import saw or made the hold.
+        if (o.Kind == ImportOutcomeKind.HeldForReview && HeldCopyProblem(a, layout) is { } gone) return o with { Original = gone };
 
         RecycleResult r;
         try
@@ -1067,6 +1091,26 @@ public sealed class ImportPipeline : IAsyncDisposable
         if (row is { Status: "trashed" }) return OriginalAction.KeptLibraryCopyInTrash;
         return row is null || damaged || _s.Files.Stat(layout.StoredPath(row.Sha256, row.Ext))?.Size != row.Size
             ? OriginalAction.KeptLibraryCopyMissing : null;
+    }
+
+    /// <summary>
+    /// Why a held file's original must stay: neither an Import review row with its staged copy there nor a live file with a
+    /// good copy (<see cref="LibraryCopyProblem"/>) has these bytes. Null when one of them does.
+    /// </summary>
+    private OriginalAction? HeldCopyProblem(ImportState a, LibraryLayout layout)
+    {
+        var sha = a.Sha!.Value;
+        string? held;
+        FileRow? row;
+        using (var c = _s.Db.OpenReader())
+        using (var tx = c.BeginTransaction(deferred: true))
+        {
+            held = ImportReviewRepository.HeldStagedName(c, tx, sha.ToArray());
+            row = FilesRepository.GetBySha(c, tx, sha);
+        }
+
+        if (held is not null && _s.Files.Stat(Path.Combine(layout.StagingDir, held))?.Size == a.SourceAsCopied!.Value.Size) return null;
+        return row is null ? OriginalAction.KeptLibraryCopyMissing : LibraryCopyProblem(row.Id, layout);
     }
 
     /// <summary>
