@@ -72,7 +72,7 @@ between drives without breaking anything.
 - An export never overwrites a file and never writes into the library. Files downloaded from
   the internet keep Windows' mark saying so.
 - Exports run in the background and go on after a restart. If the target drive is pulled out,
-  the export pauses until you press **Continue**.
+  the export pauses, Curio tells you, and it waits until you press **Continue**.
 
 ### Find anything
 

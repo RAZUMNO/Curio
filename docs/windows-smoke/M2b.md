@@ -145,8 +145,9 @@ Exports are shown on the **Jobs** tab on the right. Write your answers in the ta
 
 31. Plug in the stick and make a folder `curio` on it. Select all files, press Ctrl+E, choose
     that folder and click **Export**. While the **Jobs** tab counts, pull the stick out.
-    Expected: on that export, "Paused: the export folder is not there." with **Continue** and
-    **Cancel**.
+    Expected: the message "The export to curio is paused: that folder is not there." with
+    **Show jobs**, and on that export, "Paused: the export folder is not there." with
+    **Continue** and **Cancel**.
 32. Leave it paused. Select a few tiles and export them to `out`. Expected: "The export has
     started." and it finishes while the first one stays paused.
 33. Plug the stick in again (same drive letter) and click **Continue**. Expected: it finishes;

@@ -25,11 +25,15 @@ public static class ExportReportText
         };
     }
 
+    /// <summary>What the toast says when an export is set aside, for <paramref name="reason"/>.</summary>
+    public static string SetAsideToast(string reason, string targetName) => string.Format(CultureInfo.CurrentCulture,
+        reason == ExportJob.DiskFullReason ? Strings.ExportToastPausedDiskFull : Strings.ExportToastPausedTargetMissing, targetName);
+
     /// <summary>The report's lines: only what is not zero.</summary>
     public static IReadOnlyList<string> Headline(JobState state, ExportReport report, string? error = null)
     {
         ArgumentNullException.ThrowIfNull(report);
-        if (error == ExportJob.FolderGoneReason) return [Strings.ExportFolderGone];
+        if (Failure(error) is { } why) return [why];
         var lines = Lines(report);
         if (state == JobState.Cancelled) return [Strings.ExportCancelled, .. lines];
         if (state == JobState.Failed) return [Strings.ExportFailed, .. lines];
@@ -39,7 +43,7 @@ public static class ExportReportText
     public static string Toast(JobState state, ExportReport report, string? error = null)
     {
         ArgumentNullException.ThrowIfNull(report);
-        if (error == ExportJob.FolderGoneReason) return Strings.ExportFolderGone;
+        if (Failure(error) is { } why) return why;
         if (state == JobState.Failed) return Strings.ExportFailed;
         if (state == JobState.Cancelled)
         {
@@ -78,6 +82,14 @@ public static class ExportReportText
             ExportJob.TooLarge => Strings.ExportReasonTooLarge,
             _ => Strings.ExportReasonOther,
         },
+    };
+
+    // A failure with a reason of its own: nothing was written.
+    private static string? Failure(string? error) => error switch
+    {
+        ExportJob.FolderGoneReason => Strings.ExportFolderGone,
+        ExportJob.PatternInvalidReason => Strings.ExportPatternGone,
+        _ => null,
     };
 
     private static List<string> Lines(ExportReport r)

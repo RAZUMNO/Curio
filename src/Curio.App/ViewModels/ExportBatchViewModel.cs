@@ -65,6 +65,9 @@ public sealed partial class ExportBatchViewModel : BatchViewModel
 
     public override string ProblemsHeader => string.Format(CultureInfo.CurrentCulture, Strings.JobsProblemsHeader, ProblemCount);
 
+    /// <summary>How often the job has started.</summary>
+    internal int Attempts { get; set; }
+
     /// <summary>What the toast says at the end.</summary>
     internal string? Toast { get; set; }
 }

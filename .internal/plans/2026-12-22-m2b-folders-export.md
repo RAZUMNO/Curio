@@ -27,7 +27,7 @@
 - A picture that is in two exported subfolders is written into both.
 - `export_items` gets two more columns than in the spec: what became of the text file, and a detail (the name used instead, or the reason of a failure).
 - Undo covers folders and smart folders. Undoing "new folder" keeps the folder when files were imported into it meanwhile.
-- A missing export target (an unplugged drive) pauses the export with a banner instead of failing every file.
+- A missing export target (an unplugged drive) sets that export aside instead of failing every file: a toast says so, its row has Continue and Cancel, and other exports go on.
 - The text-file tick box always starts off; only the pattern is remembered.
 
 **Plan format:** lean, as in M2a: files, interfaces, acceptance criteria, named failing tests and design, with code where the design is subtle. Implementers write the rest test-first against the real APIs. Where this plan and the code disagree, the code wins and the report says so.
@@ -442,7 +442,7 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - On Windows the zone stream is written as `[ZoneTransfer]` with `ZoneId`; on other systems `WriteZone` does nothing. A target drive that cannot hold the stream (exFAT) keeps the copy and counts it as exported.
 - `ExportReports.ReadAsync` gives the counts and the first 100 problems; it is quick for 100,000 rows.
 
-**As built:** `ExportTarget.Check` also takes `IFinalPaths` and refuses aliases into the library and folders with a library's marks. A full or missing target sets only that job aside (failed with a reserved error, `Continue` queues it again) instead of pausing the type, and has no banner. A file too large for the target fails with `file_too_large`. With text files on, a numbered name also needs a free `.txt`. A files-folder move waits for a running export.
+**As built:** `ExportTarget.Check` also takes `IFinalPaths` and refuses aliases into the library and folders with a library's marks. A full or missing target sets only that job aside (failed with a reserved error, `Continue` queues it again) instead of pausing the type; there is no banner, but a toast says so (also at the first look after opening) and opens the Jobs tab. A file too large for the target fails with `file_too_large`. With text files on, a numbered name also needs a free `.txt`. A files-folder move waits for a running export, before it holds imports, and its window says so.
 
 **Design:**
 - Per item, `ExportJob.OneAsync`:

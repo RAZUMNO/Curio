@@ -264,7 +264,14 @@ public class ExportJobsTests
         Assert.False(batch.Finished);
         Assert.False(panel.HasFinished);
         Assert.False(f.Host.Scheduler.IsPaused(ExportJob.JobType));
-        Assert.Empty(f.Toasts.Shown);
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count > 0, "the toast");
+        var toast = Assert.Single(f.Toasts.Shown);
+        Assert.Equal(F(Strings.ExportToastPausedDiskFull, "Holiday"), toast.Text);
+        var action = Assert.Single(toast.Actions);
+        Assert.Equal(Strings.ToastShowJobs, action.Label);
+        f.RightPane.SelectedTab = RightPaneTab.Review;
+        await action.Run();
+        Assert.Equal(RightPaneTab.Jobs, f.RightPane.SelectedTab);
         var jobs = f.Rows($"SELECT id FROM jobs WHERE batch_id = {id}");
 
         f.Space.Bytes = long.MaxValue;
@@ -277,6 +284,23 @@ public class ExportJobsTests
         Assert.False(batch.IsSetAside);
         Assert.Null(batch.StateText);
         Assert.Equal(jobs, f.Rows($"SELECT id FROM jobs WHERE batch_id = {id}"));
+        Assert.Single(f.Toasts.Shown, t => t.Text == F(Strings.ExportToastPausedDiskFull, "Holiday"));
+    }
+
+    [Fact]
+    public async Task Continue_that_is_set_aside_again_says_so_again()
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        var panel = f.Panel();
+        var id = await SetAsideAsync(f, panel);
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count == 1, "the toast");
+        await Task.Delay(300, Ct);
+        Assert.Single(f.Toasts.Shown);   // once, however often the panel looks
+
+        await ContinueAsync(Find(panel, id)!);
+
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count == 2, "the second toast");
+        Assert.All(f.Toasts.Shown, t => Assert.Equal(F(Strings.ExportToastPausedTargetMissing, "Holiday"), t.Text));
     }
 
     [Fact]
@@ -293,6 +317,9 @@ public class ExportJobsTests
         Assert.Equal(F(Strings.ExportRunning, 0, 2), batch.RunningText);
         Assert.Equal(Strings.ExportPausedTargetMissing, batch.StateText);
         Assert.Equal("Holiday", batch.TargetName);
+        // The first look after the library opened tells of it.
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count(t => t.Text == F(Strings.ExportToastPausedTargetMissing, "Holiday")) == 2,
+            "the toast of the new panel");
         Directory.CreateDirectory(f.Target);
         await ContinueAsync(batch);
         await FinishedAsync(panel, id);
@@ -315,8 +342,9 @@ public class ExportJobsTests
         var batch = await FinishedAsync(panel, id);
         Assert.Equal(Strings.ExportCancelled, batch.Headline[0]);
         await JobsFixture.WaitAsync(() => !File.Exists(part), "the temporary file to go");
-        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count > 0, "the toast");
-        Assert.Equal(Strings.ExportToastCancelledNone, Assert.Single(f.Toasts.Shown).Text);
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count > 1, "the toast");
+        Assert.Equal([F(Strings.ExportToastPausedTargetMissing, "Holiday"), Strings.ExportToastCancelledNone],
+            f.Toasts.Shown.Select(t => t.Text));
     }
 
     [Theory]
@@ -540,12 +568,28 @@ public class ExportJobsTests
         Assert.Equal(Strings.ExportToastCancelledOne, Assert.Single(f.Toasts.Shown).Text);
     }
 
+    // A tag group the pattern names was deleted before the names were planned.
+    [Fact]
+    public async Task An_export_whose_pattern_no_longer_works_says_so()
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        var panel = f.Panel();
+        var start = await f.Host.ExportAsync(new ExportRequest(f.Target, f.Files, null, false, "{nope}", false));
+
+        var batch = await FinishedAsync(panel, start.BatchId!.Value);
+
+        Assert.Equal([Strings.ExportPatternGone], batch.Headline);
+        await JobsFixture.WaitAsync(() => f.Toasts.Shown.Count > 0, "the toast");
+        Assert.Equal(Strings.ExportPatternGone, Assert.Single(f.Toasts.Shown).Text);
+    }
+
     [Fact]
     public async Task A_failed_export_says_so_without_the_error_text()
     {
         await using var f = await ExportPanelFixture.OpenAsync();
         var panel = f.Panel();
-        var start = await f.Host.ExportAsync(new ExportRequest(f.Target, f.Files, null, false, "{nope}", false));
+        // Neither files nor a folder: a failure without a reason of its own.
+        var start = await f.Host.ExportAsync(new ExportRequest(f.Target, null, null, false, "{number}", false));
 
         var batch = await FinishedAsync(panel, start.BatchId!.Value);
 

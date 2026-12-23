@@ -354,7 +354,7 @@ public sealed partial class JobsViewModel : ObservableObject
     private async Task<Change?> ReadExportAsync(long id, KnownExport known, bool first, HashSet<long> tracked)
     {
         if (known.Finished) return null;
-        var job = await _host.Jobs.FirstOfBatchAsync(id).ConfigureAwait(false);
+        var job = await _host.Jobs.FirstStatusOfBatchAsync(id).ConfigureAwait(false);
         if (job is null) return _exports.Remove(id) ? new Change(id, 0, 0, Removed: true) : null;
         var setAside = ExportJob.IsSetAside(job);
         var finished = !setAside && job.State is JobState.Done or JobState.Failed or JobState.Cancelled;
@@ -370,7 +370,7 @@ public sealed partial class JobsViewModel : ObservableObject
         }
 
         var state = finished ? null : ExportReportText.State(job, _host.Scheduler.PauseReason(ExportJob.JobType));
-        var posted = new ExportChange(known.Target, done, total, state, setAside);
+        var posted = new ExportChange(known.Target, done, total, state, setAside ? job.LastError : null, job.Attempts);
         ExportResult? result = null;
         if (finished)
         {
@@ -393,7 +393,7 @@ public sealed partial class JobsViewModel : ObservableObject
         return !finished && posted == known.Posted ? null : new Change(id, done, total) { Export = posted, Result = result };
     }
 
-    private void ApplyExport(Change change, List<ExportBatchViewModel> finished)
+    private void ApplyExport(Change change, List<ExportBatchViewModel> finished, List<(ExportBatchViewModel, string)> setAside)
     {
         var export = change.Export!;
         if (!_byId.TryGetValue(change.BatchId, out var known) || known is not ExportBatchViewModel batch)
@@ -405,7 +405,10 @@ public sealed partial class JobsViewModel : ObservableObject
         batch.Total = export.Total;
         batch.Done = export.Done;
         batch.StateText = export.State;
-        batch.IsSetAside = export.SetAside;
+        // Set aside now, found so at the first look, or set aside again after a run that was not seen.
+        if (export.SetAside is { } reason && (!batch.IsSetAside || batch.Attempts != export.Attempts)) setAside.Add((batch, reason));
+        batch.IsSetAside = export.SetAside is not null;
+        batch.Attempts = export.Attempts;
         if (change.Result is not { } result) return;
         batch.Headline = result.Headline;
         batch.ProblemCount = result.ProblemCount;
@@ -467,6 +470,7 @@ public sealed partial class JobsViewModel : ObservableObject
         if (_closed) return;
         var finished = new List<BatchViewModel>();
         var exported = new List<ExportBatchViewModel>();
+        var setAside = new List<(ExportBatchViewModel Batch, string Reason)>();
         var progressed = false;
         foreach (var change in changes)
         {
@@ -483,7 +487,7 @@ public sealed partial class JobsViewModel : ObservableObject
 
             if (change.Export is not null)
             {
-                ApplyExport(change, exported);
+                ApplyExport(change, exported, setAside);
                 continue;
             }
 
@@ -516,6 +520,12 @@ public sealed partial class JobsViewModel : ObservableObject
             BatchFinished?.Invoke(batch.BatchId);
             _ui.Toasts.Show(new ToastMessage(ImportReportText.Toast(batch.Report!),
                 [new ToastAction(Strings.ToastShowReport, () => ShowReport(batch))]) { IsReport = true });
+        }
+
+        foreach (var (batch, reason) in setAside)
+        {
+            _ui.Toasts.Show(new ToastMessage(ExportReportText.SetAsideToast(reason, batch.TargetName),
+                [new ToastAction(Strings.ToastShowJobs, () => ShowReport(batch))]) { IsReport = true });
         }
 
         foreach (var batch in exported)
@@ -552,7 +562,7 @@ public sealed partial class JobsViewModel : ObservableObject
     private Task ContinueAsync(long batchId) => Run(async () =>
     {
         StoreStepForTests?.Invoke("continue", batchId);
-        if (await _host.Jobs.FirstOfBatchAsync(batchId).ConfigureAwait(false) is { } job)
+        if (await _host.Jobs.FirstStatusOfBatchAsync(batchId).ConfigureAwait(false) is { } job)
             await _host.ContinueExportAsync(job.Id).ConfigureAwait(false);
         MarkDirty();   // a job that only waits says nothing by itself
     }, "continued");
@@ -642,7 +652,8 @@ public sealed partial class JobsViewModel : ObservableObject
         public int Attempts { get; init; }
     }
 
-    private sealed record ExportChange(string Target, int Done, int Total, string? State, bool SetAside);
+    // SetAside: why it is, or null. Attempts tells one setting aside from the next.
+    private sealed record ExportChange(string Target, int Done, int Total, string? State, string? SetAside, int Attempts);
 
     private sealed record ExportResult(
         IReadOnlyList<string> Headline, IReadOnlyList<ReportProblemRow> Problems, int ProblemCount, string Toast, bool Announce);

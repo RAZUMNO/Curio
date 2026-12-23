@@ -98,6 +98,7 @@
   <data name="ExportStartsAfterDatabase" xml:space="preserve"><value>The export will start when the library database can be written again.</value></data>
   <data name="ExportContinue" xml:space="preserve"><value>Continue</value></data>
   <data name="ExportFolderGone" xml:space="preserve"><value>The export failed: that folder is no longer there.</value></data>
+  <data name="ExportPatternGone" xml:space="preserve"><value>The export failed: the name pattern no longer works. A tag group it names may have been deleted.</value></data>
   <data name="ExportGoneName" xml:space="preserve"><value>A file that was deleted</value></data>
   <data name="ExportStartsAfterMove" xml:space="preserve"><value>The export will start when the library has been moved.</value></data>
   <data name="ExportRunning" xml:space="preserve"><value>Exporting {0:N0} of {1:N0}</value></data>
@@ -106,6 +107,8 @@
   <data name="ExportPaused" xml:space="preserve"><value>Paused.</value></data>
   <data name="ExportPausedDiskFull" xml:space="preserve"><value>Paused: the disk of the export folder is full.</value></data>
   <data name="ExportPausedTargetMissing" xml:space="preserve"><value>Paused: the export folder is not there.</value></data>
+  <data name="ExportToastPausedDiskFull" xml:space="preserve"><value>The export to {0} is paused: the disk is full.</value></data>
+  <data name="ExportToastPausedTargetMissing" xml:space="preserve"><value>The export to {0} is paused: that folder is not there.</value></data>
   <data name="ExportPausedStoreError" xml:space="preserve"><value>Paused: the library database could not be written.</value></data>
   <data name="ExportPausedFilesMissing" xml:space="preserve"><value>Paused: the files folder is not there.</value></data>
   <data name="ExportLineExported" xml:space="preserve"><value>{0:N0} exported</value></data>
@@ -307,6 +310,7 @@
   <data name="JobsProblemsHeader" xml:space="preserve"><value>Problem files ({0:N0})</value></data>
   <data name="JobsReview" xml:space="preserve"><value>Review</value></data>
   <data name="ToastShowReport" xml:space="preserve"><value>Show report</value></data>
+  <data name="ToastShowJobs" xml:space="preserve"><value>Show jobs</value></data>
   <data name="ReportSeparator" xml:space="preserve"><value> · </value></data>
   <data name="ReportImported" xml:space="preserve"><value>Imported {0:N0}</value></data>
   <data name="ReportAlreadyInLibrary" xml:space="preserve"><value>{0:N0} already in the library</value></data>
@@ -632,6 +636,7 @@
   <data name="SettingsDiscardMessage" xml:space="preserve"><value>Your changes to the settings are not saved. Discard them?</value></data>
   <data name="SettingsDiscardConfirm" xml:space="preserve"><value>Discard</value></data>
   <data name="MoveTitle" xml:space="preserve"><value>Moving the files folder</value></data>
+  <data name="MoveWaitingForExport" xml:space="preserve"><value>Waiting for the running export to finish.</value></data>
   <data name="MoveTarget" xml:space="preserve"><value>New folder: {0}</value></data>
   <data name="MoveFailed" xml:space="preserve"><value>The files folder was not moved. {0}</value></data>
   <data name="MoveCancelled" xml:space="preserve"><value>The move was cancelled. The library still uses the current folder.</value></data>

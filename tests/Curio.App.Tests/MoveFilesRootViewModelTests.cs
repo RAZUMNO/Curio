@@ -202,6 +202,28 @@ public class MoveFilesRootViewModelTests
     }
 
     [Fact]
+    public async Task A_move_that_waits_for_an_export_says_so()
+    {
+        await using var f = await ExportPanelFixture.OpenAsync();
+        f.Space.HoldAt = 1;
+        var panel = f.Panel();
+        var id = await f.ExportAsync();
+        await JobsFixture.WaitAsync(() => panel.Batches.Any(b => b.BatchId == id && b.Total == 2), "the export to run");
+        var target = Path.Combine(Path.GetDirectoryName(f.Target)!, "new-files");
+        var vm = new MoveFilesRootViewModel(f.Host, target, (h, t, p, ct) => Task.Run(() => h.Move.RunAsync(t, p, ct), ct),
+            ImmediateUiDispatcher.Instance);
+        Assert.Null(vm.WaitingText);
+
+        var run = vm.RunAsync(TestContext.Current.CancellationToken);
+        await JobsFixture.WaitAsync(() => vm.WaitingText == Strings.MoveWaitingForExport, "the move to say it waits");
+        f.Space.Release.Set();
+        await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Null(vm.WaitingText);
+        Assert.Equal(Strings.ToastMoveResumed, vm.ResultText);
+    }
+
+    [Fact]
     public async Task Refused_target_shows_reason()
     {
         await using var f = await ShellFixture.CreateAsync();
