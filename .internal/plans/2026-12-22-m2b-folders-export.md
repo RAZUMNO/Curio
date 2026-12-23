@@ -144,6 +144,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - A tree 5,000 levels deep works without a stack overflow.
 - `FolderTarget` is equal by content, and `record` hashing agrees.
 
+**As built:** `Clean`, `FromDisk` and `Key` replace lone surrogates and noncharacters; a name with nothing visible is no name (`FromDisk` gives "Folder"), and `Key` ignores zero-width characters outside emoji. `FolderTarget` with no parent and an empty path throws.
+
 **Design:** children lists and a key lookup `(parent, key) → id` are built once in the constructor; `WithDescendants` walks with an explicit stack and returns the folder first.
 
 - [ ] **Step 1: Write the failing tests**: `Clean_refuses` (theory: empty, spaces, `a/b`, 201 characters), `FromDisk_never_fails` (theory, incl. a surrogate pair at the cut and bidi characters only → `Folder`), `Key_ignores_case_and_width`, `Tree_matches_a_naive_model` (fixed seed), `Orphans_and_loops_are_left_out`, `Deep_trees_work`, `Find_compares_part_by_part`, `Targets_compare_by_content`.
@@ -166,6 +168,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - Two smart folders, or two folders with one parent, cannot have the same key; a smart folder and a folder can. A smart folder without a query, and a folder with one, are refused.
 - Deleting a folder row deletes its subtree and memberships and no file. Deleting a file row deletes its memberships. Deleting a job deletes its export rows.
 - Rows of `import_review` from before have `folder_target` NULL.
+
+**As built:** as planned. The upgrade theory stayed in `TagSchemaTests`, as `Upgrades_from_every_earlier_version`.
 
 **Design:** copy the SQL of the spec's §4 M2b block. `export_items`: `job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, seq INTEGER NOT NULL, file_id INTEGER NOT NULL, rel_path TEXT NOT NULL, done TEXT, text_file TEXT, detail TEXT, PRIMARY KEY (job_id, seq)`, `STRICT, WITHOUT ROWID`. Check that foreign keys are on in the tests' connections as in the App's.
 
@@ -195,6 +199,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - `TagIndex` caches folder sets under the same cap and drops only the sets of changed folders; the consistency tests of M2a (load overtaken by a change, last try on the writer) hold for folder sets too.
 - Two services' edits (`TagService`, `FolderService`) running at the same time do not wait for each other beyond the writer queue, and closing waits for a running undo and cancels the rest, as `TagService.DisposeAsync` does.
 
+**As built:** undo lives in `FolderService.Undo.cs`. `Committed` reads on the writer, so a late reload cannot replace a newer tree; a failed read is made up for by the next one. `FoldersChanged` also has `Elsewhere` for changes made by another writer. `FolderRows.Ensure` returns 0 for a target that is only a deleted parent.
+
 **Design:**
 - Follow `TagService`: own `_gate`, `_closing`, `UntilClosed`, worker threads, `Raise` with guarded listeners. Share code where it is the same (for example the guarded raise), without changing `TagService`'s behaviour.
 - `TagIndex`: replace `_tagChanged` by a dictionary over `SetKey` (tags and folders), `_sourceChanged` by the length of the enum. `SetKey.Folder` loads `SELECT file_id FROM folder_files WHERE folder_id = $v ORDER BY file_id`.
@@ -222,6 +228,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - Undo puts each file back behind the file it followed before, or at the start, whatever was renumbered in between. When that file is gone, it goes behind the nearest earlier one that is still there.
 - Moving files to where they are changes nothing and gives no undo step.
 
+**As built:** a gap too small numbers the folder in its final order in one statement. A move's undo writes the old places back exactly when the folder's rows are still as it left them (a hash of them), else places by neighbours; a removal keeps neighbours and an order stamp for the same purpose. Undone out of order, the order can differ from before.
+
 **Design:** read the folder's `(position, file_id)` in order; work out the free gap `(lo, hi)`; `n` files fit when `hi - lo > n`: spread them evenly; at the end use `last + 1024 * i`. Otherwise renumber in one statement with `row_number()`, then place. The step keeps, per moved file, up to 8 earlier neighbours (ids) that were not moved, and undo uses the first that is still there; undo runs through the same placement code.
 
 - [ ] **Step 1: Write the failing tests**: `Moves_to_start_middle_and_end`, `Keeps_the_order_among_moved_files`, `Renumbers_when_the_gap_is_used_up` (move into the same gap 50 times), `Undo_restores_the_order_after_a_renumbering`, `Undo_when_the_neighbour_is_gone`, `Same_place_is_no_change`, `Random_moves_match_a_list` (fixed seed).
@@ -245,6 +253,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - `QuoteFolder` output parses back to the same path for hostile names (spaces, quotes, backslashes, brackets, `|`, `*`, a top folder called `none`, leading `-`), alone and inside brackets.
 - Until Task 6 the SQL compiler treats folder predicates as matching nothing, so every project builds.
 
+**As built:** also `SearchErrors.BadFolder`; `folder:"none"` in quotes is `folder:none` too.
+
 - [ ] **Step 1: Write the failing tests**: `Folder_terms` (theory), `Folder_errors` (theory), `Folder_spans`, `Folder_predicates_compare_by_key`, `QuoteFolder_reads_back` (theory plus 1,000 random names with fixed seed).
 - [ ] **Step 2: Run** `dotnet test tests/Curio.Core.Tests --filter "FullyQualifiedName~Search"` → FAIL.
 - [ ] **Step 3: Implement.** - [ ] **Step 4: Run** the same → PASS.
@@ -265,6 +275,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - A file imported without a folder appears in `folder:none` without the index being told (as for `rating:none`: the set holds the files that are in a folder).
 - Files in the Trash follow the view.
 - `LibraryHost.Folders` opens with the library, is disposed right after the tag service and before the session, and both publish to one `TagIndex`.
+
+**As built:** "My order" ignores `Descending` and drops ids it already gave, so a reorder between chunks cannot list a file twice. The host wiring came with its own commit.
 
 **Design:**
 - `SetPlan.IsSetPredicate` covers both predicates. Paths are looked up in `TagIndex.Folders`, taken once per plan. Up to 200 folders are read as one set each; more as one `SetKey.Query(SetSource.Folders, "SELECT DISTINCT file_id FROM folder_files WHERE folder_id IN (SELECT value FROM json_each($v)) ORDER BY file_id", …)`. `none` is `(SELECT DISTINCT file_id FROM folder_files ORDER BY file_id, Not: true)`.
@@ -292,6 +304,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - For random texts and renames: parsing the new text with the new groups gives the old tree with exactly those predicates replaced.
 - A result longer than `SearchParser.MaxChars`, or one that breaks the term limit, leaves the text as it was.
 
+**As built:** `Tags` has an optional `nameShared`: a new name another tag has is written `group:name`. A grouped tag that moves to general becomes the bare name, which matches any group.
+
 - [ ] **Step 1: Write the failing tests**: `Renames` (theory of at least 20 texts), `Bare_name_still_used_keeps_both`, `Patterns_and_other_text_stay`, `Folder_paths` (theory), `Random_texts_round_trip` (fixed seed, 2,000), `Too_long_stays`.
 - [ ] **Step 2: Run** `--filter "FullyQualifiedName~QueryRewriter"` → FAIL.
 - [ ] **Step 3: Implement.** - [ ] **Step 4: Run** → PASS.
@@ -313,6 +327,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - A failed or refused change leaves every smart folder as it was.
 - "Clear unused" and its list leave out tags that a smart folder names, by name in any group or with its group; a tag only matched by a pattern is not protected. The list and the deletion agree when a smart folder is saved in between.
 - After a tag change that rewrote texts, `FolderService.Smart` shows the new texts and `Changed` is raised with `Smart`.
+
+**As built:** a save's undo keeps a smart folder changed since (`Kept`); a folder undo writes the present path when the folder did not return to the old one; a move within one parent rewrites nothing. A general tag that moves into a new group of its prefix is not rewritten.
 
 **Design:**
 - `SmartRewrite.Tags(c, tx, before, renamed)` reads all smart rows, runs the rewriter, updates changed rows and returns `(folder, old, new)` rows for the step (`TagDelta.QueriesChanged`; count them in `Bytes` and `IsEmpty`). `nameStillUsed` is one query on `tags` inside the transaction, after the rename.
@@ -341,6 +357,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - The index, the tree and `FoldersChanged` follow after the commit, never before, and at most a few times per second during a long import.
 - Files taken in again by the start-up check have no folder.
 
+**As built:** `Import/FolderNews.cs` tells the index; the host calls `Folders.Committed` once after opening, as jobs resume before. `RecycleOriginal` now checks again that a held file is still held or stored (`hold_gone`), fixing an older race.
+
 **Design:**
 - One helper, `PlaceIn(c, tx, IEnumerable<FolderTarget>, long file, now)` → `FolderRows.Ensure` + `Append`, called at every settling place in `ImportPipeline` and `ImportReviewActions`. Commits that are skipped today because nothing changes (known original already recorded, replaced original) run when the request has a target.
 - What was placed is returned from the commit closure and collected by a small `FolderNews` type that calls `ImportServices.FoldersCommitted` at once and then at most every 250 ms, with the last call never lost (also on closing).
@@ -367,6 +385,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - `Join` keeps every part at most 120 characters with the extension counted in the last, and the whole path at most 240, by shortening the file name, down to 8 characters; when that is not enough it returns null. Cuts never split a surrogate pair and never leave a trailing dot or space. The extension is the stored one, unchanged.
 - `Numbered("a/b.jpg", 2)` is `a/b (2).jpg` and keeps the limits; it works for names with dots and without extension.
 
+**As built:** only `Numbered(target, relPath, n)`. A part also loses a shell class id ending, and a part with nothing visible becomes `_`.
+
 **Design:** `Fill` fills each `/`-separated part on its own. All limits count UTF-16 units. Property tests run 20,000 random strings built from hostile pieces (`..`, `\`, `:`, `CON`, `\u202E`, emoji, 300 `a`, dots, spaces).
 
 - [ ] **Step 1: Write the failing tests**: `Tokens_and_brackets` (theory), `Errors_point_at_the_place` (theory), `Values_never_make_folders`, `More_than_three_values`, `Parts_are_valid_on_windows` (random), `Reserved_names`, `Long_names_and_paths` (theory at 119–121 and 239–241), `Numbered_names`.
@@ -391,6 +411,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - Shown tags count (synonyms resolved, parents included), under their preferred names.
 - `TagTextFile.Lines` gives the text of spec §8.4, `\n` line ends, no BOM; an unrated file without tags gives an empty text and no file is written for it.
 - Planning 100,000 files keeps memory in proportion to the names (tags are read in chunks) and takes under 10 s in the tests' machine.
+
+**As built:** a file whose path cannot fit is planned as failed (`path_too_long`); files trashed or purged since Export are listed; a deleted folder fails the job. The payload type is in Core.
 
 **Design:** read files in chunks of 1,000 (`files`, first arrival name = lowest id in the names table, md5 from the stored column, given tags joined with groups), resolve with `TagGraph.Shown`. Collisions through one `HashSet<string>` with `StringComparer.OrdinalIgnoreCase` over the NFC form of the path. Preview numbering: the total count is needed for the width; collisions among the first five are resolved, later ones cannot change them.
 
@@ -419,6 +441,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - Exports run one at a time beside imports. A files-folder move holds them and lets them go on afterwards; while a move is under way none starts.
 - On Windows the zone stream is written as `[ZoneTransfer]` with `ZoneId`; on other systems `WriteZone` does nothing. A target drive that cannot hold the stream (exFAT) keeps the copy and counts it as exported.
 - `ExportReports.ReadAsync` gives the counts and the first 100 problems; it is quick for 100,000 rows.
+
+**As built:** `ExportTarget.Check` also takes `IFinalPaths` and refuses aliases into the library and folders with a library's marks. A full or missing target sets only that job aside (failed with a reserved error, `Continue` queues it again) instead of pausing the type, and has no banner. A file too large for the target fails with `file_too_large`. With text files on, a numbered name also needs a free `.txt`. A files-folder move waits for a running export.
 
 **Design:**
 - Per item, `ExportJob.OneAsync`:
@@ -458,6 +482,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - An empty folder says so and names the ways to add files.
 - After closing the library nothing of the tree touches the UI.
 
+**As built:** the name dialog is M2a's, through `ShowFolderNameAsync`. `IncludeSubfolders` is `set`, not `init`. Folder news of an import is read along with its progress.
+
 **Design:** `FolderTreeViewModel` holds rows `(Id, Name, Depth, HasChildren, IsOpen)` rebuilt from `FolderService.Tree` on the UI thread by a diff, so unchanged rows stay the same objects. `FolderEdits` runs changes one after another and pushes steps to `UndoHistory`, like `TagActions`; the undo of large deletions follows `UndoHistory.Fits`, with the question M2a asks. The closest name uses the function of M2a's tag warning.
 
 - [ ] **Step 1: Write the failing tests** (`[AvaloniaFact]`), one or more per criterion, and the snapshot `folder-tree` (three levels, one open, scope chip, both themes).
@@ -485,6 +511,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - Adding files from the Trash view is not offered.
 - Nothing works on tiles the user did not see selected at that moment.
 
+**As built:** the toast names the folder's path. A drop beside or between tiles goes to that cell, only behind the last tile is the end; the grid and the tree scroll near their edges (`Views/EdgeScroll.cs`). The exactly typed folder is the picker's first row.
+
 **Design:** an in-process `DataFormat` that holds the ids; the drop place is worked out from the tile under the pointer and its half. `RemoveAndRefocus` handles the leaving tiles.
 
 - [ ] **Step 1: Write the failing tests**, one or more per criterion (headless drag events for the drops), snapshot `folder-picker`.
@@ -508,6 +536,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - Rename (F2), delete (Del, with Undo, no question), and dragging to reorder.
 - A tag rename that rewrote the open smart folder puts the new text in the box only when the user had not changed it.
 
+**As built:** "Update" offered for a taken name is not pressed by Enter. Opening a folder closes the smart folder; changing the sidebar view keeps it open.
+
 - [ ] **Step 1: Write the failing tests**, one or more per criterion, snapshot `smart-folders`.
 - [ ] **Step 2: Run** `--filter "FullyQualifiedName~SmartFolder"` → FAIL. - [ ] **Step 3: Implement.** - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(ts-uee.44): smart folders`.
@@ -527,6 +557,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - The scan of 100,000 files keeps one path list per folder, not per file.
 - Import review shows "Goes to Art/Fate" for a held file with a place.
 - Import into a folder that was deleted while the dialog was open follows Task 9.
+
+**As built:** as planned.
 
 - [ ] **Step 1: Write the failing tests**, one or more per criterion, snapshot `import-options-folders`.
 - [ ] **Step 2: Run** `--filter "FullyQualifiedName~Import"` → new tests FAIL. - [ ] **Step 3: Implement.** - [ ] **Step 4: Run** → PASS.
@@ -549,6 +581,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - After Export the dialog closes, the Jobs panel shows the export, and a toast says that it started.
 - While the library is being moved, Export says that it will start afterwards.
 
+**As built:** `LibraryHost.ExportAsync` also says what the export waits for, and the toast says so. "Not enough space" counts the 256 MB reserve.
+
 - [ ] **Step 1: Write the failing tests**, one or more per criterion, snapshot `export-dialog` (both themes, one with an error).
 - [ ] **Step 2: Run** `--filter "FullyQualifiedName~ExportDialog"` → FAIL. - [ ] **Step 3: Implement.** - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(ts-uee.46): export dialog`.
@@ -569,6 +603,8 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - Dismissing the report deletes the batch and its rows. "Clear finished" covers exports.
 - Import batches, their reports and counts are as before, also with both kinds in the list. The status text for imports never counts exports.
 - Paused exports show the reason of their pause, not that of imports.
+
+**As built:** "Clear finished" did not exist and was added. A set-aside export has "Continue" and "Cancel" on its row; the panel polls only while an export runs.
 
 - [ ] **Step 1: Write the failing tests**, one or more per criterion, snapshot `jobs-export`.
 - [ ] **Step 2: Run** `--filter "FullyQualifiedName~Jobs"` → new tests FAIL. - [ ] **Step 3: Implement.** - [ ] **Step 4: Run** → PASS.

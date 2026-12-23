@@ -1,14 +1,14 @@
 # Curio
 
 **A fast, local-first media library for Windows 11.** Curio collects your images and
-videos into one place, remembers every file it has ever seen, and lets you tag and search
-them. Finding duplicates and the original source of a file is planned.
+videos into one place, remembers every file it has ever seen, and lets you tag, sort into
+folders, search and export them. Finding duplicates and the original source of a file is planned.
 
 It is built for big collections: designed and benchmarked against half a million
 files, with a native UI and no Electron.
 
-> **Status: early development.** You can import, browse, tag, search and clean up a
-> library. There are no folders, export or full-size viewer yet. See
+> **Status: early development.** You can import, browse, tag, search, organize, export
+> and clean up a library. There is no full-size viewer yet. See
 > [Where it stands](#where-it-stands).
 
 ---
@@ -54,6 +54,26 @@ between drives without breaking anything.
 - Copy the tags of one file and paste them onto others.
 - Curio keeps daily and weekly backups, and **Restore a backup…** goes back to one.
 
+### Sort into folders
+
+- A tree of folders in the sidebar. A file can be in as many folders as you like, and
+  deleting a folder deletes no file.
+- Drag files onto a folder, or press **F** and type its name. Shift+Del takes them out of the
+  open folder.
+- Keep your own order inside a folder by dragging.
+- Save a search as a smart folder. It follows when you rename a tag or a folder.
+- Adding a folder from your disk can rebuild its subfolders in Curio.
+
+### Get your files back out
+
+- Export a selection, or a folder with its subfolders, as ordinary files.
+- Build file names from a pattern such as `{artist}/{name}`, with a preview, and optionally
+  write a text file with the tags beside each file.
+- An export never overwrites a file and never writes into the library. Files downloaded from
+  the internet keep Windows' mark saying so.
+- Exports run in the background and go on after a restart. If the target drive is pulled out,
+  the export pauses until you press **Continue**.
+
 ### Find anything
 
 Search uses a small query language:
@@ -73,11 +93,12 @@ saber -sketch                        files tagged saber and not sketch
 character:saber rating:g             a tag in one group, rated general
 blue_*                               any tag that starts with blue_
 tags:0                               files with no tags yet
+folder:Art/Sketches                  files in that folder or below it
+folder:none                          files in no folder
 ```
 
 ### Where it is going
 
-- **Folders and export:** virtual and smart folders, and export to real folders.
 - **A real viewer:** zoom and pan, animated images, video playback through libmpv, and
   "open in IrfanView / mpv / VLC" that steps through files in grid order.
 - **Online sources:** search and download from Danbooru, Gelbooru, yande.re, then Pixiv
@@ -119,7 +140,7 @@ where it left off. An import you cancel stops and does not resume.
 | M1a Library engine | Library folder, database, import pipeline, all hashes, near-duplicate hold, trash, library check, backups | **Done** |
 | M1b See and find | Thumbnails for images and videos, previews that play in the grid, import and review screens, search, settings | **Built**, not yet tested on Windows |
 | M2a Tags | Tags, groups, synonyms and parents, suggestions, bulk tagging, rating, Inbox and archive, tag search, restoring a backup | **Built**, not yet tested on Windows |
-| M2b Organize | Folders, smart folders, folder import, export | Planned |
+| M2b Organize | Folders, smart folders, folder import, export | **Built**, not yet tested on Windows |
 | M3 Viewer | In-app image and video viewer, external viewers | Planned |
 | M4–M6 Online | Accounts, downloads, booru sites, reverse image search | Planned |
 | M7–M8 Duplicates and AI | Compare screen, alternates, "find similar" | Planned |
@@ -140,8 +161,9 @@ Results so far are in [docs/benchmarks](docs/benchmarks/), all measured on Linux
 yet: idle memory (about 190 MB without tags, more with many tags), and one rare tag search
 (50,000 matches at the far end of the sort, 36–53 ms). Windows has not been measured.
 
-The Windows checks of M1 ([M1.md](docs/windows-smoke/M1.md)) and of M2a
-([M2a.md](docs/windows-smoke/M2a.md)) are still open. GitHub CI has stopped running, and
+The Windows checks of M1 ([M1.md](docs/windows-smoke/M1.md)), M2a
+([M2a.md](docs/windows-smoke/M2a.md)) and M2b ([M2b.md](docs/windows-smoke/M2b.md)) are still
+open. GitHub CI has stopped running, and
 nothing built since has run on Windows.
 
 ---
