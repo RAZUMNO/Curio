@@ -60,7 +60,7 @@ public sealed class TagSuggest(SqliteDatabase db, TagService tags)
             {
                 if (rows.Count >= limit) return;
                 ct.ThrowIfCancellationRequested();
-                using var cmd = c.Cmd($"{select} WHERE {where}{inGroup} AND {Offered} ORDER BY t.file_count DESC, t.name, g.position LIMIT $limit", tx)
+                using var cmd = c.Cmd($"{select} WHERE {where}{inGroup} AND {Offered} ORDER BY t.file_count DESC, t.sort_key, t.name, g.position LIMIT $limit", tx)
                     .P("$p", value).P("$exact", text).P("$limit", limit - rows.Count);
                 if (group is not null) cmd.P("$group", group);
                 if (text is not null)
@@ -103,7 +103,7 @@ public sealed class TagSuggest(SqliteDatabase db, TagService tags)
     public Task<IReadOnlyList<TagSuggestion>> RecentAsync(int limit, CancellationToken ct) => Read<IReadOnlyList<TagSuggestion>>((c, tx) =>
     {
         if (limit <= 0) return [];
-        using var cmd = c.Cmd($"{Columns} WHERE t.last_used IS NOT NULL AND {Offered} ORDER BY t.last_used DESC, t.name LIMIT $limit", tx)
+        using var cmd = c.Cmd($"{Columns} WHERE t.last_used IS NOT NULL AND {Offered} ORDER BY t.last_used DESC, t.sort_key, t.name LIMIT $limit", tx)
             .P("$exact", null).P("$limit", limit);
         return Suggestions(c, tx, Rows(cmd, ct));
     }, ct);
@@ -183,7 +183,8 @@ public sealed class TagSuggest(SqliteDatabase db, TagService tags)
         return Rows(cmd, ct)
             .Select(row => (Row: row, Distance: Distance(runes, [.. row.Ref.Name.EnumerateRunes()])))
             .Where(x => x.Distance <= allowed)
-            .OrderBy(x => x.Distance).ThenByDescending(x => x.Row.FileCount).ThenBy(x => x.Row.Ref.Name, StringComparer.Ordinal).ThenBy(x => x.Row.Id)
+            .OrderBy(x => x.Distance).ThenByDescending(x => x.Row.FileCount).ThenBy(x => TagName.SortKey(x.Row.Ref.Name), StringComparer.Ordinal).ThenBy(x => x.Row.Ref.Name, StringComparer.Ordinal)
+            .ThenBy(x => x.Row.Id)
             .Select(x => (Row?)x.Row)
             .FirstOrDefault();
     }

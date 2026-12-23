@@ -16,7 +16,7 @@ public class MigratorTests
         using (var c = Connect(tmp, "library.db"))
         {
             c.Open();
-            Assert.Equal(6, Migrator.Migrate(c, Prefix, () => called = true));
+            Assert.Equal(7, Migrator.Migrate(c, Prefix, () => called = true));
             Assert.False(called);   // empty DB: no backup needed
             var tables = new List<string>();
             using (var cmd = c.Cmd("SELECT name FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY name"))
@@ -27,9 +27,78 @@ public class MigratorTests
 
             foreach (var t in new[] { "files", "file_names", "file_names_fts", "known_hashes", "import_review", "jobs", "settings", "findings", "quarantined", "folders", "folder_files", "folder_moves", "export_items", "file_names_ai", "file_names_ad" })
                 Assert.Contains(t, tables);
-            Assert.Equal(6, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
+            Assert.Equal(7, Migrator.Migrate(c, Prefix, () => called = true));   // no-op
             Assert.False(called);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Upgrading_from_version_6_fills_the_sort_keys_or_changes_nothing(bool failing)
+    {
+        using var tmp = new TempDir();
+        using var c = Connect(tmp, "library.db");
+        c.Open();
+        foreach (var script in typeof(Migrator).Assembly.GetManifestResourceNames()
+                     .Where(n => n.StartsWith(Prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).Take(6))
+        {
+            using var reader = new StreamReader(typeof(Migrator).Assembly.GetManifestResourceStream(script)!);
+            c.Cmd(reader.ReadToEnd()).RunNonQuery();
+        }
+
+        c.Cmd("""
+            PRAGMA user_version = 6;
+            INSERT INTO tags(group_id, name, display, file_count, created_at)
+            VALUES (1, 'zz20', 'ZZ20', 1, 0), (1, 'zz3', 'zz3', 1, 0), (2, 'wlop', 'WLOP', 0, 0), (1, 'page_007', 'page_007', 0, 0)
+            """).RunNonQuery();
+        // Stands in for a crash in the middle of the fill.
+        if (failing) c.Cmd("CREATE TRIGGER stop BEFORE UPDATE ON tags WHEN old.name = 'wlop' BEGIN SELECT RAISE(ABORT, 'stop'); END").RunNonQuery();
+
+        if (failing)
+        {
+            Assert.ThrowsAny<SqliteException>(() => Migrator.Migrate(c, Prefix, null));
+            Assert.Equal(6L, (long)c.Cmd("PRAGMA user_version").RunScalar()!);
+            Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM pragma_table_info('tags') WHERE name = 'sort_key'").RunScalar()!);
+            Assert.Equal(1L, (long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE name = 'ix_tags_count' AND sql LIKE '%file_count DESC, name)%'").RunScalar()!);
+            return;
+        }
+
+        Assert.Equal(7, Migrator.Migrate(c, Prefix, null));
+
+        var keys = new List<string>();
+        using (var cmd = c.Cmd("SELECT name || ' ' || sort_key FROM tags ORDER BY sort_key, name"))
+        using (var r = cmd.ExecuteReader())
+        {
+            while (r.Read()) keys.Add(r.GetString(0));
+        }
+
+        Assert.Equal(["page_007 page_017", "wlop wlop", "zz3 zz013", "zz20 zz0220"], keys);
+        Assert.Equal(2L, (long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN ('ix_tags_sort', 'ix_tags_count') AND sql LIKE '%sort_key, name)%'").RunScalar()!);
+        // The names did not change, so the trigram index did not have to.
+        c.Cmd("INSERT INTO tags_fts(tags_fts) VALUES('integrity-check')").RunNonQuery();
+    }
+
+    [Fact]
+    public void The_Tags_page_and_the_suggestions_read_in_the_order_of_their_indexes()
+    {
+        using var tmp = new TempDir();
+        using var c = Connect(tmp, "library.db");
+        c.Open();
+        Migrator.Migrate(c, Prefix, null);
+
+        Assert.Equal(["SCAN t USING COVERING INDEX ix_tags_sort"], QueryPlan(c, "SELECT t.id FROM tags t ORDER BY t.sort_key, t.name, t.id"));
+        Assert.Equal(["SCAN t USING COVERING INDEX ix_tags_sort"], QueryPlan(c, "SELECT t.id FROM tags t ORDER BY t.sort_key DESC, t.name DESC, t.id DESC"));
+        Assert.Equal(["SEARCH t USING COVERING INDEX ix_tags_group_sort (group_id=?)"],
+            QueryPlan(c, "SELECT t.id FROM tags t WHERE t.group_id = $g ORDER BY t.sort_key, t.name, t.id"));
+        var walk = QueryPlan(c, """
+            SELECT t.id, g.name FROM tags t INDEXED BY ix_tags_count CROSS JOIN tag_groups g ON g.id = t.group_id
+             WHERE t.name > $p AND t.name < $q AND t.file_count > 0
+             ORDER BY t.file_count DESC, t.sort_key, t.name, g.position LIMIT 10
+            """);
+        Assert.Equal("SEARCH t USING INDEX ix_tags_count (file_count>?)", walk[0]);
+        // Only the groups' own order, between equal names, is left to sort.
+        Assert.DoesNotContain("USE TEMP B-TREE FOR ORDER BY", walk);
     }
 
     [Fact]
@@ -69,9 +138,9 @@ public class MigratorTests
         c.Open();
         c.Cmd("CREATE TABLE legacy(x INTEGER)").RunNonQuery();
         var calls = 0;
-        Assert.Equal(6, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(7, Migrator.Migrate(c, Prefix, () => calls++));
         Assert.Equal(1, calls);
-        Assert.Equal(6, Migrator.Migrate(c, Prefix, () => calls++));
+        Assert.Equal(7, Migrator.Migrate(c, Prefix, () => calls++));
         Assert.Equal(1, calls);
     }
 
@@ -143,7 +212,7 @@ public class MigratorTests
 
         await using var s = await Curio.Data.Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new Curio.Media.Files.FileStore());
 
-        Assert.Equal(6, s.Db.UserVersion);
+        Assert.Equal(7, s.Db.UserVersion);
         using (var c = s.Db.OpenReader())
         {
             Assert.Equal(7L, (long)c.Cmd("SELECT id FROM files").RunScalar()!);
@@ -195,7 +264,7 @@ public class MigratorTests
 
         await using var s = await Curio.Data.Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new Curio.Media.Files.FileStore());
 
-        Assert.Equal(6, s.Db.UserVersion);
+        Assert.Equal(7, s.Db.UserVersion);
         var rows = new List<string>();
         using (var c = s.Db.OpenReader())
         using (var cmd = c.Cmd("SELECT id, kind, file_id, path, detail, found_at FROM findings ORDER BY id"))

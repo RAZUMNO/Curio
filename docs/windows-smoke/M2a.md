@@ -40,7 +40,8 @@ Write your answers in the table at the end.
    Type something again and press Esc while the word is still underlined. Expected: the word is
    dropped and the cursor stays in the box.
 10. Still in Japanese input, click the search box at the top, type `sora`, press Space, then
-    Enter. Expected: no search yet. Press Enter again. Expected: the file from step 8 shows.
+    Enter. Expected: this Enter finishes the word, and the file from step 8 shows a moment later:
+    the search box searches as you type, without another Enter.
     Switch back to English and clear the search box.
 11. Click a tile, press **T**, type half a tag (`abc`), then press Alt+Right and Alt+Left.
     Expected: the next file and then the first one are selected; the cursor and `abc` stay in
@@ -91,7 +92,8 @@ Write your answers in the table at the end.
     **Add to search**, **Exclude from search**, **Rename…**, **Add synonym…**, **Add parent…**.
     Try **Exclude from search**. Expected: the search box holds `-` and the tag.
 29. Right-click a tag → **Rename…**, then click **Cancel**. Expected: the window closes and the
-    keyboard still works (press Tab and see where you are). Write down where the cursor went.
+    keyboard still works (press Tab and see where you are). If the cursor was in the tag box, it
+    is back there and no list opens by itself.
 
 ## Search
 
@@ -129,7 +131,8 @@ Write your answers in the table at the end.
 40. While it counts, close the window. Expected: "Closing…" and the window closes within a few
     seconds.
 41. Start Curio, open **Tags** and type `zz` in the filter box. Expected: 200 tags, each with the
-    same number in **Files** (part of your files, or all of them if it finished first).
+    same number in **Files** (part of your files, or all of them if it finished first), in the
+    order zz1, zz2, zz3 … zz200.
 42. Scroll that list up and down fast. Expected: smooth, with no blank rows that stay blank.
 43. Click the first row, press Ctrl+A and then **Del**. Expected: **Delete tags?** Click
     **Delete**. Expected: "Deleted 200 tags."

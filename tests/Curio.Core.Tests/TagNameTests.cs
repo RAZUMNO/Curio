@@ -1,4 +1,5 @@
 using Curio.Core.Tags;
+using Curio.TestSupport;
 
 namespace Curio.Core.Tests;
 
@@ -154,4 +155,58 @@ public class TagNameTests
         Assert.Equal(["blue", "red", "green", "purple", "amber", "teal", "pink", "grey"], TagPalette.Names);
         Assert.Equal([0, 1, 2, 3], Enum.GetValues<FileRating>().Select(r => (int)r));
     }
+
+    [Theory]
+    [InlineData("zz", "zz")]
+    [InlineData("zz2", "zz012")]
+    [InlineData("zz20", "zz0220")]
+    [InlineData("zz007", "zz017")]
+    [InlineData("zz000", "zz010")]
+    [InlineData("1girl_2boys", "011girl_012boys")]
+    [InlineData("\u0662\uFF12", "\u0662\uFF12")]   // only ASCII digits (a canonical name has no full-width ones)
+    public void The_sort_key_marks_each_number_with_its_length(string name, string key) => Assert.Equal(key, TagName.SortKey(name));
+
+    [Theory]
+    [InlineData("zz2", "zz3")]
+    [InlineData("zz3", "zz19")]
+    [InlineData("zz19", "zz20")]
+    [InlineData("zz20", "zz200")]
+    [InlineData("zz", "zz0")]
+    [InlineData("zz_1", "zza")]
+    [InlineData("zz9", "zz_1")]
+    [InlineData("zz9", "zza")]
+    [InlineData("zz-1", "zz0")]
+    [InlineData("v2_b", "v10_a")]
+    public void The_sort_key_orders_numbers_as_numbers(string before, string after) => Assert.True(ByKey(before, after) < 0);
+
+    [Fact]
+    public void Leading_zeros_give_the_same_key() => Assert.Equal(TagName.SortKey("page_007"), TagName.SortKey("page_7"));
+
+    [Fact]
+    public void Long_numbers_are_ordered_by_their_length_too()
+    {
+        // Over 70 digits the length character is past the ASCII letters; over 127 it is past ASCII.
+        int[] lengths = [1, 9, 10, 69, 70, 71, 79, 80, 127, 128, 199, 200];
+        string[] names = [.. lengths.Select(n => new string('9', n)), "a", "_"];
+        foreach (var a in names)
+        foreach (var b in names)
+            Assert.Equal(Math.Sign(NaturalOrder.Compare(a, b)), Math.Sign(ByKey(a, b)));
+    }
+
+    [Fact]
+    public void The_sort_key_orders_as_comparing_the_numbers_does()
+    {
+        var random = new Random(54);
+        string[] parts = ["0", "0", "1", "2", "9", "10", "a", "z", "_", "-", ":", "\u9752", "\uE000", "\U0001F408"];
+        string Name() => string.Concat(Enumerable.Range(0, random.Next(7)).Select(_ => parts[random.Next(parts.Length)]));
+        for (var i = 0; i < 50_000; i++)
+        {
+            var (a, b) = (Name(), Name());
+            Assert.True(Math.Sign(NaturalOrder.Compare(a, b)) == Math.Sign(ByKey(a, b)), $"'{a}' against '{b}'");
+        }
+    }
+
+    // As SQLite compares text: by the bytes of UTF-8.
+    private static int ByKey(string a, string b) => System.Text.Encoding.UTF8.GetBytes(TagName.SortKey(a)).AsSpan()
+        .SequenceCompareTo(System.Text.Encoding.UTF8.GetBytes(TagName.SortKey(b)));
 }

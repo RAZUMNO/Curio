@@ -14,7 +14,10 @@ public partial class TagBox : UserControl
     {
         InitializeComponent();
         TagText.AddHandler(KeyDownEvent, OnTagKeyDown, RoutingStrategies.Tunnel);
-        TagText.GotFocus += (_, _) => (DataContext as TagBoxViewModel)?.Focus();
+        // A focus that is given back (a dialog or menu closed, the window came back) has no navigation method.
+        TagText.GotFocus += (_, e) => (DataContext as TagBoxViewModel)?.Focus(e.NavigationMethod != NavigationMethod.Unspecified);
+        // A box that has the focus already gets no GotFocus when it is clicked.
+        TagText.AddHandler(PointerPressedEvent, OnTagPressed, RoutingStrategies.Tunnel);
         TagText.LostFocus += (_, _) => (DataContext as TagBoxViewModel)?.Blur();
         TagText.PropertyChanged += (_, e) =>
         {
@@ -37,6 +40,12 @@ public partial class TagBox : UserControl
         TagText.CaretIndex = caret;
 
         static string OneLine(string lines) => lines.ReplaceLineEndings("\n").Replace("\n", ", ", StringComparison.Ordinal);
+    }
+
+    private void OnTagPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (TagText.IsFocused && DataContext is TagBoxViewModel { IsOpen: false } box && e.GetCurrentPoint(TagText).Properties.IsLeftButtonPressed)
+            box.Focus();
     }
 
     private void OnTagKeyDown(object? sender, KeyEventArgs e)

@@ -18,6 +18,7 @@ public class TagSchemaTests
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(5)]
+    [InlineData(6)]
     public async Task Upgrades_from_every_earlier_version(int version)
     {
         using var tmp = new TempDir();
@@ -61,7 +62,7 @@ public class TagSchemaTests
 
         await using var s = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore());
 
-        Assert.Equal(6, s.Db.UserVersion);
+        Assert.Equal(7, s.Db.UserVersion);
         using (var c = s.Db.OpenReader())
         {
             Assert.Equal(before, Dump(c, version));

@@ -301,7 +301,7 @@ public class LibraryHostTests
         var migrating = new RecordingProgress();
         await using (var host = await f.OpenAsync(progress: migrating))
         {
-            Assert.Equal(6, host.Session.Db.UserVersion);
+            Assert.Equal(7, host.Session.Db.UserVersion);
         }
 
         Assert.Equal([OpenStage.Locking, OpenStage.Migrating, OpenStage.Repairing, OpenStage.Ready], migrating.Stages);
@@ -1396,7 +1396,7 @@ public class LibraryHostTests
 
         var before = Directory.GetFiles(Path.Combine(f.Root, "backups")).Select(Path.GetFileName).Order().ToList();
         Assert.Equal(7, before.Count);
-        f.Sql("INSERT INTO tags(group_id, name, display, created_at, file_count) VALUES (1, 'cat', 'cat', 0, 5), (1, 'animal', 'animal', 0, 0);" +
+        f.Sql("INSERT INTO tags(group_id, name, sort_key, display, created_at, file_count) VALUES (1, 'cat', 'cat', 'cat', 0, 5), (1, 'animal', 'animal', 'animal', 0, 0);" +
               "INSERT INTO tag_parents(child_id, parent_id, created_at) SELECT c.id, a.id, 0 FROM tags c, tags a WHERE c.name = 'cat' AND a.name = 'animal'");
         DamageLibrary(f);
         f.Clock.Advance(TimeSpan.FromHours(25));   // a daily backup is due, and Rotate would drop the oldest good one

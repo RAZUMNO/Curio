@@ -13,6 +13,15 @@ public sealed class DatabaseTooNewException(int databaseVersion, int appVersion)
 /// <summary>Applies embedded NNNN_name.sql scripts in order, one transaction each (spec §4).</summary>
 public static class Migrator
 {
+    /// <summary>Where a script stops for what SQL cannot do by itself (<see cref="Code"/>).</summary>
+    private const string CodeMarker = "-- @code";
+
+    // By script name; each runs in its script's transaction. Not SQL functions: those are native callbacks under NativeAOT.
+    private static readonly Dictionary<string, Action<SqliteConnection, SqliteTransaction>> Code = new(StringComparer.Ordinal)
+    {
+        ["Curio.Data.Migrations.Library.0007_tag_sort_key.sql"] = TagSortKeys.Fill,
+    };
+
     /// <summary>The newest schema version the embedded scripts under <paramref name="resourcePrefix"/> make.</summary>
     public static int Newest(string resourcePrefix) => Scripts(typeof(Migrator).Assembly, resourcePrefix).LastOrDefault().Version;
 
@@ -51,7 +60,19 @@ public static class Migrator
             using var reader = new StreamReader(stream);
             var sql = reader.ReadToEnd();
             using var tx = conn.BeginTransaction();
-            using (var cmd = conn.Cmd(sql, tx)) cmd.ExecuteNonQuery();
+            if (Code.TryGetValue(name, out var code))
+            {
+                var parts = sql.Split(CodeMarker, 2);
+                using (var cmd = conn.Cmd(parts[0], tx)) cmd.ExecuteNonQuery();
+                code(conn, tx);
+                using (var cmd = conn.Cmd(parts[1], tx)) cmd.ExecuteNonQuery();
+            }
+            else
+            {
+                using var cmd = conn.Cmd(sql, tx);
+                cmd.ExecuteNonQuery();
+            }
+
             using (var cmd = conn.Cmd($"PRAGMA user_version = {version}", tx)) cmd.ExecuteNonQuery();
             tx.Commit();
             current = version;

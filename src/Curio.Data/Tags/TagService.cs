@@ -161,9 +161,9 @@ public sealed partial class TagService : IAsyncDisposable
         var display = TagName.Display(request.Display);
         if (display.Length == 0) display = name;
         using var cmd = c.Cmd("""
-            INSERT INTO tags(group_id, name, display, created_at)
-            SELECT id, $name, $display, $now FROM tag_groups WHERE name = $group RETURNING id
-            """, tx).P("$group", group).P("$name", name).P("$display", display).P("$now", now);
+            INSERT INTO tags(group_id, name, sort_key, display, created_at)
+            SELECT id, $name, $key, $display, $now FROM tag_groups WHERE name = $group RETURNING id
+            """, tx).P("$group", group).P("$name", name).P("$key", TagName.SortKey(name)).P("$display", display).P("$now", now);
         var id = (long)(cmd.ExecuteScalar() ?? throw new ArgumentException($"There is no tag group '{group}'.", nameof(request)));
         return (id, new TagRecord(id, group, name, display, null, null, now));
     }

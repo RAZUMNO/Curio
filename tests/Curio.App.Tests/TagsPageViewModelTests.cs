@@ -146,7 +146,7 @@ public class TagsPageViewModelTests
             cmd.Transaction = tx;
             cmd.CommandText = """
                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)
-                INSERT INTO tags(group_id, name, display, created_at) SELECT 1, printf('t%06d', i), printf('t%06d', i), i FROM n
+                INSERT INTO tags(group_id, name, sort_key, display, created_at) SELECT 1, printf('t%06d', i), 't0' || char(48 + length(i)) || i, printf('t%06d', i), i FROM n
                 """;
             return cmd.ExecuteNonQuery();
         }, Ct);

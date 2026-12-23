@@ -1105,4 +1105,33 @@ public class TagServiceStructureTests
 
         Assert.True(blocked > 0 && mergesUndone > 0, $"{blocked} blocked, {mergesUndone} merges undone");
     }
+
+    // Tags are ordered by sort_key: every way a name gets written has to write it.
+    private static void AssertSortKeys(Lib lib, params string[] names)
+    {
+        var rows = lib.Query("SELECT name, sort_key FROM tags ORDER BY name");
+        Assert.Equal(names.Order(StringComparer.Ordinal).Select(n => $"{n},{TagName.SortKey(n)}"), rows);
+    }
+
+    [Fact]
+    public async Task The_sort_key_follows_the_name_through_every_change_and_undo()
+    {
+        await using var lib = await Lib.NewAsync();
+        var tag = await Tag(lib, "page_2");
+        AssertSortKeys(lib, "page_2");
+
+        var renamed = Done(await lib.Tags.RenameAsync(tag, Req("page_10"), false, Ct));
+        AssertSortKeys(lib, "page_10");
+        await Undo(renamed);
+        AssertSortKeys(lib, "page_2");
+
+        var deleted = Done(await lib.Tags.DeleteAsync([tag], Ct));
+        await Undo(deleted);
+        AssertSortKeys(lib, "page_2");
+
+        var other = await Tag(lib, "page_30");
+        var merged = Done(await lib.Tags.MergeAsync(tag, other, keepSynonym: false, Ct));
+        await Undo(merged);
+        AssertSortKeys(lib, "page_2", "page_30");
+    }
 }

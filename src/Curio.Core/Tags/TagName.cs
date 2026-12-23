@@ -44,6 +44,33 @@ public static class TagName
         return name.Length is 0 or > MaxLength ? null : name;
     }
 
+    /// <summary>
+    /// What names are ordered by, so that the numbers in them count as numbers (zz2, zz3, zz19): each run of ASCII digits
+    /// becomes '0', then the character '0' + the number of its significant digits, then those digits. Keys compare by code
+    /// point, as SQLite's binary collation does. Names that differ only in leading zeros have one key: order ties by name.
+    /// </summary>
+    public static string SortKey(string canonicalName)
+    {
+        ArgumentNullException.ThrowIfNull(canonicalName);
+        if (canonicalName.AsSpan().IndexOfAnyInRange('0', '9') < 0) return canonicalName;
+        var key = new StringBuilder(canonicalName.Length + 8);
+        var rest = canonicalName.AsSpan();
+        while (rest.IndexOfAnyInRange('0', '9') is var start and >= 0)
+        {
+            key.Append(rest[..start]);
+            rest = rest[start..];
+            var length = rest.IndexOfAnyExceptInRange('0', '9');
+            if (length < 0) length = rest.Length;
+            var digits = rest[..length].TrimStart('0');
+            if (digits.IsEmpty) digits = "0";
+            // The count is one character: a name is at most MaxLength, so no surrogate comes of it.
+            key.Append('0').Append((char)('0' + digits.Length)).Append(digits);
+            rest = rest[length..];
+        }
+
+        return key.Append(rest).ToString();
+    }
+
     /// <summary><see cref="Canonical"/> for a part of a name pattern: underscores at the ends stay and the length is free.</summary>
     public static string CanonicalPart(string text) => Join(Fold(text));
 

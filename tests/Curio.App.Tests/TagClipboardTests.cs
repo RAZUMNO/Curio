@@ -67,6 +67,19 @@ public class TagClipboardTests
     }
 
     [AvaloniaFact]
+    public async Task Copied_tags_with_numbers_are_in_the_order_of_the_numbers()
+    {
+        await using var p = await OpenAsync();
+        await p.Library.Host!.Tags.AddAsync([Ids(p)[1]], [Tag("zz20"), Tag("zz3"), Tag("zz200")], null, Ct);
+        p.ClickTile(1);
+
+        Copy(p);
+        await p.PumpAsync(() => _clipboard.Texts.Count == 1, "the copy");
+
+        Assert.Equal(["zz3", "zz20", "zz200"], _clipboard.Texts[0].Split(Environment.NewLine));
+    }
+
+    [AvaloniaFact]
     public async Task Copy_works_from_the_tag_box_and_says_when_there_is_nothing()
     {
         await using var p = await OpenAsync();
