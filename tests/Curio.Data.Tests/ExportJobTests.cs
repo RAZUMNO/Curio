@@ -53,17 +53,87 @@ public class ExportJobTests
         }
     }
 
-    // A file store with hooks before a rename, and on each read of a stored file.
-    private sealed class Store : FileStore
+    // A file store with hooks before a rename, on each open, on each new file and before a delete.
+    private sealed class Store : FileStore, IFileStore
     {
         public Action<string>? BeforeMove { get; set; }
         public Exception? MoveFails { get; set; }
+        public Func<string, Stream?>? Opens { get; set; }
+        public Func<string, Stream, Stream>? Creates { get; set; }
+        public Action<string>? BeforeDelete { get; set; }
 
         protected override void MoveCore(string from, string to)
         {
             BeforeMove?.Invoke(to);
             if (MoveFails is { } e) throw e;
             base.MoveCore(from, to);
+        }
+
+        public new Stream OpenRead(string path) => Opens?.Invoke(path) ?? base.OpenRead(path);
+
+        public new Stream CreateNew(string path)
+        {
+            var stream = base.CreateNew(path);
+            return Creates?.Invoke(path, stream) ?? stream;
+        }
+
+        public new void Delete(string path)
+        {
+            BeforeDelete?.Invoke(path);
+            base.Delete(path);
+        }
+    }
+
+    // Writes through to a real stream until `after` bytes, then fails.
+    private sealed class FailingWrite(Stream inner, long after, Exception failure) : MemoryStream
+    {
+        private long _written;
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_written + buffer.Length > after) throw failure;
+            _written += buffer.Length;
+            await inner.WriteAsync(buffer, cancellationToken);
+        }
+
+        public override async ValueTask DisposeAsync() => await inner.DisposeAsync();
+    }
+
+    // Gives `good` bytes of a file, then runs `then` and fails as a drive that goes away does.
+    private sealed class FailingRead(int good, Action then) : MemoryStream
+    {
+        private bool _given;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_given)
+            {
+                _given = true;
+                buffer.Span[..good].Clear();
+                return ValueTask.FromResult(good);
+            }
+
+            then();
+            throw new IOException("the device is gone");
+        }
+    }
+
+    // Final paths as Windows gives them for an alias that is not a link (subst, an 8.3 name): what is below a key of Map
+    // is really below its value. Nothing else is changed; Fails stands for a folder that cannot be opened.
+    private sealed class Aliases : IFinalPaths
+    {
+        public Dictionary<string, string> Map { get; } = [];
+        public bool Fails { get; set; }
+
+        public string? Final(string directory)
+        {
+            if (Fails) return null;
+            foreach (var (alias, real) in Map)
+            {
+                if (LibraryPaths.IsSameOrInside(directory, alias)) return real + directory[alias.Length..];
+            }
+
+            return directory;
         }
     }
 
@@ -74,6 +144,7 @@ public class ExportJobTests
         public FakeFreeSpace Space { get; } = new();
         public Motw Motw { get; } = new();
         public Store Files { get; } = new();
+        public Aliases Finals { get; } = new();
         public LibrarySession Session { get; private set; } = null!;
         public FolderService Folders { get; private set; } = null!;
         public TagService Tags { get; private set; } = null!;
@@ -94,7 +165,7 @@ public class ExportJobTests
             lib.Tags = await TagService.OpenAsync(lib.Db, index, lib.Clock);
             lib.Jobs = new JobStore(lib.Db, lib.Clock);
             var planner = new ExportPlanner(lib.Db, lib.Tags, lib.Folders, TimeZoneInfo.Utc);
-            lib.Job = new ExportJob(lib.Session, planner, lib.Tags, lib.Motw, lib.Space);
+            lib.Job = new ExportJob(lib.Session, planner, lib.Tags, lib.Motw, lib.Space, lib.Finals);
             Directory.CreateDirectory(lib.Target);
             return lib;
         }
@@ -477,7 +548,112 @@ public class ExportJobTests
         if (kind == "custom_files") layout = new LibraryLayout(layout.LibraryRoot, Path.GetDirectoryName(custom)!, layout.BackupFolder);
         if (kind == "custom_backups") layout = new LibraryLayout(layout.LibraryRoot, layout.FilesRoot, Path.GetDirectoryName(custom)!);
 
-        Assert.Equal(expected, ExportTarget.Check(target, layout));
+        Assert.Equal(expected, ExportTarget.Check(target, layout, lib.Finals));
+    }
+
+    [Theory]
+    [InlineData("target_is_an_alias_of_the_library")]
+    [InlineData("target_is_an_alias_below_the_library")]
+    [InlineData("files_folder_known_by_an_alias")]
+    [InlineData("backups_not_made_yet_in_an_aliased_folder")]
+    public async Task A_target_that_is_an_alias_into_the_library_is_refused(string kind)
+    {
+        await using var lib = await Lib.NewAsync();
+        var layout = lib.Session.Layout;
+        var alias = Directory.CreateDirectory(Path.Combine(lib.Root, "alias")).FullName;
+        var target = alias;
+        switch (kind)
+        {
+            case "target_is_an_alias_of_the_library": lib.Finals.Map[alias] = lib.LibraryRoot; break;
+            case "target_is_an_alias_below_the_library": lib.Finals.Map[alias] = Path.Combine(lib.LibraryRoot, "files", "ab"); break;
+            case "files_folder_known_by_an_alias":
+                var files = Directory.CreateDirectory(Path.Combine(lib.Root, "elsewhere")).FullName;
+                layout = new LibraryLayout(layout.LibraryRoot, files, layout.BackupFolder);
+                lib.Finals.Map[files] = alias;
+                break;
+            default:
+                var parent = Directory.CreateDirectory(Path.Combine(lib.Root, "drive")).FullName;
+                layout = new LibraryLayout(layout.LibraryRoot, layout.FilesRoot, Path.Combine(parent, "backups"));
+                lib.Finals.Map[alias] = parent;
+                target = Directory.CreateDirectory(Path.Combine(alias, "backups")).FullName;
+                break;
+        }
+
+        Assert.Equal(ExportTargetProblem.InsideLibrary, ExportTarget.Check(target, layout, lib.Finals));
+    }
+
+    [Fact]
+    public async Task Without_final_paths_the_real_paths_still_count()
+    {
+        await using var lib = await Lib.NewAsync();
+        lib.Finals.Fails = true;
+
+        Assert.Equal(ExportTargetProblem.InsideLibrary, ExportTarget.Check(lib.LibraryRoot, lib.Session.Layout, lib.Finals));
+        Assert.Null(ExportTarget.Check(lib.Target, lib.Session.Layout, lib.Finals));
+    }
+
+    [Fact]
+    public async Task A_folder_on_the_way_that_is_an_alias_into_the_library_is_refused()
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = lib.Add("a", "ours");
+        lib.Execute($"UPDATE files SET rating = 0 WHERE id = {a}");
+        var folder = Directory.CreateDirectory(Path.Combine(lib.Target, "general")).FullName;
+        lib.Finals.Map[folder] = lib.LibraryRoot;
+
+        var job = await lib.ExportAsync([a], "{rating}/{name}");
+
+        Assert.Equal(["general/a.png|failed|-|outside_target"], lib.Rows(job));
+        Assert.Empty(lib.Tree(folder));
+    }
+
+    [Theory]
+    [InlineData(".curio-library", true)]
+    [InlineData("library.db thumbs.db", true)]
+    [InlineData("library.db files/", true)]
+    [InlineData("library.db", false)]
+    [InlineData("thumbs.db", false)]
+    [InlineData("library.db files", false)]   // a file of that name is not a files folder
+    public async Task A_folder_with_the_marks_of_a_library_is_refused(string marks, bool refused)
+    {
+        await using var lib = await Lib.NewAsync();
+        var marked = Directory.CreateDirectory(Path.Combine(lib.Root, "other")).FullName;
+        foreach (var mark in marks.Split(' '))
+        {
+            if (mark.EndsWith('/')) Directory.CreateDirectory(Path.Combine(marked, mark.TrimEnd('/')));
+            else File.WriteAllText(Path.Combine(marked, mark), "");
+        }
+
+        var below = Directory.CreateDirectory(Path.Combine(marked, "one", "two")).FullName;
+        ExportTargetProblem? expected = refused ? ExportTargetProblem.InsideLibrary : null;
+
+        Assert.Equal(expected, ExportTarget.Check(marked, lib.Session.Layout, lib.Finals));
+        Assert.Equal(expected, ExportTarget.Check(below, lib.Session.Layout, lib.Finals));
+    }
+
+    [Fact]
+    public async Task A_marked_folder_below_the_target_is_never_written_into()
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = lib.Add("a", "ours");
+        lib.Execute($"UPDATE files SET rating = 0 WHERE id = {a}");
+        var folder = Directory.CreateDirectory(Path.Combine(lib.Target, "general")).FullName;
+        File.WriteAllText(Path.Combine(folder, ".curio-library"), "another library's");
+
+        var job = await lib.ExportAsync([a], "{rating}/{name}");
+
+        Assert.Equal(["general/a.png|failed|-|outside_target"], lib.Rows(job));
+        Assert.Equal([".curio-library"], lib.Tree(folder));
+    }
+
+    [Fact]
+    public async Task A_mark_that_may_not_be_looked_at_refuses_the_folder()
+    {
+        await using var lib = await Lib.NewAsync();
+        var closed = Directory.CreateDirectory(Path.Combine(lib.Root, "closed")).FullName;
+        using var locked = UnlistableFolder.Lock(closed);
+
+        Assert.Equal(ExportTargetProblem.InsideLibrary, ExportTarget.Check(closed, lib.Session.Layout, lib.Finals));
     }
 
     [Theory]
@@ -734,6 +910,148 @@ public class ExportJobTests
         Assert.Equal(3, written.Zone);
         Assert.EndsWith(".part", written.Name, StringComparison.Ordinal);
         Assert.Equal(when, File.GetLastWriteTimeUtc(Path.Combine(lib.Target, "marked.png")));
+    }
+
+    [Theory]
+    [InlineData("link")]
+    [InlineData("parent_link")]
+    [InlineData("gone")]
+    public async Task A_folder_that_changes_while_names_are_compared_is_checked_again_before_the_copy(string change)
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = lib.Add("a", "ours");
+        lib.Execute($"UPDATE files SET rating = 0 WHERE id = {a}");
+        var pattern = change == "parent_link" ? "{rating}/{rating}/{name}" : "{rating}/{name}";
+        var rel = change == "parent_link" ? "general/general/a.png" : "general/a.png";
+        var existing = Path.Combine(lib.Target, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
+        File.WriteAllText(existing, "thrs");   // the same size: its bytes are compared
+        var outside = Directory.CreateDirectory(Path.Combine(lib.Root, "outside")).FullName;
+        var general = Path.Combine(lib.Target, "general");
+        var changed = false;
+        var created = new List<string>();
+        lib.Files.Creates = (path, stream) =>
+        {
+            created.Add(RealPaths.Real(path));
+            return stream;
+        };
+        lib.Files.Opens = path =>
+        {
+            if (changed || path != existing) return null;
+            changed = true;
+            var bytes = new MemoryStream(File.ReadAllBytes(path));
+            Directory.Move(general, Path.Combine(lib.Root, "moved"));
+            if (change != "gone") Directory.CreateSymbolicLink(general, outside);
+            return bytes;
+        };
+
+        var job = await lib.ExportAsync([a], pattern);
+
+        Assert.True(changed);
+        Assert.Empty(lib.Tree(outside));
+        Assert.DoesNotContain(created, p => p.StartsWith(outside, StringComparison.Ordinal));
+        if (change == "gone")
+        {
+            Assert.Equal([$"{rel}|renamed|-|a (2).png"], lib.Rows(job));
+            Assert.Equal("ours", lib.Read("general/a (2).png"));
+        }
+        else
+        {
+            Assert.Equal([$"{rel}|failed|-|outside_target"], lib.Rows(job));
+            Assert.Empty(created);
+        }
+    }
+
+    [Fact]
+    public async Task A_files_folder_lost_during_a_copy_pauses_the_export()
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = lib.Add("a", "one");
+        lib.Add("b", "two");   // something the folder can be known by
+        var filesRoot = lib.Session.Layout.FilesRoot;
+        lib.Files.Opens = path => path == lib.Stored("one") ? new FailingRead(1, () => Directory.Move(filesRoot, Path.Combine(lib.Root, "away"))) : null;
+        var job = await lib.EnqueueAsync(lib.Request([a]));
+
+        var pause = await Assert.ThrowsAsync<PauseQueueException>(() => lib.RunAsync(job));
+
+        Assert.Equal(LibrarySession.FilesRootUnavailableReason, pause.Reason);
+        Assert.Equal(["a.png|-|-|-"], lib.Rows(job));
+        Assert.Empty(lib.Tree());
+    }
+
+    [Theory]
+    [InlineData(1L << 40, "file_too_large")]   // room enough: the file system cannot take a file this big
+    [InlineData(long.MaxValue, null)]          // the free space is not known
+    [InlineData(null, null)]                   // really full
+    public async Task Disk_full_with_room_to_spare_fails_the_file_and_goes_on(long? free, string? detail)
+    {
+        await using var lib = await Lib.NewAsync();
+        var big = lib.Add("big", new string('x', 3 << 20));
+        var small = lib.Add("small", "two");
+        lib.Files.Creates = (path, stream) =>
+        {
+            if (!path.EndsWith("-0.part", StringComparison.Ordinal)) return stream;
+            lib.Space.Bytes = free ?? 10;   // the free space from now on, after the check before the copy
+            return new FailingWrite(stream, 1 << 20, new IOException("full", unchecked((int)0x80070070)));
+        };
+        var job = await lib.EnqueueAsync(lib.Request([big, small]));
+
+        if (detail is null)
+        {
+            var pause = await Assert.ThrowsAsync<PauseQueueException>(() => lib.RunAsync(job));
+            Assert.Equal(ExportJob.DiskFullReason, pause.Reason);
+            Assert.Equal(["big.png|-|-|-", "small.png|-|-|-"], lib.Rows(job));
+            Assert.Empty(lib.Tree());
+        }
+        else
+        {
+            await lib.RunAsync(job);
+            Assert.Equal([$"big.png|failed|-|{detail}", "small.png|exported|-|-"], lib.Rows(job));
+            Assert.Equal(["small.png"], lib.Tree());
+        }
+    }
+
+    [Fact]
+    public async Task A_name_lost_to_the_same_bytes_leaves_no_temp_and_its_text_file_is_written()
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = lib.Add("a", "ours");
+        lib.Execute($"UPDATE files SET rating = 0 WHERE id = {a}");
+        var appeared = false;
+        lib.Files.BeforeMove = to =>
+        {
+            if (appeared) return;
+            appeared = true;
+            File.WriteAllText(to, "ours");   // between the check and the rename
+        };
+
+        var job = await lib.ExportAsync([a], text: true);
+
+        Assert.Equal(["a.png|already_there|written|-"], lib.Rows(job));
+        Assert.Equal(["a.png", "a.txt"], lib.Tree());
+        Assert.Equal("rating:general\n", lib.Read("a.txt"));
+    }
+
+    [Fact]
+    public async Task A_temporary_file_that_could_not_be_deleted_is_tried_again_at_the_end()
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = lib.Add("a", "ours");
+        var b = lib.Add("b", "two");
+        File.WriteAllText(lib.Stored("ours"), "oursX");   // damaged
+        var refused = false;
+        lib.Files.BeforeDelete = _ =>
+        {
+            if (refused) return;
+            refused = true;
+            throw new IOException("in use");
+        };
+
+        var job = await lib.ExportAsync([a, b]);
+
+        Assert.True(refused);
+        Assert.Equal(["a.png|damaged|-|-", "b.png|exported|-|-"], lib.Rows(job));
+        Assert.Equal(["b.png"], lib.Tree());
     }
 
     [Fact]

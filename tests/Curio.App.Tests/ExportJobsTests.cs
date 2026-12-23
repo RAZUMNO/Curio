@@ -326,6 +326,7 @@ public class ExportJobsTests
     [InlineData(ExportJob.Failed, ExportJob.BadName)]
     [InlineData(ExportJob.Failed, ExportJob.AccessDenied)]
     [InlineData(ExportJob.Failed, ExportJob.IoFailed)]
+    [InlineData(ExportJob.Failed, ExportJob.TooLarge)]
     [InlineData(ExportJob.Failed, ExportPlanner.PathTooLong)]
     public void Every_failure_has_plain_words(string outcome, string? detail)
     {

@@ -69,6 +69,7 @@ public static class ExportReportText
             ExportPlanner.PathTooLong => Strings.ExportReasonPathTooLong,
             ExportJob.AccessDenied => Strings.ExportReasonAccessDenied,
             ExportJob.IoFailed => Strings.ExportReasonIo,
+            ExportJob.TooLarge => Strings.ExportReasonTooLarge,
             _ => Strings.ExportReasonOther,
         },
     };

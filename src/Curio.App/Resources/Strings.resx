@@ -129,6 +129,7 @@
   <data name="ExportReasonPathTooLong" xml:space="preserve"><value>The path would be too long for Windows.</value></data>
   <data name="ExportReasonAccessDenied" xml:space="preserve"><value>Windows did not allow it to be written there.</value></data>
   <data name="ExportReasonIo" xml:space="preserve"><value>It could not be written.</value></data>
+  <data name="ExportReasonTooLarge" xml:space="preserve"><value>It is too large for that drive's format (FAT32 drives take files up to 4 GB).</value></data>
   <data name="ExportReasonOther" xml:space="preserve"><value>It could not be exported.</value></data>
   <data name="ExportOpenFolder" xml:space="preserve"><value>Open folder</value></data>
   <data name="ExportToast" xml:space="preserve"><value>Export finished: {0}.</value></data>

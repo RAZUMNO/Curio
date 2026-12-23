@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -25,7 +26,7 @@ namespace Curio.Data.Export;
 /// files folder that is not there pause the type instead; the job stays queued and continues with the same names.
 /// </para>
 /// </summary>
-public sealed class ExportJob(LibrarySession session, ExportPlanner planner, TagService tags, IMarkOfTheWeb motw, IFreeSpace space)
+public sealed class ExportJob(LibrarySession session, ExportPlanner planner, TagService tags, IMarkOfTheWeb motw, IFreeSpace space, IFinalPaths finals)
 {
     public const string JobType = "export";
 
@@ -52,6 +53,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
     public const string BadName = "bad_name";
     public const string AccessDenied = "access_denied";
     public const string IoFailed = "io_failed";
+    public const string TooLarge = "file_too_large";
 
     // export_items.text_file
     public const string TextWritten = "written";
@@ -102,7 +104,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
         try
         {
             if (RealTarget(payload.Target) is not { } target || Parts(item.Path) is not { } parts) return;
-            var (folder, failure) = Folder(target, parts, ExportTarget.Walls(session.Layout), create: false);
+            var (folder, failure) = Folder(target, parts, new ExportWalls(session.Layout, finals), create: false);
             if (failure is null) DeletePart(Path.Combine(folder, PartName(token, item.Seq)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -142,11 +144,19 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
             List<Item> items;
             using (var c = session.Db.OpenReader()) items = Pending(c, job.Id, -1);
             var run = new Run(job.Id, request, token, target);
-            for (var i = 0; i < items.Count; i++)
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                await OneAsync(run, items[i], ct).ConfigureAwait(false);
-                progress.Report((i + 1) / (double)items.Count);
+                for (var i = 0; i < items.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await OneAsync(run, items[i], ct).ConfigureAwait(false);
+                    progress.Report((i + 1) / (double)items.Count);
+                }
+            }
+            finally
+            {
+                // Once more, when whatever held them has likely let go.
+                foreach (var part in run.Left) TryDeletePart(part);
             }
         }
         catch (Exception e) when (DiskFull.Is(e))
@@ -167,6 +177,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
         {
             // Whatever this was, a drive that is gone is not this file's failure.
             if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason, e);
+            if (!session.ProveFilesRoot()) throw new PauseQueueException(LibrarySession.FilesRootUnavailableReason, e);
             System.Diagnostics.Trace.TraceWarning($"Export of file {item.File} failed: {e.Message}");
             result = new Result(Failed, e is UnauthorizedAccessException ? AccessDenied : IoFailed);
         }
@@ -196,7 +207,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
 
         if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason);
         if (Parts(item.Path) is not { } parts) return new Result(Failed, BadName);
-        var walls = ExportTarget.Walls(session.Layout);
+        var walls = new ExportWalls(session.Layout, finals);
         var (folder, failure) = Folder(run.Target, parts, walls, create: true);
         if (failure is not null) return new Result(Failed, failure);
 
@@ -221,7 +232,28 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
                     if (!copied)
                     {
                         if (space.AvailableBytes(folder) < file.Size + DiskFull.ReserveBytes) throw new PauseQueueException(DiskFullReason);
-                        if (!await CopyAsync(stored, part, file, ct).ConfigureAwait(false)) return new Result(Damaged);
+                        // Comparing names can have taken long: the folder is looked at again before anything is put into it.
+                        // One that is gone is made level by level as before, never by the file store on the way.
+                        if (!Directory.Exists(folder))
+                        {
+                            if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason);
+                            var (again, why) = Folder(run.Target, parts, walls, create: true);
+                            if (why is not null) return new Result(Failed, why);
+                            if (!string.Equals(again, folder, PathCase)) return new Result(Failed, OutsideTarget);
+                        }
+
+                        if (!IsStillSafe(run, folder, walls)) return new Result(Failed, OutsideTarget);
+                        var written = new StrongBox<long>();
+                        try
+                        {
+                            if (!await CopyAsync(stored, part, file, written, ct).ConfigureAwait(false)) return new Result(Damaged);
+                        }
+                        catch (IOException e) when (DiskFull.Is(e) && HasRoom(folder, file.Size - written.Value))
+                        {
+                            // "Full" with room to spare: this drive's format cannot hold a file this big (FAT32: 4 GB).
+                            return new Result(Failed, TooLarge);
+                        }
+
                         copied = true;
                         if (file.Zone is { } zone) motw.WriteZone(part, zone);
                         SetModified(part, stat.LastWriteMs);
@@ -242,6 +274,12 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
                 else if (there == Entry.File && await HoldsAsync(path, file.Size, file.Sha.ToArray(), ct).ConfigureAwait(false))
                 {
                     done = relPath == item.Path ? AlreadyThere : Renamed;
+                    if (copied)
+                    {
+                        // Another writer put these bytes there first: the text file needs the temporary name.
+                        TryDeletePart(part);
+                        copied = false;
+                    }
                 }
                 else
                 {
@@ -265,13 +303,13 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
         }
         finally
         {
-            if (!crashed) TryDeletePart(part);
+            if (!crashed && !TryDeletePart(part)) run.Left.Add(part);
         }
     }
 
     // The text file beside the picture named `name` (spec §8.4): written like it, and never over anything.
     // No cancellation: the picture is there, and its outcome is recorded with its text file.
-    private async Task<string?> TextAsync(Run run, Item item, FileRow file, string folder, string name, string[] walls)
+    private async Task<string?> TextAsync(Run run, Item item, FileRow file, string folder, string name, ExportWalls walls)
     {
         var textName = TagTextFile.PathFor(name);
         // A stored ".txt" file is its own text file's name.
@@ -317,7 +355,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
     }
 
     // False when the stored bytes are not the file's.
-    private async Task<bool> CopyAsync(string stored, string part, FileRow file, CancellationToken ct)
+    private async Task<bool> CopyAsync(string stored, string part, FileRow file, StrongBox<long> written, CancellationToken ct)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = ArrayPool<byte>.Shared.Rent(BufferBytes);
@@ -336,6 +374,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
                         sha.AppendData(buffer, 0, read);
                         await copy.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                         size += read;
+                        written.Value = size;
                     }
 
                     session.Files.Flush(copy);
@@ -350,7 +389,15 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
         return size == file.Size && sha.GetHashAndReset().AsSpan().SequenceEqual(file.Sha.ToArray());
     }
 
-    // Whether the file at `path` has exactly these bytes. One that cannot be read does not.
+    // False also when the free space cannot be told: then a full disk is taken at its word.
+    private bool HasRoom(string folder, long left)
+    {
+        var free = space.AvailableBytes(folder);
+        return free != long.MaxValue && free > left + DiskFull.ReserveBytes;
+    }
+
+    // Whether the file at `path` has exactly these bytes. One that cannot be read counts as different, on purpose: the
+    // name is left to it and the next one is taken, which at worst writes a second copy and never touches the first.
     private async Task<bool> HoldsAsync(string path, long size, byte[] sha, CancellationToken ct)
     {
         try
@@ -407,15 +454,17 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
         if (Look(part) != Entry.Nothing) session.Files.Delete(part);
     }
 
-    private void TryDeletePart(string part)
+    private bool TryDeletePart(string part)
     {
         try
         {
             DeletePart(part);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             System.Diagnostics.Trace.TraceWarning($"'{part}' stays: {e.Message}");
+            return false;
         }
     }
 
@@ -436,7 +485,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
 
     // The real folder of the file, below the real target, made one level at a time with the check at each level. Without
     // `create` a folder that is not there is returned as it would be.
-    private static (string Folder, string? Failure) Folder(string target, string[] parts, string[] walls, bool create)
+    private static (string Folder, string? Failure) Folder(string target, string[] parts, ExportWalls walls, bool create)
     {
         var folder = target;
         if (!IsAllowed(target, folder, walls)) return (folder, OutsideTarget);
@@ -465,9 +514,9 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
     }
 
     // `folder` is a real path: inside the target, outside the library, and with no link left on the way down.
-    private static bool IsAllowed(string target, string folder, string[] walls)
+    private static bool IsAllowed(string target, string folder, ExportWalls walls)
     {
-        if (ExportTarget.IsInLibrary(folder, walls)) return false;
+        if (walls.Block(folder)) return false;
         if (!string.Equals(folder, target, PathCase) && !folder.StartsWith(LibraryPaths.WithSeparator(target), PathCase)) return false;
         for (var at = folder; at is not null && at.Length > target.Length; at = Path.GetDirectoryName(at))
         {
@@ -479,7 +528,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
     }
 
     // Right before a write: the folder is still where it was found to be.
-    private bool IsStillSafe(Run run, string folder, string[] walls)
+    private bool IsStillSafe(Run run, string folder, ExportWalls walls)
     {
         if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason);
         return Directory.Exists(folder)
@@ -526,7 +575,11 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
             r.IsDBNull(5) ? null : (FileRating)r.GetInt32(5));
     }
 
-    private sealed record Run(long Job, ExportRequest Request, string Token, string Target);
+    private sealed record Run(long Job, ExportRequest Request, string Token, string Target)
+    {
+        /// <summary>Temporary files that could not be deleted when their file ended.</summary>
+        public List<string> Left { get; } = [];
+    }
 
     private sealed record Item(int Seq, long File, string Path);
 

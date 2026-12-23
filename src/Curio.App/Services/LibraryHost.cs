@@ -154,6 +154,9 @@ public sealed class LibraryHost : IAsyncDisposable
     /// <summary>Plans exports and previews their names.</summary>
     public ExportPlanner Exports { get; }
 
+    /// <summary>Whether an export may write into <paramref name="target"/>. Looks at the disk.</summary>
+    public ExportTargetProblem? CheckExportTarget(string target) => ExportTarget.Check(target, Session.Layout, new FinalPaths());
+
     /// <summary>
     /// Starts an export as one job in a batch of its own (spec §8). A target that cannot be written into is refused, and
     /// nothing is enqueued.
@@ -163,7 +166,7 @@ public sealed class LibraryHost : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(request);
         return Task.Run(async () =>
         {
-            if (ExportTarget.Check(request.Target, Session.Layout) is { } problem) return new ExportStart(problem, null);
+            if (CheckExportTarget(request.Target) is { } problem) return new ExportStart(problem, null);
             var full = request with { Target = LibraryPaths.Normalize(request.Target)! };
             var batch = await Jobs.NextBatchIdAsync().ConfigureAwait(false);
             await Scheduler.EnqueueAsync(ExportJob.JobType, ExportJob.Payload(full), ExportJob.Priority, batch).ConfigureAwait(false);
@@ -563,7 +566,7 @@ public sealed class LibraryHost : IAsyncDisposable
 
             var exports = new ExportPlanner(session.Db, parts.Tags, folders, TimeZoneInfo.Local);
             parts.Exports = exports;
-            var export = new ExportJob(session, exports, parts.Tags, new MarkOfTheWeb(), platform.FreeSpace);
+            var export = new ExportJob(session, exports, parts.Tags, new MarkOfTheWeb(), platform.FreeSpace, new FinalPaths());
             var sweeps = new ExportSweeps(export);
             parts.Sweeps = sweeps;
             scheduler.Register(ExportJob.JobType, export.AsJobHandler(), maxRunning: 1);

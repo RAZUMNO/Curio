@@ -228,7 +228,7 @@ public sealed partial class ExportViewModel : ObservableObject
     // Worker thread.
     private async Task<Found> ReadAsync(ExportRequest request, CancellationToken ct)
     {
-        var problem = request.Target.Length == 0 ? null : ExportTarget.Check(request.Target, _host.Session.Layout);
+        var problem = request.Target.Length == 0 ? null : _host.CheckExportTarget(request.Target);
         var preview = await _host.Exports.PreviewAsync(request, PreviewNames, ct).ConfigureAwait(false);
         var free = request.Target.Length == 0 || problem is not null ? null : FreeSpace(request.Target);
         var moving = _host.IsMovingFiles;
