@@ -175,6 +175,13 @@ public sealed partial class GridViewModel : ObservableObject
         return Start(request, Mode.New);
     }
 
+    /// <summary>The same search written another way: read in place, keeping the scroll position and the selection.</summary>
+    public Task ReplaceAsync(SearchRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Start(request, Mode.InPlace);
+    }
+
     /// <summary>Reads the current search again, in place.</summary>
     public Task RefreshAsync() => _request is null ? Task.CompletedTask : Start(_request, Mode.InPlace);
 

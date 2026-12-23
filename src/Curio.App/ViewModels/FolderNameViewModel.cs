@@ -14,14 +14,19 @@ public sealed partial class FolderNameViewModel(string title, string prompt, str
     : ObservableObject, INameDialogViewModel
 {
     private readonly CancellationTokenSource _closing = new();
+    private readonly string _confirmText = confirmText;
 
     public string Title { get; } = title;
 
     public string Prompt { get; } = prompt;
 
-    public string InputName => Strings.FoldersNameBox;
+    public string InputName { get; init; } = Strings.FoldersNameBox;
 
-    public string ConfirmText { get; } = confirmText;
+    [ObservableProperty]
+    public partial string ConfirmText { get; private set; } = confirmText;
+
+    /// <summary>The button offers something else than what the dialog was opened for, after a refusal.</summary>
+    public bool IsOffering { get; private set; }
 
     [ObservableProperty]
     public partial string Text { get; set; } = text;
@@ -32,9 +37,9 @@ public sealed partial class FolderNameViewModel(string title, string prompt, str
 
     public bool KeepSynonym { get; set; }
 
-    public string? Notice => null;
+    public string? Notice { get; init; }
 
-    public bool HasNotice => false;
+    public bool HasNotice => Notice is not null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
@@ -85,7 +90,11 @@ public sealed partial class FolderNameViewModel(string title, string prompt, str
 
     public void Dismiss() => Close(false);
 
-    public Task ConfirmAsync(bool byEnter) => Running = IsBusy || IsClosed ? Task.CompletedTask : ApplyAsync();
+    // As with a merge of tags: what was only offered is not done by Enter in the name box (a held or repeated key).
+    public Task ConfirmAsync(bool byEnter) => Running = IsBusy || IsClosed || (byEnter && IsOffering) ? Task.CompletedTask : ApplyAsync();
+
+    /// <summary>The next press does this instead, until the name is edited.</summary>
+    public void Offer(string confirmText) => (IsOffering, ConfirmText) = (true, confirmText);
 
     private async Task ApplyAsync()
     {
@@ -112,7 +121,11 @@ public sealed partial class FolderNameViewModel(string title, string prompt, str
         }
     }
 
-    partial void OnTextChanged(string value) => Error = null;
+    partial void OnTextChanged(string value)
+    {
+        Error = null;
+        (IsOffering, ConfirmText) = (false, _confirmText);
+    }
 
     private void Close(bool done)
     {

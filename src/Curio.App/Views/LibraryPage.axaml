@@ -17,6 +17,9 @@
     <DataTemplate DataType="vm:FolderTreeViewModel" x:DataType="vm:FolderTreeViewModel">
       <views:FolderTree />
     </DataTemplate>
+    <DataTemplate DataType="vm:SmartFoldersViewModel" x:DataType="vm:SmartFoldersViewModel">
+      <views:SmartFolders />
+    </DataTemplate>
     <DataTemplate DataType="vm:GridViewModel" x:DataType="vm:GridViewModel">
       <views:ResultsGrid />
     </DataTemplate>
@@ -138,7 +141,8 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <!-- Task 15's smart folders go under the tree. -->
+          <!-- Under the tree, which takes the rest of the height. -->
+          <ContentControl x:Name="SmartSlot" DockPanel.Dock="Bottom" Content="{Binding SmartFolders}" />
           <ContentControl x:Name="FolderSlot" Content="{Binding Folders}" />
         </DockPanel>
       </Border>
