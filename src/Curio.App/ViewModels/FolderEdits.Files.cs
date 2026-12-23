@@ -19,6 +19,7 @@ public sealed partial class FolderEdits
 
     private readonly List<long> _recent = [];   // the folders files were added to, the last one first
     private FolderPickerViewModel? _picker;
+    private bool _picking;   // a picker is open, or waits for the change before it
 
     /// <summary>Files are no longer shown by the open folder: the folder and their ids.</summary>
     internal event Action<long, IReadOnlyCollection<long>>? FilesLeft;
@@ -28,7 +29,8 @@ public sealed partial class FolderEdits
     {
         ArgumentNullException.ThrowIfNull(files);
         long[] ids = [.. files];
-        if (ids.Length == 0) return Task.CompletedTask;
+        if (ids.Length == 0 || _picking) return Task.CompletedTask;   // F held down
+        _picking = true;
         return RunAsync(async ct =>
         {
             var picker = _picker = new FolderPickerViewModel(() => _host.Folders.Tree, _recent, ids.Length);
@@ -39,6 +41,7 @@ public sealed partial class FolderEdits
             finally
             {
                 _picker = null;
+                _picking = false;
             }
 
             if (ct.IsCancellationRequested || picker.Chosen is not { } chosen) return;
