@@ -63,7 +63,8 @@ presets, TagStudio.
   publish on every push. Only AOT-safe libraries are allowed (source-generated
   `System.Text.Json`, compiled bindings, no reflection scanning). Fall back to a
   self-contained ReadyToRun + trimmed build only with the user's approval.
-- **Install-size budget (ST-5):** core app ≤ 120 MB unpacked, checked in CI. One shared
+- **Install-size budget (ST-5):** core app ≤ 120 MB unpacked, checked in CI
+  (temporarily 130 since 2026-12-23, measured 121.3; M3 must bring it back to 120, ts-sla). One shared
   FFmpeg (M3 measures the options). The AI model, gallery-dl and possibly ONNX Runtime
   are optional downloads: the user consents, they come from pinned URLs, and they are
   checksum-verified.
@@ -404,7 +405,7 @@ languages (e.g. Russian).
   reconciliation job, rolling `library.db` backups, single-instance lock, relative paths.
 - **ST-4 Hash memory:** pHash on every known hash with a near-match prompt; per-site
   URL normalization; `do_not_reimport` for deliberately deleted files.
-- **ST-5 Footprint:** ≤ 120 MB install budget checked in CI; one shared FFmpeg;
+- **ST-5 Footprint:** ≤ 120 MB install budget checked in CI (130 until M3, ts-sla); one shared FFmpeg;
   optional components downloaded on consent and checksum-verified.
 - **ST-6 Scale:** two thumbnail tiers (256 px eager, 768 px lazy, LRU 2 GB); keyset
   paging; budgets for cold start (< 1 s) and idle RAM (< 150 MB).

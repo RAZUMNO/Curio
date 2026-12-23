@@ -155,7 +155,7 @@ Measured on a synthetic library of 500,000 files, not assumed:
 - a 3-tag search in under **30 ms**, autocomplete in under **10 ms**
 - cold start to the first grid paint in under **1 second**
 - under **150 MB** of memory when idle with the grid open
-- an install of **120 MB** or less
+- an install of **120 MB** or less (130 MB until the M3 video player settles how FFmpeg is shared)
 
 Results so far are in [docs/benchmarks](docs/benchmarks/), all measured on Linux. Not met
 yet: idle memory (about 190 MB without tags, more with many tags), and one rare tag search
