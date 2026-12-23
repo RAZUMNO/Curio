@@ -48,11 +48,12 @@ public sealed class ImportSources(LibraryHost host)
         bool recreateFolders = false, long? into = null)
     {
         ArgumentNullException.ThrowIfNull(scan);
+        var since = host.Folders.Tree.Moves;   // of the folders as the user sees them: later renames and moves are followed
         var payloads = await Task.Run(() => scan.Files
             .Select((f, i) =>
             {
                 var payload = new ImportJobPayload(f, Path.GetFileName(f), deleteOriginals,
-                    Target(recreateFolders && i < scan.Places.Count ? scan.Places[i] : null, into));
+                    Target(recreateFolders && i < scan.Places.Count ? scan.Places[i] : null, into, since));
                 return JsonSerializer.Serialize(payload, JobJson.Default.ImportJobPayload);
             })
             .ToArray()).ConfigureAwait(false);
@@ -63,8 +64,8 @@ public sealed class ImportSources(LibraryHost host)
     }
 
     // Below the folder the user picked, or from the top; a file with no place of its own goes into that folder itself.
-    private static FolderTarget? Target(IReadOnlyList<string>? place, long? into) =>
-        place is not null ? new FolderTarget(into, place) : into is not null ? new FolderTarget(into, []) : null;
+    private static FolderTarget? Target(IReadOnlyList<string>? place, long? into, long since) =>
+        place is not null ? new FolderTarget(into, place, since) : into is not null ? new FolderTarget(into, [], since) : null;
 
     /// <summary>What the tree made for a chosen folder is called: its own name, for a drive its letter.</summary>
     internal static string TopName(string chosen)

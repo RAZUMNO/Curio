@@ -27,23 +27,26 @@ internal static class FolderRows
         var nodes = new List<FolderNode>();
         while (r.Read())
             nodes.Add(new FolderNode(r.GetInt64(0), r.GetInt64OrNull(1), r.GetString(2), r.GetString(3), r.GetInt32(4)));
-        return new FolderTree(nodes);
+        using var last = c.Cmd("SELECT ifnull(max(id), 0) FROM folder_moves", tx);
+        return new FolderTree(nodes, (long)last.ExecuteScalar()!);
     }
 
     /// <summary>
     /// The folder of <paramref name="target"/>, made where it is missing: below its parent, or from the top when it has
-    /// none or the parent is gone. Folders there are reused by their key.
+    /// none or the parent is gone. A folder that left a place of the path after <see cref="FolderTarget.Since"/> is taken
+    /// for it (<see cref="Followed"/>); else folders there are reused by their key.
     /// </summary>
     /// <returns>0, which is no folder's id, when the target is only a parent that is gone.</returns>
     public static long Ensure(SqliteConnection c, SqliteTransaction tx, FolderTarget target, long now, out bool created)
     {
         created = false;
         long? at = target.ParentFolderId is { } parent && Exists(c, tx, parent) ? parent : null;
+        var follow = target.Path.Count > 0 && MovedSince(c, tx, target.Since);
         foreach (var part in target.Path)
         {
             var name = FolderName.FromDisk(part);
             var key = FolderName.Key(name);
-            if (Child(c, tx, at, key) is { } found)
+            if (((follow ? Followed(c, tx, at, key, target.Since) : null) ?? Child(c, tx, at, key)) is { } found)
             {
                 at = found;
                 continue;
@@ -60,6 +63,51 @@ internal static class FolderRows
         }
 
         return at ?? 0;
+    }
+
+    /// <summary>
+    /// The target as it is now, without writing anything: tied to the deepest folder it reaches by a rename or a move
+    /// (<see cref="FolderTarget.ParentFolderId"/> that folder, <see cref="FolderTarget.Path"/> the rest), so that it names
+    /// the present folders. <see cref="Ensure"/> comes to the same folder for both. Without such a folder, the target itself.
+    /// </summary>
+    public static FolderTarget Resolve(SqliteConnection c, SqliteTransaction? tx, FolderTarget target)
+    {
+        if (target.Path.Count == 0 || !MovedSince(c, tx, target.Since)) return target;
+        long? at = target.ParentFolderId is { } parent && Exists(c, tx, parent) ? parent : null;
+        var resolved = target;
+        for (var i = 0; i < target.Path.Count; i++)
+        {
+            var key = FolderName.Key(FolderName.FromDisk(target.Path[i]));
+            if (Followed(c, tx, at, key, target.Since) is { } moved)
+            {
+                at = moved;
+                resolved = new FolderTarget(moved, [.. target.Path.Skip(i + 1)], target.Since);
+                continue;
+            }
+
+            at = Child(c, tx, at, key);
+            if (at is null) break;
+        }
+
+        return resolved;
+    }
+
+    private static bool MovedSince(SqliteConnection c, SqliteTransaction? tx, long since)
+    {
+        using var cmd = c.Cmd("SELECT EXISTS (SELECT 1 FROM folder_moves WHERE id > $since)", tx).P("$since", since);
+        return (long)cmd.ExecuteScalar()! != 0;
+    }
+
+    // The folder that was the first after `since` to leave this place and is still there to be found: the one that was
+    // there when the import was asked for.
+    private static long? Followed(SqliteConnection c, SqliteTransaction? tx, long? parent, string key, long since)
+    {
+        using var cmd = c.Cmd("""
+            SELECT m.folder_id FROM folder_moves m JOIN folders f ON f.id = m.folder_id AND f.kind = 'manual'
+             WHERE m.parent_id = ifnull($parent, 0) AND m.name_key = $key AND m.id > $since
+             ORDER BY m.id LIMIT 1
+            """, tx).P("$parent", parent).P("$key", key).P("$since", since);
+        return (long?)cmd.ExecuteScalar();
     }
 
     /// <summary>Puts the file at the end of the folder; nothing when it is in it already or there is no such folder.</summary>
@@ -221,14 +269,14 @@ internal static class FolderRows
         cmd.ExecuteNonQuery();
     }
 
-    public static bool Exists(SqliteConnection c, SqliteTransaction tx, long folder)
+    public static bool Exists(SqliteConnection c, SqliteTransaction? tx, long folder)
     {
         using var cmd = c.Cmd("SELECT EXISTS (SELECT 1 FROM folders WHERE id = $id AND kind = 'manual')", tx).P("$id", folder);
         return (long)cmd.ExecuteScalar()! != 0;
     }
 
     /// <summary>The folder of this key in <paramref name="parent"/> (null: at the top).</summary>
-    public static long? Child(SqliteConnection c, SqliteTransaction tx, long? parent, string key)
+    public static long? Child(SqliteConnection c, SqliteTransaction? tx, long? parent, string key)
     {
         // ifnull as in ux_folders_sibling, so that the index finds it.
         using var cmd = c.Cmd("SELECT id FROM folders WHERE kind = 'manual' AND ifnull(parent_id, 0) = ifnull($parent, 0) AND name_key = $key", tx)
@@ -266,6 +314,28 @@ internal static class FolderRows
         var ids = new List<long>();
         while (r.Read()) ids.Add(r.GetInt64(0));
         return ids;
+    }
+
+    /// <summary>
+    /// Writes down the place a folder leaves: call for a rename or a move, before the row is changed, with its place to
+    /// be. Nothing when parent and key stay, and for a smart folder.
+    /// </summary>
+    public static void Leave(SqliteConnection c, SqliteTransaction tx, long folder, long? parent, string key)
+    {
+        using var cmd = c.Cmd("""
+            INSERT INTO folder_moves(parent_id, name_key, folder_id)
+            SELECT ifnull(parent_id, 0), name_key, id FROM folders
+             WHERE id = $id AND kind = 'manual' AND (ifnull(parent_id, 0) <> ifnull($parent, 0) OR name_key <> $key)
+            """, tx).P("$id", folder).P("$parent", parent).P("$key", key);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Writes down a place left by a folder whose row no longer tells it (<see cref="Leave"/>).</summary>
+    public static void Left(SqliteConnection c, SqliteTransaction tx, long? parent, string key, long folder)
+    {
+        using var cmd = c.Cmd("INSERT INTO folder_moves(parent_id, name_key, folder_id) VALUES (ifnull($parent, 0), $key, $folder)", tx)
+            .P("$parent", parent).P("$key", key).P("$folder", folder);
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>Numbers these folders 0, 1, 2 … as listed.</summary>

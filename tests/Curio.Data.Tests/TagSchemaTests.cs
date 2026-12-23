@@ -17,6 +17,7 @@ public class TagSchemaTests
     [InlineData(2)]
     [InlineData(3)]
     [InlineData(4)]
+    [InlineData(5)]
     public async Task Upgrades_from_every_earlier_version(int version)
     {
         using var tmp = new TempDir();
@@ -60,14 +61,14 @@ public class TagSchemaTests
 
         await using var s = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore());
 
-        Assert.Equal(5, s.Db.UserVersion);
+        Assert.Equal(6, s.Db.UserVersion);
         using (var c = s.Db.OpenReader())
         {
             Assert.Equal(before, Dump(c, version));
             if (version < 4)
                 Assert.Equal(2L, (long)c.Cmd("SELECT count(*) FROM files WHERE rating IS NULL AND tag_count = 0").RunScalar()!);
             Assert.Equal(["5|"], Rows(c, "SELECT id, folder_target FROM import_review"));
-            Assert.Equal(0L, (long)c.Cmd("SELECT (SELECT count(*) FROM folders) + (SELECT count(*) FROM folder_files) + (SELECT count(*) FROM export_items)").RunScalar()!);
+            Assert.Equal(0L, (long)c.Cmd("SELECT (SELECT count(*) FROM folders) + (SELECT count(*) FROM folder_files) + (SELECT count(*) FROM export_items) + (SELECT count(*) FROM folder_moves)").RunScalar()!);
         }
 
         using var backup = Connect(Assert.Single(Directory.GetFiles(s.Layout.BackupFolder)), SqliteOpenMode.ReadOnly);

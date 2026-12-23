@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Curio.App.Services;
 using Curio.Core.Files;
+using Curio.Core.Folders;
 using Curio.Core.Jobs;
 using Curio.Data.Import;
 using Xunit;
@@ -260,6 +261,21 @@ public class ImportSourcesTests
         Assert.Equal([new ImportJobPayload(a, "a.png", deleteOriginals), new ImportJobPayload(b, "b.png", deleteOriginals)],
             jobs.Select(j => JsonSerializer.Deserialize(j.Payload, JobJson.Default.ImportJobPayload)!));
         Assert.Equal([batch], await host.Jobs.ListOpenBatchIdsAsync());
+    }
+
+    [Fact]
+    public async Task A_job_remembers_the_folder_moves_it_was_asked_under()
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var ct = TestContext.Current.CancellationToken;
+        var art = (await host.Folders.CreateAsync(null, "Art", ct)).Folder!.Value;
+        Assert.Null((await host.Folders.RenameAsync(art, "Pictures", ct)).Refusal);
+
+        var batch = await new ImportSources(host).EnqueueAsync(await Scan(host, Write(f.Tmp.Path, "a.png")), false, into: art);
+
+        var job = Assert.Single(await host.Jobs.ListBatchAsync(batch));
+        Assert.Equal(new FolderTarget(art, [], 1), JsonSerializer.Deserialize(job.Payload, JobJson.Default.ImportJobPayload)!.Folder);
     }
 
     [Theory]

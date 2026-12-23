@@ -228,6 +228,15 @@ CREATE INDEX ix_folder_files_order ON folder_files(folder_id, position, file_id)
 
 ALTER TABLE import_review ADD COLUMN folder_target TEXT;   -- JSON, see §7.3
 
+-- 0006_folder_moves.sql: the places folders left, by rename or move (§7.3).
+CREATE TABLE folder_moves (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  parent_id INTEGER NOT NULL,            -- 0: at the top. No references: a deleted folder can come back by undo
+  name_key  TEXT    NOT NULL,
+  folder_id INTEGER NOT NULL
+) STRICT;
+CREATE INDEX ix_folder_moves_place ON folder_moves(parent_id, name_key, id);
+
 CREATE TABLE export_items (
   job_id    INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
   seq       INTEGER NOT NULL,
@@ -463,6 +472,14 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
   now apply it; Skip and Discard drop it. If the parent folder was deleted meanwhile, the
   path is created at the top level.
 - Disk names are sanitized for display; a name that is empty after that becomes "Folder".
+- An import follows a folder that is renamed or moved after it was asked for, also when it
+  waits, is retried or is held in Import review, which shows the present name. Each rename and
+  move writes down the place the folder left (`folder_moves`); a target carries the number of
+  the latest one at the time it was made (`Since`) and looks there first. A new folder of the old
+  name is only for imports asked for from then on. Two limits: when a folder is moved out of its
+  parent and the parent is then deleted while the import runs, the parent and the path below it
+  are made again by their names, as for any deleted folder. A folder that was at a place only for
+  a while after the import was asked for is taken for the folder of that place.
 
 ## 8. Export
 
@@ -715,6 +732,7 @@ Where what was built differs from the text above, and why. Nothing of M2b has ru
 
 **Search and folders:**
 
+- §7.3, §4: imports follow a folder that is renamed or moved while they run (migration `0006_folder_moves`, `FolderTarget.Since`). A deleted folder that undo puts at the top, its parent being gone, counts as moved. Limits: a parent deleted after the folder was moved out of it is made again by name, and a folder that only passed through a place is followed.
 - §5.4: a renamed tag whose new name another tag has too is written with its group (`artist:dog`). A grouped term whose tag moves to general becomes the bare name, which matches any group: the grammar has no "general only". A general tag that moves into a new group of its own prefix keeps its text, which already reads as that tag.
 - §6.5: a removal undone out of order (under a newer move) places the files behind their old neighbours, so the order can differ from before.
 - §7.1: in "My order" a reorder while the list is still loading can leave a file out until the next search; the grid searches again when the open folder changes.

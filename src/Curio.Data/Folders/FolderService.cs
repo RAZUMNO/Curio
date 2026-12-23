@@ -122,7 +122,7 @@ public sealed partial class FolderService : IAsyncDisposable
             if (parent is { } p && tree.Get(p) is null) return Refused(FolderRefusal.Gone);
             var key = FolderName.Key(shown);
             if (tree.Children(parent).Any(f => f.Key == key)) return Refused(FolderRefusal.NameTaken);
-            var target = new FolderTarget(parent, [shown]);
+            var target = new FolderTarget(parent, [shown], tree.Moves);   // by hand: there is nothing to follow
             var folder = FolderRows.Ensure(c, tx, target, _clock.NowMs, out _);
             step.Created.Add(FolderRows.Row(c, tx, folder)!.Value);
             return (null, folder);
@@ -343,6 +343,8 @@ public sealed partial class FolderService : IAsyncDisposable
 
     private static void SetName(SqliteConnection c, SqliteTransaction tx, long folder, string name, string key)
     {
+        using (var row = c.Cmd("SELECT parent_id FROM folders WHERE id = $id", tx).P("$id", folder))
+            FolderRows.Leave(c, tx, folder, row.ExecuteScalar() as long?, key);
         using var cmd = c.Cmd("UPDATE folders SET name = $name, name_key = $key WHERE id = $id", tx)
             .P("$name", name).P("$key", key).P("$id", folder);
         cmd.ExecuteNonQuery();
@@ -351,6 +353,7 @@ public sealed partial class FolderService : IAsyncDisposable
     // Takes the folder out of its siblings and puts it into the new ones at that place; both are numbered again.
     private static void Place(SqliteConnection c, SqliteTransaction tx, FolderRow folder, long? parent, int index)
     {
+        FolderRows.Leave(c, tx, folder.Id, parent, folder.Key);
         using (var cmd = c.Cmd("UPDATE folders SET parent_id = $parent WHERE id = $id", tx).P("$parent", parent).P("$id", folder.Id))
             cmd.ExecuteNonQuery();
         if (parent != folder.Parent) FolderRows.Number(c, tx, FolderRows.Siblings(c, tx, folder.Parent));

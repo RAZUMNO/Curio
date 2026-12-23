@@ -5,6 +5,7 @@ using Curio.Core.Folders;
 using Curio.Core.Hashing;
 using Curio.Core.Import;
 using Curio.Core.Jobs;
+using Curio.Data.Folders;
 using Curio.Data.Sql;
 
 namespace Curio.Data.Repositories;
@@ -43,12 +44,24 @@ public static class ImportReviewRepository
         return (long)cmd.ExecuteScalar()!;
     }
 
+    /// <summary>The row, its folders as they are named now (<see cref="FolderRows.Resolve"/>).</summary>
     public static ReviewItem? Get(SqliteConnection c, SqliteTransaction? tx, long id) =>
-        Read(c.Cmd($"SELECT {Columns} FROM import_review WHERE id=$id", tx).P("$id", id)).FirstOrDefault();
+        Now(c, tx, Read(c.Cmd($"SELECT {Columns} FROM import_review WHERE id=$id", tx).P("$id", id))).FirstOrDefault();
 
-    public static IReadOnlyList<ReviewItem> List(SqliteConnection c) => Read(c.Cmd($"SELECT {Columns} FROM import_review ORDER BY id"));
+    /// <summary>Every row, as <see cref="Get"/> gives it.</summary>
+    public static IReadOnlyList<ReviewItem> List(SqliteConnection c) =>
+        Now(c, null, Read(c.Cmd($"SELECT {Columns} FROM import_review ORDER BY id")));
 
-    /// <summary>Adds a place to the review row of this SHA-256, once. False when no row holds these bytes.</summary>
+    private static List<ReviewItem> Now(SqliteConnection c, SqliteTransaction? tx, List<ReviewItem> items) =>
+        [.. items.Select(i => i.FolderTargets.Count == 0
+            ? i
+            : i with { FolderTargets = [.. i.FolderTargets.Select(t => FolderRows.Resolve(c, tx, t))] })];
+
+    /// <summary>
+    /// Adds a place to the review row of this SHA-256, unless it names the same folders now as one that is there
+    /// (<see cref="FolderRows.Resolve"/>; <see cref="FolderTarget.Since"/> alone does not make it another one). False when no
+    /// row holds these bytes.
+    /// </summary>
     public static bool AddFolderTarget(SqliteConnection c, SqliteTransaction? tx, byte[] sha256, FolderTarget target)
     {
         long id;
@@ -60,11 +73,15 @@ public static class ImportReviewRepository
             (id, targets) = (r.GetInt64(0), Targets(r.GetInt64(0), r.GetStringOrNull(1)));
         }
 
-        if (targets.Contains(target)) return true;
+        var added = FolderRows.Resolve(c, tx, target);
+        if (targets.Any(t => SamePlace(FolderRows.Resolve(c, tx, t), added))) return true;
         using var update = c.Cmd("UPDATE import_review SET folder_target=$ft WHERE id=$id", tx).P("$ft", ToDb([.. targets, target])).P("$id", id);
         update.ExecuteNonQuery();
         return true;
     }
+
+    private static bool SamePlace(FolderTarget a, FolderTarget b) =>
+        a.ParentFolderId == b.ParentFolderId && a.Path.SequenceEqual(b.Path, StringComparer.Ordinal);
 
     public static void Delete(SqliteConnection c, SqliteTransaction? tx, long id)
     {
