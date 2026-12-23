@@ -26,6 +26,9 @@ public sealed partial class FolderEdits
     private Task _work = Task.CompletedTask;   // the library work in hand: what closing waits for, never a question
     private FolderNameViewModel? _nameDialog;
     private int _running;
+    // What a Del already asked to delete: a held key asks again before the row is gone.
+    private readonly HashSet<long> _deleting = [];
+    private readonly HashSet<long> _deletingSmart = [];
 
     public FolderEdits(LibraryHost host, UiContext ui, UndoHistory undo)
     {
@@ -87,7 +90,7 @@ public sealed partial class FolderEdits
     });
 
     /// <summary>Deletes the folder and those below it; asks first when there is anything in it.</summary>
-    public Task DeleteAsync(long folder) => RunAsync(async ct =>
+    public Task DeleteAsync(long folder) => DeleteOnceAsync(_deleting, folder, async ct =>
     {
         var tree = _host.Folders.Tree;
         if (tree.Get(folder) is not { } node)
@@ -197,7 +200,7 @@ public sealed partial class FolderEdits
     });
 
     /// <summary>Without a question: it deletes only the saved search, and can be undone.</summary>
-    public Task DeleteSmartAsync(long id) => RunAsync(async ct =>
+    public Task DeleteSmartAsync(long id) => DeleteOnceAsync(_deletingSmart, id, async ct =>
     {
         var name = SmartName(id);
         var change = await Work(_host.Folders.DeleteSmartAsync(id, ct));
@@ -284,6 +287,22 @@ public sealed partial class FolderEdits
         FolderRefusal.IntoItself => Strings.FoldersIntoItself,
         _ => Strings.FoldersGone,
     };
+
+    private Task DeleteOnceAsync(HashSet<long> deleting, long id, Func<CancellationToken, Task> delete)
+    {
+        if (!deleting.Add(id)) return Task.CompletedTask;
+        return RunAsync(async ct =>
+        {
+            try
+            {
+                await delete(ct);
+            }
+            finally
+            {
+                deleting.Remove(id);
+            }
+        });
+    }
 
     private Task RunAsync(Func<CancellationToken, Task> change)
     {
