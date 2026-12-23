@@ -81,6 +81,18 @@ public class TagPanelPageTests
     }
 
     [AvaloniaFact]
+    public async Task T_opens_the_tags_used_last_in_the_empty_box()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(2);
+        await GiveAsync(p, await IdsAsync(p), new TagRequest(new TagRef("", "sky"), "sky"));
+        await SelectAsync(p, 1);
+
+        p.Press(Key.T, PhysicalKey.T);
+
+        await p.PumpAsync(() => p.Library.Tags!.Box is { IsOpen: true }, "the recent tags");
+    }
+
+    [AvaloniaFact]
     public async Task T_typed_in_a_text_box_is_text()
     {
         await using var p = await GridRefreshTests.Page.OpenAsync(2);

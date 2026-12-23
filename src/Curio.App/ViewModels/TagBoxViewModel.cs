@@ -113,10 +113,13 @@ public sealed partial class TagBoxViewModel : ObservableObject, ITagSuggestionLi
     public event Action? LeaveRequested;
 
     /// <summary>The box got the focus.</summary>
-    public void Focus()
+    /// <param name="wentThere">
+    /// The user went to the box: the empty one then lists the tags used last. False when the focus only came back to it.
+    /// </param>
+    public void Focus(bool wentThere = true)
     {
         _focused = true;
-        if (Text.Length == 0) Load();
+        if (wentThere && Text.Length == 0) Load();
     }
 
     public void Blur()

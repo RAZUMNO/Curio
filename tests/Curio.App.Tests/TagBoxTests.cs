@@ -25,6 +25,7 @@ public class TagBoxTests
         public Host()
         {
             Source.Add("saber_alter").Add("saber_lily");
+            Source.Recent.Add(new Curio.Core.Tags.TagRef("", "saber_lily"));
             // No wait: the fake answers at once, so a key's list is there after the dispatcher ran.
             Vm = new TagBoxViewModel(Source, SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, _folder), (_, _) => Task.CompletedTask);
             Vm.Submitted += Submitted.Add;
@@ -35,7 +36,7 @@ public class TagBoxTests
             Window.Show();
             Dispatcher.UIThread.RunJobs();
             Input = view.FindControl<TextBox>("TagText")!;
-            Input.Focus();
+            Input.Focus(NavigationMethod.Tab);   // as the T key does
             Dispatcher.UIThread.RunJobs();
         }
 
@@ -258,6 +259,116 @@ public class TagBoxTests
         Dispatcher.UIThread.RunJobs();
 
         Assert.False(host.Vm.IsOpen);
+    }
+
+    // A dialog that opens over the box and is cancelled, as "Rename" of a tag in the panel does.
+    private static void OpenAndCloseDialog(Host host)
+    {
+        var cancel = new Button();
+        var dialog = new Window { Width = 100, Height = 100, Content = cancel };
+        var closed = dialog.ShowDialog(host.Window);
+        Host.Settle();
+        cancel.Focus();
+        Host.Settle();
+        Assert.False(host.Input.IsFocused);
+        dialog.Close();
+        Host.Settle();
+        Assert.True(closed.IsCompleted);
+    }
+
+    private static void OpenAndCloseMenu(Host host)
+    {
+        var menu = new ContextMenu { Items = { new MenuItem { Header = "Rename" } } };
+        host.Other.ContextMenu = menu;
+        menu.Open(host.Other);
+        Host.Settle();
+        Assert.False(host.Input.IsFocused);
+        menu.Close();
+        Host.Settle();
+    }
+
+    private static void LeaveAndReturnToTheWindow(Host host)
+    {
+        var other = new Window { Width = 100, Height = 100 };
+        other.Show();
+        other.Activate();
+        Host.Settle();
+        Assert.False(host.Input.IsFocused);
+        other.Close();
+        host.Window.Activate();
+        Host.Settle();
+    }
+
+    private static void Click(Host host, Control control, MouseButton button = MouseButton.Left)
+    {
+        var at = control.TranslatePoint(new Point(5, 5), host.Window)!.Value;
+        host.Window.MouseDown(at, button);
+        host.Window.MouseUp(at, button);
+        Host.Settle();
+    }
+
+    [AvaloniaTheory]
+    [InlineData("dialog")]
+    [InlineData("menu")]
+    [InlineData("window")]
+    public void A_focus_that_only_comes_back_opens_no_list(string what)
+    {
+        using var host = new Host();
+        Assert.True(host.Vm.IsOpen);   // the recent tags: the user went to the box
+
+        if (what == "dialog") OpenAndCloseDialog(host);
+        else if (what == "menu") OpenAndCloseMenu(host);
+        else LeaveAndReturnToTheWindow(host);
+
+        Assert.True(host.Input.IsFocused);
+        Assert.False(host.Vm.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public void Typing_or_down_opens_the_list_after_the_focus_came_back()
+    {
+        using var host = new Host();
+        OpenAndCloseDialog(host);
+
+        host.Down();
+        Assert.True(host.Vm.IsOpen);
+        Assert.Equal("saber_lily", Assert.Single(host.Vm.Suggestions).Request.Tag.Name);
+
+        OpenAndCloseDialog(host);
+        host.Type("saber");
+        Assert.True(host.Vm.IsOpen);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("click")]
+    [InlineData("tab")]
+    public void Going_to_the_box_opens_the_recent_tags(string how)
+    {
+        using var host = new Host();
+        host.Other.Focus();
+        Host.Settle();
+        Assert.False(host.Vm.IsOpen);
+
+        if (how == "click") Click(host, host.Input);
+        else host.Window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, null);
+        Host.Settle();
+
+        Assert.True(host.Input.IsFocused);
+        Assert.True(host.Vm.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public void A_click_into_the_box_that_got_the_focus_back_opens_the_recent_tags()
+    {
+        using var host = new Host();
+        OpenAndCloseDialog(host);
+
+        Click(host, host.Input, MouseButton.Right);
+        host.Press(Key.Escape, PhysicalKey.Escape);   // the box's own menu
+        Assert.False(host.Vm.IsOpen);
+
+        Click(host, host.Input);
+        Assert.True(host.Vm.IsOpen);
     }
 
     private static List<ListBoxItem> Items(Host host) => [.. host.Window.GetVisualDescendants().OfType<ListBoxItem>()];

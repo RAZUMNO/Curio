@@ -383,7 +383,7 @@ when needed. Text outside those terms is untouched. A pattern (`sab*`) is never 
   when a group name is close, offers `artist:wlop` first (ST-M2-5).
 - Tags with no files are suggested only when they have a rule or match exactly. Undoing the edit
   that created a tag removes the tag again if nothing else uses it.
-- Recently used tags show while the box is empty.
+- Recently used tags show while the box is empty, once the user goes to it (click, Tab, T). A focus that only comes back (a dialog or menu closed, the window came back) opens no list; typing or Down does.
 - Alt+Left / Alt+Right move to the previous or next file and keep the focus in the box.
 - Ctrl+Shift+C copies the given tags of the file as text, one per line; Ctrl+Shift+V adds
   copied tags to the selection.
