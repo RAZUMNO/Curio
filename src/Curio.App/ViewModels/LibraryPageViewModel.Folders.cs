@@ -1,6 +1,8 @@
+using CommunityToolkit.Mvvm.Input;
 using Curio.App.Services;
 using Curio.Core.Search;
 using Curio.Data.Folders;
+using SortKey = Curio.Core.Search.SortKey;
 
 namespace Curio.App.ViewModels;
 
@@ -25,6 +27,30 @@ public sealed partial class LibraryPageViewModel
         tree.OpenRequested += OpenFolder;
         edits.Ended += OnTagChangeEnded;
         tree.Refresh();   // what changed while it was made
+        StartFolderFiles(grid, edits);
+    }
+
+    // F, Shift+Del and dropping between tiles (spec §7.1). The ids are those selected at the key press.
+    private void StartFolderFiles(GridViewModel grid, FolderEdits edits)
+    {
+        var add = new RelayCommand(() => _ = edits.PickAndAddAsync(grid.SelectedIds()),
+            () => !_closing.IsCancellationRequested && !grid.IsTrashView && grid.Selection.Count > 0);
+        var remove = new RelayCommand(
+            () =>
+            {
+                if (grid.ShownFolder is { } shown) _ = edits.RemoveFilesAsync(shown, grid.SelectedIds());
+            },
+            () => !_closing.IsCancellationRequested && grid.ShownFolder is not null && grid.Selection.Count > 0);
+        grid.AddToFolderCommand = add;
+        grid.RemoveFromFolderCommand = remove;
+        // The Trash command's state changes exactly when these do: with the selection, the view and the list.
+        grid.Commands.TrashCommand.CanExecuteChanged += (_, _) =>
+        {
+            add.NotifyCanExecuteChanged();
+            remove.NotifyCanExecuteChanged();
+        };
+        grid.MoveInFolder = edits.MoveFilesAsync;
+        edits.FilesLeft += grid.RemoveFromFolder;
     }
 
     private void OpenFolder(long folder)
@@ -76,7 +102,9 @@ public sealed partial class LibraryPageViewModel
         var now = ScopedFolders(scope);
         var changed = !now.SetEquals(_scoped) || change.Files.Any(now.Contains);
         _scoped = now;
-        if (changed) Grid?.RefreshIfUndisturbed();
+        // The own order is what the user arranges: it shows at once, with the selection and the place kept.
+        if (search.Sort == SortKey.FolderOrder && change.Files.Contains(scope.Folder)) _ = Grid?.RefreshAsync();
+        else if (changed) Grid?.RefreshIfUndisturbed();
     }
 
     /// <summary>The library is closing: closes an open folder dialog and waits for the folder change in hand.</summary>

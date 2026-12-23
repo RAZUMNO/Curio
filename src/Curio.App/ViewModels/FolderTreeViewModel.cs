@@ -166,6 +166,43 @@ public sealed partial class FolderTreeViewModel : ObservableObject
         Refresh();
     }
 
+    private static readonly TimeSpan OpenAfter = TimeSpan.FromMilliseconds(700);
+
+    private long? _hover;
+    private CancellationTokenSource? _hovering;
+
+    /// <summary>The wait before a folder that files are held over opens (tests replace it).</summary>
+    internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = Task.Delay;
+
+    /// <summary>Files are held over this folder (null: over none): a closed one opens after a moment.</summary>
+    public void Hover(long? folder)
+    {
+        if (folder == _hover) return;
+        _hovering?.Cancel();
+        _hovering = null;
+        _hover = folder;
+        if (_closed || folder is not { } id || !_rows.TryGetValue(id, out var row) || row is not { HasChildren: true, IsOpen: false })
+            return;
+        var cancel = _hovering = new CancellationTokenSource();
+        _ = OpenLaterAsync(row, cancel.Token);
+    }
+
+    public Task DropFilesAsync(long folder, IReadOnlyList<long> files) =>
+        _closed ? Task.CompletedTask : _edits.AddFilesAsync(folder, files);
+
+    private async Task OpenLaterAsync(FolderRowViewModel row, CancellationToken ct)
+    {
+        try
+        {
+            await Delay(OpenAfter, ct);
+            if (!ct.IsCancellationRequested && !_closed && !row.IsOpen) Toggle(row);
+        }
+        catch (OperationCanceledException)
+        {
+            // held over another folder, or let go
+        }
+    }
+
     public FolderRowList Rows { get; } = [];
 
     /// <summary>The row the keys are on (the list's selection); opening a folder is <see cref="Open"/>.</summary>
@@ -328,6 +365,7 @@ public sealed partial class FolderTreeViewModel : ObservableObject
     /// <summary>The library is closing: nothing changes on screen any more.</summary>
     public void Close()
     {
+        Hover(null);
         _closed = true;
         _edits.Created -= OnCreated;
     }

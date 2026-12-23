@@ -120,7 +120,8 @@ public sealed class TileCommands
         await reading;
         // Trash steps read the grid themselves; tag changes are followed where they are shown.
         // What an undone archive step brings back shows at once, whatever is selected or scrolled to.
-        if (!_closed && step.Kind is UndoKinds.Archived or UndoKinds.Unarchived) _ = _grid.RefreshAsync();
+        if (!_closed && step.Kind is UndoKinds.Archived or UndoKinds.Unarchived
+            or UndoKinds.FolderFilesAdded or UndoKinds.FolderFilesRemoved or UndoKinds.FolderOrder) _ = _grid.RefreshAsync();
     }
 
     /// <summary>Stops after the file in hand, withdraws the Undo and completes when the library is let go.</summary>

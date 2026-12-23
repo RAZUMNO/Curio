@@ -76,6 +76,7 @@
     </Style>
   </UserControl.Styles>
 
+  <Panel>
   <DockPanel>
     <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Height="{StaticResource StatusBarHeight}"
             BorderThickness="{StaticResource StatusBarBorderThickness}" BorderBrush="{DynamicResource SeparatorBrush}"
@@ -247,4 +248,13 @@
       </Border>
     </Grid>
   </DockPanel>
+    <!-- How many files the pointer drags. -->
+    <Canvas IsHitTestVisible="False">
+      <Border x:Name="DragLabel" IsVisible="False" Background="{DynamicResource BadgeBackgroundBrush}"
+              CornerRadius="{StaticResource TileRadius}" Padding="{StaticResource DragLabelPadding}">
+        <TextBlock x:Name="DragLabelText" FontSize="{StaticResource FontSizeSmall}"
+                   Foreground="{DynamicResource BadgeTextBrush}" />
+      </Border>
+    </Canvas>
+  </Panel>
 </UserControl>

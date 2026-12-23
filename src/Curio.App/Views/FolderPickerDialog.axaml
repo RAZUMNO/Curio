@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Curio.App.ViewModels"
+        xmlns:res="using:Curio.App.Resources"
+        x:Class="Curio.App.Views.FolderPickerDialog"
+        x:DataType="vm:FolderPickerViewModel"
+        Title="{x:Static res:Strings.FoldersPickerTitle}"
+        Width="{StaticResource DialogWidth}" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="ListBox#PickerList > ListBoxItem" x:DataType="vm:FolderPickerRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+    </Style>
+  </Window.Styles>
+
+  <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space2}">
+    <TextBlock x:Name="PromptText" Text="{Binding Prompt}" TextWrapping="Wrap" />
+    <TextBox x:Name="FolderBox" Text="{Binding Text}" PlaceholderText="{x:Static res:Strings.FoldersPickerBox}"
+             AutomationProperties.Name="{x:Static res:Strings.FoldersPickerBox}" />
+    <!-- A fixed height: the window does not jump as the list is filtered. -->
+    <Panel Height="{StaticResource DialogListMaxHeight}">
+      <ListBox x:Name="PickerList" ItemsSource="{Binding Rows}" SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
+               Background="Transparent" Focusable="False" AutomationProperties.Name="{x:Static res:Strings.FoldersTree}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:FolderPickerRow">
+            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock x:Name="NoFolderText" Text="{x:Static res:Strings.FoldersPickerNone}" IsVisible="{Binding IsEmpty}"
+                 TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Top" />
+    </Panel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
+      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" />
+      <Button x:Name="AddButton" Content="{x:Static res:Strings.FoldersPickerAdd}" Click="OnAdd" IsEnabled="{Binding CanChoose}" />
+    </StackPanel>
+  </StackPanel>
+</Window>

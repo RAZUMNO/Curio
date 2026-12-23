@@ -31,6 +31,11 @@ public partial class LibraryPage : UserControl
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
         AddHandler(DragDrop.DropEvent, OnDrop);
+        // Also over the targets that take the tiles: the label follows the pointer everywhere.
+        AddHandler(DragDrop.DragEnterEvent, FollowTiles, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DragOverEvent, FollowTiles, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DropEvent, (_, _) => DragLabel.IsVisible = false, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(ResultsGrid.TileDragEndedEvent, (_, _) => DragLabel.IsVisible = false);
         // T only with the grid focused, so from the grid's own slot; Alt+arrows only in the tag box.
         GridSlot.AddHandler(KeyDownEvent, OnGridKeyDown);
         TagEditor.AddHandler(KeyDownEvent, OnTagBoxKeyDown, RoutingStrategies.Tunnel);
@@ -136,8 +141,29 @@ public partial class LibraryPage : UserControl
     private static bool TagKeys(LibraryPageViewModel page, KeyEventArgs e) =>
         !page.IsTagsView && (e.Source is not TextBox box || box.Name == "TagText");
 
+    private void FollowTiles(object? sender, DragEventArgs e)
+    {
+        if (e.DataTransfer.TryGetValue(ResultsGrid.Format) is not { } dragged) return;
+        var at = e.GetPosition(this);
+        DragLabelText.Text = GridViewModel.Count(dragged.Ids.Count);
+        var offset = this.TryFindResource("DragLabelOffset", out var value) && value is double d ? d : 0;
+        Canvas.SetLeft(DragLabel, at.X + offset);
+        Canvas.SetTop(DragLabel, at.Y + offset);
+        DragLabel.IsVisible = true;
+    }
+
+    // Tiles are no files to import: where nothing took them, they cannot be let go.
+    private static bool RefuseTiles(DragEventArgs e)
+    {
+        if (!e.DataTransfer.Contains(ResultsGrid.Format)) return false;
+        e.DragEffects = DragDropEffects.None;
+        e.Handled = true;
+        return true;
+    }
+
     private void OnDragOver(object? sender, DragEventArgs e)
     {
+        if (RefuseTiles(e)) return;
         // Anything but files (text dragged into a text box) is left to whatever is under the pointer.
         if (Import is null || !e.DataTransfer.Contains(DataFormat.File)) return;
         // Copy, never Move: a Move would let the source delete its files after the drop.
@@ -146,11 +172,16 @@ public partial class LibraryPage : UserControl
         DropHighlight.IsVisible = e.DragEffects != DragDropEffects.None;
     }
 
-    private void OnDragLeave(object? sender, DragEventArgs e) => DropHighlight.IsVisible = false;
+    private void OnDragLeave(object? sender, DragEventArgs e)
+    {
+        DropHighlight.IsVisible = false;
+        if (!new Rect(Bounds.Size).Contains(e.GetPosition(this))) DragLabel.IsVisible = false;
+    }
 
     private void OnDrop(object? sender, DragEventArgs e)
     {
         DropHighlight.IsVisible = false;
+        if (RefuseTiles(e)) return;
         if (Import is not { } import || e.DataTransfer.TryGetFiles() is not { } items) return;
         e.DragEffects &= DragDropEffects.Copy;
         e.Handled = true;
