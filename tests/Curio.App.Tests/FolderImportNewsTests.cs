@@ -161,6 +161,26 @@ public class FolderImportNewsTests
         }
     }
 
+    // What a reading writes down (what was asked, which readings run) is also read by the UI thread: only it may write.
+    [AvaloniaFact]
+    public async Task A_second_reading_of_the_review_list_is_started_on_the_UI_thread()
+    {
+        await using var f = await ReviewFixture.CreateAsync();
+        await f.NearMatchAsync();
+        var panel = new ImportReviewViewModel(f.Host, f.Ui);
+        await UntilDoneAsync(panel.RefreshAsync());
+        var ui = Environment.CurrentManagedThreadId;
+        var threads = new List<int>();
+        panel.Starting = () => { lock (threads) threads.Add(Environment.CurrentManagedThreadId); };
+
+        var first = panel.RefreshAsync();
+        var second = panel.RefreshAsync();
+        await UntilDoneAsync(Task.WhenAll(first, second));
+
+        lock (threads) Assert.Equal([ui, ui], threads);
+        await UntilDoneAsync(panel.CloseAsync());
+    }
+
     [AvaloniaFact]
     public async Task Only_one_reading_of_the_review_list_runs_and_one_waits()
     {

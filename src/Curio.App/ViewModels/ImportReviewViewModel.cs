@@ -125,6 +125,9 @@ public sealed partial class ImportReviewViewModel : ObservableObject
     /// <summary>Test seam: the peek's thumbnail of a library file.</summary>
     internal Func<long, CancellationToken, Task<EncodedThumb?>> MatchThumb { get; set; }
 
+    /// <summary>Test seam: called as a reading is taken note of, on the thread that does so.</summary>
+    internal Action? Starting { get; set; }
+
     /// <summary>Test seam: called on the worker as a reading of the list starts.</summary>
     internal Action? Reading { get; set; }
 
@@ -212,20 +215,15 @@ public sealed partial class ImportReviewViewModel : ObservableObject
 
     private bool Shown(ReviewItemViewModel item) => KindFilter is null || item.Kind == KindFilter;
 
+    // Called on the UI thread, and never suspends off it with anything it shares: the next reading starts inside the
+    // posted action, only the waiting is outside.
     private async Task ReadAsync()
     {
-        var again = true;
-        while (again)
+        var next = StartRead();
+        var done = false;
+        while (!done)
         {
-            var asked = _asked;
-            var read = Task.Run(() =>
-            {
-                Reading?.Invoke();
-                using var c = _host.Session.Db.OpenReader();
-                return ReviewItemViewModel.Read(c, _host.Session.Layout, _host.Folders.Tree);
-            });
-            _reads.RemoveAll(t => t.IsCompleted);
-            _reads.Add(read);
+            var (read, asked) = next;
             List<ReviewEntry>? entries;
             try
             {
@@ -240,12 +238,31 @@ public sealed partial class ImportReviewViewModel : ObservableObject
             // Decided on the UI thread, where it is asked for: one overtaken (also while this was posted) is not shown.
             await PostAsync(() =>
             {
-                again = !_closed && asked != _asked;
-                if (again) return;
+                if (!_closed && asked != _asked)
+                {
+                    next = StartRead();
+                    return;
+                }
+
+                done = true;
                 _isReading = false;
                 if (!_closed && entries is not null) Apply(entries);
             }).ConfigureAwait(false);
         }
+    }
+
+    private (Task<List<ReviewEntry>> Read, int Asked) StartRead()
+    {
+        var read = Task.Run(() =>
+        {
+            Reading?.Invoke();
+            using var c = _host.Session.Db.OpenReader();
+            return ReviewItemViewModel.Read(c, _host.Session.Layout, _host.Folders.Tree);
+        });
+        Starting?.Invoke();
+        _reads.RemoveAll(t => t.IsCompleted);
+        _reads.Add(read);
+        return (read, _asked);
     }
 
     private Task PostAsync(Action action)
