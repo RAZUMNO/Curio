@@ -110,14 +110,15 @@ public class PlaybackGridTests
     }
 
     [AvaloniaFact]
-    public async Task Scrolling_shows_stills_and_then_plays_what_came_into_view()
+    public async Task Scrolling_keeps_playing_and_then_plays_what_came_into_view()
     {
         await using var g = await Grid.ShowAsync();
         await g.PlayViewportAsync();
         var first = g.Vm.Items[0];
 
-        g.ScrollTo(100);
-        Assert.Empty(g.Playing);
+        var playing = g.Playing;
+        g.ScrollTo(10);   // every tile stays in view
+        Assert.Equal(playing, g.Playing);
         await g.PlayViewportAsync();
 
         g.ScrollTo(5_000);

@@ -29,9 +29,10 @@ public sealed class LibraryLoopSource(LibraryHost host) : ILoopSource
 }
 
 /// <summary>
-/// Plays the preview loops of the tiles on screen, on one timer at 10 frames a second. A tile that stayed visible for a
-/// moment has its loop read (a few at a time, none while the grid scrolls or stills load); its frames are then decoded off
-/// the UI thread, a few tiles at a time, into a bitmap of its own that is copied to the one the tile draws on the UI thread. A
+/// Plays the preview loops of the tiles on screen, on one timer at 10 frames a second, also while the grid scrolls. A tile
+/// that stayed visible for a moment has its loop read (a few at a time, none while the grid scrolls or stills load); its
+/// frames are then decoded off the UI thread, a few tiles at a time, into a bitmap of its own that is copied to the one the
+/// tile draws on the UI thread. A
 /// frame that is not ready by the next tick is passed over. The two buffers of every playing tile together stay within the
 /// budget; tiles beyond it stay still. Buffers and decoder are freed as soon as the tile is hidden, or when its running
 /// decode ends. With nothing to play, or the window minimized, the timer stops.
@@ -57,7 +58,6 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     private IDisposable? _timer;
     private PlayInGrid _mode = PlayInGrid.GifsAndVideos;
     private DateTime _scrollUntil;
-    private bool _scrolling;
     private bool _minimized;
     private bool _full;    // a loop did not fit the budget: nothing more is read until a buffer is freed
     private bool _closed;
@@ -133,14 +133,10 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         UpdateTimer();
     }
 
-    /// <summary>The grid moved: every tile shows its still until it has rested for 200 ms.</summary>
-    public void ScrollActivity()
-    {
-        _scrollUntil = clock.UtcNow + ScrollPause;
-        if (_scrolling) return;
-        _scrolling = true;
-        foreach (var entry in _order) entry.Tile.PreviewFrame = null;
-    }
+    /// <summary>
+    /// The grid moved: no new loop is read until it has rested for 200 ms. Tiles that play go on playing.
+    /// </summary>
+    public void ScrollActivity() => _scrollUntil = clock.UtcNow + ScrollPause;
 
     /// <summary>Asks again for the loops of the files that had none (the files folder is back).</summary>
     public void Reload()
@@ -251,17 +247,6 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         var now = clock.UtcNow;
         var stalled = now - _lastTick > Stall;
         _lastTick = now;
-        if (_scrolling)
-        {
-            if (now < _scrollUntil) return;
-            _scrolling = false;
-            stalled = true;
-            foreach (var entry in _order)
-            {
-                if (entry.State == State.Playing && entry.Current >= 0) entry.Tile.PreviewFrame = entry.Frame;
-            }
-        }
-
         if (stalled) Resume(now);
         // Stills come first: a loop still being read or made gives its turn up and is asked for again afterwards.
         if (HoldRequests())
@@ -297,8 +282,9 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
 
     private void Pump()
     {
-        if (_closed || _minimized || _scrolling || _loading >= MaxLoading || HoldRequests()) return;
+        if (_closed || _minimized || _loading >= MaxLoading || HoldRequests()) return;
         var now = clock.UtcNow;
+        if (now < _scrollUntil) return;   // the grid has not rested yet
         foreach (var entry in _order.ToArray())
         {
             if (_full || _loading >= MaxLoading) return;
@@ -488,11 +474,8 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
                     locked.Address, locked.RowBytes);
             }
 
-            if (!_scrolling)
-            {
-                if (ReferenceEquals(entry.Tile.PreviewFrame, entry.Frame)) entry.Tile.FrameChanged();
-                else entry.Tile.PreviewFrame = entry.Frame;
-            }
+            if (ReferenceEquals(entry.Tile.PreviewFrame, entry.Frame)) entry.Tile.FrameChanged();
+            else entry.Tile.PreviewFrame = entry.Frame;
         }
 
         StartDecodes();

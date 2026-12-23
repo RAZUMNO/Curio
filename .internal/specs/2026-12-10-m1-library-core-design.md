@@ -441,8 +441,9 @@ import starts and is dropped after 5 minutes without imports, so it costs no idl
 - Made by a background job after import, below thumbnail priority; stored under the LRU
   cap and regenerated on demand.
 - Grid playback: only visible tiles; each tile keeps its current frame and decodes the next
-  off the UI thread on one shared timer (SkiaSharp `SKCodec` frame decoding); tiles show
-  `t256` while scrolling fast; playback pauses when the window is minimized.
+  off the UI thread on one shared timer (SkiaSharp `SKCodec` frame decoding); tiles that play
+  keep playing while the grid scrolls, and no new loop is read until it rests; playback pauses
+  when the window is minimized.
 - Setting **Play in grid**: Off / GIFs only / GIFs and videos. Default *GIFs and videos*,
   or *Off* when Windows "Animation effects" is off.
 - Budget: decoded preview frames ≤ 64 MB (tested). The architecture spec's idle-RAM
@@ -811,6 +812,8 @@ sync folder (`ts-tm3`).
   be determined (a size policy, or no `MaxCapacity`, with the volume size unreadable; the policy replaces `MaxCapacity`, so no fallback to it), or a settings or policy key cannot be read.
   Only the "is the bin turned off" question is left to the sink when its inputs are unknown. A volume whose bin is turned off
   also answers "cannot recycle" up front, for the import dialog's note.
+- §7.3 tiles keep playing while the grid scrolls instead of showing `t256`; no new loop is read
+  until the grid rests for 200 ms (user feedback from the Windows check, 2026-12-23).
 
 ### Deferred / Parking Lot
 - Thresholds (near-match distance, low-detail floor) are tuned on fixtures during M1a and

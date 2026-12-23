@@ -187,23 +187,60 @@ public class PreviewPlayerTests
     }
 
     [AvaloniaFact]
-    public void Still_while_scrolling_then_resumes()
+    public void Playing_tiles_keep_playing_while_scrolling()
+    {
+        var player = Player(loop: Loops.Webp(64, 48, 100, 100, 100, 100, 100, 100, 100, 100));
+        var tile = Tile(1);
+        player.Visible(tile);
+        TickUntilShown(tile);
+
+        var seen = new List<byte>();
+        for (var i = 0; i < 4; i++)
+        {
+            player.ScrollActivity();
+            Assert.NotNull(tile.PreviewFrame);
+            Tick();
+            seen.Add(Shown(tile));
+        }
+
+        Tick(2);   // the scroll ends: no jump
+        seen.Add(Shown(tile));
+
+        Assert.Equal([Loops.Level(1), Loops.Level(2), Loops.Level(3), Loops.Level(4), Loops.Level(6)], seen);
+    }
+
+    [AvaloniaFact]
+    public void A_loop_read_before_a_scroll_starts_during_it()
     {
         var player = Player();
         var tile = Tile(1);
+        _hold = true;
         player.Visible(tile);
         Settle();
 
         player.ScrollActivity();
-        Assert.Null(tile.PreviewFrame);
-        Tick();
-        Assert.Null(tile.PreviewFrame);
-        player.ScrollActivity();   // still scrolling: the 200 ms start again
-        Tick();
-        Assert.Null(tile.PreviewFrame);
-        Tick();
+        _hold = false;
+        RunHeld();
 
         Assert.NotNull(tile.PreviewFrame);
+    }
+
+    [AvaloniaFact]
+    public void A_scroll_is_over_after_the_pause_even_if_the_timer_stopped_meanwhile()
+    {
+        var player = Player();
+        var gone = Tile(1);
+        player.Visible(gone);
+        Settle();
+        player.ScrollActivity();
+        player.Hidden(gone);
+        Assert.Equal(0, _clock.Running);
+
+        _clock.Tick(5_000);
+        player.Visible(Tile(2));
+        Settle();
+
+        Assert.Equal(2, _source.Calls.Count);
     }
 
     [AvaloniaFact]
@@ -516,27 +553,6 @@ public class PreviewPlayerTests
         Tick();
 
         Assert.Equal(Loops.Level(2), Shown(tile));   // not wherever the clock went while it decoded
-    }
-
-    [AvaloniaFact]
-    public void After_a_scroll_it_goes_on_from_the_frame_it_showed()
-    {
-        var player = Player(loop: Loops.Webp(64, 48, 100, 100, 100, 100, 100, 100, 100, 100));
-        var tile = Tile(1);
-        player.Visible(tile);
-        TickUntilShown(tile);
-        var decoded = player.FramesDecoded;
-
-        for (var i = 0; i < 20; i++)
-        {
-            player.ScrollActivity();
-            Tick();
-        }
-
-        Tick(2);
-
-        Assert.Equal(Loops.Level(1), Shown(tile));
-        Assert.Equal(decoded + 1, player.FramesDecoded);
     }
 
     [AvaloniaFact]
