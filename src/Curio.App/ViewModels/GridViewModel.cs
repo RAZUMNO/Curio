@@ -37,10 +37,16 @@ public enum EmptyReason
 /// a new one cancels the one before and waits for it. Everything a search posts to the UI carries its number and is dropped
 /// there when a newer search (or <see cref="CloseAsync"/>) has taken over. A search can also be read again in place
 /// (<see cref="RefreshAsync"/>): the result replaces the list in one step, keeping the scroll position and the selection.
+/// Before that step the pictures of the first screenful are read, for a short while at most.
 /// Public members are for the UI thread.
 /// </summary>
 public sealed partial class GridViewModel : ObservableObject
 {
+    // A reading in place waits this long at most for the pictures of its first screenful.
+    private static readonly TimeSpan PrepareLimit = TimeSpan.FromMilliseconds(500);
+    private const int PreparedIntoEmptyGrid = 48;   // no tile is realized to count
+    private const int MaxPrepared = 200;
+
     private readonly LibraryHost _host;
     private readonly UiContext _ui;
     private readonly ISearchEngine _search;
@@ -61,6 +67,7 @@ public sealed partial class GridViewModel : ObservableObject
     private bool _refreshPending;
     private bool _painted;
     private bool _closed;
+    private FileTile[] _prepared = [];   // held, so that they are the same tiles when the grid realizes them
 
     public GridViewModel(LibraryHost host, UiContext ui, UndoHistory? history = null)
         : this(host, ui, host.Search, history: history)
@@ -243,6 +250,9 @@ public sealed partial class GridViewModel : ObservableObject
         if (!_closed) Player.Mode = AnimationSettings.Effective(_playSetting, SystemAnimations);
     }
 
+    /// <summary>Waits for the limit of a reading's preparation (tests replace it).</summary>
+    internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = Task.Delay;
+
     /// <summary>Whether Windows has animation effects on (tests replace it).</summary>
     internal Func<bool> SystemAnimations { get; set; } = AnimationSettings.AnimationsEnabled;
 
@@ -271,6 +281,7 @@ public sealed partial class GridViewModel : ObservableObject
     {
         _closed = true;
         _current++;
+        _prepared = [];
         _cts?.Cancel();
         _host.SettingsChanged -= OnSettingsChanged;
         return Task.WhenAll(_run, Tiles.CloseAsync(), Player.CloseAsync(), Commands.CloseAsync());
@@ -398,6 +409,7 @@ public sealed partial class GridViewModel : ObservableObject
 
         if (mode == Mode.New)
         {
+            _prepared = [];
             Selection.Clear();
             Items.Reset();
             IsTrashView = request.View == LibraryView.Trash;
@@ -444,6 +456,7 @@ public sealed partial class GridViewModel : ObservableObject
                 }, ct).ConfigureAwait(false);
                 // Only an empty result needs to know whether there is anything to show at all.
                 var anyFile = found > 0 || await AnyFileAsync(ct).ConfigureAwait(false);
+                if (mode != Mode.New) await PrepareAsync(mode, all, number, ct).ConfigureAwait(false);
                 Post(number, () => Finished(mode, all, anyFile));
             }
             finally
@@ -471,6 +484,37 @@ public sealed partial class GridViewModel : ObservableObject
             _host.Maintenance.SearchEnded();
         }
     }
+
+    // New files would come in as blank tiles that fill some frames later, a flicker at every reading during an import: what
+    // the first screenful of the new list needs is read first. After the limit the list is replaced with what is there.
+    private async Task PrepareAsync(Mode mode, List<long> all, int number, CancellationToken ct)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var token = wait.Token;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var limit = Delay(PrepareLimit, token);
+        _ui.Dispatcher.Post(() => _ = PrepareOnUiAsync());
+        await Task.WhenAny(done.Task, limit).ConfigureAwait(false);
+        await wait.CancelAsync().ConfigureAwait(false);
+
+        async Task PrepareOnUiAsync()
+        {
+            try
+            {
+                if (token.IsCancellationRequested || number != _current || !Replaces(mode)) return;
+                var screenful = Tiles.LoadedCount is > 0 and var realized ? Math.Min(realized, MaxPrepared) : PreparedIntoEmptyGrid;
+                _prepared = [.. Belonging([.. all.Take(screenful)]).Distinct().Select(Items.TileOf)];
+                await Tiles.PrepareAsync(_prepared, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                done.TrySetResult();
+            }
+        }
+    }
+
+    // Whether a reading in this mode replaces the list now; what the user does meanwhile counts, so ask on the UI thread.
+    private bool Replaces(Mode mode) => mode == Mode.InPlace || (mode == Mode.InPlaceIfUndisturbed && Undisturbed);
 
     // A failure to look says nothing about the search: assume there are files, which claims less.
     private async Task<bool> AnyFileAsync(CancellationToken ct)
@@ -505,7 +549,7 @@ public sealed partial class GridViewModel : ObservableObject
     private void Finished(Mode mode, List<long> all, bool anyFile)
     {
         _streaming = false;
-        if (mode == Mode.InPlace || (mode == Mode.InPlaceIfUndisturbed && Undisturbed))
+        if (Replaces(mode))
         {
             long[] ids = Belonging([.. all]);
             KeepingSelection(() => Items.Replace(ids));

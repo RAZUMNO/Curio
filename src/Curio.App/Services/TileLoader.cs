@@ -18,7 +18,8 @@ public interface ITileSource
 /// <summary>
 /// Loads what the realized tiles show: their information, in batches collected for one UI frame, and their thumbnails,
 /// four at a time, decoded off the UI thread. A tile that is cleared cancels its load and lets go of its bitmap, which
-/// stays in the <see cref="ThumbnailMemoryCache"/> until that evicts it. <see cref="CloseAsync"/> empties the cache.
+/// stays in the <see cref="ThumbnailMemoryCache"/> until that evicts it. Tiles about to be shown can be prepared
+/// (<see cref="PrepareAsync"/>), so that they come in with their pictures. <see cref="CloseAsync"/> empties the cache.
 /// Every public member is for the UI thread.
 /// </summary>
 public sealed class TileLoader
@@ -138,6 +139,82 @@ public sealed class TileLoader
         if (_flushPosted) return;
         _flushPosted = true;
         _ui.Post(Flush);
+    }
+
+    /// <summary>
+    /// Reads what tiles that are about to be realized need: their information is set on them and their thumbnails go to the
+    /// memory cache, where <see cref="Realized"/> finds them in the same pass. Completes when that is done or
+    /// <paramref name="ct"/> is cancelled; what arrived by then stays. Never throws. Call it on the UI thread.
+    /// </summary>
+    internal Task PrepareAsync(IReadOnlyList<FileTile> tiles, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tiles);
+        if (_closed) return Task.CompletedTask;
+        (FileTile Tile, ThumbCacheKey Key, TileInfo? Info)[] wanted =
+        [
+            .. tiles.Select(t => (Tile: t, Key: Key(t.Id), t.Info))
+                // TryGet also marks a picture as used: what is shown now is the last to make room for what is new.
+                .Where(w => w.Info is null || (w.Info.State == DecodeState.Ok && _cache.TryGet(w.Key) is null)),
+        ];
+        var task = PrepareCoreAsync(wanted, _decodeSide, ct);
+        Track(task);
+        return task;
+    }
+
+    private async Task PrepareCoreAsync((FileTile Tile, ThumbCacheKey Key, TileInfo? Info)[] wanted, int side, CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _closing.Token);
+        var token = linked.Token;
+        long[] unknown = [.. wanted.Where(w => w.Info is null).Select(w => w.Tile.Id)];
+        Dictionary<long, TileInfo> read = [];
+        if (unknown.Length > 0)
+        {
+            try
+            {
+                var infos = await Task.Run(() => _source.GetInfoAsync(unknown, token), token).ConfigureAwait(false);
+                read = infos.ToDictionary(i => i.Id);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Trace.TraceWarning($"Grid: the information of {unknown.Length} tiles could not be read: {e.Message}");
+            }
+
+            _ui.Post(() =>
+            {
+                foreach (var (tile, _, _) in wanted)
+                {
+                    if (_closed || tile.Info is not null || !read.TryGetValue(tile.Id, out var info)) continue;
+                    tile.Info = info;
+                    tile.Badge = TileBadges.For(info);
+                }
+            });
+        }
+
+        await Task.WhenAll(wanted
+            .Where(w => (w.Info ?? read.GetValueOrDefault(w.Tile.Id))?.State == DecodeState.Ok)
+            .Select(w => PrepareThumbAsync(w.Key, side, token))).ConfigureAwait(false);
+    }
+
+    private async Task PrepareThumbAsync(ThumbCacheKey key, int side, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _thumbsLoading);
+        try
+        {
+            if (await ReadThumbAsync(key, side, ct).ConfigureAwait(false) is not { } bitmap) return;
+            _ui.Post(() =>
+            {
+                if (_closed) bitmap.Dispose();
+                else _cache.Add(key, bitmap);
+            });
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _thumbsLoading);
+        }
     }
 
     /// <summary>A container stopped showing <paramref name="tile"/>.</summary>
@@ -264,10 +341,27 @@ public sealed class TileLoader
 
     private async Task LoadThumbCoreAsync(Load load, ThumbCacheKey key, int side, CancellationToken ct)
     {
-        Bitmap? bitmap;
+        if (await ReadThumbAsync(key, side, ct).ConfigureAwait(false) is not { } bitmap) return;
+        _ui.Post(() =>
+        {
+            // Too late: the tile was cleared, the size changed or the library closed. Nothing ever showed this bitmap.
+            if (ct.IsCancellationRequested || !Current(load))
+            {
+                bitmap.Dispose();
+                return;
+            }
+
+            _cache.Add(key, bitmap);
+            Show(load, key, _cache.TryGet(key)!);
+        });
+    }
+
+    // Read and decoded off the UI thread, a few at a time. Never throws: null when cancelled, missing or unreadable.
+    private async Task<Bitmap?> ReadThumbAsync(ThumbCacheKey key, int side, CancellationToken ct)
+    {
         try
         {
-            bitmap = await Task.Run(async () =>
+            return await Task.Run(async () =>
             {
                 await _slots.WaitAsync(ct).ConfigureAwait(false);
                 try
@@ -284,27 +378,13 @@ public sealed class TileLoader
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return;
+            return null;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceWarning($"Grid: no thumbnail for file {key.FileId}: {e.Message}");
-            return;
+            return null;
         }
-
-        if (bitmap is null) return;
-        _ui.Post(() =>
-        {
-            // Too late: the tile was cleared, the size changed or the library closed. Nothing ever showed this bitmap.
-            if (ct.IsCancellationRequested || !Current(load))
-            {
-                bitmap.Dispose();
-                return;
-            }
-
-            _cache.Add(key, bitmap);
-            Show(load, key, _cache.TryGet(key)!);
-        });
     }
 
     // One pin per load. The picture shown before is let go only once the tile draws the new one.
