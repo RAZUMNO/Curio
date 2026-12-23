@@ -27,11 +27,61 @@
     </Style>
   </UserControl.Styles>
 
-  <Panel>
+  <DockPanel>
+    <Button x:Name="ClearFinishedButton" DockPanel.Dock="Top" HorizontalAlignment="Right"
+            Content="{x:Static res:Strings.JobsClearFinished}" Command="{Binding ClearFinishedCommand}"
+            IsVisible="{Binding HasFinished}" FontSize="{StaticResource FontSizeSmall}" Padding="{StaticResource TagButtonPadding}" />
+    <Panel>
     <TextBlock Classes="secondary" Text="{x:Static res:Strings.JobsEmpty}" IsVisible="{Binding HasNoBatches}" />
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <ItemsControl ItemsSource="{Binding Batches}">
-        <ItemsControl.ItemTemplate>
+        <ItemsControl.DataTemplates>
+          <!-- An export's batch is a BatchViewModel too: its template comes first. -->
+          <DataTemplate x:DataType="vm:ExportBatchViewModel">
+            <Border Classes="batch">
+              <StackPanel Spacing="{StaticResource Space2}">
+                <TextBlock Text="{Binding TargetName}" ToolTip.Tip="{Binding Target}" />
+                <StackPanel IsVisible="{Binding Running}" Spacing="{StaticResource Space2}">
+                  <TextBlock Text="{Binding RunningText}" />
+                  <ProgressBar Maximum="{Binding Total}" Value="{Binding Done}" MinWidth="0"
+                               Height="{StaticResource ProgressBarHeight}" MinHeight="0" />
+                  <TextBlock Classes="secondary" Text="{Binding StateText}" IsVisible="{Binding StateText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  <Button Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding Finished}" Spacing="{StaticResource Space2}">
+                  <ItemsControl ItemsSource="{Binding Headline}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Expander IsVisible="{Binding HasProblems}" IsExpanded="{Binding IsExpanded}"
+                            Header="{Binding ProblemsHeader}" HorizontalAlignment="Stretch">
+                    <StackPanel>
+                      <ListBox ItemsSource="{Binding Problems}" MaxHeight="{StaticResource ReportListMaxHeight}"
+                               Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                          <DataTemplate x:DataType="vm:ReportProblemRow">
+                            <StackPanel>
+                              <TextBlock Text="{Binding Name}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                              <TextBlock Classes="secondary" Text="{Binding Text}" />
+                            </StackPanel>
+                          </DataTemplate>
+                        </ListBox.ItemTemplate>
+                      </ListBox>
+                      <TextBlock Classes="secondary" Text="{Binding MoreProblems}"
+                                 IsVisible="{Binding MoreProblems, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    </StackPanel>
+                  </Expander>
+                  <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                    <Button Content="{x:Static res:Strings.ExportOpenFolder}" Command="{Binding OpenFolderCommand}" />
+                    <Button Content="{x:Static res:Strings.CommonDismiss}" Command="{Binding DismissCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
           <DataTemplate x:DataType="vm:BatchViewModel">
             <Border Classes="batch">
               <Panel>
@@ -81,8 +131,9 @@
               </Panel>
             </Border>
           </DataTemplate>
-        </ItemsControl.ItemTemplate>
+        </ItemsControl.DataTemplates>
       </ItemsControl>
     </ScrollViewer>
-  </Panel>
+    </Panel>
+  </DockPanel>
 </UserControl>
