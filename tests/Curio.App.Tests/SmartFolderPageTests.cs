@@ -1,10 +1,12 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Resources;
@@ -246,6 +248,51 @@ public class SmartFolderPageTests
         // The folder stays open with the text as typed, so the entry is not marked.
         Assert.Equal("width:>1", f.Search.Text);
         Assert.False(Row(f, "Here").IsCurrent);
+    }
+
+    // Saved, "folder:X" takes the subfolders in, whatever the box says now.
+    [AvaloniaTheory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public async Task Saving_inside_a_folder_without_its_subfolders_says_they_come_along(bool included, bool hasSubfolders, bool said)
+    {
+        await using var f = await FolderFixture.OpenAsync();
+        var art = await f.FolderAsync("Art");
+        if (hasSubfolders) await f.FolderAsync("Fate", art);
+        await f.OpenFolderAsync("Art", 0);
+        f.Tree.IncludeSubfolders = included;
+        f.Search.Text = "width:>1";
+        Name(f, "Here");
+        Click(f, "SaveSearchButton");
+        await f.SettledAsync();
+
+        var saves = "Saves the search: folder:Art width:>1";
+        Assert.Equal(said ? saves + " " + Strings.SmartFolderSavesSubfolders : saves, Assert.Single(f.Dialogs.FolderNames).Notice);
+    }
+
+    [AvaloniaFact]
+    public async Task The_Update_button_names_what_it_overwrites()
+    {
+        await using var f = await FolderFixture.OpenAsync();
+        var name = "Wide pictures of " + new string('x', 60);
+        await SaveAsync(f, name, "width:>1");
+        Smart(f).Open(Row(f, name));
+        f.Search.Text = "width:>2";
+
+        Assert.True(Shows(f, "UpdateSearchButton"));
+        var button = f.Named<Button>("UpdateSearchButton");
+        var whole = "Update " + name;
+        var text = Assert.Single(button.GetVisualDescendants().OfType<TextBlock>());
+        Assert.Equal(whole, text.Text);
+        Assert.Equal(TextTrimming.CharacterEllipsis, text.TextTrimming);
+        Assert.True(text.Bounds.Width <= text.MaxWidth);
+        Assert.False(double.IsPositiveInfinity(text.MaxWidth));
+        Assert.Equal(whole, ToolTip.GetTip(button));
+        Assert.Equal(whole, AutomationProperties.GetName(button));
+
+        await f.Host.Folders.RenameSmartAsync(Row(f, name).Id, "Narrow", Ct);
+        await f.UntilAsync(() => text.Text == "Update Narrow", "the new name");
     }
 
     [AvaloniaFact]

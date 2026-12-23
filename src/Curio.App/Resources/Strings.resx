@@ -158,6 +158,7 @@
   <data name="NavSmartFolders" xml:space="preserve"><value>Smart folders</value></data>
   <data name="SmartFolderSaveSearch" xml:space="preserve"><value>Save this search</value></data>
   <data name="SmartFolderUpdate" xml:space="preserve"><value>Update</value></data>
+  <data name="SmartFolderUpdateNamed" xml:space="preserve"><value>Update {0}</value></data>
   <data name="SmartFolderSaveAsNew" xml:space="preserve"><value>Save as new</value></data>
   <data name="SmartFolderSaveTitle" xml:space="preserve"><value>Save this search</value></data>
   <data name="SmartFolderSavePrompt" xml:space="preserve"><value>Name this search.</value></data>
@@ -165,6 +166,7 @@
   <data name="SmartFolderNameBox" xml:space="preserve"><value>Name</value></data>
   <data name="SmartFolderSaves" xml:space="preserve"><value>Saves the search: {0}</value></data>
   <data name="SmartFolderSavesEmpty" xml:space="preserve"><value>Saves an empty search.</value></data>
+  <data name="SmartFolderSavesSubfolders" xml:space="preserve"><value>It will include the folder's subfolders too.</value></data>
   <data name="SmartFolderTakenOffer" xml:space="preserve"><value>There is already a smart folder named {0}. Press Update to give it this search.</value></data>
   <data name="SmartFolderRenameTitle" xml:space="preserve"><value>Rename smart folder</value></data>
   <data name="SmartFolderRenamePrompt" xml:space="preserve"><value>New name for {0}.</value></data>

@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Curio.App.Resources;
 using Curio.Core.Search;
 using Curio.Data.Folders;
 
@@ -76,6 +78,10 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
     /// <summary>"Update" and "Save as new" show: the open one's search was changed.</summary>
     [ObservableProperty]
     public partial bool CanUpdate { get; private set; }
+
+    /// <summary>"Update" and the name of the smart folder it overwrites.</summary>
+    [ObservableProperty]
+    public partial string UpdateText { get; private set; } = "";
 
     /// <summary>False while the text has an error: such a search is not saved.</summary>
     [ObservableProperty]
@@ -207,7 +213,9 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
         if (_closed || !CanPress) return;
         // Inside a folder the saved search is not what is on screen: the folder stays open and no entry is marked.
         var scoped = _search.Folder is not null;
-        _ = _edits.SaveSmartAsync(Current(), Replacing, id =>
+        // The saved "folder:X" takes its subfolders in, also while they are left out here.
+        var subfoldersComeAlong = _search.Folder is { IncludeSubfolders: false, HasSubfolders: true };
+        _ = _edits.SaveSmartAsync(Current(), subfoldersComeAlong, Replacing, id =>
         {
             if (!_closed && !scoped) Adopt(id);
         });
@@ -251,6 +259,9 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
 
         CanSave = _open is null && (!string.IsNullOrWhiteSpace(_search.Text) || _search.Folder is not null);
         CanUpdate = _open is not null && !asSaved;
+        UpdateText = _open is { } open && Find(open) is { } smart
+            ? string.Format(CultureInfo.CurrentCulture, Strings.SmartFolderUpdateNamed, NameText.Of(smart.Name))
+            : "";
         CanPress = !_search.HasError;
     }
 }

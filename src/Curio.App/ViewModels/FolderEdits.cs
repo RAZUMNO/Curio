@@ -135,12 +135,13 @@ public sealed partial class FolderEdits
     /// Asks for a name and saves the search. A taken name is offered for "Update": <paramref name="replacing"/> is told the
     /// one that gets another search, <paramref name="saved"/> the id that now has this one.
     /// </summary>
-    public Task SaveSmartAsync(SmartSearch search, Action<SmartFolder> replacing, Action<long> saved) => RunAsync(async ct =>
+    public Task SaveSmartAsync(SmartSearch search, bool subfoldersComeAlong, Action<SmartFolder> replacing, Action<long> saved) => RunAsync(async ct =>
     {
+        var saves = search.Text.Length == 0 ? Strings.SmartFolderSavesEmpty : Format(Strings.SmartFolderSaves, Shown(search.Text));
         var dialog = new FolderNameViewModel(Strings.SmartFolderSaveTitle, Strings.SmartFolderSavePrompt, Strings.SmartFolderSave)
         {
             InputName = Strings.SmartFolderNameBox,
-            Notice = search.Text.Length == 0 ? Strings.SmartFolderSavesEmpty : Format(Strings.SmartFolderSaves, Shown(search.Text)),
+            Notice = subfoldersComeAlong ? saves + " " + Strings.SmartFolderSavesSubfolders : saves,
         };
         SmartFolder? Named(string typed) => FolderName.Clean(typed) is { } clean
             ? _host.Folders.Smart.FirstOrDefault(s => FolderName.Key(s.Name) == FolderName.Key(clean))

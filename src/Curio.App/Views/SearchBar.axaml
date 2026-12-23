@@ -110,9 +110,13 @@
         <Button x:Name="SaveSearchButton" Classes="save" Content="{x:Static res:Strings.SmartFolderSaveSearch}"
                 IsVisible="{Binding SmartFolders.CanSave, FallbackValue=False}" IsEnabled="{Binding SmartFolders.CanPress, FallbackValue=False}"
                 Command="{Binding SmartFolders.SaveCommand}" />
-        <Button x:Name="UpdateSearchButton" Classes="save" Content="{x:Static res:Strings.SmartFolderUpdate}"
+        <Button x:Name="UpdateSearchButton" Classes="save"
                 IsVisible="{Binding SmartFolders.CanUpdate, FallbackValue=False}" IsEnabled="{Binding SmartFolders.CanPress, FallbackValue=False}"
-                Command="{Binding SmartFolders.UpdateCommand}" />
+                Command="{Binding SmartFolders.UpdateCommand}" ToolTip.Tip="{Binding SmartFolders.UpdateText, FallbackValue=''}"
+                AutomationProperties.Name="{Binding SmartFolders.UpdateText, FallbackValue=''}">
+          <TextBlock Text="{Binding SmartFolders.UpdateText, FallbackValue=''}" TextWrapping="NoWrap"
+                     TextTrimming="CharacterEllipsis" MaxWidth="{StaticResource ChipMaxWidth}" />
+        </Button>
         <Button x:Name="SaveAsNewButton" Classes="save" Content="{x:Static res:Strings.SmartFolderSaveAsNew}"
                 IsVisible="{Binding SmartFolders.CanUpdate, FallbackValue=False}" IsEnabled="{Binding SmartFolders.CanPress, FallbackValue=False}"
                 Command="{Binding SmartFolders.SaveCommand}" />
