@@ -27,6 +27,7 @@ public sealed partial class LibraryPageViewModel
         search.FolderTree = () => host.Folders.Tree;
         // Raised on a worker thread; a closed page ignores it. Posted, so it runs once all of this is wired.
         host.Folders.Changed += change => ui.Dispatcher.Post(() => OnFoldersChanged(change));
+        if (Import is { } import) import.OpenFolder = () => search.Folder is { } open ? host.Folders.Tree.Get(open.Folder) : null;
         tree.OpenRequested += OpenFolder;
         edits.Ended += OnTagChangeEnded;
         var smart = SmartFolders = new SmartFoldersViewModel(() => host.Folders.Smart, search, edits,
@@ -101,6 +102,7 @@ public sealed partial class LibraryPageViewModel
         if (_closing.IsCancellationRequested) return;
         Folders?.Refresh();
         if (change.Smart) SmartFolders?.Refresh();
+        if (change.Tree && Review is { Count: > 0 } review) _ = review.RefreshAsync();   // it names where held files go
         if (Search is not { } search) return;
         if (change.Tree) search.FoldersChanged();
         if (search.Folder is not { } scope) return;

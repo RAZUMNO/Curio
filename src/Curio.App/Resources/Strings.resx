@@ -180,6 +180,9 @@
   <data name="ImportScanning" xml:space="preserve"><value>Scanning… {0:N0} files</value></data>
   <data name="ImportFound" xml:space="preserve"><value>{0:N0} files</value></data>
   <data name="ImportFoundOne" xml:space="preserve"><value>1 file</value></data>
+  <data name="ImportRecreateFolders" xml:space="preserve"><value>Recreate folders in Curio</value></data>
+  <data name="ImportPutInto" xml:space="preserve"><value>Put into {0}</value></data>
+  <data name="ImportReviewGoesTo" xml:space="preserve"><value>Goes to {0}</value></data>
   <data name="ImportDeleteOriginals" xml:space="preserve"><value>Send originals to the Recycle Bin after import</value></data>
   <data name="ImportConfirm" xml:space="preserve"><value>Import</value></data>
   <data name="ImportNoteNoRecycleBin" xml:space="preserve"><value>Some files are on a drive without a Recycle Bin; those originals stay where they are.</value></data>

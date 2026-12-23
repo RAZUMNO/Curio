@@ -68,7 +68,7 @@ public sealed class RestoreBackupSafetyTests
             Assert.Equal($"{Strings.BannerRestored} {Strings.BannerRestoredHeldOne}", HostNoticeText.Text(notice));
             await RunMaintenance(h);
             using var c = h.Session.Db.OpenReader();
-            var entry = Assert.Single(ReviewItemViewModel.Read(c, h.Session.Layout));
+            var entry = Assert.Single(ReviewItemViewModel.Read(c, h.Session.Layout, Core.Folders.FolderTree.Empty));
             var item = new ReviewItemViewModel(entry);
             Assert.Equal((Strings.ReviewFromRestore, Strings.ReviewOnlyCopy, ReviewMatchKind.None), (item.Explanation, item.Warning, entry.Match.Kind));
         }

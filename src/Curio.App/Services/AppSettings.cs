@@ -24,6 +24,10 @@ public sealed record AppSettings
     /// <summary>Whether an open folder shows the files of its subfolders too.</summary>
     /// <remarks>Not <c>init</c>: the source-generated reader sets those to false when the file has no such entry.</remarks>
     public bool IncludeSubfolders { get; set; } = true;
+
+    /// <summary>Whether "Recreate folders in Curio" starts on in the import options.</summary>
+    /// <remarks>Not <c>init</c>, as above.</remarks>
+    public bool RecreateFolders { get; set; } = true;
 }
 
 /// <summary>Source-generated JSON for <see cref="AppSettings"/> (NativeAOT: no reflection).</summary>

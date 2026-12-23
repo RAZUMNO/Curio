@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Curio.App.Resources;
+using Curio.Core.Folders;
 using Curio.Core.Hashing;
 using Curio.Core.Import;
 using Curio.Core.Library;
@@ -19,7 +20,11 @@ public enum ReviewMatchKind { File, TrashedFile, Held, Deleted, Skipped, Replace
 public sealed record ReviewMatch(ReviewMatchKind Kind, long? FileId = null, ReviewItem? Staged = null, string? Hash = null);
 
 /// <summary>One row of Import review, as read from the library (off the UI thread).</summary>
-public sealed record ReviewEntry(ReviewItem Item, ReviewMatch Match, bool FromLibraryCheck);
+public sealed record ReviewEntry(ReviewItem Item, ReviewMatch Match, bool FromLibraryCheck)
+{
+    /// <summary>The folders it goes to when it is taken in, as text; null: none.</summary>
+    public string? Place { get; init; }
+}
 
 /// <summary>A held newcomer in the Review list.</summary>
 public sealed partial class ReviewItemViewModel : ObservableObject
@@ -35,6 +40,7 @@ public sealed partial class ReviewItemViewModel : ObservableObject
             ? null
             : Format(Strings.ReviewRealType, entry.Item.File.Ext);
         Explanation = Explain(entry);
+        Place = Goes(entry);
         Warning = entry.FromLibraryCheck || IsFromRestore(entry.Item) ? Strings.ReviewOnlyCopy : null;
     }
 
@@ -65,7 +71,33 @@ public sealed partial class ReviewItemViewModel : ObservableObject
 
     public bool HasProblem => Problem is not null;
 
-    public string AccessibleName => string.Join(' ', new[] { Name, RealType, Explanation, Warning, Problem }.Where(t => t is not null));
+    public string AccessibleName => string.Join(' ', new[] { Name, RealType, Explanation, Place, Warning, Problem }.Where(t => t is not null));
+
+    /// <summary>"Goes to Art/Fate", for a file that was imported into a folder.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPlace))]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
+    public partial string? Place { get; private set; }
+
+    public bool HasPlace => Place is not null;
+
+    private static string? Goes(ReviewEntry entry) => entry.Place is { } place ? Format(Strings.ImportReviewGoesTo, place) : null;
+
+    /// <summary>
+    /// The paths of the targets as the import would make them: below the parent, or from the top once the parent is deleted.
+    /// </summary>
+    internal static string? PlaceOf(IReadOnlyList<FolderTarget> targets, FolderTree tree)
+    {
+        var places = new List<string>(targets.Count);
+        foreach (var target in targets)
+        {
+            IReadOnlyList<string> above = target.ParentFolderId is { } parent && tree.Get(parent) is not null ? tree.PathOf(parent) : [];
+            var path = string.Join('/', above.Concat(target.Path));
+            if (path.Length > 0) places.Add(DisplayText.SanitizeName(path));
+        }
+
+        return places.Count == 0 ? null : string.Join(", ", places.Distinct());
+    }
 
     public int? Distance => Entry.Item.Distance;
 
@@ -80,6 +112,7 @@ public sealed partial class ReviewItemViewModel : ObservableObject
     {
         Entry = entry;
         Explanation = Explain(entry);
+        Place = Goes(entry);
         OnPropertyChanged(nameof(AccessibleName));
     }
 
@@ -116,11 +149,14 @@ public sealed partial class ReviewItemViewModel : ObservableObject
     private static string Format(string format, object value) => string.Format(CultureInfo.CurrentCulture, format, value);
 
     /// <summary>Reads the list, newest first, and what each item matches. Blocking: call it on a worker.</summary>
-    internal static List<ReviewEntry> Read(Microsoft.Data.Sqlite.SqliteConnection c, LibraryLayout layout)
+    internal static List<ReviewEntry> Read(Microsoft.Data.Sqlite.SqliteConnection c, LibraryLayout layout, FolderTree tree)
     {
         var items = ImportReviewRepository.List(c);
         var heldBySha = items.GroupBy(i => i.File.Sha256).ToDictionary(g => g.Key, g => g.ToList());
-        return [.. items.Reverse().Select(i => new ReviewEntry(i, Resolve(c, i, heldBySha), IsFromLibraryCheck(i, layout)))];
+        return [.. items.Reverse().Select(i => new ReviewEntry(i, Resolve(c, i, heldBySha), IsFromLibraryCheck(i, layout))
+        {
+            Place = PlaceOf(i.FolderTargets, tree),
+        })];
     }
 
     private static ReviewMatch Resolve(Microsoft.Data.Sqlite.SqliteConnection c, ReviewItem item, Dictionary<Hash256, List<ReviewItem>> held)
