@@ -43,4 +43,41 @@ public class RevealInFolderTests
 
     [Fact]
     public void A_path_that_is_not_full_is_refused() => Assert.Throws<ArgumentException>(() => RevealInFolder.Target("a.png"));
+
+    [Theory]
+    [InlineData("Shown", false)]
+    [InlineData("Failed", true)]
+    [InlineData("TimedOut", false)]   // the window may still come: a second one would open beside it
+    [InlineData(null, true)]          // a folder, or not Windows: there is no native step
+    public void The_command_runs_only_when_the_shell_did_not_show_the_file(string? native, bool command)
+    {
+        var (asked, ran) = (0, 0);
+        Func<RevealInFolder.ShellSelect>? select = native is null
+            ? null
+            : () =>
+            {
+                asked++;
+                return Enum.Parse<RevealInFolder.ShellSelect>(native);
+            };
+
+        RevealInFolder.Reveal(select, () => ran++);
+
+        Assert.Equal(native is null ? 0 : 1, asked);
+        Assert.Equal(command ? 1 : 0, ran);
+    }
+
+    [Fact]
+    public void The_shell_answers_failure_for_a_path_that_does_not_exist()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The Windows shell exists on Windows only.");
+            return;
+        }
+
+        using var tmp = new TempDir();
+
+        // It fails while the name is parsed, so no window opens.
+        Assert.Equal(RevealInFolder.ShellSelect.Failed, RevealInFolder.SelectInShell(Path.Combine(tmp.Path, "gone.png")));
+    }
 }
