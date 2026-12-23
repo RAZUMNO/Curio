@@ -110,6 +110,7 @@ public partial class ResultsGrid : UserControl
         if (_topLevel is Window shown) shown.Deactivated -= OnWindowDeactivated;
         _topLevel = null;
         _archiveKeyDown = false;
+        EdgeScroll.Stop();
         HideAll();
         base.OnDetachedFromVisualTree(e);
     }

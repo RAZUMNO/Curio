@@ -18,6 +18,8 @@ public partial class FolderTree : UserControl
 {
     private const double DragDistance = 4;
 
+    internal EdgeScroll EdgeScroll { get; } = new();
+
     private FolderTreeViewModel? _vm;
     private (FolderRowViewModel Row, PointerPressedEventArgs Args)? _pressed;
     private FolderRowViewModel? _marked;
@@ -38,13 +40,18 @@ public partial class FolderTree : UserControl
         // Also raised between rows: only out of the list takes the mark away.
         FolderList.AddHandler(DragDrop.DragLeaveEvent, (_, e) =>
         {
+            EdgeScroll.Leave();
             if (new Rect(FolderList.Bounds.Size).Contains(e.GetPosition(FolderList))) return;
             Mark(null, null);
             _vm?.Hover(null);
         });
         // A drag of tiles given up over the tree leaves no mark behind.
         AttachedToVisualTree += (_, _) => TopLevel.GetTopLevel(this)?.AddHandler(ResultsGrid.TileDragEndedEvent, OnTileDragEnded);
-        DetachedFromVisualTree += (_, _) => TopLevel.GetTopLevel(this)?.RemoveHandler(ResultsGrid.TileDragEndedEvent, OnTileDragEnded);
+        DetachedFromVisualTree += (_, _) =>
+        {
+            EdgeScroll.Stop();
+            TopLevel.GetTopLevel(this)?.RemoveHandler(ResultsGrid.TileDragEndedEvent, OnTileDragEnded);
+        };
         FolderHeading.AddHandler(DragDrop.DragEnterEvent, OnDragOverHeading);
         FolderHeading.AddHandler(DragDrop.DragOverEvent, OnDragOverHeading);
         FolderHeading.AddHandler(DragDrop.DropEvent, OnDropHeading);
@@ -52,6 +59,7 @@ public partial class FolderTree : UserControl
 
     private void OnTileDragEnded(object? sender, RoutedEventArgs e)
     {
+        EdgeScroll.Stop();
         Mark(null, null);
         _vm?.Hover(null);
     }
@@ -166,6 +174,7 @@ public partial class FolderTree : UserControl
             e.Handled = true;
             Mark(over, FolderDropZone.Into);
             _vm?.Hover(over?.Id);
+            if (FolderList.Scroll is ScrollViewer scroll) EdgeScroll.Over(scroll, e.GetPosition(scroll).Y);
             return;
         }
 
@@ -183,6 +192,7 @@ public partial class FolderTree : UserControl
         if (e.DataTransfer.TryGetValue(ResultsGrid.Format) is { } files)
         {
             e.Handled = true;
+            EdgeScroll.Stop();
             Mark(null, null);
             _vm?.Hover(null);
             if (RowOf(e.Source) is { } over) _ = _vm?.DropFilesAsync(over.Id, files.Ids);
