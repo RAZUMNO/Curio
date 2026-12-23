@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Curio.Core.Export;
 using Curio.Core.Files;
 using Curio.Core.Hashing;
@@ -22,8 +23,9 @@ namespace Curio.Data.Export;
 /// overwrites, and the only files it deletes are its own temporary ones (<c>~curio-&lt;token&gt;-&lt;seq&gt;.part</c>).
 /// Every folder it writes into is, by its real path, inside the real target and outside the library.
 /// <para>
-/// Each file gets one outcome in <c>export_items.done</c>, and the rest go on. A full disk, a target that is gone and a
-/// files folder that is not there pause the type instead; the job stays queued and continues with the same names.
+/// Each file gets one outcome in <c>export_items.done</c>, and the rest go on. A full target disk and a target that is gone
+/// set this job aside (<see cref="ExportSetAsideException"/>); a files folder that is not there pauses the type. Either way
+/// the job continues later with the same names.
 /// </para>
 /// </summary>
 public sealed class ExportJob(LibrarySession session, ExportPlanner planner, TagService tags, IMarkOfTheWeb motw, IFreeSpace space, IFinalPaths finals)
@@ -35,6 +37,19 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
 
     public const string DiskFullReason = "disk_full";
     public const string TargetMissingReason = "export_target_missing";
+
+    /// <summary>The <c>last_error</c> of an export that is set aside.</summary>
+    public static IReadOnlyList<string> SetAsideReasons { get; } = [DiskFullReason, TargetMissingReason];
+
+    /// <summary>The <c>last_error</c> of an export of a folder that was deleted before its names were planned.</summary>
+    public const string FolderGoneReason = "export_folder_gone";
+
+    /// <summary>An export that ended only until its target can be written to again.</summary>
+    public static bool IsSetAside(JobRecord job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        return job is { Type: JobType, State: JobState.Failed, LastError: { } error } && SetAsideReasons.Contains(error);
+    }
 
     // export_items.done
     public const string Exported = "exported";
@@ -140,10 +155,11 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
             await planner.PlanAsync(job.Id, request, ct).ConfigureAwait(false);
             session.Crash.Hit(CrashPoint.ExportAfterPlan);
             RequireFilesRoot();
-            var target = RealTarget(request.Target) ?? throw new PauseQueueException(TargetMissingReason);
+            var target = RealTarget(request.Target) ?? throw new ExportSetAsideException(TargetMissingReason);
             List<Item> items;
             using (var c = session.Db.OpenReader()) items = Pending(c, job.Id, -1);
             var run = new Run(job.Id, request, token, target);
+            if (request.TextFiles) LoadNames(run);
             try
             {
                 for (var i = 0; i < items.Count; i++)
@@ -159,9 +175,35 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
                 foreach (var part in run.Left) TryDeletePart(part);
             }
         }
+        catch (ExportSetAsideException)
+        {
+            ct.ThrowIfCancellationRequested();   // cancelled is cancelled, whatever else went wrong
+            throw;
+        }
+        catch (Exception e) when (e is SqliteException && DiskFull.Is(e))
+        {
+            // The library's own disk: that holds every export.
+            throw new PauseQueueException(JobScheduler.StoreErrorReason, e);
+        }
         catch (Exception e) when (DiskFull.Is(e))
         {
-            throw new PauseQueueException(DiskFullReason, e);
+            ct.ThrowIfCancellationRequested();
+            throw new ExportSetAsideException(DiskFullReason, e);
+        }
+    }
+
+    // Every name the job's rows have or were given, so that no numbered name takes one, or its text file.
+    private void LoadNames(Run run)
+    {
+        using var c = session.Db.OpenReader();
+        using var cmd = c.Cmd("SELECT rel_path, done, detail FROM export_items WHERE job_id = $job").P("$job", run.Job);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var path = r.GetString(0);
+            run.Take(path);
+            if (r.GetStringOrNull(1) == Renamed && r.GetStringOrNull(2) is { } name)
+                run.Take(path[..(path.LastIndexOf('/') + 1)] + name);
         }
     }
 
@@ -176,7 +218,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
         catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && !DiskFull.Is(e))
         {
             // Whatever this was, a drive that is gone is not this file's failure.
-            if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason, e);
+            if (!Directory.Exists(run.Request.Target)) throw new ExportSetAsideException(TargetMissingReason, e);
             if (!session.ProveFilesRoot()) throw new PauseQueueException(LibrarySession.FilesRootUnavailableReason, e);
             System.Diagnostics.Trace.TraceWarning($"Export of file {item.File} failed: {e.Message}");
             result = new Result(Failed, e is UnauthorizedAccessException ? AccessDenied : IoFailed);
@@ -205,7 +247,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
             return ReadFile(item.File) is not { } now ? new Result(Gone) : new Result(now.Trashed ? InTrash : Missing);
         }
 
-        if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason);
+        if (!Directory.Exists(run.Request.Target)) throw new ExportSetAsideException(TargetMissingReason);
         if (Parts(item.Path) is not { } parts) return new Result(Failed, BadName);
         var walls = new ExportWalls(session.Layout, finals);
         var (folder, failure) = Folder(run.Target, parts, walls, create: true);
@@ -227,16 +269,19 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
                 var done = relPath == item.Path ? Exported : Renamed;
                 var detail = relPath == item.Path ? null : name;
                 var there = Look(path);
-                if (there == Entry.Nothing)
+                var ours = there == Entry.File && await HoldsAsync(path, file.Size, file.Sha.ToArray(), ct).ConfigureAwait(false);
+                // A numbered name is chosen here, not by the plan: its text file must be free for this picture too.
+                var usable = relPath == item.Path || !run.Request.TextFiles || TextIsFree(run, relPath, folder, ours);
+                if (usable && there == Entry.Nothing)
                 {
                     if (!copied)
                     {
-                        if (space.AvailableBytes(folder) < file.Size + DiskFull.ReserveBytes) throw new PauseQueueException(DiskFullReason);
+                        if (space.AvailableBytes(folder) < file.Size + DiskFull.ReserveBytes) throw new ExportSetAsideException(DiskFullReason);
                         // Comparing names can have taken long: the folder is looked at again before anything is put into it.
                         // One that is gone is made level by level as before, never by the file store on the way.
                         if (!Directory.Exists(folder))
                         {
-                            if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason);
+                            if (!Directory.Exists(run.Request.Target)) throw new ExportSetAsideException(TargetMissingReason);
                             var (again, why) = Folder(run.Target, parts, walls, create: true);
                             if (why is not null) return new Result(Failed, why);
                             if (!string.Equals(again, folder, PathCase)) return new Result(Failed, OutsideTarget);
@@ -271,7 +316,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
                     copied = false;
                     session.Crash.Hit(CrashPoint.ExportAfterRename);
                 }
-                else if (there == Entry.File && await HoldsAsync(path, file.Size, file.Sha.ToArray(), ct).ConfigureAwait(false))
+                else if (usable && ours)
                 {
                     done = relPath == item.Path ? AlreadyThere : Renamed;
                     if (copied)
@@ -291,6 +336,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
 
                 var text = run.Request.TextFiles ? await TextAsync(run, item, file, folder, name, walls).ConfigureAwait(false) : null;
                 session.Crash.Hit(CrashPoint.ExportAfterText);
+                if (run.Request.TextFiles) run.Take(relPath);
                 return new Result(done, detail, text);
             }
 
@@ -305,6 +351,15 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
         {
             if (!crashed && !TryDeletePart(part)) run.Left.Add(part);
         }
+    }
+
+    // Whether the picture at `relPath` may have its text file: no row of the job has either name, and no text file is there,
+    // unless the picture there has our bytes (then it is this export's own, from before a restart).
+    private static bool TextIsFree(Run run, string relPath, string folder, bool ours)
+    {
+        var textPath = TagTextFile.PathFor(relPath);
+        return !run.Has(relPath) && !run.Has(textPath)
+               && (ours || Look(Path.Combine(folder, textPath[(textPath.LastIndexOf('/') + 1)..])) == Entry.Nothing);
     }
 
     // The text file beside the picture named `name` (spec §8.4): written like it, and never over anything.
@@ -530,7 +585,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
     // Right before a write: the folder is still where it was found to be.
     private bool IsStillSafe(Run run, string folder, ExportWalls walls)
     {
-        if (!Directory.Exists(run.Request.Target)) throw new PauseQueueException(TargetMissingReason);
+        if (!Directory.Exists(run.Request.Target)) throw new ExportSetAsideException(TargetMissingReason);
         return Directory.Exists(folder)
                && string.Equals(RealPaths.Real(folder), folder, PathCase)
                && IsAllowed(run.Target, folder, walls);
@@ -553,7 +608,7 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
         }
     }
 
-    private static List<Item> Pending(Microsoft.Data.Sqlite.SqliteConnection c, long job, int limit)
+    private static List<Item> Pending(SqliteConnection c, long job, int limit)
     {
         using var cmd = c.Cmd(
                 "SELECT seq, file_id, rel_path FROM export_items WHERE job_id = $job AND done IS NULL ORDER BY seq LIMIT $limit")
@@ -579,6 +634,19 @@ public sealed class ExportJob(LibrarySession session, ExportPlanner planner, Tag
     {
         /// <summary>Temporary files that could not be deleted when their file ended.</summary>
         public List<string> Left { get; } = [];
+
+        private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>A picture's name below the target, and its text file's, are spoken for.</summary>
+        public void Take(string relPath)
+        {
+            _names.Add(Composed(relPath));
+            _names.Add(Composed(TagTextFile.PathFor(relPath)));
+        }
+
+        public bool Has(string relPath) => _names.Contains(Composed(relPath));
+
+        private static string Composed(string path) => path.Normalize(NormalizationForm.FormC);
     }
 
     private sealed record Item(int Seq, long File, string Path);

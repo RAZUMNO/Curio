@@ -276,7 +276,8 @@ public class ExportPlannerTests
         var folder = await lib.PlanAsync(Folder(a, true));
         var preview = await lib.Planner.PreviewAsync(Selection([f, trashed, 9999, g]), 5, Ct);
 
-        Assert.Equal([$"{f} 1 f.jpg", $"{g} 2 g.jpg"], selection);
+        // What was chosen and is left out by now is in the plan with its outcome, after what will be written.
+        Assert.Equal([$"{f} 1 f.jpg", $"{g} 2 g.jpg", $"{trashed} t.jpg in_trash", "9999  gone"], selection);
         Assert.Equal([$"{f} 1 f.jpg", $"{g} 2 g.jpg"], folder);
         Assert.Equal((2, 5L), (preview.Files, preview.Bytes));
     }

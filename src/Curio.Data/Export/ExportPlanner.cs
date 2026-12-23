@@ -42,7 +42,7 @@ public sealed class ExportPlanner(SqliteDatabase db, TagService tags, FolderServ
             var sources = Sources(c, tx, request, ct);
             var pattern = Parse(request);
             var first = pattern.Error is null && names > 0
-                ? Plan(c, tx, request, pattern, sources, ct).Where(row => !row.Failed).Take(names).Select(row => row.Path).ToList()
+                ? Plan(c, tx, request, pattern, sources, ct).Where(row => row.Done is null).Take(names).Select(row => row.Path).ToList()
                 : [];
             return new ExportPreview(sources.Sum(s => s.Files.Count), sources.Sum(s => s.Files.Sum(f => f.Size)), first);
         }, ct);
@@ -50,9 +50,10 @@ public sealed class ExportPlanner(SqliteDatabase db, TagService tags, FolderServ
 
     /// <summary>
     /// Writes the rows of the job, all in one transaction; nothing when it has rows already, so that a job that starts again
-    /// keeps its names.
+    /// keeps its names. Files of a selection that are in the Trash or gone by now get a row with that outcome.
     /// </summary>
     /// <exception cref="ArgumentException">The pattern has an error.</exception>
+    /// <exception cref="InvalidOperationException">The folder is gone (<see cref="ExportJob.FolderGoneReason"/>).</exception>
     public Task PlanAsync(long jobId, ExportRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -66,7 +67,10 @@ public sealed class ExportPlanner(SqliteDatabase db, TagService tags, FolderServ
                 var pattern = Parse(request);
                 if (pattern.Error is { } error)
                     throw new ArgumentException($"The pattern has an error: {error.Problem} at {error.Start}.", nameof(request));
-                rows = [.. Plan(c, tx, request, pattern, Sources(c, tx, request, ct), ct)];
+                if (request.Files is null && request.Folder is { } folder && folders.Tree.Get(folder) is null)
+                    throw new InvalidOperationException(ExportJob.FolderGoneReason);
+                var sources = Sources(c, tx, request, ct);
+                rows = [.. Plan(c, tx, request, pattern, sources, ct), .. LeftOut(c, tx, request, sources, ct)];
             }
 
             await db.Writer.RunAsync((c, tx) =>
@@ -81,8 +85,8 @@ public sealed class ExportPlanner(SqliteDatabase db, TagService tags, FolderServ
                     cmd.Parameters["$seq"].Value = i;
                     cmd.Parameters["$file"].Value = rows[i].File;
                     cmd.Parameters["$path"].Value = rows[i].Path;
-                    cmd.Parameters["$done"].Value = rows[i].Failed ? "failed" : DBNull.Value;
-                    cmd.Parameters["$detail"].Value = rows[i].Failed ? PathTooLong : DBNull.Value;
+                    cmd.Parameters["$done"].Value = (object?)rows[i].Done ?? DBNull.Value;
+                    cmd.Parameters["$detail"].Value = (object?)rows[i].Detail ?? DBNull.Value;
                     cmd.ExecuteNonQuery();
                 }
 
@@ -223,7 +227,32 @@ public sealed class ExportPlanner(SqliteDatabase db, TagService tags, FolderServ
 
     private readonly record struct FileValues(string Ext, string Sha256, string Md5, FileRating? Rating, long ImportedAt, string Name);
 
-    private readonly record struct Row(long File, string Path, bool Failed);
+    /// <param name="Done">Null for a file to be written.</param>
+    private readonly record struct Row(long File, string Path, string? Done = null, string? Detail = null);
+
+    // The chosen files that the sources left out, with why: the report names them too.
+    private static List<Row> LeftOut(
+        SqliteConnection c, SqliteTransaction tx, ExportRequest request, List<Source> sources, CancellationToken ct)
+    {
+        if (request.Files is not { } given) return [];
+        var written = sources.SelectMany(s => s.Files).Select(f => f.Id).ToHashSet();
+        var rows = new List<Row>();
+        foreach (var chunk in given.Distinct().Where(id => !written.Contains(id)).Chunk(ChunkFiles))
+        {
+            ct.ThrowIfCancellationRequested();
+            var files = ReadFiles(c, tx, chunk);
+            foreach (var id in chunk)
+            {
+                // A file that is gone has left no name behind.
+                rows.Add(files.TryGetValue(id, out var file)
+                    ? new Row(id, ExportNames.Part(DisplayText.SplitName(DisplayText.SanitizeName(file.Name)).Stem) + "." + file.Ext,
+                        ExportJob.InTrash)
+                    : new Row(id, "", ExportJob.Gone));
+            }
+        }
+
+        return rows;
+    }
 
     /// <summary>The names given out so far: files, their text files and folders, compared without case in composed form.</summary>
     private sealed class Names(string target, bool textFiles)
@@ -264,7 +293,7 @@ public sealed class ExportPlanner(SqliteDatabase db, TagService tags, FolderServ
 
             // Nothing fits: the row says which file it was.
             var asked = folders.Concat(parts).Select(ExportNames.Part);
-            return new Row(file, string.Join('/', asked) + "." + ext, true);
+            return new Row(file, string.Join('/', asked) + "." + ext, ExportJob.Failed, PathTooLong);
         }
 
         private static string WithExtension(string path, string sizing, string ext) =>
@@ -278,7 +307,7 @@ public sealed class ExportPlanner(SqliteDatabase db, TagService tags, FolderServ
             Reserve(path);
             if (textFiles) Reserve(TagTextFile.PathFor(path));
             for (var slash = path.LastIndexOf('/'); slash > 0; slash = path.LastIndexOf('/', slash - 1)) Reserve(path[..slash]);
-            return new Row(file, path, false);
+            return new Row(file, path);
         }
 
         private void Reserve(string path) => _taken.Add(Composed(path));

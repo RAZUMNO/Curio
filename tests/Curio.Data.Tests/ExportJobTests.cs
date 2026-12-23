@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Curio.Core.Export;
 using Curio.Core.Files;
 using Curio.Core.Hashing;
 using Curio.Core.Import;
@@ -682,6 +683,135 @@ public class ExportJobTests
             rows);
     }
 
+    // A foreign a.jpg is in the target; planned are a.jpg and a (2).png, whose text file is a (2).txt.
+    private static async Task<(Lib Lib, long Job)> ForeignPictureAsync()
+    {
+        var lib = await Lib.NewAsync();
+        var jpg = lib.Add("a", "the jpg", ext: "jpg");
+        var png = lib.Add("a", "the png");
+        lib.Execute($"UPDATE files SET rating = 0 WHERE id = {jpg}");
+        lib.Execute($"UPDATE files SET rating = 3 WHERE id = {png}");
+        File.WriteAllText(Path.Combine(lib.Target, "a.jpg"), "theirs");
+        return (lib, await lib.EnqueueAsync(lib.Request([jpg, png], text: true)));
+    }
+
+    private static void OursBesideTheirOwnText(Lib lib)
+    {
+        Assert.Equal(["a (2).png", "a (2).txt", "a (3).jpg", "a (3).txt", "a.jpg"], lib.Tree());
+        Assert.Equal(["the png", "rating:explicit\n", "the jpg", "rating:general\n"],
+            [lib.Read("a (2).png"), lib.Read("a (2).txt"), lib.Read("a (3).jpg"), lib.Read("a (3).txt")]);
+    }
+
+    [Fact]
+    public async Task A_numbered_name_never_takes_the_text_file_of_another_planned_picture()
+    {
+        var (lib, job) = await ForeignPictureAsync();
+        await using var _ = lib;
+
+        await lib.RunAsync(job);
+
+        Assert.Equal(["a.jpg|renamed|written|a (3).jpg", "a (2).png|exported|written|-"], lib.Rows(job));
+        OursBesideTheirOwnText(lib);
+    }
+
+    [Fact]
+    public async Task A_numbered_name_with_its_text_file_is_found_again_after_a_restart()
+    {
+        var (lib, job) = await ForeignPictureAsync();
+        await using var _ = lib;
+        lib.Session.Crash = new CrashOnce(CrashPoint.ExportAfterText);
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => lib.RunAsync(job));
+
+        await lib.RunAsync(job);
+
+        Assert.Equal(["a.jpg|renamed|written|a (3).jpg", "a (2).png|exported|written|-"], lib.Rows(job));
+        OursBesideTheirOwnText(lib);
+    }
+
+    [Fact]
+    public async Task A_numbered_name_whose_text_file_is_on_disk_is_passed_over()
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = lib.Add("a", "ours");
+        lib.Execute($"UPDATE files SET rating = 0 WHERE id = {a}");
+        File.WriteAllText(Path.Combine(lib.Target, "a.png"), "theirs");
+        File.WriteAllText(Path.Combine(lib.Target, "a (2).txt"), "rating:general\n");
+
+        var job = await lib.ExportAsync([a], text: true);
+
+        Assert.Equal(["a.png|renamed|written|a (3).png"], lib.Rows(job));
+        Assert.Equal(["a (2).txt", "a (3).png", "a (3).txt", "a.png"], lib.Tree());
+    }
+
+    // Two names so long that their numbered forms are cut to the same one. The first has no tags, so no text file of it
+    // stands in the way of the second one's.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_numbered_name_taken_in_this_job_is_not_given_a_second_time(bool restart)
+    {
+        await using var lib = await Lib.NewAsync();
+        var stem = new string('x', ExportNames.MaxPart - 5);
+        var first = lib.Add(stem + "1", "first", ext: "jpg");
+        var second = lib.Add(stem + "2", "second");
+        lib.Execute($"UPDATE files SET rating = 0 WHERE id = {second}");
+        File.WriteAllText(Path.Combine(lib.Target, stem + "1.jpg"), "theirs");
+        File.WriteAllText(Path.Combine(lib.Target, stem + "2.png"), "theirs");
+        var job = await lib.EnqueueAsync(lib.Request([first, second], text: true));
+        if (restart)
+        {
+            // After the first row is recorded, at the second file.
+            var copies = 0;
+            lib.Session.Crash = new Act(CrashPoint.ExportAfterText, () => lib.Session.Crash = new Act(CrashPoint.ExportAfterCopy,
+                () => { if (copies++ == 0) throw new SimulatedCrashException(CrashPoint.ExportAfterCopy); }));
+            await Assert.ThrowsAsync<SimulatedCrashException>(() => lib.RunAsync(job));
+        }
+
+        await lib.RunAsync(job);
+
+        var pictures = lib.Tree().Where(n => n.Contains(" (", StringComparison.Ordinal) && !n.EndsWith(".txt", StringComparison.Ordinal));
+        Assert.Equal(2, pictures.Select(n => n[..n.LastIndexOf('.')]).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task A_folder_that_is_gone_fails_the_export_with_its_own_reason()
+    {
+        await using var lib = await Lib.NewAsync();
+        var job = await lib.EnqueueAsync(new ExportRequest(lib.Target, null, 999, false, "{name}", false));
+
+        var failed = await Assert.ThrowsAsync<InvalidOperationException>(() => lib.RunAsync(job));
+
+        Assert.Equal(ExportJob.FolderGoneReason, failed.Message);
+    }
+
+    [Fact]
+    public async Task A_full_library_disk_pauses_exports_for_the_database()
+    {
+        await using var lib = await Lib.NewAsync();
+        var job = await lib.EnqueueAsync(lib.Request([lib.Add("a", "one")]));
+        lib.Session.Crash = new Act(CrashPoint.ExportAfterPlan,
+            () => throw new Microsoft.Data.Sqlite.SqliteException("database or disk is full", 13));
+
+        var pause = await Assert.ThrowsAsync<PauseQueueException>(() => lib.RunAsync(job));
+
+        Assert.Equal(JobScheduler.StoreErrorReason, pause.Reason);
+    }
+
+    [Fact]
+    public async Task An_export_cancelled_as_its_target_goes_is_cancelled_not_set_aside()
+    {
+        await using var lib = await Lib.NewAsync();
+        var job = await lib.EnqueueAsync(lib.Request([lib.Add("a", "one")]));
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        lib.Session.Crash = new Act(CrashPoint.ExportAfterPlan, () =>
+        {
+            cancel.Cancel();
+            Directory.Delete(lib.Target);
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lib.RunCancellableAsync(job, cancel.Token));
+    }
+
     private static async Task<(JobScheduler Jobs, Func<string?> Paused)> SchedulerAsync(Lib lib)
     {
         var jobs = new JobScheduler(lib.Jobs, 2);
@@ -701,42 +831,67 @@ public class ExportJobTests
     [InlineData("free_space", "disk_full")]
     [InlineData("write", "disk_full")]
     [InlineData("target", "export_target_missing")]
-    [InlineData("files_root", LibrarySession.FilesRootUnavailableReason)]
-    public async Task Disk_full_and_missing_target_pause_only_exports(string what, string reason)
+    public async Task A_full_disk_or_missing_target_sets_only_that_export_aside(string what, string reason)
+    {
+        await using var lib = await Lib.NewAsync();
+        var a = lib.Add("a", "one");
+        var (jobs, paused) = await SchedulerAsync(lib);
+        await using var _ = jobs;
+        var other = Directory.CreateDirectory(Path.Combine(lib.Root, "other")).FullName;
+        switch (what)
+        {
+            case "free_space": lib.Space.Bytes = 10; break;
+            case "write": lib.Files.MoveFails = new IOException("full", unchecked((int)0x80070070)); break;
+            case "target": Directory.Delete(lib.Target); break;
+        }
+
+        var id = await jobs.EnqueueAsync(ExportJob.JobType, ExportJob.Payload(lib.Request([a])), batchId: 1);
+        await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        lib.Space.Bytes = long.MaxValue;
+        lib.Files.MoveFails = null;
+        var next = await jobs.EnqueueAsync(ExportJob.JobType, ExportJob.Payload(lib.Request([a], target: other)), batchId: 2);
+        await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.Null(paused());
+        var job = (await lib.Jobs.ListBatchAsync(1)).Single();
+        Assert.Equal((JobState.Failed, reason), (job.State, job.LastError));
+        Assert.True(ExportJob.IsSetAside(job));
+        Assert.Equal(["a.png|-|-|-"], lib.Rows(id));
+        Assert.Equal(["a.png|exported|-|-"], lib.Rows(next));
+        if (what != "target") Assert.Empty(lib.Tree());
+        else Assert.False(Directory.Exists(lib.Target));
+
+        Directory.CreateDirectory(lib.Target);
+        Assert.True(await jobs.RequeueAsync(() => lib.Jobs.RequeueAsync(id, ExportJob.SetAsideReasons)));
+        await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.Equal(["a.png|exported|-|-"], lib.Rows(id));
+        Assert.Equal("one", lib.Read("a.png"));
+        Assert.Equal(JobState.Done, (await lib.Jobs.ListBatchAsync(1)).Single().State);
+    }
+
+    [Fact]
+    public async Task A_missing_files_folder_pauses_only_exports()
     {
         await using var lib = await Lib.NewAsync();
         var a = lib.Add("a", "one");
         var (jobs, paused) = await SchedulerAsync(lib);
         await using var _ = jobs;
         var away = Path.Combine(lib.Root, "away");
-        switch (what)
-        {
-            case "free_space": lib.Space.Bytes = 10; break;
-            case "write": lib.Files.MoveFails = new IOException("full", unchecked((int)0x80070070)); break;
-            case "target": Directory.Delete(lib.Target); break;
-            case "files_root": Directory.Move(lib.Session.Layout.FilesRoot, away); break;
-        }
+        Directory.Move(lib.Session.Layout.FilesRoot, away);
 
         var id = await jobs.EnqueueAsync(ExportJob.JobType, ExportJob.Payload(lib.Request([a])), batchId: 1);
         var import = await jobs.EnqueueAsync("import", "", batchId: 2);
         await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
 
-        Assert.Equal(reason, paused());
+        Assert.Equal(LibrarySession.FilesRootUnavailableReason, paused());
         Assert.Equal(JobState.Queued, (await lib.Jobs.ListBatchAsync(1)).Single().State);
         Assert.Equal(JobState.Done, (await lib.Jobs.ListBatchAsync(2)).Single().State);
         Assert.Equal(["a.png|-|-|-"], lib.Rows(id));
-        if (what != "target") Assert.Empty(lib.Tree());
-        else Assert.False(Directory.Exists(lib.Target));
+        Assert.Empty(lib.Tree());
 
-        lib.Space.Bytes = long.MaxValue;
-        lib.Files.MoveFails = null;
-        Directory.CreateDirectory(lib.Target);
-        if (what == "files_root")
-        {
-            Directory.Move(away, lib.Session.Layout.FilesRoot);
-            Assert.True(await lib.Session.AttachFilesRootAsync(() => Task.CompletedTask, useAnyway: false));
-        }
-
+        Directory.Move(away, lib.Session.Layout.FilesRoot);
+        Assert.True(await lib.Session.AttachFilesRootAsync(() => Task.CompletedTask, useAnyway: false));
         jobs.Resume(ExportJob.JobType);
         await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
 
@@ -998,8 +1153,8 @@ public class ExportJobTests
 
         if (detail is null)
         {
-            var pause = await Assert.ThrowsAsync<PauseQueueException>(() => lib.RunAsync(job));
-            Assert.Equal(ExportJob.DiskFullReason, pause.Reason);
+            var aside = await Assert.ThrowsAsync<ExportSetAsideException>(() => lib.RunAsync(job));
+            Assert.Equal(ExportJob.DiskFullReason, aside.Message);
             Assert.Equal(["big.png|-|-|-", "small.png|-|-|-"], lib.Rows(job));
             Assert.Empty(lib.Tree());
         }

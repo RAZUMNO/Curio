@@ -1421,6 +1421,30 @@ public class JobSchedulerTests
             Assert.All(ids, id => Assert.Equal(last.GetValueOrDefault(id, JobState.Queued), store.Get(id).State));
         }
     }
+
+    [Fact]
+    public async Task A_job_queued_again_while_it_still_ends_runs_again()
+    {
+        var store = new MemoryJobStore();
+        await using var jobs = new JobScheduler(store, 1);
+        var runs = 0;
+        jobs.Register("t", (_, _, _) => ++runs == 1 ? throw new InvalidOperationException("aside") : Task.FromResult<string?>("ok"));
+        Task<bool>? again = null;
+        jobs.StateChanged += (id, state, _) =>
+        {
+            // Raised while the scheduler still holds the job.
+            if (state == JobState.Failed)
+                again = jobs.RequeueAsync(() => Task.FromResult<JobRecord?>(new JobRecord(id, "t", "", JobState.Queued, null, 0, 1, null, null)));
+        };
+
+        await jobs.EnqueueAsync("t", "");
+        await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.True(await again!.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        await jobs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, runs);
+    }
+
 }
 
 public sealed class MemoryJobStore : IJobStore
