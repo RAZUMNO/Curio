@@ -57,6 +57,11 @@ public sealed class DialogService(Func<Window?> owner, IToastService? toasts = n
     public async Task<bool> ShowFolderPickerAsync(FolderPickerViewModel vm) =>
         Top() is { } window && !vm.IsClosed && await new FolderPickerDialog { DataContext = vm }.ShowDialog<bool>(window);
 
+    public async Task ShowExportAsync(ExportViewModel vm)
+    {
+        if (Top() is { } window && !vm.IsClosed) await new ExportDialog { DataContext = vm }.ShowDialog(window);
+    }
+
     public async Task<bool> ShowUnusedTagsAsync(UnusedTagsViewModel vm) =>
         Top() is { } window && !vm.IsClosed && await new UnusedTagsDialog { DataContext = vm }.ShowDialog<bool>(window);
 

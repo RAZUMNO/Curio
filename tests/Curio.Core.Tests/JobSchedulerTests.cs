@@ -174,6 +174,19 @@ public class JobSchedulerTests
     }
 
     [Fact]
+    public async Task The_reason_of_a_pause_can_be_read_until_resumed()
+    {
+        await using var s = new JobScheduler(new MemoryJobStore(), 1);
+        Assert.Null(s.PauseReason("t"));
+        s.Pause("t", "disk_full");
+        s.Pause("t", "another");
+        Assert.Equal("disk_full", s.PauseReason("t"));
+        Assert.Null(s.PauseReason("other"));
+        s.Resume("t");
+        Assert.Null(s.PauseReason("t"));
+    }
+
+    [Fact]
     public async Task Pause_requeues_the_job_and_holds_its_type_until_resumed()
     {
         var store = new MemoryJobStore();

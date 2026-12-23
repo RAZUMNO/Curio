@@ -186,6 +186,12 @@ public sealed partial class JobScheduler : IAsyncDisposable
         lock (_lock) return _paused.ContainsKey(type);
     }
 
+    /// <summary>Why <paramref name="type"/> is paused, or null when it is not.</summary>
+    public string? PauseReason(string type)
+    {
+        lock (_lock) return _paused.GetValueOrDefault(type);
+    }
+
     /// <summary>
     /// True while a job of <paramref name="type"/> runs, or work of it is about to run: a job is queued, or Resume is still
     /// saving the type's pending final states (its queue follows), and the type is neither paused nor held. Low-priority work

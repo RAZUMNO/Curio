@@ -152,6 +152,9 @@ public sealed partial class GridViewModel : ObservableObject
         RemoveAndRefocus(gone, Remove, someStayed: Selection.Count > 0);
     }
 
+    /// <summary>"Export…" of the selection; the page sets it.</summary>
+    public ICommand? ExportCommand { get; set; }
+
     /// <summary>The search shown is of the Inbox.</summary>
     internal bool IsInboxView => _request?.View == LibraryView.Inbox;
 

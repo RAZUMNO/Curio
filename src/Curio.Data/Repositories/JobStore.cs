@@ -125,6 +125,10 @@ public sealed class JobStore(SqliteDatabase db, IClock clock) : IJobStore
         return Task.FromResult<IReadOnlyList<long>>(ids);
     }
 
+    /// <summary>The batch's first job (an export is a batch of one), or null. Reads synchronously: call it off the UI thread.</summary>
+    public Task<JobRecord?> FirstOfBatchAsync(long batchId) =>
+        Task.FromResult(Read($"SELECT {Columns} FROM jobs WHERE batch_id=$b ORDER BY id LIMIT 1", cmd => cmd.P("$b", batchId)).FirstOrDefault());
+
     /// <summary>
     /// How many jobs the batch has and how many of them are finished (Done, Failed or Cancelled): the Jobs panel's progress,
     /// without reading the jobs themselves. Reads synchronously: call it off the UI thread.

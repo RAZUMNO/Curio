@@ -28,6 +28,9 @@ public interface IDialogService
     /// <summary>"Add to folder"; completes when the window closed: true when something was chosen.</summary>
     Task<bool> ShowFolderPickerAsync(ViewModels.FolderPickerViewModel vm);
 
+    /// <summary>The export dialog; completes when it closed.</summary>
+    Task ShowExportAsync(ViewModels.ExportViewModel vm);
+
     /// <summary>"Clear unused tags": true to delete the ticked ones.</summary>
     Task<bool> ShowUnusedTagsAsync(ViewModels.UnusedTagsViewModel vm);
 

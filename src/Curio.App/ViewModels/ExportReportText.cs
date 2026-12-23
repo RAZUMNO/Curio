@@ -1,0 +1,95 @@
+using System.Globalization;
+using Curio.App.Resources;
+using Curio.Core.Jobs;
+using Curio.Data.Export;
+using Curio.Data.Library;
+
+namespace Curio.App.ViewModels;
+
+/// <summary>What the Jobs panel and the toast say about an export.</summary>
+public static class ExportReportText
+{
+    /// <summary>Why a job that has not ended writes nothing, or null when it runs.</summary>
+    public static string? State(JobState state, string? pauseReason) => pauseReason switch
+    {
+        _ when state == JobState.Running => null,
+        null => Strings.ExportWaiting,
+        ExportJob.DiskFullReason => Strings.ExportPausedDiskFull,
+        ExportJob.TargetMissingReason => Strings.ExportPausedTargetMissing,
+        JobScheduler.StoreErrorReason => Strings.ExportPausedStoreError,
+        LibrarySession.FilesRootUnavailableReason => Strings.ExportPausedFilesMissing,
+        _ => Strings.ExportPaused,
+    };
+
+    /// <summary>The report's lines: only what is not zero.</summary>
+    public static IReadOnlyList<string> Headline(JobState state, ExportReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var lines = Lines(report);
+        if (state == JobState.Cancelled) return [Strings.ExportCancelled, .. lines];
+        if (state == JobState.Failed) return [Strings.ExportFailed, .. lines];
+        return lines.Count > 0 ? lines : [Strings.ExportNothingDone];
+    }
+
+    public static string Toast(JobState state, ExportReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        if (state == JobState.Failed) return Strings.ExportFailed;
+        if (state == JobState.Cancelled)
+        {
+            var finished = report.Exported + report.AlreadyThere + report.Renamed;
+            return finished switch
+            {
+                0 => Strings.ExportToastCancelledNone,
+                1 => Strings.ExportToastCancelledOne,
+                _ => string.Format(CultureInfo.CurrentCulture, Strings.ExportToastCancelledMany, finished),
+            };
+        }
+
+        var lines = Lines(report);
+        return lines.Count == 0
+            ? Strings.ExportToastNothing
+            : string.Format(CultureInfo.CurrentCulture, Strings.ExportToast, string.Join(", ", lines));
+    }
+
+    /// <summary>Why a file is a problem, from <see cref="ExportProblem.Outcome"/> and <see cref="ExportProblem.Detail"/>.</summary>
+    public static string Reason(string outcome, string? detail) => outcome switch
+    {
+        ExportJob.Missing => Strings.ExportReasonMissing,
+        ExportJob.Damaged => Strings.ExportReasonDamaged,
+        ExportJob.InTrash => Strings.ExportReasonInTrash,
+        ExportJob.Gone => Strings.ExportReasonGone,
+        "text_failed" => Strings.ExportReasonTextFailed,
+        _ => detail switch
+        {
+            ExportJob.OutsideTarget => Strings.ExportReasonOutside,
+            ExportJob.NotAFolder => Strings.ExportReasonNotAFolder,
+            ExportJob.NameTaken => Strings.ExportReasonNameTaken,
+            ExportJob.BadName => Strings.ExportReasonBadName,
+            ExportPlanner.PathTooLong => Strings.ExportReasonPathTooLong,
+            ExportJob.AccessDenied => Strings.ExportReasonAccessDenied,
+            ExportJob.IoFailed => Strings.ExportReasonIo,
+            _ => Strings.ExportReasonOther,
+        },
+    };
+
+    private static List<string> Lines(ExportReport r)
+    {
+        var lines = new List<string>();
+        Add(r.Exported, Strings.ExportLineExported);
+        Add(r.AlreadyThere, Strings.ExportLineAlreadyThere);
+        Add(r.Renamed, Strings.ExportLineRenamed);
+        Add(r.Missing, Strings.ExportLineMissing);
+        Add(r.Damaged, Strings.ExportLineDamaged);
+        Add(r.InTrash, Strings.ExportLineInTrash);
+        Add(r.Failed, Strings.ExportLineFailed);
+        Add(r.TextWritten, Strings.ExportLineTextWrittenMany, Strings.ExportLineTextWrittenOne);
+        Add(r.TextLeftAlone, Strings.ExportLineTextLeftMany, Strings.ExportLineTextLeftOne);
+        return lines;
+
+        void Add(int count, string many, string? one = null)
+        {
+            if (count > 0) lines.Add(count == 1 && one is not null ? one : string.Format(CultureInfo.CurrentCulture, many, count));
+        }
+    }
+}

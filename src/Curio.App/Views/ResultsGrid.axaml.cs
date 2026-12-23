@@ -255,6 +255,7 @@ public partial class ResultsGrid : UserControl
         {
             (Key.Delete, KeyModifiers.None) => _grid?.Commands.TrashCommand,
             (Key.Delete, KeyModifiers.Shift) => _grid?.RemoveFromFolderCommand,
+            (Key.E, KeyModifiers.Control) => _grid?.ExportCommand,
             (Key.F, KeyModifiers.None) => _grid?.AddToFolderCommand,
             _ => null,
         };

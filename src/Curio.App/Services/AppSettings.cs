@@ -28,6 +28,10 @@ public sealed record AppSettings
     /// <summary>Whether "Recreate folders in Curio" starts on in the import options.</summary>
     /// <remarks>Not <c>init</c>, as above.</remarks>
     public bool RecreateFolders { get; set; } = true;
+
+    /// <summary>The name pattern of the last export.</summary>
+    /// <remarks>Not <c>init</c>, like <see cref="IncludeSubfolders"/>.</remarks>
+    public string ExportPattern { get; set; } = "{name}";
 }
 
 /// <summary>Source-generated JSON for <see cref="AppSettings"/> (NativeAOT: no reflection).</summary>

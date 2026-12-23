@@ -63,6 +63,80 @@
   <data name="FoldersDeleteFiles" xml:space="preserve"><value>{0:N0} files are in it or below it.</value></data>
   <data name="FoldersDeleteNoFile" xml:space="preserve"><value>No file is deleted; files stay in your library.</value></data>
   <data name="FoldersDeleteConfirm" xml:space="preserve"><value>Delete</value></data>
+  <data name="GridExport" xml:space="preserve"><value>Export…</value></data>
+  <data name="ExportTitle" xml:space="preserve"><value>Export</value></data>
+  <data name="ExportTarget" xml:space="preserve"><value>Export to</value></data>
+  <data name="ExportChoose" xml:space="preserve"><value>Choose…</value></data>
+  <data name="ExportChooseTitle" xml:space="preserve"><value>Choose where to export</value></data>
+  <data name="ExportPattern" xml:space="preserve"><value>Name pattern</value></data>
+  <data name="ExportReset" xml:space="preserve"><value>Reset</value></data>
+  <data name="ExportTokens" xml:space="preserve"><value>Parts you can put into the name</value></data>
+  <data name="ExportPreview" xml:space="preserve"><value>First names</value></data>
+  <data name="ExportTextFiles" xml:space="preserve"><value>Write a text file with tags</value></data>
+  <data name="ExportConfirm" xml:space="preserve"><value>Export</value></data>
+  <data name="ExportFilesOne" xml:space="preserve"><value>1 file, {1}</value></data>
+  <data name="ExportFilesMany" xml:space="preserve"><value>{0:N0} files, {1}</value></data>
+  <data name="ExportNothing" xml:space="preserve"><value>There is nothing to export.</value></data>
+  <data name="ExportFree" xml:space="preserve"><value>{0} free</value></data>
+  <data name="ExportNoSpace" xml:space="preserve"><value>There is not enough free space there.</value></data>
+  <data name="ExportPreviewFailed" xml:space="preserve"><value>The preview could not be made.</value></data>
+  <data name="ExportPatternEmpty" xml:space="preserve"><value>Type a name pattern.</value></data>
+  <data name="ExportPatternUnknown" xml:space="preserve"><value>There is no "{0}".</value></data>
+  <data name="ExportPatternUnclosedToken" xml:space="preserve"><value>"{0}" is not closed with "}}".</value></data>
+  <data name="ExportPatternUnclosedBracket" xml:space="preserve"><value>The "[" is not closed with "]".</value></data>
+  <data name="ExportPatternStray" xml:space="preserve"><value>There is a "{0}" without its opening bracket. Write it twice to have the character itself.</value></data>
+  <data name="ExportPatternNested" xml:space="preserve"><value>A "[" cannot be inside another "[".</value></data>
+  <data name="ExportPatternTooLong" xml:space="preserve"><value>The pattern is longer than 500 characters.</value></data>
+  <data name="ExportTargetMissing" xml:space="preserve"><value>That folder is not there.</value></data>
+  <data name="ExportTargetNotAFolder" xml:space="preserve"><value>That is a file, not a folder.</value></data>
+  <data name="ExportTargetInLibrary" xml:space="preserve"><value>Choose a folder outside the library.</value></data>
+  <data name="ExportTargetTooLong" xml:space="preserve"><value>The path of that folder is too long.</value></data>
+  <data name="ExportAfterMove" xml:space="preserve"><value>The library is being moved: the export will start when that is done.</value></data>
+  <data name="ExportStarted" xml:space="preserve"><value>The export has started.</value></data>
+  <data name="ExportStartsAfterMove" xml:space="preserve"><value>The export will start when the library has been moved.</value></data>
+  <data name="ExportRunning" xml:space="preserve"><value>Exporting {0:N0} of {1:N0}</value></data>
+  <data name="ExportPreparing" xml:space="preserve"><value>Preparing the export…</value></data>
+  <data name="ExportWaiting" xml:space="preserve"><value>Waiting to start.</value></data>
+  <data name="ExportPaused" xml:space="preserve"><value>Paused.</value></data>
+  <data name="ExportPausedDiskFull" xml:space="preserve"><value>Paused: a disk is full.</value></data>
+  <data name="ExportPausedTargetMissing" xml:space="preserve"><value>Paused: the export folder is not there.</value></data>
+  <data name="ExportPausedStoreError" xml:space="preserve"><value>Paused: the library database could not be written.</value></data>
+  <data name="ExportPausedFilesMissing" xml:space="preserve"><value>Paused: the files folder is not there.</value></data>
+  <data name="ExportLineExported" xml:space="preserve"><value>{0:N0} exported</value></data>
+  <data name="ExportLineAlreadyThere" xml:space="preserve"><value>{0:N0} already there</value></data>
+  <data name="ExportLineRenamed" xml:space="preserve"><value>{0:N0} saved under another name</value></data>
+  <data name="ExportLineMissing" xml:space="preserve"><value>{0:N0} missing</value></data>
+  <data name="ExportLineDamaged" xml:space="preserve"><value>{0:N0} damaged</value></data>
+  <data name="ExportLineInTrash" xml:space="preserve"><value>{0:N0} in the Trash</value></data>
+  <data name="ExportLineFailed" xml:space="preserve"><value>{0:N0} failed</value></data>
+  <data name="ExportLineTextWrittenOne" xml:space="preserve"><value>1 text file written</value></data>
+  <data name="ExportLineTextWrittenMany" xml:space="preserve"><value>{0:N0} text files written</value></data>
+  <data name="ExportLineTextLeftOne" xml:space="preserve"><value>1 text file left alone</value></data>
+  <data name="ExportLineTextLeftMany" xml:space="preserve"><value>{0:N0} text files left alone</value></data>
+  <data name="ExportNothingDone" xml:space="preserve"><value>Nothing was exported.</value></data>
+  <data name="ExportCancelled" xml:space="preserve"><value>Cancelled.</value></data>
+  <data name="ExportFailed" xml:space="preserve"><value>The export failed.</value></data>
+  <data name="ExportMoreProblems" xml:space="preserve"><value>and {0:N0} more</value></data>
+  <data name="ExportReasonMissing" xml:space="preserve"><value>The file is missing from the library.</value></data>
+  <data name="ExportReasonDamaged" xml:space="preserve"><value>The copy in the library is damaged, so it was not exported.</value></data>
+  <data name="ExportReasonInTrash" xml:space="preserve"><value>It was moved to the Trash.</value></data>
+  <data name="ExportReasonGone" xml:space="preserve"><value>It is no longer in the library.</value></data>
+  <data name="ExportReasonTextFailed" xml:space="preserve"><value>The file was exported, but its text file could not be written.</value></data>
+  <data name="ExportReasonOutside" xml:space="preserve"><value>Its folder leads out of the export folder, or into the library.</value></data>
+  <data name="ExportReasonNotAFolder" xml:space="preserve"><value>A file is in the way of a folder with this name.</value></data>
+  <data name="ExportReasonNameTaken" xml:space="preserve"><value>Other files already have this name and its numbered forms.</value></data>
+  <data name="ExportReasonBadName" xml:space="preserve"><value>Windows does not allow this name.</value></data>
+  <data name="ExportReasonPathTooLong" xml:space="preserve"><value>The path would be too long for Windows.</value></data>
+  <data name="ExportReasonAccessDenied" xml:space="preserve"><value>Windows did not allow it to be written there.</value></data>
+  <data name="ExportReasonIo" xml:space="preserve"><value>It could not be written.</value></data>
+  <data name="ExportReasonOther" xml:space="preserve"><value>It could not be exported.</value></data>
+  <data name="ExportOpenFolder" xml:space="preserve"><value>Open folder</value></data>
+  <data name="ExportToast" xml:space="preserve"><value>Export finished: {0}.</value></data>
+  <data name="ExportToastNothing" xml:space="preserve"><value>Export finished: nothing was exported.</value></data>
+  <data name="ExportToastCancelledNone" xml:space="preserve"><value>Export cancelled. No file was finished.</value></data>
+  <data name="ExportToastCancelledOne" xml:space="preserve"><value>Export cancelled. 1 file was finished.</value></data>
+  <data name="ExportToastCancelledMany" xml:space="preserve"><value>Export cancelled. {0:N0} files were finished.</value></data>
+  <data name="JobsClearFinished" xml:space="preserve"><value>Clear finished</value></data>
   <data name="SearchSortMyOrder" xml:space="preserve"><value>My order</value></data>
   <data name="SearchNoFolder" xml:space="preserve"><value>No folder {0}.</value></data>
   <data name="SearchNoFolderDidYouMean" xml:space="preserve"><value>No folder {0}. Did you mean {1}?</value></data>
@@ -219,7 +293,7 @@
   <data name="BannerPauseStoreError" xml:space="preserve"><value>Imports are paused: the library database could not be written.</value></data>
   <data name="BannerResume" xml:space="preserve"><value>Resume</value></data>
   <data name="StatusImporting" xml:space="preserve"><value>Importing {0:N0} of {1:N0}…</value></data>
-  <data name="JobsEmpty" xml:space="preserve"><value>No imports.</value></data>
+  <data name="JobsEmpty" xml:space="preserve"><value>No imports or exports.</value></data>
   <data name="JobsProgress" xml:space="preserve"><value>{0:N0} of {1:N0}</value></data>
   <data name="JobsProblemsHeader" xml:space="preserve"><value>Problem files ({0:N0})</value></data>
   <data name="JobsReview" xml:space="preserve"><value>Review</value></data>

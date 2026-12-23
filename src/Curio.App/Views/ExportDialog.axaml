@@ -1,0 +1,92 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Curio.App.ViewModels"
+        xmlns:res="using:Curio.App.Resources"
+        x:Class="Curio.App.Views.ExportDialog"
+        x:DataType="vm:ExportViewModel"
+        Title="{x:Static res:Strings.ExportTitle}"
+        Width="{StaticResource SettingsWidth}" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.error">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
+    </Style>
+    <Style Selector="Button.token">
+      <Setter Property="Padding" Value="{StaticResource TagButtonPadding}" />
+      <Setter Property="Margin" Value="{StaticResource ChipMargin}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+    </Style>
+  </Window.Styles>
+
+  <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space2}">
+    <TextBlock Text="{x:Static res:Strings.ExportTarget}" />
+    <DockPanel>
+      <Button x:Name="ChooseButton" DockPanel.Dock="Right" Content="{x:Static res:Strings.ExportChoose}"
+              Command="{Binding ChooseCommand}" Margin="{StaticResource TagRowColumnMargin}" />
+      <TextBox x:Name="TargetBox" Text="{Binding Target}" IsReadOnly="True"
+               AutomationProperties.Name="{x:Static res:Strings.ExportTarget}" />
+    </DockPanel>
+    <TextBlock x:Name="TargetErrorText" Classes="error" Text="{Binding TargetError}" IsVisible="{Binding HasTargetError}"
+               AutomationProperties.LiveSetting="Assertive" />
+    <CheckBox x:Name="SubfoldersBox" IsVisible="{Binding IsFolder}" IsChecked="{Binding Subfolders}"
+              Content="{x:Static res:Strings.FoldersIncludeSubfolders}" />
+
+    <TextBlock Text="{x:Static res:Strings.ExportPattern}" />
+    <DockPanel>
+      <Button x:Name="ResetButton" DockPanel.Dock="Right" Content="{x:Static res:Strings.ExportReset}"
+              Command="{Binding ResetCommand}" Margin="{StaticResource TagRowColumnMargin}" />
+      <TextBox x:Name="PatternBox" Text="{Binding Pattern}" AutomationProperties.Name="{x:Static res:Strings.ExportPattern}" />
+    </DockPanel>
+    <TextBlock x:Name="PatternErrorText" Classes="error" Text="{Binding PatternError}" IsVisible="{Binding HasPatternError}"
+               AutomationProperties.LiveSetting="Assertive" />
+    <ItemsControl x:Name="TokenList" ItemsSource="{Binding Tokens}" AutomationProperties.Name="{x:Static res:Strings.ExportTokens}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="x:String">
+          <Button Classes="token" Content="{Binding}" Click="OnToken" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <TextBlock Classes="secondary" Text="{x:Static res:Strings.ExportPreview}" />
+    <ItemsControl x:Name="PreviewList" ItemsSource="{Binding Preview}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="x:String">
+          <TextBlock Text="{Binding}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <CheckBox x:Name="TextFilesBox" IsChecked="{Binding TextFiles}" Content="{x:Static res:Strings.ExportTextFiles}" />
+    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space4}">
+      <TextBlock x:Name="SummaryText" Text="{Binding Summary}" />
+      <TextBlock x:Name="FreeText" Classes="secondary" Text="{Binding FreeText}" />
+    </StackPanel>
+    <TextBlock x:Name="SpaceErrorText" Classes="error" Text="{Binding SpaceError}" IsVisible="{Binding HasSpaceError}"
+               AutomationProperties.LiveSetting="Assertive" />
+    <TextBlock x:Name="MovingText" Text="{Binding MovingText}" IsVisible="{Binding IsMoving}" />
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
+      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" />
+      <Button x:Name="ExportButton" Content="{x:Static res:Strings.ExportConfirm}" Click="OnExport" IsDefault="True"
+              IsEnabled="{Binding CanExport}" />
+    </StackPanel>
+  </StackPanel>
+</Window>

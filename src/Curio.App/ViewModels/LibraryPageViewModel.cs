@@ -59,6 +59,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (host is not null) Inspector = new InspectorViewModel(host, ui);
         if (Grid is not null) StartTags(host!, ui, Grid);
         if (Grid is not null) StartFolders(host!, ui, Grid, Search!);
+        if (Grid is not null) StartExport(Grid, Folders!);
         if (Grid is not null) FollowSelection(Grid, Inspector!);
         if (host is not null) TagsPage = StartTags(host, ui);
         StartTagActions();
