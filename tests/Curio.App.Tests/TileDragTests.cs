@@ -277,6 +277,176 @@ public class TileDragTests
         Assert.Equal(Ids(f), Stored(f, fate));
     }
 
+    private static Curio.App.Controls.VirtualizingUniformGrid Panel(FolderFixture f)
+    {
+        f.Window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        return Assert.IsType<Curio.App.Controls.VirtualizingUniformGrid>(Tiles(f).ItemsPanelRoot);
+    }
+
+    [AvaloniaFact]
+    public async Task A_drop_beside_or_between_tiles_goes_to_that_cell_and_not_to_the_end()
+    {
+        var (f, fate, order) = await OrderedAsync(files: 20, inside: 20);
+        await using var _f = f;
+        var panel = Panel(f);
+        var (columns, cell) = (panel.Columns, panel.CellSize);
+        Assert.InRange(columns, 2, 9);
+        Point In(double x, double y) => panel.TranslatePoint(new Point(x, y), f.Window)!.Value;
+
+        // The margin right of the first row: behind its last tile.
+        var right = In(panel.Bounds.Width + 3, cell.Height * 0.5);
+        Assert.Equal(DragDropEffects.Move, Drag(f, right, ResultsGrid.Data([order[19]]), Over));
+        var line = Line(f).TranslatePoint(default, f.Window)!.Value;
+        var end = In(columns * cell.Width, 0);
+        Assert.InRange(line.X - end.X, -2, 2);
+        Assert.InRange(line.Y - end.Y, -2, 2);
+        Drag(f, right, ResultsGrid.Data([order[19]]), RawDragEventType.Drop);
+        await f.UntilAsync(() => Ids(f)[columns] == order[19], "it behind the first row");
+
+        // The margin left of the second row: before its first tile.
+        Drag(f, In(-3, cell.Height * 1.5), ResultsGrid.Data([order[18]]), Release);
+        await f.UntilAsync(() => Ids(f)[columns] == order[18], "it at the start of the second row");
+
+        // The edge of a tile, where one row ends and the next begins.
+        Drag(f, In(cell.Width * 1.2, cell.Height + 1), ResultsGrid.Data([order[17]]), Release);
+        await f.UntilAsync(() => Ids(f)[columns + 1] == order[17], "it before the second tile of the second row");
+        await f.SettledAsync();
+        Assert.Equal(Ids(f), Stored(f, fate));
+    }
+
+    // Ticks of an edge scroll, ended by hand.
+    private sealed class Ticks
+    {
+        private readonly List<(TaskCompletionSource Done, CancellationToken Ct)> _waits = [];
+
+        public Task Delay(TimeSpan time, CancellationToken ct)
+        {
+            var done = new TaskCompletionSource();
+            ct.Register(() => done.TrySetCanceled(ct));
+            _waits.Add((done, ct));
+            return done.Task;
+        }
+
+        public bool Running => _waits.Count > 0 && !_waits[^1].Ct.IsCancellationRequested;
+
+        public void Tick()
+        {
+            Assert.True(Running, "nothing is scrolling");
+            _waits[^1].Done.SetResult();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    // How far one tick scrolls with the tiles held at this point.
+    private static double Step(FolderFixture f, ScrollViewer scroll, Ticks ticks, Point at, IDataTransfer data)
+    {
+        Drag(f, at, data, RawDragEventType.DragOver);
+        var before = scroll.Offset.Y;
+        ticks.Tick();
+        f.Window.UpdateLayout();
+        return scroll.Offset.Y - before;
+    }
+
+    [AvaloniaFact]
+    public async Task Held_near_the_top_or_bottom_of_My_order_the_grid_scrolls_faster_nearer_the_edge()
+    {
+        var (f, _, order) = await OrderedAsync(files: 80, inside: 80);
+        await using var _f = f;
+        var ticks = new Ticks();
+        Grid(f).EdgeScroll.Delay = ticks.Delay;
+        var scroll = (ScrollViewer)Tiles(f).Scroll!;
+        var data = ResultsGrid.Data([order[0]]);
+        Point At_(double y) => scroll.TranslatePoint(new Point(scroll.Bounds.Width / 2, y), f.Window)!.Value;
+
+        Drag(f, At_(scroll.Bounds.Height / 2), data, Over);
+        Assert.False(ticks.Running);
+
+        var slow = Step(f, scroll, ticks, At_(scroll.Bounds.Height - 40), data);
+        var fast = Step(f, scroll, ticks, At_(scroll.Bounds.Height - 2), data);
+        Assert.True(slow > 0 && fast > slow * 2, $"{slow} then {fast}");
+        Assert.True(Step(f, scroll, ticks, At_(2), data) < 0);
+
+        // It goes on while the pointer rests, and the line follows what is under it.
+        Drag(f, At_(scroll.Bounds.Height - 2), data, RawDragEventType.DragOver);
+        for (var i = 0; i < 40; i++) ticks.Tick();
+        f.Window.UpdateLayout();
+        Assert.True(scroll.Offset.Y > 500);
+        Assert.True(Line(f).IsVisible);
+        var line = Line(f).TranslatePoint(default, f.Window)!.Value;
+        Assert.InRange(At_(scroll.Bounds.Height - 2).Y - line.Y, -1, Line(f).Bounds.Height + 1);
+    }
+
+    [AvaloniaFact]
+    public async Task The_scrolling_stops_on_leaving_dropping_and_Escape()
+    {
+        var (f, _, order) = await OrderedAsync(files: 80, inside: 80);
+        await using var _f = f;
+        var ticks = new Ticks();
+        Grid(f).EdgeScroll.Delay = ticks.Delay;
+        var end = new TaskCompletionSource();
+        IDataTransfer? data = null;
+        Grid(f).StartDrag = (_, dragged) =>
+        {
+            data = dragged;
+            return end.Task;
+        };
+        Pull(f, 0);
+        var bottom = At(f, Tiles(f), y: 0.99);
+
+        Drag(f, bottom, data!, Over);
+        Assert.True(ticks.Running);
+        Drag(f, At(f, f.Named<TextBox>("SearchText")), data!, RawDragEventType.DragOver);   // out of the grid
+        Assert.False(ticks.Running);
+
+        Drag(f, bottom, data!, Over);
+        Assert.True(ticks.Running);
+        end.SetResult();   // Escape
+        await f.UntilAsync(() => !ticks.Running, "Escape to stop it");
+
+        Drag(f, bottom, ResultsGrid.Data([order[0]]), Over);
+        Assert.True(ticks.Running);
+        Drag(f, bottom, ResultsGrid.Data([order[0]]), RawDragEventType.Drop);
+        Assert.False(ticks.Running);
+    }
+
+    [AvaloniaFact]
+    public async Task In_another_sort_nothing_scrolls()
+    {
+        await using var f = await FolderFixture.OpenAsync(80);
+        await f.ShowsAsync(80);
+        var ticks = new Ticks();
+        Grid(f).EdgeScroll.Delay = ticks.Delay;
+        Drag(f, At(f, Tiles(f), y: 0.99), ResultsGrid.Data([f.Files[0]]), Over);
+        Assert.False(ticks.Running);
+    }
+
+    [AvaloniaFact]
+    public async Task Tiles_held_near_the_edge_of_the_folder_tree_scroll_it()
+    {
+        await using var f = await FolderFixture.OpenAsync(2);
+        for (var i = 0; i < 40; i++) await f.FolderAsync($"F{i:00}");
+        var ticks = new Ticks();
+        var tree = f.Window.GetVisualDescendants().OfType<FolderTree>().Single();
+        tree.EdgeScroll.Delay = ticks.Delay;
+        f.Window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var scroll = (ScrollViewer)f.List.Scroll!;
+        var data = ResultsGrid.Data([f.Files[0]]);
+
+        Drag(f, At(f, f.List, y: 0.99), data, Over);
+        Assert.True(Step(f, scroll, ticks, At(f, f.List, y: 0.99), data) > 0);
+        Assert.True(Step(f, scroll, ticks, At(f, f.List, y: 0.01), data) < 0);
+        Drag(f, new Point(600, 400), data, RawDragEventType.DragOver);   // out of the tree
+        Assert.False(ticks.Running);
+
+        Drag(f, At(f, f.List, y: 0.99), data, Over);
+        Assert.True(ticks.Running);
+        Drag(f, At(f, f.List, y: 0.99), data, RawDragEventType.Drop);
+        Assert.False(ticks.Running);
+        await f.SettledAsync();
+    }
+
     [AvaloniaFact]
     public async Task Moving_keeps_the_scroll_place()
     {

@@ -107,10 +107,19 @@ public sealed partial class FolderPickerViewModel : ObservableObject
             ? [.. _folders.Select(f => f.Row)]
             : _folders.Where(f => f.Key.Contains(key, StringComparison.Ordinal)).Select(f => f.Row).ToList();
         var clean = names.Select(FolderName.Clean).ToList();
-        if (typed.Length > 0 && clean.All(n => n is not null) && _tree.Find([.. clean.OfType<string>()]) is null)
+        if (typed.Length > 0 && clean.All(n => n is not null))
         {
             string[] path = [.. clean.OfType<string>()];
-            rows.Add(new FolderPickerRow(string.Format(CultureInfo.CurrentCulture, Strings.FoldersPickerCreate, Path(path)), null, path));
+            if (_tree.Find(path) is not { } there)
+            {
+                rows.Add(new FolderPickerRow(string.Format(CultureInfo.CurrentCulture, Strings.FoldersPickerCreate, Path(path)), null, path));
+            }
+            else if (_folders.Find(f => f.Row.Folder == there.Id).Row is { } exact)
+            {
+                // The folder that was typed is the one Enter takes, whatever else holds the text or was used last.
+                rows.Remove(exact);
+                rows.Insert(0, exact);
+            }
         }
 
         Rows = rows;

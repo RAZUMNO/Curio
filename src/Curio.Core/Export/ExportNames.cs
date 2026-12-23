@@ -98,7 +98,7 @@ public static class ExportNames
             {
                 kept.Append('_');
             }
-            else if (!IsInvisible(rune))
+            else if (!DisplayText.IsInvisible(rune))
             {
                 kept.Append(raw, i, length);
             }
@@ -111,37 +111,14 @@ public static class ExportNames
 
     private static bool IsNoncharacter(int value) => (value & 0xFFFE) == 0xFFFE || value is >= 0xFDD0 and <= 0xFDEF;
 
-    // Format characters (bidi, zero width, byte order mark, tags), the line separators and the Hangul fillers, which are
-    // letters that show nothing.
-    private static bool IsInvisible(Rune rune) =>
-        Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
-        || rune.Value is 0x115F or 0x1160 or 0x3164 or 0xFFA0;
-
     // A cleaned name cut to max units, never inside a surrogate pair, with no dot or space at the end, with something to
     // see, not a device name and not ending in a class id. The order matters: a cut can leave any of these.
     private static string Fit(string cleaned, int max)
     {
         var name = Cut(cleaned, max);
-        if (!HasSomethingToSee(name)) return Fallback;
+        if (!DisplayText.HasSomethingToSee(name)) return Fallback;
         if (WindowsPathRules.IsReservedName(name)) name = Cut(Fallback + name, max);
         return WithoutClassId(name);
-    }
-
-    // Variation selectors, the combining grapheme joiner and the blank braille pattern are not format characters and stay in
-    // a name that shows something (an emoji needs U+FE0F); a name of nothing else would look like no name at all.
-    private static bool HasSomethingToSee(string name)
-    {
-        foreach (var rune in name.EnumerateRunes())
-        {
-            if (!Rune.IsWhiteSpace(rune)
-                && rune.Value is not (0x034F or 0x2800 or (>= 0x180B and <= 0x180F) or (>= 0xFE00 and <= 0xFE0F)
-                    or (>= 0xE0100 and <= 0xE01EF)))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     // Explorer shows "name.{class id}" as a shell object instead of the folder or file that it is.

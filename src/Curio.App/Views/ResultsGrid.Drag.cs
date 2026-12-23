@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Curio.App.Controls;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
@@ -11,6 +12,8 @@ namespace Curio.App.Views;
 public partial class ResultsGrid
 {
     private const double DragDistance = 4;
+
+    internal EdgeScroll EdgeScroll { get; } = new();
 
     private Press? _press;
     private int? _collapse;   // a selected tile of several was pressed: alone selected once the button is let go
@@ -45,6 +48,7 @@ public partial class ResultsGrid
         // Also raised between tiles: only out of the grid takes the line away.
         Tiles.AddHandler(DragDrop.DragLeaveEvent, (_, e) =>
         {
+            EdgeScroll.Leave();
             if (!new Rect(Tiles.Bounds.Size).Contains(e.GetPosition(Tiles))) InsertLine.IsVisible = false;
         });
     }
@@ -107,27 +111,56 @@ public partial class ResultsGrid
         finally
         {
             InsertLine.IsVisible = false;
+            EdgeScroll.Stop();
             RaiseEvent(new RoutedEventArgs(TileDragEndedEvent));
         }
     }
 
-    // Before the tile under the pointer, or behind it on its right half; below the tiles: at the end.
-    private int PlaceAt(DragEventArgs e)
+    /// <summary>Where dragged tiles would go: before the file at <see cref="Index"/>; the line is in this cell's left edge.</summary>
+    private readonly record struct Place(int Index, int Row, int Column);
+
+    // Worked out from the cell the point is in (the panel's coordinates), so that the margins and the edges of the tiles
+    // count like the tiles: before the cell's tile, or behind it on its right half. Only behind the last tile is the end.
+    private Place? PlaceAt(Point at)
     {
-        var index = TileAt(e.Source);
-        if (index < 0 || Tiles.ContainerFromIndex(index) is not { } tile) return _grid?.Items.Count ?? 0;
-        return e.GetPosition(tile).X < tile.Bounds.Width / 2 ? index : index + 1;
+        if (_grid is null || _grid.Items.Count == 0 || Tiles.ItemsPanelRoot is not VirtualizingUniformGrid panel
+            || panel.CellSize is not { Width: > 0, Height: > 0 } cell) return null;
+        var count = _grid.Items.Count;
+        var columns = panel.Columns;
+        var row = (int)Math.Clamp(at.Y / cell.Height, 0, count);
+        var column = (int)Math.Clamp(Math.Floor((at.X / cell.Width) + 0.5), 0, columns);
+        var index = (row * columns) + column;
+        return index < count ? new Place(index, row, column) : new Place(count, (count - 1) / columns, ((count - 1) % columns) + 1);
     }
+
+    // Null: nothing to go between. The scroll bar lies over the right margin, which counts like the other margins.
+    private Place? PlaceAt(DragEventArgs e) => Tiles.ItemsPanelRoot is { } panel ? PlaceAt(e.GetPosition(panel)) : null;
 
     private void OnTilesOver(object? sender, DragEventArgs e)
     {
         // Anything else (files to import) is the page's.
         if (!e.DataTransfer.Contains(Format)) return;
         e.Handled = true;
-        var can = _grid?.CanReorder == true && _grid.Items.Count > 0;
-        e.DragEffects = can ? DragDropEffects.Move : DragDropEffects.None;
-        if (can) ShowLine(PlaceAt(e));
-        else InsertLine.IsVisible = false;
+        var can = _grid?.CanReorder == true;
+        var place = can ? PlaceAt(e) : null;
+        e.DragEffects = place is null ? DragDropEffects.None : DragDropEffects.Move;
+        ShowLine(place);
+        if (can && Tiles.Scroll is ScrollViewer scroll)
+        {
+            var pointer = e.GetPosition(scroll);
+            EdgeScroll.Over(scroll, pointer.Y, () => FollowScroll(scroll, pointer));
+        }
+        else
+        {
+            EdgeScroll.Stop();
+        }
+    }
+
+    // The tiles moved under a pointer that did not.
+    private void FollowScroll(ScrollViewer scroll, Point pointer)
+    {
+        Tiles.UpdateLayout();
+        ShowLine(Tiles.ItemsPanelRoot is { } panel && scroll.TranslatePoint(pointer, panel) is { } at ? PlaceAt(at) : null);
     }
 
     private void OnTilesDrop(object? sender, DragEventArgs e)
@@ -135,15 +168,16 @@ public partial class ResultsGrid
         if (e.DataTransfer.TryGetValue(Format) is not { } dragged) return;
         e.Handled = true;
         InsertLine.IsVisible = false;
-        if (_grid?.CanReorder == true) _ = _grid.MoveToAsync(dragged.Ids, PlaceAt(e));
+        EdgeScroll.Stop();
+        if (_grid?.CanReorder == true && PlaceAt(e) is { } place) _ = _grid.MoveToAsync(dragged.Ids, place.Index);
         else e.DragEffects = DragDropEffects.None;
     }
 
-    private void ShowLine(int place)
+    private void ShowLine(Place? place)
     {
-        var after = place >= _grid!.Items.Count;
-        if (Tiles.ContainerFromIndex(after ? _grid.Items.Count - 1 : place) is not { } tile
-            || InsertLine.Parent is not Visual canvas || tile.TranslatePoint(new Point(after ? tile.Bounds.Width : 0, 0), canvas) is not { } at)
+        if (place is not { } to || Tiles.ItemsPanelRoot is not VirtualizingUniformGrid panel || InsertLine.Parent is not Visual canvas
+            || panel.TranslatePoint(new Point(to.Column * panel.CellSize.Width, to.Row * panel.CellSize.Height), canvas) is not { } at
+            || at.Y >= canvas.Bounds.Height || at.Y + panel.CellSize.Height <= 0)
         {
             InsertLine.IsVisible = false;
             return;
@@ -151,7 +185,7 @@ public partial class ResultsGrid
 
         Canvas.SetLeft(InsertLine, at.X - (InsertLine.Width / 2));
         Canvas.SetTop(InsertLine, at.Y);
-        InsertLine.Height = tile.Bounds.Height;
+        InsertLine.Height = panel.CellSize.Height;
         InsertLine.IsVisible = true;
     }
 }

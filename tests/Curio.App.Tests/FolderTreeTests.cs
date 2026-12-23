@@ -66,6 +66,24 @@ public class FolderTreeTests
     }
 
     [AvaloniaFact]
+    public async Task Deleting_a_folder_that_is_being_deleted_does_nothing()
+    {
+        await using var f = await FolderFixture.OpenAsync(0);
+        var art = await f.FolderAsync("Art");
+        var first = f.Page.FolderChanges!.DeleteAsync(art);
+        var second = f.Page.FolderChanges.DeleteAsync(art);
+        await f.UntilAsync(() => first.IsCompleted && second.IsCompleted, "both presses");
+        await f.SettledAsync();
+        Assert.Equal("Deleted the folder Art.", Assert.Single(f.Toasts.Shown).Text);
+
+        // Brought back by Undo, it can be deleted again.
+        await f.Toasts.Shown[0].Actions.Single().Run();
+        await f.UntilAsync(() => f.Host.Folders.Tree.Count == 1, "it back");
+        await f.Page.FolderChanges.DeleteAsync(f.Host.Folders.Tree.Children(null).Single().Id);
+        await f.UntilAsync(() => f.Host.Folders.Tree.Count == 0, "it gone");
+    }
+
+    [AvaloniaFact]
     public async Task A_click_opens_a_folder()
     {
         await using var f = await FolderFixture.OpenAsync(0);

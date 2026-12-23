@@ -443,6 +443,42 @@ public class SmartFolderPageTests
         Assert.True(Shows(f, "UpdateSearchButton"));
     }
 
+    [AvaloniaFact]
+    public async Task Deleting_a_smart_folder_that_is_being_deleted_does_nothing()
+    {
+        await using var f = await FolderFixture.OpenAsync();
+        var id = await SaveAsync(f, "Wide", "width:>1");
+        var first = f.Page.FolderChanges!.DeleteSmartAsync(id);
+        var second = f.Page.FolderChanges.DeleteSmartAsync(id);
+        await f.UntilAsync(() => first.IsCompleted && second.IsCompleted, "both presses");
+        await f.SettledAsync();
+        Assert.Equal("Deleted the smart folder Wide.", Assert.Single(f.Toasts.Shown).Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Once_an_update_was_undone_a_later_rename_to_the_replaced_text_is_shown()
+    {
+        await using var f = await FolderFixture.OpenAsync();
+        var tag = await TagAsync(f, "cat");
+        await SaveAsync(f, "Cats", "cat");
+        await OpenAsync(f, "Cats");
+        f.Search.Text = "dog";
+        Click(f, "UpdateSearchButton");
+        await f.SettledAsync();
+        await f.UntilAsync(() => Row(f, "Cats").IsCurrent);
+        await f.Toasts.Shown[^1].Actions.Single().Run();
+        await f.UntilAsync(() => Stored(f, "Cats").Search.Text == "cat" && !Row(f, "Cats").IsCurrent);
+        await f.SettledAsync();
+        await OpenAsync(f, "Cats");
+
+        await f.Host.Tags.RenameAsync(tag, new TagRequest(new TagRef("", "neko"), "neko"), false, Ct);
+        await f.UntilAsync(() => f.Search.Text == "neko", "the first rename");
+        await f.Host.Tags.RenameAsync(tag, new TagRequest(new TagRef("", "cat"), "cat"), false, Ct);
+        await f.UntilAsync(() => Stored(f, "Cats").Search.Text == "cat", "the second rename");
+        await f.UntilAsync(() => f.Search.Text == "cat", "the box to follow");
+        Assert.True(Row(f, "Cats").IsCurrent);
+    }
+
     private sealed class Step(string kind, UndoResult result) : IUndoStep
     {
         public string Kind => kind;

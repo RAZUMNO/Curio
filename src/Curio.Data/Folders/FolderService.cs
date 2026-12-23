@@ -11,7 +11,11 @@ namespace Curio.Data.Folders;
 /// <param name="Tree">Folders were made, renamed, moved or deleted.</param>
 /// <param name="Smart">Smart folders changed.</param>
 /// <param name="Files">The folders whose files changed.</param>
-public sealed record FoldersChanged(bool Tree, bool Smart, IReadOnlyCollection<long> Files);
+public sealed record FoldersChanged(bool Tree, bool Smart, IReadOnlyCollection<long> Files)
+{
+    /// <summary>Told through <see cref="FolderService.Committed"/>: not a change made here, mostly an import's, which tells many.</summary>
+    public bool Elsewhere { get; init; }
+}
 
 public enum FolderRefusal { NameInvalid, NameTaken, IntoItself, Gone }
 
@@ -226,7 +230,7 @@ public sealed partial class FolderService : IAsyncDisposable
                     return;
                 }
 
-                change = new FoldersChanged(_newsTree, _newsSmart, [.. _newsFiles]);
+                change = new FoldersChanged(_newsTree, _newsSmart, [.. _newsFiles]) { Elsewhere = true };
                 (_newsTree, _newsSmart, _newsWaiting) = (false, false, false);
                 _newsFiles.Clear();
             }
@@ -260,7 +264,7 @@ public sealed partial class FolderService : IAsyncDisposable
                     _newsSmart |= change.Smart;
                 }
 
-                if (change.Files.Count > 0) Raise(new FoldersChanged(false, false, change.Files));
+                if (change.Files.Count > 0) Raise(new FoldersChanged(false, false, change.Files) { Elsewhere = true });
             }
         }
     }

@@ -100,6 +100,75 @@ public class FolderPickerTests
     }
 
     [AvaloniaFact]
+    public async Task The_folder_typed_exactly_comes_first_and_is_the_one_Enter_takes()
+    {
+        await using var f = await FolderFixture.OpenAsync(0);
+        var art = await f.FolderAsync("Art");
+        await f.FolderAsync("Fate", art);
+        var fate = await f.FolderAsync("Fate");
+        var saber = await f.FolderAsync("Saber", fate);
+
+        var vm = new FolderPickerViewModel(() => f.Host.Folders.Tree, [], 1) { Text = "fate" };
+        Assert.Equal(["Fate", "Art/Fate", "Fate/Saber"], Labels(vm));
+        Assert.Equal(0, vm.SelectedIndex);
+        Assert.Equal(fate, vm.Rows[0].Folder);
+
+        var recent = new FolderPickerViewModel(() => f.Host.Folders.Tree, [saber], 1) { Text = "Fate" };
+        Assert.Equal(["Fate", "Fate/Saber", "Art/Fate"], Labels(recent));
+        recent.Choose();
+        Assert.Equal(fate, recent.Chosen!.Folder);
+    }
+
+    [AvaloniaFact]
+    public async Task An_Enter_held_since_before_the_picker_opened_does_not_add()
+    {
+        await using var f = await FolderFixture.OpenAsync(0);
+        await f.FolderAsync("Fate");
+        var vm = new FolderPickerViewModel(() => f.Host.Folders.Tree, [], 1);
+        var dialog = new FolderPickerDialog { DataContext = vm };
+        dialog.Show();
+        var now = 1_000L;
+        dialog.Enter.Now = () => now;
+        dialog.Enter.Opened();
+        Dispatcher.UIThread.RunJobs();
+
+        for (var i = 0; i < 3; i++)   // the key repeating
+        {
+            now += 100;
+            dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Assert.False(vm.IsClosed);
+        dialog.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.IsClosed);
+        Assert.Equal("Fate", vm.Chosen!.Label);
+    }
+
+    [AvaloniaFact]
+    public async Task F_held_down_opens_one_picker()
+    {
+        await using var f = await FolderFixture.OpenAsync();
+        await f.ShowsAsync(6);
+        await f.FolderAsync("Fate");
+        Select(f, 0);
+        var open = new TaskCompletionSource();
+        f.Dialogs.OnFolderPicker = _ => open.Task;
+        f.Press(Key.F, PhysicalKey.F);
+        f.Press(Key.F, PhysicalKey.F);
+        f.Press(Key.F, PhysicalKey.F);
+        open.SetResult();
+        await f.SettledAsync();
+        Assert.Single(f.Dialogs.FolderPickers);
+
+        f.Press(Key.F, PhysicalKey.F);   // the next press is a new one
+        await f.SettledAsync();
+        Assert.Equal(2, f.Dialogs.FolderPickers.Count);
+    }
+
+    [AvaloniaFact]
     public async Task Enter_adds_the_selection_with_a_toast_that_can_undo()
     {
         await using var f = await FolderFixture.OpenAsync();

@@ -15,9 +15,12 @@ public partial class FolderPickerDialog : Window
     private FolderPickerViewModel? _vm;
     private bool _closing;
 
+    internal EnterGuard Enter { get; } = new();
+
     public FolderPickerDialog()
     {
         InitializeComponent();
+        Enter.Attach(this, CancelButton);
         FolderBox.AddHandler(KeyDownEvent, OnBoxKey, RoutingStrategies.Tunnel);
         PickerList.AddHandler(TappedEvent, OnTapped);
         Opened += (_, _) => FolderBox.Focus();

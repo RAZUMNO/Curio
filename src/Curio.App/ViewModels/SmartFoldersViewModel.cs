@@ -40,7 +40,8 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
     private readonly FolderEdits _edits;
     private readonly Func<long, IReadOnlyList<string>> _folderPath;
     // Texts an update replaced: when its undo brings one back, that is no rewrite and the box keeps what it has.
-    private readonly HashSet<(long Id, string Text)> _replaced = [];
+    // The value: the saved text has moved on from it, so that seeing it again is the undo.
+    private readonly Dictionary<(long Id, string Text), bool> _replaced = [];
     private long? _open;
     private SmartSearch? _saved;   // the open one's search, as last read
     private bool _closed;
@@ -138,7 +139,7 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
 
         while (Rows.Count > list.Count) Rows.RemoveAt(Rows.Count - 1);
         Cursor = Rows.FirstOrDefault(r => r.Id == cursor);
-        Follow();
+        Follow(Undone(list));
         UpdateState();
     }
 
@@ -150,7 +151,25 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
         _search.PropertyChanged -= OnSearchChanged;
     }
 
-    private void Follow()
+    // The smart folders whose replaced text is back: it is forgotten, a later rename to it is one like any other.
+    private HashSet<long> Undone(IReadOnlyList<SmartFolder> list)
+    {
+        var undone = new HashSet<long>();
+        foreach (var (entry, left) in _replaced.ToList())
+        {
+            if (list.FirstOrDefault(s => s.Id == entry.Id) is not { } smart) continue;
+            if (smart.Search.Text != entry.Text) _replaced[entry] = true;
+            else if (left)
+            {
+                _replaced.Remove(entry);
+                undone.Add(entry.Id);
+            }
+        }
+
+        return undone;
+    }
+
+    private void Follow(HashSet<long> undone)
     {
         if (_open is not { } open) return;
         if (Find(open) is not { } now)
@@ -162,7 +181,7 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
         var old = _saved!;
         if (now.Search == old) return;
         _saved = now.Search;
-        if (now.Search.Text != old.Text && _search.Folder is null && _search.Text == old.Text && !_replaced.Contains((open, now.Search.Text)))
+        if (now.Search.Text != old.Text && _search.Folder is null && _search.Text == old.Text && !undone.Contains(open))
             Rewritten?.Invoke(now.Search.Text);
     }
 
@@ -201,7 +220,7 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
         _ = _edits.UpdateSmartAsync(open, Current());
     }
 
-    private void Replacing(SmartFolder smart) => _replaced.Add((smart.Id, smart.Search.Text));
+    private void Replacing(SmartFolder smart) => _replaced.TryAdd((smart.Id, smart.Search.Text), false);
 
     private void Adopt(long id)
     {

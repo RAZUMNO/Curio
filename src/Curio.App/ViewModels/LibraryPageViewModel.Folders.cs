@@ -22,6 +22,10 @@ public sealed partial class LibraryPageViewModel
 
     private HashSet<long> _scoped = [];   // the folders whose files the open folder shows
 
+    // Waiting for the next reading while an import runs.
+    private long? _orderArrived;   // files arrived in this folder's own order
+    private bool _placesChanged;   // the tree changed: the review list names where held files go
+
     private void StartFolders(LibraryHost host, UiContext ui, GridViewModel grid, SearchBarViewModel search)
     {
         var edits = FolderChanges = new FolderEdits(host, ui, Undo) { UndoStep = step => grid.Commands.UndoAsync(step) };
@@ -128,7 +132,14 @@ public sealed partial class LibraryPageViewModel
         if (_closing.IsCancellationRequested) return;
         Folders?.Refresh();
         if (change.Smart) SmartFolders?.Refresh();
-        if (change.Tree && Review is { Count: > 0 } review) _ = review.RefreshAsync();   // it names where held files go
+        // An import tells of its folders many times a second: what has to be read for that waits for the import's next reading.
+        if (change.Tree && !change.Elsewhere) RefreshPlaces();
+        if (change.Tree && change.Elsewhere)
+        {
+            _placesChanged = true;
+            ReadSoon();
+        }
+
         if (Search is not { } search) return;
         if (change.Tree) search.FoldersChanged();
         if (search.Folder is not { } scope) return;
@@ -144,8 +155,31 @@ public sealed partial class LibraryPageViewModel
         var changed = !now.SetEquals(_scoped) || change.Files.Any(now.Contains);
         _scoped = now;
         // The own order is what the user arranges: it shows at once, with the selection and the place kept.
-        if (search.Sort == SortKey.FolderOrder && change.Files.Contains(scope.Folder)) _ = Grid?.RefreshAsync();
+        var ordered = search.Sort == SortKey.FolderOrder && change.Files.Contains(scope.Folder);
+        if (change.Elsewhere)
+        {
+            if (ordered) _orderArrived = scope.Folder;
+            if (ordered || changed) ReadSoon();
+        }
+        else if (ordered) _ = Grid?.RefreshAsync();
         else if (changed) Grid?.RefreshIfUndisturbed();
+    }
+
+    private void RefreshPlaces()
+    {
+        if (Review is { Count: > 0 } review) _ = review.RefreshAsync();   // it names where held files go
+    }
+
+    // One reading during an import: the grid, in its own order with the selection and the place kept, and the review list.
+    private void ReadArrived()
+    {
+        var order = _orderArrived is { } folder && Search is { Sort: SortKey.FolderOrder, Folder: { } open } && open.Folder == folder;
+        _orderArrived = null;
+        if (order) _ = Grid?.RefreshAsync();
+        else Grid?.RefreshIfUndisturbed();
+        if (!_placesChanged) return;
+        _placesChanged = false;
+        RefreshPlaces();
     }
 
     /// <summary>The library is closing: closes an open folder dialog and waits for the folder change in hand.</summary>
