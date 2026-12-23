@@ -1,6 +1,6 @@
 # New look: four themes (design spec)
 
-- **Date:** 2026-12-23 · **Status:** draft, waiting for the user's approval
+- **Date:** 2026-12-23 · **Status:** approved (the user merged it as PR 21 on 2026-12-23)
 - **Epic:** `ts-8lt` (milestone **MD**, between M2 and M3). Frame: the architecture spec
   (`.internal/specs/2026-12-09-curio-architecture-design.md`), §7, §9, §11 and §12. §17 lists every change this spec
   makes to it.
@@ -415,7 +415,7 @@ that the boards already answer.
 
 ## 17. Changes to the architecture spec
 
-Applied when this is approved:
+Applied on 2026-12-23, after the approval:
 
 - **§9, visual language:** replaced by a pointer to this spec. Gone: Mica, Segoe UI Variable, system accent colour,
   Fluent icons, neutral chrome, "no gradients". Kept: 4 px grid, no emoji, no glass effects, motion ≤ 150 ms and only
