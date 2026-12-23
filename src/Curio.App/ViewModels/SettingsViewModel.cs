@@ -29,6 +29,8 @@ public delegate Task<MoveResult>? MoveStarter(LibraryHost host, string target, I
 public sealed partial class SettingsViewModel : ObservableObject
 {
     private const decimal BytesPerGb = 1L << 30;
+    private const decimal MinCacheCapGb = 0.25m;
+    private const decimal MaxCacheCapGb = SettingsRepository.MaxThumbCacheCapBytes / BytesPerGb;
     private const decimal PixelsPerMegapixel = 1_000_000;
     private static readonly TimeSpan RebuildPollEvery = TimeSpan.FromSeconds(1);
     private static readonly string[] Edited =
@@ -260,7 +262,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             nameof(TrashDays) => Whole(TrashDays, 1, 3650) is null ? Strings.SettingsTrashDaysRange : null,
             nameof(NearMatchThreshold) => Whole(NearMatchThreshold, 0, 20) is null ? Strings.SettingsNearMatchRange : null,
             nameof(PixelLimitMegapixels) => Number(PixelLimitMegapixels, 1, 2000) is null ? Strings.SettingsPixelLimitRange : null,
-            _ => Number(ThumbCacheCapGb, 0.25m, SettingsRepository.MaxThumbCacheCapBytes / BytesPerGb) is null ? Strings.SettingsCacheCapRange : null,
+            _ => Number(ThumbCacheCapGb, MinCacheCapGb, MaxCacheCapGb) is null
+                ? string.Format(CultureInfo.CurrentCulture, Strings.SettingsCacheCapRange, MinCacheCapGb, MaxCacheCapGb)   // "0,25" where a comma must be typed
+                : null,
         });
     }
 
@@ -370,7 +374,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             next = next with { PixelLimit = (long)decimal.Round(Number(PixelLimitMegapixels, 1, 2000)!.Value * PixelsPerMegapixel) };
         if (IsEdited(nameof(ThumbCacheCapGb)))
         {
-            var gb = Number(ThumbCacheCapGb, 0.25m, SettingsRepository.MaxThumbCacheCapBytes / BytesPerGb)!.Value;
+            var gb = Number(ThumbCacheCapGb, MinCacheCapGb, MaxCacheCapGb)!.Value;
             next = next with { ThumbCacheCapBytes = (long)decimal.Round(gb * BytesPerGb) };
         }
 

@@ -129,7 +129,7 @@ public class SettingsViewModelTests
             "TrashDays" => Strings.SettingsTrashDaysRange,
             "NearMatchThreshold" => Strings.SettingsNearMatchRange,
             "PixelLimitMegapixels" => Strings.SettingsPixelLimitRange,
-            _ => Strings.SettingsCacheCapRange,
+            _ => "Enter a number from 0.25 to 64.",
         };
         Assert.Equal(expected, vm.Errors[field]);
         Assert.Single(vm.Errors);
@@ -214,7 +214,7 @@ public class SettingsViewModelTests
             Assert.Equal("1,5", vm.ThumbCacheCapGb);
 
             vm.ThumbCacheCapGb = "2.5";
-            Assert.Equal(Strings.SettingsCacheCapRange, vm.Errors["ThumbCacheCapGb"]);
+            Assert.Equal("Enter a number from 0,25 to 64.", vm.Errors["ThumbCacheCapGb"]);   // as it must be typed
             vm.ThumbCacheCapGb = "0,25";
             await vm.SaveCommand.ExecuteAsync(null);
 
