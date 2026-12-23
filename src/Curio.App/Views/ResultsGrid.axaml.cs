@@ -10,6 +10,9 @@ using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
 
+/// <summary>Tiles being dragged (in-process): the files as they were when the button went down.</summary>
+public sealed record DraggedFiles(IReadOnlyList<long> Ids);
+
 /// <summary>
 /// The grid of search results. A new search (a <c>Reset</c> of the items) scrolls to the top, so that no earlier position
 /// (the End, for one) is applied to the new result; removals and readings in place keep the scroll position. The containers
@@ -27,9 +30,14 @@ public partial class ResultsGrid : UserControl
     private TopLevel? _topLevel;
     private bool _archiveKeyDown;   // A went down and no key-up was seen: a further key-down is the key repeating
 
+    /// <summary>A drag of tiles that began here is over, however it ended.</summary>
+    internal static readonly RoutedEvent<RoutedEventArgs> TileDragEndedEvent =
+        RoutedEvent.Register<ResultsGrid, RoutedEventArgs>("TileDragEnded", RoutingStrategies.Bubble);
+
     public ResultsGrid()
     {
         InitializeComponent();
+        StartTileDrag();
         Tiles.LayoutUpdated += OnFirstLayout;
         Tiles.LayoutUpdated += (_, _) => UpdateInView();
         Tiles.ContainerPrepared += OnContainerPrepared;
@@ -242,10 +250,17 @@ public partial class ResultsGrid : UserControl
             return;
         }
 
-        if (e.Handled || e.Key != Key.Delete || e.KeyModifiers != KeyModifiers.None || e.Source is TextBox) return;
-        if (_grid?.Commands.TrashCommand is not { } trash || !trash.CanExecute(null)) return;
+        if (e.Handled || e.Source is TextBox) return;
+        var command = (e.Key, e.KeyModifiers) switch
+        {
+            (Key.Delete, KeyModifiers.None) => _grid?.Commands.TrashCommand,
+            (Key.Delete, KeyModifiers.Shift) => _grid?.RemoveFromFolderCommand,
+            (Key.F, KeyModifiers.None) => _grid?.AddToFolderCommand,
+            _ => null,
+        };
+        if (command is null || !command.CanExecute(null)) return;
         e.Handled = true;
-        trash.Execute(null);
+        command.Execute(null);
     }
 
     private void OnArchiveKey(KeyEventArgs e)

@@ -14,7 +14,7 @@ namespace Curio.App.ViewModels;
 /// history and says so with Undo. <see cref="CloseAsync"/> closes an open question and waits for the work in hand. Public
 /// members are for the UI thread.
 /// </summary>
-public sealed class FolderEdits
+public sealed partial class FolderEdits
 {
     private const int BytesPerFolder = 200;
     private const int BytesPerMembership = 40;
@@ -228,6 +228,7 @@ public sealed class FolderEdits
         _closing.Cancel();
         var dialog = _nameDialog;
         dialog?.Dismiss();
+        _picker?.Cancel();
         await _work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         if (dialog is not null) await dialog.Running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }

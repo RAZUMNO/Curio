@@ -28,6 +28,7 @@
               Command="{Binding Commands.RestoreCommand}" />
     </Border>
     <!-- ItemsSource and Selection are set in code: the selection model must get the items first. -->
+    <Panel>
     <ListBox x:Name="Tiles" Background="Transparent" SelectionMode="Multiple" AutoScrollToSelectedItem="False"
              Padding="{StaticResource GridPadding}">
       <ListBox.ContextMenu>
@@ -38,6 +39,10 @@
                     Command="{Binding ArchiveCommand}" IsVisible="{Binding !IsTrashView}" />
           <MenuItem Name="UnarchiveMenuItem" Header="{x:Static res:Strings.GridUnarchive}" InputGesture="Shift+A"
                     Command="{Binding UnarchiveCommand}" IsVisible="{Binding !IsTrashView}" />
+          <MenuItem Name="AddToFolderMenuItem" Header="{x:Static res:Strings.FoldersAddTo}" InputGesture="F"
+                    Command="{Binding AddToFolderCommand}" IsVisible="{Binding !IsTrashView}" />
+          <MenuItem Name="RemoveFromFolderMenuItem" Header="{x:Static res:Strings.FoldersRemoveFrom}" InputGesture="Shift+Delete"
+                    Command="{Binding RemoveFromFolderCommand}" IsVisible="{Binding IsFolderView}" />
           <MenuItem Name="TrashMenuItem" Header="{x:Static res:Strings.GridMoveToTrash}" InputGesture="Delete"
                     Command="{Binding Commands.TrashCommand}" IsVisible="{Binding !IsTrashView}" />
           <MenuItem Name="RestoreMenuItem" Header="{x:Static res:Strings.GridRestore}" InputGesture="Ctrl+R"
@@ -55,5 +60,11 @@
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
+    <!-- Where tiles dragged in "My order" would go. -->
+    <Canvas IsHitTestVisible="False" ClipToBounds="True">
+      <Border x:Name="InsertLine" IsVisible="False" Width="{StaticResource TileDropLineWidth}"
+              Background="{DynamicResource DropHighlightBrush}" />
+    </Canvas>
+    </Panel>
   </DockPanel>
 </UserControl>

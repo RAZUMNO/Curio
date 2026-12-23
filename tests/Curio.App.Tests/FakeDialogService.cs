@@ -31,6 +31,19 @@ public sealed class FakeDialogService : IDialogService
         return done;
     }
 
+    /// <summary>What the user does in the "Add to folder" picker; null cancels it.</summary>
+    public Func<FolderPickerViewModel, Task>? OnFolderPicker { get; set; }
+
+    public List<FolderPickerViewModel> FolderPickers { get; } = [];
+
+    public async Task<bool> ShowFolderPickerAsync(FolderPickerViewModel vm)
+    {
+        FolderPickers.Add(vm);
+        if (OnFolderPicker is { } act) await act(vm);
+        if (!vm.IsClosed) vm.Cancel();
+        return vm.Chosen is not null;
+    }
+
     /// <summary>What a folder picker throws, or null.</summary>
     public Exception? PickError { get; set; }
 

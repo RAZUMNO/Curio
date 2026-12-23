@@ -38,11 +38,22 @@ public partial class FolderTree : UserControl
         // Also raised between rows: only out of the list takes the mark away.
         FolderList.AddHandler(DragDrop.DragLeaveEvent, (_, e) =>
         {
-            if (!new Rect(FolderList.Bounds.Size).Contains(e.GetPosition(FolderList))) Mark(null, null);
+            if (new Rect(FolderList.Bounds.Size).Contains(e.GetPosition(FolderList))) return;
+            Mark(null, null);
+            _vm?.Hover(null);
         });
+        // A drag of tiles given up over the tree leaves no mark behind.
+        AttachedToVisualTree += (_, _) => TopLevel.GetTopLevel(this)?.AddHandler(ResultsGrid.TileDragEndedEvent, OnTileDragEnded);
+        DetachedFromVisualTree += (_, _) => TopLevel.GetTopLevel(this)?.RemoveHandler(ResultsGrid.TileDragEndedEvent, OnTileDragEnded);
         FolderHeading.AddHandler(DragDrop.DragEnterEvent, OnDragOverHeading);
         FolderHeading.AddHandler(DragDrop.DragOverEvent, OnDragOverHeading);
         FolderHeading.AddHandler(DragDrop.DropEvent, OnDropHeading);
+    }
+
+    private void OnTileDragEnded(object? sender, RoutedEventArgs e)
+    {
+        Mark(null, null);
+        _vm?.Hover(null);
     }
 
     internal static DataFormat<DraggedFolder> Format { get; } = DataFormat.CreateInProcessFormat<DraggedFolder>("Curio.Folder");
@@ -148,6 +159,16 @@ public partial class FolderTree : UserControl
 
     private void OnDragOverList(object? sender, DragEventArgs e)
     {
+        if (e.DataTransfer.Contains(ResultsGrid.Format))
+        {
+            var over = RowOf(e.Source);
+            e.DragEffects = over is null ? DragDropEffects.None : DragDropEffects.Move;
+            e.Handled = true;
+            Mark(over, FolderDropZone.Into);
+            _vm?.Hover(over?.Id);
+            return;
+        }
+
         // Anything else (files to import) is the page's.
         if (e.DataTransfer.TryGetValue(Format) is not { } dragged) return;
         var (row, zone) = Place(e);
@@ -159,6 +180,15 @@ public partial class FolderTree : UserControl
 
     private void OnDropList(object? sender, DragEventArgs e)
     {
+        if (e.DataTransfer.TryGetValue(ResultsGrid.Format) is { } files)
+        {
+            e.Handled = true;
+            Mark(null, null);
+            _vm?.Hover(null);
+            if (RowOf(e.Source) is { } over) _ = _vm?.DropFilesAsync(over.Id, files.Ids);
+            return;
+        }
+
         if (e.DataTransfer.TryGetValue(Format) is not { } dragged) return;
         e.Handled = true;
         Mark(null, null);

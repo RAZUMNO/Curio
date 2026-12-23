@@ -109,6 +109,10 @@
   <x:Double x:Key="FolderArrowWidth">18</x:Double>
   <x:Double x:Key="FolderDropLineHeight">2</x:Double>
   <x:Double x:Key="SmartListMaxHeight">200</x:Double>
+  <!-- Dragging tiles: the line between tiles and the label at the pointer. -->
+  <x:Double x:Key="TileDropLineWidth">2</x:Double>
+  <x:Double x:Key="DragLabelOffset">16</x:Double>
+  <Thickness x:Key="DragLabelPadding">8,4</Thickness>
   <Thickness x:Key="FolderScopePadding">8,2</Thickness>
   <Thickness x:Key="TagRowPadding">8,4</Thickness>
   <Thickness x:Key="TagRowColumnMargin">8,0,0,0</Thickness>
