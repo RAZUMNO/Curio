@@ -252,11 +252,11 @@ public class FolderTreeTests
         await f.SettledAsync();
         Assert.Equal(Strings.FoldersRenameTitle, f.Dialogs.FolderNames[0].Title);
         Assert.Equal(["Pictures"], f.RowNames());
-        await f.UntilAsync(() => f.Named<Button>("ScopeButton").Content as string == "in Pictures");
+        await f.UntilAsync(() => f.Named<TextBlock>("TitleText").Text == "Pictures");
         Toast(f, "Renamed the folder to Pictures.");
 
         f.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
-        await f.UntilAsync(() => f.Named<Button>("ScopeButton").Content as string == "in Art");
+        await f.UntilAsync(() => f.Named<TextBlock>("TitleText").Text == "Art");
     }
 
     [AvaloniaFact]

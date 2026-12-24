@@ -47,31 +47,9 @@
     </Style>
   </UserControl.Styles>
 
-  <DockPanel Margin="{StaticResource TopBarMargin}">
-    <DockPanel DockPanel.Dock="Top" Margin="{StaticResource SidebarMenuMargin}">
-      <Button DockPanel.Dock="Right" x:Name="ClearUnused" Content="{x:Static res:Strings.TagsPageClearUnused}"
-              Command="{Binding ClearUnusedCommand}" Margin="{StaticResource SortPickersMargin}" />
-      <TextBlock DockPanel.Dock="Right" x:Name="TagCount" Classes="secondary" Text="{Binding CountText}"
-                 AutomationProperties.LiveSetting="Polite" />
-      <TextBlock Text="{x:Static res:Strings.TagsPageTitle}" FontSize="{StaticResource FontSizeHeading}" />
-    </DockPanel>
-
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" Margin="{StaticResource SidebarMenuMargin}">
-      <TextBox x:Name="TagFilter" Text="{Binding Filter}" PlaceholderText="{x:Static res:Strings.TagsPageFilter}"
-               AutomationProperties.Name="{x:Static res:Strings.TagsPageFilter}" />
-      <ComboBox x:Name="TagSortPicker" Grid.Column="1" SelectedIndex="{Binding SortIndex}" Margin="{StaticResource SortPickersMargin}"
-                AutomationProperties.Name="{x:Static res:Strings.TagsPageSort}">
-        <ComboBoxItem Content="{x:Static res:Strings.TagsPageSortName}" />
-        <ComboBoxItem Content="{x:Static res:Strings.TagsPageSortFiles}" />
-        <ComboBoxItem Content="{x:Static res:Strings.TagsPageSortCreated}" />
-        <ComboBoxItem Content="{x:Static res:Strings.TagsPageSortUsed}" />
-      </ComboBox>
-      <ComboBox x:Name="TagDirectionPicker" Grid.Column="2" SelectedIndex="{Binding DirectionIndex}" Margin="{StaticResource SortPickersMargin}"
-                AutomationProperties.Name="{x:Static res:Strings.TagsPageDirection}">
-        <ComboBoxItem Content="{x:Static res:Strings.SearchDescending}" />
-        <ComboBoxItem Content="{x:Static res:Strings.SearchAscending}" />
-      </ComboBox>
-    </Grid>
+  <DockPanel Margin="{StaticResource TagsPageMargin}">
+    <TextBox DockPanel.Dock="Top" x:Name="TagFilter" Text="{Binding Filter}" PlaceholderText="{x:Static res:Strings.TagsPageFilter}"
+             AutomationProperties.Name="{x:Static res:Strings.TagsPageFilter}" Margin="{StaticResource SidebarMenuMargin}" />
 
     <StackPanel DockPanel.Dock="Top" x:Name="GroupArea" x:DataType="vm:TagGroupsViewModel" DataContext="{Binding GroupList, DataType=vm:TagsPageViewModel}"
                 Margin="{StaticResource SidebarMenuMargin}" Spacing="{StaticResource Space1}">

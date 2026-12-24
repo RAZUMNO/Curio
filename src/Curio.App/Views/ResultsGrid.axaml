@@ -10,10 +10,6 @@
   </UserControl.Styles>
 
   <DockPanel>
-    <Border x:Name="TrashBar" DockPanel.Dock="Top" IsVisible="{Binding IsTrashView}" Padding="{StaticResource TrashBarPadding}">
-      <Button x:Name="RestoreButton" Content="{x:Static res:Strings.GridRestore}" HorizontalAlignment="Right"
-              Command="{Binding Commands.RestoreCommand}" />
-    </Border>
     <!-- ItemsSource and Selection are set in code: the selection model must get the items first. -->
     <Panel>
     <ListBox x:Name="Tiles" Classes="tiles" Background="Transparent" SelectionMode="Multiple" AutoScrollToSelectedItem="False">

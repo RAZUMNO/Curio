@@ -9,7 +9,7 @@
              x:DataType="vm:LibraryPageViewModel">
   <UserControl.DataTemplates>
     <DataTemplate DataType="vm:SearchBarViewModel" x:DataType="vm:SearchBarViewModel">
-      <views:SearchBar />
+      <views:SearchFeedback />
     </DataTemplate>
     <DataTemplate DataType="vm:FolderTreeViewModel" x:DataType="vm:FolderTreeViewModel">
       <views:FolderTree />
@@ -38,6 +38,12 @@
   </UserControl.DataTemplates>
   <UserControl.Styles>
     <StyleInclude Source="avares://Curio.App/Views/TileStyles.axaml" />
+    <!-- A banner's buttons stand beside its sentence without making it taller than it has to be. -->
+    <Style Selector="Border.banner Button">
+      <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />
+      <Setter Property="Padding" Value="{StaticResource QuietButtonPadding}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    </Style>
     <Style Selector="Border#Sidebar">
       <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
     </Style>
@@ -71,8 +77,15 @@
 
       <DockPanel x:Name="ContentPane" Grid.Row="1" Grid.Column="2" Background="{DynamicResource SurfaceBaseBrush}">
         <views:TitleRow x:Name="TitleRow" DockPanel.Dock="Top" />
-        <ContentControl x:Name="SearchSlot" DockPanel.Dock="Top" Content="{Binding Search}" IsVisible="{Binding !IsTagsView}"
-                        Margin="{StaticResource TopBarMargin}" />
+        <!-- Only while the search has something to say. -->
+        <ContentControl x:Name="SearchSlot" DockPanel.Dock="Top" Content="{Binding Search}" Margin="{StaticResource FeedbackMargin}">
+          <ContentControl.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="!IsTagsView" />
+              <Binding Path="Search.HasFeedback" FallbackValue="False" />
+            </MultiBinding>
+          </ContentControl.IsVisible>
+        </ContentControl>
         <ItemsControl x:Name="BannerArea" DockPanel.Dock="Top" ItemsSource="{Binding Banners}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:BannerViewModel">
@@ -80,7 +93,7 @@
                       Classes.error="{Binding IsError}"
                       Margin="{StaticResource BannerMargin}">
                 <DockPanel>
-                  <Button DockPanel.Dock="Right" Content="{x:Static res:Strings.CommonDismiss}"
+                  <Button DockPanel.Dock="Right" Classes="quiet" Content="{x:Static res:Strings.CommonDismiss}"
                           Command="{Binding DismissCommand}" IsVisible="{Binding Dismissable}"
                           VerticalAlignment="Center" Margin="{StaticResource BannerDismissMargin}" />
                   <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding Actions}" VerticalAlignment="Center">
@@ -121,8 +134,8 @@
             </ListBox>
             <TextBlock x:Name="EmptyState" Text="{Binding EmptyText}"
                        IsVisible="{Binding IsEmpty}"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{StaticResource PanePadding}"
+                       TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
           </Panel>
           <ContentControl x:Name="TagsPageSlot" Content="{Binding TagsPage}" IsVisible="{Binding IsTagsView}" />
           <!-- The message, while the title row has no room for it. -->

@@ -82,6 +82,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         _now = now ?? (() => DateTimeOffset.Now);
         _zone = zone ?? TimeZoneInfo.Local;
         SubmitCommand = new RelayCommand(SubmitNow);
+        Chips.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasFeedback));
     }
 
     [ObservableProperty]
@@ -110,8 +111,12 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
 
     public bool HasHint => Hint is not null;
 
+    /// <summary>The row under the title row has something to say: chips, a hint, or what was deleted.</summary>
+    public bool HasFeedback => Chips.Count > 0 || HasHint || DeletedMessages.Count > 0;
+
     /// <summary>"You deleted this file on …" for hashes in the search that the library remembers.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFeedback))]
     public partial IReadOnlyList<string> DeletedMessages { get; private set; } = [];
 
     /// <summary>The sort picker's index, in the order of <see cref="SortKey"/>.</summary>
@@ -875,6 +880,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
     {
         OnPropertyChanged(nameof(Hint));
         OnPropertyChanged(nameof(HasHint));
+        OnPropertyChanged(nameof(HasFeedback));
     }
 
     private static string ErrorText(string code) => code switch

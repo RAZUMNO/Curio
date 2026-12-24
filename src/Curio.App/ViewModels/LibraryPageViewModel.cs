@@ -71,7 +71,15 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             Jobs.BatchFinished += OnBatchFinished;
             Jobs.Progressed += OnImportProgressed;
         }
+
+        Title = new TitleViewModel(this);
     }
+
+    /// <summary>What the title row says about the page.</summary>
+    public TitleViewModel Title { get; }
+
+    // The place that is shown, or behind a smart folder that is gone, the last one of files.
+    internal NavItem ShownPlace => SelectedView ?? _lastFiles;
 
     /// <summary>The open library, or null in demo mode.</summary>
     public LibraryHost? Host { get; }
@@ -192,7 +200,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     /// <summary>False in the demo library (the view shows a hint instead).</summary>
     public bool HasInspector => Inspector is not null;
 
-    /// <summary>The title row's file count.</summary>
+    /// <summary>The number of files the grid has, as words.</summary>
     [ObservableProperty]
     public partial string StatusText { get; private set; }
 

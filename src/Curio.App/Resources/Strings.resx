@@ -22,10 +22,7 @@
   <data name="FoldersRenamePrompt" xml:space="preserve"><value>New name for {0}.</value></data>
   <data name="FoldersNameBox" xml:space="preserve"><value>Folder name</value></data>
   <data name="FoldersIncludeSubfolders" xml:space="preserve"><value>Include subfolders</value></data>
-  <data name="FoldersIn" xml:space="preserve"><value>in {0}</value></data>
-  <data name="FoldersCloseScope" xml:space="preserve"><value>✕</value></data>
   <data name="FoldersCloseScopeName" xml:space="preserve"><value>Close the folder {0}</value></data>
-  <data name="FoldersScopeMenu" xml:space="preserve"><value>Folder options</value></data>
   <data name="FoldersAddTo" xml:space="preserve"><value>Add to folder…</value></data>
   <data name="FoldersRemoveFrom" xml:space="preserve"><value>Remove from folder</value></data>
   <data name="FoldersPickerTitle" xml:space="preserve"><value>Add to folder</value></data>
@@ -379,12 +376,10 @@
   <data name="SearchErrorEmptyGroup" xml:space="preserve"><value>A bracket group or one of its choices is empty.</value></data>
   <data name="SearchErrorTooComplex" xml:space="preserve"><value>The search is too long or too deeply nested.</value></data>
   <data name="SearchErrorBadFolder" xml:space="preserve"><value>Name a folder, such as folder:Art/Sketches, or write folder:none.</value></data>
-  <data name="SearchSortLabel" xml:space="preserve"><value>Sort by</value></data>
   <data name="SearchSortImported" xml:space="preserve"><value>Imported</value></data>
   <data name="SearchSortSize" xml:space="preserve"><value>Size</value></data>
   <data name="SearchSortResolution" xml:space="preserve"><value>Resolution</value></data>
   <data name="SearchSortDuration" xml:space="preserve"><value>Duration</value></data>
-  <data name="SearchDirectionLabel" xml:space="preserve"><value>Sort direction</value></data>
   <data name="SearchDescending" xml:space="preserve"><value>Descending</value></data>
   <data name="SearchAscending" xml:space="preserve"><value>Ascending</value></data>
   <data name="GridBadgeGif" xml:space="preserve"><value>GIF</value></data>
@@ -783,8 +778,6 @@
   <data name="BannerTagRulesLoop" xml:space="preserve"><value>Tag rules are off because they form a loop. Remove one of them on the Tags page.</value></data>
   <data name="TagsPageTitle" xml:space="preserve"><value>Tags</value></data>
   <data name="TagsPageFilter" xml:space="preserve"><value>Filter tags, e.g. sky or artist:</value></data>
-  <data name="TagsPageSort" xml:space="preserve"><value>Sort by</value></data>
-  <data name="TagsPageDirection" xml:space="preserve"><value>Sort direction</value></data>
   <data name="TagsPageSortName" xml:space="preserve"><value>Name</value></data>
   <data name="TagsPageSortFiles" xml:space="preserve"><value>Files</value></data>
   <data name="TagsPageSortCreated" xml:space="preserve"><value>Date added</value></data>
@@ -1006,4 +999,22 @@
   <data name="HeaderPlaceName" xml:space="preserve"><value>{0}, {1}</value></data>
   <data name="HeaderJobsRunning" xml:space="preserve"><value>Jobs, running</value></data>
   <data name="HeaderSearchTip" xml:space="preserve"><value>For example: blue_sky artist:name type:video size:&gt;2mb</value></data>
+  <data name="TitleWithSubfolders" xml:space="preserve"><value>With subfolders</value></data>
+  <data name="TitleSortName" xml:space="preserve"><value>Sort: {0}</value></data>
+  <data name="TitleSortNewest" xml:space="preserve"><value>Newest first</value></data>
+  <data name="TitleSortOldest" xml:space="preserve"><value>Oldest first</value></data>
+  <data name="TitleSortLargest" xml:space="preserve"><value>Largest first</value></data>
+  <data name="TitleSortSmallest" xml:space="preserve"><value>Smallest first</value></data>
+  <data name="TitleSortMostPixels" xml:space="preserve"><value>Most pixels first</value></data>
+  <data name="TitleSortFewestPixels" xml:space="preserve"><value>Fewest pixels first</value></data>
+  <data name="TitleSortLongest" xml:space="preserve"><value>Longest first</value></data>
+  <data name="TitleSortShortest" xml:space="preserve"><value>Shortest first</value></data>
+  <data name="TitleTagsName" xml:space="preserve"><value>By name</value></data>
+  <data name="TitleTagsNameReversed" xml:space="preserve"><value>By name, Z to A</value></data>
+  <data name="TitleTagsMostFiles" xml:space="preserve"><value>Most files first</value></data>
+  <data name="TitleTagsFewestFiles" xml:space="preserve"><value>Fewest files first</value></data>
+  <data name="TitleTagsNewest" xml:space="preserve"><value>Newest tags first</value></data>
+  <data name="TitleTagsOldest" xml:space="preserve"><value>Oldest tags first</value></data>
+  <data name="TitleTagsUsedLast" xml:space="preserve"><value>Last used first</value></data>
+  <data name="TitleTagsUnusedLongest" xml:space="preserve"><value>Longest unused first</value></data>
 </root>

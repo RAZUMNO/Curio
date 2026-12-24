@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -24,10 +25,10 @@ public class FolderScopeTests
         return (f, fate, saber);
     }
 
-    private static string Title(FolderFixture f) => f.Named<Button>("ScopeButton").Content as string ?? "";
+    private static string Title(FolderFixture f) => f.Named<TextBlock>("TitleText").Text ?? "";
 
     [AvaloniaFact]
-    public async Task Opening_a_folder_shows_its_files_and_says_so_before_the_search_box()
+    public async Task Opening_a_folder_shows_its_files_and_names_it_in_the_title()
     {
         var (f, _, _) = await SeedAsync();
         await using var _f = f;
@@ -39,13 +40,15 @@ public class FolderScopeTests
         Assert.DoesNotContain(f.Page.Places, place => place.IsCurrent);
         Assert.Equal(LibraryView.All, f.Search.View);
         Assert.True(f.Row("Fate").IsCurrent);
-        Assert.Equal("in Fate", Title(f));
-        Assert.True(f.Named<Border>("Scope").IsEffectivelyVisible);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Fate", Title(f));
+        Assert.True(f.Named<Button>("ScopeClose").IsEffectivelyVisible);
 
         f.Search.Folder!.CloseCommand.Execute(null);
         await f.ShowsAsync(6);
         Assert.Null(f.Search.Folder);
-        Assert.False(f.Named<Border>("Scope").IsVisible);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(f.Named<Button>("ScopeClose").IsEffectivelyVisible);
         Assert.False(f.Row("Fate").IsCurrent);
         Assert.Equal("all", f.Page.SelectedView!.Key);
         Assert.Equal("width:>1", f.Search.Text);
@@ -99,13 +102,10 @@ public class FolderScopeTests
         Assert.False(f.Tree.IncludeSubfolders);
         Assert.False(new AppSettingsStore(f.SettingsPath).Load().IncludeSubfolders);
 
-        var button = f.Named<Button>("ScopeButton");
-        button.Flyout!.ShowAt(button);
-        Dispatcher.UIThread.RunJobs();
-        var item = Assert.IsType<MenuItem>(Assert.Single(Assert.IsType<MenuFlyout>(button.Flyout).Items));
-        Assert.Equal(Strings.FoldersIncludeSubfolders, item.Header);
-        Assert.False(item.IsChecked);
-        item.IsChecked = true;
+        var toggle = f.Named<ToggleButton>("ScopeIncludeSubfolders");
+        Assert.Equal(Strings.TitleWithSubfolders, toggle.Content);
+        Assert.False(toggle.IsChecked);
+        toggle.IsChecked = true;
         await f.ShowsAsync(3);
         Assert.True(f.Search.Folder.IncludeSubfolders);
     }
@@ -125,7 +125,34 @@ public class FolderScopeTests
         }
     }
 
-    private static int SortItems(FolderFixture f) => f.Named<ComboBox>("SortPicker").Items.Count;
+    // The entries of the sort button's menu.
+    private static List<MenuItem> SortMenu(FolderFixture f)
+    {
+        Dispatcher.UIThread.RunJobs();
+        var button = f.Named<Button>("SortButton");
+        button.Flyout!.ShowAt(button);
+        Dispatcher.UIThread.RunJobs();
+        var items = ((MenuFlyout)button.Flyout).ItemsSource!.OfType<MenuItem>().ToList();
+        button.Flyout.Hide();
+        Dispatcher.UIThread.RunJobs();
+        return items;
+    }
+
+    private static int SortItems(FolderFixture f)
+    {
+        return SortMenu(f).Count - 2;   // the two directions
+    }
+
+    private static void Sort(FolderFixture f, string text)
+    {
+        SortMenu(f).Single(i => (string)i.Header! == text).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static bool CanPickDirection(FolderFixture f)
+    {
+        return SortMenu(f).Single(i => (string)i.Header! == Strings.SearchDescending).IsEnabled;
+    }
 
     [AvaloniaFact]
     public async Task My_order_is_offered_for_one_folder_alone_and_left_for_the_sort_before()
@@ -146,11 +173,9 @@ public class FolderScopeTests
         await f.ShowsAsync(1);
         Assert.Equal(5, SortItems(f));
         Assert.Equal(SortKey.Size, f.Search.Sort);   // offered, not chosen
-        var picker = f.Named<ComboBox>("SortPicker");
-        picker.SelectedIndex = 4;
-        Dispatcher.UIThread.RunJobs();
+        Sort(f, Strings.SearchSortMyOrder);
         Assert.Equal(SortKey.FolderOrder, f.Search.Sort);
-        Assert.False(f.Named<ComboBox>("DirectionPicker").IsEnabled);
+        Assert.False(CanPickDirection(f));
 
         requests.Clear();
         f.Search.Folder.IncludeSubfolders = true;   // no longer offered
@@ -158,8 +183,7 @@ public class FolderScopeTests
         Assert.Equal(SortKey.Size, f.Search.Sort);
         Assert.Equal(SortKey.Size, Assert.Single(requests).Sort.Key);
         Assert.Equal(4, SortItems(f));
-        Assert.Equal((int)SortKey.Size, picker.SelectedIndex);
-        Assert.True(f.Named<ComboBox>("DirectionPicker").IsEnabled);
+        Assert.True(CanPickDirection(f));
     }
 
     [AvaloniaFact]

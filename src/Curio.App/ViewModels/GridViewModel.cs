@@ -143,6 +143,9 @@ public sealed partial class GridViewModel : ObservableObject
     /// <summary>The open folder the search shown is in, or null.</summary>
     internal FolderScope? ShownFolder => _request?.Folder;
 
+    /// <summary>A new list is coming in: its number is not there yet.</summary>
+    internal bool IsStreaming => _streaming && _mode == Mode.New;
+
     /// <summary>The search shown is of a folder.</summary>
     [ObservableProperty]
     public partial bool IsFolderView { get; private set; }

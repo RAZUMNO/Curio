@@ -21,7 +21,7 @@ public class SearchSnapshotTests
     public void Search_bar_chips()
     {
         var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance) { Text = "type:image widht:>100 cat" };
-        var window = new Window { Width = 720, Height = 180, Content = new SearchBar { DataContext = bar } };
+        var window = new Window { Width = 720, Height = 180, Content = new SearchFeedback { DataContext = bar } };
         window.Show();
         try
         {
@@ -82,11 +82,14 @@ public class SearchSnapshotTests
             Bar = new SearchBarViewModel(AvaloniaUiDispatcher.Instance, Tags, (_, _) => Task.CompletedTask);
             Bar.SearchRequested += Requests.Add;
             var box = new SearchBox { DataContext = Bar };
-            var view = new SearchBar { DataContext = Bar };
+            var view = new SearchFeedback { DataContext = Bar };
             Other = new Button();
+            // As on the page, a title row lies between the box and what the search says.
+            var titleRow = new Border { Height = 46 };
+            DockPanel.SetDock(titleRow, Dock.Top);
             Window = new Window
             {
-                Width = 720, Height = 300, Content = new DockPanel { Children = { box, view, Other } },
+                Width = 720, Height = 300, Content = new DockPanel { Children = { box, titleRow, view, Other } },
                 RequestedThemeVariant = variant ?? ThemeVariant.Dark,
             };
             DockPanel.SetDock(box, Dock.Top);
@@ -107,7 +110,7 @@ public class SearchSnapshotTests
 
         public Window Window { get; }
 
-        public SearchBar View { get; }
+        public SearchFeedback View { get; }
 
         public TextBox Input { get; }
 

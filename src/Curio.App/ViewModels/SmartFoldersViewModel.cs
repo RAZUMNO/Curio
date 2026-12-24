@@ -87,6 +87,10 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
     [ObservableProperty]
     public partial bool CanPress { get; private set; }
 
+    /// <summary>The name of the one that was opened, also after its search was changed; null when none is.</summary>
+    [ObservableProperty]
+    public partial string? OpenName { get; private set; }
+
     /// <summary>Saves the search under a new name ("Save this search" and "Save as new").</summary>
     public ICommand SaveCommand { get; }
 
@@ -263,5 +267,6 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
             ? string.Format(CultureInfo.CurrentCulture, Strings.SmartFolderUpdateNamed, NameText.Of(smart.Name))
             : "";
         CanPress = !_search.HasError;
+        OpenName = _open is { } shown && Find(shown) is { } entry ? NameText.Of(entry.Name) : null;
     }
 }

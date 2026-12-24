@@ -13,7 +13,7 @@
   <Thickness x:Key="NoBorderThickness">0</Thickness>
   <Thickness x:Key="DropBorderThickness">2</Thickness>
   <Thickness x:Key="BannerPadding">12,8</Thickness>
-  <Thickness x:Key="BannerMargin">12,8,12,0</Thickness>
+  <Thickness x:Key="BannerMargin">16,0,16,8</Thickness>
   <!-- With TilePadding round each tile: the tiles stand 16 from the sides, 4 below the top and 20 above the end. -->
   <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
   <Thickness x:Key="DialogButtonsMargin">0,12,0,0</Thickness>
@@ -58,7 +58,6 @@
   <x:Double x:Key="DragScrollZone">48</x:Double>
   <x:Double x:Key="DragScrollStep">24</x:Double>
   <Thickness x:Key="DragLabelPadding">8,4</Thickness>
-  <Thickness x:Key="FolderScopePadding">8,2</Thickness>
   <Thickness x:Key="TagRowPadding">8,4</Thickness>
   <Thickness x:Key="TagRowColumnMargin">8,0,0,0</Thickness>
   <Thickness x:Key="TagRowMarkThickness">2,0,0,0</Thickness>
@@ -94,7 +93,6 @@
 
   <!-- A tile's badge from its lower left corner. -->
   <Thickness x:Key="BadgeMargin">10</Thickness>
-  <Thickness x:Key="TrashBarPadding">12,0,12,8</Thickness>
   <x:Double x:Key="PlaceholderIconSize">32</x:Double>
   <!-- The ordinary controls (MD-a's looks and, after it, every theme's). -->
   <x:Double x:Key="ButtonHeight">36</x:Double>
@@ -171,7 +169,16 @@
   <!-- The title row and the message beside the title, or over the top of the grid when the row is too narrow. -->
   <x:Double x:Key="TitleRowHeight">46</x:Double>
   <Thickness x:Key="TitleRowPadding">16,0,8,0</Thickness>
-  <Thickness x:Key="TitleStartMargin">0,0,12,0</Thickness>
+  <!-- What names the page: its line, the least a folder's name and its parents shrink to, and the sort button's arrow. -->
+  <x:Double x:Key="TitleLineHeight">24</x:Double>
+  <!-- Puts the title on the baseline of the small texts beside it. -->
+  <Thickness x:Key="TitleTextMargin">0,0,0,4</Thickness>
+  <x:Double x:Key="TitleNameMinWidth">96</x:Double>
+  <x:Double x:Key="TitleParentsMinWidth">32</x:Double>
+  <x:Double x:Key="SortArrowSize">12</x:Double>
+  <x:Double x:Key="SortArrowGap">7</x:Double>
+  <Thickness x:Key="FeedbackMargin">16,0,16,4</Thickness>
+  <Thickness x:Key="TagsPageMargin">16,0,16,8</Thickness>
   <x:Double x:Key="MessageMinWidth">280</x:Double>
   <x:Double x:Key="MessageMaxWidth">640</x:Double>
   <!-- What a message's text gets at least; the work's plate over the grid. -->

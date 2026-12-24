@@ -176,6 +176,7 @@ public sealed partial class LibraryPageViewModel
 
         scope.Name = node.Name;
         scope.HasSubfolders = Host.Folders.Tree.Children(scope.Folder).Count > 0;
+        Title.Refresh();   // a parent may have been renamed or moved
         var now = ScopedFolders(scope);
         var changed = !now.SetEquals(_scoped) || change.Files.Any(now.Contains);
         _scoped = now;

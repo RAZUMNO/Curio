@@ -369,11 +369,8 @@ public class ImportCommandsTests
         {
             var a = f.Write("a.png");
             f.Clipboard.Files = [a];
-            var box = new TextBox();
             var page = UiTestHarness.LibraryPageOf(window);
-            page.FindControl<ContentControl>("SearchSlot")!.Content = box;
-            Dispatcher.UIThread.RunJobs();
-            box.Focus();
+            page.GetVisualDescendants().OfType<SearchBox>().Single().Field.Focus();
 
             window.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
             Dispatcher.UIThread.RunJobs();

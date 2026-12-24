@@ -381,8 +381,7 @@ public class GridRefreshTests
     public async Task Ctrl_R_restores_in_the_trash_view_and_the_bar_and_menu_follow_the_view()
     {
         await using var p = await Page.OpenAsync(4);
-        var view = p.Window.GetVisualDescendants().OfType<ResultsGrid>().Single();
-        var bar = view.FindControl<Border>("TrashBar")!;
+        var bar = p.Window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RestoreButton");
         var menu = p.List.ContextMenu!;
         var trashItem = menu.Items.OfType<MenuItem>().Single(i => i.Name == "TrashMenuItem");
         var restoreItem = menu.Items.OfType<MenuItem>().Single(i => i.Name == "RestoreMenuItem");
