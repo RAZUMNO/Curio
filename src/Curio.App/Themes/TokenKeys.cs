@@ -33,6 +33,7 @@ public static class TokenKeys
         "SunGeometry", "MoonGeometry", "SettingsGeometry", "CloseGeometry", "PickGeometry",
         "SortGeometry", "FolderGeometry", "InfoGeometry", "MoreGeometry", "CopyGeometry",
         "RestoreGeometry", "UndoGeometry", "WarningGeometry", "ErrorGeometry",
+        "WindowMinimizeGeometry", "WindowMaximizeGeometry", "WindowRestoreGeometry", "WindowCloseGeometry",
         "PlaceholderImageGeometry", "PlaceholderVideoGeometry", "PlaceholderAnimationGeometry", "PlaceholderVectorGeometry",
         "PlaceholderOtherGeometry", "PlaceholderUnsupportedGeometry", "PlaceholderQuarantinedGeometry",
     ];

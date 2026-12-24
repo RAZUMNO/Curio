@@ -59,26 +59,9 @@
 
   <Panel>
   <DockPanel>
-    <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Height="{StaticResource StatusBarHeight}"
-            BorderThickness="{StaticResource StatusBarBorderThickness}" BorderBrush="{DynamicResource SeparatorBrush}"
-            Background="{DynamicResource SurfaceRaisedBrush}" Padding="{StaticResource StatusBarPadding}">
-      <DockPanel>
-        <TextBlock x:Name="StatusText" DockPanel.Dock="Left" Text="{Binding StatusText}" VerticalAlignment="Center"
-                   AutomationProperties.LiveSetting="Polite"
-                   FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
-        <Button x:Name="CancelEditButton" DockPanel.Dock="Right" Content="{x:Static res:Strings.TagsCancelEdit}"
-                Command="{Binding CancelEditCommand}" IsVisible="{Binding CanCancelEdit}"
-                Padding="{StaticResource TagButtonPadding}" VerticalAlignment="Center" MinHeight="0"
-                Margin="{StaticResource TagRowColumnMargin}" FontSize="{StaticResource FontSizeSmall}" />
-        <Button x:Name="MoreInAllLink" DockPanel.Dock="Left" Classes="link"
-                Command="{Binding ShowMoreCommand}" IsVisible="{Binding HasMore}" VerticalAlignment="Center"
-                Margin="{StaticResource TagRowColumnMargin}" AutomationProperties.Name="{Binding MoreText}">
-          <TextBlock Text="{Binding MoreText}" TextDecorations="Underline" />
-        </Button>
-        <TextBlock x:Name="ActivityText" Text="{Binding ActivityText}" IsVisible="{Binding HasActivity}"
-                   HorizontalAlignment="Right" VerticalAlignment="Center"
-                   FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
-      </DockPanel>
+    <!-- The header's place: the theme's header goes here. -->
+    <Border x:Name="HeaderSlot" DockPanel.Dock="Top" Height="{StaticResource HeaderHeight}">
+      <ctl:HeaderStrip x:Name="Header" />
     </Border>
 
     <!-- The columns are the sidebar, a 1 px splitter, the content, a 1 px splitter and the inspector; the sidebar and
@@ -129,6 +112,7 @@
       <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
 
       <DockPanel x:Name="ContentPane" Grid.Column="2" Background="{DynamicResource SurfaceBaseBrush}">
+        <views:TitleRow x:Name="TitleRow" DockPanel.Dock="Top" />
         <ContentControl x:Name="SearchSlot" DockPanel.Dock="Top" Content="{Binding Search}" IsVisible="{Binding !IsTagsView}"
                         Margin="{StaticResource TopBarMargin}" />
         <ItemsControl x:Name="BannerArea" DockPanel.Dock="Top" ItemsSource="{Binding Banners}">
@@ -183,6 +167,8 @@
                        Foreground="{DynamicResource TextSecondaryBrush}" />
           </Panel>
           <ContentControl x:Name="TagsPageSlot" Content="{Binding TagsPage}" IsVisible="{Binding IsTagsView}" />
+          <!-- The message, while the title row has no room for it. -->
+          <Decorator x:Name="NoticeOverlay" VerticalAlignment="Top" Margin="{StaticResource MessageOverGridMargin}" />
           <Border x:Name="DropHighlight" IsVisible="False" IsHitTestVisible="False"
                   Margin="{StaticResource PanePadding}" CornerRadius="{StaticResource TileRadius}"
                   BorderThickness="{StaticResource DropBorderThickness}"

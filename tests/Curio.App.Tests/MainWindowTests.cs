@@ -86,7 +86,7 @@ public class MainWindowTests
     [AvaloniaTheory]
     [InlineData("dark")]
     [InlineData("light")]
-    public void Without_mica_the_window_and_sidebar_use_the_solid_token(string variant)
+    public void The_window_and_sidebar_use_the_solid_token_and_there_is_no_mica(string variant)
     {
         var app = Application.Current!;
         var previous = app.RequestedThemeVariant;
@@ -94,8 +94,8 @@ public class MainWindowTests
         MainWindow? window = null;
         try
         {
-            (window, var page) = ShowWindow(0);   // the headless platform never grants Mica
-            Assert.DoesNotContain("mica", window.Classes);
+            (window, var page) = ShowWindow(0);
+            Assert.DoesNotContain(WindowTransparencyLevel.Mica, window.TransparencyLevelHint);
             var token = TokenColor(window, "SurfaceRaisedBrush");
             Assert.NotEqual(Colors.Transparent, token);
             Assert.Equal(token, BackgroundOf(window));
@@ -105,23 +105,6 @@ public class MainWindowTests
         {
             window?.Close();
             app.RequestedThemeVariant = previous;
-        }
-    }
-
-    [AvaloniaFact]
-    public void With_mica_the_window_and_sidebar_are_transparent()
-    {
-        var (window, page) = ShowWindow(0);
-        try
-        {
-            window.Classes.Add("mica");   // MainWindow adds this only when Windows 11 grants Mica
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Colors.Transparent, BackgroundOf(window));
-            Assert.Equal(Colors.Transparent, BackgroundOf(page.FindControl<Border>("Sidebar")!));
-        }
-        finally
-        {
-            window.Close();
         }
     }
 

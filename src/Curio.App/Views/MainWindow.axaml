@@ -3,25 +3,16 @@
         xmlns:vm="using:Curio.App.ViewModels"
         xmlns:views="using:Curio.App.Views"
         xmlns:res="using:Curio.App.Resources"
+        xmlns:ctl="using:Curio.App.Controls"
         x:Class="Curio.App.Views.MainWindow"
         x:DataType="vm:ShellViewModel"
         Title="{x:Static res:Strings.AppTitle}"
         Width="1280" Height="800" MinWidth="900" MinHeight="560"
-        TransparencyLevelHint="Mica">
-  <Window.Styles>
-    <!-- Solid by default, set via styles (not local values) so the mica overrides below can win.
-         With Mica the window and sidebar let the backdrop through. -->
-    <Style Selector="Window">
-      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    </Style>
-    <Style Selector="Window.mica">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="Window.mica Border#Sidebar">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-  </Window.Styles>
-
+        x:Name="Root"
+        ExtendClientAreaToDecorationsHint="True"
+        WindowDecorations="BorderOnly"
+        Background="{DynamicResource SurfaceRaisedBrush}">
+  <!-- No system title bar: each page's header takes its place (BorderOnly keeps the resize frame and the shadow). -->
   <Window.DataTemplates>
     <DataTemplate DataType="vm:StartPageViewModel" x:DataType="vm:StartPageViewModel">
       <views:StartPage />
@@ -34,16 +25,19 @@
     </DataTemplate>
   </Window.DataTemplates>
 
-  <Panel>
-    <ContentControl x:Name="PageHost" Content="{Binding CurrentPage}" />
-    <ContentControl x:Name="ToastArea" Content="{Binding ToastHost}"
-                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                    Focusable="False" IsTabStop="False">
-      <ContentControl.ContentTemplate>
-        <DataTemplate x:DataType="vm:ToastHostViewModel">
-          <views:ToastHost />
-        </DataTemplate>
-      </ContentControl.ContentTemplate>
-    </ContentControl>
-  </Panel>
+  <!-- The margin keeps what a maximized window hides off the screen free. -->
+  <Decorator Padding="{Binding #Root.OffScreenMargin}">
+    <DockPanel>
+      <!-- The start and the opening page: the library page has its own header. -->
+      <ctl:HeaderStrip x:Name="Header" DockPanel.Dock="Top" IsVisible="{Binding OutsideLibrary}" />
+      <Panel>
+        <ContentControl x:Name="PageHost" Content="{Binding CurrentPage}" />
+        <Border x:Name="WindowMessage" IsVisible="{Binding OutsideLibrary}" VerticalAlignment="Top"
+                HorizontalAlignment="Center" Margin="{StaticResource WindowMessageMargin}"
+                MaxWidth="{StaticResource MessageMaxWidth}">
+          <ctl:MessageStrip DataContext="{Binding ToastHost}" />
+        </Border>
+      </Panel>
+    </DockPanel>
+  </Decorator>
 </Window>

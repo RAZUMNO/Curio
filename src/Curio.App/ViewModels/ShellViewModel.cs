@@ -63,12 +63,16 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     /// <summary>The banners of the open library, shown by the library page.</summary>
     public ObservableCollection<BannerViewModel> Banners { get; } = [];
 
-    /// <summary>The bottom-right toast host.</summary>
+    /// <summary>The message on screen: beside the title on the library page, at the top on the others.</summary>
     public ToastHostViewModel ToastHost { get; }
 
     /// <summary>The page in the window: <see cref="StartPageViewModel"/>, <see cref="OpeningPageViewModel"/> or <see cref="LibraryPageViewModel"/>.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutsideLibrary))]
     public partial object? CurrentPage { get; private set; }
+
+    /// <summary>The start or the opening page shows: the window itself then has the header and the message.</summary>
+    public bool OutsideLibrary => CurrentPage is not LibraryPageViewModel;
 
     public bool HasLibrary => _host is not null;
 
@@ -110,7 +114,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         return task;
     }
 
-    /// <summary>"Close library": lets the library go (the status bar shows "Closing…") and shows the start page.</summary>
+    /// <summary>"Close library": lets the library go (the title row shows "Closing…") and shows the start page.</summary>
     public async Task CloseLibraryAsync()
     {
         if (Busy) return;
@@ -408,6 +412,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             OpenAnotherRequested = OpenAnotherLibraryAsync,
             RestoreRequested = RestoreChosenAsync,
             Banners = Banners,
+            Messages = ToastHost,
         };
     }
 
@@ -813,7 +818,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         var page = CurrentPage as LibraryPageViewModel;
         var check = Task.Run(async () =>
         {
-            // A pending move runs to its end here, which can take long: the status bar says so.
+            // A pending move runs to its end here, which can take long: the title row says so.
             if (host.Move.PendingTarget is not null) _ui.Dispatcher.Post(() =>
             {
                 if (ReferenceEquals(_host, host)) page?.ShowFilesActivity(Strings.StatusFinishingMove);

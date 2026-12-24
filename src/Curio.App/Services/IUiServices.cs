@@ -53,7 +53,7 @@ public interface IDialogService
 /// <summary>One button of a toast: <see cref="Run"/> runs when it is pressed, and the toast closes after it.</summary>
 public sealed record ToastAction(string Label, Func<Task> Run);
 
-/// <summary>A short message in the bottom-right corner. Toasts with actions stay until acted on or closed.</summary>
+/// <summary>A short message, shown beside the title. Toasts with actions stay until acted on or closed.</summary>
 public sealed record ToastMessage(string Text, IReadOnlyList<ToastAction> Actions)
 {
     /// <summary>A finished import's report: it waits for Undo and failure toasts, and a newer report replaces it.</summary>

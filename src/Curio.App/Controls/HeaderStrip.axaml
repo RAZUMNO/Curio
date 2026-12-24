@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
+             x:Class="Curio.App.Controls.HeaderStrip">
+  <!-- The top of the window: its empty parts drag it, and a double click maximizes. -->
+  <Border Height="{StaticResource HeaderHeight}" Background="{DynamicResource ChromeBrush}"
+          WindowDecorationProperties.ElementRole="TitleBar">
+    <DockPanel>
+      <ctl:WindowButtons DockPanel.Dock="Right" />
+      <TextBlock Text="{x:Static res:Strings.AppTitle}" Margin="{StaticResource WordmarkMargin}"
+                 VerticalAlignment="Center" FontSize="{StaticResource FontSizeLarge}" FontWeight="Bold"
+                 Foreground="{DynamicResource TextPrimaryBrush}" />
+    </DockPanel>
+  </Border>
+</UserControl>

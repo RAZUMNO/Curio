@@ -52,7 +52,7 @@ public sealed partial class ToastItemViewModel : ObservableObject
 }
 
 /// <summary>
-/// The bottom-right toast host of the main window. It shows what a <see cref="ToastService"/> holds: one toast at a time,
+/// The message of the main window (MessageStrip). It shows what a <see cref="ToastService"/> holds: one toast at a time,
 /// in the service's order (a plain toast hides after six seconds, one with actions stays until acted on). Nothing
 /// here takes keyboard focus.
 /// </summary>

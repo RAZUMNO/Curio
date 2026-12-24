@@ -26,6 +26,7 @@ public partial class LibraryPage : UserControl
     public LibraryPage()
     {
         InitializeComponent();
+        TitleRow.Overlay = NoticeOverlay;
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragEnterEvent, OnDragOver);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);

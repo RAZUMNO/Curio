@@ -1,0 +1,40 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
+             x:Class="Curio.App.Views.TitleRow"
+             x:DataType="vm:LibraryPageViewModel">
+  <Grid ColumnDefinitions="Auto,*,Auto" Height="{StaticResource TitleRowHeight}"
+        Margin="{StaticResource TitleRowPadding}">
+    <!-- What names the view: the count and, after a search from a tag, how many more there are. -->
+    <StackPanel x:Name="TitleStart" Grid.Column="0" Orientation="Horizontal" Spacing="{StaticResource Space3}"
+                Margin="{StaticResource TitleStartMargin}">
+      <TextBlock x:Name="StatusText" Text="{Binding StatusText}" VerticalAlignment="Center"
+                 AutomationProperties.LiveSetting="Polite" FontSize="{StaticResource FontSizeBody}"
+                 LineHeight="{StaticResource BodyLineHeight}" Foreground="{DynamicResource TextSecondaryBrush}" />
+      <Button x:Name="MoreInAllLink" Classes="link" Command="{Binding ShowMoreCommand}" IsVisible="{Binding HasMore}"
+              VerticalAlignment="Center" AutomationProperties.Name="{Binding MoreText}">
+        <TextBlock Text="{Binding MoreText}" TextDecorations="Underline"
+                   LineHeight="{StaticResource BodyLineHeight}" />
+      </Button>
+    </StackPanel>
+
+    <!-- The message and the work in progress; over the top of the grid while this column is too narrow. -->
+    <Decorator x:Name="NoticeSlot" Grid.Column="1" VerticalAlignment="Center">
+      <ctl:NoticePanel x:Name="Notice" Spacing="{StaticResource Space3}" HorizontalAlignment="Left">
+        <ctl:MessageStrip x:Name="Messages" DataContext="{Binding Messages}" />
+        <DockPanel IsVisible="{Binding HasActivity}" HorizontalSpacing="{StaticResource Space2}"
+                   VerticalAlignment="Center">
+          <Button x:Name="CancelEditButton" DockPanel.Dock="Right" Classes="quiet"
+                  Content="{x:Static res:Strings.TagsCancelEdit}" Command="{Binding CancelEditCommand}"
+                  IsVisible="{Binding CanCancelEdit}" />
+          <TextBlock x:Name="ActivityText" Text="{Binding ActivityText}" ToolTip.Tip="{Binding ActivityText}"
+                     TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                     FontSize="{StaticResource FontSizeBody}" LineHeight="{StaticResource BodyLineHeight}"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+        </DockPanel>
+      </ctl:NoticePanel>
+    </Decorator>
+  </Grid>
+</UserControl>

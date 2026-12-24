@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Avalonia;
 using Avalonia.Controls;
 using Curio.App.ViewModels;
 
@@ -9,20 +8,7 @@ public partial class MainWindow : Window
 {
     private bool _closeApproved;
 
-    public MainWindow()
-    {
-        InitializeComponent();
-        UpdateBackdropClass();
-    }
-
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
-    {
-        base.OnPropertyChanged(change);
-        if (change.Property == ActualTransparencyLevelProperty)
-        {
-            UpdateBackdropClass();
-        }
-    }
+    public MainWindow() => InitializeComponent();
 
     // Closing with a library open lets the library go first (a running import commits what it holds, the lock is released):
     // the close is cancelled, the shell disposes the host, and the window closes once that finished. Nothing waits here.
@@ -56,7 +42,4 @@ public partial class MainWindow : Window
         Close();
     }
 
-    // Mica exists only on Windows 11; everywhere else the solid token brushes stay.
-    private void UpdateBackdropClass() =>
-        Classes.Set("mica", ActualTransparencyLevel == WindowTransparencyLevel.Mica);
 }

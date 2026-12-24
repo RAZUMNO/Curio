@@ -96,6 +96,17 @@
       <Setter Property="MinHeight" Value="{StaticResource IconButtonSize}" />
       <Setter Property="MinWidth" Value="{StaticResource IconButtonSize}" />
     </Style>
+    <!-- Minimize, maximize and close: square, flush with the window's top. -->
+    <Style Selector="^.caption">
+      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="Width" Value="{StaticResource CaptionButtonWidth}" />
+      <Setter Property="Height" Value="{StaticResource CaptionButtonHeight}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Cursor" Value="Arrow" />
+    </Style>
     <Style Selector="^.link">
       <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
       <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />

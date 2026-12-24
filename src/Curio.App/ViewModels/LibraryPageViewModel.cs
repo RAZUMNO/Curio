@@ -16,7 +16,7 @@ namespace Curio.App.ViewModels;
 
 /// <summary>
 /// The library page: sidebar (the Library menu and the navigation views), the top bar with the search slot, the banner
-/// area, the grid slot, the right pane with its four tabs and the status bar. Later tasks fill the empty slots
+/// area, the grid slot, the title row and the right pane with its four tabs. Later tasks fill the empty slots
 /// (<see cref="SidebarCommands"/>, <see cref="Search"/>, <see cref="Grid"/>, <see cref="Inspector"/>, <see cref="Jobs"/>,
 /// <see cref="Review"/>, <see cref="CheckPanel"/>); a null slot renders nothing. With a null host and
 /// <c>demoItemCount</c> &gt; 0 the page is the demo library: placeholder tiles and no library behind them.
@@ -126,6 +126,10 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     [ObservableProperty]
     public partial ObservableCollection<BannerViewModel>? Banners { get; set; }
 
+    /// <summary>The shell's message, shown beside the title; null while no shell set it.</summary>
+    [ObservableProperty]
+    public partial ToastHostViewModel? Messages { get; set; }
+
     /// <summary>The ways to import; null in demo mode, where there is no library to import into.</summary>
     public ImportCommandsViewModel? Import { get; }
 
@@ -190,7 +194,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     /// <summary>False in the demo library (the view shows a hint instead).</summary>
     public bool HasInspector => Inspector is not null;
 
-    /// <summary>The status bar's file count.</summary>
+    /// <summary>The title row's file count.</summary>
     [ObservableProperty]
     public partial string StatusText { get; private set; }
 
@@ -714,7 +718,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         UpdateActivity();
     }
 
-    /// <summary>The status bar text of work on the files folder; null when it ended.</summary>
+    /// <summary>The title row's text of work on the files folder; null when it ended.</summary>
     internal void ShowFilesActivity(string? text)
     {
         _filesActivity = text;
