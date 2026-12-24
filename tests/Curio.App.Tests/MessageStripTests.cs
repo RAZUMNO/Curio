@@ -248,8 +248,7 @@ public class MessageStripTests
             Assert.Equal(Strings.CommonClose, ToolTip.GetTip(close));
 
             var undo = Assert.Single(buttons, b => b.Classes.Contains("link"));
-            // In the text's colour: the accent on the strip's fill is under 4.5 : 1 in the light mode.
-            Assert.True(window.TryFindResource("TextPrimaryBrush", window.ActualThemeVariant, out var ink));
+            Assert.True(window.TryFindResource("LinkBrush", window.ActualThemeVariant, out var ink));
             var label = undo.GetVisualDescendants().OfType<TextBlock>().Single();
             Assert.Equal(((Avalonia.Media.ISolidColorBrush)ink!).Color, ((Avalonia.Media.ISolidColorBrush)label.Foreground!).Color);
             var middle = In(undo, window).Center;

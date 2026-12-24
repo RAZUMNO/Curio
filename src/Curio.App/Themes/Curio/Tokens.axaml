@@ -13,6 +13,9 @@
       <SolidColorBrush x:Key="SelectedBrush" Color="#FF3A4038" />
       <SolidColorBrush x:Key="ChipBrush" Color="#FF28383A" />
       <SolidColorBrush x:Key="MatBrush" Color="#FF0D1112" />
+      <SolidColorBrush x:Key="FieldLineBrush" Color="#FF7C8C8A" />
+      <SolidColorBrush x:Key="LinkBrush" Color="#FFE5B552" />
+      <SolidColorBrush x:Key="TextSelectionBrush" Color="#FF426668" />
       <SolidColorBrush x:Key="SeparatorBrush" Color="#FF323E3F" />
       <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFEDF2F1" />
       <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FFA3B1AF" />
@@ -58,6 +61,9 @@
       <SolidColorBrush x:Key="SelectedBrush" Color="#FFBFDFDB" />
       <SolidColorBrush x:Key="ChipBrush" Color="#FFDEE8E6" />
       <SolidColorBrush x:Key="MatBrush" Color="#FFE3EAE8" />
+      <SolidColorBrush x:Key="FieldLineBrush" Color="#FF6B7A78" />
+      <SolidColorBrush x:Key="LinkBrush" Color="#FF00645E" />
+      <SolidColorBrush x:Key="TextSelectionBrush" Color="#FF79BDB6" />
       <SolidColorBrush x:Key="SeparatorBrush" Color="#FFC5D0CE" />
       <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FF16211F" />
       <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF4F5F5C" />

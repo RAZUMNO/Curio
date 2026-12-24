@@ -69,7 +69,7 @@
         <Popup x:Name="Drop" PlacementTarget="{Binding #Whole}" Placement="BottomEdgeAlignedLeft"
                IsOpen="{Binding IsOpen, Mode=OneWay}" Width="{StaticResource SearchListWidth}">
           <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource SeparatorBrush}"
-                  BorderThickness="{StaticResource HairlineBorderThickness}" CornerRadius="{StaticResource TileRadius}">
+                  BorderThickness="{StaticResource HairlineBorderThickness}" CornerRadius="{DynamicResource TileRadius}">
             <views:TagSuggestionList />
           </Border>
         </Popup>

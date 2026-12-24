@@ -168,7 +168,7 @@
           <!-- The message, while the title row has no room for it. -->
           <Decorator x:Name="NoticeOverlay" VerticalAlignment="Top" Margin="{StaticResource MessageOverGridMargin}" />
           <Border x:Name="DropHighlight" IsVisible="False" IsHitTestVisible="False"
-                  Margin="{StaticResource PanePadding}" CornerRadius="{StaticResource TileRadius}"
+                  Margin="{StaticResource PanePadding}" CornerRadius="{DynamicResource TileRadius}"
                   BorderThickness="{StaticResource DropBorderThickness}"
                   BorderBrush="{DynamicResource DropHighlightBrush}" />
         </Panel>
@@ -216,7 +216,7 @@
     <!-- How many files the pointer drags. -->
     <Canvas IsHitTestVisible="False">
       <Border x:Name="DragLabel" IsVisible="False" Background="{DynamicResource BadgeBackgroundBrush}"
-              CornerRadius="{StaticResource TileRadius}" Padding="{StaticResource DragLabelPadding}">
+              CornerRadius="{DynamicResource TileRadius}" Padding="{StaticResource DragLabelPadding}">
         <TextBlock x:Name="DragLabelText" FontSize="{StaticResource FontSizeSmall}"
                    Foreground="{DynamicResource BadgeTextBrush}" />
       </Border>

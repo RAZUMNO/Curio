@@ -21,6 +21,7 @@ public static class TokenKeys
         "SeparatorBrush", "TextPrimaryBrush", "TextSecondaryBrush", "AccentBrush", "OnAccentBrush", "ShadeBrush",
         "FocusBrush", "DangerBrush", "OnDangerBrush", "ErrorTextBrush",
         "BannerInfoBrush", "BannerWarningBrush", "BannerErrorBrush", "DropHighlightBrush",
+        "FieldLineBrush", "LinkBrush", "TextSelectionBrush", "LiftBrush", "PressBrush",
         "BadgeBackgroundBrush", "BadgeTextBrush", "FolderBackBrush", "FolderFrontBrush", "FolderPrintBrush",
         "FolderSheenBrush", "FolderLabelBrush", "FolderInkBrush", "FolderBrassBrush",
         .. Tags,
@@ -38,12 +39,19 @@ public static class TokenKeys
         "PlaceholderOtherGeometry", "PlaceholderUnsupportedGeometry", "PlaceholderQuarantinedGeometry",
     ];
 
-    public static IReadOnlyList<string> Metrics { get; } =
+    /// <summary>The metrics every theme has alike: Themes/Shared.axaml holds them.</summary>
+    public static IReadOnlyList<string> SharedMetrics { get; } =
     [
         "Space1", "Space2", "Space3", "Space4", "Space6",
         "FontSizeSmall", "FontSizeSecondary", "FontSizeBody", "FontSizeSection", "FontSizeHeading", "FontSizeLarge",
         "FontSizeTitle",
-        "ContentControlThemeFontFamily", "TileRadius", "TileCellWidth", "TileCellHeight",
+    ];
+
+    /// <summary>The font, shapes and tile of a theme: each pack gives its own.</summary>
+    public static IReadOnlyList<string> PackMetrics { get; } =
+    [
+        "ContentControlThemeFontFamily", "TilePainter", "TileCellWidth", "TileCellHeight", "TileRadius", "ControlRadius",
+        "SmallRadius", "ItemRadius", "PlaceRadius", "FocusRadius", "EnterRadius", "BadgeRadius",
     ];
 
     public static IReadOnlyList<(string Text, string Surface, double Least)> Pairs { get; } = BuildPairs();
@@ -65,6 +73,20 @@ public static class TokenKeys
             foreach (var surface in (string[])["ChromeBrush", "SurfaceBaseBrush", "SurfaceRaisedBrush", "HoverBrush", "SelectedBrush"])
                 pairs.Add((mark, surface, 3));
         }
+
+        string[] behindFields =
+            ["ChromeBrush", "SurfaceBaseBrush", "SurfaceRaisedBrush", "FieldBrush", "HoverBrush", "SelectedBrush"];
+        foreach (var surface in behindFields)
+        {
+            pairs.Add(("FieldLineBrush", surface, 3));
+            pairs.Add(("LinkBrush", surface, 4.5));
+        }
+
+        foreach (var banner in (string[])["BannerInfoBrush", "BannerWarningBrush", "BannerErrorBrush"])
+            pairs.Add(("LinkBrush", banner, 4.5));
+        // Selected text: readable, and seen against the field.
+        pairs.Add(("TextPrimaryBrush", "TextSelectionBrush", 4.5));
+        pairs.Add(("TextSelectionBrush", "FieldBrush", 2));
 
         return pairs;
     }

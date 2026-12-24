@@ -100,7 +100,7 @@
       </DockPanel>
 
       <Border x:Name="GroupEditor" IsVisible="{Binding IsEditing}" Padding="{StaticResource PanePadding}"
-              CornerRadius="{StaticResource TileRadius}" Background="{DynamicResource SurfaceRaisedBrush}">
+              CornerRadius="{DynamicResource TileRadius}" Background="{DynamicResource SurfaceRaisedBrush}">
         <StackPanel Spacing="{StaticResource Space2}">
           <TextBlock Text="{Binding EditTitle}" TextWrapping="Wrap" />
           <TextBox x:Name="GroupNameBox" Text="{Binding EditName}" IsVisible="{Binding CanRename}" MaxLength="200"
@@ -149,7 +149,7 @@
     </Grid>
 
     <Border DockPanel.Dock="Bottom" x:Name="TagDetail" Height="{StaticResource TagsPageDetailHeight}"
-            Padding="{StaticResource PanePadding}" CornerRadius="{StaticResource TileRadius}"
+            Padding="{StaticResource PanePadding}" CornerRadius="{DynamicResource TileRadius}"
             Background="{DynamicResource SurfaceRaisedBrush}">
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" x:Name="DetailTitle" Text="{Binding Detail.Title}" ToolTip.Tip="{Binding Detail.Title}" />

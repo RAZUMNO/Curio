@@ -50,7 +50,7 @@ public class ThemeTokenTests
     {
         double[] sizes =
         [
-            .. Curio.App.Themes.TokenKeys.Metrics.Where(k => k.StartsWith("FontSize", StringComparison.Ordinal)).Select(k =>
+            .. Curio.App.Themes.TokenKeys.SharedMetrics.Where(k => k.StartsWith("FontSize", StringComparison.Ordinal)).Select(k =>
             {
                 Assert.True(Application.Current!.TryGetResource(k, ThemeVariant.Dark, out var value), $"{k} missing");
                 return (double)value!;

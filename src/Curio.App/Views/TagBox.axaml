@@ -13,7 +13,7 @@
     <Popup x:Name="Drop" PlacementTarget="{Binding #TagText}" Placement="Bottom" IsOpen="{Binding IsOpen, Mode=OneWay}"
            Width="{Binding #TagText.Bounds.Width}">
       <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource SeparatorBrush}"
-              BorderThickness="{StaticResource HairlineBorderThickness}" CornerRadius="{StaticResource TileRadius}">
+              BorderThickness="{StaticResource HairlineBorderThickness}" CornerRadius="{DynamicResource TileRadius}">
         <views:TagSuggestionList />
       </Border>
     </Popup>

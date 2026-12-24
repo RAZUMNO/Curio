@@ -28,9 +28,7 @@
           <DataTemplate x:DataType="vm:ToastActionViewModel">
             <Button Classes="link" Command="{Binding RunCommand}" Focusable="False" IsTabStop="False"
                     AutomationProperties.Name="{Binding Label}">
-              <!-- In the text's colour: the accent would be hard to read on the strip's fill. -->
-              <TextBlock Text="{Binding Label}" TextDecorations="Underline" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TextPrimaryBrush}" />
+              <TextBlock Text="{Binding Label}" TextDecorations="Underline" FontWeight="SemiBold" />
             </Button>
           </DataTemplate>
         </ItemsControl.ItemTemplate>

@@ -1,10 +1,13 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
@@ -33,18 +36,117 @@ public class ThemeKitTests
         return data;
     }
 
-    [AvaloniaTheory, MemberData(nameof(PacksAndModes))]
-    public void A_pack_has_every_token(string key, bool dark)
-    {
-        var pack = ThemeList.Find(key).Create();
-        var variant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        var missing = TokenKeys.Brushes.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is IBrush))
-            .Concat(TokenKeys.Icons.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is Geometry)))
-            // The spacing and text sizes are every theme's, so they come from the application.
-            .Concat(TokenKeys.Metrics.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is not null)
-                && !(Application.Current!.TryGetResource(k, variant, out var shared) && shared is not null)));
+    // What a pack lacks, looked up in the pack alone.
+    private static List<string> Missing(ThemePack pack, ThemeVariant variant) =>
+    [
+        .. TokenKeys.Brushes.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is IBrush)),
+        .. TokenKeys.Icons.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is Geometry)),
+        .. TokenKeys.PackMetrics.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is not null)),
+    ];
 
-        Assert.Empty(missing);
+    [AvaloniaTheory, MemberData(nameof(PacksAndModes))]
+    public void A_pack_has_every_token(string key, bool dark) =>
+        Assert.Empty(Missing(ThemeList.Find(key).Create(), dark ? ThemeVariant.Dark : ThemeVariant.Light));
+
+    [AvaloniaFact]
+    public void The_shared_metrics_are_in_the_shared_dictionary()
+    {
+        var shared = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri("avares://Curio.App/Themes/Shared.axaml"));
+
+        Assert.NotEmpty(TokenKeys.SharedMetrics);
+        Assert.All(TokenKeys.SharedMetrics, k => Assert.True(shared.TryGetResource(k, ThemeVariant.Dark, out _), $"{k} missing"));
+        Assert.All(TokenKeys.PackMetrics, k => Assert.False(shared.ContainsKey(k), $"{k} is shared"));
+    }
+
+    [AvaloniaFact]
+    public void An_empty_pack_fails_the_pack_checks()
+    {
+        var empty = new EmptyPack();
+
+        var missing = Missing(empty, ThemeVariant.Dark);
+
+        // The tile's own three come with every pack.
+        string[] given = ["TilePainter", "TileCellWidth", "TileCellHeight"];
+        Assert.Equal(TokenKeys.Brushes.Count + TokenKeys.Icons.Count + TokenKeys.PackMetrics.Count - given.Length, missing.Count);
+        Assert.All(ListedTypes, control => Assert.False(empty.TryGetResource(control, ThemeVariant.Dark, out _)));
+    }
+
+    // Everything a view, a control or the common looks name must be a token, so that no pack can miss it unseen.
+    [Fact]
+    public void Every_resource_used_is_a_listed_token_or_shared()
+    {
+        var app = Path.Combine(RepoPaths.Root, "src", "Curio.App");
+        var files = new[] { "Views", "Controls", Path.Combine("Themes", "Base") }
+            .SelectMany(d => Directory.GetFiles(Path.Combine(app, d), "*.axaml")).Select(File.ReadAllText).ToList();
+        var shared = File.ReadAllText(Path.Combine(app, "Themes", "Shared.axaml"));
+        var defined = files.Append(shared).SelectMany(f => Regex.Matches(f, "x:Key=\"([A-Za-z0-9]+)\""))
+            .Select(m => m.Groups[1].Value).ToHashSet();
+        var listed = TokenKeys.Brushes.Concat(TokenKeys.Icons).Concat(TokenKeys.PackMetrics).ToHashSet();
+
+        var used = files.SelectMany(f => Regex.Matches(f, "\\{(?:Static|Dynamic)Resource ([A-Za-z0-9]+)\\}|IconKey=\"([A-Za-z]+)\""))
+            .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Distinct();
+
+        Assert.Empty(used.Where(k => !listed.Contains(k) && !defined.Contains(k)).Order());
+    }
+
+    [AvaloniaFact]
+    public void A_pack_replaces_one_controls_shape_by_its_templates_key()
+    {
+        var replaced = new FuncControlTemplate<Button>((_, _) => new Border { Name = "Slanted" });
+        var other = new ThemeEntry("other", "Other", () =>
+        {
+            var pack = ThemeList.Default.Create();
+            pack.Resources["ButtonTemplate"] = replaced;
+            return new Renamed(pack);
+        });
+        var themes = new ThemeService(Application.Current!, null) { Find = key => key == "other" ? other : ThemeList.Find(key) };
+        var button = new Button { Content = "Ok" };
+        var window = new Window { Content = button };
+        try
+        {
+            themes.Apply("other", ThemeMode.Dark);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Contains(button.GetVisualDescendants().OfType<Border>(), b => b.Name == "Slanted");
+        }
+        finally
+        {
+            window.Close();
+            Restore();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ThemeMode.Dark)]
+    [InlineData(ThemeMode.Light)]
+    public void Fields_links_and_selected_text_have_their_own_tokens(ThemeMode mode)
+    {
+        var field = new TextBox { Text = "a" };
+        var combo = new ComboBox();
+        var check = new CheckBox();
+        var link = new Button { Content = "More", Classes = { "link" } };
+        var hyperlink = new HyperlinkButton { Content = "Review" };
+        var window = new Window { Content = new StackPanel { Children = { field, combo, check, link, hyperlink } } };
+        try
+        {
+            App.Themes.Apply("curio", mode);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            static Color Of(IBrush? brush) => ((ISolidColorBrush)brush!).Color;
+
+            Assert.Equal(Token("FieldLineBrush"), Of(field.BorderBrush));
+            Assert.Equal(Token("FieldLineBrush"), Of(combo.BorderBrush));
+            Assert.Equal(Token("FieldLineBrush"), Of(check.BorderBrush));
+            Assert.Equal(Token("LinkBrush"), Of(link.Foreground));
+            Assert.Equal(Token("LinkBrush"), Of(hyperlink.Foreground));
+            Assert.Equal(Token("TextSelectionBrush"), Of(field.SelectionBrush));
+        }
+        finally
+        {
+            window.Close();
+            Restore();
+        }
     }
 
     [AvaloniaTheory, MemberData(nameof(PacksAndModes))]
@@ -87,6 +189,14 @@ public class ThemeKitTests
             foreach (var surface in surfaces)
                 Assert.Contains(($"{text}Brush", $"{surface}Brush", 4.5), TokenKeys.Pairs);
         }
+
+        string[] behindFields = ["Chrome", "SurfaceBase", "SurfaceRaised", "Field", "Hover", "Selected"];
+        foreach (var surface in behindFields)
+            Assert.Contains(("FieldLineBrush", $"{surface}Brush", 3.0), TokenKeys.Pairs);
+        foreach (var surface in behindFields.Concat(["BannerInfo", "BannerWarning", "BannerError"]))
+            Assert.Contains(("LinkBrush", $"{surface}Brush", 4.5), TokenKeys.Pairs);
+        Assert.Contains(("TextPrimaryBrush", "TextSelectionBrush", 4.5), TokenKeys.Pairs);
+        Assert.Contains(("TextSelectionBrush", "FieldBrush", 2.0), TokenKeys.Pairs);
 
         foreach (var mark in new[] { "AccentBrush", "FocusBrush" })
         {
@@ -297,21 +407,42 @@ public class ThemeKitTests
         }
     }
 
-    public static TheoryData<Type> ListedControls() => new(
+    private static Type[] ListedTypes =>
+    [
         typeof(Button), typeof(ToggleButton), typeof(TextBox), typeof(ComboBox), typeof(ComboBoxItem), typeof(CheckBox),
         typeof(ListBoxItem), typeof(ContextMenu), typeof(MenuFlyoutPresenter), typeof(MenuItem), typeof(Separator),
         typeof(ToolTip), typeof(ScrollBar), typeof(ProgressBar), typeof(Slider), typeof(Expander), typeof(HyperlinkButton),
-        typeof(GridSplitter));
+        typeof(GridSplitter), typeof(TagChip), typeof(FolderIcon), typeof(EmptyNote),
+    ];
+
+    public static TheoryData<string, Type> ListedControls()
+    {
+        var data = new TheoryData<string, Type>();
+        foreach (var entry in ThemeList.All)
+        {
+            foreach (var control in ListedTypes) data.Add(entry.Key, control);
+        }
+
+        return data;
+    }
 
     [AvaloniaTheory, MemberData(nameof(ListedControls))]
-    public void Every_listed_control_has_a_look_of_the_pack(Type control)
+    public void Every_listed_control_has_a_look_of_the_pack(string key, Type control)
     {
-        var pack = App.Themes.Pack;
-        foreach (var variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+        try
         {
-            Assert.True(pack.TryGetResource(control, variant, out var own), $"{control.Name} has no look in the pack");
-            Assert.True(Application.Current!.TryFindResource(control, variant, out var resolved));
-            Assert.Same(own, resolved);   // not FluentTheme's
+            App.Themes.Apply(key, ThemeMode.System);
+            var pack = App.Themes.Pack;
+            foreach (var variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+            {
+                Assert.True(pack.TryGetResource(control, variant, out var own), $"{control.Name} has no look in the pack");
+                Assert.True(Application.Current!.TryFindResource(control, variant, out var resolved));
+                Assert.Same(own, resolved);   // not FluentTheme's
+            }
+        }
+        finally
+        {
+            Restore();
         }
     }
 
@@ -587,6 +718,31 @@ public class ThemeKitTests
             var c = channel / 255.0;
             return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
         }
+    }
+
+    private sealed class EmptyPack : ThemePack
+    {
+        public override string Key => "empty";
+
+        public override ITilePainter TilePainter { get; } = new NoPainter();
+
+        public override Control CreateHeader() => new Border();
+
+        public override Control CreatePreviewFrame() => new Border();
+    }
+
+    // Another pack around one, under another key, so that ThemeService swaps to it.
+    private sealed class Renamed : ThemePack
+    {
+        public Renamed(ThemePack inner) => Add(inner);
+
+        public override string Key => "other";
+
+        public override ITilePainter TilePainter { get; } = new NoPainter();
+
+        public override Control CreateHeader() => new Border();
+
+        public override Control CreatePreviewFrame() => new Border();
     }
 
     private sealed class NoPainter : ITilePainter
