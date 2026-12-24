@@ -1,0 +1,169 @@
+using Avalonia.Headless.XUnit;
+using Avalonia.Styling;
+using Curio.App.Themes;
+using Curio.App.ViewModels;
+using Curio.Core.Hashing;
+using Curio.Core.Search;
+using Curio.Core.Tags;
+using Curio.Core.Thumbs;
+using Curio.Data.Folders;
+
+namespace Curio.App.Tests;
+
+/// <summary>The library page as a person would see it, over a library like the design board's.</summary>
+public class PageSnapshotTests
+{
+    private sealed record Picture(string Asset, string Name, int Width, int Height, long Size, string Mime, int Day,
+        string Tags, FileRating? Rating, string Folder, bool Inbox = true);
+
+    // Newest first; the second one is the one selected.
+    private static readonly Picture[] Library =
+    [
+        new("rain", "tokaido_46_shono.jpg", 11966, 7990, 14_365_000, "image/jpeg", 22, "artist:utagawa hiroshige, rain, umbrella, tree, meta:woodblock print, meta:highres", null, "Japanese prints"),
+        new("tiger", "rousseau_tiger_buffalo.png", 12503, 11202, 43_200_000, "image/png", 21, "artist:henri rousseau, jungle, tiger, animal focus, plant, meta:oil painting, meta:highres", FileRating.Sensitive, "Paintings"),
+        new("fuji", "hokusai_red_fuji.jpg", 7800, 5400, 9_100_000, "image/jpeg", 21, "artist:katsushika hokusai, mountain, cloud, meta:woodblock print", null, "Japanese prints"),
+        new("coral", "sandys_coral_necklace.jpg", 3753, 5333, 6_400_000, "image/jpeg", 21, "artist:frederick sandys, portrait, necklace, profile, meta:chalk drawing", null, "Paintings"),
+        new("flowers", "bosschaert_flowers.jpg", 3987, 4764, 5_900_000, "image/jpeg", 20, "artist:ambrosius bosschaert, flower, vase, tulip, meta:oil painting", null, "Botanical"),
+        new("fox", "dancing_fox.gif", 614, 1178, 2_300_000, "image/gif", 20, "artist:ohara koson, fox, animal focus, meta:woodblock print", null, "Japanese prints"),
+        new("turner", "turner_burning_1834.jpg", 15155, 11254, 23_900_000, "image/jpeg", 20, "artist:j. m. w. turner, fire, river, night, meta:oil painting", null, "Paintings"),
+        new("helmet", "helmet_turntable.mp4", 3906, 5000, 92_700_000, "video/mp4", 20, "armor, helmet, still life, meta:reference", null, "Reference"),
+        new("crow", "kyosai_crow_moon.jpg", 7709, 5549, 8_300_000, "image/jpeg", 20, "artist:kawanabe kyosai, bird, moon, night, meta:woodblock print", null, "Japanese prints"),
+        new("takigawa", "utamaro_takigawa.jpg", 5129, 7436, 6_900_000, "image/jpeg", 19, "artist:kitagawa utamaro, portrait, profile, meta:woodblock print", null, "Japanese prints"),
+        new("planes", "van_gogh_plane_trees.jpg", 14395, 11486, 31_600_000, "image/jpeg", 19, "artist:vincent van gogh, tree, street, meta:oil painting", null, "Paintings"),
+        new("passion", "temple_of_flora_passion.jpg", 4247, 5684, 5_600_000, "image/jpeg", 19, "artist:robert john thornton, flower, plant, meta:engraving", null, "Botanical"),
+        new("heade", "heade_point_judith.jpg", 5721, 3183, 3_600_000, "image/jpeg", 18, "artist:martin johnson heade, sea, night, moon, meta:oil painting", null, "Paintings"),
+        new("redon", "redon_vase.jpg", 4190, 5699, 6_200_000, "image/jpeg", 18, "artist:odilon redon, flower, vase, meta:pastel", null, "Botanical"),
+        new("shower", "hiroshige_sudden_shower.jpg", 8000, 6000, 10_200_000, "image/jpeg", 18, "artist:utagawa hiroshige, rain, bridge, meta:woodblock print", null, "Japanese prints"),
+        new("peaches", "pomona_33_peaches.jpg", 6151, 8081, 9_200_000, "image/jpeg", 17, "artist:george brookshaw, fruit, plant, meta:engraving", null, "Botanical"),
+        new("flirt", "utamaro_flirtatious.jpg", 8042, 12022, 10_700_000, "image/jpeg", 17, "artist:kitagawa utamaro, portrait, hair ornament, meta:woodblock print", null, "Japanese prints"),
+        new("nocturne", "whistler_nocturne.jpg", 5570, 3722, 3_100_000, "image/jpeg", 16, "artist:james whistler, river, boat, night, meta:lithograph", null, "Reference"),
+        new("denis", "denis_moonrise.jpg", 6749, 7693, 10_100_000, "image/jpeg", 16, "artist:maurice denis, moon, garden, night, meta:oil painting", null, "Paintings"),
+        new("court", "burne_jones_garden_court.jpg", 2048, 1094, 1_200_000, "image/jpeg", 15, "artist:edward burne-jones, garden, meta:watercolor", null, "Paintings"),
+        new("cliff", "richards_cormorant_cliff.jpg", 5000, 3098, 4_000_000, "image/jpeg", 15, "artist:william trost richards, sea, rock, cloud, meta:watercolor", null, "Paintings", false),
+        new("tulip", "morris_tulip_1875.png", 12997, 10345, 60_800_000, "image/png", 14, "artist:william morris, flower, tulip, pattern, meta:highres", null, "Botanical", false),
+        new("futami", "kuniyoshi_futamigaura.jpg", 12649, 6352, 12_100_000, "image/jpeg", 14, "artist:utagawa kuniyoshi, sea, umbrella, meta:woodblock print", null, "Japanese prints", false),
+        new("gachet", "van_gogh_gachet.jpg", 4096, 5248, 4_600_000, "image/jpeg", 13, "artist:vincent van gogh, portrait, meta:etching", null, "Reference", false),
+        new("linbu", "boating_moonlight.jpg", 4512, 5149, 6_300_000, "image/jpeg", 13, "boat, moon, tree, night, meta:ink painting", null, "Paintings", false),
+    ];
+
+    [AvaloniaTheory]
+    [InlineData(ThemeMode.Dark, 1440, 900, false, "mda-page-dark")]
+    [InlineData(ThemeMode.Light, 1440, 900, false, "mda-page-light")]
+    [InlineData(ThemeMode.Dark, 1440, 900, true, "mda-page-several-dark")]
+    [InlineData(ThemeMode.Light, 900, 560, false, "mda-page-900-light")]
+    public async Task The_whole_page(ThemeMode mode, int width, int height, bool several, string name)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        App.Themes.Apply("curio", mode);
+        try
+        {
+            await using var f = await FolderFixture.OpenAsync(Library.Length, width: width, height: height);
+            f.Window.RequestedThemeVariant = ThemeVariant.Default;   // the mode is the theme service's, as in the app
+            var ids = await FillAsync(f);
+            var page = f.Page;
+
+            await f.UntilAsync(() => page.Grid!.Items.Count == 20 && page.Grid.Items.IdAt(1) == ids[1], "the Inbox");
+            page.Grid!.Selection.Source = page.Grid.Items;
+            TagChipsTests.Pump(f);
+            page.Grid.Selection.Select(1);
+            if (several)
+            {
+                page.Grid.Selection.Select(2);
+                page.Grid.Selection.Select(3);
+                page.Grid.Selection.Select(6);
+            }
+
+            if (width < 1040) page.RightPane.Open(RightPaneTab.Info);
+            await f.UntilAsync(() => page.Tags!.HasFiles && page.Tags.Idle.IsCompleted && page.Tags.Groups.Count > 0, "the tags");
+            await f.UntilAsync(() => several ? page.Preview!.Stack.Count == 3 && page.Inspector!.HasTotal
+                : page.Preview!.Picture is { PixelSize.Width: > 256 } && page.Inspector!.HasFile, "the preview");
+            await f.UntilAsync(() => f.Tree.Rows.Count == 4 && f.Tree.Rows.All(r => r.Cover is not null)
+                && page.SmartFolders!.Rows.Count == 2 && page.SmartFolders.Rows.All(r => r is { Cover: not null, Count: not null }),
+                "the folders' covers");
+            if (width >= 1040) await f.UntilAsync(() => page.Places.All(p => p.Count is not null), "the counts");
+            for (var i = 0; i < 20; i++)
+            {
+                TagChipsTests.Pump(f);
+                await Task.Delay(25, ct);   // the tiles' pictures
+            }
+
+            var frame = Snapshots.Capture(f.Window, name);
+            Assert.True(Snapshots.DistinctColors(frame) >= 16);
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+    }
+
+    private static async Task<long[]> FillAsync(FolderFixture f)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // The fixture's files by age: the first of the list is the newest.
+        var ids = f.Files.Reverse().ToArray();
+        for (var i = 0; i < Library.Length; i++)
+        {
+            var picture = Library[i];
+            var at = new DateTimeOffset(2026, 12, picture.Day, 18, 40 - i, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+            var video = picture.Mime == "video/mp4";
+            await f.Host.Session.Db.Writer.RunAsync((c, tx) =>
+            {
+                using var cmd = c.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    UPDATE files SET width = $w, height = $h, size = $size, mime = $mime, ext = $ext, imported_at = $at,
+                        modified_at = $at, status = $status, duration_ms = $duration, frame_count = $frames WHERE id = $id;
+                    INSERT INTO file_names(file_id, name, source, first_seen) VALUES ($id, $name, 'import', $at);
+                    """;
+                cmd.Parameters.AddWithValue("$w", picture.Width);
+                cmd.Parameters.AddWithValue("$h", picture.Height);
+                cmd.Parameters.AddWithValue("$size", picture.Size);
+                cmd.Parameters.AddWithValue("$mime", picture.Mime);
+                cmd.Parameters.AddWithValue("$ext", Path.GetExtension(picture.Name)[1..]);
+                cmd.Parameters.AddWithValue("$at", at);
+                cmd.Parameters.AddWithValue("$status", picture.Inbox ? "inbox" : "archived");
+                cmd.Parameters.AddWithValue("$duration", video ? 42_000 : DBNull.Value);
+                cmd.Parameters.AddWithValue("$frames", picture.Mime == "image/gif" ? 36 : 1);
+                cmd.Parameters.AddWithValue("$id", ids[i]);
+                cmd.Parameters.AddWithValue("$name", picture.Name);
+                return cmd.ExecuteNonQuery();
+            });
+        }
+
+        // Where the app would have put each file's bytes: the extension changed with its type.
+        var stored = new List<(Hash256 Sha, string Ext, string Status)>();
+        using (var c = f.Host.Session.Db.OpenReader())
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT sha256, ext, status FROM files";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) stored.Add((Hash256.FromBytes((byte[])r.GetValue(0)), r.GetString(1), r.GetString(2)));
+        }
+
+        foreach (var file in stored)
+        {
+            var path = f.Host.Session.Layout.StoredPath(file.Sha, file.Ext);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllBytesAsync(path, [], ct);
+        }
+
+        await RightSideTests.PutPicturesAsync(f, ids, [.. Library.Select(p => p.Asset)]);
+
+        foreach (var (picture, id) in Library.Zip(ids))
+        {
+            await f.Host.Tags.AddAsync([id], TagList.Parse(picture.Tags.Replace(", ", "\n", StringComparison.Ordinal), f.Host.Tags.Groups)!, null, ct);
+            if (picture.Rating is { } rating) await f.Host.Tags.SetRatingAsync([id], rating, null, ct);
+        }
+
+        foreach (var folder in (string[])["Japanese prints", "Paintings", "Botanical", "Reference"])
+        {
+            var made = await f.FolderAsync(folder);
+            await f.PutAsync(made, [.. ids.Where((_, i) => Library[i].Folder == folder)]);
+        }
+
+        await f.Host.Folders.SaveSmartAsync("Night scenes", new SmartSearch("night", LibraryView.All, SortOrder.Default), ct);
+        await f.Host.Folders.SaveSmartAsync("By the sea", new SmartSearch("sea", LibraryView.All, SortOrder.Default), ct);
+        f.Search.Refresh();
+        return ids;
+    }
+}

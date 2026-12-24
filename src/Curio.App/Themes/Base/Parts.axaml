@@ -33,38 +33,39 @@
     <Panel Height="{StaticResource TagChipHeight}">
       <ctl:TagShape Name="Shape" Fill="{TemplateBinding Background}" Point="{DynamicResource TagChipPoint}"
                     Radius="{DynamicResource TagChipRadius}" />
-      <StackPanel Orientation="Horizontal" Margin="{StaticResource TagChipPadding}">
+      <!-- The name takes what the dot and the buttons leave, and is cut there. -->
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="{StaticResource TagChipPadding}">
         <Border Name="Dot" Width="{StaticResource TagDotSize}" Height="{StaticResource TagDotSize}" CornerRadius="{DynamicResource DotRadius}"
                 Background="{TemplateBinding DotBrush}" VerticalAlignment="Center" />
-        <Button Name="PART_Name" Theme="{StaticResource TagChipButton}" Command="{TemplateBinding Command}"
+        <Button Name="PART_Name" Grid.Column="1" Theme="{StaticResource TagChipButton}" Command="{TemplateBinding Command}"
                 Padding="{StaticResource TagChipNamePadding}" Foreground="{TemplateBinding Foreground}"
                 AutomationProperties.Name="{TemplateBinding NameText}">
-          <StackPanel Orientation="Horizontal">
+          <DockPanel>
+            <TextBlock Name="Count" DockPanel.Dock="Right" Text="{TemplateBinding CountText}"
+                       FontSize="{StaticResource FontSizeSecondary}" Margin="{StaticResource TagChipCountMargin}"
+                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
+                       IsVisible="{TemplateBinding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <TextBlock Text="{TemplateBinding Text}" MaxWidth="{StaticResource ChipMaxWidth}"
                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-            <TextBlock Name="Count" Text="{TemplateBinding CountText}" FontSize="{StaticResource FontSizeSecondary}"
-                       Margin="{StaticResource TagChipCountMargin}" Foreground="{DynamicResource TextSecondaryBrush}"
-                       VerticalAlignment="Center"
-                       IsVisible="{TemplateBinding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-          </StackPanel>
+          </DockPanel>
         </Button>
-        <Button Name="PART_Add" Theme="{StaticResource TagChipButton}" Width="{StaticResource TagChipButtonWidth}"
+        <Button Name="PART_Add" Grid.Column="2" Theme="{StaticResource TagChipButton}" Width="{StaticResource TagChipButtonWidth}"
                 Command="{TemplateBinding AddCommand}" ToolTip.Tip="{TemplateBinding AddName}"
                 AutomationProperties.Name="{TemplateBinding AddName}"
                 IsVisible="{TemplateBinding AddCommand, Converter={x:Static ObjectConverters.IsNotNull}}">
           <ctl:ThemeIcon IconKey="PlusGeometry" Size="{StaticResource TagChipIconSize}" Line="2.5"
                          Foreground="{DynamicResource TextSecondaryBrush}" />
         </Button>
-        <Button Name="PART_Remove" Theme="{StaticResource TagChipButton}" Width="{StaticResource TagChipButtonWidth}"
+        <Button Name="PART_Remove" Grid.Column="3" Theme="{StaticResource TagChipButton}" Width="{StaticResource TagChipButtonWidth}"
                 Command="{TemplateBinding RemoveCommand}" ToolTip.Tip="{TemplateBinding RemoveName}"
                 AutomationProperties.Name="{TemplateBinding RemoveName}"
                 IsVisible="{TemplateBinding RemoveCommand, Converter={x:Static ObjectConverters.IsNotNull}}">
           <ctl:ThemeIcon IconKey="CloseGeometry" Size="{StaticResource TagChipIconSize}" Line="2.5"
                          Foreground="{DynamicResource TextSecondaryBrush}" />
         </Button>
-        <Border Width="{StaticResource TagChipEndWidth}"
+        <Border Grid.Column="4" Width="{StaticResource TagChipEndWidth}"
                 IsVisible="{TemplateBinding RemoveCommand, Converter={x:Static ObjectConverters.IsNull}}" />
-      </StackPanel>
+      </Grid>
     </Panel>
   </ControlTemplate>
 

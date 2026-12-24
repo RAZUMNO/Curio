@@ -146,7 +146,7 @@ public class TagPanelPageTests
         await SelectAsync(p, 0);
         await p.PumpAsync(() => p.Library.Tags!.Entries.Count == 2, "the list");
 
-        var name = Find<Button>(p, "NameButton");
+        var name = Find<Button>(p, "PART_Name");
         var middle = name.TranslatePoint(new Point(name.Bounds.Width / 2, name.Bounds.Height / 2), p.Window)!.Value;
         p.Window.MouseDown(middle, MouseButton.Left);
         p.Window.MouseUp(middle, MouseButton.Left);
@@ -204,15 +204,15 @@ public class TagPanelPageTests
 
         Assert.False(Find<Border>(p, "TagBoxSlot").IsVisible);
         Assert.True(Find<TextBlock>(p, "TrashNote").IsVisible);
-        Assert.False(Find<Button>(p, "RemoveButton").IsVisible);
-        Assert.False(Find<ComboBox>(p, "RatingPicker").IsEnabled);
+        Assert.False(Find<Button>(p, "PART_Remove").IsVisible);
+        Assert.False(Find<Border>(p, "RatingBar").IsEffectivelyEnabled);
         p.Press(Key.T, PhysicalKey.T);
         await p.SettleAsync();
         Assert.False(Box(p).IsFocused);
     }
 
     [AvaloniaFact]
-    public async Task The_box_stays_while_the_tab_scrolls_and_many_tags_are_virtualized()
+    public async Task The_box_stays_while_the_tab_scrolls_and_many_tags_are_folded()
     {
         await using var p = await GridRefreshTests.Page.OpenAsync(1);
         var ids = await IdsAsync(p);
@@ -222,18 +222,19 @@ public class TagPanelPageTests
         p.Window.UpdateLayout();
 
         var list = Find<ItemsControl>(p, "TagList");
-        Assert.InRange(list.GetRealizedContainers().Count(), 1, 200);
+        int Chips() => list.GetVisualDescendants().OfType<Curio.App.Controls.TagChip>().Count();
+        Assert.Equal(60, Chips());
         var scroll = Find<ScrollViewer>(p, "InfoScroll");
         var box = Box(p);
         var before = box.TranslatePoint(default, p.Window);
-        scroll.Offset = new Vector(0, 5_000);
+        scroll.Offset = new Vector(0, 200);
         Dispatcher.UIThread.RunJobs();
         p.Window.UpdateLayout();
 
-        Assert.Equal(5_000, scroll.Offset.Y);
+        Assert.Equal(200, scroll.Offset.Y);
         // The column scrolls as one: the box moves with the tags.
-        Assert.Equal(before!.Value.Y - 5_000, box.TranslatePoint(default, p.Window)!.Value.Y);
-        Assert.InRange(list.GetRealizedContainers().Count(), 1, 200);
+        Assert.Equal(before!.Value.Y - 200, box.TranslatePoint(default, p.Window)!.Value.Y);
+        Assert.Equal(60, Chips());
         // The details of the file follow the tags.
         scroll.Offset = new Vector(0, 1_000_000);
         Dispatcher.UIThread.RunJobs();
@@ -242,17 +243,17 @@ public class TagPanelPageTests
     }
 
     [AvaloniaFact]
-    public async Task The_wheel_over_the_closed_rating_picker_does_not_rate()
+    public async Task The_wheel_over_the_rating_buttons_does_not_rate()
     {
         await using var p = await GridRefreshTests.Page.OpenAsync(1);
         await SelectAsync(p, 0);
         await p.PumpAsync(() => p.Library.Tags!.Rating is not null, "the rating");
-        var picker = Find<ComboBox>(p, "RatingPicker");
-        picker.Focus();
+        var bar = Find<Border>(p, "RatingBar");
+        bar.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().First().Focus();
         Dispatcher.UIThread.RunJobs();
         p.Window.UpdateLayout();
 
-        var middle = picker.TranslatePoint(new Point(picker.Bounds.Width / 2, picker.Bounds.Height / 2), p.Window)!.Value;
+        var middle = bar.TranslatePoint(new Point(bar.Bounds.Width / 2, bar.Bounds.Height / 2), p.Window)!.Value;
         p.Window.MouseWheel(middle, new Vector(0, -1));
         await p.SettleAsync();
 

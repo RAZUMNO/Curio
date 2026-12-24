@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Input;
+using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
@@ -20,15 +21,40 @@ public enum TagAction { Rename, AddSynonym, AddParent }
 /// <summary>A choice of the rating picker; null is "Not rated".</summary>
 public sealed record RatingChoice(FileRating? Value, string Text);
 
+/// <summary>One of the four rating buttons.</summary>
+public sealed class RatingButton(FileRating value, string text, Action<RatingButton> press) : ObservableObject
+{
+    private bool _chosen;
+    private ICommand? _press;
+
+    public FileRating Value { get; } = value;
+
+    public string Text { get; } = text;
+
+    /// <summary>What a screen reader calls it.</summary>
+    public string Name { get; } = string.Format(CultureInfo.CurrentCulture, Strings.RatingButtonName, text);
+
+    public bool IsChosen
+    {
+        get => _chosen;
+        set => SetProperty(ref _chosen, value);
+    }
+
+    public ICommand Press => _press ??= new RelayCommand(() => press(this));
+
+    /// <summary>The button pressed itself; this puts it back to what is true.</summary>
+    internal void Refresh() => OnPropertyChanged(nameof(IsChosen));
+}
+
 /// <summary>A group's heading in the tag list.</summary>
 public sealed record TagPanelHeader(string Title, string ColorKey);
 
 /// <summary>What a row shows: two readings with equal rows change nothing on screen.</summary>
 public sealed record TagPanelRow(
     long Tag, TagRef Ref, string Name, string CountText, string? Note, bool IsDimmed, bool CanRemove, bool CanAddToAll,
-    bool CanEdit, string AccessibleName)
+    bool CanEdit, string AccessibleName, string ColorKey)
 {
-    public bool HasNote => Note is not null;
+    public string Tooltip => Note is null ? Name : $"{Name}\n{Note}";
 
     public string RemoveName => string.Format(CultureInfo.CurrentCulture, Strings.TagsPanelRemove, Name);
 
@@ -50,10 +76,50 @@ public sealed class TagPanelItem(TagPanelRow row, ICommand remove, ICommand addT
     public ICommand Rename { get; } = rename;
     public ICommand AddSynonym { get; } = addSynonym;
     public ICommand AddParent { get; } = addParent;
+
+    /// <summary>The chip's ✕ and +: none where there is nothing to do, so that the button is not shown.</summary>
+    public ICommand? RemoveShown => Row.CanRemove ? Remove : null;
+
+    public ICommand? AddShown => Row.CanAddToAll ? AddToAll : null;
 }
 
-/// <summary>A group and its tags.</summary>
-public sealed record TagPanelGroup(TagPanelHeader Header, IReadOnlyList<TagPanelItem> Tags);
+/// <summary>A group and its tags: <see cref="Folded"/> of them are shown until more are asked for.</summary>
+public sealed class TagPanelGroup : ObservableObject
+{
+    internal const int Folded = 60;
+    private const int Step = 500;
+
+    public TagPanelGroup(TagPanelHeader header, IReadOnlyList<TagPanelItem> tags)
+    {
+        Header = header;
+        Tags = tags;
+        Shown = [.. tags.Take(Folded)];
+        ShowMore = new RelayCommand(() => ShowUpTo(Shown.Count + Step));
+    }
+
+    public TagPanelHeader Header { get; }
+
+    public IReadOnlyList<TagPanelItem> Tags { get; }
+
+    /// <summary>The tags that have a chip.</summary>
+    public AvaloniaList<TagPanelItem> Shown { get; }
+
+    public ICommand ShowMore { get; }
+
+    public bool HasMore => Shown.Count < Tags.Count;
+
+    public string? MoreText => !HasMore ? null
+        : Tags.Count - Shown.Count <= Step ? string.Format(CultureInfo.CurrentCulture, Strings.TagsPanelShowAll, Tags.Count)
+        : string.Format(CultureInfo.CurrentCulture, Strings.TagsPanelShowMore, Step);
+
+    internal void ShowUpTo(int count)
+    {
+        if (count <= Shown.Count || !HasMore) return;
+        Shown.AddRange(Tags.Take(Math.Min(count, Tags.Count)).Skip(Shown.Count));
+        OnPropertyChanged(nameof(HasMore));
+        OnPropertyChanged(nameof(MoreText));
+    }
+}
 
 /// <summary>
 /// The tags and the rating of the selected files (spec §6.2, §6.3), and the tag box above them. The tags are read off the
@@ -98,11 +164,15 @@ public sealed partial class TagPanelViewModel : ObservableObject
         host.Tags.Changed += OnTagsChanged;
         host.Matches.Written += OnCountsWritten;
         edits.Done += OnEditDone;
+        RatingButtons = [.. Ratings.Where(r => r.Value is not null).Select(r => new RatingButton(r.Value!.Value, r.Text, Press))];
     }
 
     public TagBoxViewModel Box { get; }
 
     public IReadOnlyList<RatingChoice> Ratings { get; }
+
+    /// <summary>General to Explicit; the chosen one is <see cref="Rating"/>'s, and pressing it again takes it off.</summary>
+    public IReadOnlyList<RatingButton> RatingButtons { get; }
 
     /// <summary>A click on a tag or its menu: search for it, add it to the search or exclude it.</summary>
     public event Action<TagRef, TagClick>? TagClicked;
@@ -120,12 +190,13 @@ public sealed partial class TagPanelViewModel : ObservableObject
     [ObservableProperty]
     public partial IReadOnlyList<object> Entries { get; private set; } = [];
 
-    /// <summary>The picker's choice; null while the files differ ("mixed") or nothing is read.</summary>
+    /// <summary>The files' rating; null while the files differ ("mixed") or nothing is read.</summary>
     [ObservableProperty]
     public partial RatingChoice? Rating { get; set; }
 
-    /// <summary>What the picker shows without a choice: "mixed" only when the files are known to differ.</summary>
+    /// <summary>"mixed" only when the files are known to differ, else empty.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMixed))]
     public partial string RatingPlaceholder { get; private set; } = "";
 
     [ObservableProperty]
@@ -150,6 +221,8 @@ public sealed partial class TagPanelViewModel : ObservableObject
     public partial string? Failure { get; private set; }
 
     public bool HasFailed => Failure is not null;
+
+    public bool IsMixed => RatingPlaceholder.Length > 0;
 
     public bool CanEdit => HasFiles && !IsReadOnly;
 
@@ -200,8 +273,16 @@ public sealed partial class TagPanelViewModel : ObservableObject
         return Task.WhenAll(Idle, Box.CloseAsync());
     }
 
+    private void Press(RatingButton button)
+    {
+        if (CanEdit) Rating = button.IsChosen ? Ratings[0] : Ratings.First(r => r.Value == button.Value);
+        foreach (var each in RatingButtons) each.Refresh();
+    }
+
     partial void OnRatingChanged(RatingChoice? value)
     {
+        if (value is not null) RatingPlaceholder = "";
+        foreach (var button in RatingButtons) button.IsChosen = button.Value == value?.Value;
         if (_applying || _closed || value is null || !CanEdit) return;
         _ = _edits.RateAsync(_files, value.Value);
     }
@@ -302,7 +383,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
             var title = DisplayText.SanitizeName(group.Display);
             var items = members
                 .OrderBy(t => t.Display, byName).ThenBy(t => t.Id)
-                .Select(t => Item(t, title, files, readOnly, given, graph, from, tags))
+                .Select(t => Item(t, title, group.Color, files, readOnly, given, graph, from, tags))
                 .ToList();
             result.Add(new TagPanelGroup(new TagPanelHeader(title, group.Color), items));
         }
@@ -311,7 +392,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
         return (result, (given.Rating, given.MixedRating));
     }
 
-    private TagPanelItem Item(TagInfo tag, string group, long[] files, bool readOnly, GivenTags given, TagGraph graph,
+    private TagPanelItem Item(TagInfo tag, string group, string color, long[] files, bool readOnly, GivenTags given, TagGraph graph,
         Dictionary<long, IReadOnlyList<long>> from, IReadOnlyDictionary<long, TagInfo> tags)
     {
         var culture = CultureInfo.CurrentCulture;
@@ -343,7 +424,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
         var accessible = string.Join(", ", new[] { name, group, countSaid, note }.Where(part => part is not null));
 
         var row = new TagPanelRow(tag.Id, tag.Ref, name, count, note, direct == 0,
-            !readOnly && direct > 0, !readOnly && !one && shown < given.Files, !readOnly, accessible);
+            !readOnly && direct > 0, !readOnly && !one && shown < given.Files, !readOnly, accessible, color);
         var request = new TagRequest(tag.Ref, tag.Display);
         return new TagPanelItem(row,
             new RelayCommand(() => { if (Current(files)) _ = _edits.RemoveAsync(_files, [tag.Id]); }),
@@ -365,9 +446,19 @@ public sealed partial class TagPanelViewModel : ObservableObject
         Failure = null;
         var same = _loadedFor.AsSpan().SequenceEqual(files)
                    && Entries.Select(Key).SequenceEqual(groups.SelectMany(Flat).Select(Key));
+        var unchanged = _loadedFor.AsSpan().SequenceEqual(files);
         _loadedFor = files;
         if (!same)
         {
+            // The same files read again (an edit) stay as unfolded as they were.
+            if (unchanged)
+            {
+                foreach (var group in groups)
+                {
+                    if (Groups.FirstOrDefault(g => g.Header == group.Header) is { } before) group.ShowUpTo(before.Shown.Count);
+                }
+            }
+
             Groups = groups;
             Entries = [.. groups.SelectMany(Flat)];
         }

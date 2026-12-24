@@ -289,9 +289,9 @@ public class RightSideTests
     }
 
     /// <summary>Thumbnails of the boards' sample pictures, as the import would have stored them.</summary>
-    private static async Task PutPicturesAsync(FolderFixture f, long[] ids)
+    internal static async Task PutPicturesAsync(FolderFixture f, long[] ids, string[]? assets = null)
     {
-        string[] samples = ["linbu", "rain", "fuji", "flowers", "fox", "crow", "helmet", "heade"];
+        var samples = assets ?? ["linbu", "rain", "fuji", "flowers", "fox", "crow", "helmet", "heade"];
         for (var i = 0; i < ids.Length; i++)
         {
             Hash256 sha;

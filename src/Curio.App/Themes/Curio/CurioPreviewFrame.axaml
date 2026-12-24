@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:ctl="using:Curio.App.Controls"
+             xmlns:curio="using:Curio.App.Themes.Curio"
              x:Class="Curio.App.Themes.Curio.CurioPreviewFrame"
              x:DataType="vm:PreviewViewModel">
   <!-- The dark box under the header, as docs/design/boards/curio-default.html draws it. -->
@@ -11,6 +12,7 @@
     <x:Double x:Key="PreviewIconSize">48</x:Double>
     <x:Double x:Key="PreviewIconLine">1.25</x:Double>
     <Thickness x:Key="PreviewPadding">16,14</Thickness>
+    <Thickness x:Key="PreviewCountMargin">0,6,0,0</Thickness>
   </UserControl.Resources>
 
   <Border x:Name="PreviewMat" Height="{StaticResource PreviewHeight}" Padding="{StaticResource PreviewPadding}"
@@ -22,10 +24,15 @@
                      Line="{StaticResource PreviewIconLine}" Foreground="{DynamicResource TextSecondaryBrush}"
                      IsVisible="{Binding PlaceholderIcon, Converter={x:Static ObjectConverters.IsNotNull}}"
                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-      <TextBlock x:Name="PreviewCount" Text="{Binding CountText}"
-                 IsVisible="{Binding CountText, Converter={x:Static ObjectConverters.IsNotNull}}"
-                 FontSize="{StaticResource FontSizeLarge}" FontWeight="SemiBold" FontFeatures="tnum"
-                 Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      <!-- Several files: their pictures as cards, and how many there are under them. -->
+      <DockPanel IsVisible="{Binding CountText, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <TextBlock x:Name="PreviewCount" DockPanel.Dock="Bottom" Text="{Binding CountText}"
+                   FontSize="{StaticResource FontSizeHeading}" FontWeight="SemiBold" FontFeatures="tnum"
+                   Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center"
+                   Margin="{StaticResource PreviewCountMargin}" />
+        <curio:CurioCardStack x:Name="PreviewStack" Cards="{Binding Stack}" Paper="{DynamicResource SurfaceRaisedBrush}"
+                              Shadow="{DynamicResource RaisedShadow}" RenderOptions.BitmapInterpolationMode="HighQuality" />
+      </DockPanel>
     </Panel>
   </Border>
 </UserControl>

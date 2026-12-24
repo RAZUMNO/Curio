@@ -27,6 +27,9 @@ public sealed class TagChip : TemplatedControl
     public static readonly StyledProperty<string?> RemoveNameProperty =
         AvaloniaProperty.Register<TagChip, string?>(nameof(RemoveName));
 
+    public static readonly StyledProperty<string?> AccessibleNameProperty =
+        AvaloniaProperty.Register<TagChip, string?>(nameof(AccessibleName));
+
     public static readonly DirectProperty<TagChip, string> NameTextProperty =
         AvaloniaProperty.RegisterDirect<TagChip, string>(nameof(NameText), o => o.NameText);
 
@@ -93,10 +96,17 @@ public sealed class TagChip : TemplatedControl
         set => SetValue(RemoveNameProperty, value);
     }
 
+    /// <summary>What a screen reader is told instead of the name and number.</summary>
+    public string? AccessibleName
+    {
+        get => GetValue(AccessibleNameProperty);
+        set => SetValue(AccessibleNameProperty, value);
+    }
+
     /// <summary>The group's colour, by <see cref="ColorKey"/>.</summary>
     public IBrush? DotBrush => GetValue(DotBrushProperty);
 
-    /// <summary>The name and the number in one, for a screen reader.</summary>
+    /// <summary><see cref="AccessibleName"/>, else the name and the number in one.</summary>
     public string NameText
     {
         get => _nameText;
@@ -108,8 +118,8 @@ public sealed class TagChip : TemplatedControl
         base.OnPropertyChanged(change);
         if (change.Property == ColorKeyProperty) UpdateColor();
         else if (change.Property == IsImpliedProperty) PseudoClasses.Set(":implied", IsImplied);
-        else if (change.Property == TextProperty || change.Property == CountTextProperty)
-            NameText = string.IsNullOrEmpty(CountText) ? Text ?? "" : $"{Text} {CountText}";
+        else if (change.Property == TextProperty || change.Property == CountTextProperty || change.Property == AccessibleNameProperty)
+            NameText = AccessibleName ?? (string.IsNullOrEmpty(CountText) ? Text ?? "" : $"{Text} {CountText}");
     }
 
     private void UpdateColor()

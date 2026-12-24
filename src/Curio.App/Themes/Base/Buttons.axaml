@@ -181,6 +181,39 @@
       <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
     </Style>
 
+    <!-- One of a few choices side by side; the chosen one is filled and heavier. -->
+    <Style Selector="^.segment">
+      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
+      <Setter Property="Padding" Value="{StaticResource RatingSegmentPadding}" />
+      <Setter Property="MinHeight" Value="{StaticResource SegmentHeight}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="^.segment:checked">
+      <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="^.segment:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+
+    <!-- Where nothing can be changed the choice is still read: no veil, the chosen one only loses the accent. -->
+    <Style Selector="^.segment:disabled">
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="^.segment:disabled /template/ Panel#Root">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^.segment:checked:disabled">
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="^.segment:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+    </Style>
+
     <!-- A switch: the knob's side tells on from off. -->
     <Style Selector="^.switch">
       <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />

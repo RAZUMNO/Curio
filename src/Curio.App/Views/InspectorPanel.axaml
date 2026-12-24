@@ -3,6 +3,7 @@
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:views="using:Curio.App.Views"
              xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.InspectorPanel"
              x:DataType="vm:LibraryPageViewModel">
   <!-- The right side's information: the preview, the name, the tags, and at the end the facts and the rating. It scrolls as
@@ -36,21 +37,28 @@
 
         <StackPanel DockPanel.Dock="Bottom" Margin="{StaticResource InfoFootMargin}" Spacing="{StaticResource Space3}">
           <views:FactsPanel x:Name="InspectorSlot" DataContext="{Binding Inspector}" />
-          <DockPanel x:Name="RatingRow" DataContext="{Binding Tags}" IsVisible="{Binding HasFiles, FallbackValue=False}">
-            <TextBlock DockPanel.Dock="Left" Classes="secondary" Text="{x:Static res:Strings.RatingLabel}"
-                       Width="{StaticResource InspectorLabelWidth}" Margin="{StaticResource InfoLabelMargin}"
-                       VerticalAlignment="Center" />
-            <ComboBox x:Name="RatingPicker" ItemsSource="{Binding Ratings}" SelectedItem="{Binding Rating}"
-                      IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch"
-                      PlaceholderText="{Binding RatingPlaceholder}"
-                      AutomationProperties.Name="{x:Static res:Strings.RatingLabel}">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:RatingChoice">
-                  <TextBlock Text="{Binding Text}" />
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-          </DockPanel>
+          <StackPanel x:Name="RatingRow" DataContext="{Binding Tags}" IsVisible="{Binding HasFiles, FallbackValue=False}"
+                      Spacing="{StaticResource Space1}">
+            <TextBlock x:Name="RatingMixedText" Classes="secondary" Text="{Binding RatingPlaceholder}"
+                       IsVisible="{Binding IsMixed, FallbackValue=False}" HorizontalAlignment="Right" />
+            <Border x:Name="RatingBar" Classes="segmentBar" IsEnabled="{Binding CanEdit, FallbackValue=False}"
+                    AutomationProperties.Name="{x:Static res:Strings.RatingLabel}">
+              <ItemsControl ItemsSource="{Binding RatingButtons}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <ctl:SpreadPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:RatingButton">
+                    <ToggleButton Classes="segment" Content="{Binding Text}" IsChecked="{Binding IsChosen, Mode=OneWay}"
+                                  Command="{Binding Press}" AutomationProperties.Name="{Binding Name}"
+                                  HorizontalAlignment="Stretch" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+          </StackPanel>
         </StackPanel>
       </DockPanel>
     </Panel>

@@ -34,6 +34,7 @@ public partial class LibraryPage : UserControl
     private TagBoxViewModel? _box;
     private int _returnTo = -1;   // the tile T was pressed on
     private GridLength? _rightWidth;   // the right side's column, while it lies over the grid instead
+    private double _rightMin;
 
     public LibraryPage()
     {
@@ -93,7 +94,6 @@ public partial class LibraryPage : UserControl
     private void Relayout()
     {
         if (DataContext is not LibraryPageViewModel page || Bounds.Width <= 0) return;
-        File.AppendAllText("/tmp/step.log", $"relayout {Bounds.Width} {_header?.SearchField.Bounds.Width}\n");
         var search = _header?.SearchField.Bounds.Width ?? 0;
         page.Layout = PageLayout.For(Bounds.Width, Bounds.Height, search > 0 ? search : double.PositiveInfinity);
         PlaceRightSide(page.Layout.RightOverlay);
@@ -109,12 +109,15 @@ public partial class LibraryPage : UserControl
         if (overlay)
         {
             _rightWidth = column.Width;
+            _rightMin = column.MinWidth;
+            column.MinWidth = 0;
             Inspector.Width = column.Width.Value;
             splitter.Width = column.Width = new GridLength(0);
         }
         else
         {
             column.Width = _rightWidth!.Value;
+            column.MinWidth = _rightMin;
             splitter.Width = LayoutGrid.ColumnDefinitions[1].Width;
             Inspector.Width = double.NaN;
             _rightWidth = null;

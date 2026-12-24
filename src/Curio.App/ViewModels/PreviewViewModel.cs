@@ -31,8 +31,10 @@ public sealed partial class PreviewViewModel : ObservableObject
     private Task _loading = Task.CompletedTask;
     private int _version;      // of the latest thing asked for
     private long? _fileId;     // the file shown or being read
+    private long[] _stackIds = [];   // the files whose pictures are stacked
     private bool _large;       // its large picture is shown
     private bool _closed;
+    private bool _onScreen = true;
 
     public PreviewViewModel(LibraryHost host, UiContext ui)
         : this(ui, async (id, ct) => (await FileQueries.GetTilesAsync(host.Session.Db, [id], ct).ConfigureAwait(false)).FirstOrDefault(),
@@ -71,7 +73,7 @@ public sealed partial class PreviewViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasName))]
     public partial string? FileName { get; private set; }
 
-    /// <summary>The pictures of several selected files, the first three; none yet.</summary>
+    /// <summary>The pictures of several selected files: the first three, less those that have none.</summary>
     [ObservableProperty]
     public partial IReadOnlyList<Bitmap> Stack { get; private set; } = [];
 
@@ -89,6 +91,23 @@ public sealed partial class PreviewViewModel : ObservableObject
     /// <summary>Completes when nothing is being read any more.</summary>
     internal Task Idle => Task.WhenAll(_running);
 
+    /// <summary>
+    /// Whether the preview can be seen: while it cannot, no picture is read, so that none is made for nobody. What was
+    /// asked meanwhile is read when it comes back.
+    /// </summary>
+    public bool IsOnScreen
+    {
+        get => _onScreen;
+        set
+        {
+            if (_onScreen == value) return;
+            _onScreen = value;
+            if (_closed) return;
+            if (value) Load();
+            else Cancel();
+        }
+    }
+
     /// <summary>Shows the selection. The same file asked for again keeps its picture; only its name is read again.</summary>
     public void Show(IReadOnlyList<long> selected, long? focused)
     {
@@ -96,15 +115,21 @@ public sealed partial class PreviewViewModel : ObservableObject
         if (_closed) return;
         if (selected.Count != 1)
         {
-            Forget();
+            // Only the first three, however many there are.
+            long[] stack = [.. Enumerable.Range(0, Math.Min(selected.Count, 3)).Select(i => selected[i])];
+            var same = stack.Length > 0 && stack.AsSpan().SequenceEqual(_stackIds);
+            if (!same) Forget();
             State = selected.Count == 0 ? PreviewState.Nothing : PreviewState.Several;
             CountText = selected.Count == 0 ? null : GridViewModel.Count(selected.Count);
+            if (same) return;
+            _stackIds = stack;
+            Load();
             return;
         }
 
         if (_fileId == selected[0])
         {
-            if (_loading.IsCompleted) Load(selected[0]);
+            if (_loading.IsCompleted) Load();
             return;
         }
 
@@ -112,22 +137,22 @@ public sealed partial class PreviewViewModel : ObservableObject
         _fileId = selected[0];
         CountText = null;
         State = PreviewState.One;
-        Load(selected[0]);
+        Load();
     }
 
     /// <summary>The file has a new thumbnail: the picture shown stays until the new one is there.</summary>
     public void Refresh(long fileId)
     {
-        if (_closed || _fileId != fileId) return;
+        if (_closed || _fileId != fileId && !_stackIds.Contains(fileId)) return;
         _large = false;
-        Load(fileId);
+        Load();
     }
 
     /// <summary>Tries again for a file that showed no picture (the files folder is back).</summary>
     public void Reload()
     {
-        if (_closed || _fileId is not { } id || _large) return;
-        Load(id);
+        if (_closed || _large) return;
+        Load();
     }
 
     /// <summary>Lets go of the pictures, and completes when what was being read let go of the library.</summary>
@@ -138,14 +163,21 @@ public sealed partial class PreviewViewModel : ObservableObject
         return Idle;
     }
 
-    private void Forget()
+    private void Cancel()
     {
         _version++;
         _cts?.Cancel();
         _cts?.Dispose();
         _cts = null;
         _loading = Task.CompletedTask;
+    }
+
+    private void Forget()
+    {
+        Cancel();
         _fileId = null;
+        _stackIds = [];
+        SetStack([]);
         _large = false;
         SetPicture(null);
         PlaceholderIcon = null;
@@ -153,13 +185,13 @@ public sealed partial class PreviewViewModel : ObservableObject
         LongestSide = 0;
     }
 
-    private void Load(long id)
+    // Reads what is asked for, if anybody can see it.
+    private void Load()
     {
-        _version++;
-        _cts?.Cancel();
-        _cts?.Dispose();
+        if (!_onScreen || _fileId is null && _stackIds.Length == 0) return;
+        Cancel();
         _cts = new CancellationTokenSource();
-        _loading = LoadAsync(id, _version, _large, _cts.Token);
+        _loading = _fileId is { } id ? LoadAsync(id, _version, _large, _cts.Token) : LoadStackAsync(_stackIds, _version, _cts.Token);
         _running.RemoveAll(t => t.IsCompleted);
         _running.Add(_loading);
     }
@@ -211,6 +243,46 @@ public sealed partial class PreviewViewModel : ObservableObject
         }
     }
 
+    // Never throws. The small thumbnails of the files, shown together once all are read.
+    private async Task LoadStackAsync(long[] ids, int version, CancellationToken ct)
+    {
+        var pictures = new List<Bitmap>();
+        try
+        {
+            string? icon = null;
+            foreach (var id in ids)
+            {
+                var info = await Task.Run(() => _info(id, ct), ct).ConfigureAwait(false);
+                if (info is null) continue;
+                icon ??= $"Placeholder{TileBadges.PlaceholderFor(info)}Geometry";
+                if (info.State == DecodeState.Ok && await ReadAsync(id, ThumbKind.T256, ct).ConfigureAwait(false) is { } picture)
+                    pictures.Add(picture);
+            }
+
+            _ui.Dispatcher.Post(() =>
+            {
+                if (version != _version || _closed)
+                {
+                    foreach (var picture in pictures) picture.Dispose();   // nothing ever showed them
+                    return;
+                }
+
+                PlaceholderIcon = pictures.Count == 0 ? icon : null;
+                SetStack(pictures);
+            });
+            return;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException && ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The preview of {ids.Length} files could not be read: {e.Message}");
+        }
+
+        foreach (var picture in pictures) picture.Dispose();
+    }
+
     private Task<Bitmap?> ReadAsync(long id, ThumbKind kind, CancellationToken ct) => Task.Run(async () =>
     {
         if (await _thumb(id, kind, ct).ConfigureAwait(false) is not { } thumb) return null;
@@ -236,6 +308,14 @@ public sealed partial class PreviewViewModel : ObservableObject
     {
         if (version == _version && !_closed) action();
     });
+
+    private void SetStack(IReadOnlyList<Bitmap> stack)
+    {
+        var old = Stack;
+        if (old.Count == 0 && stack.Count == 0) return;
+        Stack = stack;
+        foreach (var picture in old) Release(picture);
+    }
 
     // The new one is bound before the old one goes; a frame already being drawn holds its own reference.
     private void SetPicture(Bitmap? picture)

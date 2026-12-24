@@ -220,4 +220,71 @@ public sealed class PreviewViewModelTests
         vm.Show([2], 2);
         Assert.Empty(AskedOf(2));
     }
+
+    [AvaloniaFact]
+    public async Task Off_screen_nothing_is_rendered_and_coming_back_asks()
+    {
+        var vm = Preview();
+        vm.IsOnScreen = false;
+        vm.Show([1], 1);
+        await vm.Idle;
+        Assert.Empty(AskedOf(1));
+
+        vm.IsOnScreen = true;
+        await UntilAsync(() => vm.Picture is not null);
+        Assert.Equal([ThumbKind.T256], AskedOf(1));
+
+        // Leaving while the selection rests: no large one.
+        vm.IsOnScreen = false;
+        EndWait();
+        await vm.Idle;
+        Assert.Equal([ThumbKind.T256], AskedOf(1));
+
+        vm.IsOnScreen = true;
+        await UntilAsync(() => AskedOf(1).Length == 2);
+        EndWait();
+        await UntilAsync(() => vm.Picture?.PixelSize.Width == 192);
+        Assert.Equal(ThumbKind.T768, AskedOf(1)[^1]);
+        await vm.CloseAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task A_stack_of_three_however_many_are_selected()
+    {
+        var vm = Preview();
+        vm.Show([.. Enumerable.Range(1, 100_000).Select(i => (long)i)], 1);
+        await UntilAsync(() => vm.Stack.Count == 3);
+        lock (_asked) Assert.Equal([(1L, ThumbKind.T256), (2L, ThumbKind.T256), (3L, ThumbKind.T256)], _asked);
+        Assert.Equal("100,000 files", vm.CountText);
+
+        // Another file added after them: the same three stay.
+        var stack = vm.Stack;
+        vm.Show([1, 2, 3], 1);
+        await vm.Idle;
+        Assert.Same(stack, vm.Stack);
+        Assert.Equal("3 files", vm.CountText);
+        lock (_asked) Assert.Equal(3, _asked.Count);
+
+        vm.Show([], null);
+        Assert.Empty(vm.Stack);
+        Assert.All(stack, b => Assert.Contains(b, _released));
+        await vm.CloseAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task A_late_stack_is_dropped_and_files_without_a_picture_leave_an_icon()
+    {
+        var vm = Preview();
+        var gate = _held[2] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Show([1, 2], 1);
+        await UntilAsync(() => AskedOf(2).Length == 1);
+        _has = (id, _) => id < 4;
+        vm.Show([4, 5], 4);
+        await UntilAsync(() => vm.PlaceholderIcon is not null);
+        gate.SetResult();
+        await vm.Idle;
+        Assert.Empty(vm.Stack);
+        Assert.Equal("2 files", vm.CountText);
+        await vm.CloseAsync();
+    }
 }

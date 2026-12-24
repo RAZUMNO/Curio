@@ -764,6 +764,9 @@
   <data name="TagsMoreInAll" xml:space="preserve"><value>{0:N0} more in All files</value></data>
   <data name="TagsCancelEdit" xml:space="preserve"><value>Cancel</value></data>
   <data name="RatingLabel" xml:space="preserve"><value>Rating</value></data>
+  <data name="RatingButtonName" xml:space="preserve"><value>Rating {0}</value></data>
+  <data name="TagsPanelShowAll" xml:space="preserve"><value>Show all {0:N0}</value></data>
+  <data name="TagsPanelShowMore" xml:space="preserve"><value>Show {0:N0} more</value></data>
   <data name="RatingNone" xml:space="preserve"><value>Not rated</value></data>
   <data name="RatingGeneral" xml:space="preserve"><value>General</value></data>
   <data name="RatingSensitive" xml:space="preserve"><value>Sensitive</value></data>

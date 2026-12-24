@@ -56,7 +56,7 @@
         <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
-        <ColumnDefinition Width="{StaticResource InspectorWidth}" />
+        <ColumnDefinition Width="{StaticResource InspectorWidth}" MinWidth="{StaticResource InspectorMinWidth}" />
       </Grid.ColumnDefinitions>
 
       <!-- The theme's header goes here. It is before the sidebar, which lies over its lower left and follows it for Tab. -->

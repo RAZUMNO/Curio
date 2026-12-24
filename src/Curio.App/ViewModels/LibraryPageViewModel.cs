@@ -56,7 +56,12 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (Jobs is not null) Jobs.PropertyChanged += OnJobsChanged;
         if (host is not null) (Search, Grid) = StartSearch(host, ui);
         if (host is not null) Inspector = new InspectorViewModel(host, ui);
-        if (host is not null) Preview = new PreviewViewModel(host, ui);
+        if (host is not null)
+        {
+            Preview = new PreviewViewModel(host, ui);
+            // The preview reads pictures only while the file's information is on screen.
+            RightPane.PropertyChanged += (_, _) => Preview.IsOnScreen = RightPane.IsInfo && RightPane.IsShown;
+        }
         if (Grid is not null) StartTags(host!, ui, Grid);
         if (Grid is not null) StartFolders(host!, ui, Grid, Search!);
         if (Folders is not null) Counts = StartCounts(host!, ui, Folders);
