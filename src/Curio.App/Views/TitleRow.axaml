@@ -22,18 +22,31 @@
 
     <!-- The message and the work in progress; over the top of the grid while this column is too narrow. -->
     <Decorator x:Name="NoticeSlot" Grid.Column="1" VerticalAlignment="Center">
-      <ctl:NoticePanel x:Name="Notice" Spacing="{StaticResource Space3}" HorizontalAlignment="Left">
+      <ctl:NoticePanel x:Name="Notice" Spacing="{StaticResource Space3}" LineSpacing="{StaticResource Space1}"
+                       HorizontalAlignment="Left">
+        <!-- Styles of the panel's own, so that they go with it over the grid, where the work needs a surface. -->
+        <ctl:NoticePanel.Styles>
+          <Style Selector="Border#Work.plate">
+            <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+            <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
+            <Setter Property="Padding" Value="{StaticResource WorkPlatePadding}" />
+            <Setter Property="MinHeight" Value="{StaticResource MessageMinHeight}" />
+          </Style>
+        </ctl:NoticePanel.Styles>
         <ctl:MessageStrip x:Name="Messages" DataContext="{Binding Messages}" />
-        <DockPanel IsVisible="{Binding HasActivity}" HorizontalSpacing="{StaticResource Space2}"
-                   VerticalAlignment="Center">
-          <Button x:Name="CancelEditButton" DockPanel.Dock="Right" Classes="quiet"
-                  Content="{x:Static res:Strings.TagsCancelEdit}" Command="{Binding CancelEditCommand}"
-                  IsVisible="{Binding CanCancelEdit}" />
-          <TextBlock x:Name="ActivityText" Text="{Binding ActivityText}" ToolTip.Tip="{Binding ActivityText}"
-                     TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                     FontSize="{StaticResource FontSizeBody}" LineHeight="{StaticResource BodyLineHeight}"
-                     Foreground="{DynamicResource TextSecondaryBrush}" />
-        </DockPanel>
+        <Border x:Name="Work" IsVisible="{Binding HasActivity}">
+          <DockPanel HorizontalSpacing="{StaticResource Space2}" VerticalAlignment="Center">
+            <Button x:Name="CancelEditButton" DockPanel.Dock="Right" Classes="quiet"
+                    Content="{x:Static res:Strings.TagsCancelEdit}" Command="{Binding CancelEditCommand}"
+                    IsVisible="{Binding CanCancelEdit}" />
+            <TextBlock x:Name="ActivityText" Text="{Binding ActivityText}" ToolTip.Tip="{Binding ActivityText}"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                       FontSize="{StaticResource FontSizeBody}" LineHeight="{StaticResource BodyLineHeight}"
+                       Foreground="{DynamicResource TextSecondaryBrush}" />
+          </DockPanel>
+        </Border>
       </ctl:NoticePanel>
     </Decorator>
   </Grid>

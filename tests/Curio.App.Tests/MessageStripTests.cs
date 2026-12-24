@@ -218,6 +218,125 @@ public class MessageStripTests
         }
     }
 
+    private const string Moved = "Moved 3 files to Trash.";
+
+    private static ToastAction Action(string label) => new(label, () => Task.CompletedTask);
+
+    private static ToastAction[] InTrashActions =>
+        [Action(Strings.ReviewRestore), Action(Strings.ReviewDiscardShort), Action(Strings.ReviewLater)];
+
+    private static string InTrashText =>
+        string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.ReviewToastInTrash, "rousseau_tiger_buffalo.png");
+
+    // Whole on one line, or at least 200 px wide: the count of px a message's text is promised.
+    private static void AssertRoomForText(Window window)
+    {
+        var text = Named<TextBlock>(window, "MessageText");
+        var whole = new Avalonia.Media.FormattedText(text.Text!, System.Globalization.CultureInfo.CurrentCulture,
+            Avalonia.Media.FlowDirection.LeftToRight,
+            new Avalonia.Media.Typeface(text.FontFamily, text.FontStyle, text.FontWeight), text.FontSize, text.Foreground).Width;
+        Assert.True(text.Bounds.Width >= Math.Min(200, whole) - 1, $"the text got {text.Bounds.Width} px of {whole}");
+        if (whole < 200) Assert.Single(text.TextLayout.TextLines);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(900, false)]
+    [InlineData(960, false)]
+    [InlineData(900, true)]
+    [InlineData(960, true)]
+    [InlineData(1280, true)]
+    public void A_narrow_window_leaves_a_message_its_room(double width, bool working)
+    {
+        var shell = UiTestHarness.DemoShell(12_345);
+        var window = Show(shell, width);
+        try
+        {
+            var page = (LibraryPageViewModel)shell.CurrentPage!;
+            if (working) page.ActivityText = "Importing 120 of 3,000…";
+            Say(window, shell, Moved, Action(Strings.ToastUndo));
+
+            AssertRoomForText(window);
+            var strip = In(Assert.Single(Shown(window)), window);
+            var pane = In(Named<DockPanel>(window, "ContentPane"), window);
+            Assert.True(strip.Left >= pane.Left && strip.Right <= pane.Right, $"{strip} leaves {pane}");
+            var undo = Named<Button>(window, "CloseMessage");
+            Assert.True(In(undo, window).Right <= strip.Right);
+            if (!working) return;
+
+            var work = In(Named<TextBlock>(window, "ActivityText"), window);
+            Assert.True(work.Right <= pane.Right);
+            var over = !In(Named<TitleRow>(window, "TitleRow"), window).Contains(strip.Center);
+            Assert.Equal(width < 1280, over);
+            if (!over) return;
+
+            // Its own line under the message, on a plate of its own.
+            var plate = Named<Border>(window, "Work");
+            Assert.True(In(plate, window).Top >= strip.Bottom, $"the work at {work} is not under {strip}");
+            Assert.NotNull(plate.Background);
+            Assert.True(plate.Padding.Left >= 8);
+
+            // Without a message the work alone goes back beside the title, or keeps its plate.
+            shell.ToastHost.Current!.CloseCommand.Execute(null);
+            Settle(window);
+            var alone = Named<Border>(window, "Work");
+            var inRow = In(Named<TitleRow>(window, "TitleRow"), window).Contains(In(alone, window).Center);
+            Assert.Equal(inRow, alone.Background is null);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Several_actions_go_under_the_text_when_they_do_not_fit_beside_it()
+    {
+        var shell = UiTestHarness.DemoShell(12_345);
+        var window = Show(shell, 900);
+        try
+        {
+            Say(window, shell, InTrashText, InTrashActions);
+
+            AssertRoomForText(window);
+            var text = In(Named<TextBlock>(window, "MessageText"), window);
+            var strip = Assert.Single(Shown(window));
+            var buttons = strip.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("link")).ToList();
+            Assert.Equal(3, buttons.Count);
+            Assert.All(buttons, b =>
+            {
+                Assert.True(In(b, window).Top >= text.Bottom, $"{In(b, window)} is not under {text}");
+                Assert.True(In(strip, window).Contains(In(b, window)));
+            });
+            Assert.True(In(Named<Button>(window, "CloseMessage"), window).Left >= text.Right);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void An_action_stands_on_the_messages_baseline()
+    {
+        var shell = UiTestHarness.DemoShell(100);
+        var window = Show(shell);
+        try
+        {
+            Say(window, shell, Moved, Action(Strings.ToastUndo));
+
+            var text = In(Named<TextBlock>(window, "MessageText"), window);
+            var label = Assert.Single(Shown(window)).GetVisualDescendants().OfType<Button>()
+                .Single(b => b.Classes.Contains("link")).GetVisualDescendants().OfType<TextBlock>().Single();
+            Assert.Equal((text.Top, text.Height), (In(label, window).Top, In(label, window).Height));
+            Assert.Equal(Named<TextBlock>(window, "MessageText").TextLayout.TextLines[0].Baseline,
+                label.TextLayout.TextLines[0].Baseline);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public void A_message_never_takes_the_focus()
     {
@@ -402,9 +521,20 @@ public class MessageStripTests
                 new ToastAction("Undo", () => Task.CompletedTask));
             Snapshots.Capture(window, $"mda-message-undo-{variant}");
 
+            ((LibraryPageViewModel)library.CurrentPage!).ActivityText = "Importing 120 of 3,000…";
             UiTestHarness.LibraryPageOf(window).FindControl<Grid>("LayoutGrid")!.ColumnDefinitions[0].Width = new GridLength(640);
             Settle(window);
             Snapshots.Capture(window, $"mda-message-narrow-{variant}");
+
+            window.Close();
+            library = UiTestHarness.DemoShell(12_345);
+            window = Show(library, 900);
+            ((LibraryPageViewModel)library.CurrentPage!).ActivityText = "Importing 120 of 3,000…";
+            Say(window, library, Moved, Action(Strings.ToastUndo));
+            Snapshots.Capture(window, $"mda-message-900-{variant}");
+            library.ToastHost.Current!.CloseCommand.Execute(null);
+            Say(window, library, InTrashText, InTrashActions);
+            Snapshots.Capture(window, $"mda-message-trash-{variant}");
         }
         finally
         {

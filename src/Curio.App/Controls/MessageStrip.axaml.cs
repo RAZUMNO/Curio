@@ -34,6 +34,11 @@ public partial class MessageStrip : UserControl
     /// <summary>Test seam: whether anything may move.</summary>
     internal Func<bool> Animations { get; set; } = AnimationSettings.AnimationsEnabled;
 
+    /// <summary>The narrowest the strip holds its message in one line, as of its last measure; 0 without one.</summary>
+    internal double LeastWidth => Strip.IsVisible
+        ? Parts.LeastWidth + Strip.Padding.Left + Strip.Padding.Right + Strip.BorderThickness.Left + Strip.BorderThickness.Right
+        : 0;
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);

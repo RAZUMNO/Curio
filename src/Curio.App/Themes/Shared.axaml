@@ -175,6 +175,9 @@
   <Thickness x:Key="TitleStartMargin">0,0,12,0</Thickness>
   <x:Double x:Key="MessageMinWidth">280</x:Double>
   <x:Double x:Key="MessageMaxWidth">640</x:Double>
+  <!-- What a message's text gets at least; the work's plate over the grid. -->
+  <x:Double x:Key="MessageTextMinWidth">200</x:Double>
+  <Thickness x:Key="WorkPlatePadding">12,2</Thickness>
   <x:Double x:Key="MessageMinHeight">32</x:Double>
   <x:Double x:Key="BodyLineHeight">20</x:Double>
   <Thickness x:Key="MessageMarkThickness">4,0,0,0</Thickness>
