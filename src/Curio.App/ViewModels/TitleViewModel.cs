@@ -23,6 +23,8 @@ public sealed class TitleViewModel : ObservableObject
 {
     private readonly LibraryPageViewModel _page;
     private string _countText = "";
+    private (string? Place, long? Folder, long? Smart) _countOf;   // what the number is of
+    private int _held;
 
     public TitleViewModel(LibraryPageViewModel page)
     {
@@ -44,7 +46,10 @@ public sealed class TitleViewModel : ObservableObject
 
     public bool HasParents => Parents.Length > 0;
 
-    /// <summary>The number of what shows. While a new list comes in, still the one before.</summary>
+    /// <summary>
+    /// The number of what shows. While the list of another text comes in, still the one before; under another title the
+    /// number known for it, or nothing until the answer.
+    /// </summary>
     public string CountText => _countText;
 
     /// <summary>A folder is open: it can be left.</summary>
@@ -121,6 +126,7 @@ public sealed class TitleViewModel : ObservableObject
     /// <summary>Reads everything again (also after the folders changed, which moves names and parents).</summary>
     public void Refresh()
     {
+        if (_held > 0) return;
         ReadName();
         ReadCount();
         SortText = Order();
@@ -128,6 +134,24 @@ public sealed class TitleViewModel : ObservableObject
         var saved = _page.IsTagsView ? null : _page.SmartFolders;
         Buttons = new PageButtons(trash, _page.IsTagsView, saved is { CanSave: true }, saved is { CanUpdate: true });
         OnPropertyChanged(string.Empty);
+    }
+
+    /// <summary>
+    /// Nothing is read until the result is disposed: a change of what shows takes several steps, and between them the old
+    /// number would pass for the new title's.
+    /// </summary>
+    internal IDisposable Hold()
+    {
+        _held++;
+        return new Held(this);
+    }
+
+    private sealed class Held(TitleViewModel title) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (--title._held == 0) title.Refresh();
+        }
     }
 
     private void OnChanged(object? sender, PropertyChangedEventArgs e) => Refresh();
@@ -153,6 +177,7 @@ public sealed class TitleViewModel : ObservableObject
 
     private void ReadCount()
     {
+        var of = CountOf();
         if (_page.IsTagsView)
         {
             // Empty until the tags were read once: a number of files would say something else here.
@@ -162,6 +187,37 @@ public sealed class TitleViewModel : ObservableObject
         {
             _countText = _page.StatusText;
         }
+        else if (of != _countOf)
+        {
+            _countText = KnownCount() is { } known ? GridViewModel.Count(known) : "";
+        }
+
+        _countOf = of;
+    }
+
+    // What the title names, so far as its number goes: a rename is the same, another text too.
+    private (string? Place, long? Folder, long? Smart) CountOf()
+    {
+        if (_page.IsTagsView) return ("tags", null, null);
+        if (_page.Search?.Folder is { } folder) return (null, folder.Folder, null);
+        return _page is { SelectedView: null, SmartFolders.OpenId: { } smart } ? (null, null, smart) : (_page.ShownPlace.Key, null, null);
+    }
+
+    // The sidebar's number of what shows: none with a search on, but a smart folder's own.
+    private int? KnownCount()
+    {
+        if (_page.Counts?.Current is not { } numbers || _page.Search is not { } search) return null;
+        if (_page is { SelectedView: null, SmartFolders: { OpenId: { } smart } open } && search.Folder is null)
+            return open.ShowsOpenAsSaved && numbers.Smart.TryGetValue(smart, out var found) ? found : null;
+        if (!string.IsNullOrWhiteSpace(search.Text)) return null;
+        if (search.Folder is { } folder) return numbers.Folders.TryGetValue(folder.Folder, out var files) ? files : null;
+        return _page.ShownPlace.Key switch
+        {
+            "inbox" => numbers.Places?.Inbox,
+            "all" => numbers.Places?.All,
+            "trash" => numbers.Places?.Trash,
+            _ => null,
+        };
     }
 
     private string Order()

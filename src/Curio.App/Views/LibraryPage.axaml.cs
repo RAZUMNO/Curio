@@ -54,6 +54,7 @@ public partial class LibraryPage : UserControl
         GridSlot.AddHandler(KeyDownEvent, OnGridKeyDown);
         InfoPane.TagEditor.AddHandler(KeyDownEvent, OnTagBoxKeyDown, RoutingStrategies.Tunnel);
         RightPanels.AddHandler(KeyDownEvent, OnPanelKeyDown);
+        HeaderSlot.AddHandler(KeyDownEvent, OnHeaderKeyDown);
         AddHandler(PointerPressedEvent, OnPressedOutside, RoutingStrategies.Tunnel);
         this[!SidebarReachProperty] = new DynamicResourceExtension("PageSidebarReach");
         SizeChanged += (_, _) => Relayout();
@@ -97,6 +98,26 @@ public partial class LibraryPage : UserControl
         var search = _header?.SearchField.Bounds.Width ?? 0;
         page.Layout = PageLayout.For(Bounds.Width, Bounds.Height, search > 0 ? search : double.PositiveInfinity);
         PlaceRightSide(page.Layout.RightOverlay);
+        KeepColumnsInside();
+    }
+
+    // Columns that were dragged wide give way in a window made narrower, the right side first, so that the content keeps its
+    // least width and nothing leaves the window.
+    private void KeepColumnsInside()
+    {
+        var columns = LayoutGrid.ColumnDefinitions;
+        var (sidebar, content, right) = (columns[0], columns[2], columns[4]);
+        var over = sidebar.Width.Value + columns[1].Width.Value + content.MinWidth + columns[3].Width.Value
+            + right.Width.Value - Bounds.Width;
+        if (over <= 0) return;
+        if (_rightWidth is null)
+        {
+            var give = Math.Min(over, Math.Max(0, right.Width.Value - right.MinWidth));
+            right.Width = new GridLength(right.Width.Value - give);
+            over -= give;
+        }
+
+        if (over > 0) sidebar.Width = new GridLength(Math.Max(0, sidebar.Width.Value - over));
     }
 
     // In its column, or without one and over the right of the grid, which then does not move when it opens. The column's
@@ -190,6 +211,17 @@ public partial class LibraryPage : UserControl
         var left = pane.SelectedTab;
         pane.ShowInfo();
         _header?.FocusPanel(left);
+    }
+
+    // A panel just opened from the header: the focus is still on its button, and Esc closes it from there.
+    private void OnHeaderKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Source is not StateButton button || !button.Classes.Contains("panel")) return;
+        if (DataContext is not LibraryPageViewModel { RightPane: { IsInfo: false, IsShown: true } pane }) return;
+        e.Handled = true;
+        pane.ShowInfo();
+        FocusFiles();
     }
 
     protected override void OnDataContextChanged(EventArgs e)

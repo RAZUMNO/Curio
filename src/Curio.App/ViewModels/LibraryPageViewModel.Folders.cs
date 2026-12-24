@@ -48,6 +48,10 @@ public sealed partial class LibraryPageViewModel
             folder => host.Folders.Tree.PathOf(folder));
         search.SmartFolders = smart;
         smart.OpenRequested += OpenSmart;
+        smart.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SmartFoldersViewModel.OpenName)) MarkLastPlace();
+        };
         smart.Rewritten += text =>
         {
             _rewriting = true;
@@ -126,6 +130,7 @@ public sealed partial class LibraryPageViewModel
     {
         if (_closing.IsCancellationRequested || Search is not { } search || Host?.Folders.Tree.Get(folder) is not { } node) return;
         if (search.Folder is { } open && open.Folder == folder && SelectedView is null) return;
+        using var held = Title.Hold();
         var scope = new FolderScopeViewModel(folder, Folders!, CloseFolder) { Name = node.Name };
         scope.HasSubfolders = Host.Folders.Tree.Children(folder).Count > 0;
         _lastFiles = NavItems.First(n => n.Key == "all");
@@ -143,6 +148,10 @@ public sealed partial class LibraryPageViewModel
     private void OpenSmart(SmartSearch saved)
     {
         if (_closing.IsCancellationRequested || Search is not { } search) return;
+        using var held = Title.Hold();
+        // Before the bar changes: on the Tags page its search would be taken for one typed there.
+        IsTagsView = false;
+        TagsPage?.Hide();
         if (search.Folder is { } scope)
         {
             scope.Detach();
@@ -154,8 +163,14 @@ public sealed partial class LibraryPageViewModel
         // The bar has that view already, and the Tags page goes back to it.
         _lastFiles = NavItems.First(n => ViewOf(n) == saved.View);
         SelectedView = null;
-        IsTagsView = false;
-        TagsPage?.Hide();
+    }
+
+    // The open smart folder was deleted: its list stays, and it is the last place's again.
+    private void MarkLastPlace()
+    {
+        if (SelectedView is not null || IsTagsView || Search?.Folder is not null || SmartFolders?.OpenName is not null) return;
+        using var held = Title.Hold();
+        SelectedView = _lastFiles;
     }
 
     private void CloseFolder() => SelectedView = NavItems.First(n => n.Key == "all");

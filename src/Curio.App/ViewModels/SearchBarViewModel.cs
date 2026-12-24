@@ -153,7 +153,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
     public partial SmartFoldersViewModel? SmartFolders { get; internal set; }
 
     /// <summary>The text has an error chip.</summary>
-    internal bool HasError => _parsed.Chips.Any(c => c.ErrorCode is not null);
+    public bool HasError => _parsed.Chips.Any(c => c.ErrorCode is not null);
 
     /// <summary>Puts a saved search back: out of any folder, its view, text and sort, and searches once.</summary>
     internal void Restore(string text, LibraryView view, SortOrder sort)
@@ -244,6 +244,9 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
 
     public event Action<SearchRequest>? SearchRequested;
 
+    /// <summary>Enter or a picked suggestion, also when it changed nothing.</summary>
+    internal event Action? Asked;
+
     /// <summary>Enter in the box: writes the picked suggestion, or searches what is there.</summary>
     public void Enter()
     {
@@ -255,6 +258,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
 
         Dismiss();
         SubmitNow();
+        Asked?.Invoke();
     }
 
     public void Focus() => _focused = true;
@@ -300,6 +304,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         if (_closed || _stale || index < 0 || index >= Suggestions.Count) return;
         var (start, end) = _ranges[index];
         Replace(start, end, SearchText.QuoteTag(Suggestions[index].Request.Tag), spaceAfter: true);
+        Asked?.Invoke();
     }
 
     /// <summary>
@@ -462,6 +467,7 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
         ShowChips();
         _queryHint = Chips.FirstOrDefault(c => c.HasError)?.ErrorText;
         HintChanged();
+        OnPropertyChanged(nameof(HasError));
         return _parsed;
     }
 

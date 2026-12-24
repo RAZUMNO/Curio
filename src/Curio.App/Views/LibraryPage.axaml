@@ -54,7 +54,7 @@
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="{StaticResource SidebarWidth}" />
         <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
-        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="*" MinWidth="{StaticResource ContentMinWidth}" />
         <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
         <ColumnDefinition Width="{StaticResource InspectorWidth}" MinWidth="{StaticResource InspectorMinWidth}" />
       </Grid.ColumnDefinitions>
@@ -74,7 +74,11 @@
         <ContentControl x:Name="SearchSlot" DockPanel.Dock="Top" Content="{Binding Search}" Margin="{StaticResource FeedbackMargin}">
           <ContentControl.IsVisible>
             <MultiBinding Converter="{x:Static BoolConverters.And}">
-              <Binding Path="!IsTagsView" />
+              <!-- On the Tags page only an error, which nothing else would answer. -->
+              <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                <Binding Path="!IsTagsView" />
+                <Binding Path="Search.HasError" FallbackValue="False" />
+              </MultiBinding>
               <Binding Path="Search.HasFeedback" FallbackValue="False" />
             </MultiBinding>
           </ContentControl.IsVisible>

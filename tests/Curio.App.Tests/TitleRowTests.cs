@@ -172,8 +172,9 @@ public class TitleRowTests
         {
             if (seen.LastOrDefault() != f.Page.Title.CountText) seen.Add(f.Page.Title.CountText);
         };
-        f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "trash");
-        await f.UntilAsync(() => f.Page.Title.CountText == "0 files", "the trash");
+        f.Search.Text = "width:>1000000";   // the same title: another place shows its own number at once
+        f.Search.SubmitNow();
+        await f.UntilAsync(() => f.Page.Title.CountText == "0 files", "the search");
         Assert.Equal(["6 files", "0 files"], seen);
         Assert.NotNull(f.Named<TextBlock>("StatusText").FontFeatures);
     }

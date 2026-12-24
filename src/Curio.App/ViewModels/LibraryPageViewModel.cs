@@ -323,9 +323,19 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         };
         grid.Commands.ActivityChanged += UpdateActivity;
         grid.MakeThumbnailRequested += id => _ = ShowMakeThumbnailAsync(id);
+        search.PropertyChanged += (_, e) =>
+        {
+            // Text changed on the Tags page: what is searched next is asked for there, even when it reads as before.
+            if (e.PropertyName == nameof(SearchBarViewModel.Text) && IsTagsView) _textOnTags = _rewriting ? search.Text : null;
+        };
+        // Enter or a picked suggestion on the Tags page: its files, also when the text is the one it had.
+        search.Asked += () =>
+        {
+            if (IsTagsView && !search.HasError) SearchAllFiles(search);
+        };
         search.SearchRequested += request =>
         {
-            // The first search typed on the Tags page shows its files.
+            // The first search typed on the Tags page shows its files. Only what nobody asked for leaves the page alone.
             if (IsTagsView && !_rewriting && !string.IsNullOrWhiteSpace(search.Text) && search.Text != _textOnTags)
             {
                 var searchesAgain = search.View != LibraryView.All;
@@ -638,6 +648,13 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         };
     }
 
+    private void SearchAllFiles(SearchBarViewModel search)
+    {
+        var changesView = search.View != LibraryView.All;
+        SelectedView = NavItems.First(n => n.Key == "all");
+        if (!changesView) search.SubmitNow();   // the view's change searches by itself
+    }
+
     // A tag opened on the Tags page is searched in All files.
     private TagsPageViewModel StartTags(LibraryHost host, UiContext ui)
     {
@@ -649,9 +666,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         {
             if (Search is null) return;
             Search.Text = SearchText.QuoteTag(tag);
-            var changesView = Search.View != LibraryView.All;
-            SelectedView = NavItems.First(n => n.Key == "all");
-            if (!changesView) Search.SubmitNow();   // the sidebar's change searches by itself
+            SearchAllFiles(Search);
         };
         return tags;
     }
@@ -776,6 +791,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     {
         MarkPlace();
         if (value is null) return;
+        using var held = Title?.Hold();   // none yet while the page is made
         if (ViewOf(value) is not null) _lastFiles = value;
         var tagsView = TagsPage is not null && value.Key == "tags";
         if (tagsView) _textOnTags = Search?.Text;

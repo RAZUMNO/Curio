@@ -220,6 +220,12 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
 
     private bool AsSaved() => _search.Folder is null && _saved is { } saved && Current() == saved;
 
+    /// <summary>The one opened last, while it is not left.</summary>
+    internal long? OpenId => _open;
+
+    /// <summary>The open one's search is on screen as it is saved, so its number is that of what shows.</summary>
+    internal bool ShowsOpenAsSaved => AsSaved();
+
     private void Save()
     {
         if (_closed || !CanPress) return;

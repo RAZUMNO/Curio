@@ -84,7 +84,8 @@ public class SearchSnapshotTests
             var box = new SearchBox { DataContext = Bar };
             var view = new SearchFeedback { DataContext = Bar };
             Other = new Button();
-            // As on the page, a title row lies between the box and what the search says.
+            // As on the page, a title row lies between the box and what the search says. The suggestion list may cover
+            // the chips below it: it is a drop-down, and that is accepted.
             var titleRow = new Border { Height = 46 };
             DockPanel.SetDock(titleRow, Dock.Top);
             Window = new Window
