@@ -7,6 +7,9 @@ namespace Curio.App.Services;
 public interface IUiDispatcher
 {
     void Post(Action action);
+
+    /// <summary>Behind what is drawn and typed: for work done in steps.</summary>
+    void PostBackground(Action action) => Post(action);
 }
 
 /// <summary>Posts to Avalonia's UI thread (<see cref="Dispatcher.UIThread"/>).</summary>
@@ -18,6 +21,12 @@ public sealed class AvaloniaUiDispatcher : IUiDispatcher
     {
         ArgumentNullException.ThrowIfNull(action);
         Dispatcher.UIThread.Post(action);
+    }
+
+    public void PostBackground(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        Dispatcher.UIThread.Post(action, DispatcherPriority.Background);
     }
 }
 

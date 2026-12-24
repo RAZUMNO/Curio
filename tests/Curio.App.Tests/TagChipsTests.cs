@@ -433,58 +433,125 @@ public class TagChipsPerformanceTests(ITestOutputHelper output)
                 [.. Enumerable.Range(0, 30).Select(t => TagFixture.Tag($"tag{i:00}{t:00}", groups[t % groups.Length]))], null, ct);
         }
 
-        // The panel alone, at the column's width, as GridPerformanceTests shows the grid alone.
-        var view = new TagPanel { DataContext = f.Panel };
+        // The panel alone, at the column's width, as GridPerformanceTests shows the grid alone. What it posts is run here
+        // one at a time, so that each step of the filling can be timed.
+        var queue = new QueuedUiDispatcher();
+        var panel = new TagPanelViewModel(f.Host, f.Ui with { Dispatcher = queue }, f.Edits);
+        var view = new TagPanel { DataContext = panel };
         var window = new Window { Width = 284, Height = 900, Content = new ScrollViewer { Content = view } };
         window.Show();
         try
         {
-            // From the reading's answer to the chips on screen: what the UI thread does. The reading itself runs on
-            // workers and posts its answer; nothing is run here until it has.
-            double Measure()
+            void Settle()
             {
-                f.Panel.Show(f.Files, false);
-                var start = Environment.TickCount64;
-                while (!f.Panel.Idle.IsCompleted)
-                {
-                    Assert.True(Environment.TickCount64 - start < 60_000, "timed out");
-                    Thread.Sleep(2);
-                }
-
-                var watch = Stopwatch.StartNew();
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
-                return watch.Elapsed.TotalMilliseconds;
+                Dispatcher.UIThread.RunJobs();
             }
 
-            var runs = new List<double>();
-            for (var run = 0; run < 31; run++)
+            // The next thing posted, with the layout it causes. A collection of garbage that falls into a step is counted apart:
+            // which step it falls into is chance, and in this process it has the whole library and the test runner to walk.
+            var collections = new List<double>();
+            double Step() => Timed(queue.RunOne);
+
+            double Timed(Action work)
             {
-                await f.ShowAsync(f.Files[0]);
-                window.UpdateLayout();
-                runs.Add(Measure());
+                var paused = GC.GetTotalPauseDuration();
+                var watch = Stopwatch.StartNew();
+                work();
+                Settle();
+                var taken = watch.Elapsed.TotalMilliseconds;
+                var pause = (GC.GetTotalPauseDuration() - paused).TotalMilliseconds;
+                if (pause > 0) collections.Add(pause);
+                return Math.Max(0, taken - pause);
             }
 
-            Assert.Equal(3_000, f.Panel.Groups.Sum(g => g.Tags.Count));
-            var chips = view.GetVisualDescendants().OfType<TagChip>().Count();
-            var warm = runs.Skip(10).Order().ToList();   // past the first runs' compiling
-            var median = warm[warm.Count / 2];
-            output.WriteLine($"3,000 tags of 5,000 files: median {median:F1} ms, worst {warm[^1]:F1} ms, first {runs[0]:F1} ms "
-                + $"on the UI thread; {chips} chips made");
-            Assert.InRange(chips, 1, 60 * groups.Length);
-            Assert.True(median < 100, $"median {median:F1} ms");
+            // The reading itself runs on workers and posts its answer; nothing is run here until it has.
+            void Read()
+            {
+                var start = Environment.TickCount64;
+                while (!panel.Idle.IsCompleted || f.Edits.IsWorking)
+                {
+                    Assert.True(Environment.TickCount64 - start < 60_000, "timed out");
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(2);
+                }
+            }
+
+            List<double> Rest()
+            {
+                var steps = new List<double>();
+                while (queue.Count > 0) steps.Add(Step());
+                return steps;
+            }
+
+            int Made() => view.GetVisualDescendants().OfType<TagChip>().Count();
+
+            var firsts = new List<double>();
+            var longest = new List<double>();
+            var shownFirst = 0;
+            var filled = 0.0;
+            for (var run = 0; run < 15; run++)
+            {
+                panel.Show([f.Files[0]], false);
+                Read();
+                Rest();
+                panel.Show(f.Files, false);
+                Read();
+                firsts.Add(Step());
+                shownFirst = Made();
+                var steps = Rest();
+                longest.Add(steps.Max());
+                filled = firsts[^1] + steps.Sum();
+            }
+
+            static double Median(IEnumerable<double> runs)
+            {
+                var warm = runs.Skip(5).Order().ToList();   // past the first runs' compiling
+                return warm[warm.Count / 2];
+            }
+
+            Assert.Equal(3_000, panel.Groups.Sum(g => g.Tags.Count));
+            var chips = Made();
+            output.WriteLine($"3,000 tags of 5,000 files: first {shownFirst} chips {Median(firsts):F1} ms, longest step "
+                + $"{Median(longest):F1} ms, all {chips} chips after {filled:F0} ms of UI thread");
+            output.WriteLine($"collections of garbage in the steps: {collections.Count}, worst {collections.DefaultIfEmpty().Max():F1} ms");
+            Assert.Equal(60 * groups.Length, chips);
+            Assert.True(Median(firsts) < 100, $"first chips {Median(firsts):F1} ms");
+            Assert.True(Median(longest) < 50, $"longest step {Median(longest):F1} ms");
 
             var more = view.GetVisualDescendants().OfType<Button>().First(b => b.Name == "MoreTags" && b.IsEffectivelyVisible);
-            var step = Stopwatch.StartNew();
-            more.Command!.Execute(null);
-            Dispatcher.UIThread.RunJobs();
-            window.UpdateLayout();
-            output.WriteLine($"Show 500 more: {step.Elapsed.TotalMilliseconds:F1} ms, "
-                + $"{view.GetVisualDescendants().OfType<TagChip>().Count()} chips");
+            var press = Timed(() => more.Command!.Execute(null));
+            var after = Rest().Prepend(press).ToList();
+            output.WriteLine($"Show 500 more: {Made()} chips, {after.Count} steps, longest {after.Max():F1} ms");
+
+            var shown = Made();
+            var group = panel.Groups[0];
+            Assert.Equal(560, group.Shown.Count);
+            await f.Edits.AddAsync(f.Files, [TagFixture.Tag("zz_new", group.Tags[0].Row.Ref.Group)]);
+            var edit = new List<double>();
+            var began = Environment.TickCount64;
+            while (!group.Tags.Any(t => t.Row.Name == "zz_new"))
+            {
+                Assert.True(Environment.TickCount64 - began < 60_000, "timed out");
+                Dispatcher.UIThread.RunJobs();   // the edit's end is told, and the panel starts to read
+                Read();
+                edit.AddRange(Rest());
+            }
+
+            output.WriteLine($"One edit with 560 chips in a group ({shown} shown): {edit.Count} steps, together "
+                + $"{edit.Sum():F1} ms, longest {edit.Max():F1} ms");
+            Assert.Equal(560, group.Shown.Count);
+
+            // Another selection takes all those chips down in the step that shows its first ones.
+            panel.Show([f.Files[0]], false);
+            Read();
+            output.WriteLine($"Another selection with {Made()} chips up: {Step():F1} ms");
         }
         finally
         {
             window.Close();
+            await panel.CloseAsync();
         }
     }
 }

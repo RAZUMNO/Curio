@@ -143,8 +143,9 @@ public sealed partial class InspectorViewModel : ObservableObject
             case 1:
                 var id = selected[0];
                 var ct = Restart();
-                // Another file's details must not stay while this one is read: its copy buttons would copy them.
-                if (_fileId != id) Clear(null);
+                // From one file to another, the facts stay until the new ones are read, so that nothing below them jumps.
+                // Their copy buttons no longer copy.
+                if (_fileId is null) Clear(null);
                 _fileId = id;
                 _many = null;
                 IsSeveral = false;
@@ -258,7 +259,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         };
         (Rows, MoreRows) = RowsOf(file);
         Names = [.. file.Names.Select(n => NameOf(n, file.Ext))];
-        Hashes = [.. file.KnownHashes.Select(HashOf)];
+        Hashes = [.. file.KnownHashes.Select(h => HashOf(file.Id, h))];
         HasFile = true;
     }
 
@@ -321,7 +322,7 @@ public sealed partial class InspectorViewModel : ObservableObject
             : string.Format(CultureInfo.CurrentCulture, Strings.InspectorRealType, ext));
     }
 
-    private InspectorHash HashOf(FileHashRow row)
+    private InspectorHash HashOf(long file, FileHashRow row)
     {
         var algorithm = row.Algo switch
         {
@@ -338,7 +339,7 @@ public sealed partial class InspectorViewModel : ObservableObject
             _ => Strings.InspectorHashSkipped,
         };
         var hex = row.Hex;
-        return new(algorithm, hex[..Math.Min(ShortHexLength, hex.Length)], hex, status, new AsyncRelayCommand(() => CopyAsync(hex)));
+        return new(algorithm, hex[..Math.Min(ShortHexLength, hex.Length)], hex, status, new AsyncRelayCommand(() => _fileId == file ? CopyAsync(hex) : Task.CompletedTask));
     }
 
     private async Task CopyAsync(string hex)

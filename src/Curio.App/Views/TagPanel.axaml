@@ -19,6 +19,13 @@
       <MenuItem Name="ParentItem" Header="{x:Static res:Strings.TagsMenuParent}" Command="{Binding AddParent}"
                 IsVisible="{Binding Row.CanEdit}" />
     </ContextMenu>
+    <!-- Past that many groups only those in sight are made (see the code); the scrollbar then guesses the heights. -->
+    <ItemsPanelTemplate x:Key="AllGroups">
+      <StackPanel />
+    </ItemsPanelTemplate>
+    <ItemsPanelTemplate x:Key="GroupsInSight">
+      <VirtualizingStackPanel />
+    </ItemsPanelTemplate>
   </UserControl.Resources>
   <UserControl.Styles>
     <Style Selector="TextBlock.secondary">
@@ -45,14 +52,9 @@
     <TextBlock x:Name="Failure" Classes="secondary" TextWrapping="Wrap" Text="{Binding Failure}" IsVisible="{Binding HasFailed}" />
     <TextBlock x:Name="NoTags" Classes="secondary" Text="{x:Static res:Strings.TagsPanelNone}" IsVisible="{Binding HasNoTags}" />
 
-    <!-- A group's name on the left, its chips beside it. Many groups are virtualized inside the page's one
-         ScrollViewer, and a group makes chips for 60 of its tags until more are asked for. -->
-    <ItemsControl x:Name="TagList" ItemsSource="{Binding Groups}">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate>
-          <VirtualizingStackPanel />
-        </ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
+    <!-- A group's name on the left, its chips beside it. Groups and chips come a few at a time (see the view model), and
+         a group has chips for 60 of its tags until more are asked for. -->
+    <ItemsControl x:Name="TagList" ItemsSource="{Binding ShownGroups}">
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:TagPanelGroup">
           <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Margin="{StaticResource TagGroupMargin}">

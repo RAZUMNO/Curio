@@ -63,6 +63,12 @@ public sealed class PreviewViewModelTests
         lock (_waits) _waits[^1].TrySetResult();
     }
 
+    // The selection has rested: the wait for the large picture of the file shown last.
+    private void EndRest()
+    {
+        lock (_waits) _waits[_waited.LastIndexOf(TimeSpan.FromMilliseconds(150))].TrySetResult();
+    }
+
     private ThumbKind[] AskedOf(long id)
     {
         lock (_asked) return [.. _asked.Where(a => a.Id == id).Select(a => a.Kind)];
@@ -100,9 +106,8 @@ public sealed class PreviewViewModelTests
         var second = vm.Picture;
 
         gate.SetResult();
-        await UntilAsync(() => vm.Idle.IsCompleted || _waits.Count == 2);
         Assert.Same(second, vm.Picture);
-        EndWait();
+        EndRest();
         await vm.Idle;
         Assert.Equal(192, vm.Picture!.PixelSize.Width);
         Assert.Equal("file2.png", vm.FileName);
@@ -111,16 +116,45 @@ public sealed class PreviewViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task The_old_picture_leaves_with_its_selection()
+    public async Task The_name_and_picture_change_together()
+    {
+        var vm = Preview();
+        vm.Show([1], 1);
+        await UntilAsync(() => vm.Picture is not null);
+        var first = vm.Picture;
+        _held[2] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Show([2], 2);
+        await UntilAsync(() => AskedOf(2).Length == 1);
+        Assert.Equal("file1.png", vm.FileName);
+        Assert.Same(first, vm.Picture);
+        Assert.Empty(_released);
+
+        var seen = new List<(string?, bool)>();
+        vm.PropertyChanged += (_, _) => seen.Add((vm.FileName, ReferenceEquals(vm.Picture, first)));
+        _held[2].SetResult();
+        await UntilAsync(() => vm.Picture is not null && !ReferenceEquals(vm.Picture, first));
+        Assert.Equal("file2.png", vm.FileName);
+        Assert.Contains(first!, _released);
+        await vm.CloseAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task A_picture_that_takes_long_leaves_the_mat_under_the_new_name()
     {
         var vm = Preview();
         vm.Show([1], 1);
         await UntilAsync(() => vm.Picture is not null);
         _held[2] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.Show([2], 2);
+        await UntilAsync(() => AskedOf(2).Length == 1 && _waited[^1] == TimeSpan.FromMilliseconds(100));
+
+        EndWait();
+        await UntilAsync(() => vm.FileName == "file2.png");
         Assert.Null(vm.Picture);
         Assert.Single(_released);
+
         _held[2].SetResult();
+        await UntilAsync(() => vm.Picture is not null);
         await vm.CloseAsync();
     }
 
@@ -131,11 +165,11 @@ public sealed class PreviewViewModelTests
         for (var id = 1; id <= 8; id++)
         {
             vm.Show([id], id);
-            await UntilAsync(() => vm.Picture is not null);
+            await UntilAsync(() => vm.FileName == $"file{id}.png" && vm.Picture is not null);
         }
 
         Assert.DoesNotContain(_asked, a => a.Kind == ThumbKind.T768);
-        EndWait();
+        EndRest();
         await UntilAsync(() => AskedOf(8).Contains(ThumbKind.T768));
         Assert.Single(_asked, a => a.Kind == ThumbKind.T768);
         await vm.CloseAsync();

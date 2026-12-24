@@ -231,6 +231,28 @@ public sealed class InspectorViewModelTests
     }
 
     [Fact]
+    public async Task The_facts_of_the_file_before_stay_until_the_new_ones_are_read_but_copy_nothing()
+    {
+        _files[1] = File(1, hashes: [new FileHashRow("sha256", "ab", "in_library", false)]);
+        var held = new TaskCompletionSource<FileDetails?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vm = Inspector((id, _) => id == 1 ? Task.FromResult(_files[1]) : held.Task);
+        vm.Show([1], 1);
+        await vm.Idle;
+        var copy = vm.Hashes[0].CopyCommand;
+        var rows = vm.Rows;
+
+        vm.Show([2], 2);
+
+        Assert.Same(rows, vm.Rows);
+        Assert.True(vm.HasFile);
+        await copy.ExecuteAsync(null);
+        Assert.Empty(_clipboard.Texts);
+        held.SetResult(File(2, size: 4096));
+        await vm.Idle;
+        Assert.NotSame(rows, vm.Rows);
+    }
+
+    [Fact]
     public async Task Nothing_selected_shows_the_empty_text_even_with_a_focused_tile()
     {
         var vm = await ShowingAsync(File());

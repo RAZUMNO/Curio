@@ -13,8 +13,9 @@ namespace Curio.App.ViewModels;
 public enum PreviewState { Nothing, One, Several }
 
 /// <summary>
-/// The picture and the name of the selected file, or how many are selected. The small thumbnail shows as soon as it is
-/// read; the large one replaces it once the selection has rested, so that a held arrow key makes none. Videos and
+/// The picture and the name of the selected file, or how many are selected. From one file to another the name and the
+/// picture change together, so that nothing blinks; a picture that takes long leaves the mat under the new name. The small
+/// thumbnail shows as soon as it is read; the large one replaces it once the selection has rested, so that a held arrow key makes none. Videos and
 /// animations show a still: their thumbnails. Reading and decoding happen off the UI thread; a newer selection cancels
 /// the one before, and a late picture is let go unseen. The bitmaps are its own: one is disposed as soon as another has
 /// taken its place. Public members are for the UI thread.
@@ -22,6 +23,9 @@ public enum PreviewState { Nothing, One, Several }
 public sealed partial class PreviewViewModel : ObservableObject
 {
     private static readonly TimeSpan Rest = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>How long the file before stays while the new one's picture is read, once its name is known.</summary>
+    private static readonly TimeSpan Hold = TimeSpan.FromMilliseconds(100);
 
     private readonly UiContext _ui;
     private readonly Func<long, CancellationToken, Task<TileInfo?>> _info;
@@ -31,6 +35,7 @@ public sealed partial class PreviewViewModel : ObservableObject
     private Task _loading = Task.CompletedTask;
     private int _version;      // of the latest thing asked for
     private long? _fileId;     // the file shown or being read
+    private long? _shownId;    // the file whose name and picture are on screen: the one before, while the next is read
     private long[] _stackIds = [];   // the files whose pictures are stacked
     private bool _large;       // its large picture is shown
     private bool _closed;
@@ -133,7 +138,14 @@ public sealed partial class PreviewViewModel : ObservableObject
             return;
         }
 
-        Forget();
+        // From one file in sight to another, what shows stays until the new one is there.
+        if (State == PreviewState.One && _onScreen && _fileId is not null)
+        {
+            Cancel();
+            _large = false;
+        }
+        else Forget();
+
         _fileId = selected[0];
         CountText = null;
         State = PreviewState.One;
@@ -176,6 +188,7 @@ public sealed partial class PreviewViewModel : ObservableObject
     {
         Cancel();
         _fileId = null;
+        _shownId = null;
         _stackIds = [];
         SetStack([]);
         _large = false;
@@ -191,46 +204,78 @@ public sealed partial class PreviewViewModel : ObservableObject
         if (!_onScreen || _fileId is null && _stackIds.Length == 0) return;
         Cancel();
         _cts = new CancellationTokenSource();
-        _loading = _fileId is { } id ? LoadAsync(id, _version, _large, _cts.Token) : LoadStackAsync(_stackIds, _version, _cts.Token);
+        _loading = _fileId is { } id ? LoadAsync(id, _version, _large, _shownId != id && FileName is not null, _cts.Token) : LoadStackAsync(_stackIds, _version, _cts.Token);
         _running.RemoveAll(t => t.IsCompleted);
         _running.Add(_loading);
     }
 
-    // Never throws.
-    private async Task LoadAsync(long id, int version, bool shown, CancellationToken ct)
+    // Never throws. With "holds", another file is on screen and stays until this one's picture is read.
+    private async Task LoadAsync(long id, int version, bool shown, bool holds, CancellationToken ct)
     {
         try
         {
-            var rest = _ui.Delay(Rest, ct);
-            _ = rest.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);   // observed, also when it is never awaited
+            var rest = Wait(Rest, ct);
             var info = await Task.Run(() => _info(id, ct), ct).ConfigureAwait(false);
-            if (info is null) return;
-            var icon = $"Placeholder{TileBadges.PlaceholderFor(info)}Geometry";
-            Post(version, () =>
+            if (info is null)
             {
-                FileName = info.Name is { } name ? NameText.Of(name) : null;
-                // A drawing has no size of its own to stop at.
-                LongestSide = TileBadges.KindOf(info.Mime, info.FrameCount) == TilePlaceholder.Vector
-                    ? 0
-                    : Math.Max(info.Width ?? 0, info.Height ?? 0);
-                if (info.State == DecodeState.Ok) return;
-                SetPicture(null);
-                PlaceholderIcon = icon;
-            });
-            // The large picture already shows: a reading of the same file changes only what was read above.
-            if (info.State != DecodeState.Ok || shown) return;
+                Post(version, () => Unshow(id));
+                return;
+            }
 
-            if (await ReadAsync(id, ThumbKind.T256, ct).ConfigureAwait(false) is not { } small)
+            var icon = $"Placeholder{TileBadges.PlaceholderFor(info)}Geometry";
+            var name = info.Name is { } first ? NameText.Of(first) : null;
+            // A drawing has no size of its own to stop at.
+            var longest = TileBadges.KindOf(info.Mime, info.FrameCount) == TilePlaceholder.Vector
+                ? 0
+                : Math.Max(info.Width ?? 0, info.Height ?? 0);
+            void Name()
+            {
+                var other = _shownId != id;
+                _shownId = id;
+                FileName = name;
+                LongestSide = longest;
+                if (!other) return;
+                PlaceholderIcon = null;
+                SetPicture(null);
+            }
+
+            if (info.State != DecodeState.Ok)
             {
                 Post(version, () =>
                 {
+                    Name();
+                    SetPicture(null);
+                    PlaceholderIcon = icon;
+                });
+                return;
+            }
+
+            // The large picture already shows: a reading of the same file changes only its name.
+            if (shown)
+            {
+                Post(version, Name);
+                return;
+            }
+
+            if (!holds) Post(version, Name);
+            var reading = ReadAsync(id, ThumbKind.T256, ct);
+            if (holds && await Task.WhenAny(reading, Wait(Hold, ct)).ConfigureAwait(false) != reading) Post(version, Name);
+            if (await reading.ConfigureAwait(false) is not { } small)
+            {
+                Post(version, () =>
+                {
+                    Name();
                     if (Picture is null) PlaceholderIcon = icon;
                 });
                 return;
             }
 
-            Offer(version, small, large: false);
+            Offer(version, small, large: false, () =>
+            {
+                _shownId = id;
+                FileName = name;
+                LongestSide = longest;
+            });
             await rest.ConfigureAwait(false);
             if (await ReadAsync(id, ThumbKind.T768, ct).ConfigureAwait(false) is { } large) Offer(version, large, large: true);
         }
@@ -240,7 +285,28 @@ public sealed partial class PreviewViewModel : ObservableObject
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceWarning($"The preview of file {id} could not be read: {e.Message}");
+            Post(version, () => Unshow(id));
         }
+    }
+
+    // A wait whose end nobody may look at.
+    private Task Wait(TimeSpan time, CancellationToken ct)
+    {
+        var wait = _ui.Delay(time, ct);
+        _ = wait.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);   // observed, also when it is never awaited
+        return wait;
+    }
+
+    // Nothing is known of the file: what is left of the one before does not stand for it.
+    private void Unshow(long id)
+    {
+        if (_shownId == id) return;
+        _shownId = null;
+        FileName = null;
+        LongestSide = 0;
+        PlaceholderIcon = null;
+        SetPicture(null);
     }
 
     // Never throws. The small thumbnails of the files, shown together once all are read.
@@ -291,7 +357,7 @@ public sealed partial class PreviewViewModel : ObservableObject
         return new Bitmap(stream);
     }, ct);
 
-    private void Offer(int version, Bitmap picture, bool large) => _ui.Dispatcher.Post(() =>
+    private void Offer(int version, Bitmap picture, bool large, Action? with = null) => _ui.Dispatcher.Post(() =>
     {
         if (version != _version || _closed)
         {
@@ -299,6 +365,7 @@ public sealed partial class PreviewViewModel : ObservableObject
             return;
         }
 
+        with?.Invoke();
         _large = large;
         PlaceholderIcon = null;
         SetPicture(picture);
