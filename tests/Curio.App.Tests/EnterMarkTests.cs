@@ -38,6 +38,43 @@ public class EnterMarkTests
     }
 
     [AvaloniaFact]
+    public void A_focused_part_of_a_tag_chip_is_outlined()
+    {
+        var chip = new TagChip
+        {
+            Text = "tiger", CountText = "4",
+            Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => { }),
+            RemoveCommand = new CommunityToolkit.Mvvm.Input.RelayCommand(() => { }), RemoveName = "Remove",
+        };
+        var window = new Window { Content = chip, Width = 300, Height = 100 };
+        EnterMark.Attach(window);
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            foreach (var part in new[] { "PART_Name", "PART_Remove" })
+            {
+                var button = chip.GetVisualDescendants().OfType<Button>().Single(b => b.Name == part);
+                button.Focus(NavigationMethod.Tab);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal([button], Marked(window));
+                Assert.True(Outline(button).IsVisible);
+                // On the accent fill, what is dim elsewhere is drawn as the rest.
+                foreach (var count in button.GetVisualDescendants().OfType<TextBlock>())
+                    Assert.Equal(Token("OnAccentBrush"), ((ISolidColorBrush)count.Foreground!).Color);
+                foreach (var icon in button.GetVisualDescendants().OfType<ThemeIcon>())
+                    Assert.Equal(Token("OnAccentBrush"), ((ISolidColorBrush)icon.Foreground!).Color);
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void The_mark_follows_Tab_and_Enter_presses_the_marked_button()
     {
         var dialog = new ConfirmDialog("Restore", "Restore the newest backup?", "Restore");

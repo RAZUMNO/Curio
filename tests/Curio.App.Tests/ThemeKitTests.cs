@@ -375,6 +375,85 @@ public class ThemeKitTests
     }
 
     [AvaloniaFact]
+    public void A_field_that_wraps_keeps_its_lines_off_its_edges()
+    {
+        var box = new TextBox { Width = 120, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top, TextWrapping = TextWrapping.Wrap, Text = "rousseau tiger buffalo jungle" };
+        var window = new Window { Content = box, Width = 300, Height = 200 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var presenter = box.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().Single();
+            Assert.True(presenter.TextLayout.TextLines.Count > 1);
+            var top = presenter.TranslatePoint(default, box)!.Value.Y;
+            Assert.True(top >= 6, $"the first line starts {top} from the top");
+            Assert.True(box.Bounds.Height - top - presenter.Bounds.Height >= 6);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // Real packs on both sides. A stand-in without a look for every control would not do: Avalonia keeps what a control
+    // had from the last pack until another pack gives it something in its place.
+    [AvaloniaFact]
+    public void A_pack_that_left_is_released_and_not_kept()
+    {
+        var released = 0;
+        var other = new ThemeEntry("other", "Other", () => new Renamed(ThemeList.Default.Create()) { Released = () => released++ });
+        var themes = new ThemeService(Application.Current!, null) { Find = key => key == "other" ? other : ThemeList.Find(key) };
+        var window = new Window
+        {
+            Content = new StackPanel
+            {
+                Children =
+                {
+                    new Button { Content = "Ok" }, new TextBox(), new ComboBox(), new TagChip { Text = "a" }, new FolderIcon(),
+                    new ThemeIcon { IconKey = "InboxGeometry" }, new ListBox { ItemsSource = new[] { "a" } },
+                },
+            },
+        };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var left = new List<WeakReference>();
+            void To(string key)
+            {
+                left.Add(Held(themes));
+                themes.Apply(key, ThemeMode.Dark);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            for (var i = 0; i < 4; i++)
+            {
+                To("other");
+                To("curio");
+            }
+
+            for (var i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+
+            Assert.Equal(4, released);
+            Assert.Equal(0, left.Count(r => r.IsAlive));
+        }
+        finally
+        {
+            window.Close();
+            Restore();
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference Held(ThemeService themes) => new(themes.Pack);
+
+    [AvaloniaFact]
     public void Text_is_drawn_in_the_packs_font()
     {
         var texts = new[] { FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold }
@@ -735,6 +814,10 @@ public class ThemeKitTests
     private sealed class Renamed : ThemePack
     {
         public Renamed(ThemePack inner) => Add(inner);
+
+        public Action? Released { get; init; }
+
+        public override void Release() => Released?.Invoke();
 
         public override string Key => "other";
 

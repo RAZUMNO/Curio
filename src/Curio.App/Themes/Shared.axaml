@@ -126,6 +126,7 @@
   <Thickness x:Key="QuietButtonPadding">10,0</Thickness>
   <Thickness x:Key="PlaceButtonPadding">13,0,15,0</Thickness>
   <Thickness x:Key="FieldPadding">11,0</Thickness>
+  <Thickness x:Key="WrappedFieldPadding">11,6</Thickness>
   <Thickness x:Key="RowPadding">10,6</Thickness>
   <Thickness x:Key="PopupPadding">4</Thickness>
   <Thickness x:Key="TooltipPadding">9,5</Thickness>

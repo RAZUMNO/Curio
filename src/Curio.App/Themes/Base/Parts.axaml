@@ -3,11 +3,17 @@
                     xmlns:ctl="using:Curio.App.Controls">
   <!-- The tag chip and the empty state. -->
   <ControlTemplate x:Key="TagChipButtonTemplate" TargetType="Button">
-    <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}"
-                      Padding="{TemplateBinding Padding}" CornerRadius="{TemplateBinding CornerRadius}"
-                      Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                      Foreground="{TemplateBinding Foreground}" HorizontalContentAlignment="Center"
-                      VerticalContentAlignment="Center" />
+    <Panel>
+      <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}"
+                        Padding="{TemplateBinding Padding}" CornerRadius="{TemplateBinding CornerRadius}"
+                        Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                        Foreground="{TemplateBinding Foreground}" HorizontalContentAlignment="Center"
+                        VerticalContentAlignment="Center" />
+      <!-- As on every button: shown on the one Enter would press (Enter.axaml). -->
+      <Border Name="EnterOutline" Margin="{StaticResource EnterOutlineMargin}"
+              BorderThickness="{StaticResource EnterOutlineThickness}" BorderBrush="{DynamicResource FocusBrush}"
+              CornerRadius="{DynamicResource EnterRadius}" IsVisible="False" IsHitTestVisible="False" />
+    </Panel>
   </ControlTemplate>
 
   <!-- A part of a tag chip that can be pressed: the chip is its fill. -->

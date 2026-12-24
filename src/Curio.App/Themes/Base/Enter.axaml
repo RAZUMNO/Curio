@@ -54,6 +54,13 @@
   <Style Selector=":is(Button).enter:pressed /template/ Border#Shade">
     <Setter Property="Background" Value="{DynamicResource PressBrush}" />
   </Style>
+  <!-- What a tag chip draws dim is drawn like the rest on the accent. -->
+  <Style Selector=":is(Button).enter TextBlock#Count">
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+  <Style Selector=":is(Button).enter ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
   <Style Selector=":is(Button).enter /template/ Border#EnterOutline">
     <Setter Property="IsVisible" Value="True" />
   </Style>

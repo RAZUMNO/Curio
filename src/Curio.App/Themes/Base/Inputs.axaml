@@ -72,6 +72,10 @@
     <Setter Property="ContextFlyout" Value="{StaticResource TextMenu}" />
     <Setter Property="Cursor" Value="IBeam" />
     <Setter Property="Template" Value="{DynamicResource TextBoxTemplate}" />
+    <!-- A field of several lines needs room above and below them; one line stays centred in the field's height. -->
+    <Style Selector="^[TextWrapping=Wrap]">
+      <Setter Property="Padding" Value="{StaticResource WrappedFieldPadding}" />
+    </Style>
     <Style Selector="^:focus-within /template/ Border#FocusRing">
       <Setter Property="IsVisible" Value="True" />
     </Style>
