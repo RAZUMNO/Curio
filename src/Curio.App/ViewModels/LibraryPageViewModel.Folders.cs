@@ -18,6 +18,9 @@ public sealed partial class LibraryPageViewModel
     /// <summary>The sidebar's saved searches; null in demo mode.</summary>
     public SmartFoldersViewModel? SmartFolders { get; private set; }
 
+    /// <summary>The numbers and covers of the sidebar and the header; null in demo mode.</summary>
+    public SidebarCounts? Counts { get; private set; }
+
     private bool _rewriting;   // the search being asked for is the one on screen, written another way
 
     private HashSet<long> _scoped = [];   // the folders whose files the open folder shows
@@ -78,6 +81,20 @@ public sealed partial class LibraryPageViewModel
         grid.MoveInFolder = edits.MoveFilesAsync;
         edits.FilesLeft += grid.RemoveFromFolder;
     }
+
+    private static SidebarCounts StartCounts(LibraryHost host, UiContext ui, FolderTreeViewModel folders)
+    {
+        var counts = new SidebarCounts(host, ui.Delay) { WithSubfolders = folders.IncludeSubfolders };
+        folders.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(FolderTreeViewModel.IncludeSubfolders)) counts.WithSubfolders = folders.IncludeSubfolders;
+        };
+        counts.Start();
+        return counts;
+    }
+
+    /// <summary>The library is closing: stops the counts and waits for their reading.</summary>
+    internal Task CloseCountsAsync() => Counts?.DisposeAsync().AsTask() ?? Task.CompletedTask;
 
     private void OpenFolder(long folder)
     {

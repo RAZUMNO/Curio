@@ -92,6 +92,7 @@ internal sealed class TagsPageFixture : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await Page.CloseCountsAsync();
         await Page.TagsPage!.CloseAsync();
         await Page.Inspector!.CloseAsync();
         await Page.Jobs!.CloseAsync();

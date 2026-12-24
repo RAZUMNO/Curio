@@ -75,6 +75,9 @@ public sealed partial class FolderService : IAsyncDisposable
         });
     }
 
+    /// <summary>A change or an undo holds the service now.</summary>
+    public bool IsBusy => _gate.CurrentCount == 0;
+
     /// <summary>The folders as of the last change.</summary>
     public FolderTree Tree => _tree;
 

@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
+using SQLitePCL;
 
 namespace Curio.Data.Sql;
 
@@ -11,6 +13,7 @@ public sealed class WriteQueue : IAsyncDisposable
     private readonly Channel<Func<SqliteConnection?, Exception?, Task>> _channel = Channel.CreateUnbounded<Func<SqliteConnection?, Exception?, Task>>(
         new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _loop;
+    private bool _counted;   // the work item that runs wrote a counted row; used on the writer's thread only
 
     internal WriteQueue(Func<SqliteConnection> open)
     {
@@ -25,7 +28,11 @@ public sealed class WriteQueue : IAsyncDisposable
                     if (conn is null)
                     {
                         // An open failure fails only the item that triggered it; the next item retries.
-                        try { conn = open(); }
+                        try
+                        {
+                            conn = open();
+                            raw.sqlite3_update_hook(conn.Handle, OnRow, null);
+                        }
                         catch (Exception e) { openError = e; }
                     }
 
@@ -37,6 +44,37 @@ public sealed class WriteQueue : IAsyncDisposable
                 conn?.Dispose();
             }
         });
+    }
+
+    /// <summary>
+    /// A transaction that changed rows of <c>files</c> or <c>file_names</c>, or made or deleted a tag, is committed. Every
+    /// writer of the library goes through here, so this hears them all; rows of <c>WITHOUT ROWID</c> tables (the files of a
+    /// folder, a file's tags) are not seen. Raised on the writer's thread, before the caller's task ends: keep it short.
+    /// </summary>
+    public event Action? CountedRowsWritten;
+
+    private void OnRow(object user, int type, utf8z database, utf8z table, long row)
+    {
+        if (_counted) return;
+        _counted = table.utf8_to_string() switch
+        {
+            "files" or "file_names" => true,
+            "tags" => type != raw.SQLITE_UPDATE,   // match counts and last use are updates
+            _ => false,
+        };
+    }
+
+    // The commit stands: a listener's fault must not fail the write.
+    private void TellCountedRows()
+    {
+        try
+        {
+            CountedRowsWritten?.Invoke();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceError($"A listener of the written rows failed: {e}");
+        }
     }
 
     public Task<T> RunAsync<T>(Func<SqliteConnection, SqliteTransaction, T> work, CancellationToken ct = default)
@@ -61,11 +99,13 @@ public sealed class WriteQueue : IAsyncDisposable
                 if (openError is not null) { tcs.TrySetException(openError); return Task.CompletedTask; }
 
                 _insideWork = true;
+                _counted = false;
                 try
                 {
                     using var tx = conn!.BeginTransaction();   // disposing an uncommitted transaction rolls it back
                     var result = work(conn, tx);
                     tx.Commit();
+                    if (_counted) TellCountedRows();
                     tcs.TrySetResult(result);
                 }
                 finally

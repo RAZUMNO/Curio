@@ -634,7 +634,7 @@ public class GridRefreshTests
         next.Release();
         await p.PumpAsync(() => p.Grid.Items.Count == 2, "the first files");
         Assert.Null(EmptyText(p));
-        var wait = Assert.Single(delay.Calls);
+        var wait = Assert.Single(delay.Calls, c => c.Span != SidebarCounts.Gap);   // the sidebar's counts wait with the same delay
         Assert.Equal(TimeSpan.FromSeconds(3), wait.Span);
 
         await SeedAsync(host, 1);
