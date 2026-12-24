@@ -341,9 +341,26 @@ public class RightSideTests
         Pump(f);
         Snapshots.Capture(f.Window, $"mda-info-one-{variant}");
 
+        f.Page.Grid.Selection.SelectAll();
+        await f.UntilAsync(() => f.Page.Inspector!.HasTotal && f.Page.Preview!.State == PreviewState.Several, "the total");
+        Pump(f);
+        Snapshots.Capture(f.Window, $"mda-info-several-{variant}");
+
+        var broken = Enumerable.Range(0, ids.Length).First(i => f.Page.Grid.Items.IdAt(i) == ids[^1]);
+        await SelectAsync(f, broken);
+        await f.UntilAsync(() => f.Page.Preview!.PlaceholderIcon is not null, "the icon");
+        Pump(f);
+        Snapshots.Capture(f.Window, $"mda-info-undecodable-{variant}");
+
+        await SelectAsync(f, first);
+        await f.UntilAsync(() => f.Page.Preview!.Picture is not null, "the picture");
         f.Window.Width = 900;
         f.Window.Height = 560;
+        f.Page.ActivityText = "Importing 120 of 3,000…";
         Pump(f);
+        Snapshots.Capture(f.Window, $"mda-info-narrow-{variant}");
+        var info = f.Named<Button>("InfoButton");
+        Assert.True(info.TranslatePoint(new Point(info.Bounds.Width, 0), f.Window)!.Value.X <= 900);
         f.Page.RightPane.Open(RightPaneTab.Info);
         Pump(f);
         Snapshots.Capture(f.Window, $"mda-info-overlay-{variant}");

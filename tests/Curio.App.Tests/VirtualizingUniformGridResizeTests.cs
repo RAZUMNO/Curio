@@ -197,6 +197,8 @@ public class VirtualizingUniformGridResizeTests
         window.Show();
         window.SetRenderScaling(scaling);
         Dispatcher.UIThread.RunJobs();
+        // At this width the right side has no column; a sidebar dragged wide leaves the grid the room the collision needs.
+        UiTestHarness.LibraryPageOf(window).FindControl<Grid>("LayoutGrid")!.ColumnDefinitions[0].Width = new GridLength(521);
         var grid = new FileGrid(window, UiTestHarness.LibraryPageOf(window).FindControl<ListBox>("FileGrid")!, null);
         Resize(grid, 1817 / scaling);
         grid.ScrollTo(MaxOffset(grid));

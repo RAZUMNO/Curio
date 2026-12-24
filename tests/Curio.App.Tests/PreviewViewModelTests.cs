@@ -100,9 +100,11 @@ public sealed class PreviewViewModelTests
         var second = vm.Picture;
 
         gate.SetResult();
-        await UntilAsync(() => _released.Count == 0 || vm.Picture == second);
+        await UntilAsync(() => vm.Idle.IsCompleted || _waits.Count == 2);
+        Assert.Same(second, vm.Picture);
         EndWait();
-        await UntilAsync(() => vm.Picture!.PixelSize.Width == 192);
+        await vm.Idle;
+        Assert.Equal(192, vm.Picture!.PixelSize.Width);
         Assert.Equal("file2.png", vm.FileName);
         Assert.Equal([ThumbKind.T256], AskedOf(1));
         await vm.CloseAsync();

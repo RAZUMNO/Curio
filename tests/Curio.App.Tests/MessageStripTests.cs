@@ -30,6 +30,15 @@ public class MessageStripTests
         return window;
     }
 
+    // Below 1040 the right side has no column of its own, which gives the title row its room. A sidebar dragged wide takes
+    // it again, so the row is as narrow as it can be in such a window.
+    private static void NarrowTheRow(Window window)
+    {
+        var page = UiTestHarness.LibraryPageOf(window);
+        page.FindControl<Grid>("LayoutGrid")!.ColumnDefinitions[0].Width = new GridLength(520);
+        Settle(window);
+    }
+
     private static void Settle(Window window)
     {
         Dispatcher.UIThread.RunJobs();
@@ -102,7 +111,7 @@ public class MessageStripTests
     public void The_count_the_message_and_the_work_stand_on_one_line()
     {
         var shell = UiTestHarness.DemoShell(100);
-        var window = Show(shell);
+        var window = Show(shell, 1296);
         try
         {
             Say(window, shell, Restored);
@@ -251,6 +260,7 @@ public class MessageStripTests
         var window = Show(shell, width);
         try
         {
+            if (width < 1040) NarrowTheRow(window);
             var page = (LibraryPageViewModel)shell.CurrentPage!;
             if (working) page.ActivityText = "Importing 120 of 3,000…";
             Say(window, shell, Moved, Action(Strings.ToastUndo));
@@ -295,6 +305,7 @@ public class MessageStripTests
         var window = Show(shell, 900);
         try
         {
+            NarrowTheRow(window);
             Say(window, shell, InTrashText, InTrashActions);
 
             AssertRoomForText(window);

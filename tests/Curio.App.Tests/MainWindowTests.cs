@@ -54,7 +54,7 @@ public class MainWindowTests
             (window, var page) = ShowWindow(1000);
 
             Assert.Equal(220, page.FindControl<Border>("Sidebar")!.Bounds.Width, 0.5);
-            Assert.Equal(300, page.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
+            Assert.Equal(316, page.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
             Assert.Equal(4, Places(page).Count);
             Assert.False(page.FindControl<TextBlock>("EmptyState")!.IsVisible);
             var grid = (VirtualizingUniformGrid)page.FindControl<ListBox>("FileGrid")!.ItemsPanelRoot!;
@@ -123,10 +123,10 @@ public class MainWindowTests
             Assert.Equal(GridUnitType.Star, grid.ColumnDefinitions[2].Width.GridUnitType);
             Assert.Equal(GridUnitType.Pixel, grid.ColumnDefinitions[3].Width.GridUnitType);
             Assert.Equal(1, grid.ColumnDefinitions[3].Width.Value);
-            Assert.Equal(300, grid.ColumnDefinitions[4].ActualWidth, 0.5);
+            Assert.Equal(316, grid.ColumnDefinitions[4].ActualWidth, 0.5);
             var sidebar = page.FindControl<Border>("Sidebar")!;
             Assert.Equal(220, sidebar.Bounds.Width, 0.5);
-            Assert.Equal(300, page.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
+            Assert.Equal(316, page.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
 
             grid.ColumnDefinitions[0].Width = new GridLength(320);
             window.UpdateLayout();
