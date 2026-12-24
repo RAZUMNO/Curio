@@ -11,6 +11,9 @@ public sealed class TagShape : Control
     public static readonly StyledProperty<double> PointProperty = AvaloniaProperty.Register<TagShape, double>(nameof(Point), 10);
     public static readonly StyledProperty<double> RadiusProperty = AvaloniaProperty.Register<TagShape, double>(nameof(Radius), 5);
 
+    private StreamGeometry? _shape;
+    private (double Width, double Height, double Point, double Radius) _shapeOf;
+
     static TagShape() => AffectsRender<TagShape>(FillProperty, PointProperty, RadiusProperty);
 
     public IBrush? Fill
@@ -36,6 +39,13 @@ public sealed class TagShape : Control
     {
         var (width, height) = (Bounds.Width, Bounds.Height);
         if (Fill is not { } fill || width <= Point + Radius) return;
+        if (_shape is null || _shapeOf != (width, height, Point, Radius))
+            (_shape, _shapeOf) = (Outline(width, height), (width, height, Point, Radius));
+        context.DrawGeometry(fill, null, _shape);
+    }
+
+    private StreamGeometry Outline(double width, double height)
+    {
         var corner = new Size(Radius, Radius);
         var shape = new StreamGeometry();
         using (var path = shape.Open())
@@ -50,6 +60,6 @@ public sealed class TagShape : Control
             path.EndFigure(isClosed: true);
         }
 
-        context.DrawGeometry(fill, null, shape);
+        return shape;
     }
 }

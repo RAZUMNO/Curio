@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
@@ -46,12 +47,25 @@ public sealed class TileView : Control
 
     private FileTile? _tile;
     private FormattedText? _badgeText;
+    private bool _stale = true;                 // the painter has not measured what there is to draw now
+    private Size _measuredFor;
+    private string? _title;
+    private bool _titled;
+    private (TilePlaceholder Kind, Geometry? Geometry)? _icon;
+    private ListBoxItem? _container;
+
+    public TileView()
+    {
+        ResourcesChanged += (_, _) => _icon = null;
+        ActualThemeVariantChanged += (_, _) => _icon = null;
+    }
 
     static TileView()
     {
         AffectsRender<TileView>(PainterProperty, IsSelectedProperty, IsHoveredProperty, HasKeyboardFocusProperty, BackgroundProperty,
             IconBrushProperty, BadgeBackgroundProperty, BadgeForegroundProperty, AccentBrushProperty, OnAccentBrushProperty,
             SelectedBrushProperty, HoverFrameBrushProperty, FocusBrushProperty, TickProperty, CornerRadiusProperty,
+            TextElement.FontFamilyProperty, TextElement.ForegroundProperty,
             BadgeRadiusProperty, BadgeMarginProperty, BadgePaddingProperty, BadgeHeightProperty, FontSizeProperty, IconSizeProperty);
     }
 
@@ -193,22 +207,46 @@ public sealed class TileView : Control
         set => SetValue(IconSizeProperty, value);
     }
 
+    /// <summary>The file's name as it is shown, without its ending; null when it has none.</summary>
+    public string? Title
+    {
+        get
+        {
+            if (!_titled) (_title, _titled) = (TileBadges.Title(_tile?.Info), true);
+            return _title;
+        }
+    }
+
+    /// <summary>
+    /// Room for what a painter laid out for this tile in <see cref="ITilePainter.Measure"/>. Cleared when the file, its
+    /// facts, the painter, the font, a text brush or the size changes; <c>Measure</c> then comes before the next paint.
+    /// </summary>
+    public object? LayoutCache { get; set; }
+
     /// <summary>The still, or the playing loop's frame.</summary>
     internal Bitmap? Picture => _tile?.PreviewFrame ?? _tile?.Thumbnail;
 
-    /// <summary>The badge's text, laid out once per file and kept until it changes; null without a badge.</summary>
+    /// <summary>The badge's text, laid out once and kept like <see cref="LayoutCache"/>; null without a badge.</summary>
     internal FormattedText? BadgeText => _tile?.Badge is { } badge
         ? _badgeText ??= new FormattedText(badge, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface(GetValue(Avalonia.Controls.Documents.TextElement.FontFamilyProperty), weight: FontWeight.SemiBold),
-            FontSize, BadgeForeground)
+            new Typeface(GetValue(TextElement.FontFamilyProperty), weight: FontWeight.SemiBold), FontSize, BadgeForeground)
         : null;
 
     /// <summary>The icon drawn now, from the token <c>Placeholder…Geometry</c>; null when there is none.</summary>
-    internal Geometry? Icon =>
-        _tile is { Placeholder: not TilePlaceholder.None and var kind } && Application.Current is { } app
-        && app.TryGetResource($"Placeholder{kind}Geometry", app.ActualThemeVariant, out var found)
-            ? found as Geometry
-            : null;
+    internal Geometry? Icon
+    {
+        get
+        {
+            if (_tile is not { Placeholder: not TilePlaceholder.None and var kind }) return null;
+            if (_icon is not { } icon || icon.Kind != kind)
+            {
+                this.TryFindResource($"Placeholder{kind}Geometry", ActualThemeVariant, out var found);
+                _icon = icon = (kind, found as Geometry);
+            }
+
+            return icon.Geometry;
+        }
+    }
 
     // Followed by hand, not through bindings: a scrolled page re-prepares dozens of tiles.
     protected override void OnDataContextChanged(EventArgs e)
@@ -220,6 +258,7 @@ public sealed class TileView : Control
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _container = this.FindAncestorOfType<ListBoxItem>();
         Follow(DataContext as FileTile);
         NameContainer();
     }
@@ -227,13 +266,17 @@ public sealed class TileView : Control
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         Follow(null);
+        _container = null;
         base.OnDetachedFromVisualTree(e);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == BadgeForegroundProperty || change.Property == FontSizeProperty) _badgeText = null;
+        var property = change.Property;
+        if (property == PainterProperty || property == BadgeForegroundProperty || property == FontSizeProperty
+            || property == TextElement.FontFamilyProperty || property == TextElement.ForegroundProperty)
+            Stale();
     }
 
     private void Follow(FileTile? tile)
@@ -242,7 +285,7 @@ public sealed class TileView : Control
         if (_tile is not null) _tile.PropertyChanged -= OnTileChanged;
         _tile = tile;
         if (_tile is not null) _tile.PropertyChanged += OnTileChanged;
-        _badgeText = null;
+        Stale();
         ShowTip();
         NameContainer();
         InvalidateVisual();
@@ -250,17 +293,37 @@ public sealed class TileView : Control
 
     private void OnTileChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(FileTile.Badge)) _badgeText = null;
-        else if (e.PropertyName == nameof(FileTile.Tooltip)) ShowTip();
-        if (e.PropertyName is nameof(FileTile.Badge) or nameof(FileTile.Info)) NameContainer();
+        if (e.PropertyName == nameof(FileTile.Tooltip)) ShowTip();
+        if (e.PropertyName is nameof(FileTile.Badge) or nameof(FileTile.Info))
+        {
+            Stale();
+            NameContainer();
+        }
+
         InvalidateVisual();
+    }
+
+    private void Stale()
+    {
+        _stale = true;
+        _titled = false;
+        _badgeText = null;
+        LayoutCache = null;
+        InvalidateVisual();
+    }
+
+    private void MeasurePainter(Size size)
+    {
+        if (!_stale || Painter is not { } painter) return;
+        (_stale, _measuredFor) = (false, size);
+        painter.Measure(this, size);
     }
 
     // The tile draws itself, so the container that gets the focus carries its name.
     private void NameContainer()
     {
-        if (_tile is null || this.FindAncestorOfType<ListBoxItem>() is not { } container) return;
-        var title = TileBadges.Title(_tile.Info);
+        if (_tile is null || _container is not { } container) return;
+        var title = Title;
         var kind = TileBadges.Name(_tile.Info, _tile.Badge);
         AutomationProperties.SetName(container, title ?? kind);
         AutomationProperties.SetHelpText(container, title is null ? null : kind);
@@ -275,10 +338,14 @@ public sealed class TileView : Control
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        Painter?.Measure(this, finalSize);
+        if (finalSize != _measuredFor) Stale();
+        MeasurePainter(finalSize);
         return base.ArrangeOverride(finalSize);
     }
 
-    public override void Render(DrawingContext context) =>
+    public override void Render(DrawingContext context)
+    {
+        MeasurePainter(Bounds.Size);
         Painter?.Paint(context, this, new TileState(IsSelected, IsHovered, HasKeyboardFocus));
+    }
 }

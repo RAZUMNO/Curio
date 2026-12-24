@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -28,6 +30,115 @@ public class TilePainterTests
     [InlineData(0, 10, false)]
     public void A_picture_fills_only_when_little_is_cut(int width, int height, bool fills) =>
         Assert.Equal(fills, TileView.Fills(new Size(width, height), new Size(156, 204)));
+
+    /// <summary>Keeps the name it was measured with in the tile's slot, and reports what each paint found there.</summary>
+    private sealed class CountingPainter : ITilePainter
+    {
+        public int Measured { get; private set; }
+
+        public List<(object? Laid, string? Title)> Painted { get; } = [];
+
+        public Size CellSize => new(164, 212);
+
+        public void Measure(TileView tile, Size size)
+        {
+            Measured++;
+            tile.LayoutCache = tile.Title;
+        }
+
+        public void Paint(DrawingContext context, TileView tile, in TileState state) =>
+            Painted.Add((tile.LayoutCache, tile.Title));
+    }
+
+    [AvaloniaFact]
+    public void A_painter_is_measured_again_before_it_draws_anything_changed()
+    {
+        var painter = new CountingPainter();
+        var first = new FileTile(1) { Info = Info(1, "first.png") };
+        var second = new FileTile(2) { Info = Info(2, "second.png") };
+        var tile = new TileView { Painter = painter, Width = 156, Height = 204, DataContext = first };
+        var window = new Window { Content = tile, Width = 300, Height = 300 };
+        try
+        {
+            window.Show();
+            void Draw()
+            {
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                window.CaptureRenderedFrame()!.Dispose();
+            }
+
+            Draw();
+            Assert.Equal("first", tile.Title);
+            Assert.Equal(("first", "first"), ((string?)painter.Painted[^1].Laid, painter.Painted[^1].Title));
+
+            // The same size: no arrange pass comes, and the painter still hears of it.
+            void Again(string what, Action change)
+            {
+                var (measured, painted) = (painter.Measured, painter.Painted.Count);
+                change();
+                Draw();
+                Assert.True(painter.Painted.Count > painted, $"{what}: not drawn");
+                Assert.True(painter.Measured == measured + 1, $"{what}: measured {painter.Measured - measured} times");
+                Assert.Equal(painter.Painted[^1].Title, painter.Painted[^1].Laid);
+            }
+
+            Again("another file", () => tile.DataContext = second);
+            Assert.Equal("second", tile.Title);
+            Again("info", () => second.Info = Info(2, "renamed.png"));
+            Assert.Equal("renamed", tile.Title);
+            Again("badge", () => second.Badge = "GIF");
+            Again("font size", () => tile.FontSize = 15);
+            Again("font", () => tile.SetValue(Avalonia.Controls.Documents.TextElement.FontFamilyProperty, new FontFamily("serif")));
+            Again("badge's brush", () => tile.BadgeForeground = Brushes.Red);
+            Again("text brush", () => tile.SetValue(Avalonia.Controls.Documents.TextElement.ForegroundProperty, Brushes.Blue));
+
+            var other = new CountingPainter();
+            tile.Painter = other;
+            Draw();
+            Assert.Equal(1, other.Measured);
+            Assert.Equal("renamed", other.Painted[^1].Laid);
+
+            var before = other.Measured;
+            second.Thumbnail = Picture();
+            tile.IsSelected = true;
+            Draw();
+            Assert.Equal(before, other.Measured);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static Bitmap Picture() => new WriteableBitmap(new PixelSize(8, 8), new Vector(96, 96));
+
+    [AvaloniaFact]
+    public void The_placeholder_follows_the_file_and_the_theme()
+    {
+        var first = new FileTile(1) { Info = Info(1) };
+        var tile = new TileView { DataContext = first };
+        var window = new Window { Content = tile, Width = 300, Height = 300 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var image = tile.Icon;
+            Assert.NotNull(image);
+            Assert.Same(image, tile.Icon);
+
+            first.Info = Info(1) with { Mime = "video/mp4" };
+            Assert.NotSame(image, tile.Icon);
+
+            var drawn = Geometry.Parse("M0,0 L20,20");
+            window.Resources["PlaceholderVideoGeometry"] = drawn;
+            Assert.Same(drawn, tile.Icon);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 
     [AvaloniaTheory]
     [InlineData("dark")]
