@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Avalonia;
@@ -434,11 +435,17 @@ public class ThemeKitTests
                 To("curio");
             }
 
-            for (var i = 0; i < 3; i++)
+            // Something still pending, a frame or a posted job, may hold the last pack for a moment: give it time.
+            var deadline = Stopwatch.StartNew();
+            do
             {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
+                GC.Collect();
             }
+            while (left.Any(r => r.IsAlive) && deadline.Elapsed < TimeSpan.FromSeconds(20));
 
             Assert.Equal(4, released);
             Assert.Equal(0, left.Count(r => r.IsAlive));

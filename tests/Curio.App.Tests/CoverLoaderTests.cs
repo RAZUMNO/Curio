@@ -83,4 +83,27 @@ public class CoverLoaderTests
         Assert.Equal(1, reads);
         Assert.Equal(0, loader.KeptCount);
     }
+
+    [AvaloniaFact]
+    public async Task A_reading_that_was_running_when_the_file_was_forgotten_keeps_nothing()
+    {
+        var gate = new TaskCompletionSource<EncodedThumb?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        var loader = new CoverLoader((_, _) => Interlocked.Increment(ref reads) == 1
+            ? gate.Task
+            : Task.FromResult<EncodedThumb?>(Thumb(48, 64)));
+        var loading = loader.GetAsync(1, Ct);
+        await Task.Run(() => SpinWait.SpinUntil(() => Volatile.Read(ref reads) == 1, 5000), Ct);
+
+        loader.Forget(1);
+        gate.SetResult(Thumb(64, 48));   // the old picture arrives late
+        await loading;
+        Assert.Equal(0, loader.KeptCount);
+
+        var fresh = await loader.GetAsync(1, Ct);
+        Assert.Equal(2, reads);
+        Assert.Equal(64, fresh!.PixelSize.Height);
+        Assert.Same(fresh, await loader.GetAsync(1, Ct));
+        await loader.CloseAsync();
+    }
 }

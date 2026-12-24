@@ -12,6 +12,7 @@ using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Core.Search;
+using Curio.Data.Folders;
 using SortKey = Curio.Core.Search.SortKey;
 
 namespace Curio.App.Tests;
@@ -443,6 +444,39 @@ public class TileDragTests
         Drag(f, At(f, scroll, y: 0.99), data, Over);
         Assert.True(ticks.Running);
         Drag(f, At(f, scroll, y: 0.99), data, RawDragEventType.Drop);
+        Assert.False(ticks.Running);
+        await f.SettledAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task Tiles_held_over_the_smart_folders_near_the_edge_scroll_the_sidebar()
+    {
+        await using var f = await FolderFixture.OpenAsync(2);
+        for (var i = 0; i < 40; i++)
+        {
+            await f.Host.Folders.SaveSmartAsync($"S{i:00}", new SmartSearch("x", LibraryView.All, SortOrder.Default), TestContext.Current.CancellationToken);
+        }
+
+        var ticks = new Ticks();
+        var tree = f.Window.GetVisualDescendants().OfType<FolderTree>().Single();
+        tree.EdgeScroll.Delay = ticks.Delay;
+        var scroll = f.Named<ScrollViewer>("SidebarScroll");
+        await f.UntilAsync(() => scroll.Extent.Height > scroll.Viewport.Height * 1.5, "the smart folders");
+        f.Window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var data = ResultsGrid.Data([f.Files[0]]);
+        var bottom = At(f, scroll, y: 0.99);
+        var smart = f.Window.GetVisualDescendants().OfType<SmartFolders>().Single();
+        Assert.True(new Rect(smart.Bounds.Size).Contains(f.Window.TranslatePoint(bottom, smart)!.Value), "the point is over the smart folders");
+
+        Drag(f, bottom, data, Over);
+        Assert.True(Step(f, scroll, ticks, bottom, data) > 0);
+        Drag(f, new Point(600, 400), data, RawDragEventType.DragOver);   // out of the sidebar
+        Assert.False(ticks.Running);
+
+        Drag(f, bottom, data, Over);
+        Assert.True(ticks.Running);
+        Drag(f, bottom, data, RawDragEventType.Drop);
         Assert.False(ticks.Running);
         await f.SettledAsync();
     }

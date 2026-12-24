@@ -71,6 +71,13 @@ public sealed class SidebarCovers
         Apply(_counts.Current);
     }
 
+    /// <summary>What could not be read can be now: the rows left without a picture ask again.</summary>
+    public void Reload()
+    {
+        foreach (var row in _shown.Keys.Where(r => r.Cover is null)) row.CoverFile = null;
+        Apply(_counts.Current);
+    }
+
     /// <summary>The library is closing: nothing loads any more; completes when the running readings ended.</summary>
     public Task CloseAsync()
     {

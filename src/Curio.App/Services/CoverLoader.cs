@@ -24,6 +24,7 @@ public sealed class CoverLoader
     private readonly Dictionary<long, LinkedListNode<(long File, Bitmap Cover)>> _cache = [];
     private readonly LinkedList<(long File, Bitmap Cover)> _used = new();
     private readonly HashSet<Task> _running = [];
+    private readonly Dictionary<long, int> _forgotten = [];   // how often each file was forgotten
 
     public CoverLoader(LibraryHost host)
         : this((file, ct) => host.Thumbs.GetAsync(file, ThumbKind.T256, ct))
@@ -71,11 +72,12 @@ public sealed class CoverLoader
         }
     }
 
-    /// <summary>The file has a new thumbnail: the next request reads it.</summary>
+    /// <summary>The file has a new thumbnail: the next request reads it, and no reading started before is kept.</summary>
     public void Forget(long fileId)
     {
         lock (_lock)
         {
+            _forgotten[fileId] = _forgotten.GetValueOrDefault(fileId) + 1;
             if (_cache.Remove(fileId, out var kept)) _used.Remove(kept);
         }
     }
@@ -102,13 +104,15 @@ public sealed class CoverLoader
             await _slots.WaitAsync(token).ConfigureAwait(false);
             try
             {
+                int before;
+                lock (_lock) before = _forgotten.GetValueOrDefault(fileId);
                 if (await Read(fileId, token).ConfigureAwait(false) is not { } thumb) return null;
                 token.ThrowIfCancellationRequested();
                 var cover = Decode(thumb);
                 lock (_lock)
                 {
                     if (_closing.IsCancellationRequested) return null;
-                    Keep(fileId, cover);
+                    if (_forgotten.GetValueOrDefault(fileId) == before) Keep(fileId, cover);
                 }
 
                 return cover;

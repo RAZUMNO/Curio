@@ -942,6 +942,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
                 _ = grid.RefreshAsync();
             }
 
+            page.Covers?.Reload();
             _ = page.CheckPanel?.RefreshAsync();
             _ = page.Review?.RefreshAsync();
         }

@@ -541,9 +541,14 @@ public class TagActionsTests
     {
         await using var f = await SeededAsync();
         await GiveAsync(f, "aaa", "", 1);
-        f.Page.Tags!.Show([1], false);
-        await UntilAsync(() => f.Page.Tags.Groups.Count == 1, "the panel");
-        var item = f.Page.Tags.Groups[0].Tags[0];
+        // The panel follows the grid's selection, also when the grid's files arrive late: select the file there.
+        var grid = f.Page.Grid!;
+        await grid.RefreshAsync();   // the page's first search ran before the files were there
+        await UntilAsync(() => grid.Items.Count == 4, "the grid");
+        grid.Selection.Select(Enumerable.Range(0, grid.Items.Count).First(i => grid.Items.IdAt(i) == 1));
+        await UntilAsync(() => f.Page.Tags!.Groups.Count == 1, "the panel");
+        f.Page.ShowSelection();   // what a late arrival does: it changes nothing now
+        var item = f.Page.Tags!.Groups[0].Tags[0];
 
         foreach (var (command, title) in new[]
                  {
