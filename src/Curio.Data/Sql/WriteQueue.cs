@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 using SQLitePCL;
@@ -56,12 +57,21 @@ public sealed class WriteQueue : IAsyncDisposable
     private void OnRow(object user, int type, utf8z database, utf8z table, long row)
     {
         if (_counted) return;
-        _counted = table.utf8_to_string() switch
+        // By bytes: a string for every row of a large write would be garbage.
+        _counted = Is(table, "files\0"u8) || Is(table, "file_names\0"u8)
+            || (type != raw.SQLITE_UPDATE && Is(table, "tags\0"u8));   // match counts and last use are updates
+    }
+
+    /// <param name="expected">Ends in the zero byte; the loop stops at the first difference, so never past the name's end.</param>
+    private static bool Is(utf8z name, ReadOnlySpan<byte> expected)
+    {
+        ref readonly var first = ref name.GetPinnableReference();
+        for (var i = 0; i < expected.Length; i++)
         {
-            "files" or "file_names" => true,
-            "tags" => type != raw.SQLITE_UPDATE,   // match counts and last use are updates
-            _ => false,
-        };
+            if (Unsafe.Add(ref Unsafe.AsRef(in first), i) != expected[i]) return false;
+        }
+
+        return true;
     }
 
     // The commit stands: a listener's fault must not fail the write.

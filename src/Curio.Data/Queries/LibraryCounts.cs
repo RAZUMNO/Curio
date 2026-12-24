@@ -12,17 +12,15 @@ public sealed record PlaceCounts(int Inbox, int All, int Tags, int Trash);
 
 /// <summary>
 /// The numbers and covers of the sidebar. A folder shows what opening it in All files shows: no file of the Trash, each
-/// file once. Runs on a worker thread, on a reader, and stops between statements when cancelled.
+/// file once. Runs on a worker thread, on a reader; cancelling also interrupts the statement that runs.
 /// </summary>
 public static class LibraryCounts
 {
     public static Task<PlaceCounts> PlacesAsync(SqliteDatabase db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        return Task.Run(() =>
+        return ReadAsync(db, (c, tx) =>
         {
-            using var c = db.OpenReader();
-            using var tx = c.BeginTransaction(deferred: true);
             int Count(string sql)
             {
                 ct.ThrowIfCancellationRequested();
@@ -38,16 +36,33 @@ public static class LibraryCounts
         }, ct);
     }
 
+    // One reading in its own transaction, as SearchEngine.ReadChunk interrupts it.
+    private static Task<T> ReadAsync<T>(SqliteDatabase db, Func<SqliteConnection, SqliteTransaction, T> read, CancellationToken ct) =>
+        Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            using var c = db.OpenReader();
+            using var tx = c.BeginTransaction(deferred: true);
+            // Disposed first, and its dispose waits for a running callback: the interrupt never meets a closed connection.
+            using var registration = ct.Register(static state => raw.sqlite3_interrupt(((SqliteConnection)state!).Handle), c);
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                return read(c, tx);
+            }
+            catch (SqliteException) when (ct.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(ct);
+            }
+        }, ct);
+
     /// <summary>The number of files of every folder of <paramref name="tree"/>, 0 included.</summary>
     public static Task<IReadOnlyDictionary<long, int>> FoldersAsync(SqliteDatabase db, FolderTree tree, bool withSubfolders, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tree);
-        return Task.Run<IReadOnlyDictionary<long, int>>(() =>
+        return ReadAsync<IReadOnlyDictionary<long, int>>(db, (c, tx) =>
         {
-            ct.ThrowIfCancellationRequested();
-            using var c = db.OpenReader();
-            using var tx = c.BeginTransaction(deferred: true);
             var all = Preorder(tree);
             var counts = new Dictionary<long, int>(all.Count);
             foreach (var folder in all) counts[folder] = 0;
@@ -76,12 +91,9 @@ public static class LibraryCounts
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(folders);
-        return Task.Run<IReadOnlyDictionary<long, long>>(() =>
+        return ReadAsync<IReadOnlyDictionary<long, long>>(db, (c, tx) =>
         {
-            ct.ThrowIfCancellationRequested();
             var covers = new Dictionary<long, long>();
-            using var c = db.OpenReader();
-            using var tx = c.BeginTransaction(deferred: true);
             using var size = c.Cmd("SELECT count(*) FROM folder_files WHERE folder_id IN (SELECT value FROM json_each($folders))", tx)
                 .P("$folders", "");
             using var read = c.Cmd("""

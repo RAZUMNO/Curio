@@ -23,3 +23,14 @@ No index was needed, so there is no `0008_counts.sql`.
   is in the folder. Reading the rows alone took 300 ms for the 30 covers. The walk is slow only for a large folder whose
   files are all old, where it passes every newer file.
 - Smart folders are not in the table: each costs what reading its whole search result costs.
+
+## The writer's update hook on a large write (ts-8lt.7)
+
+`WriteHookBenchmark`: one statement updates 100,000 tags, which the hook does not count. Release build, same container,
+median of 9. "Allocated" is on the writer's thread during the statement. Two runs each.
+
+| `OnRow` | Median | Allocated |
+|---|---|---|
+| Reads the table's name as a string (before) | 23 and 25 ms | 3,200,240 bytes |
+| Compares the name's bytes (now) | 21 and 21 ms | 240 bytes |
+

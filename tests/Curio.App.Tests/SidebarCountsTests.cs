@@ -1,10 +1,15 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Avalonia.Headless.XUnit;
 using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
+using Curio.Core.Folders;
+using Curio.Core.Import;
+using Curio.Core.Jobs;
 using Curio.Core.Search;
 using Curio.Data.Folders;
+using Curio.Data.Import;
 using Curio.Data.Queries;
 using Curio.Data.Sql;
 
@@ -35,6 +40,8 @@ public sealed class SidebarCountsTests
         public int Delays => Volatile.Read(ref _delays);
         public int Raised => _seen.Count;
         public SidebarNumbers Last => _seen.Last();
+
+        public HostFixture Fixture => _f;
 
         public static async Task<Rig> NewAsync()
         {
@@ -391,6 +398,244 @@ public sealed class SidebarCountsTests
         rig.Counts.Start();
         Assert.True(rig.Counts.WhenIdle.IsCompleted);
         Assert.Equal(1, rig.Raised);
+    }
+
+    [Theory]
+    [InlineData("a search")]
+    [InlineData("a change")]
+    public async Task A_running_count_gives_way_and_is_done_later(string what)
+    {
+        await using var rig = await Rig.NewAsync();
+        await rig.AddFilesAsync(2);
+        var smart = await rig.SmartAsync("all", Everything);
+        var counting = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var once = 0;
+        rig.Counts.CountingForTests = async token =>
+        {
+            if (Interlocked.Exchange(ref once, 1) != 0) return;
+            counting.SetResult(token);
+            await Task.Delay(Timeout.Infinite, token);   // a long count: only giving way ends it
+        };
+        var logged = new LogLines();
+        System.Diagnostics.Trace.Listeners.Add(logged);
+        try
+        {
+            rig.Freely = true;
+            rig.Counts.Start();
+            var token = await counting.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+            var raised = rig.Raised;
+            Assert.False(token.IsCancellationRequested);
+
+            if (what == "a search") rig.Host.Maintenance.SearchStarted();
+            else rig.Counts.FilesChanged();
+            await Rig.UntilAsync(() => token.IsCancellationRequested, "the count to give way");
+
+            if (what == "a search")
+            {
+                var delays = rig.Delays;
+                await rig.DelaysAsync(delays + 3);
+                Assert.Equal(raised, rig.Raised);   // nothing is raised for the count that was stopped
+                Assert.Empty(rig.Last.Smart);
+                rig.Host.Maintenance.SearchEnded();
+            }
+
+            await rig.SettleAsync();
+            Assert.Equal(2, rig.Last.Smart[smart]);
+            Assert.DoesNotContain(logged.Lines, l => l.Contains("Smart folder", StringComparison.Ordinal));
+        }
+        finally
+        {
+            System.Diagnostics.Trace.Listeners.Remove(logged);
+        }
+    }
+
+    private sealed class LogLines : System.Diagnostics.TraceListener
+    {
+        public ConcurrentQueue<string> Lines { get; } = new();
+        public override void Write(string? message) => Lines.Enqueue(message ?? "");
+        public override void WriteLine(string? message) => Lines.Enqueue(message ?? "");
+    }
+
+    [Fact]
+    public async Task The_last_numbers_are_kept_also_without_a_listener()
+    {
+        await using var rig = await Rig.NewAsync();
+        await rig.AddFilesAsync(2);
+        await using var counts = new SidebarCounts(rig.Host, (span, ct) => Task.Delay(1, ct));
+        Assert.Null(counts.Current);
+
+        counts.Start();
+        await counts.WhenIdle.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.Equal(2, counts.Current!.Places!.All);
+        var seen = new ConcurrentQueue<bool>();
+        counts.Changed += numbers => seen.Enqueue(ReferenceEquals(numbers, counts.Current));
+        counts.FilesChanged();
+        await counts.WhenIdle.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.Equal([true], seen);
+    }
+
+    [Fact]
+    public async Task Covers_that_are_not_wanted_are_dropped_when_covers_are_due()
+    {
+        await using var rig = await Rig.NewAsync();
+        var files = await rig.AddFilesAsync(2);
+        var one = await rig.FolderAsync("one");
+        var two = await rig.FolderAsync("two");
+        var smart = await rig.SmartAsync("all", Everything);
+        await rig.Host.Folders.AddFilesAsync(one, [files[0]], null, Ct);
+        await rig.Host.Folders.AddFilesAsync(two, [files[1]], null, Ct);
+        rig.Counts.Want([one, two], [smart]);
+        rig.Freely = true;
+        rig.Counts.Start();
+        await rig.SettleAsync();
+        Assert.Equal(files[1], rig.Last.Covers[two]);
+        Assert.Equal(files[1], rig.Last.Covers[smart]);
+
+        rig.Counts.Want([one], []);
+        rig.Host.Maintenance.SearchStarted();   // the smart folder is not counted again yet
+        var raised = rig.Raised;
+        rig.Counts.FilesChanged();
+        await Rig.UntilAsync(() => rig.Raised > raised, "the next reading");
+
+        Assert.Equal(files[0], rig.Last.Covers[one]);
+        Assert.False(rig.Last.Covers.ContainsKey(two));
+        Assert.False(rig.Last.Covers.ContainsKey(smart));
+        rig.Host.Maintenance.SearchEnded();
+        await rig.SettleAsync();
+        Assert.Equal(files[1], rig.Last.Covers[smart]);
+    }
+
+    [Theory]
+    [InlineData("an import")]
+    [InlineData("a tag edit")]
+    [InlineData("a folder edit")]
+    public async Task Smart_folders_wait_for_every_kind_of_work(string work)
+    {
+        await using var rig = await Rig.NewAsync();
+        var files = await rig.AddFilesAsync(2);
+        var smart = await rig.SmartAsync("all", Everything);
+        using var release = new ManualResetEventSlim();
+        // An import is queued while held, and let go only when it cannot finish: it needs the writer, which is held here.
+        IAsyncDisposable? hold = null;
+        if (work == "an import")
+        {
+            var source = Path.Combine(rig.Fixture.Tmp.Path, "slow.txt");
+            await File.WriteAllTextAsync(source, "slow", Ct);
+            hold = await rig.Host.Scheduler.HoldAsync(ImportPipeline.JobType, Ct);
+            await rig.Host.Scheduler.EnqueueManyAsync(ImportPipeline.JobType, [JsonSerializer.Serialize(
+                new ImportJobPayload(source, "slow.txt", false), JobJson.Default.ImportJobPayload)]);
+        }
+
+        var held = rig.Host.Session.Db.Writer.RunAsync((c, tx) => release.Wait(TimeSpan.FromSeconds(30)), Ct);
+        var edit = Task.CompletedTask;
+        if (hold is not null) await hold.DisposeAsync();
+        else if (work == "a tag edit") edit = rig.Host.Tags.AddAsync([files[0]], [new(new("", "kitten"), "kitten")], null, Ct);
+        else edit = rig.Host.Folders.CreateAsync(null, "new", Ct);
+        await Rig.UntilAsync(() => rig.Host.Scheduler.IsActive(ImportPipeline.JobType) || rig.Host.Tags.IsBusy || rig.Host.Folders.IsBusy,
+            "the work to start");
+        // Each case has its own reason to wait and no other.
+        Assert.Equal(work == "an import", rig.Host.Scheduler.IsActive(ImportPipeline.JobType));
+        Assert.Equal(work == "a tag edit", rig.Host.Tags.IsBusy);
+        Assert.Equal(work == "a folder edit", rig.Host.Folders.IsBusy);
+
+        rig.Counts.Start();
+        await rig.DelaysAsync(1);
+        for (var n = 2; n <= 4; n++)
+        {
+            await rig.ElapseAsync();
+            await rig.DelaysAsync(n);
+        }
+
+        Assert.Empty(rig.Last.Smart);
+
+        release.Set();
+        await Task.WhenAll(held, edit);
+        await rig.Host.Scheduler.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await rig.SettleAsync();
+        Assert.True(rig.Last.Smart.ContainsKey(smart));
+    }
+
+    [Fact]
+    public async Task A_real_import_the_Trash_a_restore_and_a_purge_are_counted()
+    {
+        await using var rig = await Rig.NewAsync();
+        rig.Freely = true;
+        rig.Counts.Start();
+        var smart = await rig.SmartAsync("all", Everything);
+        foreach (var name in new[] { "a.txt", "b.txt" })
+        {
+            var source = Path.Combine(rig.Fixture.Tmp.Path, name);
+            await File.WriteAllTextAsync(source, name, Ct);
+            await rig.Host.Pipeline.ImportAsync(new ImportRequest(source, name, false, new FolderTarget(null, ["In"])), Ct);
+            rig.Fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        var folder = rig.Host.Folders.Tree.Find(["In"])!.Id;
+        rig.Counts.Want([folder], [smart]);
+        await rig.SettleAsync();
+        long older, newer;
+        using (var c = rig.Host.Session.Db.OpenReader())
+        using (var cmd = c.Cmd("SELECT min(id), max(id) FROM files"))
+        using (var r = cmd.ExecuteReader())
+        {
+            Assert.True(r.Read());
+            (older, newer) = (r.GetInt64(0), r.GetInt64(1));
+        }
+
+        void Shows(PlaceCounts places, int inFolder, long cover)
+        {
+            Assert.Equal(places, rig.Last.Places);
+            Assert.Equal(inFolder, rig.Last.Folders[folder]);
+            Assert.Equal(inFolder, rig.Last.Smart[smart]);
+            Assert.Equal(cover, rig.Last.Covers[folder]);
+            Assert.Equal(cover, rig.Last.Covers[smart]);
+        }
+
+        Shows(new PlaceCounts(2, 2, 0, 0), 2, newer);
+
+        await rig.Host.Trash.TrashAsync(newer);
+        await rig.SettleAsync();
+        Shows(new PlaceCounts(1, 1, 0, 1), 1, older);
+
+        await rig.Host.Trash.RestoreAsync(newer);
+        await rig.SettleAsync();
+        Shows(new PlaceCounts(2, 2, 0, 0), 2, newer);
+
+        await rig.Host.Trash.TrashAsync(newer);
+        rig.Fixture.Clock.Advance(TimeSpan.FromDays(rig.Host.Session.Settings.TrashDays + 1));
+        Assert.Equal(1, await rig.Host.Trash.PurgeAsync(Ct));
+        await rig.SettleAsync();
+        Shows(new PlaceCounts(1, 1, 0, 0), 1, older);
+    }
+
+    [Fact]
+    public async Task Dispose_stops_a_reading_that_is_in_the_database()
+    {
+        await using var rig = await Rig.NewAsync();
+        var writer = rig.Host.Session.Db.Writer;
+        // A count over this takes far longer than the test waits, and finds nothing.
+        await writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.Cmd("""
+                ALTER TABLE files RENAME TO files_away;
+                CREATE VIEW files AS WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 300000000)
+                    SELECT n AS id, 'inbox' AS status FROM r WHERE n < 0
+                """, tx);
+            return cmd.ExecuteNonQuery();
+        }, Ct);
+        rig.Counts.Start();
+        await Task.Delay(300, Ct);   // into the statement
+        Assert.False(rig.Counts.WhenIdle.IsCompleted);
+
+        await rig.Counts.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5), Ct);
+
+        Assert.Equal(0, rig.Raised);
+        await writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.Cmd("DROP VIEW files; ALTER TABLE files_away RENAME TO files", tx);
+            return cmd.ExecuteNonQuery();
+        }, Ct);
     }
 
     [AvaloniaFact]

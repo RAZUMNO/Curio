@@ -157,6 +157,41 @@ public sealed class LibraryCountsTests
     }
 }
 
+public sealed class LibraryCountsCancelTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // A table of the reading is replaced by a view that takes far longer than the test waits and yields nothing.
+    [Theory]
+    [InlineData("places", "files", "n AS id, 'inbox' AS status")]
+    [InlineData("folders", "folder_files", "n AS folder_id, n AS file_id")]
+    [InlineData("covers", "folder_files", "n AS folder_id, n AS file_id")]
+    public async Task Cancelling_interrupts_the_statement_that_runs(string reading, string table, string columns)
+    {
+        await using var lib = await FolderLib.NewAsync();
+        var folder = await lib.Create("top");
+        var tree = lib.Folders.Tree;
+        lib.Execute($"""
+            ALTER TABLE {table} RENAME TO away;
+            CREATE VIEW {table} AS WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 300000000)
+                SELECT {columns} FROM r WHERE n < 0
+            """);
+        using var cancel = new CancellationTokenSource();
+        Task read = reading switch
+        {
+            "places" => LibraryCounts.PlacesAsync(lib.Db, cancel.Token),
+            "folders" => LibraryCounts.FoldersAsync(lib.Db, tree, withSubfolders: false, cancel.Token),
+            _ => LibraryCounts.CoversAsync(lib.Db, tree, [folder], false, cancel.Token),
+        };
+        await Task.Delay(300, Ct);   // into the statement
+        Assert.False(read.IsCompleted);
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(5), Ct));
+    }
+}
+
 /// <summary><see cref="Curio.Data.Sql.WriteQueue.CountedRowsWritten"/>, by which the sidebar hears of every writer.</summary>
 public sealed class CountedRowsWrittenTests
 {
@@ -182,6 +217,34 @@ public sealed class CountedRowsWrittenTests
         lib.Execute(sql);
 
         Assert.Equal(told ? 1 : 0, times);
+    }
+
+    [Theory]
+    [InlineData("UPDATE tags SET match_count = match_count + 1")]
+    [InlineData("UPDATE jobs SET attempts = attempts + 1")]
+    public async Task Makes_no_string_per_row(string sql)
+    {
+        await using var lib = await FolderLib.NewAsync();
+        lib.Execute("""
+            WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 10000)
+            INSERT INTO tags(group_id, name, sort_key, display, created_at)
+            SELECT (SELECT min(id) FROM tag_groups), 't' || n, 't' || n, 't' || n, 0 FROM r
+            """);
+        lib.Execute("""
+            WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 10000)
+            INSERT INTO jobs(type, payload, state, priority, created_at, updated_at) SELECT 'x', '{}', 'queued', 0, 0, 0 FROM r
+            """);
+
+        var allocated = await lib.Db.Writer.RunAsync((c, tx) =>
+        {
+            using var cmd = c.Cmd(sql, tx);
+            cmd.Prepare();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Equal(10_000, cmd.ExecuteNonQuery());
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }, TestContext.Current.CancellationToken);
+
+        Assert.True(allocated < 100_000, $"{allocated} bytes for 10,000 rows");
     }
 
     [Fact]

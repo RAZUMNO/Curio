@@ -20,8 +20,8 @@ public sealed record SidebarNumbers(
 /// <summary>
 /// Reads the sidebar's numbers and covers off the UI thread, and again after every change: at once after a quiet time, then
 /// at most once per <see cref="Gap"/>, and never losing the last change. Places, folders and covers are read first; the
-/// smart folders follow one at a time, while no search, edit or import runs. One runner; <see cref="DisposeAsync"/> stops it
-/// and waits.
+/// smart folders follow one at a time, while no search, edit or import runs. A count gives way when such work starts or
+/// anything is due, and is done later. One runner; <see cref="DisposeAsync"/> stops it and waits.
 /// <para>
 /// It hears of changes from three places: <see cref="Curio.Data.Sql.WriteQueue.CountedRowsWritten"/> (every writer of files
 /// and tags), <see cref="Curio.Data.Tags.TagService.Changed"/> (rules and names, told after the search's index) and
@@ -32,6 +32,9 @@ public sealed record SidebarNumbers(
 public sealed class SidebarCounts(LibraryHost host, Func<TimeSpan, CancellationToken, Task> delay) : IAsyncDisposable
 {
     public static readonly TimeSpan Gap = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>How often a running count looks whether it must give way.</summary>
+    private static readonly TimeSpan Look = TimeSpan.FromMilliseconds(20);
 
     [Flags]
     private enum Due
@@ -63,11 +66,18 @@ public sealed class SidebarCounts(LibraryHost host, Func<TimeSpan, CancellationT
     private readonly Dictionary<long, SmartSearch> _searches = [];   // the smart folders as last heard of
 
     // The runner's own.
+    private SidebarNumbers? _current;                     // read by anyone
     private PlaceCounts? _places;
     private IReadOnlyDictionary<long, int> _folders = new Dictionary<long, int>();
     private readonly Dictionary<long, long> _covers = [];
     private readonly Dictionary<long, int> _smart = [];
     private readonly Dictionary<long, long> _smartCovers = [];
+
+    /// <summary>Test seam: runs in the count of a smart folder, with the token the count stops on.</summary>
+    internal Func<CancellationToken, Task>? CountingForTests { get; set; }
+
+    /// <summary>The numbers raised last, also when nothing listened. Subscribe, then read it; null before the first.</summary>
+    public SidebarNumbers? Current => Volatile.Read(ref _current);
 
     /// <summary>Raised on a worker thread.</summary>
     public event Action<SidebarNumbers>? Changed;
@@ -272,6 +282,7 @@ public sealed class SidebarCounts(LibraryHost host, Func<TimeSpan, CancellationT
             long[] covers;
             lock (_lock)
             {
+                if (due.HasFlag(Due.Covers)) DropUnwanted();
                 withSubfolders = _withSubfolders;
                 covers = (due & (Due.Covers | Due.NewCovers)) != 0 ? [.. _wanted.Where(f => !_known.Contains(f))] : [];
             }
@@ -323,15 +334,32 @@ public sealed class SidebarCounts(LibraryHost host, Func<TimeSpan, CancellationT
                 noted = _noted;
             }
 
+            using var givesWay = CancellationTokenSource.CreateLinkedTokenSource(ct);
             try
             {
                 var smart = host.Folders.Smart.FirstOrDefault(s => s.Id == id);
-                var (count, cover) = smart is null ? (null, null) : await CountAsync(smart.Search, ct).ConfigureAwait(false);
+                int? count = null;
+                long? cover = null;
+                if (smart is not null)
+                {
+                    // The work may start while the statements run, so someone has to look meanwhile.
+                    await using var watch = new Timer(_ =>
+                    {
+                        if (MustGiveWay(noted)) givesWay.Cancel();
+                    }, null, Look, Look);
+                    (count, cover) = await CountAsync(smart.Search, () => MustGiveWay(noted), givesWay).ConfigureAwait(false);
+                }
+
                 if (count is { } n) _smart[id] = n;
                 else _smart.Remove(id);
                 if (cover is { } file) _smartCovers[id] = file;
                 else _smartCovers.Remove(id);
                 Raise(ct);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException && givesWay.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                lock (_lock) _smartDue.Add(id);
+                return;
             }
             catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException))
             {
@@ -343,6 +371,19 @@ public sealed class SidebarCounts(LibraryHost host, Func<TimeSpan, CancellationT
                 }
             }
         }
+    }
+
+    private bool MustGiveWay(long noted)
+    {
+        lock (_lock) return _noted != noted || _due != Due.None || UsersWorkRuns();
+    }
+
+    // Under the lock: covers are due, so one that is not asked for now may be of a file that is no longer shown.
+    private void DropUnwanted()
+    {
+        foreach (var folder in _covers.Keys.Except(_wanted).ToList()) _covers.Remove(folder);
+        // Only those that will be counted again: the others still hold.
+        foreach (var smart in _smartCovers.Keys.Where(_smartDue.Contains).Except(_wantedSmart).ToList()) _smartCovers.Remove(smart);
     }
 
     // Under the lock.
@@ -359,8 +400,9 @@ public sealed class SidebarCounts(LibraryHost host, Func<TimeSpan, CancellationT
         || host.Tags.IsBusy || host.Folders.IsBusy;
 
     // What opening it would show: its text, view and sort. Nulls when its text has an error: then it shows nothing of its own.
-    private async Task<(int? Count, long? First)> CountAsync(SmartSearch search, CancellationToken ct)
+    private async Task<(int? Count, long? First)> CountAsync(SmartSearch search, Func<bool> mustGiveWay, CancellationTokenSource givesWay)
     {
+        var ct = givesWay.Token;
         var groups = host.Tags.Groups.Where(g => g.Name.Length > 0).Select(g => g.Name).ToHashSet(StringComparer.Ordinal);
         var parsed = SearchParser.Parse(search.Text, DateTimeOffset.Now, TimeZoneInfo.Local, new SearchVocabulary(groups));
         if (parsed.Chips.Any(c => c.ErrorCode is not null)) return (null, null);
@@ -369,6 +411,7 @@ public sealed class SidebarCounts(LibraryHost host, Func<TimeSpan, CancellationT
         // An index of its own that keeps nothing: the counts must not push the sets of the user's searches out of the cache.
         var index = new TagIndex(host.Session.Db, capBytes: 0) { Graph = host.TagIndex.Graph, Folders = host.TagIndex.Folders };
         var engine = new SearchEngine(host.Session.Db, index);
+        if (CountingForTests is { } hook) await hook(ct).ConfigureAwait(false);
         var count = 0;
         long? first = null;
         var request = new SearchRequest(parsed.Query, search.View, sort);
@@ -376,6 +419,8 @@ public sealed class SidebarCounts(LibraryHost host, Func<TimeSpan, CancellationT
         {
             if (count == 0 && chunk.Length > 0) first = chunk[0];
             count += chunk.Length;
+            if (mustGiveWay()) await givesWay.CancelAsync().ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
         }
 
         return (count, first);
@@ -383,10 +428,12 @@ public sealed class SidebarCounts(LibraryHost host, Func<TimeSpan, CancellationT
 
     private void Raise(CancellationToken ct)
     {
-        if (ct.IsCancellationRequested || Changed is not { } changed) return;
+        if (ct.IsCancellationRequested) return;
         var covers = new Dictionary<long, long>(_covers);
         foreach (var (id, file) in _smartCovers) covers[id] = file;
         var numbers = new SidebarNumbers(_places, _folders, new Dictionary<long, int>(_smart), covers);
+        Volatile.Write(ref _current, numbers);
+        if (Changed is not { } changed) return;
         foreach (var listener in changed.GetInvocationList())
         {
             try
