@@ -18,7 +18,16 @@ public partial class FolderTree : UserControl
 {
     private const double DragDistance = 4;
 
+    public static readonly StyledProperty<Control?> BelowProperty = AvaloniaProperty.Register<FolderTree, Control?>(nameof(Below));
+
     internal EdgeScroll EdgeScroll { get; } = new();
+
+    /// <summary>What follows the folders and scrolls with them: the smart folders.</summary>
+    public Control? Below
+    {
+        get => GetValue(BelowProperty);
+        set => SetValue(BelowProperty, value);
+    }
 
     private FolderTreeViewModel? _vm;
     private (FolderRowViewModel Row, PointerPressedEventArgs Args)? _pressed;
@@ -27,6 +36,7 @@ public partial class FolderTree : UserControl
     public FolderTree()
     {
         InitializeComponent();
+        OnScreenRows.Follow(FolderList, rows => _vm?.ShowRows(rows));
         FolderList.AddHandler(KeyDownEvent, OnListKey, RoutingStrategies.Tunnel);
         FolderList.AddHandler(PointerPressedEvent, OnPressed, RoutingStrategies.Tunnel);
         FolderList.AddHandler(PointerMovedEvent, OnMoved, RoutingStrategies.Tunnel);
@@ -174,7 +184,7 @@ public partial class FolderTree : UserControl
             e.Handled = true;
             Mark(over, FolderDropZone.Into);
             _vm?.Hover(over?.Id);
-            if (FolderList.Scroll is ScrollViewer scroll) EdgeScroll.Over(scroll, e.GetPosition(scroll).Y);
+            EdgeScroll.Over(SidebarScroll, e.GetPosition(SidebarScroll).Y);
             return;
         }
 

@@ -21,6 +21,11 @@ public sealed partial class LibraryPageViewModel
     /// <summary>The numbers and covers of the sidebar and the header; null in demo mode.</summary>
     public SidebarCounts? Counts { get; private set; }
 
+    internal SidebarCovers? Covers { get; private set; }
+
+    private IReadOnlyList<FolderRowViewModel> _folderRows = [];   // the rows on screen
+    private IReadOnlyList<SmartRowViewModel> _smartRows = [];
+
     private bool _rewriting;   // the search being asked for is the one on screen, written another way
 
     private HashSet<long> _scoped = [];   // the folders whose files the open folder shows
@@ -93,12 +98,28 @@ public sealed partial class LibraryPageViewModel
         return counts;
     }
 
-    /// <summary>The library is closing: stops the counts and waits for their reading.</summary>
+    // The covers go to the rows the sidebar says are on screen.
+    private void StartCovers(LibraryHost host, UiContext ui, SidebarCounts counts)
+    {
+        Covers = new SidebarCovers(counts, new CoverLoader(host), ui.Dispatcher);
+        Folders!.RowsShown += rows =>
+        {
+            _folderRows = [.. rows.OfType<FolderRowViewModel>()];
+            Covers.Show(_folderRows, _smartRows);
+        };
+        SmartFolders!.RowsShown += rows =>
+        {
+            _smartRows = [.. rows.OfType<SmartRowViewModel>()];
+            Covers.Show(_folderRows, _smartRows);
+        };
+    }
+
+    /// <summary>The library is closing: stops the counts and the covers and waits for their readings.</summary>
     internal Task CloseCountsAsync()
     {
         if (Counts is not { } counts) return Task.CompletedTask;
         counts.Changed -= OnCountsChanged;
-        return counts.DisposeAsync().AsTask();
+        return Task.WhenAll(Covers?.CloseAsync() ?? Task.CompletedTask, counts.DisposeAsync().AsTask());
     }
 
     private void OpenFolder(long folder)

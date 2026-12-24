@@ -1,6 +1,7 @@
 <themes:ThemePack xmlns="https://github.com/avaloniaui"
                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                   xmlns:themes="using:Curio.App.Themes"
+                  xmlns:ctl="using:Curio.App.Controls"
                   x:Class="Curio.App.Themes.Curio.CurioTheme">
   <!-- Curio's colours, shapes, icons and folder, over the common looks. -->
   <Styles.Resources>
@@ -14,6 +15,9 @@
   </Styles.Resources>
 
   <StyleInclude Source="avares://Curio.App/Themes/Base/Base.axaml" />
-  <!-- Curio's own styles would stand here; Enter.axaml stays last. -->
+  <!-- The cover rises out of its folder under the pointer. Enter.axaml stays last. -->
+  <Style Selector="ListBoxItem:pointerover ctl|FolderIcon /template/ Border#Cover">
+    <Setter Property="RenderTransform" Value="rotate(-3deg) translate(0px, -3px)" />
+  </Style>
   <StyleInclude Source="avares://Curio.App/Themes/Base/Enter.axaml" />
 </themes:ThemePack>

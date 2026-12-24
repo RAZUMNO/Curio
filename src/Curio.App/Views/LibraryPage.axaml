@@ -11,12 +11,6 @@
     <DataTemplate DataType="vm:SearchBarViewModel" x:DataType="vm:SearchBarViewModel">
       <views:SearchFeedback />
     </DataTemplate>
-    <DataTemplate DataType="vm:FolderTreeViewModel" x:DataType="vm:FolderTreeViewModel">
-      <views:FolderTree />
-    </DataTemplate>
-    <DataTemplate DataType="vm:SmartFoldersViewModel" x:DataType="vm:SmartFoldersViewModel">
-      <views:SmartFolders />
-    </DataTemplate>
     <DataTemplate DataType="vm:GridViewModel" x:DataType="vm:GridViewModel">
       <views:ResultsGrid />
     </DataTemplate>
@@ -66,11 +60,7 @@
       <Border x:Name="HeaderSlot" Grid.ColumnSpan="5" />
 
       <Border x:Name="Sidebar" Grid.Row="1" Grid.Column="0" Padding="{StaticResource SidebarPadding}">
-        <DockPanel>
-          <!-- Under the tree, which takes the rest of the height. -->
-          <ContentControl x:Name="SmartSlot" DockPanel.Dock="Bottom" Content="{Binding SmartFolders}" />
-          <ContentControl x:Name="FolderSlot" Content="{Binding Folders}" />
-        </DockPanel>
+        <views:Sidebar />
       </Border>
 
       <GridSplitter Grid.Row="1" Grid.Column="1" ResizeDirection="Columns" />

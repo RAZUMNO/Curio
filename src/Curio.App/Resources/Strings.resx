@@ -1017,4 +1017,11 @@
   <data name="TitleTagsOldest" xml:space="preserve"><value>Oldest tags first</value></data>
   <data name="TitleTagsUsedLast" xml:space="preserve"><value>Last used first</value></data>
   <data name="TitleTagsUnusedLongest" xml:space="preserve"><value>Longest unused first</value></data>
+  <data name="TagsKeyAddTag" xml:space="preserve"><value>Add tag</value></data>
+  <data name="FoldersKeyAddTo" xml:space="preserve"><value>Add to folder</value></data>
+  <data name="GridKeyTag" xml:space="preserve"><value>T</value></data>
+  <data name="GridKeyArchive" xml:space="preserve"><value>A</value></data>
+  <data name="GridKeyAddToFolder" xml:space="preserve"><value>F</value></data>
+  <data name="GridKeyTrash" xml:space="preserve"><value>Del</value></data>
+  <data name="GridKeyRestore" xml:space="preserve"><value>Ctrl+R</value></data>
 </root>

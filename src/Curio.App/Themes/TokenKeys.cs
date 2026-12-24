@@ -46,6 +46,9 @@ public static class TokenKeys
         "FontSizeSmall", "FontSizeSecondary", "FontSizeBody", "FontSizeSection", "FontSizeHeading", "FontSizeLarge",
         "FontSizeTitle", "TitleRowHeight", "TitleLineHeight", "TitleTextMargin", "TitleNameMinWidth", "TitleParentsMinWidth", "SortArrowSize",
         "SortArrowGap", "FeedbackMargin", "TagsPageMargin",
+        "SidebarPadding", "SidebarHeadingMargin", "SidebarSubheadingMargin", "SidebarHeadingHeight", "SidebarRowHeight",
+        "SidebarRowMargin", "SidebarRowPadding", "SidebarIconMargin", "SidebarCountMargin", "SidebarNameMargin", "FolderArrowSize",
+        "FolderDropBorderThickness", "SidebarKeysMargin", "SidebarKeyGap", "SidebarKeyLabelGap", "SidebarFoldersMinHeight",
     ];
 
     /// <summary>The font, shapes and tile of a theme: each pack gives its own.</summary>

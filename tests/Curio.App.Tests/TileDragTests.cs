@@ -431,18 +431,18 @@ public class TileDragTests
         tree.EdgeScroll.Delay = ticks.Delay;
         f.Window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
-        var scroll = (ScrollViewer)f.List.Scroll!;
+        var scroll = f.Named<ScrollViewer>("SidebarScroll");
         var data = ResultsGrid.Data([f.Files[0]]);
 
-        Drag(f, At(f, f.List, y: 0.99), data, Over);
-        Assert.True(Step(f, scroll, ticks, At(f, f.List, y: 0.99), data) > 0);
-        Assert.True(Step(f, scroll, ticks, At(f, f.List, y: 0.01), data) < 0);
+        Drag(f, At(f, scroll, y: 0.99), data, Over);
+        Assert.True(Step(f, scroll, ticks, At(f, scroll, y: 0.99), data) > 0);
+        Assert.True(Step(f, scroll, ticks, At(f, scroll, y: 0.01), data) < 0);
         Drag(f, new Point(600, 400), data, RawDragEventType.DragOver);   // out of the tree
         Assert.False(ticks.Running);
 
-        Drag(f, At(f, f.List, y: 0.99), data, Over);
+        Drag(f, At(f, scroll, y: 0.99), data, Over);
         Assert.True(ticks.Running);
-        Drag(f, At(f, f.List, y: 0.99), data, RawDragEventType.Drop);
+        Drag(f, At(f, scroll, y: 0.99), data, RawDragEventType.Drop);
         Assert.False(ticks.Running);
         await f.SettledAsync();
     }

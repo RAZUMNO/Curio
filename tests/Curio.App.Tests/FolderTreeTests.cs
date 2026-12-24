@@ -25,7 +25,7 @@ public class FolderTreeTests
     {
         await using var f = await FolderFixture.OpenAsync(0);
         Assert.Equal(["inbox", "all", "trash", "tags"], f.Page.NavItems.Select(n => n.Key));
-        Assert.Equal(Strings.FoldersNew, f.Named<Button>("NewFolderButton").Content);
+        Assert.Equal(Strings.FoldersNew, Avalonia.Automation.AutomationProperties.GetName(f.Named<Button>("NewFolderButton")));
         Assert.True(f.List.IsEffectivelyVisible);
         Assert.IsType<VirtualizingStackPanel>(f.List.ItemsPanelRoot);
     }
@@ -136,7 +136,7 @@ public class FolderTreeTests
         f.Tree.Toggle(f.Row("F30"));
         f.Window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
-        var scroll = f.List.GetVisualDescendants().OfType<ScrollViewer>().First();
+        var scroll = f.Named<ScrollViewer>("SidebarScroll");
         var offset = scroll.Offset.Y;
         Assert.True(offset > 0);
         var row = f.Row("F35");

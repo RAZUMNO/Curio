@@ -8,7 +8,7 @@
   <x:Double x:Key="Space4">16</x:Double>
   <x:Double x:Key="Space6">24</x:Double>
   <Thickness x:Key="PanePadding">12</Thickness>
-  <Thickness x:Key="SidebarPadding">8,12</Thickness>
+  <Thickness x:Key="SidebarPadding">0,6,0,12</Thickness>
   <Thickness x:Key="HairlineBorderThickness">1</Thickness>
   <Thickness x:Key="NoBorderThickness">0</Thickness>
   <Thickness x:Key="DropBorderThickness">2</Thickness>
@@ -45,12 +45,28 @@
   <x:Double x:Key="InspectorLabelWidth">88</x:Double>
   <x:Double x:Key="InspectorListMaxHeight">240</x:Double>
   <!-- The tag suggestion list. -->
-  <Thickness x:Key="FolderHeadingMargin">12,16,0,4</Thickness>
-  <x:Double x:Key="FolderRowHeight">28</x:Double>
+  <!-- The sidebar (numbers from the board). Its rows' backgrounds stand 12 from the left and 10 from the right; the
+       icon is 6 further in, and a folder's arrow hangs in those 18. -->
+  <Thickness x:Key="SidebarHeadingMargin">18,0,10,0</Thickness>
+  <Thickness x:Key="SidebarSubheadingMargin">18,14,10,0</Thickness>
+  <x:Double x:Key="SidebarHeadingHeight">28</x:Double>
+  <x:Double x:Key="SidebarRowHeight">42</x:Double>
+  <Thickness x:Key="SidebarRowMargin">12,0,10,0</Thickness>
+  <Thickness x:Key="SidebarRowPadding">6,0,12,0</Thickness>
+  <Thickness x:Key="SidebarIconMargin">0,0,10,0</Thickness>
+  <Thickness x:Key="SidebarCountMargin">10,0,0,0</Thickness>
+  <!-- Puts the name on the baseline of the number beside it. -->
+  <Thickness x:Key="SidebarNameMargin">0,2,0,0</Thickness>
   <x:Double x:Key="FolderIndent">14</x:Double>
   <x:Double x:Key="FolderArrowWidth">18</x:Double>
+  <x:Double x:Key="FolderArrowSize">12</x:Double>
   <x:Double x:Key="FolderDropLineHeight">2</x:Double>
-  <x:Double x:Key="SmartListMaxHeight">200</x:Double>
+  <Thickness x:Key="FolderDropBorderThickness">2</Thickness>
+  <!-- The keys at the bottom: hidden when the folders would get less than SidebarFoldersMinHeight. -->
+  <Thickness x:Key="SidebarKeysMargin">18,14,10,0</Thickness>
+  <x:Double x:Key="SidebarKeyGap">7</x:Double>
+  <x:Double x:Key="SidebarKeyLabelGap">8</x:Double>
+  <x:Double x:Key="SidebarFoldersMinHeight">200</x:Double>
   <!-- Dragging tiles: the line between tiles and the label at the pointer. -->
   <x:Double x:Key="TileDropLineWidth">2</x:Double>
   <x:Double x:Key="DragLabelOffset">16</x:Double>

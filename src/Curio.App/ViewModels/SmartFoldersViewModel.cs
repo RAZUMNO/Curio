@@ -11,17 +11,8 @@ using Curio.Data.Folders;
 namespace Curio.App.ViewModels;
 
 /// <summary>One saved search of the sidebar.</summary>
-public sealed partial class SmartRowViewModel(long id) : ObservableObject
+public sealed partial class SmartRowViewModel(long id) : SidebarRowViewModel(id)
 {
-    public long Id { get; } = id;
-
-    [ObservableProperty]
-    public partial string Name { get; set; } = "";
-
-    /// <summary>The search on screen is this one, as saved.</summary>
-    [ObservableProperty]
-    public partial bool IsCurrent { get; set; }
-
     /// <summary>A dragged one would go before this row.</summary>
     [ObservableProperty]
     public partial bool DropBefore { get; set; }
@@ -66,6 +57,22 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
     }
 
     public ObservableCollection<SmartRowViewModel> Rows { get; } = [];
+
+    private IReadOnlyDictionary<long, int> _counts = new Dictionary<long, int>();
+
+    /// <summary>The rows on screen changed (the view says so).</summary>
+    internal event Action<IReadOnlyList<SidebarRowViewModel>>? RowsShown;
+
+    internal void ShowRows(IReadOnlyList<SidebarRowViewModel> rows) => RowsShown?.Invoke(rows);
+
+    /// <summary>The number at each smart folder; one that is not in it has none yet.</summary>
+    internal void ShowCounts(IReadOnlyDictionary<long, int> counts)
+    {
+        _counts = counts;
+        foreach (var row in Rows) row.Count = CountOf(row.Id);
+    }
+
+    private int? CountOf(long id) => _counts.TryGetValue(id, out var count) ? count : null;
 
     /// <summary>The row the keys are on; opening is <see cref="Open"/>.</summary>
     [ObservableProperty]
@@ -141,6 +148,7 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
         {
             if (!rows.TryGetValue(list[i].Id, out var row)) row = new SmartRowViewModel(list[i].Id);
             row.Name = list[i].Name;
+            row.Count = CountOf(row.Id);
             if (i < Rows.Count && ReferenceEquals(Rows[i], row)) continue;
             var at = Rows.IndexOf(row);
             if (at >= 0) Rows.Move(at, i);

@@ -59,6 +59,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (Grid is not null) StartTags(host!, ui, Grid);
         if (Grid is not null) StartFolders(host!, ui, Grid, Search!);
         if (Folders is not null) Counts = StartCounts(host!, ui, Folders);
+        if (Counts is not null) StartCovers(host!, ui, Counts);
         FollowCounts();
         if (Grid is not null) StartExport(Grid, Folders!);
         if (Grid is not null) FollowSelection(Grid, Inspector!);
@@ -280,6 +281,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     {
         if (_closing.IsCancellationRequested || Grid is null) return;
         Grid.Tiles.Refresh(fileId);
+        Covers?.Refresh(fileId);
         Inspector?.Show(Grid.SelectedIds(), null);
     }
 

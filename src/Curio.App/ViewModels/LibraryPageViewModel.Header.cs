@@ -6,7 +6,8 @@ using Curio.App.Services;
 
 namespace Curio.App.ViewModels;
 
-/// <summary>What the header shows: the places with their numbers, what waits in Review and Check, and whether jobs run.</summary>
+/// <summary>What the header shows: the places with their numbers, what waits in Review and Check, and whether jobs run.
+/// The counts that bring the places' numbers bring the sidebar's too.</summary>
 public sealed partial class LibraryPageViewModel
 {
     /// <summary>Inbox, All files, Tags, Trash. <see cref="SelectedView"/> says which one is marked.</summary>
@@ -72,7 +73,11 @@ public sealed partial class LibraryPageViewModel
 
     private void ShowCounts(SidebarNumbers? numbers)
     {
-        if (numbers?.Places is not { } places) return;
+        if (numbers is null) return;
+        Folders?.ShowCounts(numbers.Folders);
+        SmartFolders?.ShowCounts(numbers.Smart);
+        Covers?.Apply(numbers);
+        if (numbers.Places is not { } places) return;
         foreach (var place in Places)
         {
             place.Count = place.Key switch

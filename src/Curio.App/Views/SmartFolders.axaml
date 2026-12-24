@@ -2,49 +2,20 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:res="using:Curio.App.Resources"
+             xmlns:views="using:Curio.App.Views"
              x:Class="Curio.App.Views.SmartFolders"
              x:DataType="vm:SmartFoldersViewModel">
   <UserControl.Styles>
-    <Style Selector="ListBox#SmartList > ListBoxItem" x:DataType="vm:SmartRowViewModel">
-      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
-      <Setter Property="MinHeight" Value="{StaticResource FolderRowHeight}" />
-      <Setter Property="Height" Value="{StaticResource FolderRowHeight}" />
-      <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
-    </Style>
-    <!-- The open smart folder has its own mark. -->
-    <Style Selector="ListBox#SmartList > ListBoxItem /template/ Border#Mark">
-      <Setter Property="Opacity" Value="0" />
-    </Style>
-    <Style Selector="Border.smartRow">
-      <Setter Property="BorderThickness" Value="{StaticResource TagRowMarkThickness}" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
-    </Style>
-    <Style Selector="Border.smartRow.current">
-      <Setter Property="BorderBrush" Value="{DynamicResource DropHighlightBrush}" />
-    </Style>
-    <Style Selector="Border.smartRow.current TextBlock">
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <Style Selector="Border.dropLine">
-      <Setter Property="Background" Value="{DynamicResource DropHighlightBrush}" />
-      <Setter Property="Height" Value="{StaticResource FolderDropLineHeight}" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-    </Style>
-    <Style Selector="TextBlock">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
+    <StyleInclude Source="avares://Curio.App/Views/SidebarRows.axaml" />
   </UserControl.Styles>
 
-  <DockPanel>
-    <TextBlock x:Name="SmartHeading" DockPanel.Dock="Top" Text="{x:Static res:Strings.NavSmartFolders}"
-               Margin="{StaticResource FolderHeadingMargin}" Foreground="{DynamicResource TextSecondaryBrush}" />
+  <StackPanel>
+    <Border Margin="{StaticResource SidebarSubheadingMargin}" Height="{StaticResource SidebarHeadingHeight}">
+      <TextBlock x:Name="SmartHeading" Classes="heading" Text="{x:Static res:Strings.NavSmartFolders}" VerticalAlignment="Center" />
+    </Border>
     <!-- A ListBox virtualizes its rows. -->
-    <ListBox x:Name="SmartList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Cursor, Mode=TwoWay}"
-             MaxHeight="{StaticResource SmartListMaxHeight}" Background="Transparent" DragDrop.AllowDrop="True"
-             AutomationProperties.Name="{x:Static res:Strings.NavSmartFolders}">
+    <ListBox x:Name="SmartList" Classes="sidebarRows" ItemsSource="{Binding Rows}" SelectedItem="{Binding Cursor, Mode=TwoWay}"
+             DragDrop.AllowDrop="True" AutomationProperties.Name="{x:Static res:Strings.NavSmartFolders}">
       <ListBox.ContextMenu>
         <ContextMenu x:Name="SmartMenu">
           <MenuItem x:Name="RenameSmartItem" Header="{x:Static res:Strings.FoldersRename}" Command="{Binding RenameCommand}" />
@@ -54,8 +25,8 @@
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="vm:SmartRowViewModel">
           <Panel>
-            <Border Classes="smartRow" Classes.current="{Binding IsCurrent}">
-              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+            <Border Classes="sidebarRow" Classes.current="{Binding IsCurrent}">
+              <views:SidebarRow IsSmart="True" />
             </Border>
             <Border Classes="dropLine" IsVisible="{Binding DropBefore}" VerticalAlignment="Top" />
             <Border Classes="dropLine" IsVisible="{Binding DropAfter}" VerticalAlignment="Bottom" />
@@ -63,5 +34,5 @@
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-  </DockPanel>
+  </StackPanel>
 </UserControl>

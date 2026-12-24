@@ -3,97 +3,81 @@
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:views="using:Curio.App.Views"
              xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.FolderTree"
+             x:Name="Tree"
              x:DataType="vm:FolderTreeViewModel">
   <UserControl.Styles>
-    <Style Selector="ListBox#FolderList > ListBoxItem" x:DataType="vm:FolderRowViewModel">
-      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
-      <Setter Property="MinHeight" Value="{StaticResource FolderRowHeight}" />
-      <Setter Property="Height" Value="{StaticResource FolderRowHeight}" />
-      <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
-    </Style>
-    <!-- The open folder has its own mark. -->
-    <Style Selector="ListBox#FolderList > ListBoxItem /template/ Border#Mark">
-      <Setter Property="Opacity" Value="0" />
-    </Style>
-    <Style Selector="Border.folderRow">
-      <Setter Property="BorderThickness" Value="{StaticResource TagRowMarkThickness}" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="Border.folderRow.current">
-      <Setter Property="BorderBrush" Value="{DynamicResource DropHighlightBrush}" />
-    </Style>
-    <Style Selector="Border.folderRow.current TextBlock.folderName">
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <Style Selector="Border.folderRow.into">
-      <Setter Property="Background" Value="{DynamicResource BannerInfoBrush}" />
-    </Style>
-    <Style Selector="Border.dropLine">
-      <Setter Property="Background" Value="{DynamicResource DropHighlightBrush}" />
-      <Setter Property="Height" Value="{StaticResource FolderDropLineHeight}" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-    </Style>
+    <StyleInclude Source="avares://Curio.App/Views/SidebarRows.axaml" />
     <Style Selector="Button.arrow">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
       <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
       <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
       <Setter Property="Width" Value="{StaticResource FolderArrowWidth}" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="TextBlock">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
+    <Style Selector="Button.arrow.closed ctl|ThemeIcon">
+      <Setter Property="RenderTransform" Value="rotate(-90deg)" />
     </Style>
   </UserControl.Styles>
 
+  <!-- The heading stays; the folders and what is below them scroll as one. -->
   <DockPanel>
     <Border x:Name="FolderHeading" DockPanel.Dock="Top" Background="Transparent" DragDrop.AllowDrop="True"
-            Margin="{StaticResource FolderHeadingMargin}">
+            Margin="{StaticResource SidebarHeadingMargin}" Height="{StaticResource SidebarHeadingHeight}">
       <DockPanel>
-        <Button x:Name="NewFolderButton" DockPanel.Dock="Right" Content="{x:Static res:Strings.FoldersNew}"
-                Command="{Binding NewCommand}" FontSize="{StaticResource FontSizeSmall}"
-                Padding="{StaticResource TagButtonPadding}" MinHeight="0" />
-        <TextBlock Text="{x:Static res:Strings.NavFolders}" Foreground="{DynamicResource TextSecondaryBrush}" />
+        <Button x:Name="NewFolderButton" DockPanel.Dock="Right" Classes="icon" Command="{Binding NewCommand}"
+                ToolTip.Tip="{x:Static res:Strings.FoldersNew}" AutomationProperties.Name="{x:Static res:Strings.FoldersNew}">
+          <ctl:ThemeIcon IconKey="PlusGeometry" Size="14" Line="2" />
+        </Button>
+        <TextBlock x:Name="FoldersTitle" Classes="heading" Text="{x:Static res:Strings.NavFolders}" VerticalAlignment="Center" />
       </DockPanel>
     </Border>
-    <ListBox x:Name="FolderList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Cursor, Mode=TwoWay}"
-             Background="Transparent" DragDrop.AllowDrop="True" AutomationProperties.Name="{x:Static res:Strings.FoldersTree}">
-      <ListBox.ContextMenu>
-        <ContextMenu x:Name="FolderMenu">
-          <MenuItem x:Name="NewSubfolderItem" Header="{x:Static res:Strings.FoldersNewSub}" Command="{Binding NewSubfolderCommand}" />
-          <MenuItem x:Name="RenameFolderItem" Header="{x:Static res:Strings.FoldersRename}" Command="{Binding RenameCommand}" />
-          <MenuItem x:Name="ExportFolderItem" Header="{x:Static res:Strings.GridExport}" Command="{Binding ExportCommand}" />
-          <MenuItem x:Name="IncludeSubfoldersItem" Header="{x:Static res:Strings.FoldersIncludeSubfolders}" ToggleType="CheckBox"
-                    IsChecked="{Binding IncludeSubfolders, Mode=TwoWay}" />
-          <Separator />
-          <MenuItem x:Name="DeleteFolderItem" Header="{x:Static res:Strings.FoldersDelete}" Command="{Binding DeleteCommand}" />
-        </ContextMenu>
-      </ListBox.ContextMenu>
-      <ListBox.ItemTemplate>
-        <DataTemplate x:DataType="vm:FolderRowViewModel">
-          <Panel>
-            <Border Classes="folderRow" Classes.current="{Binding IsCurrent}" Classes.into="{Binding DropInto}">
-              <DockPanel>
-                <Border DockPanel.Dock="Left" Width="{Binding Depth, Converter={x:Static views:FolderIndent.Instance}}" />
-                <Panel DockPanel.Dock="Left" Width="{StaticResource FolderArrowWidth}">
-                  <Button Classes="arrow" IsVisible="{Binding HasChildren}" Focusable="False"
+    <ScrollViewer x:Name="SidebarScroll" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel>
+        <ListBox x:Name="FolderList" Classes="sidebarRows" ItemsSource="{Binding Rows}" SelectedItem="{Binding Cursor, Mode=TwoWay}"
+                 DragDrop.AllowDrop="True" AutomationProperties.Name="{x:Static res:Strings.FoldersTree}">
+        <ListBox.ContextMenu>
+          <ContextMenu x:Name="FolderMenu">
+            <MenuItem x:Name="NewSubfolderItem" Header="{x:Static res:Strings.FoldersNewSub}" Command="{Binding NewSubfolderCommand}" />
+            <MenuItem x:Name="RenameFolderItem" Header="{x:Static res:Strings.FoldersRename}" Command="{Binding RenameCommand}" />
+            <MenuItem x:Name="ExportFolderItem" Header="{x:Static res:Strings.GridExport}" Command="{Binding ExportCommand}" />
+            <MenuItem x:Name="IncludeSubfoldersItem" Header="{x:Static res:Strings.FoldersIncludeSubfolders}" ToggleType="CheckBox"
+                      IsChecked="{Binding IncludeSubfolders, Mode=TwoWay}" />
+            <Separator />
+            <MenuItem x:Name="DeleteFolderItem" Header="{x:Static res:Strings.FoldersDelete}" Command="{Binding DeleteCommand}" />
+          </ContextMenu>
+        </ListBox.ContextMenu>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:FolderRowViewModel">
+              <Panel>
+                <Border Classes="sidebarRow" Classes.current="{Binding IsCurrent}">
+                  <DockPanel>
+                    <Border DockPanel.Dock="Left" Width="{Binding Depth, Converter={x:Static views:FolderIndent.Instance}}" />
+                    <views:SidebarRow />
+                  </DockPanel>
+                </Border>
+                <!-- In the room left of the icon. -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                  <Border Width="{Binding Depth, Converter={x:Static views:FolderIndent.Instance}}" />
+                  <Button Classes="arrow" Classes.closed="{Binding !IsOpen}" IsVisible="{Binding HasChildren}" Focusable="False"
                           AutomationProperties.Name="{Binding ArrowName}">
-                    <TextBlock Text="{Binding Arrow}" />
+                    <ctl:ThemeIcon IconKey="ArrowGeometry" Size="{StaticResource FolderArrowSize}" Line="2"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
                   </Button>
-                </Panel>
-                <TextBlock Classes="folderName" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-              </DockPanel>
-            </Border>
-            <Border Classes="dropLine" IsVisible="{Binding DropBefore}" VerticalAlignment="Top" />
-            <Border Classes="dropLine" IsVisible="{Binding DropAfter}" VerticalAlignment="Bottom" />
-          </Panel>
-        </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
+                </StackPanel>
+                <Border Classes="dropInto" IsVisible="{Binding DropInto}" />
+                <Border Classes="dropLine" IsVisible="{Binding DropBefore}" VerticalAlignment="Top" />
+                <Border Classes="dropLine" IsVisible="{Binding DropAfter}" VerticalAlignment="Bottom" />
+              </Panel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <ContentControl Content="{Binding #Tree.Below}" />
+      </StackPanel>
+    </ScrollViewer>
   </DockPanel>
 </UserControl>
