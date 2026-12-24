@@ -589,6 +589,19 @@ public class ThemeKitTests
         }
     }
 
+    private sealed class NoPainter : ITilePainter
+    {
+        public Size CellSize => new(100, 100);
+
+        public void Measure(TileView tile, Size size)
+        {
+        }
+
+        public void Paint(DrawingContext context, TileView tile, in TileState state)
+        {
+        }
+    }
+
     private sealed class OtherPack : ThemePack
     {
         public static Geometry Inbox { get; } = Geometry.Parse("M0,0 L20,20");
@@ -604,7 +617,7 @@ public class ThemeKitTests
 
         public override bool HasLight => false;
 
-        public override ITilePainter TilePainter => throw new NotSupportedException();
+        public override ITilePainter TilePainter { get; } = new NoPainter();
 
         public override Control CreateHeader() => new Border();
 

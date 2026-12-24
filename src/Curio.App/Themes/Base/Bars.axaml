@@ -2,24 +2,24 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- ScrollBar, ProgressBar and GridSplitter. -->
 
+  <ControlTemplate x:Key="ScrollPageTemplate" TargetType="RepeatButton">
+    <Border Background="Transparent" />
+  </ControlTemplate>
+
   <!-- The parts of the track beside the thumb: a click there moves a page. -->
   <ControlTheme x:Key="ScrollPage" TargetType="RepeatButton">
     <Setter Property="Focusable" Value="False" />
-    <Setter Property="Template">
-      <ControlTemplate TargetType="RepeatButton">
-        <Border Background="Transparent" />
-      </ControlTemplate>
-    </Setter>
+    <Setter Property="Template" Value="{DynamicResource ScrollPageTemplate}" />
   </ControlTheme>
 
+  <ControlTemplate x:Key="ScrollThumbTemplate" TargetType="Thumb">
+    <Border Background="Transparent">
+      <Border Name="Bar" Margin="2" CornerRadius="{DynamicResource ScrollThumbRadius}" Opacity="0.55" Background="{DynamicResource TextSecondaryBrush}" />
+    </Border>
+  </ControlTemplate>
+
   <ControlTheme x:Key="ScrollThumb" TargetType="Thumb">
-    <Setter Property="Template">
-      <ControlTemplate TargetType="Thumb">
-        <Border Background="Transparent">
-          <Border Name="Bar" Margin="2" CornerRadius="3" Opacity="0.55" Background="{DynamicResource TextSecondaryBrush}" />
-        </Border>
-      </ControlTemplate>
-    </Setter>
+    <Setter Property="Template" Value="{DynamicResource ScrollThumbTemplate}" />
     <Style Selector="^:pointerover /template/ Border#Bar">
       <Setter Property="Opacity" Value="1" />
     </Style>
@@ -28,24 +28,24 @@
     </Style>
   </ControlTheme>
 
+  <ControlTemplate x:Key="ScrollBarTemplate" TargetType="ScrollBar">
+    <Border Background="Transparent">
+      <Track Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+             Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}"
+             Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
+        <Track.DecreaseButton>
+          <RepeatButton Name="PART_PageUpButton" Theme="{StaticResource ScrollPage}" />
+        </Track.DecreaseButton>
+        <Track.IncreaseButton>
+          <RepeatButton Name="PART_PageDownButton" Theme="{StaticResource ScrollPage}" />
+        </Track.IncreaseButton>
+        <Thumb Theme="{StaticResource ScrollThumb}" />
+      </Track>
+    </Border>
+  </ControlTemplate>
+
   <ControlTheme x:Key="{x:Type ScrollBar}" TargetType="ScrollBar">
-    <Setter Property="Template">
-      <ControlTemplate TargetType="ScrollBar">
-        <Border Background="Transparent">
-          <Track Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
-                 Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}"
-                 Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
-            <Track.DecreaseButton>
-              <RepeatButton Name="PART_PageUpButton" Theme="{StaticResource ScrollPage}" />
-            </Track.DecreaseButton>
-            <Track.IncreaseButton>
-              <RepeatButton Name="PART_PageDownButton" Theme="{StaticResource ScrollPage}" />
-            </Track.IncreaseButton>
-            <Thumb Theme="{StaticResource ScrollThumb}" />
-          </Track>
-        </Border>
-      </ControlTemplate>
-    </Setter>
+    <Setter Property="Template" Value="{DynamicResource ScrollBarTemplate}" />
     <Style Selector="^:vertical">
       <Setter Property="Width" Value="{StaticResource ScrollBarSize}" />
     </Style>
@@ -66,27 +66,27 @@
     </Style>
   </ControlTheme>
 
+  <ControlTemplate x:Key="ProgressBarTemplate" TargetType="ProgressBar">
+    <Border Name="Root" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
+            ClipToBounds="True">
+      <Panel>
+        <Border Name="PART_Indicator" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Foreground}" />
+        <Line Name="Unknown" StartPoint="0,2" EndPoint="4000,2" StrokeThickness="{TemplateBinding Height}"
+              Stroke="{TemplateBinding Foreground}" StrokeDashArray="3,3" IsVisible="False" />
+      </Panel>
+    </Border>
+  </ControlTemplate>
+
   <!-- No motion (spec §11): work whose size is not known yet shows a dashed bar. -->
   <ControlTheme x:Key="{x:Type ProgressBar}" TargetType="ProgressBar">
     <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="CornerRadius" Value="{DynamicResource TrackRadius}" />
     <Setter Property="MinHeight" Value="{StaticResource ProgressBarHeight}" />
     <Setter Property="Height" Value="{StaticResource ProgressBarHeight}" />
     <Setter Property="VerticalAlignment" Value="Center" />
-    <Setter Property="Template">
-      <ControlTemplate TargetType="ProgressBar">
-        <Border Name="Root" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
-                ClipToBounds="True">
-          <Panel>
-            <Border Name="PART_Indicator" HorizontalAlignment="Left" VerticalAlignment="Stretch"
-                    CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Foreground}" />
-            <Line Name="Unknown" StartPoint="0,2" EndPoint="4000,2" StrokeThickness="{TemplateBinding Height}"
-                  Stroke="{TemplateBinding Foreground}" StrokeDashArray="3,3" IsVisible="False" />
-          </Panel>
-        </Border>
-      </ControlTemplate>
-    </Setter>
+    <Setter Property="Template" Value="{DynamicResource ProgressBarTemplate}" />
     <Style Selector="^:indeterminate /template/ Border#PART_Indicator">
       <Setter Property="IsVisible" Value="False" />
     </Style>
@@ -98,6 +98,12 @@
     </Style>
   </ControlTheme>
 
+  <ControlTemplate x:Key="GridSplitterTemplate" TargetType="GridSplitter">
+    <Border Background="Transparent">
+      <Border Name="Line" Width="1" HorizontalAlignment="Center" Background="{TemplateBinding Background}" />
+    </Border>
+  </ControlTemplate>
+
   <!-- Drawn 1 px wide, 5 px to grab. -->
   <ControlTheme x:Key="{x:Type GridSplitter}" TargetType="GridSplitter">
     <Setter Property="Background" Value="{DynamicResource SeparatorBrush}" />
@@ -105,13 +111,7 @@
     <Setter Property="MinWidth" Value="{StaticResource SplitterGripWidth}" />
     <Setter Property="Margin" Value="{StaticResource SplitterGripMargin}" />
     <Setter Property="ZIndex" Value="1" />
-    <Setter Property="Template">
-      <ControlTemplate TargetType="GridSplitter">
-        <Border Background="Transparent">
-          <Border Name="Line" Width="1" HorizontalAlignment="Center" Background="{TemplateBinding Background}" />
-        </Border>
-      </ControlTemplate>
-    </Setter>
+    <Setter Property="Template" Value="{DynamicResource GridSplitterTemplate}" />
     <Style Selector="^[ResizeDirection=Rows]">
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="MinHeight" Value="{StaticResource SplitterGripWidth}" />

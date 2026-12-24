@@ -1,79 +1,19 @@
 <themes:ThemePack xmlns="https://github.com/avaloniaui"
                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                   xmlns:themes="using:Curio.App.Themes"
-                  xmlns:ctl="using:Curio.App.Controls"
                   x:Class="Curio.App.Themes.Curio.CurioTheme">
+  <!-- Curio's colours, shapes, icons and folder, over the common looks. -->
   <Styles.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://Curio.App/Themes/Curio/Tokens.axaml" />
         <ResourceInclude Source="avares://Curio.App/Themes/Curio/Icons.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Controls/Buttons.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Controls/Inputs.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Controls/Lists.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Controls/Menus.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Controls/Bars.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Controls/FolderIcon.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- The keyboard's outline, on what the keyboard focuses (Avalonia shows the adorner for no other focus). -->
-  <Style Selector=":is(Control)">
-    <Setter Property="FocusAdorner">
-      <FocusAdornerTemplate>
-        <Border Name="FocusOutline" Margin="{StaticResource FocusOutlineMargin}"
-                BorderThickness="{StaticResource FocusOutlineThickness}" BorderBrush="{DynamicResource FocusBrush}"
-                CornerRadius="{DynamicResource FocusRadius}" />
-      </FocusAdornerTemplate>
-    </Setter>
-  </Style>
-  <!-- A row's outline stays inside its own room: beside it are the next rows. -->
-  <Style Selector="ListBoxItem, MenuItem">
-    <Setter Property="FocusAdorner">
-      <FocusAdornerTemplate>
-        <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
-                BorderBrush="{DynamicResource FocusBrush}" CornerRadius="{DynamicResource ItemRadius}" />
-      </FocusAdornerTemplate>
-    </Setter>
-  </Style>
-  <!-- A field shows its focus by its accent ring, and a menu by the row that is chosen. -->
-  <Style Selector="TextBox, ContextMenu, MenuFlyoutPresenter">
-    <Setter Property="FocusAdorner" Value="{x:Null}" />
-  </Style>
-
-  <Style Selector="Button.link TextBlock">
-    <Setter Property="TextDecorations" Value="Underline" />
-  </Style>
-  <Style Selector="HyperlinkButton TextBlock">
-    <Setter Property="TextDecorations" Value="Underline" />
-  </Style>
-  <!-- The right side's tabs stay FluentTheme's until the header takes their place; only their mark is Curio's. -->
-  <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
-    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-  </Style>
-  <Style Selector="ToggleButton.place:checked ctl|ThemeIcon">
-    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-  </Style>
-
-  <!-- A list lies on whatever it is put on, not on a surface of FluentTheme's. -->
-  <Style Selector="ListBox">
-    <Setter Property="Background" Value="Transparent" />
-  </Style>
-  <Style Selector="ListBox.segments">
-    <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
-    <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />
-    <Setter Property="Padding" Value="{StaticResource SegmentBarPadding}" />
-    <Setter Property="HorizontalAlignment" Value="Left" />
-    <Setter Property="ItemContainerTheme" Value="{StaticResource SegmentItem}" />
-    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
-    <Setter Property="ItemsPanel">
-      <ItemsPanelTemplate>
-        <StackPanel Orientation="Horizontal" />
-      </ItemsPanelTemplate>
-    </Setter>
-  </Style>
-
-  <!-- Last: the button Enter would press outdoes the button kinds above. -->
-  <StyleInclude Source="avares://Curio.App/Themes/Curio/Controls/Parts.axaml" />
+  <StyleInclude Source="avares://Curio.App/Themes/Base/Base.axaml" />
+  <!-- Curio's own styles would stand here; Enter.axaml stays last. -->
+  <StyleInclude Source="avares://Curio.App/Themes/Base/Enter.axaml" />
 </themes:ThemePack>

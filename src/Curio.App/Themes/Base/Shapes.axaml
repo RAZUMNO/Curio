@@ -1,0 +1,16 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- The small shapes inside the controls, as round as they are unless a pack says otherwise. -->
+  <CornerRadius x:Key="SwitchTrackRadius">8</CornerRadius>
+  <CornerRadius x:Key="SwitchKnobRadius">5</CornerRadius>
+  <CornerRadius x:Key="SliderThumbRadius">8</CornerRadius>
+  <!-- A slider's track and a progress bar. -->
+  <CornerRadius x:Key="TrackRadius">2</CornerRadius>
+  <CornerRadius x:Key="ScrollThumbRadius">3</CornerRadius>
+  <CornerRadius x:Key="SelectionMarkRadius">2</CornerRadius>
+  <!-- A radio mark in a menu and a tag's group. -->
+  <CornerRadius x:Key="DotRadius">3</CornerRadius>
+  <!-- The tag chip's outline: how far its point reaches in, and its other corners (Controls/TagShape.cs). -->
+  <x:Double x:Key="TagChipPoint">10</x:Double>
+  <x:Double x:Key="TagChipRadius">5</x:Double>
+</ResourceDictionary>
