@@ -341,6 +341,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         // A running search is cancelled and awaited too: it reads the database the host is about to close.
         var imports = Task.WhenAll(page?.Import?.CloseAsync() ?? Task.CompletedTask, page?.Jobs?.CloseAsync() ?? Task.CompletedTask,
             page?.CloseSearchAsync() ?? Task.CompletedTask, page?.Inspector?.CloseAsync() ?? Task.CompletedTask,
+            page?.Preview?.CloseAsync() ?? Task.CompletedTask,
             page?.Review?.CloseAsync() ?? Task.CompletedTask, page?.CheckPanel?.CloseAsync() ?? Task.CompletedTask,
             page?.Settings?.CloseAsync() ?? Task.CompletedTask, page?.CloseThumbnailAsync() ?? Task.CompletedTask,
             page?.Undo.CloseAsync() ?? Task.CompletedTask, page?.Edits?.CloseAsync() ?? Task.CompletedTask,
@@ -937,6 +938,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             {
                 grid.Tiles.Reload();   // the placeholders of files that can be read again
                 grid.Player.Reload();
+                page.Preview?.Reload();
                 _ = grid.RefreshAsync();
             }
 

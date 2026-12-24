@@ -102,6 +102,9 @@
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
+  <!-- What lies under a panel that lies over another. -->
+  <BoxShadows x:Key="RaisedShadow">-6 0 20 0 #40000000</BoxShadows>
+
   <CornerRadius x:Key="TileRadius">5</CornerRadius>
   <!-- Fields, buttons and popups; the small ones inside them; a row or an item; a place's tab, which joins the page. -->
   <CornerRadius x:Key="ControlRadius">7</CornerRadius>

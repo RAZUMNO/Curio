@@ -17,7 +17,5 @@ public partial class CurioTheme : ThemePack
 
     public override Control CreateHeader() => new CurioHeader();
 
-    // Empty until the new right side puts it on screen.
-
-    public override Control CreatePreviewFrame() => new Border();
+    public override Control CreatePreviewFrame() => new CurioPreviewFrame();
 }

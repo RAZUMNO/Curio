@@ -462,7 +462,7 @@ public sealed partial class JobsViewModel : ObservableObject
 
     private IReadOnlyList<ReportProblemRow> Rows(ImportReport report)
     {
-        var review = new RelayCommand(() => _rightPane.SelectedTab = RightPaneTab.Review);
+        var review = new RelayCommand(() => _rightPane.Open(RightPaneTab.Review));
         return [.. report.Problems.Select(line =>
         {
             var original = ImportReportText.RowOriginal(line.Original);
@@ -559,7 +559,7 @@ public sealed partial class JobsViewModel : ObservableObject
     {
         if (!_closed)
         {
-            _rightPane.SelectedTab = RightPaneTab.Jobs;
+            _rightPane.Open(RightPaneTab.Jobs);
             batch.IsExpanded = true;
         }
 

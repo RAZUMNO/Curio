@@ -56,6 +56,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (Jobs is not null) Jobs.PropertyChanged += OnJobsChanged;
         if (host is not null) (Search, Grid) = StartSearch(host, ui);
         if (host is not null) Inspector = new InspectorViewModel(host, ui);
+        if (host is not null) Preview = new PreviewViewModel(host, ui);
         if (Grid is not null) StartTags(host!, ui, Grid);
         if (Grid is not null) StartFolders(host!, ui, Grid, Search!);
         if (Folders is not null) Counts = StartCounts(host!, ui, Folders);
@@ -151,6 +152,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     /// <summary>The Info tab: the selected file's details; null in demo mode.</summary>
     public InspectorViewModel? Inspector { get; }
+
+    /// <summary>The selected file's picture and name; null in demo mode.</summary>
+    public PreviewViewModel? Preview { get; }
 
     /// <summary>The Tags page, which takes the grid's place while <see cref="IsTagsView"/>; null in demo mode.</summary>
     public TagsPageViewModel? TagsPage { get; }
@@ -283,6 +287,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         Grid.Tiles.Refresh(fileId);
         Covers?.Refresh(fileId);
         Inspector?.Show(Grid.SelectedIds(), null);
+        Preview?.Refresh(fileId);
     }
 
     /// <summary>The library is closing: stops the search bar and waits for the running search to let go of the library.</summary>
@@ -592,6 +597,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (Grid is not { } grid || _closing.IsCancellationRequested) return;
         var selected = grid.SelectedIds();
         Inspector?.Show(selected, null);
+        Preview?.Show(selected, null);
         Tags?.Show(selected, grid.IsTrashView);
     }
 
@@ -605,7 +611,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             OnPropertyChanged(nameof(ReviewCountText));
             OnPropertyChanged(nameof(ReviewWaits));
         };
-        review.OpenRequested += () => RightPane.SelectedTab = RightPaneTab.Review;
+        review.OpenRequested += () => RightPane.Open(RightPaneTab.Review);
         review.LibraryChanged += () => Grid?.RefreshIfUndisturbed();
         // Items a running batch held show when the tab is looked at, not only when the batch ends.
         RightPane.PropertyChanged += (_, e) =>

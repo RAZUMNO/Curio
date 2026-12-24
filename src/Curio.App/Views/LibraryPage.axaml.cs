@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -31,6 +33,7 @@ public partial class LibraryPage : UserControl
     private IPageHeader? _header;
     private TagBoxViewModel? _box;
     private int _returnTo = -1;   // the tile T was pressed on
+    private GridLength? _rightWidth;   // the right side's column, while it lies over the grid instead
 
     public LibraryPage()
     {
@@ -48,8 +51,9 @@ public partial class LibraryPage : UserControl
         AddHandler(ResultsGrid.TileDragEndedEvent, (_, _) => DragLabel.IsVisible = false);
         // T only with the grid focused, so from the grid's own slot; Alt+arrows only in the tag box.
         GridSlot.AddHandler(KeyDownEvent, OnGridKeyDown);
-        TagEditor.AddHandler(KeyDownEvent, OnTagBoxKeyDown, RoutingStrategies.Tunnel);
+        InfoPane.TagEditor.AddHandler(KeyDownEvent, OnTagBoxKeyDown, RoutingStrategies.Tunnel);
         RightPanels.AddHandler(KeyDownEvent, OnPanelKeyDown);
+        AddHandler(PointerPressedEvent, OnPressedOutside, RoutingStrategies.Tunnel);
         this[!SidebarReachProperty] = new DynamicResourceExtension("PageSidebarReach");
         SizeChanged += (_, _) => Relayout();
         Sidebar.SizeChanged += (_, _) => PlaceHeader();
@@ -62,8 +66,8 @@ public partial class LibraryPage : UserControl
             Sidebar.Margin = new Thickness(0, -change.GetNewValue<double>(), 0, 0);
     }
 
-    // The header is the pack's: another pack brings its own.
-    private void ShowHeader()
+    // The header and the preview's frame are the pack's: another pack brings its own.
+    private void ShowPack()
     {
         if (_themes is null || ReferenceEquals(_themes.Pack, _headerPack)) return;
         if (_header is not null) _header.SearchField.SizeChanged -= OnSearchSized;
@@ -71,6 +75,7 @@ public partial class LibraryPage : UserControl
         var header = _headerPack.CreateHeader();
         _header = header as IPageHeader;
         HeaderSlot.Child = header;
+        InfoPane.PreviewSlot.Child = _headerPack.CreatePreviewFrame();
         if (_header is null) return;
         _header.SearchField.SizeChanged += OnSearchSized;
         PlaceHeader();
@@ -88,9 +93,90 @@ public partial class LibraryPage : UserControl
     private void Relayout()
     {
         if (DataContext is not LibraryPageViewModel page || Bounds.Width <= 0) return;
+        File.AppendAllText("/tmp/step.log", $"relayout {Bounds.Width} {_header?.SearchField.Bounds.Width}\n");
         var search = _header?.SearchField.Bounds.Width ?? 0;
         page.Layout = PageLayout.For(Bounds.Width, Bounds.Height, search > 0 ? search : double.PositiveInfinity);
+        PlaceRightSide(page.Layout.RightOverlay);
     }
+
+    // In its column, or without one and over the right of the grid, which then does not move when it opens. The column's
+    // width, dragged or not, comes back with it.
+    private void PlaceRightSide(bool overlay)
+    {
+        if (overlay == _rightWidth is not null) return;
+        var splitter = LayoutGrid.ColumnDefinitions[3];
+        var column = LayoutGrid.ColumnDefinitions[4];
+        if (overlay)
+        {
+            _rightWidth = column.Width;
+            Inspector.Width = column.Width.Value;
+            splitter.Width = column.Width = new GridLength(0);
+        }
+        else
+        {
+            column.Width = _rightWidth!.Value;
+            splitter.Width = LayoutGrid.ColumnDefinitions[1].Width;
+            Inspector.Width = double.NaN;
+            _rightWidth = null;
+        }
+
+        RightSplitter.IsVisible = !overlay;
+        Grid.SetColumn(Inspector, overlay ? 2 : 4);
+        Grid.SetColumnSpan(Inspector, overlay ? 3 : 1);
+        Inspector.HorizontalAlignment = overlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        Inspector.ZIndex = overlay ? 1 : 0;
+    }
+
+    private RightPaneViewModel? OpenOverlay =>
+        DataContext is LibraryPageViewModel { RightPane: { IsOverlay: true, IsOpen: true } pane } ? pane : null;
+
+    // Esc closes the right side over the grid, wherever the focus is; a text box and a popup keep their own.
+    private void OnOverlayEscape(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || e.Source is TextBox) return;
+        if (OpenOverlay is not { } pane || Ancestors(e.Source).Any(a => a is Popup or PopupRoot or OverlayPopupHost)) return;
+        e.Handled = true;
+        pane.ShowInfo();
+        FocusFiles();
+    }
+
+    // A press outside it closes it too. The buttons that open it close it themselves.
+    private void OnPressedOutside(object? sender, PointerPressedEventArgs e)
+    {
+        if (OpenOverlay is not { } pane) return;
+        var pressed = Ancestors(e.Source).TakeWhile(a => a != this).ToList();
+        if (pressed.Any(a => a == Inspector || a is Button { Name: "InfoButton" } || (a is StateButton s && s.Classes.Contains("panel"))))
+            return;
+        pane.ShowInfo();
+        // What takes the focus itself keeps it.
+        if (!pressed.Any(a => a is InputElement { Focusable: true })) FocusFiles();
+    }
+
+    // The control and what holds it, up to the window, through a popup to what opened it.
+    private static IEnumerable<StyledElement> Ancestors(object? source)
+    {
+        for (var at = source as StyledElement; at is not null; at = Above(at))
+        {
+            yield return at;
+            // Past the window its own host would lead back to it.
+            if (at is Window) yield break;
+        }
+
+        // A popup's root, also one drawn inside the window, is held by the popup.
+        static StyledElement? Above(StyledElement at) =>
+            at is PopupRoot or OverlayPopupHost ? at.Parent : (at as Visual)?.GetVisualParent() ?? at.Parent;
+    }
+
+    // Once what closed is gone from the screen.
+    private void FocusFiles() => Dispatcher.UIThread.Post(
+        () =>
+        {
+            if (DataContext is not LibraryPageViewModel { Grid: { } grid } page) return;
+            if (page.IsTagsView) this.GetVisualDescendants().OfType<TagsPage>().FirstOrDefault()?.FocusList();
+            else if (Results is { } results && grid.Items.Count > 0)
+                results.FocusTile(Math.Max(0, grid.Selection.Count > 0 ? grid.Selection.SelectedIndex : results.FocusedIndex));
+        },
+        DispatcherPriority.Loaded);
 
     // Esc in Jobs, Review or Check goes back to the file's information.
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)
@@ -120,14 +206,15 @@ public partial class LibraryPage : UserControl
         if (DataContext is not LibraryPageViewModel { Tags.CanEdit: true } page) return;
         e.Handled = true;
         _returnTo = Results?.FocusedIndex ?? -1;
-        page.RightPane.SelectedTab = RightPaneTab.Info;
+        page.RightPane.Open(RightPaneTab.Info);
         // Posted: a tab that was not showing has no box on screen yet.
-        Dispatcher.UIThread.Post(() => TagEditor.FindControl<TextBox>("TagText")?.Focus(NavigationMethod.Tab), DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(() => InfoPane.TagEditor.FindControl<TextBox>("TagText")?.Focus(NavigationMethod.Tab), DispatcherPriority.Loaded);
     }
 
     private void LeaveTagBox()
     {
         if (DataContext is not LibraryPageViewModel { Grid: { } grid } page) return;
+        OpenOverlay?.ShowInfo();
         if (page.IsTagsView)
         {
             this.GetVisualDescendants().OfType<TagsPage>().FirstOrDefault()?.FocusList();
@@ -163,16 +250,18 @@ public partial class LibraryPage : UserControl
         // On the window, not on the page: with nothing focused the keys never pass through the page.
         _topLevel = TopLevel.GetTopLevel(this);
         _topLevel?.AddHandler(KeyDownEvent, OnWindowKeyDown);
+        _topLevel?.AddHandler(KeyDownEvent, OnOverlayEscape, RoutingStrategies.Tunnel);
         _themes = (DataContext as LibraryPageViewModel)?.Ui.Themes ?? App.Themes;
-        _themes.Changed += ShowHeader;
-        ShowHeader();
+        _themes.Changed += ShowPack;
+        ShowPack();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _topLevel?.RemoveHandler(KeyDownEvent, OnWindowKeyDown);
+        _topLevel?.RemoveHandler(KeyDownEvent, OnOverlayEscape);
         _topLevel = null;
-        if (_themes is not null) _themes.Changed -= ShowHeader;
+        if (_themes is not null) _themes.Changed -= ShowPack;
         _themes = null;
         base.OnDetachedFromVisualTree(e);
     }

@@ -18,6 +18,13 @@ public sealed partial class LibraryPageViewModel
     public partial PageLayout Layout { get; set; } =
         PageLayout.For(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
 
+    partial void OnLayoutChanged(PageLayout oldValue, PageLayout newValue)
+    {
+        // A window that just became narrow has the right side closed.
+        if (newValue.RightOverlay && !RightPane.IsOverlay) RightPane.IsOpen = false;
+        RightPane.IsOverlay = newValue.RightOverlay;
+    }
+
     public bool IsJobsRunning => Jobs?.IsRunning == true;
 
     public string JobsName => IsJobsRunning ? Strings.HeaderJobsRunning : Strings.RightPaneJobs;

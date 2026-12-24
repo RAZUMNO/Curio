@@ -1,0 +1,247 @@
+using System.Diagnostics;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Curio.App.Services;
+using Curio.App.Themes;
+using Curio.Core.Import;
+using Curio.Core.Thumbs;
+using Curio.Data.Queries;
+
+namespace Curio.App.ViewModels;
+
+/// <summary>What the preview is of.</summary>
+public enum PreviewState { Nothing, One, Several }
+
+/// <summary>
+/// The picture and the name of the selected file, or how many are selected. The small thumbnail shows as soon as it is
+/// read; the large one replaces it once the selection has rested, so that a held arrow key makes none. Videos and
+/// animations show a still: their thumbnails. Reading and decoding happen off the UI thread; a newer selection cancels
+/// the one before, and a late picture is let go unseen. The bitmaps are its own: one is disposed as soon as another has
+/// taken its place. Public members are for the UI thread.
+/// </summary>
+public sealed partial class PreviewViewModel : ObservableObject
+{
+    private static readonly TimeSpan Rest = TimeSpan.FromMilliseconds(150);
+
+    private readonly UiContext _ui;
+    private readonly Func<long, CancellationToken, Task<TileInfo?>> _info;
+    private readonly Func<long, ThumbKind, CancellationToken, Task<EncodedThumb?>> _thumb;
+    private readonly List<Task> _running = [];
+    private CancellationTokenSource? _cts;
+    private Task _loading = Task.CompletedTask;
+    private int _version;      // of the latest thing asked for
+    private long? _fileId;     // the file shown or being read
+    private bool _large;       // its large picture is shown
+    private bool _closed;
+
+    public PreviewViewModel(LibraryHost host, UiContext ui)
+        : this(ui, async (id, ct) => (await FileQueries.GetTilesAsync(host.Session.Db, [id], ct).ConfigureAwait(false)).FirstOrDefault(),
+            (id, kind, ct) => host.Thumbs.GetAsync(id, kind, ct))
+    {
+        ArgumentNullException.ThrowIfNull(host);
+    }
+
+    /// <param name="info">Called on a worker thread, as <paramref name="thumb"/> is.</param>
+    internal PreviewViewModel(UiContext ui, Func<long, CancellationToken, Task<TileInfo?>> info,
+        Func<long, ThumbKind, CancellationToken, Task<EncodedThumb?>> thumb)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        _ui = ui;
+        _info = info;
+        _thumb = thumb;
+    }
+
+    [ObservableProperty]
+    public partial PreviewState State { get; private set; }
+
+    /// <summary>The one selected file's picture; null while it is read, and for a file without one.</summary>
+    [ObservableProperty]
+    public partial Bitmap? Picture { get; private set; }
+
+    /// <summary>The longest side of the file itself, past which its picture is not enlarged; 0 when there is no such limit.</summary>
+    [ObservableProperty]
+    public partial int LongestSide { get; private set; }
+
+    /// <summary>The icon of a file that has no picture (a key of the theme's icons), else null.</summary>
+    [ObservableProperty]
+    public partial string? PlaceholderIcon { get; private set; }
+
+    /// <summary>The file's first name with its ending.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasName))]
+    public partial string? FileName { get; private set; }
+
+    /// <summary>The pictures of several selected files, the first three; none yet.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<Bitmap> Stack { get; private set; } = [];
+
+    /// <summary>"40 files" while several are selected.</summary>
+    [ObservableProperty]
+    public partial string? CountText { get; private set; }
+
+    public bool HasName => FileName is not null;
+
+    internal ThemeService Themes => _ui.Themes;
+
+    /// <summary>How a bitmap is let go (tests record it).</summary>
+    internal Action<Bitmap> Release { get; init; } = b => b.Dispose();
+
+    /// <summary>Completes when nothing is being read any more.</summary>
+    internal Task Idle => Task.WhenAll(_running);
+
+    /// <summary>Shows the selection. The same file asked for again keeps its picture; only its name is read again.</summary>
+    public void Show(IReadOnlyList<long> selected, long? focused)
+    {
+        ArgumentNullException.ThrowIfNull(selected);
+        if (_closed) return;
+        if (selected.Count != 1)
+        {
+            Forget();
+            State = selected.Count == 0 ? PreviewState.Nothing : PreviewState.Several;
+            CountText = selected.Count == 0 ? null : GridViewModel.Count(selected.Count);
+            return;
+        }
+
+        if (_fileId == selected[0])
+        {
+            if (_loading.IsCompleted) Load(selected[0]);
+            return;
+        }
+
+        Forget();
+        _fileId = selected[0];
+        CountText = null;
+        State = PreviewState.One;
+        Load(selected[0]);
+    }
+
+    /// <summary>The file has a new thumbnail: the picture shown stays until the new one is there.</summary>
+    public void Refresh(long fileId)
+    {
+        if (_closed || _fileId != fileId) return;
+        _large = false;
+        Load(fileId);
+    }
+
+    /// <summary>Tries again for a file that showed no picture (the files folder is back).</summary>
+    public void Reload()
+    {
+        if (_closed || _fileId is not { } id || _large) return;
+        Load(id);
+    }
+
+    /// <summary>Lets go of the pictures, and completes when what was being read let go of the library.</summary>
+    public Task CloseAsync()
+    {
+        _closed = true;
+        Forget();
+        return Idle;
+    }
+
+    private void Forget()
+    {
+        _version++;
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
+        _loading = Task.CompletedTask;
+        _fileId = null;
+        _large = false;
+        SetPicture(null);
+        PlaceholderIcon = null;
+        FileName = null;
+        LongestSide = 0;
+    }
+
+    private void Load(long id)
+    {
+        _version++;
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        _loading = LoadAsync(id, _version, _large, _cts.Token);
+        _running.RemoveAll(t => t.IsCompleted);
+        _running.Add(_loading);
+    }
+
+    // Never throws.
+    private async Task LoadAsync(long id, int version, bool shown, CancellationToken ct)
+    {
+        try
+        {
+            var rest = _ui.Delay(Rest, ct);
+            _ = rest.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);   // observed, also when it is never awaited
+            var info = await Task.Run(() => _info(id, ct), ct).ConfigureAwait(false);
+            if (info is null) return;
+            var icon = $"Placeholder{TileBadges.PlaceholderFor(info)}Geometry";
+            Post(version, () =>
+            {
+                FileName = info.Name is { } name ? NameText.Of(name) : null;
+                // A drawing has no size of its own to stop at.
+                LongestSide = TileBadges.KindOf(info.Mime, info.FrameCount) == TilePlaceholder.Vector
+                    ? 0
+                    : Math.Max(info.Width ?? 0, info.Height ?? 0);
+                if (info.State == DecodeState.Ok) return;
+                SetPicture(null);
+                PlaceholderIcon = icon;
+            });
+            // The large picture already shows: a reading of the same file changes only what was read above.
+            if (info.State != DecodeState.Ok || shown) return;
+
+            if (await ReadAsync(id, ThumbKind.T256, ct).ConfigureAwait(false) is not { } small)
+            {
+                Post(version, () =>
+                {
+                    if (Picture is null) PlaceholderIcon = icon;
+                });
+                return;
+            }
+
+            Offer(version, small, large: false);
+            await rest.ConfigureAwait(false);
+            if (await ReadAsync(id, ThumbKind.T768, ct).ConfigureAwait(false) is { } large) Offer(version, large, large: true);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException && ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The preview of file {id} could not be read: {e.Message}");
+        }
+    }
+
+    private Task<Bitmap?> ReadAsync(long id, ThumbKind kind, CancellationToken ct) => Task.Run(async () =>
+    {
+        if (await _thumb(id, kind, ct).ConfigureAwait(false) is not { } thumb) return null;
+        ct.ThrowIfCancellationRequested();
+        using var stream = new MemoryStream(thumb.Data, writable: false);
+        return new Bitmap(stream);
+    }, ct);
+
+    private void Offer(int version, Bitmap picture, bool large) => _ui.Dispatcher.Post(() =>
+    {
+        if (version != _version || _closed)
+        {
+            picture.Dispose();   // nothing ever showed it
+            return;
+        }
+
+        _large = large;
+        PlaceholderIcon = null;
+        SetPicture(picture);
+    });
+
+    private void Post(int version, Action action) => _ui.Dispatcher.Post(() =>
+    {
+        if (version == _version && !_closed) action();
+    });
+
+    // The new one is bound before the old one goes; a frame already being drawn holds its own reference.
+    private void SetPicture(Bitmap? picture)
+    {
+        var old = Picture;
+        Picture = picture;
+        if (old is not null && !ReferenceEquals(old, picture)) Release(old);
+    }
+}

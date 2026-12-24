@@ -65,7 +65,7 @@ public sealed partial class InspectorViewModel : ObservableObject
 
     /// <summary>The empty text, the number of selected files, or why nothing can be shown; null while a file shows.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasMessage))]
+    [NotifyPropertyChangedFor(nameof(HasMessage), nameof(ShowsMessage))]
     public partial string? Message { get; private set; }
 
     [ObservableProperty]
@@ -82,6 +82,22 @@ public sealed partial class InspectorViewModel : ObservableObject
     [ObservableProperty]
     public partial IReadOnlyList<InspectorRow> Rows { get; private set; } = [];
 
+    /// <summary>The facts under "More".</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<InspectorRow> MoreRows { get; private set; } = [];
+
+    /// <summary>Several files are selected: the preview says how many, and the facts are their total size.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsMessage))]
+    public partial bool IsSeveral { get; private set; }
+
+    /// <summary>"More" is open. It is kept while the app runs.</summary>
+    public bool IsMoreOpen
+    {
+        get => _ui.IsMoreOpen;
+        set => SetProperty(_ui.IsMoreOpen, value, open => _ui.IsMoreOpen = open);
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNames))]
     public partial IReadOnlyList<InspectorName> Names { get; private set; } = [];
@@ -91,6 +107,9 @@ public sealed partial class InspectorViewModel : ObservableObject
     public partial IReadOnlyList<InspectorHash> Hashes { get; private set; } = [];
 
     public bool HasMessage => Message is not null;
+
+    /// <summary>The message has a place of its own; a count of files stands in the preview instead.</summary>
+    public bool ShowsMessage => HasMessage && !IsSeveral;
 
     public bool HasTotal => TotalText is not null;
 
@@ -119,6 +138,7 @@ public sealed partial class InspectorViewModel : ObservableObject
                 _fileId = null;
                 _many = null;
                 Clear(Strings.InspectorEmpty);
+                IsSeveral = false;
                 break;
             case 1:
                 var id = selected[0];
@@ -127,6 +147,7 @@ public sealed partial class InspectorViewModel : ObservableObject
                 if (_fileId != id) Clear(null);
                 _fileId = id;
                 _many = null;
+                IsSeveral = false;
                 Track(ReadFileAsync(id, _version, ct));
                 break;
             default:
@@ -135,6 +156,7 @@ public sealed partial class InspectorViewModel : ObservableObject
                 _fileId = null;
                 _many = [.. selected];
                 Clear(string.Format(CultureInfo.CurrentCulture, Strings.InspectorSelected, selected.Count));
+                IsSeveral = true;
                 Track(ReadTotalAsync(_many, _version, token));
                 break;
         }
@@ -171,6 +193,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         TotalText = null;
         DecodeNote = null;
         Rows = [];
+        MoreRows = [];
         Names = [];
         Hashes = [];
     }
@@ -233,7 +256,7 @@ public sealed partial class InspectorViewModel : ObservableObject
             DecodeState.Quarantined => Strings.GridQuarantinedTooltip,
             _ => null,
         };
-        Rows = RowsOf(file);
+        (Rows, MoreRows) = RowsOf(file);
         Names = [.. file.Names.Select(n => NameOf(n, file.Ext))];
         Hashes = [.. file.KnownHashes.Select(HashOf)];
         HasFile = true;
@@ -243,25 +266,25 @@ public sealed partial class InspectorViewModel : ObservableObject
         a with { Names = b.Names, KnownHashes = b.KnownHashes } == b
         && a.Names.SequenceEqual(b.Names) && a.KnownHashes.SequenceEqual(b.KnownHashes);
 
-    private List<InspectorRow> RowsOf(FileDetails f)
+    // The six facts that stay in sight, and the rest.
+    private (List<InspectorRow>, List<InspectorRow>) RowsOf(FileDetails f)
     {
         var culture = CultureInfo.CurrentCulture;
-        var rows = new List<InspectorRow> { new(Strings.InspectorType, TypeOf(f)) };
+        var rows = new List<InspectorRow> { new(Strings.InspectorType, TypeOf(f)), new(Strings.InspectorSize, Size(f.Size)) };
         if (f is { Width: { } width, Height: { } height })
             rows.Add(new(Strings.InspectorDimensions, string.Format(culture, Strings.InspectorDimensionsValue, width, height)));
-        rows.Add(new(Strings.InspectorSize, Size(f.Size)));
         if (f.DurationMs is { } ms) rows.Add(new(Strings.InspectorDuration, TileBadges.Duration(ms)));
-        if (f.FrameCount is { } frames and > 1) rows.Add(new(Strings.InspectorFrames, frames.ToString("N0", culture)));
-        if (f.HasAudio is { } audio) rows.Add(new(Strings.InspectorAudio, audio ? Strings.CommonYes : Strings.CommonNo));
         rows.Add(new(Strings.InspectorImported, Local(f.ImportedAt)));
-        rows.Add(new(Strings.InspectorModified, Local(f.ModifiedAt)));
         rows.Add(new(Strings.InspectorStatus, f.Status switch
         {
             "inbox" => Strings.InspectorStatusInbox,
             "archived" => Strings.InspectorStatusArchived,
             _ => Strings.InspectorStatusTrashed,
         }));
-        return rows;
+        var more = new List<InspectorRow> { new(Strings.InspectorModified, Local(f.ModifiedAt)) };
+        if (f.FrameCount is { } frames and > 1) more.Add(new(Strings.InspectorFrames, frames.ToString("N0", culture)));
+        if (f.HasAudio is { } audio) more.Add(new(Strings.InspectorAudio, audio ? Strings.CommonYes : Strings.CommonNo));
+        return (rows, more);
     }
 
     private static string TypeOf(FileDetails f)

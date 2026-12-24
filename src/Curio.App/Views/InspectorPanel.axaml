@@ -1,89 +1,58 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:views="using:Curio.App.Views"
              xmlns:res="using:Curio.App.Resources"
              x:Class="Curio.App.Views.InspectorPanel"
-             x:DataType="vm:InspectorViewModel">
+             x:DataType="vm:LibraryPageViewModel">
+  <!-- The right side's information: the preview, the name, the tags, and at the end the facts and the rating. It scrolls as
+       one; with room to spare the facts and the rating stand at the bottom. -->
   <UserControl.Styles>
-    <Style Selector="TextBlock">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
     <Style Selector="TextBlock.secondary">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-    </Style>
-    <Style Selector="ListBox">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="MaxHeight" Value="{StaticResource InspectorListMaxHeight}" />
-      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-    </Style>
-    <Style Selector="ListBoxItem">
-      <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
-    </Style>
-    <Style Selector="ListBox#NameList > ListBoxItem" x:DataType="vm:InspectorName">
-      <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
-    </Style>
-    <Style Selector="ListBox#HashList > ListBoxItem" x:DataType="vm:InspectorHash">
-      <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
     </Style>
   </UserControl.Styles>
 
-  <StackPanel Spacing="{StaticResource Space3}">
-      <TextBlock Classes="secondary" Text="{Binding Message}" IsVisible="{Binding HasMessage}" />
-      <TextBlock Text="{Binding TotalText}" IsVisible="{Binding HasTotal}" />
-      <TextBlock Text="{Binding DecodeNote}" IsVisible="{Binding HasDecodeNote}" />
-      <ItemsControl ItemsSource="{Binding Rows}" IsVisible="{Binding HasFile}">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <StackPanel Spacing="{StaticResource Space1}" />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:InspectorRow">
-            <DockPanel>
-              <TextBlock DockPanel.Dock="Left" Classes="secondary" Text="{Binding Label}"
-                         Width="{StaticResource InspectorLabelWidth}" />
-              <TextBlock Text="{Binding Value}" />
-            </DockPanel>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+  <ScrollViewer x:Name="InfoScroll" HorizontalScrollBarVisibility="Disabled">
+    <Panel MinHeight="{Binding #InfoScroll.Viewport.Height}">
+      <DockPanel LastChildFill="False">
+        <!-- The theme's frame goes here. -->
+        <Border x:Name="PreviewSlot" DockPanel.Dock="Top" DataContext="{Binding Preview}" />
 
-      <StackPanel IsVisible="{Binding HasNames}" Spacing="{StaticResource Space1}">
-        <TextBlock Classes="secondary" Text="{x:Static res:Strings.InspectorNames}" />
-        <ListBox x:Name="NameList" ItemsSource="{Binding Names}"
-                 AutomationProperties.Name="{x:Static res:Strings.InspectorNames}">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:InspectorName">
-              <StackPanel>
-                <TextBlock Text="{Binding Name}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-                <TextBlock Classes="secondary" Text="{Binding RealType}"
-                           IsVisible="{Binding RealType, Converter={x:Static ObjectConverters.IsNotNull}}" />
-              </StackPanel>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-      </StackPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="{StaticResource InfoHeadMargin}">
+          <TextBlock x:Name="PreviewName" Text="{Binding Preview.FileName}" ToolTip.Tip="{Binding Preview.FileName}"
+                     IsVisible="{Binding Preview.HasName, FallbackValue=False}" MaxLines="2" TextWrapping="Wrap"
+                     TextTrimming="CharacterEllipsis" FontSize="{StaticResource FontSizeHeading}" FontWeight="SemiBold"
+                     LineHeight="{StaticResource InfoNameLineHeight}" Margin="{StaticResource InfoNameMargin}" />
+          <TextBlock x:Name="InfoMessage" Classes="secondary" Text="{Binding Inspector.Message}" TextWrapping="Wrap"
+                     IsVisible="{Binding Inspector.ShowsMessage, FallbackValue=False}" Margin="{StaticResource InfoNameMargin}" />
+          <Border x:Name="TagBoxSlot" IsVisible="{Binding Tags.CanEdit, FallbackValue=False}"
+                  Padding="{StaticResource TagBoxSlotPadding}">
+            <views:TagBox x:Name="TagEditor" DataContext="{Binding Tags.Box}" />
+          </Border>
+          <views:TagPanel x:Name="TagsSlot" DataContext="{Binding Tags}" IsVisible="{Binding HasFiles, FallbackValue=False}" />
+        </StackPanel>
 
-      <StackPanel IsVisible="{Binding HasHashes}" Spacing="{StaticResource Space1}">
-        <TextBlock Classes="secondary" Text="{x:Static res:Strings.InspectorHashes}" />
-        <ListBox x:Name="HashList" ItemsSource="{Binding Hashes}"
-                 AutomationProperties.Name="{x:Static res:Strings.InspectorHashes}">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:InspectorHash">
-              <DockPanel>
-                <Button x:Name="CopyHash" DockPanel.Dock="Right" Content="{x:Static res:Strings.InspectorCopy}"
-                        Command="{Binding CopyCommand}" AutomationProperties.Name="{Binding CopyName}"
-                        VerticalAlignment="Center" />
-                <StackPanel>
-                  <TextBlock Text="{Binding Title}" ToolTip.Tip="{Binding Hex}" />
-                  <TextBlock Classes="secondary" Text="{Binding Status}" />
-                </StackPanel>
-              </DockPanel>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-      </StackPanel>
-  </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="{StaticResource InfoFootMargin}" Spacing="{StaticResource Space3}">
+          <views:FactsPanel x:Name="InspectorSlot" DataContext="{Binding Inspector}" />
+          <DockPanel x:Name="RatingRow" DataContext="{Binding Tags}" IsVisible="{Binding HasFiles, FallbackValue=False}">
+            <TextBlock DockPanel.Dock="Left" Classes="secondary" Text="{x:Static res:Strings.RatingLabel}"
+                       Width="{StaticResource InspectorLabelWidth}" Margin="{StaticResource InfoLabelMargin}"
+                       VerticalAlignment="Center" />
+            <ComboBox x:Name="RatingPicker" ItemsSource="{Binding Ratings}" SelectedItem="{Binding Rating}"
+                      IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch"
+                      PlaceholderText="{Binding RatingPlaceholder}"
+                      AutomationProperties.Name="{x:Static res:Strings.RatingLabel}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:RatingChoice">
+                  <TextBlock Text="{Binding Text}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </DockPanel>
+        </StackPanel>
+      </DockPanel>
+    </Panel>
+  </ScrollViewer>
 </UserControl>

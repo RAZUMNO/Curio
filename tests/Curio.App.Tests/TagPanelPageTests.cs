@@ -231,13 +231,14 @@ public class TagPanelPageTests
         p.Window.UpdateLayout();
 
         Assert.Equal(5_000, scroll.Offset.Y);
-        Assert.Equal(before, box.TranslatePoint(default, p.Window));
+        // The column scrolls as one: the box moves with the tags.
+        Assert.Equal(before!.Value.Y - 5_000, box.TranslatePoint(default, p.Window)!.Value.Y);
         Assert.InRange(list.GetRealizedContainers().Count(), 1, 200);
         // The details of the file follow the tags.
         scroll.Offset = new Vector(0, 1_000_000);
         Dispatcher.UIThread.RunJobs();
         p.Window.UpdateLayout();
-        Assert.True(p.Window.GetVisualDescendants().OfType<InspectorPanel>().Single().IsEffectivelyVisible);
+        Assert.True(p.Window.GetVisualDescendants().OfType<FactsPanel>().Single().IsEffectivelyVisible);
     }
 
     [AvaloniaFact]

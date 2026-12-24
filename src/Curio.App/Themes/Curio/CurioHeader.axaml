@@ -245,7 +245,7 @@
       </ItemsControl>
 
       <StackPanel x:Name="Panels" Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="{StaticResource PanelsMargin}">
-        <ctl:StateButton x:Name="JobsButton" Classes="panel" IsChecked="{Binding RightPane.IsJobs, Mode=OneWay}"
+        <ctl:StateButton x:Name="JobsButton" Classes="panel" IsChecked="{Binding RightPane.JobsShown, Mode=OneWay}"
                          Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Jobs}"
                          IsVisible="{Binding Jobs, Converter={x:Static ObjectConverters.IsNotNull}}"
                          AutomationProperties.Name="{Binding JobsName}">
@@ -259,7 +259,7 @@
             <TextBlock Classes="label" Text="{x:Static res:Strings.RightPaneJobs}" VerticalAlignment="Center" />
           </StackPanel>
         </ctl:StateButton>
-        <ctl:StateButton x:Name="ReviewButton" Classes="panel" IsChecked="{Binding RightPane.IsReview, Mode=OneWay}"
+        <ctl:StateButton x:Name="ReviewButton" Classes="panel" IsChecked="{Binding RightPane.ReviewShown, Mode=OneWay}"
                          Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Review}"
                          IsVisible="{Binding Review, Converter={x:Static ObjectConverters.IsNotNull}}"
                          AutomationProperties.Name="{Binding ReviewHeader}">
@@ -272,7 +272,7 @@
             <TextBlock Classes="count" Text="{Binding ReviewCountText}" IsVisible="{Binding ReviewWaits}" />
           </StackPanel>
         </ctl:StateButton>
-        <ctl:StateButton x:Name="CheckButton" Classes="panel" IsChecked="{Binding RightPane.IsCheck, Mode=OneWay}"
+        <ctl:StateButton x:Name="CheckButton" Classes="panel" IsChecked="{Binding RightPane.CheckShown, Mode=OneWay}"
                          Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Check}"
                          IsVisible="{Binding CheckPanel, Converter={x:Static ObjectConverters.IsNotNull}}"
                          AutomationProperties.Name="{Binding CheckHeader}">

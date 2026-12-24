@@ -94,20 +94,5 @@
         </DataTemplate>
       </ItemsControl.DataTemplates>
     </ItemsControl>
-
-    <DockPanel x:Name="RatingRow" Margin="{StaticResource TagHeaderMargin}">
-      <TextBlock DockPanel.Dock="Left" Classes="secondary" Text="{x:Static res:Strings.RatingLabel}"
-                 Width="{StaticResource InspectorLabelWidth}" VerticalAlignment="Center" />
-      <ComboBox x:Name="RatingPicker" ItemsSource="{Binding Ratings}" SelectedItem="{Binding Rating}"
-                IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch"
-                PlaceholderText="{Binding RatingPlaceholder}"
-                AutomationProperties.Name="{x:Static res:Strings.RatingLabel}">
-        <ComboBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:RatingChoice">
-            <TextBlock Text="{Binding Text}" />
-          </DataTemplate>
-        </ComboBox.ItemTemplate>
-      </ComboBox>
-    </DockPanel>
   </StackPanel>
 </UserControl>

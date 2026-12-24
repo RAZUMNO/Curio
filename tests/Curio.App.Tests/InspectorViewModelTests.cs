@@ -63,7 +63,7 @@ public sealed class InspectorViewModelTests
         return vm;
     }
 
-    private static string? Row(InspectorViewModel vm, string label) => vm.Rows.SingleOrDefault(r => r.Label == label)?.Value;
+    private static string? Row(InspectorViewModel vm, string label) => vm.Rows.Concat(vm.MoreRows).SingleOrDefault(r => r.Label == label)?.Value;
 
     private static string Format(string format, params object[] args) => string.Format(CultureInfo.CurrentCulture, format, args);
 
@@ -136,8 +136,8 @@ public sealed class InspectorViewModelTests
         var vm = await ShowingAsync(File(width: null, height: null, frames: null));
 
         Assert.Equal(
-            [Strings.InspectorType, Strings.InspectorSize, Strings.InspectorImported, Strings.InspectorModified, Strings.InspectorStatus],
-            vm.Rows.Select(r => r.Label));
+            [Strings.InspectorType, Strings.InspectorSize, Strings.InspectorImported, Strings.InspectorStatus, Strings.InspectorModified],
+            vm.Rows.Concat(vm.MoreRows).Select(r => r.Label));
     }
 
     [Fact]

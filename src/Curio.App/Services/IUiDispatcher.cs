@@ -29,6 +29,9 @@ public sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs,
 {
     public ThemeService Themes { get; init; } = App.Themes;
 
+    /// <summary>"More" under a file's facts is open: kept while the app runs.</summary>
+    public bool IsMoreOpen { get; set; }
+
     public IClipboardFiles Clipboard { get; init; } = NoClipboardFiles.Instance;
 
     public IClipboardText ClipboardText { get; init; } = NoClipboardText.Instance;

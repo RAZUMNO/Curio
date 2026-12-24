@@ -10,6 +10,8 @@
   <Thickness x:Key="PanePadding">12</Thickness>
   <Thickness x:Key="SidebarPadding">0,6,0,12</Thickness>
   <Thickness x:Key="HairlineBorderThickness">1</Thickness>
+  <!-- The left edge of a panel that lies over another. -->
+  <Thickness x:Key="RaisedBorderThickness">1,0,0,0</Thickness>
   <Thickness x:Key="NoBorderThickness">0</Thickness>
   <Thickness x:Key="DropBorderThickness">2</Thickness>
   <Thickness x:Key="BannerPadding">12,8</Thickness>
@@ -29,9 +31,9 @@
   <Thickness x:Key="BatchPadding">0,8,0,12</Thickness>
   <x:Double x:Key="GridSplitterWidth">1</x:Double>
   <GridLength x:Key="SplitterColumnWidth">1</GridLength>
-  <!-- The library page's sidebar and inspector columns (220 and 300 px). -->
+  <!-- The library page's sidebar and inspector columns (220 and 316 px). -->
   <GridLength x:Key="SidebarWidth">220</GridLength>
-  <GridLength x:Key="InspectorWidth">300</GridLength>
+  <GridLength x:Key="InspectorWidth">316</GridLength>
   <x:Double x:Key="StartPageWidth">420</x:Double>
   <x:Double x:Key="DialogWidth">440</x:Double>
   <x:Double x:Key="SettingsWidth">520</x:Double>
@@ -42,7 +44,15 @@
   <x:Double x:Key="ThumbWindowHeight">560</x:Double>
   <x:Double x:Key="PeekWidth">900</x:Double>
   <x:Double x:Key="PeekHeight">600</x:Double>
-  <x:Double x:Key="InspectorLabelWidth">88</x:Double>
+  <x:Double x:Key="InspectorLabelWidth">90</x:Double>
+  <!-- The right side's information: round the name and the tags, and round the facts at its end. -->
+  <Thickness x:Key="InfoHeadMargin">16,14,16,0</Thickness>
+  <Thickness x:Key="InfoFootMargin">16,14,16,16</Thickness>
+  <Thickness x:Key="InfoMorePadding">0,4,0,0</Thickness>
+  <Thickness x:Key="InfoNameMargin">0,0,0,12</Thickness>
+  <Thickness x:Key="InfoLabelMargin">0,0,8,0</Thickness>
+  <x:Double x:Key="InfoNameLineHeight">22</x:Double>
+  <x:Double x:Key="FactsSpacing">3</x:Double>
   <x:Double x:Key="InspectorListMaxHeight">240</x:Double>
   <!-- The tag suggestion list. -->
   <!-- The sidebar (numbers from the board). Its rows' backgrounds stand 12 from the left and 10 from the right; the

@@ -56,6 +56,7 @@ public static class TokenKeys
     [
         "ContentControlThemeFontFamily", "TilePainter", "TileCellWidth", "TileCellHeight", "TileRadius", "ControlRadius",
         "SmallRadius", "ItemRadius", "PlaceRadius", "FocusRadius", "EnterRadius", "BadgeRadius", "PageSidebarReach",
+        "RaisedShadow",
     ];
 
     public static IReadOnlyList<(string Text, string Surface, double Least)> Pairs { get; } = BuildPairs();

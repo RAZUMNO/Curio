@@ -102,6 +102,10 @@
           <MenuFlyout Placement="BottomEdgeAlignedRight" />
         </Button.Flyout>
       </Button>
+      <!-- A narrow window has the right side closed. -->
+      <Button x:Name="InfoButton" Classes="quiet" Content="{x:Static res:Strings.InfoButton}"
+              IsVisible="{Binding Layout.RightOverlay}" Command="{Binding RightPane.ToggleCommand}"
+              CommandParameter="{x:Static vm:RightPaneTab.Info}" />
     </WrapPanel>
   </ctl:TitlePanel>
 </UserControl>

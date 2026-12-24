@@ -17,9 +17,6 @@
     <DataTemplate DataType="vm:TagsPageViewModel" x:DataType="vm:TagsPageViewModel">
       <views:TagsPage />
     </DataTemplate>
-    <DataTemplate DataType="vm:InspectorViewModel" x:DataType="vm:InspectorViewModel">
-      <views:InspectorPanel />
-    </DataTemplate>
     <DataTemplate DataType="vm:JobsViewModel" x:DataType="vm:JobsViewModel">
       <views:JobsPanel />
     </DataTemplate>
@@ -37,6 +34,12 @@
       <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />
       <Setter Property="Padding" Value="{StaticResource QuietButtonPadding}" />
       <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    </Style>
+    <!-- Over the grid, in a narrow window: a raised panel. -->
+    <Style Selector="Border#Inspector.overlay">
+      <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource RaisedBorderThickness}" />
+      <Setter Property="BoxShadow" Value="{DynamicResource RaisedShadow}" />
     </Style>
     <Style Selector="Border#Sidebar">
       <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
@@ -137,34 +140,22 @@
         </Panel>
       </DockPanel>
 
-      <GridSplitter Grid.Row="1" Grid.Column="3" ResizeDirection="Columns" />
+      <GridSplitter x:Name="RightSplitter" Grid.Row="1" Grid.Column="3" ResizeDirection="Columns" />
 
-      <Border x:Name="Inspector" Grid.Row="1" Grid.Column="4"
-              Padding="{StaticResource PanePadding}" Background="{DynamicResource SurfaceRaisedBrush}">
+      <!-- In a narrow window it has no column: it is closed, or lies over the grid's right side (see the code). -->
+      <Border x:Name="Inspector" Grid.Row="1" Grid.Column="4" Background="{DynamicResource SurfaceRaisedBrush}"
+              Classes.overlay="{Binding RightPane.IsOverlay}" IsVisible="{Binding RightPane.IsShown}">
         <!-- One of four shows, opened from the header; the others keep their state while hidden. -->
         <Panel x:Name="RightPanels">
           <Panel x:Name="InfoArea" IsVisible="{Binding RightPane.IsInfo}">
-            <!-- The tag box stays in place; tags, rating and the file's details scroll below it. -->
-            <DockPanel x:Name="InfoPane" IsVisible="{Binding HasInspector}">
-              <Border x:Name="TagBoxSlot" DockPanel.Dock="Top" IsVisible="{Binding Tags.CanEdit, FallbackValue=False}"
-                      Padding="{StaticResource TagBoxSlotPadding}">
-                <views:TagBox x:Name="TagEditor" DataContext="{Binding Tags.Box}" />
-              </Border>
-              <ScrollViewer x:Name="InfoScroll" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="{StaticResource Space4}">
-                  <views:TagPanel x:Name="TagsSlot" DataContext="{Binding Tags}"
-                                  IsVisible="{Binding HasFiles, FallbackValue=False}" />
-                  <ContentControl x:Name="InspectorSlot" Content="{Binding Inspector}" />
-                </StackPanel>
-              </ScrollViewer>
-            </DockPanel>
+            <views:InspectorPanel x:Name="InfoPane" IsVisible="{Binding HasInspector}" />
             <TextBlock x:Name="InspectorPlaceholder" Text="{x:Static res:Strings.InspectorEmpty}"
-                       TextWrapping="Wrap" IsVisible="{Binding !HasInspector}"
+                       TextWrapping="Wrap" IsVisible="{Binding !HasInspector}" Margin="{StaticResource PanePadding}"
                        Foreground="{DynamicResource TextSecondaryBrush}" />
           </Panel>
-          <ContentControl x:Name="JobsSlot" Content="{Binding Jobs}" IsVisible="{Binding RightPane.IsJobs}" />
-          <ContentControl x:Name="ReviewSlot" Content="{Binding Review}" IsVisible="{Binding RightPane.IsReview}" />
-          <ContentControl x:Name="CheckSlot" Content="{Binding CheckPanel}" IsVisible="{Binding RightPane.IsCheck}" />
+          <ContentControl x:Name="JobsSlot" Content="{Binding Jobs}" IsVisible="{Binding RightPane.IsJobs}" Margin="{StaticResource PanePadding}" />
+          <ContentControl x:Name="ReviewSlot" Content="{Binding Review}" IsVisible="{Binding RightPane.IsReview}" Margin="{StaticResource PanePadding}" />
+          <ContentControl x:Name="CheckSlot" Content="{Binding CheckPanel}" IsVisible="{Binding RightPane.IsCheck}" Margin="{StaticResource PanePadding}" />
         </Panel>
       </Border>
     </Grid>
