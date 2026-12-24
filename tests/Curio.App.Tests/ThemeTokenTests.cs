@@ -20,7 +20,7 @@ public class ThemeTokenTests
     private static readonly string[] SharedKeys =
     [
         "Space1", "Space2", "Space3", "Space4", "Space6", "PanePadding", "TileRadius", "SidebarWidth",
-        "InspectorWidth", "TileSize", "ContentControlThemeFontFamily",
+        "InspectorWidth", "TileCellWidth", "TileCellHeight", "ContentControlThemeFontFamily",
     ];
 
     [AvaloniaTheory]
@@ -38,7 +38,7 @@ public class ThemeTokenTests
     [AvaloniaFact]
     public void Spacing_follows_the_4px_grid()
     {
-        foreach (var key in new[] { "Space1", "Space2", "Space3", "Space4", "Space6", "TileSize" })
+        foreach (var key in new[] { "Space1", "Space2", "Space3", "Space4", "Space6", "TileCellWidth", "TileCellHeight" })
         {
             Application.Current!.TryGetResource(key, ThemeVariant.Dark, out var value);
             Assert.Equal(0, (double)value! % 4);

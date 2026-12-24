@@ -223,13 +223,13 @@ public partial class ResultsGrid : UserControl
         if (_shown.Remove(e.Container, out var tile)) _grid?.Tiles.Cleared(tile);
     }
 
-    // A tile's side on screen in device pixels: what the thumbnail has to fill.
+    // The longer side of a tile on screen in device pixels: what the thumbnail has to fill.
     private void UpdateTileSize()
     {
         if (_grid is null || Tiles.ItemsPanelRoot is not VirtualizingUniformGrid panel || panel.CellSize.Width <= 0) return;
         var padding = this.TryFindResource("TilePadding", out var value) && value is Avalonia.Thickness t ? t.Left + t.Right : 0;
         var scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        _grid.Tiles.TilePixelSize = (int)Math.Ceiling((panel.CellSize.Width - padding) * scaling);
+        _grid.Tiles.TilePixelSize = (int)Math.Ceiling((Math.Max(panel.CellSize.Width, panel.CellSize.Height) - padding) * scaling);
     }
 
     private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)

@@ -7,8 +7,9 @@ using Curio.Data.Sql;
 
 namespace Curio.Data.Queries;
 
-/// <summary>What a grid tile shows of a file.</summary>
-public sealed record TileInfo(long Id, string Mime, string Ext, int? Width, int? Height, long? DurationMs, int? FrameCount, DecodeState State, string Status);
+/// <summary>What a grid tile shows of a file. <paramref name="Name"/>: the first name it arrived under, with its ending.</summary>
+public sealed record TileInfo(long Id, string Mime, string Ext, int? Width, int? Height, long? DurationMs, int? FrameCount, DecodeState State, string Status,
+    string? Name = null);
 
 /// <summary>A name the file arrived under.</summary>
 public sealed record FileName(string Name, string Source, long FirstSeenMs);
@@ -145,13 +146,18 @@ public static class FileQueries
             for (var start = 0; start < ids.Count; start += Chunk)
             {
                 ct.ThrowIfCancellationRequested();
-                using var cmd = InIds(c, "SELECT id, mime, ext, width, height, duration_ms, frame_count, decode_state, status FROM files WHERE id IN (", ids, start);
+                using var cmd = InIds(c, """
+                    SELECT id, mime, ext, width, height, duration_ms, frame_count, decode_state, status,
+                           (SELECT name FROM file_names WHERE file_id = files.id ORDER BY id LIMIT 1)
+                      FROM files WHERE id IN (
+                    """, ids, start);
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
                 {
                     var id = r.GetInt64(0);
                     found[id] = new TileInfo(id, r.GetString(1), r.GetString(2), (int?)r.GetInt64OrNull(3), (int?)r.GetInt64OrNull(4),
-                        r.GetInt64OrNull(5), (int?)r.GetInt64OrNull(6), FilesRepository.DecodeStateFromDb(r.GetString(7)), r.GetString(8));
+                        r.GetInt64OrNull(5), (int?)r.GetInt64OrNull(6), FilesRepository.DecodeStateFromDb(r.GetString(7)), r.GetString(8),
+                        r.IsDBNull(9) ? null : r.GetString(9));
                 }
             }
         }

@@ -11,7 +11,7 @@ public readonly record struct TileState(bool Selected, bool Hovered, bool Focuse
 /// </summary>
 public interface ITilePainter
 {
-    /// <summary>The least size of a grid cell.</summary>
+    /// <summary>The least size of a grid cell: the tile and half of the gap on every side.</summary>
     Size CellSize { get; }
 
     void Measure(TileView tile, Size size);

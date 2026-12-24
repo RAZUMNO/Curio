@@ -43,7 +43,7 @@ public static class TokenKeys
         "Space1", "Space2", "Space3", "Space4", "Space6",
         "FontSizeSmall", "FontSizeSecondary", "FontSizeBody", "FontSizeSection", "FontSizeHeading", "FontSizeLarge",
         "FontSizeTitle",
-        "ContentControlThemeFontFamily", "TileRadius",
+        "ContentControlThemeFontFamily", "TileRadius", "TileCellWidth", "TileCellHeight",
     ];
 
     public static IReadOnlyList<(string Text, string Surface, double Least)> Pairs { get; } = BuildPairs();

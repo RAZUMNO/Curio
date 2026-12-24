@@ -336,6 +336,9 @@ public class ThemeKitTests
         }
     }
 
+    // A captured pixel is RGBA.
+    private static (byte R, byte G, byte B) Rgb(uint pixel) => ((byte)pixel, (byte)(pixel >> 8), (byte)(pixel >> 16));
+
     [AvaloniaFact]
     public void A_selected_row_has_a_bar_and_a_selected_tile_a_frame()
     {
@@ -355,13 +358,13 @@ public class ThemeKitTests
             Assert.True(bar.IsVisible);
             Assert.Equal(3, bar.Bounds.Width);
 
-            var frame = Mark(tiles);
-            var item = tiles.GetVisualDescendants().OfType<ListBoxItem>().Single();
-            Assert.True(frame.IsVisible);
-            Assert.Equal(new Thickness(2), frame.BorderThickness);
-            // Inside the keyboard's outline, around the whole tile.
-            Assert.Equal(item.Bounds.Width - 4, frame.Bounds.Width);
-            Assert.Equal(item.Bounds.Height - 4, frame.Bounds.Height);
+            // The tile's painter draws the frame: 3 px of the accent around the tile.
+            var tile = tiles.GetVisualDescendants().OfType<TileView>().Single();
+            Assert.True(tile.IsSelected);
+            var shot = window.CaptureRenderedFrame()!;
+            var at = tile.TranslatePoint(new Point(-2, tile.Bounds.Height / 2), window)!.Value;
+            var accent = ((ISolidColorBrush)tile.AccentBrush!).Color;
+            Assert.Equal((accent.R, accent.G, accent.B), Rgb(Snapshots.PixelAt(shot, (int)at.X, (int)at.Y)));
         }
         finally
         {

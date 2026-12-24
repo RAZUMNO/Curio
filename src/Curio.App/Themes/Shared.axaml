@@ -14,7 +14,8 @@
   <Thickness x:Key="DropBorderThickness">2</Thickness>
   <Thickness x:Key="BannerPadding">12,8</Thickness>
   <Thickness x:Key="BannerMargin">12,8,12,0</Thickness>
-  <Thickness x:Key="GridPadding">8,0,8,8</Thickness>
+  <!-- With TilePadding round each tile: the tiles stand 16 from the sides, 4 below the top and 20 above the end. -->
+  <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
   <Thickness x:Key="DialogButtonsMargin">0,12,0,0</Thickness>
   <Thickness x:Key="TopBarMargin">12,12,12,8</Thickness>
   <Thickness x:Key="SidebarMenuMargin">0,0,0,8</Thickness>
@@ -32,7 +33,6 @@
   <!-- The library page's sidebar and inspector columns (220 and 300 px). -->
   <GridLength x:Key="SidebarWidth">220</GridLength>
   <GridLength x:Key="InspectorWidth">300</GridLength>
-  <x:Double x:Key="TileSize">168</x:Double>
   <x:Double x:Key="StartPageWidth">420</x:Double>
   <x:Double x:Key="DialogWidth">440</x:Double>
   <x:Double x:Key="SettingsWidth">520</x:Double>
@@ -94,8 +94,8 @@
   <x:Double x:Key="FontSizeTitle">26</x:Double>
   <x:Double x:Key="FontSizeTabHeader">12</x:Double>
 
-  <Thickness x:Key="BadgeMargin">4</Thickness>
-  <Thickness x:Key="BadgePadding">4,0</Thickness>
+  <!-- A tile's badge from its lower left corner. -->
+  <Thickness x:Key="BadgeMargin">10</Thickness>
   <Thickness x:Key="TrashBarPadding">12,0,12,8</Thickness>
   <x:Double x:Key="PlaceholderIconSize">32</x:Double>
   <!-- The ordinary controls (MD-a's looks and, after it, every theme's). -->

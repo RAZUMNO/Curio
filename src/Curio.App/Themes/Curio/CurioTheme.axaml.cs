@@ -9,7 +9,14 @@ public partial class CurioTheme : ThemePack
 {
     public const string ThemeKey = "curio";
 
-    public CurioTheme() => AvaloniaXamlLoader.Load(this);
+    public CurioTheme()
+    {
+        AvaloniaXamlLoader.Load(this);
+        // What the grid takes from the pack: through resources, so that another pack brings its own.
+        Resources["TilePainter"] = TilePainter;
+        Resources["TileCellWidth"] = TilePainter.CellSize.Width;
+        Resources["TileCellHeight"] = TilePainter.CellSize.Height;
+    }
 
     public override string Key => ThemeKey;
 

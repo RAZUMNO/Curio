@@ -29,6 +29,9 @@ internal sealed class FakeTileSource : ITileSource
 
     public Func<long, bool> HasThumb { get; set; } = _ => true;
 
+    /// <summary>When set, each file's own thumbnail.</summary>
+    public Func<long, byte[]>? Picture { get; set; }
+
     public Task<IReadOnlyList<TileInfo>> GetInfoAsync(IReadOnlyList<long> ids, CancellationToken ct)
     {
         InfoCalls.Enqueue([.. ids]);
@@ -39,6 +42,6 @@ internal sealed class FakeTileSource : ITileSource
     {
         ThumbCalls.Enqueue((fileId, kind, ct, Environment.CurrentManagedThreadId));
         if (Gate is { } gate) await gate.Task.ConfigureAwait(false);
-        return HasThumb(fileId) ? new EncodedThumb(_webp, 64, 48) : null;
+        return HasThumb(fileId) ? new EncodedThumb(Picture?.Invoke(fileId) ?? _webp, 64, 48) : null;
     }
 }

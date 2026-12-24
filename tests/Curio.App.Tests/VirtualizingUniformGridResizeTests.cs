@@ -198,13 +198,13 @@ public class VirtualizingUniformGridResizeTests
         window.SetRenderScaling(scaling);
         Dispatcher.UIThread.RunJobs();
         var grid = new FileGrid(window, UiTestHarness.LibraryPageOf(window).FindControl<ListBox>("FileGrid")!, null);
-        Resize(grid, 1824 / scaling);
+        Resize(grid, 1817 / scaling);
         grid.ScrollTo(MaxOffset(grid));
         var viewportWidth = grid.Scroll.Viewport.Width;
         Assert.Equal(3, grid.Panel.Columns);
         var painted = CheckEachPaintedStep(grid, () => AssertAtEnd(grid));
 
-        Resize(grid, 1823 / scaling);
+        Resize(grid, 1816 / scaling);
 
         // The arranged width did not change (the rounding collision this test needs) while the columns did.
         Assert.Equal(2, grid.Panel.Columns);
