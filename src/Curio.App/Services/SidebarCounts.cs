@@ -100,6 +100,9 @@ public sealed class SidebarCounts(LibraryHost host, Func<TimeSpan, CancellationT
         }
     }
 
+    /// <summary>Test seam: how many listen for the numbers.</summary>
+    internal int Listeners => Changed?.GetInvocationList().Length ?? 0;
+
     /// <summary>Completes when nothing is being read or waiting to be.</summary>
     internal Task WhenIdle
     {

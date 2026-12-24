@@ -8,6 +8,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Curio.App.Controls;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
@@ -305,7 +306,6 @@ public class ImportCommandsTests
         var page = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
 
         Assert.Null(page.Import);
-        Assert.Null(page.SidebarCommands);
     }
 
     private static async Task<MainWindow> ShowAsync(ImportFixture f)
@@ -379,7 +379,7 @@ public class ImportCommandsTests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(0, f.Clipboard.Reads);
 
-            page.FindControl<ListBox>("NavigationList")!.ContainerFromIndex(0)!.Focus();
+            page.GetVisualDescendants().OfType<StateButton>().First(b => b.Classes.Contains("place")).Focus();
             window.KeyPress(Key.O, RawInputModifiers.Control, PhysicalKey.O, null);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(1, f.Dialogs.FilePicks);
@@ -390,9 +390,10 @@ public class ImportCommandsTests
             await WaitForDialogsAsync(f, 1);
 
             Assert.Equal([a], Assert.Single(await f.BatchesAsync()).Select(p => p.SourcePath));
-            var buttons = window.GetVisualDescendants().OfType<Button>().Where(x => x.IsEffectivelyVisible).Select(x => x.Content as string).ToList();
-            Assert.Contains(Strings.ImportAddFiles, buttons);
-            Assert.Contains(Strings.ImportAddFolder, buttons);
+            var buttons = window.GetVisualDescendants().OfType<Button>().Where(x => x.IsEffectivelyVisible).ToList();
+            Assert.Single(buttons, x => x.Name == "AddFilesButton");
+            var menu = Assert.IsType<MenuFlyout>(Assert.Single(buttons, x => x.Name == "AddMoreButton").Flyout);
+            Assert.Equal([Strings.ImportAddFiles, Strings.ImportAddFolder], menu.Items.OfType<MenuItem>().Select(i => i.Header));
             Snapshots.Capture(window, "import-sidebar");
         }
         finally

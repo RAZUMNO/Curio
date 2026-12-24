@@ -105,6 +105,9 @@ public sealed partial class JobsViewModel : ObservableObject
 
     public bool HasFinished => Batches.Any(b => b.Finished);
 
+    /// <summary>A batch is at work or waits its turn. An export that is set aside is neither.</summary>
+    public bool IsRunning => Batches.Any(b => b.Running && b is not ExportBatchViewModel { IsSetAside: true });
+
     /// <summary>True from <see cref="CloseAsync"/> on.</summary>
     internal bool IsClosed => _closed;
 
@@ -527,6 +530,7 @@ public sealed partial class JobsViewModel : ObservableObject
         ActivityText = activity;
         OnPropertyChanged(nameof(HasNoBatches));
         OnPropertyChanged(nameof(HasFinished));
+        OnPropertyChanged(nameof(IsRunning));
         if (progressed) Progressed?.Invoke();
         foreach (var batch in finished)
         {
@@ -623,6 +627,7 @@ public sealed partial class JobsViewModel : ObservableObject
             if (batch is ExportBatchViewModel export) WithdrawPausedToast(export);
             OnPropertyChanged(nameof(HasNoBatches));
             OnPropertyChanged(nameof(HasFinished));
+            OnPropertyChanged(nameof(IsRunning));
         });
     }
 

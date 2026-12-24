@@ -183,9 +183,6 @@
   <data name="SmartFolderDoneDeleted" xml:space="preserve"><value>Deleted the smart folder {0}.</value></data>
   <data name="UndoGoneSmart" xml:space="preserve"><value>The smart folder no longer exists.</value></data>
   <data name="UndoNameTakenSmart" xml:space="preserve"><value>This can't be undone: another smart folder has that name now.</value></data>
-  <data name="NavDownloads" xml:space="preserve"><value>Downloads</value></data>
-  <data name="NavLaterTooltip" xml:space="preserve"><value>Arrives in a later version</value></data>
-  <data name="LibraryMenu" xml:space="preserve"><value>Library</value></data>
   <data name="LibraryMenuClose" xml:space="preserve"><value>Close library</value></data>
   <data name="LibraryMenuOpenAnother" xml:space="preserve"><value>Open another library…</value></data>
   <data name="LibraryMenuSettings" xml:space="preserve"><value>Settings…</value></data>
@@ -193,7 +190,7 @@
   <data name="RightPaneJobs" xml:space="preserve"><value>Jobs</value></data>
   <data name="RightPaneReview" xml:space="preserve"><value>Review</value></data>
   <data name="RightPaneCheck" xml:space="preserve"><value>Check</value></data>
-  <data name="SearchPlaceholder" xml:space="preserve"><value>Search tags and files, e.g. blue_sky artist:name type:video size:&gt;2mb</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Search tags and files</value></data>
   <data name="EmptyLibrary" xml:space="preserve"><value>No files yet. Drop files here to import them.</value></data>
   <data name="InspectorEmpty" xml:space="preserve"><value>Select a file to see its details.</value></data>
   <data name="StatusItemCount" xml:space="preserve"><value>{0:N0} files</value></data>
@@ -997,4 +994,16 @@
   <data name="WindowRestore" xml:space="preserve">
     <value>Restore</value>
   </data>
+  <data name="HeaderLibraryMenu" xml:space="preserve"><value>Curio, library menu</value></data>
+  <data name="HeaderLibraryTip" xml:space="preserve"><value>Library</value></data>
+  <data name="HeaderAddFiles" xml:space="preserve"><value>Add files</value></data>
+  <data name="HeaderAddMore" xml:space="preserve"><value>More ways to add</value></data>
+  <data name="HeaderSettings" xml:space="preserve"><value>Settings</value></data>
+  <data name="HeaderThemeDark" xml:space="preserve"><value>Dark theme</value></data>
+  <data name="HeaderThemeLight" xml:space="preserve"><value>Light theme</value></data>
+  <data name="HeaderThemeDarkTip" xml:space="preserve"><value>Dark theme is on. Switch to light</value></data>
+  <data name="HeaderThemeLightTip" xml:space="preserve"><value>Light theme is on. Switch to dark</value></data>
+  <data name="HeaderPlaceName" xml:space="preserve"><value>{0}, {1}</value></data>
+  <data name="HeaderJobsRunning" xml:space="preserve"><value>Jobs, running</value></data>
+  <data name="HeaderSearchTip" xml:space="preserve"><value>For example: blue_sky artist:name type:video size:&gt;2mb</value></data>
 </root>

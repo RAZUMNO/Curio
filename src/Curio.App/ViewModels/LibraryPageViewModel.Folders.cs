@@ -94,7 +94,12 @@ public sealed partial class LibraryPageViewModel
     }
 
     /// <summary>The library is closing: stops the counts and waits for their reading.</summary>
-    internal Task CloseCountsAsync() => Counts?.DisposeAsync().AsTask() ?? Task.CompletedTask;
+    internal Task CloseCountsAsync()
+    {
+        if (Counts is not { } counts) return Task.CompletedTask;
+        counts.Changed -= OnCountsChanged;
+        return counts.DisposeAsync().AsTask();
+    }
 
     private void OpenFolder(long folder)
     {
@@ -102,7 +107,7 @@ public sealed partial class LibraryPageViewModel
         if (search.Folder is { } open && open.Folder == folder && SelectedView is null) return;
         var scope = new FolderScopeViewModel(folder, Folders!, CloseFolder) { Name = node.Name };
         scope.HasSubfolders = Host.Folders.Tree.Children(folder).Count > 0;
-        _lastFiles = _lastEnabled = NavItems.First(n => n.Key == "all");
+        _lastFiles = NavItems.First(n => n.Key == "all");
         SelectedView = null;
         IsTagsView = false;
         TagsPage?.Hide();
@@ -113,7 +118,7 @@ public sealed partial class LibraryPageViewModel
         SmartFolders?.Forget();
     }
 
-    // The saved search takes the place of what is shown; the sidebar marks its view too.
+    // The saved search takes the place of what is shown; no place is marked while it is open, as with a folder.
     private void OpenSmart(SmartSearch saved)
     {
         if (_closing.IsCancellationRequested || Search is not { } search) return;
@@ -125,8 +130,11 @@ public sealed partial class LibraryPageViewModel
         }
 
         search.Restore(saved.Text, saved.View, saved.Sort);
-        // The bar has that view already: this only moves the sidebar's mark and leaves the Tags page.
-        SelectedView = NavItems.First(n => ViewOf(n) == saved.View);
+        // The bar has that view already, and the Tags page goes back to it.
+        _lastFiles = NavItems.First(n => ViewOf(n) == saved.View);
+        SelectedView = null;
+        IsTagsView = false;
+        TagsPage?.Hide();
     }
 
     private void CloseFolder() => SelectedView = NavItems.First(n => n.Key == "all");

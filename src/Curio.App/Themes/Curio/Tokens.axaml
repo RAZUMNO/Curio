@@ -113,6 +113,9 @@
   <CornerRadius x:Key="EnterRadius">13</CornerRadius>
   <CornerRadius x:Key="BadgeRadius">4</CornerRadius>
 
+  <!-- How far the sidebar reaches up beside the header: the height of its row of places. -->
+  <x:Double x:Key="PageSidebarReach">38</x:Double>
+
   <!-- Golos Text (THIRD-PARTY.md), then the Windows UI fonts for the scripts it has no letters for. -->
   <FontFamily x:Key="ContentControlThemeFontFamily">avares://Curio.App/Assets/Fonts#Golos Text, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
 </ResourceDictionary>

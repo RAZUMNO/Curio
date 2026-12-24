@@ -2,7 +2,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:res="using:Curio.App.Resources"
-             xmlns:views="using:Curio.App.Views"
              x:Class="Curio.App.Views.SearchBar"
              x:DataType="vm:SearchBarViewModel">
   <UserControl.Styles>
@@ -29,7 +28,7 @@
   <StackPanel x:Name="Whole" Spacing="{StaticResource Space1}">
     <DockPanel>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{StaticResource Space1}"
-                  Margin="{StaticResource SortPickersMargin}">
+                  HorizontalAlignment="Right" Margin="{StaticResource SortPickersMargin}">
         <ComboBox x:Name="SortPicker" SelectedIndex="{Binding SortIndex}"
                   AutomationProperties.Name="{x:Static res:Strings.SearchSortLabel}"
                   ToolTip.Tip="{x:Static res:Strings.SearchSortLabel}">
@@ -45,7 +44,7 @@
           <ComboBoxItem Content="{x:Static res:Strings.SearchAscending}" />
         </ComboBox>
       </StackPanel>
-      <Border x:Name="Scope" DockPanel.Dock="Left" IsVisible="{Binding HasFolder}" Classes="chip">
+      <Border x:Name="Scope" DockPanel.Dock="Left" IsVisible="{Binding HasFolder}" Classes="chip" HorizontalAlignment="Left">
         <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space1}" DataContext="{Binding Folder, DataType=vm:SearchBarViewModel}"
                     x:DataType="vm:FolderScopeViewModel">
           <Button x:Name="ScopeButton" Content="{Binding Title, FallbackValue=''}" Padding="{StaticResource FolderScopePadding}"
@@ -62,21 +61,6 @@
                   ToolTip.Tip="{Binding CloseName, FallbackValue=''}" />
         </StackPanel>
       </Border>
-      <Panel>
-        <TextBox x:Name="SearchText" Text="{Binding Text}" CaretIndex="{Binding CaretIndex, Mode=TwoWay}"
-                 PlaceholderText="{x:Static res:Strings.SearchPlaceholder}" />
-        <!-- Under the whole bar, not under the text: the chips and their warnings stay in sight and in reach. -->
-        <Popup x:Name="Drop" PlacementTarget="{Binding #Whole}" Placement="BottomEdgeAlignedLeft"
-               IsOpen="{Binding IsOpen, Mode=OneWay}" Width="{StaticResource SearchListWidth}">
-          <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource SeparatorBrush}"
-                  BorderThickness="{StaticResource HairlineBorderThickness}" CornerRadius="{DynamicResource TileRadius}">
-            <views:TagSuggestionList />
-          </Border>
-        </Popup>
-        <!-- Heard, not seen. -->
-        <TextBlock x:Name="Announcer" Text="{Binding Announcement}" Opacity="0" IsHitTestVisible="False"
-                   Height="{StaticResource AnnouncerHeight}" AutomationProperties.LiveSetting="Polite" />
-      </Panel>
     </DockPanel>
     <DockPanel>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{StaticResource Space1}" VerticalAlignment="Top">

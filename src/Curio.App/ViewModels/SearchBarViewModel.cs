@@ -232,6 +232,11 @@ public sealed partial class SearchBarViewModel : ObservableObject, ITagSuggestio
 
     public ICommand SubmitCommand { get; }
 
+    /// <summary>The caret is wanted back in the box, which may stand apart from the lines under it.</summary>
+    internal event Action? TextFocusRequested;
+
+    internal void RequestTextFocus() => TextFocusRequested?.Invoke();
+
     public event Action<SearchRequest>? SearchRequested;
 
     /// <summary>Enter in the box: writes the picked suggestion, or searches what is there.</summary>

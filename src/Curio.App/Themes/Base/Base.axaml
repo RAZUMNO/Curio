@@ -49,10 +49,6 @@
   <Style Selector="HyperlinkButton TextBlock">
     <Setter Property="TextDecorations" Value="Underline" />
   </Style>
-  <!-- The right side's tabs stay FluentTheme's until the header takes their place; only their mark is the theme's. -->
-  <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
-    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-  </Style>
   <Style Selector="ToggleButton.place:checked ctl|ThemeIcon">
     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
   </Style>

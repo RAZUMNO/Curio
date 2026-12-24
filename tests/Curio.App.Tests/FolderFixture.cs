@@ -31,7 +31,7 @@ internal sealed class FolderFixture : IAsyncDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public static async Task<FolderFixture> OpenAsync(int files = 6, string variant = "dark",
-        Func<TimeSpan, CancellationToken, Task>? delay = null)
+        Func<TimeSpan, CancellationToken, Task>? delay = null, int width = 1200, int height = 720)
     {
         var f = new FolderFixture();
         f.Host = await f._files.OpenAsync(create: true);
@@ -45,7 +45,7 @@ internal sealed class FolderFixture : IAsyncDisposable
         f.Page = new LibraryPageViewModel(f.Host, ui);
         f.Window = new Window
         {
-            Width = 1200, Height = 720, Content = new LibraryPage { DataContext = f.Page },
+            Width = width, Height = height, Content = new LibraryPage { DataContext = f.Page },
             RequestedThemeVariant = variant == "dark" ? ThemeVariant.Dark : ThemeVariant.Light,
         };
         f.Window.Show();
@@ -147,7 +147,7 @@ internal sealed class FolderFixture : IAsyncDisposable
         if (_closed) return;
         _closed = true;
         var closing = Task.WhenAll(Page.CloseFoldersAsync(), Page.CloseSearchAsync(), Page.Undo.CloseAsync(),
-            Page.Inspector!.CloseAsync(), Page.Jobs!.CloseAsync());
+            Page.Inspector!.CloseAsync(), Page.Jobs!.CloseAsync(), Page.CloseCountsAsync());
         await UntilAsync(() => closing.IsCompleted, "closing");
         await closing;
     }

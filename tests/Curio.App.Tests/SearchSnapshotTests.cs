@@ -49,13 +49,13 @@ public class SearchSnapshotTests
         var requests = new List<Curio.Core.Search.SearchRequest>();
         var bar = new SearchBarViewModel(ImmediateUiDispatcher.Instance, delay: delay.Delay);
         bar.SearchRequested += requests.Add;
-        var view = new SearchBar { DataContext = bar };
+        var view = new SearchBox { DataContext = bar };
         var window = new Window { Width = 720, Height = 180, Content = view };
         window.Show();
         try
         {
             Dispatcher.UIThread.RunJobs();
-            view.FindControl<TextBox>("SearchText")!.Focus();
+            view.Field.Focus();
             window.KeyTextInput("type:video");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("type:video", bar.Text);
@@ -81,18 +81,20 @@ public class SearchSnapshotTests
             // No wait: the fake answers at once, so a key's result is there after the dispatcher ran.
             Bar = new SearchBarViewModel(AvaloniaUiDispatcher.Instance, Tags, (_, _) => Task.CompletedTask);
             Bar.SearchRequested += Requests.Add;
+            var box = new SearchBox { DataContext = Bar };
             var view = new SearchBar { DataContext = Bar };
             Other = new Button();
             Window = new Window
             {
-                Width = 720, Height = 300, Content = new DockPanel { Children = { view, Other } },
+                Width = 720, Height = 300, Content = new DockPanel { Children = { box, view, Other } },
                 RequestedThemeVariant = variant ?? ThemeVariant.Dark,
             };
+            DockPanel.SetDock(box, Dock.Top);
             DockPanel.SetDock(view, Dock.Top);
             Window.Show();
             Settle();
             View = view;
-            Input = view.FindControl<TextBox>("SearchText")!;
+            Input = box.Field;
             Input.Focus();
             Settle();
         }

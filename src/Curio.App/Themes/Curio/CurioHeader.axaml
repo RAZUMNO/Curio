@@ -1,0 +1,305 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:views="using:Curio.App.Views"
+             xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
+             xmlns:curio="using:Curio.App.Themes.Curio"
+             x:Class="Curio.App.Themes.Curio.CurioHeader"
+             x:DataType="vm:LibraryPageViewModel"
+             Classes.bare="{Binding !Layout.PanelLabels}">
+  <!-- Two rows, as docs/design/boards/curio-default.html draws them: the logo, search, Add files and the window's buttons;
+       under them the places, as tabs that join the page, and the right side's buttons. -->
+  <UserControl.Resources>
+    <GridLength x:Key="TopRow">52</GridLength>
+    <GridLength x:Key="PlacesRow">38</GridLength>
+    <!-- Takes all the room up to the search box's width, before the empty column beside it does. -->
+    <GridLength x:Key="SearchColumn">10000*</GridLength>
+    <x:Double x:Key="SearchFieldWidth">420</x:Double>
+    <x:Double x:Key="SearchFieldHeight">34</x:Double>
+    <x:Double x:Key="LogoSize">29</x:Double>
+    <x:Double x:Key="LogoHeight">42</x:Double>
+    <x:Double x:Key="LogoGap">11</x:Double>
+    <x:Double x:Key="LogoSpacing">-0.4</x:Double>
+    <x:Double x:Key="SmallIconSize">12</x:Double>
+    <x:Double x:Key="PlusIconSize">14</x:Double>
+    <x:Double x:Key="HeaderIconSize">16</x:Double>
+    <x:Double x:Key="AddGap">7</x:Double>
+    <x:Double x:Key="SplitGap">1</x:Double>
+    <x:Double x:Key="SplitArrowWidth">28</x:Double>
+    <x:Double x:Key="PlaceGap">2</x:Double>
+    <x:Double x:Key="CountMinWidth">16</x:Double>
+    <x:Double x:Key="WaitingSize">7</x:Double>
+    <Thickness x:Key="WaitingRing">1.5</Thickness>
+    <Thickness x:Key="LogoMargin">8,0,0,0</Thickness>
+    <Thickness x:Key="LogoPadding">10,0</Thickness>
+    <Thickness x:Key="SearchIconMargin">11,0,0,0</Thickness>
+    <Thickness x:Key="SearchTextPadding">9,0,11,0</Thickness>
+    <Thickness x:Key="AddMargin">10,0,14,0</Thickness>
+    <Thickness x:Key="AddPadding">12,0,13,0</Thickness>
+    <Thickness x:Key="PanelsMargin">0,0,10,0</Thickness>
+    <Thickness x:Key="BarePanelPadding">8,0</Thickness>
+    <!-- Up and right of its icon. -->
+    <Thickness x:Key="WaitingMargin">0,-3,-4,0</Thickness>
+    <CornerRadius x:Key="WaitingRadius">4</CornerRadius>
+    <CornerRadius x:Key="AddRadius">7,0,0,7</CornerRadius>
+    <CornerRadius x:Key="MoreRadius">0,7,7,0</CornerRadius>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <Style Selector="Button#LibraryMenuButton">
+      <Setter Property="Height" Value="{StaticResource LogoHeight}" />
+      <Setter Property="Margin" Value="{StaticResource LogoMargin}" />
+      <Setter Property="Padding" Value="{StaticResource LogoPadding}" />
+    </Style>
+    <Style Selector="views|SearchBox TextBox">
+      <Setter Property="MinHeight" Value="{StaticResource SearchFieldHeight}" />
+      <Setter Property="Height" Value="{StaticResource SearchFieldHeight}" />
+      <Setter Property="Padding" Value="{StaticResource SearchTextPadding}" />
+    </Style>
+    <Style Selector="views|SearchBox ctl|ThemeIcon.search">
+      <Setter Property="Margin" Value="{StaticResource SearchIconMargin}" />
+      <Setter Property="Size" Value="{StaticResource HeaderIconSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+
+    <!-- Add files: one button in two halves. -->
+    <Style Selector="views|ImportCommands StackPanel#Split">
+      <Setter Property="Spacing" Value="{StaticResource SplitGap}" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.main">
+      <Setter Property="MinHeight" Value="{StaticResource SearchFieldHeight}" />
+      <Setter Property="Height" Value="{StaticResource SearchFieldHeight}" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.add">
+      <Setter Property="CornerRadius" Value="{StaticResource AddRadius}" />
+      <Setter Property="Padding" Value="{StaticResource AddPadding}" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.add StackPanel">
+      <Setter Property="Spacing" Value="{StaticResource AddGap}" />
+    </Style>
+    <Style Selector="views|ImportCommands ctl|ThemeIcon.plus">
+      <Setter Property="Size" Value="{StaticResource PlusIconSize}" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.more">
+      <Setter Property="CornerRadius" Value="{StaticResource MoreRadius}" />
+      <Setter Property="Width" Value="{StaticResource SplitArrowWidth}" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="views|ImportCommands ctl|ThemeIcon.arrow">
+      <Setter Property="Size" Value="{StaticResource SmallIconSize}" />
+    </Style>
+
+    <Style Selector="TextBlock.count">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="FontFeatures" Value="tnum" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ToggleButton.place TextBlock.count">
+      <Setter Property="MinWidth" Value="{StaticResource CountMinWidth}" />
+    </Style>
+    <Style Selector="Border.waiting">
+      <Setter Property="Width" Value="{StaticResource WaitingSize}" />
+      <Setter Property="Height" Value="{StaticResource WaitingSize}" />
+      <Setter Property="CornerRadius" Value="{StaticResource WaitingRadius}" />
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ChromeBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource WaitingRing}" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Margin" Value="{StaticResource WaitingMargin}" />
+    </Style>
+    <Style Selector="ToggleButton.place:checked Border.waiting">
+      <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBaseBrush}" />
+    </Style>
+
+    <!-- The right side's buttons, theme and Settings: one row of one kind. -->
+    <Style Selector="Button.tool, ToggleButton.panel">
+      <Setter Property="MinHeight" Value="{StaticResource PanelToggleHeight}" />
+    </Style>
+    <!-- Marked by its fill; a heavier word would move its neighbours. -->
+    <Style Selector="ToggleButton.panel:checked">
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="curio|CurioHeader.bare TextBlock.label">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="curio|CurioHeader.bare Button.tool, curio|CurioHeader.bare ToggleButton.panel">
+      <Setter Property="Padding" Value="{StaticResource BarePanelPadding}" />
+    </Style>
+    <Style Selector="curio|CurioHeader.bare ToggleButton#JobsButton">
+      <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.RightPaneJobs}" />
+    </Style>
+    <Style Selector="curio|CurioHeader.bare ToggleButton#ReviewButton">
+      <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.RightPaneReview}" />
+    </Style>
+    <Style Selector="curio|CurioHeader.bare ToggleButton#CheckButton">
+      <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.RightPaneCheck}" />
+    </Style>
+    <Style Selector="curio|CurioHeader.bare Button#SettingsButton">
+      <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.HeaderSettings}" />
+    </Style>
+    <Style Selector="curio|CurioHeader.bareplaces TextBlock.placename">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="curio|CurioHeader.bareplaces ToggleButton.place" x:DataType="vm:PlaceViewModel">
+      <Setter Property="ToolTip.Tip" Value="{Binding Title}" />
+    </Style>
+
+    <Style Selector="curio|CurioHeader:not(.still) ctl|ThemeIcon.turning">
+      <Style.Animations>
+        <Animation Duration="0:0:1.2" IterationCount="INFINITE">
+          <KeyFrame Cue="0%">
+            <Setter Property="RotateTransform.Angle" Value="0" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="RotateTransform.Angle" Value="360" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+  </UserControl.Styles>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="{StaticResource TopRow}" />
+      <RowDefinition Height="{StaticResource PlacesRow}" />
+    </Grid.RowDefinitions>
+
+    <!-- Behind everything, so that only the empty parts drag the window and a double click there maximizes. -->
+    <Border x:Name="TitleBar" Grid.RowSpan="2" Background="{DynamicResource ChromeBrush}"
+            WindowDecorationProperties.ElementRole="TitleBar" />
+
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="{StaticResource SearchColumn}" MaxWidth="{StaticResource SearchFieldWidth}" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+
+      <Button x:Name="LibraryMenuButton" Classes="quiet" VerticalAlignment="Center"
+              ToolTip.Tip="{x:Static res:Strings.HeaderLibraryTip}"
+              AutomationProperties.Name="{x:Static res:Strings.HeaderLibraryMenu}">
+        <StackPanel Orientation="Horizontal" Spacing="{StaticResource LogoGap}">
+          <curio:CurioLogo Width="{StaticResource LogoSize}" Height="{StaticResource LogoSize}" />
+          <TextBlock Text="{x:Static res:Strings.AppTitle}" VerticalAlignment="Center"
+                     FontSize="{StaticResource FontSizeLarge}" FontWeight="Bold" LetterSpacing="{StaticResource LogoSpacing}" />
+          <ctl:ThemeIcon IconKey="ArrowGeometry" Size="{StaticResource SmallIconSize}" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+        </StackPanel>
+        <Button.Flyout>
+          <MenuFlyout Placement="BottomEdgeAlignedLeft">
+            <MenuItem x:Name="CloseLibraryMenuItem" Header="{x:Static res:Strings.LibraryMenuClose}"
+                      Command="{Binding CloseLibraryCommand}" />
+            <MenuItem x:Name="OpenAnotherMenuItem" Header="{x:Static res:Strings.LibraryMenuOpenAnother}"
+                      Command="{Binding OpenAnotherCommand}" />
+            <MenuItem x:Name="RestoreBackupMenuItem" Header="{x:Static res:Strings.RestoreMenu}"
+                      Command="{Binding RestoreBackupCommand}" />
+            <MenuItem x:Name="SettingsMenuItem" Header="{x:Static res:Strings.LibraryMenuSettings}"
+                      Command="{Binding OpenSettingsCommand}" />
+          </MenuFlyout>
+        </Button.Flyout>
+      </Button>
+
+      <Panel Grid.Column="2" VerticalAlignment="Center"
+             IsVisible="{Binding Search, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <views:SearchBox x:Name="Search" DataContext="{Binding Search}" />
+      </Panel>
+
+      <Panel Grid.Column="3" VerticalAlignment="Center" Margin="{StaticResource AddMargin}">
+        <views:ImportCommands DataContext="{Binding Import}"
+                              IsVisible="{Binding $parent[UserControl].((vm:LibraryPageViewModel)DataContext).Import,
+                                Converter={x:Static ObjectConverters.IsNotNull}}" />
+      </Panel>
+
+      <ctl:WindowButtons Grid.Column="4" />
+    </Grid>
+
+    <Grid x:Name="PlacesLine" Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto">
+      <Border x:Name="SidebarSpace" />
+      <ItemsControl x:Name="PlacesList" Grid.Column="1" ItemsSource="{Binding Places}" VerticalAlignment="Bottom">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" Spacing="{StaticResource PlaceGap}" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:PlaceViewModel">
+            <ctl:StateButton Classes="place" IsChecked="{Binding IsCurrent, Mode=OneWay}" Command="{Binding OpenCommand}"
+                             AutomationProperties.Name="{Binding AccessibleName}">
+              <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                <Panel VerticalAlignment="Center">
+                  <ctl:ThemeIcon IconKey="{Binding IconKey}" Size="{StaticResource HeaderIconSize}" />
+                  <Border Classes="waiting" IsVisible="{Binding Waits}" />
+                </Panel>
+                <TextBlock Classes="placename" Text="{Binding Title}" VerticalAlignment="Center" />
+                <TextBlock Classes="count" Text="{Binding CountText}" />
+              </StackPanel>
+            </ctl:StateButton>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <StackPanel x:Name="Panels" Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="{StaticResource PanelsMargin}">
+        <ctl:StateButton x:Name="JobsButton" Classes="panel" IsChecked="{Binding RightPane.IsJobs, Mode=OneWay}"
+                         Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Jobs}"
+                         IsVisible="{Binding Jobs, Converter={x:Static ObjectConverters.IsNotNull}}"
+                         AutomationProperties.Name="{Binding JobsName}">
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
+            <Panel VerticalAlignment="Center">
+              <ctl:ThemeIcon IconKey="JobsGeometry" Size="{StaticResource HeaderIconSize}" IsVisible="{Binding !IsJobsRunning}" />
+              <ctl:ThemeIcon x:Name="Ring" IconKey="RingGeometry" Size="{StaticResource HeaderIconSize}"
+                             IsVisible="{Binding IsJobsRunning}" Classes.turning="{Binding IsJobsRunning}"
+                             Foreground="{DynamicResource AccentBrush}" />
+            </Panel>
+            <TextBlock Classes="label" Text="{x:Static res:Strings.RightPaneJobs}" VerticalAlignment="Center" />
+          </StackPanel>
+        </ctl:StateButton>
+        <ctl:StateButton x:Name="ReviewButton" Classes="panel" IsChecked="{Binding RightPane.IsReview, Mode=OneWay}"
+                         Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Review}"
+                         IsVisible="{Binding Review, Converter={x:Static ObjectConverters.IsNotNull}}"
+                         AutomationProperties.Name="{Binding ReviewHeader}">
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
+            <Panel VerticalAlignment="Center">
+              <ctl:ThemeIcon IconKey="ReviewGeometry" Size="{StaticResource HeaderIconSize}" />
+              <Border Classes="waiting" IsVisible="{Binding ReviewWaits}" />
+            </Panel>
+            <TextBlock Classes="label" Text="{x:Static res:Strings.RightPaneReview}" VerticalAlignment="Center" />
+            <TextBlock Classes="count" Text="{Binding ReviewCountText}" IsVisible="{Binding ReviewWaits}" />
+          </StackPanel>
+        </ctl:StateButton>
+        <ctl:StateButton x:Name="CheckButton" Classes="panel" IsChecked="{Binding RightPane.IsCheck, Mode=OneWay}"
+                         Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Check}"
+                         IsVisible="{Binding CheckPanel, Converter={x:Static ObjectConverters.IsNotNull}}"
+                         AutomationProperties.Name="{Binding CheckHeader}">
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
+            <Panel VerticalAlignment="Center">
+              <ctl:ThemeIcon IconKey="CheckGeometry" Size="{StaticResource HeaderIconSize}" />
+              <Border Classes="waiting" IsVisible="{Binding CheckWaits}" />
+            </Panel>
+            <TextBlock Classes="label" Text="{x:Static res:Strings.RightPaneCheck}" VerticalAlignment="Center" />
+            <TextBlock Classes="count" Text="{Binding CheckCountText}" IsVisible="{Binding CheckWaits}" />
+          </StackPanel>
+        </ctl:StateButton>
+        <Button x:Name="ThemeButton" Classes="quiet tool" Command="{Binding ToggleThemeCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
+            <ctl:ThemeIcon x:Name="ThemeGlyph" Size="{StaticResource HeaderIconSize}" VerticalAlignment="Center" />
+            <TextBlock x:Name="ThemeLabel" Classes="label" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Button x:Name="SettingsButton" Classes="quiet tool" Command="{Binding OpenSettingsCommand}"
+                IsVisible="{Binding Import, Converter={x:Static ObjectConverters.IsNotNull}}"
+                AutomationProperties.Name="{x:Static res:Strings.HeaderSettings}">
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
+            <ctl:ThemeIcon IconKey="SettingsGeometry" Size="{StaticResource HeaderIconSize}" VerticalAlignment="Center" />
+            <TextBlock Classes="label" Text="{x:Static res:Strings.HeaderSettings}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>

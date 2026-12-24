@@ -36,7 +36,7 @@ public class FolderScopeTests
         await f.OpenFolderAsync("Fate", 3);
         Assert.Equal("width:>1", f.Search.Text);
         Assert.Null(f.Page.SelectedView);
-        Assert.Null(f.Named<ListBox>("NavigationList").SelectedItem);
+        Assert.DoesNotContain(f.Page.Places, place => place.IsCurrent);
         Assert.Equal(LibraryView.All, f.Search.View);
         Assert.True(f.Row("Fate").IsCurrent);
         Assert.Equal("in Fate", Title(f));
@@ -76,12 +76,13 @@ public class FolderScopeTests
     }
 
     [AvaloniaFact]
-    public async Task A_later_view_that_cannot_be_chosen_leaves_the_folder_open()
+    public async Task A_later_view_is_not_offered_and_the_folder_stays_open()
     {
         var (f, _, _) = await SeedAsync();
         await using var _f = f;
         await f.OpenFolderAsync("Fate", 3);
-        f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "downloads");
+        Assert.DoesNotContain(f.Page.NavItems, i => i.Key == "downloads");
+        Assert.DoesNotContain(f.Page.Places, p => p.Key == "downloads");
         Assert.Null(f.Page.SelectedView);
         Assert.NotNull(f.Search.Folder);
     }

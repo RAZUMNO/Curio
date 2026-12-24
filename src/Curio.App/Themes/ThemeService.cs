@@ -33,6 +33,9 @@ public sealed class ThemeService
     /// <summary>The theme or the mode changed, or Windows did while the mode is System.</summary>
     public event Action? Changed;
 
+    /// <summary>Test seam: how many listen for a change.</summary>
+    internal int Listeners => Changed?.GetInvocationList().Length ?? 0;
+
     /// <summary>The pack that shows.</summary>
     public ThemePack Pack => _app.Styles.OfType<ThemePack>().First();
 

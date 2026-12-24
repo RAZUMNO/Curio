@@ -33,7 +33,7 @@ public static class TokenKeys
         "PlusGeometry", "ArrowGeometry", "JobsGeometry", "ReviewGeometry", "CheckGeometry",
         "SunGeometry", "MoonGeometry", "SettingsGeometry", "CloseGeometry", "PickGeometry",
         "SortGeometry", "FolderGeometry", "InfoGeometry", "MoreGeometry", "CopyGeometry",
-        "RestoreGeometry", "UndoGeometry", "WarningGeometry", "ErrorGeometry",
+        "RestoreGeometry", "UndoGeometry", "WarningGeometry", "ErrorGeometry", "RingGeometry",
         "WindowMinimizeGeometry", "WindowMaximizeGeometry", "WindowRestoreGeometry", "WindowCloseGeometry",
         "PlaceholderImageGeometry", "PlaceholderVideoGeometry", "PlaceholderAnimationGeometry", "PlaceholderVectorGeometry",
         "PlaceholderOtherGeometry", "PlaceholderUnsupportedGeometry", "PlaceholderQuarantinedGeometry",
@@ -51,7 +51,7 @@ public static class TokenKeys
     public static IReadOnlyList<string> PackMetrics { get; } =
     [
         "ContentControlThemeFontFamily", "TilePainter", "TileCellWidth", "TileCellHeight", "TileRadius", "ControlRadius",
-        "SmallRadius", "ItemRadius", "PlaceRadius", "FocusRadius", "EnterRadius", "BadgeRadius",
+        "SmallRadius", "ItemRadius", "PlaceRadius", "FocusRadius", "EnterRadius", "BadgeRadius", "PageSidebarReach",
     ];
 
     public static IReadOnlyList<(string Text, string Surface, double Least)> Pairs { get; } = BuildPairs();

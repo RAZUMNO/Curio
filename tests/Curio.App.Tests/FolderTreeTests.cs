@@ -24,7 +24,7 @@ public class FolderTreeTests
     public async Task The_sidebar_has_the_folder_tree_and_no_disabled_placeholder()
     {
         await using var f = await FolderFixture.OpenAsync(0);
-        Assert.Equal(["inbox", "all", "trash", "tags", "downloads"], f.Page.NavItems.Select(n => n.Key));
+        Assert.Equal(["inbox", "all", "trash", "tags"], f.Page.NavItems.Select(n => n.Key));
         Assert.Equal(Strings.FoldersNew, f.Named<Button>("NewFolderButton").Content);
         Assert.True(f.List.IsEffectivelyVisible);
         Assert.IsType<VirtualizingStackPanel>(f.List.ItemsPanelRoot);

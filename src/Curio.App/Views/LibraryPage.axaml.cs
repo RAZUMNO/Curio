@@ -2,10 +2,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
+using Curio.App.Controls;
 using Curio.App.Services;
+using Curio.App.Themes;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
@@ -19,7 +22,13 @@ namespace Curio.App.Views;
 /// </summary>
 public partial class LibraryPage : UserControl
 {
+    private static readonly StyledProperty<double> SidebarReachProperty =
+        AvaloniaProperty.Register<LibraryPage, double>("SidebarReach");
+
     private TopLevel? _topLevel;
+    private ThemeService? _themes;     // followed while on screen
+    private ThemePack? _headerPack;    // whose header shows
+    private IPageHeader? _header;
     private TagBoxViewModel? _box;
     private int _returnTo = -1;   // the tile T was pressed on
 
@@ -40,6 +49,58 @@ public partial class LibraryPage : UserControl
         // T only with the grid focused, so from the grid's own slot; Alt+arrows only in the tag box.
         GridSlot.AddHandler(KeyDownEvent, OnGridKeyDown);
         TagEditor.AddHandler(KeyDownEvent, OnTagBoxKeyDown, RoutingStrategies.Tunnel);
+        RightPanels.AddHandler(KeyDownEvent, OnPanelKeyDown);
+        this[!SidebarReachProperty] = new DynamicResourceExtension("PageSidebarReach");
+        SizeChanged += (_, _) => Relayout();
+        Sidebar.SizeChanged += (_, _) => PlaceHeader();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == SidebarReachProperty)
+            Sidebar.Margin = new Thickness(0, -change.GetNewValue<double>(), 0, 0);
+    }
+
+    // The header is the pack's: another pack brings its own.
+    private void ShowHeader()
+    {
+        if (_themes is null || ReferenceEquals(_themes.Pack, _headerPack)) return;
+        if (_header is not null) _header.SearchField.SizeChanged -= OnSearchSized;
+        _headerPack = _themes.Pack;
+        var header = _headerPack.CreateHeader();
+        _header = header as IPageHeader;
+        HeaderSlot.Child = header;
+        if (_header is null) return;
+        _header.SearchField.SizeChanged += OnSearchSized;
+        PlaceHeader();
+    }
+
+    private void PlaceHeader()
+    {
+        if (_header is null) return;
+        _header.SidebarEdge = Sidebar.Bounds.Width + LayoutGrid.ColumnDefinitions[1].ActualWidth;
+    }
+
+    private void OnSearchSized(object? sender, SizeChangedEventArgs e) => Relayout();
+
+    // What a small window hides. The record compares by value, so an unchanged size changes nothing.
+    private void Relayout()
+    {
+        if (DataContext is not LibraryPageViewModel page || Bounds.Width <= 0) return;
+        var search = _header?.SearchField.Bounds.Width ?? 0;
+        page.Layout = PageLayout.For(Bounds.Width, Bounds.Height, search > 0 ? search : double.PositiveInfinity);
+    }
+
+    // Esc in Jobs, Review or Check goes back to the file's information.
+    private void OnPanelKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+        if (DataContext is not LibraryPageViewModel { RightPane: { IsInfo: false } pane }) return;
+        e.Handled = true;
+        var left = pane.SelectedTab;
+        pane.ShowInfo();
+        _header?.FocusPanel(left);
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -48,6 +109,7 @@ public partial class LibraryPage : UserControl
         if (_box is not null) _box.LeaveRequested -= LeaveTagBox;
         _box = (DataContext as LibraryPageViewModel)?.Tags?.Box;
         if (_box is not null) _box.LeaveRequested += LeaveTagBox;
+        Relayout();
     }
 
     private ResultsGrid? Results => GridSlot.GetVisualDescendants().OfType<ResultsGrid>().FirstOrDefault();
@@ -101,12 +163,17 @@ public partial class LibraryPage : UserControl
         // On the window, not on the page: with nothing focused the keys never pass through the page.
         _topLevel = TopLevel.GetTopLevel(this);
         _topLevel?.AddHandler(KeyDownEvent, OnWindowKeyDown);
+        _themes = (DataContext as LibraryPageViewModel)?.Ui.Themes ?? App.Themes;
+        _themes.Changed += ShowHeader;
+        ShowHeader();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _topLevel?.RemoveHandler(KeyDownEvent, OnWindowKeyDown);
         _topLevel = null;
+        if (_themes is not null) _themes.Changed -= ShowHeader;
+        _themes = null;
         base.OnDetachedFromVisualTree(e);
     }
 

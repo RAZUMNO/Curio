@@ -34,6 +34,9 @@
   <StreamGeometry x:Key="WarningGeometry">M10,2.875 l7.875,14 H2.125 z M10,8.125 v3.75 M10,14.375 h0.013</StreamGeometry>
   <StreamGeometry x:Key="ErrorGeometry">M2.875,10 a7.125,7.125 0 1 0 14.25,0 a7.125,7.125 0 1 0 -14.25,0 z M7.5,7.5 l5,5 M12.5,7.5 l-5,5</StreamGeometry>
 
+  <!-- Turns on the Jobs button while something runs. -->
+  <StreamGeometry x:Key="RingGeometry">M10,2.875 a7.125,7.125 0 1 1 -7.125,7.125</StreamGeometry>
+
   <!-- What a tile draws when it has no thumbnail. -->
   <StreamGeometry x:Key="PlaceholderImageGeometry">M3.125,3.75 h13.75 v12.5 h-13.75 z M3.125,14.375 L7.5,10 l3.75,3.75 1.875,-1.875 3.75,3.75 M11.875,7.5 a1.25,1.25 0 1 0 2.5,0 a1.25,1.25 0 1 0 -2.5,0 z</StreamGeometry>
   <StreamGeometry x:Key="PlaceholderVideoGeometry">M6.25,4.375 L15.625,10 6.25,15.625 z</StreamGeometry>

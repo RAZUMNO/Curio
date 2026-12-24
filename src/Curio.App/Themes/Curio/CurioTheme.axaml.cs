@@ -15,8 +15,9 @@ public partial class CurioTheme : ThemePack
 
     public override ITilePainter TilePainter { get; } = new CurioTilePainter();
 
-    // Both are empty until the new page layout puts them on screen.
-    public override Control CreateHeader() => new Border();
+    public override Control CreateHeader() => new CurioHeader();
+
+    // Empty until the new right side puts it on screen.
 
     public override Control CreatePreviewFrame() => new Border();
 }

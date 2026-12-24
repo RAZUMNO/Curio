@@ -441,8 +441,10 @@ public class MessageStripTests
             {
                 Assert.True(window.ExtendClientAreaToDecorationsHint);
                 Assert.Equal(WindowDecorations.BorderOnly, window.WindowDecorations);
-                var header = Named<HeaderStrip>(window, "Header");
-                Assert.Equal(56, header.Bounds.Height);
+                // The start page has the plain strip; the library page has its theme's header.
+                var library = shell.CurrentPage is LibraryPageViewModel;
+                var header = library ? Named<Control>(window, "HeaderSlot") : Named<HeaderStrip>(window, "Header");
+                Assert.Equal(library ? 90 : 56, header.Bounds.Height);
                 Assert.Equal(window.ClientSize.Width, header.Bounds.Width);
                 Assert.Contains(header.GetVisualDescendants().OfType<Border>(),
                     b => WindowDecorationProperties.GetElementRole(b) == WindowDecorationsElementRole.TitleBar);

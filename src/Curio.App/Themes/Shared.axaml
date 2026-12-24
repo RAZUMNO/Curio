@@ -25,7 +25,6 @@
   <Thickness x:Key="ChipMargin">0,0,4,4</Thickness>
   <Thickness x:Key="SortPickersMargin">8,0,0,0</Thickness>
   <x:Double x:Key="ChipMaxWidth">240</x:Double>
-  <Thickness x:Key="TabHeaderPadding">8,4</Thickness>
   <Thickness x:Key="BatchBorderThickness">0,0,0,1</Thickness>
   <Thickness x:Key="BatchPadding">0,8,0,12</Thickness>
   <x:Double x:Key="GridSplitterWidth">1</x:Double>
@@ -92,7 +91,6 @@
   <x:Double x:Key="FontSizeHeading">16</x:Double>
   <x:Double x:Key="FontSizeLarge">20</x:Double>
   <x:Double x:Key="FontSizeTitle">26</x:Double>
-  <x:Double x:Key="FontSizeTabHeader">12</x:Double>
 
   <!-- A tile's badge from its lower left corner. -->
   <Thickness x:Key="BadgeMargin">10</Thickness>
