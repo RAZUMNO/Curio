@@ -12,6 +12,7 @@ public static class TokenKeys
     private static readonly string[] Surfaces =
     [
         "ChromeBrush", "SurfaceBaseBrush", "SurfaceRaisedBrush", "FieldBrush", "HoverBrush", "SelectedBrush", "ChipBrush",
+        "RowHoverBrush",
         "MatBrush",
     ];
 

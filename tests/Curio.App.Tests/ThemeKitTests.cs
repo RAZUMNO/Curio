@@ -557,7 +557,7 @@ public class ThemeKitTests
     private static (byte R, byte G, byte B) Rgb(uint pixel) => ((byte)pixel, (byte)(pixel >> 8), (byte)(pixel >> 16));
 
     [AvaloniaFact]
-    public void A_selected_row_has_a_bar_and_a_selected_tile_a_frame()
+    public void A_selected_row_has_heavier_text_and_a_selected_tile_a_frame()
     {
         var rows = new ListBox { ItemsSource = new[] { "Paintings" }, SelectedIndex = 0 };
         var grid = new Curio.App.Views.ResultsGrid { Height = 250 };
@@ -569,11 +569,10 @@ public class ThemeKitTests
             tiles.ItemsSource = new[] { new Curio.App.ViewModels.FileTile(1) };
             tiles.SelectedIndex = 0;
             Dispatcher.UIThread.RunJobs();
-            Border Mark(ListBox list) => list.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Mark");
 
-            var bar = Mark(rows);
-            Assert.True(bar.IsVisible);
-            Assert.Equal(3, bar.Bounds.Width);
+            var row = rows.GetVisualDescendants().OfType<ListBoxItem>().Single();
+            Assert.Equal(FontWeight.SemiBold, row.FontWeight);
+            Assert.DoesNotContain(row.GetVisualDescendants().OfType<Control>(), c => c.Name == "Mark");
 
             // The tile's painter draws the frame: 3 px of the accent around the tile.
             var tile = tiles.GetVisualDescendants().OfType<TileView>().Single();

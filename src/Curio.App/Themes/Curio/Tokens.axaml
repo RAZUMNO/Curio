@@ -10,6 +10,8 @@
       <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FF182021" />
       <SolidColorBrush x:Key="FieldBrush" Color="#FF121718" />
       <SolidColorBrush x:Key="HoverBrush" Color="#FF2D3738" />
+      <!-- A list's row under the pointer: quieter than the selected one. -->
+      <SolidColorBrush x:Key="RowHoverBrush" Color="#FF222A2B" />
       <SolidColorBrush x:Key="SelectedBrush" Color="#FF3A4038" />
       <SolidColorBrush x:Key="ChipBrush" Color="#FF28383A" />
       <SolidColorBrush x:Key="MatBrush" Color="#FF0D1112" />
@@ -58,6 +60,8 @@
       <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FFF1F5F4" />
       <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="HoverBrush" Color="#FFCBD6D4" />
+      <!-- A list's row under the pointer: quieter than the selected one. -->
+      <SolidColorBrush x:Key="RowHoverBrush" Color="#FFE8EEED" />
       <SolidColorBrush x:Key="SelectedBrush" Color="#FFBFDFDB" />
       <SolidColorBrush x:Key="ChipBrush" Color="#FFDEE8E6" />
       <SolidColorBrush x:Key="MatBrush" Color="#FFE3EAE8" />

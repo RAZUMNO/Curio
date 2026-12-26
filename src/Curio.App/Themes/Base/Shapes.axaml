@@ -7,7 +7,6 @@
   <!-- A slider's track and a progress bar. -->
   <CornerRadius x:Key="TrackRadius">2</CornerRadius>
   <CornerRadius x:Key="ScrollThumbRadius">3</CornerRadius>
-  <CornerRadius x:Key="SelectionMarkRadius">2</CornerRadius>
   <!-- A radio mark in a menu and a tag's group. -->
   <CornerRadius x:Key="DotRadius">3</CornerRadius>
   <!-- The tag chip's outline: how far its point reaches in, and its other corners (Controls/TagShape.cs). -->

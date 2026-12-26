@@ -15,6 +15,20 @@
       <Setter Property="BorderThickness" Value="{StaticResource PanelEntryBorderThickness}" />
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
     </Style>
+    <!-- A tall block with pictures: a quieter fill than a row's, and only the name heavier, for heavier text in the
+         comparison means that it differs. -->
+    <Style Selector="ListBox#ReviewList > ListBoxItem:selected">
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style Selector="ListBox#ReviewList > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="ListBox#ReviewList TextBlock.entryTitle">
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="ListBox#ReviewList > ListBoxItem:selected TextBlock.entryTitle">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
     <Style Selector="WrapPanel > Button.quiet">
       <Setter Property="MinHeight" Value="{StaticResource ButtonHeight}" />
     </Style>
