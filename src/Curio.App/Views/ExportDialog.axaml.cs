@@ -8,7 +8,7 @@ namespace Curio.App.Views;
 /// The export window. Enter exports (not one that was pressed before the window opened), Escape cancels; a token button puts
 /// its token where the caret is in the pattern.
 /// </summary>
-public partial class ExportDialog : Window
+public partial class ExportDialog : DialogWindow
 {
     private ExportViewModel? _vm;
     private bool _closing;

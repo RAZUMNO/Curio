@@ -1,12 +1,13 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Curio.App.Controls;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
 
 /// <summary>"Clear unused tags" (<c>ShowDialog&lt;bool&gt;</c>): Space ticks the row in the list; Enter answers no.</summary>
-public partial class UnusedTagsDialog : Window
+public partial class UnusedTagsDialog : DialogWindow
 {
     private UnusedTagsViewModel? _vm;
     private bool _closing;
@@ -15,6 +16,8 @@ public partial class UnusedTagsDialog : Window
     {
         InitializeComponent();
         Enter.Attach(this, CancelButton);
+        // Enter from the list reaches Cancel, which is the default (see OnListKey).
+        EnterMark.SetPassesEnter(this, true);
         UnusedList.AddHandler(KeyDownEvent, OnListKey, RoutingStrategies.Tunnel);
         Opened += (_, _) => CancelButton.Focus();
     }

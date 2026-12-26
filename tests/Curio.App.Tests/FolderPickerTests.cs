@@ -418,4 +418,27 @@ public class FolderPickerTests
         Assert.True(again.IsClosed);
         Assert.Null(again.Chosen);
     }
+
+    // A row is indented, and named alone, only where its parent stands above it.
+    [AvaloniaFact]
+    public async Task Rows_are_indented_only_under_their_parent()
+    {
+        await using var f = await FolderFixture.OpenAsync(0);
+        var fate = await f.FolderAsync("Fate");
+        var saber = await f.FolderAsync("Saber", fate);
+        await f.FolderAsync("Rin", fate);
+        (string, int, bool)[] Shown(FolderPickerViewModel vm) => [.. vm.Rows.Select(r => (r.Name, r.Depth, r.HasRowsBelow))];
+
+        var vm = new FolderPickerViewModel(() => f.Host.Folders.Tree, [], 1);
+        Assert.Equal([("Fate", 0, true), ("Saber", 1, false), ("Rin", 1, false)], Shown(vm));
+        Assert.Equal(["Fate", "Fate/Saber", "Fate/Rin"], vm.Rows.Select(r => r.Label));
+
+        // The last used folder stands first, out of the tree, with its whole path.
+        var used = new FolderPickerViewModel(() => f.Host.Folders.Tree, [saber], 1);
+        Assert.Equal([("Fate/Saber", 0, false), ("Fate", 0, true), ("Rin", 1, false)], Shown(used));
+
+        vm.Text = "rin";
+        Assert.Equal("Fate/Rin", vm.Rows[0].Name);
+        Assert.Equal(0, vm.Rows[0].Depth);
+    }
 }

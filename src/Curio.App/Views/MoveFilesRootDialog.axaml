@@ -1,37 +1,27 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:Curio.App.ViewModels"
-        xmlns:res="using:Curio.App.Resources"
-        x:Class="Curio.App.Views.MoveFilesRootDialog"
-        x:DataType="vm:MoveFilesRootViewModel"
-        Title="{x:Static res:Strings.MoveTitle}"
-        Width="{StaticResource DialogWidth}" SizeToContent="Height"
-        CanResize="False" ShowInTaskbar="False"
-        WindowStartupLocation="CenterOwner">
-  <Window.Styles>
-    <Style Selector="Window">
-      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    </Style>
-    <Style Selector="TextBlock">
-      <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    </Style>
-  </Window.Styles>
-
-  <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space2}">
-    <TextBlock Text="{Binding TargetText}" />
+<views:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="using:Curio.App.ViewModels"
+                    xmlns:views="using:Curio.App.Views"
+                    xmlns:res="using:Curio.App.Resources"
+                    x:Class="Curio.App.Views.MoveFilesRootDialog"
+                    x:DataType="vm:MoveFilesRootViewModel"
+                    Title="{x:Static res:Strings.MoveTitle}"
+                    Width="{StaticResource DialogWidth}">
+  <StackPanel Spacing="{StaticResource Space3}">
+    <TextBlock Text="{Binding TargetText}" TextWrapping="Wrap" LineHeight="{StaticResource BodyLineHeight}" />
     <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" IsVisible="{Binding IsRunning}"
                  MinHeight="{StaticResource ProgressBarHeight}" Height="{StaticResource ProgressBarHeight}" />
     <TextBlock x:Name="WaitingText" Text="{Binding WaitingText}" IsVisible="{Binding WaitingText, Converter={x:Static ObjectConverters.IsNotNull}}"
-               AutomationProperties.LiveSetting="Polite" />
-    <TextBlock Text="{Binding ResultText}" IsVisible="{Binding !IsRunning}" />
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
-                Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
+               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    <TextBlock Text="{Binding ResultText}" IsVisible="{Binding !IsRunning}" TextWrapping="Wrap"
+               LineHeight="{StaticResource BodyLineHeight}" />
+  </StackPanel>
+  <views:DialogWindow.Footer>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Space3}">
       <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}"
               IsVisible="{Binding IsRunning}" IsCancel="True" />
       <Button x:Name="CloseButton" Content="{x:Static res:Strings.CommonClose}" Click="OnClose"
               IsVisible="{Binding !IsRunning}" IsCancel="{Binding !IsRunning}" />
     </StackPanel>
-  </StackPanel>
-</Window>
+  </views:DialogWindow.Footer>
+</views:DialogWindow>

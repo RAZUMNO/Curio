@@ -1,41 +1,40 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:Curio.App.ViewModels"
-        xmlns:res="using:Curio.App.Resources"
-        x:Class="Curio.App.Views.UnusedTagsDialog"
-        x:DataType="vm:UnusedTagsViewModel"
-        Title="{x:Static res:Strings.TagsUnusedTitle}"
-        Width="{StaticResource DialogWidth}" SizeToContent="Height"
-        CanResize="False" ShowInTaskbar="False"
-        WindowStartupLocation="CenterOwner">
+<views:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="using:Curio.App.ViewModels"
+                    xmlns:views="using:Curio.App.Views"
+                    xmlns:res="using:Curio.App.Resources"
+                    x:Class="Curio.App.Views.UnusedTagsDialog"
+                    x:DataType="vm:UnusedTagsViewModel"
+                    Title="{x:Static res:Strings.TagsUnusedTitle}"
+                    Width="{StaticResource DialogWidth}">
   <Window.Styles>
-    <Style Selector="Window">
-      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    </Style>
+    <StyleInclude Source="avares://Curio.App/Views/DialogRows.axaml" />
     <Style Selector="ListBoxItem" x:DataType="vm:UnusedTagViewModel">
-      <Setter Property="Padding" Value="{StaticResource TagRowPadding}" />
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
     </Style>
   </Window.Styles>
 
-  <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space2}">
-    <TextBlock x:Name="IntroText" Text="{Binding Intro}" TextWrapping="Wrap"
-               FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
-    <ListBox x:Name="UnusedList" ItemsSource="{Binding Items}" Background="Transparent"
-             MaxHeight="{StaticResource TagListMaxHeight}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-             AutomationProperties.Name="{x:Static res:Strings.TagsUnusedTitle}">
-      <ListBox.ItemTemplate>
-        <DataTemplate x:DataType="vm:UnusedTagViewModel">
-          <CheckBox Focusable="False" IsChecked="{Binding IsTicked}" ToolTip.Tip="{Binding Name}">
-            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-          </CheckBox>
-        </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
-                Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
-      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" IsDefault="True" />
-      <Button x:Name="DeleteButton" Content="{Binding DeleteText}" IsEnabled="{Binding CanDelete}" Click="OnDelete" />
-    </StackPanel>
+  <StackPanel Spacing="{StaticResource Space3}">
+    <TextBlock x:Name="IntroText" Text="{Binding Intro}" TextWrapping="Wrap" LineHeight="{StaticResource BodyLineHeight}" />
+    <Border Classes="rows">
+      <ListBox x:Name="UnusedList" ItemsSource="{Binding Items}" Margin="{StaticResource DialogRowsMargin}"
+               MaxHeight="{StaticResource DialogUnusedHeight}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               AutomationProperties.Name="{x:Static res:Strings.TagsUnusedTitle}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:UnusedTagViewModel">
+            <CheckBox Focusable="False" IsChecked="{Binding IsTicked}" ToolTip.Tip="{Binding Name}">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+            </CheckBox>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
   </StackPanel>
-</Window>
+  <views:DialogWindow.Footer>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Space3}">
+      <Button x:Name="DeleteButton" Classes="danger" Content="{Binding DeleteText}" IsEnabled="{Binding CanDelete}"
+              Click="OnDelete" />
+      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" IsDefault="True" />
+    </StackPanel>
+  </views:DialogWindow.Footer>
+</views:DialogWindow>
