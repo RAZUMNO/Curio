@@ -104,7 +104,8 @@ public sealed class TagActions
                 }
 
                 var question = again ? Strings.TagsChangedMeanwhile + " " + asked.Question : asked.Question;
-                if (!await _ui.Dialogs.ConfirmAsync(asked.Title, question, Strings.TagsDeleteConfirm, cancelByDefault: true)) return;
+                if (!await _ui.Dialogs.ConfirmAsync(asked.Title, question, Strings.TagsDeleteConfirm, cancelByDefault: true, danger: true))
+                    return;
                 if (ct.IsCancellationRequested) return;
                 var now = await Work(DeletionAsync(wanted, ct));
                 if (now == asked) break;

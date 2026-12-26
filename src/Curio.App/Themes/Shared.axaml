@@ -52,6 +52,25 @@
   <GridLength x:Key="InspectorWidth">316</GridLength>
   <x:Double x:Key="StartPageWidth">420</x:Double>
   <x:Double x:Key="DialogWidth">440</x:Double>
+  <!-- The dialog's frame: title, content and buttons on one left edge, 24 from the sides. The content's room above and
+       below keeps the outlines at its edge whole. -->
+  <x:Double x:Key="DialogMaxHeight">544</x:Double>
+  <Thickness x:Key="DialogTitleMargin">24,20,8,0</Thickness>
+  <Thickness x:Key="DialogContentMargin">24,8</Thickness>
+  <Thickness x:Key="DialogFooterMargin">24,12,24,24</Thickness>
+  <!-- A note under a check box, on its label's edge. -->
+  <Thickness x:Key="DialogNoteMargin">26,0,0,0</Thickness>
+  <!-- The folder rows of "Add to folder": the arrow hangs left of the dialog's edge, the icon stands on it. -->
+  <x:Double x:Key="DialogPickerHeight">252</x:Double>
+  <Thickness x:Key="DialogTreeMargin">-18,0,-8,0</Thickness>
+  <Thickness x:Key="DialogRowPadding">0,0,8,0</Thickness>
+  <!-- The other lists: a line above and below, the rows' text on the dialog's edge. -->
+  <Thickness x:Key="DialogRowsBorderThickness">0,1</Thickness>
+  <Thickness x:Key="DialogRowsPadding">0,4</Thickness>
+  <Thickness x:Key="DialogRowsMargin">-8,0</Thickness>
+  <x:Double x:Key="DialogUnusedHeight">256</x:Double>
+  <x:Double x:Key="DialogBackupHeight">192</x:Double>
+  <x:Double x:Key="DialogSmallLineHeight">18</x:Double>
   <x:Double x:Key="SettingsWidth">520</x:Double>
   <x:Double x:Key="ProgressBarHeight">4</x:Double>
   <x:Double x:Key="DialogListMaxHeight">280</x:Double>

@@ -481,7 +481,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (Busy) return;
         if (_host is not { } host) return;
         var root = host.Session.Layout.LibraryRoot;
-        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmRestoreTitle, Strings.ConfirmRestoreMessage, Strings.ConfirmRestoreButton)) return;
+        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmRestoreTitle, Strings.ConfirmRestoreMessage, Strings.ConfirmRestoreButton,
+                cancelByDefault: true, danger: true)) return;
         if (Busy || !ReferenceEquals(_host, host)) return;
         await TrackRestoreAsync(root, NewestBackup(root, olderThan: null), chosen: false);
     }
@@ -528,7 +529,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (Busy || CurrentPage is not StartPageViewModel page) return;
         var olderThan = _restored.GetValueOrDefault(root);
         if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmRestoreTitle,
-                olderThan is null ? Strings.ConfirmRestoreMessage : Strings.ConfirmRestoreOlderMessage, Strings.ConfirmRestoreButton)) return;
+                olderThan is null ? Strings.ConfirmRestoreMessage : Strings.ConfirmRestoreOlderMessage, Strings.ConfirmRestoreButton,
+                cancelByDefault: true, danger: true)) return;
         if (Busy || !ReferenceEquals(CurrentPage, page)) return;
         await TrackRestoreAsync(root, NewestBackup(root, olderThan), chosen: false);
     }
@@ -704,7 +706,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     {
         if (Busy) return;
         if (_host is not { } host) return;
-        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmAbandonMoveTitle, Strings.ConfirmAbandonMoveMessage, Strings.ConfirmAbandonMoveButton)) return;
+        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmAbandonMoveTitle, Strings.ConfirmAbandonMoveMessage, Strings.ConfirmAbandonMoveButton,
+                cancelByDefault: true, danger: true)) return;
         if (Busy || !ReferenceEquals(_host, host)) return;
         await RunMoveAsync(host, async ct =>
         {

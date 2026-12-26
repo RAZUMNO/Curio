@@ -23,37 +23,40 @@
     </Style>
   </Window.Styles>
 
-  <Decorator Padding="{Binding #Root.OffScreenMargin}">
-    <DockPanel>
-      <ctl:TitleStrip DockPanel.Dock="Top" />
-      <Border DockPanel.Dock="Bottom" Padding="{StaticResource ToolBarPadding}"
-              BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource ToolBarBorderThickness}">
-        <Button x:Name="CloseButton" HorizontalAlignment="Right" Content="{x:Static res:Strings.CommonClose}" />
-      </Border>
-      <Border Background="{DynamicResource MatBrush}" Padding="{StaticResource ToolContentPadding}">
-        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Space4}"
-              RowSpacing="{StaticResource Space3}">
-          <StackPanel Grid.Column="0" Spacing="{StaticResource Space1}">
-            <TextBlock Classes="side" Text="{x:Static res:Strings.ReviewPeekNew}" />
-            <TextBlock Classes="secondary name" Text="{Binding Name}" MaxLines="2" TextTrimming="CharacterEllipsis"
-                       ToolTip.Tip="{Binding Name}" />
-          </StackPanel>
-          <TextBlock Grid.Column="1" Classes="side" Text="{Binding MatchTitle}" TextWrapping="Wrap" />
-          <Panel Grid.Row="1" Grid.Column="0">
-            <Image x:Name="NewPicture" Stretch="Uniform" StretchDirection="DownOnly"
-                   AutomationProperties.Name="{x:Static res:Strings.ReviewPeekNew}" />
-            <TextBlock Classes="secondary name" Text="{Binding NewNote}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-          </Panel>
-          <Panel Grid.Row="1" Grid.Column="1">
-            <Image x:Name="MatchPicture" Stretch="Uniform" StretchDirection="DownOnly"
-                   AutomationProperties.Name="{Binding MatchTitle}" />
-            <TextBlock Classes="secondary name" Text="{Binding MatchNote}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-          </Panel>
-          <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding MatchHash}" IsVisible="{Binding HasMatchHash}"
-                               TextWrapping="Wrap" FontSize="{StaticResource FontSizeSmall}"
-                               Foreground="{DynamicResource TextSecondaryBrush}" />
-        </Grid>
-      </Border>
-    </DockPanel>
-  </Decorator>
+  <Panel>
+    <Decorator Padding="{Binding #Root.OffScreenMargin}">
+      <DockPanel>
+        <ctl:TitleStrip DockPanel.Dock="Top" />
+        <Border DockPanel.Dock="Bottom" Padding="{StaticResource ToolBarPadding}"
+                BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource ToolBarBorderThickness}">
+          <Button x:Name="CloseButton" HorizontalAlignment="Right" Content="{x:Static res:Strings.CommonClose}" />
+        </Border>
+        <Border Background="{DynamicResource MatBrush}" Padding="{StaticResource ToolContentPadding}">
+          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Space4}"
+                RowSpacing="{StaticResource Space3}">
+            <StackPanel Grid.Column="0" Spacing="{StaticResource Space1}">
+              <TextBlock Classes="side" Text="{x:Static res:Strings.ReviewPeekNew}" />
+              <TextBlock Classes="secondary name" Text="{Binding Name}" MaxLines="2" TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding Name}" />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Classes="side" Text="{Binding MatchTitle}" TextWrapping="Wrap" />
+            <Panel Grid.Row="1" Grid.Column="0">
+              <Image x:Name="NewPicture" Stretch="Uniform" StretchDirection="DownOnly"
+                     AutomationProperties.Name="{x:Static res:Strings.ReviewPeekNew}" />
+              <TextBlock Classes="secondary name" Text="{Binding NewNote}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Panel>
+            <Panel Grid.Row="1" Grid.Column="1">
+              <Image x:Name="MatchPicture" Stretch="Uniform" StretchDirection="DownOnly"
+                     AutomationProperties.Name="{Binding MatchTitle}" />
+              <TextBlock Classes="secondary name" Text="{Binding MatchNote}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Panel>
+            <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding MatchHash}" IsVisible="{Binding HasMatchHash}"
+                                 TextWrapping="Wrap" FontSize="{StaticResource FontSizeSmall}"
+                                 Foreground="{DynamicResource TextSecondaryBrush}" />
+          </Grid>
+        </Border>
+      </DockPanel>
+    </Decorator>
+    <Border Classes="veil" />
+  </Panel>
 </Window>

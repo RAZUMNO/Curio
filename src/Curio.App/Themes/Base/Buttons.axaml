@@ -89,6 +89,21 @@
       <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />
       <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
     </Style>
+    <!-- A quiet button that only asks before something is lost: its text warns, and it fills only under the pointer. -->
+    <Style Selector="^.quiet.danger">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="^.quiet.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="^.quiet.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="^.quiet.danger /template/ Border#Shade">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
     <Style Selector="^.icon">
       <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
       <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />

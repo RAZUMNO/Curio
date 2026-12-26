@@ -70,6 +70,9 @@ public static class TokenKeys
         "PanelHeaderMargin", "PanelTitleMargin", "PanelActionMargin", "PanelPadding", "PanelTopPadding", "PanelEntryPadding",
         "PanelEntryBorderThickness", "PanelBarBorderThickness", "PanelGroupPadding", "PanelQuietLeadMargin", "PanelReportMargin",
         "PanelRowPadding", "PanelPictureHeight", "PanelPictureIconSize",
+        "DialogMaxHeight", "DialogTitleMargin", "DialogContentMargin", "DialogFooterMargin",
+        "DialogNoteMargin", "DialogPickerHeight", "DialogTreeMargin", "DialogRowPadding", "DialogRowsBorderThickness",
+        "DialogRowsPadding", "DialogRowsMargin", "DialogUnusedHeight", "DialogBackupHeight", "DialogSmallLineHeight",
     ];
 
     /// <summary>The font, shapes and tile of a theme: each pack gives its own.</summary>
@@ -93,6 +96,9 @@ public static class TokenKeys
         pairs.Add(("ErrorTextBrush", "SurfaceRaisedBrush", 4.5));
         pairs.Add(("OnAccentBrush", "AccentBrush", 4.5));
         pairs.Add(("OnDangerBrush", "DangerBrush", 4.5));
+        // The quiet danger button, and the unmarked danger button of a dialog.
+        foreach (var surface in (string[])["SurfaceBaseBrush", "SurfaceRaisedBrush", "HoverBrush"])
+            pairs.Add(("DangerBrush", surface, 4.5));
         pairs.Add(("BadgeTextBrush", "BadgeBackgroundBrush", 4.5));
         foreach (var mark in (string[])["AccentBrush", "FocusBrush"])
         {

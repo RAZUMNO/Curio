@@ -21,38 +21,41 @@
     </Style>
   </Window.Styles>
 
-  <Decorator Padding="{Binding #Root.OffScreenMargin}">
-    <DockPanel>
-      <ctl:TitleStrip DockPanel.Dock="Top" />
-      <Border DockPanel.Dock="Bottom" Padding="{StaticResource ToolBarPadding}"
-              BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource ToolBarBorderThickness}">
-        <StackPanel>
-          <Panel MinHeight="{StaticResource ThumbControlsHeight}" Margin="{StaticResource ThumbControlsMargin}">
-            <StackPanel VerticalAlignment="Bottom" Spacing="{StaticResource Space1}" IsVisible="{Binding HasRange}">
-              <TextBlock Classes="secondary position" Text="{Binding PositionText}" />
-              <Slider x:Name="PositionSlider" Minimum="0" Maximum="{Binding SliderMaximum}" Value="{Binding SliderValue}"
-                      TickFrequency="1" IsSnapToTickEnabled="True"
-                      AutomationProperties.Name="{x:Static res:Strings.ThumbSliderName}" />
-            </StackPanel>
-            <TextBlock Classes="secondary position" Text="{x:Static res:Strings.ThumbOneFrame}" VerticalAlignment="Center"
-                       IsVisible="{Binding HasOneFrame}" />
+  <Panel>
+    <Decorator Padding="{Binding #Root.OffScreenMargin}">
+      <DockPanel>
+        <ctl:TitleStrip DockPanel.Dock="Top" />
+        <Border DockPanel.Dock="Bottom" Padding="{StaticResource ToolBarPadding}"
+                BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource ToolBarBorderThickness}">
+          <StackPanel>
+            <Panel MinHeight="{StaticResource ThumbControlsHeight}" Margin="{StaticResource ThumbControlsMargin}">
+              <StackPanel VerticalAlignment="Bottom" Spacing="{StaticResource Space1}" IsVisible="{Binding HasRange}">
+                <TextBlock Classes="secondary position" Text="{Binding PositionText}" />
+                <Slider x:Name="PositionSlider" Minimum="0" Maximum="{Binding SliderMaximum}" Value="{Binding SliderValue}"
+                        TickFrequency="1" IsSnapToTickEnabled="True"
+                        AutomationProperties.Name="{x:Static res:Strings.ThumbSliderName}" />
+              </StackPanel>
+              <TextBlock Classes="secondary position" Text="{x:Static res:Strings.ThumbOneFrame}" VerticalAlignment="Center"
+                         IsVisible="{Binding HasOneFrame}" />
+            </Panel>
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Space3}">
+              <Button x:Name="ResetButton" Content="{x:Static res:Strings.ThumbReset}" Command="{Binding ResetCommand}" />
+              <Button x:Name="CloseButton" Grid.Column="2" Content="{x:Static res:Strings.CommonCancel}" />
+              <Button x:Name="UseButton" Grid.Column="3" Classes="main" Content="{x:Static res:Strings.ThumbUse}"
+                      Command="{Binding UseCommand}" IsDefault="True" />
+            </Grid>
+          </StackPanel>
+        </Border>
+        <Border Background="{DynamicResource MatBrush}" Padding="{StaticResource ToolContentPadding}">
+          <Panel>
+            <Image x:Name="Picture" Source="{Binding Preview}" Stretch="Uniform" StretchDirection="DownOnly"
+                   AutomationProperties.Name="{x:Static res:Strings.ThumbPreviewName}" />
+            <TextBlock Classes="secondary position" Text="{Binding Message}" IsVisible="{Binding HasMessage}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Panel>
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Space3}">
-            <Button x:Name="ResetButton" Content="{x:Static res:Strings.ThumbReset}" Command="{Binding ResetCommand}" />
-            <Button x:Name="CloseButton" Grid.Column="2" Content="{x:Static res:Strings.CommonCancel}" />
-            <Button x:Name="UseButton" Grid.Column="3" Classes="main" Content="{x:Static res:Strings.ThumbUse}"
-                    Command="{Binding UseCommand}" IsDefault="True" />
-          </Grid>
-        </StackPanel>
-      </Border>
-      <Border Background="{DynamicResource MatBrush}" Padding="{StaticResource ToolContentPadding}">
-        <Panel>
-          <Image x:Name="Picture" Source="{Binding Preview}" Stretch="Uniform" StretchDirection="DownOnly"
-                 AutomationProperties.Name="{x:Static res:Strings.ThumbPreviewName}" />
-          <TextBlock Classes="secondary position" Text="{Binding Message}" IsVisible="{Binding HasMessage}"
-                     HorizontalAlignment="Center" VerticalAlignment="Center" />
-        </Panel>
-      </Border>
-    </DockPanel>
-  </Decorator>
+        </Border>
+      </DockPanel>
+    </Decorator>
+    <Border Classes="veil" />
+  </Panel>
 </Window>

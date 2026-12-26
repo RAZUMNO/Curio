@@ -478,7 +478,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
                 if (_closed) return;
                 answer = _ui.Dialogs.ConfirmAsync(Strings.ReviewConfirmDeleteTitle,
                     last.Count == 1 ? Strings.ReviewConfirmDeleteOne : Format(Strings.ReviewConfirmDeleteMany, last.Count),
-                    Strings.ReviewConfirmDeleteButton, cancelByDefault: true);
+                    Strings.ReviewConfirmDeleteButton, cancelByDefault: true, danger: true);
             }).WaitAsync(ct).ConfigureAwait(false);
             if (answer is null || !await answer.WaitAsync(ct).ConfigureAwait(false) || ct.IsCancellationRequested) return false;
             agreed.UnionWith(last);

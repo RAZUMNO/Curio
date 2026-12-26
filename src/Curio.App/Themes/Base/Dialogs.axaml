@@ -1,0 +1,51 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ctl="using:Curio.App.Controls"
+                    xmlns:views="using:Curio.App.Views">
+  <!-- The frame of a dialog (DialogWindow): no system title bar; the title, the content, the buttons at the foot. -->
+  <ControlTemplate x:Key="DialogTemplate" TargetType="views:DialogWindow">
+    <Panel>
+      <Border Name="PART_TransparencyFallback" IsHitTestVisible="False" />
+      <Border Background="{TemplateBinding Background}" />
+      <VisualLayerManager>
+        <Panel>
+          <Decorator Padding="{TemplateBinding OffScreenMargin}">
+            <DockPanel>
+              <Grid Name="Head" DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Background="Transparent"
+                    WindowDecorationProperties.ElementRole="TitleBar">
+                <TextBlock Name="DialogTitle" Text="{TemplateBinding Title}" Margin="{StaticResource DialogTitleMargin}"
+                           FontSize="{StaticResource FontSizeLarge}" FontWeight="SemiBold" TextWrapping="Wrap"
+                           LineHeight="{StaticResource TitleLineHeight}" AutomationProperties.HeadingLevel="1" />
+                <ctl:WindowButtons Grid.Column="1" CanMinimize="False" />
+              </Grid>
+              <ContentPresenter Name="Foot" DockPanel.Dock="Bottom" Content="{TemplateBinding Footer}"
+                                Margin="{StaticResource DialogFooterMargin}" />
+              <!-- The padding is inside what scrolls, so that the outlines of what stands at its edge are not cut. -->
+              <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  Margin="{StaticResource DialogContentMargin}" />
+              </ScrollViewer>
+            </DockPanel>
+          </Decorator>
+          <Border Classes="veil" />
+          <Border BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource HairlineBorderThickness}"
+                  CornerRadius="{DynamicResource ControlRadius}" IsHitTestVisible="False" />
+        </Panel>
+      </VisualLayerManager>
+    </Panel>
+  </ControlTemplate>
+
+  <ControlTheme x:Key="{x:Type views:DialogWindow}" TargetType="views:DialogWindow">
+    <Setter Property="Template" Value="{DynamicResource DialogTemplate}" />
+    <Setter Property="TransparencyBackgroundFallback" Value="Transparent" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="FontFamily" Value="{DynamicResource ContentControlThemeFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <!-- A dialog of fixed size fits the smallest window; what is longer scrolls. -->
+    <Style Selector="^[CanResize=False]">
+      <Setter Property="MaxHeight" Value="{StaticResource DialogMaxHeight}" />
+    </Style>
+  </ControlTheme>
+</ResourceDictionary>

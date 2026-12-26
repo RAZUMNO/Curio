@@ -33,6 +33,8 @@ public partial class WindowButtons : UserControl
     {
         base.OnAttachedToVisualTree(e);
         _state = Window?.GetObservable(Avalonia.Controls.Window.WindowStateProperty).Subscribe(new StateObserver(this));
+        // A window of a fixed size cannot be maximized.
+        MaximizeButton.IsVisible = Window?.CanResize != false;
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

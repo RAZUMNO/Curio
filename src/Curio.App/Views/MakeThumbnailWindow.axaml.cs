@@ -26,6 +26,7 @@ public partial class MakeThumbnailWindow : Window
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
+        Veil.Cast(this);
         _watched = DataContext as MakeThumbnailViewModel;
         if (_watched is not null) _watched.CloseRequested += Close;
         PositionSlider.Focus(NavigationMethod.Tab);
@@ -33,6 +34,7 @@ public partial class MakeThumbnailWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        Veil.Lift(this);
         base.OnClosed(e);
         if (_watched is not null) _watched.CloseRequested -= Close;
         Picture.Source = null;

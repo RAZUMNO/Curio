@@ -1,6 +1,7 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:ctl="using:Curio.App.Controls">
+        xmlns:ctl="using:Curio.App.Controls"
+        xmlns:views="using:Curio.App.Views">
   <!-- What every theme pack has in common: the templates of the controls and the styles that are structure rather
        than a look, all drawn from tokens. A pack includes this first, puts its own tokens and drawings over it, and
        includes Enter.axaml last. Every template is a keyed resource (ButtonTemplate, TagChipTemplate, …): a pack
@@ -15,6 +16,7 @@
         <ResourceInclude Source="avares://Curio.App/Themes/Base/Menus.axaml" />
         <ResourceInclude Source="avares://Curio.App/Themes/Base/Bars.axaml" />
         <ResourceInclude Source="avares://Curio.App/Themes/Base/Parts.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Base/Dialogs.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Styles.Resources>
@@ -41,6 +43,33 @@
   <!-- A field shows its focus by its accent ring, and a menu by the row that is chosen. -->
   <Style Selector="TextBox, ContextMenu, MenuFlyoutPresenter">
     <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+
+  <!-- What dims a window under its dialog (Veil). It takes neither the pointer nor the keys. -->
+  <Style Selector="Border.veil">
+    <Setter Property="Background" Value="{DynamicResource ShadeBrush}" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector=":is(Window).dimmed Border.veil">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <!-- In a dialog only the button with the mark is filled: a danger button without it is outlined in its colour
+       (Enter.axaml, which comes last, fills the marked one). -->
+  <Style Selector=":is(views|DialogWindow) Button.danger">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow) Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow) Button.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow) Button.danger /template/ Border#Shade">
+    <Setter Property="Background" Value="Transparent" />
   </Style>
 
   <Style Selector="Button.link TextBlock">

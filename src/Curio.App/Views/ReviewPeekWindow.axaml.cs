@@ -24,6 +24,12 @@ public partial class ReviewPeekWindow : Window
         };
     }
 
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        Veil.Cast(this);
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
@@ -37,6 +43,7 @@ public partial class ReviewPeekWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        Veil.Lift(this);
         base.OnClosed(e);
         var vm = _vm;
         Unfollow();

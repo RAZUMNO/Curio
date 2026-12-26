@@ -165,9 +165,12 @@ public sealed class FakeDialogService : IDialogService
         return BackupDialog?.Invoke(vm) ?? Task.FromResult<BackupFile?>(null);
     }
 
-    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool cancelByDefault = false)
+    public bool LastDanger { get; private set; }
+
+    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool cancelByDefault = false, bool danger = false)
     {
         LastCancelByDefault = cancelByDefault;
+        LastDanger = danger;
         _confirms.Add((title, message, confirmText));
         return Confirm?.Invoke() ?? Task.FromResult(ConfirmAnswer);
     }

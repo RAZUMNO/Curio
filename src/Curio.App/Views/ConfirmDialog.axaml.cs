@@ -1,30 +1,34 @@
-using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Curio.App.Controls;
 
 namespace Curio.App.Views;
 
-/// <summary>A small yes/no window (<c>ShowDialog&lt;bool&gt;</c>): the message, Cancel and the confirm button.</summary>
-public partial class ConfirmDialog : Window
+/// <summary>
+/// A small yes/no window (<c>ShowDialog&lt;bool&gt;</c>): the question as its title, the message, Cancel and the confirm
+/// button. Where Cancel is the default it stands at the right end, where a dialog's default is looked for.
+/// </summary>
+public partial class ConfirmDialog : DialogWindow
 {
     public ConfirmDialog()
     {
         InitializeComponent();
         Enter.Attach(this, CancelButton);
-        EnterMark.Attach(this);
     }
 
     internal EnterGuard Enter { get; } = new();
 
-    public ConfirmDialog(string title, string message, string confirmText, bool cancelByDefault = false) : this()
+    /// <param name="danger">The confirm button loses something for good.</param>
+    public ConfirmDialog(string title, string message, string confirmText, bool cancelByDefault = false, bool danger = false)
+        : this()
     {
         if (cancelByDefault)
         {
             ConfirmButton.IsDefault = false;
             CancelButton.IsDefault = true;
+            Buttons.Children.Move(0, 1);
             Opened += (_, _) => CancelButton.Focus();
         }
 
+        if (danger) ConfirmButton.Classes.Add("danger");
         Title = title;
         MessageText.Text = message;
         ConfirmButton.Content = confirmText;

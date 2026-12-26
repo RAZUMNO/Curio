@@ -24,6 +24,12 @@ public static class EnterMark
     public static readonly AttachedProperty<bool> PassesEnterProperty =
         AvaloniaProperty.RegisterAttached<Window, bool>("PassesEnter", typeof(EnterMark));
 
+    /// <summary>
+    /// Set on a button that the window's own key handling presses on Enter, though it is not the default button.
+    /// </summary>
+    public static readonly AttachedProperty<bool> IsEnterTargetProperty =
+        AvaloniaProperty.RegisterAttached<Button, bool>("IsEnterTarget", typeof(EnterMark));
+
     private static readonly AttachedProperty<State?> StateProperty =
         AvaloniaProperty.RegisterAttached<Control, State?>("State", typeof(EnterMark));
 
@@ -63,6 +69,18 @@ public static class EnterMark
         if (target is not null && !target.Classes.Contains(Marked)) target.Classes.Add(Marked);
     }
 
+    public static bool GetIsEnterTarget(Button button)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+        return button.GetValue(IsEnterTargetProperty);
+    }
+
+    public static void SetIsEnterTarget(Button button, bool value)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+        button.SetValue(IsEnterTargetProperty, value);
+    }
+
     public static bool GetPassesEnter(Window window)
     {
         ArgumentNullException.ThrowIfNull(window);
@@ -99,7 +117,7 @@ public static class EnterMark
         if (state.EnterWorks?.Invoke() == false) return null;
         // Of several default buttons the first takes Enter and keeps it from the others.
         return scope.GetVisualDescendants().OfType<Button>()
-            .FirstOrDefault(b => b is { IsDefault: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
+            .FirstOrDefault(b => (b.IsDefault || GetIsEnterTarget(b)) && b is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
     }
 
     private sealed class State(Func<bool>? enterWorks)

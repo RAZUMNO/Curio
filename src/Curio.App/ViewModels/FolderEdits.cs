@@ -112,7 +112,7 @@ public sealed partial class FolderEdits
             var bytes = ((long)ids.Count * BytesPerFolder) + (content.Memberships * BytesPerMembership);
             sentences.Add(_undo.Fits(bytes) ? Strings.TagsCanUndo : Strings.TagsCannotUndo);
             if (!await _ui.Dialogs.ConfirmAsync(Strings.FoldersDeleteTitle, string.Join(' ', sentences), Strings.FoldersDeleteConfirm,
-                    cancelByDefault: true))
+                    cancelByDefault: true, danger: true))
                 return;
             if (ct.IsCancellationRequested) return;
         }

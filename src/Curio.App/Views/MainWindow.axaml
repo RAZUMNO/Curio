@@ -26,18 +26,22 @@
   </Window.DataTemplates>
 
   <!-- The margin keeps what a maximized window hides off the screen free. -->
-  <Decorator Padding="{Binding #Root.OffScreenMargin}">
-    <DockPanel>
-      <!-- The start and the opening page: the library page has its own header. -->
-      <ctl:HeaderStrip x:Name="Header" DockPanel.Dock="Top" IsVisible="{Binding OutsideLibrary}" Classes.bare="{Binding IsStart}" />
-      <Panel>
-        <ContentControl x:Name="PageHost" Content="{Binding CurrentPage}" />
-        <Border x:Name="WindowMessage" IsVisible="{Binding OutsideLibrary}" VerticalAlignment="Top"
-                HorizontalAlignment="Center" Margin="{StaticResource WindowMessageMargin}"
-                MaxWidth="{StaticResource MessageMaxWidth}">
-          <ctl:MessageStrip DataContext="{Binding ToastHost}" />
-        </Border>
-      </Panel>
-    </DockPanel>
-  </Decorator>
+  <Panel>
+    <Decorator Padding="{Binding #Root.OffScreenMargin}">
+      <DockPanel>
+        <!-- The start and the opening page: the library page has its own header. -->
+        <ctl:HeaderStrip x:Name="Header" DockPanel.Dock="Top" IsVisible="{Binding OutsideLibrary}" Classes.bare="{Binding IsStart}" />
+        <Panel>
+          <ContentControl x:Name="PageHost" Content="{Binding CurrentPage}" />
+          <Border x:Name="WindowMessage" IsVisible="{Binding OutsideLibrary}" VerticalAlignment="Top"
+                  HorizontalAlignment="Center" Margin="{StaticResource WindowMessageMargin}"
+                  MaxWidth="{StaticResource MessageMaxWidth}">
+            <ctl:MessageStrip DataContext="{Binding ToastHost}" />
+          </Border>
+        </Panel>
+      </DockPanel>
+    </Decorator>
+  <!-- Over the header and the window's buttons too. -->
+  <Border Classes="veil" />
+  </Panel>
 </Window>
