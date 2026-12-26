@@ -30,7 +30,7 @@ public static class TokenKeys
     public static IReadOnlyList<string> Icons { get; } =
     [
         "InboxGeometry", "FilesGeometry", "TagsGeometry", "TrashGeometry", "SearchGeometry",
-        "PlusGeometry", "ArrowGeometry", "JobsGeometry", "ReviewGeometry", "CheckGeometry",
+        "PlusGeometry", "ArrowGeometry", "BackGeometry", "JobsGeometry", "ReviewGeometry", "CheckGeometry",
         "SunGeometry", "MoonGeometry", "SettingsGeometry", "CloseGeometry", "PickGeometry",
         "SortGeometry", "FolderGeometry", "InfoGeometry", "MoreGeometry", "CopyGeometry",
         "RestoreGeometry", "UndoGeometry", "WarningGeometry", "ErrorGeometry", "RingGeometry",
@@ -50,6 +50,9 @@ public static class TokenKeys
         "SidebarRowMargin", "SidebarRowPadding", "SidebarIconMargin", "SidebarCountMargin", "SidebarNameMargin", "FolderArrowSize",
         "FolderDropBorderThickness", "SidebarKeysMargin", "SidebarKeyGap", "SidebarKeyLabelGap", "SidebarFoldersMinHeight",
         "TagGroupColumn", "TagGroupNamePadding", "TagGroupMargin", "TagChipGap", "ContentMinWidth", "InspectorMinWidth", "RatingSegmentPadding", "TagBoxIconSize", "TagBoxIconMargin",
+        "PanelHeaderMargin", "PanelTitleMargin", "PanelActionMargin", "PanelPadding", "PanelTopPadding", "PanelEntryPadding",
+        "PanelEntryBorderThickness", "PanelBarBorderThickness", "PanelGroupPadding", "PanelQuietLeadMargin", "PanelReportMargin",
+        "PanelRowPadding", "PanelPictureHeight", "PanelPictureIconSize",
     ];
 
     /// <summary>The font, shapes and tile of a theme: each pack gives its own.</summary>

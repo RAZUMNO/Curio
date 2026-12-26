@@ -54,6 +54,7 @@ public partial class LibraryPage : UserControl
         GridSlot.AddHandler(KeyDownEvent, OnGridKeyDown);
         InfoPane.TagEditor.AddHandler(KeyDownEvent, OnTagBoxKeyDown, RoutingStrategies.Tunnel);
         RightPanels.AddHandler(KeyDownEvent, OnPanelKeyDown);
+        RightPanels.AddHandler(PanelHeader.BackEvent, OnPanelBack);
         HeaderSlot.AddHandler(KeyDownEvent, OnHeaderKeyDown);
         AddHandler(PointerPressedEvent, OnPressedOutside, RoutingStrategies.Tunnel);
         this[!SidebarReachProperty] = new DynamicResourceExtension("PageSidebarReach");
@@ -211,6 +212,17 @@ public partial class LibraryPage : UserControl
         var left = pane.SelectedTab;
         pane.ShowInfo();
         _header?.FocusPanel(left);
+    }
+
+    // The back arrow of a panel. A narrow window keeps the right side open: the button says where it goes.
+    private void OnPanelBack(object? sender, BackEventArgs e)
+    {
+        if (DataContext is not LibraryPageViewModel { RightPane: { IsInfo: false } pane }) return;
+        var left = pane.SelectedTab;
+        if (pane.IsOverlay) pane.Open(RightPaneTab.Info);
+        else pane.ShowInfo();
+        // The button is gone from the screen: a keyboard user goes on from the header.
+        if (e.ByKeyboard) _header?.FocusPanel(left);
     }
 
     // A panel just opened from the header: the focus is still on its button, and Esc closes it from there.

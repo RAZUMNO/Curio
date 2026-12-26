@@ -1,0 +1,24 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- What the entries of Jobs, Review and Check have in common. -->
+  <Style Selector="TextBlock.entryTitle">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="MaxLines" Value="3" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="TextBlock.secondary">
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="Button.small">
+    <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />
+    <Setter Property="Padding" Value="{StaticResource QuietButtonPadding}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+  </Style>
+  <Style Selector="Button.lead">
+    <Setter Property="Margin" Value="{StaticResource PanelQuietLeadMargin}" />
+  </Style>
+</Styles>

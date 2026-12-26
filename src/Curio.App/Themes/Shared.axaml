@@ -27,8 +27,22 @@
   <Thickness x:Key="ChipMargin">0,0,4,4</Thickness>
   <Thickness x:Key="SortPickersMargin">8,0,0,0</Thickness>
   <x:Double x:Key="ChipMaxWidth">240</x:Double>
-  <Thickness x:Key="BatchBorderThickness">0,0,0,1</Thickness>
-  <Thickness x:Key="BatchPadding">0,8,0,12</Thickness>
+  <!-- Jobs, Review and Check: the heading's back arrow stands on the 16 px text column, as does what is under it. -->
+  <Thickness x:Key="PanelHeaderMargin">10,0,6,0</Thickness>
+  <Thickness x:Key="PanelTitleMargin">4,0,8,0</Thickness>
+  <Thickness x:Key="PanelActionMargin">0,0,10,0</Thickness>
+  <Thickness x:Key="PanelPadding">16,0,16,16</Thickness>
+  <Thickness x:Key="PanelTopPadding">16,0,16,8</Thickness>
+  <Thickness x:Key="PanelEntryPadding">16,12</Thickness>
+  <Thickness x:Key="PanelEntryBorderThickness">0,0,0,1</Thickness>
+  <Thickness x:Key="PanelBarBorderThickness">0,1,0,0</Thickness>
+  <Thickness x:Key="PanelGroupPadding">16,16,16,4</Thickness>
+  <!-- A quiet button's text stands on the column, its shade round it outside. -->
+  <Thickness x:Key="PanelQuietLeadMargin">-10,0,0,0</Thickness>
+  <Thickness x:Key="PanelReportMargin">-8,0,0,0</Thickness>
+  <Thickness x:Key="PanelRowPadding">8,4</Thickness>
+  <x:Double x:Key="PanelPictureHeight">146</x:Double>
+  <x:Double x:Key="PanelPictureIconSize">32</x:Double>
   <x:Double x:Key="GridSplitterWidth">1</x:Double>
   <GridLength x:Key="SplitterColumnWidth">1</GridLength>
   <!-- The library page's sidebar and inspector columns (220 and 316 px). -->
@@ -40,7 +54,6 @@
   <x:Double x:Key="DialogWidth">440</x:Double>
   <x:Double x:Key="SettingsWidth">520</x:Double>
   <x:Double x:Key="ProgressBarHeight">4</x:Double>
-  <x:Double x:Key="ReportListMaxHeight">240</x:Double>
   <x:Double x:Key="DialogListMaxHeight">280</x:Double>
   <x:Double x:Key="ThumbWindowWidth">640</x:Double>
   <x:Double x:Key="ThumbWindowHeight">560</x:Double>

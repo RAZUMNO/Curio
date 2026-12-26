@@ -111,7 +111,7 @@ public sealed partial class JobsViewModel : ObservableObject
     /// <summary>True from <see cref="CloseAsync"/> on.</summary>
     internal bool IsClosed => _closed;
 
-    /// <summary>The batches, newest first.</summary>
+    /// <summary>The batches: those still running first, the newest first in each.</summary>
     public ObservableCollection<BatchViewModel> Batches { get; } = [];
 
     /// <summary>"Importing 34 of 120…" over the running batches; null when none runs.</summary>
@@ -440,6 +440,18 @@ public sealed partial class JobsViewModel : ObservableObject
         Batches.Insert(at, batch);
     }
 
+    // What still runs (or waits) stands above what has ended; the newest first in each.
+    private void RunningFirst()
+    {
+        var at = 0;
+        foreach (var batch in Batches.OrderByDescending(b => b.Running).ThenByDescending(b => b.BatchId).ToList())
+        {
+            var was = Batches.IndexOf(batch);
+            if (was != at) Batches.Move(was, at);
+            at++;
+        }
+    }
+
     private async Task OpenFolderAsync(string folder)
     {
         if (_closed) return;
@@ -527,6 +539,7 @@ public sealed partial class JobsViewModel : ObservableObject
             if (change.Announce && _announced.Add(change.BatchId)) finished.Add(batch);
         }
 
+        RunningFirst();
         ActivityText = activity;
         OnPropertyChanged(nameof(HasNoBatches));
         OnPropertyChanged(nameof(HasFinished));

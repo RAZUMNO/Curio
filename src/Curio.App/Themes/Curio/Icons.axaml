@@ -8,6 +8,7 @@
   <StreamGeometry x:Key="TrashGeometry">M3.125,5.625 h13.75 M7.5,5.625 V3.125 h5 v2.5 M5,5.625 l0.75,11.25 h8.5 l0.75,-11.25</StreamGeometry>
   <StreamGeometry x:Key="SearchGeometry">M3.5,8.75 a5.25,5.25 0 1 0 10.5,0 a5.25,5.25 0 1 0 -10.5,0 z M12.75,12.75 L17.5,17.5</StreamGeometry>
   <StreamGeometry x:Key="PlusGeometry">M10,3.75 v12.5 M3.75,10 h12.5</StreamGeometry>
+  <StreamGeometry x:Key="BackGeometry">M12.5,5 l-5,5 5,5</StreamGeometry>
   <StreamGeometry x:Key="ArrowGeometry">M5,7.5 l5,5 5,-5</StreamGeometry>
   <StreamGeometry x:Key="JobsGeometry">M2.875,10 a7.125,7.125 0 1 0 14.25,0 a7.125,7.125 0 1 0 -14.25,0 z M10,6 V10 l2.75,1.875</StreamGeometry>
   <StreamGeometry x:Key="ReviewGeometry">M1.875,10 C4.375,6.25,6.875,4.75,10,4.75 S15.625,6.25,18.125,10 C15.625,13.75,13.125,15.25,10,15.25 S4.375,13.75,1.875,10 z M7.75,10 a2.25,2.25 0 1 0 4.5,0 a2.25,2.25 0 1 0 -4.5,0 z</StreamGeometry>

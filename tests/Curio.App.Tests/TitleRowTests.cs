@@ -148,6 +148,8 @@ public class TitleRowTests
         await f.FolderAsync("Fate");
         f.Search.Text = "width:>1";
         await f.OpenFolderAsync("Fate", 0);
+        // The number may still be on its way, and it moves the close button along when it arrives.
+        await f.UntilAsync(() => f.Page.Title.CountText == "0 files", "the folder's number");
         Settle(f);
         var close = f.Named<Button>("ScopeClose");
         Assert.Equal("Close the folder Fate", AutomationProperties.GetName(close));

@@ -299,6 +299,8 @@
   <data name="BannerPauseStoreError" xml:space="preserve"><value>Imports are paused: the library database could not be written.</value></data>
   <data name="BannerResume" xml:space="preserve"><value>Resume</value></data>
   <data name="StatusImporting" xml:space="preserve"><value>Importing {0:N0} of {1:N0}…</value></data>
+  <data name="InfoBack" xml:space="preserve"><value>File information</value></data>
+  <data name="JobsImportTitle" xml:space="preserve"><value>Import</value></data>
   <data name="JobsEmpty" xml:space="preserve"><value>No imports or exports.</value></data>
   <data name="JobsProgress" xml:space="preserve"><value>{0:N0} of {1:N0}</value></data>
   <data name="JobsProblemsHeader" xml:space="preserve"><value>Problem files ({0:N0})</value></data>

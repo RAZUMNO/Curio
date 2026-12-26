@@ -157,9 +157,9 @@
                        TextWrapping="Wrap" IsVisible="{Binding !HasInspector}" Margin="{StaticResource PanePadding}"
                        Foreground="{DynamicResource TextSecondaryBrush}" />
           </Panel>
-          <ContentControl x:Name="JobsSlot" Content="{Binding Jobs}" IsVisible="{Binding RightPane.IsJobs}" Margin="{StaticResource PanePadding}" />
-          <ContentControl x:Name="ReviewSlot" Content="{Binding Review}" IsVisible="{Binding RightPane.IsReview}" Margin="{StaticResource PanePadding}" />
-          <ContentControl x:Name="CheckSlot" Content="{Binding CheckPanel}" IsVisible="{Binding RightPane.IsCheck}" Margin="{StaticResource PanePadding}" />
+          <ContentControl x:Name="JobsSlot" Content="{Binding Jobs}" IsVisible="{Binding RightPane.IsJobs}" />
+          <ContentControl x:Name="ReviewSlot" Content="{Binding Review}" IsVisible="{Binding RightPane.IsReview}" />
+          <ContentControl x:Name="CheckSlot" Content="{Binding CheckPanel}" IsVisible="{Binding RightPane.IsCheck}" />
         </Panel>
       </Border>
     </Grid>

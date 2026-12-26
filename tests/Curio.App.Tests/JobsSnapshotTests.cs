@@ -2,11 +2,14 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Curio.App.Themes;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Xunit;
+using Curio.Core.Import;
+using Curio.Data.Import;
 
 namespace Curio.App.Tests;
 
@@ -48,6 +51,55 @@ public class JobsSnapshotTests
         {
             window.Close();
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ThemeMode.Dark, 1440, 900, "mda-jobs-full-dark")]
+    [InlineData(ThemeMode.Light, 1440, 900, "mda-jobs-full-light")]
+    [InlineData(ThemeMode.Light, 900, 560, "mda-jobs-full-900-light")]
+    [InlineData(ThemeMode.Dark, 900, 560, "mda-jobs-full-900-dark")]
+    public async Task Full_panel(ThemeMode mode, int width, int height, string name)
+    {
+        Func<ValueTask> release = () => ValueTask.CompletedTask;
+        await PanelSnapshots.TakeAsync(RightPaneTab.Jobs, mode, width, height, name,
+            async f => release = await FillAsync(f), () => release());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ThemeMode.Dark, 1440, 900, "mda-jobs-empty-dark")]
+    [InlineData(ThemeMode.Light, 1440, 900, "mda-jobs-empty-light")]
+    public Task Empty_panel(ThemeMode mode, int width, int height, string name) =>
+        PanelSnapshots.TakeAsync(RightPaneTab.Jobs, mode, width, height, name, _ => Task.CompletedTask);
+
+    private static async Task<Func<ValueTask>> FillAsync(FolderFixture f)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var jobs = f.Page.Jobs!;
+        var done = await f.Host.Jobs.NextBatchIdAsync();
+        await f.Host.Scheduler.EnqueueManyAsync(ImportPipeline.JobType,
+        [
+            JobsFixture.Payload(PanelSnapshots.Picture(f, "beach.png", 1)),
+            JobsFixture.Payload(PanelSnapshots.Picture(f, "forest.png", 2)),
+            JobsFixture.Payload(PanelSnapshots.Picture(f, "beach_small.jpg", 1, 0.5)),
+            JobsFixture.Payload(PanelSnapshots.Source(f, PanelSnapshots.LongName(".png"))),
+        ], batchId: done);
+        await f.UntilAsync(() => jobs.Batches.Any(b => b.Finished), "the report");
+        jobs.Batches.Single().IsExpanded = true;
+        // A batch half done: one job ended, two wait behind the hold.
+        var running = await f.Host.Jobs.NextBatchIdAsync();
+        var enqueue = jobs.TrackEnqueue(running, 3);
+        await f.Host.Scheduler.EnqueueManyAsync(ImportPipeline.JobType,
+            [JobsFixture.Payload(PanelSnapshots.Picture(f, "river.png", 3))], batchId: running);
+        await f.UntilAsync(() => jobs.Batches.Any(b => b.BatchId == running && b.Done == 1), "the first job");
+        var hold = await f.Host.Scheduler.HoldAsync(ImportPipeline.JobType, ct);
+        await f.Host.Scheduler.EnqueueManyAsync(ImportPipeline.JobType,
+            [JobsFixture.Payload("/in/a.png"), JobsFixture.Payload("/in/b.png")], batchId: running);
+        await f.UntilAsync(() => jobs.Batches.Any(b => b.BatchId == running && b.Total == 3), "the running batch");
+        return async () =>
+        {
+            enqueue.Dispose();
+            await hold.DisposeAsync();
+        };
     }
 
     private static async Task PumpAsync(Func<bool> condition)

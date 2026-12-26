@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
@@ -15,6 +16,7 @@ public partial class ImportReviewPanel : UserControl
     {
         InitializeComponent();
         ReviewList.DoubleTapped += (_, _) => Compare();
+        ReviewList.SelectionChanged += (_, _) => Dispatcher.UIThread.Post(ShowSelected, DispatcherPriority.Loaded);
         // Before the list's own handling, which takes Enter for the selection and leaves nothing to hear.
         ReviewList.AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -48,9 +50,25 @@ public partial class ImportReviewPanel : UserControl
     {
         var vm = _attached ? DataContext as ImportReviewViewModel : null;
         if (ReferenceEquals(vm, _vm)) return;
-        if (_vm is not null) _vm.PeekRequested -= Show;
+        if (_vm is not null)
+        {
+            _vm.PeekRequested -= Show;
+            _vm.Comparing = false;
+        }
+
         _vm = vm;
-        if (_vm is not null) _vm.PeekRequested += Show;
+        if (_vm is not null)
+        {
+            _vm.PeekRequested += Show;
+            _vm.Comparing = true;
+        }
+    }
+
+    // The comparison makes the selected row grow, perhaps below the fold. A row taller than the list shows its top.
+    private void ShowSelected()
+    {
+        if (_vm is not { Selection.Count: 1 } vm || ReviewList.ContainerFromIndex(vm.Selection.SelectedIndex) is not { } row) return;
+        row.BringIntoView(new Rect(0, 0, row.Bounds.Width, Math.Min(row.Bounds.Height, ReviewList.Bounds.Height)));
     }
 
     private void Compare()
