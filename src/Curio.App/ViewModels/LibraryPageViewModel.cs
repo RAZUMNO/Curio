@@ -619,6 +619,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             OnPropertyChanged(nameof(ReviewCountText));
             OnPropertyChanged(nameof(ReviewWaits));
         };
+        review.IsOnScreen = RightPane.ReviewShown;
+        RightPane.PropertyChanged += (_, _) => review.IsOnScreen = RightPane.ReviewShown;
         review.OpenRequested += () => RightPane.Open(RightPaneTab.Review);
         review.LibraryChanged += () => Grid?.RefreshIfUndisturbed();
         // Items a running batch held show when the tab is looked at, not only when the batch ends.

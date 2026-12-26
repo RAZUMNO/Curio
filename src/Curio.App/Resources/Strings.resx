@@ -540,6 +540,10 @@
   <data name="ReviewStagedMissing" xml:space="preserve"><value>The held copy is missing. Import the original again, or skip or discard this item.</value></data>
   <data name="ReviewToastInTrash" xml:space="preserve"><value>{0} is in the Trash. Restore it, or discard the new copy?</value></data>
   <data name="ReviewPeekTitle" xml:space="preserve"><value>Compare</value></data>
+  <data name="ReviewFactName" xml:space="preserve"><value>Name {0}</value></data>
+  <data name="ReviewFactSize" xml:space="preserve"><value>Size {0}</value></data>
+  <data name="ReviewFactDimensions" xml:space="preserve"><value>Dimensions {0}</value></data>
+  <data name="ReviewFactDiffers" xml:space="preserve"><value>{0}, differs</value></data>
   <data name="ReviewPeekNew" xml:space="preserve"><value>New file</value></data>
   <data name="ReviewPeekMatch" xml:space="preserve"><value>In your library</value></data>
   <data name="ReviewPeekTrashed" xml:space="preserve"><value>In the Trash</value></data>

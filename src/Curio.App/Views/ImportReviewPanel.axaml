@@ -135,17 +135,17 @@
                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Panel>
                       </Border>
-                      <TextBlock Grid.Row="2" Classes.differs="{Binding NameDiffers}" Text="{Binding NewName}"
+                      <ctl:SaidTextBlock Grid.Row="2" Classes.differs="{Binding NameDiffers}" Text="{Binding NewName}" AutomationProperties.Name="{Binding NewNameSaid}"
                                  ToolTip.Tip="{Binding NewName}" MaxLines="3" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Grid.Row="2" Grid.Column="1" Classes.differs="{Binding NameDiffers}" Text="{Binding MatchName}"
+                      <ctl:SaidTextBlock Grid.Row="2" Grid.Column="1" Classes.differs="{Binding NameDiffers}" Text="{Binding MatchName}" AutomationProperties.Name="{Binding MatchNameSaid}"
                                  ToolTip.Tip="{Binding MatchName}" MaxLines="3" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Grid.Row="3" Classes.differs="{Binding SizeDiffers}" Text="{Binding NewSize}" FontFeatures="tnum" />
-                      <TextBlock Grid.Row="3" Grid.Column="1" Classes.differs="{Binding SizeDiffers}" Text="{Binding MatchSize}"
+                      <ctl:SaidTextBlock Grid.Row="3" Classes.differs="{Binding SizeDiffers}" Text="{Binding NewSize}" AutomationProperties.Name="{Binding NewSizeSaid}" FontFeatures="tnum" />
+                      <ctl:SaidTextBlock Grid.Row="3" Grid.Column="1" Classes.differs="{Binding SizeDiffers}" Text="{Binding MatchSize}" AutomationProperties.Name="{Binding MatchSizeSaid}"
                                  FontFeatures="tnum" />
-                      <TextBlock Grid.Row="4" Classes.differs="{Binding DimensionsDiffer}" Text="{Binding NewDimensions}"
+                      <ctl:SaidTextBlock Grid.Row="4" Classes.differs="{Binding DimensionsDiffer}" Text="{Binding NewDimensions}" AutomationProperties.Name="{Binding NewDimensionsSaid}"
                                  FontFeatures="tnum" />
-                      <TextBlock Grid.Row="4" Grid.Column="1" Classes.differs="{Binding DimensionsDiffer}"
-                                 Text="{Binding MatchDimensions}" FontFeatures="tnum" />
+                      <ctl:SaidTextBlock Grid.Row="4" Grid.Column="1" Classes.differs="{Binding DimensionsDiffer}"
+                                 Text="{Binding MatchDimensions}" AutomationProperties.Name="{Binding MatchDimensionsSaid}" FontFeatures="tnum" />
                     </Grid>
                   </DataTemplate>
                 </ContentControl.ContentTemplate>
