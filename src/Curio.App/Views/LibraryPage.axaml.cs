@@ -40,6 +40,7 @@ public partial class LibraryPage : UserControl
     {
         InitializeComponent();
         TitleRow.Overlay = NoticeOverlay;
+        LayoutUpdated += (_, _) => PlaceNotice();
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragEnterEvent, OnDragOver);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
@@ -163,6 +164,15 @@ public partial class LibraryPage : UserControl
         e.Handled = true;
         pane.ShowInfo();
         FocusFiles();
+    }
+
+    // A message over the page lies over the files' top, but on the Tags page under its filter, groups and column titles.
+    private void PlaceNotice()
+    {
+        if (!this.TryFindResource("MessageOverGridMargin", out var value) || value is not Thickness over) return;
+        var top = TagsPageSlot is { IsVisible: true, Presenter.Child: TagsPage tags } ? tags.TableTop : 0;
+        var margin = new Thickness(over.Left, over.Top + top, over.Right, over.Bottom);
+        if (NoticeOverlay.Margin != margin) NoticeOverlay.Margin = margin;
     }
 
     // A press outside it closes it too. The buttons that open it close it themselves.

@@ -215,15 +215,16 @@ public class TagDialogSnapshotTests
             var list = Named<ListBox>(window, "TagList");
             await UntilAsync(() => list.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Saber"), "the rows");
             var row = Enumerable.Range(0, f.Tags.Rows.Count).Single(i => f.Tags.Rows[i].Name == "Saber");
-            var before = list.Bounds.Height;
+            double Top() => list.ContainerFromIndex(row)!.TranslatePoint(default, window)!.Value.Y;
+            var before = Top();
             f.Tags.Selection.Select(row);
             await UntilAsync(() => f.Tags.Detail.Rules.Count == 2, "the rules");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(before, list.Bounds.Height);   // selecting does not move the list
-            var rules = Named<ListBox>(window, "RuleList");
+            Assert.Equal(before, Top());   // selecting does not move the rows
+            var rules = Named<ItemsControl>(window, "RuleList");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(f.Tags.Detail.Rules.Select(r => r.Text),
-                rules.GetRealizedContainers().Select(Avalonia.Automation.AutomationProperties.GetName));
+                rules.GetVisualDescendants().OfType<Curio.App.Controls.TagChip>().Select(c => c.NameText));
             Assert.True(Named<Button>(window, "TagRename").IsEffectivelyVisible);
             Assert.True(Named<Button>(window, "ClearUnused").IsEffectivelyVisible);
             Snapshots.Capture(window, $"tags-page-selected-{variant}");

@@ -13,11 +13,11 @@ namespace Curio.App.Tests;
 /// <summary>The library page as a person would see it, over a library like the design board's.</summary>
 public class PageSnapshotTests
 {
-    private sealed record Picture(string Asset, string Name, int Width, int Height, long Size, string Mime, int Day,
+    internal sealed record Picture(string Asset, string Name, int Width, int Height, long Size, string Mime, int Day,
         string Tags, FileRating? Rating, string Folder, bool Inbox = true);
 
     // Newest first; the second one is the one selected.
-    private static readonly Picture[] Library =
+    internal static readonly Picture[] Library =
     [
         new("rain", "tokaido_46_shono.jpg", 11966, 7990, 14_365_000, "image/jpeg", 22, "artist:utagawa hiroshige, rain, umbrella, tree, meta:woodblock print, meta:highres", null, "Japanese prints"),
         new("tiger", "rousseau_tiger_buffalo.png", 12503, 11202, 43_200_000, "image/png", 21, "artist:henri rousseau, jungle, tiger, animal focus, plant, meta:oil painting, meta:highres", FileRating.Sensitive, "Paintings"),
@@ -96,7 +96,7 @@ public class PageSnapshotTests
         }
     }
 
-    private static async Task<long[]> FillAsync(FolderFixture f)
+    internal static async Task<long[]> FillAsync(FolderFixture f)
     {
         var ct = TestContext.Current.CancellationToken;
         // The fixture's files by age: the first of the list is the newest.

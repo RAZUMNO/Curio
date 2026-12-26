@@ -946,6 +946,11 @@
   <data name="TagsRuleChild" xml:space="preserve"><value>Child: {0}</value></data>
   <data name="TagsRuleRemove" xml:space="preserve"><value>Remove</value></data>
   <data name="TagsRuleRemoveName" xml:space="preserve"><value>Remove the rule “{0}”</value></data>
+  <data name="TagsStripName" xml:space="preserve"><value>Chosen tags</value></data>
+  <data name="TagsRuleGroupSynonymOf" xml:space="preserve"><value>Synonym of</value></data>
+  <data name="TagsRuleGroupSynonyms" xml:space="preserve"><value>Synonyms</value></data>
+  <data name="TagsRuleGroupParents" xml:space="preserve"><value>Parents</value></data>
+  <data name="TagsRuleGroupChildren" xml:space="preserve"><value>Children</value></data>
   <data name="TagsRules" xml:space="preserve"><value>Rules</value></data>
   <data name="TagsPageDelete" xml:space="preserve"><value>Delete…</value></data>
   <data name="TagsPageClearUnused" xml:space="preserve"><value>Clear unused tags…</value></data>

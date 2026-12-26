@@ -121,17 +121,38 @@
   <Thickness x:Key="RatingSegmentPadding">3,0</Thickness>
   <Thickness x:Key="TagBoxSlotPadding">0,0,0,8</Thickness>
   <x:Double x:Key="SearchListWidth">360</x:Double>
-  <!-- The Tags page. The row height is fixed: the list keeps its place by it. -->
+  <!-- The Tags page. The row height is fixed: the list keeps its place by it. The table's fills reach 8 px further out
+       than the text, so that the dots stand on the page's 16 px line. -->
+  <Thickness x:Key="TagsPageTopPadding">16,0,8,12</Thickness>
+  <x:Double x:Key="TagsPageFilterWidth">280</x:Double>
+  <Thickness x:Key="TagsPageGroupsMargin">12,0,8,0</Thickness>
+  <Thickness x:Key="TagsPageHeadMargin">16,0,16,0</Thickness>
+  <x:Double x:Key="TagsPageHeadHeight">28</x:Double>
+  <Thickness x:Key="TagsPageHeadBorderThickness">0,0,0,1</Thickness>
+  <!-- The dot and its gap, so that "Name" stands over the names. -->
+  <Thickness x:Key="TagsPageHeadNameMargin">14,0,0,0</Thickness>
+  <Thickness x:Key="TagsPageDotMargin">0,0,8,0</Thickness>
+  <Thickness x:Key="TagsPageListMargin">8,4,0,0</Thickness>
+  <!-- Keeps the rows' text clear of the scroll bar at the pane's edge. -->
+  <Thickness x:Key="TagsPageRowMargin">0,0,8,0</Thickness>
   <Thickness x:Key="TagsPageRowPadding">8,0</Thickness>
-  <!-- The rows' padding and mark, so that the column titles stand over their columns. -->
-  <Thickness x:Key="TagsPageHeaderMargin">10,0,8,4</Thickness>
-  <Thickness x:Key="TagsPageCellMargin">0,0,8,0</Thickness>
-  <x:Double x:Key="TagsPageRowHeight">28</x:Double>
-  <x:Double x:Key="TagsPageSynonymMaxWidth">140</x:Double>
-  <GridLength x:Key="TagsPageGroupColumn">96</GridLength>
-  <GridLength x:Key="TagsPageNumberColumn">68</GridLength>
-  <!-- The selected tag's actions and rules under the list: a fixed height, so that selecting does not move the list. -->
-  <x:Double x:Key="TagsPageDetailHeight">168</x:Double>
+  <x:Double x:Key="TagsPageRowHeight">32</x:Double>
+  <x:Double x:Key="TagsPageColumnGap">12</x:Double>
+  <x:Double x:Key="TagsPageSynonymMaxWidth">200</x:Double>
+  <GridLength x:Key="TagsPageGroupColumn">112</GridLength>
+  <GridLength x:Key="TagsPageNumberColumn">72</GridLength>
+  <Thickness x:Key="TagsPageEmptyMargin">16,48,16,0</Thickness>
+  <!-- The strip of the chosen tags under the table. -->
+  <Thickness x:Key="TagsPageStripBorderThickness">0,1,0,0</Thickness>
+  <Thickness x:Key="TagsPageStripPadding">16,10</Thickness>
+  <x:Double x:Key="TagsPageStripRulesMaxHeight">112</x:Double>
+  <GridLength x:Key="TagsPageRuleColumn">96</GridLength>
+  <!-- The group editor. -->
+  <Thickness x:Key="TagsPageEditorMargin">16,0,16,12</Thickness>
+  <Thickness x:Key="TagsPageEditorPadding">16</Thickness>
+  <x:Double x:Key="TagsPageEditorNameWidth">280</x:Double>
+  <Thickness x:Key="TagsPageSwatchPadding">6</Thickness>
+  <x:Double x:Key="TagsPageSwatchSize">18</x:Double>
   <!-- The text sizes; nothing is smaller than 12, and body text is 14. -->
   <x:Double x:Key="FontSizeSmall">12</x:Double>
   <x:Double x:Key="FontSizeSecondary">13</x:Double>
@@ -227,7 +248,6 @@
   <x:Double x:Key="SortArrowSize">12</x:Double>
   <x:Double x:Key="SortArrowGap">7</x:Double>
   <Thickness x:Key="FeedbackMargin">16,0,16,4</Thickness>
-  <Thickness x:Key="TagsPageMargin">16,0,16,8</Thickness>
   <x:Double x:Key="MessageMinWidth">280</x:Double>
   <x:Double x:Key="MessageMaxWidth">640</x:Double>
   <!-- What a message's text gets at least; the work's plate over the grid. -->
