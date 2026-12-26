@@ -248,7 +248,7 @@ public sealed partial class FolderTreeViewModel : ObservableObject
             if (!SetProperty(ref _includeSubfolders, value)) return;
             try
             {
-                _settings.Save(_settings.Load() with { IncludeSubfolders = value });
+                _settings.Update(s => s with { IncludeSubfolders = value });
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

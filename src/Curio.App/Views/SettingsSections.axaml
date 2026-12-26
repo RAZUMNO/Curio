@@ -1,0 +1,205 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:ctl="using:Curio.App.Controls"
+             xmlns:res="using:Curio.App.Resources"
+             xmlns:conv="using:Avalonia.Data.Converters"
+             x:Class="Curio.App.Views.SettingsSections"
+             x:DataType="vm:SettingsViewModel">
+  <!-- The list of sections and, beside it, the one that is open. Only the section scrolls. -->
+  <UserControl.Styles>
+    <Style Selector="Border.side">
+      <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
+      <Setter Property="Padding" Value="{StaticResource SettingsListPadding}" />
+    </Style>
+    <Style Selector="ListBox#SectionList ListBoxItem">
+      <Setter Property="Height" Value="{StaticResource SettingsRowHeight}" />
+      <Setter Property="Padding" Value="{StaticResource SettingsRowPadding}" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="ListBox#SectionList ListBoxItem:selected">
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ListBox#SectionList ctl|ThemeIcon">
+      <Setter Property="IconKey" Value="ErrorGeometry" />
+      <Setter Property="Size" Value="{StaticResource FieldErrorIconSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.label">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+    </Style>
+    <Style Selector="TextBlock.note">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+    <!-- The button beside a field is as high as the field. -->
+    <Style Selector="Button.beside">
+      <Setter Property="MinHeight" Value="{StaticResource FieldHeight}" />
+      <Setter Property="Margin" Value="{StaticResource TagRowColumnMargin}" />
+    </Style>
+    <Style Selector="TextBox.number">
+      <Setter Property="Width" Value="{StaticResource SettingsNumberWidth}" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="StackPanel.section">
+      <Setter Property="Margin" Value="{StaticResource SettingsSectionPadding}" />
+      <Setter Property="Spacing" Value="{StaticResource SettingsFieldGap}" />
+    </Style>
+    <Style Selector="StackPanel.field">
+      <Setter Property="Spacing" Value="{StaticResource Space2}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid ColumnDefinitions="Auto,*">
+    <Border Classes="side" Width="{StaticResource SettingsListWidth}">
+      <ListBox x:Name="SectionList" AutomationProperties.Name="{x:Static res:Strings.SettingsSections}">
+        <ListBoxItem x:Name="AppearanceItem" AutomationProperties.Name="{x:Static res:Strings.SettingsSectionAppearance}">
+          <TextBlock Text="{x:Static res:Strings.SettingsSectionAppearance}" />
+        </ListBoxItem>
+        <ListBoxItem x:Name="LibraryItem" AutomationProperties.Name="{x:Static res:Strings.SettingsSectionLibrary}"
+                     AutomationProperties.HelpText="{Binding LibraryProblem}">
+          <DockPanel>
+            <ctl:ThemeIcon x:Name="LibraryMark" DockPanel.Dock="Right" ToolTip.Tip="{Binding LibraryProblem}"
+                           IsVisible="{Binding LibraryProblem, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <TextBlock Text="{x:Static res:Strings.SettingsSectionLibrary}" />
+          </DockPanel>
+        </ListBoxItem>
+        <ListBoxItem x:Name="ImportItem" AutomationProperties.Name="{x:Static res:Strings.SettingsSectionImport}"
+                     AutomationProperties.HelpText="{Binding ImportProblem}">
+          <DockPanel>
+            <ctl:ThemeIcon x:Name="ImportMark" DockPanel.Dock="Right" ToolTip.Tip="{Binding ImportProblem}"
+                           IsVisible="{Binding ImportProblem, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <TextBlock Text="{x:Static res:Strings.SettingsSectionImport}" />
+          </DockPanel>
+        </ListBoxItem>
+        <ListBoxItem x:Name="GridItem" AutomationProperties.Name="{x:Static res:Strings.SettingsSectionGrid}"
+                     AutomationProperties.HelpText="{Binding GridProblem}">
+          <DockPanel>
+            <ctl:ThemeIcon x:Name="GridMark" DockPanel.Dock="Right" ToolTip.Tip="{Binding GridProblem}"
+                           IsVisible="{Binding GridProblem, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <TextBlock Text="{x:Static res:Strings.SettingsSectionGrid}" />
+          </DockPanel>
+        </ListBoxItem>
+      </ListBox>
+    </Border>
+
+    <ScrollViewer x:Name="SectionScroll" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+      <Panel>
+        <!-- The theme pictures go above, once there is more than one theme. -->
+        <StackPanel x:Name="AppearanceSection" Margin="{StaticResource SettingsAppearancePadding}">
+          <WrapPanel ItemSpacing="{StaticResource Space4}" LineSpacing="{StaticResource Space2}">
+            <TextBlock Text="{x:Static res:Strings.ThemeLightOrDark}" FontSize="{StaticResource FontSizeHeading}"
+                       FontWeight="SemiBold" VerticalAlignment="Center" />
+            <ListBox x:Name="ModeBox" Classes="segments" ItemsSource="{Binding Appearance.Modes}"
+                     SelectedItem="{Binding Appearance.SelectedMode}" IsEnabled="{Binding Appearance.CanPickMode}"
+                     AutomationProperties.Name="{x:Static res:Strings.ThemeLightOrDark}">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ModeOption">
+                  <TextBlock Text="{Binding Text}" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </WrapPanel>
+        </StackPanel>
+
+        <StackPanel x:Name="LibrarySection" Classes="section">
+          <StackPanel Classes="field">
+            <TextBlock Classes="label" Text="{x:Static res:Strings.SettingsFilesRoot}" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="FilesRootBox" Text="{Binding FilesRoot, Mode=OneWay}" IsReadOnly="True"
+                       AutomationProperties.Name="{x:Static res:Strings.SettingsFilesRoot}" />
+              <Button x:Name="MoveButton" Grid.Column="1" Classes="beside" Content="{x:Static res:Strings.SettingsMoveButton}"
+                      Command="{Binding MoveFilesRootCommand}" />
+            </Grid>
+            <Button x:Name="ForgetOldFolderButton" Content="{x:Static res:Strings.CheckForgetOldFolder}"
+                    Command="{Binding ForgetOldFolderCommand}" IsVisible="{Binding CanForgetOldFolder}" />
+          </StackPanel>
+          <StackPanel Classes="field">
+            <TextBlock Classes="label" Text="{x:Static res:Strings.SettingsBackupFolder}" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="BackupBox" Text="{Binding BackupFolder}" PlaceholderText="{Binding DefaultBackupText}"
+                       AutomationProperties.Name="{x:Static res:Strings.SettingsBackupFolder}"
+                       AutomationProperties.HelpText="{Binding BackupFolderError}" />
+              <Button x:Name="BrowseButton" Grid.Column="1" Classes="beside" Content="{x:Static res:Strings.SettingsBackupBrowse}"
+                      Command="{Binding BrowseBackupCommand}" />
+            </Grid>
+            <ContentControl Classes="problem" Content="{Binding BackupFolderError}"
+                            IsVisible="{Binding BackupFolderError, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <TextBlock Classes="note" Text="{Binding BackupFolderInfo}"
+                       IsVisible="{Binding BackupFolderInfo, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel x:Name="ImportSection" Classes="section">
+          <StackPanel Classes="field">
+            <TextBlock Classes="label" Text="{x:Static res:Strings.SettingsTrashDays}" />
+            <TextBox x:Name="TrashDaysBox" Classes="number" Text="{Binding TrashDays}"
+                     AutomationProperties.Name="{x:Static res:Strings.SettingsTrashDays}"
+                     AutomationProperties.HelpText="{Binding TrashDaysError}" />
+            <ContentControl Classes="problem" Content="{Binding TrashDaysError}"
+                            IsVisible="{Binding TrashDaysError, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+          </StackPanel>
+          <CheckBox x:Name="RememberBox" IsChecked="{Binding RememberDeleted}" Content="{x:Static res:Strings.SettingsRememberDeleted}" />
+          <StackPanel Classes="field">
+            <TextBlock Classes="label" Text="{x:Static res:Strings.SettingsNearMatch}" />
+            <TextBox x:Name="NearMatchBox" Classes="number" Text="{Binding NearMatchThreshold}"
+                     AutomationProperties.Name="{x:Static res:Strings.SettingsNearMatch}"
+                     AutomationProperties.HelpText="{Binding NearMatchError}" />
+            <ContentControl Classes="problem" Content="{Binding NearMatchError}"
+                            IsVisible="{Binding NearMatchError, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <TextBlock Classes="note" Text="{x:Static res:Strings.SettingsNearMatchHint}" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel x:Name="GridSection" Classes="section">
+          <StackPanel Classes="field">
+            <TextBlock Classes="label" Text="{x:Static res:Strings.SettingsPixelLimit}" />
+            <TextBox x:Name="PixelLimitBox" Classes="number" Text="{Binding PixelLimitMegapixels}"
+                     AutomationProperties.Name="{x:Static res:Strings.SettingsPixelLimit}"
+                     AutomationProperties.HelpText="{Binding PixelLimitError}" />
+            <ContentControl Classes="problem" Content="{Binding PixelLimitError}"
+                            IsVisible="{Binding PixelLimitError, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+          </StackPanel>
+          <StackPanel Classes="field">
+            <TextBlock Classes="label" Text="{x:Static res:Strings.SettingsCacheCap}" />
+            <TextBox x:Name="CacheCapBox" Classes="number" Text="{Binding ThumbCacheCapGb}"
+                     AutomationProperties.Name="{x:Static res:Strings.SettingsCacheCap}"
+                     AutomationProperties.HelpText="{Binding CacheCapError}" />
+            <ContentControl Classes="problem" Content="{Binding CacheCapError}"
+                            IsVisible="{Binding CacheCapError, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <TextBlock Classes="note" Text="{Binding CacheSizesText}" />
+            <Button x:Name="RebuildButton" Content="{x:Static res:Strings.SettingsRebuild}" Command="{Binding RebuildThumbnailsCommand}" />
+          </StackPanel>
+          <StackPanel Classes="field">
+            <TextBlock Classes="label" Text="{x:Static res:Strings.SettingsPlay}" />
+            <ComboBox x:Name="PlayBox" ItemsSource="{Binding PlayOptions}" SelectedItem="{Binding SelectedPlayOption}"
+                      Width="{StaticResource SettingsChoiceWidth}" AutomationProperties.Name="{x:Static res:Strings.SettingsPlay}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:PlayOption">
+                  <TextBlock Text="{Binding Text}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <StackPanel>
+              <CheckBox x:Name="PlayWhileScrollingBox" IsChecked="{Binding PlayWhileScrolling}" IsEnabled="{Binding CanPlayWhileScrolling}"
+                        Content="{x:Static res:Strings.SettingsPlayWhileScrolling}"
+                        AutomationProperties.Name="{x:Static res:Strings.SettingsPlayWhileScrolling}"
+                        AutomationProperties.HelpText="{x:Static res:Strings.SettingsPlayWhileScrollingHint}" />
+              <TextBlock Classes="note" Text="{x:Static res:Strings.SettingsPlayWhileScrollingHint}"
+                         Margin="{StaticResource DialogNoteMargin}" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+      </Panel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

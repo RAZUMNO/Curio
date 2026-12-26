@@ -45,6 +45,29 @@ internal sealed class SettingsFixture : IAsyncDisposable
         return vm;
     }
 
+    /// <summary>Save saves nothing, stays open and names <paramref name="field"/> to be shown.</summary>
+    public static async Task AssertRefusedAsync(SettingsViewModel vm, string field)
+    {
+        var refused = new List<string>();
+        var closed = false;
+        void Refused(string name) => refused.Add(name);
+        void Close() => closed = true;
+        vm.FieldRefused += Refused;
+        vm.CloseRequested += Close;
+        try
+        {
+            await vm.SaveCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            vm.FieldRefused -= Refused;
+            vm.CloseRequested -= Close;
+        }
+
+        Assert.Equal([field], refused);
+        Assert.False(closed);
+    }
+
     public Task SaveAsync(Func<Curio.Core.Library.LibrarySettings, Curio.Core.Library.LibrarySettings> change) =>
         Host.Session.SaveSettingsAsync(change(Host.Session.Settings));
 
@@ -133,7 +156,7 @@ public class SettingsViewModelTests
         };
         Assert.Equal(expected, vm.Errors[field]);
         Assert.Single(vm.Errors);
-        Assert.False(vm.SaveCommand.CanExecute(null));
+        await SettingsFixture.AssertRefusedAsync(vm, field);
     }
 
     [Theory]
@@ -238,7 +261,7 @@ public class SettingsViewModelTests
 
         Assert.Equal(reserved ? Strings.SettingsBackupReserved : Strings.SettingsBackupInvalid, vm.Errors["BackupFolder"]);
         Assert.Equal(vm.Errors["BackupFolder"], vm.BackupFolderError);
-        Assert.False(vm.SaveCommand.CanExecute(null));
+        await SettingsFixture.AssertRefusedAsync(vm, "BackupFolder");
         Assert.Null(f.Host.Session.Settings.BackupFolder);
     }
 
@@ -373,7 +396,7 @@ public class SettingsViewModelTests
 
         Assert.Equal(Strings.SettingsBackupInMove, vm.Errors["BackupFolder"]);
         Assert.Null(f.Host.Session.Settings.BackupFolder);
-        Assert.False(vm.SaveCommand.CanExecute(null));
+        await SettingsFixture.AssertRefusedAsync(vm, "BackupFolder");
         vm.BackupFolder = "";
         Assert.Empty(vm.Errors);
     }

@@ -21,7 +21,7 @@
               <ContentPresenter Name="Foot" DockPanel.Dock="Bottom" Content="{TemplateBinding Footer}"
                                 Margin="{StaticResource DialogFooterMargin}" />
               <!-- The padding is inside what scrolls, so that the outlines of what stands at its edge are not cut. -->
-              <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <ScrollViewer Name="Body" HorizontalScrollBarVisibility="Disabled">
                 <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
                                   ContentTemplate="{TemplateBinding ContentTemplate}"
                                   Margin="{StaticResource DialogContentMargin}" />

@@ -79,6 +79,16 @@ public sealed class AppSettingsStore(string path)
         }
     }
 
+    /// <summary>
+    /// Saves the stored settings with <paramref name="change"/> made to them, in one step, so that no other save comes
+    /// between the read and the write. Throws like <see cref="Save"/>.
+    /// </summary>
+    public void Update(Func<AppSettings, AppSettings> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        lock (_lock) Save(change(Load()));
+    }
+
     private void KeepCorruptCopy(JsonException cause)
     {
         var corrupt = Path.ChangeExtension(path, ".corrupt.json");

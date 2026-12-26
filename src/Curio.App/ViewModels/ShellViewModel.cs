@@ -429,7 +429,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             var settings = _ui.AppSettings.Load();
             if (!string.Equals(settings.LastLibraryPath, root, StringComparison.OrdinalIgnoreCase))
             {
-                _ui.AppSettings.Save(settings with { LastLibraryPath = root });
+                _ui.AppSettings.Update(s => s with { LastLibraryPath = root });
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -445,7 +445,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             var settings = _ui.AppSettings.Load();
             if (settings.LastLibraryPath is { } remembered && string.Equals(remembered, root, StringComparison.OrdinalIgnoreCase))
             {
-                _ui.AppSettings.Save(settings with { LastLibraryPath = null });
+                _ui.AppSettings.Update(s => s with { LastLibraryPath = null });
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

@@ -173,7 +173,7 @@ public sealed partial class ImportOptionsViewModel : ObservableObject
             var settings = _settings.Load();
             var recreate = OffersRecreate ? RecreateFolders : settings.RecreateFolders;
             if (settings.DeleteOriginals != delete || settings.RecreateFolders != recreate)
-                _settings.Save(settings with { DeleteOriginals = delete, RecreateFolders = recreate });
+                _settings.Update(s => s with { DeleteOriginals = delete, RecreateFolders = recreate });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

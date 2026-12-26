@@ -36,7 +36,7 @@ public sealed class DialogLookTests
     public static TheoryData<string> AllDialogs =>
     [
         "confirm", "confirm-delete", "confirm-restore", "import", "export", "folder-picker", "folder-name", "tag-rename",
-        "unused-tags", "restore-backup", "restore-empty", "move", "move-ended", "relocate",
+        "unused-tags", "restore-backup", "restore-empty", "move", "move-ended", "relocate", "settings",
     ];
 
     /// <summary>A dialog with realistic content, and what Enter did to it when no button was clicked.</summary>
@@ -94,7 +94,7 @@ public sealed class DialogLookTests
                 await f.Host.Tags.EnsureTagAsync(new TagRequest(new TagRef("artist", "wlop"), "wlop"), Ct);
                 var vm = new ExportViewModel(f.Host, f.Page.Ui, new ExportSource(f.Files, null)) { FreeSpace = _ => 120L << 30 };
                 vm.Target = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(f.SettingsPath)!, "Pictures for Anna")).FullName;
-                vm.Pattern = "[{artist}/]{name} {number}";
+                vm.Pattern = "[{artist}/]{number} {name}";
                 await f.UntilAsync(() => !vm.IsPending, "the preview");
                 var subject = new Subject(new ExportDialog { DataContext = vm }) { Cleanup = f.DisposeAsync };
                 return subject;
@@ -220,6 +220,25 @@ public sealed class DialogLookTests
                 return new Subject(new RelocateDialog { DataContext = vm });
             }
 
+            case "settings":
+            {
+                var f = await SettingsFixture.CreateAsync();
+                var vm = await f.OpenAsync();
+                var saved = false;
+                var dialog = new SettingsWindow { DataContext = vm };
+                vm.CloseRequested += () => saved = true;
+                return new Subject(dialog)
+                {
+                    Done = () => saved ? "SaveButton" : null,
+                    Settle = async () =>
+                    {
+                        await vm.SettledAsync();
+                        Dispatcher.UIThread.RunJobs();
+                    },
+                    Cleanup = f.DisposeAsync,
+                };
+            }
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(name), name, null);
         }
@@ -254,7 +273,7 @@ public sealed class DialogLookTests
         {
             ConfirmDialog d => d.Enter, ImportOptionsDialog d => d.Enter, ExportDialog d => d.Enter,
             FolderPickerDialog d => d.Enter, TagNameDialog d => d.Enter, UnusedTagsDialog d => d.Enter,
-            RestoreBackupDialog d => d.Enter, _ => null,
+            RestoreBackupDialog d => d.Enter, SettingsWindow d => d.Enter, _ => null,
         };
         if (guard is not null) guard.Now = () => Environment.TickCount64 + 10_000;
     }
@@ -321,7 +340,8 @@ public sealed class DialogLookTests
     [InlineData("confirm-delete", "CancelButton")]
     [InlineData("confirm-restore", "CancelButton")]
     [InlineData("import", "ImportButton")]
-    [InlineData("export", "ChooseButton")]
+    [InlineData("export", "ExportButton")]
+    [InlineData("settings", "SaveButton")]
     [InlineData("folder-picker", "AddButton")]
     [InlineData("folder-name", "ConfirmButton")]
     [InlineData("tag-rename", "ConfirmButton")]
@@ -365,7 +385,7 @@ public sealed class DialogLookTests
                 Assert.InRange(dialog.ClientSize.Height, 1, 560);
                 var buttons = dialog.GetVisualDescendants().OfType<Button>()
                     .Where(b => b.IsEffectivelyVisible && b.FindAncestorOfType<WindowButtons>() is null && b.Name is "CancelButton" or "ConfirmButton" or "ImportButton"
-                        or "ExportButton" or "AddButton" or "DeleteButton" or "RestoreButton" or "CloseButton" or "StartButton")
+                        or "ExportButton" or "AddButton" or "DeleteButton" or "RestoreButton" or "CloseButton" or "StartButton" or "SaveButton")
                     .ToList();
                 Assert.NotEmpty(buttons);
                 foreach (var button in buttons)

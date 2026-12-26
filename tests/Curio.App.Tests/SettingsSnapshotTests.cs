@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Resources;
@@ -14,61 +15,47 @@ namespace Curio.App.Tests;
 
 public class SettingsSnapshotTests
 {
-    [AvaloniaFact]
-    public async Task Settings_window()
+    [AvaloniaTheory]
+    [InlineData("appearance", 0)]
+    [InlineData("library", 1)]
+    [InlineData("import", 2)]
+    [InlineData("grid", 3)]
+    [InlineData("error", 2)]
+    public async Task Settings_window(string name, int section)
     {
         await using var f = await SettingsFixture.CreateAsync();
         var vm = await f.OpenAsync();
-        vm.TrashDays = "0";
-        var window = new SettingsWindow { DataContext = vm };
-        window.Show();
-        try
+        foreach (var variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
         {
-            Dispatcher.UIThread.RunJobs();
-            var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
-            Assert.Contains(vm.FilesRoot, texts.Concat(window.GetVisualDescendants().OfType<TextBox>().Select(t => t.Text)));
-            Assert.Contains(vm.Errors["TrashDays"], texts);
-            Assert.Contains(vm.CacheSizesText, texts);
-            Assert.False(window.FindControl<Button>("SaveButton")!.IsEffectivelyEnabled);
-            var frame = Snapshots.Capture(window, "settings-window");
-            Assert.True(Snapshots.DistinctColors(frame) >= 3);
-        }
-        finally
-        {
-            vm.TrashDays = "30";
-            window.Close();
-        }
-    }
-
-    [AvaloniaFact]
-    public async Task Tab_goes_through_the_controls_in_visual_order()
-    {
-        await using var f = await SettingsFixture.CreateAsync();
-        var vm = await f.OpenAsync();
-        var window = new SettingsWindow { DataContext = vm };
-        window.Show();
-        try
-        {
-            Dispatcher.UIThread.RunJobs();
-            vm.TrashDays = "31";   // Save enabled
-            var order = new List<string>();
-            for (var i = 0; i < 15; i++)
+            var window = new SettingsWindow { DataContext = vm, RequestedThemeVariant = variant };
+            window.Show();
+            try
             {
-                window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
-                Dispatcher.UIThread.RunJobs();
-                order.Add(((Control)window.FocusManager!.GetFocusedElement()!).Name ?? "?");
-            }
+                if (name == "error")
+                {
+                    vm.TrashDays = "0";
+                    vm.PixelLimitMegapixels = "x";
+                }
 
-            Assert.Equal(
-            [
-                "FilesRootBox", "MoveButton", "BackupBox", "BrowseButton", "TrashDaysBox", "RememberBox", "NearMatchBox",
-                "PixelLimitBox", "CacheCapBox", "RebuildButton", "PlayBox", "PlayWhileScrollingBox", "CancelButton", "SaveButton", "FilesRootBox",
-            ], order);
-        }
-        finally
-        {
-            vm.TrashDays = "30";
-            window.Close();
+                Dispatcher.UIThread.RunJobs();
+                window.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "SectionList").SelectedIndex = section;
+                if (name == "error") vm.SaveCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+                if (name == "library")
+                    Assert.Contains(vm.FilesRoot, window.GetVisualDescendants().OfType<TextBox>().Select(t => t.Text));
+                if (name == "error") Assert.Contains(vm.Errors["TrashDays"], texts);
+                if (name == "grid") Assert.Contains(vm.CacheSizesText, texts);
+                Assert.Equal(name == "appearance", texts.Contains(Strings.ThemeHint));
+                var frame = Snapshots.Capture(window, $"mda-settings-{name}-{(variant == ThemeVariant.Dark ? "dark" : "light")}");
+                Assert.True(Snapshots.DistinctColors(frame) >= 3);
+            }
+            finally
+            {
+                vm.TrashDays = "30";
+                vm.PixelLimitMegapixels = "268";
+                window.Close();
+            }
         }
     }
 
@@ -100,7 +87,9 @@ public class SettingsSnapshotTests
             Assert.True(window.IsVisible);
             Assert.Single(f.Dialogs.Confirms);
 
-            window.FindControl<TextBox>("TrashDaysBox")!.Focus();
+            window.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "SectionList").SelectedIndex = 2;
+            Dispatcher.UIThread.RunJobs();
+            window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "TrashDaysBox").Focus();
             Press(Key.A, PhysicalKey.A);   // the user is in the dialog: Enter is theirs
             vm.TrashDays = "32";
             Press(Key.Enter, PhysicalKey.Enter);

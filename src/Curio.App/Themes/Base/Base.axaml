@@ -72,6 +72,45 @@
     <Setter Property="Background" Value="Transparent" />
   </Style>
 
+  <!-- A dialog in bands (Settings): the title and the buttons on the chrome, and a content that reaches the sides and
+       does its own scrolling. -->
+  <Style Selector=":is(views|DialogWindow).bands /template/ Grid#Head">
+    <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow).bands /template/ TextBlock#DialogTitle">
+    <Setter Property="Margin" Value="{StaticResource BandTitleMargin}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow).bands /template/ ScrollViewer#Body">
+    <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow).bands /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Margin" Value="{StaticResource NoBorderThickness}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow).bands /template/ ContentPresenter#Foot">
+    <Setter Property="Margin" Value="{StaticResource NoBorderThickness}" />
+    <Setter Property="Padding" Value="{StaticResource BandFooterPadding}" />
+    <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource BandTopBorderThickness}" />
+  </Style>
+
+  <!-- Why a field is refused, or why something did not happen: a sign and words in the error colour. -->
+  <Style Selector="ContentControl.problem">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="ContentTemplate">
+      <DataTemplate x:DataType="x:String">
+        <DockPanel>
+          <ctl:ThemeIcon DockPanel.Dock="Left" IconKey="ErrorGeometry" Size="{StaticResource FieldErrorIconSize}"
+                         Foreground="{DynamicResource ErrorTextBrush}" Margin="{StaticResource FieldErrorIconMargin}"
+                         VerticalAlignment="Top" />
+          <TextBlock Text="{Binding}" FontSize="{StaticResource FontSizeSecondary}" TextWrapping="Wrap"
+                     LineHeight="{StaticResource BodyLineHeight}" Foreground="{DynamicResource ErrorTextBrush}"
+                     AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
+      </DataTemplate>
+    </Setter>
+  </Style>
+
   <Style Selector="Button.link TextBlock">
     <Setter Property="TextDecorations" Value="Underline" />
   </Style>

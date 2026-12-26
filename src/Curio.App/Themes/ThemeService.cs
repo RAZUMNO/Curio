@@ -33,8 +33,11 @@ public sealed class ThemeService
     /// <summary>The theme or the mode changed, or Windows did while the mode is System.</summary>
     public event Action? Changed;
 
-    /// <summary>Test seam: how many listen for a change.</summary>
-    internal int Listeners => Changed?.GetInvocationList().Length ?? 0;
+    /// <summary>The user's choice was kept (<see cref="Save"/>).</summary>
+    public event Action? Saved;
+
+    /// <summary>Test seam: how many listen.</summary>
+    internal int Listeners => (Changed?.GetInvocationList().Length ?? 0) + (Saved?.GetInvocationList().Length ?? 0);
 
     /// <summary>The pack that shows.</summary>
     public ThemePack Pack => _app.Styles.OfType<ThemePack>().First();
@@ -75,16 +78,17 @@ public sealed class ThemeService
     /// <summary>Writes what shows to the app settings.</summary>
     public void Save()
     {
-        if (_store is null) return;
         try
         {
             var word = Mode switch { ThemeMode.Light => "light", ThemeMode.Dark => "dark", _ => "system" };
-            _store.Save(_store.Load() with { Theme = Theme, ThemeMode = word });
+            _store?.Update(s => s with { Theme = Theme, ThemeMode = word });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"The theme could not be saved: {e.Message}");
         }
+
+        Saved?.Invoke();
     }
 
     /// <summary>Light when dark shows and dark when light shows, applied and saved.</summary>

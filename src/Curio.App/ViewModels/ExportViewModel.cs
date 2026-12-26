@@ -295,7 +295,7 @@ public sealed partial class ExportViewModel : ObservableObject
     {
         try
         {
-            _ui.AppSettings.Save(_ui.AppSettings.Load() with { ExportPattern = Pattern });
+            _ui.AppSettings.Update(s => s with { ExportPattern = Pattern });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

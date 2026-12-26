@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Curio.App.ViewModels;
@@ -17,10 +18,31 @@ public partial class ExportDialog : DialogWindow
     {
         InitializeComponent();
         Enter.Attach(this, CancelButton);
-        Opened += (_, _) => ChooseButton.Focus();
+        Opened += (_, _) => FocusNext();
     }
 
     internal EnterGuard Enter { get; } = new();
+
+    // What is left to do: choose a folder, or, with one chosen, export. The export button can be used only once the
+    // first names are read; it takes the focus then, unless the user has put it somewhere.
+    private void FocusNext()
+    {
+        if (_vm is not { Target.Length: > 0 })
+        {
+            ChooseButton.Focus();
+        }
+        else if (!ExportButton.Focus())
+        {
+            ExportButton.PropertyChanged += OnExportButtonChanged;
+        }
+    }
+
+    private void OnExportButtonChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsEffectivelyEnabledProperty || !ExportButton.IsEffectivelyEnabled) return;
+        ExportButton.PropertyChanged -= OnExportButtonChanged;
+        if (FocusManager?.GetFocusedElement() is null or ExportDialog) ExportButton.Focus();
+    }
 
     protected override void OnDataContextChanged(EventArgs e)
     {

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -142,6 +143,51 @@ public class ExportDialogTests
             Assert.DoesNotContain("{}", vm.Tokens);
             Assert.False(vm.CanExport);   // no target
             Assert.False(Named<Button>(window, "ExportButton").IsEnabled);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, "ChooseButton")]
+    [InlineData(true, "ExportButton")]
+    public async Task The_dialog_opens_on_what_is_left_to_do(bool chosen, string focused)
+    {
+        await using var f = await FolderFixture.OpenAsync(files: 2);
+        var vm = Dialog(f);
+        if (chosen) vm.Target = Target(f);
+        var window = Show(vm);
+        try
+        {
+            await ReadyAsync(f, vm);
+
+            Assert.Same(Named<Button>(window, focused), window.FocusManager!.GetFocusedElement());
+            Assert.Contains("enter", Named<Button>(window, focused).Classes);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task The_first_names_stand_on_the_text_column()
+    {
+        await using var f = await FolderFixture.OpenAsync(files: 2);
+        var vm = Dialog(f);
+        vm.Target = Target(f);
+        var window = Show(vm);
+        try
+        {
+            await ReadyAsync(f, vm);
+            double Left(TextBlock t) => t.TranslatePoint(new Avalonia.Point(t.Padding.Left, 0), window)!.Value.X;
+            var caption = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == Strings.ExportPreview);
+            var names = Named<ItemsControl>(window, "PreviewList").GetVisualDescendants().OfType<TextBlock>().ToList();
+
+            Assert.NotEmpty(names);
+            Assert.All(names, n => Assert.Equal(Left(caption), Left(n)));
         }
         finally
         {

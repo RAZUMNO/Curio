@@ -73,6 +73,10 @@ public static class TokenKeys
         "DialogMaxHeight", "DialogTitleMargin", "DialogContentMargin", "DialogFooterMargin",
         "DialogNoteMargin", "DialogPickerHeight", "DialogTreeMargin", "DialogRowPadding", "DialogRowsBorderThickness",
         "DialogRowsPadding", "DialogRowsMargin", "DialogUnusedHeight", "DialogBackupHeight", "DialogSmallLineHeight",
+        "WideDialogWidth", "SettingsWindowWidth", "SettingsWindowHeight", "SettingsMinWidth", "SettingsMinHeight", "SettingsListWidth",
+        "SettingsListPadding", "SettingsRowHeight", "SettingsRowPadding", "SettingsSectionPadding", "SettingsAppearancePadding",
+        "SettingsFieldGap", "SettingsNumberWidth", "SettingsChoiceWidth", "FieldErrorIconSize", "FieldErrorIconMargin",
+        "BandTitleMargin", "BandFooterPadding", "BandTopBorderThickness",
     ];
 
     /// <summary>The font, shapes and tile of a theme: each pack gives its own.</summary>

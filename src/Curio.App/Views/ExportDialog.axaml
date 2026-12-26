@@ -6,7 +6,7 @@
                     x:Class="Curio.App.Views.ExportDialog"
                     x:DataType="vm:ExportViewModel"
                     Title="{x:Static res:Strings.ExportTitle}"
-                    Width="{StaticResource SettingsWidth}">
+                    Width="{StaticResource WideDialogWidth}">
   <Window.Styles>
     <Style Selector="TextBlock.label">
       <Setter Property="FontWeight" Value="SemiBold" />

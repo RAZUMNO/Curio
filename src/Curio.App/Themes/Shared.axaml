@@ -71,7 +71,28 @@
   <x:Double x:Key="DialogUnusedHeight">256</x:Double>
   <x:Double x:Key="DialogBackupHeight">192</x:Double>
   <x:Double x:Key="DialogSmallLineHeight">18</x:Double>
-  <x:Double x:Key="SettingsWidth">520</x:Double>
+  <x:Double x:Key="WideDialogWidth">520</x:Double>
+  <!-- Settings: the section list and, beside it, the section, which scrolls. The window shrinks to fit its owner. The
+       list's rows stand like the sidebar's, their text on the column of the title; the section's first line stands level
+       with the first row. -->
+  <x:Double x:Key="SettingsWindowWidth">880</x:Double>
+  <x:Double x:Key="SettingsWindowHeight">664</x:Double>
+  <x:Double x:Key="SettingsMinWidth">680</x:Double>
+  <x:Double x:Key="SettingsMinHeight">400</x:Double>
+  <x:Double x:Key="SettingsListWidth">204</x:Double>
+  <Thickness x:Key="SettingsListPadding">10,12</Thickness>
+  <x:Double x:Key="SettingsRowHeight">40</x:Double>
+  <Thickness x:Key="SettingsRowPadding">10,0</Thickness>
+  <Thickness x:Key="SettingsSectionPadding">24,22,24,16</Thickness>
+  <Thickness x:Key="SettingsAppearancePadding">24,16,24,16</Thickness>
+  <x:Double x:Key="SettingsFieldGap">18</x:Double>
+  <x:Double x:Key="SettingsNumberWidth">120</x:Double>
+  <x:Double x:Key="SettingsChoiceWidth">320</x:Double>
+  <x:Double x:Key="FieldErrorIconSize">14</x:Double>
+  <Thickness x:Key="FieldErrorIconMargin">0,3,8,0</Thickness>
+  <Thickness x:Key="BandTitleMargin">20,14,8,14</Thickness>
+  <Thickness x:Key="BandFooterPadding">20,12</Thickness>
+  <Thickness x:Key="BandTopBorderThickness">0,1,0,0</Thickness>
   <x:Double x:Key="ProgressBarHeight">4</x:Double>
   <x:Double x:Key="DialogListMaxHeight">280</x:Double>
   <x:Double x:Key="ThumbWindowWidth">640</x:Double>

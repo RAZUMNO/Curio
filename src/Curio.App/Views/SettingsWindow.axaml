@@ -1,107 +1,38 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:Curio.App.ViewModels"
-        xmlns:res="using:Curio.App.Resources"
-        xmlns:conv="using:Avalonia.Data.Converters"
-        x:Class="Curio.App.Views.SettingsWindow"
-        x:DataType="vm:SettingsViewModel"
-        Title="{x:Static res:Strings.SettingsTitle}"
-        Width="{StaticResource SettingsWidth}" SizeToContent="Height"
-        CanResize="False" ShowInTaskbar="False"
-        WindowStartupLocation="CenterOwner">
-  <Window.Styles>
-    <Style Selector="Window">
-      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    </Style>
-    <Style Selector="TextBlock">
-      <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    </Style>
-    <Style Selector="TextBlock.note">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-    </Style>
-    <Style Selector="TextBlock.error">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
-      <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
-    </Style>
-  </Window.Styles>
-
-  <Panel>
-    <ScrollViewer>
-      <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space1}">
-        <TextBlock Text="{x:Static res:Strings.SettingsFilesRoot}" />
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBox x:Name="FilesRootBox" Text="{Binding FilesRoot, Mode=OneWay}" IsReadOnly="True"
-                   AutomationProperties.Name="{x:Static res:Strings.SettingsFilesRoot}" />
-          <Button x:Name="MoveButton" Grid.Column="1" Content="{x:Static res:Strings.SettingsMoveButton}"
-                  Command="{Binding MoveFilesRootCommand}" Margin="{StaticResource BannerDismissMargin}" />
-        </Grid>
-        <Button x:Name="ForgetOldFolderButton" Content="{x:Static res:Strings.CheckForgetOldFolder}"
-                Command="{Binding ForgetOldFolderCommand}" IsVisible="{Binding CanForgetOldFolder}" />
-
-        <TextBlock Text="{x:Static res:Strings.SettingsBackupFolder}" />
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBox x:Name="BackupBox" Text="{Binding BackupFolder}" PlaceholderText="{Binding DefaultBackupText}"
-                   AutomationProperties.Name="{x:Static res:Strings.SettingsBackupFolder}" />
-          <Button x:Name="BrowseButton" Grid.Column="1" Content="{x:Static res:Strings.SettingsBackupBrowse}"
-                  Command="{Binding BrowseBackupCommand}" Margin="{StaticResource BannerDismissMargin}" />
-        </Grid>
-        <TextBlock Classes="error" Text="{Binding BackupFolderError}"
-                   IsVisible="{Binding BackupFolderError, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
-        <TextBlock Classes="note" Text="{Binding BackupFolderInfo}"
-                   IsVisible="{Binding BackupFolderInfo, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
-
-        <TextBlock Text="{x:Static res:Strings.SettingsTrashDays}" />
-        <TextBox x:Name="TrashDaysBox" Text="{Binding TrashDays}" AutomationProperties.Name="{x:Static res:Strings.SettingsTrashDays}" />
-        <TextBlock Classes="error" Text="{Binding TrashDaysError}"
-                   IsVisible="{Binding TrashDaysError, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
-        <CheckBox x:Name="RememberBox" IsChecked="{Binding RememberDeleted}" Content="{x:Static res:Strings.SettingsRememberDeleted}" />
-
-        <TextBlock Text="{x:Static res:Strings.SettingsNearMatch}" />
-        <TextBox x:Name="NearMatchBox" Text="{Binding NearMatchThreshold}" AutomationProperties.Name="{x:Static res:Strings.SettingsNearMatch}" />
-        <TextBlock Classes="note" Text="{x:Static res:Strings.SettingsNearMatchHint}" />
-        <TextBlock Classes="error" Text="{Binding NearMatchError}"
-                   IsVisible="{Binding NearMatchError, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
-
-        <TextBlock Text="{x:Static res:Strings.SettingsPixelLimit}" />
-        <TextBox x:Name="PixelLimitBox" Text="{Binding PixelLimitMegapixels}" AutomationProperties.Name="{x:Static res:Strings.SettingsPixelLimit}" />
-        <TextBlock Classes="error" Text="{Binding PixelLimitError}"
-                   IsVisible="{Binding PixelLimitError, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
-
-        <TextBlock Text="{x:Static res:Strings.SettingsCacheCap}" />
-        <TextBox x:Name="CacheCapBox" Text="{Binding ThumbCacheCapGb}" AutomationProperties.Name="{x:Static res:Strings.SettingsCacheCap}" />
-        <TextBlock Classes="error" Text="{Binding CacheCapError}"
-                   IsVisible="{Binding CacheCapError, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
-        <TextBlock Classes="note" Text="{Binding CacheSizesText}" />
-        <Button x:Name="RebuildButton" Content="{x:Static res:Strings.SettingsRebuild}" Command="{Binding RebuildThumbnailsCommand}" />
-
-        <TextBlock Text="{x:Static res:Strings.SettingsPlay}" />
-        <ComboBox x:Name="PlayBox" ItemsSource="{Binding PlayOptions}" SelectedItem="{Binding SelectedPlayOption}"
-                  HorizontalAlignment="Stretch" AutomationProperties.Name="{x:Static res:Strings.SettingsPlay}">
-          <ComboBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:PlayOption">
-              <TextBlock Text="{Binding Text}" />
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
-        <CheckBox x:Name="PlayWhileScrollingBox" IsChecked="{Binding PlayWhileScrolling}" IsEnabled="{Binding CanPlayWhileScrolling}"
-                  Content="{x:Static res:Strings.SettingsPlayWhileScrolling}"
-                  AutomationProperties.Name="{x:Static res:Strings.SettingsPlayWhileScrolling}"
-                  AutomationProperties.HelpText="{x:Static res:Strings.SettingsPlayWhileScrollingHint}" />
-        <TextBlock Classes="note" Text="{x:Static res:Strings.SettingsPlayWhileScrollingHint}" />
-
-        <TextBlock Classes="error" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}"
-                   IsVisible="{Binding StatusText, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
-                    Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
-          <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" />
-          <Button x:Name="SaveButton" Content="{x:Static res:Strings.SettingsSave}" Command="{Binding SaveCommand}" Classes="main" />
-        </StackPanel>
+<views:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="using:Curio.App.ViewModels"
+                    xmlns:views="using:Curio.App.Views"
+                    xmlns:ctl="using:Curio.App.Controls"
+                    xmlns:res="using:Curio.App.Resources"
+                    xmlns:conv="using:Avalonia.Data.Converters"
+                    x:Class="Curio.App.Views.SettingsWindow"
+                    x:DataType="vm:SettingsViewModel"
+                    Classes="bands"
+                    Title="{x:Static res:Strings.SettingsTitle}"
+                    ctl:EnterMark.PassesEnter="True"
+                    CanResize="True" SizeToContent="Manual"
+                    Width="{StaticResource SettingsWindowWidth}" Height="{StaticResource SettingsWindowHeight}"
+                    MinWidth="{StaticResource SettingsMinWidth}" MinHeight="{StaticResource SettingsMinHeight}">
+  <views:SettingsSections x:Name="Sections" />
+  <views:DialogWindow.Footer>
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Space4}">
+      <Panel VerticalAlignment="Center">
+        <ContentControl x:Name="Status" Classes="problem" Content="{Binding StatusText}"
+                        IsVisible="{Binding StatusText, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+        <TextBlock x:Name="HintText" Classes="secondary" Text="{x:Static res:Strings.ThemeHint}" TextWrapping="Wrap"
+                   FontSize="{StaticResource FontSizeSecondary}">
+          <TextBlock.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="#Sections.OnAppearance" />
+              <Binding Path="StatusText" Converter="{x:Static conv:ObjectConverters.IsNull}" />
+            </MultiBinding>
+          </TextBlock.IsVisible>
+        </TextBlock>
+      </Panel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Space3}">
+        <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" />
+        <Button x:Name="SaveButton" Content="{x:Static res:Strings.SettingsSave}" Command="{Binding SaveCommand}" IsDefault="True" />
       </StackPanel>
-    </ScrollViewer>
-    <!-- Under a question asked from here. -->
-    <Border Classes="veil" />
-  </Panel>
-</Window>
+    </Grid>
+  </views:DialogWindow.Footer>
+</views:DialogWindow>
