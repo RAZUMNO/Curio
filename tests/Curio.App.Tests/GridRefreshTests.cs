@@ -577,8 +577,8 @@ public class GridRefreshTests
 
     private static string? EmptyText(Page p)
     {
-        var line = p.Window.GetVisualDescendants().OfType<LibraryPage>().Single().FindControl<TextBlock>("EmptyState")!;
-        return line.IsVisible ? line.Text : null;
+        var line = p.Window.GetVisualDescendants().OfType<LibraryPage>().Single().FindControl<Curio.App.Controls.EmptyNote>("EmptyState")!;
+        return line.IsVisible ? line.Title : null;
     }
 
     [AvaloniaFact]

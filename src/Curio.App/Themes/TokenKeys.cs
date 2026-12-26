@@ -40,6 +40,14 @@ public static class TokenKeys
         "PlaceholderOtherGeometry", "PlaceholderUnsupportedGeometry", "PlaceholderQuarantinedGeometry",
     ];
 
+    /// <summary>What a theme draws for itself: its logo (a data template) and the pictures of the empty pages (geometries,
+    /// drawn like the icons at 56 px).</summary>
+    public static IReadOnlyList<string> Pictures { get; } =
+    [
+        "LogoTemplate", "EmptyInboxGeometry", "EmptyLibraryGeometry", "EmptyFolderGeometry", "EmptySearchGeometry",
+        "EmptyTrashGeometry", "EmptyTagsGeometry",
+    ];
+
     /// <summary>The metrics every theme has alike: Themes/Shared.axaml holds them.</summary>
     public static IReadOnlyList<string> SharedMetrics { get; } =
     [
@@ -52,6 +60,9 @@ public static class TokenKeys
         "TagsPageRowHeight", "TagsPageColumnGap", "TagsPageSynonymMaxWidth", "TagsPageGroupColumn", "TagsPageNumberColumn",
         "TagsPageEmptyMargin", "TagsPageStripBorderThickness", "TagsPageStripPadding", "TagsPageStripRulesMaxHeight",
         "TagsPageRuleColumn", "TagsPageEditorMargin", "TagsPageEditorPadding", "TagsPageEditorNameWidth", "TagsPageSwatchPadding", "TagsPageSwatchSize",
+        "StartLogoSize", "StartLogoMargin", "StartNameMargin", "StartIntroMargin", "StartMessageMargin",
+        "OpeningCancelHeight", "TitleStripHeight", "TitleStripTitleMargin", "ToolContentPadding", "ToolBarPadding", "ToolBarBorderThickness",
+        "ThumbControlsHeight", "ThumbControlsMargin",
         "SidebarPadding", "SidebarHeadingMargin", "SidebarSubheadingMargin", "SidebarHeadingHeight", "SidebarRowHeight",
         "SidebarRowMargin", "SidebarRowPadding", "SidebarIconMargin", "SidebarCountMargin", "SidebarNameMargin", "FolderArrowSize",
         "FolderDropBorderThickness", "SidebarKeysMargin", "SidebarKeyGap", "SidebarKeyLabelGap", "SidebarFoldersMinHeight",

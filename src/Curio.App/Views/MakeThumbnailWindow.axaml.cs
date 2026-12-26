@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Curio.App.Controls;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
@@ -16,6 +17,7 @@ public partial class MakeThumbnailWindow : Window
     public MakeThumbnailWindow()
     {
         InitializeComponent();
+        EnterMark.Attach(this);
         CloseButton.Click += (_, _) => Close();
         // Before the slider's own keys, whose step is not ours.
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);

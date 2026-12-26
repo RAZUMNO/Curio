@@ -20,6 +20,13 @@ public partial class WindowButtons : UserControl
         Show(WindowState.Normal);
     }
 
+    /// <summary>False in a window that its owner waits for: minimized, it would leave the owner stuck.</summary>
+    public bool CanMinimize
+    {
+        get => MinimizeButton.IsVisible;
+        set => MinimizeButton.IsVisible = value;
+    }
+
     private Window? Window => TopLevel.GetTopLevel(this) as Window;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

@@ -11,5 +11,9 @@
   <Application.Styles>
     <!-- ThemeService puts the theme pack after it: Fluent is only the safety net under the pack. -->
     <FluentTheme />
+    <!-- The butterfly on every window, in every theme (docs/design/icon). -->
+    <Style Selector=":is(Window)">
+      <Setter Property="Icon" Value="/Assets/curio.ico" />
+    </Style>
   </Application.Styles>
 </Application>

@@ -56,7 +56,7 @@ public class MainWindowTests
             Assert.Equal(220, page.FindControl<Border>("Sidebar")!.Bounds.Width, 0.5);
             Assert.Equal(316, page.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
             Assert.Equal(4, Places(page).Count);
-            Assert.False(page.FindControl<TextBlock>("EmptyState")!.IsVisible);
+            Assert.False(page.FindControl<Curio.App.Controls.EmptyNote>("EmptyState")!.IsVisible);
             var grid = (VirtualizingUniformGrid)page.FindControl<ListBox>("FileGrid")!.ItemsPanelRoot!;
             Assert.True(grid.RealizedCount > 0);
 
@@ -76,7 +76,7 @@ public class MainWindowTests
         var (window, page) = ShowWindow(0);
         try
         {
-            Assert.True(page.FindControl<TextBlock>("EmptyState")!.IsVisible);
+            Assert.True(page.FindControl<Curio.App.Controls.EmptyNote>("EmptyState")!.IsVisible);
         }
         finally
         {

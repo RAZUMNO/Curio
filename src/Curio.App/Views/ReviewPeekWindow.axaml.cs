@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Curio.App.Controls;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
@@ -13,6 +14,7 @@ public partial class ReviewPeekWindow : Window
     public ReviewPeekWindow()
     {
         InitializeComponent();
+        EnterMark.Attach(this);
         CloseButton.Click += (_, _) => Close();
         KeyDown += (_, e) =>
         {

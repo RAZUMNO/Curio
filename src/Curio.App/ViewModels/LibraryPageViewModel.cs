@@ -195,17 +195,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     public bool IsEmpty => Grid?.FoundNothing ?? Items.Count == 0;
 
     /// <summary>Why there is nothing, about the search that ran; only meant while <see cref="IsEmpty"/>.</summary>
-    public string EmptyText => Grid?.EmptyReason switch
-    {
-        null => Strings.EmptyLibrary,
-        EmptyReason.NoMatch => Strings.EmptyNoMatch,
-        EmptyReason.TrashEmpty => Strings.EmptyTrash,
-        _ when Jobs?.ActivityText is not null => Strings.EmptyImporting,
-        EmptyReason.InboxEmpty => Strings.EmptyInbox,
-        EmptyReason.NoFilesHere => Strings.EmptyNoFilesHere,
-        EmptyReason.EmptyFolder => Strings.EmptyFolder,
-        _ => Strings.EmptyLibrary,
-    };
+    public EmptyState Empty => EmptyState.For(Grid?.EmptyReason, Jobs?.ActivityText is not null);
+
+    public string EmptyText => Empty.Title;
 
     /// <summary>False in the demo library (the view shows a hint instead).</summary>
     public bool HasInspector => Inspector is not null;
@@ -317,6 +309,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             if (e.PropertyName == nameof(GridViewModel.CountText)) StatusText = grid.CountText;
             if (e.PropertyName is nameof(GridViewModel.FoundNothing) or nameof(GridViewModel.EmptyReason))
             {
+                OnPropertyChanged(nameof(Empty));
                 OnPropertyChanged(nameof(EmptyText));
                 OnPropertyChanged(nameof(IsEmpty));
             }
@@ -755,7 +748,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         }
 
         if (e.PropertyName != nameof(JobsViewModel.ActivityText)) return;
-        OnPropertyChanged(nameof(EmptyText));
+        OnPropertyChanged(nameof(Empty));
+                OnPropertyChanged(nameof(EmptyText));
         UpdateActivity();
     }
 

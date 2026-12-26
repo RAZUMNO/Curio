@@ -216,7 +216,7 @@
           </ListBox.ItemTemplate>
         </ListBox>
       </DockPanel>
-      <ctl:EmptyNote x:Name="TagsNone" IconKey="TagsGeometry" Text="{Binding EmptyText}" IsVisible="{Binding HasNoRows}"
+      <ctl:EmptyNote x:Name="TagsNone" IconKey="EmptyTagsGeometry" Text="{Binding EmptyText}" IsVisible="{Binding HasNoRows}"
                      VerticalAlignment="Top" Margin="{StaticResource TagsPageEmptyMargin}" />
     </Panel>
 

@@ -223,7 +223,7 @@ public class FolderScopeTests
         await f.OpenFolderAsync("Empty", 0);
         await f.UntilAsync(() => f.Page.IsEmpty);
         Assert.Equal(Strings.EmptyFolder, f.Page.EmptyText);
-        Assert.Equal(Strings.EmptyFolder, f.Named<TextBlock>("EmptyState").Text);
+        Assert.Equal(Strings.EmptyFolder, f.Named<Curio.App.Controls.EmptyNote>("EmptyState").Title);
         f.Search.Text = "name:zzz";
         f.Search.SubmitNow();
         await f.UntilAsync(() => f.Page.EmptyText == Strings.EmptyNoMatch);

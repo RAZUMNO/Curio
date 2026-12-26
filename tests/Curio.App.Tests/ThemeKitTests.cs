@@ -43,6 +43,7 @@ public class ThemeKitTests
         .. TokenKeys.Brushes.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is IBrush)),
         .. TokenKeys.Icons.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is Geometry)),
         .. TokenKeys.PackMetrics.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is not null)),
+        .. TokenKeys.Pictures.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is Geometry or IDataTemplate)),
     ];
 
     [AvaloniaTheory, MemberData(nameof(PacksAndModes))]
@@ -68,7 +69,7 @@ public class ThemeKitTests
 
         // The tile's own three come with every pack.
         string[] given = ["TilePainter", "TileCellWidth", "TileCellHeight"];
-        Assert.Equal(TokenKeys.Brushes.Count + TokenKeys.Icons.Count + TokenKeys.PackMetrics.Count - given.Length, missing.Count);
+        Assert.Equal(TokenKeys.Brushes.Count + TokenKeys.Icons.Count + TokenKeys.PackMetrics.Count + TokenKeys.Pictures.Count - given.Length, missing.Count);
         Assert.All(ListedTypes, control => Assert.False(empty.TryGetResource(control, ThemeVariant.Dark, out _)));
     }
 
@@ -82,7 +83,7 @@ public class ThemeKitTests
         var shared = File.ReadAllText(Path.Combine(app, "Themes", "Shared.axaml"));
         var defined = files.Append(shared).SelectMany(f => Regex.Matches(f, "x:Key=\"([A-Za-z0-9]+)\""))
             .Select(m => m.Groups[1].Value).ToHashSet();
-        var listed = TokenKeys.Brushes.Concat(TokenKeys.Icons).Concat(TokenKeys.PackMetrics).ToHashSet();
+        var listed = TokenKeys.Brushes.Concat(TokenKeys.Icons).Concat(TokenKeys.PackMetrics).Concat(TokenKeys.Pictures).ToHashSet();
 
         var used = files.SelectMany(f => Regex.Matches(f, "\\{(?:Static|Dynamic)Resource ([A-Za-z0-9]+)\\}|IconKey=\"([A-Za-z]+)\""))
             .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Distinct();

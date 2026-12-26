@@ -9,7 +9,7 @@ using Avalonia.VisualTree;
 namespace Curio.App.Controls;
 
 /// <summary>
-/// Puts the class <c>enter</c> on the one button that Enter would press in a window: the focused button, else the default
+/// Puts the class <c>enter</c> on the one button that Enter would press in a window, or in a page of it: the focused button, else the default
 /// button. No button has it while Enter does nothing, or while the focused control takes Enter for itself (a check box, a
 /// toggle, a drop-down, a row of a list, a text box of several lines).
 /// </summary>
@@ -25,7 +25,7 @@ public static class EnterMark
         AvaloniaProperty.RegisterAttached<Window, bool>("PassesEnter", typeof(EnterMark));
 
     private static readonly AttachedProperty<State?> StateProperty =
-        AvaloniaProperty.RegisterAttached<Window, State?>("State", typeof(EnterMark));
+        AvaloniaProperty.RegisterAttached<Control, State?>("State", typeof(EnterMark));
 
     static EnterMark()
     {
@@ -35,29 +35,29 @@ public static class EnterMark
     }
 
     /// <summary>
-    /// Marks the buttons of <paramref name="window"/> from now on. <paramref name="enterWorks"/> says whether Enter does
-    /// anything while no button has the focus; call <see cref="Refresh"/> when its answer changes.
+    /// Marks the buttons of <paramref name="scope"/>, a window or a page, from now on. <paramref name="enterWorks"/> says
+    /// whether Enter does anything while no button has the focus; call <see cref="Refresh"/> when its answer changes.
     /// </summary>
-    public static void Attach(Window window, Func<bool>? enterWorks = null)
+    public static void Attach(ContentControl scope, Func<bool>? enterWorks = null)
     {
-        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(scope);
         var state = new State(enterWorks);
-        window.SetValue(StateProperty, state);
-        window.Classes.Add(Marking);
-        window.AddHandler(InputElement.GotFocusEvent, (_, _) => Refresh(window), RoutingStrategies.Bubble, handledEventsToo: true);
+        scope.SetValue(StateProperty, state);
+        scope.Classes.Add(Marking);
+        scope.AddHandler(InputElement.GotFocusEvent, (_, _) => Refresh(scope), RoutingStrategies.Bubble, handledEventsToo: true);
         // The focus is not yet where it goes when it is lost.
-        window.AddHandler(InputElement.LostFocusEvent, (_, _) => Dispatcher.UIThread.Post(() => Refresh(window)),
+        scope.AddHandler(InputElement.LostFocusEvent, (_, _) => Dispatcher.UIThread.Post(() => Refresh(scope)),
             RoutingStrategies.Bubble, handledEventsToo: true);
-        window.LayoutUpdated += (_, _) => Refresh(window);
-        window.Opened += (_, _) => Refresh(window);
+        scope.LayoutUpdated += (_, _) => Refresh(scope);
+        if (scope is Window window) window.Opened += (_, _) => Refresh(window);
     }
 
     /// <summary>Looks again, after something this class cannot see has changed.</summary>
-    public static void Refresh(Window window)
+    public static void Refresh(ContentControl scope)
     {
-        ArgumentNullException.ThrowIfNull(window);
-        if (window.GetValue(StateProperty) is not { } state) return;
-        var target = Target(window, state);
+        ArgumentNullException.ThrowIfNull(scope);
+        if (scope.GetValue(StateProperty) is not { } state) return;
+        var target = Target(scope, state);
         if (state.Button != target) state.Button?.Classes.Remove(Marked);
         state.Button = target;
         if (target is not null && !target.Classes.Contains(Marked)) target.Classes.Add(Marked);
@@ -77,18 +77,18 @@ public static class EnterMark
 
     private static void Changed(Button button)
     {
-        if (TopLevel.GetTopLevel(button) is Window window) Refresh(window);
+        foreach (var scope in button.GetVisualAncestors().OfType<ContentControl>()) Refresh(scope);
     }
 
-    private static Button? Target(Window window, State state)
+    private static Button? Target(ContentControl scope, State state)
     {
-        var focused = window.FocusManager?.GetFocusedElement() as Control;
+        var focused = TopLevel.GetTopLevel(scope)?.FocusManager?.GetFocusedElement() as Control;
         if (focused is { IsEffectivelyEnabled: true })
         {
             // A toggle is a button to Avalonia, and takes Enter to flip; it has its own look for that.
             if (focused is ToggleButton or ComboBox or ListBoxItem or MenuItem or TextBox { AcceptsReturn: true })
             {
-                if (!GetPassesEnter(window)) return null;
+                if (scope is not Window window || !GetPassesEnter(window)) return null;
             }
             else if (focused is Button button)
             {
@@ -98,7 +98,7 @@ public static class EnterMark
 
         if (state.EnterWorks?.Invoke() == false) return null;
         // Of several default buttons the first takes Enter and keeps it from the others.
-        return window.GetVisualDescendants().OfType<Button>()
+        return scope.GetVisualDescendants().OfType<Button>()
             .FirstOrDefault(b => b is { IsDefault: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
     }
 

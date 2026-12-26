@@ -147,7 +147,8 @@
   <data name="SearchSortMyOrder" xml:space="preserve"><value>My order</value></data>
   <data name="SearchNoFolder" xml:space="preserve"><value>No folder {0}.</value></data>
   <data name="SearchNoFolderDidYouMean" xml:space="preserve"><value>No folder {0}. Did you mean {1}?</value></data>
-  <data name="EmptyFolder" xml:space="preserve"><value>This folder is empty. Drag files onto it, press F on selected files, or import files while it is open.</value></data>
+  <data name="EmptyFolder" xml:space="preserve"><value>This folder is empty.</value></data>
+  <data name="EmptyFolderHint" xml:space="preserve"><value>Drag files onto it, press F on selected files, or import files while it is open.</value></data>
   <data name="UndoBlockedFolder" xml:space="preserve"><value>This can't be undone yet. Undo the newer change to these folders first.</value></data>
   <data name="UndoNameTakenFolder" xml:space="preserve"><value>This can't be undone: another folder has that name now.</value></data>
   <data name="UndoFolderKept" xml:space="preserve"><value>The folder was kept, because it holds files or folders by now.</value></data>
@@ -188,7 +189,8 @@
   <data name="RightPaneReview" xml:space="preserve"><value>Review</value></data>
   <data name="RightPaneCheck" xml:space="preserve"><value>Check</value></data>
   <data name="SearchPlaceholder" xml:space="preserve"><value>Search tags and files</value></data>
-  <data name="EmptyLibrary" xml:space="preserve"><value>No files yet. Drop files here to import them.</value></data>
+  <data name="EmptyLibrary" xml:space="preserve"><value>No files yet.</value></data>
+  <data name="EmptyLibraryHint" xml:space="preserve"><value>Drop files here to import them.</value></data>
   <data name="InspectorEmpty" xml:space="preserve"><value>Select a file to see its details.</value></data>
   <data name="StatusItemCount" xml:space="preserve"><value>{0:N0} files</value></data>
   <data name="StatusClosing" xml:space="preserve"><value>Closing…</value></data>
@@ -414,7 +416,8 @@
   <data name="EmptyNoMatch" xml:space="preserve"><value>Nothing matches this search.</value></data>
   <data name="EmptyTrash" xml:space="preserve"><value>The Trash is empty.</value></data>
   <data name="EmptyInbox" xml:space="preserve"><value>The Inbox is empty.</value></data>
-  <data name="EmptyNoFilesHere" xml:space="preserve"><value>No files here. Drop files here to import them.</value></data>
+  <data name="EmptyNoFilesHere" xml:space="preserve"><value>No files here.</value></data>
+  <data name="EmptyNoFilesHereHint" xml:space="preserve"><value>Drop files here to import them.</value></data>
   <data name="StatusItemCountOne" xml:space="preserve"><value>1 file</value></data>
   <data name="StatusItemCountStreamingOne" xml:space="preserve"><value>1 file…</value></data>
   <data name="ToastImportPartial" xml:space="preserve"><value>Not all files could be added: {0}</value></data>

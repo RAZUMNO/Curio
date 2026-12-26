@@ -129,10 +129,19 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
-            <TextBlock x:Name="EmptyState" Text="{Binding EmptyText}"
-                       IsVisible="{Binding IsEmpty}"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{StaticResource PanePadding}"
-                       TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <ctl:EmptyNote x:Name="EmptyState" IconKey="{Binding Empty.Picture}" Title="{Binding Empty.Title}"
+                           Text="{Binding Empty.Hint}" IsVisible="{Binding IsEmpty}" Margin="{StaticResource PanePadding}">
+              <StackPanel x:Name="EmptyAdd" Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                <StackPanel.IsVisible>
+                  <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="Empty.OffersAdd" />
+                    <Binding Path="Import" Converter="{x:Static ObjectConverters.IsNotNull}" />
+                  </MultiBinding>
+                </StackPanel.IsVisible>
+                <Button Content="{x:Static res:Strings.ImportAddFiles}" Command="{Binding Import.AddFilesCommand}" />
+                <Button Content="{x:Static res:Strings.ImportAddFolder}" Command="{Binding Import.AddFolderCommand}" />
+              </StackPanel>
+            </ctl:EmptyNote>
           </Panel>
           <ContentControl x:Name="TagsPageSlot" Content="{Binding TagsPage}" IsVisible="{Binding IsTagsView}" />
           <!-- The message, while the title row has no room for it. -->

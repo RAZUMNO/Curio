@@ -29,7 +29,7 @@
   <Decorator Padding="{Binding #Root.OffScreenMargin}">
     <DockPanel>
       <!-- The start and the opening page: the library page has its own header. -->
-      <ctl:HeaderStrip x:Name="Header" DockPanel.Dock="Top" IsVisible="{Binding OutsideLibrary}" />
+      <ctl:HeaderStrip x:Name="Header" DockPanel.Dock="Top" IsVisible="{Binding OutsideLibrary}" Classes.bare="{Binding IsStart}" />
       <Panel>
         <ContentControl x:Name="PageHost" Content="{Binding CurrentPage}" />
         <Border x:Name="WindowMessage" IsVisible="{Binding OutsideLibrary}" VerticalAlignment="Top"

@@ -68,11 +68,13 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     /// <summary>The page in the window: <see cref="StartPageViewModel"/>, <see cref="OpeningPageViewModel"/> or <see cref="LibraryPageViewModel"/>.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OutsideLibrary))]
+    [NotifyPropertyChangedFor(nameof(OutsideLibrary), nameof(IsStart))]
     public partial object? CurrentPage { get; private set; }
 
     /// <summary>The start or the opening page shows: the window itself then has the header and the message.</summary>
     public bool OutsideLibrary => CurrentPage is not LibraryPageViewModel;
+
+    public bool IsStart => CurrentPage is StartPageViewModel;
 
     public bool HasLibrary => _host is not null;
 

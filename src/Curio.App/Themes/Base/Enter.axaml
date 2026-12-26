@@ -4,23 +4,23 @@
   <!-- A pack includes this after its own styles, so that the mark outdoes the button kinds. -->
   <!-- The button Enter would press (EnterMark). In a window that marks it, it alone looks filled: a main button that
        lost the mark is outlined like any other, and keeps the same size. -->
-  <Style Selector="Window.enterMarked Button, Window.enterMarked HyperlinkButton, Window.enterMarked RepeatButton, Window.enterMarked DropDownButton">
+  <Style Selector=":is(ContentControl).enterMarked Button, :is(ContentControl).enterMarked HyperlinkButton, :is(ContentControl).enterMarked RepeatButton, :is(ContentControl).enterMarked DropDownButton">
     <!-- The mark says where the keys are; the keyboard's outline would lie over it. -->
     <Setter Property="FocusAdorner" Value="{x:Null}" />
   </Style>
-  <Style Selector="Window.enterMarked Button.main">
+  <Style Selector=":is(ContentControl).enterMarked Button.main">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource TextSecondaryBrush}" />
     <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
   </Style>
-  <Style Selector="Window.enterMarked Button.main:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+  <Style Selector=":is(ContentControl).enterMarked Button.main:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
   </Style>
-  <Style Selector="Window.enterMarked Button.main:pressed /template/ ContentPresenter#PART_ContentPresenter">
+  <Style Selector=":is(ContentControl).enterMarked Button.main:pressed /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
   </Style>
-  <Style Selector="Window.enterMarked Button.main /template/ Border#Shade">
+  <Style Selector=":is(ContentControl).enterMarked Button.main /template/ Border#Shade">
     <Setter Property="Background" Value="Transparent" />
   </Style>
 

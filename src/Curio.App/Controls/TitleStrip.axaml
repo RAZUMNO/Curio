@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:Curio.App.Controls"
+             x:Class="Curio.App.Controls.TitleStrip">
+  <!-- The top of a window other than the main one: its title, and the buttons of a window that cannot be minimized. -->
+  <Border Height="{StaticResource TitleStripHeight}" Background="{DynamicResource ChromeBrush}"
+          WindowDecorationProperties.ElementRole="TitleBar">
+    <DockPanel>
+      <ctl:WindowButtons DockPanel.Dock="Right" CanMinimize="False" />
+      <TextBlock Text="{Binding $parent[Window].Title}" Margin="{StaticResource TitleStripTitleMargin}"
+                 VerticalAlignment="Center" FontSize="{StaticResource FontSizeHeading}" FontWeight="SemiBold"
+                 Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"
+                 AutomationProperties.HeadingLevel="1" />
+    </DockPanel>
+  </Border>
+</UserControl>

@@ -41,14 +41,14 @@ public class SearchPageTests
             await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, Create: true));
             var page = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
             var view = UiTestHarness.LibraryPageOf(window);
-            await PumpAsync(() => page.IsEmpty && view.FindControl<TextBlock>("EmptyState")!.IsEffectivelyVisible
+            await PumpAsync(() => page.IsEmpty && view.FindControl<Curio.App.Controls.EmptyNote>("EmptyState")!.IsEffectivelyVisible
                 && view.GetVisualDescendants().OfType<ResultsGrid>().Any());
             await PumpAsync(() => { lock (delays) return delays.Count > 0; });   // first paint of an empty library
 
             var bar = page.Search!;
             bar.Text = "name:nothing";
             bar.SubmitNow();
-            await PumpAsync(() => view.FindControl<TextBlock>("EmptyState")!.Text == Curio.App.Resources.Strings.EmptyNoMatch);
+            await PumpAsync(() => view.FindControl<Curio.App.Controls.EmptyNote>("EmptyState")!.Title == Curio.App.Resources.Strings.EmptyNoMatch);
 
             await SeedAsync(page.Host!, 40);
             Dispatcher.UIThread.RunJobs();
