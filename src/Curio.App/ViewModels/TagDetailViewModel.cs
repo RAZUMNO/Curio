@@ -113,12 +113,11 @@ public sealed partial class TagDetailViewModel : ObservableObject
     internal void Show(long[] selected)
     {
         if (_closing.IsCancellationRequested) return;
-        if (!_selected.AsSpan().SequenceEqual(selected))
+        // From one tag to another the strip stays as it is until the new one is read, so that it does not jump; its ✕
+        // buttons do nothing meanwhile. Coming from none or many there is nothing to keep.
+        if (selected.Length != 1 || _selected.Length != 1)
         {
-            // Nothing of the tag before stays to be pressed.
-            Rules.Clear();
-            Groups.Clear();
-            HasNoRules = false;
+            Clear();
             if (selected.Length == 1) Title = "";
         }
 
@@ -138,6 +137,13 @@ public sealed partial class TagDetailViewModel : ObservableObject
         _running.Add(ReadAsync(selected[0], version));
     }
 
+    private void Clear()
+    {
+        Rules.Clear();
+        Groups.Clear();
+        HasNoRules = false;
+    }
+
     internal Task CloseAsync()
     {
         _closing.Cancel();
@@ -154,11 +160,19 @@ public sealed partial class TagDetailViewModel : ObservableObject
             var rules = await TagPageQueries.RulesAsync(db, tag, ct).ConfigureAwait(false);
             _ui.Post(() =>
             {
-                if (version != _version || _closing.IsCancellationRequested || !tags.TryGetValue(tag, out var info)) return;
+                if (version != _version || _closing.IsCancellationRequested) return;
+                if (!tags.TryGetValue(tag, out var info))
+                {
+                    Clear();
+                    Title = "";
+                    return;
+                }
+
                 Title = DisplayText.SanitizeName(TagActions.NameOf(info.Ref, info.Display));
                 ColorKey = ColorOf(info.Ref);
-                var lines = rules.Select(Line).ToList();
-                if (!lines.Select(l => l.Rule).SequenceEqual(Rules.Select(l => l.Rule)))
+                var lines = rules.Select(r => Line(tag, r)).ToList();
+                // What a chip shows: a group that was recoloured changes it too.
+                if (!lines.Select(Seen).SequenceEqual(Rules.Select(Seen)))
                 {
                     Rules.Clear();
                     foreach (var line in lines) Rules.Add(line);
@@ -176,6 +190,10 @@ public sealed partial class TagDetailViewModel : ObservableObject
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceWarning($"Reading a tag's rules failed: {e.Message}");
+            _ui.Post(() =>
+            {
+                if (version == _version) Clear();   // not another tag's rules under this selection
+            });
         }
     }
 
@@ -190,7 +208,9 @@ public sealed partial class TagDetailViewModel : ObservableObject
 
     private string? ColorOf(TagRef tag) => _host.Tags.Groups.FirstOrDefault(g => g.Name == tag.Group)?.Color;
 
-    private TagRuleLineViewModel Line(TagRule rule)
+    private static (TagRule, string, string?, string) Seen(TagRuleLineViewModel line) => (line.Rule, line.Name, line.ColorKey, line.Text);
+
+    private TagRuleLineViewModel Line(long tag, TagRule rule)
     {
         var culture = CultureInfo.CurrentCulture;
         var other = DisplayText.SanitizeName(TagActions.NameOf(rule.OtherRef, rule.OtherDisplay));
@@ -202,6 +222,9 @@ public sealed partial class TagDetailViewModel : ObservableObject
             _ => Strings.TagsRuleChild,
         }, other);
         return new TagRuleLineViewModel(rule, other, ColorOf(rule.OtherRef), text, string.Format(culture, Strings.TagsRuleRemoveName, text),
-            new RelayCommand(() => _ = _actions.RemoveRuleAsync(rule)));
+            new RelayCommand(() =>
+            {
+                if (_selected is [var selected] && selected == tag) _ = _actions.RemoveRuleAsync(rule);
+            }));
     }
 }

@@ -39,12 +39,23 @@ public partial class CurioHeader : UserControl, IPageHeader
 
         var needed = SidebarSpace.Width + PlacesList.DesiredSize.Width + (bare ? _namesWidth : 0) + Panels.DesiredSize.Width;
         Classes.Set("bareplaces", !page.Layout.PlaceLabels || needed > PlacesLine.Bounds.Width);
+
+        // The names give way first; then the sidebar stops where the icons, numbers and buttons end.
+        var room = Math.Max(0, PlacesLine.Bounds.Width - (PlacesList.DesiredSize.Width - (bare ? 0 : _namesWidth))
+            - Panels.DesiredSize.Width);
+        if (room == SidebarRoom) return;
+        SidebarRoom = room;
+        SidebarRoomChanged?.Invoke();
     }
 
     public double SidebarEdge
     {
         set => SidebarSpace.Width = value;
     }
+
+    public double SidebarRoom { get; private set; } = double.PositiveInfinity;
+
+    public event Action? SidebarRoomChanged;
 
     public Control SearchField => Search.Field;
 

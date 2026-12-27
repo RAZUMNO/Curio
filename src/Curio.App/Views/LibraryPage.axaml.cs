@@ -33,12 +33,26 @@ public partial class LibraryPage : UserControl
     private IPageHeader? _header;
     private TagBoxViewModel? _box;
     private int _returnTo = -1;   // the tile T was pressed on
-    private GridLength? _rightWidth;   // the right side's column, while it lies over the grid instead
+    // The widths the person chose, by dragging: what is on screen is as much of them as the window has room for.
+    private GridLength _sidebarWidth;
+    private GridLength _rightWidth;
+    private bool _arranging;    // the page sets a column itself
+    private bool _overlaid;     // the right side lies over the grid and has no column
     private double _rightMin;
 
     public LibraryPage()
     {
         InitializeComponent();
+        var columns = LayoutGrid.ColumnDefinitions;
+        (_sidebarWidth, _rightWidth) = (columns[0].Width, columns[4].Width);
+        columns[0].PropertyChanged += (_, e) =>
+        {
+            if (!_arranging && e.Property == ColumnDefinition.WidthProperty) _sidebarWidth = columns[0].Width;
+        };
+        columns[4].PropertyChanged += (_, e) =>
+        {
+            if (!_arranging && e.Property == ColumnDefinition.WidthProperty) _rightWidth = columns[4].Width;
+        };
         TitleRow.Overlay = NoticeOverlay;
         LayoutUpdated += (_, _) => PlaceNotice();
         DragDrop.SetAllowDrop(this, true);
@@ -74,7 +88,12 @@ public partial class LibraryPage : UserControl
     private void ShowPack()
     {
         if (_themes is null || ReferenceEquals(_themes.Pack, _headerPack)) return;
-        if (_header is not null) _header.SearchField.SizeChanged -= OnSearchSized;
+        if (_header is not null)
+        {
+            _header.SearchField.SizeChanged -= OnSearchSized;
+            _header.SidebarRoomChanged -= KeepColumnsInside;
+        }
+
         _headerPack = _themes.Pack;
         var header = _headerPack.CreateHeader();
         _header = header as IPageHeader;
@@ -82,6 +101,7 @@ public partial class LibraryPage : UserControl
         InfoPane.PreviewSlot.Child = _headerPack.CreatePreviewFrame();
         if (_header is null) return;
         _header.SearchField.SizeChanged += OnSearchSized;
+        _header.SidebarRoomChanged += KeepColumnsInside;
         PlaceHeader();
     }
 
@@ -104,48 +124,56 @@ public partial class LibraryPage : UserControl
     }
 
     // Columns that were dragged wide give way in a window made narrower, the right side first, so that the content keeps its
-    // least width and nothing leaves the window.
+    // least width and nothing leaves the window; the sidebar also stops where the header has no more room beside it. The
+    // chosen widths come back with the room.
     private void KeepColumnsInside()
     {
+        if (Bounds.Width <= 0) return;
         var columns = LayoutGrid.ColumnDefinitions;
         var (sidebar, content, right) = (columns[0], columns[2], columns[4]);
-        var over = sidebar.Width.Value + columns[1].Width.Value + content.MinWidth + columns[3].Width.Value
-            + right.Width.Value - Bounds.Width;
-        if (over <= 0) return;
-        if (_rightWidth is null)
+        var most = Math.Max(0, (_header?.SidebarRoom ?? double.PositiveInfinity) - columns[1].Width.Value);
+        var side = Math.Min(_sidebarWidth.Value, most);
+        var panel = _overlaid ? 0 : _rightWidth.Value;
+        var over = side + columns[1].Width.Value + content.MinWidth + columns[3].Width.Value + panel - Bounds.Width;
+        if (over > 0)
         {
-            var give = Math.Min(over, Math.Max(0, right.Width.Value - right.MinWidth));
-            right.Width = new GridLength(right.Width.Value - give);
-            over -= give;
+            var give = _overlaid ? 0 : Math.Min(over, Math.Max(0, panel - right.MinWidth));
+            panel -= give;
+            side = Math.Max(0, side - (over - give));
         }
 
-        if (over > 0) sidebar.Width = new GridLength(Math.Max(0, sidebar.Width.Value - over));
+        _arranging = true;
+        sidebar.MaxWidth = most;   // the splitter stops there
+        sidebar.Width = new GridLength(side);
+        if (!_overlaid) right.Width = new GridLength(panel);
+        _arranging = false;
     }
 
     // In its column, or without one and over the right of the grid, which then does not move when it opens. The column's
     // width, dragged or not, comes back with it.
     private void PlaceRightSide(bool overlay)
     {
-        if (overlay == _rightWidth is not null) return;
+        if (overlay == _overlaid) return;
         var splitter = LayoutGrid.ColumnDefinitions[3];
         var column = LayoutGrid.ColumnDefinitions[4];
+        _overlaid = overlay;
+        _arranging = true;
         if (overlay)
         {
-            _rightWidth = column.Width;
             _rightMin = column.MinWidth;
             column.MinWidth = 0;
-            Inspector.Width = column.Width.Value;
+            Inspector.Width = _rightWidth.Value;
             splitter.Width = column.Width = new GridLength(0);
         }
         else
         {
-            column.Width = _rightWidth!.Value;
+            column.Width = _rightWidth;
             column.MinWidth = _rightMin;
             splitter.Width = LayoutGrid.ColumnDefinitions[1].Width;
             Inspector.Width = double.NaN;
-            _rightWidth = null;
         }
 
+        _arranging = false;
         RightSplitter.IsVisible = !overlay;
         Grid.SetColumn(Inspector, overlay ? 2 : 4);
         Grid.SetColumnSpan(Inspector, overlay ? 3 : 1);
