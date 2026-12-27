@@ -313,6 +313,7 @@ public sealed class VersionBackupTests : IDisposable
     [InlineData("library-before-1.2.3-20230101-000000.db\n")]
     public void Names_that_are_not_ours_are_never_deleted(string name)
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows() && name.EndsWith('\n'), "Windows has no such file name");
         var (service, _) = Folders(name, "library-before-0.2.0-20230201-000000.db");
 
         service.RotateBefore(made: null, keep: 0);
