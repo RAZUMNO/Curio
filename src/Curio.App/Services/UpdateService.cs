@@ -1,0 +1,645 @@
+using System.Diagnostics;
+using Curio.Core.Time;
+using Curio.Core.Updates;
+using Curio.Online.Updates;
+
+namespace Curio.App.Services;
+
+public enum UpdatePhase { NotInstalled, Idle, Checking, Downloading, Ready, Failed }
+
+/// <summary>What Curio says about updates. <see cref="Version"/> is the one being downloaded, ready or not installed.</summary>
+public sealed record UpdateState(UpdatePhase Phase, Version? Version = null, int Percent = 0, UpdateProblem? Problem = null);
+
+/// <summary>
+/// When Curio looks for a new version, what it knows about one, and what closing does with it (MU spec §7). There is one
+/// look at a time and a second request joins it. The calls of the updater that touch files are made one after the other,
+/// behind one gate. From the UI thread.
+/// </summary>
+public sealed class UpdateService : IAsyncDisposable
+{
+    private static readonly TimeSpan FirstLook = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan BetweenChecks = TimeSpan.FromHours(1);
+    private static readonly TimeSpan BetweenUpdateRuns = TimeSpan.FromMilliseconds(500);
+
+    private readonly IAppUpdater _updater;
+    private readonly AppSettingsStore _settings;
+    private readonly IClock _clock;
+    private readonly IUiDispatcher _ui;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+
+    // Around ReadyAsync, DownloadAsync, DiscardAsync and InstallAsync.
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Lock _lock = new();
+    private readonly CancellationTokenSource _closing = new();   // never disposed: a late task still reads it
+
+    // All of the below under _lock.
+    private UpdateState _rest;        // what is said while nothing looks
+    private UpdateState? _busy;       // what is said while a look runs
+    private ReadyUpdate? _ready;
+    private bool _known;              // whether _ready says what is on disk
+    private Version? _tried;
+    private long? _lastLook;
+    private bool _retry;              // the last look failed
+    private bool _automatic, _tests;
+    private bool _storedAutomatic, _storedTests;
+    private int _automaticClicks, _testsClicks;
+    private Task _writes = Task.CompletedTask;
+
+    private Task _look = Task.CompletedTask;
+    private CancellationTokenSource? _lookCancel;   // set while a look runs
+    private bool _byHand;                           // somebody waits to hear how the running look ends
+    private bool _again;                            // a switch changed what it should have asked
+    private Task<UpdateProblem?>? _install;
+    private bool _installing;                       // stays true once the update program was started
+    private bool _started;
+
+    public UpdateService(IAppUpdater updater, AppSettingsStore settings, IClock clock, IUiDispatcher ui,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
+    {
+        ArgumentNullException.ThrowIfNull(updater);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(ui);
+        _updater = updater;
+        _settings = settings;
+        _clock = clock;
+        _ui = ui;
+        _delay = delay ?? Task.Delay;
+
+        var stored = settings.Load();
+        _automatic = _storedAutomatic = stored.GetUpdates;
+        _tests = _storedTests = stored.GetTestVersions;
+        _lastLook = stored.LastUpdateLook;
+        _tried = ReleaseVersion.Parse(stored.UpdateTried);
+        _rest = new UpdateState(updater.IsInstalled ? UpdatePhase.Idle : UpdatePhase.NotInstalled);
+    }
+
+    /// <summary>Something below changed. On the UI thread.</summary>
+    public event Action? Changed;
+
+    public UpdateState State
+    {
+        get { lock (_lock) return _busy ?? _rest; }
+    }
+
+    /// <summary>What is downloaded and can be installed.</summary>
+    public ReadyUpdate? Ready
+    {
+        get { lock (_lock) return _ready; }
+    }
+
+    /// <summary>When a look last got an answer, in ms since 1970.</summary>
+    public long? LastLook
+    {
+        get { lock (_lock) return _lastLook; }
+    }
+
+    public bool Automatic
+    {
+        get { lock (_lock) return _automatic; }
+    }
+
+    public bool Tests
+    {
+        get { lock (_lock) return _tests; }
+    }
+
+    public bool InstallsOnClose
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (!_updater.IsInstalled || !_automatic || _ready is null || _ready.Version == _tried) return false;
+            }
+
+            return !_updater.OtherCopyRuns();
+        }
+    }
+
+    /// <summary>Completes when no look runs.</summary>
+    internal Task WhenIdle
+    {
+        get { lock (_lock) return _look; }
+    }
+
+    /// <summary>Once, after the first page: what is there already, and from then on the looks.</summary>
+    public void Start()
+    {
+        if (!_updater.IsInstalled) return;
+        lock (_lock)
+        {
+            if (_started || _closing.IsCancellationRequested) return;
+            _started = true;
+            if (_tried is { } tried)
+            {
+                if (AppVersion.Current >= tried)
+                {
+                    _tried = null;
+                    _ = Write(s => s with { UpdateTried = null });
+                }
+                else
+                {
+                    _rest = NotInstalled(tried);
+                }
+            }
+        }
+
+        Raise();
+        _ = Task.Run(RunAsync);
+    }
+
+    public async Task SetAutomaticAsync(bool on)
+    {
+        Task write;
+        int click;
+        lock (_lock)
+        {
+            _automatic = on;
+            click = ++_automaticClicks;
+            write = Write(s => s with { GetUpdates = on }, () => _storedAutomatic = on);
+        }
+
+        Raise();
+        try
+        {
+            await write.ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                if (click == _automaticClicks) _automatic = _storedAutomatic;
+            }
+
+            Raise();
+            throw;
+        }
+
+        bool due;
+        lock (_lock)
+        {
+            due = _automatic && (_retry || IsDue(_lastLook, _clock.NowMs, atStart: false));
+        }
+
+        if (on && due) _ = LookAsync(byHand: false);
+    }
+
+    public async Task SetTestsAsync(bool on)
+    {
+        Task write;
+        int click;
+        lock (_lock)
+        {
+            _tests = on;
+            click = ++_testsClicks;
+            write = Write(s => s with { GetTestVersions = on }, () => _storedTests = on);
+        }
+
+        Raise();
+        try
+        {
+            await write.ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                if (click == _testsClicks) _tests = _storedTests;
+            }
+
+            Raise();
+            throw;
+        }
+
+        lock (_lock)
+        {
+            if (_lookCancel is not null)
+            {
+                // It asked with the old setting, perhaps: once more when it is through.
+                _again = true;
+                return;
+            }
+
+            if (!_automatic) return;
+        }
+
+        _ = LookAsync(byHand: false);
+    }
+
+    public Task CheckNowAsync() => LookAsync(byHand: true);
+
+    /// <summary>
+    /// Starts the update program for what is ready; null when it was started, else why not. A running look is cancelled
+    /// first. Never throws. It does not ask for other copies: that is for who calls.
+    /// </summary>
+    public Task<UpdateProblem?> InstallAsync(bool restart)
+    {
+        if (!_updater.IsInstalled) return Task.FromResult<UpdateProblem?>(UpdateProblem.NotInstalled);
+
+        CancellationTokenSource? cancel;
+        Task look;
+        TaskCompletionSource<UpdateProblem?> done;
+        lock (_lock)
+        {
+            // One update program only.
+            if (_install is { } running) return running;
+            _installing = true;
+            done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _install = done.Task;
+            cancel = _lookCancel;
+            look = _look;
+        }
+
+        cancel?.Cancel();
+        _ = Task.Run(async () =>
+        {
+            var problem = await InstallAfterAsync(look, restart).ConfigureAwait(false);
+            if (problem is not null)
+            {
+                lock (_lock)
+                {
+                    _installing = false;
+                    _install = null;
+                }
+            }
+
+            done.SetResult(problem);
+        });
+        return done.Task;
+    }
+
+    public bool OtherCopyRuns() => _updater.OtherCopyRuns();
+
+    public async Task WaitForUpdateAsync(CancellationToken ct)
+    {
+        while (await Task.Run(_updater.UpdateRuns, ct).ConfigureAwait(false))
+        {
+            await _delay(BetweenUpdateRuns, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Cancels a look and does not wait for it; waits only for the settings that are being written.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        CancellationTokenSource? look;
+        Task writes;
+        lock (_lock)
+        {
+            _closing.Cancel();
+            look = _lookCancel;
+            writes = _writes;
+        }
+
+        look?.Cancel();
+        await writes.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    /// <summary>
+    /// Whether it is time to look: at start when the last look is 12 hours old, while running when it is a day old. A time
+    /// in the future is a wrong clock, then or now.
+    /// </summary>
+    internal static bool IsDue(long? last, long now, bool atStart) =>
+        last is not { } then || then > now
+        || then <= now - (long)TimeSpan.FromHours(atStart ? 12 : 24).TotalMilliseconds;
+
+    private async Task RunAsync()
+    {
+        var ct = _closing.Token;
+        try
+        {
+            await Guarded(() => AskWhenUnknownAsync(ct)).ConfigureAwait(false);
+            await _delay(FirstLook, ct).ConfigureAwait(false);
+            for (var atStart = true; !ct.IsCancellationRequested; atStart = false)
+            {
+                await Guarded(async () =>
+                {
+                    await AskWhenUnknownAsync(ct).ConfigureAwait(false);
+                    bool due;
+                    lock (_lock) due = _automatic && (_retry || IsDue(_lastLook, _clock.NowMs, atStart));
+                    if (due) await LookAsync(byHand: false).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+                await _delay(BetweenChecks, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // closing
+        }
+
+        // The loop lives as long as the app: nothing that one turn throws may end it.
+        async Task Guarded(Func<Task> turn)
+        {
+            try
+            {
+                await turn().ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException && !ct.IsCancellationRequested)
+            {
+                Trace.TraceWarning($"The check for updates failed: {e.GetType().Name}");
+            }
+        }
+    }
+
+    // What is on disk, when that is not known: at start, and after a file was held by another program.
+    private async Task AskWhenUnknownAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            lock (_lock)
+            {
+                if (_known || _installing) return;
+            }
+
+            await AskAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // Under the gate.
+    private async Task AskAsync(CancellationToken ct)
+    {
+        lock (_lock) _known = false;
+        var ready = await _updater.ReadyAsync(ct).ConfigureAwait(false);
+        lock (_lock)
+        {
+            _known = true;
+            SetReady(ready);
+        }
+
+        Raise();
+    }
+
+    private Task LookAsync(bool byHand)
+    {
+        if (!_updater.IsInstalled) return Task.CompletedTask;
+
+        Task look;
+        lock (_lock)
+        {
+            if (_installing || _closing.IsCancellationRequested) return Task.CompletedTask;
+            _byHand |= byHand;
+            if (_lookCancel is not null) return _look;
+
+            var cancel = new CancellationTokenSource();   // no timer and no link: nothing to dispose
+            _lookCancel = cancel;
+            _busy = new UpdateState(UpdatePhase.Checking);
+            look = _look = Task.Run(() => RunLookAsync(cancel));
+        }
+
+        Raise();
+        return look;
+    }
+
+    // The running look. Never throws.
+    private async Task RunLookAsync(CancellationTokenSource cancel)
+    {
+        var ct = cancel.Token;
+        while (true)
+        {
+            UpdateProblem? problem = null;
+            var cancelled = false;
+            try
+            {
+                await FindAndFetchAsync(cancel, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                cancelled = true;
+            }
+            catch (UpdateException e)
+            {
+                problem = e.Problem;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Trace.TraceWarning($"Looking for an update failed: {e.GetType().Name}");
+                problem = UpdateProblem.Unreadable;
+            }
+
+            Task? write = null;
+            if (problem is null && !cancelled)
+            {
+                lock (_lock)
+                {
+                    var now = _clock.NowMs;
+                    _lastLook = now;
+                    _retry = false;
+                    write = Write(s => s with { LastUpdateLook = now });
+                }
+            }
+
+            // Not written: the next start looks once more, that is all.
+            if (write is not null) await write.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+            bool again;
+            lock (_lock)
+            {
+                if (problem is not null || cancelled) _retry = true;
+                again = _again && !cancelled;
+                _again = false;
+                if (again)
+                {
+                    _busy = new UpdateState(UpdatePhase.Checking);
+                }
+                else
+                {
+                    // A look that failed by itself leaves what was said before.
+                    if (problem is null && !cancelled) _rest = Settled();
+                    else if (problem is not null && _byHand) _rest = new UpdateState(UpdatePhase.Failed, Problem: problem);
+                    _busy = null;
+                    _byHand = false;
+                    _lookCancel = null;
+                }
+            }
+
+            Raise();
+            if (!again) return;
+        }
+    }
+
+    private async Task FindAndFetchAsync(CancellationTokenSource cancel, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            bool known, tests;
+            lock (_lock) (known, tests) = (_known, _tests);
+            if (!known) await AskAsync(ct).ConfigureAwait(false);
+
+            var offer = await _updater.FindAsync(tests, ct).ConfigureAwait(false);
+            var ready = Ready;
+            if (offer is null ? ready is null : ready == new ReadyUpdate(offer.List.Version, offer.List.Sha256)) return;
+
+            try
+            {
+                if (offer is null)
+                {
+                    // Withdrawn.
+                    await _updater.DiscardAsync().ConfigureAwait(false);
+                    lock (_lock) SetReady(null);
+                }
+                else
+                {
+                    var version = offer.List.Version;
+                    lock (_lock) _busy = new UpdateState(UpdatePhase.Downloading, version);
+                    Raise();
+                    var fetched = await _updater
+                        .DownloadAsync(offer, new Percent(this, cancel, version), ct).ConfigureAwait(false);
+                    lock (_lock) SetReady(fetched);
+                }
+            }
+            catch
+            {
+                // What was ready may be gone. After a cancel the next one who needs it asks: an install must not wait.
+                lock (_lock) _known = false;
+                if (!ct.IsCancellationRequested)
+                {
+                    try
+                    {
+                        await AskAsync(ct).ConfigureAwait(false);
+                    }
+                    catch (Exception e) when (e is UpdateException or OperationCanceledException)
+                    {
+                        // Still not known: the next turn of the loop asks.
+                    }
+                }
+
+                throw;
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<UpdateProblem?> InstallAfterAsync(Task look, bool restart)
+    {
+        await look.ConfigureAwait(false);
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            bool known;
+            lock (_lock) known = _known;
+            if (!known) await AskAsync(CancellationToken.None).ConfigureAwait(false);
+            if (Ready is not { } ready) return UpdateProblem.Damaged;
+
+            // Noted first: without the note a version that does not install would be tried at every close.
+            Task write;
+            var tried = ReleaseVersion.Text(ready.Version);
+            lock (_lock) write = Write(s => s with { UpdateTried = tried });
+            try
+            {
+                await write.ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                Trace.TraceWarning($"The update was not started, its note could not be written: {e.GetType().Name}");
+                return UpdateException.OfFile(e).Problem;
+            }
+
+            lock (_lock) _tried = ready.Version;
+            try
+            {
+                await _updater.InstallAsync(ready, restart).ConfigureAwait(false);
+                return null;
+            }
+            catch
+            {
+                lock (_lock)
+                {
+                    _known = false;
+                    _rest = Settled();
+                }
+
+                try
+                {
+                    await AskAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (UpdateException)
+                {
+                    // Still not known: the next turn of the loop asks.
+                }
+
+                throw;
+            }
+        }
+        catch (UpdateException e)
+        {
+            return e.Problem;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The update could not be started: {e.GetType().Name}");
+            return UpdateProblem.NotInstalled;
+        }
+        finally
+        {
+            _gate.Release();
+            Raise();
+        }
+    }
+
+    // Under the lock. Writes follow each other in the order asked for, off the caller's thread. What follows a write that
+    // worked runs under the lock too, and in that order.
+    private Task Write(Func<AppSettings, AppSettings> change, Action? written = null)
+    {
+        var before = _writes;
+        var write = Task.Run(async () =>
+        {
+            await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            _settings.Update(change);
+            lock (_lock) written?.Invoke();
+        });
+        _writes = write;
+        return write;
+    }
+
+    // Under the lock.
+    private void SetReady(ReadyUpdate? ready)
+    {
+        if (ready == _ready) return;
+        _ready = ready;
+        _rest = Settled();
+    }
+
+    // Under the lock: what is said when nothing runs and nothing went wrong just now.
+    private UpdateState Settled() =>
+        _ready is not { } ready ? new UpdateState(UpdatePhase.Idle)
+        : ready.Version == _tried ? NotInstalled(ready.Version)
+        : new UpdateState(UpdatePhase.Ready, ready.Version);
+
+    private static UpdateState NotInstalled(Version tried) =>
+        new(UpdatePhase.Failed, tried, Problem: UpdateProblem.NotInstalled);
+
+    private void Raise()
+    {
+        if (!_closing.IsCancellationRequested) _ui.Post(() => Changed?.Invoke());
+    }
+
+    // Not Progress<T>: that would tell later, and on a thread of its own choosing.
+    private sealed class Percent(UpdateService service, CancellationTokenSource look, Version version) : IProgress<int>
+    {
+        public void Report(int value)
+        {
+            lock (service._lock)
+            {
+                // Late, or of a look that is over.
+                if (service._lookCancel != look || service._busy is not { Phase: UpdatePhase.Downloading } busy
+                    || busy.Version != version || busy.Percent == value)
+                {
+                    return;
+                }
+
+                service._busy = busy with { Percent = value };
+            }
+
+            service.Raise();
+        }
+    }
+}

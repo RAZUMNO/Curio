@@ -65,6 +65,37 @@ public class AppSettingsStoreTests
         Assert.True(File.Exists(Path.Combine(tmp.Path, "settings.corrupt.json")));
     }
 
+    [Theory]
+    [InlineData("\"GetUpdates\": \"yes\", \"GetTestVersions\": 1, \"LastUpdateLook\": \"x\", \"UpdateTried\": 7")]
+    [InlineData("\"GetUpdates\": null, \"GetTestVersions\": null, \"LastUpdateLook\": 1.5, \"UpdateTried\": [\"0.2.0\"]")]
+    [InlineData("\"GetUpdates\": {\"a\": [1]}, \"GetTestVersions\": [], \"LastUpdateLook\": 1e40, \"UpdateTried\": \"\\ud800\"")]
+    public void Odd_update_settings_keep_the_other_settings(string odd)
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        File.WriteAllText(path, $"{{ {odd}, \"LastLibraryPath\": \"kept\" }}");
+
+        var settings = new AppSettingsStore(path).Load();
+
+        Assert.Equal(new AppSettings { LastLibraryPath = "kept" }, settings);
+        Assert.True(settings.GetUpdates);
+        Assert.False(File.Exists(Path.Combine(tmp.Path, "settings.corrupt.json")));
+    }
+
+    [Fact]
+    public void The_update_settings_round_trip()
+    {
+        using var tmp = new TempDir();
+        var store = new AppSettingsStore(Path.Combine(tmp.Path, "settings.json"));
+        var saved = new AppSettings { GetUpdates = false, GetTestVersions = true, LastUpdateLook = 1_800_000_000_000, UpdateTried = "0.2.0" };
+
+        store.Save(saved);
+        Assert.Equal(saved, store.Load());
+
+        store.Save(new AppSettings());
+        Assert.Equal(new AppSettings(), store.Load());
+    }
+
     [Fact]
     public void Write_is_atomic()
     {

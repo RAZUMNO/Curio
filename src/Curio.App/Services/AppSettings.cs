@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Curio.App.Services;
@@ -44,9 +45,90 @@ public sealed record AppSettings
     /// <summary>"system", "light" or "dark"; anything else means "system".</summary>
     /// <remarks>A word and not an enum, so that a settings file of another version still loads. Not <c>init</c>.</remarks>
     public string ThemeMode { get; set; } = "system";
+
+    // The four below are about updates (MU spec §7). A value of the wrong kind gives the default and not a corrupt file,
+    // which would cost the last library too.
+
+    /// <summary>Whether Curio looks for new versions by itself.</summary>
+    /// <remarks>Not <c>init</c>, like <see cref="IncludeSubfolders"/>.</remarks>
+    [JsonConverter(typeof(OnUnlessSaidOtherwise))]
+    public bool GetUpdates { get; set; } = true;
+
+    /// <summary>Whether test versions are offered too.</summary>
+    [JsonConverter(typeof(OffUnlessSaidOtherwise))]
+    public bool GetTestVersions { get; set; }
+
+    /// <summary>When a look last got an answer, in ms since 1970; null for never.</summary>
+    [JsonConverter(typeof(TimeOrNothing))]
+    public long? LastUpdateLook { get; set; }
+
+    /// <summary>The version that was about to be installed, written right before; cleared once it runs.</summary>
+    [JsonConverter(typeof(TextOrNothing))]
+    public string? UpdateTried { get; set; }
 }
 
 /// <summary>Source-generated JSON for <see cref="AppSettings"/> (NativeAOT: no reflection).</summary>
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(AppSettings))]
 public sealed partial class AppJson : JsonSerializerContext;
+
+/// <summary>Reads what is there when it is of the right kind, and passes over it when it is not.</summary>
+public abstract class LenientConverter<T> : JsonConverter<T>
+{
+    public sealed override bool HandleNull => true;
+
+    public sealed override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var value = Value(ref reader);
+        // An object or a list has to be read to its end.
+        reader.Skip();
+        return value;
+    }
+
+    protected abstract T Value(ref Utf8JsonReader reader);
+}
+
+public sealed class OnUnlessSaidOtherwise : LenientConverter<bool>
+{
+    public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options) => writer.WriteBooleanValue(value);
+
+    protected override bool Value(ref Utf8JsonReader reader) => reader.TokenType != JsonTokenType.False;
+}
+
+public sealed class OffUnlessSaidOtherwise : LenientConverter<bool>
+{
+    public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options) => writer.WriteBooleanValue(value);
+
+    protected override bool Value(ref Utf8JsonReader reader) => reader.TokenType == JsonTokenType.True;
+}
+
+public sealed class TimeOrNothing : LenientConverter<long?>
+{
+    public override void Write(Utf8JsonWriter writer, long? value, JsonSerializerOptions options)
+    {
+        if (value is { } time) writer.WriteNumberValue(time);
+        else writer.WriteNullValue();
+    }
+
+    protected override long? Value(ref Utf8JsonReader reader) =>
+        reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out var time) ? time : null;
+}
+
+public sealed class TextOrNothing : LenientConverter<string?>
+{
+    public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options) => writer.WriteStringValue(value);
+
+    protected override string? Value(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType != JsonTokenType.String) return null;
+        try
+        {
+            return reader.GetString();
+        }
+        catch (InvalidOperationException)
+        {
+            // Text that is no text (half of a surrogate pair).
+            return null;
+        }
+    }
+}
