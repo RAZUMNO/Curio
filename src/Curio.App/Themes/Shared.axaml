@@ -294,7 +294,7 @@
   <x:Double x:Key="TitleLineHeight">24</x:Double>
   <!-- Puts the title on the baseline of the small texts beside it. -->
   <Thickness x:Key="TitleTextMargin">0,0,0,4</Thickness>
-  <x:Double x:Key="TitleNameMinWidth">96</x:Double>
+  <x:Double x:Key="TitleNameMinWidth">240</x:Double>
   <x:Double x:Key="TitleParentsMinWidth">32</x:Double>
   <x:Double x:Key="SortArrowSize">12</x:Double>
   <x:Double x:Key="SortArrowGap">7</x:Double>

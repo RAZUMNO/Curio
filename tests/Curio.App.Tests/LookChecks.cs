@@ -22,7 +22,8 @@ internal sealed record LookFinding(string Screen, string Size, Look Kind, string
 /// <summary>Looks at a shown window: what leaves it, overlaps or is cut; what Fluent draws; icon buttons without a name.</summary>
 internal static class LookChecks
 {
-    private const double Slack = 0.75;
+    // Layout rounding can push an edge out by a whole pixel (two halves of an odd width, both rounded up).
+    private const double Slack = 1;
 
     public static void Run(string screen, string size, Window window, List<LookFinding> found)
     {

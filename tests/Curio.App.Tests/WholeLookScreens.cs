@@ -20,6 +20,11 @@ namespace Curio.App.Tests;
 /// </summary>
 internal static class WholeLook
 {
+    public const string Scaled = "900x560 at 175 %";
+
+    // A screen of each kind also with text scaled up, in the smallest window Windows gives it then.
+    private static readonly string[] AlsoScaled = ["page-busy", "page-one", "dialog-export", "dialog-confirm", "settings-library", "settings-grid"];
+
     public const string Own = "own";   // a window that keeps the size it gives itself
 
     public static readonly (int Width, int Height)[] PageSizes = [(900, 560), (1200, 760), (1440, 900)];
@@ -56,24 +61,27 @@ internal static class WholeLook
             {
                 var sizes = group.StartsWith("dialog-", StringComparison.Ordinal) ? [Own] : PageSizes.Select(s => $"{s.Width}x{s.Height}");
                 foreach (var size in sizes) data.Add(screen, size);
+                if (AlsoScaled.Contains(screen)) data.Add(screen, Scaled);
             }
 
             return data;
         }
     }
 
-    private static readonly Dictionary<string, Task<List<LookFinding>>> Groups = [];
+    private static readonly Dictionary<string, Task<Walk>> Groups = [];
 
     public static async Task<IReadOnlyList<LookFinding>> FindingsAsync(string screen)
     {
         var group = List.Single(s => s.Screen == screen).Group;
         if (!Groups.TryGetValue(group, out var task)) Groups[group] = task = RunAsync(group);
-        return [.. (await task).Where(f => f.Screen == screen)];
+        var walk = await task;
+        Assert.Contains(screen, walk.Walked);   // a screen nothing looked at has nothing wrong with it
+        return [.. walk.Findings.Where(f => f.Screen == screen)];
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<List<LookFinding>> RunAsync(string group)
+    private static async Task<Walk> RunAsync(string group)
     {
         var walk = new Walk();
         App.Themes.Apply("curio", ThemeMode.Dark);
@@ -97,7 +105,7 @@ internal static class WholeLook
             App.Themes.Apply("curio", ThemeMode.System);
         }
 
-        return walk.Findings;
+        return walk;
     }
 
     // ---- walking a screen through its sizes
@@ -106,8 +114,11 @@ internal static class WholeLook
     {
         public List<LookFinding> Findings { get; } = [];
 
+        public HashSet<string> Walked { get; } = [];
+
         public async Task ScreenAsync(string screen, Window window, Func<bool, Task>? atSize = null, bool resizes = true)
         {
+            Walked.Add(screen);
             window.RequestedThemeVariant = ThemeVariant.Default;   // the mode is the theme service's, as in the app
             var sizes = resizes ? PageSizes : [(0, 0)];
             foreach (var (width, height) in sizes)
@@ -118,6 +129,16 @@ internal static class WholeLook
                 var size = resizes ? $"{width}x{height}" : Own;
                 LookChecks.Run(screen, size, window, Findings);
                 if (resizes && width != 900) continue;
+                if (AlsoScaled.Contains(screen))
+                {
+                    window.SetRenderScaling(1.75);
+                    await SettleAsync(window);
+                    LookChecks.Run(screen, Scaled, window, Findings);
+                    Snapshots.Capture(window, $"mda-size-{screen}-175-dark");
+                    window.SetRenderScaling(1);
+                    await SettleAsync(window);
+                }
+
                 foreach (var mode in new[] { ThemeMode.Light, ThemeMode.Dark })
                 {
                     App.Themes.Apply("curio", mode);
@@ -342,6 +363,9 @@ internal static class WholeLook
         var release = await JobsSnapshotTests.FillAsync(f);
         await walk.ScreenAsync("jobs", window, narrow => Open(narrow, RightPaneTab.Jobs));
         await release();
+        page.RightPane.Open(RightPaneTab.Review);
+        await ReviewSnapshotTests.FillAsync(f);
+        await walk.ScreenAsync("review", window, narrow => Open(narrow, RightPaneTab.Review));
     }
 
     // A library of its own: the check's damaged file has to be imported, not held as a look-alike of another.

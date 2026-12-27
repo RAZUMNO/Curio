@@ -181,6 +181,7 @@ public sealed class AppearanceTests
 
         // What the header's button does.
         o.Themes.Toggle();
+        await o.Themes.Written;
         Dispatcher.UIThread.RunJobs();
 
         Assert.Equal(ThemeMode.Light, o.Shown);
@@ -216,6 +217,8 @@ public sealed class AppearanceTests
             LastLibraryPath = "/elsewhere", IncludeSubfolders = false, ExportPattern = "{hash}", DeleteOriginals = true,
         });
         o.Themes.Toggle();
+        await o.Themes.Written;
+        Dispatcher.UIThread.RunJobs();
 
         Click(o.Window, "SaveButton");
         await o.EndAsync();
@@ -246,6 +249,7 @@ public sealed class AppearanceTests
         var dark = (Fill(o.Window), Fill(name));
 
         o.Themes.Toggle();
+        await o.Themes.Written;
         Dispatcher.UIThread.RunJobs();
 
         Assert.NotEqual(dark.Item1, Fill(o.Window));
