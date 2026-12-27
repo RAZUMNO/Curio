@@ -367,6 +367,7 @@ Nothing moves when Windows' "Animation effects" is off. No moving backgrounds.
 ## 14. Order of work
 
 One milestone, two phases, one PR each; the user tests on Windows after each **(C)**.
+Between the two phases comes the installer and updates milestone, MU (U, 2026-12-27: `2026-12-27-auto-update-design.md`).
 
 - **MD-a, the new Curio:** theme kit, new page layout, messages, dialogs, tile, counts and covers, Settings sections
   with Light or dark, and the **Curio** theme on every screen. The old look is gone. Checklist

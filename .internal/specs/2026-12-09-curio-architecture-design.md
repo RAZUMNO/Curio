@@ -365,6 +365,7 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 | M1 | Library core | library folder (files-root and backup-folder settings, sync-folder warning), schema + migrations, import pipeline, hashing (SHA-256, MD5, pixel hash), arrival names, `known_hashes`, thumbnails (image + video), virtualized grid, basic search | M0 |
 | M2 | Tags & organization | tag groups, live synonyms/parents, tag editor + autocomplete, rating, bulk tagging, query language, virtual + smart folders, inbox/archive, export, weekly backups | M1 |
 | MD | New look | theme kit and four themes, new page layout, messages beside the title, counts and covers; MD-a: the Curio theme on every screen, MD-b: the three game themes. **M3 and every later milestone build their screens with the theme kit, in all four themes** | M2 |
+| MU | Installer and updates | one-file installer (moved here from M10), the repository goes public and versions are its releases, signed updates that Curio finds and installs itself, a backup the first time a new version opens a library; spec `2026-12-27-auto-update-design.md`. **Built between MD-a and MD-b** (user, 2026-12-27) | MD-a |
 | M3 | Viewer | in-app image viewer (animated), libmpv video, open in external program with grid-order navigation (`.view/` folder; list presets for IrfanView, mpv, VLC) | M1, MD |
 | M4 | Network & accounts | HTTP stack + redaction, typed failures, download manager (download by URL), optional gallery-dl fallback, DPAPI secrets, cookies.txt, WebView2 login + Cloudflare flow, site health | M1 |
 | M5 | Booru integration | Danbooru, Gelbooru, yande.re adapters; search/browse UI; download with tags + URLs; MD5 lookup | M2, M4 |
@@ -372,7 +373,7 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 | M7 | Duplicates & alternates | pHash, candidate search, compare UI, remembered decisions, merge, alternate groups UI | M2, M3 |
 | M8 | Light AI | ONNX/DirectML, model management, semantic duplicate/alternate suggestions, "find similar" | M7 |
 | M9 | More sources | Pixiv (incl. native ugoira playback), X, others (native adapters vs gallery-dl decided there) | M5 |
-| M10 | Release polish | NativeAOT packaging (portable zip + installer), settings, command palette (Ctrl+K), budget checks, accessibility pass, decision on a sandboxed decoder | M6, M8, M9, M11 |
+| M10 | Release polish | portable zip (the installer comes with MU), code signing decision, settings, command palette (Ctrl+K), budget checks, accessibility pass, decision on a sandboxed decoder | M6, M8, M9, M11 |
 | M11 | Linked folders, versions & mirror | linked folders (index in place, path identity, change watching), edit a copy, save version to library, version links, readable mirror (one-way, asks on deletions), project-file thumbnails as needed | M2, M3 |
 
 Usable as a local tagger after **M2**; online features arrive one at a time after that.
