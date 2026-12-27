@@ -34,3 +34,42 @@ median of 9. "Allocated" is on the writer's thread during the statement. Two run
 | Reads the table's name as a string (before) | 23 and 25 ms | 3,200,240 bytes |
 | Compares the name's bytes (now) | 21 and 21 ms | 240 bytes |
 
+
+## The whole app, before and after (ts-8lt.19)
+
+Before is ab96bea, after is e21c2df. Release build, the same Linux cloud container (4 cores), three runs each, one after
+another; method and library as in [m1-library.md](m1-library.md). Each cell has the three runs.
+
+| | Before | After | Limit |
+|---|---|---|---|
+| Grid, one page (800 px), layout only | 7.52 / 7.74 / 7.56 ms | 3.15 / 2.94 / 3.09 ms | 16 ms |
+| Grid, one wheel step (120 px), layout only | 1.59 / 1.04 / 1.25 ms | 0.39 / 0.32 / 0.37 ms | 8 ms |
+| Grid with thumbnails, one page | 3.02 / 3.38 / 3.03 ms | 4.60 / 4.08 / 4.35 ms | 16 ms |
+| Grid with thumbnails, one wheel step | 0.70 / 0.62 / 1.12 ms | 1.03 / 1.36 / 1.01 ms | 8 ms |
+| Grid with playing tiles, one page, average | 2.11 / 2.33 / 2.18 ms | 3.28 / 3.09 / 3.48 ms | 16 ms |
+| App start to first pictures, cold files, median of 5 | 344 / 292 / 314 ms | 324 / 353 / 345 ms | 1 s |
+| App start to first pictures, warm files, median of 5 | 246 / 236 / 250 ms | 252 / 289 / 295 ms | 1 s |
+| Idle memory, 90 s after start | 196 / 195 / 201 MB | 197 / 197 / 196 MB | 5 MB more than before |
+| Linux app without symbols | 71.8 MB | 71.5 MB | 3 MB more than before |
+
+- A tile draws more than before, so a step with pictures costs about 1 ms more. The layout alone is cheaper.
+- Starting takes about 30 to 45 ms longer with warm files; the counting for the header and the sidebar
+  begins together with the first search. It was not measured how much of the difference is due to it.
+- The idle memory test still fails against its own 150 MB limit, before and after alike (ts-ahp.38; 54 MB of it is
+  this container's software renderer, Mesa with LLVM).
+- `TagBudgetTests.First_page_with_every_match_at_the_far_end` misses its limit of 30 ms here on both versions alike
+  (41 ms), so it is this machine and not the new look.
+
+## Tag panel with 3,000 tags on 5,000 files (ts-8lt.12, ts-8lt.13)
+
+`TagChipsPerformanceTests`, Release, three runs, UI thread.
+
+| | |
+|---|---|
+| First chips on screen | 35 / 38 / 40 ms |
+| Longest step while the rest fills in | 35 / 33 / 42 ms |
+| Longest step of "Show 500 more" | 37 / 34 / 45 ms |
+| One edit with 560 chips in a group | 6 / 8 / 7 ms |
+| Another selection with 800 chips up | 41 to 89 ms |
+
+Pauses of the garbage collector (up to about 320 ms in this test) are printed apart and are not in these numbers.
