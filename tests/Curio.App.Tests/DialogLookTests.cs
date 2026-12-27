@@ -353,7 +353,7 @@ public sealed partial class DialogLookTests
     [AvaloniaTheory]
     [InlineData("relocate", "VerifyAllBox")]
     [InlineData("import", "RecreateFoldersBox")]
-    [InlineData("export", "ChooseButton")]
+    [InlineData("export", "TargetBox")]
     public async Task Tab_goes_through_the_content_before_the_buttons(string name, string first)
     {
         await using var subject = await CreateAsync(name);

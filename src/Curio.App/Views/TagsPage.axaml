@@ -30,9 +30,6 @@
     <Style Selector="Button.group">
       <Setter Property="MinHeight" Value="{StaticResource FieldHeight}" />
     </Style>
-    <Style Selector="Button.group.edited /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
-    </Style>
     <Style Selector="Button.group.edited">
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
@@ -135,15 +132,14 @@
         </WrapPanel>
         <TextBlock x:Name="GroupMessage" Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
                    Foreground="{DynamicResource ErrorTextBrush}" AutomationProperties.LiveSetting="Polite" />
-        <DockPanel>
-          <Button DockPanel.Dock="Right" x:Name="GroupDelete" Classes="quiet danger"
-                  Content="{x:Static res:Strings.TagsPageDeleteGroup}" Command="{Binding DeleteCommand}"
-                  IsVisible="{Binding CanDelete}" />
+        <Grid ColumnDefinitions="*,Auto">
           <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
             <Button x:Name="GroupSave" Classes="quiet main" Content="{x:Static res:Strings.CommonSave}" Command="{Binding SaveCommand}" />
             <Button x:Name="GroupCancel" Classes="quiet" Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CloseCommand}" />
           </StackPanel>
-        </DockPanel>
+          <Button x:Name="GroupDelete" Grid.Column="1" Classes="quiet danger" Content="{x:Static res:Strings.TagsPageDeleteGroup}"
+                  Command="{Binding DeleteCommand}" IsVisible="{Binding CanDelete}" />
+        </Grid>
       </StackPanel>
     </Border>
 

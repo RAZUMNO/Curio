@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -73,9 +74,24 @@ public static class EnterMark
         ArgumentNullException.ThrowIfNull(scope);
         if (scope.GetValue(StateProperty) is not { } state) return;
         var target = Target(scope, state);
-        if (state.Button != target) state.Button?.Classes.Remove(Marked);
+        if (state.Button != target && state.Button is { } old)
+        {
+            old.Classes.Remove(Marked);
+            Raise(old, 0);
+        }
+
         state.Button = target;
-        if (target is not null && !target.Classes.Contains(Marked)) target.Classes.Add(Marked);
+        if (target is null) return;
+        if (!target.Classes.Contains(Marked)) target.Classes.Add(Marked);
+        Raise(target, 1);
+    }
+
+    // The mark's outline lies outside the button, on top of what stands close by; in a list of buttons each has a
+    // presenter around it, and those are the neighbours.
+    private static void Raise(Button button, int to)
+    {
+        button.ZIndex = to;
+        if (button.GetVisualParent() is ContentPresenter item) item.ZIndex = to;
     }
 
     public static bool GetIsEnterTarget(Button button)

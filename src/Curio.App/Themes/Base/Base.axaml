@@ -54,6 +54,15 @@
     <Setter Property="FocusAdorner" Value="{x:Null}" />
   </Style>
 
+  <!-- Buttons of one view with a fill of their own. They are here, not in the view: a view's style would beat the mark
+       of the button Enter would press (Enter.axaml), which must come after every fill. -->
+  <Style Selector="Button.token">
+    <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+  </Style>
+  <Style Selector="Button.group.edited /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+  </Style>
+
   <!-- What dims a window under its dialog (Veil). It takes neither the pointer nor the keys. -->
   <Style Selector="Border.veil">
     <Setter Property="Background" Value="{DynamicResource ShadeBrush}" />

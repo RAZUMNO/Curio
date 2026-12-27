@@ -24,20 +24,17 @@
       <Setter Property="Padding" Value="{StaticResource BesideButtonPadding}" />
       <Setter Property="Margin" Value="{StaticResource TagRowColumnMargin}" />
     </Style>
-    <Style Selector="Button.token">
-      <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
-    </Style>
   </Window.Styles>
 
   <StackPanel Spacing="{StaticResource Space6}">
     <StackPanel Spacing="{StaticResource Space2}">
       <TextBlock Classes="label" Text="{x:Static res:Strings.ExportTarget}" />
-      <DockPanel>
-        <Button x:Name="ChooseButton" DockPanel.Dock="Right" Classes="beside" Content="{x:Static res:Strings.ExportChoose}"
-                Command="{Binding ChooseCommand}" />
+      <Grid ColumnDefinitions="*,Auto">
         <TextBox x:Name="TargetBox" Text="{Binding Target}" IsReadOnly="True"
                  AutomationProperties.Name="{x:Static res:Strings.ExportTarget}" />
-      </DockPanel>
+        <Button x:Name="ChooseButton" Grid.Column="1" Classes="beside" Content="{x:Static res:Strings.ExportChoose}"
+                Command="{Binding ChooseCommand}" />
+      </Grid>
       <TextBlock x:Name="TargetErrorText" Classes="error" Text="{Binding TargetError}" IsVisible="{Binding HasTargetError}"
                  AutomationProperties.LiveSetting="Assertive" />
       <CheckBox x:Name="SubfoldersBox" IsVisible="{Binding IsFolder}" IsChecked="{Binding Subfolders}"
@@ -46,14 +43,16 @@
 
     <StackPanel Spacing="{StaticResource Space2}">
       <TextBlock Classes="label" Text="{x:Static res:Strings.ExportPattern}" />
-      <DockPanel>
-        <Button x:Name="ResetButton" DockPanel.Dock="Right" Classes="beside" Content="{x:Static res:Strings.ExportReset}"
-                Command="{Binding ResetCommand}" />
+      <Grid ColumnDefinitions="*,Auto">
         <TextBox x:Name="PatternBox" Text="{Binding Pattern}" AutomationProperties.Name="{x:Static res:Strings.ExportPattern}" />
-      </DockPanel>
+        <Button x:Name="ResetButton" Grid.Column="1" Classes="beside" Content="{x:Static res:Strings.ExportReset}"
+                Command="{Binding ResetCommand}" />
+      </Grid>
       <TextBlock x:Name="PatternErrorText" Classes="error" Text="{Binding PatternError}" IsVisible="{Binding HasPatternError}"
                  AutomationProperties.LiveSetting="Assertive" />
-      <ItemsControl x:Name="TokenList" ItemsSource="{Binding Tokens}" AutomationProperties.Name="{x:Static res:Strings.ExportTokens}">
+      <!-- A marked token's outline lies outside it, past the list's edges. -->
+      <ItemsControl x:Name="TokenList" ItemsSource="{Binding Tokens}" AutomationProperties.Name="{x:Static res:Strings.ExportTokens}"
+                    ClipToBounds="False">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <WrapPanel ItemSpacing="{StaticResource Space1}" LineSpacing="{StaticResource Space1}" />
