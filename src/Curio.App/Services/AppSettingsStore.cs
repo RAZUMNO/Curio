@@ -24,19 +24,22 @@ public sealed class AppSettingsStore(string path)
     /// <summary>Test seam: the pause before a file that could not be read is read again.</summary>
     internal Action<TimeSpan> Wait { get; init; } = Thread.Sleep;
 
-    /// <summary>The stored settings, or the defaults when there are none or they are corrupt.</summary>
+    /// <summary>
+    /// The stored settings. When the file is gone, corrupt or cannot be read, what it held last, as <see cref="Update"/>
+    /// takes it, so that who compares before writing sees what a write would start from; else the defaults.
+    /// </summary>
     public AppSettings Load()
     {
         lock (_lock)
         {
             try
             {
-                return Read();
+                return Stored() ?? _known ?? new AppSettings();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                Trace.TraceWarning($"App settings '{path}' cannot be read, defaults are used: {e.Message}");
-                return new AppSettings();
+                Trace.TraceWarning($"App settings '{path}' cannot be read: {e.Message}");
+                return _known ?? new AppSettings();
             }
         }
     }
@@ -48,18 +51,25 @@ public sealed class AppSettingsStore(string path)
     /// </summary>
     public AppSettings? LoadStored()
     {
-        lock (_lock)
+        for (var attempt = 1; ; attempt++)
         {
-            for (var attempt = 1; ; attempt++)
+            lock (_lock)
             {
-                if (Retrying(Stored) is { } stored) return stored;
-                if (attempt == ReadAttempts) return null;
-                Wait(Pause);
+                try
+                {
+                    if (Stored() is { } stored) return stored;
+                    if (attempt == ReadAttempts) return null;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < ReadAttempts)
+                {
+                    // Tried again.
+                }
             }
+
+            // Outside the lock: the UI thread must not wait out another one's pauses.
+            Wait(Pause);
         }
     }
-
-    private AppSettings Read() => Stored() ?? new AppSettings();
 
     // Null when there is no file or it is corrupt. Throws when there is a file and it cannot be read.
     private AppSettings? Stored()
@@ -127,21 +137,30 @@ public sealed class AppSettingsStore(string path)
     public void Update(Func<AppSettings, AppSettings> change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        lock (_lock) Save(change(Retrying(Stored) ?? _known ?? new AppSettings()));
-    }
-
-    private T Retrying<T>(Func<T> read)
-    {
         for (var attempt = 1; ; attempt++)
         {
-            try
+            lock (_lock)
             {
-                return read();
+                AppSettings? stored = null;
+                var read = false;
+                try
+                {
+                    stored = Stored();
+                    read = true;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < ReadAttempts)
+                {
+                    // Tried again.
+                }
+
+                if (read)
+                {
+                    Save(change(stored ?? _known ?? new AppSettings()));
+                    return;
+                }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < ReadAttempts)
-            {
-                Wait(Pause);
-            }
+
+            Wait(Pause);
         }
     }
 

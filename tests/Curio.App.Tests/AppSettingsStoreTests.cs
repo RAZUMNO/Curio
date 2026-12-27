@@ -193,4 +193,56 @@ public class AppSettingsStoreTests
         Assert.False(store.Load().GetUpdates);
         Assert.Equal("library", store.Load().LastLibraryPath);
     }
+
+    [Theory]
+    [InlineData("gone", "forget")]
+    [InlineData("corrupt", "forget")]
+    [InlineData("gone", "untick")]
+    [InlineData("corrupt", "untick")]
+    public void What_was_removed_from_a_file_that_is_gone_or_corrupt_does_not_come_back(string how, string what)
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        var store = new AppSettingsStore(path);
+        store.Save(new AppSettings { LastLibraryPath = "library", DeleteOriginals = true });
+        if (how == "gone") File.Delete(path);
+        else File.WriteAllText(path, "{ \"LastLib");
+        Func<AppSettings, AppSettings> remove = what == "forget"
+            ? s => s with { LastLibraryPath = null }
+            : s => s with { DeleteOriginals = false };
+
+        // As the view models do it: written only when the read says something else.
+        if (remove(store.Load()) != store.Load()) store.Update(remove);
+        store.Update(s => s with { ExportPattern = "{n}" });
+
+        var expected = remove(new AppSettings { LastLibraryPath = "library", DeleteOriginals = true }) with { ExportPattern = "{n}" };
+        Assert.Equal(expected, store.Load());
+    }
+
+    [Theory]
+    [InlineData("update")]
+    [InlineData("load stored")]
+    public void Others_are_not_kept_waiting_while_a_read_is_tried_again(string call)
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        new AppSettingsStore(path).Save(new AppSettings { LastLibraryPath = "kept" });
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        AppSettingsStore store = null!;
+        var answered = false;
+        store = new AppSettingsStore(path)
+        {
+            Wait = _ =>
+            {
+                // On another thread, as the UI thread is while a write tries again.
+                answered = Task.Run(store.Load).Wait(TimeSpan.FromSeconds(5));
+                held.Dispose();
+            },
+        };
+
+        if (call == "update") store.Update(s => s with { DeleteOriginals = true });
+        else Assert.Equal("kept", store.LoadStored()!.LastLibraryPath);
+
+        Assert.True(answered);
+    }
 }

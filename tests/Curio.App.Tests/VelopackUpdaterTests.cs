@@ -243,6 +243,17 @@ public sealed partial class VelopackUpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task Installing_with_the_packages_folder_gone_is_damaged()
+    {
+        var updater = Updater();
+        var ready = await Download(updater);
+        Directory.Delete(Packages, recursive: true);
+
+        Assert.Equal(UpdateProblem.Damaged, await Problem(updater.InstallAsync(ready, restart: true, Ct)));
+        Assert.Empty(_process.Started);
+    }
+
+    [Fact]
     public async Task Installing_something_else_than_what_is_ready_is_refused()
     {
         var updater = Updater();

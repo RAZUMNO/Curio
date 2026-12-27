@@ -99,6 +99,8 @@ public sealed class VelopackUpdater(
 
         _held?.Dispose();
         _held = null;
+        // Else the lock could not be made and it would read as a fault of the disk.
+        if (!Directory.Exists(here.Packages)) throw new UpdateException(UpdateProblem.Damaged);
         // Until the update program runs; from then on UpdateRuns tells the other windows.
         using var folder = await LockAsync(here, ct);
         var package = await HoldAsync(here, update, ct);

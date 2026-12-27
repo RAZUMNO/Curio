@@ -484,9 +484,10 @@ public sealed class UpdateService : IAsyncDisposable
         {
             UpdateProblem? problem = null;
             var cancelled = false;
+            var stopped = false;
             try
             {
-                await FindAndFetchAsync(cancel, ct).ConfigureAwait(false);
+                stopped = !await FindAndFetchAsync(cancel, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -503,7 +504,7 @@ public sealed class UpdateService : IAsyncDisposable
             }
 
             Task? write = null;
-            if (problem is null && !cancelled)
+            if (problem is null && !cancelled && !stopped)
             {
                 lock (_lock)
                 {
@@ -531,7 +532,8 @@ public sealed class UpdateService : IAsyncDisposable
                     _retry = true;
                 }
 
-                again = _again && !cancelled;
+                // Stopped, but since then somebody asked, or updates were switched on again.
+                again = (_again || (stopped && (_byHand || Automatic))) && !cancelled;
                 _again = false;
                 if (again)
                 {
@@ -540,7 +542,7 @@ public sealed class UpdateService : IAsyncDisposable
                 else
                 {
                     // A look that failed by itself leaves what was said before.
-                    if (problem is null && !cancelled) _rest = Settled();
+                    if (problem is null && !cancelled && !stopped) _rest = Settled();
                     else if (problem is not null && _byHand) _rest = new UpdateState(UpdatePhase.Failed, Problem: problem);
                     _busy = null;
                     _byHand = false;
@@ -553,13 +555,19 @@ public sealed class UpdateService : IAsyncDisposable
         }
     }
 
-    private async Task FindAndFetchAsync(CancellationTokenSource cancel, CancellationToken ct)
+    // False when it stopped before asking anybody: a look by itself, with updates switched off.
+    private async Task<bool> FindAndFetchAsync(CancellationTokenSource cancel, CancellationToken ct)
     {
         // Not while the update program changes the program folder.
         await WaitForUpdateAsync(ct).ConfigureAwait(false);
         // Another window may have changed the settings. When they cannot be read, this window's hold.
         await ReadSettingsAsync().WaitAsync(ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         ct.ThrowIfCancellationRequested();
+        lock (_lock)
+        {
+            if (!_byHand && !Automatic) return false;
+        }
+
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -570,7 +578,7 @@ public sealed class UpdateService : IAsyncDisposable
 
             var offer = await _updater.FindAsync(tests, ct).ConfigureAwait(false);
             var ready = Ready;
-            if (offer is null ? ready is null : ready == new ReadyUpdate(offer.List.Version, offer.List.Sha256)) return;
+            if (offer is null ? ready is null : ready == new ReadyUpdate(offer.List.Version, offer.List.Sha256)) return true;
 
             try
             {
@@ -608,6 +616,8 @@ public sealed class UpdateService : IAsyncDisposable
 
                 throw;
             }
+
+            return true;
         }
         finally
         {

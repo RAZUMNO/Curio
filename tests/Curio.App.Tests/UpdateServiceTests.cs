@@ -43,7 +43,10 @@ public sealed class UpdateServiceTests : IDisposable
     private async Task<TaskCompletionSource> Turn(TaskCompletionSource wait)
     {
         wait.SetResult();
-        return (await _delay.NextAsync()).End;
+        var next = (await _delay.NextAsync()).End;
+        // A close leaves its time limit behind, cancelled: that is not the loop's wait.
+        while (next.Task.IsCanceled) next = (await _delay.NextAsync()).End;
+        return next;
     }
 
     // Started, and at the wait of 30 seconds.
@@ -404,6 +407,46 @@ public sealed class UpdateServiceTests : IDisposable
         await service.SetAutomaticAsync(true);
         await Within(service.WhenIdle);
         Assert.Single(_updater.Finds);
+    }
+
+    [Fact]
+    public async Task A_look_by_itself_stops_when_its_own_read_says_off()
+    {
+        _updater.Offered = FakeUpdater.Offer(Next);
+        var service = Service();
+        // Another window.
+        Stored(s => s with { GetUpdates = false });
+
+        await service.SetTestsAsync(true);
+        await Within(service.WhenIdle);
+
+        Assert.False(service.Automatic);
+        Assert.Empty(_updater.Finds);
+        Assert.Null(service.LastLook);
+        Assert.Equal(UpdatePhase.Idle, service.State.Phase);
+
+        await Within(service.CheckNowAsync());
+        Assert.Single(_updater.Finds);
+        Assert.Equal(UpdatePhase.Ready, service.State.Phase);
+    }
+
+    [Fact]
+    public async Task Check_now_that_joins_such_a_look_still_looks()
+    {
+        _updater.Offered = FakeUpdater.Offer(Next);
+        var service = Service();
+        _updater.UpdateRunning = true;
+        await service.SetTestsAsync(true);
+        var (_, wait) = await _delay.NextAsync();   // the look waits for the update program
+        Stored(s => s with { GetUpdates = false });
+
+        var check = service.CheckNowAsync();
+        _updater.UpdateRunning = false;
+        wait.SetResult();
+        await Within(check);
+
+        Assert.Single(_updater.Finds);
+        Assert.Equal(UpdatePhase.Ready, service.State.Phase);
     }
 
     [Fact]
