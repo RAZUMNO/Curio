@@ -67,3 +67,6 @@
 - Task 7: complete (687a871..014bc26), easy, no review of its own (checkpoint B). Controller looked at the pictures: nothing cut off, looks like its neighbours. Suite: App 2753 pass, all others pass but the known load failure.
   - minor (deferred): a restart refused while Settings is open is told in the main window, behind the veil.
   - Ruling: with automatic updates off, a version left ready from an earlier run gives no message (the state lines still say it) — as the brief says.
+- Checkpoint A fixes, round 3 (899bd11): all 4 addressed (reviewed with Task 8). Checkpoint A is closed.
+- Task 8: built (5cc1aed..df82984); Opus Low review: needs fixes, 2 Important (an interrupted or failing update makes more backups and can lose the true one; the rotation deletes other libraries' backups in a shared folder), 4 Minor, in task-8-findings.md. Ruling: fixed as the first commit of Task 9's implementer, re-reviewed with Task 9.
+  - backlog: the daily rotation has the same shared-folder hazard (already ts-ahp.17).
