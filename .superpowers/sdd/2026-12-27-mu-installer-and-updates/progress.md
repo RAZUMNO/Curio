@@ -77,3 +77,4 @@
   - backlog later: before the first release that adds a database script, a chain of versions that each fail to migrate must keep the first backup (LibrarySession, row version_backup); a library whose stored paths lie inside the program folder gets a banner at open.
   - for Task 12 (MU.md): short names, subst and junctions for the program folder check.
 - Checkpoint B, part 1 (d450240..72305d2): D1–D6 fixed; Data 1930, App 2783 pass. ts-ahp.17 is narrowed, not deleted (the .partial sweep still ignores the owner). The list that opens in place of "Restore newest" gets a sentence in part 2 (U10).
+- Checkpoint B, part 2 (1e82b2f..9438cb8, pushed): U1–U10 fixed; App 2809 pass. Spec §7.2 (Check now beside Restart now) is aligned in Task 12.
