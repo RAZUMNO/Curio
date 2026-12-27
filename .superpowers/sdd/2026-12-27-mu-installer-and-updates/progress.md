@@ -88,3 +88,6 @@
 - Merged main (PR 28: Avalonia 12.2.2, Microsoft.Data.Sqlite 11.0.1, SQLite 3.55.0, SQLitePCLRaw 3.0.5): one conflict, THIRD-PARTY.md; licence texts and sources moved to the new versions. The whole suite runs again before the final review.
 - Task 11: built (1ad52c0..5eac4a2); Opus Low review: needs fixes, 4 Important (FFmpeg from a cache others can write, instructions that allow a stranger's FFmpeg, a failed vpk step passes, key not limited to main) and 5 Minor, in task-11-findings.md.
   - Ruling: Build gets -Trial, because part 1 of the checklist runs before the merge and a normal Build wants origin/main.
+- Task 11: fix round 1/5 (I1–I4, M1–M5 addressed; commit 90d7a40); App 2848 pass on the merged libraries. The re-review is part of checkpoint C.
+  - accepted: FFmpeg for a release made on the PC comes from a CI run on main, which may use the cache; every action is pinned now.
+- After the merge: tell the thread that adds permanent delete and Empty Trash ((id removed)) that it can start, and whether to wait for the move to the new repository.
