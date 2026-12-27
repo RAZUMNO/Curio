@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Curio.Core.Files;
 using Curio.Core.Updates;
+using Curio.Media.Files;
 using Curio.Online.Updates;
 using Velopack;
 using Velopack.Exceptions;
@@ -17,7 +19,8 @@ namespace Curio.App.Services;
 /// deleted, under our own fixed names and names built from a version number.
 /// </summary>
 public sealed class VelopackUpdater(
-    ReleaseFeed feed, IReadOnlyList<string> keys, IVelopackLocator? locator = null, CurioProcesses? processes = null)
+    ReleaseFeed feed, IReadOnlyList<string> keys, IVelopackLocator? locator = null, CurioProcesses? processes = null,
+    IFreeSpace? disk = null)
     : IAppUpdater, IDisposable
 {
     private const string ListName = "signed-list.json";
@@ -29,6 +32,10 @@ public sealed class VelopackUpdater(
     private const int MaxListBytes = 64 * 1024;
     private const int MaxSignatureBytes = 1024;
 
+    // Room beside the package and what the update program unpacks from it.
+    private const long SpareBytes = 200 * 1024 * 1024;
+
+    private readonly IFreeSpace _disk = disk ?? new FreeSpace();
     private readonly IVelopackLocator _locator = locator ?? VelopackLocator.Current;
     private readonly CurioProcesses _processes = processes ?? CurioProcesses.OfThisPc();
 
@@ -48,6 +55,8 @@ public sealed class VelopackUpdater(
     public bool IsInstalled => Here() is not null;
 
     public string? ProgramFolder => Here()?.Folder;
+
+    public bool HasSignedList => Here() is { } here && File.Exists(here.File(ListName));
 
     // Task.Run: files are read, hashed and deleted, which the UI thread must not wait for.
     public Task<ReadyUpdate?> ReadyAsync(CancellationToken ct) => Task.Run(() => CheckAsync(ct), ct);
@@ -268,7 +277,16 @@ public sealed class VelopackUpdater(
             // Velopack takes a file that is there for a good one.
             if (File.Exists(package) && !await FitsAsync(package, list, ct)) File.Delete(package);
             // To our own name first: Velopack removes the version that is ready even when its own download fails.
-            if (!File.Exists(package)) await feed.DownloadAsync(offer with { List = list }, fetched, progress, ct);
+            if (!File.Exists(package))
+            {
+                // The update program unpacks it beside the old version: told now, before a byte is written.
+                if (_disk.AvailableBytes(here.Packages) < (2 * list.Size) + SpareBytes)
+                {
+                    throw new UpdateException(UpdateProblem.DiskFull);
+                }
+
+                await feed.DownloadAsync(offer with { List = list }, fetched, progress, ct);
+            }
 
             // Before that removal too: a disk that is full here must not cost the version that is ready.
             WriteTemporary(signature, Encoding.ASCII.GetBytes(list.Signature));

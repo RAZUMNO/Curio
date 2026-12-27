@@ -39,6 +39,15 @@ public sealed class AppSettingsStore(string path)
         }
     }
 
+    /// <summary>
+    /// As <see cref="Load"/>, for who must not take the defaults for what the file says: a file that cannot be read is
+    /// tried again for a short while, and then this throws.
+    /// </summary>
+    public AppSettings LoadOrThrow()
+    {
+        lock (_lock) return ReadToChange();
+    }
+
     // Throws when there is a file and it cannot be read.
     private AppSettings Read()
     {

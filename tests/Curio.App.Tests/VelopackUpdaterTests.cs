@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Curio.App.Services;
+using Curio.Core.Files;
 using Curio.Online.Tests;
 using Curio.Online.Updates;
 using Velopack.Locators;
@@ -9,7 +10,7 @@ using Velopack.Locators;
 namespace Curio.App.Tests;
 
 /// <summary>An installed Curio 0.1.0 in a temp folder. Nothing here starts a process or reaches the network.</summary>
-public sealed class VelopackUpdaterTests : IDisposable
+public sealed partial class VelopackUpdaterTests : IDisposable
 {
     private static readonly byte[] Package = [.. Enumerable.Range(0, 200_000).Select(i => (byte)i)];
     private static readonly Version New = new(0, 2, 0);
@@ -47,11 +48,11 @@ public sealed class VelopackUpdaterTests : IDisposable
     private static string PackageAddress => FakeGitHub.Download("0.2.0", FakeGitHub.PackageName("0.2.0"));
     private int PackagesAsked => _github.Requests.Count(r => r.Address == PackageAddress);
 
-    private VelopackUpdater Updater(TestKey? key = null, string current = "0.1.0")
+    private VelopackUpdater Updater(TestKey? key = null, string current = "0.1.0", IFreeSpace? disk = null)
     {
         string[] keys = [(key ?? _key).Public];
         return Kept(new VelopackUpdater(
-            new ReleaseFeed(_github, Version.Parse(current), keys), keys, new Installed(_root, current, _process)));
+            new ReleaseFeed(_github, Version.Parse(current), keys), keys, new Installed(_root, current, _process), disk: disk));
     }
 
     private VelopackUpdater Kept(VelopackUpdater updater)
@@ -292,6 +293,53 @@ public sealed class VelopackUpdaterTests : IDisposable
 
         Assert.Empty(Files());
         Assert.Null(await Updater().ReadyAsync(Ct));
+    }
+
+    // Twice the package, for the update program unpacks it beside the old version, and 200 MB more.
+    private static long RoomNeeded => (2 * Package.Length) + (200L * 1024 * 1024);
+
+    [Fact]
+    public async Task Too_little_room_is_told_before_a_byte_is_fetched()
+    {
+        var updater = Updater(disk: new Room(RoomNeeded - 1));
+
+        Assert.Equal(UpdateProblem.DiskFull, await Problem(Download(updater)));
+
+        Assert.Equal(0, PackagesAsked);
+        Assert.Empty(Files());
+    }
+
+    [Fact]
+    public async Task With_just_enough_room_it_downloads()
+    {
+        var folders = new List<string>();
+
+        await Download(Updater(disk: new Room(RoomNeeded, folders)));
+
+        Assert.Equal([Packages], folders);
+        Assert.Equal(1, PackagesAsked);
+    }
+
+    [Fact]
+    public async Task The_signed_list_tells_that_there_may_be_something_to_install()
+    {
+        var updater = Updater();
+        Assert.False(updater.HasSignedList);
+
+        await Download(updater);
+
+        Assert.True(Updater().HasSignedList);
+        await updater.DiscardAsync();
+        Assert.False(updater.HasSignedList);
+    }
+
+    private sealed class Room(long bytes, List<string>? asked = null) : IFreeSpace
+    {
+        public long AvailableBytes(string directory)
+        {
+            asked?.Add(directory);
+            return bytes;
+        }
     }
 
     [Theory]

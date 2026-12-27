@@ -34,7 +34,7 @@ public partial class MainWindow : Window
         if (DataContext is not ShellViewModel shell) return;
         var install = e.CloseReason != WindowCloseReason.OSShutdown;
         if (!install && shell.GiveUpInstall()) return;
-        if (!shell.NeedsCloseConfirmation && !(install && shell.InstallsOnClose)) return;
+        if (!shell.NeedsCloseConfirmation && !(install && shell.HasUpdateToStart)) return;
         e.Cancel = true;
         _ = CloseShellAsync(shell, install);
     }

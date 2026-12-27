@@ -22,7 +22,7 @@ public sealed class UpdateService : IAsyncDisposable
     private static readonly TimeSpan BetweenUpdateRuns = TimeSpan.FromMilliseconds(500);
 
     private readonly IAppUpdater _updater;
-    private readonly AppSettingsStore _settings;
+    private readonly UpdateSettings _settings;
     private readonly IClock _clock;
     private readonly IUiDispatcher _ui;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
@@ -37,13 +37,8 @@ public sealed class UpdateService : IAsyncDisposable
     private UpdateState? _busy;       // what is said while a look runs
     private ReadyUpdate? _ready;
     private bool _known;              // whether _ready says what is on disk
-    private Version? _tried;
-    private long? _lastLook;
-    private bool _retry;              // the last look failed
-    private bool _automatic, _tests;
-    private bool _storedAutomatic, _storedTests;
-    private int _automaticClicks, _testsClicks;
-    private Task _writes = Task.CompletedTask;
+    private bool _retry;              // the last look failed, and an hour may change that
+    private long? _lasting;           // when one failed for a reason that an hour does not change
 
     private Task _look = Task.CompletedTask;
     private CancellationTokenSource? _lookCancel;   // set while a look runs
@@ -63,16 +58,10 @@ public sealed class UpdateService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(ui);
         _updater = updater;
-        _settings = settings;
         _clock = clock;
         _ui = ui;
         _delay = delay ?? Task.Delay;
-
-        var stored = settings.Load();
-        _automatic = _storedAutomatic = stored.GetUpdates;
-        _tests = _storedTests = stored.GetTestVersions;
-        _lastLook = stored.LastUpdateLook;
-        _tried = ReleaseVersion.Parse(stored.UpdateTried);
+        _settings = new UpdateSettings(settings, _lock);
         _rest = new UpdateState(updater.IsInstalled ? UpdatePhase.Idle : UpdatePhase.NotInstalled);
     }
 
@@ -91,30 +80,18 @@ public sealed class UpdateService : IAsyncDisposable
     }
 
     /// <summary>When a look last got an answer, in ms since 1970.</summary>
-    public long? LastLook
-    {
-        get { lock (_lock) return _lastLook; }
-    }
+    public long? LastLook => _settings.LastLook;
 
-    public bool Automatic
-    {
-        get { lock (_lock) return _automatic; }
-    }
+    public bool Automatic => _settings.Automatic;
 
-    public bool Tests
-    {
-        get { lock (_lock) return _tests; }
-    }
+    public bool Tests => _settings.Tests;
 
     /// <summary>
-    /// <see cref="InstallsOnClose"/> without the look at the other processes, which the UI thread must not wait for.
+    /// Whether closing may have something to install, told without a wait, for the UI thread. Another window may have
+    /// downloaded or deleted since this one looked, so what is ready, and whether it is installed, is asked by
+    /// <see cref="InstallAsync"/>.
     /// </summary>
-    public bool MayInstallOnClose
-    {
-        get { lock (_lock) return _updater.IsInstalled && _automatic && _ready is not null && _ready.Version != _tried; }
-    }
-
-    public bool InstallsOnClose => MayInstallOnClose && !_updater.OtherCopyRuns();
+    public bool MayInstallOnClose => _updater.IsInstalled && Automatic && _updater.HasSignedList;
 
     /// <summary>Completes when no look runs.</summary>
     internal Task WhenIdle
@@ -136,37 +113,15 @@ public sealed class UpdateService : IAsyncDisposable
         {
             if (_started || _disposed) return;
             _started = true;
-            if (_tried is { } tried)
-            {
-                if (AppVersion.Current >= tried)
-                {
-                    _tried = null;
-                    _ = Write(s => s with { UpdateTried = null });
-                }
-                else
-                {
-                    // A look that was asked for may be through already: what it found stays.
-                    _rest = _ready is null ? NotInstalled(tried) : Settled();
-                }
-            }
         }
 
-        Raise();
         var loop = Task.Run(RunAsync);
         lock (_lock) _loop = loop;
     }
 
     public async Task SetAutomaticAsync(bool on)
     {
-        Task write;
-        int click;
-        lock (_lock)
-        {
-            _automatic = on;
-            click = ++_automaticClicks;
-            write = Write(s => s with { GetUpdates = on }, () => _storedAutomatic = on);
-        }
-
+        var write = _settings.SetAutomaticAsync(on);
         Raise();
         try
         {
@@ -174,33 +129,23 @@ public sealed class UpdateService : IAsyncDisposable
         }
         catch
         {
-            lock (_lock)
-            {
-                if (click == _automaticClicks) _automatic = _storedAutomatic;
-            }
-
             Raise();
             throw;
         }
 
         bool due;
-        lock (_lock)
-        {
-            due = _automatic && (_retry || IsDue(_lastLook, _clock.NowMs, atStart: false));
-        }
-
+        lock (_lock) due = Automatic && IsLookDue(atStart: false);
         if (on && due) _ = LookAsync(byHand: false);
     }
 
     public async Task SetTestsAsync(bool on)
     {
         Task write;
-        int click;
         lock (_lock)
         {
-            _tests = on;
-            click = ++_testsClicks;
-            write = Write(s => s with { GetTestVersions = on }, () => _storedTests = on);
+            write = _settings.SetTestsAsync(on);
+            // Something else is asked for now: an earlier fault says nothing about it.
+            _lasting = null;
         }
 
         Raise();
@@ -212,7 +157,6 @@ public sealed class UpdateService : IAsyncDisposable
         {
             lock (_lock)
             {
-                if (click == _testsClicks) _tests = _storedTests;
                 // A look may have read the switch while it was not yet known that it cannot be written.
                 if (_lookCancel is not null) _again = true;
                 else _retry = true;
@@ -231,7 +175,7 @@ public sealed class UpdateService : IAsyncDisposable
                 return;
             }
 
-            if (!_automatic)
+            if (!Automatic)
             {
                 // Still to be asked, for when updates are switched on again.
                 _retry = true;
@@ -245,10 +189,45 @@ public sealed class UpdateService : IAsyncDisposable
     public Task CheckNowAsync() => LookAsync(byHand: true);
 
     /// <summary>
+    /// Before a restart closes anything: asks the disk once more, because another window may have deleted the download.
+    /// Null when something is ready; <see cref="UpdateProblem.Damaged"/> when nothing is, which <see cref="State"/> then
+    /// says too. A running look is cancelled first, as the install would. Never throws.
+    /// </summary>
+    public async Task<UpdateProblem?> CheckReadyAsync()
+    {
+        if (!_updater.IsInstalled) return UpdateProblem.NotInstalled;
+        CancellationTokenSource? cancel;
+        Task look;
+        lock (_lock) (cancel, look) = (_lookCancel, _look);
+        cancel?.Cancel();
+        try
+        {
+            await look.ConfigureAwait(false);
+            if (await Task.Run(_updater.UpdateRuns).ConfigureAwait(false)) return UpdateProblem.InUse;
+            await AskDiskAsync(again: true, _closing.Token).ConfigureAwait(false);
+        }
+        catch (UpdateException e)
+        {
+            return e.Problem;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The update could not be checked: {e.GetType().Name}");
+            return UpdateProblem.NotInstalled;
+        }
+
+        return Ready is null ? UpdateProblem.Damaged : null;
+    }
+
+    /// <summary>
     /// Starts the update program for what is ready; null when it was started, else why not. A running look is cancelled
     /// first. Never throws. It does not ask for other copies first: the updater does, just before the start
     /// (<see cref="UpdateProblem.InUse"/>).
     /// </summary>
+    /// <param name="restart">
+    /// False for the install of an ordinary close: the settings and the disk are asked again first, and nothing is
+    /// installed (<see cref="UpdateProblem.NotInstalled"/>) with automatic updates off or for the version that was tried.
+    /// </param>
     /// <param name="ct">
     /// Gives the install up: unless the update program was started already, nothing is started, the note of the
     /// version goes back, and the answer is <see cref="UpdateProblem.NotInstalled"/>. Who cancelled tells that apart
@@ -324,10 +303,23 @@ public sealed class UpdateService : IAsyncDisposable
         _closing.Cancel();
         look?.Cancel();
         if (install is not null) await install.ConfigureAwait(false);
-        // Read after the install: it writes to the end.
-        Task writes;
-        lock (_lock) writes = _writes;
-        await writes.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        // Asked after the install: it writes to the end.
+        await _settings.Pending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    /// <summary>
+    /// Reads the settings again. Throws, and changes nothing, when the file cannot be read.
+    /// </summary>
+    internal async Task ReadSettingsAsync()
+    {
+        var before = _settings.Tried;
+        await _settings.ReadAsync().ConfigureAwait(false);
+        lock (_lock)
+        {
+            if (_settings.Tried != before && _ready is not null) _rest = Settled();
+        }
+
+        Raise();
     }
 
     /// <summary>
@@ -343,17 +335,25 @@ public sealed class UpdateService : IAsyncDisposable
         var ct = _closing.Token;
         try
         {
-            await Guarded(() => AskWhenUnknownAsync(ct)).ConfigureAwait(false);
+            await Guarded(async () =>
+            {
+                // Nothing is judged or asked while the update program still changes the program folder.
+                await WaitForUpdateAsync(ct).ConfigureAwait(false);
+                JudgeTried();
+                await AskDiskAsync(again: false, ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
             await _delay(FirstLook, ct).ConfigureAwait(false);
             for (var atStart = true; !ct.IsCancellationRequested; atStart = false)
             {
                 await Guarded(async () =>
                 {
+                    // Another window may have changed the settings, and what lies on disk.
+                    await ReadSettingsAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                     bool due;
-                    lock (_lock) due = _automatic && (_retry || IsDue(_lastLook, _clock.NowMs, atStart));
+                    lock (_lock) due = Automatic && IsLookDue(atStart);
                     try
                     {
-                        await AskWhenUnknownAsync(ct).ConfigureAwait(false);
+                        await AskDiskAsync(again: !atStart, ct).ConfigureAwait(false);
                     }
                     catch when (due)
                     {
@@ -386,15 +386,34 @@ public sealed class UpdateService : IAsyncDisposable
         }
     }
 
-    // What is on disk, when that is not known: at start, and after a file was held by another program.
-    private async Task AskWhenUnknownAsync(CancellationToken ct)
+    // Whether the version that was about to be installed is the one that runs now.
+    private void JudgeTried()
+    {
+        lock (_lock)
+        {
+            if (_settings.Tried is not { } tried) return;
+            if (AppVersion.Current >= tried) _ = _settings.PutBackTriedAsync(null);
+            // A look that was asked for may be through already: what it found stays.
+            else _rest = _ready is null ? NotInstalled(tried) : Settled();
+        }
+
+        Raise();
+    }
+
+    // Under the lock. A lasting fault would cost the whole download again every hour: a day then.
+    private bool IsLookDue(bool atStart) =>
+        _lasting is { } at ? IsDue(at, _clock.NowMs, atStart: false)
+        : _retry || IsDue(_settings.LastLook, _clock.NowMs, atStart);
+
+    // What is on disk; again: also when it was asked before.
+    private async Task AskDiskAsync(bool again, CancellationToken ct)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             lock (_lock)
             {
-                if (_known || _installing) return;
+                if (_installing || (_known && !again)) return;
             }
 
             await AskAsync(ct).ConfigureAwait(false);
@@ -478,10 +497,8 @@ public sealed class UpdateService : IAsyncDisposable
             {
                 lock (_lock)
                 {
-                    var now = _clock.NowMs;
-                    _lastLook = now;
-                    _retry = false;
-                    write = Write(s => s with { LastUpdateLook = now });
+                    (_retry, _lasting) = (false, null);
+                    write = _settings.LookedAsync(_clock.NowMs);
                 }
             }
 
@@ -491,7 +508,19 @@ public sealed class UpdateService : IAsyncDisposable
             bool again;
             lock (_lock)
             {
-                if (problem is not null || cancelled) _retry = true;
+                if (problem is UpdateProblem.Offline or UpdateProblem.Limit or UpdateProblem.Server)
+                {
+                    (_retry, _lasting) = (true, null);
+                }
+                else if (problem is not null)
+                {
+                    (_retry, _lasting) = (false, _clock.NowMs);
+                }
+                else if (cancelled)
+                {
+                    _retry = true;
+                }
+
                 again = _again && !cancelled;
                 _again = false;
                 if (again)
@@ -516,11 +545,13 @@ public sealed class UpdateService : IAsyncDisposable
 
     private async Task FindAndFetchAsync(CancellationTokenSource cancel, CancellationToken ct)
     {
+        // Not while the update program changes the program folder.
+        await WaitForUpdateAsync(ct).ConfigureAwait(false);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             bool known, tests;
-            lock (_lock) (known, tests) = (_known, _tests);
+            lock (_lock) (known, tests) = (_known, Tests);
             if (!known) await AskAsync(ct).ConfigureAwait(false);
 
             var offer = await _updater.FindAsync(tests, ct).ConfigureAwait(false);
@@ -585,19 +616,29 @@ public sealed class UpdateService : IAsyncDisposable
 
         try
         {
-            bool known;
-            lock (_lock) known = _known;
-            if (!known) await AskAsync(ct).ConfigureAwait(false);
+            if (!restart)
+            {
+                // Another window may have switched updates off, installed, or changed what is downloaded.
+                if (_updater.UpdateRuns()) return UpdateProblem.InUse;
+                await ReadSettingsAsync().WaitAsync(ct).ConfigureAwait(false);
+                await AskAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                bool known;
+                lock (_lock) known = _known;
+                if (!known) await AskAsync(ct).ConfigureAwait(false);
+            }
+
             ct.ThrowIfCancellationRequested();
             if (Ready is not { } ready) return UpdateProblem.Damaged;
+            if (!restart && (!Automatic || ready.Version == _settings.Tried)) return UpdateProblem.NotInstalled;
 
             // Noted first: without the note a version that does not install would be tried at every close.
-            Task write;
-            var tried = ReleaseVersion.Text(ready.Version);
-            lock (_lock) write = Write(s => s with { UpdateTried = tried });
+            var earlier = _settings.Tried;
             try
             {
-                await write.ConfigureAwait(false);
+                await _settings.NoteTriedAsync(ready.Version).ConfigureAwait(false);
             }
             catch (Exception e)
             {
@@ -605,8 +646,6 @@ public sealed class UpdateService : IAsyncDisposable
                 return UpdateException.OfFile(e).Problem;
             }
 
-            Version? earlier;
-            lock (_lock) (earlier, _tried) = (_tried, ready.Version);
             try
             {
                 await _updater.InstallAsync(ready, restart, ct).ConfigureAwait(false);
@@ -618,15 +657,8 @@ public sealed class UpdateService : IAsyncDisposable
                 var givenUp = failure is OperationCanceledException && ct.IsCancellationRequested;
                 if (givenUp || failure is UpdateException { Problem: not UpdateProblem.NotInstalled })
                 {
-                    lock (_lock)
-                    {
-                        _tried = earlier;
-                        var before = earlier is null ? null : ReleaseVersion.Text(earlier);
-                        write = Write(s => s with { UpdateTried = before });
-                    }
-
                     // Not written: the next start says that it was not installed, and Restart now still tries it.
-                    await write.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    await _settings.PutBackTriedAsync(earlier).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
 
                 lock (_lock)
@@ -671,21 +703,6 @@ public sealed class UpdateService : IAsyncDisposable
         }
     }
 
-    // Under the lock. Writes follow each other in the order asked for, off the caller's thread. What follows a write that
-    // worked runs under the lock too, and in that order.
-    private Task Write(Func<AppSettings, AppSettings> change, Action? written = null)
-    {
-        var before = _writes;
-        var write = Task.Run(async () =>
-        {
-            await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            _settings.Update(change);
-            lock (_lock) written?.Invoke();
-        });
-        _writes = write;
-        return write;
-    }
-
     // Under the lock.
     private void SetReady(ReadyUpdate? ready)
     {
@@ -697,7 +714,7 @@ public sealed class UpdateService : IAsyncDisposable
     // Under the lock: what is said when nothing runs and nothing went wrong just now.
     private UpdateState Settled() =>
         _ready is not { } ready ? new UpdateState(UpdatePhase.Idle)
-        : ready.Version == _tried ? NotInstalled(ready.Version)
+        : ready.Version == _settings.Tried ? NotInstalled(ready.Version)
         : new UpdateState(UpdatePhase.Ready, ready.Version);
 
     private static UpdateState NotInstalled(Version tried) =>

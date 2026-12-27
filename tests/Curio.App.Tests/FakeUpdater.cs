@@ -18,6 +18,11 @@ internal sealed class FakeUpdater : IAppUpdater
 
     public ReadyUpdate? OnDisk { get; set; }
 
+    public bool HasSignedList => OnDisk is not null;
+
+    /// <summary>What asking for the running processes of the update program throws.</summary>
+    public Exception? UpdateRunsFails { get; set; }
+
     public ReleaseOffer? Offered { get; set; }
 
     /// <summary>What a test version offers on top, for copies that ask for them.</summary>
@@ -127,7 +132,7 @@ internal sealed class FakeUpdater : IAppUpdater
 
     public bool OtherCopyRuns() => OtherCopy;
 
-    public bool UpdateRuns() => UpdateRunning || UpdateRunsAnswers.TryDequeue(out var runs) && runs;
+    public bool UpdateRuns() => UpdateRunsFails is { } e ? throw e : UpdateRunning || UpdateRunsAnswers.TryDequeue(out var runs) && runs;
 
     private async Task<T> Alone<T>(Func<Task<T>> call)
     {

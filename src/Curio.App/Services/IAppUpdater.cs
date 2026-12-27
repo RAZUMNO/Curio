@@ -17,6 +17,12 @@ public interface IAppUpdater
     /// <summary>The folder Curio is installed in (…\CurioApp); null when this copy was not installed.</summary>
     string? ProgramFolder { get; }
 
+    /// <summary>
+    /// The signed list of a download lies there, so there may be something to install. One look at a file, without a
+    /// check of anything: the UI thread may ask.
+    /// </summary>
+    bool HasSignedList { get; }
+
     /// <summary>What can be installed now: checked at this moment. What does not fit is deleted.</summary>
     Task<ReadyUpdate?> ReadyAsync(CancellationToken ct);
 
@@ -52,6 +58,8 @@ public sealed class NoUpdater : IAppUpdater
     public bool IsInstalled => false;
 
     public string? ProgramFolder => null;
+
+    public bool HasSignedList => false;
 
     public Task<ReadyUpdate?> ReadyAsync(CancellationToken ct) => Task.FromResult<ReadyUpdate?>(null);
 

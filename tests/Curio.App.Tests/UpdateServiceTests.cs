@@ -157,6 +157,7 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal(new UpdateState(UpdatePhase.Idle), service.State);
 
         _updater.FindFails = null;
+        _clock.Advance(TimeSpan.FromDays(1));
         await Turn(wait);
 
         Assert.Equal(2, _updater.Finds.Count);
@@ -175,7 +176,7 @@ public sealed class UpdateServiceTests : IDisposable
 
         Assert.Equal(new UpdateState(UpdatePhase.Failed, Problem: UpdateProblem.Limit), service.State);
         Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
-        Assert.True(service.InstallsOnClose);
+        Assert.True(await ClosingInstalls(service));
     }
 
     [Fact]
@@ -255,7 +256,7 @@ public sealed class UpdateServiceTests : IDisposable
         await service.CheckNowAsync();
 
         Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
-        Assert.False(service.InstallsOnClose);
+        Assert.False(await ClosingInstalls(service));
     }
 
     [Fact]
@@ -274,7 +275,7 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal(1, _updater.Discards);
         Assert.Null(service.Ready);
         Assert.Equal(new UpdateState(UpdatePhase.Idle), service.State);
-        Assert.False(service.InstallsOnClose);
+        Assert.False(await ClosingInstalls(service));
     }
 
     [Fact]
@@ -479,8 +480,10 @@ public sealed class UpdateServiceTests : IDisposable
         await service.CheckNowAsync();
 
         Assert.Equal(new UpdateState(UpdatePhase.Ready, Next), service.State);
-        Assert.True(service.InstallsOnClose);
         Assert.Null(Store.Load().UpdateTried);
+        _updater.InstallFails = null;
+        _updater.Installing = null;
+        Assert.True(await ClosingInstalls(service));
     }
 
     [Fact]
@@ -494,7 +497,8 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal(UpdateProblem.Disk, await service.InstallAsync(restart: true, TestContext.Current.CancellationToken));
 
         Assert.Equal(Text(Next), Store.Load().UpdateTried);
-        Assert.False(service.InstallsOnClose);
+        _updater.InstallFails = null;
+        Assert.False(await ClosingInstalls(service));
         Assert.Equal(new UpdateState(UpdatePhase.Failed, Next, Problem: UpdateProblem.NotInstalled), service.State);
     }
 
@@ -508,7 +512,8 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal(UpdateProblem.NotInstalled, await service.InstallAsync(restart: false, TestContext.Current.CancellationToken));
 
         Assert.Equal(Text(Next), Store.Load().UpdateTried);
-        Assert.False(service.InstallsOnClose);
+        _updater.InstallFails = null;
+        Assert.False(await ClosingInstalls(service));
     }
 
     [Theory]
@@ -640,11 +645,11 @@ public sealed class UpdateServiceTests : IDisposable
         var (service, wait) = await Started();
         var failed = new UpdateState(UpdatePhase.Failed, Next, Problem: UpdateProblem.NotInstalled);
         Assert.Equal(failed, service.State);
-        Assert.False(service.InstallsOnClose);
+        Assert.False(await ClosingInstalls(service));
 
         await Turn(wait);
         Assert.Equal(failed, service.State);
-        Assert.False(service.InstallsOnClose);
+        Assert.False(await ClosingInstalls(service));
         Assert.Equal(Text(Next), Store.Load().UpdateTried);
 
         // Restart now still tries it.
@@ -663,7 +668,7 @@ public sealed class UpdateServiceTests : IDisposable
         await Turn(wait);
 
         Assert.Equal(new UpdateState(UpdatePhase.Ready, Later), service.State);
-        Assert.True(service.InstallsOnClose);
+        Assert.True(await ClosingInstalls(service));
     }
 
     [Fact]
@@ -689,10 +694,11 @@ public sealed class UpdateServiceTests : IDisposable
         Stored(s => s with { GetUpdates = automatic, UpdateTried = tried ? Text(Next) : null });
         if (ready) _updater.OnDisk = FakeUpdater.Ready(Next);
         _updater.OtherCopy = other;
-
         var (service, _) = await Started();
 
-        Assert.Equal(installs, service.InstallsOnClose);
+        // The window waits whenever something is downloaded and updates are on: the rest is asked then.
+        Assert.Equal(automatic && ready, service.MayInstallOnClose);
+        Assert.Equal(installs, await ClosingInstalls(service));
         Assert.Equal(other, service.OtherCopyRuns());
     }
 
@@ -864,7 +870,7 @@ public sealed class UpdateServiceTests : IDisposable
         var (service, wait) = await Started();
         wait.SetResult();
         await Within(_updater.Downloading.Task);
-        Assert.False(service.InstallsOnClose);
+        Assert.False(service.MayInstallOnClose);
 
         await Within(service.DisposeAsync().AsTask());
 
@@ -905,7 +911,7 @@ public sealed class UpdateServiceTests : IDisposable
 
         Assert.Equal(new UpdateState(UpdatePhase.NotInstalled), service.State);
         Assert.Null(service.Ready);
-        Assert.False(service.InstallsOnClose);
+        Assert.False(service.MayInstallOnClose);
         Assert.Equal(UpdateProblem.NotInstalled, await service.InstallAsync(restart: true, TestContext.Current.CancellationToken));
         Assert.Empty(_updater.Finds);
         Assert.Equal(0, _updater.Asked);
@@ -928,6 +934,178 @@ public sealed class UpdateServiceTests : IDisposable
         }
 
         await Within(waiting);
+    }
+
+    [Fact]
+    public async Task The_hourly_turn_reads_the_settings_and_the_disk_again()
+    {
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        _updater.Offered = FakeUpdater.Offer(Next);
+        var (service, wait) = await Started();
+        wait = await Turn(wait);
+        var looks = _updater.Finds.Count;
+
+        // Another window: off, and the download is gone.
+        Stored(s => s with { GetUpdates = false, GetTestVersions = true });
+        _updater.OnDisk = null;
+        _clock.Advance(TimeSpan.FromDays(2));
+        await Turn(wait);
+
+        Assert.False(service.Automatic);
+        Assert.True(service.Tests);
+        Assert.Null(service.Ready);
+        Assert.Equal(looks, _updater.Finds.Count);
+    }
+
+    [Fact]
+    public async Task A_setting_clicked_while_the_settings_are_read_is_not_undone()
+    {
+        var store = Store;
+        var service = Service(store: store);
+        using var held = new HeldStore(store);
+        // Reads the old value: the click is written after it.
+        var read = service.ReadSettingsAsync();
+        var click = service.SetAutomaticAsync(false);
+        var seen = new List<bool>();
+        service.Changed += () => seen.Add(service.Automatic);
+
+        await held.LetGo();
+        await Within(Task.WhenAll(read, click));
+
+        Assert.False(service.Automatic);
+        Assert.DoesNotContain(true, seen);
+    }
+
+    [Theory]
+    [InlineData("off")]
+    [InlineData("tried")]
+    [InlineData("gone")]
+    [InlineData("unreadable settings")]
+    [InlineData("update program runs")]
+    public async Task Closing_asks_again_and_installs_nothing(string why)
+    {
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        var store = new AppSettingsStore(SettingsFile) { Wait = _ => { } };
+        var service = Service(store: store);
+        await service.CheckReadyAsync();
+        // What another window did since.
+        if (why == "off") Stored(s => s with { GetUpdates = false });
+        if (why == "tried") Stored(s => s with { UpdateTried = Text(Next) });
+        if (why == "gone") _updater.OnDisk = null;
+        if (why == "unreadable settings") Directory.CreateDirectory(SettingsFile);
+        if (why == "update program runs") _updater.UpdateRunning = true;
+
+        Assert.NotNull(await service.InstallAsync(restart: false, TestContext.Current.CancellationToken));
+
+        Assert.Empty(_updater.Installed);
+        // No note of this window: the one that is there stays.
+        if (why != "unreadable settings") Assert.Equal(why == "tried" ? Text(Next) : null, Store.Load().UpdateTried);
+    }
+
+    [Theory]
+    [InlineData(UpdateProblem.DiskFull)]
+    [InlineData(UpdateProblem.Disk)]
+    [InlineData(UpdateProblem.Damaged)]
+    [InlineData(UpdateProblem.NotSigned)]
+    [InlineData(UpdateProblem.Unreadable)]
+    public async Task A_lasting_fault_is_tried_again_only_after_a_day(UpdateProblem problem)
+    {
+        _updater.Offered = FakeUpdater.Offer(Next);
+        _updater.DownloadFails = new UpdateException(problem);
+        var (_, wait) = await Started();
+        wait = await Turn(wait);
+        Assert.Equal(1, _updater.Downloads);
+
+        _clock.Advance(TimeSpan.FromHours(23));
+        wait = await Turn(wait);
+        Assert.Equal(1, _updater.Downloads);
+
+        _clock.Advance(TimeSpan.FromHours(1));
+        await Turn(wait);
+        Assert.Equal(2, _updater.Downloads);
+    }
+
+    [Theory]
+    [InlineData(UpdateProblem.Offline)]
+    [InlineData(UpdateProblem.Limit)]
+    [InlineData(UpdateProblem.Server)]
+    public async Task A_passing_fault_is_tried_again_after_an_hour(UpdateProblem problem)
+    {
+        _updater.Offered = FakeUpdater.Offer(Next);
+        _updater.DownloadFails = new UpdateException(problem);
+        var (_, wait) = await Started();
+        wait = await Turn(wait);
+
+        _clock.Advance(TimeSpan.FromHours(1));
+        await Turn(wait);
+
+        Assert.Equal(2, _updater.Downloads);
+    }
+
+    [Fact]
+    public async Task Check_now_tries_at_once_after_a_lasting_fault()
+    {
+        _updater.Offered = FakeUpdater.Offer(Next);
+        _updater.DownloadFails = new UpdateException(UpdateProblem.DiskFull);
+        var service = Service();
+        await service.CheckNowAsync();
+
+        await service.CheckNowAsync();
+
+        Assert.Equal(2, _updater.Downloads);
+    }
+
+    [Fact]
+    public async Task Nothing_is_said_or_asked_until_the_update_program_has_ended()
+    {
+        Stored(s => s with { UpdateTried = Text(Next) });
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        _updater.UpdateRunning = true;
+        var service = Service();
+        var said = new List<UpdateState>();
+        service.Changed += () => said.Add(service.State);
+
+        service.Start();
+        var (span, wait) = await _delay.NextAsync();
+
+        Assert.Equal(TimeSpan.FromMilliseconds(500), span);
+        Assert.Equal(new UpdateState(UpdatePhase.Idle), service.State);
+        Assert.Empty(said);
+        Assert.Equal(0, _updater.Asked);
+        Assert.Equal(Text(Next), Store.Load().UpdateTried);
+
+        _updater.UpdateRunning = false;
+        wait.SetResult();
+        (span, _) = await _delay.NextAsync();
+
+        Assert.Equal(TimeSpan.FromSeconds(30), span);
+        Assert.Equal(1, _updater.Asked);
+        Assert.Equal(new UpdateState(UpdatePhase.Failed, Next, Problem: UpdateProblem.NotInstalled), service.State);
+    }
+
+    [Fact]
+    public async Task A_look_asked_for_while_the_update_program_runs_waits_for_it()
+    {
+        _updater.UpdateRunning = true;
+        var service = Service();
+
+        var check = service.CheckNowAsync();
+        var (_, wait) = await _delay.NextAsync();
+        Assert.Equal(0, _updater.Asked);
+        Assert.Empty(_updater.Finds);
+
+        _updater.UpdateRunning = false;
+        wait.SetResult();
+        await Within(check);
+        Assert.Single(_updater.Finds);
+    }
+
+    // The close as the window does it: the quick check, then the rest off the UI thread.
+    private async Task<bool> ClosingInstalls(UpdateService service)
+    {
+        var before = _updater.Installed.Count;
+        if (service.MayInstallOnClose) await new UpdateOnClose(service).RunAsync(restart: false);
+        return _updater.Installed.Count > before;
     }
 
     private static string Text(Version version) => Curio.Core.Updates.ReleaseVersion.Text(version);

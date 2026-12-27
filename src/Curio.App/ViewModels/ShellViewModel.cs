@@ -94,10 +94,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _host is not null || _opening || _closing || _disposing is not null || _restoring is not null;
 
     /// <summary>
-    /// True when closing the window has an update to start, so the window waits also with no library open. Whether another
-    /// copy runs is asked by the close itself, off the UI thread.
+    /// True when closing the window may have an update to start, so the window waits also with no library open. The rest
+    /// is asked by the close itself, off the UI thread.
     /// </summary>
-    public bool InstallsOnClose => _updates is { } updates && (_restartWanted || updates.MayInstallOnClose);
+    public bool HasUpdateToStart => _updates is { } updates && (_restartWanted || updates.MayInstallOnClose);
 
     /// <summary>The shell asks the window to close itself the ordinary way.</summary>
     public event Action? CloseWanted;
@@ -157,6 +157,16 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // Asked before anything is closed: another window may have deleted the download.
+        var problem = await updates.CheckReadyAsync();
+        if (_closing) return;
+        if (problem is not null)
+        {
+            // Nothing ready is told by the state of the updates alone.
+            if (problem != UpdateProblem.Damaged) Toast(RestartFailure(problem.Value));
+            return;
+        }
+
         _restartWanted = true;
         CloseWanted?.Invoke();
         // A close that something stopped before it got here (a dialog of the window) must not leave it set.
@@ -191,7 +201,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             return false;
         }
 
-        if (!NeedsCloseConfirmation && !(install && InstallsOnClose)) return true;
+        if (!NeedsCloseConfirmation && !(install && HasUpdateToStart)) return true;
         var restart = install && _restartWanted;
         _restartWanted = false;   // forgotten, however this close ends
         _noInstall = !install;
@@ -253,9 +263,12 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
         var problem = await last.RunAsync(restart);
         if (problem is null || !restart) return null;
-        // One sentence for the rest until there is one for each reason.
-        return problem == UpdateProblem.InUse ? Strings.UpdateOtherCopy : Strings.UpdateRestartFailed;
+        return RestartFailure(problem.Value);
     }
+
+    // One sentence for the rest until there is one for each reason.
+    private static string RestartFailure(UpdateProblem problem) =>
+        problem == UpdateProblem.InUse ? Strings.UpdateOtherCopy : Strings.UpdateRestartFailed;
 
     /// <summary>Adds the banner for <paramref name="notice"/> (on the UI thread); equal notices are shown once.</summary>
     public void AddBanner(HostNotice notice)

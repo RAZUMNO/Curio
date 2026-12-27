@@ -391,6 +391,38 @@ public class ShellUpdateTests
     }
 
     [AvaloniaFact]
+    public async Task Restart_now_with_nothing_left_on_disk_closes_nothing()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var asked = false;
+        rig.Shell.CloseWanted += () => asked = true;
+        // Another window discarded it.
+        rig.Updater.OnDisk = null;
+
+        await rig.Shell.RestartToUpdateAsync();
+        await SettleAsync();
+
+        Assert.False(asked);
+        Assert.False(rig.Closed);
+        Assert.True(rig.Shell.HasLibrary);
+        Assert.Null(rig.Updates.Ready);
+        Assert.Equal(UpdatePhase.Idle, rig.Updates.State.Phase);
+        Assert.Empty(rig.Updater.Installed);
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_installs_what_another_window_downloaded()
+    {
+        await using var rig = await Rig.CreateAsync(library: false, ready: false);
+        rig.Updater.OnDisk = FakeUpdater.Ready(Next);
+
+        rig.Window.Close();
+        await WaitUntilAsync(() => rig.Closed);
+
+        Assert.Equal([(FakeUpdater.Ready(Next), false)], rig.Updater.Installed);
+    }
+
+    [AvaloniaFact]
     public async Task Restart_now_closes_and_asks_for_a_restart()
     {
         await using var rig = await Rig.CreateAsync();
@@ -407,7 +439,7 @@ public class ShellUpdateTests
     {
         await using var rig = await Rig.CreateAsync(library: false);
         await rig.Updates.SetAutomaticAsync(false);
-        Assert.False(rig.Shell.InstallsOnClose);
+        Assert.False(rig.Shell.HasUpdateToStart);
 
         await rig.Shell.RestartToUpdateAsync();
         await WaitUntilAsync(() => rig.Closed);
