@@ -27,3 +27,12 @@
 
 ## Progress
 
+- Baseline on 5a37d4a (no ffmpeg in artifacts): Core 972, Online 149, Data 1930 (11 skipped), App 2844 (43 skipped) pass;
+  Media 984 pass, 28 skipped, 1 failed under load (`An_apng_frame_that_lasts_for_hours…`, known from MU); alone it passes.
+
+- Task 1: built (7c844e64). Opus Low review: one Important (a drive that goes after the commit read as a clean delete, `Left` 0),
+  three Minor. Fix round 1 takes the Important one and two of the Minor ones (bytes imported anew untested, repeated input).
+- Ruling: a database error after the commit is handled in Task 2, not in `RemovePurgedFiles`: after any error the commands look
+  up which rows are gone and count those as deleted — the clean-up keeps its behaviour — costs a less exact "freed" number.
+- Task 1: complete (7c844e64, 74ad8617). Review fixes checked in the diff by the controller, no second review (project
+  instructions: one quick pass). 403 pass on Trash|CrashSafety|FilesRoot.
