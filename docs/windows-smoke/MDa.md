@@ -43,9 +43,12 @@ Numbers show in your Russian format (`12 000`). Write your answers in the table 
 1. Start Curio. Expected: no Windows title bar above it. Three window buttons at the top right,
    the butterfly under a glass dome in the taskbar, and, before a library is open, **Create
    library…** with a thick outline. Open your library.
-2. Drag the window by an empty part of the top row, then by the word **Curio**. Expected: the
-   window moves both times. Right-click an empty part: Windows' own window menu (Restore, Move,
-   Size, …) opens.
+2. Drag the window by the empty part of the top row just left of the search box, then by the
+   one between **Trash** and **Jobs**. Expected: the window moves both times. Right-click an
+   empty part: Windows' own window menu (Restore, Move, Size, …) opens. Press Esc. Click a
+   picture, then press **Alt+Space**: the same menu opens. Press Esc. Expected also: there is
+   only one set of minimize, maximize and close buttons. Click the word **Curio**: the library
+   menu opens. Press Esc.
 3. Double-click an empty part of the top row, then double-click it again. Expected: maximized,
    then back to the old size.
 4. Hold the pointer over the maximize button without clicking. Expected: Windows 11's snap
@@ -95,7 +98,7 @@ Numbers show in your Russian format (`12 000`). Write your answers in the table 
     message "Added tags to 3 files." beside the title, where you are looking. Click its
     **Undo** and press **T** again, add it again. Expected: it works.
 17. Click one of the three tiles and press **A** (archive). Then, still in **Inbox**, click
-    another tagged file and click the `look_test` chip on the right. Expected (step 50 again):
+    another tagged file and click the `look_test` chip on the right. Expected (as in step 50 of the M2a list):
     after the file count beside the title stands "1 more in All files" (your number) as a link.
     Click it. Expected: the archived file shows too. Clear the search box.
 18. Click a tagged tile, click the tag box, press Tab once (the first tag chip gets the outline), and press
@@ -121,12 +124,13 @@ Numbers show in your Russian format (`12 000`). Write your answers in the table 
     groups. Scroll it fast by wheel and by the scrollbar: smooth, no wrong or blank rows.
     Click a tag. Expected: a strip below the table with the tag, **Rename…**, **Add synonym…**,
     **Add parent…** and **Delete…**.
-22. **Step 23 again.** With the tag selected press **Del**. Expected: **Delete tag?**, a
+22. **Step 23 of the M2a list again.** With the tag selected press **Del**. Expected: **Delete tag?**, a
     window with no Windows title bar over a darkened Curio. **Cancel** is filled and has a
     thick outline; **Delete** has a red border only. Press Tab: the outline and filling move to
     **Delete**. Press Tab again (back to **Cancel**) and press Enter. Expected: nothing is
     deleted.
-23. Press **Del** again, drag the little window by its top, and close it with Alt+F4. Expected:
+23. Press **Del** again, drag the little window by its top, right-click its top (in the menu,
+    **Minimize** is grey; press Esc), and close it with Alt+F4. Expected:
     only that window closes, Curio is bright again and the tag is still there.
 24. Right-click a folder in the sidebar → **Rename**, change nothing and click **Cancel**.
     Right-click it → **Export…**. Expected: the outline is on **Choose…** (on **Export** if a folder is
