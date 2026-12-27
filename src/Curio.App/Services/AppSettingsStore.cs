@@ -87,15 +87,32 @@ public sealed class AppSettingsStore(string path)
         try
         {
             var settings = JsonSerializer.Deserialize(text, AppJson.Default.AppSettings) ?? throw new JsonException("The file holds null.");
-            // The converter also takes numbers, so a hand-edited file can name no value at all.
-            return _known = settings.PlayInGrid is { } play && !Enum.IsDefined(play)
-                ? settings with { PlayInGrid = null }
-                : settings;
+            DropWhatCannotBeWritten(settings);
+            return _known = settings;
         }
         catch (JsonException e)
         {
             KeepCorruptCopy(e);
             return null;
+        }
+    }
+
+    // An unknown entry with text that is no text (half of a surrogate pair) can be read but not written: every save would
+    // fail.
+    private static void DropWhatCannotBeWritten(AppSettings settings)
+    {
+        if (settings.Unknown is not { } unknown) return;
+        foreach (var (name, value) in unknown)
+        {
+            try
+            {
+                using var writer = new Utf8JsonWriter(Stream.Null);
+                value.WriteTo(writer);
+            }
+            catch (InvalidOperationException)
+            {
+                unknown.Remove(name);
+            }
         }
     }
 

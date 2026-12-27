@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Curio.App.Services;
 using Curio.Data.Tests;
 
@@ -80,6 +81,106 @@ public class AppSettingsStoreTests
         Assert.Equal(new AppSettings { LastLibraryPath = "kept" }, settings);
         Assert.True(settings.GetUpdates);
         Assert.False(File.Exists(Path.Combine(tmp.Path, "settings.corrupt.json")));
+    }
+
+    // A file of a newer Curio, or one edited by hand: each entry in turn is odd, and all the others stay. Every entry of
+    // AppSettings has to be listed here, which the first line checks.
+    [Fact]
+    public void An_odd_value_in_any_entry_keeps_all_the_others()
+    {
+        // The entry, a value that is not its default, and what it may wrongly hold.
+        string[] notText = ["7", "true", "null", "[\"a\"]", "{\"a\": [1]}", "\"\\ud800\""];
+        string[] notSwitch = ["7", "\"yes\"", "null", "[]", "{\"a\": [1]}"];
+        var entries = new (string Name, string Value, string[] Odd)[]
+        {
+            ("LastLibraryPath", "\"kept\"", notText),
+            ("DeleteOriginals", "true", notSwitch),
+            ("PlayInGrid", "\"GifsOnly\"", ["\"Later\"", "\"7\"", "\"Off, GifsOnly\"", "7", "1.5", "1e40", "true", "[]", "{}", "\"\\ud800\""]),
+            ("PlayWhileScrolling", "false", notSwitch),
+            ("IncludeSubfolders", "false", notSwitch),
+            ("RecreateFolders", "false", notSwitch),
+            ("ExportPattern", "\"{n}\"", notText),
+            ("Theme", "\"other\"", notText),
+            ("ThemeMode", "\"dark\"", notText),
+            ("GetUpdates", "false", notSwitch),
+            ("GetTestVersions", "true", notSwitch),
+            ("LastUpdateLook", "5", ["\"x\"", "1.5", "1e40", "true", "null", "[]"]),
+            ("UpdateTried", "\"0.2.0\"", notText),
+        };
+        Assert.Equal(
+            typeof(AppSettings).GetProperties().Where(p => p.SetMethod is not null && p.Name != "Unknown").Select(p => p.Name).Order(),
+            entries.Select(e => e.Name).Order());
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        AppSettings Read(IEnumerable<(string Name, string Value)> file)
+        {
+            File.WriteAllText(path, "{" + string.Join(",", file.Select(e => $"\"{e.Name}\": {e.Value}")) + "}");
+            return new AppSettingsStore(path).Load();
+        }
+
+        var full = entries.Select(e => (e.Name, e.Value)).ToList();
+        var defaults = new AppSettings();
+        foreach (var (name, _, odd) in entries)
+        {
+            var property = typeof(AppSettings).GetProperty(name)!;
+            var others = Read(full.Where(e => e.Name != name));
+            Assert.Equal(property.GetValue(defaults), property.GetValue(others));
+            foreach (var value in odd)
+            {
+                var settings = Read(full.Select(e => e.Name == name ? (name, value) : e));
+
+                Assert.True(others == settings, $"{name}: {value} gave {settings}");
+            }
+        }
+
+        Assert.False(File.Exists(Path.Combine(tmp.Path, "settings.corrupt.json")));
+    }
+
+    [Fact]
+    public void Unknown_words_and_entries_cost_nothing_and_the_entries_are_written_back()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        File.WriteAllText(path, """
+            {
+              "LastLibraryPath": "kept", "PlayInGrid": "Everything", "Theme": "neon", "ThemeMode": "sepia",
+              "GetUpdates": false, "GetTestVersions": true,
+              "NewSwitch": true, "NewList": [1, {"a": "b"}], "NewNothing": null, "NewWord": "w"
+            }
+            """);
+        var store = new AppSettingsStore(path);
+
+        store.Update(s => s with { DeleteOriginals = true });
+
+        var settings = new AppSettingsStore(path).Load();
+        Assert.Equal("kept", settings.LastLibraryPath);
+        Assert.Null(settings.PlayInGrid);
+        Assert.Equal("neon", settings.Theme);
+        Assert.Equal("sepia", settings.ThemeMode);
+        Assert.False(settings.GetUpdates);
+        Assert.True(settings.GetTestVersions);
+        Assert.True(settings.DeleteOriginals);
+        var written = JsonNode.Parse(File.ReadAllText(path))!;
+        Assert.True((bool)written["NewSwitch"]!);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[1, {"a": "b"}]"""), written["NewList"]));
+        Assert.True(written.AsObject().ContainsKey("NewNothing"));
+        Assert.Equal("w", (string?)written["NewWord"]);
+        Assert.False(File.Exists(Path.Combine(tmp.Path, "settings.corrupt.json")));
+    }
+
+    [Theory]
+    [InlineData("\"Odd\": \"\\ud800\"")]
+    [InlineData("\"\\ud800\": 1")]
+    public void An_unknown_entry_that_is_no_text_stops_neither_reading_nor_writing(string entry)
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        File.WriteAllText(path, $"{{ \"LastLibraryPath\": \"kept\", {entry} }}");
+        var store = new AppSettingsStore(path);
+
+        store.Update(s => s with { DeleteOriginals = true });
+
+        Assert.True(store.Load().DeleteOriginals);
     }
 
     [Fact]

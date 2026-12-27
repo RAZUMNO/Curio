@@ -4,50 +4,62 @@ using System.Text.Json.Serialization;
 namespace Curio.App.Services;
 
 /// <summary>How animated files play in the grid (spec §15); stored by name.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<PlayInGrid>))]
 public enum PlayInGrid { Off, GifsOnly, GifsAndVideos }
 
 /// <summary>
 /// The settings of the app itself, kept per user outside any library (<see cref="AppSettingsStore"/>): the library to
 /// open at start, and the choices that follow the user from library to library.
+/// <para>
+/// The file may be of an older or a newer Curio, or edited by hand. An entry of the wrong kind, or a word that is not known,
+/// gives that entry's default and not a corrupt file, which would cost all the others, the last library among them. Every
+/// entry here needs a converter for this.
+/// </para>
 /// </summary>
 public sealed record AppSettings
 {
     /// <summary>The library the app opened last, or null (first run).</summary>
+    [JsonConverter(typeof(TextOrNothing))]
     public string? LastLibraryPath { get; init; }
 
     /// <summary>Whether "send originals to the Recycle Bin" starts on in the import options; remembered per user.</summary>
+    [JsonConverter(typeof(OffUnlessSaidOtherwise))]
     public bool DeleteOriginals { get; init; }
 
     /// <summary>Null follows the Windows animation effects setting (Off when they are off).</summary>
+    [JsonConverter(typeof(PlayInGridOrSystem))]
     public PlayInGrid? PlayInGrid { get; init; }
 
     /// <summary>Whether the tiles that play go on playing while the grid scrolls (off for a PC that stutters).</summary>
     /// <remarks>Not <c>init</c>: the source-generated reader sets those to false when the file has no such entry.</remarks>
+    [JsonConverter(typeof(OnUnlessSaidOtherwise))]
     public bool PlayWhileScrolling { get; set; } = true;
 
     /// <summary>Whether an open folder shows the files of its subfolders too.</summary>
     /// <remarks>Not <c>init</c>: the source-generated reader sets those to false when the file has no such entry.</remarks>
+    [JsonConverter(typeof(OnUnlessSaidOtherwise))]
     public bool IncludeSubfolders { get; set; } = true;
 
     /// <summary>Whether "Recreate folders in Curio" starts on in the import options.</summary>
     /// <remarks>Not <c>init</c>, as above.</remarks>
+    [JsonConverter(typeof(OnUnlessSaidOtherwise))]
     public bool RecreateFolders { get; set; } = true;
 
     /// <summary>The name pattern of the last export.</summary>
     /// <remarks>Not <c>init</c>, like <see cref="IncludeSubfolders"/>.</remarks>
-    public string ExportPattern { get; set; } = "{name}";
+    [JsonConverter(typeof(TextOrNothing))]
+    public string ExportPattern { get; set => field = value ?? "{name}"; } = "{name}";
 
     /// <summary>The theme, by its key; a word this version does not know means the default one.</summary>
     /// <remarks>Not <c>init</c>, like <see cref="IncludeSubfolders"/>.</remarks>
-    public string Theme { get; set; } = "curio";
+    [JsonConverter(typeof(TextOrNothing))]
+    public string Theme { get; set => field = value ?? "curio"; } = "curio";
 
     /// <summary>"system", "light" or "dark"; anything else means "system".</summary>
-    /// <remarks>A word and not an enum, so that a settings file of another version still loads. Not <c>init</c>.</remarks>
-    public string ThemeMode { get; set; } = "system";
+    /// <remarks>A word and not an enum, so that the word of another version is kept. Not <c>init</c>.</remarks>
+    [JsonConverter(typeof(TextOrNothing))]
+    public string ThemeMode { get; set => field = value ?? "system"; } = "system";
 
-    // The four below are about updates (MU spec §7). A value of the wrong kind gives the default and not a corrupt file,
-    // which would cost the last library too.
+    // The four below are about updates (MU spec §7).
 
     /// <summary>Whether Curio looks for new versions by itself.</summary>
     /// <remarks>Not <c>init</c>, like <see cref="IncludeSubfolders"/>.</remarks>
@@ -65,6 +77,13 @@ public sealed record AppSettings
     /// <summary>The version that was about to be installed, written right before; cleared once it runs.</summary>
     [JsonConverter(typeof(TextOrNothing))]
     public string? UpdateTried { get; set; }
+
+    /// <summary>
+    /// The entries that this version does not know, written back as they are: an older Curio must not drop the settings of
+    /// a newer one.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
 /// <summary>Source-generated JSON for <see cref="AppSettings"/> (NativeAOT: no reflection).</summary>
@@ -102,6 +121,32 @@ public sealed class OffUnlessSaidOtherwise : LenientConverter<bool>
     protected override bool Value(ref Utf8JsonReader reader) => reader.TokenType == JsonTokenType.True;
 }
 
+/// <summary>By name, or by number as a file edited by hand may have it; anything else follows Windows (null).</summary>
+public sealed class PlayInGridOrSystem : LenientConverter<PlayInGrid?>
+{
+    public override void Write(Utf8JsonWriter writer, PlayInGrid? value, JsonSerializerOptions options)
+    {
+        if (value is { } play && Enum.IsDefined(play)) writer.WriteStringValue(play.ToString());
+        else writer.WriteNullValue();
+    }
+
+    protected override PlayInGrid? Value(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType == JsonTokenType.Number)
+        {
+            return reader.TryGetInt32(out var number) && Enum.IsDefined((PlayInGrid)number) ? (PlayInGrid)number : null;
+        }
+
+        var word = TextOrNothing.Text(ref reader);
+        foreach (var play in Enum.GetValues<PlayInGrid>())
+        {
+            if (string.Equals(word, play.ToString(), StringComparison.OrdinalIgnoreCase)) return play;
+        }
+
+        return null;
+    }
+}
+
 public sealed class TimeOrNothing : LenientConverter<long?>
 {
     public override void Write(Utf8JsonWriter writer, long? value, JsonSerializerOptions options)
@@ -118,7 +163,9 @@ public sealed class TextOrNothing : LenientConverter<string?>
 {
     public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options) => writer.WriteStringValue(value);
 
-    protected override string? Value(ref Utf8JsonReader reader)
+    protected override string? Value(ref Utf8JsonReader reader) => Text(ref reader);
+
+    internal static string? Text(ref Utf8JsonReader reader)
     {
         if (reader.TokenType != JsonTokenType.String) return null;
         try

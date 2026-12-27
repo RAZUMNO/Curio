@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Security;
 using Avalonia;
 using Avalonia.Media;
 using Velopack;
@@ -19,7 +21,28 @@ internal static class Program
             return SelfTests.RunAsync(args, Console.Out, Console.Error, CancellationToken.None).GetAwaiter().GetResult();
         }
 
+        // After the self-tests, which take paths as arguments; before anything can start another program.
+        LeaveProgramFolder(OperatingSystem.IsWindows(), Environment.SystemDirectory, folder => Environment.CurrentDirectory = folder);
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    /// <summary>
+    /// The Start menu and the update program start Curio with its program folder as the working folder. A browser or
+    /// Explorer that Curio starts would inherit it, and Windows cannot replace a folder that a program works in: the update
+    /// would fail for as long as that one runs. Nothing of Curio relies on the working folder. When it cannot be set, Curio
+    /// starts anyway.
+    /// </summary>
+    internal static void LeaveProgramFolder(bool windows, string elsewhere, Action<string> setWorkingFolder)
+    {
+        if (!windows) return;
+        try
+        {
+            setWorkingFolder(elsewhere);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or SecurityException)
+        {
+            Trace.TraceWarning($"The working folder could not be changed: {e.Message}");
+        }
     }
 
     public static AppBuilder BuildAvaloniaApp() =>

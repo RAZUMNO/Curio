@@ -9,7 +9,7 @@ namespace Curio.Online.Tests;
 /// <summary>GitHub without a network: answers by address, and remembers what was asked.</summary>
 internal sealed class FakeGitHub : HttpMessageHandler
 {
-    public const string Api = "https://api.github.com/repos/RAZUMNO/Curio/releases?per_page=10";
+    public const string Api = "https://api.github.com/repos/RAZUMNO/Curio/releases?per_page=30";
 
     private readonly Dictionary<string, Func<HttpResponseMessage>> _answers = [];
 

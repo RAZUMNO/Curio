@@ -179,7 +179,7 @@ name of the package that Curio downloads itself.
 
 - With **Get updates automatically** on (default, C), Curio looks 30 seconds after the first page is shown and then every
   24 hours while it runs, but not within 12 hours of the last automatic look. The time is kept in the app settings.
-- It asks GitHub for the last ten releases, takes the newest published one (test versions only if wanted) that has all
+- It asks GitHub for the last thirty releases (C, built), takes the newest published one (test versions only if wanted) that has all
   files for Windows, checks the signature of the list (§9), and compares the version with its own. An older or equal
   version is never installed.
 - A newer version is downloaded in the background. Nothing is shown while that happens, except in Settings.

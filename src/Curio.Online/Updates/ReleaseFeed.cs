@@ -26,7 +26,8 @@ public sealed class ReleaseFeed(
     private const string ListName = "releases.win.json";
     private const string SignatureName = ListName + ".sig";
 
-    private static readonly Uri Releases = new($"https://api.github.com/repos/{Repository}/releases?per_page=10");
+    // Enough that test versions do not push the last released one out of the answer: it would look withdrawn.
+    private static readonly Uri Releases = new($"https://api.github.com/repos/{Repository}/releases?per_page=30");
 
     private readonly HttpsFetch _fetch = new(handler, ReleaseVersion.Text(current), time ?? TimeProvider.System);
 
