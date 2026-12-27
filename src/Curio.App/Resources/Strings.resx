@@ -473,8 +473,10 @@
   <data name="StatusDeleting" xml:space="preserve"><value>Deleting {0:N0} of {1:N0}…</value></data>
   <data name="ToastDeletedOne" xml:space="preserve"><value>Deleted 1 file for good. {0} freed.</value></data>
   <data name="ToastDeletedMany" xml:space="preserve"><value>Deleted {0:N0} files for good. {1} freed.</value></data>
-  <data name="ToastDeleteLeftOne" xml:space="preserve"><value>1 file is still on the disk, because another program may be using it. Curio removes it when it next checks the library.</value></data>
-  <data name="ToastDeleteLeftMany" xml:space="preserve"><value>{0:N0} files are still on the disk, because another program may be using them. Curio removes them when it next checks the library.</value></data>
+  <data name="ToastDeleteLeftOne" xml:space="preserve"><value>1 file is still on the disk, because another program may be using it. Curio looks at it again when it next checks the library.</value></data>
+  <data name="ToastDeleteLeftMany" xml:space="preserve"><value>{0:N0} files are still on the disk, because another program may be using them. Curio looks at them again when it next checks the library.</value></data>
+  <data name="ToastDeleteInUseOne" xml:space="preserve"><value>1 file was not deleted, because another program is using it. Close that program and try again.</value></data>
+  <data name="ToastDeleteInUseMany" xml:space="preserve"><value>{0:N0} files were not deleted, because other programs are using them. Close those programs and try again.</value></data>
   <data name="ToastDeleteMissingOne" xml:space="preserve"><value>1 file was not deleted, because its stored copy could not be found.</value></data>
   <data name="ToastDeleteMissingMany" xml:space="preserve"><value>{0:N0} files were not deleted, because their stored copies could not be found.</value></data>
   <data name="ToastDeleteNothing" xml:space="preserve"><value>Nothing was deleted: the files are no longer in the Trash.</value></data>

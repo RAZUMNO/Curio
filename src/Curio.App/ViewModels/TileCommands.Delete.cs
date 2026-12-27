@@ -28,6 +28,9 @@ public sealed partial class TileCommands
     /// <summary>Files deleted per transaction (tests set it smaller).</summary>
     internal int DeleteBatchSize { get; set; } = 200;
 
+    /// <summary>Test seam: the latest reading of the Trash for a question.</summary>
+    internal Task Reading => _reading;
+
     /// <summary>Test seam: called on the worker before the Trash is read.</summary>
     internal Action? Listing { get; set; }
 
@@ -67,6 +70,12 @@ public sealed partial class TileCommands
             if (files.Length == 0) return;
             if (!await AskAsync(files, everything: ids is null) || _closed) return;
         }
+        catch (RestorePendingException)
+        {
+            // The delete would be refused: nothing is asked.
+            if (!_closed) Toast(Strings.ToastDeleteRestorePending);
+            return;
+        }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceWarning($"Delete: the Trash could not be asked about: {e.Message}");
@@ -97,6 +106,7 @@ public sealed partial class TileCommands
         var message = files.Length == 1
             ? string.Format(CultureInfo.CurrentCulture, Strings.DeleteForeverOne, size)
             : string.Format(CultureInfo.CurrentCulture, Strings.DeleteForeverMany, files.Length, size);
+        // While a search streams, a file not yet shown counts as hidden: better said once too often than left out.
         if (everything && _grid.IsFiltered && AnyNotShown(files)) message += " " + Strings.EmptyTrashHidden;
         return _ui.Dialogs.ConfirmAsync(everything ? Strings.EmptyTrashTitle : Strings.DeleteForeverTitle, message,
             everything ? Strings.GridEmptyTrash : Strings.GridDeleteForever, cancelByDefault: true, danger: true);
@@ -132,6 +142,7 @@ public sealed partial class TileCommands
                 removal.Deleted.AddRange(done.Deleted);
                 removal.Missing += done.Missing.Count;
                 removal.Left += done.Left;
+                removal.InUse += done.InUse.Count;
                 removal.Freed += done.FreedBytes;
                 // In neither list: restored meanwhile, or (no row) removed by the clean-up while the question was open.
                 removal.Gone.AddRange(WithoutRow([.. batch.ExceptBy([.. done.Deleted, .. done.Missing], f => f.Id)]));
@@ -219,9 +230,10 @@ public sealed partial class TileCommands
         }
 
         if (removal.Left > 0) sentences.Add(Plural(removal.Left, Strings.ToastDeleteLeftOne, Strings.ToastDeleteLeftMany));
+        if (removal.InUse > 0) sentences.Add(Plural(removal.InUse, Strings.ToastDeleteInUseOne, Strings.ToastDeleteInUseMany));
         if (removal.Missing > 0) sentences.Add(Plural(removal.Missing, Strings.ToastDeleteMissingOne, Strings.ToastDeleteMissingMany));
         // An error that left nothing behind is not told.
-        if (removal.Error is { } error && deleted + removal.Missing + removal.Gone.Count < removal.Asked)
+        if (removal.Error is { } error && deleted + removal.InUse + removal.Missing + removal.Gone.Count < removal.Asked)
         {
             sentences.Add(error switch
             {
@@ -246,6 +258,7 @@ public sealed partial class TileCommands
         public List<long> Gone { get; } = [];
         public int Missing { get; set; }
         public int Left { get; set; }
+        public int InUse { get; set; }
         public long Freed { get; set; }
 
         /// <summary>Why the request stopped before the end.</summary>

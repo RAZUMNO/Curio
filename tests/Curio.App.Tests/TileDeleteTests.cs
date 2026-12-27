@@ -7,6 +7,7 @@ using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.Core.Search;
+using Curio.Data.Repositories;
 using static Curio.App.Tests.SearchTestSupport;
 
 namespace Curio.App.Tests;
@@ -134,9 +135,19 @@ public sealed class TileDeleteTests : IAsyncDisposable
         await ShowTrashAsync(f, 1);
         SelectFirst(f);
         f.Press(Key.Delete, PhysicalKey.Delete, RawInputModifiers.Control);   // only the key by itself
+        await f.Page.Grid!.Commands.Reading;   // had it started a delete, the question follows the read
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(f.Dialogs.Confirms);
+
+        f.Dialogs.ConfirmAnswer = true;
         f.Press(Key.Delete, PhysicalKey.Delete);
         await f.UntilAsync(() => f.Dialogs.Confirms.Count > 0, "the question");
         Assert.Equal(Strings.DeleteForeverTitle, Assert.Single(f.Dialogs.Confirms).Title);
+        await f.ShowsAsync(0);
+        using var c = f.Host.Session.Db.OpenReader();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT count(*) FROM files";
+        Assert.Equal(1L, cmd.ExecuteScalar());
     }
 
     [AvaloniaFact]
@@ -384,8 +395,82 @@ public sealed class TileDeleteTests : IAsyncDisposable
 
         await Settled(grid.Commands.EmptyTrashAsync());
 
+        Assert.Empty(_dialogs.Confirms);
         Assert.Equal(Strings.ToastDeleteRestorePending, Assert.Single(_toasts.Shown).Text);
         Assert.Equal([1L, 2], Rows());
+    }
+
+    [AvaloniaFact]
+    public async Task A_restore_that_comes_while_the_question_is_open_is_told()
+    {
+        var grid = await OpenAsync(2);
+        _dialogs.Confirm = async () =>
+        {
+            await SqlAsync("INSERT INTO settings(key, value) VALUES('restored_at', '1')");
+            return true;
+        };
+
+        await Settled(grid.Commands.EmptyTrashAsync());
+
+        Assert.Equal(Strings.ToastDeleteRestorePending, Assert.Single(_toasts.Shown).Text);
+        Assert.Equal([1L, 2], Rows());
+    }
+
+    /// <summary>
+    /// The trashed files <paramref name="ids"/> as a trash whose move failed leaves them: in the store, and held there.
+    /// </summary>
+    private void HeldInStore(params long[] ids)
+    {
+        var layout = _host.Session.Layout;
+        HashSet<string> held = [];
+        using var c = _host.Session.Db.OpenReader();
+        foreach (var id in ids)
+        {
+            var row = FilesRepository.GetById(c, null, id)!;
+            var stored = layout.StoredPath(row.Sha256, row.Ext);
+            Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
+            File.Move(layout.TrashPath(row.Sha256, row.Ext), stored);
+            held.Add(stored);
+        }
+
+        _store.BeforeMove = from =>
+        {
+            if (held.Contains(from)) throw new IOException("in use");
+        };
+    }
+
+    [AvaloniaFact]
+    public async Task A_file_that_cannot_leave_the_store_keeps_its_tile_and_its_undo()
+    {
+        var grid = await OpenAsync(3, LibraryView.Inbox, "inbox");
+        Select(grid, 1, 2, 3);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        await Settled(grid.RunAsync(In(LibraryView.Trash)));
+        HeldInStore(1);
+
+        await Settled(grid.Commands.EmptyTrashAsync());
+
+        Assert.Equal([1L], Rows());
+        Assert.Equal([1L], Shown(grid));
+        Assert.Equal(Deleted(2) + " " + Strings.ToastDeleteInUseOne, _toasts.Shown[^1].Text);
+        Assert.True(grid.Commands.CanUndo);
+        await Settled(grid.Commands.UndoAsync());
+        Assert.Equal([1L], Rows("status = 'inbox'"));
+    }
+
+    [AvaloniaFact]
+    public async Task Files_in_use_count_as_answered_for_when_an_error_follows()
+    {
+        var grid = await OpenAsync(3);
+        grid.Commands.DeleteBatchSize = 1;
+        HeldInStore(1, 2);
+        _store.BeforeDelete = _ => throw new InvalidOperationException("broken");
+
+        await Settled(grid.Commands.EmptyTrashAsync());
+
+        Assert.Equal([1L, 2], Rows());
+        Assert.Equal(string.Join(' ', Format(Strings.ToastDeletedOne, Size(0)), Strings.ToastDeleteLeftOne,
+            Format(Strings.ToastDeleteInUseMany, 2)), Assert.Single(_toasts.Shown).Text);
     }
 
     [AvaloniaFact]

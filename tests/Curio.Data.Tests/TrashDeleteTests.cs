@@ -1,5 +1,6 @@
 using Curio.Core.Files;
 using Curio.Core.Import;
+using Curio.Core.Library;
 using Curio.Core.Thumbs;
 using Curio.Data.Library;
 using Curio.Data.Maintenance;
@@ -224,6 +225,7 @@ public class TrashDeleteTests
             return 0;
         }, Ct);
 
+        Assert.Throws<RestorePendingException>(() => trash.List());   // nothing to ask about
         await Assert.ThrowsAsync<RestorePendingException>(() => trash.DeleteAsync(asked, Ct));
 
         AssertKept(f, ids[0]);
@@ -306,6 +308,121 @@ public class TrashDeleteTests
 
         Assert.Equal(ids, result.Deleted);
         Assert.Equal((0, size), (result.Left, result.FreedBytes));
+    }
+
+    /// <summary>A store whose files at <paramref name="locked"/> paths cannot be moved, as with a video open in a player.</summary>
+    private static MoveFaultStore Locking(HashSet<string> locked) =>
+        new((from, _) => locked.Contains(from) ? new IOException("in use") : null);
+
+    /// <summary>The file is trashed while locked: the row says so, its bytes stay in the store.</summary>
+    private static async Task<long> TrashedWhileLockedAsync(PipelineFixture f, HashSet<string> locked, string name)
+    {
+        var id = await ImportAsync(f, name, "file " + name);
+        locked.Add(Stored(f, Row(f, id)));
+        await Assert.ThrowsAsync<IOException>(() => Service(f).TrashAsync(id));
+        Assert.Equal("trashed", Row(f, id).Status);
+        return id;
+    }
+
+    [Fact]
+    public async Task A_file_locked_since_the_Del_stays_in_the_Trash_until_it_is_let_go()
+    {
+        HashSet<string> locked = [];
+        await using var f = await PipelineFixture.CreateAsync(files: Locking(locked));
+        var id = await TrashedWhileLockedAsync(f, locked, "a.txt");
+        var row = Row(f, id);
+        var trash = Service(f);
+
+        var result = await trash.DeleteAsync(trash.List(), Ct);
+
+        Assert.Equal([id], result.InUse);
+        Assert.Empty(result.Deleted);
+        Assert.Empty(result.Missing);
+        Assert.Equal((0, 0L), (result.Left, result.FreedBytes));
+        Assert.Equal("trashed", Row(f, id).Status);
+        Assert.True(File.Exists(Stored(f, row)));
+        await new LibraryCheck(f.Session, f.Pipeline).CheckShardAsync(Convert.ToByte(LibraryLayout.Shard(row.Sha256), 16), Ct);
+        Assert.Equal(0, f.Count("SELECT count(*) FROM import_review"));
+
+        locked.Clear();
+        var again = await trash.DeleteAsync(trash.List(), Ct);
+
+        Assert.Equal([id], again.Deleted);
+        Assert.Empty(again.InUse);
+        Assert.Equal((0, row.Size), (again.Left, again.FreedBytes));
+        Assert.False(File.Exists(Stored(f, row)));
+        Assert.False(File.Exists(Trashed(f, row)));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task A_locked_file_does_not_keep_the_free_one()
+    {
+        HashSet<string> locked = [];
+        await using var f = await PipelineFixture.CreateAsync(files: Locking(locked));
+        var held = await TrashedWhileLockedAsync(f, locked, "held.txt");
+        var free = (await TrashedAsync(f, 1))[0];
+        var trash = Service(f);
+
+        var result = await trash.DeleteAsync(trash.List(), Ct);
+
+        Assert.Equal([free], result.Deleted);
+        Assert.Equal([held], result.InUse);
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files"));
+    }
+
+    [Fact]
+    public async Task A_restored_file_that_is_locked_is_in_no_list()
+    {
+        HashSet<string> locked = [];
+        await using var f = await PipelineFixture.CreateAsync(files: Locking(locked));
+        var id = await TrashedWhileLockedAsync(f, locked, "a.txt");
+        var trash = Service(f);
+        var asked = trash.List();
+        await trash.RestoreAsync(id);
+
+        var result = await trash.DeleteAsync(asked, Ct);
+
+        Assert.Empty(result.Deleted);
+        Assert.Empty(result.Missing);
+        Assert.Empty(result.InUse);
+    }
+
+    [Fact]
+    public async Task A_folder_that_goes_while_a_file_is_taken_out_of_the_store_is_not_told_as_in_use()
+    {
+        string? root = null;
+        string? stored = null;
+        await using var f = await PipelineFixture.CreateAsync(files: new MoveFaultStore((from, _) =>
+        {
+            if (from != stored) return null;
+            if (root is not null) Directory.Move(root, root + ".away");
+            return new IOException("gone");
+        }));
+        var id = await ImportAsync(f, "a.txt", "a");
+        stored = Stored(f, Row(f, id));
+        var trash = Service(f);
+        await Assert.ThrowsAsync<IOException>(() => trash.TrashAsync(id));
+        root = f.Session.Layout.FilesRoot;
+
+        await Assert.ThrowsAsync<FilesRootUnavailableException>(() => trash.DeleteAsync(trash.List(), Ct));
+
+        Assert.Equal("trashed", Row(f, id).Status);
+    }
+
+    [Fact]
+    public async Task Cancelled_with_a_locked_file_deletes_nothing()
+    {
+        HashSet<string> locked = [];
+        await using var f = await PipelineFixture.CreateAsync(files: Locking(locked));
+        var id = await TrashedWhileLockedAsync(f, locked, "a.txt");
+        var trash = Service(f);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => trash.DeleteAsync(trash.List(), cts.Token));
+
+        Assert.Equal("trashed", Row(f, id).Status);
     }
 
     [Fact]

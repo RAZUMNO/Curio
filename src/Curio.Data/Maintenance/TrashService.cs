@@ -151,8 +151,11 @@ public sealed class TrashService
     /// The trashed files among <paramref name="ids"/> (null: the whole Trash), ordered by id: what a delete is asked about
     /// and then given. Ids of live and unknown files are left out.
     /// </summary>
+    /// <exception cref="RestorePendingException">The restored database and the files are not brought together yet: a delete
+    /// would be refused, so nothing is to be asked.</exception>
     public IReadOnlyList<TrashedFile> List(IReadOnlyCollection<long>? ids = null)
     {
+        if (_s.RestorePending) throw new RestorePendingException();
         var list = new List<TrashedFile>();
         using var c = _s.Db.OpenReader();
         // The ids as one JSON array: there may be more of them than a statement takes parameters.
@@ -167,7 +170,8 @@ public sealed class TrashService
     /// <summary>
     /// Deletes the given files for good, as <see cref="PurgeAsync"/> does, however long they have been in the Trash. A file
     /// that was restored, or restored and trashed again, since it was listed stays. All of them go in one transaction: the
-    /// caller makes the batches. Cancellation counts only until the commit; a committed delete is finished.
+    /// caller makes the batches. Cancellation counts only until the commit; a committed delete is finished. A file that a
+    /// failed trash move left in the store and that still cannot be moved stays, listed as <see cref="TrashDeletion.InUse"/>.
     /// </summary>
     /// <exception cref="RestorePendingException">The restored database and the files are not brought together yet.</exception>
     /// <exception cref="FilesRootUnavailableException">The files folder is not there; nothing changed.</exception>
@@ -180,9 +184,55 @@ public sealed class TrashService
         using var gate = _s.Maintenance.TryEnterShared() ?? throw new LibraryBusyException();
         var layout = _s.Layout;
         var dn = _s.Settings.RememberDeleted ? 1 : 0;
-        if (files.Count == 0) return _s.ProveFilesRoot() ? new TrashDeletion([], [], 0, 0) : throw new FilesRootUnavailableException();
+        if (files.Count == 0) return _s.ProveFilesRoot() ? new TrashDeletion([], [], 0, 0, []) : throw new FilesRootUnavailableException();
         var asked = Read(files);
-        return await RemoveBatchAsync(asked, layout, dn, ct).ConfigureAwait(false) ?? throw new FilesRootUnavailableException();
+        var held = await TakeFromStoreAsync(asked, layout, ct).ConfigureAwait(false);
+        // Also when all are held: the batch proves the folder first, and one that went away is not "in use".
+        var batch = await RemoveBatchAsync([.. asked.Except(held)], layout, dn, ct).ConfigureAwait(false)
+            ?? throw new FilesRootUnavailableException();
+        return batch with { InUse = StillTrashed(held) };
+    }
+
+    /// <summary>
+    /// A trash whose move failed (a video open in a player) left the file in the store. Were its row to go while the file
+    /// cannot be removed, the library check would take it in again, so it is moved into <c>.trash</c> first. Returns those
+    /// that could not be moved.
+    /// </summary>
+    private async Task<List<PurgedFile>> TakeFromStoreAsync(IReadOnlyList<PurgedFile> files, LibraryLayout layout, CancellationToken ct)
+    {
+        var held = new List<PurgedFile>();
+        foreach (var file in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!_s.Files.Exists(layout.StoredPath(file.Sha256, file.Ext))) continue;
+            using var stopped = await _s.StopReadersAsync(file.Id).ConfigureAwait(false);
+            try
+            {
+                TrashPlacement.PlaceFile(_s, file.Id, layout);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                held.Add(file);
+                Trace.TraceWarning($"Delete: file {file.Id} stays in the Trash, its stored copy could not be moved: {e.Message}");
+            }
+        }
+
+        return held;
+    }
+
+    /// <summary>The ids of those that are in the Trash as they were listed: not restored, nor trashed anew, since.</summary>
+    private List<long> StillTrashed(IReadOnlyList<PurgedFile> files)
+    {
+        var ids = new List<long>();
+        using var c = _s.Db.OpenReader();
+        foreach (var f in files)
+        {
+            using var cmd = c.Cmd("SELECT 1 FROM files WHERE id=$id AND status='trashed' AND coalesce(trashed_at, -1) = $at")
+                .P("$id", f.Id).P("$at", f.TrashedAt);
+            if (cmd.ExecuteScalar() is not null) ids.Add(f.Id);
+        }
+
+        return ids;
     }
 
     /// <summary>The names on disk of the listed files that still have a row.</summary>
@@ -228,7 +278,7 @@ public sealed class TrashService
         using (await _s.StopReadersAsync([.. batch.Files.Select(p => p.Id)]).ConfigureAwait(false))
             (left, freed) = RemovePurgedFiles(batch.Files, absent, layout);
         await DeleteThumbnailsAsync(batch.Files).ConfigureAwait(false);
-        return new TrashDeletion([.. batch.Files.Select(p => p.Id)], batch.Kept, left, freed);
+        return new TrashDeletion([.. batch.Files.Select(p => p.Id)], batch.Kept, left, freed, []);
     }
 
     /// <summary>

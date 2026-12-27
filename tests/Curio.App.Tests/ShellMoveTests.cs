@@ -31,6 +31,9 @@ internal sealed class BlockingStore : IFileStore, IDisposable
     /// <summary>Runs with the path before each <see cref="Delete"/>.</summary>
     public Action<string>? BeforeDelete { get; set; }
 
+    /// <summary>Runs with the source path before each <see cref="MoveAtomic"/> (it may throw).</summary>
+    public Action<string>? BeforeMove { get; set; }
+
     public TaskCompletionSource Blocked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>True on the thread and for the time of a call whose stack a move must not run on.</summary>
@@ -59,7 +62,7 @@ internal sealed class BlockingStore : IFileStore, IDisposable
 
     public Stream CreateNew(string path) { Record("create " + path); return _inner.CreateNew(path); }
     public void Flush(Stream stream) => _inner.Flush(stream);
-    public void MoveAtomic(string from, string to) { Record("move " + to); _inner.MoveAtomic(from, to); }
+    public void MoveAtomic(string from, string to) { Record("move " + to); BeforeMove?.Invoke(from); _inner.MoveAtomic(from, to); }
     public void Delete(string path) { Record("delete " + path); BeforeDelete?.Invoke(path); _inner.Delete(path); }
     public bool Exists(string path) { Record("exists " + path); return _inner.Exists(path); }
     public FileStat? Stat(string path) { Record("stat " + path); return _inner.Stat(path); }
