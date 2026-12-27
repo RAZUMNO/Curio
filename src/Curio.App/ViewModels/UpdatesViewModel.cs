@@ -14,7 +14,7 @@ namespace Curio.App.ViewModels;
 /// <summary>
 /// The updates as the user sees them (MU spec §7.2): the state as text and buttons, for Settings and the start page, and
 /// the message about a version that is ready, once per version and run. It reads only what <see cref="UpdateService"/>
-/// holds in memory. UI thread.
+/// holds in memory, all at one moment: a worker changes it between two notifications. UI thread.
 /// </summary>
 public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
 {
@@ -24,6 +24,7 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
     private readonly Func<Task<string?>> _restart;
     private readonly IWebPages _pages;
     private readonly HashSet<Version> _told = [];
+    private UpdateSnapshot _seen;   // what the view shows: taken anew for each round of notifications
     private (ToastMessage Message, Version Version)? _message;
     private ToastMessage? _gone;   // the message that says the download is gone
     private (string Text, int Looks)? _said;   // what a click did not get done: until the next click or a finished look
@@ -44,6 +45,7 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
         _toasts = toasts;
         _restart = restart;
         _pages = pages;
+        _seen = service.Snapshot();
         CheckCommand = new AsyncRelayCommand(CheckAsync, () => CanCheck, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         // Not disabled while it runs: the button would lose the keyboard's focus.
         RestartCommand = new AsyncRelayCommand(() => RestartAsync(fromMessage: false), () => CanRestart,
@@ -54,7 +56,7 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
 
     public string VersionText => string.Format(CultureInfo.CurrentCulture, Strings.UpdateVersion, AppVersion.Text);
 
-    public string StateText => Said ?? Text(_service.State, _service.LastLook, _clock.NowMs);
+    public string StateText => Said ?? Text(_seen.State, _seen.LastLook, _clock.NowMs);
 
     /// <summary>
     /// Whether a screen reader is told of <see cref="StateText"/>: of another sentence, not of each percent of a
@@ -62,39 +64,43 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
     /// </summary>
     public AutomationLiveSetting Announce { get; private set; } = AutomationLiveSetting.Polite;
 
-    private string? Said => _said is { } said && said.Looks == _service.FinishedLooks ? said.Text : null;
+    private string? Said => _said is { } said && said.Looks == _seen.FinishedLooks ? said.Text : null;
 
     public bool Automatic
     {
-        get => _service.Automatic;
+        get => _seen.Automatic;
         set
         {
-            if (value != _service.Automatic) Saving = SwitchAsync(() => _service.SetAutomaticAsync(value));
+            if (value == _service.Automatic) return;
+            Saving = SwitchAsync(() => _service.SetAutomaticAsync(value));
+            NotifyAll();   // it counts at once
         }
     }
 
     public bool Tests
     {
-        get => _service.Tests;
+        get => _seen.Tests;
         set
         {
-            if (value != _service.Tests) Saving = SwitchAsync(() => _service.SetTestsAsync(value));
+            if (value == _service.Tests) return;
+            Saving = SwitchAsync(() => _service.SetTestsAsync(value));
+            NotifyAll();
         }
     }
 
     /// <summary>The last switch being stored.</summary>
     internal Task Saving { get; private set; } = Task.CompletedTask;
 
-    public bool IsInstalled => _service.State.Phase != UpdatePhase.NotInstalled;
+    public bool IsInstalled => _seen.State.Phase != UpdatePhase.NotInstalled;
 
     /// <summary>Also while a look runs: a press joins it, and then hears how it ends.</summary>
     public bool CanCheck => IsInstalled;
 
     /// <summary>A version is ready: "Restart now" is offered.</summary>
-    public bool ShowRestart => _service.Ready is not null;
+    public bool ShowRestart => _seen.Ready is not null;
 
     /// <summary>The start page's one line keeps "Check for updates" for every state but a ready one.</summary>
-    public bool ShowStartCheck => _service.State.Phase != UpdatePhase.Ready;
+    public bool ShowStartCheck => _seen.State.Phase != UpdatePhase.Ready;
 
     public bool CanRestart => ShowRestart;
 
@@ -216,7 +222,7 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
     // "The download is gone" holds only until a version is ready again, however it got there.
     private void DropGone()
     {
-        if (_service.Ready is null) return;
+        if (_seen.Ready is null) return;
         if (_said?.Text == Strings.UpdateGone) _said = null;
         if (_gone is not { } message) return;
         (_toasts as IToastTracker)?.Withdraw(message);
@@ -225,8 +231,9 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
 
     private void NotifyAll()
     {
+        _seen = _service.Snapshot();
         DropGone();
-        var state = _service.State;
+        var state = _seen.State;
         var sentence = (Said, state.Phase, state.Version);
         Announce = sentence == _announced && sentence is (null, UpdatePhase.Downloading, _)
             ? AutomationLiveSetting.Off
@@ -248,7 +255,7 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
     // The message: it comes when a version is ready, and goes when that version is withdrawn.
     private void Tell()
     {
-        var ready = _service.Ready;
+        var ready = _seen.Ready;
         if (_message is { } shown && shown.Version != ready?.Version)
         {
             (_toasts as IToastTracker)?.Withdraw(shown.Message);
@@ -257,7 +264,7 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
 
         // A version that could not be installed is not "ready" again (the state says so instead). With automatic updates
         // off, one that only lay there from an earlier run is left alone.
-        if (ready is null || _service.State.Phase != UpdatePhase.Ready || !(_service.Automatic || _checked)) return;
+        if (ready is null || _seen.State.Phase != UpdatePhase.Ready || !(_seen.Automatic || _checked)) return;
         var version = ready.Version;
         if (!_told.Add(version)) return;
         var message = new ToastMessage(Format(Strings.UpdateReady, ReleaseVersion.Text(version)),

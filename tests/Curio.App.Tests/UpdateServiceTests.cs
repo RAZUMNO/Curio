@@ -416,6 +416,45 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal(new UpdateState(UpdatePhase.Ready, Next), service.State);
     }
 
+    // Nothing says after a restart how a download was published: it counts as a test version.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Test_versions_off_with_automatic_updates_off_deletes_an_older_ready_test_version(bool restarted)
+    {
+        Stored(s => s with { GetUpdates = false, GetTestVersions = true });
+        _updater.OfferedToTesters = FakeUpdater.Offer(Next, test: true);
+        if (restarted) _updater.OnDisk = FakeUpdater.Ready(Next);
+        var service = Service();
+        if (!restarted) await service.CheckNowAsync();
+        _updater.Offered = FakeUpdater.Offer(Later);
+
+        await service.SetTestsAsync(false);
+        await Within(service.WhenIdle);
+
+        Assert.Null(service.Ready);
+        Assert.Equal(1, _updater.Discards);
+        Assert.Equal(restarted ? 0 : 1, _updater.Downloads);
+        Assert.Equal(new UpdateState(UpdatePhase.Idle, Later), service.State);
+    }
+
+    [Fact]
+    public async Task A_ready_version_that_a_look_finds_released_stays_when_test_versions_go_off()
+    {
+        Stored(s => s with { GetUpdates = false, GetTestVersions = true });
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        _updater.Offered = FakeUpdater.Offer(Next);
+        var service = Service();
+        await service.CheckNowAsync();
+        _updater.Offered = FakeUpdater.Offer(Later);
+
+        await service.SetTestsAsync(false);
+        await Within(service.WhenIdle);
+
+        Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
+        Assert.Equal(0, _updater.Discards);
+    }
+
     [Fact]
     public async Task Test_versions_off_with_automatic_updates_off_keeps_a_version_that_is_still_offered()
     {

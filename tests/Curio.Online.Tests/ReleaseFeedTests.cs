@@ -74,8 +74,11 @@ public sealed class ReleaseFeedTests : IDisposable
         _github.Publish("0.3.0", _key, Package);
         _github.Publish("0.2.0", _key, Package);
 
-        Assert.Equal(new Version(0, 2, 0), (await Feed().FindAsync(false, Ct))!.List.Version);
-        Assert.Equal(new Version(0, 3, 0), (await Feed().FindAsync(true, Ct))!.List.Version);
+        var released = (await Feed().FindAsync(false, Ct))!;
+        var test = (await Feed().FindAsync(true, Ct))!;
+
+        Assert.Equal((new Version(0, 2, 0), false), (released.List.Version, released.Test));
+        Assert.Equal((new Version(0, 3, 0), true), (test.List.Version, test.Test));
     }
 
     [Theory]

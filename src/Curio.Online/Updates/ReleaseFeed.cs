@@ -5,7 +5,8 @@ using Curio.Core.Updates;
 namespace Curio.Online.Updates;
 
 /// <summary>A newer version of Curio: its signed list, and where the package is.</summary>
-public sealed record ReleaseOffer(SignedList List, Uri Package);
+/// <param name="Test">GitHub shows it as a test version (a pre-release). Not signed, as all that GitHub says.</param>
+public sealed record ReleaseOffer(SignedList List, Uri Package, bool Test);
 
 /// <summary>
 /// The releases of Curio on GitHub (MU spec §5, §7.1). What GitHub says is not signed: it only tells where to look, and
@@ -52,7 +53,7 @@ public sealed class ReleaseFeed(
 
         // Else an old list of ours, hung on a new tag, would pass as news.
         return signed.Version == release.Version
-            ? new ReleaseOffer(signed, release.Package)
+            ? new ReleaseOffer(signed, release.Package, release.Test)
             : throw new UpdateException(UpdateProblem.Unreadable);
     }
 
@@ -128,11 +129,12 @@ public sealed class ReleaseFeed(
             else if (name == package) download = address;
         }
 
-        return list is null || signature is null || download is null ? null : new Release(version, list, signature, download);
+        if (list is null || signature is null || download is null) return null;
+        return new Release(version, list, signature, download, prerelease.ValueKind == JsonValueKind.True);
     }
 
     private static string? Text(JsonElement of, string name) =>
         of.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private sealed record Release(Version Version, Uri List, Uri Signature, Uri Package);
+    private sealed record Release(Version Version, Uri List, Uri Signature, Uri Package, bool Test);
 }

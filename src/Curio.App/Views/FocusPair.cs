@@ -5,8 +5,8 @@ using Avalonia.Threading;
 namespace Curio.App.Views;
 
 /// <summary>
-/// Two buttons of which one can take the other's place. When the focused one hides, the focus goes to the other: left
-/// nowhere, the next Enter would press the page's default button.
+/// Two buttons of which one can take the other's place. When the focused one hides or is disabled, the focus goes to
+/// the other: left nowhere, the next Enter would press the page's default button.
 /// </summary>
 internal static class FocusPair
 {
@@ -16,11 +16,11 @@ internal static class FocusPair
         HandOver(second, first);
     }
 
-    // Avalonia takes the focus away as the button hides, before anything can ask whether it had it: so the loss is
-    // what is listened to.
+    // Avalonia takes the focus away as the button hides or is disabled, before anything can ask whether it had it: so
+    // the loss is what is listened to.
     private static void HandOver(Button from, Button to) => from.LostFocus += (_, _) =>
     {
-        if (from.IsVisible) return;
+        if (from.IsVisible && from.IsEffectivelyEnabled) return;
         var method = from.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Unspecified;
         // Posted: the other one may not show yet.
         Dispatcher.UIThread.Post(() => to.Focus(method));

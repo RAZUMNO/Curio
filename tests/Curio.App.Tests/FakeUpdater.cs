@@ -78,8 +78,8 @@ internal sealed class FakeUpdater : IAppUpdater
     /// <summary>The update program runs until this is false again.</summary>
     public bool UpdateRunning { get; set; }
 
-    public static ReleaseOffer Offer(Version version, char hash = 'A') =>
-        new(new SignedList(version, "package", 1, new string(hash, 64), [], ""), new Uri("https://example.invalid/package"));
+    public static ReleaseOffer Offer(Version version, char hash = 'A', bool test = false) =>
+        new(new SignedList(version, "package", 1, new string(hash, 64), [], ""), new Uri("https://example.invalid/package"), test);
 
     public static ReadyUpdate Ready(Version version, char hash = 'A') => new(version, new string(hash, 64));
 

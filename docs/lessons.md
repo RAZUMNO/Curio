@@ -16,6 +16,10 @@ person, and say how it was found.
 - `HeadlessWindowExtensions.SetRenderScaling(scale)` tests layout rounding at 125 % and 150 %.
 - A `MenuFlyout`'s presenter does not show items added to `Items` on `Opening`. Bind the menu to one list that is set
   before the presenter exists.
+- A control that is hidden or disabled loses the keyboard's focus, and nobody has it: the next Enter presses the page's
+  default button (`FocusPair` hands it on). A view model that raises properties one by one, while a worker changes the
+  source, can show two states in one round and do this: take one snapshot per round (`UpdatesViewModel`, found as B-12,
+  a test that failed one run in five).
 
 ## Avalonia 12.2.1: scrolling and resizing
 

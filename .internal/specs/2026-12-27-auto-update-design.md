@@ -188,9 +188,10 @@ name of the package that Curio downloads itself.
 - **A version can be withdrawn.** When a look succeeds and the downloaded version is no longer offered, because its release
   was removed or test versions were switched off, the download is deleted and its message goes away. Without a network a
   downloaded version stays good.
-- With test versions switched off while automatic updates are off, nothing is downloaded. A ready version that is older
-  than the one now offered stays. A newer test version is deleted, and if a released version newer than the running one
-  is offered, the state says "Curio 0.2.0 is out. Check for updates to get it." and not "Up to date" (C, built).
+- With test versions switched off while automatic updates are off, nothing is downloaded. A ready released version that
+  is older than the one now offered stays; a ready test version is deleted (after a restart of Curio, any ready one that
+  is not the one now offered counts as such). If a released version newer than the running one is offered and none is
+  ready, the state says "Curio 0.2.0 is out. Check for updates to get it." and not "Up to date" (C, built).
 - Every window of Curio works in the one `packages` folder, so whoever reads or changes it holds `curio.lock` there; a
   window that cannot get it says that an update is already running (C, built: the problem `InUse`).
 - The signed list is kept beside the download. Signature and file are checked once more right before installing, because

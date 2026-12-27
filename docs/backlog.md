@@ -485,14 +485,6 @@ From the auto-update spec §15. The portable zip comes with the question where i
 
 **Done when:** the update check uses M4's client and its tests still pass.
 
-### B-12 · UpdateKeyboardTests: the focus is now and then not where the test expects it
-
-Seen on Linux in filtered runs of the update and restore tests, about one run in five, a different test each time (for
-example `On_the_start_page_Enter_after_a_check_restarts`, `In_Settings_a_withdrawn_version_hands_the_focus_to_the_check`).
-Each passes when its class runs alone.
-
-**Done when:** the tests wait for the focus to be moved, or the cause is fixed, and a hundred runs pass.
-
 ## Notes for later milestones
 
 ### M3 · Opening a file in an external viewer

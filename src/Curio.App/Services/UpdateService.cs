@@ -13,6 +13,10 @@ public enum UpdatePhase { NotInstalled, Idle, Checking, Downloading, Ready, Fail
 /// </summary>
 public sealed record UpdateState(UpdatePhase Phase, Version? Version = null, int Percent = 0, UpdateProblem? Problem = null);
 
+/// <summary>What a view shows of <see cref="UpdateService"/>, all of one moment.</summary>
+internal sealed record UpdateSnapshot(
+    UpdateState State, ReadyUpdate? Ready, int FinishedLooks, long? LastLook, bool Automatic, bool Tests);
+
 /// <summary>
 /// When Curio looks for a new version, what it knows about one, and what closing does with it (MU spec §7). There is one
 /// look at a time and a second request joins it. The calls of the updater that touch files are made one after the other,
@@ -39,6 +43,7 @@ public sealed class UpdateService : IAsyncDisposable
     private UpdateState _rest;        // what is said while nothing looks
     private UpdateState? _busy;       // what is said while a look runs
     private ReadyUpdate? _ready;
+    private bool _released;           // _ready is known to be no test version; a download from an earlier run is not
     private bool _known;              // whether _ready says what is on disk
     private bool _retry;              // the last look failed, and an hour may change that
     private long? _lasting;           // when one failed for a reason that an hour does not change
@@ -103,6 +108,15 @@ public sealed class UpdateService : IAsyncDisposable
     /// <see cref="InstallAsync"/>.
     /// </summary>
     public bool MayInstallOnClose => _updater.IsInstalled && Automatic && _updater.HasSignedList;
+
+    /// <summary>
+    /// Read one by one, the properties above can tell of two states: a worker changes them at any time.
+    /// </summary>
+    internal UpdateSnapshot Snapshot()
+    {
+        // The settings share the lock.
+        lock (_lock) return new(State, _ready, _finishedLooks, LastLook, Automatic, Tests);
+    }
 
     /// <summary>Completes when no look runs.</summary>
     internal Task WhenIdle
@@ -597,13 +611,25 @@ public sealed class UpdateService : IAsyncDisposable
 
             var offer = await _updater.FindAsync(tests, ct).ConfigureAwait(false);
             var ready = Ready;
-            if (offer is null ? ready is null : ready == new ReadyUpdate(offer.List.Version, offer.List.Sha256)) return true;
+            if (offer is null ? ready is null : ready == new ReadyUpdate(offer.List.Version, offer.List.Sha256))
+            {
+                // A test version may have been released since it was downloaded.
+                if (offer is not null) lock (_lock) _released = !offer.Test;
+                return true;
+            }
 
-            // A version older than the one offered was not taken back: it stays, and the newer one is still to be done.
+            // A released version that is older than the one offered stays; the newer one is still to be done. A test
+            // version goes: test versions are not wanted any more.
             if (withdrawOnly && offer is not null && ready is not null && ready.Version < offer.List.Version)
             {
-                lock (_lock) _retry = true;
-                return false;
+                bool released;
+                lock (_lock)
+                {
+                    released = _released;
+                    if (released) _retry = true;
+                }
+
+                if (released) return false;
             }
 
             try
@@ -626,7 +652,11 @@ public sealed class UpdateService : IAsyncDisposable
                     Raise();
                     var fetched = await _updater
                         .DownloadAsync(offer, new Percent(this, cancel, version), ct).ConfigureAwait(false);
-                    lock (_lock) SetReady(fetched);
+                    lock (_lock)
+                    {
+                        SetReady(fetched);
+                        _released = !offer.Test;
+                    }
                 }
             }
             catch
@@ -769,7 +799,7 @@ public sealed class UpdateService : IAsyncDisposable
     private void SetReady(ReadyUpdate? ready)
     {
         if (ready == _ready) return;
-        _ready = ready;
+        (_ready, _released) = (ready, false);
         _rest = Settled();
     }
 
