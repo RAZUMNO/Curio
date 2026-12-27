@@ -7,7 +7,7 @@
     <Panel>
       <Border Name="PART_TransparencyFallback" IsHitTestVisible="False" />
       <Border Background="{TemplateBinding Background}" />
-      <VisualLayerManager>
+      <VisualLayerManager Name="PART_VisualLayerManager">
         <Panel>
           <Decorator Padding="{TemplateBinding OffScreenMargin}">
             <!-- A grid, so that the buttons stand at the foot and still come after the content, for Tab and screen readers. -->

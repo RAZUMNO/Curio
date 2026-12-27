@@ -32,7 +32,7 @@
     </Setter>
   </Style>
   <!-- A row's outline stays inside its own room: beside it are the next rows. -->
-  <Style Selector="ListBoxItem, MenuItem">
+  <Style Selector="ListBoxItem, ComboBoxItem, MenuItem">
     <Setter Property="FocusAdorner">
       <FocusAdornerTemplate>
         <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
