@@ -57,3 +57,7 @@
   "a file that is locked is left to the library check" stays for files that lie in `.trash` — costs one more message pair.
 - Ruling: `ToastDeleteLeft…` no longer promises that the check removes the file, because it does not when the user vouched for
   the files folder.
+- Fix wave: 2ca26d6d, 4aa6aca5. Final review round 2 (Opus High, that wave): all five addressed, ready to merge, two Minor.
+  Both fixed in b1c6263f (folder proven before anything moves; the text for a file that can't be moved); B-15 added.
+- Leftovers in the backlog: B-14 (`_busy` has no count of holders), B-15 (damaged bytes in `.trash` under the file's name).
+- Nothing has run on Windows by hand: `docs/windows-smoke/TD.md`.
