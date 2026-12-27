@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fail when a published Windows app lacks a licence notice, or ships a native library or program that THIRD-PARTY.md does
-# not name (final review K-4). A NativeAOT publish holds our exe and third-party native files only.
+# Fail when a published Windows app lacks a licence notice or text, or ships a native library or program that
+# THIRD-PARTY.md does not name (final review K-4). A NativeAOT publish holds our exe and third-party native files only.
 # Usage: scripts/check-publish-notices.sh <publish-dir>
 set -euo pipefail
 dir=${1:?usage: check-publish-notices.sh <publish-dir>}
@@ -20,6 +20,19 @@ for notice in THIRD-PARTY.md libvips-THIRD-PARTY-NOTICES.md SkiaSharp-HarfBuzzSh
 done
 
 if [ -s "$dir/THIRD-PARTY.md" ]; then
+  # The full texts it names, between backticks.
+  texts=$(grep -oE '`licenses/[^`]+`' "$dir/THIRD-PARTY.md" | tr -d '`' | sort -u || true)
+  if [ -z "$texts" ]; then
+    echo "::error::THIRD-PARTY.md names no licence text"
+    failed=1
+  fi
+  for text in $texts; do
+    if [ ! -s "$dir/$text" ]; then
+      echo "::error::Missing or empty licence text: $text"
+      failed=1
+    fi
+  done
+
   shopt -s nullglob nocaseglob
   for file in "$dir"/*.dll "$dir"/*.exe; do
     name=$(basename "$file")

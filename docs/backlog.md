@@ -60,14 +60,6 @@ Reproduced in the final review: back up, purge or resolve a file, move the files
 
 - Missing files are accepted when the folder carries this library's mark and the library was restored; size mismatches and the source end of a move are still refused.
 
-### ts-ahp.46 · Ship full licence texts before any public release
-
-THIRD-PARTY.md links the MIT, Apache, OFL and LGPL texts; the LGPL and Apache ask for the text itself with the distribution.
-
-**Done when:**
-
-- Full texts in the publish folder, checked by scripts/check-publish-notices.sh, within the 120 MB size limit (ts-ahp.42 measures it; linux-x64 was 119.2 MB without symbols).
-
 ### ts-sla · App size is 121.3 MB, over the 120 MB limit
 
 Measured by RAZUMNO on Windows 2026-12-23 without .pdb files: 121.34 MB (1024-based, as scripts/check-publish-size.sh counts), so the CI size check will fail once Actions runs. Largest: ffmpeg.exe and ffprobe.exe 25.9 + 25.7 million bytes with the same libraries linked in twice, app about 37, libvips 19, Skia 12. Measured on Linux: StackTraceSupport=false saves 2.1 million bytes but removes method names from logged errors; OptimizationPreference=Size saves 0.8. Sharing FFmpeg's libraries between the two exes would save most of 25.
