@@ -13,6 +13,11 @@ public sealed record SignedList(Version Version, string FileName, long Size, str
     /// <summary>No package of Curio is larger: a longer one is not downloaded.</summary>
     public const long MaxPackageBytes = 500 * 1024 * 1024;
 
+    /// <summary>A longer list is not one of ours, whether it comes from GitHub or lies on the disk.</summary>
+    public const int MaxListBytes = 64 * 1024;
+
+    public const int MaxSignatureBytes = 1024;
+
     /// <summary>The install id: it names the program folder and every package, and never changes (MU spec §6).</summary>
     public const string PackageId = "CurioApp";
 

@@ -22,6 +22,14 @@ public sealed class SignedListTests : IDisposable
     private UpdateProblem Problem(byte[] list, string signature, IReadOnlyList<string> keys) =>
         Assert.Throws<UpdateException>(() => SignedList.Read(list, signature, keys)).Problem;
 
+    // Whoever reads the two files, from GitHub or from the disk, takes no more than this.
+    [Fact]
+    public void The_list_and_its_signature_have_a_size_limit()
+    {
+        Assert.Equal(64 * 1024, SignedList.MaxListBytes);
+        Assert.Equal(1024, SignedList.MaxSignatureBytes);
+    }
+
     [Fact]
     public void A_good_list_is_read()
     {

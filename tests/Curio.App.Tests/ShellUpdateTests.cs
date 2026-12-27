@@ -342,6 +342,30 @@ public class ShellUpdateTests
     }
 
     [AvaloniaFact]
+    public async Task A_restore_that_cannot_ask_for_the_update_program_says_so_and_leaves_no_opening_page()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var restored = false;
+        rig.Shell.RestoreForTests = (_, _, _) =>
+        {
+            restored = true;
+            return Task.FromResult("backup.db");
+        };
+        rig.Dialogs.ConfirmAnswer = true;
+        rig.Shell.AddBanner(new IntegrityNotice("database disk image is malformed"));
+        rig.Updater.UpdateRunsFails = new InvalidOperationException("no process list");
+
+        await rig.Shell.Banners.Single(b => b.Tone == BannerTone.Error).Actions[0].RunCommand.ExecuteAsync(null)!
+            .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(restored);
+        Assert.IsNotType<OpeningPageViewModel>(rig.Shell.CurrentPage);
+        Assert.Contains(rig.Toasts.Shown, t => t.Text.Contains("no process list", StringComparison.Ordinal));
+        rig.Updater.UpdateRunsFails = null;
+    }
+
+    [AvaloniaFact]
     public async Task A_restart_that_cannot_start_brings_back_the_library_being_restored()
     {
         await using var rig = await Rig.CreateAsync();

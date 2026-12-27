@@ -30,6 +30,12 @@ public class ProgramNameTests
         Assert.All(projects, project => Assert.Empty(Versions(project)));
     }
 
+    // What the file's properties show: without this the SDK puts the commit behind it.
+    [Fact]
+    public void The_file_tells_the_bare_version() =>
+        Assert.Equal(AppVersion.Text,
+            typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+
     [Fact]
     public void The_old_name_is_gone()
     {

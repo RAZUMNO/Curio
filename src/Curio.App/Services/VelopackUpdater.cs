@@ -29,8 +29,6 @@ public sealed class VelopackUpdater(
 
     // What is being downloaded. Velopack deletes files that end in .nupkg or .partial, and this is neither.
     private const string FetchName = "download" + Temporary;
-    private const int MaxListBytes = 64 * 1024;
-    private const int MaxSignatureBytes = 1024;
 
     // Room beside the package and what the update program unpacks from it.
     private const long SpareBytes = 200 * 1024 * 1024;
@@ -151,8 +149,8 @@ public sealed class VelopackUpdater(
     // Null when the two files are not there or are not a list of ours.
     private async Task<SignedList?> ReadListAsync(Installation here, CancellationToken ct)
     {
-        var list = await ReadAtMostAsync(here.File(ListName), MaxListBytes, ct);
-        var signature = await ReadAtMostAsync(here.File(SignatureName), MaxSignatureBytes, ct);
+        var list = await ReadAtMostAsync(here.File(ListName), SignedList.MaxListBytes, ct);
+        var signature = await ReadAtMostAsync(here.File(SignatureName), SignedList.MaxSignatureBytes, ct);
         if (list is null || signature is null) return null;
         try
         {

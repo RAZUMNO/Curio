@@ -22,8 +22,6 @@ public sealed class ReleaseFeed(
     public const string Repository = "RAZUMNO/Curio";
 
     private const int MaxAnswerBytes = 2 * 1024 * 1024;
-    private const int MaxListBytes = 64 * 1024;
-    private const int MaxSignatureBytes = 1024;
     private const string ListName = "releases.win.json";
     private const string SignatureName = ListName + ".sig";
 
@@ -48,8 +46,8 @@ public sealed class ReleaseFeed(
         var answer = await _fetch.BytesAsync(Releases, MaxAnswerBytes, "application/vnd.github+json", ct);
         if (Highest(answer, tests) is not { } release || release.Version <= current) return null;
 
-        var list = await _fetch.BytesAsync(release.List, MaxListBytes, null, ct);
-        var signature = await _fetch.BytesAsync(release.Signature, MaxSignatureBytes, null, ct);
+        var list = await _fetch.BytesAsync(release.List, SignedList.MaxListBytes, null, ct);
+        var signature = await _fetch.BytesAsync(release.Signature, SignedList.MaxSignatureBytes, null, ct);
         var signed = SignedList.Read(list, Encoding.ASCII.GetString(signature), keys);
 
         // Else an old list of ours, hung on a new tag, would pass as news.

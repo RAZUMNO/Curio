@@ -706,16 +706,16 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         restoring.ShowRestoring();
         if (_closing) restoring.ShowClosing();
         CurrentPage = restoring;
-        if (!await UpdateProgramEndedAsync(restoring))
-        {
-            CurrentPage = NewStartPage();
-            return;
-        }
-
-        restoring.ShowRestoring();
         string? unfinished = null;
         try
         {
+            if (!await UpdateProgramEndedAsync(restoring))
+            {
+                CurrentPage = NewStartPage();
+                return;
+            }
+
+            restoring.ShowRestoring();
             var backup = await put();
             // What the user chose is not where the start page's "older backup" goes on from.
             if (!chosen) _restored[root] = backup;

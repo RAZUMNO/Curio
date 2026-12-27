@@ -94,7 +94,7 @@ internal sealed class HttpsFetch(HttpMessageHandler handler, string version, Tim
         }
         finally
         {
-            // Velopack takes a file that is there for a good one.
+            // A half or wrong file is of no use, and it takes room on the disk.
             if (opened && !whole) Delete(file);
         }
     }
