@@ -445,7 +445,8 @@ import starts and is dropped after 5 minutes without imports, so it costs no idl
   keep playing while the grid scrolls, and a tile that has been in view for 300 ms gets its loop
   although the grid still moves (a fling starts nothing for the tiles that rush past). Still
   thumbnails of tiles in view come first: loops wait for them, not for those of the rows
-  realized around the view. Playback pauses when the window is minimized.
+  realized around the view. While the grid moves only stored loops are read; one that is still to be
+  made is made once the grid rests. Playback pauses when the window is minimized.
 - Setting **Keep playing while scrolling** (on by default, for a PC that stutters): off, the
   playing tiles hold the frame they show, nothing is decoded and no new loop is read, and 200 ms
   after the last scroll they go on from that frame. It has no effect with *Play in grid* Off.
@@ -823,6 +824,8 @@ sync folder (`ts-tm3`).
 - §7.3 a tile that stays in view for 300 ms gets its loop during a scroll too (until then no loop
   was read before the grid had rested for 200 ms; user report from the Windows check of the new
   look, bead ts-8lt.32).
+- §7.3 during a scroll only stored loops are read: making one (ffmpeg) waits until the grid rests
+  (a scroll otherwise started, ended and started again the making of the same file, bead ts-8lt.32).
 - §7.3 that is now a setting, **Keep playing while scrolling**, on by default, so that a low-end
   PC can turn it off (user request, 2026-12-23).
 - §7 A reading of new files that is left out because a tile is selected or the grid is scrolled

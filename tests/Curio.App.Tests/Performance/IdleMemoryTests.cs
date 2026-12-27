@@ -60,7 +60,7 @@ public class IdleMemoryTests(AppBenchmarkLibrary library, ITestOutputHelper outp
     {
         using var f = new HostFixture();
         var frames = Loops.Webp(256, 256, 100, 100, 100, 100);
-        var loops = new FakeLoopSource { Loop = _ => frames };
+        var loops = new FakeLoopSource { Loop = _ => frames, Stored = _ => frames };
         var tiles = new FakeTileSource { Info = id => new TileInfo(id, "image/gif", "gif", 256, 256, null, 4, DecodeState.Ok, "inbox") };
         var clock = new ManualPlaybackClock();
         await using var host = await f.OpenAsync(create: true);
@@ -87,7 +87,7 @@ public class IdleMemoryTests(AppBenchmarkLibrary library, ITestOutputHelper outp
             await Task.Delay(5, Ct);
         }
 
-        output.WriteLine($"preview frames: {most / 1048576.0:F1} MB at most, {loops.Calls.Count} loops asked for, budget 64 MB");
+        output.WriteLine($"preview frames: {most / 1048576.0:F1} MB at most, {loops.Calls.Count + loops.StoredCalls.Count} loops asked for, budget 64 MB");
         Assert.True(most > FrameBudgetBytes / 2, $"the viewport did not fill the budget: {most} bytes");   // else nothing was tested
 
         await vm.CloseAsync();
