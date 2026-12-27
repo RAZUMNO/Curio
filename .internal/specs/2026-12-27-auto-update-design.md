@@ -1,12 +1,12 @@
 # Installer and updates (design spec)
 
-- **Date:** 2026-12-27 · **Status:** draft, waiting for the user's approval
+- **Date:** 2026-12-27 · **Status:** approved by the user 2026-12-27 (PR 23)
+- **Plan:** `.internal/plans/2026-12-27-mu-installer-and-updates.md`; it lists the few places where it decides more than this text
 - **Milestone:** **MU**, after the new Curio look (MD-a, merged) and **before the three game themes** (MD-b) and the viewer
   (M3) (U, 2026-12-27; this replaces the earlier choice "after the game themes"). Frame: the architecture spec
   (`.internal/specs/2026-12-09-curio-architecture-design.md`), §3, §7, §10 and §12. §14 lists what changes there.
 - **Marks:** **(U)** decided by the user. **(C)** Claude's call; the user can overrule it in review.
-- **Tracking:** no beads (U, 2026-12-27). Steps live in the build plan; what outlasts it goes to `docs/backlog.md` once
-  that file exists, and until then in §15.
+- **Tracking:** no beads (U, 2026-12-27). Steps live in the build plan; what outlasts it goes to `docs/backlog.md`.
 
 ## 1. Why
 
@@ -264,6 +264,20 @@ This covers every library, not only the one that was open during the update, and
 use "Restore a backup…" with the backup from before the update. Restoring must work for a library that is too new to open;
 the plan checks that and fixes it if it does not. There is no button for going back (C).
 
+### 7.6 The library database starts clean (U, 2026-12-27)
+
+Before the first public version, the seven steps the library database grew by become **one starting schema**. How a library
+is updated later (one step per format change, with a backup first) stays.
+
+- The start keeps the number 7 and makes exactly today's tables (C). So a library that today's Curio has opened **still opens,
+  and nobody has to make a new one**.
+- A library or backup from an earlier test version (1 to 6) is refused, unchanged, with a sentence that says why. The
+  library's files stay where they are.
+- Someone who wants an empty library anyway makes it with the installed 0.1.0, in another folder, and keeps the old one until
+  the new one is complete. The old library may hold the only copies of its files, named by their hash. So first **Export…**
+  them to an ordinary folder, with "Write a text file with tags" on, then add that folder to the new library. Curio does not
+  read those text files back: tags, ratings, synonyms, smart folders and the list of deleted files do not come along.
+
 ## 8. Making a release
 
 One script, `scripts/release.ps1`, does all of it, on the user's PC and in GitHub Actions alike:
@@ -326,14 +340,14 @@ GitHub gives each run, so there is no access key to renew.
 | Part | Where | Does |
 |---|---|---|
 | `ReleaseSignature` | `Curio.Online/Updates` | checks a list against the accepted public keys; no other part decides trust |
-| `SignedReleaseSource` | `Curio.Online/Updates` | Velopack's `IUpdateSource`: asks GitHub, picks the release, returns only a checked list, downloads the package |
+| `ReleaseFeed` | `Curio.Online/Updates` | asks GitHub, picks the release, returns only a checked list, downloads the package |
 | `IAppUpdater`, `VelopackUpdater` | `Curio.App/Services` | everything that touches Velopack's manager, behind an interface that tests replace |
 | `UpdateService` | `Curio.App/Services` | when to look, the state, one download at a time, "is another Curio open", what closing does |
 | `UpdatesViewModel` | `Curio.App/ViewModels` | the state as text and buttons, for Settings and the start page |
 | Version backup | `Curio.Data/Library/LibrarySession.cs` | §7.4 |
 | Key and signing tool | `tools/Curio.Release` | `keygen`, `sign`, `verify`; never part of the app |
 
-`Curio.Online` and `Curio.App` get the package `Velopack`; the direction between projects stays as it is. `Program.Main`
+Only `Curio.App` gets the package `Velopack`; the direction between projects stays as it is. `Program.Main`
 calls Velopack first, before the self-tests and Avalonia, because the installer starts the app with its own arguments.
 
 ## 12. Testing
