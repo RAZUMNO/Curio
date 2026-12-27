@@ -39,3 +39,6 @@
   - Ruling: no `verify` command in the key tool — the published app's self-test checks with the keys built into it, which is the check that counts; spec §11 is aligned in Task 12.
   - for Task 11: check with the built-in keys before publishing. For Task 13: tell RAZUMNO to make the keys inside the user folder (Windows inherits the folder's rights).
   - for Task 4: SignedList has a public constructor, so read list and signature again with SignedList.Read before installing.
+- Task 3: complete (43985e3..b893b2c), Opus Low review: approved, no Critical or Important.
+  - carried into Task 4 as its first commit: write the package beside its name (.partial) and move it once the hash fits; map errors of ReadAsStreamAsync too.
+  - for Task 4: the real handler sets AllowAutoRedirect = false and UseCookies = false, no credentials, with a test on its properties.
