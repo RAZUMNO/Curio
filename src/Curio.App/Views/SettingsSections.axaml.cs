@@ -61,6 +61,7 @@ public partial class SettingsSections : UserControl
         LibrarySection.IsVisible = index == 1;
         ImportSection.IsVisible = index == 2;
         GridSection.IsVisible = index == 3;
+        UpdatesSection.IsVisible = index == 4;
         OnAppearance = index == 0;
         SectionScroll.Offset = default;
     }

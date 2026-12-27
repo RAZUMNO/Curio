@@ -47,7 +47,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     /// <param name="demoItemCount">Null opens the last library; a count shows the demo library page with that many tiles.</param>
     public ShellViewModel(IUiDispatcher dispatcher, IDialogService dialogs, AppSettingsStore settings, PlatformServices platform,
         IToastService? toasts = null, int? demoItemCount = null, IClipboardFiles? clipboard = null,
-        IClipboardText? clipboardText = null, IPlaybackClock? playback = null, UpdateService? updates = null)
+        IClipboardText? clipboardText = null, IPlaybackClock? playback = null, UpdateService? updates = null,
+        IWebPages? pages = null)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(dialogs);
@@ -62,6 +63,14 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         };
         _platform = platform;
         _updates = updates;
+        if (updates is not null)
+        {
+            _ui = _ui with
+            {
+                Updates = new UpdatesViewModel(updates, platform.Clock, _ui.Toasts, RestartToUpdateAsync, pages ?? NoWebPages.Instance),
+            };
+        }
+
         _demoItemCount = demoItemCount;
         _noticeActions = new HostNoticeActions(RestoreBackupAsync, RetryMoveAsync, AbandonMoveAsync, ResumeJobsAsync,
             RecheckFilesRootAsync, LocateFilesRootAsync, UseFilesRootAnywayAsync);
@@ -85,6 +94,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     public bool IsStart => CurrentPage is StartPageViewModel;
 
     public bool HasLibrary => _host is not null;
+
+    internal UpdatesViewModel? Updates => _ui.Updates;
 
     /// <summary>
     /// True when closing the window must wait for the library to be let go: a library is open, one is opening, or a close
@@ -163,7 +174,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (problem is not null)
         {
             // Nothing ready is told by the state of the updates alone.
-            if (problem != UpdateProblem.Damaged) Toast(RestartFailure(problem.Value));
+            if (problem != UpdateProblem.Damaged) Toast(RestartFailure(problem.Value, updates.Ready?.Version));
             return;
         }
 
@@ -261,14 +272,14 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         closing.ShowClosing();
         CurrentPage = closing;
 
+        var version = updates.Ready?.Version;   // a failed install may forget it
         var problem = await last.RunAsync(restart);
         if (problem is null || !restart) return null;
-        return RestartFailure(problem.Value);
+        return RestartFailure(problem.Value, version);
     }
 
-    // One sentence for the rest until there is one for each reason.
-    private static string RestartFailure(UpdateProblem problem) =>
-        problem == UpdateProblem.InUse ? Strings.UpdateOtherCopy : Strings.UpdateRestartFailed;
+    private static string RestartFailure(UpdateProblem problem, Version? version) =>
+        problem == UpdateProblem.InUse ? Strings.UpdateOtherCopy : UpdatesViewModel.ProblemText(problem, version);
 
     /// <summary>Adds the banner for <paramref name="notice"/> (on the UI thread); equal notices are shown once.</summary>
     public void AddBanner(HostNotice notice)
@@ -313,6 +324,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         ToastHost.Dispose();
+        _ui.Updates?.Dispose();
         if (_host is not null && _noticeHandler is not null) _host.Notice -= _noticeHandler;
         _noticeHandler = null;
         _host = null;
@@ -551,7 +563,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
     }
 
-    private StartPageViewModel NewStartPage() => new(_ui.Dialogs, OpenLibraryAsync);
+    private StartPageViewModel NewStartPage() => new(_ui.Dialogs, OpenLibraryAsync) { Updates = _ui.Updates };
 
     private LibraryPageViewModel NewLibraryPage(LibraryHost? host, int demoItemCount = 0)
     {

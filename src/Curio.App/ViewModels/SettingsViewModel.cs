@@ -108,6 +108,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public AppearanceViewModel Appearance => _appearance ??= new AppearanceViewModel(_ui.Themes);
 
+    /// <summary>The Updates section. Its switches act at once and are no part of Save.</summary>
+    public UpdatesViewModel? Updates => _ui.Updates;
+
     public IAsyncRelayCommand SaveCommand { get; }
 
     public IAsyncRelayCommand BrowseBackupCommand { get; }

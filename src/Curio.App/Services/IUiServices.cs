@@ -51,13 +51,23 @@ public interface IDialogService
 }
 
 /// <summary>One button of a toast: <see cref="Run"/> runs when it is pressed, and the toast closes after it.</summary>
-public sealed record ToastAction(string Label, Func<Task> Run);
+public sealed record ToastAction(string Label, Func<Task> Run)
+{
+    /// <summary>The toast stays after this button: what it offers is still on offer.</summary>
+    public bool KeepsMessage { get; init; }
+}
 
 /// <summary>A short message, shown beside the title. Toasts with actions stay until acted on or closed.</summary>
 public sealed record ToastMessage(string Text, IReadOnlyList<ToastAction> Actions)
 {
     /// <summary>A finished import's report: it waits for Undo and failure toasts, and a newer report replaces it.</summary>
     public bool IsReport { get; init; }
+
+    /// <summary>
+    /// News that can wait (a new version is ready): it shows only while nothing else does, any other toast takes its
+    /// place at once, it comes back after it and never hides by itself. There is at most one: the newest replaces the older.
+    /// </summary>
+    public bool IsNews { get; init; }
 }
 
 /// <summary>Shows toasts. May be called from any thread.</summary>

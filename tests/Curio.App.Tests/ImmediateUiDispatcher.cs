@@ -61,3 +61,16 @@ public sealed class QueuedUiDispatcher : IUiDispatcher
         }
     }
 }
+
+/// <summary>Inline on the UI thread, else posted there: for a window bound to what a worker thread tells.</summary>
+public sealed class UiThreadDispatcher : IUiDispatcher
+{
+    public static readonly UiThreadDispatcher Instance = new();
+
+    public void Post(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) action();
+        else Avalonia.Threading.Dispatcher.UIThread.Post(action);
+    }
+}

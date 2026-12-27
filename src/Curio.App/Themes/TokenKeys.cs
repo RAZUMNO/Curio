@@ -60,7 +60,7 @@ public static class TokenKeys
         "TagsPageRowHeight", "TagsPageColumnGap", "TagsPageSynonymMaxWidth", "TagsPageGroupColumn", "TagsPageNumberColumn",
         "TagsPageEmptyMargin", "TagsPageStripBorderThickness", "TagsPageStripPadding", "TagsPageStripRulesMaxHeight",
         "TagsPageRuleColumn", "TagsPageEditorMargin", "TagsPageEditorPadding", "TagsPageEditorNameWidth", "TagsPageSwatchPadding", "TagsPageSwatchSize",
-        "StartLogoSize", "StartLogoMargin", "StartNameMargin", "StartIntroMargin", "StartMessageMargin",
+        "StartLogoSize", "StartLogoMargin", "StartNameMargin", "StartIntroMargin", "StartMessageMargin", "StartUpdatesMargin",
         "OpeningCancelHeight", "TitleStripHeight", "TitleStripTitleMargin", "ToolContentPadding", "ToolBarPadding", "ToolBarBorderThickness",
         "ThumbControlsHeight", "ThumbControlsMargin",
         "SidebarPadding", "SidebarHeadingMargin", "SidebarSubheadingMargin", "SidebarHeadingHeight", "SidebarRowHeight",

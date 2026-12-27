@@ -44,7 +44,7 @@ public partial class App : Application
             var updates = new AppUpdates(AppUpdates.UpdaterFor(demo: demoItems is not null), settings, platform.Clock, dispatcher);
             var shell = new ShellViewModel(dispatcher, dialogs, settings, platform, toasts, demoItems,
                 new AvaloniaClipboardFiles(() => window), new AvaloniaClipboardText(() => window),
-                new DispatcherPlaybackClock(), updates.Service);
+                new DispatcherPlaybackClock(), updates.Service, new AvaloniaWebPages(() => window));
             window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;
             updates.StartWhenShown(window);

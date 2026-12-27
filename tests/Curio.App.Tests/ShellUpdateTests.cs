@@ -7,6 +7,7 @@ using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Core.Import;
+using Curio.Core.Updates;
 using Curio.Data.Import;
 using Curio.Data.Library;
 using Curio.Data.Tests;
@@ -19,6 +20,9 @@ public class ShellUpdateTests
 {
     private static readonly Version Next = new(AppVersion.Current.Major, AppVersion.Current.Minor + 1, 0);
 
+    private static string CouldNotInstall => string.Format(
+        System.Globalization.CultureInfo.CurrentCulture, Strings.UpdateFailedInstall, ReleaseVersion.Text(Next), AppVersion.Text);
+
     // A window with a shell whose update service has a version ready, unless told otherwise.
     private sealed class Rig : IAsyncDisposable
     {
@@ -28,7 +32,7 @@ public class ShellUpdateTests
         {
             var settings = Settings = new AppSettingsStore(Path.Combine(_tmp.Path, "settings.json"));
             // The service's own short waits pass; the limit of an install is ended by hand.
-            Updates = new UpdateService(Updater, settings, Fixture.Clock, ImmediateUiDispatcher.Instance,
+            Updates = new UpdateService(Updater, settings, Fixture.Clock, UiThreadDispatcher.Instance,
                 (span, ct) => span < TimeSpan.FromSeconds(1) ? Task.Delay(5, ct) : Limits.Delay(span, ct));
             Shell = new ShellViewModel(ImmediateUiDispatcher.Instance, Dialogs, settings, Fixture.Platform(), Toasts, updates: Updates);
             Shell.OpenForTests = (r, p, ct) =>
@@ -85,6 +89,7 @@ public class ShellUpdateTests
             {
                 rig.Updater.Offered = FakeUpdater.Offer(Next);
                 await rig.Updates.CheckNowAsync();
+                Dispatcher.UIThread.RunJobs();
                 Assert.Equal(FakeUpdater.Ready(Next), rig.Updates.Ready);
             }
 
@@ -246,7 +251,7 @@ public class ShellUpdateTests
         else rig.Window.Close();
         await WaitUntilAsync(() => rig.Updater.InstallBegun.Task.IsCompleted);
         await rig.LetTheLimitPass();
-        await WaitUntilAsync(() => restart ? rig.Toasts.Shown.Any(t => t.Text == Strings.UpdateRestartFailed) : rig.Closed);
+        await WaitUntilAsync(() => restart ? rig.Toasts.Shown.Any(t => t.Text == CouldNotInstall) : rig.Closed);
 
         Assert.Equal(!restart, rig.Closed);
         Assert.Equal(restart, rig.Shell.HasLibrary);
@@ -379,7 +384,7 @@ public class ShellUpdateTests
 
         await rig.Shell.RestartToUpdateAsync();
         done.SetResult("backup.db");
-        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == Strings.UpdateRestartFailed));
+        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == CouldNotInstall));
         await restore;
 
         var page = Assert.IsType<LibraryPageViewModel>(rig.Shell.CurrentPage);
@@ -406,7 +411,7 @@ public class ShellUpdateTests
 
         await rig.Shell.RestartToUpdateAsync();
         if (finishes) release.SetResult();
-        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == Strings.UpdateRestartFailed));
+        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == CouldNotInstall));
         await create;
 
         if (finishes) Assert.True(rig.Shell.HasLibrary);
@@ -539,7 +544,7 @@ public class ShellUpdateTests
         rig.Updater.InstallFails = new Curio.Online.Updates.UpdateException(Curio.Online.Updates.UpdateProblem.NotInstalled);
 
         await rig.Shell.RestartToUpdateAsync();
-        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == Strings.UpdateRestartFailed));
+        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == CouldNotInstall));
 
         Assert.False(rig.Closed);
         if (library)

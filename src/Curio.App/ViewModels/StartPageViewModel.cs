@@ -21,6 +21,9 @@ public sealed partial class StartPageViewModel : ObservableObject
         _open = open;
     }
 
+    /// <summary>The line about updates under the buttons; null where there are none to show.</summary>
+    public UpdatesViewModel? Updates { get; init; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
     public partial string? ErrorText { get; private set; }
