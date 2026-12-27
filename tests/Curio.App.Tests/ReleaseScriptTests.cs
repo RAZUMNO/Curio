@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -62,13 +63,28 @@ public sealed partial class ReleaseScriptTests : IDisposable
     [Fact]
     public void Every_action_of_the_release_workflow_is_pinned_by_commit()
     {
-        var used = new[] { "release.yml", "ffmpeg.yml" }
-            .SelectMany(file => Uses().Matches(Read(".github", "workflows", file)).Select(m => m.Groups[1].Value))
+        // Every workflow, not only the release's: what runs on main can write the caches and artifacts a release meets.
+        var used = Directory.GetFiles(Path.Combine(RepoPaths.Root, ".github", "workflows"), "*.yml")
+            .SelectMany(file => Uses().Matches(File.ReadAllText(file)).Select(m => m.Groups[1].Value))
             .ToList();
 
         Assert.Contains(used, action => action.StartsWith("actions/checkout@", StringComparison.Ordinal));
         Assert.All(used.Where(action => !action.StartsWith("./", StringComparison.Ordinal)),
             action => Assert.Matches("@[0-9a-f]{40}$", action));
+    }
+
+    [Fact]
+    public void A_release_builds_FFmpeg_from_the_pinned_sources_and_no_cache()
+    {
+        var release = Read(".github", "workflows", "release.yml");
+        var ffmpeg = Read(".github", "workflows", "ffmpeg.yml");
+
+        Assert.Contains("cache: false", Block(Block(release, "jobs:", 0), "  ffmpeg:", 2));
+        Assert.DoesNotContain("actions/cache", release);
+        // The one step restores and saves, so leaving it out does neither.
+        Assert.Equal(1, Count(ffmpeg, "uses: actions/cache"));
+        var step = Assert.Single(ffmpeg.Split("\n      - "), step => step.Contains("uses: actions/cache"));
+        Assert.Contains("if: inputs.cache\n", step);
     }
 
     [Fact]
@@ -99,10 +115,11 @@ public sealed partial class ReleaseScriptTests : IDisposable
     [InlineData("a version other than the program's", "Directory.Build.props says 0.3.0")]
     [InlineData("a version of another form", "not a version")]
     [InlineData("no notes", "docs/releases/0.2.0.md")]
-    [InlineData("no FFmpeg", "artifacts/ffmpeg")]
+    [InlineData("no FFmpeg", "a CI run on main")]
     [InlineData("a changed FFmpeg", "ffprobe.exe is not the file")]
     [InlineData("FFmpeg of other scripts", "not made from today's scripts/ffmpeg")]
     [InlineData("signing without built-in keys", "no public key is built in")]
+    [InlineData("a commit that is not on origin's main", "not origin's main")]
     public void The_script_refuses(string what, string reason)
     {
         var repo = Repository();
@@ -123,6 +140,7 @@ public sealed partial class ReleaseScriptTests : IDisposable
                 repo.Write("pem.txt", "not read");
                 phase = ["-Phase", "Sign", "-KeyFile", repo.PathTo("pem.txt")];
                 break;
+            case "a commit that is not on origin's main": repo.MoveMain(); break;
         }
 
         var (code, output) = repo.Release(["-Version", version, .. phase]);
@@ -143,12 +161,86 @@ public sealed partial class ReleaseScriptTests : IDisposable
         Assert.Contains("dotnet publish failed", output);
     }
 
+    // Part 1 of the Windows checklist builds a setup file from a branch that is not merged yet.
+    [Fact]
+    public void With_Trial_a_build_does_not_ask_for_main()
+    {
+        var repo = Repository();
+        repo.MoveMain();
+
+        var (code, output) = repo.Release(["-Version", Version, "-Phase", "Build", "-Trial"]);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("dotnet publish failed", output);
+    }
+
+    [Theory]
+    [InlineData("Sign")]
+    [InlineData("All")]
+    public void Trial_goes_with_the_build_alone(string phase)
+    {
+        var (code, output) = Repository().Release(["-Version", Version, "-Phase", phase, "-Trial"]);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("-Trial goes with -Phase Build", output);
+    }
+
+    [Fact]
+    public void What_was_built_with_Trial_is_neither_signed_nor_published()
+    {
+        using var key = new ECDsaKey();
+        var repo = Trial(key);
+        var (built, output) = repo.Release(["-Version", Version, "-Phase", "Build", "-Trial", "-From", repo.FakeApp("exit 1")]);
+        Assert.True(built == 0, output);
+
+        var (signed, notSigned) = repo.Release(["-Version", Version, "-Phase", "Sign"], key.Pem);
+        var (published, notPublished) = repo.Release(["-Version", Version, "-Phase", "Publish"]);
+
+        Assert.NotEqual(0, signed);
+        Assert.Contains("built with -Trial", notSigned);
+        Assert.NotEqual(0, published);
+        Assert.Contains("trial", notPublished);
+        Assert.False(File.Exists(repo.PathTo($"artifacts/release/{Version}/releases.win.json.sig")));
+        Assert.Empty(repo.GhCalls);
+    }
+
+    // The real vpk, with one of the small Windows programs its own package brings.
+    [Fact]
+    public void Vpk_packs_a_Windows_program_into_one_full_package()
+    {
+        using var key = new ECDsaKey();
+        var repo = Trial(key);
+
+        var (code, output) = repo.Release(["-Version", Version, "-Phase", "Build", "-From", repo.WindowsApp()]);
+
+        Assert.True(code == 0, output);
+        var folder = repo.PathTo($"artifacts/release/{Version}");
+        var assets = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "releases.win.json")))!["Assets"]!.AsArray();
+        Assert.Equal("Full", (string?)Assert.Single(assets)!["Type"]);
+        Assert.All(FourFiles[..3], name => Assert.True(new FileInfo(Path.Combine(folder, name)) is { Exists: true, Length: > 0 }, name));
+    }
+
+    // vpk logs that it failed and still ends with 0.
+    [Fact]
+    public void A_Curio_exe_that_is_no_Windows_program_is_refused()
+    {
+        using var key = new ECDsaKey();
+        var repo = Trial(key);
+
+        var (code, output) = repo.Release(["-Version", Version, "-Phase", "Build", "-From", repo.NoWindowsApp()]);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("vpk pack failed", output);
+        Assert.False(File.Exists(repo.PathTo($"artifacts/release/{Version}.json")));
+    }
+
     [Fact]
     public void A_trial_makes_the_four_files_and_uploads_nothing()
     {
         using var key = new ECDsaKey();
         var repo = Trial(key);
         var app = repo.FakeApp($"echo list=ok version={Version}");
+        repo.MoveMain();
 
         var (code, output) = repo.Release(["-Version", Version, "-From", app], key.Pem);
 
@@ -160,8 +252,6 @@ public sealed partial class ReleaseScriptTests : IDisposable
         var package = File.ReadAllBytes(Path.Combine(folder, signed.FileName));
         Assert.Equal(Convert.ToHexString(SHA256.HashData(package)), signed.Sha256);
         Assert.Equal(package.Length, signed.Size);
-        var assets = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "releases.win.json")))!["Assets"]!.AsArray();
-        Assert.Equal("Full", (string?)Assert.Single(assets)!["Type"]);
 
         // The app checked with the keys built into it, and no program but the key tool was given the key.
         var called = File.ReadAllText(repo.AppLog);
@@ -249,7 +339,7 @@ public sealed partial class ReleaseScriptTests : IDisposable
     {
         using var key = new ECDsaKey();
         var repo = Built(key);
-        repo.Write("gh-fails", "");
+        repo.Gh("fails");
 
         var (code, output) = repo.Release(["-Version", Version, "-Phase", "Publish"]);
 
@@ -257,6 +347,91 @@ public sealed partial class ReleaseScriptTests : IDisposable
         Assert.DoesNotContain(repo.GhCalls, call => call.Contains("--draft=false"));
         Assert.Contains("https://github.com/RAZUMNO/Curio/releases", output);
         Assert.Contains("releases.win.json.sig", output);
+    }
+
+    [Theory]
+    [InlineData("extra")]
+    [InlineData("released")]
+    [InlineData("wrong-digest")]
+    public void A_draft_that_is_not_as_uploaded_is_not_published(string what)
+    {
+        using var key = new ECDsaKey();
+        var repo = Built(key);
+        repo.Gh(what);
+
+        var (code, output) = repo.Release(["-Version", Version, "-Phase", "Publish"]);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("the draft v0.2.0", output);
+        Assert.DoesNotContain(repo.GhCalls, call => call.Contains("--draft=false"));
+    }
+
+    // An older gh, or GitHub, names no digest: the names and sizes must do.
+    [Fact]
+    public void A_draft_without_digests_is_published()
+    {
+        using var key = new ECDsaKey();
+        var repo = Built(key);
+        repo.Gh("no-digest");
+
+        var (code, output) = repo.Release(["-Version", Version, "-Phase", "Publish"]);
+
+        Assert.True(code == 0, output);
+    }
+
+    [Fact]
+    public void A_GitHub_that_cannot_say_whether_the_release_exists_stops_the_upload()
+    {
+        using var key = new ECDsaKey();
+        var repo = Built(key);
+        repo.Gh("down");
+
+        var (code, output) = repo.Release(["-Version", Version, "-Phase", "Publish"]);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("HTTP 502", output);
+        Assert.DoesNotContain(repo.GhCalls, call => call.StartsWith("release create", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Publishing_asks_for_the_origin_it_uploads_to()
+    {
+        using var key = new ECDsaKey();
+        var repo = Built(key);
+
+        foreach (var address in new[] { "https://github.com/someone/Curio", "https://github.com/RAZUMNO/Curio-archive.git",
+                     "https://example.invalid/RAZUMNO/Curio", "git@github.com:someone/Curio.git" })
+        {
+            repo.Origin(address);
+            var (code, output) = repo.Release(["-Version", Version, "-Phase", "Publish"]);
+            Assert.NotEqual(0, code);
+            Assert.Contains("origin is not github.com/RAZUMNO/Curio", output);
+        }
+
+        Assert.Empty(repo.GhCalls);
+        foreach (var address in new[] { "https://github.com/razumno/curio.git", "git@github.com:RAZUMNO/Curio",
+                     "ssh://git@github.com/RAZUMNO/Curio.git", "https://GitHub.com/RAZUMNO/Curio/" })
+        {
+            repo.Origin(address);
+            var (_, output) = repo.Release(["-Version", Version, "-Phase", "Publish"]);
+            Assert.DoesNotContain("origin is not", output);
+            // The first publishes; the others get as far as finding its release.
+            Assert.True(output.Contains("Published v0.2.0") || output.Contains("a release v0.2.0 already"), output);
+        }
+    }
+
+    [Fact]
+    public void Publishing_refuses_when_main_has_moved()
+    {
+        using var key = new ECDsaKey();
+        var repo = Built(key);
+        repo.MoveMain();
+
+        var (code, output) = repo.Release(["-Version", Version, "-Phase", "Publish"]);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("not origin's main", output);
+        Assert.Empty(repo.GhCalls);
     }
 
     [Fact]
@@ -353,6 +528,7 @@ public sealed partial class ReleaseScriptTests : IDisposable
         private readonly string _root;
         private readonly string _outside;
         private readonly string _pwsh;
+        private readonly string _origin;
 
         public ReleaseRepository(string temp)
         {
@@ -370,7 +546,7 @@ public sealed partial class ReleaseScriptTests : IDisposable
                 Copy(file);
             }
 
-            Write(".gitignore", "artifacts/\nbin/\nobj/\n*.pem\npem.txt\ngh-fails\n");
+            Write(".gitignore", "artifacts/\nbin/\nobj/\n*.pem\npem.txt\n");
             Props(Version);
             Write("docs/releases/0.2.0.md", "Something new.\n");
             Write("src/Curio.Online/Updates/ReleaseKeys.cs", "public static IReadOnlyList<string> All { get; } = [];\n");
@@ -380,6 +556,8 @@ public sealed partial class ReleaseScriptTests : IDisposable
             Git(_outside, "init", "--quiet", "--bare", origin);
             Git(_root, "init", "--quiet");
             Git(_root, "remote", "add", "origin", origin);
+            _origin = origin;
+            Origin($"https://github.com/{ReleaseFeed.Repository}");
             Commit();
             Tag("v0.1.0");
         }
@@ -425,6 +603,46 @@ public sealed partial class ReleaseScriptTests : IDisposable
         {
             Git(_root, "add", "--all");
             Git(_root, "commit", "--quiet", "--allow-empty", "-m", "test");
+            Git(_root, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/main");
+        }
+
+        /// <summary>The address origin is configured with. Git is led to the local one, so nothing leaves the machine.</summary>
+        public void Origin(string address)
+        {
+            Git(_root, "config", "remote.origin.url", address);
+            Git(_root, "config", "--add", $"url.{_origin}.insteadOf", address);
+        }
+
+        /// <summary>Someone else's commit lands on origin's main.</summary>
+        public void MoveMain()
+        {
+            var other = Git(_root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "other").Trim();
+            Git(_root, "push", "--quiet", "origin", $"{other}:refs/heads/main");
+        }
+
+        /// <summary>Makes the stand-in for gh behave in one of its odd ways.</summary>
+        public void Gh(string what) => File.WriteAllText(Path.Combine(_outside, "gh-" + what), "");
+
+        /// <summary>A folder whose Curio.exe is a small Windows program, one that vpk's own package brings.</summary>
+        public string WindowsApp()
+        {
+            var version = (string)JsonNode.Parse(Read(".config", "dotnet-tools.json"))!["tools"]!["vpk"]!["version"]!;
+            var packages = Environment.GetEnvironmentVariable("NUGET_PACKAGES")
+                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
+            var program = Path.Combine(packages, "vpk", version, "vendor", "stub_x64.exe");
+            Assert.SkipUnless(File.Exists(program), "vpk is not restored: dotnet tool restore");
+            var folder = Path.Combine(_outside, "windows-app");
+            Directory.CreateDirectory(folder);
+            File.Copy(program, Path.Combine(folder, "Curio.exe"));
+            return folder;
+        }
+
+        public string NoWindowsApp()
+        {
+            var folder = Path.Combine(_outside, "no-windows-app");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "Curio.exe"), "not a program");
+            return folder;
         }
 
         public void Tag(string name)
@@ -433,7 +651,10 @@ public sealed partial class ReleaseScriptTests : IDisposable
             Git(_root, "push", "--quiet", "origin", name);
         }
 
-        /// <summary>A folder with a stand-in for the published app: it notes how it was called and then does this.</summary>
+        /// <summary>
+        /// A folder with a stand-in for the published app: it notes how it was called and then does this. It is a shell
+        /// script, which vpk cannot pack, so vpk gets a stand-in too: it hands over a package made here.
+        /// </summary>
         public string FakeApp(string then)
         {
             var folder = Path.Combine(_outside, "app");
@@ -442,7 +663,26 @@ public sealed partial class ReleaseScriptTests : IDisposable
                 $"echo \"$@\" >> '{AppLog}'\n"
                 + $"if [ -n \"$CURIO_UPDATE_KEY\" ]; then echo key=given >> '{AppLog}'; else echo key=none >> '{AppLog}'; fi\n"
                 + then + "\n");
+            Pack(folder);
             return folder;
+        }
+
+        private void Pack(string app)
+        {
+            var packed = Path.Combine(_outside, "packed");
+            Directory.CreateDirectory(packed);
+            var package = Path.Combine(packed, $"CurioApp-{Version}-full.nupkg");
+            File.Delete(package);
+            using (var zip = ZipFile.Open(package, ZipArchiveMode.Create))
+            {
+                zip.CreateEntryFromFile(Path.Combine(app, "Curio.exe"), "lib/app/Curio.exe");
+            }
+
+            var bytes = File.ReadAllBytes(package);
+            File.WriteAllText(Path.Combine(packed, "CurioApp-win-Setup.exe"), "setup");
+            File.WriteAllText(Path.Combine(packed, "releases.win.json"), $$"""
+                {"Assets":[{"PackageId":"CurioApp","Version":"{{Version}}","Type":"Full","FileName":"{{Path.GetFileName(package)}}","SHA256":"{{Convert.ToHexString(SHA256.HashData(bytes))}}","Size":{{bytes.Length}}}]}
+                """);
         }
 
         public (int Code, string Output) Release(string[] arguments, string? key = null, bool gh = true)
@@ -462,6 +702,8 @@ public sealed partial class ReleaseScriptTests : IDisposable
             environment.Remove("CURIO_UPDATE_KEY");
             environment.Remove("GH_TOKEN");
             environment.Remove("GITHUB_TOKEN");
+            // Nobody's own settings: they may rewrite addresses.
+            environment["GIT_CONFIG_GLOBAL"] = environment["GIT_CONFIG_SYSTEM"] = Path.Combine(_outside, "no-git-config");
             if (key is not null) environment["CURIO_UPDATE_KEY"] = key;
             // The owner's PC: numbers and dates must not depend on it.
             environment["LANG"] = environment["LC_ALL"] = "ru_RU.UTF-8";
@@ -484,28 +726,49 @@ public sealed partial class ReleaseScriptTests : IDisposable
             var tools = Path.Combine(_outside, "tools");
             if (Directory.Exists(tools)) Directory.Delete(tools, recursive: true);
             Directory.CreateDirectory(tools);
-            foreach (var name in new[] { "git", "dotnet", "bash", "cat", "chmod", "cp", "sh", "uname" })
+            foreach (var name in new[] { "git", "bash", "cat", "chmod", "cp", "sh", "uname" })
             {
                 if (OnPath(name) is { } found) File.CreateSymbolicLink(Path.Combine(tools, name), found);
             }
+
+            // vpk's stand-in (see FakeApp); everything else goes to the real dotnet.
+            Script(Path.Combine(tools, "dotnet"),
+                $$"""
+                if [ "$1" = vpk ] && [ -d '{{Path.Combine(_outside, "packed")}}' ]; then
+                  while [ $# -gt 1 ]; do [ "$1" != --outputDir ] || out=$2; shift; done
+                  /bin/mkdir -p "$out" && /bin/cp '{{Path.Combine(_outside, "packed")}}'/* "$out"/
+                  exit
+                fi
+                exec '{{OnPath("dotnet")}}' "$@"
+                """);
 
             if (gh)
             {
                 // Notes every call; a release is there only after it was made, with the files it was given.
                 var log = Path.Combine(_outside, "gh.log");
                 var made = Path.Combine(_outside, "gh.assets");
+                var odd = Path.Combine(_outside, "gh-");
                 Script(Path.Combine(tools, "gh"),
                     $$"""
                     echo "$@" >> '{{log}}'
                     case "$2" in
-                      view) [ -f '{{made}}' ] || exit 1; printf '{"isDraft":true,"assets":['; cat '{{made}}'; printf ']}' ;;
+                      view)
+                        [ ! -f '{{odd}}down' ] || { echo 'HTTP 502: Bad Gateway' >&2; exit 1; }
+                        [ -f '{{made}}' ] || { echo 'release not found' >&2; exit 1; }
+                        draft=true; [ ! -f '{{odd}}released' ] || draft=false
+                        printf '{"isDraft":%s,"assets":[' "$draft"; cat '{{made}}'
+                        [ ! -f '{{odd}}extra' ] || printf ',{"name":"other.exe","size":1}'
+                        printf ']}' ;;
                       create)
-                        [ ! -f '{{PathTo("gh-fails")}}' ] || exit 1
+                        [ ! -f '{{odd}}fails' ] || exit 1
                         comma=
                         for a in "$@"; do
                           case "$a" in
                             */artifacts/release/*)
-                              printf '%s{"name":"%s","size":%s}' "$comma" "${a##*/}" "$(/usr/bin/stat -c %s "$a")" >> '{{made}}'
+                              hash=$(/usr/bin/sha256sum "$a"); digest=",\"digest\":\"sha256:${hash%% *}\""
+                              [ ! -f '{{odd}}wrong-digest' ] || digest=',"digest":"sha256:0000"'
+                              [ ! -f '{{odd}}no-digest' ] || digest=',"digest":null'
+                              printf '%s{"name":"%s","size":%s%s}' "$comma" "${a##*/}" "$(/usr/bin/stat -c %s "$a")" "$digest" >> '{{made}}'
                               comma=, ;;
                           esac
                         done ;;

@@ -1,10 +1,16 @@
 # The bundled minimal LGPL ffmpeg/ffprobe (spec §9.3), built from pinned, hash-checked tarballs inside a container
 # pinned by digest (scripts/ffmpeg/versions.sh). Rebuilt only when scripts/ffmpeg changes. Called by ci.yml and
-# release.yml; the artifacts are ffmpeg-win64 and ffmpeg-linux64.
+# release.yml; the artifacts are ffmpeg-win64 and ffmpeg-linux64. A release asks for no cache: other runs can write it,
+# and what is signed must come from the pinned tarballs.
 name: FFmpeg
 
 on:
   workflow_call:
+    inputs:
+      cache:
+        description: "Take and keep the build in the cache"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -22,6 +28,7 @@ jobs:
 
       - name: Restore ffmpeg build
         id: cache
+        if: inputs.cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: artifacts/ffmpeg/${{ matrix.target }}

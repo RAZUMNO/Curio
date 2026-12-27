@@ -26,6 +26,8 @@ jobs:
   ffmpeg:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ffmpeg.yml
+    with:
+      cache: false
 
   build:
     if: github.ref == 'refs/heads/main'

@@ -2,19 +2,21 @@
 # Makes a release of Curio (MU spec §8): builds, signs and publishes it, on the owner's PC and in GitHub Actions alike.
 # docs/releasing.md says how to use it.
 #
-#   scripts/release.ps1 -Version 0.1.0 [-Phase All|Build|Sign|Publish] [-KeyFile <pem>] [-From <folder>]
+#   scripts/release.ps1 -Version 0.1.0 [-Phase All|Build|Sign|Publish] [-KeyFile <pem>] [-From <folder>] [-Trial]
 #
 # Build    checks the repository, publishes the app, runs CI's checks on it and packs it into artifacts/release/<version>.
 # Sign     signs the list of versions and lets the app of that very package check the signature with its built-in keys.
 # Publish  uploads the four files as a draft test version and then publishes it.
 # -From    packs a folder that is there already (a trial on Linux). What it makes is never uploaded.
+# -Trial   builds a commit that is not origin's main (the Windows checklist, before a merge). Never signed or uploaded.
 #
 # The private key comes from CURIO_UPDATE_KEY or -KeyFile. It is never an argument, never printed, never written.
 param(
     [Parameter(Mandatory)][string]$Version,
     [ValidateSet('All', 'Build', 'Sign', 'Publish')][string]$Phase = 'All',
     [string]$KeyFile,
-    [string]$From
+    [string]$From,
+    [switch]$Trial
 )
 
 Set-StrictMode -Version 3
@@ -65,6 +67,25 @@ function Assert-Clean {
     if ($changes.Count -ne 0) { Stop-Release "the working copy has uncommitted changes:`n$($changes -join "`n")" }
 }
 
+function Assert-Main([string]$commit) {
+    $main = @(git ls-remote origin refs/heads/main)
+    Assert-Exit 'asking origin for its main'
+    if ($main.Count -ne 1 -or ($main[0] -split "`t")[0] -cne $commit) {
+        Stop-Release 'this commit is not origin''s main: a release is made of main as it is now, so update main and build again'
+    }
+}
+
+# The checks ask origin, the upload goes to $repository: they must be one. The address is not repeated, as it can hold a
+# password.
+function Assert-Origin {
+    $address = git config --get remote.origin.url
+    Assert-Exit 'reading the address of origin'
+    $hosts = '(https://([^/@]*@)?github\.com/|git@github\.com:|ssh://git@github\.com(:22)?/)'
+    if ($address -notmatch "^$hosts$([regex]::Escape($repository))(\.git)?/?\z") {
+        Stop-Release "origin is not github.com/$repository, where the release would be uploaded"
+    }
+}
+
 function Assert-Newer {
     $tags = @(git ls-remote --tags --refs origin 'v*')
     Assert-Exit 'asking origin for its tags'
@@ -85,7 +106,7 @@ function Assert-Ffmpeg {
     $manifestFile = 'artifacts/ffmpeg/ffmpeg-manifest.json'
     foreach ($file in $manifestFile, 'artifacts/ffmpeg/ffmpeg.exe', 'artifacts/ffmpeg/ffprobe.exe') {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-            Stop-Release "$file is missing: artifacts/ffmpeg holds the unpacked ffmpeg-win64 build of CI"
+            Stop-Release "$file is missing: artifacts/ffmpeg holds the unpacked ffmpeg-win64 build of a CI run on main (docs/releasing.md)"
         }
     }
     $manifest = Get-Content -LiteralPath $manifestFile -Raw | ConvertFrom-Json
@@ -98,7 +119,7 @@ function Assert-Ffmpeg {
     $sums = -join ('versions.sh', 'build.sh' | ForEach-Object { "$(Get-Sha256 "scripts/ffmpeg/$_")  $_`n" })
     $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($sums)))
     if ($hash -ne $manifest.ConfigHash) {
-        Stop-Release 'artifacts/ffmpeg was not made from today''s scripts/ffmpeg: take the build CI made for them'
+        Stop-Release 'artifacts/ffmpeg was not made from today''s scripts/ffmpeg: take the build of a CI run on main'
     }
 }
 
@@ -178,6 +199,7 @@ function Invoke-Build {
         Assert-Ffmpeg
         $commit = git rev-parse HEAD
         Assert-Exit 'git rev-parse'
+        if (-not $Trial) { Assert-Main $commit }
     }
 
     # Empty, so that the list holds one package and nothing of an earlier try is taken along.
@@ -201,17 +223,21 @@ function Invoke-Build {
 
     dotnet tool restore | Out-Host
     Assert-Exit 'dotnet tool restore'
-    dotnet vpk '[win]' pack -r win-x64 --packId CurioApp --packTitle Curio --packVersion $Version --mainExe Curio.exe `
+    $packed = dotnet vpk '[win]' pack -r win-x64 --packId CurioApp --packTitle Curio --packVersion $Version --mainExe Curio.exe `
         --packAuthors RAZUMNO --icon src/Curio.App/Assets/curio.ico --shortcuts StartMenuRoot --delta None --noPortable `
-        --packDir $app --outputDir $folder | Out-Host
-    Assert-Exit 'vpk pack'
+        --packDir $app --outputDir $folder 2>&1 | ForEach-Object { Write-Host "$_"; "$_" }
+    # vpk can log an error, leave the package half made and still end with 0.
+    if ($LASTEXITCODE -ne 0 -or @($packed) -cmatch '\[[0-9:]+ (ERR|FTL)\]') { Stop-Release 'vpk pack failed: see its lines above' }
     Move-Item -LiteralPath "$folder/CurioApp-win-Setup.exe" -Destination "$folder/Curio-Setup.exe"
     Assert-Package
 
     $files = @{}
     foreach ($name in $built) { $files[$name] = Get-Sha256 "$folder/$name" }
-    Write-Record @{ version = $Version; commit = "$($From ? '' : $commit)"; trial = [bool]$From; files = $files }
+    Write-Record @{
+        version = $Version; commit = "$($From ? '' : $commit)"; trial = [bool]($From -or $Trial); unmerged = [bool]$Trial; files = $files
+    }
     Write-Host "Built $Version into $folder"
+    if ($Trial) { Write-Host 'A trial: it is neither signed nor uploaded.' }
 }
 
 function Invoke-Sign {
@@ -220,6 +246,7 @@ function Invoke-Sign {
     Assert-KeyGiven
     $record = Read-Record
     if ($record.version -cne $Version) { Stop-Release "$recordFile is not of $Version" }
+    if ($record.unmerged) { Stop-Release "$folder was built with -Trial: it is never signed" }
     Assert-Files $record $built
     Assert-Package
 
@@ -251,13 +278,15 @@ function Invoke-Sign {
 function Invoke-Publish {
     Assert-Version
     $record = Read-Record
-    if ($record.trial) { Stop-Release "$folder is a trial made with -From: it is never uploaded" }
+    if ($record.trial) { Stop-Release "$folder is a trial made with -From or -Trial: it is never uploaded" }
+    Assert-Origin
     Assert-Clean
     $commit = git rev-parse HEAD
     Assert-Exit 'git rev-parse'
     if ($record.version -cne $Version -or $record.commit -cne $commit) {
         Stop-Release "$folder was built from another commit than this one: build again"
     }
+    Assert-Main $commit
     Assert-Newer
     Assert-Notes
     $names = $built + $signature
@@ -276,9 +305,13 @@ attach all four, paste the text of $notes, keep "Set as a pre-release" ticked, a
 "@
     if (-not (Get-Command gh -ErrorAction Ignore)) { Stop-Release "nothing was uploaded: the GitHub CLI (gh) is not installed.`n$byHand" }
 
-    gh release view $tag --repo $repository --json isDraft 2>&1 | Out-Null
+    $seen = gh release view $tag --repo $repository --json isDraft 2>&1 | Out-String
     if ($LASTEXITCODE -eq 0) {
         Stop-Release "there is a release $tag already. If it is a draft left over from a try, delete it at https://github.com/$repository/releases and run this again"
+    }
+    # Any other failure (no network, not signed in) says nothing about whether there is one.
+    if ($seen -notmatch 'release not found') {
+        Stop-Release "nothing was uploaded: gh could not say whether there is a release $tag already. It said: $($seen.Trim())`n$byHand"
     }
 
     # A draft first: an installed Curio must never see a release without its files.
@@ -289,11 +322,19 @@ attach all four, paste the text of $notes, keep "Set as a pre-release" ticked, a
 
     $draft = gh release view $tag --repo $repository --json isDraft,assets
     Assert-Exit 'looking at the draft'
-    $assets = @(($draft | ConvertFrom-Json).assets)
+    $draft = $draft | ConvertFrom-Json
+    $releases = "https://github.com/$repository/releases"
+    if (-not $draft.isDraft) { Stop-Release "the draft $tag is no draft any more, though this run did not publish it: look at it at $releases" }
+    $assets = @($draft.assets)
+    $stays = "so it stays a draft: delete it at $releases and run this again"
+    if ($assets.Count -ne $names.Count) { Stop-Release "the draft $tag does not hold exactly the $($names.Count) files, $stays" }
     foreach ($name in $names) {
         $size = (Get-Item -LiteralPath "$folder/$name").Length
-        if (-not ($assets | Where-Object { $_.name -ceq $name -and $_.size -eq $size })) {
-            Stop-Release "the draft $tag does not hold $name as it is here, so it stays a draft: delete it at https://github.com/$repository/releases and run this again"
+        $asset = @($assets | Where-Object { $_.name -ceq $name -and $_.size -eq $size })
+        # Not every gh and GitHub name a digest; where one does, it must be that of the file here.
+        $digest = if ($asset.Count -eq 1) { $asset[0].PSObject.Properties['digest'] }
+        if ($asset.Count -ne 1 -or ($digest -and $digest.Value -and $digest.Value -ne "sha256:$($record.files[$name])")) {
+            Stop-Release "the draft $tag does not hold $name as it is here, $stays"
         }
     }
 
@@ -308,6 +349,7 @@ $env:CURIO_UPDATE_KEY = $null
 $code = 0
 $pushed = $false
 try {
+    if ($Trial -and $Phase -ne 'Build') { Stop-Release '-Trial goes with -Phase Build' }
     if ($From) {
         if ($Phase -eq 'Publish') { Stop-Release 'a trial made with -From is never uploaded' }
         $From = Resolve-Given $From 'folder' Container

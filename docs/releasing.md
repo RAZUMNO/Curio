@@ -10,13 +10,26 @@ versions too" switched on get it.
 2. Write `docs/releases/<version>.md`: a few plain sentences on what is new. Curio's **What's new** shows them.
 3. Merge both into `main`. The public keys must be in `src/Curio.Online/Updates/ReleaseKeys.cs`.
 
+A release is always made of `main` as it is on GitHub at that moment. If `main` moves on in between, start again.
+
 ## In GitHub Actions
 
 1. Actions → **Release** → **Run workflow**, on `main`, with the version.
-2. Approve the step that waits for the environment `release`. It signs and publishes.
+2. Before you approve, check two things: the run is on `main`, and **you** started it. If not, reject it.
+3. Approve the step that waits for the environment `release`. It signs and publishes.
 
-Once, before the first time: make the environment `release` in the repository's settings with yourself as required
-reviewer, and add the everyday private key as its secret `CURIO_UPDATE_KEY`.
+### Set up once, before the first time
+
+This keeps the key to runs from `main` that you approve. In the repository on GitHub:
+
+1. **Settings** → **Environments** → **New environment**, named `release`.
+2. Tick **Required reviewers** and add yourself. Leave **Prevent self-review** off, or you cannot approve your own run.
+3. Untick **Allow administrators to bypass configured protection rules**. Save the protection rules.
+4. Under **Deployment branches and tags** choose **Selected branches and tags**, and add one branch rule: `main`.
+5. Under **Environment secrets** add `CURIO_UPDATE_KEY` with the everyday private key.
+
+The key is a secret of the **environment** only. Never add it under **Secrets and variables** → **Actions** as a
+repository secret: any workflow on any branch could read it there.
 
 ## On your PC
 
@@ -25,8 +38,25 @@ Needed:
 - the .NET SDK, the C++ build tools and Git, as for any local build;
 - PowerShell 7. If `pwsh` is not found: `winget install Microsoft.PowerShell`;
 - the GitHub CLI for the upload (`winget install GitHub.cli`, then `gh auth login`);
-- FFmpeg in `artifacts/ffmpeg`: download `ffmpeg-win64` from a CI run of this commit's `scripts/ffmpeg` and unpack it
-  there, so that `artifacts/ffmpeg/ffmpeg.exe` is there.
+- `origin` pointing at `github.com/RAZUMNO/Curio`;
+- FFmpeg in `artifacts/ffmpeg` (next section).
+
+### FFmpeg
+
+Take `ffmpeg-win64` **only from a CI run on `main` of this repository, started by a push**. Never take it from the run
+of a pull request: a stranger's pull request can make a file of the same name with their own programs in it.
+
+With `gh`, in the repository (delete an old `artifacts/ffmpeg` first):
+
+```powershell
+gh run list --repo RAZUMNO/Curio --workflow ci.yml --branch main --event push --status success --limit 5
+gh run download <run id> --repo RAZUMNO/Curio --name ffmpeg-win64 --dir artifacts/ffmpeg
+```
+
+Or on the web page: **Actions** → **CI**, filter by branch `main` and event `push`, open the newest green run, download
+`ffmpeg-win64` under **Artifacts** and unpack it into `artifacts/ffmpeg`, so that `artifacts/ffmpeg/ffmpeg.exe` is there.
+
+### Make the release
 
 Then, in `pwsh`, in the repository, on an up-to-date `main` without changes:
 
@@ -39,10 +69,18 @@ uploading and says where the four files are and which page to open.
 
 The steps can be run one at a time with `-Phase Build`, `-Phase Sign` and `-Phase Publish`. `Build` needs no key.
 
+To try a setup file from a branch that is not merged yet, use `-Phase Build -Trial`. What it makes can never be signed
+or uploaded.
+
 ## After the upload
 
 Test the version on a PC (`docs/windows-smoke/MU.md`). When it is good, open the release on GitHub and untick
-**Set as a pre-release**: the same files become the released version. To withdraw a version, delete its release.
+**Set as a pre-release**: the same files become the released version.
+
+### Taking a version back
+
+Delete its release on GitHub, but **keep the tag**, so that the number is never used again. This stops new downloads
+only: copies of Curio that have the version already keep it. The repair is a new release with a **higher** number.
 
 ## If something goes wrong
 
