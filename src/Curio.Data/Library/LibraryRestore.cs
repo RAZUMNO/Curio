@@ -393,7 +393,7 @@ public static class LibraryRestore
         foreach (var key in new[]
                  {
                      SettingsRepository.MovePendingKey, SettingsRepository.MoveCleanupKey, SettingsRepository.MoveAbandonKey,
-                     SettingsRepository.MoveIdKey, SettingsRepository.MoveCleanupIdKey,
+                     SettingsRepository.MoveIdKey, SettingsRepository.MoveCleanupIdKey, SettingsRepository.VersionBackupKey,
                  })
         {
             SettingsRepository.Remove(c, tx, key);

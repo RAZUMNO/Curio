@@ -32,6 +32,12 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// <summary>Raw row: the version of Curio that had the library last (<see cref="LibrarySession"/>).</summary>
     public const string LastVersionKey = "last_version";
 
+    /// <summary>
+    /// Raw row: <c>version|path</c> of the backup made before a version that has not finished opening the library yet
+    /// (<see cref="LibrarySession"/>).
+    /// </summary>
+    internal const string VersionBackupKey = "version_backup";
+
     internal const string FilesRootKey = "files_root";
 
     internal const string BackupFolderKey = "backup_folder";

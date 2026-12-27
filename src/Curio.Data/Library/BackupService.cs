@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
+using Microsoft.Data.Sqlite;
 using Curio.Core.Files;
 using Curio.Core.Library;
 using Curio.Core.Time;
@@ -89,19 +91,20 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     /// </summary>
     private void SweepLeftovers()
     {
-        foreach (var path in ListOrEmpty(layout.BackupTempDir)) TryDelete(path);
-        foreach (var path in ListOrEmpty(layout.BackupFolder))
+        foreach (var file in ListOrEmpty(layout.BackupTempDir)) TryDelete(file.Path);
+        foreach (var file in ListOrEmpty(layout.BackupFolder))
         {
+            var path = file.Path;
             var name = Path.GetFileName(path);
             if (name.EndsWith(PartialSuffix, StringComparison.Ordinal) && Order(name[..^PartialSuffix.Length]) is not null) TryDelete(path);
         }
     }
 
-    private List<string> ListOrEmpty(string directory)
+    private List<FileStat> ListOrEmpty(string directory)
     {
         try
         {
-            return [.. files.Enumerate(directory).Select(f => f.Path)];
+            return [.. files.Enumerate(directory)];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -226,21 +229,53 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     }
 
     /// <summary>
-    /// Keeps the <paramref name="keep"/> newest of the backups made before another version, by the time in their names, over
-    /// the backup folder and the default one, which the backup falls back to; deletes the other ones and nothing else.
-    /// Those stamped later than now are kept by the same rule among themselves (<see cref="Rotate"/>), and
+    /// Keeps the <paramref name="keep"/> newest of this library's backups made before another version, by the time in their
+    /// names, over the backup folder and the default one, which the backup falls back to; deletes the other ones and nothing
+    /// else. A backup folder may be shared: a file that does not say it is this library's (another id, none, unreadable)
+    /// takes no part. Equal names of equal size in the two folders are one backup (one folder reached by two paths). Those
+    /// stamped later than now are kept by the same rule among themselves (<see cref="Rotate"/>), and
     /// <paramref name="made"/>, the one just made, is never deleted. Never throws for a folder or file that cannot be used.
     /// </summary>
     public void RotateBefore(string? made, int keep = 2)
     {
+        string? id;
+        using (var c = db.OpenReader()) id = LibraryMarker.ReadId(c);
+        if (id is null) return;
+
         var now = clock.NowMs;
-        var later = BackupFolders(layout).SelectMany(ListOrEmpty)
-            .Where(p => Order(Path.GetFileName(p)) is { Daily: false })
-            .ToLookup(p => Stamp(p) > now);
+        var mine = BackupFolders(layout).SelectMany(ListOrEmpty)
+            .Where(f => Order(Path.GetFileName(f.Path)) is { Daily: false } && OwnerOf(f.Path) == id)
+            .GroupBy(f => (Name: Path.GetFileName(f.Path).ToUpperInvariant(), f.Size), f => f.Path)
+            .ToDictionary(g => g.First(), g => g.ToList());
+        var later = mine.Keys.ToLookup(p => Stamp(p) > now);
         foreach (var old in ToDelete(later[false], keep, weeks: 0).Concat(ToDelete(later[true], keep, weeks: 0)))
         {
-            if (made is not null && LibraryPaths.SamePath(old, made)) continue;
-            Delete(old);
+            if (made is not null && mine[old].Any(p => LibraryPaths.SamePath(p, made))) continue;
+            foreach (var path in mine[old]) Delete(path);
+        }
+    }
+
+    // The library id a backup carries; null when it has none or cannot be read. Read as a file nobody writes
+    // ("immutable"), so that no -wal or -shm appears beside it.
+    private static string? OwnerOf(string path)
+    {
+        // A URI in SQLite's form: a drive letter needs a slash before it, a share keeps both of its own.
+        var escaped = path.Replace("%", "%25", StringComparison.Ordinal).Replace("?", "%3f", StringComparison.Ordinal)
+            .Replace("#", "%23", StringComparison.Ordinal);
+        if (OperatingSystem.IsWindows()) escaped = escaped.Replace('\\', '/');
+        var prefix = escaped.StartsWith("//", StringComparison.Ordinal) ? "file://"
+            : escaped.StartsWith('/') ? "file:" : "file:///";
+        try
+        {
+            using var c = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = prefix + escaped + "?immutable=1", Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            c.Open();
+            return LibraryMarker.ReadId(c);
+        }
+        catch (SqliteException e)
+        {
+            Trace.TraceWarning($"'{path}' cannot be read, so it is not counted among the old backups: {e.Message}");
+            return null;
         }
     }
 
@@ -307,19 +342,45 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     /// <summary>
     /// What can be restored: the backups in the backup folder, and in the default one when another is set, because a backup
     /// falls back to it; and the databases an earlier restore put aside in the library folder (<c>library-replaced-…</c>,
-    /// <c>library-damaged-…</c>), newest first.
+    /// <c>library-damaged-…</c>), newest first. Equal names of equal size in the two backup folders are listed once. A
+    /// folder that cannot be read is left out while another has something to show.
     /// </summary>
-    /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: a folder exists but cannot be listed.</exception>
+    /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: a folder cannot be listed, and the others
+    /// hold nothing.</exception>
     public static IReadOnlyList<BackupFile> List(IFileStore files, LibraryLayout layout)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(layout);
+        var found = new List<(BackupFile File, int Suffix)>();
+        Exception? failed = null;
+
+        void Add(Func<IEnumerable<(BackupFile, int)>> read)
+        {
+            try
+            {
+                found.AddRange(read().ToList());
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"A folder with backups cannot be listed: {e.Message}");
+                failed = e;
+            }
+        }
+
+        // The default folder first: of two equal ones, it is surely this library's.
+        foreach (var folder in BackupFolders(layout).Reverse())
+        {
+            Add(() => Named(files, folder, BackupName(), BackupKind.Backup)
+                .Concat(Named(files, folder, BeforeUpdateName(), BackupKind.BeforeUpdate)));
+        }
+
+        Add(() => Named(files, layout.LibraryRoot, ReplacedName(), BackupKind.Replaced));
+        if (found.Count == 0 && failed is not null) ExceptionDispatchInfo.Throw(failed);
+
         return
         [
-            .. BackupFolders(layout)
-                .SelectMany(folder => Named(files, folder, BackupName(), BackupKind.Backup)
-                    .Concat(Named(files, folder, BeforeUpdateName(), BackupKind.BeforeUpdate)))
-                .Concat(Named(files, layout.LibraryRoot, ReplacedName(), BackupKind.Replaced))
+            .. found
+                .DistinctBy(f => (Path.GetFileName(f.File.Path).ToUpperInvariant(), f.File.Bytes))
                 .OrderByDescending(f => f.File.TimeMs)
                 .ThenByDescending(f => f.File.Kind != BackupKind.BeforeUpdate)
                 .ThenByDescending(f => f.Suffix)

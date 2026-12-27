@@ -23,15 +23,24 @@ public sealed class SqliteDatabase : IAsyncDisposable
     {
     }
 
+    /// <param name="busyWaitSeconds">How long a busy database is waited for; null for the usual (tests shorten it).</param>
+    internal SqliteDatabase(string path, int? busyWaitSeconds)
+        : this(path, TimeSpan.FromSeconds(10), busyWaitSeconds)
+    {
+    }
+
     /// <param name="readerCloseTimeout">How long <see cref="DisposeAsync"/> waits for readers still open (tests shorten it).</param>
-    internal SqliteDatabase(string path, TimeSpan readerCloseTimeout)
+    internal SqliteDatabase(string path, TimeSpan readerCloseTimeout, int? busyWaitSeconds = null)
     {
         Path = path;
         _readerCloseTimeout = readerCloseTimeout;
-        _readerConnectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = true }.ToString();
+        var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = true };
+        if (busyWaitSeconds is { } wait) cs.DefaultTimeout = wait;
+        _readerConnectionString = cs.ToString();
         // The writer owns a dedicated, never-pooled connection so reader state cannot leak into it
         // and closing it releases the file handle.
-        _writerConnectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+        cs.Pooling = false;
+        _writerConnectionString = cs.ToString();
         Writer = new WriteQueue(() => Open(_writerConnectionString));
     }
 

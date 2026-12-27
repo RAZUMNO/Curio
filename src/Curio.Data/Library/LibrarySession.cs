@@ -369,9 +369,10 @@ public sealed class LibrarySession : IAsyncDisposable
     }
 
     /// <summary>Open with a replaceable migration step (tests use it to simulate a pending migration).</summary>
-    internal static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files, MigrateStep migrate, Action? onMigrating = null,
-        string? appVersion = null)
-        => OpenCoreAsync(root, clock, files, create: false, migrate, onMigrating, appVersion);
+    /// <param name="busyWaitSeconds">How long a database that another program holds is waited for; null for SQLite's usual.</param>
+    internal static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files, MigrateStep? migrate, Action? onMigrating = null,
+        string? appVersion = null, int? busyWaitSeconds = null)
+        => OpenCoreAsync(root, clock, files, create: false, migrate, onMigrating, appVersion, busyWaitSeconds);
 
     internal delegate int MigrateStep(SqliteConnection connection, Action beforeFirstMigration);
 
@@ -382,7 +383,7 @@ public sealed class LibrarySession : IAsyncDisposable
     }
 
     private static async Task<LibrarySession> OpenCoreAsync(string root, IClock clock, IFileStore files, bool create, MigrateStep? migrate,
-        Action? onMigrating, string? appVersion)
+        Action? onMigrating, string? appVersion, int? busyWaitSeconds = null)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));   // locations derive from it and are compared as normalised paths
         var defaults = LibraryPaths.DefaultLayout(root);
@@ -407,13 +408,14 @@ public sealed class LibrarySession : IAsyncDisposable
             if (create && exists) throw new InvalidOperationException($"A library already exists at {root}.");
             if (!create && !exists) throw new FileNotFoundException("No library here.", defaults.LibraryDb);
             ownsNewLibrary = create;
-            if (!create) RefuseTooOld(files, defaults.LibraryDb);
+            if (!create) RefuseTooOld(files, defaults.LibraryDb, busyWaitSeconds);
 
-            db = new SqliteDatabase(defaults.LibraryDb);
+            db = new SqliteDatabase(defaults.LibraryDb, busyWaitSeconds);
             BackupService backups;
             LibraryLayout backupLayout;
             string? lastVersion = null;
             var backUpForVersion = false;
+            string? remembered = null;
             string? madeBefore = null;
             using (var c = db.OpenReader())
             {
@@ -422,45 +424,53 @@ public sealed class LibrarySession : IAsyncDisposable
                 backupLayout = defaults.WithBackupFolder(SettingsRepository.ReadBackupFolder(c, root) ?? defaults.BackupFolder);
                 backups = new BackupService(backupLayout, db, clock, files);
                 // Without the settings table there is nothing of an older version to keep.
-                if (!create && appVersion is not null && SettingsRepository.HasTable(c))
+                if (!create && SettingsRepository.HasTable(c))
                 {
                     lastVersion = SettingsRepository.Read(c, null, SettingsRepository.LastVersionKey);
-                    backUpForVersion = lastVersion != appVersion;
+                    remembered = SettingsRepository.Read(c, null, SettingsRepository.VersionBackupKey);
+                    backUpForVersion = appVersion is not null && lastVersion != appVersion;
+                    // An earlier try of this update made it: what is here now may be half updated.
+                    if (backUpForVersion) madeBefore = Remembered(files, remembered, appVersion!);
                 }
 
                 var step = migrate ?? ((conn, hook) => Migrator.Migrate(conn, LibraryMigrations, hook));
                 step(c, () =>
                 {
                     onMigrating?.Invoke();   // only when migrations are pending on a non-empty DB (Migrator's hook)
+                    if (madeBefore is not null) return;
+                    if (remembered is not null) Note(c, null);   // another version's: a backup must not carry it
                     var made = BackUpWithFallback("before migration", backUpForVersion ? appVersion : null, backups, defaults,
                         backupLayout, db, clock, files);
-                    if (backUpForVersion) madeBefore = made;
+                    if (!backUpForVersion) return;
+                    madeBefore = made;
+                    Note(c, $"{appVersion}|{made}");
                 });
             }
 
             await ForgetRestoreMarkAsync(db);
             string? backupError = null;
             // Before anything else writes: the backup is what the older version left.
-            if (appVersion is not null && (create || lastVersion != appVersion))
+            if (backUpForVersion && madeBefore is null)
             {
-                if (backUpForVersion && madeBefore is null)
+                onMigrating?.Invoke();
+                using var c = db.OpenReader();
+                if (remembered is not null) Note(c, null);
+                try
                 {
-                    onMigrating?.Invoke();
-                    try
-                    {
-                        madeBefore = BackUpWithFallback("before update", appVersion, backups, defaults, backupLayout, db, clock, files);
-                    }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
-                    {
-                        Trace.TraceWarning($"No backup could be made before this version opened the library: {e.Message}");
-                        backupError = e.Message;
-                    }
+                    madeBefore = BackUpWithFallback("before update", appVersion, backups, defaults, backupLayout, db, clock, files);
+                    Note(c, $"{appVersion}|{madeBefore}");
                 }
-
-                // Also after a failed backup: at the next start this version has had the library, and the name would be untrue.
-                await NoteVersionAsync(db, appVersion);
-                if (!create) backups.RotateBefore(madeBefore);
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+                {
+                    Trace.TraceWarning($"No backup could be made before this version opened the library: {e.Message}");
+                    backupError = e.Message;
+                }
             }
+
+            // Also after a failed backup: at the next start this version has had the library, and the name would be untrue.
+            var noted = await NoteOpenedAsync(db, create || lastVersion != appVersion ? appVersion : null);
+            // Only once the version is noted: otherwise the next open takes this for the same update again.
+            if (noted && backUpForVersion) backups.RotateBefore(madeBefore);
 
             var settings = await new SettingsRepository(db, root).LoadAsync();
             var layout = Resolve(root, settings);
@@ -493,12 +503,13 @@ public sealed class LibrarySession : IAsyncDisposable
 
     // Looked at before anything opens it for writing, so that an early library is refused as it was found: a writing
     // connection switches the journal mode, and copies a -wal into the database when it closes.
-    private static void RefuseTooOld(IFileStore files, string libraryDb)
+    private static void RefuseTooOld(IFileStore files, string libraryDb, int? busyWaitSeconds)
     {
         var absent = new[] { libraryDb + "-wal", libraryDb + "-shm" }.Where(p => !files.Exists(p)).ToList();
         try
         {
             var cs = new SqliteConnectionStringBuilder { DataSource = libraryDb, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
+            if (busyWaitSeconds is { } wait) cs.DefaultTimeout = wait;
             using var c = new SqliteConnection(cs.ToString());
             c.Open();
             Migrator.RefuseTooOld(c, Migrator.Oldest(LibraryMigrations));
@@ -528,20 +539,51 @@ public sealed class LibrarySession : IAsyncDisposable
         }
     }
 
-    // A note, no more: a disk too full for it must not keep the library closed. The next open then backs up once again.
-    private static async Task NoteVersionAsync(SqliteDatabase db, string appVersion)
+    // The backup an earlier try of the update to this version made, while it is still there; else null.
+    private static string? Remembered(IFileStore files, string? note, string appVersion) =>
+        note?.Split('|', 2) is [var version, var path] && version == appVersion && files.Exists(path) ? path : null;
+
+    // Writes or removes the note of the backup made before an update. It is committed at once, before the update changes
+    // anything. A write that fails is no reason to stop: the next try then backs up again.
+    private static void Note(SqliteConnection c, string? note)
     {
+        try
+        {
+            using var tx = c.BeginTransaction();
+            if (note is null) SettingsRepository.Remove(c, tx, SettingsRepository.VersionBackupKey);
+            else SettingsRepository.Put(c, tx, SettingsRepository.VersionBackupKey, note);
+            tx.Commit();
+        }
+        catch (SqliteException e)
+        {
+            Trace.TraceWarning($"The backup made before this version could not be noted: {e.Message}");
+        }
+    }
+
+    // The open is complete: the version is noted and the note of its backup goes, together, so that after any later change
+    // of version a new backup is made. A disk too full for it must not keep the library closed. False when not written.
+    private static async Task<bool> NoteOpenedAsync(SqliteDatabase db, string? newVersion)
+    {
+        if (newVersion is null)
+        {
+            using var c = db.OpenReader();
+            if (SettingsRepository.Read(c, null, SettingsRepository.VersionBackupKey) is null) return true;
+        }
+
         try
         {
             await db.Writer.RunAsync((c, tx) =>
             {
-                SettingsRepository.Put(c, tx, SettingsRepository.LastVersionKey, appVersion);
+                if (newVersion is not null) SettingsRepository.Put(c, tx, SettingsRepository.LastVersionKey, newVersion);
+                SettingsRepository.Remove(c, tx, SettingsRepository.VersionBackupKey);
                 return 0;
             });
+            return true;
         }
         catch (SqliteException e)
         {
             Trace.TraceWarning($"The version that had the library could not be noted: {e.Message}");
+            return false;
         }
     }
 
