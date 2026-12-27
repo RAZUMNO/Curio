@@ -34,3 +34,8 @@
   - minor (deferred): "None of the backups can be read" when all of them are only too old.
   - Ruling: a restore of an early backup cut off in the middle and finished by the new version ends in "too old" with the good library beside it as library-replaced — not fixed; needs a crash right before the upgrade, deletes nothing, and no one but RAZUMNO has such backups.
   - Core has 974 tests (the report's 972 was a slip).
+- Task 2: complete (cdc97ce..f2d257c), Opus Low review: approved, no Critical or Important.
+  - carried into Task 3 as its first commit: refuse duplicate JSON properties; refuse an asset type other than Full or Delta; null signature or key entry is false.
+  - Ruling: no `verify` command in the key tool — the published app's self-test checks with the keys built into it, which is the check that counts; spec §11 is aligned in Task 12.
+  - for Task 11: check with the built-in keys before publishing. For Task 13: tell RAZUMNO to make the keys inside the user folder (Windows inherits the folder's rights).
+  - for Task 4: SignedList has a public constructor, so read list and signature again with SignedList.Read before installing.
