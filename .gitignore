@@ -5,6 +5,9 @@
 bin/
 obj/
 artifacts/
+# What scripts/release.ps1 makes, and no private key ever
+artifacts/release/
+*.pem
 TestResults/
 *.user
 .vs/

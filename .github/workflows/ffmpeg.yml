@@ -1,0 +1,47 @@
+# The bundled minimal LGPL ffmpeg/ffprobe (spec §9.3), built from pinned, hash-checked tarballs inside a container
+# pinned by digest (scripts/ffmpeg/versions.sh). Rebuilt only when scripts/ffmpeg changes. Called by ci.yml and
+# release.yml; the artifacts are ffmpeg-win64 and ffmpeg-linux64.
+name: FFmpeg
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  ffmpeg:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [win64, linux64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore ffmpeg build
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/ffmpeg/${{ matrix.target }}
+          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('scripts/ffmpeg/**') }}
+
+      - name: Build ffmpeg (${{ matrix.target }})
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          source scripts/ffmpeg/versions.sh
+          docker run --rm -v "$PWD:/src" -w /src "$BUILD_IMAGE" \
+            bash scripts/ffmpeg/build.sh ${{ matrix.target }} /src/artifacts/ffmpeg/${{ matrix.target }}
+
+      - name: Show the build
+        run: |
+          ls -l artifacts/ffmpeg/${{ matrix.target }}
+          cat artifacts/ffmpeg/${{ matrix.target }}/ffmpeg-manifest.json
+
+      - name: Upload ffmpeg build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: artifacts/ffmpeg/${{ matrix.target }}
+          if-no-files-found: error
