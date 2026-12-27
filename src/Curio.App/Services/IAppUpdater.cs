@@ -22,17 +22,15 @@ public interface IAppUpdater
 
     Task<ReleaseOffer?> FindAsync(bool tests, CancellationToken ct);
 
-    /// <summary>
-    /// When this does not end well, what was ready before may be gone too: <see cref="ReadyAsync"/> tells.
-    /// </summary>
+    /// <summary>When this does not end well, what was ready before stays ready.</summary>
     Task<ReadyUpdate> DownloadAsync(ReleaseOffer offer, IProgress<int>? progress, CancellationToken ct);
 
-    /// <summary>Deletes what was downloaded.</summary>
+    /// <summary>Deletes what was downloaded; throws when it is all still there afterwards.</summary>
     Task DiscardAsync();
 
     /// <summary>
     /// Checks once more, then starts the update program, which waits 60 seconds for this process to end: call it when
-    /// nothing slow is left to do.
+    /// nothing slow is left to do. The package is held open from the check on.
     /// </summary>
     Task InstallAsync(ReadyUpdate update, bool restart);
 

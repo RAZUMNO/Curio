@@ -262,12 +262,15 @@ public sealed class VelopackUpdaterTests : IDisposable
     [Theory]
     [InlineData("missing")]
     [InlineData("blocked")]
+    [InlineData("anything")]
     public async Task A_missing_update_program_is_told(string how)
     {
         var updater = Updater();
         var ready = await Download(updater);
         if (how == "missing") File.Delete(UpdateExe);
-        else _process.Refuses = new System.ComponentModel.Win32Exception(5);
+        else if (how == "blocked") _process.Refuses = new System.ComponentModel.Win32Exception(5);
+        // What Velopack itself throws when no process comes of it.
+        else _process.Refuses = new Exception("Failed to launch process.");
 
         Assert.Equal(UpdateProblem.NotInstalled, await Problem(updater.InstallAsync(ready, restart: true)));
         Assert.Empty(_process.Started);
@@ -276,15 +279,8 @@ public sealed class VelopackUpdaterTests : IDisposable
     [Fact]
     public async Task A_full_disk_is_told_and_leaves_no_package()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "/dev/full is how Linux plays a full disk");
-        // Made when the package is asked for: Velopack clears the way before that.
-        _github.Answer(PackageAddress, () =>
-        {
-            File.CreateSymbolicLink(Nupkg("0.2.0") + ".partial", "/dev/full");
-            return new HttpResponseMessage { Content = new ByteArrayContent(Package) };
-        });
+        Assert.Equal(UpdateProblem.DiskFull, await Problem(Download(Updater(), new DiskFillsUp())));
 
-        Assert.Equal(UpdateProblem.DiskFull, await Problem(Download(Updater())));
         Assert.Empty(Files());
         Assert.Null(await Updater().ReadyAsync(Ct));
     }
@@ -292,13 +288,169 @@ public sealed class VelopackUpdaterTests : IDisposable
     [Theory]
     [InlineData("signed-list.json")]
     [InlineData("signed-list.json.sig")]
-    public async Task A_full_disk_at_the_files_beside_it_is_told_and_leaves_no_package(string name)
+    public async Task Files_beside_it_that_cannot_be_written_are_told_and_leave_no_package(string name)
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "/dev/full is how Linux plays a full disk");
-        File.CreateSymbolicLink(Path.Combine(Packages, name + ".tmp"), "/dev/full");
+        // A folder where the file is written first.
+        Directory.CreateDirectory(Path.Combine(Packages, name + ".tmp"));
 
-        Assert.Equal(UpdateProblem.DiskFull, await Problem(Download(Updater())));
+        Assert.Equal(UpdateProblem.Disk, await Problem(Download(Updater())));
         Assert.Empty(Files());
+    }
+
+    [Theory]
+    [InlineData("damaged")]
+    [InlineData("cancelled")]
+    [InlineData("disk full")]
+    [InlineData("list not written")]
+    public async Task A_newer_download_that_does_not_end_well_leaves_the_ready_version(string how)
+    {
+        var updater = Updater();
+        var ready = await Download(updater);
+        _github.Releases(FakeGitHub.Release("0.3.0"), FakeGitHub.Release("0.2.0"));
+        _github.Publish("0.3.0", _key, Package);
+        var newer = (await updater.FindAsync(false, Ct))!;
+        var address = FakeGitHub.Download("0.3.0", FakeGitHub.PackageName("0.3.0"));
+        using var cancel = new CancellationTokenSource();
+        if (how == "damaged") _github.Answer(address, Package[..^1]);
+        if (how == "cancelled")
+        {
+            _github.Answer(address, () =>
+            {
+                cancel.Cancel();
+                return new HttpResponseMessage { Content = new ByteArrayContent(Package) };
+            });
+        }
+
+        if (how == "list not written") Directory.CreateDirectory(List + ".tmp");
+
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => updater.DownloadAsync(newer, how == "disk full" ? new DiskFillsUp() : null, cancel.Token));
+
+        Assert.Equal(ready, await Updater().ReadyAsync(Ct));
+        Assert.Equal([FakeGitHub.PackageName("0.2.0"), "signed-list.json", "signed-list.json.sig"], Files());
+    }
+
+    [Theory]
+    [InlineData("ready")]
+    [InlineData("discard")]
+    [InlineData("download")]
+    public async Task A_download_left_by_a_killed_process_goes(string next)
+    {
+        var updater = Updater();
+        File.WriteAllText(Path.Combine(Packages, "download.tmp"), "half a package");
+
+        if (next == "ready") await updater.ReadyAsync(Ct);
+        else if (next == "discard") await updater.DiscardAsync();
+        else await Download(updater);
+
+        Assert.False(File.Exists(Path.Combine(Packages, "download.tmp")));
+    }
+
+    [Theory]
+    [InlineData("signed-list.json.tmp")]
+    [InlineData("signed-list.json.sig.tmp")]
+    [InlineData("download.tmp")]
+    public async Task A_link_that_lies_where_a_file_is_written_is_not_written_through(string name)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "a link needs rights there");
+        var other = Path.Combine(_root, "somebody.txt");
+        File.WriteAllText(other, "theirs");
+        // Planted when the package is asked for, after everything that clears the way.
+        _github.Answer(PackageAddress, () =>
+        {
+            File.CreateSymbolicLink(Path.Combine(Packages, name), other);
+            return new HttpResponseMessage { Content = new ByteArrayContent(Package) };
+        });
+
+        await Download(Updater());
+
+        Assert.Equal("theirs", File.ReadAllText(other));
+        Assert.NotNull(await Updater().ReadyAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Discarding_that_deletes_nothing_is_told()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Linux folder rights");
+        await Download(Updater());
+
+        using (new Frozen(Packages))
+        {
+            Assert.Equal(UpdateProblem.Disk, await Problem(Updater().DiscardAsync()));
+        }
+
+        await Updater().DiscardAsync();
+        Assert.Empty(Files());
+    }
+
+    [Fact]
+    public async Task Discarding_with_nothing_downloaded_says_nothing()
+    {
+        await Updater().DiscardAsync();
+
+        Assert.Empty(Files());
+    }
+
+    [Theory]
+    [InlineData("CurioApp", "elsewhere")]
+    [InlineData("Other", "packages")]
+    public async Task A_folder_that_Velopack_fell_back_to_is_left_alone(string id, string packages)
+    {
+        var folder = Path.Combine(_root, packages);
+        Directory.CreateDirectory(folder);
+        var theirs = Path.Combine(folder, FakeGitHub.PackageName("0.2.0"));
+        File.WriteAllBytes(theirs, Package);
+        var updater = new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), [_key.Public]), [_key.Public],
+            new Installed(_root, "0.1.0", _process, id, folder));
+
+        Assert.False(updater.IsInstalled);
+        Assert.Null(await updater.ReadyAsync(Ct));
+        await updater.DiscardAsync();
+        Assert.True(File.Exists(theirs));
+    }
+
+    [Fact]
+    public async Task A_package_that_goes_after_the_last_check_starts_nothing()
+    {
+        var updater = Updater();
+        var ready = await Download(updater);
+        _process.Meanwhile = () => File.Delete(Nupkg("0.2.0"));
+
+        Assert.Equal(UpdateProblem.Damaged, await Problem(updater.InstallAsync(ready, restart: true)));
+        Assert.Empty(_process.Started);
+    }
+
+    [Fact]
+    public async Task The_package_is_held_from_the_check_on()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the handle is tried with .NET's own lock");
+        var updater = Updater();
+        var ready = await Download(updater);
+        var heldMeanwhile = false;
+        _process.Meanwhile = () => heldMeanwhile = Held(Nupkg("0.2.0"));
+
+        await updater.InstallAsync(ready, restart: true);
+
+        Assert.True(heldMeanwhile);
+        Assert.True(Held(Nupkg("0.2.0")));
+
+        // Once more, and this time the start fails: then nothing is left open.
+        _process.Refuses = new InvalidOperationException();
+        await Problem(updater.InstallAsync(ready, restart: true));
+        Assert.False(Held(Nupkg("0.2.0")));
+    }
+
+    private static bool Held(string file)
+    {
+        try
+        {
+            using var alone = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
     }
 
     [Fact]
@@ -407,6 +559,61 @@ public sealed class VelopackUpdaterTests : IDisposable
         Assert.True(updater.UpdateRuns());
     }
 
+    private sealed class DiskFillsUp : IProgress<int>
+    {
+        // ENOSPC, told while the package is being written.
+        public void Report(int value) => throw new IOException("No space left on device", 28);
+    }
+
+    /// <summary>A folder in which nothing can be deleted, also not by root.</summary>
+    private sealed class Frozen : IDisposable
+    {
+        private readonly string _folder;
+
+        public Frozen(string folder)
+        {
+            _folder = folder;
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            Chattr("+i");
+            var probe = Path.Combine(folder, "probe");
+            try
+            {
+                File.WriteAllText(probe, "");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return;
+            }
+
+            Dispose();
+            File.Delete(probe);
+            Assert.Skip("this folder cannot be frozen here");
+        }
+
+        public void Dispose()
+        {
+            Chattr("-i");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(_folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        private void Chattr(string how)
+        {
+            try
+            {
+                using var chattr = System.Diagnostics.Process.Start(
+                    new System.Diagnostics.ProcessStartInfo("chattr", [how, _folder]) { RedirectStandardError = true })!;
+                chattr.WaitForExit();
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                // No chattr: the rights have to do.
+            }
+        }
+    }
+
     // Progress<T> would tell later, on another thread.
     private sealed class Told(List<int> into) : IProgress<int>
     {
@@ -422,7 +629,14 @@ public sealed class VelopackUpdaterTests : IDisposable
 
         public string GetCurrentProcessPath() => throw new NotSupportedException();
 
-        public uint GetCurrentProcessId() => 1234;
+        /// <summary>Asked for between the last check of the package and the start of the update program.</summary>
+        public Action? Meanwhile { get; set; }
+
+        public uint GetCurrentProcessId()
+        {
+            Meanwhile?.Invoke();
+            return 1234;
+        }
 
         public void StartProcess(string exePath, IEnumerable<string> args, string workDir, bool showWindow)
         {
@@ -433,8 +647,9 @@ public sealed class VelopackUpdaterTests : IDisposable
         public void Exit(int exitCode) => throw new NotSupportedException();
     }
 
-    private sealed class Installed(string root, string? version, IProcessImpl process) : TestVelopackLocator(
-        "CurioApp", version ?? "0.1.0", Path.Combine(root, "packages"), Path.Combine(root, "current"), root,
+    private sealed class Installed(
+        string root, string? version, IProcessImpl process, string id = "CurioApp", string? packages = null) : TestVelopackLocator(
+        id, version ?? "0.1.0", packages ?? Path.Combine(root, "packages"), Path.Combine(root, "current"), root,
         Path.Combine(root, "Update.exe"))
     {
         public override Velopack.SemanticVersion? CurrentlyInstalledVersion =>

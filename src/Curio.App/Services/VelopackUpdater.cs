@@ -1,4 +1,4 @@
-using System.ComponentModel;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Curio.Core.Updates;
@@ -12,9 +12,9 @@ using Velopack.Sources;
 namespace Curio.App.Services;
 
 /// <summary>
-/// The installed Curio, through Velopack (MU spec §7, §11). Velopack moves the package into place and starts the update
-/// program; what may be installed is decided here, by our signed list of versions, which is kept beside the package.
-/// Only files in <c>packages</c> are ever deleted, under names built from a version number.
+/// The installed Curio, through Velopack (MU spec §7, §11). Velopack moves the package into place; what may be installed is
+/// decided here, by our signed list of versions, which is kept beside the package. Only files in <c>packages</c> are ever
+/// deleted, under our own fixed names and names built from a version number.
 /// </summary>
 public sealed class VelopackUpdater(
     ReleaseFeed feed, IReadOnlyList<string> keys, IVelopackLocator? locator = null, CurioProcesses? processes = null)
@@ -23,11 +23,17 @@ public sealed class VelopackUpdater(
     private const string ListName = "signed-list.json";
     private const string SignatureName = ListName + ".sig";
     private const string Temporary = ".tmp";
+
+    // What is being downloaded. Velopack deletes files that end in .nupkg or .partial, and this is neither.
+    private const string FetchName = "download" + Temporary;
     private const int MaxListBytes = 64 * 1024;
     private const int MaxSignatureBytes = 1024;
 
     private readonly IVelopackLocator _locator = locator ?? VelopackLocator.Current;
     private readonly CurioProcesses _processes = processes ?? CurioProcesses.OfThisPc();
+
+    // Open from the last check of the package until this process ends, so that nobody can change it meanwhile.
+    private FileStream? _held;
 
     public bool IsInstalled => Here() is not null;
 
@@ -49,7 +55,12 @@ public sealed class VelopackUpdater(
         {
             // The list first: without it nothing counts.
             DeleteList(here);
-            DeleteNewer(here, keep: null);
+            Delete(here.File(FetchName));
+            // With all three still there, a version that was withdrawn would be offered again.
+            if (!DeleteNewer(here, keep: null) && File.Exists(here.File(ListName)) && File.Exists(here.File(SignatureName)))
+            {
+                throw new UpdateException(UpdateProblem.Disk);
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -57,31 +68,36 @@ public sealed class VelopackUpdater(
         }
     });
 
-    public async Task InstallAsync(ReadyUpdate update, bool restart)
+    public Task InstallAsync(ReadyUpdate update, bool restart) => Task.Run(async () =>
     {
-        if (!IsInstalled) throw new UpdateException(UpdateProblem.NotInstalled);
-        if (await ReadyAsync(CancellationToken.None).ConfigureAwait(false) != update) throw new UpdateException(UpdateProblem.Damaged);
+        if (Here() is not { } here) throw new UpdateException(UpdateProblem.NotInstalled);
 
-        var manager = new UpdateManager(
-            new Source((_, _, _) => throw new NotSupportedException()), options: null, _locator);
+        _held?.Dispose();
+        _held = null;
+        var package = await HoldAsync(here, update);
         try
         {
-            manager.WaitExitThenApplyUpdates(Asset(update.Version), silent: false, restart, restartArgs: null);
+            StartUpdate(here, package.Name, restart);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
+        catch
         {
-            // Update.exe is gone, or something does not let it start.
-            throw new UpdateException(UpdateProblem.NotInstalled, e);
+            await package.DisposeAsync();
+            throw;
         }
-    }
+
+        _held = package;
+    });
 
     public bool OtherCopyRuns() => Here() is { } here && _processes.OtherCopyRuns(here.Folder);
 
     public bool UpdateRuns() => Here() is { } here && _processes.UpdateRuns(here.Folder);
 
     private Installation? Here() =>
-        _locator.CurrentlyInstalledVersion is { } version && _locator.AppId is not null
+        // Velopack takes a folder elsewhere when it cannot write into the program's: there nothing is ours to delete.
+        _locator.CurrentlyInstalledVersion is { } version && _locator.AppId == SignedList.PackageId
         && _locator.RootAppDir is { } folder && _locator.PackagesDir is { } packages
+        && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(packages)),
+            Path.GetFullPath(Path.Combine(folder, "packages")), StringComparison.OrdinalIgnoreCase)
             ? new Installation(folder, packages, new Version(version.Major, version.Minor, version.Patch))
             : null;
 
@@ -90,6 +106,8 @@ public sealed class VelopackUpdater(
         if (Here() is not { } here) return null;
         try
         {
+            // Left by a process that was killed while it downloaded.
+            Delete(here.File(FetchName));
             var list = await ReadListAsync(here, ct);
             if (list is not null
                 && (list.Version <= here.Version || !await FitsAsync(here.File(list.FileName), list, ct)))
@@ -139,14 +157,84 @@ public sealed class VelopackUpdater(
         }
     }
 
+    // The package of what is ready, checked through the handle that is then kept.
+    private async Task<FileStream> HoldAsync(Installation here, ReadyUpdate update)
+    {
+        try
+        {
+            var list = await ReadListAsync(here, CancellationToken.None);
+            if (list is null || list.Version <= here.Version || new ReadyUpdate(list.Version, list.Sha256) != update)
+            {
+                throw new UpdateException(UpdateProblem.Damaged);
+            }
+
+            var package = Open(here.File(list.FileName));
+            var fits = false;
+            try
+            {
+                fits = await FitsAsync(package, list, CancellationToken.None);
+            }
+            finally
+            {
+                if (!fits) await package.DisposeAsync();
+            }
+
+            return fits ? package : throw new UpdateException(UpdateProblem.Damaged);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new UpdateException(UpdateProblem.Damaged, e);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw UpdateException.OfFile(e);
+        }
+    }
+
+    // Not WaitExitThenApplyUpdates: it leaves --package out when the file is not there at that moment, and Update.exe then
+    // picks the newest package by itself, which may be one that we never signed. The arguments are Velopack 1.2.161's.
+    private void StartUpdate(Installation here, string package, bool restart)
+    {
+        var process = _locator.Process;
+        List<string> arguments =
+        [
+            "apply", "--package", package,
+            "--waitPid", process.GetCurrentProcessId().ToString(CultureInfo.InvariantCulture),
+        ];
+        if (!restart) arguments.Add("--norestart");
+        arguments.AddRange(["--rootDir", here.Folder, "--packageDir", here.Packages]);
+
+        // Only Windows keeps a held file from being deleted.
+        if (!File.Exists(package)) throw new UpdateException(UpdateProblem.Damaged);
+        if (_locator.UpdateExePath is not { } program || !File.Exists(program))
+        {
+            throw new UpdateException(UpdateProblem.NotInstalled);
+        }
+
+        try
+        {
+            process.StartProcess(program, arguments, Path.GetDirectoryName(program)!, showWindow: false);
+        }
+        catch (Exception e)
+        {
+            // Something does not let it start; Velopack throws a plain Exception when no process comes of it.
+            throw new UpdateException(UpdateProblem.NotInstalled, e);
+        }
+    }
+
+    private static FileStream Open(string file) =>
+        new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 0, useAsync: true);
+
     private static async Task<bool> FitsAsync(string package, SignedList list, CancellationToken ct)
     {
-        var file = new FileInfo(package);
-        if (!file.Exists || file.Length != list.Size) return false;
+        if (!File.Exists(package)) return false;
 
-        await using var from = new FileStream(package, FileMode.Open, FileAccess.Read, FileShare.Read, 0, useAsync: true);
-        return Convert.ToHexString(await SHA256.HashDataAsync(from, ct)) == list.Sha256;
+        await using var from = Open(package);
+        return await FitsAsync(from, list, ct);
     }
+
+    private static async Task<bool> FitsAsync(FileStream from, SignedList list, CancellationToken ct) =>
+        from.Length == list.Size && Convert.ToHexString(await SHA256.HashDataAsync(from, ct)) == list.Sha256;
 
     private async Task<ReadyUpdate> FetchAsync(ReleaseOffer offer, IProgress<int>? progress, CancellationToken ct)
     {
@@ -157,18 +245,40 @@ public sealed class VelopackUpdater(
         if (list.Version <= here.Version) throw new UpdateException(UpdateProblem.Unreadable);
 
         var package = here.File(list.FileName);
+        var fetched = here.File(FetchName);
+        var signature = here.File(SignatureName);
+        var listFile = here.File(ListName);
         try
         {
             // Velopack takes a file that is there for a good one.
             if (File.Exists(package) && !await FitsAsync(package, list, ct)) File.Delete(package);
+            // To our own name first: Velopack removes the version that is ready even when its own download fails.
+            if (!File.Exists(package)) await feed.DownloadAsync(offer with { List = list }, fetched, progress, ct);
 
-            var source = new Source((file, percent, cancel) =>
-                feed.DownloadAsync(offer with { List = list }, file, new Percent(percent), cancel));
+            // Before that removal too: a disk that is full here must not cost the version that is ready.
+            WriteTemporary(signature, Encoding.ASCII.GetBytes(list.Signature));
+            WriteTemporary(listFile, list.Bytes);
+            ct.ThrowIfCancellationRequested();
+
             var asset = Asset(list.Version);
             asset.Size = list.Size;
             asset.SHA256 = list.Sha256;
-            await new UpdateManager(source, options: null, _locator).DownloadUpdatesAsync(
-                new UpdateInfo(asset, isDowngrade: false), p => progress?.Report(p), ct);
+            await new UpdateManager(new Source(fetched), options: null, _locator).DownloadUpdatesAsync(
+                new UpdateInfo(asset, isDowngrade: false), progress: null, CancellationToken.None);
+
+            try
+            {
+                // The list last: with it the package counts.
+                File.Move(signature + Temporary, signature, overwrite: true);
+                File.Move(listFile + Temporary, listFile, overwrite: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Without them the package is of no use, and it takes room on the disk.
+                DeleteList(here);
+                Delete(package);
+                throw;
+            }
         }
         catch (ChecksumFailedException e)
         {
@@ -182,34 +292,24 @@ public sealed class VelopackUpdater(
         {
             throw UpdateException.OfFile(e);
         }
-
-        try
+        finally
         {
-            // The list last: with it the package counts.
-            Write(here.File(SignatureName), Encoding.ASCII.GetBytes(list.Signature));
-            Write(here.File(ListName), list.Bytes);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // Without them the package is of no use, and it takes room on a disk that may be full.
-            DeleteList(here);
-            Delete(package);
-            throw UpdateException.OfFile(e);
+            Delete(fetched);
+            Delete(signature + Temporary);
+            Delete(listFile + Temporary);
         }
 
         return new ReadyUpdate(list.Version, list.Sha256);
     }
 
-    private static void Write(string file, byte[] bytes)
+    private static void WriteTemporary(string file, byte[] bytes)
     {
+        // CreateNew after a delete: Create would write through a link that lies there.
         var temporary = file + Temporary;
-        using (var to = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            to.Write(bytes);
-            to.Flush(flushToDisk: true);
-        }
-
-        File.Move(temporary, file, overwrite: true);
+        File.Delete(temporary);
+        using var to = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        to.Write(bytes);
+        to.Flush(flushToDisk: true);
     }
 
     private static void DeleteList(Installation here)
@@ -221,11 +321,12 @@ public sealed class VelopackUpdater(
         }
     }
 
-    // Packages of versions above ours, and only files named as ours are.
-    private static void DeleteNewer(Installation here, string? keep)
+    // Packages of versions above ours, and only files named as ours are. False when one could not be deleted.
+    private static bool DeleteNewer(Installation here, string? keep)
     {
-        if (!Directory.Exists(here.Packages)) return;
+        if (!Directory.Exists(here.Packages)) return true;
 
+        var all = true;
         foreach (var file in Directory.GetFiles(here.Packages))
         {
             var name = Path.GetFileName(file);
@@ -233,8 +334,11 @@ public sealed class VelopackUpdater(
                 && name == SignedList.PackageName(version) && version > here.Version)
             {
                 Delete(file);
+                all &= !File.Exists(file);
             }
         }
+
+        return all;
     }
 
     private static void Delete(string file)
@@ -262,13 +366,9 @@ public sealed class VelopackUpdater(
         public string File(string name) => Path.Combine(Packages, name);
     }
 
-    private sealed class Percent(Action<int> tell) : IProgress<int>
-    {
-        public void Report(int value) => tell(value);
-    }
-
-    // Velopack's way to the package. It has no list to give: only ReleaseFeed asks the network what there is.
-    private sealed class Source(Func<string, Action<int>, CancellationToken, Task> download) : IUpdateSource
+    // Velopack's way to the package, which is here already and checked. It has no list to give: only ReleaseFeed asks the
+    // network what there is.
+    private sealed class Source(string fetched) : IUpdateSource
     {
         public Task<VelopackAssetFeed> GetReleaseFeed(
             IVelopackLogger logger, string? appId, string channel, Guid? stagingId = null, VelopackAsset? latestLocalRelease = null) =>
@@ -276,6 +376,10 @@ public sealed class VelopackUpdater(
 
         public Task DownloadReleaseEntry(
             IVelopackLogger logger, VelopackAsset releaseEntry, string localFile, Action<int> progress,
-            CancellationToken cancelToken = default) => download(localFile, progress, cancelToken);
+            CancellationToken cancelToken = default)
+        {
+            File.Move(fetched, localFile, overwrite: true);
+            return Task.CompletedTask;
+        }
     }
 }

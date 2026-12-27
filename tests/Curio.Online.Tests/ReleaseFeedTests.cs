@@ -371,13 +371,30 @@ public sealed class ReleaseFeedTests : IDisposable
     [Fact]
     public async Task A_full_disk_has_its_reason()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "/dev/full is how Linux plays a full disk");
         var offer = await Offer();
-        // Through a link, so that what is deleted afterwards is the link.
-        File.CreateSymbolicLink(Target, "/dev/full");
 
-        Assert.Equal(UpdateProblem.DiskFull, await Problem(Feed().DownloadAsync(offer, Target, null, Ct)));
+        Assert.Equal(UpdateProblem.DiskFull, await Problem(Feed().DownloadAsync(offer, Target, new DiskFillsUp(), Ct)));
         Assert.False(File.Exists(Target));
+    }
+
+    private sealed class DiskFillsUp : IProgress<int>
+    {
+        // ENOSPC, told while the package is being written.
+        public void Report(int value) => throw new IOException("No space left on device", 28);
+    }
+
+    [Fact]
+    public async Task A_link_where_the_file_goes_is_not_written_through()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "a link needs rights there");
+        var offer = await Offer();
+        var other = Path.Combine(_dir, "somebody.txt");
+        File.WriteAllText(other, "theirs");
+        File.CreateSymbolicLink(Target, other);
+
+        await Feed().DownloadAsync(offer, Target, null, Ct);
+
+        Assert.Equal("theirs", File.ReadAllText(other));
     }
 
     [Fact]

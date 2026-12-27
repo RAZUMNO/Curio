@@ -55,8 +55,10 @@ internal sealed class HttpsFetch(HttpMessageHandler handler, string version, Tim
         var whole = false;
         try
         {
+            // CreateNew after a delete: Create would write through a link that lies there.
+            File.Delete(file);
             // No buffer of its own: a write that fails does so at once, not when the file is closed.
-            await using (var to = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 0, useAsync: true))
+            await using (var to = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None, 0, useAsync: true))
             {
                 opened = true;
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

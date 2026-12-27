@@ -18,6 +18,11 @@ Velopack 1.2.161 (MIT) in `Curio.App` only, and its tool `vpk` of the same versi
   package and no list, so it never looks for updates itself.
 - **The signed list is kept beside the package** (`signed-list.json`, `.sig`) and both are checked again before a package
   counts and before it is installed.
+- **A download goes to `download.tmp` in `packages`** and is handed to Velopack only when it is whole and checked. So a
+  download that fails or is cancelled leaves the version that was ready.
+- **The package is held open** (read, shared for reading only) from the last check until Curio ends, and `Update.exe` is
+  started by us with Velopack's arguments, so that `--package` is always among them. Velopack's own call leaves it out
+  when the file is gone, and `Update.exe` then picks the newest package by itself.
 - **No installing at start** (`SetAutoApplyOnStartup(false)`); closing Curio installs.
 
 ## Alternatives
@@ -28,8 +33,12 @@ App Installer (needs a paid certificate, and Windows decides when to update).
 ## Consequences
 
 - A 4 MB `Update.exe` in the program folder.
-- After a download, and after one that failed, Velopack deletes every other package in `packages`, the running version's
-  among them.
+- After a download Velopack deletes every other package in `packages`, the running version's among them. It does so also
+  when its own step fails, which after our check leaves little: a move inside the folder.
+- **A gap remains.** From the end of Curio until `Update.exe` opens the package, nothing holds it, and `Update.exe` does
+  not know our signature. A program that runs as the same user could swap the file in that moment (it could as well
+  replace the installed program itself). What `Update.exe` does when the named file is gone was not examined.
+- The arguments of `Update.exe` are written out in `VelopackUpdater`: check them when the Velopack version changes.
 - **Velopack writes a log**, which cannot be switched off through the locator it makes: on Windows
   `%LOCALAPPDATA%\velopack\velopack_CurioApp.log` (`velopack.log` when not installed), on Linux `/tmp/velopack.log`. It holds
   versions, package names and paths of the program folder (which contain the Windows user name), and the arguments given to
