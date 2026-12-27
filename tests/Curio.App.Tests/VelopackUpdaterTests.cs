@@ -48,11 +48,16 @@ public sealed partial class VelopackUpdaterTests : IDisposable
     private static string PackageAddress => FakeGitHub.Download("0.2.0", FakeGitHub.PackageName("0.2.0"));
     private int PackagesAsked => _github.Requests.Count(r => r.Address == PackageAddress);
 
-    private VelopackUpdater Updater(TestKey? key = null, string current = "0.1.0", IFreeSpace? disk = null)
+    // No real waiting for the folder's lock.
+    private static Task NoWait(TimeSpan span, CancellationToken ct) => Task.CompletedTask;
+
+    private VelopackUpdater Updater(TestKey? key = null, string current = "0.1.0", IFreeSpace? disk = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         string[] keys = [(key ?? _key).Public];
         return Kept(new VelopackUpdater(
-            new ReleaseFeed(_github, Version.Parse(current), keys), keys, new Installed(_root, current, _process), disk: disk));
+            new ReleaseFeed(_github, Version.Parse(current), keys), keys, new Installed(_root, current, _process),
+            disk: disk, delay: delay ?? NoWait));
     }
 
     private VelopackUpdater Kept(VelopackUpdater updater)
@@ -67,7 +72,7 @@ public sealed partial class VelopackUpdaterTests : IDisposable
     private static async Task<UpdateProblem> Problem(Task task) => (await Assert.ThrowsAsync<UpdateException>(() => task)).Problem;
 
     private string[] Files() => [.. Directory.EnumerateFiles(Packages).Select(f => Path.GetFileName(f)!)
-        .Where(f => f != ".velopack_lock").Order(StringComparer.Ordinal)];
+        .Where(f => f is not (".velopack_lock" or "curio.lock")).Order(StringComparer.Ordinal)];
 
     [Fact]
     public async Task A_download_becomes_ready_and_survives_a_new_start()
@@ -787,5 +792,16 @@ public sealed partial class VelopackUpdaterTests : IDisposable
             version is null ? null : base.CurrentlyInstalledVersion;
 
         public override IProcessImpl Process => process;
+
+        public Action? Asked { get; init; }
+
+        public override string? PackagesDir
+        {
+            get
+            {
+                Asked?.Invoke();
+                return base.PackagesDir;
+            }
+        }
     }
 }

@@ -13,7 +13,7 @@ public enum UpdateProblem
     Disk,
     NotInstalled,
 
-    /// <summary>Another Curio of this program folder runs, or the update program already does.</summary>
+    /// <summary>Another Curio of this program folder runs or works on the download, or the update program already runs.</summary>
     InUse,
 }
 

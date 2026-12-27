@@ -518,7 +518,7 @@ public sealed class UpdateService : IAsyncDisposable
             bool again;
             lock (_lock)
             {
-                if (problem is UpdateProblem.Offline or UpdateProblem.Limit or UpdateProblem.Server)
+                if (problem is UpdateProblem.Offline or UpdateProblem.Limit or UpdateProblem.Server or UpdateProblem.InUse)
                 {
                     (_retry, _lasting) = (true, null);
                 }

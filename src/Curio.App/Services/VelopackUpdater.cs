@@ -17,15 +17,21 @@ namespace Curio.App.Services;
 /// The installed Curio, through Velopack (MU spec §7, §11). Velopack moves the package into place; what may be installed is
 /// decided here, by our signed list of versions, which is kept beside the package. Only files in <c>packages</c> are ever
 /// deleted, under our own fixed names and names built from a version number.
+/// <para>Every window of Curio works in that one folder, so whoever reads or changes it holds <c>curio.lock</c> there.</para>
 /// </summary>
 public sealed class VelopackUpdater(
     ReleaseFeed feed, IReadOnlyList<string> keys, IVelopackLocator? locator = null, CurioProcesses? processes = null,
-    IFreeSpace? disk = null)
+    IFreeSpace? disk = null, Func<TimeSpan, CancellationToken, Task>? delay = null)
     : IAppUpdater, IDisposable
 {
     private const string ListName = "signed-list.json";
     private const string SignatureName = ListName + ".sig";
     private const string Temporary = ".tmp";
+
+    // Never deleted: two windows would then each hold a file of their own.
+    private const string LockName = "curio.lock";
+    private const int LockAttempts = 5;
+    private static readonly TimeSpan LockWait = TimeSpan.FromMilliseconds(250);
 
     // What is being downloaded. Velopack deletes files that end in .nupkg or .partial, and this is neither.
     private const string FetchName = "download" + Temporary;
@@ -33,6 +39,7 @@ public sealed class VelopackUpdater(
     // Room beside the package and what the update program unpacks from it.
     private const long SpareBytes = 200 * 1024 * 1024;
 
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
     private readonly IFreeSpace _disk = disk ?? new FreeSpace();
     private readonly IVelopackLocator _locator = locator ?? VelopackLocator.Current;
     private readonly CurioProcesses _processes = processes ?? CurioProcesses.OfThisPc();
@@ -65,9 +72,10 @@ public sealed class VelopackUpdater(
     public Task<ReadyUpdate> DownloadAsync(ReleaseOffer offer, IProgress<int>? progress, CancellationToken ct) =>
         Task.Run(() => FetchAsync(offer, progress, ct), ct);
 
-    public Task DiscardAsync() => Task.Run(() =>
+    public Task DiscardAsync() => Task.Run(async () =>
     {
-        if (Here() is not { } here) return;
+        if (Here() is not { } here || !Directory.Exists(here.Packages)) return;
+        using var folder = await LockAsync(here, CancellationToken.None);
         try
         {
             // The list first: without it nothing counts.
@@ -91,6 +99,8 @@ public sealed class VelopackUpdater(
 
         _held?.Dispose();
         _held = null;
+        // Until the update program runs; from then on UpdateRuns tells the other windows.
+        using var folder = await LockAsync(here, ct);
         var package = await HoldAsync(here, update, ct);
         try
         {
@@ -123,7 +133,8 @@ public sealed class VelopackUpdater(
 
     private async Task<ReadyUpdate?> CheckAsync(CancellationToken ct)
     {
-        if (Here() is not { } here) return null;
+        if (Here() is not { } here || !Directory.Exists(here.Packages)) return null;
+        using var folder = await LockAsync(here, ct);
         try
         {
             // Left by a process that was killed while it downloaded.
@@ -143,6 +154,29 @@ public sealed class VelopackUpdater(
         {
             // Held by another program, for one: that says nothing about the package, so it stays.
             throw UpdateException.OfFile(e);
+        }
+    }
+
+    // The folder for this window alone, until the answer is disposed.
+    private async Task<FileStream> LockAsync(Installation here, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return new FileStream(here.File(LockName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, and EWOULDBLOCK, which .NET on Linux puts in HResult as it is.
+            catch (IOException e) when (e.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021) or 11)
+            {
+                if (attempt == LockAttempts) throw new UpdateException(UpdateProblem.InUse, e);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw UpdateException.OfFile(e);
+            }
+
+            await _delay(LockWait, ct);
         }
     }
 
@@ -270,6 +304,8 @@ public sealed class VelopackUpdater(
         var fetched = here.File(FetchName);
         var signature = here.File(SignatureName);
         var listFile = here.File(ListName);
+        // Outside the try: without the lock, what lies there is another window's, and nothing of it is deleted.
+        using var folder = await LockAsync(here, ct);
         try
         {
             // Velopack takes a file that is there for a good one.
@@ -317,7 +353,7 @@ public sealed class VelopackUpdater(
         }
         catch (AcquireLockFailedException e)
         {
-            throw new UpdateException(UpdateProblem.Disk, e);
+            throw new UpdateException(UpdateProblem.InUse, e);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

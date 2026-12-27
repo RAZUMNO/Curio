@@ -1033,6 +1033,7 @@ public sealed class UpdateServiceTests : IDisposable
     [InlineData(UpdateProblem.Offline)]
     [InlineData(UpdateProblem.Limit)]
     [InlineData(UpdateProblem.Server)]
+    [InlineData(UpdateProblem.InUse)]
     public async Task A_passing_fault_is_tried_again_after_an_hour(UpdateProblem problem)
     {
         _updater.Offered = FakeUpdater.Offer(Next);

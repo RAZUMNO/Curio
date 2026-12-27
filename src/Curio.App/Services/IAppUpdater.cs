@@ -8,7 +8,8 @@ public sealed record ReadyUpdate(Version Version, string Sha256);
 /// <summary>
 /// Everything about the installed program and its updates (MU spec §7, §11). Every way it can fail is an
 /// <see cref="UpdateException"/>, except the caller's own cancel. Not for two of these calls at once: the one who uses it
-/// makes them one after the other.
+/// makes them one after the other. What reads or changes the download fails with <see cref="UpdateProblem.InUse"/> while
+/// another window does.
 /// </summary>
 public interface IAppUpdater
 {
