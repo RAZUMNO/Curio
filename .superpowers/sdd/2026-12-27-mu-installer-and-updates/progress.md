@@ -97,3 +97,4 @@
 - Final review round 1 (Opus High): fix first, 0 Critical, 3 Important (a browser started by Curio can hold the program folder; an unknown word in settings.json resets everything after going back; changing the keys could strand installed copies) and 6 Minor, in final-findings.md. It also read the Rust source of Update.exe. Deferred minors triaged: none must be fixed before the merge; they are in the backlog (B-3 to B-9).
   - Ruling: unknown settings are kept too (JsonExtensionData), because only 0.1.0 can carry that for its own users.
   - for Task 13: README lines on CI and Windows must be true on the day; the ledger's thread id must not go public.
+- Final review fixes (c78588b..f3684df): F1–F8 fixed. Suite at HEAD: Core 972, Online 146, Data 1930, App 2879 pass; Media 984 and the known load failure. Linux AOT publish 0 warnings, runs. Round 2 (scoped, Opus High) starts.
