@@ -20,6 +20,7 @@
 - A version that could not be installed is not tried again at every close, only with **Restart now**, or when a newer one comes.
 - If the backup before a new version fails (and the format does not change), it is not tried again at the next start: by then the new version has changed the library, and the name "Before Curio 0.2.0" would be untrue.
 - The start page offers "Restore a backup…" for a library that is too new. Today it does not, so going back would be a dead end.
+- The library database starts clean, as RAZUMNO asked (2026-12-27): the seven steps it grew by become one. The new start **keeps number 7 and makes exactly today's tables**, so a library that today's Curio has opened still opens and nobody has to make a new one. Starting again at 1 would be worse: a library from before would look too new, and later, once the numbers came round to 7 again, it would open with the wrong tables.
 - The full licence texts go into the program folder (backlog `ts-ahp.46`), because this milestone makes the first public release.
 
 **Plan format:** lean, as in M2b and MD-a: files, interfaces, acceptance criteria, named failing tests, and design only where it is subtle. Where this plan and the code disagree, the code wins and the report says so.
@@ -78,6 +79,9 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - `UpdateException.cs` (Task 2): `enum UpdateProblem { Offline, Limit, Server, Unreadable, NotSigned, Damaged, DiskFull, Disk, NotInstalled }`; `sealed class UpdateException(UpdateProblem problem, Exception? inner = null) : Exception { UpdateProblem Problem { get; } }`.
 - `ReleaseFeed.cs` (Task 3): `sealed class ReleaseFeed(HttpMessageHandler handler, Version current, IReadOnlyList<string> keys) { const string Repository = "RAZUMNO/Curio"; Task<ReleaseOffer?> FindAsync(bool tests, CancellationToken ct); Task DownloadAsync(ReleaseOffer offer, string file, IProgress<int>? progress, CancellationToken ct); static Uri Page(Version version); }`; `sealed record ReleaseOffer(SignedList List, Uri Package)`.
 
+**Data (`src/Curio.Data/Migrations`, Task 1b)**
+- `sealed class DatabaseTooOldException(int databaseVersion, int oldest) : Exception`; `Migrator.Oldest(string resourcePrefix)` (the number of the first script); `LibraryRestore.TooOld = "restore.too_old"`; `OpenFailure.TooOld`.
+
 **App services (`src/Curio.App/Services`)**
 - `AppVersion.cs` (Task 1): `static class AppVersion { static Version Current { get; } static string Text { get; } }`, from the assembly's version.
 - `IAppUpdater.cs` (Task 4):
@@ -130,15 +134,16 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 | # | Task | Kind | Depends on |
 |---|---|---|---|
 | 1 | The program is `Curio.exe`, with a version number | easy | — |
+| 1b | The library database starts clean | **risky** (user data) | — |
 | 2 | Signature, signed list, key tool | **risky** (security) | 1 |
 | 3 | Finding and downloading a release | **risky** (security) | 2 |
 | 4 | Velopack in the app | **risky** (native, file deletion) | 3 |
 | 5 | When to look, and the state | **risky** (concurrency) | 4 |
 | 6 | Installing when Curio closes or restarts | **risky** (concurrency) | 5 |
-| | **Checkpoint A: Opus Low batch review of Tasks 1–6, push** | | |
+| | **Checkpoint A: Opus Low batch review of Tasks 1–6 with 1b, push** | | |
 | 7 | What the user sees: message, Settings, start page | easy | 6 |
 | | **Pictures of the three places to RAZUMNO** | | |
-| 8 | The library is backed up before a new version touches it | **risky** (file deletion) | 1 |
+| 8 | The library is backed up before a new version touches it | **risky** (file deletion) | 1, 1b |
 | 9 | Going back, and no library inside the program folder | **risky** (file deletion) | 7, 8 |
 | | **Checkpoint B: Opus Low batch review of Tasks 7–9, push** | | |
 | 10 | Full licence texts with the program | easy | 4 |
@@ -155,7 +160,7 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 |---|---|
 | now | approve this plan |
 | after Task 7 | look at three pictures (the work goes on meanwhile) |
-| after the merge request | part 1 of the checklist on the PC: install, names, uninstall (no internet release needed) |
+| after the pull request | part 1 of the checklist on the PC: install, names, uninstall (no internet release needed). A new library is **not** needed; whoever wants one makes it after this step, see spec §7.6 |
 | Task 13 | make the two signing keys on the PC; choose the licence of the public code (Claude lists the choices with their effects then) |
 | Task 14 | rename the repository, make the new one, push the cleaned copy, make it public, run part 2 of the checklist |
 
@@ -190,6 +195,45 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - [ ] **Step 3: Implement**, renaming with `git grep -l | xargs sed`. Avalonia finds resources by the assembly's name, so a missed address shows as a missing font or style.
 - [ ] **Step 4: Run** the whole App test project (the snapshots prove the fonts and styles) and `dotnet publish src/Curio.App -c Release -r linux-x64 -o artifacts/publish/linux-x64`; the folder holds `Curio`, and `./Curio --self-test-tag-search` prints `tag search ok: 334 of 1000`.
 - [ ] **Step 5: Commit** `feat(mu-1): the program is Curio.exe, version 0.1.0`.
+
+---
+
+### Task 1b: The library database starts clean (risky: user data)
+
+RAZUMNO, 2026-12-27: "Also if we did have db migrations, we probably need to clean them? It will be the first public version and mine library I'll just recreate from scratch."
+
+**Files:**
+- Create: `src/Curio.Data/Migrations/Library/0007_start.sql`, `tests/fixtures/library/version-7.db`
+- Delete: `src/Curio.Data/Migrations/Library/{0001_initial,0002_search,0003_quarantine,0004_tags,0005_folders,0006_folder_moves,0007_tag_sort_key}.sql`, `src/Curio.Data/Migrations/TagSortKeys.cs`, `tests/Curio.Data.Tests/Performance/TagMigrationBudgetTests.cs`
+- Modify: `Migrations/Migrator.cs`, `Library/LibraryRestore.cs`, `src/Curio.App/Services/{LibraryHost,HostModels}.cs`, `src/Curio.App/ViewModels/{StartPageViewModel,ShellViewModel}.cs`, `Resources/Strings.resx`, comments in `src/` that name a migration by its old number
+- Test: `tests/Curio.Data.Tests/{StartSchemaTests,MigratorTests,TagSchemaTests,FolderSchemaTests,FolderMovesTests,LibraryRestoreTests}.cs`, `tests/Curio.App.Tests/{LibraryHostTests,StartPageViewModelTests}.cs`
+
+**Design:**
+- **First**, before anything is deleted: make `version-7.db` with today's code (a few files, tags with a synonym and a parent, a folder, a smart folder, a finding, a held file), checkpointed into one file, with no path of this machine in it.
+- `0007_start.sql` is what the seven scripts leave, written once and in a readable order: same tables, columns in the same order, constraints, indexes, triggers, search tables, and the built-in tag groups and origins. The useful comments of the old files come along. A trial on 2026-12-27 replayed the final tables as one script and got the same schema (82 objects).
+- The machinery stays: the migrator, the backup before a format change, the "updating" page. Only the `-- @code` hook goes, because its one user goes. The next format change is `0008_…`. **`0007_start.sql` is never edited again**: libraries at version 7 exist.
+- `thumbs.db` has one script already and is not touched.
+- A library below 7 (tables, and a `user_version` from 1 to 6) is refused with `DatabaseTooOldException` **before** any backup or change. The start page says so and offers no restore. `LibraryRestore` refuses such a backup the same way (`TooOld`); the repair of a damaged library passes over it to the next one.
+- Code that reads values older versions wrote (a held file's folder without `Since`, a status without a time) stays: a library at version 7 may hold them.
+- Tests that only prove an old step (0004 to 0007 on filled tables) are deleted with the step. Tests of what the tables do, and of the migrator itself, stay; those that need a pending format change use the `MigrateStep` seam or `TestMigrations/`.
+
+**Strings:** `StartErrorTooOld` "This library was made by an early test version of Curio and can't be opened any more." · `RestoreRefusedTooOld` "This backup is from an early test version of Curio and can't be restored any more."
+
+- [ ] **Step 1: Make the fixture, then write the failing tests**
+
+```csharp
+[Fact] public void A_new_library_has_the_tables_of_the_old_steps()          // against version-7.db: every sqlite_master entry (white space and comments aside), table_xinfo, index_xinfo, foreign_key_list, the built-in rows
+[Fact] public Task A_library_of_today_opens_unchanged()                     // version-7.db: no backup, no "updating", files, tags, folders and search all there
+[Theory] public Task An_early_library_is_refused_and_left_alone(int version) // 1..6: TooOld; not a byte of library.db changes, no backup, no new file but the lock
+[AvaloniaFact] public Task The_start_page_says_that_an_early_library_is_too_old()
+[Fact] public Task An_early_backup_is_refused_and_changes_nothing()
+[Fact] public Task Repairing_passes_over_an_early_backup()                  // one of version 6, an older-stamped one of version 7 → the latter
+[Fact] public void The_first_script_is_seven_and_there_is_one()
+```
+
+- [ ] **Step 2: Run** `dotnet test tests/Curio.Data.Tests --filter "FullyQualifiedName~StartSchema"` → FAIL.
+- [ ] **Step 3: Implement. Step 4: Run** the whole Data and App projects, and the search performance tests (`Category=Performance`) before and after: the same query plans, no slower.
+- [ ] **Step 5: Commit** `feat(mu-1b): the library database starts with one schema`. Opus Low review.
 
 ---
 
@@ -405,7 +449,7 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement. Step 4: Run** `--filter "FullyQualifiedName~Shell"` → PASS.
 - [ ] **Step 5: Commit** `feat(mu-6): install on close and on restart`. Opus Low review.
 
-**Checkpoint A:** whole suite, push, Opus Low batch review of Tasks 1–6.
+**Checkpoint A:** whole suite, push, Opus Low batch review of Tasks 1–6 with 1b.
 
 ---
 
@@ -495,7 +539,7 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 [Fact] public Task The_same_version_makes_none()
 [Fact] public Task A_library_that_never_saw_a_version_is_backed_up()          // every library of today
 [Fact] public Task A_new_library_is_not_backed_up()
-[Fact] public Task A_format_change_makes_one_backup_and_not_two()
+[Fact] public Task A_format_change_makes_one_backup_and_not_two()          // through the MigrateStep seam
 [Fact] public Task The_backup_is_what_the_old_version_left()                  // last_version in it is the old one; no restore mark
 [Fact] public Task Without_the_backup_folder_it_goes_to_the_default_one_and_is_listed()
 [Fact] public Task A_backup_that_fails_does_not_lock_the_library()            // full disk; told; next open makes none
@@ -602,7 +646,7 @@ Every task uses these names and signatures exactly. A task that finds one unwork
 
 **Acceptance Criteria:**
 - `MU.md`, in plain steps with what should happen, as `MDa.md`:
-  - **Part 1, before the repository is public:** `release.ps1 -Phase Build` on the PC; `Curio-Setup.exe` over nothing (and what Windows warns); "Curio" in the window, the taskbar, Task Manager, the Start menu, the list of apps, the setup file and the properties of the file; the settings and the last library are there; "Before Curio 0.1.0" in the restore list; the Updates section; a library folder inside `CurioApp` is refused; uninstall, and the settings and the library are still there; the size of `CurioApp`.
+  - **Part 1, before the repository is public:** `release.ps1 -Phase Build` on the PC; `Curio-Setup.exe` over nothing (and what Windows warns); "Curio" in the window, the taskbar, Task Manager, the Start menu, the list of apps, the setup file and the properties of the file; the settings and the last library are there and it opens; "Before Curio 0.1.0" in the restore list; the Updates section; a library folder inside `CurioApp` is refused; uninstall, and the settings and the library are still there; the size of `CurioApp`.
   - **Part 2, with 0.1.0 and the test version 0.1.1:** the rest of spec §12's list, and that no warning of Windows shows for an update.
 - `going-back.md`: the four steps of spec §7.5, tried in Task 9.
 - README: how to install, what Windows' warning means, how updates work and how to switch them off, what GitHub sees; "Where it stands" gets its line.
@@ -662,6 +706,7 @@ Each step is given to RAZUMNO one at a time, with the exact clicks or commands, 
 | §7.2 message, Settings, start page | 7 |
 | §7.3 installing | 4, 5, 6 |
 | §7.4 backup | 8 |
+| §7.6 the database starts clean | 1b |
 | §7.5 going back | 9, 12 |
 | §8 making a release | 11 |
 | §9 security | 2, 3, 4, 10, 11 |

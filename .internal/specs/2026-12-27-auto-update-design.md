@@ -264,6 +264,20 @@ This covers every library, not only the one that was open during the update, and
 use "Restore a backup…" with the backup from before the update. Restoring must work for a library that is too new to open;
 the plan checks that and fixes it if it does not. There is no button for going back (C).
 
+### 7.6 The library database starts clean (U, 2026-12-27)
+
+Before the first public version, the seven steps the library database grew by become **one starting schema**. How a library
+is updated later (one step per format change, with a backup first) stays.
+
+- The start keeps the number 7 and makes exactly today's tables (C). So a library that today's Curio has opened **still opens,
+  and nobody has to make a new one**.
+- A library or backup from an earlier test version (1 to 6) is refused, unchanged, with a sentence that says why. The
+  library's files stay where they are.
+- Someone who wants an empty library anyway makes it with the installed 0.1.0, in another folder, and keeps the old one until
+  the new one is complete. The old library may hold the only copies of its files, named by their hash. So first **Export…**
+  them to an ordinary folder, with "Write a text file with tags" on, then add that folder to the new library. Curio does not
+  read those text files back: tags, ratings, synonyms, smart folders and the list of deleted files do not come along.
+
 ## 8. Making a release
 
 One script, `scripts/release.ps1`, does all of it, on the user's PC and in GitHub Actions alike:
