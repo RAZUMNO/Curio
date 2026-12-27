@@ -1,0 +1,30 @@
+# SDD ledger — plan: .internal/plans/2026-12-27-mu-installer-and-updates.md
+
+- Approved: RAZUMNO merged PR 27 on 2026-12-27 07:19 UTC. Branch `claude/project-thread-xzafa9`, start commit 5b1ea2f.
+- Baseline (no ffmpeg in artifacts): Core 953, Data 1876 (11 skipped), App 2458 (5 skipped) pass; Media 984 pass, 28 skipped,
+  1 failed under load (`An_apng_frame_that_lasts_for_hours…`, 20 s time limit); alone it passes.
+- Process (project instructions win over the skill): easy tasks get no per-task review; risky ones one quick Opus Low pass;
+  batch reviews after Tasks 6, 9, 12; final review Opus High, at most two rounds.
+- Another thread updates Avalonia to 12.2.2, Microsoft.Data.Sqlite to 11 and others in one pull request. When it is merged: take
+  main in, run everything again, before the final review.
+
+## Pre-flight scan
+
+| Tasks | Shared | Found |
+|---|---|---|
+| 1, 2, 3, 5 | `ReleaseVersion` | one signature, fits |
+| 1, 11 | version in `Directory.Build.props`; self-test steps in `ci.yml` | 11 moves the steps 1 renames and 2 adds; order is right |
+| 1b, 8 | `Migrator`, `BackupService.NewestFirst`, `LibraryRestore` | with one script no format change is pending: 8 tests it through `MigrateStep` (plan says so) |
+| 1b, 9 | start page failures, refused backups | 1b `TooOld` offers no restore, 9 `TooNew` does; no clash |
+| 2, 3, 4 | `SignedList`, `UpdateException` | 4 uses `Damaged` and `NotInstalled`, both there |
+| 2, 11, 13 | `ReleaseKeys.All` empty until 13 | Build works without keys, Sign refuses; `Every update is refused` until then |
+| 4, 5, 6 | `IAppUpdater`, `UpdateService` | `UpdateState(Failed, version, Problem: NotInstalled)` against phase `NotInstalled`: different things, names kept |
+| 5, 7 | `Failed(NotInstalled)` | 7 needs our own version for `UpdateFailedInstall`: `AppVersion.Text` |
+| 6, 7 | `ToastMessage` | 6 shows "Close the other Curio window first." as a plain message; 7 adds `IsNews`; fits |
+| 6, 9 | `ShellViewModel.OpenCoreAsync` | 9 adds a refusal before the open; order: refuse, wait for the update, open |
+| 7, 9 | start page | 9 adds a link beside 7's line; both at the smallest window: 9 takes its own pictures |
+| 8, 9 | `PlatformServices` optional parameters | `AppVersion` in 8, `ProgramFolder` in 9; both last |
+| 10, 11 | `check-publish-notices.sh` | 11 calls it, 10 changes it first |
+| each task | its own text | 1b deletes tests of old steps: named in the plan, not silent. No task contradicts itself |
+
+## Rulings
