@@ -84,8 +84,33 @@ Test the version on a PC (`docs/windows-smoke/MU.md`). When it is good, open the
 Delete its release on GitHub, but **keep the tag**, so that the number is never used again. This stops new downloads
 only: copies of Curio that have the version already keep it. The repair is a new release with a **higher** number.
 
+## Changing the keys
+
+Curio accepts two keys: the everyday key and the spare, both in `src/Curio.Online/Updates/ReleaseKeys.cs`. Change them
+when the everyday private key is lost, or somebody else may know it.
+
+1. From then on the **spare signs every release**. Its private half is now the everyday one: put it into the secret
+   `CURIO_UPDATE_KEY` of the environment `release`, or give it with `-KeyFile`.
+2. Make one new spare, with a file path outside the repository:
+   `dotnet run --project tools/Curio.Release -- keygen <path to the new private key>`. It prints the public key. Keep the
+   private file offline.
+3. In `ReleaseKeys.cs`, keep the public key of the old spare, put the new spare's beside it, and remove the old everyday
+   key.
+4. Make a release as usual, with a higher version.
+
+**Never sign with a key that the first public version does not carry.** A PC that was off for a while sees only the newest
+release, and its Curio does not know a newer key. So the new spare cannot sign anything while versions without it are
+still installed somewhere.
+
+The script holds you to this: when it signs, the signature must also fit one of the keys of **every** released version
+(every `v…` tag on GitHub), or it stops and names the version. If both of the first two private keys are lost or known to
+somebody else, no release can reach the installed copies: everyone has to install by hand once, and the check in
+`scripts/release.ps1` has to be changed on purpose.
+
 ## If something goes wrong
 
 - **A draft is left over** (the upload broke off): delete it on the releases page and run `-Phase Publish` again.
 - **The app does not accept the signed list:** the private key does not belong to a public key in `ReleaseKeys.cs`.
+- **The signature fits no key of an earlier version:** the key is one that this version does not carry. See
+  [Changing the keys](#changing-the-keys).
 - **Changed since it was built:** run the whole script again.

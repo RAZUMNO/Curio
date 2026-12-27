@@ -319,7 +319,8 @@ GitHub gives each run, so there is no access key to renew.
   carries the public keys and accepts a list only if one of them fits. The list holds the package's SHA-256, so the
   package is covered too. A missing or wrong signature means: not installed, and said so after **Check now**.
 - **Two keys.** The app accepts an everyday key and a spare. The spare's private half never goes online. If the everyday
-  key is lost or leaks, the next version is signed with the spare and brings new keys. If both are lost, everyone has to
+  key is lost or leaks, the next version is signed with the spare and brings new keys. Every release after that is signed with the spare too, because a copy that missed one knows
+  only the first keys; the release script refuses a signature that does not fit every released version (C, built). If both are lost, everyone has to
   install by hand once.
 - **What this does not protect against:** whoever can approve a release run in the repository can sign a version. Runs for
   other people's pull requests get no secrets.

@@ -162,6 +162,39 @@ function Assert-Files($record, [string[]]$names) {
     }
 }
 
+# A PC that was off for a while sees only the newest release, and knows only the keys of its own version: the signature
+# must fit one of the keys of every version that was released. The tags say which those are.
+function Assert-ReleasedKeys {
+    $tags = @(git ls-remote --tags --refs origin 'v*')
+    Assert-Exit 'asking origin for its tags'
+    if ($tags.Count -eq 0) { return }
+    # Fetched, as the checkout of GitHub Actions is shallow; under names of their own, so that no local tag is touched.
+    git fetch --quiet --no-tags origin '+refs/tags/v*:refs/release-check/v*'
+    Assert-Exit 'fetching the tags of origin'
+
+    $list = [IO.File]::ReadAllBytes((Convert-Path -LiteralPath "$folder/releases.win.json"))
+    $signed = [Convert]::FromBase64String((Get-Content -LiteralPath "$folder/$signature" -Raw))
+    foreach ($line in $tags) {
+        $released = ($line -split "`t")[1] -replace '^refs/tags/', ''
+        $source = git show "refs/release-check/${released}:src/Curio.Online/Updates/ReleaseKeys.cs"
+        Assert-Exit "reading the keys of $released (src/Curio.Online/Updates/ReleaseKeys.cs at that tag)"
+        $code = @($source) -notmatch '^\s*//' -join "`n"
+        $fits = $false
+        foreach ($match in [regex]::Matches($code, '"(MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE[A-Za-z0-9+/]+=*)"')) {
+            $public = [Security.Cryptography.ECDsa]::Create()
+            try {
+                $read = 0
+                $public.ImportSubjectPublicKeyInfo([Convert]::FromBase64String($match.Groups[1].Value), [ref]$read)
+                if ($public.VerifyData($list, $signed, [Security.Cryptography.HashAlgorithmName]::SHA256)) { $fits = $true }
+            }
+            finally { $public.Dispose() }
+        }
+        if (-not $fits) {
+            Stop-Release "the signature fits no key of $released, so an installed Curio of that version would never get this release. See ""Changing the keys"" in docs/releasing.md"
+        }
+    }
+}
+
 # The app that will be installed, taken out of the very package, checks the list with the keys built into it.
 function Test-Signature {
     $unpacked = Join-Path ([IO.Path]::GetTempPath()) "curio-release-$([guid]::NewGuid().ToString('N'))"
@@ -172,7 +205,7 @@ function Test-Signature {
         $out = (& $app --self-test-update-list (Convert-Path -LiteralPath "$folder/releases.win.json") `
             (Convert-Path -LiteralPath "$folder/$signature") 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or $out -cne "list=ok version=$Version") {
-            Stop-Release "the app does not accept the signed list: is the key one of those in ReleaseKeys.cs? It said: $out"
+            Stop-Release "the app does not accept the signed list: is the key one of those in ReleaseKeys.cs? See ""Changing the keys"" in docs/releasing.md. It said: $out"
         }
     }
     finally {
@@ -265,7 +298,10 @@ function Invoke-Sign {
         $env:CURIO_UPDATE_KEY = $null
     }
 
-    try { Test-Signature }
+    try {
+        Test-Signature
+        Assert-ReleasedKeys
+    }
     catch {
         Remove-Item -LiteralPath "$folder/$signature"
         throw

@@ -295,8 +295,83 @@ public sealed partial class ReleaseScriptTests : IDisposable
 
         Assert.NotEqual(0, code);
         Assert.Contains("does not accept", output);
+        Assert.Contains("Changing the keys", output);
         Assert.False(File.Exists(repo.PathTo($"artifacts/release/{Version}/releases.win.json.sig")));
         AssertNoKey(key, output);
+    }
+
+    // A PC that was off for a while sees only the newest release, so every release must fit every version that is out.
+    [Fact]
+    public void A_key_that_a_released_version_does_not_carry_is_refused()
+    {
+        using var key = new ECDsaKey();
+        using var first = new ECDsaKey();
+        var repo = Trial(key);
+        repo.ReleasedElsewhere("v0.1.0", KeysFile(first));
+
+        var (code, output) = repo.Release(["-Version", Version, "-From", repo.FakeApp($"echo list=ok version={Version}")], key.Pem);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("no key of v0.1.0", output);
+        Assert.Contains("Changing the keys", output);
+        Assert.False(File.Exists(repo.PathTo($"artifacts/release/{Version}/releases.win.json.sig")));
+        AssertNoKey(key, output);
+    }
+
+    [Fact]
+    public void The_spare_of_the_released_version_signs_the_release_after_a_change_of_keys()
+    {
+        using var everyday = new ECDsaKey();
+        using var spare = new ECDsaKey();
+        using var newSpare = new ECDsaKey();
+        var repo = Trial(spare, newSpare);
+        repo.ReleasedElsewhere("v0.1.0", KeysFile(everyday, spare));
+
+        var (code, output) = repo.Release(["-Version", Version, "-From", repo.FakeApp($"echo list=ok version={Version}")], spare.Pem);
+
+        Assert.True(code == 0, output);
+    }
+
+    [Fact]
+    public void Every_released_version_is_asked_not_only_the_first()
+    {
+        using var key = new ECDsaKey();
+        using var later = new ECDsaKey();
+        var repo = Trial(key);
+        repo.ReleasedElsewhere("v0.1.1", KeysFile(later));
+
+        var (code, output) = repo.Release(["-Version", Version, "-From", repo.FakeApp($"echo list=ok version={Version}")], key.Pem);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("no key of v0.1.1", output);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("public static class ReleaseKeys { }")]
+    public void A_released_version_whose_keys_cannot_be_read_is_refused(string? keys)
+    {
+        using var key = new ECDsaKey();
+        var repo = Trial(key);
+        repo.ReleasedElsewhere("v0.1.1", keys);
+
+        var (code, output) = repo.Release(["-Version", Version, "-From", repo.FakeApp($"echo list=ok version={Version}")], key.Pem);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("v0.1.1", output);
+        Assert.False(File.Exists(repo.PathTo($"artifacts/release/{Version}/releases.win.json.sig")));
+    }
+
+    [Fact]
+    public void Before_the_first_release_there_is_no_older_key_to_fit()
+    {
+        using var key = new ECDsaKey();
+        var repo = Trial(key);
+        repo.DeleteTag("v0.1.0");
+
+        var (code, output) = repo.Release(["-Version", Version, "-From", repo.FakeApp($"echo list=ok version={Version}")], key.Pem);
+
+        Assert.True(code == 0, output);
     }
 
     [Fact]
@@ -474,8 +549,18 @@ public sealed partial class ReleaseScriptTests : IDisposable
 
     private ReleaseRepository Repository() => new(_temp.Path);
 
-    // The copy with what the trial of a release needs besides the script: the key tool, its sources and vpk.
-    private ReleaseRepository Trial(ECDsaKey key)
+    private static string KeysFile(params ECDsaKey[] keys) => $$"""
+        namespace Curio.Online.Updates;
+
+        public static class ReleaseKeys
+        {
+            public static IReadOnlyList<string> All { get; } = [{{string.Join(", ", keys.Select(k => $"\"{k.Public}\""))}}];
+        }
+        """;
+
+    // The copy with what the trial of a release needs besides the script: the key tool, its sources and vpk. The tag
+    // v0.1.0 is a released version with the same keys.
+    private ReleaseRepository Trial(params ECDsaKey[] keys)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "the stand-in for the published app is a shell script: a trial is made on Linux");
         var repo = Repository();
@@ -485,15 +570,10 @@ public sealed partial class ReleaseScriptTests : IDisposable
         }
 
         foreach (var folder in new[] { "tools/Curio.Release", "src/Curio.Online", "src/Curio.Core" }) repo.CopyFolder(folder);
-        repo.Write("src/Curio.Online/Updates/ReleaseKeys.cs", $$"""
-            namespace Curio.Online.Updates;
-
-            public static class ReleaseKeys
-            {
-                public static IReadOnlyList<string> All { get; } = ["{{key.Public}}"];
-            }
-            """);
+        repo.Write("src/Curio.Online/Updates/ReleaseKeys.cs", KeysFile(keys));
         repo.Commit();
+        repo.DeleteTag("v0.1.0");
+        repo.Tag("v0.1.0");
         return repo;
     }
 
@@ -649,6 +729,35 @@ public sealed partial class ReleaseScriptTests : IDisposable
         {
             Git(_root, "tag", name);
             Git(_root, "push", "--quiet", "origin", name);
+        }
+
+        public void DeleteTag(string name)
+        {
+            Git(_root, "push", "--quiet", "origin", $":refs/tags/{name}");
+            Git(_root, "tag", "-d", name);
+        }
+
+        /// <summary>
+        /// A version released from another copy: its tag and commit are on origin only, as in the shallow checkout of
+        /// GitHub Actions. Its ReleaseKeys.cs holds <paramref name="keys"/>, or is not there.
+        /// </summary>
+        public void ReleasedElsewhere(string tag, string? keys)
+        {
+            var other = Path.Combine(_outside, "other-" + tag);
+            Git(_outside, "clone", "--quiet", "--branch", "main", _origin, other);
+            var file = Path.Combine(other, "src", "Curio.Online", "Updates", "ReleaseKeys.cs");
+            if (keys is null) File.Delete(file);
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, keys);
+            }
+
+            Git(other, "add", "--all");
+            Git(other, "commit", "--quiet", "--allow-empty", "-m", tag);
+            if (Git(_root, "tag", "--list", tag).Length != 0) DeleteTag(tag);
+            Git(other, "tag", "--force", tag);
+            Git(other, "push", "--quiet", "--force", "origin", $"refs/tags/{tag}");
         }
 
         /// <summary>
