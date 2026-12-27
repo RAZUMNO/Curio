@@ -56,7 +56,9 @@ static int Sign(string list, string? keyFile)
         Console.WriteLine("signed");
         return 0;
     }
-    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or CryptographicException)
+    // PlatformNotSupportedException: what Windows says of a point that is not on the curve.
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or CryptographicException
+        or PlatformNotSupportedException)
     {
         return Fail(1, "not signed: the list or the key could not be read, or it is no private key");
     }
