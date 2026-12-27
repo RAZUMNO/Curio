@@ -24,7 +24,7 @@ internal sealed class HttpsFetch(HttpMessageHandler handler, string version, Tim
         using var late = new CancellationTokenSource(AnswerLimit, time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, late.Token);
         using var response = await SendAsync(address, accept, either.Token, ct);
-        var from = await response.Content.ReadAsStreamAsync(either.Token);
+        var from = await OpenAsync(response, either.Token, ct);
 
         var body = new MemoryStream();
         var buffer = new byte[16 * 1024];
@@ -48,7 +48,7 @@ internal sealed class HttpsFetch(HttpMessageHandler handler, string version, Tim
         using var stalled = new CancellationTokenSource(StallLimit, time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, stalled.Token);
         using var response = await SendAsync(address, null, either.Token, ct);
-        var from = await response.Content.ReadAsStreamAsync(either.Token);
+        var from = await OpenAsync(response, either.Token, ct);
 
         // Reading the network turns its own failures into UpdateException, so these two are the file's.
         var opened = false;
@@ -157,6 +157,18 @@ internal sealed class HttpsFetch(HttpMessageHandler handler, string version, Tim
             || (response.Headers.TryGetValues("x-ratelimit-remaining", out var left) && left.FirstOrDefault() == "0"))
             ? UpdateProblem.Limit
             : UpdateProblem.Server;
+
+    private static async Task<Stream> OpenAsync(HttpResponseMessage response, CancellationToken either, CancellationToken ct)
+    {
+        try
+        {
+            return await response.Content.ReadAsStreamAsync(either);
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException)
+        {
+            throw Lost(e, ct);
+        }
+    }
 
     private static async ValueTask<int> ReadAsync(Stream from, byte[] into, CancellationToken either, CancellationToken ct)
     {

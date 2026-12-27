@@ -462,6 +462,76 @@ public sealed class ReleaseFeedTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Feed().FindAsync(false, cancel.Token));
     }
 
+    [Theory]
+    [InlineData("answer")]
+    [InlineData("package")]
+    public async Task A_body_that_cannot_be_opened_is_offline(string which)
+    {
+        var offer = await Offer();
+        var address = which == "answer" ? FakeGitHub.Api : PackageAddress;
+        Task Ask() => which == "answer" ? Feed().FindAsync(false, Ct) : Feed().DownloadAsync(offer, Target, null, Ct);
+
+        foreach (var failure in new Exception[] { new IOException("reset"), new HttpRequestException("reset") })
+        {
+            _github.Answer(address, () => new HttpResponseMessage { Content = new NoBody(failure) });
+            Assert.Equal(UpdateProblem.Offline, await Problem(Ask()));
+        }
+
+        Assert.False(File.Exists(Target));
+    }
+
+    [Theory]
+    [InlineData("answer", 30)]
+    [InlineData("package", 60)]
+    public async Task A_body_that_takes_too_long_to_open_ends_and_a_cancel_stays_a_cancel(string which, int limit)
+    {
+        var offer = await Offer();
+        var address = which == "answer" ? FakeGitHub.Api : PackageAddress;
+        Task Ask(CancellationToken ct) =>
+            which == "answer" ? Feed().FindAsync(false, ct) : Feed().DownloadAsync(offer, Target, null, ct);
+
+        var late = new NoBody(null);
+        _github.Answer(address, () => new HttpResponseMessage { Content = late });
+        var asked = Ask(Ct);
+        await late.Waits.WaitAsync(Ct);
+        _time.Advance(TimeSpan.FromSeconds(limit));
+        Assert.Equal(UpdateProblem.Offline, await Problem(asked));
+
+        var still = new NoBody(null);
+        _github.Answer(address, () => new HttpResponseMessage { Content = still });
+        using var cancel = new CancellationTokenSource();
+        asked = Ask(cancel.Token);
+        await still.Waits.WaitAsync(Ct);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => asked);
+        Assert.False(File.Exists(Target));
+    }
+
+    // An answer whose body fails, or never comes, when it is opened.
+    private sealed class NoBody(Exception? failure) : HttpContent
+    {
+        private readonly TaskCompletionSource _waits = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Waits => _waits.Task;
+
+        protected override async Task<Stream> CreateContentReadStreamAsync(CancellationToken cancellationToken)
+        {
+            if (failure is not null) throw failure;
+            _waits.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return Stream.Null;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) =>
+            throw new NotSupportedException();
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
     [Fact]
     public async Task The_request_says_Curio_and_its_version_only()
     {
