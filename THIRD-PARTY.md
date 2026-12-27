@@ -19,6 +19,9 @@ packages) and `scripts/ffmpeg/versions.sh` (ffmpeg). Files named below lie next 
 | .NET runtime and libraries | in `Curio.App.exe` (NativeAOT) | `global.json` (SDK) | MIT | https://github.com/dotnet/runtime |
 | FFmpeg, with dav1d, libjxl, Highway, Brotli, Little CMS, zlib and the mingw-w64 runtime | `ffmpeg.exe`, `ffprobe.exe` | `scripts/ffmpeg/versions.sh` | LGPL-2.1-or-later and others: `ffmpeg-LICENSES.txt`; sources in `ffmpeg-SOURCE.txt` | https://ffmpeg.org |
 
+The app icon (`Assets/curio.ico`), the icons, the logo, the folder icon and the empty pages' drawings were made for
+Curio. The artworks in the README's pictures are public domain (Cleveland Museum of Art, CC0); they are not shipped.
+
 ## Fonts
 
 Static TTF files as Google Fonts serves them, not subset and not changed.

@@ -1,5 +1,13 @@
 # M2a Windows smoke checklist: tags (about 40 minutes, optional checks extra)
 
+> **The look has changed since this was written** (see `MDa.md`). What moved: the **Info** tab is
+> the right side; **Tags**, **Inbox**, **All files** and **Trash** are tabs at the top; messages
+> show beside the page's title, not at the bottom, and there is no status bar; tags on a file are
+> chips (a right click or the menu key opens the menu); **Rating** is four buttons; the **Library**
+> menu is behind the **Curio** logo; **Review** is a button at the top right; "Sort by" is the one
+> sort button; on the **Tags** page the groups are words beside the filter box, and the chosen
+> tag's buttons and rules are in a strip under the table.
+
 **Get the build:** GitHub → Actions → CI → latest green run on the branch → Artifacts →
 `Curio-win-x64`. In that run, the step **NativeAOT tag search self-test** must be green (it is
 part of the Windows job). GitHub Actions is not available until the new year, so the build
