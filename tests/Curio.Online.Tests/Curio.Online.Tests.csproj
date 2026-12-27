@@ -16,6 +16,9 @@
     <ProjectReference Include="..\..\tools\Curio.Release\Curio.Release.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="..\fixtures\updates\github-releases.json" LinkBase="fixtures\updates" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
