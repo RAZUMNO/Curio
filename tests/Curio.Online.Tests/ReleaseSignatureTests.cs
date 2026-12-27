@@ -31,6 +31,16 @@ public sealed class ReleaseSignatureTests
     }
 
     [Fact]
+    public void A_missing_signature_or_key_does_not_fit_and_never_throws()
+    {
+        using var key = new TestKey();
+
+        Assert.False(ReleaseSignature.IsValid(List, null!, [key.Public]));
+        Assert.False(ReleaseSignature.IsValid(List, key.Sign(List), [null!]));
+        Assert.True(ReleaseSignature.IsValid(List, key.Sign(List), [null!, key.Public]));
+    }
+
+    [Fact]
     public void Another_key_is_refused()
     {
         using var ours = new TestKey();

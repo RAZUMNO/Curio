@@ -18,13 +18,16 @@ public static class ReleaseSignature
 
     /// <summary>
     /// True when <paramref name="signature"/> (Base64, IEEE P1363) is that of <paramref name="list"/> under one of
-    /// <paramref name="publicKeys"/>. Anything malformed is false; it never throws.
+    /// <paramref name="publicKeys"/>. Anything missing or malformed is false; it never throws.
     /// </summary>
     public static bool IsValid(ReadOnlySpan<byte> list, string signature, IReadOnlyList<string> publicKeys)
     {
         // Room for one byte more than a signature, so that a longer one is told apart from a right one.
         Span<byte> signed = stackalloc byte[SignatureBytes + 1];
-        if (!Convert.TryFromBase64String(signature, signed, out var length) || length != SignatureBytes) return false;
+        if (signature is null || !Convert.TryFromBase64String(signature, signed, out var length) || length != SignatureBytes)
+        {
+            return false;
+        }
 
         foreach (var publicKey in publicKeys)
         {
@@ -37,7 +40,7 @@ public static class ReleaseSignature
     private static bool Verifies(ReadOnlySpan<byte> list, ReadOnlySpan<byte> signature, string publicKey)
     {
         Span<byte> key = stackalloc byte[KeyBytes + 1];
-        if (!Convert.TryFromBase64String(publicKey, key, out var length) || length != KeyBytes || !key.StartsWith(P256))
+        if (publicKey is null || !Convert.TryFromBase64String(publicKey, key, out var length) || length != KeyBytes || !key.StartsWith(P256))
         {
             return false;
         }

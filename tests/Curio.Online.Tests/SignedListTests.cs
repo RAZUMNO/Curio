@@ -86,6 +86,14 @@ public sealed class SignedListTests : IDisposable
         Of("null"),
         Of("{}"),
         Of(),
+        // Every entry is a whole package or a part of one, also beside the one that would do.
+        Of(Asset(type: "full"), Asset()),
+        Of(Asset(type: "Patch", file: "x.nupkg"), Asset()),
+        Of(Asset().Replace("\"Type\":\"Full\",", ""), Asset()),
+        Of("null", Asset()),
+        // Said twice: which of the two counts must not be a matter of the reader.
+        $$"""{"Assets":[{{Asset()}}],"Assets":[{{Asset()}}]}""",
+        Of(Asset().Replace("\"Size\":", "\"Size\":1000,\"Size\":")),
         "{}",
         "[]",
         "null",

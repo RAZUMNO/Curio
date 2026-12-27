@@ -34,7 +34,8 @@ public sealed record SignedList(Version Version, string FileName, long Size, str
         }
 
         // One whole package and no other: there is never a choice to make. Parts (deltas) are not used.
-        if (read?.Assets?.Where(a => a?.Type == "Full").ToArray() is not [{ PackageId: PackageId } asset]
+        if (read?.Assets is not { } assets || assets.Any(a => a?.Type is not ("Full" or "Delta"))
+            || assets.Where(a => a!.Type == "Full").ToArray() is not [{ PackageId: PackageId } asset]
             || ReleaseVersion.Parse(asset.Version) is not { } version
             // The name becomes a file's path, so only the one that belongs to the version will do.
             || asset.FileName != $"{PackageId}-{ReleaseVersion.Text(version)}-full.nupkg"
@@ -53,5 +54,7 @@ internal sealed record VelopackList(VelopackAsset?[]? Assets);
 
 internal sealed record VelopackAsset(string? PackageId, string? Version, string? Type, string? FileName, string? SHA256, long Size);
 
+// A field said twice is refused: which of the two counts is not left to the reader.
+[JsonSourceGenerationOptions(AllowDuplicateProperties = false)]
 [JsonSerializable(typeof(VelopackList))]
 internal sealed partial class VelopackJson : JsonSerializerContext;
