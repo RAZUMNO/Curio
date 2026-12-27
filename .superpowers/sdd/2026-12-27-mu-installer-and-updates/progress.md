@@ -46,3 +46,8 @@
 - Task 4: built (c8878b7..62be670); Opus Low review: needs fixes. Round 1 fixes I1 (package released between check and install), I2 (a failed download deletes the ready version) and M1–M4, all in task-4-findings.md.
   - for Task 5: the updater does not serialize its calls; UpdateService must (never ReadyAsync, InstallAsync or DiscardAsync during a download).
   - for Task 10: Update.exe and Setup.exe are Rust programs with third-party code of their own.
+- Task 4: fix round 1/5 (I1, I2, M1–M4 addressed; open: a test that cannot clean up on Windows because the package stays open; commits 0a599db..750ea51).
+- Task 4: complete (c8878b7..750ea51); the rest goes as first commit into Task 5 and is reviewed with it: VelopackUpdater is IDisposable and the tests dispose it; the remark in IAppUpdater names the exception; <package>.partial left by a killed process is cleaned up.
+  - deferred minor: the same version published again with another hash deletes the ready package before its download starts (a release is never replaced by our script).
+  - for Task 5: call ReadyAsync after a Damaged from InstallAsync.
+  - for Task 12 (MU.md): Update.exe installs while Curio holds the package and then ends; its window comes to the front; start Curio again while the update runs.
