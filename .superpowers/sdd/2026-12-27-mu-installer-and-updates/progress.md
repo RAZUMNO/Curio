@@ -42,3 +42,4 @@
 - Task 3: complete (43985e3..b893b2c), Opus Low review: approved, no Critical or Important.
   - carried into Task 4 as its first commit: write the package beside its name (.partial) and move it once the hash fits; map errors of ReadAsStreamAsync too.
   - for Task 4: the real handler sets AllowAutoRedirect = false and UseCookies = false, no credentials, with a test on its properties.
+  - Ruling: the .partial step of Task 3's review is dropped — Velopack already hands DownloadReleaseEntry a .partial path and renames it only after checking size and hash itself; Task 4 has a test for a left-over file. Costs nothing if wrong but a second hash check, which ReadyAsync does anyway.
