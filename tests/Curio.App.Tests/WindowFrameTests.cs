@@ -92,6 +92,30 @@ public sealed class WindowFrameTests
             Assert.Equal(0, window.ExtendClientAreaTitleBarHeightHint);
     }
 
+    // A window that draws its own frame has Windows told nothing of it by Avalonia, and then DWM draws no accent border.
+    // With a caption, the two messages go to Windows as for a window with Avalonia's full decorations.
+    [Theory]
+    [InlineData(0x0085, Caption, true)]              // WM_NCPAINT
+    [InlineData(0x0086, Caption, true)]              // WM_NCACTIVATE
+    [InlineData(0x0086, Caption | ThickFrame, true)]
+    [InlineData(0x0085, Border, false)]              // a dialog: half of the caption's bits
+    [InlineData(0x0086, Border | ThickFrame, false)]
+    [InlineData(0x0086, 0x00400000u, false)]         // WS_DLGFRAME, the other half
+    [InlineData(0x0083, Caption, false)]             // WM_NCCALCSIZE stays Avalonia's
+    [InlineData(0x0006, Caption, false)]             // WM_ACTIVATE too
+    public void The_frame_messages_of_a_window_with_a_caption_go_to_Windows(int message, uint style, bool passed) =>
+        Assert.Equal(passed, WindowFrame.IsPassedToWindows((uint)message, style));
+
+    // Without a caption Windows 11 does not round by itself a window whose frame is changed; DWM still leaves a maximized or
+    // snapped one square.
+    [AvaloniaFact]
+    public void Every_window_asks_for_round_corners()
+    {
+        foreach (var window in Frameless())
+            Assert.Equal(Win32Properties.WindowCornerPreference.Round,
+                Win32Properties.GetWindowCornerPreference(window));
+    }
+
     // A focused button or list row takes Space, Alt or not, and Windows never hears of it: the window passes it by them.
     [Theory]
     [InlineData(0x0104, 0x20, 0x20390001, true)]    // WM_SYSKEYDOWN, Space, Alt held

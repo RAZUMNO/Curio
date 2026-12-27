@@ -18,7 +18,7 @@ internal static partial class WindowFrame
     private static unsafe bool SetTrackSizes(Window window, nint handle, nint lParam)
     {
         var style = (uint)GetWindowLong(handle, GwlStyle);
-        if ((style & WsCaption) != WsCaption) return false;
+        if (!HasCaption(style)) return false;
 
         var scaling = window.RenderScaling;
         var frame = default(PixelBox);
@@ -42,7 +42,7 @@ internal static partial class WindowFrame
     {
         var style = (uint)GetWindowLong(handle, GwlStyle);
         // No caption: a fixed dialog, or full screen.
-        if ((style & WsCaption) != WsCaption || !IsZoomed(handle) || IsIconic(handle)) return false;
+        if (!HasCaption(style) || !IsZoomed(handle) || IsIconic(handle)) return false;
 
         // The first of NCCALCSIZE_PARAMS's rectangles: the window as proposed, on the way out its client.
         var proposed = (PixelBox*)lParam;
@@ -115,6 +115,9 @@ internal static partial class WindowFrame
     {
         public Point Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize;
     }
+
+    [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")]
+    private static partial nint DefWindowProc(nint window, uint message, nint wParam, nint lParam);
 
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW")]
     private static partial int GetWindowLong(nint window, int index);
