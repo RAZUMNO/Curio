@@ -249,12 +249,18 @@ public class PanelTests
         await f.NearMatchAsync();
         var vm = await f.PanelAsync();
         var gate = new TaskCompletionSource<Curio.Core.Thumbs.EncodedThumb?>();
-        vm.RenderStaged = (_, _, _, _) => gate.Task;
+        var reading = false;
+        vm.RenderStaged = (_, _, _, _) =>
+        {
+            Volatile.Write(ref reading, true);
+            return gate.Task;
+        };
         var acted = false;
         vm.Acting = _ => acted = true;
         var window = Show(new ImportReviewPanel { DataContext = vm });
         vm.Selection.Select(0);
-        Settle(window);
+        // A reading that has not begun is cancelled, and then the action has nothing to wait for.
+        await PumpAsync(window, () => Volatile.Read(ref reading), "the picture being read");
 
         var skip = vm.SkipCommand.ExecuteAsync(null);
         await Task.Delay(300, Ct);
