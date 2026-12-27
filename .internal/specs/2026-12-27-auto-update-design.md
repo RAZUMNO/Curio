@@ -1,0 +1,303 @@
+# Installer and updates (design spec)
+
+- **Date:** 2026-12-27 · **Status:** draft, waiting for the user's approval
+- **Milestone:** **MU**, between the redesign (MD) and the viewer (M3). Frame: the architecture spec
+  (`.internal/specs/2026-12-09-curio-architecture-design.md`), §3, §7, §10 and §12. §14 lists what changes there.
+- **Marks:** **(U)** decided by the user. **(C)** Claude's call; the user can overrule it in review.
+  **(open)** asked, not yet answered; the text follows the recommended answer.
+- **Tracking:** no beads (U, 2026-12-27). Steps live in the build plan; what outlasts it goes to `docs/backlog.md` once
+  that file exists, and until then in §15.
+
+## 1. Why
+
+Today every new version is a folder the user builds or downloads, unpacks and starts by hand. The user asked for
+auto-update sooner than M10 (U, 2026-12-27). I think the reason is that each later milestone should simply arrive, so
+that testing it takes one click.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+
+1. Curio is installed once, with one file. From then on it finds, downloads and installs new versions itself.
+2. An update never interrupts work and never loses any: not a library, not a setting, not a running import.
+3. An update that was changed on its way, or was not made by the user's own release, is refused.
+4. Making a release is one action, and does not depend on GitHub Actions being available.
+5. A bad version can be undone: the old version can be installed again and the library restored.
+
+**Non-goals:** a bought code signing certificate (§9); a portable zip (stays in M10, with the question where its settings
+live); downloading only the changed parts of a version (§4); other channels than "released" and "test"; Linux builds;
+statistics about who updates.
+
+**Anti-goals**
+
+- Curio restarts, or asks to, while the user is working, or asks again and again.
+- Uninstalling or updating deletes anything of the user's.
+- An update stops a second Curio window that is in the middle of an import.
+- Curio tells anyone more than that some copy of version X asked for the list of versions.
+
+## 3. What was found
+
+| Finding | What it means here |
+|---|---|
+| The repository is private and has no releases | the app cannot download from it without signing in: §5 |
+| GitHub starts no Actions runs (billing; until the new year) | a release must also be possible from the user's PC: §8 |
+| Settings are in `%LOCALAPPDATA%\Curio\settings.json`, and the update tool installs into `%LOCALAPPDATA%\<id>` and **deletes that whole folder on uninstall** | the id must not be `Curio`: §6 |
+| A library is backed up before its database format changes, but not when a version changes without that | §7.4 |
+| A library made by a newer Curio is refused with "Update Curio to open it", on the start page, where no Settings can be opened | the start page must offer the update too: §7.2 |
+| Velopack 1.2.161 in a NativeAOT build: no warnings with warnings as errors, and it runs (Linux trial, 2026-12-27) | it passes the ST-1 gate; the Windows build is still unproven |
+| `vpk` packs a Windows build, also on Linux; its `Update.exe` is 4.0 MB | size: §10 |
+| Velopack checks a download against the SHA-256 in the list of versions, but the list itself is not signed | our own signature: §9 |
+| Velopack installs a downloaded update at the next start by default, and stops every process that runs from the app folder | switched off, and a check for other windows: §7.3 |
+
+## 4. Approaches
+
+| | How it works | For | Against |
+|---|---|---|---|
+| **A (chosen, C): Velopack** | an MIT library in the app plus the `vpk` tool that makes `Setup.exe` and the packages | built for this; installs without administrator rights; works with NativeAOT; replaces the app folder and starts the app again, which is the hard part | a new dependency, a 4 MB helper program |
+| B: our own updater | the app downloads a zip, a small second program swaps the folders | nothing new to trust | we would write and test locked files, half-finished swaps, shortcuts and uninstalling ourselves |
+| C: MSIX with Windows' App Installer | Windows installs and updates | clean uninstall | the package must be signed with a trusted certificate, which costs money every year; Windows decides when to update |
+
+Whole versions are downloaded, not differences (C). A release comes about once per milestone, and differences would add steps to every release. They can be added later.
+
+## 5. Where versions are published (open)
+
+A second GitHub repository, **`RAZUMNO/Curio-downloads`**, public, holds nothing but a short README and the releases.
+Curio's code stays private. The app reads it without signing in.
+
+Each release has the tag `v<version>` and these files:
+
+| File | For |
+|---|---|
+| `CurioApp-win-Setup.exe` | the first install, by hand |
+| `CurioApp-<version>-full.nupkg` | what an installed Curio downloads |
+| `releases.win.json` | the list: version, size and SHA-256 of the package |
+| `releases.win.json.sig` | our signature of that list |
+
+- A release is uploaded as a **draft** and published only when all four files are there, so no copy sees half of one.
+- The app looks only at tags that begin with `v`.
+- **FFmpeg lives there too (C)**, as its own release `ffmpeg-<hash>`: the Windows build that Curio ships, the sources it
+  was made from and the scripts that build it. FFmpeg's licence (LGPL) gives everyone who receives Curio a right to these,
+  and today's notice points to the private repository, so `ffmpeg-SOURCE.txt` is changed to point here. The release script
+  takes the build from there as well (§8).
+- A release marked **pre-release** on GitHub is a **test version**: only copies that ask for test versions get it. When
+  the Windows checklist passes, the user removes the mark, and the same files become the released version.
+
+**If the user keeps downloads private instead:** the releases go to the `Curio` repository, Settings gets a field for a
+GitHub access key, and the key is stored encrypted with Windows' DPAPI. That moves a piece of M4 forward.
+
+## 6. Installing
+
+- `CurioApp-win-Setup.exe` installs without questions or administrator rights, adds "Curio" to the Start menu (no desktop
+  icon, C) and to Windows' list of apps, and starts Curio.
+- The id is **`CurioApp`** (C). It can never change after the first release, or installed copies stop finding updates.
+
+```
+%LOCALAPPDATA%\CurioApp\          the program; deleted by uninstall
+    current\                      the app, replaced as a whole by an update
+    packages\                     the downloaded version
+    Update.exe
+%LOCALAPPDATA%\Curio\             the user's settings; never touched
+```
+
+- Libraries are wherever the user made them; install, update and uninstall never touch them. Because uninstalling deletes
+  the program folder, Curio **refuses a library, a files folder or a backup folder inside it**, with a sentence that says
+  why.
+- An installed Curio finds the settings and the last library of the copies used until now. The old unpacked folder can be
+  deleted by hand.
+- Curio gets a real version number, one place in `Directory.Build.props`. The first release is **0.1.0** (C).
+
+## 7. Updating
+
+### 7.1 Looking and downloading
+
+- With **Get updates automatically** on (default, C), Curio looks 30 seconds after the first page is shown and then every
+  24 hours while it runs, but not within 12 hours of the last automatic look. The time is kept in the app settings.
+- It asks GitHub for the last ten releases of the downloads repository, takes the newest published one (test versions
+  only if wanted) that has all files, checks the signature of the list (§9), and compares the version with its own. An
+  older or equal version is never installed.
+- A newer version is downloaded in the background. Nothing is shown while that happens, except in Settings.
+- If looking or downloading fails by itself (no network, GitHub's limit of 60 questions an hour, disk full), Curio says
+  nothing and tries at the next time. After **Check now** the reason is shown.
+- **A version can be withdrawn.** When a look succeeds and the downloaded version is no longer offered, because its release
+  was removed or test versions were switched off, the download is deleted and its message goes away. Without a network a
+  downloaded version stays good.
+- The signed list is kept beside the download. Signature and file are checked once more right before installing, because
+  Velopack does not check a file that is already there.
+- A copy that was not installed (a build started from a folder) never looks. Settings says so.
+
+### 7.2 What the user sees
+
+**A message beside the page title**, once per version and run, when the download is complete and checked:
+
+```
+┃ Curio 0.2.0 is ready.                      [Restart now]  [What's new]  ✕
+```
+
+It waits its turn behind an undo or an error, does not hide by itself, and does not come back after ✕ until Curio is
+started again. **What's new** opens the release's page in the browser.
+
+**Settings → Updates**, a new last section:
+
+```
+Curio 0.1.0
+
+[x] Get updates automatically
+    Looks once a day on GitHub. A new version is installed when you close Curio.
+[ ] Get test versions too
+    They come first and are less tested.
+
+Up to date. Last checked today at 14:05.                      [Check now]
+```
+
+The last line is the state: "Checking…", "Downloading Curio 0.2.0, 45 %", "Curio 0.2.0 is ready" with **Restart now**,
+"Up to date", the reason it failed, or "This copy was not installed, so it does not update itself."
+The two switches act at once, like the theme; they are not part of Save.
+
+**The start page** shows the version and **Check for updates** in one quiet line, with the same states. So a library that
+needs a newer Curio is not a dead end.
+
+With updates switched off, **Check now** still looks, and downloads what it finds.
+
+### 7.3 Installing the update
+
+- **Restart now** closes the library the way closing the window does: unsaved settings are asked about, running work stops
+  at a safe place and goes on after the restart. If the user cancels, nothing is installed. When the library is let go, the
+  update program is started, Curio ends, the app folder is replaced and Curio starts again with the last library.
+- **Closing Curio normally** with a version ready installs it the same way without starting Curio again.
+- **When Windows shuts down** nothing is installed. The downloaded version stays, and the next run offers it again without
+  a second download. Velopack's own "install at the next start" is off, so a start is never slowed by an update.
+- **With a second Curio open** (another library) nothing is installed, because replacing the folder would stop it.
+  **Restart now** then says "Close the other Curio window first."; after a normal close, the last window installs.
+- The update program shows its small progress window, also after a normal close, so it is visible that Curio is still busy.
+- **Curio started again while that runs:** it opens no library until the update program has ended. The update program may
+  stop this waiting copy, which harms nothing, because it has nothing open yet.
+- If the folder cannot be replaced, the old version stays. After **Restart now** it starts again by itself, otherwise at the
+  user's next start, and Settings says that the update did not work.
+- Turning **Get updates automatically** off with a version ready: it is not installed on closing, only with **Restart now**.
+
+### 7.4 The library is backed up first
+
+Curio backs up a library **the first time a new version opens it**, before the new version changes anything in it.
+This covers every library, not only the one that was open during the update, and also a version installed by hand.
+
+- The library remembers which version opened it last (one row in its settings table). A different version, newer or older,
+  means: back up, then remember the new one.
+- If the database format changes too, the backup that Curio already makes before that is the one; there are never two.
+- It uses the existing backup folder with its fallback to the default folder. The opening page says that the library is
+  being updated, as it does today.
+- **These backups have their own name**, `library-before-<version>-<date>-<time>.db`, so the daily rotation (7 newest,
+  4 weekly) never deletes them; the two newest are kept (C). "Restore a backup…" lists them as "Before Curio 0.2.0", so the
+  right one for going back is easy to find.
+- If this backup fails and the format does not change, the library opens anyway and a message says that there is no backup
+  (C): a full backup drive must not lock the user out. If the format changes, opening fails as it does today.
+
+### 7.5 Going back
+
+`docs/going-back.md`, linked from the downloads README, in four steps: turn off automatic updates, download the older
+`Setup.exe` from the releases page, install it over the new one, and, if it says the library was made by a newer Curio,
+use "Restore a backup…" with the backup from before the update. Restoring must work for a library that is too new to open;
+the plan checks that and fixes it if it does not. There is no button for going back (C).
+
+## 8. Making a release
+
+One script, `scripts/release.ps1`, does all of it, on the user's PC and in GitHub Actions alike:
+
+1. refuses a version that is not newer than the last release, a working copy with changes, or a version without
+   `docs/releases/<version>.md`: a few plain sentences on what is new, written with the milestone (C). They become the text
+   that **What's new** opens;
+2. fetches the FFmpeg build from its release (§5) and checks it against the hash kept in the repository;
+3. publishes the NativeAOT build and runs the checks CI runs on it (size, licence notices, self-tests);
+4. packs it with `vpk`, whose version is pinned in the repository;
+5. signs the list and checks the result with the public key that is built into that very app;
+6. uploads the four files as a draft and then publishes it as a test version. Without an upload key it stops before this
+   and says where the files are, so they can be uploaded in the browser.
+
+The PC needs what a local build needs today: the .NET SDK, the C++ build tools and Git (whose bash runs the check scripts).
+
+`.github/workflows/release.yml` runs the script, started only by hand with a version number. By GitHub's current prices a
+run of 15 to 25 minutes on Windows costs about $0.15 to $0.25 of the $12 a month that a free account includes.
+
+**What only the user can do, once** (the plan gives exact steps):
+
+- make the `Curio-downloads` repository;
+- run the key tool on their PC, keep the private keys somewhere safe, and add the first as the Actions secret
+  `CURIO_UPDATE_KEY`;
+- make a GitHub access key that may write to `Curio-downloads` only, as the secret `CURIO_DOWNLOADS_TOKEN`. It expires
+  and must then be renewed; installed copies are not affected by that.
+
+## 9. Security
+
+- **Signature.** The list of versions is signed with ECDSA P-256 over SHA-256, using what .NET has built in. The app
+  carries the public keys and accepts a list only if one of them fits. The list holds the package's SHA-256, so the
+  package is covered too. A missing or wrong signature means: not installed, and said so after **Check now**.
+- **Two keys.** The app accepts an everyday key and a spare. The spare's private half never goes online. If the everyday
+  key is lost or leaks, the next version is signed with the spare and brings new keys. If both are lost, everyone has to
+  install by hand once.
+- **What this does not protect against:** whoever can read the `Curio` repository's secrets can sign a version.
+- **Limits:** HTTPS only, also after a redirect; the list at most 64 KB; the package exactly as long as the signed list
+  says; the file is checked again after it is written.
+- **Privacy:** the request carries `Curio/<version>` as its name and nothing else about the user. GitHub sees the
+  computer's network address, as with any download.
+- **Windows' own warnings.** Without a bought certificate, Windows shows "Windows protected your PC" for the first
+  `Setup.exe` ("More info", "Run anyway"). Updates that Curio downloads itself should not show it; the checklist checks
+  that. On a PC with **Smart App Control** on, Windows blocks unsigned apps with no exception for a single one. A
+  certificate costs roughly $150 to $300 a year outside the USA and Canada, so this is looked at again in M10 (C).
+- **Pictures.** Public downloads are "given to others" in the sense of the new-look spec: Blue Archive's city picture must
+  be replaced or licensed before a version with that theme is published.
+- **Licences.** The first public release needs the FFmpeg sources in place (§5) and Velopack in `THIRD-PARTY.md`.
+
+## 10. Limits
+
+| Limit | Value |
+|---|---|
+| App folder (`current`) | within the 130 MB that CI checks today; Velopack may add at most 3 MB (C) |
+| Whole program folder with `Update.exe` and the kept package | measured and written down, no limit |
+| Cold start | no slower than before by more than 20 ms: the updater's start-up call runs first in `Main` |
+| Work on the UI thread | none for network, checking or backup |
+
+## 11. Parts
+
+| Part | Where | Does |
+|---|---|---|
+| `ReleaseSignature` | `Curio.Online/Updates` | checks a list against the accepted public keys; no other part decides trust |
+| `SignedReleaseSource` | `Curio.Online/Updates` | Velopack's `IUpdateSource`: asks GitHub, picks the release, returns only a checked list, downloads the package |
+| `IAppUpdater`, `VelopackUpdater` | `Curio.App/Services` | everything that touches Velopack's manager, behind an interface that tests replace |
+| `UpdateService` | `Curio.App/Services` | when to look, the state, one download at a time, "is another Curio open", what closing does |
+| `UpdatesViewModel` | `Curio.App/ViewModels` | the state as text and buttons, for Settings and the start page |
+| Version backup | `Curio.Data/Library/LibrarySession.cs` | §7.4 |
+| Key and signing tool | `tools/Curio.Release` | `keygen`, `sign`, `verify`; never part of the app |
+
+`Curio.Online` and `Curio.App` get the package `Velopack`; the direction between projects stays as it is. `Program.Main`
+calls Velopack first, before the self-tests and Avalonia, because the installer starts the app with its own arguments.
+
+## 12. Testing
+
+- **On Linux, without network:** the signature (right, wrong key, spare key, one changed byte, missing), choosing a release
+  (draft, test version, missing files, older, equal), limits and redirects, cancelled and cut downloads, each state, each
+  way of closing, two windows, a withdrawn version, a clock that jumps, unknown values in the settings file, the version backup with and without
+  a format change and with a backup folder that is gone.
+- **The published Windows app** gets a self-test that checks a signed sample list, as the other native paths have.
+- **On the user's PC**, `docs/windows-smoke/MU.md`, with 0.1.0 and a test version 0.1.1: install over nothing; the old
+  settings and library are there; update with **Restart now**; update by closing; during an import; with two windows; start
+  Curio again while it updates; pull the network; uninstall and see that settings and library are still there; go back to 0.1.0.
+
+## 13. Order and size (open)
+
+After **MD-a** (the update section needs its Settings page) and before **MD-b** (the three game themes), so that the themes
+arrive as the first real update and the picture question of §9 does not hold up the first release. The update section and
+the start page line then get their three other looks in MD-b.
+
+About one session: roughly ten steps, of which signing, downloading, installing and the version backup are "risky" in the
+sense of the project instructions.
+
+## 14. Changes to the architecture spec
+
+- §12: a row **MU** after MD; M10 keeps the portable zip and loses the installer. *(done with this spec)*
+- §3, §4, §9 and §10 (packaging, `tools/`, the section in Settings, signed updates) are written when MU is built, together
+  with `ADR-0002` for Velopack.
+
+## 15. Follow-ups that outlast this milestone
+
+- MD-b: replace or license Blue Archive's city picture before its first public version (§9).
+- M10: portable zip and where its settings live; code signing; downloading only the differences.
+- M4: the update check uses its own small HTTP client; move it onto M4's shared one.
