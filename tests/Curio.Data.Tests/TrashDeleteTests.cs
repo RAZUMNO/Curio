@@ -1,0 +1,277 @@
+using Curio.Core.Files;
+using Curio.Core.Import;
+using Curio.Core.Thumbs;
+using Curio.Data.Library;
+using Curio.Data.Maintenance;
+using Curio.Data.Sql;
+using static Curio.Data.Tests.TrashTestHelpers;
+
+namespace Curio.Data.Tests;
+
+/// <summary>Deleting chosen files from the Trash for good.</summary>
+public class TrashDeleteTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static TrashService Service(PipelineFixture f) => new(f.Session, f.NearMatch);
+
+    private static async Task<long> ImportAsync(PipelineFixture f, string name, string text)
+    {
+        await File.WriteAllTextAsync(f.Src(name), text, Ct);
+        return (await f.Import(f.Src(name))).FileId!.Value;
+    }
+
+    /// <summary>Files <c>0.txt</c>, <c>1.txt</c>, ... of different sizes, all in the Trash.</summary>
+    private static async Task<long[]> TrashedAsync(PipelineFixture f, int count)
+    {
+        var ids = new long[count];
+        for (var i = 0; i < count; i++)
+        {
+            ids[i] = await ImportAsync(f, $"{i}.txt", "file " + new string('x', i + 1));
+            await Service(f).TrashAsync(ids[i]);
+        }
+
+        return ids;
+    }
+
+    private static void AssertKept(PipelineFixture f, long id)
+    {
+        var row = Row(f, id);
+        Assert.Equal("trashed", row.Status);
+        Assert.True(File.Exists(Trashed(f, row)));
+    }
+
+    [Fact]
+    public async Task List_gives_only_trashed_files_with_their_sizes()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var trashed = await TrashedAsync(f, 2);
+        var live = await ImportAsync(f, "live.txt", "live");
+        var trash = Service(f);
+        TrashedFile[] expected = [.. trashed.Select(id => new TrashedFile(id, 1000, new FileInfo(Trashed(f, Row(f, id))).Length))];
+
+        Assert.Equal(expected, trash.List());
+        Assert.Equal([expected[0]], trash.List([live, trashed[0], 999]));
+        Assert.Empty(trash.List([]));
+        // More ids than SQLite takes parameters.
+        Assert.Equal(expected, trash.List([.. Enumerable.Range(1, 40_000).Select(i => (long)i)]));
+    }
+
+    [Fact]
+    public async Task Delete_removes_only_the_given_files()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 3);
+        var rows = ids.Select(id => Row(f, id)).ToArray();
+        foreach (var id in ids) await f.Session.Thumbs.PutAsync(id, ThumbKind.T768, new EncodedThumb([1, 2], 1, 1), "k");
+        var trash = Service(f);
+
+        var result = await trash.DeleteAsync(trash.List([ids[0], ids[1]]), Ct);
+
+        Assert.Equal([ids[0], ids[1]], result.Deleted);
+        Assert.Empty(result.Missing);
+        Assert.Equal((0, rows[0].Size + rows[1].Size), (result.Left, result.FreedBytes));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files"));
+        Assert.False(File.Exists(Trashed(f, rows[0])));
+        Assert.False(File.Exists(Trashed(f, rows[1])));
+        Assert.Null(f.Session.Thumbs.Get(ids[0], ThumbKind.T768));
+        Assert.Null(f.Session.Thumbs.Get(ids[1], ThumbKind.T768));
+        Assert.NotNull(f.Session.Thumbs.Get(ids[2], ThumbKind.T768));
+        AssertKept(f, ids[2]);
+        Assert.Equal(4, f.Count("SELECT count(*) FROM known_hashes WHERE status='deleted' AND file_id IS NULL"));   // sha256 and md5 of both
+        f.AssertConsistent();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Remember_deleted_files_counts_here_too(bool remember)
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await f.Session.SaveSettingsAsync(f.Session.Settings with { RememberDeleted = remember });
+        await TrashedAsync(f, 1);
+        var trash = Service(f);
+
+        await trash.DeleteAsync(trash.List(), Ct);
+
+        Assert.Equal(2, f.Count($"SELECT count(*) FROM known_hashes WHERE status='deleted' AND do_not_reimport={(remember ? 1 : 0)}"));
+        var again = await f.Import(f.Src("0.txt"));
+        Assert.Equal(remember ? ImportOutcomeKind.HeldForReview : ImportOutcomeKind.Imported, again.Kind);
+    }
+
+    [Fact]
+    public async Task Restored_or_trashed_again_meanwhile_stays()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 2);
+        var trash = Service(f);
+        var asked = trash.List();
+        await trash.RestoreAsync(ids[0]);
+        await trash.RestoreAsync(ids[1]);
+        f.Clock.NowMs += 1;
+        await trash.TrashAsync(ids[1]);
+
+        var result = await trash.DeleteAsync(asked, Ct);
+
+        Assert.Empty(result.Deleted);
+        Assert.Empty(result.Missing);
+        Assert.Equal((0, 0L), (result.Left, result.FreedBytes));
+        Assert.True(File.Exists(Stored(f, Row(f, ids[0]))));
+        AssertKept(f, ids[1]);
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Delete_without_the_files_folder_changes_nothing()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await TrashedAsync(f, 2);
+        var trash = Service(f);
+        var asked = trash.List();
+        var root = f.Session.Layout.FilesRoot;
+        Directory.Move(root, root + ".away");
+
+        await Assert.ThrowsAsync<FilesRootUnavailableException>(() => trash.DeleteAsync(asked, Ct));
+        // And again, now that the session knows the folder is gone.
+        await Assert.ThrowsAsync<FilesRootUnavailableException>(() => trash.DeleteAsync(asked, Ct));
+        await Assert.ThrowsAsync<FilesRootUnavailableException>(() => trash.DeleteAsync([], Ct));
+
+        Assert.Equal(2, f.Count("SELECT count(*) FROM files WHERE status='trashed'"));
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='deleted'"));
+    }
+
+    [Fact]
+    public async Task A_folder_that_goes_while_its_files_are_looked_for_loses_no_row()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await TrashedAsync(f, 2);
+        var root = f.Session.Layout.FilesRoot;
+        var trash = new TrashService(f.Session, f.NearMatch) { AfterFileChecksForTests = () => Directory.Move(root, root + ".away") };
+
+        await Assert.ThrowsAsync<FilesRootUnavailableException>(() => trash.DeleteAsync(trash.List(), Ct));
+
+        Assert.Equal(2, f.Count("SELECT count(*) FROM files WHERE status='trashed'"));
+    }
+
+    [Fact]
+    public async Task A_missing_stored_copy_is_kept_when_the_folder_shows_no_file_of_ours()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 1);
+        File.Delete(Trashed(f, Row(f, ids[0])));
+        var trash = Service(f);
+
+        var result = await trash.DeleteAsync(trash.List(), Ct);
+
+        Assert.Empty(result.Deleted);
+        Assert.Equal(ids, result.Missing);
+        Assert.Equal((0, 0L), (result.Left, result.FreedBytes));
+        Assert.Equal("trashed", Row(f, ids[0]).Status);
+    }
+
+    [Fact]
+    public async Task A_missing_stored_copy_is_forgotten_when_the_folder_shows_a_file_of_ours()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 1);
+        await ImportAsync(f, "live.txt", "live");
+        File.Delete(Trashed(f, Row(f, ids[0])));
+        var trash = Service(f);
+
+        var result = await trash.DeleteAsync(trash.List(), Ct);
+
+        Assert.Equal(ids, result.Deleted);
+        Assert.Empty(result.Missing);
+        Assert.Equal((0, 0L), (result.Left, result.FreedBytes));
+        Assert.Equal(1, f.Count("SELECT count(*) FROM files"));
+    }
+
+    [Fact]
+    public async Task A_locked_file_is_reported_as_left()
+    {
+        string? locked = null;
+        await using var f = await PipelineFixture.CreateAsync(files: new DeleteHookStore(p =>
+        {
+            if (p == locked) throw new IOException("in use");
+        }));
+        var ids = await TrashedAsync(f, 2);
+        var rows = ids.Select(id => Row(f, id)).ToArray();
+        locked = Trashed(f, rows[0]);
+        var trash = Service(f);
+
+        var result = await trash.DeleteAsync(trash.List(), Ct);
+
+        Assert.Equal(ids, result.Deleted);
+        Assert.Equal((1, rows[1].Size), (result.Left, result.FreedBytes));
+        Assert.True(File.Exists(locked));
+        var leftover = locked;
+        locked = null;
+        await f.ReopenAndRepairAsync();
+        Assert.False(File.Exists(leftover));
+        f.AssertConsistent();
+    }
+
+    [Fact]
+    public async Task Delete_is_refused_while_a_restore_is_pending()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 1);
+        var trash = Service(f);
+        var asked = trash.List();
+        await f.Session.Db.Writer.RunAsync((c, tx) =>
+        {
+            SettingsRepository.Put(c, tx, SettingsRepository.RestoredAtKey, "1");
+            return 0;
+        }, Ct);
+
+        await Assert.ThrowsAsync<RestorePendingException>(() => trash.DeleteAsync(asked, Ct));
+
+        AssertKept(f, ids[0]);
+    }
+
+    [Fact]
+    public async Task Busy_library_refuses_delete()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 1);
+        var trash = Service(f);
+        var asked = trash.List();
+
+        using (await f.Session.Maintenance.EnterExclusiveAsync(Ct))
+            await Assert.ThrowsAsync<LibraryBusyException>(() => trash.DeleteAsync(asked, Ct));
+
+        AssertKept(f, ids[0]);
+    }
+
+    [Fact]
+    public async Task Cancelled_before_the_commit_deletes_nothing()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 1);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var trash = new TrashService(f.Session, f.NearMatch) { AfterFileChecksForTests = cts.Cancel };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => trash.DeleteAsync(trash.List(), cts.Token));
+
+        AssertKept(f, ids[0]);
+        Assert.Equal(0, f.Count("SELECT count(*) FROM known_hashes WHERE status='deleted'"));
+    }
+
+    [Fact]
+    public async Task A_crash_after_the_commit_is_finished_by_the_check()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 1);
+        var path = Trashed(f, Row(f, ids[0]));
+        var trash = Service(f);
+        f.Session.Crash = new CrashAt(CrashPoint.PurgeAfterCommit);
+
+        await Assert.ThrowsAsync<SimulatedCrashException>(() => trash.DeleteAsync(trash.List(), Ct));
+
+        Assert.Equal(0, f.Count("SELECT count(*) FROM files"));
+        Assert.True(File.Exists(path));
+        await f.ReopenAndRepairAsync();
+        Assert.False(File.Exists(path));
+        f.AssertConsistent();
+    }
+}
