@@ -95,10 +95,16 @@ Order, all before the first release:
 1. **The city picture is left out, not replaced.** The app does not contain it: MD-a uses no picture of the game themes. Only
    the drawings do, and they are not needed before MD-b. So nothing new has to be drawn before the first release. The
    drawings stay in the private archive and in the project's files, and MD-b makes a picture that may be public (C).
-2. A cleaned copy of the history is made and checked. Out of every commit go the picture (`art-day.webp`, `art-night.webp`),
-   the drawings and screenshots that show it (`blue-archive-*` under `docs/design/pictures/`, `docs/design/boards/` and
-   `boards/assets/previews/`, and `pictures/settings-appearance.webp`), and the private address. Then no commit holds the
-   picture or the address, the search for keys is repeated, and the checks pass on the copy.
+2. A cleaned copy of the history is made and checked. Out of every commit go, all under `docs/design/`:
+   - the picture, `boards/assets/art-day.webp` and `art-night.webp`, and the clouds cut out of it, `cloud-l.webp`,
+     `cloud-m.webp` and `cloud-r.webp`;
+   - what shows it: `boards/assets/previews/blue-archive-*.webp`, `pictures/blue-archive-*.webp` and
+     `pictures/settings-appearance.webp`;
+   - the boards that use it: `boards/blue-archive-day.html` and `blue-archive-night.html`.
+
+   The private address goes from every commit too. What pointed to these files is mended (`boards/settings-appearance.html`,
+   `preview.js`, the links in the new-look design). Then the search for keys is repeated, a search by file content confirms
+   that none of the pictures is left under another name, and the checks pass on the copy.
 3. The fonts and pictures in the app are listed with their licences in `THIRD-PARTY.md`. The sample
    pictures of the drawings in `docs/design/boards/assets/` were chosen as public museum works, but nobody has checked each
    one yet; that happens here.
