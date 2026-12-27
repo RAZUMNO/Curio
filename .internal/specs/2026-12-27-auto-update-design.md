@@ -1,12 +1,12 @@
 # Installer and updates (design spec)
 
-- **Date:** 2026-12-27 · **Status:** draft, waiting for the user's approval
+- **Date:** 2026-12-27 · **Status:** approved by the user 2026-12-27 (PR 23)
+- **Plan:** `.internal/plans/2026-12-27-mu-installer-and-updates.md`; it lists the few places where it decides more than this text
 - **Milestone:** **MU**, after the new Curio look (MD-a, merged) and **before the three game themes** (MD-b) and the viewer
   (M3) (U, 2026-12-27; this replaces the earlier choice "after the game themes"). Frame: the architecture spec
   (`.internal/specs/2026-12-09-curio-architecture-design.md`), §3, §7, §10 and §12. §14 lists what changes there.
 - **Marks:** **(U)** decided by the user. **(C)** Claude's call; the user can overrule it in review.
-- **Tracking:** no beads (U, 2026-12-27). Steps live in the build plan; what outlasts it goes to `docs/backlog.md` once
-  that file exists, and until then in §15.
+- **Tracking:** no beads (U, 2026-12-27). Steps live in the build plan; what outlasts it goes to `docs/backlog.md`.
 
 ## 1. Why
 
@@ -326,14 +326,14 @@ GitHub gives each run, so there is no access key to renew.
 | Part | Where | Does |
 |---|---|---|
 | `ReleaseSignature` | `Curio.Online/Updates` | checks a list against the accepted public keys; no other part decides trust |
-| `SignedReleaseSource` | `Curio.Online/Updates` | Velopack's `IUpdateSource`: asks GitHub, picks the release, returns only a checked list, downloads the package |
+| `ReleaseFeed` | `Curio.Online/Updates` | asks GitHub, picks the release, returns only a checked list, downloads the package |
 | `IAppUpdater`, `VelopackUpdater` | `Curio.App/Services` | everything that touches Velopack's manager, behind an interface that tests replace |
 | `UpdateService` | `Curio.App/Services` | when to look, the state, one download at a time, "is another Curio open", what closing does |
 | `UpdatesViewModel` | `Curio.App/ViewModels` | the state as text and buttons, for Settings and the start page |
 | Version backup | `Curio.Data/Library/LibrarySession.cs` | §7.4 |
 | Key and signing tool | `tools/Curio.Release` | `keygen`, `sign`, `verify`; never part of the app |
 
-`Curio.Online` and `Curio.App` get the package `Velopack`; the direction between projects stays as it is. `Program.Main`
+Only `Curio.App` gets the package `Velopack`; the direction between projects stays as it is. `Program.Main`
 calls Velopack first, before the self-tests and Avalonia, because the installer starts the app with its own arguments.
 
 ## 12. Testing
