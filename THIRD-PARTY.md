@@ -11,7 +11,7 @@ app; the full licence texts are in `licenses/`, and [where each comes from](#whe
 | Skia, SkiaSharp | `libSkiaSharp.dll` | NuGet `SkiaSharp` (through `Avalonia.Desktop`) | BSD-3-Clause (Skia), MIT (SkiaSharp): `SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt`, `licenses/skiasharp-harfbuzzsharp.txt` | https://skia.org · https://github.com/mono/SkiaSharp |
 | HarfBuzz, HarfBuzzSharp | `libHarfBuzzSharp.dll` | NuGet `HarfBuzzSharp` (through `Avalonia.Desktop`) | MIT ("Old MIT", HarfBuzz; MIT, HarfBuzzSharp): `SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt`, `licenses/skiasharp-harfbuzzsharp.txt` | https://harfbuzz.github.io · https://github.com/mono/SkiaSharp |
 | ANGLE, with Abseil, LLVM libc++, zlib, xxHash and Chromium base code | `av_libglesv2.dll` | NuGet `Avalonia.Angle.Windows.Natives` | BSD-3-Clause and others: `ANGLE-LICENSE.txt`, `licenses/angle-abseil.txt`, `licenses/libvips/llvm-libcxx.txt`, `licenses/angle-zlib.txt`, `licenses/angle-xxhash.txt`, `licenses/angle-chromium-base.txt` | https://chromium.googlesource.com/angle/angle · https://github.com/AvaloniaUI/angle |
-| SQLite | `e_sqlite3.dll` | NuGet `SQLitePCLRaw.lib.e_sqlite3` (through `Microsoft.Data.Sqlite`) | public domain: `licenses/sqlite.txt` | https://sqlite.org |
+| SQLite | `e_sqlite3.dll` | NuGet `SQLite` | public domain: `licenses/sqlite.txt` | https://sqlite.org |
 | SQLitePCLRaw | in `Curio.exe` | NuGet (through `Microsoft.Data.Sqlite`) | Apache-2.0: `licenses/sqlitepclraw.txt`, `licenses/sqlitepclraw-notice.txt` | https://github.com/ericsink/SQLitePCL.raw |
 | Microsoft.Data.Sqlite | in `Curio.exe` | NuGet `Microsoft.Data.Sqlite` | MIT: `licenses/microsoft-data-sqlite.txt` | https://github.com/dotnet/efcore |
 | Avalonia, with the code of other projects it holds | in `Curio.exe` | NuGet `Avalonia` | MIT and others: `licenses/avalonia.txt`, `licenses/avalonia-notice.txt` | https://github.com/AvaloniaUI/Avalonia |
@@ -92,17 +92,17 @@ Every file is the project's own, unchanged but for line ends.
 
 | File in `licenses/` | Version | Source |
 |---|---|---|
-| `licenses/avalonia.txt`, `licenses/avalonia-notice.txt` | 12.2.1 | https://github.com/AvaloniaUI/Avalonia/tree/12.2.1 (`licence.md`, `NOTICE.md`) |
+| `licenses/avalonia.txt`, `licenses/avalonia-notice.txt` | 12.2.2 | https://github.com/AvaloniaUI/Avalonia/tree/12.2.2 (`licence.md`, `NOTICE.md`) |
 | `licenses/netvips.txt` | 3.2.0 | https://raw.githubusercontent.com/kleisauke/net-vips/v3.2.0/LICENSE |
 | `licenses/skiasharp-harfbuzzsharp.txt` | SkiaSharp 3.119.4 (HarfBuzzSharp 8.3.1.3 has the same) | https://www.nuget.org/packages/SkiaSharp/3.119.4 (`LICENSE.txt`) |
 | `licenses/angle-abseil.txt` | commit c8713ec | https://raw.githubusercontent.com/abseil/abseil-cpp/c8713eceb8a95713b52c067c735ef4dd8cdba460/LICENSE |
 | `licenses/angle-zlib.txt` | commit 3a4e515 | https://raw.githubusercontent.com/madler/zlib/3a4e51569cbdf19726935cd308e69d395d051935/LICENSE |
 | `licenses/angle-xxhash.txt` | ANGLE commit 1c89805 | https://github.com/AvaloniaUI/angle/blob/1c89805903c1482166356d3b950d474973180e61/src/common/third_party/xxhash/LICENSE |
 | `licenses/angle-chromium-base.txt` | commit 2286745 | https://raw.githubusercontent.com/chromium/chromium/22867458d32cd6f20134b015bea30df08c248849/LICENSE |
-| `licenses/sqlite.txt` | 3.54.0 | https://raw.githubusercontent.com/sqlite/sqlite/version-3.54.0/LICENSE.md |
-| `licenses/sqlitepclraw.txt` | 2.1.12, the last tag of the 2.1 line | https://raw.githubusercontent.com/ericsink/SQLitePCL.raw/v2.1.12/LICENSE.TXT |
-| `licenses/sqlitepclraw-notice.txt` | main (the tag's notice also covers builds Curio does not ship) | https://raw.githubusercontent.com/ericsink/SQLitePCL.raw/main/NOTICE.TXT |
-| `licenses/microsoft-data-sqlite.txt` | 10.0.16 | https://raw.githubusercontent.com/dotnet/efcore/v10.0.16/LICENSE.txt |
+| `licenses/sqlite.txt` | 3.55.0 | https://raw.githubusercontent.com/sqlite/sqlite/version-3.55.0/LICENSE.md |
+| `licenses/sqlitepclraw.txt` | 3.0.5 | https://raw.githubusercontent.com/ericsink/SQLitePCL.raw/v3.0.5/LICENSE.TXT |
+| `licenses/sqlitepclraw-notice.txt` | 3.0.5 | https://raw.githubusercontent.com/ericsink/SQLitePCL.raw/v3.0.5/NOTICE.TXT |
+| `licenses/microsoft-data-sqlite.txt` | 11.0.1 | https://raw.githubusercontent.com/dotnet/efcore/v11.0.1/LICENSE.txt |
 | `licenses/microcom.txt` | 0.11.7 | https://raw.githubusercontent.com/kekekeks/MicroCom/cd2fa3c89525fbe7b46bd13f9ec8c77bd829e815/LICENSE |
 | `licenses/tmds-dbus.txt` | 0.94.1 | https://raw.githubusercontent.com/tmds/Tmds.DBus/b4a7fed0b878f74cb54f7cca84d2889af4e596ba/COPYING |
 | `licenses/golos-text-ofl.txt` | commit 4675bc9 (no tags) | https://raw.githubusercontent.com/googlefonts/golos-text/4675bc94a323a730ffe6d26748e84d4daccca7a0/OFL.txt |
