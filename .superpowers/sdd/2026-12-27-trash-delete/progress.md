@@ -47,3 +47,4 @@
   a stale tile can come back until the next reading of the grid. Nothing is lost.
 - Task 2: complete (3453fd4f, 0aae4f4d). 378 pass on the brief's filter, one `GridPerformanceTests` time budget failed under
   load and passed alone. An Undo asked before the delete now wins silently (follows from the first ruling above).
+- Task 3: complete (e6b39caf). Pictures looked at by the controller: dark and smallest window, three buttons fit on the line.
