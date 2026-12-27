@@ -18,7 +18,16 @@ public partial class FolderTree : UserControl
 {
     private const double DragDistance = 4;
 
+    public static readonly StyledProperty<Control?> BelowProperty = AvaloniaProperty.Register<FolderTree, Control?>(nameof(Below));
+
     internal EdgeScroll EdgeScroll { get; } = new();
+
+    /// <summary>What follows the folders and scrolls with them: the smart folders.</summary>
+    public Control? Below
+    {
+        get => GetValue(BelowProperty);
+        set => SetValue(BelowProperty, value);
+    }
 
     private FolderTreeViewModel? _vm;
     private (FolderRowViewModel Row, PointerPressedEventArgs Args)? _pressed;
@@ -27,6 +36,7 @@ public partial class FolderTree : UserControl
     public FolderTree()
     {
         InitializeComponent();
+        OnScreenRows.Follow(FolderList, rows => _vm?.ShowRows(rows));
         FolderList.AddHandler(KeyDownEvent, OnListKey, RoutingStrategies.Tunnel);
         FolderList.AddHandler(PointerPressedEvent, OnPressed, RoutingStrategies.Tunnel);
         FolderList.AddHandler(PointerMovedEvent, OnMoved, RoutingStrategies.Tunnel);
@@ -40,11 +50,15 @@ public partial class FolderTree : UserControl
         // Also raised between rows: only out of the list takes the mark away.
         FolderList.AddHandler(DragDrop.DragLeaveEvent, (_, e) =>
         {
-            EdgeScroll.Leave();
             if (new Rect(FolderList.Bounds.Size).Contains(e.GetPosition(FolderList))) return;
             Mark(null, null);
             _vm?.Hover(null);
         });
+        // Tiles near an edge scroll the sidebar over whatever it shows there, the folders or what follows them.
+        SidebarScroll.AddHandler(DragDrop.DragEnterEvent, OnDragOverSidebar, handledEventsToo: true);
+        SidebarScroll.AddHandler(DragDrop.DragOverEvent, OnDragOverSidebar, handledEventsToo: true);
+        SidebarScroll.AddHandler(DragDrop.DragLeaveEvent, (_, _) => EdgeScroll.Leave(), handledEventsToo: true);
+        SidebarScroll.AddHandler(DragDrop.DropEvent, (_, _) => EdgeScroll.Stop(), handledEventsToo: true);
         // A drag of tiles given up over the tree leaves no mark behind.
         AttachedToVisualTree += (_, _) => TopLevel.GetTopLevel(this)?.AddHandler(ResultsGrid.TileDragEndedEvent, OnTileDragEnded);
         DetachedFromVisualTree += (_, _) =>
@@ -174,7 +188,6 @@ public partial class FolderTree : UserControl
             e.Handled = true;
             Mark(over, FolderDropZone.Into);
             _vm?.Hover(over?.Id);
-            if (FolderList.Scroll is ScrollViewer scroll) EdgeScroll.Over(scroll, e.GetPosition(scroll).Y);
             return;
         }
 
@@ -187,12 +200,16 @@ public partial class FolderTree : UserControl
         Mark(can ? row : null, zone);
     }
 
+    private void OnDragOverSidebar(object? sender, DragEventArgs e)
+    {
+        if (e.DataTransfer.Contains(ResultsGrid.Format)) EdgeScroll.Over(SidebarScroll, e.GetPosition(SidebarScroll).Y);
+    }
+
     private void OnDropList(object? sender, DragEventArgs e)
     {
         if (e.DataTransfer.TryGetValue(ResultsGrid.Format) is { } files)
         {
             e.Handled = true;
-            EdgeScroll.Stop();
             Mark(null, null);
             _vm?.Hover(null);
             if (RowOf(e.Source) is { } over) _ = _vm?.DropFilesAsync(over.Id, files.Ids);

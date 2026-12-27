@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The app's icon at 16, 20 and 24 px, drawn on the 16 px grid: fewer, heavier parts than curio.svg. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <rect width="16" height="16" rx="3" fill="#213B3C"/>
+  <g fill="#F0C360">
+    <path d="M2.5 13V7.5a5.5 5.5 0 0 1 11 0V13" fill="none" stroke="#F0C360" stroke-width="1"/>
+    <rect x="7" y="1" width="2" height="1.500"/>
+    <rect x="1" y="13" width="14" height="2" rx=".5"/>
+    <path d="M4 5h2l1.5 2v1.500h-2.500l-1-1.500zM12 5h-2l-1.500 2v1.500h2.500l1-1.500z"/>
+    <path d="M5 9.500h2.500v1l-1 1.500h-1l-.5-1zM11 9.500h-2.500v1l1 1.500h1l.5-1z"/>
+  </g>
+</svg>

@@ -1,3 +1,6 @@
+using Curio.App.Services;
+using Curio.App.Controls;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -44,6 +47,35 @@ public class BulkEditTests
             release.Wait(TimeSpan.FromSeconds(60));
         };
         return (release, () => Volatile.Read(ref written));
+    }
+
+    [AvaloniaFact]
+    public async Task Work_and_its_Cancel_stand_behind_the_message()
+    {
+        await using var p = await GridRefreshTests.Page.OpenAsync(12_000, clipboardText: _clipboard);
+        var messages = new ToastHostViewModel(ImmediateUiDispatcher.Instance);
+        p.Library.Messages = messages;
+        messages.Show(new ToastMessage("Imported 12 files.", []));
+        SelectAll(p);
+        var (release, written) = Hold(p);
+        using var disposeRelease = release;
+
+        p.Press(Key.V, PhysicalKey.V, CtrlShift);
+        await p.PumpAsync(written, "the first transaction");
+        p.Window.UpdateLayout();
+
+        var strip = Find<MessageStrip>(p, "Messages").FindControl<Border>("Strip")!;
+        var work = Find<TextBlock>(p, "ActivityText");
+        var cancel = Find<Button>(p, "CancelEditButton");
+        double Left(Visual v) => v.TranslatePoint(default, p.Window)!.Value.X;
+        Assert.True(strip.IsEffectivelyVisible);
+        Assert.True(Left(work) >= Left(strip) + strip.Bounds.Width);
+        Assert.True(Left(cancel) >= Left(work) + work.Bounds.Width);
+        Assert.True(cancel.IsVisible);
+        cancel.Command!.Execute(null);
+        release.Set();
+        await p.PumpAsync(() => !p.Library.Edits!.IsWorking, "the edit");
+        messages.Dispose();
     }
 
     [AvaloniaFact]

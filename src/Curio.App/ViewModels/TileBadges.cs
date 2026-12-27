@@ -1,6 +1,7 @@
 using System.Globalization;
 using Curio.App.Resources;
 using Curio.Core.Import;
+using Curio.Core.Text;
 using Curio.Data.Queries;
 
 namespace Curio.App.ViewModels;
@@ -27,7 +28,18 @@ public static class TileBadges
         };
     }
 
-    /// <summary>The name a screen reader says for a tile: what it is, and its badge ("Video, 1:23").</summary>
+    /// <summary>
+    /// The file's first name without its ending, as it is shown and spoken; null when it has none that shows anything.
+    /// A name that is only an ending (<c>.gitignore</c>) stays whole.
+    /// </summary>
+    public static string? Title(TileInfo? info)
+    {
+        if (info?.Name is not { } name) return null;
+        var title = DisplayText.SplitName(DisplayText.SanitizeName(name)).Stem;
+        return string.IsNullOrWhiteSpace(title) ? null : title;
+    }
+
+    /// <summary>What a screen reader hears of a tile's file besides its name: what it is, and its badge ("Video, 1:23").</summary>
     public static string Name(TileInfo? info, string? badge)
     {
         var kind = info is null ? Strings.GridNameOther : PlaceholderFor(info) switch

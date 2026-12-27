@@ -88,4 +88,35 @@ public class AppSettingsStoreTests
 
         Assert.Equal(expected, AppSettingsStore.DefaultPath());
     }
+
+    [Fact]
+    public void An_update_of_a_file_that_cannot_be_read_writes_nothing_and_throws()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        new AppSettingsStore(path).Save(new AppSettings { LastLibraryPath = "kept", ExportPattern = "{n}" });
+        var store = new AppSettingsStore(path);
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => store.Update(s => s with { DeleteOriginals = true }));
+            Assert.Equal(new AppSettings(), store.Load());   // a plain read still gives the defaults
+        }
+
+        Assert.Equal(new AppSettings { LastLibraryPath = "kept", ExportPattern = "{n}" }, store.Load());
+    }
+
+    [Fact]
+    public void An_update_reads_again_when_the_file_is_free_shortly_after()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        new AppSettingsStore(path).Save(new AppSettings { LastLibraryPath = "kept" });
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var store = new AppSettingsStore(path) { Wait = _ => held.Dispose() };
+
+        store.Update(s => s with { DeleteOriginals = true });
+
+        Assert.Equal(new AppSettings { LastLibraryPath = "kept", DeleteOriginals = true }, store.Load());
+    }
 }

@@ -1,0 +1,111 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
+             x:Class="Curio.App.Views.TitleRow"
+             x:DataType="vm:LibraryPageViewModel">
+  <ctl:TitlePanel x:Name="Row" Line="{StaticResource TitleRowHeight}" Gap="{StaticResource Space3}"
+                  NameGap="{StaticResource Space1}" NameMinWidth="{StaticResource TitleNameMinWidth}"
+                  ParentsMinWidth="{StaticResource TitleParentsMinWidth}" Margin="{StaticResource TitleRowPadding}">
+    <!-- What names the page: a folder's parents small before its name. -->
+    <TextBlock x:Name="ParentsText" Text="{Binding Title.Parents}" IsVisible="{Binding Title.HasParents}"
+               ToolTip.Tip="{Binding Title.Parents}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="{StaticResource FontSizeBody}"
+               LineHeight="{StaticResource BodyLineHeight}" Foreground="{DynamicResource TextSecondaryBrush}" />
+    <TextBlock x:Name="TitleText" Text="{Binding Title.Title}" ToolTip.Tip="{Binding Title.Title}"
+               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="{StaticResource FontSizeLarge}"
+               FontWeight="SemiBold" LineHeight="{StaticResource TitleLineHeight}"
+               AutomationProperties.HeadingLevel="1" Margin="{StaticResource TitleTextMargin}" />
+
+    <StackPanel x:Name="TitleFacts" Orientation="Horizontal" Spacing="{StaticResource Space3}">
+      <TextBlock x:Name="StatusText" Text="{Binding Title.CountText}" VerticalAlignment="Center" FontFeatures="tnum"
+                 AutomationProperties.LiveSetting="Polite" FontSize="{StaticResource FontSizeBody}"
+                 LineHeight="{StaticResource BodyLineHeight}" Foreground="{DynamicResource TextSecondaryBrush}" />
+      <Button x:Name="MoreInAllLink" Classes="link" Command="{Binding ShowMoreCommand}" IsVisible="{Binding HasMore}"
+              VerticalAlignment="Center" AutomationProperties.Name="{Binding MoreText}">
+        <TextBlock Text="{Binding MoreText}" TextDecorations="Underline"
+                   LineHeight="{StaticResource BodyLineHeight}" />
+      </Button>
+    </StackPanel>
+
+    <StackPanel x:Name="FolderControls" Orientation="Horizontal" Spacing="{StaticResource Space2}"
+                IsVisible="{Binding Title.IsFolder}">
+      <ToggleButton x:Name="ScopeIncludeSubfolders" Classes="switch" VerticalAlignment="Center"
+                    Content="{x:Static res:Strings.TitleWithSubfolders}" IsVisible="{Binding Title.HasSubfoldersSwitch}"
+                    IsChecked="{Binding Title.IncludeSubfolders, Mode=TwoWay}" />
+      <Button x:Name="ScopeClose" Classes="icon" VerticalAlignment="Center" Command="{Binding Title.CloseCommand}"
+              AutomationProperties.Name="{Binding Title.CloseName}" ToolTip.Tip="{Binding Title.CloseName}">
+        <ctl:ThemeIcon IconKey="CloseGeometry" Size="{StaticResource SortArrowSize}" />
+      </Button>
+    </StackPanel>
+
+    <!-- The message and the work in progress; over the top of the grid while this room is too narrow. -->
+    <Decorator x:Name="NoticeSlot" VerticalAlignment="Center">
+      <ctl:NoticePanel x:Name="Notice" Spacing="{StaticResource Space3}" LineSpacing="{StaticResource Space1}"
+                       HorizontalAlignment="Left">
+        <!-- Styles of the panel's own, so that they go with it over the grid, where the work needs a surface. -->
+        <ctl:NoticePanel.Styles>
+          <Style Selector="Border#Work.plate">
+            <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+            <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
+            <Setter Property="Padding" Value="{StaticResource WorkPlatePadding}" />
+            <Setter Property="MinHeight" Value="{StaticResource MessageMinHeight}" />
+          </Style>
+        </ctl:NoticePanel.Styles>
+        <ctl:MessageStrip x:Name="Messages" DataContext="{Binding Messages}" />
+        <Border x:Name="Work" IsVisible="{Binding HasActivity}">
+          <DockPanel HorizontalSpacing="{StaticResource Space2}" VerticalAlignment="Center">
+            <Button x:Name="CancelEditButton" DockPanel.Dock="Right" Classes="quiet"
+                    Content="{x:Static res:Strings.TagsCancelEdit}" Command="{Binding CancelEditCommand}"
+                    IsVisible="{Binding CanCancelEdit}" />
+            <TextBlock x:Name="ActivityText" Text="{Binding ActivityText}" ToolTip.Tip="{Binding ActivityText}"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                       FontSize="{StaticResource FontSizeBody}" LineHeight="{StaticResource BodyLineHeight}"
+                       Foreground="{DynamicResource TextSecondaryBrush}" />
+          </DockPanel>
+        </Border>
+      </ctl:NoticePanel>
+    </Decorator>
+
+    <!-- The page's own buttons, the saved search's, and the order last. -->
+    <WrapPanel x:Name="TitleButtons" ItemSpacing="{StaticResource Space1}" LineSpacing="{StaticResource Space1}"
+               ItemsAlignment="End" VerticalAlignment="Center">
+      <Button x:Name="RestoreButton" Classes="quiet" Content="{x:Static res:Strings.GridRestore}"
+              IsVisible="{Binding Title.Buttons.Restore}" Command="{Binding Grid.Commands.RestoreCommand}" />
+      <Button x:Name="ClearUnused" Classes="quiet" Content="{x:Static res:Strings.TagsPageClearUnused}"
+              IsVisible="{Binding Title.Buttons.ClearUnused}" Command="{Binding TagsPage.ClearUnusedCommand}" />
+      <Button x:Name="SaveSearchButton" Classes="quiet" Content="{x:Static res:Strings.SmartFolderSaveSearch}"
+              IsVisible="{Binding Title.Buttons.Save}"
+              IsEnabled="{Binding Search.SmartFolders.CanPress, FallbackValue=False}"
+              Command="{Binding Search.SmartFolders.SaveCommand}" />
+      <Button x:Name="UpdateSearchButton" Classes="quiet" IsVisible="{Binding Title.Buttons.Update}"
+              IsEnabled="{Binding Search.SmartFolders.CanPress, FallbackValue=False}"
+              Command="{Binding Search.SmartFolders.UpdateCommand}"
+              ToolTip.Tip="{Binding Search.SmartFolders.UpdateText, FallbackValue=''}"
+              AutomationProperties.Name="{Binding Search.SmartFolders.UpdateText, FallbackValue=''}">
+        <TextBlock Text="{Binding Search.SmartFolders.UpdateText, FallbackValue=''}" TextTrimming="CharacterEllipsis"
+                   MaxWidth="{StaticResource ChipMaxWidth}" />
+      </Button>
+      <Button x:Name="SaveAsNewButton" Classes="quiet" Content="{x:Static res:Strings.SmartFolderSaveAsNew}"
+              IsVisible="{Binding Title.Buttons.Update}"
+              IsEnabled="{Binding Search.SmartFolders.CanPress, FallbackValue=False}"
+              Command="{Binding Search.SmartFolders.SaveCommand}" />
+      <Button x:Name="SortButton" Classes="quiet" IsVisible="{Binding Title.HasSort}"
+              AutomationProperties.Name="{Binding Title.SortName}">
+        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SortArrowGap}">
+          <TextBlock Text="{Binding Title.SortText}" VerticalAlignment="Center" />
+          <ctl:ThemeIcon IconKey="ArrowGeometry" Size="{StaticResource SortArrowSize}" VerticalAlignment="Center" />
+        </StackPanel>
+        <Button.Flyout>
+          <MenuFlyout Placement="BottomEdgeAlignedRight" />
+        </Button.Flyout>
+      </Button>
+      <!-- A narrow window has the right side closed. -->
+      <Button x:Name="InfoButton" Classes="quiet" Content="{x:Static res:Strings.InfoButton}"
+              IsVisible="{Binding Layout.RightOverlay}" Command="{Binding RightPane.ToggleCommand}"
+              CommandParameter="{x:Static vm:RightPaneTab.Info}" />
+    </WrapPanel>
+  </ctl:TitlePanel>
+</UserControl>

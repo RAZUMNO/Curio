@@ -77,6 +77,29 @@ public sealed class FileQueriesTests : IAsyncDisposable
     }, Ct);
 
     [Fact]
+    public async Task GetTiles_returns_the_first_arrival_name()
+    {
+        var s = await SessionAsync(2);
+        // The first to arrive, even when a later row was first seen earlier: as the export names a file.
+        await RunAsync("""
+            INSERT INTO file_names(file_id, name, source, first_seen) VALUES
+              (1, 'first.png', 'import', 200), (1, 'second.png', 'download', 100), (2, 'other.gif', 'import', 1)
+            """);
+
+        var tiles = await FileQueries.GetTilesAsync(s.Db, [1, 2], Ct);
+
+        Assert.Equal(["first.png", "other.gif"], tiles.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task A_file_without_names_has_none()
+    {
+        var s = await SessionAsync(1);
+
+        Assert.Null(Assert.Single(await FileQueries.GetTilesAsync(s.Db, [1], Ct)).Name);
+    }
+
+    [Fact]
     public async Task Details_include_names_and_hashes()
     {
         var s = await SessionAsync(2);

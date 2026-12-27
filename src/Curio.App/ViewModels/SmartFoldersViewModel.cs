@@ -11,17 +11,8 @@ using Curio.Data.Folders;
 namespace Curio.App.ViewModels;
 
 /// <summary>One saved search of the sidebar.</summary>
-public sealed partial class SmartRowViewModel(long id) : ObservableObject
+public sealed partial class SmartRowViewModel(long id) : SidebarRowViewModel(id)
 {
-    public long Id { get; } = id;
-
-    [ObservableProperty]
-    public partial string Name { get; set; } = "";
-
-    /// <summary>The search on screen is this one, as saved.</summary>
-    [ObservableProperty]
-    public partial bool IsCurrent { get; set; }
-
     /// <summary>A dragged one would go before this row.</summary>
     [ObservableProperty]
     public partial bool DropBefore { get; set; }
@@ -67,6 +58,22 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
 
     public ObservableCollection<SmartRowViewModel> Rows { get; } = [];
 
+    private IReadOnlyDictionary<long, int> _counts = new Dictionary<long, int>();
+
+    /// <summary>The rows on screen changed (the view says so).</summary>
+    internal event Action<IReadOnlyList<SidebarRowViewModel>>? RowsShown;
+
+    internal void ShowRows(IReadOnlyList<SidebarRowViewModel> rows) => RowsShown?.Invoke(rows);
+
+    /// <summary>The number at each smart folder; one that is not in it has none yet.</summary>
+    internal void ShowCounts(IReadOnlyDictionary<long, int> counts)
+    {
+        _counts = counts;
+        foreach (var row in Rows) row.Count = CountOf(row.Id);
+    }
+
+    private int? CountOf(long id) => _counts.TryGetValue(id, out var count) ? count : null;
+
     /// <summary>The row the keys are on; opening is <see cref="Open"/>.</summary>
     [ObservableProperty]
     public partial SmartRowViewModel? Cursor { get; set; }
@@ -86,6 +93,10 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
     /// <summary>False while the text has an error: such a search is not saved.</summary>
     [ObservableProperty]
     public partial bool CanPress { get; private set; }
+
+    /// <summary>The name of the one that was opened, also after its search was changed; null when none is.</summary>
+    [ObservableProperty]
+    public partial string? OpenName { get; private set; }
 
     /// <summary>Saves the search under a new name ("Save this search" and "Save as new").</summary>
     public ICommand SaveCommand { get; }
@@ -137,6 +148,7 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
         {
             if (!rows.TryGetValue(list[i].Id, out var row)) row = new SmartRowViewModel(list[i].Id);
             row.Name = list[i].Name;
+            row.Count = CountOf(row.Id);
             if (i < Rows.Count && ReferenceEquals(Rows[i], row)) continue;
             var at = Rows.IndexOf(row);
             if (at >= 0) Rows.Move(at, i);
@@ -208,6 +220,12 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
 
     private bool AsSaved() => _search.Folder is null && _saved is { } saved && Current() == saved;
 
+    /// <summary>The one opened last, while it is not left.</summary>
+    internal long? OpenId => _open;
+
+    /// <summary>The open one's search is on screen as it is saved, so its number is that of what shows.</summary>
+    internal bool ShowsOpenAsSaved => AsSaved();
+
     private void Save()
     {
         if (_closed || !CanPress) return;
@@ -263,5 +281,6 @@ public sealed partial class SmartFoldersViewModel : ObservableObject
             ? string.Format(CultureInfo.CurrentCulture, Strings.SmartFolderUpdateNamed, NameText.Of(smart.Name))
             : "";
         CanPress = !_search.HasError;
+        OpenName = _open is { } shown && Find(shown) is { } entry ? NameText.Of(entry.Name) : null;
     }
 }

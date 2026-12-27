@@ -8,7 +8,7 @@ namespace Curio.App.Views;
 /// The progress of a files-root move. While it runs, closing the window cancels the move and the window stays to say how it
 /// ended; when the library or the app closes, it goes at once (the shell cancels and awaits the move).
 /// </summary>
-public partial class MoveFilesRootDialog : Window
+public partial class MoveFilesRootDialog : DialogWindow
 {
     private MoveFilesRootViewModel? _watched;
     private bool _approved;

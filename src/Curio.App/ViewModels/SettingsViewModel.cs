@@ -22,7 +22,8 @@ public delegate Task<MoveResult>? MoveStarter(LibraryHost host, string target, I
 
 /// <summary>
 /// The settings window: a copy of the values, written only when the user saves and only for the fields they changed (so a
-/// value the window cannot show exactly, or one saved meanwhile, stays as it is). Number fields are text, parsed with the
+/// value the window cannot show exactly, or one saved meanwhile, stays as it is). Light or dark is the exception: it
+/// shows at once (<see cref="Appearance"/>) and counts as no change to ask about. Number fields are text, parsed with the
 /// current culture. The files root changes only by "Move files root…". <see cref="CloseAsync"/> (the window or the library
 /// is closing) cancels what runs and completes when the library is let go. Public members are for the UI thread.
 /// </summary>
@@ -45,6 +46,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly Dictionary<string, object?> _loaded;
     private Task _watch = Task.CompletedTask;       // waiting for a queued rebuild to end
     private MoveFilesRootViewModel? _move;          // while its progress window is open
+    private AppearanceViewModel? _appearance;       // made when the window asks for it, which is on the UI thread
     private int _backupVersion;
     private bool _closed;
     private bool _saved;
@@ -77,11 +79,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         DefaultBackupText = string.Format(culture, Strings.SettingsBackupDefault, LibraryPaths.DefaultLayout(host.Session.Layout.LibraryRoot).BackupFolder);
         _loaded = Edited.ToDictionary(n => n, Value);
 
-        SaveCommand = new AsyncRelayCommand(() => Guarded.RunAsync(SaveAsync, Tell), () => !_closed && _errors.Count == 0);
-        BrowseBackupCommand = new AsyncRelayCommand(() => Guarded.RunAsync(BrowseBackupAsync, Tell), () => !_closed);
-        MoveFilesRootCommand = new AsyncRelayCommand(() => Guarded.RunAsync(MoveFilesRootAsync, Tell), () => !_closed);
+        SaveCommand = new AsyncRelayCommand(() => Guarded.RunAsync(SaveAsync, Tell), () => !_closed);
+        BrowseBackupCommand = OpensADialog(BrowseBackupAsync);
+        MoveFilesRootCommand = OpensADialog(MoveFilesRootAsync);
         RebuildThumbnailsCommand = new AsyncRelayCommand(() => Guarded.RunAsync(RebuildAsync, Tell), () => !_closed && !RebuildQueued);
-        ForgetOldFolderCommand = new AsyncRelayCommand(() => Guarded.RunAsync(ForgetOldFolderAsync, Tell), () => !_closed);
+        ForgetOldFolderCommand = OpensADialog(ForgetOldFolderAsync);
         StartMove = static (h, target, progress, ct) => Task.Run(() => h.Move.RunAsync(target, progress, ct), CancellationToken.None);
 
         RebuildQueued = true;   // until the store said otherwise
@@ -91,8 +93,20 @@ public sealed partial class SettingsViewModel : ObservableObject
         Track(CheckBackupSyncAsync(BackupFolder));
     }
 
+    private AsyncRelayCommand OpensADialog(Func<Task> run)
+    {
+        var one = new OneAtATime();
+        return new AsyncRelayCommand(() => one.RunAsync(() => Guarded.RunAsync(run, Tell)), () => !_closed,
+            AsyncRelayCommandOptions.AllowConcurrentExecutions);
+    }
+
     /// <summary>The window is to close: saved, or the library is closing.</summary>
     public event Action? CloseRequested;
+
+    /// <summary>A save found this field wrong: the window shows it.</summary>
+    public event Action<string>? FieldRefused;
+
+    public AppearanceViewModel Appearance => _appearance ??= new AppearanceViewModel(_ui.Themes);
 
     public IAsyncRelayCommand SaveCommand { get; }
 
@@ -182,6 +196,18 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public string? CacheCapError => _errors.GetValueOrDefault(nameof(ThumbCacheCapGb));
 
+    /// <summary>Set while a field of the section is wrong, for its entry in the list.</summary>
+    public string? LibraryProblem => Problem(BackupFolderError);
+
+    public string? ImportProblem => Problem(TrashDaysError ?? NearMatchError);
+
+    public string? GridProblem => Problem(PixelLimitError ?? CacheCapError);
+
+    /// <summary>The window is gone: a light or dark that was not saved is undone.</summary>
+    internal void LeaveAppearance() => _appearance?.Leave();
+
+    private static string? Problem(string? error) => error is null ? null : Strings.SettingsSectionError;
+
     public bool IsDirty => !_saved && Edited.Any(IsEdited);
 
     /// <summary>Completes when the reads and checks running in the background ended (not the wait for a queued rebuild).</summary>
@@ -202,6 +228,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             NotifyCommands();
             _move?.RequestClose();   // the window on top first
             CloseRequested?.Invoke();
+            LeaveAppearance();
         }
 
         // A running command is not waited for when it only waits for the user (a picker, a question): it looks at _closed after.
@@ -300,7 +327,12 @@ public sealed partial class SettingsViewModel : ObservableObject
             nameof(PixelLimitMegapixels) => nameof(PixelLimitError),
             _ => nameof(CacheCapError),
         });
-        SaveCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(name switch
+        {
+            nameof(BackupFolder) => nameof(LibraryProblem),
+            nameof(TrashDays) or nameof(NearMatchThreshold) => nameof(ImportProblem),
+            _ => nameof(GridProblem),
+        });
     }
 
     // No group separators: "1.5" must not read as 15 where the point groups thousands.
@@ -360,7 +392,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private Task SaveAsync()
     {
-        if (_closed || _errors.Count > 0) return Task.CompletedTask;
+        if (_closed || Refused()) return Task.CompletedTask;
         var save = SaveCoreAsync();
         Track(save);
         return save;
@@ -372,7 +404,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         // A move since the folder was typed (from this window or not) can have put it inside the files root, where the data
         // layer would silently use the default instead.
         Validate(nameof(BackupFolder));
-        if (_errors.Count > 0) return;
+        if (Refused()) return;
+        // Kept before the first wait: the library can close while it saves, and the window then undoes what was not kept.
+        if (_appearance?.Keep() is { } unkept)
+        {
+            StatusText = string.Format(CultureInfo.CurrentCulture, Strings.SettingsSaveFailed, unkept);
+            return;
+        }
+
         // The current settings, not the ones the window opened with: only what the user edited here is replaced.
         var current = _host.Session.Settings;
         var next = current;
@@ -401,6 +440,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         catch (ArgumentException e) when (e.Message.StartsWith(SettingsRepository.BackupFolderInMove, StringComparison.Ordinal))
         {
             SetError(nameof(BackupFolder), Strings.SettingsBackupInMove);
+            Refused();
             return;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -428,6 +468,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (!_closed) CloseRequested?.Invoke();
     }
 
+    // True, with the window told which field to show (the first in the window's order), while one is wrong.
+    private bool Refused()
+    {
+        if (Edited.FirstOrDefault(_errors.ContainsKey) is not { } field) return false;
+        FieldRefused?.Invoke(field);
+        return true;
+    }
+
     // The app's own settings file, apart from the library's: null when saved, else why not.
     private async Task<string?> SavePlaySettingsAsync()
     {
@@ -435,13 +483,12 @@ public sealed partial class SettingsViewModel : ObservableObject
         var (playEdited, scrollingEdited) = (IsEdited(nameof(PlayInGrid)), IsEdited(nameof(PlayWhileScrolling)));
         try
         {
-            await Task.Run(() =>
+            await Task.Run(() => store.Update(saved =>
             {
-                var saved = store.Load();
                 if (playEdited) saved = saved with { PlayInGrid = play };
                 if (scrollingEdited) saved = saved with { PlayWhileScrolling = scrolling };
-                store.Save(saved);
-            });
+                return saved;
+            }));
             return null;
         }
         catch (Exception e) when (e is not OutOfMemoryException)

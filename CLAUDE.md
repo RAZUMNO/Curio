@@ -112,7 +112,8 @@ Code layout (`Curio.slnx`): `src/Curio.App` (Avalonia UI, NativeAOT) references
 - Never log or store secrets in plaintext (spec §10).
 - User-visible text lives in `src/Curio.App/Resources/Strings.resx` (`LocalizationTests`
   flag hard-coded text); colours, sizes and spacing come from the theme tokens
-  (`src/Curio.App/Themes/`: today `Tokens.axaml`; from MD-a on `Shared.axaml` and one pack
-  per theme). Views never name a colour, font or theme.
+  (`src/Curio.App/Themes/`: `Shared.axaml` for sizes and spacing, `Base/` for the looks every
+  theme shares, one pack per theme, today `Curio/`; `TokenKeys.cs` lists what a pack must give).
+  Views never name a colour, font or theme.
 - Warnings are errors and non-test projects are AOT-compatible: no `NoWarn`, no `#pragma`
   suppressions, no reflection-based bindings (compiled bindings with `x:DataType`).

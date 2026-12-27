@@ -24,6 +24,7 @@ public partial class SmartFolders : UserControl
     public SmartFolders()
     {
         InitializeComponent();
+        OnScreenRows.Follow(SmartList, rows => Model?.ShowRows(rows));
         SmartList.AddHandler(KeyDownEvent, OnListKey, RoutingStrategies.Tunnel);
         SmartList.AddHandler(PointerPressedEvent, OnPressed, RoutingStrategies.Tunnel);
         SmartList.AddHandler(PointerMovedEvent, OnMoved, RoutingStrategies.Tunnel);

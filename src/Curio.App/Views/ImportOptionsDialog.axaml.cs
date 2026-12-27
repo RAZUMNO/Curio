@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Curio.App.Controls;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
@@ -9,7 +10,7 @@ namespace Curio.App.Views;
 /// The import options window (<c>ShowDialog&lt;bool&gt;</c>, true for Import). Enter imports and Esc cancels wherever the
 /// focus is; closing it any other way than Import cancels the scan.
 /// </summary>
-public partial class ImportOptionsDialog : Window
+public partial class ImportOptionsDialog : DialogWindow
 {
     private ImportOptionsViewModel? _watched;
     private bool _accepted;
@@ -20,6 +21,8 @@ public partial class ImportOptionsDialog : Window
     public ImportOptionsDialog()
     {
         InitializeComponent();
+        // Enter imports from the check boxes too, as the handler below does it.
+        EnterMark.SetPassesEnter(this, true);
         // Tunnelling: the checkbox would otherwise take Enter and toggle what happens to the originals.
         Enter.Attach(this, CancelButton, OnDialogKeyDown);
     }
@@ -36,7 +39,8 @@ public partial class ImportOptionsDialog : Window
         }
 
         _watched.Cancelled += OnCancelled;
-        Focus();
+        // The first box, so that Tab has a place to start from. Enter imports from it and leaves it as it is.
+        new[] { RecreateFoldersBox, PutIntoBox, DeleteOriginalsBox }.First(b => b.IsVisible).Focus();
     }
 
     protected override void OnClosed(EventArgs e)

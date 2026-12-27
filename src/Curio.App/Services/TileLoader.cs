@@ -111,6 +111,10 @@ public sealed class TileLoader
     /// <summary>True while still thumbnails load; preview loops wait for them.</summary>
     internal bool IsLoadingThumbnails => Volatile.Read(ref _thumbsLoading) > 0;
 
+    /// <summary>True while the still thumbnail of this realized tile loads.</summary>
+    internal bool IsLoadingThumbnail(FileTile tile) =>
+        _loads.TryGetValue(tile.Id, out var load) && Volatile.Read(ref load.Reading) > 0;
+
     /// <summary>Tiles that are realized now (tests).</summary>
     internal int LoadedCount => _loads.Count;
 
@@ -319,6 +323,7 @@ public sealed class TileLoader
         else
         {
             Interlocked.Increment(ref _thumbsLoading);
+            Interlocked.Increment(ref load.Reading);
             Track(LoadThumbAsync(load, key, _decodeSide, load.Cancel.Token));
         }
     }
@@ -336,6 +341,7 @@ public sealed class TileLoader
         finally
         {
             Interlocked.Decrement(ref _thumbsLoading);
+            Interlocked.Decrement(ref load.Reading);
         }
     }
 
@@ -416,6 +422,9 @@ public sealed class TileLoader
         public int Containers { get; set; } = 1;
         public CancellationTokenSource Cancel { get; set; } = new();
         public ThumbCacheKey? Pinned { get; set; }
+
+        /// <summary>Thumbnail loads of this tile that have not ended.</summary>
+        public int Reading;
     }
 
     private sealed class LibrarySource(LibraryHost host) : ITileSource

@@ -1,5 +1,11 @@
 # M2b Windows smoke checklist: folders and export (about 30 minutes, optional checks extra)
 
+> **The look has changed since this was written** (see `MDa.md`). What moved: **Jobs** and
+> **Review** are buttons at the top right, not tabs; the open folder is named in the page's title,
+> with its parents, a **With subfolders** switch and ✕ (not before the search box); **Save this
+> search** is in the title row; "Sort by" is the one sort button; messages show beside the title,
+> not at the bottom; **New folder** is the **+** beside **Folders**.
+
 **Get the build:** GitHub → Actions → CI → latest green run on the branch → Artifacts →
 `Curio-win-x64`. GitHub Actions is not available until the new year, so the build appears once
 it runs again. Unzip it anywhere and run `Curio.App.exe`.

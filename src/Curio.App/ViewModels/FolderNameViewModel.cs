@@ -49,6 +49,8 @@ public sealed partial class FolderNameViewModel(string title, string prompt, str
 
     public bool IsMerge => false;
 
+    public bool IsKnown => true;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanPress), nameof(CanCancel))]
     public partial bool IsBusy { get; private set; }

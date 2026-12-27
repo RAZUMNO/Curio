@@ -63,12 +63,18 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     /// <summary>The banners of the open library, shown by the library page.</summary>
     public ObservableCollection<BannerViewModel> Banners { get; } = [];
 
-    /// <summary>The bottom-right toast host.</summary>
+    /// <summary>The message on screen: beside the title on the library page, at the top on the others.</summary>
     public ToastHostViewModel ToastHost { get; }
 
     /// <summary>The page in the window: <see cref="StartPageViewModel"/>, <see cref="OpeningPageViewModel"/> or <see cref="LibraryPageViewModel"/>.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutsideLibrary), nameof(IsStart))]
     public partial object? CurrentPage { get; private set; }
+
+    /// <summary>The start or the opening page shows: the window itself then has the header and the message.</summary>
+    public bool OutsideLibrary => CurrentPage is not LibraryPageViewModel;
+
+    public bool IsStart => CurrentPage is StartPageViewModel;
 
     public bool HasLibrary => _host is not null;
 
@@ -110,7 +116,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         return task;
     }
 
-    /// <summary>"Close library": lets the library go (the status bar shows "Closing…") and shows the start page.</summary>
+    /// <summary>"Close library": lets the library go (the title row shows "Closing…") and shows the start page.</summary>
     public async Task CloseLibraryAsync()
     {
         if (Busy) return;
@@ -337,11 +343,13 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         // A running search is cancelled and awaited too: it reads the database the host is about to close.
         var imports = Task.WhenAll(page?.Import?.CloseAsync() ?? Task.CompletedTask, page?.Jobs?.CloseAsync() ?? Task.CompletedTask,
             page?.CloseSearchAsync() ?? Task.CompletedTask, page?.Inspector?.CloseAsync() ?? Task.CompletedTask,
+            page?.Preview?.CloseAsync() ?? Task.CompletedTask,
             page?.Review?.CloseAsync() ?? Task.CompletedTask, page?.CheckPanel?.CloseAsync() ?? Task.CompletedTask,
             page?.Settings?.CloseAsync() ?? Task.CompletedTask, page?.CloseThumbnailAsync() ?? Task.CompletedTask,
             page?.Undo.CloseAsync() ?? Task.CompletedTask, page?.Edits?.CloseAsync() ?? Task.CompletedTask,
             page?.Tags?.CloseAsync() ?? Task.CompletedTask, page?.TagsPage?.CloseAsync() ?? Task.CompletedTask,
-            page?.CloseFoldersAsync() ?? Task.CompletedTask, page?.CloseExportAsync() ?? Task.CompletedTask, _move);
+            page?.CloseFoldersAsync() ?? Task.CompletedTask, page?.CloseExportAsync() ?? Task.CompletedTask,
+            page?.CloseCountsAsync() ?? Task.CompletedTask, _move);
         var host = _host;
         _host = null;
         if (host is not null && _noticeHandler is not null) host.Notice -= _noticeHandler;
@@ -408,6 +416,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             OpenAnotherRequested = OpenAnotherLibraryAsync,
             RestoreRequested = RestoreChosenAsync,
             Banners = Banners,
+            Messages = ToastHost,
         };
     }
 
@@ -420,7 +429,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             var settings = _ui.AppSettings.Load();
             if (!string.Equals(settings.LastLibraryPath, root, StringComparison.OrdinalIgnoreCase))
             {
-                _ui.AppSettings.Save(settings with { LastLibraryPath = root });
+                _ui.AppSettings.Update(s => s with { LastLibraryPath = root });
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -436,7 +445,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             var settings = _ui.AppSettings.Load();
             if (settings.LastLibraryPath is { } remembered && string.Equals(remembered, root, StringComparison.OrdinalIgnoreCase))
             {
-                _ui.AppSettings.Save(settings with { LastLibraryPath = null });
+                _ui.AppSettings.Update(s => s with { LastLibraryPath = null });
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -472,7 +481,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (Busy) return;
         if (_host is not { } host) return;
         var root = host.Session.Layout.LibraryRoot;
-        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmRestoreTitle, Strings.ConfirmRestoreMessage, Strings.ConfirmRestoreButton)) return;
+        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmRestoreTitle, Strings.ConfirmRestoreMessage, Strings.ConfirmRestoreButton,
+                cancelByDefault: true, danger: true)) return;
         if (Busy || !ReferenceEquals(_host, host)) return;
         await TrackRestoreAsync(root, NewestBackup(root, olderThan: null), chosen: false);
     }
@@ -519,7 +529,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (Busy || CurrentPage is not StartPageViewModel page) return;
         var olderThan = _restored.GetValueOrDefault(root);
         if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmRestoreTitle,
-                olderThan is null ? Strings.ConfirmRestoreMessage : Strings.ConfirmRestoreOlderMessage, Strings.ConfirmRestoreButton)) return;
+                olderThan is null ? Strings.ConfirmRestoreMessage : Strings.ConfirmRestoreOlderMessage, Strings.ConfirmRestoreButton,
+                cancelByDefault: true, danger: true)) return;
         if (Busy || !ReferenceEquals(CurrentPage, page)) return;
         await TrackRestoreAsync(root, NewestBackup(root, olderThan), chosen: false);
     }
@@ -695,7 +706,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     {
         if (Busy) return;
         if (_host is not { } host) return;
-        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmAbandonMoveTitle, Strings.ConfirmAbandonMoveMessage, Strings.ConfirmAbandonMoveButton)) return;
+        if (!await _ui.Dialogs.ConfirmAsync(Strings.ConfirmAbandonMoveTitle, Strings.ConfirmAbandonMoveMessage, Strings.ConfirmAbandonMoveButton,
+                cancelByDefault: true, danger: true)) return;
         if (Busy || !ReferenceEquals(_host, host)) return;
         await RunMoveAsync(host, async ct =>
         {
@@ -813,7 +825,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         var page = CurrentPage as LibraryPageViewModel;
         var check = Task.Run(async () =>
         {
-            // A pending move runs to its end here, which can take long: the status bar says so.
+            // A pending move runs to its end here, which can take long: the title row says so.
             if (host.Move.PendingTarget is not null) _ui.Dispatcher.Post(() =>
             {
                 if (ReferenceEquals(_host, host)) page?.ShowFilesActivity(Strings.StatusFinishingMove);
@@ -931,9 +943,11 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             {
                 grid.Tiles.Reload();   // the placeholders of files that can be read again
                 grid.Player.Reload();
+                page.Preview?.Reload();
                 _ = grid.RefreshAsync();
             }
 
+            page.Covers?.Reload();
             _ = page.CheckPanel?.RefreshAsync();
             _ = page.Review?.RefreshAsync();
         }

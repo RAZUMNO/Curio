@@ -1,0 +1,51 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ctl="using:Curio.App.Controls">
+  <!-- Curio's folder: the drawing is the theme's own. -->
+  <ControlTemplate x:Key="FolderIconTemplate" TargetType="ctl:FolderIcon">
+    <!-- The cover rises past the icon's top under the pointer: nothing of the drawing is cut at its bounds. -->
+    <Viewbox Width="{StaticResource FolderIconWidth}" Height="{StaticResource FolderIconHeight}" ClipToBounds="False">
+      <Canvas Width="46" Height="40">
+        <Path Fill="{DynamicResource FolderBackBrush}"
+              Data="M4,6.5 A2.5,2.5 0 0 1 6.5,4 H39.5 A2.5,2.5 0 0 1 42,6.5 V34 H4 Z" />
+        <Border Name="Cover" Canvas.Left="9" Width="28" Height="29" Padding="2" IsVisible="False"
+                Background="{DynamicResource FolderPrintBrush}" RenderTransform="rotate(-3deg)">
+          <ctl:CoverImage Image="{TemplateBinding Cover}" FocusY="0.2" />
+        </Border>
+        <Path Fill="{DynamicResource FolderFrontBrush}"
+              Data="M1.5,18.5 A2.5,2.5 0 0 1 4,16 H14.5 L18,19.5 H42 A2.5,2.5 0 0 1 44.5,22 V35 A2.5,2.5 0 0 1 42,37.5 H4 A2.5,2.5 0 0 1 1.5,35 Z" />
+        <Path Stroke="{DynamicResource FolderSheenBrush}" StrokeThickness="1" StrokeLineCap="Round"
+              Data="M2.6,18.6 A1.5,1.5 0 0 1 4.1,17.1 H14 L17.5,20.6 H42" />
+        <Canvas Name="Label">
+          <Path Fill="{DynamicResource FolderLabelBrush}" Stroke="{DynamicResource FolderBrassBrush}"
+                StrokeThickness="1.8" StrokeJoin="Round" Data="M14.5,24.5 H31.5 V33.5 H14.5 Z" />
+          <Path Stroke="{DynamicResource FolderInkBrush}" StrokeThickness="1.2" Data="M17.5,27.7 H28.5 M17.5,30.5 H25" />
+        </Canvas>
+        <Canvas Name="Lens" IsVisible="False">
+          <Path Stroke="{DynamicResource FolderBrassBrush}" StrokeThickness="2.6" StrokeLineCap="Round"
+                Data="M25.5,31.5 L29.5,35.5" />
+          <Path Fill="{DynamicResource FolderLabelBrush}" Stroke="{DynamicResource FolderBrassBrush}"
+                StrokeThickness="1.8" Data="M16.5,27.5 A5.5,5.5 0 1 0 27.5,27.5 A5.5,5.5 0 1 0 16.5,27.5 Z" />
+        </Canvas>
+        <Path Fill="{DynamicResource FolderBrassBrush}"
+              Data="M9.7,29 A1.3,1.3 0 1 0 12.3,29 A1.3,1.3 0 1 0 9.7,29 Z M33.7,29 A1.3,1.3 0 1 0 36.3,29 A1.3,1.3 0 1 0 33.7,29 Z" />
+      </Canvas>
+    </Viewbox>
+  </ControlTemplate>
+
+  <!-- A card folder: the back, the cover sticking out of it, the front with a label in a brass holder. A smart
+       folder has a brass lens instead of the label. The numbers are the board's, on its 46 x 40 grid. -->
+  <ControlTheme x:Key="{x:Type ctl:FolderIcon}" TargetType="ctl:FolderIcon">
+    <Setter Property="Template" Value="{DynamicResource FolderIconTemplate}" />
+    <Setter Property="ClipToBounds" Value="False" />
+    <Style Selector="^:cover /template/ Border#Cover">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="^:smart /template/ Canvas#Label">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="^:smart /template/ Canvas#Lens">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+  </ControlTheme>
+</ResourceDictionary>

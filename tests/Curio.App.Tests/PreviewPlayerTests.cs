@@ -21,6 +21,7 @@ public class PreviewPlayerTests
     private PreviewPlayer Player(long budget = 64L << 20, byte[]? loop = null)
     {
         _source.Loop = _ => loop ?? Four;
+        _source.Stored = _ => loop ?? Four;
         var player = new PreviewPlayer(_source, _ui, _clock, budget);
         // Work runs inline (nothing is left to a thread pool), except while a test holds it back.
         player.Work = work =>
@@ -389,9 +390,106 @@ public class PreviewPlayerTests
     }
 
     [AvaloniaFact]
-    public void No_loop_is_asked_for_while_scrolling()
+    public void A_tile_that_stays_in_view_during_a_scroll_gets_its_loop_and_plays()
+    {
+        var player = Player(loop: Eight);
+        var tile = Tile(1);
+        player.Visible(tile);
+
+        ScrollFor(player, 2);
+        Assert.Empty(_source.StoredCalls);   // not before it stayed for the dwell time
+        ScrollFor(player, 1);
+        Assert.Single(_source.StoredCalls);
+        Assert.Empty(_source.Calls);   // a scroll only reads what is stored
+        Assert.Equal(Loops.Level(0), Shown(tile));
+        ScrollFor(player, 1);
+
+        Assert.Equal(Loops.Level(1), Shown(tile));
+    }
+
+    [AvaloniaFact]
+    public void Tiles_that_rush_past_in_a_fling_start_nothing()
     {
         var player = Player();
+        FileTile[] before = [];
+        for (var step = 0; step < 10; step++)
+        {
+            // Each row is in view for 200 ms, less than the dwell time.
+            FileTile[] row = [.. Enumerable.Range(1, 4).Select(i => Tile((step * 4) + i))];
+            foreach (var tile in before) player.Hidden(tile);
+            foreach (var tile in row) player.Visible(tile);
+            before = row;
+            ScrollFor(player, 2);
+        }
+
+        Assert.Empty(_source.Calls);
+        Assert.Empty(_source.StoredCalls);
+    }
+
+    [AvaloniaFact]
+    public void A_scroll_over_files_without_a_stored_loop_makes_none_and_they_are_made_once_at_rest()
+    {
+        var player = Player();
+        _source.Stored = _ => null;
+        FileTile[] tiles = [.. Enumerable.Range(1, 10).Select(i => Tile(i))];
+        foreach (var tile in tiles) player.Visible(tile);
+
+        ScrollFor(player, 20);
+        Assert.Empty(_source.Calls);
+        Assert.Equal(Enumerable.Range(1, 10).Select(i => (long)i), _source.StoredCalls.Order());   // each read once
+        Assert.Equal(1, _clock.Running);
+        Tick(10);
+
+        Assert.Equal(Enumerable.Range(1, 10).Select(i => (long)i), _source.Calls.Select(c => c.Id).Order());
+        Assert.All(tiles, t => Assert.NotNull(t.PreviewFrame));
+    }
+
+    [AvaloniaFact]
+    public void Stored_loops_among_unmade_ones_play_during_the_scroll()
+    {
+        var player = Player();
+        _source.Stored = id => id > 4 ? Four : null;   // the first four, as many as there are slots, are not made
+        FileTile[] tiles = [.. Enumerable.Range(1, 8).Select(i => Tile(i))];
+        foreach (var tile in tiles) player.Visible(tile);
+
+        ScrollFor(player, 6);
+
+        Assert.All(tiles.Skip(4), t => Assert.NotNull(t.PreviewFrame));
+        Assert.All(tiles.Take(4), t => Assert.Null(t.PreviewFrame));
+        Assert.Empty(_source.Calls);
+    }
+
+    [AvaloniaFact]
+    public void A_loop_being_made_when_a_scroll_starts_goes_on_and_holds_no_slot_of_the_stored_ones()
+    {
+        var player = Player();
+        _source.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);   // the making takes long
+        var stills = false;
+        player.HoldRequests = () => stills;
+        foreach (var i in Enumerable.Range(1, 4)) player.Visible(Tile(i));
+        Settle();
+        Assert.Equal(4, _source.Calls.Count);
+        var stored = Tile(5);
+        player.Visible(stored);
+        Settle();
+        Assert.Empty(_source.StoredCalls);
+
+        player.ScrollActivity();
+        Tick();
+        Assert.Equal([5L], _source.StoredCalls);
+        Assert.NotNull(stored.PreviewFrame);
+
+        stills = true;   // the scroll brought stills: they do not kill what is being made
+        ScrollFor(player, 2);
+        Assert.All(_source.Calls, c => Assert.False(c.Token.IsCancellationRequested));
+        Assert.Equal(4, _source.Calls.Count);
+    }
+
+    [AvaloniaFact]
+    public void Without_playing_while_scrolling_no_loop_is_asked_for_until_the_grid_rests()
+    {
+        var player = Player();
+        player.PlayWhileScrolling = false;
         player.Visible(Tile(1));
 
         for (var i = 0; i < 10; i++)

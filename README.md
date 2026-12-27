@@ -11,9 +11,35 @@ files, with a native UI and no Electron.
 > and clean up a library. There is no full-size viewer yet. See
 > [Where it stands](#where-it-stands).
 
+![The library page in the dark look: folders with cover pictures on the left, the grid, and the selected file with its tags on the right](docs/pictures/library-dark.webp)
+
+<details>
+<summary>More pictures: the light look and the Tags page</summary>
+
+![The library page in the light look](docs/pictures/library-light.webp)
+
+![The Tags page, with one tag chosen and its synonyms and parents below](docs/pictures/tags-dark.webp)
+
+</details>
+
+The pictures are from the automated screen tests; the artworks in them are public domain
+(Cleveland Museum of Art).
+
 ---
 
 ## What Curio does
+
+### A page made for looking
+
+- Inbox, All files, Tags and Trash across the top, each with its count; **Add files** and the
+  search box are always there.
+- Folders and smart folders on the left, each with a picture from inside it and a count.
+- The selected file on the right: a preview, its name, its tags as coloured chips, a rating and
+  the facts about it.
+- Messages appear beside the page's title, where you are looking.
+- Light and dark, or the same as Windows. Curio draws its own title bar, and its dialogs show
+  which button Enter will press.
+- Narrow windows keep working: labels become icons and the right side opens over the grid.
 
 ### One library, every file once
 
@@ -136,11 +162,13 @@ where it left off. An import you cancel stops and does not resume.
 
 | Milestone | What it brings | State |
 |---|---|---|
-| M0 Foundation | App shell, Windows 11 look (Mica, dark/light), a thumbnail grid that scrolls 500,000 items smoothly, CI with a NativeAOT Windows build | **Done** |
+| M0 Foundation | App shell, dark and light, a thumbnail grid that scrolls 500,000 items smoothly, CI with a NativeAOT Windows build | **Done** |
 | M1a Library engine | Library folder, database, import pipeline, all hashes, near-duplicate hold, trash, library check, backups | **Done** |
 | M1b See and find | Thumbnails for images and videos, previews that play in the grid, import and review screens, search, settings | **Built**, not yet tested on Windows |
 | M2a Tags | Tags, groups, synonyms and parents, suggestions, bulk tagging, rating, Inbox and archive, tag search, restoring a backup | **Built**, not yet tested on Windows |
 | M2b Organize | Folders, smart folders, folder import, export | **Built**, not yet tested on Windows |
+| MD-a New look | A new page layout and the Curio theme on every screen, light and dark | **Built**, not yet tested on Windows |
+| MD-b Themes | Three more themes to choose from in Settings | Planned |
 | M3 Viewer | In-app image and video viewer, external viewers | Planned |
 | M4–M6 Online | Accounts, downloads, booru sites, reverse image search | Planned |
 | M7–M8 Duplicates and AI | Compare screen, alternates, "find similar" | Planned |
@@ -161,10 +189,10 @@ Results so far are in [docs/benchmarks](docs/benchmarks/), all measured on Linux
 yet: idle memory (about 190 MB without tags, more with many tags), and one rare tag search
 (50,000 matches at the far end of the sort, 36–53 ms). Windows has not been measured.
 
-The Windows checks of M1 ([M1.md](docs/windows-smoke/M1.md)), M2a
-([M2a.md](docs/windows-smoke/M2a.md)) and M2b ([M2b.md](docs/windows-smoke/M2b.md)) are still
-open. GitHub CI has stopped running, and
-nothing built since has run on Windows.
+The Windows checks of the new look ([MDa.md](docs/windows-smoke/MDa.md)), M1
+([M1.md](docs/windows-smoke/M1.md)), M2a ([M2a.md](docs/windows-smoke/M2a.md)) and M2b
+([M2b.md](docs/windows-smoke/M2b.md)) are still open. GitHub CI has stopped running, and the
+new look has not run on Windows.
 
 ---
 

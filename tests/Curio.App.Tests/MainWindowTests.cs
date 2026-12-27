@@ -6,6 +6,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
+using Curio.App.ViewModels;
 using Curio.App.Views;
 using Xunit;
 
@@ -53,9 +54,9 @@ public class MainWindowTests
             (window, var page) = ShowWindow(1000);
 
             Assert.Equal(220, page.FindControl<Border>("Sidebar")!.Bounds.Width, 0.5);
-            Assert.Equal(300, page.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
-            Assert.Equal(5, page.FindControl<ListBox>("NavigationList")!.ItemCount);
-            Assert.False(page.FindControl<TextBlock>("EmptyState")!.IsVisible);
+            Assert.Equal(316, page.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
+            Assert.Equal(4, Places(page).Count);
+            Assert.False(page.FindControl<Curio.App.Controls.EmptyNote>("EmptyState")!.IsVisible);
             var grid = (VirtualizingUniformGrid)page.FindControl<ListBox>("FileGrid")!.ItemsPanelRoot!;
             Assert.True(grid.RealizedCount > 0);
 
@@ -75,7 +76,7 @@ public class MainWindowTests
         var (window, page) = ShowWindow(0);
         try
         {
-            Assert.True(page.FindControl<TextBlock>("EmptyState")!.IsVisible);
+            Assert.True(page.FindControl<Curio.App.Controls.EmptyNote>("EmptyState")!.IsVisible);
         }
         finally
         {
@@ -86,7 +87,7 @@ public class MainWindowTests
     [AvaloniaTheory]
     [InlineData("dark")]
     [InlineData("light")]
-    public void Without_mica_the_window_and_sidebar_use_the_solid_token(string variant)
+    public void The_window_and_sidebar_use_the_solid_token_and_there_is_no_mica(string variant)
     {
         var app = Application.Current!;
         var previous = app.RequestedThemeVariant;
@@ -94,34 +95,17 @@ public class MainWindowTests
         MainWindow? window = null;
         try
         {
-            (window, var page) = ShowWindow(0);   // the headless platform never grants Mica
-            Assert.DoesNotContain("mica", window.Classes);
+            (window, var page) = ShowWindow(0);
+            Assert.DoesNotContain(WindowTransparencyLevel.Mica, window.TransparencyLevelHint);
             var token = TokenColor(window, "SurfaceRaisedBrush");
             Assert.NotEqual(Colors.Transparent, token);
             Assert.Equal(token, BackgroundOf(window));
-            Assert.Equal(token, BackgroundOf(page.FindControl<Border>("Sidebar")!));
+            Assert.Equal(TokenColor(window, "ChromeBrush"), BackgroundOf(page.FindControl<Border>("Sidebar")!));
         }
         finally
         {
             window?.Close();
             app.RequestedThemeVariant = previous;
-        }
-    }
-
-    [AvaloniaFact]
-    public void With_mica_the_window_and_sidebar_are_transparent()
-    {
-        var (window, page) = ShowWindow(0);
-        try
-        {
-            window.Classes.Add("mica");   // MainWindow adds this only when Windows 11 grants Mica
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Colors.Transparent, BackgroundOf(window));
-            Assert.Equal(Colors.Transparent, BackgroundOf(page.FindControl<Border>("Sidebar")!));
-        }
-        finally
-        {
-            window.Close();
         }
     }
 
@@ -139,10 +123,10 @@ public class MainWindowTests
             Assert.Equal(GridUnitType.Star, grid.ColumnDefinitions[2].Width.GridUnitType);
             Assert.Equal(GridUnitType.Pixel, grid.ColumnDefinitions[3].Width.GridUnitType);
             Assert.Equal(1, grid.ColumnDefinitions[3].Width.Value);
-            Assert.Equal(300, grid.ColumnDefinitions[4].ActualWidth, 0.5);
+            Assert.Equal(316, grid.ColumnDefinitions[4].ActualWidth, 0.5);
             var sidebar = page.FindControl<Border>("Sidebar")!;
             Assert.Equal(220, sidebar.Bounds.Width, 0.5);
-            Assert.Equal(300, page.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
+            Assert.Equal(316, page.FindControl<Border>("Inspector")!.Bounds.Width, 0.5);
 
             grid.ColumnDefinitions[0].Width = new GridLength(320);
             window.UpdateLayout();
@@ -157,21 +141,14 @@ public class MainWindowTests
     }
 
     [AvaloniaFact]
-    public void The_views_that_arrive_later_are_disabled_items_with_a_tooltip()
+    public void The_views_that_arrive_later_are_not_offered()
     {
         var (window, page) = ShowWindow(0);
         try
         {
-            var nav = page.FindControl<ListBox>("NavigationList")!;
-            var items = nav.GetVisualDescendants().OfType<ListBoxItem>().ToList();
-            Assert.Equal(5, items.Count);
-            Assert.All(items.Take(4), item => Assert.True(item.IsEnabled));
-            foreach (var item in items.Skip(4))
-            {
-                Assert.False(item.IsEnabled);
-                Assert.Equal(Curio.App.Resources.Strings.NavLaterTooltip, Assert.IsType<string>(ToolTip.GetTip(item)));
-                Assert.True(ToolTip.GetShowOnDisabled(item));
-            }
+            var model = (LibraryPageViewModel)page.DataContext!;
+            Assert.DoesNotContain(model.NavItems, i => i.Key == "downloads");
+            Assert.Equal(["inbox", "all", "tags", "trash"], Places(page).Select(b => ((PlaceViewModel)b.DataContext!).Key));
         }
         finally
         {
@@ -180,19 +157,22 @@ public class MainWindowTests
     }
 
     [AvaloniaFact]
-    public void The_four_tab_headers_fit_on_one_line()
+    public void The_places_stand_on_one_line_and_the_demo_has_no_panel_buttons()
     {
         var (window, page) = ShowWindow(0);
         try
         {
-            var tabs = page.FindControl<TabControl>("RightTabs")!;
-            var headers = tabs.GetVisualDescendants().OfType<TabItem>().Where(t => t.IsEffectivelyVisible).ToList();
-            Assert.Equal(4, headers.Count);
-            Assert.All(headers, header => Assert.Equal(headers[0].Bounds.Y, header.Bounds.Y, 0.01));
+            var places = Places(page);
+            Assert.All(places, place => Assert.Equal(places[0].Bounds.Y, place.Bounds.Y, 0.01));
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<StateButton>(),
+                b => b.IsEffectivelyVisible && b.Classes.Contains("panel"));
         }
         finally
         {
             window.Close();
         }
     }
+
+    private static List<StateButton> Places(LibraryPage page) =>
+        [.. page.GetVisualDescendants().OfType<StateButton>().Where(b => b.Classes.Contains("place") && b.IsEffectivelyVisible)];
 }

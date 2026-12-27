@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using Curio.App.Themes;
 
 namespace Curio.App.Services;
 
@@ -6,6 +7,9 @@ namespace Curio.App.Services;
 public interface IUiDispatcher
 {
     void Post(Action action);
+
+    /// <summary>Behind what is drawn and typed: for work done in steps.</summary>
+    void PostBackground(Action action) => Post(action);
 }
 
 /// <summary>Posts to Avalonia's UI thread (<see cref="Dispatcher.UIThread"/>).</summary>
@@ -18,14 +22,25 @@ public sealed class AvaloniaUiDispatcher : IUiDispatcher
         ArgumentNullException.ThrowIfNull(action);
         Dispatcher.UIThread.Post(action);
     }
+
+    public void PostBackground(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        Dispatcher.UIThread.Post(action, DispatcherPriority.Background);
+    }
 }
 
 /// <summary>
-/// What every library view-model needs from the shell: the dispatcher, the dialogs, the toasts and the app settings. Built
-/// once by <c>ShellViewModel</c> and handed to the pages.
+/// What every library view-model needs from the shell: the dispatcher, the dialogs, the toasts, the app settings and the theme.
+/// Built once by <c>ShellViewModel</c> and handed to the pages.
 /// </summary>
 public sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs, IToastService Toasts, AppSettingsStore AppSettings)
 {
+    public ThemeService Themes { get; init; } = App.Themes;
+
+    /// <summary>"More" under a file's facts is open: kept while the app runs.</summary>
+    public bool IsMoreOpen { get; set; }
+
     public IClipboardFiles Clipboard { get; init; } = NoClipboardFiles.Instance;
 
     public IClipboardText ClipboardText { get; init; } = NoClipboardText.Instance;

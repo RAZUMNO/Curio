@@ -206,6 +206,10 @@ public class TagDialogSnapshotTests
         var saber = await IdAsync(f, "character", "saber");
         await f.Host.Tags.AddParentAsync(saber, await IdAsync(f, "series", "fate"), Ct);
         await f.Host.Tags.AddSynonymAsync(await f.TagAsync("sabre", display: Japanese), saber, Ct);
+        // A second tag whose strip has as many lines.
+        var rin = await f.TagAsync("rin_tohsaka", "character", "Rin");
+        await f.Host.Tags.AddParentAsync(rin, await IdAsync(f, "series", "fate"), Ct);
+        await f.Host.Tags.AddSynonymAsync(await f.TagAsync("tosaka"), rin, Ct);
         await f.ShowAsync();
         var window = new Window { Width = 1200, Height = 720, Content = new LibraryPage { DataContext = f.Page } };
         Open(window, variant);
@@ -215,18 +219,40 @@ public class TagDialogSnapshotTests
             var list = Named<ListBox>(window, "TagList");
             await UntilAsync(() => list.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Saber"), "the rows");
             var row = Enumerable.Range(0, f.Tags.Rows.Count).Single(i => f.Tags.Rows[i].Name == "Saber");
-            var before = list.Bounds.Height;
+            double Top() => list.ContainerFromIndex(row)!.TranslatePoint(default, window)!.Value.Y;
+            var before = Top();
             f.Tags.Selection.Select(row);
             await UntilAsync(() => f.Tags.Detail.Rules.Count == 2, "the rules");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(before, list.Bounds.Height);   // selecting does not move the list
-            var rules = Named<ListBox>(window, "RuleList");
+            Assert.Equal(before, Top());   // selecting does not move the rows
+            var rules = Named<ItemsControl>(window, "RuleList");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(f.Tags.Detail.Rules.Select(r => r.Text),
-                rules.GetRealizedContainers().Select(Avalonia.Automation.AutomationProperties.GetName));
+                rules.GetVisualDescendants().OfType<Curio.App.Controls.TagChip>().Select(c => c.NameText));
             Assert.True(Named<Button>(window, "TagRename").IsEffectivelyVisible);
             Assert.True(Named<Button>(window, "ClearUnused").IsEffectivelyVisible);
             Snapshots.Capture(window, $"tags-page-selected-{variant}");
+
+            // Stepping to that one and back does not change the list's height at any layout on the way.
+            var height = list.Bounds.Height;
+            var heights = new List<double>();
+            void Note(object? sender, EventArgs e) => heights.Add(list.Bounds.Height);
+            window.LayoutUpdated += Note;
+            foreach (var name in (string[])["Rin", "Saber"])
+            {
+                using (f.Tags.Selection.BatchUpdate())
+                {
+                    f.Tags.Selection.Clear();
+                    f.Tags.Selection.Select(Enumerable.Range(0, f.Tags.Rows.Count).Single(i => f.Tags.Rows[i].Name == name));
+                }
+
+                await UntilAsync(() => f.Tags.Detail.Title.EndsWith(name, StringComparison.Ordinal), "the rules of " + name);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+
+            window.LayoutUpdated -= Note;
+            Assert.All(heights, at => Assert.Equal(height, at));
 
             // F2 renames, Del asks to delete: both from the list.
             list.ContainerFromIndex(row)!.Focus();

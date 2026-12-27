@@ -11,24 +11,6 @@
       <Setter Property="Padding" Value="{StaticResource TagRowPadding}" />
       <Setter Property="MinHeight" Value="{StaticResource TagRowHeight}" />
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
-      <Setter Property="BorderThickness" Value="{StaticResource TagRowMarkThickness}" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-    </Style>
-    <!-- Not the theme's accent fill, on which the group colours cannot be read: a surface they are checked against,
-         and a bar at the row's edge. -->
-    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    </Style>
-    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    </Style>
-    <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
-    </Style>
-    <Style Selector="ListBoxItem:selected">
-      <Setter Property="BorderBrush" Value="{DynamicResource DropHighlightBrush}" />
     </Style>
     <Style Selector="TextBlock">
       <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />

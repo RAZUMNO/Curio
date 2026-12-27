@@ -8,7 +8,7 @@ namespace Curio.App.Views;
 /// The "Locate folder" window. While a check runs, closing the window cancels it and the window stays to say so; when the
 /// library or the app closes, it goes at once (the shell cancels and awaits the check).
 /// </summary>
-public partial class RelocateDialog : Window
+public partial class RelocateDialog : DialogWindow
 {
     private RelocateViewModel? _watched;
     private bool _approved;

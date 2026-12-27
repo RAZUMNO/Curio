@@ -7,6 +7,7 @@ using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.Core.Import;
 using Curio.Core.Jobs;
+using Curio.Core.Thumbs;
 using Curio.Data.Import;
 using Curio.Data.Thumbs;
 using Curio.Data.Library;
@@ -470,6 +471,45 @@ public class FilesRootBannerTests
         Assert.False(f.HasBanner);
         Assert.Equal(Strings.ToastFilesBack, f.Toasts.Shown[^1].Text);
         Assert.False(f.Host.Scheduler.IsPaused(ImportPipeline.JobType));
+    }
+
+    [AvaloniaFact]
+    public async Task A_folders_cover_is_read_again_when_the_files_folder_is_back()
+    {
+        await using var f = await UnpluggedFixture.CreateAsync();
+        await f.OpenShellAsync();
+        var back = false;
+        var reads = 0;
+        f.Page.Covers!.Loader.Read = (_, _) =>
+        {
+            Interlocked.Increment(ref reads);
+            return Task.FromResult<EncodedThumb?>(Volatile.Read(ref back) ? new EncodedThumb(FakeTileSource.Webp(32, 24), 32, 24) : null);
+        };
+        var art = (await f.Host.Folders.CreateAsync(null, "Art", Ct)).Folder!.Value;
+        await f.Host.Folders.AddFilesAsync(art, [f.Trashed == 1 ? 2 : 1], null, Ct);
+        // The rows come with a layout, which a shell without a window does not have.
+        var tree = f.Page.Folders!;
+        await UntilAsync(() => tree.Rows.Count == 1, "the folder");
+        tree.ShowRows([.. tree.Rows]);
+        await UntilAsync(() => Volatile.Read(ref reads) > 0 && tree.Rows[0].CoverFile is not null, "the first reading");
+        Assert.Null(tree.Rows[0].Cover);
+
+        Volatile.Write(ref back, true);
+        f.PlugIn();
+        await f.Banner.Actions[0].RunCommand.ExecuteAsync(null);
+
+        await UntilAsync(() => tree.Rows[0].Cover is not null, "the cover");
+    }
+
+    private static async Task UntilAsync(Func<bool> condition, string what)
+    {
+        for (var i = 0; i < 3000 && !condition(); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10, Ct);
+        }
+
+        Assert.True(condition(), "Timed out waiting for " + what + ".");
     }
 
     [Fact]

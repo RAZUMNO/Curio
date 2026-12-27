@@ -24,8 +24,8 @@ public class FolderTreeTests
     public async Task The_sidebar_has_the_folder_tree_and_no_disabled_placeholder()
     {
         await using var f = await FolderFixture.OpenAsync(0);
-        Assert.Equal(["inbox", "all", "trash", "tags", "downloads"], f.Page.NavItems.Select(n => n.Key));
-        Assert.Equal(Strings.FoldersNew, f.Named<Button>("NewFolderButton").Content);
+        Assert.Equal(["inbox", "all", "trash", "tags"], f.Page.NavItems.Select(n => n.Key));
+        Assert.Equal(Strings.FoldersNew, Avalonia.Automation.AutomationProperties.GetName(f.Named<Button>("NewFolderButton")));
         Assert.True(f.List.IsEffectivelyVisible);
         Assert.IsType<VirtualizingStackPanel>(f.List.ItemsPanelRoot);
     }
@@ -136,7 +136,7 @@ public class FolderTreeTests
         f.Tree.Toggle(f.Row("F30"));
         f.Window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
-        var scroll = f.List.GetVisualDescendants().OfType<ScrollViewer>().First();
+        var scroll = f.Named<ScrollViewer>("SidebarScroll");
         var offset = scroll.Offset.Y;
         Assert.True(offset > 0);
         var row = f.Row("F35");
@@ -252,11 +252,11 @@ public class FolderTreeTests
         await f.SettledAsync();
         Assert.Equal(Strings.FoldersRenameTitle, f.Dialogs.FolderNames[0].Title);
         Assert.Equal(["Pictures"], f.RowNames());
-        await f.UntilAsync(() => f.Named<Button>("ScopeButton").Content as string == "in Pictures");
+        await f.UntilAsync(() => f.Named<TextBlock>("TitleText").Text == "Pictures");
         Toast(f, "Renamed the folder to Pictures.");
 
         f.Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
-        await f.UntilAsync(() => f.Named<Button>("ScopeButton").Content as string == "in Art");
+        await f.UntilAsync(() => f.Named<TextBlock>("TitleText").Text == "Art");
     }
 
     [AvaloniaFact]

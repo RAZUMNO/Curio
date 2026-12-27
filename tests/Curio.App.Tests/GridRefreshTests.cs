@@ -381,8 +381,7 @@ public class GridRefreshTests
     public async Task Ctrl_R_restores_in_the_trash_view_and_the_bar_and_menu_follow_the_view()
     {
         await using var p = await Page.OpenAsync(4);
-        var view = p.Window.GetVisualDescendants().OfType<ResultsGrid>().Single();
-        var bar = view.FindControl<Border>("TrashBar")!;
+        var bar = p.Window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RestoreButton");
         var menu = p.List.ContextMenu!;
         var trashItem = menu.Items.OfType<MenuItem>().Single(i => i.Name == "TrashMenuItem");
         var restoreItem = menu.Items.OfType<MenuItem>().Single(i => i.Name == "RestoreMenuItem");
@@ -578,8 +577,8 @@ public class GridRefreshTests
 
     private static string? EmptyText(Page p)
     {
-        var line = p.Window.GetVisualDescendants().OfType<LibraryPage>().Single().FindControl<TextBlock>("EmptyState")!;
-        return line.IsVisible ? line.Text : null;
+        var line = p.Window.GetVisualDescendants().OfType<LibraryPage>().Single().FindControl<Curio.App.Controls.EmptyNote>("EmptyState")!;
+        return line.IsVisible ? line.Title : null;
     }
 
     [AvaloniaFact]
@@ -634,7 +633,7 @@ public class GridRefreshTests
         next.Release();
         await p.PumpAsync(() => p.Grid.Items.Count == 2, "the first files");
         Assert.Null(EmptyText(p));
-        var wait = Assert.Single(delay.Calls);
+        var wait = Assert.Single(delay.Calls, c => c.Span != SidebarCounts.Gap);   // the sidebar's counts wait with the same delay
         Assert.Equal(TimeSpan.FromSeconds(3), wait.Span);
 
         await SeedAsync(host, 1);

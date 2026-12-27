@@ -1,0 +1,258 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctl="using:Curio.App.Controls"
+        xmlns:views="using:Curio.App.Views">
+  <!-- What every theme pack has in common: the templates of the controls and the styles that are structure rather
+       than a look, all drawn from tokens. A pack includes this first, puts its own tokens and drawings over it, and
+       includes Enter.axaml last. Every template is a keyed resource (ButtonTemplate, TagChipTemplate, …): a pack
+       replaces one control's shape by giving a template of that name. -->
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Curio.App/Themes/Base/Shapes.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Base/Buttons.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Base/Inputs.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Base/Lists.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Base/Menus.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Base/Bars.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Base/Parts.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Base/Dialogs.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <!-- The keyboard's outline, on what the keyboard focuses (Avalonia shows the adorner for no other focus). -->
+  <Style Selector=":is(Control)">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <ctl:FocusOutline Margin="{StaticResource FocusOutlineMargin}">
+          <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
+                  BorderBrush="{DynamicResource FocusBrush}" CornerRadius="{DynamicResource FocusRadius}" />
+        </ctl:FocusOutline>
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+  <!-- A row's outline stays inside its own room: beside it are the next rows. -->
+  <Style Selector="ListBoxItem, ComboBoxItem, MenuItem">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
+                BorderBrush="{DynamicResource FocusBrush}" CornerRadius="{DynamicResource ItemRadius}" />
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+  <!-- A tag chip's add and remove fill the chip and stand close: the outline stays inside, off the next part. -->
+  <Style Selector="ctl|TagChip /template/ Button">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
+                BorderBrush="{DynamicResource FocusBrush}" CornerRadius="{DynamicResource ItemRadius}" />
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+  <!-- A chip's name stands for the chip: the outline is around all of it, in its shape, as far off as any other. -->
+  <Style Selector="ctl|TagChip /template/ Button#PART_Name">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <ctl:FocusOutline AroundTemplatedParent="True" Margin="{StaticResource FocusOutlineMargin}">
+          <ctl:TagShape Name="FocusOutline" Stroke="{DynamicResource FocusBrush}"
+                        StrokeThickness="{StaticResource FocusOutlineThickness}" Gap="{StaticResource FocusOutlineGap}"
+                        Point="{DynamicResource TagChipPoint}" Radius="{DynamicResource TagChipRadius}" />
+        </ctl:FocusOutline>
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+  <!-- A field shows its focus by its accent ring, and a menu by the row that is chosen. -->
+  <Style Selector="TextBox, ContextMenu, MenuFlyoutPresenter">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+
+  <!-- Buttons of one view with a fill of their own. They are here, not in the view: a view's style would beat the mark
+       of the button Enter would press (Enter.axaml), which must come after every fill. -->
+  <Style Selector="Button.token">
+    <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+  </Style>
+  <Style Selector="Button.group.edited /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+  </Style>
+
+  <!-- What dims a window under its dialog (Veil). It takes neither the pointer nor the keys. -->
+  <Style Selector="Border.veil">
+    <Setter Property="Background" Value="{DynamicResource ShadeBrush}" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector=":is(Window).dimmed Border.veil">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <!-- In a dialog only the button with the mark is filled: a danger button without it is outlined in its colour
+       (Enter.axaml, which comes last, fills the marked one). -->
+  <Style Selector=":is(views|DialogWindow) Button.danger">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow) Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow) Button.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow) Button.danger /template/ Border#Shade">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <!-- A dialog in bands (Settings): the title and the buttons on the chrome, and a content that reaches the sides and
+       does its own scrolling. -->
+  <Style Selector=":is(views|DialogWindow).bands /template/ Grid#Head">
+    <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow).bands /template/ TextBlock#DialogTitle">
+    <Setter Property="Margin" Value="{StaticResource BandTitleMargin}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow).bands /template/ ScrollViewer#Body">
+    <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow).bands /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Margin" Value="{StaticResource NoBorderThickness}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow).bands /template/ ContentPresenter#Foot">
+    <Setter Property="Margin" Value="{StaticResource NoBorderThickness}" />
+    <Setter Property="Padding" Value="{StaticResource BandFooterPadding}" />
+    <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource BandTopBorderThickness}" />
+  </Style>
+
+  <!-- Why a field is refused, or why something did not happen: a sign and words in the error colour. -->
+  <Style Selector="ContentControl.problem">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="ContentTemplate">
+      <DataTemplate x:DataType="x:String">
+        <DockPanel>
+          <ctl:ThemeIcon DockPanel.Dock="Left" IconKey="ErrorGeometry" Size="{StaticResource FieldErrorIconSize}"
+                         Foreground="{DynamicResource ErrorTextBrush}" Margin="{StaticResource FieldErrorIconMargin}"
+                         VerticalAlignment="Top" />
+          <TextBlock Text="{Binding}" FontSize="{StaticResource FontSizeSecondary}" TextWrapping="Wrap"
+                     LineHeight="{StaticResource BodyLineHeight}" Foreground="{DynamicResource ErrorTextBrush}"
+                     AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
+      </DataTemplate>
+    </Setter>
+  </Style>
+
+  <!-- :is, for the text a button makes of a string is an AccessText. -->
+  <Style Selector="Button.link :is(TextBlock)">
+    <Setter Property="TextDecorations" Value="Underline" />
+  </Style>
+  <Style Selector="HyperlinkButton :is(TextBlock)">
+    <Setter Property="TextDecorations" Value="Underline" />
+  </Style>
+  <Style Selector="ToggleButton.place:checked ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+
+  <!-- A list lies on whatever it is put on, not on a surface of FluentTheme's. -->
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBox.segments">
+    <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />
+    <Setter Property="Padding" Value="{StaticResource SegmentBarPadding}" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="ItemContainerTheme" Value="{StaticResource SegmentItem}" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate>
+        <StackPanel Orientation="Horizontal" />
+      </ItemsPanelTemplate>
+    </Setter>
+  </Style>
+
+  <!-- A choice among a few that can also be none: ToggleButton.segment in a Border.segmentBar. -->
+  <Style Selector="Border.segmentBar">
+    <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />
+    <Setter Property="Padding" Value="{StaticResource SegmentBarPadding}" />
+  </Style>
+
+  <Style Selector="Border.banner">
+    <Setter Property="Background" Value="{DynamicResource BannerInfoBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />
+    <Setter Property="Padding" Value="{StaticResource BannerPadding}" />
+  </Style>
+  <Style Selector="Border.banner.warning">
+    <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
+  </Style>
+  <Style Selector="Border.banner.error">
+    <Setter Property="Background" Value="{DynamicResource BannerErrorBrush}" />
+  </Style>
+
+  <Style Selector="Border.chip">
+    <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+    <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
+  </Style>
+  <Style Selector="Border.chip.error">
+    <Setter Property="Background" Value="{DynamicResource BannerErrorBrush}" />
+  </Style>
+  <Style Selector="Border.chip.warning">
+    <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
+  </Style>
+  <!-- The fix is the whole chip: outlined, so that it looks like something to press. -->
+  <Style Selector="Button.fix">
+    <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+    <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
+    <Setter Property="MinHeight" Value="0" />
+  </Style>
+  <Style Selector="Button.fix:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="Button.fix:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
+  </Style>
+
+  <!-- A count, or what a tile says about its file. -->
+  <Style Selector="Border.badge">
+    <Setter Property="Background" Value="{DynamicResource BadgeBackgroundBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource BadgeRadius}" />
+    <Setter Property="Padding" Value="{StaticResource BadgeLabelPadding}" />
+    <Setter Property="Height" Value="{StaticResource BadgeHeight}" />
+  </Style>
+  <Style Selector="Border.badge TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="Border.keycap">
+    <Setter Property="BorderBrush" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource BadgeRadius}" />
+    <Setter Property="Padding" Value="{StaticResource KeyCapPadding}" />
+    <Setter Property="MinWidth" Value="{StaticResource KeyCapMinWidth}" />
+    <Setter Property="Height" Value="{StaticResource KeyCapHeight}" />
+  </Style>
+  <Style Selector="Border.keycap TextBlock">
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="TextBlock.heading">
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="TextBlock.secondary">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+</Styles>

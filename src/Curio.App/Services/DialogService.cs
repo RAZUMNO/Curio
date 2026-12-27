@@ -13,11 +13,11 @@ namespace Curio.App.Services;
 /// </summary>
 public sealed class DialogService(Func<Window?> owner, IToastService? toasts = null) : IDialogService
 {
-    public async Task<bool> ConfirmAsync(string title, string message, string confirmText, bool cancelByDefault = false)
+    public async Task<bool> ConfirmAsync(string title, string message, string confirmText, bool cancelByDefault = false, bool danger = false)
     {
         var window = Top();
         if (window is null) return false;
-        var dialog = new ConfirmDialog(title, message, confirmText, cancelByDefault);
+        var dialog = new ConfirmDialog(title, message, confirmText, cancelByDefault, danger);
         return await dialog.ShowDialog<bool>(window);
     }
 

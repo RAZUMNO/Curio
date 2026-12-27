@@ -4,35 +4,41 @@ using Avalonia.Controls;
 namespace Curio.App.Views;
 
 /// <summary>
-/// Gives a text the colour of a tag group: <c>Key</c> is a <see cref="Curio.Core.Tags.TagPalette"/> name, drawn with the
-/// theme's token for it. The group's name must be in the text too: colour is never the only sign.
+/// Gives a text, or a dot (a <see cref="Border"/>), the colour of a tag group: <c>Key</c> is a
+/// <see cref="Curio.Core.Tags.TagPalette"/> name, drawn with the theme's token for it. The group's name must stand beside
+/// it too: colour is never the only sign.
 /// </summary>
 public static class TagColor
 {
     public static readonly AttachedProperty<string?> KeyProperty =
-        AvaloniaProperty.RegisterAttached<TextBlock, string?>("Key", typeof(TagColor));
+        AvaloniaProperty.RegisterAttached<Control, string?>("Key", typeof(TagColor));
 
     private static readonly AttachedProperty<IDisposable?> BindingProperty =
-        AvaloniaProperty.RegisterAttached<TextBlock, IDisposable?>("Binding", typeof(TagColor));
+        AvaloniaProperty.RegisterAttached<Control, IDisposable?>("Binding", typeof(TagColor));
 
-    static TagColor() => KeyProperty.Changed.AddClassHandler<TextBlock>((text, e) =>
+    static TagColor() => KeyProperty.Changed.AddClassHandler<Control>((control, e) =>
     {
-        text.GetValue(BindingProperty)?.Dispose();
-        text.SetValue(BindingProperty, e.NewValue is string { Length: > 0 } name
-            ? text.Bind(TextBlock.ForegroundProperty,
-                text.GetResourceObservable($"Tag{char.ToUpperInvariant(name[0])}{name[1..]}Brush"))
+        control.GetValue(BindingProperty)?.Dispose();
+        var property = control switch
+        {
+            TextBlock => TextBlock.ForegroundProperty,
+            Border => Border.BackgroundProperty,
+            _ => (AvaloniaProperty?)null,
+        };
+        control.SetValue(BindingProperty, property is not null && e.NewValue is string { Length: > 0 } name
+            ? control.Bind(property, control.GetResourceObservable($"Tag{char.ToUpperInvariant(name[0])}{name[1..]}Brush"))
             : null);
     });
 
-    public static string? GetKey(TextBlock text)
+    public static string? GetKey(Control control)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        return text.GetValue(KeyProperty);
+        ArgumentNullException.ThrowIfNull(control);
+        return control.GetValue(KeyProperty);
     }
 
-    public static void SetKey(TextBlock text, string? value)
+    public static void SetKey(Control control, string? value)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        text.SetValue(KeyProperty, value);
+        ArgumentNullException.ThrowIfNull(control);
+        control.SetValue(KeyProperty, value);
     }
 }

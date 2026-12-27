@@ -18,6 +18,14 @@ public sealed partial class LibraryPageViewModel
     /// <summary>The sidebar's saved searches; null in demo mode.</summary>
     public SmartFoldersViewModel? SmartFolders { get; private set; }
 
+    /// <summary>The numbers and covers of the sidebar and the header; null in demo mode.</summary>
+    public SidebarCounts? Counts { get; private set; }
+
+    internal SidebarCovers? Covers { get; private set; }
+
+    private IReadOnlyList<FolderRowViewModel> _folderRows = [];   // the rows on screen
+    private IReadOnlyList<SmartRowViewModel> _smartRows = [];
+
     private bool _rewriting;   // the search being asked for is the one on screen, written another way
 
     private HashSet<long> _scoped = [];   // the folders whose files the open folder shows
@@ -40,6 +48,10 @@ public sealed partial class LibraryPageViewModel
             folder => host.Folders.Tree.PathOf(folder));
         search.SmartFolders = smart;
         smart.OpenRequested += OpenSmart;
+        smart.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SmartFoldersViewModel.OpenName)) MarkLastPlace();
+        };
         smart.Rewritten += text =>
         {
             _rewriting = true;
@@ -79,13 +91,49 @@ public sealed partial class LibraryPageViewModel
         edits.FilesLeft += grid.RemoveFromFolder;
     }
 
+    private static SidebarCounts StartCounts(LibraryHost host, UiContext ui, FolderTreeViewModel folders)
+    {
+        var counts = new SidebarCounts(host, ui.Delay) { WithSubfolders = folders.IncludeSubfolders };
+        folders.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(FolderTreeViewModel.IncludeSubfolders)) counts.WithSubfolders = folders.IncludeSubfolders;
+        };
+        counts.Start();
+        return counts;
+    }
+
+    // The covers go to the rows the sidebar says are on screen.
+    private void StartCovers(LibraryHost host, UiContext ui, SidebarCounts counts)
+    {
+        Covers = new SidebarCovers(counts, new CoverLoader(host), ui.Dispatcher);
+        Folders!.RowsShown += rows =>
+        {
+            _folderRows = [.. rows.OfType<FolderRowViewModel>()];
+            Covers.Show(_folderRows, _smartRows);
+        };
+        SmartFolders!.RowsShown += rows =>
+        {
+            _smartRows = [.. rows.OfType<SmartRowViewModel>()];
+            Covers.Show(_folderRows, _smartRows);
+        };
+    }
+
+    /// <summary>The library is closing: stops the counts and the covers and waits for their readings.</summary>
+    internal Task CloseCountsAsync()
+    {
+        if (Counts is not { } counts) return Task.CompletedTask;
+        counts.Changed -= OnCountsChanged;
+        return Task.WhenAll(Covers?.CloseAsync() ?? Task.CompletedTask, counts.DisposeAsync().AsTask());
+    }
+
     private void OpenFolder(long folder)
     {
         if (_closing.IsCancellationRequested || Search is not { } search || Host?.Folders.Tree.Get(folder) is not { } node) return;
         if (search.Folder is { } open && open.Folder == folder && SelectedView is null) return;
+        using var held = Title.Hold();
         var scope = new FolderScopeViewModel(folder, Folders!, CloseFolder) { Name = node.Name };
         scope.HasSubfolders = Host.Folders.Tree.Children(folder).Count > 0;
-        _lastFiles = _lastEnabled = NavItems.First(n => n.Key == "all");
+        _lastFiles = NavItems.First(n => n.Key == "all");
         SelectedView = null;
         IsTagsView = false;
         TagsPage?.Hide();
@@ -96,10 +144,14 @@ public sealed partial class LibraryPageViewModel
         SmartFolders?.Forget();
     }
 
-    // The saved search takes the place of what is shown; the sidebar marks its view too.
+    // The saved search takes the place of what is shown; no place is marked while it is open, as with a folder.
     private void OpenSmart(SmartSearch saved)
     {
         if (_closing.IsCancellationRequested || Search is not { } search) return;
+        using var held = Title.Hold();
+        // Before the bar changes: on the Tags page its search would be taken for one typed there.
+        IsTagsView = false;
+        TagsPage?.Hide();
         if (search.Folder is { } scope)
         {
             scope.Detach();
@@ -108,8 +160,17 @@ public sealed partial class LibraryPageViewModel
         }
 
         search.Restore(saved.Text, saved.View, saved.Sort);
-        // The bar has that view already: this only moves the sidebar's mark and leaves the Tags page.
-        SelectedView = NavItems.First(n => ViewOf(n) == saved.View);
+        // The bar has that view already, and the Tags page goes back to it.
+        _lastFiles = NavItems.First(n => ViewOf(n) == saved.View);
+        SelectedView = null;
+    }
+
+    // The open smart folder was deleted: its list stays, and it is the last place's again.
+    private void MarkLastPlace()
+    {
+        if (SelectedView is not null || IsTagsView || Search?.Folder is not null || SmartFolders?.OpenName is not null) return;
+        using var held = Title.Hold();
+        SelectedView = _lastFiles;
     }
 
     private void CloseFolder() => SelectedView = NavItems.First(n => n.Key == "all");
@@ -151,6 +212,7 @@ public sealed partial class LibraryPageViewModel
 
         scope.Name = node.Name;
         scope.HasSubfolders = Host.Folders.Tree.Children(scope.Folder).Count > 0;
+        Title.Refresh();   // a parent may have been renamed or moved
         var now = ScopedFolders(scope);
         var changed = !now.SetEquals(_scoped) || change.Files.Any(now.Contains);
         _scoped = now;

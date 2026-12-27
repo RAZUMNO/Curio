@@ -4,30 +4,32 @@
              xmlns:res="using:Curio.App.Resources"
              x:Class="Curio.App.Views.StartPage"
              x:DataType="vm:StartPageViewModel">
-  <UserControl.Styles>
-    <Style Selector="StackPanel#StartColumn > Button">
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-    </Style>
-  </UserControl.Styles>
-
   <Border Background="{DynamicResource SurfaceBaseBrush}">
     <StackPanel x:Name="StartColumn" Width="{StaticResource StartPageWidth}"
-                HorizontalAlignment="Center" VerticalAlignment="Center"
-                Spacing="{StaticResource Space3}">
-      <TextBlock Text="{x:Static res:Strings.AppTitle}" FontSize="{StaticResource FontSizeTitle}"
-                 HorizontalAlignment="Center" />
-      <TextBlock Text="{x:Static res:Strings.StartIntro}" TextWrapping="Wrap" TextAlignment="Center"
-                 FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" />
-      <Button x:Name="CreateButton" Content="{x:Static res:Strings.StartCreate}"
-              Command="{Binding CreateCommand}" IsDefault="True" />
-      <Button x:Name="OpenButton" Content="{x:Static res:Strings.StartOpen}"
-              Command="{Binding OpenCommand}" />
-      <Button x:Name="RestoreButton" Content="{Binding RestoreText}" IsVisible="{Binding CanRestore}"
-              Command="{Binding RestoreCommand}" />
-      <TextBlock x:Name="ErrorText" AutomationProperties.LiveSetting="Polite" Text="{Binding ErrorText}" IsVisible="{Binding HasError}"
-                 TextWrapping="Wrap" TextAlignment="Center" FontSize="{StaticResource FontSizeBody}"
-                 Foreground="{DynamicResource TextPrimaryBrush}" />
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+      <ContentControl x:Name="StartLogo" Width="{StaticResource StartLogoSize}" Height="{StaticResource StartLogoSize}"
+                      HorizontalAlignment="Left" Margin="{StaticResource StartLogoMargin}" Focusable="False"
+                      Content="{Binding}" ContentTemplate="{DynamicResource LogoTemplate}" />
+      <TextBlock Text="{x:Static res:Strings.AppTitle}" FontSize="{StaticResource FontSizeTitle}" FontWeight="Bold"
+                 Foreground="{DynamicResource TextPrimaryBrush}" Margin="{StaticResource StartNameMargin}" />
+      <TextBlock Text="{x:Static res:Strings.StartIntro}" TextWrapping="Wrap" LineHeight="{StaticResource BodyLineHeight}"
+                 FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}"
+                 Margin="{StaticResource StartIntroMargin}" />
+      <!-- What happened to the library that did not open, and what can be done about it. -->
+      <StackPanel Margin="{StaticResource StartMessageMargin}" Spacing="{StaticResource Space1}" IsVisible="{Binding HasError}">
+        <TextBlock x:Name="ErrorText" AutomationProperties.LiveSetting="Polite" Text="{Binding ErrorText}"
+                   TextWrapping="Wrap" LineHeight="{StaticResource BodyLineHeight}" FontSize="{StaticResource FontSizeBody}"
+                   Foreground="{DynamicResource TextPrimaryBrush}" />
+        <Button x:Name="RestoreButton" Classes="link" Content="{Binding RestoreText}" IsVisible="{Binding CanRestore}"
+                Command="{Binding RestoreCommand}" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+        <Button x:Name="CreateButton" Classes="main" Content="{x:Static res:Strings.StartCreate}"
+                Command="{Binding CreateCommand}" IsDefault="True" />
+        <Button x:Name="OpenButton" Classes="quiet" Content="{x:Static res:Strings.StartOpen}"
+                Command="{Binding OpenCommand}" MinHeight="{StaticResource ButtonHeight}"
+                FontSize="{StaticResource FontSizeBody}" />
+      </StackPanel>
     </StackPanel>
   </Border>
 </UserControl>

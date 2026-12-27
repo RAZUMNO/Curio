@@ -23,7 +23,7 @@ public sealed record EditDone(IReadOnlyList<long> Files, string Kind, EditResult
 /// </summary>
 public sealed class TagEdits
 {
-    /// <summary>Above this many (file, tag) pairs the status bar shows how far an edit is.</summary>
+    /// <summary>Above this many (file, tag) pairs the title row shows how far an edit is.</summary>
     internal const int ProgressAbove = 5_000;
 
     private const int BytesPerPair = 32;
@@ -87,11 +87,11 @@ public sealed class TagEdits
         RunAsync(archived ? UndoKinds.Archived : UndoKinds.Unarchived, files, 1,
             (ids, progress, ct) => _host.Tags.SetArchivedAsync(ids, archived, progress, ct));
 
-    /// <summary>Stops the large edit that the status bar shows; what it did stays.</summary>
+    /// <summary>Stops the large edit that the title row shows; what it did stays.</summary>
     public void Cancel() => _jobs.FirstOrDefault(j => j.Large)?.Cancel.Cancel();
 
     /// <summary>
-    /// Ctrl+Z while an edit runs: the newest one not asked for yet is undone as soon as it ends, and the status bar says so.
+    /// Ctrl+Z while an edit runs: the newest one not asked for yet is undone as soon as it ends, and the title row says so.
     /// False when none runs, or when the history has a step newer than it (a Del that finished meanwhile): that one is the
     /// newest. True without doing anything when every running edit is to be undone already, or the newest is too large to
     /// keep: an older step is never what the user meant.
@@ -138,7 +138,7 @@ public sealed class TagEdits
         if (!_undo.Fits(pairs * BytesPerPair))
         {
             var go = await _ui.Dialogs.ConfirmAsync(Strings.TagsUndoTooLargeTitle, Strings.TagsUndoTooLargeMessage,
-                Strings.TagsUndoTooLargeContinue, cancelByDefault: true);
+                Strings.TagsUndoTooLargeContinue, cancelByDefault: true, danger: true);
             if (_closed) return;
             if (!go)
             {
@@ -252,7 +252,7 @@ public sealed class TagEdits
         else _ui.Toasts.Show(new ToastMessage(text, []));
     }
 
-    // The status bar follows the oldest large edit: the one that runs. An edit to be undone is said too, large or not.
+    // The title row follows the oldest large edit: the one that runs. An edit to be undone is said too, large or not.
     private void Say()
     {
         var job = _closed ? null : _jobs.FirstOrDefault(j => j.Large);

@@ -1,0 +1,28 @@
+<themes:ThemePack xmlns="https://github.com/avaloniaui"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:themes="using:Curio.App.Themes"
+                  xmlns:ctl="using:Curio.App.Controls"
+                  xmlns:curio="using:Curio.App.Themes.Curio"
+                  x:Class="Curio.App.Themes.Curio.CurioTheme">
+  <!-- Curio's colours, shapes, icons and folder, over the common looks. -->
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Tokens.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Icons.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Controls/FolderIcon.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <!-- The base of the dome stands a little in from the drawing's edge: pulled out to the text's column. -->
+      <DataTemplate x:Key="LogoTemplate">
+        <curio:CurioLogo Margin="-4,0,0,0" />
+      </DataTemplate>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <StyleInclude Source="avares://Curio.App/Themes/Base/Base.axaml" />
+  <!-- The cover rises out of its folder under the pointer. Enter.axaml stays last. -->
+  <Style Selector="ListBoxItem:pointerover ctl|FolderIcon /template/ Border#Cover">
+    <Setter Property="RenderTransform" Value="rotate(-3deg) translate(0px, -3px)" />
+  </Style>
+  <StyleInclude Source="avares://Curio.App/Themes/Base/Enter.axaml" />
+</themes:ThemePack>

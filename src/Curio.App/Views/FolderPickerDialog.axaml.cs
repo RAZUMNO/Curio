@@ -10,7 +10,7 @@ namespace Curio.App.Views;
 /// The "Add to folder" window (<c>ShowDialog&lt;bool&gt;</c>). The keys stay in the box: Up and Down move in the list, Enter
 /// adds, Escape leaves. A tap on a row adds to it.
 /// </summary>
-public partial class FolderPickerDialog : Window
+public partial class FolderPickerDialog : DialogWindow
 {
     private FolderPickerViewModel? _vm;
     private bool _closing;

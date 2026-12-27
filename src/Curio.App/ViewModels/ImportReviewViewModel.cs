@@ -41,6 +41,10 @@ public sealed partial class ImportReviewViewModel : ObservableObject
     private int _asked;
     private bool _closed;
     private ReviewPeekViewModel? _peek;
+    private readonly List<Task> _pictures = [];   // the comparisons' and peeks' pictures still being made; locked
+    private ReviewItemViewModel? _compared;
+    private bool _comparing;
+    private bool _onScreen = true;
     private readonly List<(ToastMessage Toast, long[] Ids)> _offers = [];
 
     public ImportReviewViewModel(LibraryHost host, UiContext ui)
@@ -72,6 +76,28 @@ public sealed partial class ImportReviewViewModel : ObservableObject
 
     public ObservableCollection<ReviewItemViewModel> Items { get; } = [];
 
+    /// <summary>The list is on a view: one selected item alone gets its <see cref="ReviewItemViewModel.Comparison"/>.</summary>
+    internal bool Comparing
+    {
+        set
+        {
+            _comparing = value;
+            ShowComparison();
+        }
+    }
+
+    /// <summary>
+    /// The right side shows this tab; the page sets it. A list on a view that is out of sight compares nothing.
+    /// </summary>
+    internal bool IsOnScreen
+    {
+        set
+        {
+            _onScreen = value;
+            ShowComparison();
+        }
+    }
+
     public SelectionModel<ReviewItemViewModel> Selection { get; }
 
     public IReadOnlyList<ReviewFilter> Filters { get; }
@@ -97,7 +123,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
 
     public bool ShowTrashActions => !_closed && Selected().Any(i => i.Kind == ImportReasons.InTrash);
 
-    public bool CanPeek => !_closed && Selection.Count == 1;
+    public bool CanPeek => !_closed && Selection.Count == 1 && Selected().FirstOrDefault() is { } item && MayRead(item);
 
     public IAsyncRelayCommand SkipCommand { get; }
 
@@ -337,8 +363,51 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         UpdateActions();
     }
 
+    // A held copy an action has in hand, or waits for, must be free to move or delete: neither the item's own nor the one
+    // it looks like is read. A match that left the list is not read either: its copy is gone, and the next reading of
+    // the list says what is there now.
+    private bool MayRead(ReviewItemViewModel item) =>
+        !_busy.Contains(item.Id)
+        && (item.Entry.Match.Staged?.Id is not { } match || (!_busy.Contains(match) && _byId.ContainsKey(match)));
+
+    private void ShowComparison()
+    {
+        var item = _comparing && _onScreen && !_closed && Selection.Count == 1 ? Selected().FirstOrDefault() : null;
+        if (item is not null && !MayRead(item)) item = null;
+        if (ReferenceEquals(item, _compared) && (item is null || Same(item.Comparison!, item.Entry))) return;
+        if (_compared?.Comparison is { } old)
+        {
+            _compared.Comparison = null;   // the view lets go of the pictures first
+            old.Peek.Close();
+        }
+
+        _compared = item;
+        if (item is null) return;
+        var comparison = new ReviewComparisonViewModel(item.Entry, Load(item));
+        item.Comparison = comparison;
+        Track(comparison.Peek);
+    }
+
+    // Closing and the next action wait for a picture still being made, also of one that was replaced or closed.
+    private void Track(ReviewPeekViewModel peek)
+    {
+        lock (_pictures)
+        {
+            _pictures.RemoveAll(t => t.IsCompleted);
+            _pictures.Add(peek.Loaded);
+        }
+
+        _reads.RemoveAll(t => t.IsCompleted);
+        _reads.Add(peek.Loaded);
+    }
+
+    // Whether a later reading of the row still matches the same thing.
+    private static bool Same(ReviewComparisonViewModel shown, ReviewEntry entry) =>
+        shown.Match == (entry.Match.Kind, entry.Match.FileId, entry.Match.Staged?.Id, entry.Match.Hash);
+
     private void UpdateActions()
     {
+        ShowComparison();
         OnPropertyChanged(nameof(ShowImportActions));
         OnPropertyChanged(nameof(ShowTrashActions));
         OnPropertyChanged(nameof(CanPeek));
@@ -381,6 +450,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         }
 
         _busy.UnionWith(taken);
+        UpdateActions();
         var names = taken.ToDictionary(id => id, id => Find(id)!.Name);
         foreach (var id in taken) Find(id)!.Problem = null;
         var previous = _work;
@@ -391,6 +461,19 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         {
             // The action before first: what it did is what this one has to judge.
             await previous.ConfigureAwait(false);
+            // A picture still being made may hold a held copy open. Taken now that the action starts: from the press on,
+            // none of these items' copies is opened. Closing does not wait for them.
+            Task pictures;
+            lock (_pictures) pictures = Task.WhenAll(_pictures);
+            try
+            {
+                await pictures.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return new Result();
+            }
+
             IReadOnlyDictionary<long, ReviewEntry>? entries = null;
             var agreed = new HashSet<long>();
             if (held.Length > 0)
@@ -426,7 +509,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
                 if (_closed) return;
                 answer = _ui.Dialogs.ConfirmAsync(Strings.ReviewConfirmDeleteTitle,
                     last.Count == 1 ? Strings.ReviewConfirmDeleteOne : Format(Strings.ReviewConfirmDeleteMany, last.Count),
-                    Strings.ReviewConfirmDeleteButton, cancelByDefault: true);
+                    Strings.ReviewConfirmDeleteButton, cancelByDefault: true, danger: true);
             }).WaitAsync(ct).ConfigureAwait(false);
             if (answer is null || !await answer.WaitAsync(ct).ConfigureAwait(false) || ct.IsCancellationRequested) return false;
             agreed.UnionWith(last);
@@ -583,6 +666,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
         await PostAsync(() =>
         {
             if (_closed) return;
+            UpdateActions();
             foreach (var (id, failure) in result.Failed)
             {
                 // An item still there says why itself (and on a toast when the press was on one); a row that is gone
@@ -604,6 +688,14 @@ public sealed partial class ImportReviewViewModel : ObservableObject
     {
         if (!CanPeek || Selected().FirstOrDefault() is not { } item) return;
         _peek?.Close();
+        _peek = Load(item);
+        Track(_peek);
+        PeekRequested?.Invoke(_peek);
+    }
+
+    // The newcomer and what it matches, their pictures made off the UI thread.
+    private ReviewPeekViewModel Load(ReviewItemViewModel item)
+    {
         var entry = item.Entry;
         var layout = _host.Session.Layout;
         Func<CancellationToken, Task<EncodedThumb?>> Staged(Curio.Data.Repositories.ReviewItem held)
@@ -628,10 +720,7 @@ public sealed partial class ImportReviewViewModel : ObservableObject
             ReviewMatchKind.None => (Strings.ReviewPeekNone, null),
             _ => (Strings.ReviewPeekDeleted, null),
         };
-        _peek = new ReviewPeekViewModel(_ui.Dispatcher, item.Name, title, match.Hash, Staged(entry.Item), load);
-        _reads.RemoveAll(t => t.IsCompleted);
-        _reads.Add(_peek.Loaded);   // closing waits for every peek still being made, also a replaced one
-        PeekRequested?.Invoke(_peek);
+        return new ReviewPeekViewModel(_ui.Dispatcher, item.Name, title, match.Hash, Staged(entry.Item), load);
     }
 
     private enum ReviewAction { Skip, ImportAnyway, Restore, Discard }

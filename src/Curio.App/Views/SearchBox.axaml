@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:res="using:Curio.App.Resources"
+             xmlns:views="using:Curio.App.Views"
+             xmlns:ctl="using:Curio.App.Controls"
+             x:Class="Curio.App.Views.SearchBox"
+             x:DataType="vm:SearchBarViewModel">
+  <!-- The search box with its list of suggestions; a theme's header holds it and may size it. -->
+  <Panel>
+    <TextBox x:Name="SearchText" Text="{Binding Text}" CaretIndex="{Binding CaretIndex, Mode=TwoWay}"
+             PlaceholderText="{x:Static res:Strings.SearchPlaceholder}"
+             AutomationProperties.Name="{x:Static res:Strings.SearchPlaceholder}"
+             ToolTip.Tip="{x:Static res:Strings.HeaderSearchTip}">
+      <TextBox.InnerLeftContent>
+        <ctl:ThemeIcon IconKey="SearchGeometry" Classes="search" VerticalAlignment="Center" />
+      </TextBox.InnerLeftContent>
+    </TextBox>
+    <Popup x:Name="Drop" PlacementTarget="{Binding #SearchText}" Placement="BottomEdgeAlignedLeft"
+           IsOpen="{Binding IsOpen, Mode=OneWay}" Width="{Binding #SearchText.Bounds.Width}">
+      <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource SeparatorBrush}"
+              BorderThickness="{StaticResource HairlineBorderThickness}" CornerRadius="{DynamicResource ControlRadius}">
+        <views:TagSuggestionList />
+      </Border>
+    </Popup>
+    <!-- Heard, not seen. -->
+    <TextBlock x:Name="Announcer" Text="{Binding Announcement}" Opacity="0" IsHitTestVisible="False"
+               Height="{StaticResource AnnouncerHeight}" AutomationProperties.LiveSetting="Polite" />
+  </Panel>
+</UserControl>

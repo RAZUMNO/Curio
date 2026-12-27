@@ -7,7 +7,19 @@ using Curio.Core.Text;
 namespace Curio.App.ViewModels;
 
 /// <summary>A folder to add to (<see cref="Folder"/>), or one to make (<see cref="Create"/>: its path from the top).</summary>
-public sealed record FolderPickerRow(string Label, long? Folder, IReadOnlyList<string>? Create = null);
+public sealed record FolderPickerRow(string Label, long? Folder, IReadOnlyList<string>? Create = null)
+{
+    /// <summary>What the row shows: the folder's own name where it stands under its parent, else <see cref="Label"/>.</summary>
+    public string Name { get; init; } = Label;
+
+    /// <summary>How many of the folders above it are shown above it.</summary>
+    public int Depth { get; init; }
+
+    /// <summary>The next row stands under this one.</summary>
+    public bool HasRowsBelow { get; init; }
+
+    public bool IsNew => Create is not null;
+}
 
 /// <summary>
 /// "Add to folder": the folders as paths, the last used first, filtered as typed by any part of the path; a path that no
@@ -122,7 +134,30 @@ public sealed partial class FolderPickerViewModel : ObservableObject
             }
         }
 
-        Rows = rows;
+        Rows = Indented(rows);
         SelectedIndex = rows.Count > 0 ? 0 : -1;
+    }
+
+    // The list is a tree only where a folder follows its parent: there it is indented and named alone. A row that the
+    // filter or the last used folders took out of the tree keeps its whole path.
+    private List<FolderPickerRow> Indented(List<FolderPickerRow> rows)
+    {
+        var above = new Stack<long>();
+        var shown = new List<FolderPickerRow>(rows.Count);
+        foreach (var row in rows)
+        {
+            var node = row.Folder is { } id ? _tree.Get(id) : null;
+            while (above.Count > 0 && above.Peek() != node?.Parent) above.Pop();
+            var depth = above.Count;
+            shown.Add(depth == 0 || node is null ? row : row with { Depth = depth, Name = DisplayText.SanitizeName(node.Name) });
+            if (node is not null) above.Push(node.Id);
+        }
+
+        for (var i = 0; i + 1 < shown.Count; i++)
+        {
+            if (shown[i + 1].Depth > shown[i].Depth) shown[i] = shown[i] with { HasRowsBelow = true };
+        }
+
+        return shown;
     }
 }

@@ -1,15 +1,20 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="Curio.App.App"
-             RequestedThemeVariant="Default">
+             x:Class="Curio.App.App">
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://Curio.App/Themes/Tokens.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Shared.axaml" />
+        <ResourceInclude Source="avares://Curio.App/Themes/Frames.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
+    <!-- ThemeService puts the theme pack after it: Fluent is only the safety net under the pack. -->
     <FluentTheme />
+    <!-- The butterfly on every window, in every theme (docs/design/icon). -->
+    <Style Selector=":is(Window)">
+      <Setter Property="Icon" Value="/Assets/curio.ico" />
+    </Style>
   </Application.Styles>
 </Application>

@@ -159,10 +159,11 @@ public sealed class RestoreBackupDialogTests
         var window = new Window { Content = view };
         window.Show();
         Dispatcher.UIThread.RunJobs();
-        var flyout = Assert.IsType<MenuFlyout>(view.FindControl<Button>("LibraryMenuButton")!.Flyout);
+        var menu = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "LibraryMenuButton");
+        var flyout = Assert.IsType<MenuFlyout>(menu.Flyout);
         var item = Assert.Single(flyout.Items.OfType<MenuItem>(), i => i.Name == "RestoreBackupMenuItem");
         Assert.Equal("Restore a backup…", item.Header);
-        flyout.ShowAt(view.FindControl<Button>("LibraryMenuButton")!);
+        flyout.ShowAt(menu);
         Dispatcher.UIThread.RunJobs();
         Assert.Same(page.RestoreBackupCommand, item.Command);
         flyout.Hide();

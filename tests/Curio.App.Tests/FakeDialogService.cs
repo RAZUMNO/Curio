@@ -55,6 +55,9 @@ public sealed class FakeDialogService : IDialogService
         return ExportDialog?.Invoke(vm) ?? Task.CompletedTask;
     }
 
+    /// <summary>The folder picker that stays open until the test answers it.</summary>
+    public TaskCompletionSource<string?>? PendingFolder { get; set; }
+
     /// <summary>What a folder picker throws, or null.</summary>
     public Exception? PickError { get; set; }
 
@@ -165,9 +168,12 @@ public sealed class FakeDialogService : IDialogService
         return BackupDialog?.Invoke(vm) ?? Task.FromResult<BackupFile?>(null);
     }
 
-    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool cancelByDefault = false)
+    public bool LastDanger { get; private set; }
+
+    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool cancelByDefault = false, bool danger = false)
     {
         LastCancelByDefault = cancelByDefault;
+        LastDanger = danger;
         _confirms.Add((title, message, confirmText));
         return Confirm?.Invoke() ?? Task.FromResult(ConfirmAnswer);
     }
@@ -182,6 +188,7 @@ public sealed class FakeDialogService : IDialogService
     {
         _folderTitles.Add(title);
         if (PickError is { } error) throw error;
+        if (PendingFolder is { } open) return open.Task;
         return Task.FromResult(FolderAnswers.Count > 0 ? FolderAnswers.Dequeue() : null);
     }
 }

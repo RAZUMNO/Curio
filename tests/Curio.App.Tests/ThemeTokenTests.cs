@@ -12,7 +12,7 @@ public class ThemeTokenTests
     private static readonly string[] ThemedKeys =
     [
         "SurfaceBaseBrush", "SurfaceRaisedBrush", "SeparatorBrush", "TextPrimaryBrush", "TextSecondaryBrush",
-        "TilePlaceholderBrush", "BadgeBackgroundBrush", "BadgeTextBrush",
+        "MatBrush", "BadgeBackgroundBrush", "BadgeTextBrush",
     ];
 
     private static readonly string[] TagKeys = [.. TagPalette.Names.Select(n => $"Tag{char.ToUpperInvariant(n[0])}{n[1..]}Brush")];
@@ -20,7 +20,7 @@ public class ThemeTokenTests
     private static readonly string[] SharedKeys =
     [
         "Space1", "Space2", "Space3", "Space4", "Space6", "PanePadding", "TileRadius", "SidebarWidth",
-        "InspectorWidth", "TileSize", "ContentControlThemeFontFamily",
+        "InspectorWidth", "TileCellWidth", "TileCellHeight", "ContentControlThemeFontFamily",
     ];
 
     [AvaloniaTheory]
@@ -38,11 +38,28 @@ public class ThemeTokenTests
     [AvaloniaFact]
     public void Spacing_follows_the_4px_grid()
     {
-        foreach (var key in new[] { "Space1", "Space2", "Space3", "Space4", "Space6", "TileSize" })
+        foreach (var key in new[] { "Space1", "Space2", "Space3", "Space4", "Space6", "TileCellWidth", "TileCellHeight" })
         {
             Application.Current!.TryGetResource(key, ThemeVariant.Dark, out var value);
             Assert.Equal(0, (double)value! % 4);
         }
+    }
+
+    [AvaloniaFact]
+    public void Text_sizes_are_the_shared_ones()
+    {
+        double[] sizes =
+        [
+            .. Curio.App.Themes.TokenKeys.SharedMetrics.Where(k => k.StartsWith("FontSize", StringComparison.Ordinal)).Select(k =>
+            {
+                Assert.True(Application.Current!.TryGetResource(k, ThemeVariant.Dark, out var value), $"{k} missing");
+                return (double)value!;
+            }),
+        ];
+
+        Assert.Equal([12, 13, 14, 16, 20, 26], sizes);   // nothing is drawn at 15
+        Assert.True(Application.Current!.TryGetResource("FontSizeBody", ThemeVariant.Dark, out var body));
+        Assert.Equal(14d, body);
     }
 
     [AvaloniaTheory]

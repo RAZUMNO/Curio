@@ -1,0 +1,282 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Button, its classes main, quiet, icon, link and danger; HyperlinkButton; ToggleButton and its classes place,
+       panel and switch. The shade over the fill lightens or darkens the filled kinds on hover and press. -->
+  <ControlTemplate x:Key="ButtonTemplate" TargetType="Button">
+    <Panel Name="Root">
+      <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                        Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                        Foreground="{TemplateBinding Foreground}" RecognizesAccessKey="True"
+                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+      <Border Name="Shade" CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False" />
+      <!-- Shown on the button Enter would press (Parts.axaml). Outside the button, so nothing moves. -->
+      <Border Name="EnterOutline" Margin="{StaticResource EnterOutlineMargin}"
+              BorderThickness="{StaticResource EnterOutlineThickness}" BorderBrush="{DynamicResource FocusBrush}"
+              CornerRadius="{DynamicResource EnterRadius}" IsVisible="False" IsHitTestVisible="False" />
+    </Panel>
+  </ControlTemplate>
+
+  <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
+    <Setter Property="Template" Value="{DynamicResource ButtonTemplate}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />
+    <Setter Property="Padding" Value="{StaticResource ButtonPadding}" />
+    <Setter Property="MinHeight" Value="{StaticResource ButtonHeight}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="^:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+    </Style>
+    <Style Selector="^:disabled /template/ Panel#Root">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+
+    <Style Selector="^.main">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource UnseenBorderThickness}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="^.danger">
+      <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource UnseenBorderThickness}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <!-- The fill reaches under the unseen line. -->
+    <Style Selector="^.main /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
+    </Style>
+    <Style Selector="^.danger /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
+    </Style>
+    <Style Selector="^.quiet /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
+    </Style>
+    <Style Selector="^.main:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="^.main:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="^.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+    </Style>
+    <Style Selector="^.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+    </Style>
+    <Style Selector="^.main:pointerover /template/ Border#Shade">
+      <Setter Property="Background" Value="{DynamicResource LiftBrush}" />
+    </Style>
+    <Style Selector="^.danger:pointerover /template/ Border#Shade">
+      <Setter Property="Background" Value="{DynamicResource LiftBrush}" />
+    </Style>
+    <Style Selector="^.main:pressed /template/ Border#Shade">
+      <Setter Property="Background" Value="{DynamicResource PressBrush}" />
+    </Style>
+    <Style Selector="^.danger:pressed /template/ Border#Shade">
+      <Setter Property="Background" Value="{DynamicResource PressBrush}" />
+    </Style>
+
+    <Style Selector="^.quiet">
+      <Setter Property="BorderThickness" Value="{StaticResource UnseenBorderThickness}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+      <Setter Property="Padding" Value="{StaticResource QuietButtonPadding}" />
+      <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    </Style>
+    <!-- A quiet button that only asks before something is lost: its text warns, and it fills only under the pointer. -->
+    <Style Selector="^.quiet.danger">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="^.quiet.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="^.quiet.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="^.quiet.danger /template/ Border#Shade">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="^.icon">
+      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="MinHeight" Value="{StaticResource IconButtonSize}" />
+      <Setter Property="MinWidth" Value="{StaticResource IconButtonSize}" />
+    </Style>
+    <!-- Minimize, maximize and close: square, flush with the window's top. -->
+    <Style Selector="^.caption">
+      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="Width" Value="{StaticResource CaptionButtonWidth}" />
+      <Setter Property="Height" Value="{StaticResource CaptionButtonHeight}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Cursor" Value="Arrow" />
+    </Style>
+    <!-- Close turns Windows' red, with a white cross, in either mode. -->
+    <Style Selector="^.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CloseHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnCloseBrush}" />
+    </Style>
+    <Style Selector="^.close:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ClosePressedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnCloseBrush}" />
+    </Style>
+    <Style Selector="^.link">
+      <Setter Property="Foreground" Value="{DynamicResource LinkBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
+      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="^.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="^.link:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type HyperlinkButton}" TargetType="HyperlinkButton" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Foreground" Value="{DynamicResource LinkBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
+    <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+    <Setter Property="MinHeight" Value="0" />
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="^:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTemplate x:Key="SwitchTemplate" TargetType="ToggleButton">
+    <StackPanel Name="Root" Orientation="Horizontal" Background="Transparent">
+      <Border Name="Track" Width="{StaticResource SwitchWidth}" Height="{StaticResource SwitchHeight}"
+              CornerRadius="{DynamicResource SwitchTrackRadius}" Background="{DynamicResource ChipBrush}" BorderThickness="{StaticResource HairlineBorderThickness}"
+              BorderBrush="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Padding="2,0">
+        <Border Name="Knob" Width="{StaticResource SwitchKnobSize}" Height="{StaticResource SwitchKnobSize}"
+                CornerRadius="{DynamicResource SwitchKnobRadius}" Background="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Left"
+                VerticalAlignment="Center" />
+      </Border>
+      <!-- Not PART_ContentPresenter: the filled states of a button do not paint the label of a switch. -->
+      <ContentPresenter Name="Label" Content="{TemplateBinding Content}"
+                        ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}"
+                        Margin="{StaticResource SwitchContentMargin}" VerticalAlignment="Center"
+                        RecognizesAccessKey="True" />
+    </StackPanel>
+  </ControlTemplate>
+
+  <ControlTheme x:Key="{x:Type ToggleButton}" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type Button}}">
+    <Style Selector="^:checked">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="^:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+
+    <!-- A place's tab: the open one takes the page's colour and joins it. -->
+    <Style Selector="^.place">
+      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource PlaceRadius}" />
+      <Setter Property="Padding" Value="{StaticResource PlaceButtonPadding}" />
+      <Setter Property="MinHeight" Value="{StaticResource PlaceHeight}" />
+    </Style>
+    <Style Selector="^.place:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
+    </Style>
+
+    <Style Selector="^.panel">
+      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+      <Setter Property="Padding" Value="{StaticResource QuietButtonPadding}" />
+      <Setter Property="MinHeight" Value="{StaticResource PanelToggleHeight}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    </Style>
+
+    <!-- One of a few choices side by side; the chosen one is filled and heavier. -->
+    <Style Selector="^.segment">
+      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
+      <Setter Property="Padding" Value="{StaticResource RatingSegmentPadding}" />
+      <Setter Property="MinHeight" Value="{StaticResource SegmentHeight}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="^.segment:checked">
+      <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="^.segment:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+
+    <!-- Where nothing can be changed the choice is still read: no veil, the chosen one only loses the accent. -->
+    <Style Selector="^.segment:disabled">
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="^.segment:disabled /template/ Panel#Root">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^.segment:checked:disabled">
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="^.segment:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+    </Style>
+
+    <!-- A switch: the knob's side tells on from off. -->
+    <Style Selector="^.switch">
+      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="Template" Value="{DynamicResource SwitchTemplate}" />
+    </Style>
+    <!-- The label keeps its width when the knob moves. -->
+    <Style Selector="^.switch:checked">
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="^.switch:pointerover /template/ Border#Track">
+      <Setter Property="BorderBrush" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="^.switch:checked /template/ Border#Track">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="^.switch:checked /template/ Border#Knob">
+      <Setter Property="Background" Value="{DynamicResource OnAccentBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+    <Style Selector="^.switch:disabled /template/ StackPanel#Root">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+  </ControlTheme>
+</ResourceDictionary>

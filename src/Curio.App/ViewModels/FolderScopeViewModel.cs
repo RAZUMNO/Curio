@@ -9,7 +9,7 @@ using Curio.Core.Text;
 
 namespace Curio.App.ViewModels;
 
-/// <summary>The open folder as the search bar shows it and searches in it: "in Fate". UI thread only.</summary>
+/// <summary>The open folder as the search looks in it and the title row names it. UI thread only.</summary>
 public sealed partial class FolderScopeViewModel : ObservableObject
 {
     private readonly FolderTreeViewModel _tree;
@@ -28,10 +28,8 @@ public sealed partial class FolderScopeViewModel : ObservableObject
     public long Folder { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Title), nameof(CloseName))]
+    [NotifyPropertyChangedFor(nameof(CloseName))]
     public partial string Name { get; set; }
-
-    public string Title => string.Format(CultureInfo.CurrentCulture, Strings.FoldersIn, DisplayText.SanitizeName(Name));
 
     public string CloseName => string.Format(CultureInfo.CurrentCulture, Strings.FoldersCloseScopeName, DisplayText.SanitizeName(Name));
 

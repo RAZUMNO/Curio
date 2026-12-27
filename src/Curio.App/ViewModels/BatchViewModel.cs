@@ -37,11 +37,11 @@ public partial class BatchViewModel : ObservableObject
     public long BatchId { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ProgressText))]
+    [NotifyPropertyChangedFor(nameof(ProgressText), nameof(PercentText))]
     public partial int Done { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ProgressText))]
+    [NotifyPropertyChangedFor(nameof(ProgressText), nameof(PercentText))]
     public partial int Total { get; set; }
 
     [ObservableProperty]
@@ -76,6 +76,9 @@ public partial class BatchViewModel : ObservableObject
     public bool Running => !Finished;
 
     public string ProgressText => string.Format(CultureInfo.CurrentCulture, Strings.JobsProgress, Done, Total);
+
+    /// <summary>"50 %", or null while there is nothing to count.</summary>
+    public string? PercentText => Total > 0 ? ((double)Done / Total).ToString("P0", CultureInfo.CurrentCulture) : null;
 
     public bool HasProblems => Problems.Count > 0;
 

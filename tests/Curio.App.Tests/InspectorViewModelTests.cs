@@ -63,7 +63,7 @@ public sealed class InspectorViewModelTests
         return vm;
     }
 
-    private static string? Row(InspectorViewModel vm, string label) => vm.Rows.SingleOrDefault(r => r.Label == label)?.Value;
+    private static string? Row(InspectorViewModel vm, string label) => vm.Rows.Concat(vm.MoreRows).SingleOrDefault(r => r.Label == label)?.Value;
 
     private static string Format(string format, params object[] args) => string.Format(CultureInfo.CurrentCulture, format, args);
 
@@ -136,8 +136,8 @@ public sealed class InspectorViewModelTests
         var vm = await ShowingAsync(File(width: null, height: null, frames: null));
 
         Assert.Equal(
-            [Strings.InspectorType, Strings.InspectorSize, Strings.InspectorImported, Strings.InspectorModified, Strings.InspectorStatus],
-            vm.Rows.Select(r => r.Label));
+            [Strings.InspectorType, Strings.InspectorSize, Strings.InspectorImported, Strings.InspectorStatus, Strings.InspectorModified],
+            vm.Rows.Concat(vm.MoreRows).Select(r => r.Label));
     }
 
     [Fact]
@@ -228,6 +228,28 @@ public sealed class InspectorViewModelTests
         await vm.Hashes[0].CopyCommand.ExecuteAsync(null);
 
         Assert.Equal(Strings.ToastCopyFailed, Assert.Single(_toasts.Shown).Text);
+    }
+
+    [Fact]
+    public async Task The_facts_of_the_file_before_stay_until_the_new_ones_are_read_but_copy_nothing()
+    {
+        _files[1] = File(1, hashes: [new FileHashRow("sha256", "ab", "in_library", false)]);
+        var held = new TaskCompletionSource<FileDetails?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vm = Inspector((id, _) => id == 1 ? Task.FromResult(_files[1]) : held.Task);
+        vm.Show([1], 1);
+        await vm.Idle;
+        var copy = vm.Hashes[0].CopyCommand;
+        var rows = vm.Rows;
+
+        vm.Show([2], 2);
+
+        Assert.Same(rows, vm.Rows);
+        Assert.True(vm.HasFile);
+        await copy.ExecuteAsync(null);
+        Assert.Empty(_clipboard.Texts);
+        held.SetResult(File(2, size: 4096));
+        await vm.Idle;
+        Assert.NotSame(rows, vm.Rows);
     }
 
     [Fact]
