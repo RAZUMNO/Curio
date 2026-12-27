@@ -92,9 +92,12 @@ picture is in 21 and 22), and only its support can remove those.
 Order, all before the first release:
 
 1. MD-b replaces the city picture, in the app and in `docs/design/`, with one that may be shown publicly.
-2. A cleaned copy of the history is made and checked: the picture, the drawings and screenshots that show it, and the
+2. A cleaned copy of the history is made and checked: the picture (`art-day.webp`, `art-night.webp`), the drawings and
+   screenshots that show it (`blue-archive-*` under `docs/design/pictures/` and `boards/assets/previews/`), and the
    address are in no commit; the search for keys is repeated; the checks pass on the copy.
-3. Fonts and pictures of all four themes are listed with their licences in `THIRD-PARTY.md`.
+3. Fonts and pictures of all four themes are listed with their licences in `THIRD-PARTY.md`. The sample
+   pictures of the drawings in `docs/design/boards/assets/` were chosen as public museum works, but nobody has checked each
+   one yet; that happens here.
 4. A `LICENSE` file, chosen by the user. Without one, others may look but not reuse anything (C, until the user chooses).
    An open-source licence would also let Curio ask for free code signing (§9).
 5. **Everything is merged and nothing works on the old repository any more:** no open branch or pull request that is still
