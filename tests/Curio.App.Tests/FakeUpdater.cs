@@ -42,6 +42,21 @@ internal sealed class FakeUpdater : IAppUpdater
 
     public bool Deaf { get; set; }
 
+    /// <summary>When set, the next question about the disk waits for it and does not listen to the cancel.</summary>
+    public TaskCompletionSource? ReadyGate { get; set; }
+
+    /// <summary>Completes when a question about the disk has begun.</summary>
+    public TaskCompletionSource Asking { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>When set, an install waits for it.</summary>
+    public TaskCompletionSource? InstallGate { get; set; }
+
+    /// <summary>Runs at the moment the update program would be started.</summary>
+    public Action? Installing { get; set; }
+
+    /// <summary>Completes when an install has begun.</summary>
+    public TaskCompletionSource InstallBegun { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>Completes when a find has begun.</summary>
     public TaskCompletionSource Finding { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -59,10 +74,13 @@ internal sealed class FakeUpdater : IAppUpdater
 
     public static ReadyUpdate Ready(Version version, char hash = 'A') => new(version, new string(hash, 64));
 
-    public Task<ReadyUpdate?> ReadyAsync(CancellationToken ct) => Alone(() =>
+    public Task<ReadyUpdate?> ReadyAsync(CancellationToken ct) => Alone(async () =>
     {
         Asked++;
-        return ReadyFails is { } e ? Task.FromException<ReadyUpdate?>(e) : Task.FromResult(OnDisk);
+        Asking.TrySetResult();
+        if (ReadyGate is { } gate) await gate.Task;
+        if (ReadyFails is { } e) throw e;
+        return OnDisk;
     });
 
     public async Task<ReleaseOffer?> FindAsync(bool tests, CancellationToken ct)
@@ -91,11 +109,14 @@ internal sealed class FakeUpdater : IAppUpdater
         return Task.FromResult(true);
     });
 
-    public Task InstallAsync(ReadyUpdate update, bool restart) => Alone(() =>
+    public Task InstallAsync(ReadyUpdate update, bool restart) => Alone(async () =>
     {
-        if (InstallFails is { } e) return Task.FromException<bool>(e);
+        InstallBegun.TrySetResult();
+        Installing?.Invoke();
+        if (InstallGate is { } gate) await gate.Task;
+        if (InstallFails is { } e) throw e;
         Installed.Add((update, restart));
-        return Task.FromResult(true);
+        return true;
     });
 
     public bool OtherCopyRuns() => OtherCopy;

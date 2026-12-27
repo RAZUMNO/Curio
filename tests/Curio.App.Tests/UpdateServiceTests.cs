@@ -28,9 +28,9 @@ public sealed class UpdateServiceTests : IDisposable
         _tmp.Dispose();
     }
 
-    private UpdateService Service(IUiDispatcher? ui = null)
+    private UpdateService Service(IUiDispatcher? ui = null, AppSettingsStore? store = null)
     {
-        var service = new UpdateService(_updater, Store, _clock, ui ?? ImmediateUiDispatcher.Instance, _delay.Delay);
+        var service = new UpdateService(_updater, store ?? Store, _clock, ui ?? ImmediateUiDispatcher.Instance, _delay.Delay);
         _services.Add(service);
         return service;
     }
@@ -408,18 +408,212 @@ public sealed class UpdateServiceTests : IDisposable
     [Fact]
     public async Task Clicks_are_written_in_their_order_off_the_ui_thread()
     {
-        var service = Service();
+        var store = Store;
+        var service = Service(store: store);
+        using var held = new HeldStore(store);
 
-        var writes = new[]
+        // All four come back while the first of them cannot be written.
+        var writes = await Task.Run(() => new[]
         {
             service.SetAutomaticAsync(false), service.SetTestsAsync(true), service.SetAutomaticAsync(true),
             service.SetAutomaticAsync(false),
-        };
+        }, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        Assert.All(writes, write => Assert.False(write.IsCompleted));
+        await held.LetGo();
         await Within(Task.WhenAll(writes));
 
         Assert.False(Store.Load().GetUpdates);
         Assert.True(Store.Load().GetTestVersions);
         Assert.False(service.Automatic);
+    }
+
+    [Fact]
+    public async Task A_tests_switch_that_cannot_be_written_during_a_look_is_asked_about_once_more()
+    {
+        _updater.Offered = FakeUpdater.Offer(Next);
+        _updater.DownloadGate = new();
+        var store = Store;
+        var service = Service(store: store);
+        using var held = new HeldStore(store);
+        var click = service.SetTestsAsync(true);
+        // Reads the switch before it is known that it cannot be written.
+        var check = service.CheckNowAsync();
+        await Within(_updater.Downloading.Task);
+        Directory.CreateDirectory(SettingsFile + ".tmp");
+        await held.LetGo();
+        await Assert.ThrowsAnyAsync<Exception>(() => click);
+
+        _updater.DownloadGate.SetResult();
+        await Within(check);
+
+        Assert.Equal([true, false], _updater.Finds);
+    }
+
+    [Fact]
+    public async Task A_tests_switch_that_cannot_be_written_between_looks_counts_at_the_next_turn()
+    {
+        var (service, wait) = await Started();
+        wait = await Turn(wait);
+        Directory.CreateDirectory(SettingsFile + ".tmp");
+        await Assert.ThrowsAnyAsync<Exception>(() => service.SetTestsAsync(true));
+
+        await Turn(wait);
+
+        Assert.Equal([false, false], _updater.Finds);
+    }
+
+    [Theory]
+    [InlineData(UpdateProblem.Damaged)]
+    [InlineData(UpdateProblem.Disk)]
+    [InlineData(UpdateProblem.DiskFull)]
+    public async Task An_install_that_fails_before_the_update_program_leaves_no_mark(UpdateProblem problem)
+    {
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        _updater.Offered = FakeUpdater.Offer(Next);
+        var (service, _) = await Started();
+        _updater.InstallFails = new UpdateException(problem);
+        if (problem == UpdateProblem.Damaged) _updater.Installing = () => _updater.OnDisk = null;
+
+        Assert.Equal(problem, await service.InstallAsync(restart: false));
+        Assert.Null(Store.Load().UpdateTried);
+        await service.CheckNowAsync();
+
+        Assert.Equal(new UpdateState(UpdatePhase.Ready, Next), service.State);
+        Assert.True(service.InstallsOnClose);
+        Assert.Null(Store.Load().UpdateTried);
+    }
+
+    [Fact]
+    public async Task An_install_that_fails_keeps_the_mark_of_an_earlier_one()
+    {
+        Stored(s => s with { UpdateTried = Text(Next) });
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        var (service, _) = await Started();
+        _updater.InstallFails = new UpdateException(UpdateProblem.Disk);
+
+        Assert.Equal(UpdateProblem.Disk, await service.InstallAsync(restart: true));
+
+        Assert.Equal(Text(Next), Store.Load().UpdateTried);
+        Assert.False(service.InstallsOnClose);
+        Assert.Equal(new UpdateState(UpdatePhase.Failed, Next, Problem: UpdateProblem.NotInstalled), service.State);
+    }
+
+    [Fact]
+    public async Task An_update_program_that_cannot_be_started_keeps_the_mark()
+    {
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        var (service, _) = await Started();
+        _updater.InstallFails = new UpdateException(UpdateProblem.NotInstalled);
+
+        Assert.Equal(UpdateProblem.NotInstalled, await service.InstallAsync(restart: false));
+
+        Assert.Equal(Text(Next), Store.Load().UpdateTried);
+        Assert.False(service.InstallsOnClose);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Test_versions_switched_off_while_nothing_may_look_are_not_forgotten(bool duringInstall)
+    {
+        Stored(s => s with { GetTestVersions = true });
+        _updater.OfferedToTesters = FakeUpdater.Offer(Next);
+        var (service, wait) = await Started();
+        wait = await Turn(wait);
+        Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
+
+        if (duringInstall)
+        {
+            _updater.InstallGate = new();
+            _updater.InstallFails = new UpdateException(UpdateProblem.NotInstalled);
+            var install = service.InstallAsync(restart: true);
+            await Within(_updater.InstallBegun.Task);
+            await service.SetTestsAsync(false);
+            _updater.InstallGate.SetResult();
+            await Within(install);
+            await Turn(wait);
+        }
+        else
+        {
+            await service.SetAutomaticAsync(false);
+            await service.SetTestsAsync(false);
+            await service.SetAutomaticAsync(true);
+        }
+
+        await Within(service.WhenIdle);
+        Assert.Equal([true, false], _updater.Finds);
+        Assert.Null(service.Ready);
+    }
+
+    [Fact]
+    public async Task A_start_after_a_look_does_not_bring_back_an_older_state()
+    {
+        Stored(s => s with { UpdateTried = Text(Next) });
+        _updater.Offered = FakeUpdater.Offer(Later);
+        var service = Service();
+        await service.CheckNowAsync();
+
+        service.Start();
+
+        Assert.Equal(new UpdateState(UpdatePhase.Ready, Later), service.State);
+    }
+
+    [Fact]
+    public async Task A_file_held_at_start_does_not_cost_the_look_that_is_due()
+    {
+        // Due at start, not for a day after that.
+        Stored(s => s with { LastUpdateLook = HoursAgo(13) });
+        _updater.ReadyFails = new UpdateException(UpdateProblem.Disk);
+        var (_, wait) = await Started();
+        wait = await Turn(wait);
+        Assert.Empty(_updater.Finds);
+
+        _updater.ReadyFails = null;
+        await Turn(wait);
+
+        Assert.Single(_updater.Finds);
+    }
+
+    [Fact]
+    public async Task Closing_does_not_cancel_under_the_lock()
+    {
+        UpdateService? service = null;
+        bool? answered = null;
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        service = new UpdateService(_updater, Store, _clock, ImmediateUiDispatcher.Instance, (_, ct) =>
+        {
+            var end = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // What runs on a cancel may ask the service from another thread.
+            ct.Register(() =>
+            {
+                answered = Task.Run(() => service!.State).Wait(TimeSpan.FromSeconds(5));
+                end.TrySetCanceled(ct);
+            });
+            waiting.TrySetResult();
+            return end.Task;
+        });
+        _services.Add(service);
+        service.Start();
+        await Within(waiting.Task);
+
+        await Within(service.DisposeAsync().AsTask());
+
+        Assert.True(answered);
+    }
+
+    [Fact]
+    public async Task A_problem_right_after_closing_does_not_fault_the_loop()
+    {
+        _updater.ReadyGate = new();
+        _updater.ReadyFails = new UpdateException(UpdateProblem.Disk);
+        var service = Service();
+        service.Start();
+        await Within(_updater.Asking.Task);
+        await service.DisposeAsync();
+
+        _updater.ReadyGate.SetResult();
+
+        await Within(service.Loop);
     }
 
     [Fact]
@@ -507,10 +701,13 @@ public sealed class UpdateServiceTests : IDisposable
     {
         _updater.OnDisk = FakeUpdater.Ready(Next);
         var (service, wait) = await Started();
+        string? noted = null;
+        _updater.Installing = () => noted = Store.Load().UpdateTried;
 
         Assert.Null(await service.InstallAsync(restart: false));
 
         Assert.Equal([(FakeUpdater.Ready(Next), false)], _updater.Installed);
+        Assert.Equal(Text(Next), noted);
         Assert.Equal(Text(Next), Store.Load().UpdateTried);
         var asked = _updater.Asked;
         await service.CheckNowAsync();
@@ -672,4 +869,46 @@ public sealed class UpdateServiceTests : IDisposable
     }
 
     private static string Text(Version version) => Curio.Core.Updates.ReleaseVersion.Text(version);
+
+    // Keeps the store busy, so that the writes of the service wait until it is let go.
+    private sealed class HeldStore : IDisposable
+    {
+        private readonly ManualResetEventSlim _letGo = new();
+        private readonly Task _holding;
+
+        public HeldStore(AppSettingsStore store)
+        {
+            using var held = new ManualResetEventSlim();
+            _holding = Task.Factory.StartNew(() =>
+            {
+                try
+                {
+                    store.Update(_ =>
+                    {
+                        held.Set();
+                        _letGo.Wait(TimeSpan.FromSeconds(30));
+                        // Holds, and saves nothing.
+                        throw new OperationCanceledException();
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Assert.True(held.Wait(TimeSpan.FromSeconds(20)));
+        }
+
+        public Task LetGo()
+        {
+            _letGo.Set();
+            return _holding;
+        }
+
+        public void Dispose()
+        {
+            _letGo.Set();
+            _holding.Wait(TimeSpan.FromSeconds(30));
+            _letGo.Dispose();
+        }
+    }
 }

@@ -50,8 +50,10 @@ public sealed class UpdateService : IAsyncDisposable
     private bool _byHand;                           // somebody waits to hear how the running look ends
     private bool _again;                            // a switch changed what it should have asked
     private Task<UpdateProblem?>? _install;
+    private Task _loop = Task.CompletedTask;
     private bool _installing;                       // stays true once the update program was started
     private bool _started;
+    private bool _disposed;
 
     public UpdateService(IAppUpdater updater, AppSettingsStore settings, IClock clock, IUiDispatcher ui,
         Func<TimeSpan, CancellationToken, Task>? delay = null)
@@ -123,13 +125,19 @@ public sealed class UpdateService : IAsyncDisposable
         get { lock (_lock) return _look; }
     }
 
+    /// <summary>The hourly loop that <see cref="Start"/> begins; it ends with closing.</summary>
+    internal Task Loop
+    {
+        get { lock (_lock) return _loop; }
+    }
+
     /// <summary>Once, after the first page: what is there already, and from then on the looks.</summary>
     public void Start()
     {
         if (!_updater.IsInstalled) return;
         lock (_lock)
         {
-            if (_started || _closing.IsCancellationRequested) return;
+            if (_started || _disposed) return;
             _started = true;
             if (_tried is { } tried)
             {
@@ -140,13 +148,15 @@ public sealed class UpdateService : IAsyncDisposable
                 }
                 else
                 {
-                    _rest = NotInstalled(tried);
+                    // A look that was asked for may be through already: what it found stays.
+                    _rest = _ready is null ? NotInstalled(tried) : Settled();
                 }
             }
         }
 
         Raise();
-        _ = Task.Run(RunAsync);
+        var loop = Task.Run(RunAsync);
+        lock (_lock) _loop = loop;
     }
 
     public async Task SetAutomaticAsync(bool on)
@@ -206,6 +216,9 @@ public sealed class UpdateService : IAsyncDisposable
             lock (_lock)
             {
                 if (click == _testsClicks) _tests = _storedTests;
+                // A look may have read the switch while it was not yet known that it cannot be written.
+                if (_lookCancel is not null) _again = true;
+                else _retry = true;
             }
 
             Raise();
@@ -221,7 +234,12 @@ public sealed class UpdateService : IAsyncDisposable
                 return;
             }
 
-            if (!_automatic) return;
+            if (!_automatic)
+            {
+                // Still to be asked, for when updates are switched on again.
+                _retry = true;
+                return;
+            }
         }
 
         _ = LookAsync(byHand: false);
@@ -286,11 +304,13 @@ public sealed class UpdateService : IAsyncDisposable
         Task writes;
         lock (_lock)
         {
-            _closing.Cancel();
+            _disposed = true;
             look = _lookCancel;
             writes = _writes;
         }
 
+        // Not under the lock: what waits for the cancel runs on this thread.
+        _closing.Cancel();
         look?.Cancel();
         await writes.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
@@ -314,9 +334,19 @@ public sealed class UpdateService : IAsyncDisposable
             {
                 await Guarded(async () =>
                 {
-                    await AskWhenUnknownAsync(ct).ConfigureAwait(false);
                     bool due;
                     lock (_lock) due = _automatic && (_retry || IsDue(_lastLook, _clock.NowMs, atStart));
+                    try
+                    {
+                        await AskWhenUnknownAsync(ct).ConfigureAwait(false);
+                    }
+                    catch when (due)
+                    {
+                        // The look that was due is still to come, also once the 12 hours of a start no longer count.
+                        lock (_lock) _retry = true;
+                        throw;
+                    }
+
                     if (due) await LookAsync(byHand: false).ConfigureAwait(false);
                 }).ConfigureAwait(false);
                 await _delay(BetweenChecks, ct).ConfigureAwait(false);
@@ -334,9 +364,9 @@ public sealed class UpdateService : IAsyncDisposable
             {
                 await turn().ConfigureAwait(false);
             }
-            catch (Exception e) when (e is not OutOfMemoryException && !ct.IsCancellationRequested)
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
-                Trace.TraceWarning($"The check for updates failed: {e.GetType().Name}");
+                if (!ct.IsCancellationRequested) Trace.TraceWarning($"The check for updates failed: {e.GetType().Name}");
             }
         }
     }
@@ -381,7 +411,14 @@ public sealed class UpdateService : IAsyncDisposable
         Task look;
         lock (_lock)
         {
-            if (_installing || _closing.IsCancellationRequested) return Task.CompletedTask;
+            if (_installing)
+            {
+                // Should the install fail, the next turn of the loop looks.
+                _retry = true;
+                return Task.CompletedTask;
+            }
+
+            if (_disposed) return Task.CompletedTask;
             _byHand |= byHand;
             if (_lookCancel is not null) return _look;
 
@@ -543,14 +580,29 @@ public sealed class UpdateService : IAsyncDisposable
                 return UpdateException.OfFile(e).Problem;
             }
 
-            lock (_lock) _tried = ready.Version;
+            Version? earlier;
+            lock (_lock) (earlier, _tried) = (_tried, ready.Version);
             try
             {
                 await _updater.InstallAsync(ready, restart).ConfigureAwait(false);
                 return null;
             }
-            catch
+            catch (Exception failure)
             {
+                // The check before the update program failed, so nothing says that this version does not install.
+                if (failure is UpdateException { Problem: not UpdateProblem.NotInstalled })
+                {
+                    lock (_lock)
+                    {
+                        _tried = earlier;
+                        var before = earlier is null ? null : ReleaseVersion.Text(earlier);
+                        write = Write(s => s with { UpdateTried = before });
+                    }
+
+                    // Not written: the next start says that it was not installed, and Restart now still tries it.
+                    await write.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+
                 lock (_lock)
                 {
                     _known = false;
