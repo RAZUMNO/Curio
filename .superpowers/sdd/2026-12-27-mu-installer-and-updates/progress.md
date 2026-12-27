@@ -56,3 +56,7 @@
 - Task 5: fix round 1/5 (8 addressed, 0 open; commits 8b39b16..1e4cdf5). Task 5: complete (e2e5de5..1e4cdf5).
 - Task 6: built (1e4cdf5..d1f49b1); Opus Low review: needs fixes, 3 Important (start during a Windows shutdown, a hanging install keeps the window, other copies checked too early), 4 Minor, all in task-6-findings.md.
   - Ruling: IAppUpdater.InstallAsync and UpdateService.InstallAsync get a CancellationToken, UpdateProblem gets InUse — the plan's interface could not stop a start once Windows shuts down; costs nothing for later tasks but one more sentence in Task 7.
+- Task 6: fix round 1/5 (I1–I3, M1–M4 addressed, 0 open; commits 834a71b..cf00d67), re-review: approved. Task 6: complete (1e4cdf5..cf00d67).
+  - accepted: an install still stuck when the process ends leaves UpdateTried set (the safe direction); a slow one that is cancelled at 14 s is tried again at every close.
+- Checkpoint A: pushed cf00d67. Whole suite at d1f49b1: Core 972 (+2 Performance), Online 145, Data 1872, App 2631 pass; Media 984 pass with the known load failure, which passes alone. App again at cf00d67: 2656 pass.
+- Checkpoint A batch review (Opus Low): go on, with 2 Important (two windows act on old values; a lasting fault downloads every hour) and 6 small ones, in checkpoint-a-findings.md. Ruling: fixed as a dispatch of its own before Task 7, because it is concurrency and Task 7 is an easy task without a review.
