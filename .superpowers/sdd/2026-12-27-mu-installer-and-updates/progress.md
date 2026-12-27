@@ -78,3 +78,10 @@
   - for Task 12 (MU.md): short names, subst and junctions for the program folder check.
 - Checkpoint B, part 1 (d450240..72305d2): D1–D6 fixed; Data 1930, App 2783 pass. ts-ahp.17 is narrowed, not deleted (the .partial sweep still ignores the owner). The list that opens in place of "Restore newest" gets a sentence in part 2 (U10).
 - Checkpoint B, part 2 (1e82b2f..9438cb8, pushed): U1–U10 fixed; App 2809 pass. Spec §7.2 (Check now beside Restart now) is aligned in Task 12.
+- Checkpoint B re-review: approved, all of D1–D6 and U1–U10 addressed. Tasks 7 and 9: complete (687a871..014bc26, d62f91a..9438cb8).
+  - 3 Minor go as a first commit into Task 12: (1) test versions off with automatic updates off can delete a ready stable version and then say "Up to date": keep what is ready when it is older than the offer, and don't say up to date when a newer one was seen; (2) the sentence that the download is gone ends when Ready is there again; (4) with RestoreChooseOne the first line selected is not a replaced database.
+  - backlog: a library without an id fills a custom backup folder (no rotation there).
+- Task 10: complete (9e1745e..HEAD), easy; App 2810 pass. Velopack's installer and ANGLE publish no list of their parts: ours is made from Cargo.lock and from the DLL.
+  - for RAZUMNO at Task 13: LGPL sources are links to other people's servers; the choice is to mirror them beside the release or not.
+  - after the library update (PR 28): fetch the texts of Avalonia, SQLite, SQLitePCLRaw again.
+  - ts-ahp.36 stays: a CI publish has to pass first.
