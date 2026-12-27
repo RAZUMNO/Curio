@@ -113,6 +113,18 @@ Order, all before the first release:
 The game themes carry the games' names, but no picture, logo or font file of the games may be in a public version; step 3
 checks that.
 
+### 5.3 Room for Linux later
+
+The user is thinking about supporting Linux too (2026-12-27). It is an idea, not part of this milestone, but installed copies
+keep the rules of 0.1.0, so these are chosen now to allow it:
+
+- The lists are separate per system: Velopack calls them `releases.win.json` and `releases.linux.json`, each with its own
+  signature file. Both can hang on the same release.
+- The app takes the newest release that has all files **for its own system**, and ignores files and releases it does not
+  know. So a version can come out for one system alone.
+- The signature and the keys are the same for every system, and use only what .NET has on Linux as well.
+- What only Windows can do (a second window from the same folder, waiting for the update program) stands behind an interface.
+
 ## 6. Installing
 
 - `Curio-Setup.exe` installs without questions or administrator rights, adds "Curio" to the Start menu (no desktop
@@ -156,9 +168,9 @@ name of the package that Curio downloads itself.
 
 - With **Get updates automatically** on (default, C), Curio looks 30 seconds after the first page is shown and then every
   24 hours while it runs, but not within 12 hours of the last automatic look. The time is kept in the app settings.
-- It asks GitHub for the last ten releases, takes the newest published one (test versions
-  only if wanted) that has all files, checks the signature of the list (§9), and compares the version with its own. An
-  older or equal version is never installed.
+- It asks GitHub for the last ten releases, takes the newest published one (test versions only if wanted) that has all
+  files for Windows, checks the signature of the list (§9), and compares the version with its own. An older or equal
+  version is never installed.
 - A newer version is downloaded in the background. Nothing is shown while that happens, except in Settings.
 - If looking or downloading fails by itself (no network, GitHub's limit of 60 questions an hour, disk full), Curio says
   nothing and tries at the next time. After **Check now** the reason is shown.
