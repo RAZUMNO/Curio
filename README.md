@@ -264,5 +264,13 @@ run under **Actions**). GitHub Actions is not running at the moment, because its
 
 ---
 
+## Licence
+
+Curio is free software under the [GNU General Public License version 3](LICENSE). It comes without any warranty. The
+libraries in it keep their own licences ([THIRD-PARTY.md](THIRD-PARTY.md)). The themes named after games are not
+connected with the games or their makers.
+
+---
+
 Curio is a personal project and is not affiliated with Hydrus Network, TagStudio, or
 any of the sites it plans to support.

@@ -1,5 +1,8 @@
 # Third-party software in Curio
 
+Curio itself is free software under the GNU General Public License version 3 (`LICENSE.txt` beside the app, `LICENSE` in
+the repository); what is listed here keeps its own licence.
+
 What the published Windows app ships besides Curio itself, and what its installer brings. Versions are pinned in
 `Directory.Packages.props` (NuGet packages) and `scripts/ffmpeg/versions.sh` (ffmpeg). Files named below lie next to the
 app; the full licence texts are in `licenses/`, and [where each comes from](#where-the-texts-come-from) is listed below.

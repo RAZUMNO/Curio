@@ -111,6 +111,7 @@ Order, all before the first release:
    one yet; that happens here.
 4. A `LICENSE` file, chosen by the user. Without one, others may look but not reuse anything (C, until the user chooses).
    An open-source licence would also let Curio ask for free code signing (§9).
+   **Chosen (U, 2026-12-27):** the GNU GPL version 3 (`GPL-3.0-only`), copyright "RAZUMNO".
 5. **Everything is merged and nothing works on the old repository any more:** no open branch or pull request that is still
    wanted, no thread that still pushes. GitHub sends the old address to the renamed repository only until a new one takes
    the name. After that, an old copy that still points to `RAZUMNO/Curio` would push the private history into the public

@@ -47,10 +47,12 @@
     <Error Condition="!Exists('$(FfmpegDir)ffmpeg-manifest.json') Or !Exists('$(FfmpegDir)ffmpeg.exe') Or !Exists('$(FfmpegDir)ffprobe.exe')"
            Text="Publishing for Windows needs the bundled ffmpeg in artifacts/ffmpeg: ffmpeg.exe, ffprobe.exe and ffmpeg-manifest.json (scripts/ffmpeg)." />
   </Target>
-  <!-- Licence notices in the published app (final review K-4): THIRD-PARTY.md, the full texts in licenses/ that it names
+  <!-- Licence notices in the published app (final review K-4): Curio's own licence, THIRD-PARTY.md, the full texts in licenses/ that it names
        (ts-ahp.46), and the notice files the native packages ship, taken from the package each published native library comes from. scripts/check-publish-notices.sh fails when one
        is missing or a published library is not named. -->
   <ItemGroup>
+    <!-- As LICENSE.txt, so that Windows opens it. -->
+    <None Include="$(MSBuildThisFileDirectory)../../LICENSE" Link="LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <None Include="$(MSBuildThisFileDirectory)../../THIRD-PARTY.md" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <None Include="$(MSBuildThisFileDirectory)../../licenses/**" Link="licenses/%(RecursiveDir)%(Filename)%(Extension)"
           CopyToPublishDirectory="PreserveNewest" Visible="false" />
