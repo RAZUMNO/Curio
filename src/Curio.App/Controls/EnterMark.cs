@@ -100,7 +100,9 @@ public static class EnterMark
 
     private static Button? Target(ContentControl scope, State state)
     {
+        // The focus manager knows one focus for all windows, so it may be anywhere: in the owner of a window that closes.
         var focused = TopLevel.GetTopLevel(scope)?.FocusManager?.GetFocusedElement() as Control;
+        if (focused is Button && !Holds(scope, focused)) return null;   // Enter goes there, and it is not ours to mark
         if (focused is { IsEffectivelyEnabled: true })
         {
             // A toggle is a button to Avalonia, and takes Enter to flip; it has its own look for that.
@@ -118,6 +120,19 @@ public static class EnterMark
         // Of several default buttons the first takes Enter and keeps it from the others.
         return scope.GetVisualDescendants().OfType<Button>()
             .FirstOrDefault(b => (b.IsDefault || GetIsEnterTarget(b)) && b is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
+    }
+
+    // By the logical parent first: a flyout's content is its opener's, though it is drawn elsewhere.
+    private static bool Holds(Control scope, Control control)
+    {
+        for (StyledElement? at = control; at is not null;)
+        {
+            if (ReferenceEquals(at, scope)) return true;
+            // A window is the end: what draws above it hands the walk back down to it.
+            at = at.Parent ?? (at is Window ? null : (at as Visual)?.GetVisualParent() as StyledElement);
+        }
+
+        return false;
     }
 
     private sealed class State(Func<bool>? enterWorks)

@@ -9,6 +9,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
+using Curio.App.Services;
 using Curio.App.Views;
 using Xunit;
 
@@ -265,6 +266,103 @@ public class EnterMarkTests
 
         Assert.Equal(before, Places());
         Assert.Equal(size, dialog.ClientSize);
+    }
+
+    [AvaloniaFact]
+    public void A_focused_button_outside_the_scope_is_not_marked_and_nothing_in_the_scope_is()
+    {
+        var ok = new Button { Content = "OK", IsDefault = true };
+        var page = new ContentControl { Content = ok };
+        var outside = new Button { Content = "Logo" };
+        var window = new Window { Content = new StackPanel { Children = { outside, page } } };
+        EnterMark.Attach(page);
+        using var shown = Show(window);
+        Assert.Equal([ok], Marked(window));
+
+        // Enter goes to the button that has the focus, so no button of the page has it.
+        Focus(outside);
+        EnterMark.Refresh(page);
+        Assert.Empty(Marked(window));
+    }
+
+    [AvaloniaFact]
+    public void A_button_in_a_flyout_of_the_scope_is_marked_while_it_has_the_focus()
+    {
+        var inside = new Button { Content = "Inside" };
+        var opener = new Button { Content = "Open", Flyout = new Flyout { Content = inside } };
+        var page = new ContentControl { Content = opener };
+        var window = new Window { Content = page, Width = 300, Height = 200 };
+        EnterMark.Attach(page);
+        using var shown = Show(window);
+
+        opener.Flyout.ShowAt(opener);
+        Dispatcher.UIThread.RunJobs();
+        Focus(inside);
+        EnterMark.Refresh(page);
+
+        Assert.Contains("enter", inside.Classes);
+    }
+
+    // The way it was found: Settings from the logo's menu, then closed. The closing window saw the logo button, to which
+    // the focus had returned, and marked it; nothing took the mark off again.
+    [AvaloniaTheory]
+    [InlineData("CancelButton")]
+    [InlineData("Escape")]
+    public async Task Closing_Settings_leaves_the_logo_button_as_it_was(string close)
+    {
+        using var library = new HostFixture();
+        MainWindow? window = null;
+        var shell = UiTestHarness.Shell(new AppSettingsStore(Path.Combine(library.Tmp.Path, "settings.json")), library.Platform(),
+            new DialogService(() => window, new FakeToastService()), new FakeToastService());
+        shell.OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, library.Platform(), p, ct, library.Options());
+        await shell.OpenLibraryAsync(new HostOpenRequest(library.Root, true));
+        window = new MainWindow { DataContext = shell };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var logo = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "LibraryMenuButton");
+            Click(logo);
+            var item = ((MenuFlyout)logo.Flyout!).Items.OfType<MenuItem>().Single(i => i.Name == "SettingsMenuItem");
+            Click(item);
+            var settings = Assert.IsType<SettingsWindow>(Assert.Single(window.OwnedWindows));
+
+            if (close == "Escape")
+            {
+                settings.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            }
+            else
+            {
+                Click(settings.GetVisualDescendants().OfType<Button>().Single(b => b.Name == close));
+            }
+
+            for (var i = 0; i < 3; i++) Dispatcher.UIThread.RunJobs();
+
+            Assert.False(settings.IsVisible);
+            Assert.Same(logo, window.FocusManager!.GetFocusedElement());
+            // On Windows the closing window looks once more when the focus is already back on the logo (its posted
+            // LostFocus). Headless runs that before the focus returns, so it is asked for here.
+            EnterMark.Refresh(settings);
+            Assert.DoesNotContain("enter", logo.Classes);
+            // Nor the keyboard's outline, after a way gone with the mouse.
+            Assert.DoesNotContain(":focus-visible", logo.Classes);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), b => b.Name == "FocusOutline");
+        }
+        finally
+        {
+            // The library first: closing the window starts its own close, which nothing here could wait for.
+            await shell.CloseLibraryAsync();
+            window.Close();
+        }
+    }
+
+    private static void Click(Control control)
+    {
+        var top = TopLevel.GetTopLevel(control)!;
+        var at = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), top)!.Value;
+        top.MouseDown(at, MouseButton.Left);
+        top.MouseUp(at, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
     }
 
     private sealed class Sample
