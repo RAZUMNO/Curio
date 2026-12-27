@@ -93,3 +93,4 @@
 - After the merge: tell the thread that adds permanent delete and Empty Trash ((id removed)) that it can start, and whether to wait for the move to the new repository.
 - Task 12: complete (9f92918..90751f8), easy. Three Minor of checkpoint B fixed first. Suite on the merged libraries: Core 972, Media 984 (+1 known load failure), Data 1929 (+1 load failure, passes alone), Online 146, App 2853 pass. Publish 68.27 to 71.26 MiB, start within noise. B-12: focus tests that fail now and then.
 - Checkpoint C (Opus Low, pushed 3242f78): Task 11's fixes all addressed. Fix first: 1 Important (B-12 is a real focus bug: one pass of notifications shows two states) and 6 Minor, mostly wording of the checklist, in checkpoint-c-findings.md.
+- Checkpoint C fixes (1a054b1..08dac68): all 7 fixed; App 2863, Online 146 pass, the update and restore filters 100 of 100. Final review round 1 starts at 08dac68.
