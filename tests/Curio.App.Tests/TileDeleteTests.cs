@@ -1,5 +1,7 @@
 using System.Globalization;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Curio.App.Resources;
 using Curio.App.Services;
@@ -100,6 +102,70 @@ public sealed class TileDeleteTests : IAsyncDisposable
     private static string Deleted(int count) => count == 1
         ? Format(Strings.ToastDeletedOne, Size(1000))
         : Format(Strings.ToastDeletedMany, count, Size(1000L * count));
+
+    // The view, the keys and the menu: on the library page in a window.
+    private static async Task ShowTrashAsync(FolderFixture f, int files)
+    {
+        f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "trash");
+        await f.UntilAsync(() => f.Page.Grid!.IsTrashView);
+        await f.ShowsAsync(files);
+    }
+
+    private static void SelectFirst(FolderFixture f)
+    {
+        f.Window.UpdateLayout();
+        f.Named<ListBox>("Tiles").ContainerFromIndex(0)!.Focus(NavigationMethod.Tab);
+        f.Page.Grid!.Selection.Select(0);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
+    public async Task Del_key_deletes_for_good_in_the_Trash_and_trashes_elsewhere()
+    {
+        await using var f = await FolderFixture.OpenAsync(2);
+        await f.ShowsAsync(2);
+        f.Dialogs.ConfirmAnswer = false;
+
+        SelectFirst(f);
+        f.Press(Key.Delete, PhysicalKey.Delete);
+        await f.ShowsAsync(1);
+        Assert.Empty(f.Dialogs.Confirms);
+
+        await ShowTrashAsync(f, 1);
+        SelectFirst(f);
+        f.Press(Key.Delete, PhysicalKey.Delete, RawInputModifiers.Control);   // only the key by itself
+        f.Press(Key.Delete, PhysicalKey.Delete);
+        await f.UntilAsync(() => f.Dialogs.Confirms.Count > 0, "the question");
+        Assert.Equal(Strings.DeleteForeverTitle, Assert.Single(f.Dialogs.Confirms).Title);
+    }
+
+    [AvaloniaFact]
+    public async Task The_menu_offers_it_only_in_the_Trash()
+    {
+        await using var f = await FolderFixture.OpenAsync(2);
+        await f.ShowsAsync(2);
+        var list = f.Named<ListBox>("Tiles");
+        var menu = list.ContextMenu!;
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        var item = items.Single(i => i.Name == "DeleteForeverMenuItem");
+
+        menu.Open(list);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(item.IsVisible);
+        menu.Close();
+
+        await f.Host.Trash.TrashAsync(f.Files[0]);
+        await ShowTrashAsync(f, 1);
+        SelectFirst(f);
+        menu.Open(list);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(item.IsVisible && item.IsEffectivelyEnabled);
+        Assert.Equal(Strings.GridDeleteForever, item.Header);
+        Assert.Equal(new KeyGesture(Key.Delete), item.InputGesture);
+        Assert.Equal(items.FindIndex(i => i.Name == "RestoreMenuItem") + 1, items.IndexOf(item));
+        Assert.Same(f.Page.Grid!.Commands.DeleteForeverCommand, item.Command);
+        menu.Close();
+    }
 
     [AvaloniaFact]
     public async Task Delete_asks_and_deletes_the_selection()

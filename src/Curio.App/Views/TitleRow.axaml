@@ -73,7 +73,11 @@
     <WrapPanel x:Name="TitleButtons" ItemSpacing="{StaticResource Space1}" LineSpacing="{StaticResource Space1}"
                ItemsAlignment="End" VerticalAlignment="Center">
       <Button x:Name="RestoreButton" Classes="quiet" Content="{x:Static res:Strings.GridRestore}"
-              IsVisible="{Binding Title.Buttons.Restore}" Command="{Binding Grid.Commands.RestoreCommand}" />
+              IsVisible="{Binding Title.Buttons.Trash}" Command="{Binding Grid.Commands.RestoreCommand}" />
+      <Button x:Name="DeleteForeverButton" Classes="quiet" Content="{x:Static res:Strings.GridDeleteForever}"
+              IsVisible="{Binding Title.Buttons.Trash}" Command="{Binding Grid.Commands.DeleteForeverCommand}" />
+      <Button x:Name="EmptyTrashButton" Classes="quiet" Content="{x:Static res:Strings.GridEmptyTrash}"
+              IsVisible="{Binding Title.Buttons.Trash}" Command="{Binding Grid.Commands.EmptyTrashCommand}" />
       <Button x:Name="ClearUnused" Classes="quiet" Content="{x:Static res:Strings.TagsPageClearUnused}"
               IsVisible="{Binding Title.Buttons.ClearUnused}" Command="{Binding TagsPage.ClearUnusedCommand}" />
       <Button x:Name="SaveSearchButton" Classes="quiet" Content="{x:Static res:Strings.SmartFolderSaveSearch}"

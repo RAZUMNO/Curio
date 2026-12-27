@@ -13,7 +13,7 @@ namespace Curio.App.ViewModels;
 public sealed record SortChoice(string Text, bool IsChecked, bool IsEnabled, Action Choose);
 
 /// <summary>Which of the title row's buttons show, besides the sort. <see cref="Update"/> also offers "Save as new".</summary>
-public sealed record PageButtons(bool Restore, bool ClearUnused, bool Save, bool Update);
+public sealed record PageButtons(bool Trash, bool ClearUnused, bool Save, bool Update);
 
 /// <summary>
 /// What the title row says about the page: the place, folder or smart folder shown, its number, the folder's controls,
