@@ -60,7 +60,7 @@ public class CheckSnapshotTests
     public Task Empty_panel(ThemeMode mode, int width, int height, string name) =>
         PanelSnapshots.TakeAsync(RightPaneTab.Check, mode, width, height, name, _ => Task.CompletedTask);
 
-    private static async Task FillAsync(FolderFixture f)
+    internal static async Task FillAsync(FolderFixture f)
     {
         var ct = TestContext.Current.CancellationToken;
         var path = PanelSnapshots.Picture(f, PanelSnapshots.LongName(".png"), 11);

@@ -23,6 +23,13 @@ public class TagChipsTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    internal static void Pump2(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+    }
+
     internal static void Pump(FolderFixture f)
     {
         Dispatcher.UIThread.RunJobs();

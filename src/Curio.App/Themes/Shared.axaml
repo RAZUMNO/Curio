@@ -19,13 +19,10 @@
   <!-- With TilePadding round each tile: the tiles stand 16 from the sides, 4 below the top and 20 above the end. -->
   <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
   <Thickness x:Key="DialogButtonsMargin">0,12,0,0</Thickness>
-  <Thickness x:Key="TopBarMargin">12,12,12,8</Thickness>
-  <Thickness x:Key="SidebarMenuMargin">0,0,0,8</Thickness>
   <Thickness x:Key="BannerDismissMargin">8,0,0,0</Thickness>
   <Thickness x:Key="TilePadding">4</Thickness>
   <Thickness x:Key="ChipPadding">8,4</Thickness>
   <Thickness x:Key="ChipMargin">0,0,4,4</Thickness>
-  <Thickness x:Key="SortPickersMargin">8,0,0,0</Thickness>
   <x:Double x:Key="ChipMaxWidth">240</x:Double>
   <!-- Jobs, Review and Check: the heading's back arrow stands on the 16 px text column, as does what is under it. -->
   <Thickness x:Key="PanelHeaderMargin">10,0,6,0</Thickness>
@@ -43,7 +40,6 @@
   <Thickness x:Key="PanelRowPadding">8,4</Thickness>
   <x:Double x:Key="PanelPictureHeight">146</x:Double>
   <x:Double x:Key="PanelPictureIconSize">32</x:Double>
-  <x:Double x:Key="GridSplitterWidth">1</x:Double>
   <GridLength x:Key="SplitterColumnWidth">1</GridLength>
   <!-- The library page's sidebar and inspector columns (220 and 316 px). -->
   <GridLength x:Key="SidebarWidth">220</GridLength>
@@ -94,7 +90,6 @@
   <Thickness x:Key="BandFooterPadding">20,12</Thickness>
   <Thickness x:Key="BandTopBorderThickness">0,1,0,0</Thickness>
   <x:Double x:Key="ProgressBarHeight">4</x:Double>
-  <x:Double x:Key="DialogListMaxHeight">280</x:Double>
   <x:Double x:Key="ThumbWindowWidth">640</x:Double>
   <x:Double x:Key="ThumbWindowHeight">560</x:Double>
   <x:Double x:Key="PeekWidth">900</x:Double>
@@ -141,13 +136,11 @@
   <Thickness x:Key="DragLabelPadding">8,4</Thickness>
   <Thickness x:Key="TagRowPadding">8,4</Thickness>
   <Thickness x:Key="TagRowColumnMargin">8,0,0,0</Thickness>
-  <Thickness x:Key="TagRowMarkThickness">2,0,0,0</Thickness>
   <x:Double x:Key="AnnouncerHeight">0</x:Double>
   <x:Double x:Key="TagRowHeight">28</x:Double>
   <x:Double x:Key="TagGroupMaxWidth">88</x:Double>
   <x:Double x:Key="TagListMaxHeight">320</x:Double>
   <!-- The tag panel. -->
-  <Thickness x:Key="TagButtonPadding">4,2</Thickness>
   <!-- A group's name in its column, the gap to its chips in it, and between chips; the name's padding puts it on the
        baseline of the first chip. -->
   <x:Double x:Key="TagGroupColumn">72</x:Double>
@@ -160,7 +153,6 @@
   <x:Double x:Key="InspectorMinWidth">300</x:Double>
   <Thickness x:Key="RatingSegmentPadding">3,0</Thickness>
   <Thickness x:Key="TagBoxSlotPadding">0,0,0,8</Thickness>
-  <x:Double x:Key="SearchListWidth">360</x:Double>
   <!-- The Tags page. The row height is fixed: the list keeps its place by it. The table's fills reach 8 px further out
        than the text, so that the dots stand on the page's 16 px line. -->
   <Thickness x:Key="TagsPageTopPadding">16,0,8,12</Thickness>
@@ -220,7 +212,6 @@
   <x:Double x:Key="SwitchHeight">16</x:Double>
   <x:Double x:Key="SwitchKnobSize">10</x:Double>
   <x:Double x:Key="ScrollBarSize">10</x:Double>
-  <x:Double x:Key="ScrollThumbSize">6</x:Double>
   <x:Double x:Key="ScrollThumbLength">24</x:Double>
   <x:Double x:Key="SplitterGripWidth">5</x:Double>
   <x:Double x:Key="TooltipMaxWidth">360</x:Double>

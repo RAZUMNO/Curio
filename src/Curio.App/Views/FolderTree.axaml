@@ -64,7 +64,7 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                   <Border Width="{Binding Depth, Converter={x:Static views:FolderIndent.Instance}}" />
                   <Button Classes="arrow" Classes.closed="{Binding !IsOpen}" IsVisible="{Binding HasChildren}" Focusable="False"
-                          AutomationProperties.Name="{Binding ArrowName}">
+                          AutomationProperties.Name="{Binding ArrowName}" ToolTip.Tip="{Binding ArrowName}">
                     <ctl:ThemeIcon IconKey="ArrowGeometry" Size="{StaticResource FolderArrowSize}" Line="2"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
                   </Button>

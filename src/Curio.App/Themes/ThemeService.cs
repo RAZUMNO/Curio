@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Curio.App.Services;
 
 namespace Curio.App.Themes;
@@ -16,6 +17,8 @@ public sealed class ThemeService
     private readonly Application _app;
     private readonly AppSettingsStore? _store;
     private bool _applying;
+    private Task _writes = Task.CompletedTask;
+    private int _saves;   // counts what was asked to be saved
 
     /// <param name="store">Where <see cref="Save"/> writes; null keeps nothing.</param>
     public ThemeService(Application app, AppSettingsStore? store)
@@ -33,8 +36,8 @@ public sealed class ThemeService
     /// <summary>The theme or the mode changed, or Windows did while the mode is System.</summary>
     public event Action? Changed;
 
-    /// <summary>The user's choice was kept (<see cref="Save"/>).</summary>
-    public event Action? Saved;
+    /// <summary>The user's choice was kept: what was written.</summary>
+    public event Action<string, ThemeMode>? Saved;
 
     /// <summary>Test seam: how many listen.</summary>
     internal int Listeners => (Changed?.GetInvocationList().Length ?? 0) + (Saved?.GetInvocationList().Length ?? 0);
@@ -75,29 +78,56 @@ public sealed class ThemeService
         Changed?.Invoke();
     }
 
-    /// <summary>Writes what shows to the app settings. Null when written, else why not.</summary>
+    /// <summary>
+    /// Writes what shows to the app settings, after any write of the theme button still under way. Null when written, else
+    /// why not.
+    /// </summary>
     public string? Save()
+    {
+        _writes.Wait();
+        var (theme, mode) = (Theme, Mode);
+        _saves++;
+        var error = Write(theme, mode);
+        if (error is null) Saved?.Invoke(theme, mode);
+        return error;
+    }
+
+    /// <summary>
+    /// Light when dark shows and dark when light shows, applied now and saved off the UI thread: a settings file that
+    /// another program holds is tried again for a while (<see cref="Written"/> ends when that is over).
+    /// </summary>
+    public void Toggle()
+    {
+        Apply(Theme, IsDark ? ThemeMode.Light : ThemeMode.Dark);
+        var (theme, mode, save) = (Theme, Mode, ++_saves);
+        _writes = _writes.ContinueWith(
+            _ =>
+            {
+                if (Write(theme, mode) is null)
+                {
+                    // Not if something newer has been saved meanwhile.
+                    Dispatcher.UIThread.Post(() => { if (save == _saves) Saved?.Invoke(theme, mode); });
+                }
+            },
+            CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    /// <summary>Ends when the theme button's writes are done.</summary>
+    internal Task Written => _writes;
+
+    private string? Write(string theme, ThemeMode mode)
     {
         try
         {
-            var word = Mode switch { ThemeMode.Light => "light", ThemeMode.Dark => "dark", _ => "system" };
-            _store?.Update(s => s with { Theme = Theme, ThemeMode = word });
+            var word = mode switch { ThemeMode.Light => "light", ThemeMode.Dark => "dark", _ => "system" };
+            _store?.Update(s => s with { Theme = theme, ThemeMode = word });
+            return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"The theme could not be saved: {e.Message}");
             return e.Message;
         }
-
-        Saved?.Invoke();
-        return null;
-    }
-
-    /// <summary>Light when dark shows and dark when light shows, applied and saved.</summary>
-    public void Toggle()
-    {
-        Apply(Theme, IsDark ? ThemeMode.Light : ThemeMode.Dark);
-        Save();
     }
 
     /// <summary>Shows the stored choice; a word this version does not know means the default.</summary>

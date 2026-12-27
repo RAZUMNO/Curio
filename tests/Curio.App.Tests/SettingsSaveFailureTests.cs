@@ -77,7 +77,7 @@ public sealed class SettingsSaveFailureTests
     }
 
     [AvaloniaFact]
-    public void A_header_button_save_that_fails_keeps_the_mode_and_is_not_announced_as_saved()
+    public async Task A_header_button_save_that_fails_keeps_the_mode_and_is_not_announced_as_saved()
     {
         using var tmp = new TempDir();
         var path = Path.Combine(tmp.Path, "settings.json");
@@ -86,16 +86,59 @@ public sealed class SettingsSaveFailureTests
         {
             themes.Apply("curio", ThemeMode.Dark);
             var saved = 0;
-            themes.Saved += () => saved++;
+            themes.Saved += (_, _) => saved++;
             Directory.CreateDirectory(path + ".tmp");
 
             themes.Toggle();
+            await themes.Written;
+            Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(ThemeMode.Light, themes.Mode);
             Assert.Equal(0, saved);
         }
         finally
         {
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+    }
+
+    // The write, with its retries, is off the UI thread, and the presses are written in their order.
+    [AvaloniaFact]
+    public async Task The_theme_button_does_not_wait_for_a_locked_settings_file()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        using var free = new ManualResetEventSlim();
+        using var tried = new ManualResetEventSlim();
+        var store = new AppSettingsStore(path)
+        {
+            Wait = _ =>
+            {
+                tried.Set();
+                free.Wait(TimeSpan.FromSeconds(10));
+            },
+        };
+        store.Save(new AppSettings());
+        var themes = new ThemeService(Application.Current!, store);
+        try
+        {
+            themes.Apply("curio", ThemeMode.Dark);
+            var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+            themes.Toggle();
+            themes.Toggle();
+
+            Assert.False(themes.Written.IsCompleted);
+            Assert.Equal(ThemeMode.Dark, themes.Mode);
+            Assert.True(tried.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));   // it met the lock
+            held.Dispose();
+            free.Set();
+            await themes.Written.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            Assert.Equal("dark", store.Load().ThemeMode);   // the second press, written last
+        }
+        finally
+        {
+            free.Set();
             App.Themes.Apply("curio", ThemeMode.System);
         }
     }

@@ -12,7 +12,7 @@ public class ThemeTokenTests
     private static readonly string[] ThemedKeys =
     [
         "SurfaceBaseBrush", "SurfaceRaisedBrush", "SeparatorBrush", "TextPrimaryBrush", "TextSecondaryBrush",
-        "TilePlaceholderBrush", "BadgeBackgroundBrush", "BadgeTextBrush",
+        "MatBrush", "BadgeBackgroundBrush", "BadgeTextBrush",
     ];
 
     private static readonly string[] TagKeys = [.. TagPalette.Names.Select(n => $"Tag{char.ToUpperInvariant(n[0])}{n[1..]}Brush")];

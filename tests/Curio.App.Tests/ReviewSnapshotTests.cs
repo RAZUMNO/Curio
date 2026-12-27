@@ -86,7 +86,7 @@ public class ReviewSnapshotTests
     public Task Empty_panel(ThemeMode mode, int width, int height, string name) =>
         PanelSnapshots.TakeAsync(RightPaneTab.Review, mode, width, height, name, _ => Task.CompletedTask);
 
-    private static async Task FillAsync(FolderFixture f)
+    internal static async Task FillAsync(FolderFixture f)
     {
         var ct = TestContext.Current.CancellationToken;
         async Task<ImportOutcome> ImportAsync(string path) =>
@@ -99,7 +99,7 @@ public class ReviewSnapshotTests
         await ImportAsync(PanelSnapshots.Picture(f, PanelSnapshots.LongName(".jpg"), 11, 0.5));
         var review = f.Page.Review!;
         await review.RefreshAsync();
-        await f.UntilAsync(() => review.Items.Count == 2, "the held files");
+        await f.UntilAsync(() => review.Items.Count >= 2, "the held files");
         review.Selection.Select(0);
         await f.UntilAsync(() => review.Items[0].Comparison?.Peek is { NewBitmap: not null, MatchBitmap: not null }, "the pictures");
     }

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Curio.App.Services;
+using Curio.App.Controls;
 using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
@@ -16,6 +17,7 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        ListKeyFocus.Register();
         Themes = new ThemeService(this, store: null);
         Themes.Apply(ThemeList.Default.Key, ThemeMode.System);
     }
@@ -45,6 +47,8 @@ public partial class App : Application
             window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;
             window.Opened += (_, _) => _ = shell.StartAsync();
+            // A theme picked just before closing is still written.
+            desktop.Exit += (_, _) => Themes.Written.Wait(TimeSpan.FromSeconds(2));
         }
 
         base.OnFrameworkInitializationCompleted();

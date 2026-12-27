@@ -2,7 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Curio's colours: the variables of docs/design/boards/curio-default.html. The tag colours are darker or lighter than
        the board's where a tag would be hard to read; the banners and the danger colours are not on it.
-       TilePlaceholderBrush is MatBrush under its old name. -->
+        -->
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">
       <SolidColorBrush x:Key="ChromeBrush" Color="#FF1E2526" />
@@ -50,7 +50,6 @@
       <SolidColorBrush x:Key="TagAmberBrush" Color="#FFE3BE7A" />
       <SolidColorBrush x:Key="TagTealBrush" Color="#FF74CBC4" />
       <SolidColorBrush x:Key="TagPinkBrush" Color="#FFEE9CC0" />
-      <SolidColorBrush x:Key="TilePlaceholderBrush" Color="#FF0D1112" />
       <SolidColorBrush x:Key="LiftBrush" Color="#24FFFFFF" />
       <SolidColorBrush x:Key="PressBrush" Color="#24000000" />
     </ResourceDictionary>
@@ -100,7 +99,6 @@
       <SolidColorBrush x:Key="TagAmberBrush" Color="#FF7D5300" />
       <SolidColorBrush x:Key="TagTealBrush" Color="#FF09625C" />
       <SolidColorBrush x:Key="TagPinkBrush" Color="#FFA02F68" />
-      <SolidColorBrush x:Key="TilePlaceholderBrush" Color="#FFE3EAE8" />
       <SolidColorBrush x:Key="LiftBrush" Color="#1FFFFFFF" />
       <SolidColorBrush x:Key="PressBrush" Color="#24000000" />
     </ResourceDictionary>

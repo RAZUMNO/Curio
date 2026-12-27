@@ -40,7 +40,7 @@ public sealed partial class DialogLookTests
     ];
 
     /// <summary>A dialog with realistic content, and what Enter did to it when no button was clicked.</summary>
-    private sealed class Subject(Window dialog) : IAsyncDisposable
+    internal sealed class Subject(Window dialog) : IAsyncDisposable
     {
         public Window Dialog { get; } = dialog;
 
@@ -59,7 +59,7 @@ public sealed partial class DialogLookTests
         }
     }
 
-    private static async Task<Subject> CreateAsync(string name)
+    internal static async Task<Subject> CreateAsync(string name)
     {
         switch (name)
         {

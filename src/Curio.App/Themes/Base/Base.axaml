@@ -111,10 +111,11 @@
     </Setter>
   </Style>
 
-  <Style Selector="Button.link TextBlock">
+  <!-- :is, for the text a button makes of a string is an AccessText. -->
+  <Style Selector="Button.link :is(TextBlock)">
     <Setter Property="TextDecorations" Value="Underline" />
   </Style>
-  <Style Selector="HyperlinkButton TextBlock">
+  <Style Selector="HyperlinkButton :is(TextBlock)">
     <Setter Property="TextDecorations" Value="Underline" />
   </Style>
   <Style Selector="ToggleButton.place:checked ctl|ThemeIcon">

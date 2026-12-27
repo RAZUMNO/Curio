@@ -24,7 +24,7 @@ internal static class ThemeGallery
             Row(Text("Button"), Button("Normal"), Hover(Button("Hover")), Press(Button("Pressed")), Off(Button("Disabled"))),
             Row(Text("main"), Button("Add files", "main"), Hover(Button("Hover", "main")), Press(Button("Pressed", "main")), Off(Button("Disabled", "main"))),
             Row(Text("quiet"), Button("Newest first", "quiet"), Hover(Button("Hover", "quiet")), Off(Button("Disabled", "quiet"))),
-            Row(Text("icon"), IconButton("PlusGeometry"), Hover(IconButton("MoreGeometry")), Off(IconButton("CloseGeometry"))),
+            Row(Text("icon"), IconButton("PlusGeometry"), Hover(IconButton("SettingsGeometry")), Off(IconButton("CloseGeometry"))),
             Row(Text("link"), Button("12 more in All files", "link"), new HyperlinkButton { Content = "Review" }, Off(Button("Disabled", "link"))),
             Row(Text("danger"), Button("Delete", "danger"), Hover(Button("Hover", "danger")), Off(Button("Disabled", "danger"))),
             Chrome(Row(Text("place"), Toggle("place", "InboxGeometry", "Inbox", true), Toggle("place", "FilesGeometry", "All files"),

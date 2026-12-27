@@ -254,7 +254,7 @@ public class ThemeKitTests
     }
 
     [AvaloniaFact]
-    public void Toggle_sets_the_opposite_of_what_is_on_and_saves_it()
+    public async Task Toggle_sets_the_opposite_of_what_is_on_and_saves_it()
     {
         using var tmp = new TempDir();
         var store = new AppSettingsStore(Path.Combine(tmp.Path, "settings.json"));
@@ -266,11 +266,13 @@ public class ThemeKitTests
             Assert.Equal("system", store.Load().ThemeMode);   // Apply shows without saving
 
             themes.Toggle();
+            await themes.Written;
             Assert.False(themes.IsDark);
             Assert.Equal(ThemeMode.Light, themes.Mode);
             Assert.Equal(("curio", "light", "x"), (store.Load().Theme, store.Load().ThemeMode, store.Load().LastLibraryPath));
 
             themes.Toggle();
+            await themes.Written;
             Assert.True(themes.IsDark);
             Assert.Equal("dark", store.Load().ThemeMode);
         }

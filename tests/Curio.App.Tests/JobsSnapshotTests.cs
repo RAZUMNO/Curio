@@ -71,7 +71,7 @@ public class JobsSnapshotTests
     public Task Empty_panel(ThemeMode mode, int width, int height, string name) =>
         PanelSnapshots.TakeAsync(RightPaneTab.Jobs, mode, width, height, name, _ => Task.CompletedTask);
 
-    private static async Task<Func<ValueTask>> FillAsync(FolderFixture f)
+    internal static async Task<Func<ValueTask>> FillAsync(FolderFixture f)
     {
         var ct = TestContext.Current.CancellationToken;
         var jobs = f.Page.Jobs!;

@@ -96,5 +96,5 @@ public sealed partial class AppearanceViewModel : ObservableObject
         OnPropertyChanged(nameof(CanPickMode));
     }
 
-    private void OnSaved() => (_theme, _mode) = (Theme, Mode);
+    private void OnSaved(string theme, ThemeMode mode) => (_theme, _mode) = (theme, mode);
 }
