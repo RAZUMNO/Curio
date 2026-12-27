@@ -70,3 +70,9 @@
 - Checkpoint A fixes, round 3 (899bd11): all 4 addressed (reviewed with Task 8). Checkpoint A is closed.
 - Task 8: built (5cc1aed..df82984); Opus Low review: needs fixes, 2 Important (an interrupted or failing update makes more backups and can lose the true one; the rotation deletes other libraries' backups in a shared folder), 4 Minor, in task-8-findings.md. Ruling: fixed as the first commit of Task 9's implementer, re-reviewed with Task 9.
   - backlog: the daily rotation has the same shared-folder hazard (already ts-ahp.17).
+- Task 8: fix round 1/5 (1, 2, 4, 5, 6 addressed; commits f2b7fdb..d62f91a). Task 8: complete.
+- Task 9: built (d62f91a..e03e22f, pushed). Suite at e03e22f: Core 972, Online 146, Data 1918, Media 985, App 2780 pass, 0 failed.
+- Checkpoint B (Opus Low, two reviewers): Task 9 needs fixes (3 Important: another library's backup restored or rotated away in a shared folder, an older backup selected for a damaged library); Task 7 fix first (4 Important: focus lost after Check now, a refused or impossible restart says nothing, no way to look again). All in checkpoint-b-findings.md, two fix dispatches, then one re-review.
+  - Ruling: ts-ahp.17 (rotation in a shared backup folder) is taken into this milestone although it is older: it loses backups for good, and this is the first public release.
+  - backlog later: before the first release that adds a database script, a chain of versions that each fail to migrate must keep the first backup (LibrarySession, row version_backup); a library whose stored paths lie inside the program folder gets a banner at open.
+  - for Task 12 (MU.md): short names, subst and junctions for the program folder check.
