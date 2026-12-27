@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 
 namespace Curio.App.Views;
@@ -14,15 +15,29 @@ namespace Curio.App.Views;
 /// buttons show. It also maximizes to the work area as Windows does.</item>
 /// <item>A title bar height hint, so that Avalonia's hit test does not take that height for a title bar.</item>
 /// <item>The smallest size: Avalonia would add the caption's height to it.</item>
+/// <item>Maximized, 2 px left free at an edge of the screen where the taskbar hides. Without them the window covers the
+/// whole screen, which Windows takes for full screen, and the taskbar does not come up.</item>
 /// </list>
 /// </summary>
 internal static partial class WindowFrame
 {
     private const uint WsSysMenu = 0x00080000, WsCaption = 0x00C00000, WsThickFrame = 0x00040000;
     private const uint WsMinimizeBox = 0x00020000, WsMaximizeBox = 0x00010000;
-    private const uint WmGetMinMaxInfo = 0x0024, WmSysKeyDown = 0x0104;
+    private const uint WmSettingChange = 0x001A, WmGetMinMaxInfo = 0x0024, WmNcCalcSize = 0x0083, WmSysKeyDown = 0x0104;
+    private const nint SpiSetWorkArea = 0x002F;
     private const nint VkSpace = 0x20;
     private const nint AltHeld = 1 << 29;   // of a key message's lParam
+    private const int HiddenBarStrip = 2;   // px, what Windows Terminal leaves
+
+    [Flags]
+    internal enum Edges
+    {
+        None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8,
+    }
+
+    /// <summary>A RECT of Windows.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal record struct PixelBox(int Left, int Top, int Right, int Bottom);
 
     public static void Attach(Window window)
     {
@@ -62,11 +77,29 @@ internal static partial class WindowFrame
     internal static int? TrackSize(double content, double scaling, int frame) =>
         content > 0 && double.IsFinite(content) ? (int)(content * scaling) + frame : null;
 
+    /// <summary>The client area of a maximized window that Windows lays at <paramref name="window"/>:
+    /// <paramref name="frame"/> is AdjustWindowRect's answer for an empty client, and <paramref name="bars"/> the screen's
+    /// edges where a taskbar hides.</summary>
+    internal static PixelBox MaximizedClient(PixelBox window, PixelBox frame, Edges bars)
+    {
+        int Strip(Edges edge) => (bars & edge) != 0 ? HiddenBarStrip : 0;
+
+        return new PixelBox(
+            window.Left - frame.Left + Strip(Edges.Left), window.Top - frame.Top + Strip(Edges.Top),
+            window.Right - frame.Right - Strip(Edges.Right), window.Bottom - frame.Bottom - Strip(Edges.Bottom));
+    }
+
+    internal static bool IsWorkAreaChange(uint message, nint wParam) =>
+        message == WmSettingChange && wParam == SpiSetWorkArea;
+
     // True when Windows' and Avalonia's handling of the message is to be left out.
     private static bool Handle(Window window, nint handle, uint message, nint wParam, nint lParam)
     {
         if (IsAltSpace(message, wParam, lParam)) return true;   // Windows' WM_SYSCHAR, which follows, opens the menu
-        if (message == WmGetMinMaxInfo && OperatingSystem.IsWindows()) return SetTrackSizes(window, handle, lParam);
+        if (!OperatingSystem.IsWindows()) return false;
+        if (message == WmGetMinMaxInfo) return SetTrackSizes(window, handle, lParam);
+        if (message == WmNcCalcSize && wParam != 0) return KeepBarEdges(window, handle, lParam);
+        if (IsWorkAreaChange(message, wParam)) Recalculate(handle);   // and passed on: Avalonia hears of it as before
         return false;
     }
 }

@@ -67,9 +67,11 @@ Numbers show in your Russian format (`12 000`). Write your answers in the table 
    window as small as it goes: it stops where it did before. Snap it to a half (Win+Left), then
    restore: nothing is cut off and no gap shows along the top edge.
 7. Maximize. Expected: nothing is cut off at any edge, and the taskbar is still visible. Now
-   turn on **Settings → Personalisation → Taskbar → Automatically hide the taskbar**, maximize
-   again and move the pointer to the bottom. Expected: the taskbar comes up over Curio.
-   Turn the setting off.
+   turn on **Settings → Personalisation → Taskbar → Automatically hide the taskbar**. With
+   Curio still maximized, move the pointer to the bottom. Expected: the taskbar comes up over
+   Curio, and goes again when the pointer leaves it. Restore and maximize again: the same.
+   Turn the setting off with Curio maximized. Expected: Curio ends at the taskbar's top, with
+   nothing cut off and no thin line left along the bottom.
 8. With two screens, one of them at 150% (**Settings → System → Display → Scale**): drag
    Curio from one to the other, and maximize it on each. Expected: text stays sharp, nothing is
    cut off, and it stays on that screen. (One screen only: set it to 150% and back.)

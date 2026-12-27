@@ -51,6 +51,38 @@ public sealed class WindowFrameTests
     [InlineData(double.PositiveInfinity)]
     public void Without_a_limit_Windows_own_stays(double limit) => Assert.Null(WindowFrame.TrackSize(limit, 1, 16));
 
+    // Maximized, Windows lays the window 8 px beyond the work area on every side; the client is what is left, less 2 px at
+    // an edge where the taskbar hides, so that the pointer can reach it there.
+    [Theory]
+    [InlineData((int)WindowFrame.Edges.None, 0, 0, 1920, 1080)]
+    [InlineData((int)WindowFrame.Edges.Bottom, 0, 0, 1920, 1078)]
+    [InlineData((int)WindowFrame.Edges.Top, 0, 2, 1920, 1080)]
+    [InlineData((int)WindowFrame.Edges.Left, 2, 0, 1920, 1080)]
+    [InlineData((int)WindowFrame.Edges.Right, 0, 0, 1918, 1080)]
+    [InlineData((int)(WindowFrame.Edges.Bottom | WindowFrame.Edges.Left), 2, 0, 1920, 1078)]
+    public void A_maximized_window_leaves_a_hidden_taskbar_reachable(
+        int bars, int left, int top, int right, int bottom)
+    {
+        var client = WindowFrame.MaximizedClient(
+            new WindowFrame.PixelBox(-8, -8, 1928, 1088), new WindowFrame.PixelBox(-8, -8, 8, 8), (WindowFrame.Edges)bars);
+
+        Assert.Equal(new WindowFrame.PixelBox(left, top, right, bottom), client);
+    }
+
+    // The same on a second screen at the left of the first, at 150 %.
+    [Fact]
+    public void The_edges_are_those_of_the_screen_the_window_is_on() =>
+        Assert.Equal(new WindowFrame.PixelBox(-2560, 100, 0, 1538), WindowFrame.MaximizedClient(
+            new WindowFrame.PixelBox(-2571, 89, 11, 1551), new WindowFrame.PixelBox(-11, -11, 11, 11), WindowFrame.Edges.Bottom));
+
+    // Switching "Automatically hide the taskbar" changes the work area: a maximized window is then reckoned again.
+    [Theory]
+    [InlineData(0x001A, 0x002F, true)]    // WM_SETTINGCHANGE, SPI_SETWORKAREA
+    [InlineData(0x001A, 0x0000, false)]   // another setting
+    [InlineData(0x0024, 0x002F, false)]   // another message
+    public void A_changed_work_area_is_noticed(int message, int setting, bool noticed) =>
+        Assert.Equal(noticed, WindowFrame.IsWorkAreaChange((uint)message, setting));
+
     // With the caption style, Avalonia would call the whole height of a title bar draggable, over buttons too; a title bar
     // height hint makes it keep to the resize frame.
     [AvaloniaFact]
