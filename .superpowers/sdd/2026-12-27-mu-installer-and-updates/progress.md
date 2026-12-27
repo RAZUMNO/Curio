@@ -99,3 +99,5 @@
   - for Task 13: README lines on CI and Windows must be true on the day; the ledger's thread id must not go public.
 - Final review fixes (c78588b..f3684df): F1–F8 fixed. Suite at HEAD: Core 972, Online 146, Data 1930, App 2879 pass; Media 984 and the known load failure. Linux AOT publish 0 warnings, runs. Round 2 (scoped, Opus High) starts.
 - Final review round 2 (Opus High, scoped): F1–F8 all addressed, ready to merge; 2 Minor to the backlog (B-12). The pull request is opened. Next: RAZUMNO runs part 1 of docs/windows-smoke/MU.md and merges; then Tasks 13 and 14.
+- RAZUMNO's Windows run of MU.md part 1 (2026-12-27, trial build): setup file made on the PC; step 6: file description and product name Curio, product version 0.1.0, on both files; step 14: CurioApp is 195,121,844 bytes (186 MB). Answers to the other steps asked for.
+  - for Task 13, with the licence: Curio.exe has no copyright line (the setup file says Copyright 2026 RAZUMNO); its original file name reads Curio.dll, harmless.
