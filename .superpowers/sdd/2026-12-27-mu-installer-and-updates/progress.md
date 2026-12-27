@@ -101,4 +101,8 @@
 - Final review round 2 (Opus High, scoped): F1–F8 all addressed, ready to merge; 2 Minor to the backlog (B-12). The pull request is opened. Next: RAZUMNO runs part 1 of docs/windows-smoke/MU.md and merges; then Tasks 13 and 14.
 - RAZUMNO's Windows run of MU.md part 1 (2026-12-27, trial build): setup file made on the PC; step 6: file description and product name Curio, product version 0.1.0, on both files; step 14: CurioApp is 195,121,844 bytes (186 MB). Answers to the other steps asked for.
   - for Task 13, with the licence: Curio.exe has no copyright line (the setup file says Copyright 2026 RAZUMNO); its original file name reads Curio.dll, harmless.
-
+- PR 29 merged by RAZUMNO 2026-12-27 19:14 UTC. Task 13 starts. RAZUMNO chose GPL 3.0 and made the two keys on the PC; only the public halves were sent.
+- Task 13, steps 1 and 2 (92e062b..4353c4f): drawings with the city picture out of the tree, sample pictures compared with the museum's copies (25 of 25, CC0), session links out, keys, LICENSE, LICENSE.txt in the program folder, Copyright. Opus Low review: no Critical; its 2 Important and 4 of 7 Minor were gaps in the check script, closed.
+  - Ruling: the name of another repository of RAZUMNO's leaves the files and the history too (private or not is unknown here; costs nothing).
+  - Ruling: GPL-3.0-only, because RAZUMNO chose "GPL 3.0"; as the only author RAZUMNO can add "or later" at any time.
+  - The scripts that clean and check are not in the repository (they are kept in the project's files). The final run is made from main after this pull request is merged.

@@ -219,8 +219,8 @@ yet: idle memory (about 190 MB without tags, more with many tags), and one rare 
 on Windows. There, on 2026-12-23, idle memory was about 180 MB and the program folder 121 MB.
 
 The Windows checklists of M1 ([M1.md](docs/windows-smoke/M1.md)), M2a ([M2a.md](docs/windows-smoke/M2a.md)) and
-the new look ([MDa.md](docs/windows-smoke/MDa.md)) have passed, after fixes. So has part 1 of the installer's
-([MU.md](docs/windows-smoke/MU.md)): installing, starting and uninstalling. Still open are M2b's
+the new look ([MDa.md](docs/windows-smoke/MDa.md)) have passed, after fixes. Part 1 of the installer's
+([MU.md](docs/windows-smoke/MU.md)), installing, starting and uninstalling, was run on 2026-12-27. Still open are M2b's
 ([M2b.md](docs/windows-smoke/M2b.md)) and part 2 of MU, updating, which needs the first releases. GitHub CI is not
 running.
 
@@ -260,7 +260,7 @@ UI tests run headless and save screenshots to `artifacts/snapshots/`.
 
 Releases are made with `scripts/release.ps1`, on a Windows PC or in GitHub Actions
 ([docs/releasing.md](docs/releasing.md)). The CI workflow also builds Windows (the `Curio-win-x64` artifact of a green
-run under **Actions**). GitHub Actions is not running at the moment, because its minutes are used up.
+run under **Actions**). GitHub Actions is not running at the moment.
 
 ---
 
