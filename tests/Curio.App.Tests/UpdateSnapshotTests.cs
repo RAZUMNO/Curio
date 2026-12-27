@@ -100,6 +100,8 @@ public class UpdateSnapshotTests
                 Assert.Equal(Middle(version), Middle(said), 2.0);
                 Assert.Equal(Middle(version), Middle(button), 2.0);
                 AssertReachable(window, button);
+                // Too new: the way back stands with the sentence.
+                if (state == "too-new") AssertReachable(window, Named<Button>(window, "RestoreButton"));
                 Snapshots.Capture(window, $"mu-start-{state}-{name}");
             }
             finally

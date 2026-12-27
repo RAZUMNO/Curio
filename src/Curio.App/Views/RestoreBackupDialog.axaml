@@ -23,6 +23,8 @@
   <StackPanel Spacing="{StaticResource Space3}">
     <TextBlock x:Name="WarningText" Text="{x:Static res:Strings.RestoreWarning}" TextWrapping="Wrap" IsVisible="{Binding !IsEmpty}"
                LineHeight="{StaticResource BodyLineHeight}" />
+    <TextBlock x:Name="AwayText" Text="{Binding AwayText}" TextWrapping="Wrap" IsVisible="{Binding IsAway}"
+               LineHeight="{StaticResource BodyLineHeight}" />
     <TextBlock x:Name="EmptyText" Classes="secondary" Text="{x:Static res:Strings.RestoreEmpty}" IsVisible="{Binding IsEmpty}" />
     <Border Classes="rows" IsVisible="{Binding !IsEmpty}">
       <ListBox x:Name="BackupList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Margin="{StaticResource DialogRowsMargin}"

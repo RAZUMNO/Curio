@@ -39,12 +39,20 @@ public sealed class BackupRow
 /// <summary>The "Restore a backup" window: what can be restored (newest first), and which one is chosen.</summary>
 public sealed partial class RestoreBackupViewModel : ObservableObject
 {
-    public RestoreBackupViewModel(IReadOnlyList<BackupFile> backups, TimeZoneInfo? zone = null)
+    /// <param name="preferBeforeUpdate">Choose the newest backup made before an update, when there is one.</param>
+    /// <param name="away">A backup folder that cannot be read: the window says so.</param>
+    public RestoreBackupViewModel(IReadOnlyList<BackupFile> backups, TimeZoneInfo? zone = null, bool preferBeforeUpdate = false,
+        string? away = null)
     {
         ArgumentNullException.ThrowIfNull(backups);
         Rows = [.. backups.Select(b => new BackupRow(b, zone ?? TimeZoneInfo.Local))];
-        Selected = Rows.Count > 0 ? Rows[0] : null;
+        Selected = (preferBeforeUpdate ? Rows.FirstOrDefault(r => r.File.Kind == BackupKind.BeforeUpdate) : null) ?? Rows.FirstOrDefault();
+        AwayText = away is null ? null : string.Format(CultureInfo.CurrentCulture, Strings.RestoreFolderAway, away);
     }
+
+    public string? AwayText { get; }
+
+    public bool IsAway => AwayText is not null;
 
     public IReadOnlyList<BackupRow> Rows { get; }
 

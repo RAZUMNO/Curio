@@ -34,7 +34,7 @@ public sealed partial class StartPageViewModel : ObservableObject
     // One for the page's three buttons.
     private readonly OneAtATime _one = new();
 
-    /// <summary>The restore button of a damaged library: its text, or null when there is none.</summary>
+    /// <summary>The restore button of a library that is damaged or too new: its text, or null when there is none.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRestore))]
     public partial string? RestoreText { get; private set; }
@@ -44,7 +44,7 @@ public sealed partial class StartPageViewModel : ObservableObject
     /// <summary>Shows why a library did not open (<see cref="OpenFailure"/>).</summary>
     public void ShowFailure(OpenFailure failure, string? detail) => ErrorText = Text(failure, detail);
 
-    /// <summary>Offers to restore a backup over the damaged library; <paramref name="older"/> when one was tried already.</summary>
+    /// <summary>Offers to restore a backup over the library; <paramref name="older"/> when one was tried already.</summary>
     internal void OfferRestore(Func<Task> restore, bool older)
     {
         _restore = restore;
@@ -60,6 +60,7 @@ public sealed partial class StartPageViewModel : ObservableObject
         OpenFailure.Locked => Strings.StartErrorLocked,
         OpenFailure.TooNew => Strings.StartErrorTooNew,
         OpenFailure.TooOld => Strings.StartErrorTooOld,
+        OpenFailure.InProgramFolder => Strings.StartErrorInProgramFolder,
         OpenFailure.NotALibrary => Strings.StartErrorNotALibrary,
         OpenFailure.AlreadyExists => Strings.StartErrorAlreadyExists,
         OpenFailure.Unreadable => string.Format(CultureInfo.CurrentCulture, Strings.StartErrorUnreadable, detail ?? ""),

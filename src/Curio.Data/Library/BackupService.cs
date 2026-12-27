@@ -329,9 +329,15 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     /// </summary>
     public static IEnumerable<string> NewestFirst(IFileStore files, string folder, string? olderThan = null)
     {
-        ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(folder);
-        var all = files.Enumerate(folder)
+        return NewestFirst(files, [folder], olderThan);
+    }
+
+    /// <summary>The same over several folders together.</summary>
+    internal static IEnumerable<string> NewestFirst(IFileStore files, IReadOnlyList<string> folders, string? olderThan = null)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        var all = folders.SelectMany(files.Enumerate)
             .Select(f => f.Path)
             .Where(p => Order(Path.GetFileName(p)) is not null)
             .OrderByDescending(SortKey);

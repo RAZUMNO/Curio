@@ -21,9 +21,10 @@ public static class PlatformFactory
     public const string DeveloperFfmpegVariable = "CURIO_FFMPEG_DIR";
 
     /// <summary>The Windows services (the Linux ones in development), with the folder the app runs from.</summary>
-    public static PlatformServices CreateDefault() =>
+    /// <param name="programFolder">Where Curio is installed; null for a copy that was not.</param>
+    public static PlatformServices CreateDefault(string? programFolder = null) =>
         new(SystemClock.Instance, new FileStore(), RecycleBinFactory.Create(), new SyncFolderDetector(new WindowsKnownClientRoots()), new FreeSpace(), AppContext.BaseDirectory,
-            Services.AppVersion.Text);
+            Services.AppVersion.Text, programFolder);
 
     /// <summary>
     /// Finds the bundled ffmpeg for this app (blocking: it hashes both exes, so call it on a worker thread). The build copies

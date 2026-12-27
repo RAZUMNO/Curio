@@ -2,6 +2,8 @@ using Curio.Core.Files;
 using Curio.Core.Import;
 using Curio.Core.Thumbs;
 using Curio.Core.Time;
+using Curio.Data.Library;
+using Curio.Media.Files;
 using Curio.Media.Imaging;
 using Curio.Media.Previews;
 using Curio.Media.Video;
@@ -25,6 +27,9 @@ public enum OpenFailure
 
     /// <summary>Made by an early test version of the app, which this one cannot bring up to date.</summary>
     TooOld,
+
+    /// <summary>The folder is Curio's own program folder or lies in it, which an uninstall deletes.</summary>
+    InProgramFolder,
 
     /// <summary>There is no <c>library.db</c> where a library was to be opened.</summary>
     NotALibrary,
@@ -121,7 +126,11 @@ public sealed record FfmpegNotice(FfmpegStatus Status) : HostNotice;
 
 /// <summary>The machine-specific services the host is built on (Windows ones in the app, fakes in tests).</summary>
 public sealed record PlatformServices(IClock Clock, IFileStore Files, IRecycleBin RecycleBin, ISyncFolderDetector SyncDetector, IFreeSpace FreeSpace,
-    string AppFolder, string? AppVersion = null);
+    string AppFolder, string? AppVersion = null, string? ProgramFolder = null)
+{
+    /// <summary>Whether nothing of a library may go into <paramref name="path"/> (<see cref="ProgramFolderCheck"/>). Looks at the disk.</summary>
+    public bool InProgramFolder(string path) => ProgramFolderCheck.Holds(ProgramFolder, path, new FinalPaths());
+}
 
 /// <summary>
 /// The media side of an open library. <paramref name="Video"/> and <paramref name="Ffmpeg"/> are null while ffmpeg is missing

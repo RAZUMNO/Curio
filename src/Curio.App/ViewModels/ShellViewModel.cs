@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Data.Sqlite;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.Core.Files;
@@ -465,6 +466,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         var start = NewStartPage();
         start.ShowFailure(e.Failure, e.Detail);
         if (e.DatabaseDamaged) start.OfferRestore(() => RestoreClosedAsync(request.Root), _restored.ContainsKey(request.Root));
+        // Going back to an older Curio: only a backup from before the update opens here.
+        else if (e.Failure == OpenFailure.TooNew) start.OfferRestore(() => ChooseBackupAsync(request.Root, host: null), older: false);
         CurrentPage = start;
         if (e.Failure == OpenFailure.NotALibrary) ForgetIfRemembered(request.Root);
     }
@@ -649,30 +652,42 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private Func<Task<string>> NewestBackup(string root, string? olderThan) =>
         () => (RestoreForTests ?? LibraryHost.RestoreNewestBackupAsync)(root, _platform, olderThan);
 
-    // "Restore a backup…" of the Library menu: the list, the choice, then the same way as the banner's restore.
-    private async Task RestoreChosenAsync()
+    // "Restore a backup…" of the Library menu.
+    private Task RestoreChosenAsync() => _host is { } host ? ChooseBackupAsync(host.Session.Layout.LibraryRoot, host) : Task.CompletedTask;
+
+    // The list, the choice, then the same way as the banner's restore. host: the open library; null when it is on the
+    // start page, because it does not open.
+    private async Task ChooseBackupAsync(string root, LibraryHost? host)
     {
-        if (Busy || _picking || _host is not { } host) return;
+        if (Busy || _picking) return;
         _picking = true;
         try
         {
-            var layout = host.Session.Layout;
+            var page = CurrentPage;
+            bool Gone() => !ReferenceEquals(_host, host) || (host is null && !ReferenceEquals(CurrentPage, page));
             IReadOnlyList<BackupFile> backups;
+            string? away;
             try
             {
-                backups = await Task.Run(() => BackupService.List(_platform.Files, layout));
+                // An open library knows its backup folder; a closed one is asked.
+                var layout = host?.Session.Layout;
+                (backups, away) = await Task.Run(() => (
+                    layout is null ? LibraryRestore.List(root, _platform.Files) : BackupService.List(_platform.Files, layout),
+                    LibraryRestore.BackupFolderAway(root, _platform.Files)));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
             {
-                if (ReferenceEquals(_host, host))
-                    _toasts?.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, Strings.RestoreListFailed, e.Message), []));
+                if (Gone()) return;
+                var failed = string.Format(CultureInfo.CurrentCulture, Strings.RestoreListFailed, e.Message);
+                if (host is null) Toast(failed);
+                else _toasts?.Show(new ToastMessage(failed, []));
                 return;
             }
 
-            if (Busy || !ReferenceEquals(_host, host)) return;
-            var chosen = await _ui.Dialogs.PickBackupAsync(new RestoreBackupViewModel(backups));
-            if (chosen is null || Busy || !ReferenceEquals(_host, host)) return;
-            var root = layout.LibraryRoot;
+            if (Busy || Gone()) return;
+            // Too new: the backup from before the update is the one that opens.
+            var chosen = await _ui.Dialogs.PickBackupAsync(new RestoreBackupViewModel(backups, preferBeforeUpdate: host is null, away: away));
+            if (chosen is null || Busy || Gone()) return;
             await TrackRestoreAsync(root, () => LibraryHost.RestoreBackupAsync(root, chosen.Path, _platform), chosen: true);
         }
         finally
@@ -699,19 +714,24 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _restoringRoot = root;
         var restore = RestoreCoreAsync(root, put, chosen);
         _restoring = restore;
+        bool choose;
         try
         {
-            await restore;
+            choose = await restore;
         }
         finally
         {
             if (ReferenceEquals(_restoring, restore)) _restoring = null;
             _restoringRoot = null;
         }
+
+        // The newest was not taken by itself: the user chooses.
+        if (choose) await ChooseBackupAsync(root, _host);
     }
 
     // put restores over the closed library and names the file it put there; chosen: the user picked that file.
-    private async Task RestoreCoreAsync(string root, Func<Task<string>> put, bool chosen)
+    // True when the user has to choose the backup.
+    private async Task<bool> RestoreCoreAsync(string root, Func<Task<string>> put, bool chosen)
     {
         await CloseHostAsync();
         var restoring = new OpeningPageViewModel(_ui.Dispatcher, CancelOpen);
@@ -719,12 +739,13 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (_closing) restoring.ShowClosing();
         CurrentPage = restoring;
         string? unfinished = null;
+        var choose = false;
         try
         {
             if (!await UpdateProgramEndedAsync(restoring))
             {
                 CurrentPage = NewStartPage();
-                return;
+                return false;
             }
 
             restoring.ShowRestoring();
@@ -739,6 +760,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             Trace.TraceWarning($"Restore of '{e.Backup}' is not finished: {e.Message}");
             unfinished = e.Backup;
             if (!chosen) _restored[root] = e.Backup;
+        }
+        catch (FileNotFoundException e) when (e.Message == LibraryRestore.FolderAway)
+        {
+            choose = true;
         }
         catch (FileNotFoundException e) when (chosen && e.Message == LibraryRestore.NoBackup)
         {
@@ -771,11 +796,12 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
         _restoring = null;   // the restore is over: reopening is an ordinary open again
         await OpenLibraryAsync(new HostOpenRequest(root, Create: false));
-        if (unfinished is null) return;
+        if (unfinished is null) return choose;
         var database = LibraryPaths.DefaultLayout(root).LibraryDb;
         Toast(await Task.Run(() => _platform.Files.Exists(database))
             ? string.Format(CultureInfo.CurrentCulture, Strings.ToastBackupRestored, unfinished)
             : Strings.ToastRestoreUnfinished);
+        return false;
     }
 
     /// <summary>
@@ -1040,6 +1066,13 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     {
         if (Busy || _host is not { } host || _relocate is not null) return;
         if (await _ui.Dialogs.PickFolderAsync(Strings.RelocatePickTitle) is not { } target) return;
+        if (Busy || !ReferenceEquals(_host, host) || _relocate is not null) return;
+        if (await Task.Run(() => host.InProgramFolder(target)))
+        {
+            if (ReferenceEquals(_host, host)) _toasts?.Show(new ToastMessage(Strings.SettingsFolderInProgram, []));
+            return;
+        }
+
         if (Busy || !ReferenceEquals(_host, host) || _relocate is not null) return;
         var relocate = new RelocateViewModel(target,
             (root, verifyAll, progress, ct) => StartRelocate(host, root, verifyAll, progress, ct),

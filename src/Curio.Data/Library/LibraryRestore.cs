@@ -53,6 +53,10 @@ public static class LibraryRestore
     /// was changed.</summary>
     public const string TooOld = "restore.too_old";
 
+    /// <summary><see cref="FileNotFoundException"/> message: a backup folder cannot be read, and newer backups may be in it
+    /// than in the other one; nothing was changed.</summary>
+    public const string FolderAway = "restore.folder_away";
+
     // The copy while it is made, and once it is checked, marked and complete.
     private const string CopySuffix = ".restore-copy", TempSuffix = ".restore-tmp";
     private const string DamagedPrefix = "library-damaged", ReplacedPrefix = "library-replaced";
@@ -71,7 +75,8 @@ public static class LibraryRestore
     /// <exception cref="FileNotFoundException"><see cref="NoBackup"/>: there is no backup in the folder it looked in, which is the
     /// exception's <see cref="FileNotFoundException.FileName"/> (the damaged database's configured backup folder, or the default
     /// <c>backups</c> when that cannot be read; a configured folder on a missing drive is not replaced by the default); nothing
-    /// was changed.</exception>
+    /// was changed. Or <see cref="FolderAway"/>: the configured folder or the default one cannot be read while the other holds
+    /// backups; the user chooses then (<see cref="List"/>). The <see cref="FileNotFoundException.FileName"/> is that folder.</exception>
     /// <exception cref="InvalidDataException"><see cref="NoUsableBackup"/>.</exception>
     /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: copying or renaming failed. A failure before the
     /// renames leaves <c>library.db</c> as it was and deletes the copy (best effort); a failure of any rename puts back what had
@@ -85,6 +90,55 @@ public static class LibraryRestore
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(clock);
         return Task.Run(() => Restore(libraryRoot, files, clock, olderThan));
+    }
+
+    /// <summary>
+    /// What can be restored over a library that is not open (<see cref="BackupService.List"/>, with the backup folder its
+    /// database names). Reads folders: call it off the UI thread.
+    /// </summary>
+    /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>, as <see cref="BackupService.List"/>.</exception>
+    /// <exception cref="SqliteException">The database cannot be read for another reason than damage.</exception>
+    public static IReadOnlyList<BackupFile> List(string libraryRoot, IFileStore files)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(libraryRoot);
+        ArgumentNullException.ThrowIfNull(files);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(libraryRoot));
+        var layout = LibraryPaths.DefaultLayout(root);
+        return BackupService.List(files, layout.WithBackupFolder(ConfiguredBackupFolder(files, root, layout)));
+    }
+
+    /// <summary>
+    /// The backup folder of the library that cannot be read now (a configured one that is not there, say on an unplugged
+    /// drive); null when all can. Reads folders: call it off the UI thread.
+    /// </summary>
+    public static string? BackupFolderAway(string libraryRoot, IFileStore files)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(libraryRoot);
+        ArgumentNullException.ThrowIfNull(files);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(libraryRoot));
+        var layout = LibraryPaths.DefaultLayout(root);
+        return Away(files, ConfiguredBackupFolder(files, root, layout), layout.BackupFolder);
+    }
+
+    // The default folder that is not there was never needed; a configured one that is not there may hold the newest.
+    private static string? Away(IFileStore files, string configured, string usual)
+    {
+        var own = LibraryPaths.SamePath(configured, usual);
+        if (!own && !Directory.Exists(configured)) return configured;
+        foreach (var folder in own ? [usual] : new[] { configured, usual })
+        {
+            try
+            {
+                _ = files.Enumerate(folder).Any();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"Restore: '{folder}' cannot be read: {e.Message}");
+                return folder;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -113,7 +167,16 @@ public static class LibraryRestore
         using var lck = LibraryLock.Acquire(layout.LockFile);
         FinishInterrupted(files, layout);
         var folder = ConfiguredBackupFolder(files, root, layout);
-        var backups = BackupService.NewestFirst(files, folder, olderThan).ToList();
+        // A backup falls back to the default folder, so the newest may be in either.
+        List<string> folders = LibraryPaths.SamePath(folder, layout.BackupFolder) ? [folder] : [folder, layout.BackupFolder];
+        if (folders.Count > 1 && Away(files, folder, layout.BackupFolder) is { } away)
+        {
+            var other = LibraryPaths.SamePath(away, folder) ? layout.BackupFolder : folder;
+            if (BackupService.NewestFirst(files, other).Any()) throw new FileNotFoundException(FolderAway, away);
+            throw new FileNotFoundException(NoBackup, folder);
+        }
+
+        var backups = BackupService.NewestFirst(files, folders, olderThan).ToList();
         if (backups.Count == 0) throw new FileNotFoundException(NoBackup, folder);
         return PutInPlace(files, layout, clock, DamagedPrefix, (temp, aside, today) =>
             backups.FirstOrDefault(b => TryPrepare(files, b, temp, clock.NowMs, aside, today) is null)
@@ -127,7 +190,7 @@ public static class LibraryRestore
         using var lck = LibraryLock.Acquire(layout.LockFile);
         FinishInterrupted(files, layout);
         var asked = Path.GetFullPath(backupPath);
-        var listed = BackupService.List(files, layout.WithBackupFolder(ConfiguredBackupFolder(files, root, layout)));
+        var listed = List(root, files);
         var backup = listed.FirstOrDefault(b => string.Equals(Path.GetFullPath(b.Path), asked, StringComparison.Ordinal))?.Path
                      ?? throw new FileNotFoundException(NoBackup, backupPath);
         return PutInPlace(files, layout, clock, ReplacedPrefix, (temp, aside, today) =>

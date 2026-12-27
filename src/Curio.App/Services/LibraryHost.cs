@@ -252,6 +252,12 @@ public sealed class LibraryHost : IAsyncDisposable
 
     public MediaServices Media { get; }
 
+    /// <summary>Where Curio is installed; null for a copy that was not.</summary>
+    public string? ProgramFolder => _platform.ProgramFolder;
+
+    /// <inheritdoc cref="PlatformServices.InProgramFolder"/>
+    public bool InProgramFolder(string path) => _platform.InProgramFolder(path);
+
     public IRecycleBin RecycleBin { get; }
 
     public ISyncFolderDetector SyncDetector { get; }
@@ -472,6 +478,8 @@ public sealed class LibraryHost : IAsyncDisposable
     {
         var root = LibraryPaths.Normalize(request.Root)
                    ?? throw new LibraryOpenException(request.Create ? OpenFailure.Unreadable : OpenFailure.NotALibrary, "The library folder is not a full path.");
+        // Before the lock or a folder is made.
+        if (platform.InProgramFolder(root)) throw new LibraryOpenException(OpenFailure.InProgramFolder, null);
         var parts = new Parts();
         var notices = new NoticeHub();
         var inSessionOpen = true;
