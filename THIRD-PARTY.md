@@ -10,7 +10,7 @@ packages) and `scripts/ffmpeg/versions.sh` (ffmpeg). Files named below lie next 
 | Skia, SkiaSharp | `libSkiaSharp.dll` | NuGet `SkiaSharp` (through `Avalonia.Desktop`) | BSD-3-Clause (Skia), MIT (SkiaSharp): `SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt` | https://skia.org · https://github.com/mono/SkiaSharp |
 | HarfBuzz, HarfBuzzSharp | `libHarfBuzzSharp.dll` | NuGet `HarfBuzzSharp` (through `Avalonia.Desktop`) | MIT ("Old MIT", HarfBuzz; MIT, HarfBuzzSharp): `SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt` | https://harfbuzz.github.io · https://github.com/mono/SkiaSharp |
 | ANGLE | `av_libglesv2.dll` | NuGet `Avalonia.Angle.Windows.Natives` | BSD-3-Clause: `ANGLE-LICENSE.txt` | https://chromium.googlesource.com/angle/angle |
-| SQLite | `e_sqlite3.dll` | NuGet `SQLitePCLRaw.lib.e_sqlite3` (through `Microsoft.Data.Sqlite`) | public domain | https://sqlite.org |
+| SQLite | `e_sqlite3.dll` | NuGet `SQLite` (through `Microsoft.Data.Sqlite`) | public domain | https://sqlite.org |
 | SQLitePCLRaw | in `Curio.App.exe` | NuGet (through `Microsoft.Data.Sqlite`) | Apache-2.0 | https://github.com/ericsink/SQLitePCL.raw |
 | Microsoft.Data.Sqlite | in `Curio.App.exe` | NuGet `Microsoft.Data.Sqlite` | MIT | https://github.com/dotnet/efcore |
 | Avalonia, with MicroCom and Tmds.DBus.Protocol | in `Curio.App.exe` | NuGet `Avalonia` | MIT | https://github.com/AvaloniaUI/Avalonia |
