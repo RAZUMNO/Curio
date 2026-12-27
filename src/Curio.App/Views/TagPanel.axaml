@@ -19,15 +19,41 @@
       <MenuItem Name="ParentItem" Header="{x:Static res:Strings.TagsMenuParent}" Command="{Binding AddParent}"
                 IsVisible="{Binding Row.CanEdit}" />
     </ContextMenu>
-    <!-- Past that many groups only those in sight are made (see the code); the scrollbar then guesses the heights. -->
-    <ItemsPanelTemplate x:Key="AllGroups">
-      <StackPanel />
-    </ItemsPanelTemplate>
-    <ItemsPanelTemplate x:Key="GroupsInSight">
-      <VirtualizingStackPanel />
-    </ItemsPanelTemplate>
+    <DataTemplate x:Key="Group" x:DataType="vm:TagPanelGroup">
+      <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Margin="{StaticResource TagGroupMargin}">
+        <TextBlock x:Name="GroupName" Width="{StaticResource TagGroupColumn}" Text="{Binding Header.Title}"
+                   views:TagColor.Key="{Binding Header.ColorKey}" TextTrimming="CharacterEllipsis"
+                   ToolTip.Tip="{Binding Header.Title}" VerticalAlignment="Top"
+                   Padding="{StaticResource TagGroupNamePadding}" />
+        <ItemsControl Grid.Column="1" ItemsSource="{Binding Shown}" AutomationProperties.Name="{Binding Header.Title}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel ItemSpacing="{StaticResource TagChipGap}" LineSpacing="{StaticResource TagChipGap}" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TagPanelItem">
+              <ctl:TagChip Text="{Binding Row.Name}" CountText="{Binding Row.CountText}" ColorKey="{Binding Row.ColorKey}"
+                           IsImplied="{Binding Row.IsDimmed}" AccessibleName="{Binding Row.AccessibleName}"
+                           Command="{Binding Search}" ToolTip.Tip="{Binding Row.Tooltip}"
+                           AddCommand="{Binding AddShown}" AddName="{Binding Row.AddAllName}"
+                           RemoveCommand="{Binding RemoveShown}" RemoveName="{Binding Row.RemoveName}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button x:Name="MoreTags" Grid.Row="1" Grid.Column="1" Classes="link" Content="{Binding MoreText}"
+                Command="{Binding ShowMore}" IsVisible="{Binding HasMore}" HorizontalAlignment="Left" />
+      </Grid>
+    </DataTemplate>
   </UserControl.Resources>
   <UserControl.Styles>
+    <Style Selector="ItemsControl.many">
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </Setter>
+    </Style>
     <Style Selector="TextBlock.secondary">
       <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
@@ -54,33 +80,11 @@
 
     <!-- A group's name on the left, its chips beside it. Groups and chips come a few at a time (see the view model), and
          a group has chips for 60 of its tags until more are asked for. -->
-    <ItemsControl x:Name="TagList" ItemsSource="{Binding ShownGroups}">
+    <ItemsControl x:Name="TagList" ItemsSource="{Binding Lists}">
       <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="vm:TagPanelGroup">
-          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Margin="{StaticResource TagGroupMargin}">
-            <TextBlock x:Name="GroupName" Width="{StaticResource TagGroupColumn}" Text="{Binding Header.Title}"
-                       views:TagColor.Key="{Binding Header.ColorKey}" TextTrimming="CharacterEllipsis"
-                       ToolTip.Tip="{Binding Header.Title}" VerticalAlignment="Top"
-                       Padding="{StaticResource TagGroupNamePadding}" />
-            <ItemsControl Grid.Column="1" ItemsSource="{Binding Shown}" AutomationProperties.Name="{Binding Header.Title}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <WrapPanel ItemSpacing="{StaticResource TagChipGap}" LineSpacing="{StaticResource TagChipGap}" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:TagPanelItem">
-                  <ctl:TagChip Text="{Binding Row.Name}" CountText="{Binding Row.CountText}" ColorKey="{Binding Row.ColorKey}"
-                               IsImplied="{Binding Row.IsDimmed}" AccessibleName="{Binding Row.AccessibleName}"
-                               Command="{Binding Search}" ToolTip.Tip="{Binding Row.Tooltip}"
-                               AddCommand="{Binding AddShown}" AddName="{Binding Row.AddAllName}"
-                               RemoveCommand="{Binding RemoveShown}" RemoveName="{Binding Row.RemoveName}" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <Button x:Name="MoreTags" Grid.Row="1" Grid.Column="1" Classes="link" Content="{Binding MoreText}"
-                    Command="{Binding ShowMore}" IsVisible="{Binding HasMore}" HorizontalAlignment="Left" />
-          </Grid>
+        <DataTemplate x:DataType="vm:TagPanelList">
+          <ItemsControl x:Name="TagGroups" ItemsSource="{Binding Groups}" IsVisible="{Binding IsShown}"
+                        Classes.many="{Binding HasManyGroups}" ItemTemplate="{StaticResource Group}" />
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>

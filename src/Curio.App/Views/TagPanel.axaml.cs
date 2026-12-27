@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Curio.App.ViewModels;
@@ -16,9 +15,6 @@ namespace Curio.App.Views;
 /// </summary>
 public partial class TagPanel : UserControl
 {
-    // A library with hundreds of groups would take seconds to lay all out.
-    private const int ManyGroups = 50;
-
     private TagChip? _menuOn;
     private TagPanelViewModel? _panel;
 
@@ -55,22 +51,15 @@ public partial class TagPanel : UserControl
     {
         if (_panel is not null) _panel.PropertyChanged -= OnPanelChanged;
         _panel = panel;
-        if (panel is null) return;
-        panel.PropertyChanged += OnPanelChanged;
-        PickPanel();
+        if (panel is not null) panel.PropertyChanged += OnPanelChanged;
     }
 
+    // The list of the next selection: the one before is out of sight, and a chip of it must not keep the keys.
     private void OnPanelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // The list of the next selection: the groups are all known by then.
-        if (e.PropertyName == nameof(TagPanelViewModel.ShownGroups)) PickPanel();
-    }
-
-    private void PickPanel()
-    {
-        var key = _panel?.Groups.Count > ManyGroups ? "GroupsInSight" : "AllGroups";
-        if (this.TryFindResource(key, out var found) && found is ITemplate<Panel?> template && !ReferenceEquals(TagList.ItemsPanel, template))
-            TagList.ItemsPanel = template;
+        if (e.PropertyName != nameof(TagPanelViewModel.ShownGroups)) return;
+        var focus = TopLevel.GetTopLevel(this)?.FocusManager;
+        if (focus?.GetFocusedElement() is Visual held && TagList.IsVisualAncestorOf(held)) focus.Focus(null);
     }
 
     /// <summary>The last chip was taken off by keyboard: the focus is wanted in the tag box.</summary>

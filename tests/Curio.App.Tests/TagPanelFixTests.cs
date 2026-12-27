@@ -135,6 +135,8 @@ public class TagPanelFixTests
         await f.GiveAsync([f.Files[1]], Tag("sky"));
         var queue = new QueuedUiDispatcher();
         var panel = new TagPanelViewModel(f.Host, f.Ui with { Dispatcher = queue }, f.Edits);
+        var now = 0L;
+        panel.Clock = () => now += System.Diagnostics.Stopwatch.Frequency / 500;   // every look finds 2 ms gone
         async Task ReadAsync(long file)
         {
             panel.Show([file], false);
@@ -154,9 +156,14 @@ public class TagPanelFixTests
 
         await ReadAsync(f.Files[1]);
         var stopped = group.Shown.Count;
-        queue.RunAll();
-        Assert.Equal(stopped, group.Shown.Count);
+        while (queue.Count > 0)
+        {
+            queue.RunOne();
+            Assert.InRange(group.Shown.Count, 0, stopped);   // taken down, never filled further
+        }
+
         Assert.Equal(["sky"], panel.ShownGroups.Single().Shown.Select(t => t.Row.Name));
+        Assert.Single(panel.Lists);
 
         await panel.CloseAsync();
     }
@@ -216,7 +223,7 @@ public class TagPanelFixTests
         await f.UntilAsync(() => f.Page.Tags!.ShownGroups.Count == groups, "the groups");
         Pump(f);
 
-        var list = Panel(f).FindControl<ItemsControl>("TagList")!;
+        var list = Panel(f).GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "TagGroups" && c.IsVisible);
         Assert.Equal(virtualized, list.ItemsPanelRoot is VirtualizingStackPanel);
         Assert.NotEmpty(Chips(f));
     }

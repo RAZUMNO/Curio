@@ -485,7 +485,8 @@ public class TagChipsPerformanceTests(ITestOutputHelper output)
                 return steps;
             }
 
-            int Made() => view.GetVisualDescendants().OfType<TagChip>().Count();
+            // Those on screen: a list that is being taken down is out of sight.
+            int Made() => view.GetVisualDescendants().OfType<TagChip>().Count(c => c.IsEffectivelyVisible);
 
             var firsts = new List<double>();
             var longest = new List<double>();
@@ -544,9 +545,33 @@ public class TagChipsPerformanceTests(ITestOutputHelper output)
             Assert.Equal(560, group.Shown.Count);
 
             // Another selection takes all those chips down in the step that shows its first ones.
-            panel.Show([f.Files[0]], false);
-            Read();
-            output.WriteLine($"Another selection with {Made()} chips up: {Step():F1} ms");
+            // The same 800 chips up again, a few times; a later run has nothing left to compile.
+            var changes = new List<double>();
+            var takingDown = new List<double>();
+            for (var run = 0; run < 4; run++)
+            {
+                if (run > 0)
+                {
+                    panel.Show(f.Files, false);
+                    Read();
+                    Rest();
+                    view.GetVisualDescendants().OfType<Button>().First(b => b.Name == "MoreTags" && b.IsEffectivelyVisible).Command!.Execute(null);
+                    Settle();
+                    Rest();
+                }
+
+                var up = Made();
+                Assert.True(up >= 800, $"{up} chips up");
+                panel.Show([f.Files[0]], false);
+                Read();
+                changes.Add(Step());
+                takingDown.Add(Rest().DefaultIfEmpty().Max());
+                output.WriteLine($"Another selection with {up} chips up: {changes[^1]:F1} ms, then longest {takingDown[^1]:F1} ms");
+            }
+
+            var change = changes.Order().ElementAt(changes.Count / 2);
+            Assert.True(change < 100, $"another selection {change:F1} ms");
+            Assert.True(takingDown.Order().ElementAt(takingDown.Count / 2) < 60, $"taking down {takingDown.Max():F1} ms");
         }
         finally
         {

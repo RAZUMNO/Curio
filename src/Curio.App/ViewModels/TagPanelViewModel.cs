@@ -92,9 +92,24 @@ public sealed class TagPanelItem(TagPanelRow row, ICommand remove, ICommand addT
     }
 }
 
+/// <summary>How much one step may do: so many chips, and no more once its time is up; at least one.</summary>
+internal sealed class ChipStep(int count, Func<long> clock)
+{
+    private readonly long _until = clock() + (Stopwatch.Frequency / 40);   // 25 ms
+
+    public int Made { get; private set; }
+
+    public bool Take()
+    {
+        if (Made >= count || Made > 0 && clock() >= _until) return false;
+        Made++;
+        return true;
+    }
+}
+
 /// <summary>
 /// A group and its tags: <see cref="Folded"/> of them are shown until more are asked for. Their chips come a few at a
-/// time (<see cref="Fill"/>), each being a millisecond's work.
+/// time (<see cref="Fill"/>), each being a millisecond's work or more.
 /// </summary>
 public sealed class TagPanelGroup : ObservableObject
 {
@@ -174,16 +189,15 @@ public sealed class TagPanelGroup : ObservableObject
     }
 
     /// <summary>
-    /// Makes chips until there are all that should show, or <paramref name="budget"/> is spent. False: some are left.
+    /// Makes chips until there are all that should show, or <paramref name="step"/> is over. False: some are left.
     /// </summary>
-    internal bool Fill(ref int budget)
+    internal bool Fill(ChipStep step)
     {
         var target = Target;
         for (var i = 0; i < target; i++)
         {
             if (i < Shown.Count && ReferenceEquals(Shown[i], Tags[i])) continue;
-            if (budget <= 0) return false;
-            budget--;
+            if (!step.Take()) return false;
             var at = Shown.IndexOf(Tags[i]);
             if (at >= 0) Shown.Move(at, i);
             else Shown.Insert(i, Tags[i]);
@@ -201,6 +215,22 @@ public sealed class TagPanelGroup : ObservableObject
 }
 
 /// <summary>
+/// The groups of one selection on screen. Once another takes its place it is out of sight, and is emptied a step at a
+/// time: taking hundreds of chips down at once would hold the UI thread long.
+/// </summary>
+public sealed partial class TagPanelList : ObservableObject
+{
+    public AvaloniaList<TagPanelGroup> Groups { get; } = [];
+
+    [ObservableProperty]
+    public partial bool IsShown { get; internal set; } = true;
+
+    /// <summary>So many groups that only those in sight are made; the scrollbar then guesses the heights.</summary>
+    [ObservableProperty]
+    public partial bool HasManyGroups { get; internal set; }
+}
+
+/// <summary>
 /// The tags and the rating of the selected files (spec §6.2, §6.3), and the tag box above them. The tags are read off the
 /// UI thread; a newer <see cref="Show"/> or edit cancels the reading before, and a late answer is dropped where it would be
 /// applied. The old list stays until the new one is there, except when more than <see cref="CountingAbove"/> files were
@@ -212,11 +242,17 @@ public sealed partial class TagPanelViewModel : ObservableObject
     /// <summary>Above this many selected files the panel says "Counting tags…" while it reads.</summary>
     internal const int CountingAbove = 5_000;
 
-    // Chips come in steps, so that no step holds the UI thread long. The first is larger: it is what is seen at once.
+    // Chips come and go in steps, so that no step holds the UI thread long. The first is larger and is not cut short: it
+    // is what is seen at once. Those after it make as many as the one before would have made in its time.
     private const int FirstChips = 40;
     private const int ChipsPerStep = 20;
+    private const int FewestChips = 5;
+    private const int MostChips = 100;
+    private const int ManyGroups = 50;   // a library with hundreds of groups would take seconds to lay all out
 
     private int _filling;   // the number of the filling that runs; another stops it
+    private TagPanelList _list = new();
+    private bool _takingDown;
 
     private readonly LibraryHost _host;
     private readonly UiContext _ui;
@@ -246,6 +282,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
             new(null, Strings.RatingNone), new(FileRating.General, Strings.RatingGeneral), new(FileRating.Sensitive, Strings.RatingSensitive),
             new(FileRating.Questionable, Strings.RatingQuestionable), new(FileRating.Explicit, Strings.RatingExplicit),
         ];
+        Lists = [_list];
         host.Tags.Changed += OnTagsChanged;
         host.Matches.Written += OnCountsWritten;
         edits.Done += OnEditDone;
@@ -275,8 +312,13 @@ public sealed partial class TagPanelViewModel : ObservableObject
     /// The <see cref="Groups"/> on screen: they come with their chips, step by step. The list is another one for another
     /// selection; an edit changes it in place.
     /// </summary>
-    [ObservableProperty]
-    public partial AvaloniaList<TagPanelGroup> ShownGroups { get; private set; } = [];
+    public AvaloniaList<TagPanelGroup> ShownGroups => _list.Groups;
+
+    /// <summary>The list on screen, last, and those before it that are not empty yet.</summary>
+    public AvaloniaList<TagPanelList> Lists { get; }
+
+    /// <summary>Test seam: what the length of a step is measured by.</summary>
+    internal Func<long> Clock { get; set; } = Stopwatch.GetTimestamp;
 
     /// <summary>The same as <see cref="Groups"/>, flat: a heading, its tags, the next heading (the list is virtualized).</summary>
     [ObservableProperty]
@@ -410,7 +452,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
         _loadedFor = [];
         _filling++;
         Groups = [];
-        ShownGroups = [];
+        NewList(0);
         Entries = [];
         HasNoTags = false;
         Failure = null;
@@ -548,7 +590,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
             else
             {
                 Groups = groups;
-                ShownGroups = [];
+                NewList(groups.Count);
             }
 
             Entries = [.. Groups.SelectMany(Flat)];
@@ -587,33 +629,91 @@ public sealed partial class TagPanelViewModel : ObservableObject
         }
     }
 
+    // Another list takes the place of the one on screen; one that has nothing to take down serves again.
+    private void NewList(int groups)
+    {
+        if (_list.Groups.Count > 0)
+        {
+            _list.IsShown = false;
+            _list = new TagPanelList { HasManyGroups = groups > ManyGroups };
+            Lists.Add(_list);
+            OnPropertyChanged(nameof(ShownGroups));
+            if (!_takingDown)
+            {
+                PostTakeDown(new ChipStep(ChipsPerStep, Clock), 0);
+            }
+        }
+        else _list.HasManyGroups = groups > ManyGroups;
+    }
+
+    // Since the last step began, it has also been laid out: that is what its chips cost.
+    private ChipStep After(ChipStep last, ref long began)
+    {
+        var now = Clock();
+        var fits = (long)last.Made * (Stopwatch.Frequency / 40) / Math.Max(1, now - began);
+        began = now;
+        var most = Math.Min(MostChips, Math.Max(ChipsPerStep, 2 * last.Made));   // a step may be cheap by chance
+        return new ChipStep((int)Math.Clamp(fits, FewestChips, most), Clock);
+    }
+
+    private void PostTakeDown(ChipStep step, long began)
+    {
+        _takingDown = true;
+        _ui.Dispatcher.PostBackground(() => TakeDown(step, began));
+    }
+
+    // One step of emptying the lists out of sight, from the end.
+    private void TakeDown(ChipStep step, long began)
+    {
+        _takingDown = false;
+        if (_closed) return;
+        if (step.Made > 0) step = After(step, ref began);
+        else (step, began) = (new ChipStep(ChipsPerStep, Clock), Clock());
+        while (Lists.Count > 1)
+        {
+            var groups = Lists[0].Groups;
+            if (groups.Count == 0) Lists.RemoveAt(0);
+            else if (groups[^1].Shown is { Count: > 0 } chips)
+            {
+                if (!step.Take()) break;
+                chips.RemoveAt(chips.Count - 1);
+            }
+            else groups.RemoveAt(groups.Count - 1);
+        }
+
+        if (Lists.Count > 1) PostTakeDown(step, began);
+    }
+
     // One step of the filling, and the next one posted behind what is drawn and typed meanwhile.
-    private void Fill(int budget)
+    private void Fill(int count)
     {
         var number = ++_filling;
-        if (!Step(budget)) Next();
+        var began = Clock();
+        var step = new ChipStep(count, count == FirstChips ? () => 0 : Clock);
+        if (!Step(step)) Next();
 
         void Next() => _ui.Dispatcher.PostBackground(() =>
         {
-            if (number == _filling && !_closed && !Step(ChipsPerStep)) Next();
+            if (number != _filling || _closed) return;
+            step = After(step, ref began);
+            if (!Step(step)) Next();
         });
     }
 
-    private bool Step(int budget)
+    private bool Step(ChipStep step)
     {
         for (var i = 0; i < Groups.Count; i++)
         {
             var group = Groups[i];
             if (i >= ShownGroups.Count || !ReferenceEquals(ShownGroups[i], group))
             {
-                if (budget <= 0) return false;
-                budget--;   // a heading is about a chip's work
+                if (!step.Take()) return false;   // a heading is about a chip's work
                 var at = ShownGroups.IndexOf(group);
                 if (at >= 0) ShownGroups.Move(at, i);
                 else ShownGroups.Insert(i, group);
             }
 
-            if (!group.Fill(ref budget)) return false;
+            if (!group.Fill(step)) return false;
         }
 
         return true;
