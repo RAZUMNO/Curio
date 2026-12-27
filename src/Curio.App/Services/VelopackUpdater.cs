@@ -18,7 +18,7 @@ namespace Curio.App.Services;
 /// </summary>
 public sealed class VelopackUpdater(
     ReleaseFeed feed, IReadOnlyList<string> keys, IVelopackLocator? locator = null, CurioProcesses? processes = null)
-    : IAppUpdater
+    : IAppUpdater, IDisposable
 {
     private const string ListName = "signed-list.json";
     private const string SignatureName = ListName + ".sig";
@@ -34,6 +34,16 @@ public sealed class VelopackUpdater(
 
     // Open from the last check of the package until this process ends, so that nobody can change it meanwhile.
     private FileStream? _held;
+
+    /// <summary>
+    /// Closes the package that is held. Once an install was started, the app must not call this before the process ends:
+    /// until then nobody may change what the update program is going to unpack.
+    /// </summary>
+    public void Dispose()
+    {
+        _held?.Dispose();
+        _held = null;
+    }
 
     public bool IsInstalled => Here() is not null;
 
@@ -321,7 +331,8 @@ public sealed class VelopackUpdater(
         }
     }
 
-    // Packages of versions above ours, and only files named as ours are. False when one could not be deleted.
+    // Packages of versions above ours, also the .partial that a process killed while Velopack checked one leaves (up to
+    // 500 MB), and only files named as ours are. False when one could not be deleted.
     private static bool DeleteNewer(Installation here, string? keep)
     {
         if (!Directory.Exists(here.Packages)) return true;
@@ -331,7 +342,8 @@ public sealed class VelopackUpdater(
         {
             var name = Path.GetFileName(file);
             if (name != keep && name.Split('-') is [_, var number, _] && ReleaseVersion.Parse(number) is { } version
-                && name == SignedList.PackageName(version) && version > here.Version)
+                && (name == SignedList.PackageName(version) || name == SignedList.PackageName(version) + ".partial")
+                && version > here.Version)
             {
                 Delete(file);
                 all &= !File.Exists(file);

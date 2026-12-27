@@ -18,6 +18,7 @@ public sealed class VelopackUpdaterTests : IDisposable
     private readonly FakeGitHub _github = new();
     private readonly string _root = Directory.CreateTempSubdirectory("curio-install-").FullName;
     private readonly FakeProcess _process = new();
+    private readonly List<VelopackUpdater> _updaters = [];
 
     public VelopackUpdaterTests()
     {
@@ -29,6 +30,8 @@ public sealed class VelopackUpdaterTests : IDisposable
 
     public void Dispose()
     {
+        // Else Windows would not delete a package that an install still holds.
+        foreach (var updater in _updaters) updater.Dispose();
         _key.Dispose();
         _github.Dispose();
         Directory.Delete(_root, recursive: true);
@@ -47,8 +50,14 @@ public sealed class VelopackUpdaterTests : IDisposable
     private VelopackUpdater Updater(TestKey? key = null, string current = "0.1.0")
     {
         string[] keys = [(key ?? _key).Public];
-        return new VelopackUpdater(
-            new ReleaseFeed(_github, Version.Parse(current), keys), keys, new Installed(_root, current, _process));
+        return Kept(new VelopackUpdater(
+            new ReleaseFeed(_github, Version.Parse(current), keys), keys, new Installed(_root, current, _process)));
+    }
+
+    private VelopackUpdater Kept(VelopackUpdater updater)
+    {
+        _updaters.Add(updater);
+        return updater;
     }
 
     private static async Task<ReadyUpdate> Download(VelopackUpdater updater, IProgress<int>? progress = null) =>
@@ -368,6 +377,39 @@ public sealed class VelopackUpdaterTests : IDisposable
         Assert.NotNull(await Updater().ReadyAsync(Ct));
     }
 
+    [Theory]
+    [InlineData("ready")]
+    [InlineData("discard")]
+    public async Task A_half_checked_package_of_a_killed_process_goes(string next)
+    {
+        var updater = Updater();
+        await Download(updater);
+        string Partial(string version) => Nupkg(version) + ".partial";
+        string[] others = [Path.GetFileName(Partial("0.1.0")), "somebody.partial", "CurioApp-9-full.nupkg.partial"];
+        foreach (var name in others) File.WriteAllText(Path.Combine(Packages, name), name);
+        File.WriteAllText(Partial("0.2.0"), "half a package");
+        File.WriteAllText(Partial("0.3.0"), "half a package");
+
+        if (next == "ready") Assert.NotNull(await updater.ReadyAsync(Ct));
+        else await updater.DiscardAsync();
+
+        Assert.False(File.Exists(Partial("0.2.0")));
+        Assert.False(File.Exists(Partial("0.3.0")));
+        Assert.All(others, name => Assert.True(File.Exists(Path.Combine(Packages, name)), name));
+    }
+
+    [Fact]
+    public async Task Disposing_closes_the_held_package()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the handle is tried with .NET's own lock");
+        var updater = Updater();
+        await updater.InstallAsync(await Download(updater), restart: true);
+
+        updater.Dispose();
+
+        Assert.False(Held(Nupkg("0.2.0")));
+    }
+
     [Fact]
     public async Task Discarding_that_deletes_nothing_is_told()
     {
@@ -400,8 +442,8 @@ public sealed class VelopackUpdaterTests : IDisposable
         Directory.CreateDirectory(folder);
         var theirs = Path.Combine(folder, FakeGitHub.PackageName("0.2.0"));
         File.WriteAllBytes(theirs, Package);
-        var updater = new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), [_key.Public]), [_key.Public],
-            new Installed(_root, "0.1.0", _process, id, folder));
+        var updater = Kept(new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), [_key.Public]), [_key.Public],
+            new Installed(_root, "0.1.0", _process, id, folder)));
 
         Assert.False(updater.IsInstalled);
         Assert.Null(await updater.ReadyAsync(Ct));
@@ -519,8 +561,8 @@ public sealed class VelopackUpdaterTests : IDisposable
         var processes = new CurioProcesses(_ => [new RunningProcess(2, "Curio", null)], 1, "Curio");
         IAppUpdater[] updaters =
         [
-            new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), [_key.Public]), [_key.Public],
-                new Installed(_root, null, _process), processes),
+            Kept(new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), [_key.Public]), [_key.Public],
+                new Installed(_root, null, _process), processes)),
             new NoUpdater(),
         ];
         File.WriteAllBytes(Nupkg("0.2.0"), Package);
@@ -550,8 +592,8 @@ public sealed class VelopackUpdaterTests : IDisposable
         var processes = new CurioProcesses(
             name => [new RunningProcess(2, name, Path.Combine(_root, name == "Update" ? "Update.exe" : "current/Curio.exe"))],
             1, "Curio");
-        var updater = new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), [_key.Public]), [_key.Public],
-            new Installed(_root, "0.1.0", _process), processes);
+        var updater = Kept(new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), [_key.Public]), [_key.Public],
+            new Installed(_root, "0.1.0", _process), processes));
 
         Assert.True(updater.IsInstalled);
         Assert.Equal(_root, updater.ProgramFolder);

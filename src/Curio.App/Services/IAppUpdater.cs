@@ -22,7 +22,10 @@ public interface IAppUpdater
 
     Task<ReleaseOffer?> FindAsync(bool tests, CancellationToken ct);
 
-    /// <summary>When this does not end well, what was ready before stays ready.</summary>
+    /// <summary>
+    /// When this does not end well, what was ready before stays ready. One exception: when the last hand-over to Velopack,
+    /// after a complete and checked download, fails, the older one is gone.
+    /// </summary>
     Task<ReadyUpdate> DownloadAsync(ReleaseOffer offer, IProgress<int>? progress, CancellationToken ct);
 
     /// <summary>Deletes what was downloaded; throws when it is all still there afterwards.</summary>
