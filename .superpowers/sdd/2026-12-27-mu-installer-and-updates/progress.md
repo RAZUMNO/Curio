@@ -106,3 +106,6 @@
   - Ruling: the name of another repository of RAZUMNO's leaves the files and the history too (private or not is unknown here; costs nothing).
   - Ruling: GPL-3.0-only, because RAZUMNO chose "GPL 3.0"; as the only author RAZUMNO can add "or later" at any time.
   - The scripts that clean and check are not in the repository (they are kept in the project's files). The final run is made from main after this pull request is merged.
+- Task 13: complete. PR 30 of the archive merged; the cleaned copy was made from it, checked, built and tested, and is the first history of this repository.
+- Task 14, steps 1 to 4: moved and public since 2026-12-27; what GitHub holds was compared object by object with the checked copy first. The environment `release` is set up by RAZUMNO.
+- CI runs again: main failed 143 tests on Windows and 1 on Linux. 11 fixes (d95fbd2..9045d18): one fault of the app (a public key off the curve threw on Windows instead of being refused), the rest in the tests. B-14 to the backlog. Read by the controller (Opus): approved.

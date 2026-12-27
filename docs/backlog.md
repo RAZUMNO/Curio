@@ -404,6 +404,16 @@ The city picture was left out of the public repository (auto-update spec §5.2, 
 **Done when:** MD-b has made a picture that may be public and new drawings that show it, and the Updates section and the
 start page line have their looks in the three game themes.
 
+### B-14 · A library in a very long folder path breaks on Windows
+
+Found on 2026-12-27 when CI ran on Windows again. libvips opens no path over 260 characters unless Windows' own
+LongPathsEnabled is on (off by default), and it reads the stored files by their full path (`ImageProbe.Read`,
+`ImageReads.ShrinkRead`, `PixelHashReader`, `PreviewLoopMaker`). So a files folder longer than about 180 characters can make
+every picture in it unreadable; a still longer one also the database. Importing files with long paths is fine. ffmpeg's
+side is not checked.
+
+**Done when:** such a folder is refused with a clear sentence when it is chosen, or the files in it can be read.
+
 ### B-13 · Before 0.1.0 leaves its test phase: keep copies of the LGPL sources?
 
 The sources of the LGPL libraries in the app (FFmpeg, libvips and what is in it) are only linked on other people's
