@@ -343,7 +343,7 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 
 ## 11. Testing & CI
 
-- TDD per bead (red → green → refactor).
+- TDD per task (red → green → refactor).
 - Data: temporary SQLite files; migrations tested up from an empty DB.
 - Online: recorded HTTP fixtures; **no live network in CI** (deterministic, no
   account bans). Optional manual "live smoke" command per adapter.
@@ -357,7 +357,7 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   5 minutes) that the user runs on the CI artifact.
 - Performance budgets (§7) become benchmark tests (BenchmarkDotNet) from M1/M2 on.
 
-## 12. Roadmap (each = one beads epic)
+## 12. Roadmap (each has its own spec and plans)
 
 | # | Milestone | Delivers | Depends on |
 |---|---|---|---|
@@ -377,7 +377,7 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 
 Usable as a local tagger after **M2**; online features arrive one at a time after that.
 
-**Backlog (not committed):** cloud sync folder as files location (`ts-tm3`,
+**Ideas (not committed; bugs and follow-ups are in `docs/backlog.md`):** cloud sync folder as files location (`ts-tm3`,
 after M1), local AI auto-tagger (WD tagger ONNX), artist/tag
 subscriptions, browser extension, Hydrus-style user-defined parsers, sandboxed
 out-of-process decoder (AppContainer), pixiv-tag translation helper, more UI

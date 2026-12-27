@@ -1,11 +1,5 @@
-
-# Beads / Dolt files (added by bd init)
-.beads/PRIME.md
-.dolt/
+# Local databases
 *.db
-.beads-credential-key
-.beads/proxieddb/
-*.gate.lock*
 
 # .NET build output
 bin/
