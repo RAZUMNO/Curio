@@ -520,6 +520,18 @@ public sealed partial class VelopackUpdaterTests : IDisposable
     {
         var updater = Updater();
         var ready = await Download(updater);
+        if (OperatingSystem.IsWindows())
+        {
+            // The held file is the protection itself: it cannot be deleted, and the update goes on with it.
+            _process.Meanwhile = () => Assert.Throws<IOException>(() => File.Delete(Nupkg("0.2.0")));
+
+            await updater.InstallAsync(ready, restart: true, Ct);
+
+            Assert.Contains(Nupkg("0.2.0"), Assert.Single(_process.Started).Arguments);
+            Assert.True(File.Exists(Nupkg("0.2.0")));
+            return;
+        }
+
         _process.Meanwhile = () => File.Delete(Nupkg("0.2.0"));
 
         Assert.Equal(UpdateProblem.Damaged, await Problem(updater.InstallAsync(ready, restart: true, Ct)));
