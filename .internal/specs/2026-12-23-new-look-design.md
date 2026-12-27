@@ -462,7 +462,7 @@ overrule any of them).
 - Review shows the two pictures side by side when exactly one item is selected. Every import batch is titled "Import".
 
 **Grid, lists, Tags page**
-- A selected list row has a fill and heavier text, no stripe at its edge (user). A hovered row has its own
+- A selected list row has a fill and heavier text, no stripe at its edge. A hovered row has its own
   lighter fill (`RowHoverBrush`).
 - A picture that fills its tile loses 30 % of the cut at the top and 70 % at the bottom. The badge is at the lower left.
 - The Tags page's hint "Select a tag to see its rules…" and the word "Groups" are no longer on screen.
