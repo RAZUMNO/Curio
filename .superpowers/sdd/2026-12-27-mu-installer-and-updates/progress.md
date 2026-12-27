@@ -85,3 +85,6 @@
   - for RAZUMNO at Task 13: LGPL sources are links to other people's servers; the choice is to mirror them beside the release or not.
   - after the library update (PR 28): fetch the texts of Avalonia, SQLite, SQLitePCLRaw again.
   - ts-ahp.36 stays: a CI publish has to pass first.
+- Merged main (PR 28: Avalonia 12.2.2, Microsoft.Data.Sqlite 11.0.1, SQLite 3.55.0, SQLitePCLRaw 3.0.5): one conflict, THIRD-PARTY.md; licence texts and sources moved to the new versions. The whole suite runs again before the final review.
+- Task 11: built (1ad52c0..5eac4a2); Opus Low review: needs fixes, 4 Important (FFmpeg from a cache others can write, instructions that allow a stranger's FFmpeg, a failed vpk step passes, key not limited to main) and 5 Minor, in task-11-findings.md.
+  - Ruling: Build gets -Trial, because part 1 of the checklist runs before the merge and a normal Build wants origin/main.
