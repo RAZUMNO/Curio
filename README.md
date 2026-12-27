@@ -191,11 +191,11 @@ where it left off. An import you cancel stops and does not resume.
 |---|---|---|
 | M0 Foundation | App shell, dark and light, a thumbnail grid that scrolls 500,000 items smoothly, CI with a NativeAOT Windows build | **Done** |
 | M1a Library engine | Library folder, database, import pipeline, all hashes, near-duplicate hold, trash, library check, backups | **Done** |
-| M1b See and find | Thumbnails for images and videos, previews that play in the grid, import and review screens, search, settings | **Built**, not yet tested on Windows |
-| M2a Tags | Tags, groups, synonyms and parents, suggestions, bulk tagging, rating, Inbox and archive, tag search, restoring a backup | **Built**, not yet tested on Windows |
-| M2b Organize | Folders, smart folders, folder import, export | **Built**, not yet tested on Windows |
-| MD-a New look | A new page layout and the Curio theme on every screen, light and dark | **Built**, not yet tested on Windows |
-| MU Installer and updates | One setup file; Curio finds, checks and installs its own new versions | **Built**, not yet tested on Windows |
+| M1b See and find | Thumbnails for images and videos, previews that play in the grid, import and review screens, search, settings | **Done**, checked on Windows |
+| M2a Tags | Tags, groups, synonyms and parents, suggestions, bulk tagging, rating, Inbox and archive, tag search, restoring a backup | **Done**, checked on Windows |
+| M2b Organize | Folders, smart folders, folder import, export | **Built**, not yet checked on Windows |
+| MD-a New look | A new page layout and the Curio theme on every screen, light and dark | **Done**, checked on Windows |
+| MU Installer and updates | One setup file; Curio finds, checks and installs its own new versions | **Built**; installing checked on Windows, updating not yet |
 | MD-b Themes | Three more themes to choose from in Settings | Planned |
 | M3 Viewer | In-app image and video viewer, external viewers | Planned |
 | M4–M6 Online | Accounts, downloads, booru sites, reverse image search | Planned |
@@ -215,13 +215,14 @@ Measured on a synthetic library of 500,000 files, not assumed:
 
 Results so far are in [docs/benchmarks](docs/benchmarks/), all measured on Linux. Not met
 yet: idle memory (about 190 MB without tags, more with many tags), and one rare tag search
-(50,000 matches at the far end of the sort, 36–53 ms). Windows has not been measured.
+(50,000 matches at the far end of the sort, 36–53 ms). The speed targets have not been measured
+on Windows. There, on 2026-12-23, idle memory was about 180 MB and the program folder 121 MB.
 
-The Windows checks of the installer and updates ([MU.md](docs/windows-smoke/MU.md)), the new look
-([MDa.md](docs/windows-smoke/MDa.md)), M1
-([M1.md](docs/windows-smoke/M1.md)), M2a ([M2a.md](docs/windows-smoke/M2a.md)) and M2b
-([M2b.md](docs/windows-smoke/M2b.md)) are still open. GitHub CI has stopped running, and neither the
-new look nor the installer has run on Windows.
+The Windows checklists of M1 ([M1.md](docs/windows-smoke/M1.md)), M2a ([M2a.md](docs/windows-smoke/M2a.md)) and
+the new look ([MDa.md](docs/windows-smoke/MDa.md)) have passed, after fixes. So has part 1 of the installer's
+([MU.md](docs/windows-smoke/MU.md)): installing, starting and uninstalling. Still open are M2b's
+([M2b.md](docs/windows-smoke/M2b.md)) and part 2 of MU, updating, which needs the first releases. GitHub CI is not
+running.
 
 ---
 
@@ -259,7 +260,7 @@ UI tests run headless and save screenshots to `artifacts/snapshots/`.
 
 Releases are made with `scripts/release.ps1`, on a Windows PC or in GitHub Actions
 ([docs/releasing.md](docs/releasing.md)). The CI workflow also builds Windows (the `Curio-win-x64` artifact of a green
-run under **Actions**). CI is not running at the moment.
+run under **Actions**). GitHub Actions is not running at the moment, because its minutes are used up.
 
 ---
 
