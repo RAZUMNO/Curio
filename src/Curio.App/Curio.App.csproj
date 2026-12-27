@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- The name of the program file, and what Task Manager shows (MU spec §6.1). The code keeps its namespace. -->
+    <AssemblyName>Curio</AssemblyName>
     <RootNamespace>Curio.App</RootNamespace>
     <PublishAot>true</PublishAot>
     <!-- The source-generated P/Invoke of AnimationSettings.Windows.cs and RevealInFolder.Windows.cs. -->

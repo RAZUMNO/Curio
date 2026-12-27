@@ -6,7 +6,7 @@
              x:Class="Curio.App.Views.ResultsGrid"
              x:DataType="vm:GridViewModel">
   <UserControl.Styles>
-    <StyleInclude Source="avares://Curio.App/Views/TileStyles.axaml" />
+    <StyleInclude Source="avares://Curio/Views/TileStyles.axaml" />
   </UserControl.Styles>
 
   <DockPanel>

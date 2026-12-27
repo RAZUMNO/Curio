@@ -132,7 +132,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-media tests/fixtures/aot-sample.png 2>&1 | Out-String
+          $out = & artifacts/publish/win-x64/Curio.exe --self-test-media tests/fixtures/aot-sample.png 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
           $expected = 'pixel=f8ac24e2effb97abc010297b8678a3cf8e281925db39981278228e3a5b026e67 phash=70e0a3de8319bcb5 t256=4x3 blocked=ok'
           if ($out.Trim() -ne $expected) { throw "unexpected output: $out (expected $expected)" }
@@ -144,7 +144,7 @@ jobs:
         env:
           CURIO_FFMPEG_DIR: ""
         run: |
-          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-video tests/fixtures/video 2>&1 | Out-String
+          $out = & artifacts/publish/win-x64/Curio.exe --self-test-video tests/fixtures/video 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
           $expected = 'duration=1000 frame=64x48'
           if ($out.Trim() -ne $expected) { throw "unexpected output: $out (expected $expected)" }
@@ -153,7 +153,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-thumbs 2>&1 | Out-String
+          $out = & artifacts/publish/win-x64/Curio.exe --self-test-thumbs 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
           if ($out.Trim() -ne 'webp=ok') { throw "unexpected output: $out" }
 
@@ -162,7 +162,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-recycle "$env:RUNNER_TEMP" 2>&1 | Out-String
+          $out = & artifacts/publish/win-x64/Curio.exe --self-test-recycle "$env:RUNNER_TEMP" 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
           if ($out.Trim() -ne 'recycled=ok') { throw "unexpected output: $out" }
 
@@ -171,7 +171,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $out = & artifacts/publish/win-x64/Curio.App.exe --self-test-tag-search 2>&1 | Out-String
+          $out = & artifacts/publish/win-x64/Curio.exe --self-test-tag-search 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
           if ($out.Trim() -ne 'tag search ok: 334 of 1000') { throw "unexpected output: $out" }
 
@@ -179,7 +179,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          & artifacts/publish/win-x64/Curio.App.exe --self-test-formats tests/fixtures/formats | Out-String | Write-Output
+          & artifacts/publish/win-x64/Curio.exe --self-test-formats tests/fixtures/formats | Out-String | Write-Output
           if ($LASTEXITCODE -ne 0) { throw "format matrix failed" }
 
       - name: Upload Windows build

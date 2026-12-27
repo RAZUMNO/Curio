@@ -113,7 +113,7 @@ otherwise idle container (1-minute load average about 0.4–2 at the start of ru
   ```bash
   dotnet test tests/Curio.Data.Tests -c Release --filter "Category=Performance" --logger "console;verbosity=detailed"
   dotnet publish src/Curio.App -c Release -r linux-x64 -o /tmp/curio-aot
-  CURIO_BENCH_APP=/tmp/curio-aot/Curio.App dotnet test tests/Curio.App.Tests -c Release --filter "Category=Performance" --logger "console;verbosity=detailed"
+  CURIO_BENCH_APP=/tmp/curio-aot/Curio dotnet test tests/Curio.App.Tests -c Release --filter "Category=Performance" --logger "console;verbosity=detailed"
   ```
 
   Without `CURIO_BENCH_APP` (or without Xvfb) the two benchmarks of the built app are skipped.

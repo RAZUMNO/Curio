@@ -8,7 +8,7 @@
 
 **Get the build:** GitHub → Actions → CI → latest green run on the branch → Artifacts →
 `Curio-win-x64`. GitHub Actions is not available until the new year, so the build appears once
-it runs again. Unzip it anywhere and run `Curio.App.exe`.
+it runs again. Unzip it anywhere and run `Curio.exe`.
 
 The M1 and M2a checklists (`M1.md`, `M2a.md`) have not been run yet either. Do them first if
 you can.

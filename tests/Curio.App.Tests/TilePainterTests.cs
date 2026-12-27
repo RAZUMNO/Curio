@@ -127,7 +127,7 @@ public class TilePainterTests
         var file = new FileTile(1) { Info = Info(1), Badge = badge };
         var tile = new TileView { DataContext = file, Width = 156, Height = 204 };
         var window = new Window { Content = new Canvas { Children = { tile } }, Width = 300, Height = 300 };
-        window.Styles.Add(new StyleInclude((Uri?)null) { Source = new Uri("avares://Curio.App/Views/TileStyles.axaml") });
+        window.Styles.Add(new StyleInclude((Uri?)null) { Source = new Uri("avares://Curio/Views/TileStyles.axaml") });
         try
         {
             window.Show();

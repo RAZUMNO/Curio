@@ -53,7 +53,7 @@ public class ThemeKitTests
     [AvaloniaFact]
     public void The_shared_metrics_are_in_the_shared_dictionary()
     {
-        var shared = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri("avares://Curio.App/Themes/Shared.axaml"));
+        var shared = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri("avares://Curio/Themes/Shared.axaml"));
 
         Assert.NotEmpty(TokenKeys.SharedMetrics);
         Assert.All(TokenKeys.SharedMetrics, k => Assert.True(shared.TryGetResource(k, ThemeVariant.Dark, out _), $"{k} missing"));

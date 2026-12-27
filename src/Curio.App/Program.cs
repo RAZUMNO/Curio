@@ -24,5 +24,5 @@ internal static class Program
             .LogToTrace();
 
     /// <summary>The font of any text no theme gave one; the app carries it (<c>Assets/Fonts</c>).</summary>
-    internal static FontManagerOptions Fonts() => new() { DefaultFamilyName = "avares://Curio.App/Assets/Fonts#Golos Text" };
+    internal static FontManagerOptions Fonts() => new() { DefaultFamilyName = "avares://Curio/Assets/Fonts#Golos Text" };
 }

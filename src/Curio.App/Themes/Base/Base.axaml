@@ -9,14 +9,14 @@
   <Styles.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://Curio.App/Themes/Base/Shapes.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Base/Buttons.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Base/Inputs.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Base/Lists.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Base/Menus.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Base/Bars.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Base/Parts.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Base/Dialogs.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Base/Shapes.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Base/Buttons.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Base/Inputs.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Base/Lists.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Base/Menus.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Base/Bars.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Base/Parts.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Base/Dialogs.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Styles.Resources>

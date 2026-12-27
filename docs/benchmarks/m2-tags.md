@@ -41,7 +41,7 @@ container disk), .NET SDK 10.0.405, Release, one benchmark at a time. Timings va
 ```bash
 dotnet test tests/Curio.Data.Tests -c Release --filter "FullyQualifiedName~TagBudget" --logger "console;verbosity=detailed"
 dotnet publish src/Curio.App -c Release -r linux-x64 -o /tmp/curio-aot
-CURIO_BENCH_TAGS=1 CURIO_BENCH_APP=/tmp/curio-aot/Curio.App dotnet test tests/Curio.App.Tests -c Release \
+CURIO_BENCH_TAGS=1 CURIO_BENCH_APP=/tmp/curio-aot/Curio dotnet test tests/Curio.App.Tests -c Release \
   --filter "FullyQualifiedName~First_grid_paint_of_the_app|FullyQualifiedName~Idle_working_set" --logger "console;verbosity=detailed"
 ```
 
@@ -185,7 +185,7 @@ target PC), .NET SDK 10.0.405, Release, nothing else building.
 ```bash
 dotnet test tests/Curio.Data.Tests -c Release --filter "Category=Performance&FullyQualifiedName~Folder" --logger "console;verbosity=detailed"
 dotnet publish src/Curio.App -c Release -r linux-x64 -o /tmp/curio-aot
-CURIO_BENCH_FOLDERS=1 CURIO_BENCH_APP=/tmp/curio-aot/Curio.App dotnet test tests/Curio.App.Tests -c Release \
+CURIO_BENCH_FOLDERS=1 CURIO_BENCH_APP=/tmp/curio-aot/Curio dotnet test tests/Curio.App.Tests -c Release \
   --filter "FullyQualifiedName~Idle_working_set" --logger "console;verbosity=detailed"
 ```
 

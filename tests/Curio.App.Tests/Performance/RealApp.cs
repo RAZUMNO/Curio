@@ -6,7 +6,7 @@ namespace Curio.App.Tests.Performance;
 
 /// <summary>
 /// The built app, run as a process of its own on a virtual X server (Xvfb, Linux), opening the benchmark library as the
-/// last used one. <c>CURIO_BENCH_APP</c> names what to run: a published NativeAOT executable, or <c>Curio.App.dll</c>
+/// last used one. <c>CURIO_BENCH_APP</c> names what to run: a published NativeAOT executable, or <c>Curio.dll</c>
 /// (run with <c>dotnet</c>, so JIT). Without it, or without Xvfb, the benchmarks that need the app are skipped. The screen
 /// is read from Xvfb's framebuffer file: the benchmark thumbnails are magenta, which nothing else in the app is.
 /// </summary>
@@ -27,7 +27,7 @@ internal sealed class RealApp : IDisposable
     public static string Require()
     {
         var app = Environment.GetEnvironmentVariable(Variable);
-        if (string.IsNullOrEmpty(app) || !File.Exists(app)) Assert.Skip($"set {Variable} to a published Curio.App or its .dll");
+        if (string.IsNullOrEmpty(app) || !File.Exists(app)) Assert.Skip($"set {Variable} to a published Curio or its .dll");
         if (!OperatingSystem.IsLinux() || !File.Exists(Xvfb)) Assert.Skip("needs Xvfb (Linux)");
         return app!;
     }

@@ -7,7 +7,7 @@
              x:DataType="vm:LibraryCheckViewModel"
              FontSize="{StaticResource FontSizeBody}">
   <UserControl.Styles>
-    <StyleInclude Source="avares://Curio.App/Views/PanelStyles.axaml" />
+    <StyleInclude Source="avares://Curio/Views/PanelStyles.axaml" />
     <Style Selector="ListBox#FindingList > ListBoxItem" x:DataType="vm:ICheckRow">
       <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
       <Setter Property="CornerRadius" Value="0" />
