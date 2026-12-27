@@ -44,6 +44,7 @@ statistics about who updates.
 | Settings are in `%LOCALAPPDATA%\Curio\settings.json`, and the update tool installs into `%LOCALAPPDATA%\<id>` and **deletes that whole folder on uninstall** | the id must not be `Curio`: §6 |
 | A library is backed up before its database format changes, but not when a version changes without that | §7.4 |
 | A library made by a newer Curio is refused with "Update Curio to open it", on the start page, where no Settings can be opened | the start page must offer the update too: §7.2 |
+| The program file is `Curio.App.exe`, named after the code project, and Windows takes the name it shows in Task Manager and in the file's properties from there too | the program becomes `Curio.exe`, before shortcuts and updates depend on the name: §6.1 |
 | Velopack 1.2.161 in a NativeAOT build: no warnings with warnings as errors, and it runs (Linux trial, 2026-12-27) | it passes the ST-1 gate; the Windows build is still unproven |
 | `vpk` packs a Windows build, also on Linux; its `Update.exe` is 4.0 MB | size: §10 |
 | Velopack checks a download against the SHA-256 in the list of versions, but the list itself is not signed | our own signature: §9 |
@@ -70,7 +71,7 @@ Each release has the tag `v<version>` and these files:
 
 | File | For |
 |---|---|
-| `CurioApp-win-Setup.exe` | the first install, by hand |
+| `Curio-Setup.exe` | the first install, by hand; `vpk` makes it as `CurioApp-win-Setup.exe`, the script renames it |
 | `CurioApp-<version>-full.nupkg` | what an installed Curio downloads |
 | `releases.win.json` | the list: version, size and SHA-256 of the package |
 | `releases.win.json.sig` | our signature of that list |
@@ -111,9 +112,11 @@ checks that.
 
 ## 6. Installing
 
-- `CurioApp-win-Setup.exe` installs without questions or administrator rights, adds "Curio" to the Start menu (no desktop
+- `Curio-Setup.exe` installs without questions or administrator rights, adds "Curio" to the Start menu (no desktop
   icon, C) and to Windows' list of apps, and starts Curio.
-- The id is **`CurioApp`** (C). It can never change after the first release, or installed copies stop finding updates.
+- The update tool also needs an internal id, which names the program folder and the download package: **`CurioApp`** (C).
+  It cannot be `Curio`, because that folder holds the user's settings and an uninstall would delete them. It can never
+  change after the first release, or installed copies stop finding updates.
 
 ```
 %LOCALAPPDATA%\CurioApp\          the program; deleted by uninstall
@@ -129,6 +132,20 @@ checks that.
 - An installed Curio finds the settings and the last library of the copies used until now. The old unpacked folder can be
   deleted by hand.
 - Curio gets a real version number, one place in `Directory.Build.props`. The first release is **0.1.0** (C).
+
+### 6.1 The program is called Curio (U, 2026-12-27)
+
+The program file becomes **`Curio.exe`**, and a person sees "Curio" everywhere: window, taskbar, Task Manager, Start menu,
+Windows' list of apps, setup file and file properties. `CurioApp` is left only in the program folder's name and in the
+name of the package that Curio downloads itself.
+
+- `Curio.App.csproj` gets `AssemblyName` `Curio` and the title and product name "Curio". The code project, its folder and its
+  namespaces stay `Curio.App`; renaming those was not asked for.
+- Avalonia finds its styles and fonts by the assembly's name, so every `avares://Curio.App/` becomes `avares://Curio/`
+  (16 files on the redesign branch today, more after MD-b). A test fails if the old form comes back.
+- Also changed: `app.manifest`, the self-test steps in `ci.yml`, `THIRD-PARTY.md` and the Windows checklists.
+- This is the **first step** of the milestone, before anything is packed. The library and the settings do not depend on the
+  file's name.
 
 ## 7. Updating
 
@@ -301,9 +318,10 @@ calls Velopack first, before the self-tests and Avalonia, because the installer 
   way of closing, two windows, a withdrawn version, a clock that jumps, unknown values in the settings file, the version backup with and without
   a format change and with a backup folder that is gone.
 - **The published Windows app** gets a self-test that checks a signed sample list, as the other native paths have.
-- **On the user's PC**, `docs/windows-smoke/MU.md`, with 0.1.0 and a test version 0.1.1: install over nothing; the old
-  settings and library are there; update with **Restart now**; update by closing; during an import; with two windows; start
-  Curio again while it updates; pull the network; uninstall and see that settings and library are still there; go back to 0.1.0.
+- **On the user's PC**, `docs/windows-smoke/MU.md`, with 0.1.0 and a test version 0.1.1: install over nothing; the name
+  "Curio" in each place of §6.1; the old settings and library are there; update with **Restart now**; update by closing;
+  during an import; with two windows; start Curio again while it updates; pull the network; uninstall and see that settings
+  and library are still there; go back to 0.1.0.
 
 ## 13. Order and size
 
