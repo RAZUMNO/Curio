@@ -15,12 +15,40 @@ packages) and `scripts/ffmpeg/versions.sh` (ffmpeg). Files named below lie next 
 | Microsoft.Data.Sqlite | in `Curio.exe` | NuGet `Microsoft.Data.Sqlite` | MIT | https://github.com/dotnet/efcore |
 | Avalonia, with MicroCom and Tmds.DBus.Protocol | in `Curio.exe` | NuGet `Avalonia` | MIT | https://github.com/AvaloniaUI/Avalonia |
 | Golos Text typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1, [below](#sil-open-font-license-11) | https://github.com/googlefonts/golos-text |
+| Velopack | in `Curio.exe` | NuGet `Velopack` | MIT, [below](#velopacks-mit-licence) | https://github.com/velopack/velopack |
 | CommunityToolkit.Mvvm | in `Curio.exe` | NuGet `CommunityToolkit.Mvvm` | MIT | https://github.com/CommunityToolkit/dotnet |
 | .NET runtime and libraries | in `Curio.exe` (NativeAOT) | `global.json` (SDK) | MIT | https://github.com/dotnet/runtime |
 | FFmpeg, with dav1d, libjxl, Highway, Brotli, Little CMS, zlib and the mingw-w64 runtime | `ffmpeg.exe`, `ffprobe.exe` | `scripts/ffmpeg/versions.sh` | LGPL-2.1-or-later and others: `ffmpeg-LICENSES.txt`; sources in `ffmpeg-SOURCE.txt` | https://ffmpeg.org |
 
 The app icon (`Assets/curio.ico`), the icons, the logo, the folder icon and the empty pages' drawings were made for
 Curio. The artworks in the README's pictures are public domain (Cleveland Museum of Art, CC0); they are not shipped.
+
+## Velopack's MIT licence
+
+As in the repository of version 1.2.161; the NuGet package carries no licence file.
+
+```text
+Copyright © 2021 Caelan Sayler
+Copyright © 2024 Velopack Ltd.
+
+Permission is hereby granted,  free of charge,  to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to  use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
 
 ## Fonts
 

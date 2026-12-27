@@ -1,0 +1,445 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using Curio.App.Services;
+using Curio.Online.Tests;
+using Curio.Online.Updates;
+using Velopack.Locators;
+
+namespace Curio.App.Tests;
+
+/// <summary>An installed Curio 0.1.0 in a temp folder. Nothing here starts a process or reaches the network.</summary>
+public sealed class VelopackUpdaterTests : IDisposable
+{
+    private static readonly byte[] Package = [.. Enumerable.Range(0, 200_000).Select(i => (byte)i)];
+    private static readonly Version New = new(0, 2, 0);
+
+    private readonly TestKey _key = new();
+    private readonly FakeGitHub _github = new();
+    private readonly string _root = Directory.CreateTempSubdirectory("curio-install-").FullName;
+    private readonly FakeProcess _process = new();
+
+    public VelopackUpdaterTests()
+    {
+        Directory.CreateDirectory(Packages);
+        File.WriteAllText(UpdateExe, "not a program");
+        _github.Releases(FakeGitHub.Release("0.2.0"));
+        _github.Publish("0.2.0", _key, Package);
+    }
+
+    public void Dispose()
+    {
+        _key.Dispose();
+        _github.Dispose();
+        Directory.Delete(_root, recursive: true);
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private string Packages => Path.Combine(_root, "packages");
+    private string UpdateExe => Path.Combine(_root, "Update.exe");
+    private string Nupkg(string version) => Path.Combine(Packages, FakeGitHub.PackageName(version));
+    private string List => Path.Combine(Packages, "signed-list.json");
+    private string Signature => List + ".sig";
+    private static string PackageAddress => FakeGitHub.Download("0.2.0", FakeGitHub.PackageName("0.2.0"));
+    private int PackagesAsked => _github.Requests.Count(r => r.Address == PackageAddress);
+
+    private VelopackUpdater Updater(TestKey? key = null, string current = "0.1.0")
+    {
+        string[] keys = [(key ?? _key).Public];
+        return new VelopackUpdater(
+            new ReleaseFeed(_github, Version.Parse(current), keys), keys, new Installed(_root, current, _process));
+    }
+
+    private static async Task<ReadyUpdate> Download(VelopackUpdater updater, IProgress<int>? progress = null) =>
+        await updater.DownloadAsync((await updater.FindAsync(false, Ct))!, progress, Ct);
+
+    private static async Task<UpdateProblem> Problem(Task task) => (await Assert.ThrowsAsync<UpdateException>(() => task)).Problem;
+
+    private string[] Files() => [.. Directory.EnumerateFiles(Packages).Select(f => Path.GetFileName(f)!)
+        .Where(f => f != ".velopack_lock").Order(StringComparer.Ordinal)];
+
+    [Fact]
+    public async Task A_download_becomes_ready_and_survives_a_new_start()
+    {
+        var percents = new List<int>();
+
+        var ready = await Download(Updater(), new Told(percents));
+
+        Assert.Equal(new ReadyUpdate(New, Convert.ToHexString(SHA256.HashData(Package))), ready);
+        Assert.Equal(100, percents[^1]);
+        Assert.Equal(Package, File.ReadAllBytes(Nupkg("0.2.0")));
+        Assert.Equal([FakeGitHub.PackageName("0.2.0"), "signed-list.json", "signed-list.json.sig"], Files());
+        Assert.Equal(ready, await Updater().ReadyAsync(Ct));
+        Assert.Empty(_process.Started);
+    }
+
+    [Fact]
+    public async Task A_package_without_its_signed_list_is_not_ready_and_goes()
+    {
+        File.WriteAllBytes(Nupkg("0.2.0"), Package);
+
+        Assert.Null(await Updater().ReadyAsync(Ct));
+        Assert.Empty(Files());
+    }
+
+    [Theory]
+    [InlineData("signed-list.json")]
+    [InlineData("signed-list.json.sig")]
+    public async Task Without_one_of_the_two_files_nothing_is_ready(string gone)
+    {
+        await Download(Updater());
+        File.Delete(Path.Combine(Packages, gone));
+
+        Assert.Null(await Updater().ReadyAsync(Ct));
+        Assert.Empty(Files());
+    }
+
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("longer")]
+    [InlineData("shorter")]
+    [InlineData("gone")]
+    public async Task A_changed_package_is_not_ready_and_goes(string how)
+    {
+        await Download(Updater());
+        Change(Nupkg("0.2.0"), how);
+
+        Assert.Null(await Updater().ReadyAsync(Ct));
+        Assert.Empty(Files());
+    }
+
+    private static void Change(string file, string how)
+    {
+        byte[] changed = [.. Package];
+        changed[^1] ^= 1;
+        if (how == "gone") File.Delete(file);
+        else File.WriteAllBytes(file, how == "longer" ? [.. Package, 0] : how == "shorter" ? Package[..^1] : changed);
+    }
+
+    [Theory]
+    [InlineData("signed-list.json", 64 * 1024)]
+    [InlineData("signed-list.json.sig", 1024)]
+    public async Task A_file_beside_the_package_that_is_too_long_does_not_count(string name, int limit)
+    {
+        await Download(Updater());
+        // Spaces after a signature or a list change nothing in what it says, only in its length.
+        var path = Path.Combine(Packages, name);
+        File.WriteAllBytes(path, [.. File.ReadAllBytes(path), .. Enumerable.Repeat((byte)' ', limit)]);
+
+        Assert.Null(await Updater().ReadyAsync(Ct));
+        Assert.Empty(Files());
+    }
+
+    [Fact]
+    public async Task A_wrong_package_already_there_is_replaced_before_Velopack_sees_it()
+    {
+        // What a process that was killed, or somebody else, may have left.
+        File.WriteAllText(Nupkg("0.2.0"), "half a package");
+        File.WriteAllText(Nupkg("0.2.0") + ".partial", "half a package");
+
+        var ready = await Download(Updater());
+
+        Assert.Equal(Package, File.ReadAllBytes(Nupkg("0.2.0")));
+        Assert.Equal([FakeGitHub.PackageName("0.2.0"), "signed-list.json", "signed-list.json.sig"], Files());
+        Assert.Equal(ready, await Updater().ReadyAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_good_package_already_there_is_not_fetched_again()
+    {
+        File.WriteAllBytes(Nupkg("0.2.0"), Package);
+
+        await Download(Updater());
+
+        Assert.Equal(0, PackagesAsked);
+        Assert.NotNull(await Updater().ReadyAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_list_signed_with_a_key_that_is_gone_is_not_ready()
+    {
+        await Download(Updater());
+        using var other = new TestKey();
+
+        Assert.Null(await Updater(other).ReadyAsync(Ct));
+        Assert.Empty(Files());
+    }
+
+    [Fact]
+    public async Task The_package_of_our_own_version_stays()
+    {
+        await Download(Updater());
+        File.WriteAllText(Nupkg("0.2.0"), "the one that runs now");
+        File.WriteAllText(Nupkg("0.1.0"), "older");
+
+        // After the update: 0.2.0 runs, and its list is of no use any more.
+        Assert.Null(await Updater(current: "0.2.0").ReadyAsync(Ct));
+
+        Assert.Equal([FakeGitHub.PackageName("0.1.0"), FakeGitHub.PackageName("0.2.0")], Files());
+    }
+
+    [Fact]
+    public async Task A_newer_package_that_the_list_does_not_name_goes()
+    {
+        var ready = await Download(Updater());
+        File.WriteAllBytes(Nupkg("0.3.0"), Package);
+
+        Assert.Equal(ready, await Updater().ReadyAsync(Ct));
+        Assert.False(File.Exists(Nupkg("0.3.0")));
+    }
+
+    [Fact]
+    public async Task A_package_that_another_program_holds_is_told_and_kept()
+    {
+        await Download(Updater());
+
+        using (new FileStream(Nupkg("0.2.0"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Equal(UpdateProblem.Disk, await Problem(Updater().ReadyAsync(Ct)));
+        }
+
+        Assert.NotNull(await Updater().ReadyAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Discarding_deletes_nothing_else_in_the_folder()
+    {
+        await Download(Updater());
+        string[] others = ["Setup.log", FakeGitHub.PackageName("0.1.0"), "somebody.nupkg", "CurioApp-9-full.nupkg", "notes.txt"];
+        foreach (var name in others) File.WriteAllText(Path.Combine(Packages, name), name);
+
+        await Updater().DiscardAsync();
+
+        Assert.Equal(others.Order(StringComparer.Ordinal), Files());
+        Assert.True(File.Exists(UpdateExe));
+    }
+
+    [Fact]
+    public async Task Installing_checks_the_package_once_more()
+    {
+        var updater = Updater();
+        var ready = await Download(updater);
+        Assert.Equal(ready, await updater.ReadyAsync(Ct));
+        Change(Nupkg("0.2.0"), "changed");
+
+        Assert.Equal(UpdateProblem.Damaged, await Problem(updater.InstallAsync(ready, restart: true)));
+        Assert.Empty(_process.Started);
+    }
+
+    [Fact]
+    public async Task Installing_something_else_than_what_is_ready_is_refused()
+    {
+        var updater = Updater();
+        var ready = await Download(updater);
+
+        Assert.Equal(UpdateProblem.Damaged,
+            await Problem(updater.InstallAsync(ready with { Version = new Version(0, 3, 0) }, restart: true)));
+        Assert.Equal(UpdateProblem.Damaged,
+            await Problem(updater.InstallAsync(ready with { Sha256 = new string('0', 64) }, restart: true)));
+        Assert.Empty(_process.Started);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Installing_starts_the_update_program_as_asked(bool restart)
+    {
+        var updater = Updater();
+
+        await updater.InstallAsync(await Download(updater), restart);
+
+        var (program, arguments) = Assert.Single(_process.Started);
+        Assert.Equal(UpdateExe, program);
+        string[] expected =
+        [
+            "apply", "--package", Nupkg("0.2.0"), "--waitPid", "1234", .. restart ? Array.Empty<string>() : ["--norestart"],
+            "--rootDir", _root, "--packageDir", Packages,
+        ];
+        Assert.Equal(expected, arguments);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("blocked")]
+    public async Task A_missing_update_program_is_told(string how)
+    {
+        var updater = Updater();
+        var ready = await Download(updater);
+        if (how == "missing") File.Delete(UpdateExe);
+        else _process.Refuses = new System.ComponentModel.Win32Exception(5);
+
+        Assert.Equal(UpdateProblem.NotInstalled, await Problem(updater.InstallAsync(ready, restart: true)));
+        Assert.Empty(_process.Started);
+    }
+
+    [Fact]
+    public async Task A_full_disk_is_told_and_leaves_no_package()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "/dev/full is how Linux plays a full disk");
+        // Made when the package is asked for: Velopack clears the way before that.
+        _github.Answer(PackageAddress, () =>
+        {
+            File.CreateSymbolicLink(Nupkg("0.2.0") + ".partial", "/dev/full");
+            return new HttpResponseMessage { Content = new ByteArrayContent(Package) };
+        });
+
+        Assert.Equal(UpdateProblem.DiskFull, await Problem(Download(Updater())));
+        Assert.Empty(Files());
+        Assert.Null(await Updater().ReadyAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData("signed-list.json")]
+    [InlineData("signed-list.json.sig")]
+    public async Task A_full_disk_at_the_files_beside_it_is_told_and_leaves_no_package(string name)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "/dev/full is how Linux plays a full disk");
+        File.CreateSymbolicLink(Path.Combine(Packages, name + ".tmp"), "/dev/full");
+
+        Assert.Equal(UpdateProblem.DiskFull, await Problem(Download(Updater())));
+        Assert.Empty(Files());
+    }
+
+    [Fact]
+    public async Task A_cancelled_download_stays_a_cancel_and_the_next_one_works()
+    {
+        using var cancel = new CancellationTokenSource();
+        _github.Answer(PackageAddress, () =>
+        {
+            cancel.Cancel();
+            return new HttpResponseMessage { Content = new ByteArrayContent(Package) };
+        });
+        var updater = Updater();
+        var offer = (await updater.FindAsync(false, Ct))!;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.DownloadAsync(offer, null, cancel.Token));
+        Assert.Null(await updater.ReadyAsync(Ct));
+
+        _github.Publish("0.2.0", _key, Package);
+        Assert.Equal(New, (await updater.DownloadAsync(offer, null, Ct)).Version);
+    }
+
+    [Fact]
+    public async Task A_package_that_does_not_fit_the_list_is_damaged_and_not_ready()
+    {
+        _github.Answer(PackageAddress, Package[..^1]);
+
+        Assert.Equal(UpdateProblem.Damaged, await Problem(Download(Updater())));
+        Assert.Empty(Files());
+    }
+
+    // SignedList has a public constructor: what it says is not believed until the signature says it too.
+    [Fact]
+    public async Task An_offer_that_nobody_signed_gets_nowhere()
+    {
+        var updater = Updater();
+        var offer = (await updater.FindAsync(false, Ct))!;
+        var forged = offer with { List = offer.List with { FileName = "../current/Curio.exe", Bytes = "{}"u8.ToArray() } };
+        var asked = _github.Requests.Count;
+
+        Assert.Equal(UpdateProblem.NotSigned, await Problem(updater.DownloadAsync(forged, null, Ct)));
+
+        // And a name that was swapped in a signed one is not used: the name comes from the signed bytes.
+        var renamed = offer with { List = offer.List with { FileName = "../current/Curio.exe" } };
+        await updater.DownloadAsync(renamed, null, Ct);
+        Assert.False(Directory.Exists(Path.Combine(_root, "current")));
+        Assert.Equal(asked + 1, _github.Requests.Count);
+        Assert.True(File.Exists(Nupkg("0.2.0")));
+    }
+
+    [Theory]
+    [InlineData("0.2.0")]
+    [InlineData("0.3.0")]
+    public async Task An_offer_that_is_not_newer_is_not_downloaded(string current)
+    {
+        var offer = (await Updater().FindAsync(false, Ct))!;
+
+        Assert.Equal(UpdateProblem.Unreadable, await Problem(Updater(current: current).DownloadAsync(offer, null, Ct)));
+        Assert.Equal(0, PackagesAsked);
+    }
+
+    [Fact]
+    public async Task A_copy_that_was_not_installed_can_do_nothing()
+    {
+        var offer = (await Updater().FindAsync(false, Ct))!;
+        var asked = _github.Requests.Count;
+        var processes = new CurioProcesses(_ => [new RunningProcess(2, "Curio", null)], 1, "Curio");
+        IAppUpdater[] updaters =
+        [
+            new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), [_key.Public]), [_key.Public],
+                new Installed(_root, null, _process), processes),
+            new NoUpdater(),
+        ];
+        File.WriteAllBytes(Nupkg("0.2.0"), Package);
+
+        foreach (var updater in updaters)
+        {
+            Assert.False(updater.IsInstalled);
+            Assert.Null(updater.ProgramFolder);
+            Assert.Null(await updater.ReadyAsync(Ct));
+            Assert.Null(await updater.FindAsync(false, Ct));
+            Assert.Equal(UpdateProblem.NotInstalled, await Problem(updater.DownloadAsync(offer, null, Ct)));
+            await updater.DiscardAsync();
+            Assert.Equal(UpdateProblem.NotInstalled,
+                await Problem(updater.InstallAsync(new ReadyUpdate(New, offer.List.Sha256), restart: true)));
+            Assert.False(updater.OtherCopyRuns());
+            Assert.False(updater.UpdateRuns());
+        }
+
+        Assert.Equal(asked, _github.Requests.Count);
+        Assert.Equal([FakeGitHub.PackageName("0.2.0")], Files());
+        Assert.Empty(_process.Started);
+    }
+
+    [Fact]
+    public void An_installed_copy_knows_its_folder_and_the_other_processes_of_it()
+    {
+        var processes = new CurioProcesses(
+            name => [new RunningProcess(2, name, Path.Combine(_root, name == "Update" ? "Update.exe" : "current/Curio.exe"))],
+            1, "Curio");
+        var updater = new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), [_key.Public]), [_key.Public],
+            new Installed(_root, "0.1.0", _process), processes);
+
+        Assert.True(updater.IsInstalled);
+        Assert.Equal(_root, updater.ProgramFolder);
+        Assert.True(updater.OtherCopyRuns());
+        Assert.True(updater.UpdateRuns());
+    }
+
+    // Progress<T> would tell later, on another thread.
+    private sealed class Told(List<int> into) : IProgress<int>
+    {
+        public void Report(int value) => into.Add(value);
+    }
+
+    /// <summary>Records what would be started. The locator of Velopack's own tests would start it.</summary>
+    private sealed class FakeProcess : IProcessImpl
+    {
+        public List<(string Program, string[] Arguments)> Started { get; } = [];
+
+        public Exception? Refuses { get; set; }
+
+        public string GetCurrentProcessPath() => throw new NotSupportedException();
+
+        public uint GetCurrentProcessId() => 1234;
+
+        public void StartProcess(string exePath, IEnumerable<string> args, string workDir, bool showWindow)
+        {
+            if (Refuses is not null) throw Refuses;
+            Started.Add((exePath, [.. args]));
+        }
+
+        public void Exit(int exitCode) => throw new NotSupportedException();
+    }
+
+    private sealed class Installed(string root, string? version, IProcessImpl process) : TestVelopackLocator(
+        "CurioApp", version ?? "0.1.0", Path.Combine(root, "packages"), Path.Combine(root, "current"), root,
+        Path.Combine(root, "Update.exe"))
+    {
+        public override Velopack.SemanticVersion? CurrentlyInstalledVersion =>
+            version is null ? null : base.CurrentlyInstalledVersion;
+
+        public override IProcessImpl Process => process;
+    }
+}

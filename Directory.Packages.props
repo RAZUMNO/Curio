@@ -13,6 +13,7 @@
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <PackageVersion Include="NetVips" Version="3.2.0" />
     <PackageVersion Include="NetVips.Native" Version="8.18.8" />
+    <PackageVersion Include="Velopack" Version="1.2.161" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <!-- Avalonia.Headless.XUnit 12.2.1 targets xunit.v3 3.2.x: do not upgrade to 4.x. -->
     <PackageVersion Include="xunit.v3" Version="3.2.2" />

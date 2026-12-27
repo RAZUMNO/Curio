@@ -549,6 +549,23 @@ public sealed class ReleaseFeedTests : IDisposable
         Assert.Equal("application/vnd.github+json", _github.Requests[0].Headers["Accept"]);
     }
 
+    // The https check of each redirect counts on a handler that follows none by itself; GitHub is told nothing of the user.
+    [Fact]
+    public void The_handler_of_the_app_follows_no_redirect_and_tells_nothing()
+    {
+        using var handler = ReleaseFeed.NewHandler();
+
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.False(handler.UseCookies);
+        Assert.False(handler.PreAuthenticate);
+        Assert.Null(handler.Credentials);
+        Assert.Null(handler.DefaultProxyCredentials);
+        // The proxy of Windows, as other programs use it.
+        Assert.True(handler.UseProxy);
+        Assert.Null(handler.Proxy);
+        Assert.Null(handler.SslOptions.RemoteCertificateValidationCallback);
+    }
+
     [Fact]
     public void The_page_of_a_version_is_on_GitHub() =>
         Assert.Equal("https://github.com/RAZUMNO/Curio/releases/tag/v1.2.3",

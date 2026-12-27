@@ -1,0 +1,68 @@
+using Curio.Online.Updates;
+
+namespace Curio.App.Services;
+
+/// <summary>A newer version that is downloaded, signed and checked.</summary>
+public sealed record ReadyUpdate(Version Version, string Sha256);
+
+/// <summary>
+/// Everything about the installed program and its updates (MU spec §7, §11). Every way it can fail is an
+/// <see cref="UpdateException"/>, except the caller's own cancel. Not for two of these calls at once: the one who uses it
+/// makes them one after the other.
+/// </summary>
+public interface IAppUpdater
+{
+    bool IsInstalled { get; }
+
+    /// <summary>The folder Curio is installed in (…\CurioApp); null when this copy was not installed.</summary>
+    string? ProgramFolder { get; }
+
+    /// <summary>What can be installed now: checked at this moment. What does not fit is deleted.</summary>
+    Task<ReadyUpdate?> ReadyAsync(CancellationToken ct);
+
+    Task<ReleaseOffer?> FindAsync(bool tests, CancellationToken ct);
+
+    /// <summary>
+    /// When this does not end well, what was ready before may be gone too: <see cref="ReadyAsync"/> tells.
+    /// </summary>
+    Task<ReadyUpdate> DownloadAsync(ReleaseOffer offer, IProgress<int>? progress, CancellationToken ct);
+
+    /// <summary>Deletes what was downloaded.</summary>
+    Task DiscardAsync();
+
+    /// <summary>
+    /// Checks once more, then starts the update program, which waits 60 seconds for this process to end: call it when
+    /// nothing slow is left to do.
+    /// </summary>
+    Task InstallAsync(ReadyUpdate update, bool restart);
+
+    /// <summary>Another Curio from the same program folder runs.</summary>
+    bool OtherCopyRuns();
+
+    /// <summary>The update program of this program folder runs.</summary>
+    bool UpdateRuns();
+}
+
+/// <summary>A copy that was not installed: it does nothing. Tests and tools get this.</summary>
+public sealed class NoUpdater : IAppUpdater
+{
+    public bool IsInstalled => false;
+
+    public string? ProgramFolder => null;
+
+    public Task<ReadyUpdate?> ReadyAsync(CancellationToken ct) => Task.FromResult<ReadyUpdate?>(null);
+
+    public Task<ReleaseOffer?> FindAsync(bool tests, CancellationToken ct) => Task.FromResult<ReleaseOffer?>(null);
+
+    public Task<ReadyUpdate> DownloadAsync(ReleaseOffer offer, IProgress<int>? progress, CancellationToken ct) =>
+        Task.FromException<ReadyUpdate>(new UpdateException(UpdateProblem.NotInstalled));
+
+    public Task DiscardAsync() => Task.CompletedTask;
+
+    public Task InstallAsync(ReadyUpdate update, bool restart) =>
+        Task.FromException(new UpdateException(UpdateProblem.NotInstalled));
+
+    public bool OtherCopyRuns() => false;
+
+    public bool UpdateRuns() => false;
+}

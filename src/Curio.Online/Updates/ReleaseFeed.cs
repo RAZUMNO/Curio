@@ -31,6 +31,12 @@ public sealed class ReleaseFeed(
 
     private readonly HttpsFetch _fetch = new(handler, ReleaseVersion.Text(current), time ?? TimeProvider.System);
 
+    /// <summary>
+    /// The handler the app gives to this feed: no redirect by itself, no cookie, no credentials, and the proxy that Windows
+    /// is set to use.
+    /// </summary>
+    public static SocketsHttpHandler NewHandler() => new() { AllowAutoRedirect = false, UseCookies = false };
+
     /// <summary>The page about a version, for the browser.</summary>
     public static Uri Page(Version version) =>
         new($"https://github.com/{Repository}/releases/tag/v{ReleaseVersion.Text(version)}");
@@ -107,7 +113,7 @@ public sealed class ReleaseFeed(
             return null;
         }
 
-        var package = $"CurioApp-{ReleaseVersion.Text(version)}-full.nupkg";
+        var package = SignedList.PackageName(version);
         Uri? list = null, signature = null, download = null;
         foreach (var asset in assets.EnumerateArray())
         {

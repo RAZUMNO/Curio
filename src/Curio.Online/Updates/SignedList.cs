@@ -13,7 +13,10 @@ public sealed record SignedList(Version Version, string FileName, long Size, str
     /// <summary>No package of Curio is larger: a longer one is not downloaded.</summary>
     public const long MaxPackageBytes = 500 * 1024 * 1024;
 
-    private const string PackageId = "CurioApp";
+    /// <summary>The install id: it names the program folder and every package, and never changes (MU spec §6).</summary>
+    public const string PackageId = "CurioApp";
+
+    public static string PackageName(Version version) => $"{PackageId}-{ReleaseVersion.Text(version)}-full.nupkg";
 
     public static SignedList Read(byte[] list, string signature, IReadOnlyList<string> keys)
     {
@@ -38,7 +41,7 @@ public sealed record SignedList(Version Version, string FileName, long Size, str
             || assets.Where(a => a!.Type == "Full").ToArray() is not [{ PackageId: PackageId } asset]
             || ReleaseVersion.Parse(asset.Version) is not { } version
             // The name becomes a file's path, so only the one that belongs to the version will do.
-            || asset.FileName != $"{PackageId}-{ReleaseVersion.Text(version)}-full.nupkg"
+            || asset.FileName != PackageName(version)
             || asset.Size is < 1 or > MaxPackageBytes
             || asset.SHA256 is not { Length: 64 } hash || !hash.All(char.IsAsciiHexDigit))
         {

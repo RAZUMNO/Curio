@@ -88,7 +88,7 @@ internal sealed class HttpsFetch(HttpMessageHandler handler, string version, Tim
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new UpdateException(IsFull(e) ? UpdateProblem.DiskFull : UpdateProblem.Disk, e);
+            throw UpdateException.OfFile(e);
         }
         finally
         {
@@ -96,10 +96,6 @@ internal sealed class HttpsFetch(HttpMessageHandler handler, string version, Tim
             if (opened && !whole) Delete(file);
         }
     }
-
-    // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL, and ENOSPC, which .NET on Unix puts in HResult as it is.
-    private static bool IsFull(Exception e) =>
-        e is IOException && e.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) or 28;
 
     private static void Delete(string file)
     {
