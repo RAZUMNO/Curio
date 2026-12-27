@@ -242,6 +242,12 @@ public partial class TagsPage : UserControl
     private void OnListKey(object? sender, KeyEventArgs e)
     {
         if (e.KeyModifiers != KeyModifiers.None || _page is null) return;
+        if (e.Key is Key.Left or Key.Right)
+        {
+            e.Handled = true;   // the rows' panel is a grid's: one column of rows has nothing to either side
+            return;
+        }
+
         if (e.Key is Key.F2 or Key.Delete)
         {
             (e.Key == Key.F2 ? _page.RenameCommand : _page.DeleteCommand).Execute(null);

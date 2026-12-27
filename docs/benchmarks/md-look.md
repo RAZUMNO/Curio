@@ -73,3 +73,19 @@ another; method and library as in [m1-library.md](m1-library.md). Each cell has 
 | Another selection with 800 chips up | 41 to 89 ms |
 
 Pauses of the garbage collector (up to about 320 ms in this test) are printed apart and are not in these numbers.
+
+## The Tags page with 100,000 tags (ts-8lt.14)
+
+`TagsPagePerformanceTests`, Release, the same container, three runs, a 1280 × 800 window. A step is the UI thread's layout and
+putting in the rows read for it; the reading (on workers) and the headless software rendering are not counted.
+
+| | Three runs | Limit |
+|---|---|---|
+| One page (800 px), average | 12.89 / 12.07 / 11.46 ms | 16 ms |
+| One wheel step (120 px), average | 1.04 / 0.92 / 0.99 ms | 8 ms |
+
+- A page step first took 20 to 23 ms. A plain `ListBox` empties a row that leaves the view, and its panel takes the row
+  out of the window, so that every row coming into view was built anew. The list now keeps its rows and what is in them
+  (`RowListBox`, on the grid's own panel).
+- What is left of a page step is mostly moving some 20 rows: scrolling back and forth over rows already read took about
+  13 ms with the full row and with an empty one alike (measured with the rendering counted).

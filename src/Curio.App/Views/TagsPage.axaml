@@ -176,7 +176,7 @@
         <TextBlock DockPanel.Dock="Top" x:Name="TagsEmpty" Classes="secondary" Text="{Binding EmptyText}"
                    IsVisible="{Binding HasStaleRows}" Margin="{StaticResource PanePadding}" HorizontalAlignment="Center"
                    TextWrapping="Wrap" TextAlignment="Center" />
-        <ListBox x:Name="TagList" Background="Transparent" SelectionMode="Multiple" AutoScrollToSelectedItem="False"
+        <ctl:RowListBox x:Name="TagList" Background="Transparent" SelectionMode="Multiple" AutoScrollToSelectedItem="False"
                  Margin="{StaticResource TagsPageListMargin}"
                  AutomationProperties.Name="{x:Static res:Strings.TagsPageTitle}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -188,6 +188,14 @@
               <MenuItem Header="{x:Static res:Strings.TagsPageDelete}" Command="{Binding DeleteCommand}" />
             </ContextMenu>
           </ListBox.ContextMenu>
+          <!-- One column of the grid's panel: it keeps rows that left the view in the tree, where a VirtualizingStackPanel
+               takes them out and puts them back, which costs more than a page step's budget. -->
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <ctl:VirtualizingUniformGrid ItemWidth="{StaticResource TagsPageOneColumn}" ItemHeight="{StaticResource TagsPageRowHeight}"
+                                           FixedHeight="True" />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:TagRowViewModel">
               <Grid ToolTip.Tip="{Binding AccessibleName}" Background="Transparent" ColumnSpacing="{StaticResource TagsPageColumnGap}">
@@ -214,7 +222,7 @@
               </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
-        </ListBox>
+        </ctl:RowListBox>
       </DockPanel>
       <ctl:EmptyNote x:Name="TagsNone" IconKey="EmptyTagsGeometry" Text="{Binding EmptyText}" IsVisible="{Binding HasNoRows}"
                      VerticalAlignment="Top" Margin="{StaticResource TagsPageEmptyMargin}" />

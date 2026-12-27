@@ -33,11 +33,11 @@ internal sealed class TagsPageFixture : IAsyncDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static async Task<TagsPageFixture> OpenAsync()
+    public static async Task<TagsPageFixture> OpenAsync(IUiDispatcher? dispatcher = null)
     {
         var files = new HostFixture();
         var host = await files.OpenAsync(create: true);
-        var ui = new UiContext(AvaloniaUiDispatcher.Instance, new FakeDialogService(), new FakeToastService(),
+        var ui = new UiContext(dispatcher ?? AvaloniaUiDispatcher.Instance, new FakeDialogService(), new FakeToastService(),
             new AppSettingsStore(Path.Combine(files.Tmp.Path, "settings.json")))
         {
             Delay = (_, _) => Task.CompletedTask,

@@ -169,6 +169,8 @@
   <Thickness x:Key="TagsPageRowMargin">0,0,8,0</Thickness>
   <Thickness x:Key="TagsPageRowPadding">8,0</Thickness>
   <x:Double x:Key="TagsPageRowHeight">32</x:Double>
+  <!-- A cell wider than any window: the list is one column of the grid's panel. -->
+  <x:Double x:Key="TagsPageOneColumn">100000</x:Double>
   <x:Double x:Key="TagsPageColumnGap">12</x:Double>
   <x:Double x:Key="TagsPageSynonymMaxWidth">200</x:Double>
   <GridLength x:Key="TagsPageGroupColumn">112</GridLength>
