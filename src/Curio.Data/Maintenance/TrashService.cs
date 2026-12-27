@@ -190,7 +190,7 @@ public sealed class TrashService
     {
         var found = new List<PurgedFile>();
         using var c = _s.Db.OpenReader();
-        foreach (var f in files)
+        foreach (var f in files.DistinctBy(f => f.Id))
         {
             using var cmd = c.Cmd("SELECT sha256, ext, size FROM files WHERE id=$id").P("$id", f.Id);
             using var r = cmd.ExecuteReader();
@@ -226,7 +226,7 @@ public sealed class TrashService
         int left;
         long freed;
         using (await _s.StopReadersAsync([.. batch.Files.Select(p => p.Id)]).ConfigureAwait(false))
-            (left, freed) = RemovePurgedFiles(batch.Files, layout);
+            (left, freed) = RemovePurgedFiles(batch.Files, absent, layout);
         await DeleteThumbnailsAsync(batch.Files).ConfigureAwait(false);
         return new TrashDeletion([.. batch.Files.Select(p => p.Id)], batch.Kept, left, freed);
     }
@@ -323,9 +323,11 @@ public sealed class TrashService
     /// <c>.trash</c> first and deleted there only while still no row names these bytes. Bytes with a row again (imported anew,
     /// perhaps trashed again) are put where that row says instead, so a duplicate in <c>.trash</c> goes once the store copy is
     /// confirmed. Best effort: the library check deals with a leftover whose purge committed. Returns how many files could not
-    /// be removed, and the sizes of those that were; one with nothing to remove, or whose bytes a new row took, is neither.
+    /// be removed, and the sizes of those that were; one whose bytes a new row took is neither. One with nothing to remove is
+    /// neither only when it was <paramref name="absent"/> before the commit: a file seen then is out of reach now (its drive
+    /// went away, which <see cref="IFileStore.Exists"/> answers with false), not gone.
     /// </summary>
-    private (int Left, long Freed) RemovePurgedFiles(IReadOnlyList<PurgedFile> purged, LibraryLayout layout)
+    private (int Left, long Freed) RemovePurgedFiles(IReadOnlyList<PurgedFile> purged, HashSet<long> absent, LibraryLayout layout)
     {
         var files = _s.Files;
         var left = 0;
@@ -351,6 +353,7 @@ public sealed class TrashService
                     }
 
                     if (removed) freed += p.Size;
+                    else if (!absent.Contains(p.Id)) left++;
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {

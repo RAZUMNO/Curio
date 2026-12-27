@@ -258,6 +258,57 @@ public class TrashDeleteTests
     }
 
     [Fact]
+    public async Task Files_on_a_drive_that_goes_after_the_commit_are_reported_as_left()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 2);
+        var trash = Service(f);
+        var root = f.Session.Layout.FilesRoot;
+        f.Session.Crash = new HookAt(CrashPoint.PurgeAfterCommit, () => Directory.Move(root, root + ".away"));
+
+        var result = await trash.DeleteAsync(trash.List(), Ct);
+
+        Assert.Equal(ids, result.Deleted);
+        Assert.Equal((2, 0L), (result.Left, result.FreedBytes));
+    }
+
+    [Fact]
+    public async Task Bytes_imported_anew_meanwhile_are_neither_freed_nor_left()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        await f.Session.SaveSettingsAsync(f.Session.Settings with { RememberDeleted = false });
+        var ids = await TrashedAsync(f, 1);
+        var row = Row(f, ids[0]);
+        var trash = Service(f);
+        ImportOutcome? back = null;
+        f.Session.Crash = new HookAt(CrashPoint.PurgeAfterCommit, () => back = f.Import(f.Src("0.txt")).GetAwaiter().GetResult());
+
+        var result = await trash.DeleteAsync(trash.List(), Ct);
+
+        Assert.Equal(ids, result.Deleted);
+        Assert.Equal((0, 0L), (result.Left, result.FreedBytes));
+        Assert.Equal(ImportOutcomeKind.Imported, back?.Kind);
+        Assert.Equal("inbox", Row(f, back!.FileId!.Value).Status);
+        Assert.True(File.Exists(Stored(f, row)));
+        Assert.False(File.Exists(Trashed(f, row)));
+    }
+
+    [Fact]
+    public async Task A_file_given_twice_is_counted_once()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 1);
+        var size = Row(f, ids[0]).Size;
+        var trash = Service(f);
+        var asked = trash.List();
+
+        var result = await trash.DeleteAsync([.. asked, .. asked], Ct);
+
+        Assert.Equal(ids, result.Deleted);
+        Assert.Equal((0, size), (result.Left, result.FreedBytes));
+    }
+
+    [Fact]
     public async Task A_crash_after_the_commit_is_finished_by_the_check()
     {
         await using var f = await PipelineFixture.CreateAsync();
