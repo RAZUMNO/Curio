@@ -54,6 +54,8 @@ public sealed class SelfTestsTests : IDisposable
     [InlineData("--self-test-video")]
     [InlineData("--self-test-thumbs", "extra")]
     [InlineData("--self-test-tag-search", "extra")]
+    [InlineData("--self-test-update-list", "list")]
+    [InlineData("--self-test-update-list", "list", "sig", "key", "extra")]
     [InlineData("--self-test-nonsense")]
     public async Task A_wrong_call_exits_2_instead_of_opening_the_window(params string[] args)
     {
@@ -79,6 +81,26 @@ public sealed class SelfTestsTests : IDisposable
     public async Task Tag_search_self_test_walks_with_a_set()
     {
         Assert.Equal((0, "tag search ok: 334 of 1000", ""), (await Run("--self-test-tag-search"), Out, Error));
+    }
+
+    private static string UpdateFixture(string name) => Path.Combine(RepoPaths.Root, "tests", "fixtures", "updates", name);
+
+    [Fact]
+    public async Task The_sample_list_passes_the_self_test()
+    {
+        var code = await Run("--self-test-update-list", UpdateFixture("releases.win.json"),
+            UpdateFixture("releases.win.json.sig"), UpdateFixture("test-key.pub"));
+        Assert.Equal((0, "list=ok version=0.1.0", ""), (code, Out, Error));
+    }
+
+    [Fact]
+    public async Task The_sample_list_fails_with_the_built_in_keys()
+    {
+        var code = await Run("--self-test-update-list", UpdateFixture("releases.win.json"),
+            UpdateFixture("releases.win.json.sig"));
+        Assert.Equal(1, code);
+        AssertOneLineReason();
+        Assert.Contains("NotSigned", Error);
     }
 
     [Fact]

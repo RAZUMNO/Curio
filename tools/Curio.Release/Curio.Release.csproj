@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Makes the keys and signs releases (MU spec §9). Never part of the app: nothing under src/ refers to it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Curio.Online\Curio.Online.csproj" />
+  </ItemGroup>
+</Project>

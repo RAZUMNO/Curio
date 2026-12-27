@@ -30,6 +30,22 @@ public class ArchitectureTests
         Assert.Empty(references.Except(Allowed[project]));
     }
 
+    /// <summary>The tools sign releases; nothing of them may end up in the app.</summary>
+    [Fact]
+    public void Nothing_in_src_refers_to_the_tools()
+    {
+        var projects = Directory.EnumerateFiles(RepoPaths.Src, "*.csproj", SearchOption.AllDirectories).ToArray();
+        Assert.NotEmpty(projects);
+        foreach (var csproj in projects)
+        {
+            var named = XDocument.Load(csproj).Descendants().Attributes()
+                .Select(a => a.Value.Replace('\\', '/'))
+                .Where(v => v.Contains("tools/", StringComparison.OrdinalIgnoreCase)
+                    || v.Contains("Curio.Release", StringComparison.OrdinalIgnoreCase));
+            Assert.Empty(named);
+        }
+    }
+
     [Fact]
     public void Every_source_project_is_covered()
     {

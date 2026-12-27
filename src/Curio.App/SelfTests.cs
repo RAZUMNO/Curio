@@ -2,10 +2,12 @@ using System.Globalization;
 using Curio.App.Services;
 using Curio.Core.Files;
 using Curio.Core.Import;
+using Curio.Core.Updates;
 using Curio.Data.Search;
 using Curio.Media.Imaging;
 using Curio.Media.Platform;
 using Curio.Media.Video;
+using Curio.Online.Updates;
 using NetVips;
 using SkiaSharp;
 
@@ -52,10 +54,12 @@ internal static class SelfTests
                 case ["--self-test-tag-search"]:
                     await output.WriteLineAsync(TagSearchSelfTest.Run()).ConfigureAwait(false);
                     return 0;
+                case ["--self-test-update-list", var list, var signature, .. var key] when key.Length <= 1:
+                    return UpdateList(list, signature, key is [var file] ? file : null, output);
                 default:
                     return Fail(error, Unusable, "usage: --self-test-media <png> | --self-test-formats <dir> | "
                         + "--self-test-video <dir> | --self-test-thumbs | --self-test-recycle <dir> | "
-                        + "--self-test-tag-search");
+                        + "--self-test-tag-search | --self-test-update-list <list> <sig> [<public key file>]");
             }
         }
         catch (Exception e)
@@ -147,6 +151,18 @@ internal static class SelfTests
             // Only ever the file made above.
             File.Delete(path);
         }
+    }
+
+    /// <summary>
+    /// Checks a signed list of versions as an update would, with the built-in keys or the one in
+    /// <paramref name="keyFile"/>. Nothing is downloaded or installed, so naming a key here trusts nobody.
+    /// </summary>
+    private static int UpdateList(string list, string signature, string? keyFile, TextWriter output)
+    {
+        IReadOnlyList<string> keys = keyFile is null ? ReleaseKeys.All : [File.ReadAllText(keyFile).Trim()];
+        var read = SignedList.Read(File.ReadAllBytes(list), File.ReadAllText(signature), keys);
+        output.WriteLine($"list=ok version={ReleaseVersion.Text(read.Version)}");
+        return 0;
     }
 
     private const int ThumbSide = 256;

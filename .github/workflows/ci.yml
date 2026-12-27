@@ -175,6 +175,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
           if ($out.Trim() -ne 'tag search ok: 334 of 1000') { throw "unexpected output: $out" }
 
+      # The signature of an update, checked with the sample's own key. Nothing is installed.
+      - name: NativeAOT update list self-test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $f = 'tests/fixtures/updates'
+          $out = & artifacts/publish/win-x64/Curio.exe --self-test-update-list $f/releases.win.json $f/releases.win.json.sig $f/test-key.pub 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "self-test failed: $out" }
+          if ($out.Trim() -ne 'list=ok version=0.1.0') { throw "unexpected output: $out" }
+
       - name: NativeAOT format matrix (spec §7.5)
         if: runner.os == 'Windows'
         shell: pwsh
