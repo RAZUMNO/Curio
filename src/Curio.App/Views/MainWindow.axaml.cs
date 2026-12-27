@@ -10,8 +10,8 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        WindowFrame.Attach(this);
         InitializeComponent();
-        SystemMenu.Attach(this);
     }
 
     // Closing with a library open lets the library go first (a running import commits what it holds, the lock is released):

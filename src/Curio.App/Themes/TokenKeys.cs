@@ -23,6 +23,7 @@ public static class TokenKeys
         "FocusBrush", "DangerBrush", "OnDangerBrush", "ErrorTextBrush",
         "BannerInfoBrush", "BannerWarningBrush", "BannerErrorBrush", "DropHighlightBrush",
         "FieldLineBrush", "LinkBrush", "TextSelectionBrush", "LiftBrush", "PressBrush",
+        "CloseHoverBrush", "ClosePressedBrush", "OnCloseBrush",
         "BadgeBackgroundBrush", "BadgeTextBrush", "FolderBackBrush", "FolderFrontBrush", "FolderPrintBrush",
         "FolderSheenBrush", "FolderLabelBrush", "FolderInkBrush", "FolderBrassBrush",
         .. Tags,
@@ -103,6 +104,7 @@ public static class TokenKeys
         foreach (var surface in (string[])["SurfaceBaseBrush", "SurfaceRaisedBrush", "HoverBrush"])
             pairs.Add(("DangerBrush", surface, 4.5));
         pairs.Add(("BadgeTextBrush", "BadgeBackgroundBrush", 4.5));
+        pairs.Add(("OnCloseBrush", "CloseHoverBrush", 4.5));
         foreach (var mark in (string[])["AccentBrush", "FocusBrush"])
         {
             foreach (var surface in (string[])["ChromeBrush", "SurfaceBaseBrush", "SurfaceRaisedBrush", "HoverBrush", "SelectedBrush"])

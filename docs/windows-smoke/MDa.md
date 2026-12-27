@@ -58,8 +58,14 @@ Numbers show in your Russian format (`12 000`). Write your answers in the table 
    the top edge just above the three window buttons. Expected: every edge resizes, down to a
    smallest size; corners are rounded.
 6. Click minimize, then bring it back from the taskbar. Click maximize and restore. Expected:
-   the Windows animations you know from other apps. Note it if the window jumps without them.
-   The window buttons light up under the pointer (close turns red).
+   the Windows animations you know from other apps, no Windows title bar at any moment, and
+   the window back in its old size and place. Note it if the window jumps without them, or
+   grows or shrinks by a little each time. Point at each window button: minimize and maximize
+   light up, close turns red with a white cross (darker while held down), in the dark and the
+   light theme, also in a dialog. Hold the mouse button on each, then move away before you let
+   go: nothing happens, and no second, old-style Windows button appears under it. Make the
+   window as small as it goes: it stops where it did before. Snap it to a half (Win+Left), then
+   restore: nothing is cut off and no gap shows along the top edge.
 7. Maximize. Expected: nothing is cut off at any edge, and the taskbar is still visible. Now
    turn on **Settings → Personalisation → Taskbar → Automatically hide the taskbar**, maximize
    again and move the pointer to the bottom. Expected: the taskbar comes up over Curio.

@@ -18,7 +18,7 @@
       <ctl:ThemeIcon x:Name="MaximizeIcon" Size="{StaticResource CaptionIconSize}"
                      Line="{StaticResource CaptionIconLine}" />
     </Button>
-    <Button x:Name="CloseButton" Classes="caption" Focusable="False" IsTabStop="False"
+    <Button x:Name="CloseButton" Classes="caption close" Focusable="False" IsTabStop="False"
             WindowDecorationProperties.ElementRole="CloseButton" Click="OnClose"
             ToolTip.Tip="{x:Static res:Strings.CommonClose}"
             AutomationProperties.Name="{x:Static res:Strings.CommonClose}">

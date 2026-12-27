@@ -51,6 +51,10 @@
       <SolidColorBrush x:Key="TagPinkBrush" Color="#FFEE9CC0" />
       <SolidColorBrush x:Key="LiftBrush" Color="#24FFFFFF" />
       <SolidColorBrush x:Key="PressBrush" Color="#24000000" />
+      <!-- The close button of the window, as Windows paints it. -->
+      <SolidColorBrush x:Key="CloseHoverBrush" Color="#FFC42B1C" />
+      <SolidColorBrush x:Key="ClosePressedBrush" Color="#E6C42B1C" />
+      <SolidColorBrush x:Key="OnCloseBrush" Color="#FFFFFFFF" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <SolidColorBrush x:Key="ChromeBrush" Color="#FFDCE4E3" />
@@ -100,6 +104,10 @@
       <SolidColorBrush x:Key="TagPinkBrush" Color="#FFA02F68" />
       <SolidColorBrush x:Key="LiftBrush" Color="#1FFFFFFF" />
       <SolidColorBrush x:Key="PressBrush" Color="#24000000" />
+      <!-- The close button of the window, as Windows paints it. -->
+      <SolidColorBrush x:Key="CloseHoverBrush" Color="#FFC42B1C" />
+      <SolidColorBrush x:Key="ClosePressedBrush" Color="#E6C42B1C" />
+      <SolidColorBrush x:Key="OnCloseBrush" Color="#FFFFFFFF" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 

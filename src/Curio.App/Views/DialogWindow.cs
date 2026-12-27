@@ -22,6 +22,7 @@ public class DialogWindow : Window
 
     public DialogWindow()
     {
+        WindowFrame.Attach(this);
         CanResize = false;
         CanMinimize = false;   // modal
         ShowInTaskbar = false;
@@ -29,7 +30,6 @@ public class DialogWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ExtendClientAreaToDecorationsHint = true;
         WindowDecorations = WindowDecorations.BorderOnly;
-        SystemMenu.Attach(this);
         EnterMark.Attach(this, () => EnterWorks);
     }
 

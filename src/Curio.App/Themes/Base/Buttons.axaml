@@ -135,6 +135,15 @@
       <Setter Property="VerticalAlignment" Value="Top" />
       <Setter Property="Cursor" Value="Arrow" />
     </Style>
+    <!-- Close turns Windows' red, with a white cross, in either mode. -->
+    <Style Selector="^.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CloseHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnCloseBrush}" />
+    </Style>
+    <Style Selector="^.close:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ClosePressedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnCloseBrush}" />
+    </Style>
     <Style Selector="^.link">
       <Setter Property="Foreground" Value="{DynamicResource LinkBrush}" />
       <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
