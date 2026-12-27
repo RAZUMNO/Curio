@@ -28,6 +28,8 @@ public sealed partial class StartPageViewModel : ObservableObject
     public bool HasError => ErrorText is not null;
 
     private Func<Task>? _restore;
+    // One for the page's three buttons.
+    private readonly OneAtATime _one = new();
 
     /// <summary>The restore button of a damaged library: its text, or null when there is none.</summary>
     [ObservableProperty]
@@ -46,8 +48,8 @@ public sealed partial class StartPageViewModel : ObservableObject
         RestoreText = older ? Strings.StartRestoreOlder : Strings.BannerRestoreBackup;
     }
 
-    [RelayCommand]
-    private Task RestoreAsync() => _restore?.Invoke() ?? Task.CompletedTask;
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task RestoreAsync() => _one.RunAsync(() => _restore?.Invoke() ?? Task.CompletedTask);
 
     /// <summary>The sentence for a failure: one per kind, with the detail for an unreadable library.</summary>
     public static string Text(OpenFailure failure, string? detail) => failure switch
@@ -60,11 +62,11 @@ public sealed partial class StartPageViewModel : ObservableObject
         _ => string.Format(CultureInfo.CurrentCulture, Strings.StartErrorUnknown, detail ?? ""),
     };
 
-    [RelayCommand]
-    private Task CreateAsync() => PickAndOpenAsync(Strings.StartCreateTitle, create: true);
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task CreateAsync() => _one.RunAsync(() => PickAndOpenAsync(Strings.StartCreateTitle, create: true));
 
-    [RelayCommand]
-    private Task OpenAsync() => PickAndOpenAsync(Strings.StartOpenTitle, create: false);
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task OpenAsync() => _one.RunAsync(() => PickAndOpenAsync(Strings.StartOpenTitle, create: false));
 
     // The platform's folder picker can fail (no portal, a shell error): the page says so instead of the app ending.
     private async Task PickAndOpenAsync(string title, bool create)

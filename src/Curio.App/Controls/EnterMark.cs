@@ -11,7 +11,8 @@ namespace Curio.App.Controls;
 /// <summary>
 /// Puts the class <c>enter</c> on the one button that Enter would press in a window, or in a page of it: the focused button, else the default
 /// button. No button has it while Enter does nothing, or while the focused control takes Enter for itself (a check box, a
-/// toggle, a drop-down, a row of a list, a text box of several lines).
+/// toggle, a drop-down, a row of a list, a text box of several lines). While the window is not active the mark stays where
+/// it was: a window over it (a picker, a dialog, another program) takes the focus away for a time.
 /// </summary>
 public static class EnterMark
 {
@@ -52,10 +53,18 @@ public static class EnterMark
         scope.Classes.Add(Marking);
         scope.AddHandler(InputElement.GotFocusEvent, (_, _) => Refresh(scope), RoutingStrategies.Bubble, handledEventsToo: true);
         // The focus is not yet where it goes when it is lost.
-        scope.AddHandler(InputElement.LostFocusEvent, (_, _) => Dispatcher.UIThread.Post(() => Refresh(scope)),
+        scope.AddHandler(InputElement.LostFocusEvent, (_, _) => Later(scope),
             RoutingStrategies.Bubble, handledEventsToo: true);
         scope.LayoutUpdated += (_, _) => Refresh(scope);
-        if (scope is Window window) window.Opened += (_, _) => Refresh(window);
+        if (scope is Window window)
+        {
+            window.Opened += (_, _) => Refresh(window);
+            window.Activated += (_, _) => Later(window);
+        }
+        else
+        {
+            Follow(scope);
+        }
     }
 
     /// <summary>Looks again, after something this class cannot see has changed.</summary>
@@ -93,6 +102,29 @@ public static class EnterMark
         window.SetValue(PassesEnterProperty, value);
     }
 
+    // A page learns from its window when that is active again, and lets go of it when it leaves it.
+    private static void Follow(ContentControl page)
+    {
+        WindowBase? window = null;
+        void Activated(object? sender, EventArgs e) => Later(page);
+        void Join()
+        {
+            window = TopLevel.GetTopLevel(page) as WindowBase;
+            if (window is not null) window.Activated += Activated;
+        }
+
+        page.AttachedToVisualTree += (_, _) => Join();
+        page.DetachedFromVisualTree += (_, _) =>
+        {
+            if (window is not null) window.Activated -= Activated;
+            window = null;
+        };
+        if (TopLevel.GetTopLevel(page) is not null) Join();
+    }
+
+    // The focus comes back after the window says it is active.
+    private static void Later(ContentControl scope) => Dispatcher.UIThread.Post(() => Refresh(scope));
+
     private static void Changed(Button button)
     {
         foreach (var scope in button.GetVisualAncestors().OfType<ContentControl>()) Refresh(scope);
@@ -100,6 +132,12 @@ public static class EnterMark
 
     private static Button? Target(ContentControl scope, State state)
     {
+        if (TopLevel.GetTopLevel(scope) is WindowBase { IsActive: false }
+            && state.Button is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } kept && Holds(scope, kept))
+        {
+            return kept;
+        }
+
         // The focus manager knows one focus for all windows, so it may be anywhere: in the owner of a window that closes.
         var focused = TopLevel.GetTopLevel(scope)?.FocusManager?.GetFocusedElement() as Control;
         if (focused is Button && !Holds(scope, focused)) return null;   // Enter goes there, and it is not ours to mark

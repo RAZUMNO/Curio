@@ -55,6 +55,9 @@ public sealed class FakeDialogService : IDialogService
         return ExportDialog?.Invoke(vm) ?? Task.CompletedTask;
     }
 
+    /// <summary>The folder picker that stays open until the test answers it.</summary>
+    public TaskCompletionSource<string?>? PendingFolder { get; set; }
+
     /// <summary>What a folder picker throws, or null.</summary>
     public Exception? PickError { get; set; }
 
@@ -185,6 +188,7 @@ public sealed class FakeDialogService : IDialogService
     {
         _folderTitles.Add(title);
         if (PickError is { } error) throw error;
+        if (PendingFolder is { } open) return open.Task;
         return Task.FromResult(FolderAnswers.Count > 0 ? FolderAnswers.Dequeue() : null);
     }
 }

@@ -143,8 +143,12 @@ public sealed partial class ExportViewModel : ObservableObject
 
     partial void OnSubfoldersChanged(bool value) => Refresh();
 
-    [RelayCommand]
-    private async Task Choose()
+    private readonly OneAtATime _choosing = new();
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task Choose() => _choosing.RunAsync(ChooseFolderAsync);
+
+    private async Task ChooseFolderAsync()
     {
         try
         {

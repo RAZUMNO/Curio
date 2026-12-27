@@ -80,10 +80,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         _loaded = Edited.ToDictionary(n => n, Value);
 
         SaveCommand = new AsyncRelayCommand(() => Guarded.RunAsync(SaveAsync, Tell), () => !_closed);
-        BrowseBackupCommand = new AsyncRelayCommand(() => Guarded.RunAsync(BrowseBackupAsync, Tell), () => !_closed);
-        MoveFilesRootCommand = new AsyncRelayCommand(() => Guarded.RunAsync(MoveFilesRootAsync, Tell), () => !_closed);
+        BrowseBackupCommand = OpensADialog(BrowseBackupAsync);
+        MoveFilesRootCommand = OpensADialog(MoveFilesRootAsync);
         RebuildThumbnailsCommand = new AsyncRelayCommand(() => Guarded.RunAsync(RebuildAsync, Tell), () => !_closed && !RebuildQueued);
-        ForgetOldFolderCommand = new AsyncRelayCommand(() => Guarded.RunAsync(ForgetOldFolderAsync, Tell), () => !_closed);
+        ForgetOldFolderCommand = OpensADialog(ForgetOldFolderAsync);
         StartMove = static (h, target, progress, ct) => Task.Run(() => h.Move.RunAsync(target, progress, ct), CancellationToken.None);
 
         RebuildQueued = true;   // until the store said otherwise
@@ -91,6 +91,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         Track(CheckRebuildAsync());
         Track(ReadSizesAsync());
         Track(CheckBackupSyncAsync(BackupFolder));
+    }
+
+    private AsyncRelayCommand OpensADialog(Func<Task> run)
+    {
+        var one = new OneAtATime();
+        return new AsyncRelayCommand(() => one.RunAsync(() => Guarded.RunAsync(run, Tell)), () => !_closed,
+            AsyncRelayCommandOptions.AllowConcurrentExecutions);
     }
 
     /// <summary>The window is to close: saved, or the library is closing.</summary>
