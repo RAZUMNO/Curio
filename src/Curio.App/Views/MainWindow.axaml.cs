@@ -8,7 +8,11 @@ public partial class MainWindow : Window
 {
     private bool _closeApproved;
 
-    public MainWindow() => InitializeComponent();
+    public MainWindow()
+    {
+        InitializeComponent();
+        SystemMenu.Attach(this);
+    }
 
     // Closing with a library open lets the library go first (a running import commits what it holds, the lock is released):
     // the close is cancelled, the shell disposes the host, and the window closes once that finished. Nothing waits here.

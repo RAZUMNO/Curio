@@ -17,6 +17,7 @@ public partial class MakeThumbnailWindow : Window
     public MakeThumbnailWindow()
     {
         InitializeComponent();
+        SystemMenu.Attach(this);
         EnterMark.Attach(this);
         CloseButton.Click += (_, _) => Close();
         // Before the slider's own keys, whose step is not ours.

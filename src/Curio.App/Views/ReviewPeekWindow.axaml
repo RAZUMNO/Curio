@@ -10,7 +10,7 @@
         Width="{StaticResource PeekWidth}" Height="{StaticResource PeekHeight}"
         MinWidth="{StaticResource PeekMinWidth}" MinHeight="{StaticResource PeekMinHeight}"
         ExtendClientAreaToDecorationsHint="True" WindowDecorations="BorderOnly"
-        Background="{DynamicResource SurfaceRaisedBrush}" WindowStartupLocation="CenterOwner">
+        Background="{DynamicResource SurfaceRaisedBrush}" WindowStartupLocation="CenterOwner" CanMinimize="False">
   <Window.Styles>
     <Style Selector="TextBlock.name">
       <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />

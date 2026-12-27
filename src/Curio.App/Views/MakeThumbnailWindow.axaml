@@ -10,7 +10,7 @@
         Width="{StaticResource ThumbWindowWidth}" Height="{StaticResource ThumbWindowHeight}"
         MinWidth="{StaticResource ThumbMinWidth}" MinHeight="{StaticResource ThumbMinHeight}"
         ExtendClientAreaToDecorationsHint="True" WindowDecorations="BorderOnly"
-        Background="{DynamicResource SurfaceRaisedBrush}" ShowInTaskbar="False"
+        Background="{DynamicResource SurfaceRaisedBrush}" ShowInTaskbar="False" CanMinimize="False"
         WindowStartupLocation="CenterOwner">
   <Window.Styles>
     <Style Selector="TextBlock.position">

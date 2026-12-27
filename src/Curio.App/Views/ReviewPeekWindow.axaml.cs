@@ -14,6 +14,7 @@ public partial class ReviewPeekWindow : Window
     public ReviewPeekWindow()
     {
         InitializeComponent();
+        SystemMenu.Attach(this);
         EnterMark.Attach(this);
         CloseButton.Click += (_, _) => Close();
         KeyDown += (_, e) =>

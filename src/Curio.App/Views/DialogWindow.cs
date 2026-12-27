@@ -23,11 +23,13 @@ public class DialogWindow : Window
     public DialogWindow()
     {
         CanResize = false;
+        CanMinimize = false;   // modal
         ShowInTaskbar = false;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ExtendClientAreaToDecorationsHint = true;
         WindowDecorations = WindowDecorations.BorderOnly;
+        SystemMenu.Attach(this);
         EnterMark.Attach(this, () => EnterWorks);
     }
 
