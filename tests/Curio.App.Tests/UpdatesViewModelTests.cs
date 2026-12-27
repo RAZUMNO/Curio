@@ -1,9 +1,17 @@
 using System.Globalization;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
 using Curio.App.Views;
+using Curio.Core.Updates;
 using Curio.Data.Library;
 using Curio.Data.Tests;
 using Curio.Online.Updates;
@@ -14,6 +22,31 @@ namespace Curio.App.Tests;
 /// <summary>What Settings and the start page say and do about updates (MU spec §7.2).</summary>
 public class UpdatesViewModelTests
 {
+    // The Updates section of Settings in a shown window.
+    private static async Task WithSection(UpdateRig rig, Func<SettingsWindow, Task> test)
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var vm = new SettingsViewModel(f.Host, f.Ui with { Updates = rig.Updates });
+        await vm.SettledAsync();
+        var window = new SettingsWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        Named<ListBox>(window, "SectionList").SelectedIndex = 4;
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await test(window);
+        }
+        finally
+        {
+            window.Close();
+            await vm.CloseAsync();
+        }
+    }
+
+    private static T Named<T>(Visual root, string name) where T : Control =>
+        root.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
     private static readonly Version Next = new(7, 2, 0);
 
     private static string F(string format, params object[] values) => string.Format(CultureInfo.CurrentCulture, format, values);
@@ -84,7 +117,7 @@ public class UpdatesViewModelTests
         await using var f = await SettingsFixture.CreateAsync();
         var updater = new FakeUpdater();
         await using var service = new UpdateService(updater, f.AppSettings, f.Library.Clock, ImmediateUiDispatcher.Instance);
-        using var updates = new UpdatesViewModel(service, f.Library.Clock, new FakeToastService(), () => Task.CompletedTask,
+        using var updates = new UpdatesViewModel(service, f.Library.Clock, new FakeToastService(), () => Task.FromResult<string?>(null),
             NoWebPages.Instance);
         var vm = new SettingsViewModel(f.Host, f.Ui with { Updates = updates });
         await vm.SettledAsync();
@@ -120,11 +153,11 @@ public class UpdatesViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task Restart_now_is_off_while_a_restart_is_being_asked_for()
+    public async Task A_second_press_while_a_restart_is_asked_for_does_nothing()
     {
         await using var rig = new UpdateRig();
         await rig.FindAsync(Next);
-        var asking = new TaskCompletionSource();
+        var asking = new TaskCompletionSource<string?>();
         var asked = 0;
         using var updates = new UpdatesViewModel(rig.Service, rig.Library.Clock, new FakeToastService(), () =>
         {
@@ -134,12 +167,165 @@ public class UpdatesViewModelTests
 
         var first = updates.RestartCommand.ExecuteAsync(null);
 
-        Assert.False(updates.CanRestart);
-        Assert.False(updates.RestartCommand.CanExecute(null));
-        asking.SetResult();
+        // Not disabled: the button would lose the keyboard's focus.
+        Assert.True(updates.RestartCommand.CanExecute(null));
+        await updates.RestartCommand.ExecuteAsync(null);
+        asking.SetResult(null);
         await first;
-        Assert.True(updates.CanRestart);
         Assert.Equal(1, asked);
+    }
+
+    [AvaloniaFact]
+    public async Task The_time_of_the_last_look_is_written_as_the_users_format_has_it()
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("ru-RU");
+        try
+        {
+            static long Ms(DateTime local) => new DateTimeOffset(local).ToUnixTimeMilliseconds();
+            var now = Ms(new DateTime(2027, 3, 10, 18, 0, 0));
+            string Said(DateTime at) => UpdatesViewModel.Text(new(UpdatePhase.Idle), Ms(at), now);
+
+            Assert.Equal("Up to date. Last checked today at 14:05.", Said(new DateTime(2027, 3, 10, 14, 5, 0)));
+            Assert.Equal("Up to date. Last checked 08.03.2027.", Said(new DateTime(2027, 3, 8, 14, 5, 0)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+
+        await Task.CompletedTask;
+    }
+
+    [AvaloniaFact]
+    public async Task A_switch_that_cannot_be_saved_is_unchecked_back_in_the_window()
+    {
+        using var tmp = new TempDir();
+        await using var rig = new UpdateRig(settingsFile: tmp.Path);
+        await WithSection(rig, async window =>
+        {
+            var box = Named<CheckBox>(window, "AutomaticBox");
+            Assert.True(box.IsChecked);
+
+            box.Focus(NavigationMethod.Tab);
+            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            await rig.Updates.Saving;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.StartsWith(F(Strings.SettingsSaveFailed, ""), rig.Updates.StateText, StringComparison.Ordinal);
+            Assert.True(box.IsChecked, "the box stayed unchecked");
+        });
+    }
+
+    // The saying beside the buttons stays until the next click or a finished look, and then is gone.
+    [AvaloniaFact]
+    public async Task A_refusal_stays_through_a_download_and_goes_with_the_finished_look()
+    {
+        await using var rig = new UpdateRig();
+        await rig.FindAsync(Next);
+        rig.Updater.DownloadGate = new();
+        rig.Updater.OtherCopy = true;
+        await rig.Updates.RestartCommand.ExecuteAsync(null);
+        Assert.Equal(Strings.UpdateOtherCopy, rig.Updates.StateText);
+        // Beside the button, not behind a window.
+        Assert.DoesNotContain(Strings.UpdateOtherCopy, rig.Toasts.Current?.Text ?? "", StringComparison.Ordinal);
+
+        rig.Updater.Offered = FakeUpdater.Offer(new Version(Next.Major, Next.Minor + 1, 0));
+        var look = rig.Service.CheckNowAsync();   // not a click here: a look by itself
+        await rig.Updater.Downloading.Task;
+        rig.Updater.Progress!.Report(40);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(Strings.UpdateOtherCopy, rig.Updates.StateText);
+
+        rig.Updater.DownloadGate.SetResult();
+        await look;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(F(Strings.UpdateReady, ReleaseVersion.Text(rig.Service.Ready!.Version)), rig.Updates.StateText);
+    }
+
+    [AvaloniaFact]
+    public async Task A_switch_that_was_not_saved_is_not_said_again_after_a_later_look()
+    {
+        using var tmp = new TempDir();
+        await using var rig = new UpdateRig(settingsFile: tmp.Path);
+        rig.Updates.Tests = true;
+        await rig.Updates.Saving;
+        var said = rig.Updates.StateText;
+
+        await rig.CheckAsync();
+        Assert.NotEqual(said, rig.Updates.StateText);
+        rig.Updater.FindFails = new UpdateException(UpdateProblem.Offline);
+        await rig.CheckAsync();
+
+        Assert.NotEqual(said, rig.Updates.StateText);
+    }
+
+    [AvaloniaFact]
+    public async Task Restart_now_with_the_download_gone_says_so_until_the_next_look()
+    {
+        await using var rig = new UpdateRig();
+        await rig.FindAsync(Next);
+        rig.Updater.OnDisk = null;
+
+        await rig.Updates.RestartCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(Strings.UpdateGone, rig.Updates.StateText);
+        Assert.Null(rig.Toasts.Current);
+        rig.Updater.Offered = null;
+        await rig.CheckAsync();
+        Assert.NotEqual(Strings.UpdateGone, rig.Updates.StateText);
+    }
+
+    [AvaloniaFact]
+    public async Task Restart_now_while_the_update_program_runs_says_that()
+    {
+        await using var rig = new UpdateRig();
+        await rig.FindAsync(Next);
+        rig.Updater.UpdateRunning = true;
+
+        await rig.Updates.RestartCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal("An update is already running, here or in another Curio window. Try again in a moment.", rig.Updates.StateText);
+    }
+
+    [AvaloniaFact]
+    public async Task A_download_is_announced_once_and_not_for_each_percent()
+    {
+        await using var rig = new UpdateRig();
+        await WithSection(rig, async window =>
+        {
+            var line = Named<TextBlock>(window, "UpdateStateText");
+            var announced = new List<string?>();
+            line.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == TextBlock.TextProperty && AutomationProperties.GetLiveSetting(line) == AutomationLiveSetting.Polite)
+                {
+                    announced.Add(line.Text);
+                }
+            };
+            rig.Updater.DownloadGate = new();
+            rig.Updater.Offered = FakeUpdater.Offer(Next);
+
+            var look = rig.Service.CheckNowAsync();
+            await rig.Updater.Downloading.Task;
+            Dispatcher.UIThread.RunJobs();
+            for (var percent = 1; percent <= 100; percent++)
+            {
+                rig.Updater.Progress!.Report(percent);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Assert.Equal(F(Strings.UpdateDownloading, ReleaseVersion.Text(Next), 100), line.Text);
+            rig.Updater.DownloadGate.SetResult();
+            await look;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(announced, t => t!.StartsWith("Downloading", StringComparison.Ordinal));
+            Assert.Equal(F(Strings.UpdateReady, ReleaseVersion.Text(Next)), announced[^1]);
+        });
     }
 
     [AvaloniaFact]

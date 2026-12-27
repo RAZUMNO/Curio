@@ -179,6 +179,37 @@ public sealed class DamagedLibraryStartPageTests
         await shell.CloseLibraryAsync();
     }
 
+    // "Restore newest" could not tell which backup is this library's: the list says why it opened.
+    [Fact]
+    public async Task The_list_says_why_it_opened_instead_of_restoring()
+    {
+        var (f, dialogs, shell, tmp) = await ShellAsync();
+        using var _ = f;
+        using var __ = tmp;
+        Backup(f);
+        shell.OpenForTests = (_, _, _) => Task.FromException<LibraryHost>(
+            new LibraryOpenException(OpenFailure.Unreadable, "x", new SqliteException("x", 11)));
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
+        dialogs.ConfirmAnswer = true;
+        shell.RestoreForTests = (_, _, _) => Task.FromException<string>(new FileNotFoundException(
+            LibraryRestore.Choose));
+
+        await Assert.IsType<StartPageViewModel>(shell.CurrentPage).RestoreCommand.ExecuteAsync(null);
+
+        var list = Assert.Single(dialogs.BackupDialogs);
+        Assert.Equal(Strings.RestoreChooseOne, list.AwayText);
+        Assert.True(list.IsAway);
+        await shell.CloseLibraryAsync();
+    }
+
+    [Fact]
+    public void A_folder_that_cannot_be_read_is_said_before_the_choice()
+    {
+        var list = new RestoreBackupViewModel([], away: "/backups", chooseOne: true);
+
+        Assert.Equal(string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.RestoreFolderAway, "/backups"), list.AwayText);
+    }
+
     [Theory]
     [InlineData(5, false)]    // SQLITE_BUSY
     [InlineData(14, false)]   // SQLITE_CANTOPEN

@@ -42,14 +42,23 @@ public class UpdateSnapshotTests
     // Brings the service into the state of the name.
     private static async Task BringAsync(UpdateRig rig, string state)
     {
-        rig.Updater.Offered = state == "ready" ? FakeUpdater.Offer(UpdateRig.Next) : null;
+        rig.Updater.Offered = state is "ready" or "not-installed-version" or "failed-ready" ? FakeUpdater.Offer(UpdateRig.Next) : null;
         if (state == "failed") rig.Updater.FindFails = new UpdateException(UpdateProblem.NotSigned);
         if (state != "not-installed") await rig.Updates.CheckCommand.ExecuteAsync(null);
+        if (state == "failed-ready")
+        {
+            // The longest sentence, beside both buttons.
+            rig.Updater.FindFails = new UpdateException(UpdateProblem.NotSigned);
+            await rig.Updates.CheckCommand.ExecuteAsync(null);
+        }
+
         Dispatcher.UIThread.RunJobs();
     }
 
     private static UpdateRig Rig(string state) =>
-        new(u => u.IsInstalled = state != "not-installed");
+        new(u => u.IsInstalled = state != "not-installed", state == "not-installed-version"
+            ? s => s with { UpdateTried = Curio.Core.Updates.ReleaseVersion.Text(UpdateRig.Next) }
+            : null);
 
     // Inside the window, and the pointer reaches it.
     private static void AssertReachable(Window window, Control control)
@@ -73,6 +82,7 @@ public class UpdateSnapshotTests
     [InlineData("ready")]
     [InlineData("failed")]
     [InlineData("not-installed")]
+    [InlineData("not-installed-version")]
     public async Task Update_snapshots_of_the_start_page(string state)
     {
         foreach (var (mode, name) in Modes)
@@ -95,7 +105,15 @@ public class UpdateSnapshotTests
                 Assert.Equal(rig.Updates.StateText, said.Text);
                 Assert.Equal(state != "not-installed", button.IsEffectivelyEnabled);
                 Snapshots.Capture(window, $"mu-start-{state}-{name}");
-                // One line.
+                // One line, but for the long sentence with both buttons, which may wrap.
+                if (state == "not-installed-version")
+                {
+                    AssertReachable(window, Named<Button>(window, "RestartButton"));
+                    AssertReachable(window, button);
+                    Snapshots.Capture(window, $"mu-start-{state}-{name}");
+                    continue;
+                }
+
                 double Middle(Control c) => c.TranslatePoint(new Point(0, c.Bounds.Height / 2), window)!.Value.Y;
                 Assert.Equal(Middle(version), Middle(said), 2.0);
                 Assert.Equal(Middle(version), Middle(button), 2.0);
@@ -118,6 +136,8 @@ public class UpdateSnapshotTests
     [InlineData("ready")]
     [InlineData("failed")]
     [InlineData("not-installed")]
+    [InlineData("not-installed-version")]
+    [InlineData("failed-ready")]
     public async Task Update_snapshots_of_Settings(string state)
     {
         await using var f = await SettingsFixture.CreateAsync();
@@ -144,7 +164,11 @@ public class UpdateSnapshotTests
                 Assert.Equal(state != "not-installed", automatic.IsEffectivelyEnabled);
                 Assert.Equal(state != "not-installed", Named<CheckBox>(window, "TestsBox").IsEffectivelyEnabled);
                 Assert.Equal(rig.Updates.StateText, Named<TextBlock>(window, "UpdateStateText").Text);
-                AssertReachable(window, Named<Button>(window, state == "ready" ? "RestartButton" : "CheckButton"));
+                AssertReachable(window, Named<Button>(window, "CheckButton"));
+                if (state is "ready" or "not-installed-version" or "failed-ready")
+                {
+                    AssertReachable(window, Named<Button>(window, "RestartButton"));
+                }
                 Snapshots.Capture(window, $"mu-settings-{state}-{name}");
 
                 if (state == "idle" && mode == ThemeMode.Dark)

@@ -44,6 +44,8 @@ public sealed class UpdateService : IAsyncDisposable
     private CancellationTokenSource? _lookCancel;   // set while a look runs
     private bool _byHand;                           // somebody waits to hear how the running look ends
     private bool _again;                            // a switch changed what it should have asked
+    private bool _withdraw;                         // test versions were switched off: ask even with updates off
+    private int _finishedLooks;
     private Task<UpdateProblem?>? _install;
     private Task _loop = Task.CompletedTask;
     private bool _installing;                       // stays true once the update program was started
@@ -77,6 +79,12 @@ public sealed class UpdateService : IAsyncDisposable
     public ReadyUpdate? Ready
     {
         get { lock (_lock) return _ready; }
+    }
+
+    /// <summary>How many looks have come to an end, well or not: what was said about before one is old after it.</summary>
+    internal int FinishedLooks
+    {
+        get { lock (_lock) return _finishedLooks; }
     }
 
     /// <summary>When a look last got an answer, in ms since 1970.</summary>
@@ -168,6 +176,7 @@ public sealed class UpdateService : IAsyncDisposable
 
         lock (_lock)
         {
+            _withdraw = !on;
             if (_lookCancel is not null)
             {
                 // It asked with the old setting, perhaps: once more when it is through.
@@ -179,7 +188,8 @@ public sealed class UpdateService : IAsyncDisposable
             {
                 // Still to be asked, for when updates are switched on again.
                 _retry = true;
-                return;
+                // Now only so that a test version that is ready is withdrawn.
+                if (on || (_known && _ready is null)) return;
             }
         }
 
@@ -544,8 +554,10 @@ public sealed class UpdateService : IAsyncDisposable
                     // A look that failed by itself leaves what was said before.
                     if (problem is null && !cancelled && !stopped) _rest = Settled();
                     else if (problem is not null && _byHand) _rest = new UpdateState(UpdatePhase.Failed, Problem: problem);
+                    if (!cancelled && !stopped) _finishedLooks++;
                     _busy = null;
                     _byHand = false;
+                    _withdraw = false;
                     _lookCancel = null;
                 }
             }
@@ -555,7 +567,8 @@ public sealed class UpdateService : IAsyncDisposable
         }
     }
 
-    // False when it stopped before asking anybody: a look by itself, with updates switched off.
+    // False when it stopped short of a full answer: a look by itself, with updates switched off. Such a look still asks
+    // after test versions were switched off, to withdraw what is no longer offered, and downloads nothing.
     private async Task<bool> FindAndFetchAsync(CancellationTokenSource cancel, CancellationToken ct)
     {
         // Not while the update program changes the program folder.
@@ -563,9 +576,11 @@ public sealed class UpdateService : IAsyncDisposable
         // Another window may have changed the settings. When they cannot be read, this window's hold.
         await ReadSettingsAsync().WaitAsync(ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         ct.ThrowIfCancellationRequested();
+        bool withdrawOnly;
         lock (_lock)
         {
-            if (!_byHand && !Automatic) return false;
+            withdrawOnly = !_byHand && !Automatic;
+            if (withdrawOnly && !_withdraw) return false;
         }
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -574,6 +589,7 @@ public sealed class UpdateService : IAsyncDisposable
             bool known;
             lock (_lock) known = _known;
             if (!known) await AskAsync(ct).ConfigureAwait(false);
+            if (withdrawOnly && Ready is null) return false;
             var tests = Tests;
 
             var offer = await _updater.FindAsync(tests, ct).ConfigureAwait(false);
@@ -582,7 +598,7 @@ public sealed class UpdateService : IAsyncDisposable
 
             try
             {
-                if (offer is null)
+                if (offer is null || withdrawOnly)
                 {
                     // Withdrawn.
                     await _updater.DiscardAsync().ConfigureAwait(false);
@@ -615,6 +631,13 @@ public sealed class UpdateService : IAsyncDisposable
                 }
 
                 throw;
+            }
+
+            if (withdrawOnly && offer is not null)
+            {
+                // Another one is offered and was not downloaded: still to be done.
+                lock (_lock) _retry = true;
+                return false;
             }
 
             return true;

@@ -299,7 +299,7 @@ public class ShellUpdateTests
         rig.Updater.InstallFails = new Curio.Online.Updates.UpdateException(Curio.Online.Updates.UpdateProblem.InUse);
 
         await rig.Shell.RestartToUpdateAsync();
-        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == Strings.UpdateOtherCopy));
+        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == Strings.UpdateFailedInUse));
 
         Assert.False(rig.Closed);
         Assert.True(rig.Shell.HasLibrary);
@@ -511,13 +511,13 @@ public class ShellUpdateTests
         var asked = false;
         rig.Shell.CloseWanted += () => asked = true;
 
-        await rig.Shell.RestartToUpdateAsync();
+        var refusal = await rig.Shell.RestartToUpdateAsync();
         await SettleAsync();
 
         Assert.False(asked);
         Assert.False(rig.Closed);
         Assert.True(rig.Shell.HasLibrary);
-        Assert.Equal(Strings.UpdateOtherCopy, rig.Toasts.Shown[^1].Text);
+        Assert.Equal(Strings.UpdateOtherCopy, refusal);
         Assert.Empty(rig.Updater.Installed);
     }
 

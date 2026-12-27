@@ -10,10 +10,13 @@ internal sealed class FakeWebPages : IWebPages
 {
     public List<Uri> Opened { get; } = [];
 
+    /// <summary>No browser opens.</summary>
+    public bool Fails { get; set; }
+
     public Task<bool> OpenAsync(Uri page)
     {
         Opened.Add(page);
-        return Task.FromResult(true);
+        return Task.FromResult(!Fails);
     }
 }
 

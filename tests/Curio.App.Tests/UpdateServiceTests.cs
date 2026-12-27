@@ -373,6 +373,45 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Null(service.Ready);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Test_versions_off_with_automatic_updates_off_withdraws_and_downloads_nothing(bool stableOffered)
+    {
+        Stored(s => s with { GetUpdates = false, GetTestVersions = true });
+        _updater.OfferedToTesters = FakeUpdater.Offer(Later);
+        if (stableOffered) _updater.Offered = FakeUpdater.Offer(Next);
+        var service = Service();
+        await service.CheckNowAsync();
+        Assert.Equal(FakeUpdater.Ready(Later), service.Ready);
+
+        await service.SetTestsAsync(false);
+        await Within(service.WhenIdle);
+
+        Assert.Equal([true, false], _updater.Finds);
+        Assert.Null(service.Ready);
+        Assert.Equal(1, _updater.Discards);
+        Assert.Equal(1, _updater.Downloads);
+        Assert.Equal(new UpdateState(UpdatePhase.Idle), service.State);
+    }
+
+    [Fact]
+    public async Task Test_versions_off_with_automatic_updates_off_keeps_a_version_that_is_still_offered()
+    {
+        Stored(s => s with { GetUpdates = false, GetTestVersions = true });
+        _updater.Offered = FakeUpdater.Offer(Next);
+        var service = Service();
+        await service.CheckNowAsync();
+
+        await service.SetTestsAsync(false);
+        await Within(service.WhenIdle);
+
+        Assert.Equal([true, false], _updater.Finds);
+        Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
+        Assert.Equal(0, _updater.Discards);
+        Assert.Equal(new UpdateState(UpdatePhase.Ready, Next), service.State);
+    }
+
     [Fact]
     public async Task A_switch_flipped_during_a_look_counts_after_it_without_a_second_download()
     {

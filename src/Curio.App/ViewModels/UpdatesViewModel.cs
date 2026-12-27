@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Avalonia.Automation;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
@@ -20,15 +21,17 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
     private readonly UpdateService _service;
     private readonly IClock _clock;
     private readonly IToastService _toasts;
-    private readonly Func<Task> _restart;
+    private readonly Func<Task<string?>> _restart;
     private readonly IWebPages _pages;
     private readonly HashSet<Version> _told = [];
     private (ToastMessage Message, Version Version)? _message;
-    private (string Text, UpdateState State)? _saveFailed;   // said until the state moves on
+    private (string Text, int Looks)? _said;   // what a click did not get done: until the next click or a finished look
+    private (string?, UpdatePhase, Version?) _announced;
     private bool _checked;       // "Check now" was pressed: what it fetches is news also with automatic updates off
     private bool _restarting;
 
-    public UpdatesViewModel(UpdateService service, IClock clock, IToastService toasts, Func<Task> restart, IWebPages pages)
+    public UpdatesViewModel(UpdateService service, IClock clock, IToastService toasts, Func<Task<string?>> restart,
+        IWebPages pages)
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(clock);
@@ -41,17 +44,24 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
         _restart = restart;
         _pages = pages;
         CheckCommand = new AsyncRelayCommand(CheckAsync, () => CanCheck, AsyncRelayCommandOptions.AllowConcurrentExecutions);
-        RestartCommand = new AsyncRelayCommand(RestartAsync, () => CanRestart);
+        // Not disabled while it runs: the button would lose the keyboard's focus.
+        RestartCommand = new AsyncRelayCommand(() => RestartAsync(fromMessage: false), () => CanRestart,
+            AsyncRelayCommandOptions.AllowConcurrentExecutions);
         service.Changed += OnChanged;
         Tell();
     }
 
     public string VersionText => string.Format(CultureInfo.CurrentCulture, Strings.UpdateVersion, AppVersion.Text);
 
-    public string StateText =>
-        _saveFailed is { } failed && failed.State == _service.State
-            ? failed.Text
-            : Text(_service.State, _service.LastLook, _clock.NowMs);
+    public string StateText => Said ?? Text(_service.State, _service.LastLook, _clock.NowMs);
+
+    /// <summary>
+    /// Whether a screen reader is told of <see cref="StateText"/>: of another sentence, not of each percent of a
+    /// download. It changes before the text does.
+    /// </summary>
+    public AutomationLiveSetting Announce { get; private set; } = AutomationLiveSetting.Polite;
+
+    private string? Said => _said is { } said && said.Looks == _service.FinishedLooks ? said.Text : null;
 
     public bool Automatic
     {
@@ -79,10 +89,13 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
     /// <summary>Also while a look runs: a press joins it, and then hears how it ends.</summary>
     public bool CanCheck => IsInstalled;
 
-    /// <summary>A version is ready: the button is "Restart now".</summary>
+    /// <summary>A version is ready: "Restart now" is offered.</summary>
     public bool ShowRestart => _service.Ready is not null;
 
-    public bool CanRestart => ShowRestart && !_restarting;
+    /// <summary>The start page's one line keeps "Check for updates" for every state but a ready one.</summary>
+    public bool ShowStartCheck => _service.State.Phase != UpdatePhase.Ready;
+
+    public bool CanRestart => ShowRestart;
 
     public IAsyncRelayCommand CheckCommand { get; }
 
@@ -137,21 +150,24 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
     private async Task CheckAsync()
     {
         _checked = true;
-        _saveFailed = null;
+        _said = null;
         await _service.CheckNowAsync();
         OnChanged();
     }
 
     // One for all the places that offer it: the service checks the download first, which takes a moment.
-    private async Task RestartAsync()
+    private async Task RestartAsync(bool fromMessage)
     {
-        if (!CanRestart) return;
+        if (!CanRestart || _restarting) return;
         _restarting = true;
-        _saveFailed = null;
+        _said = null;
         NotifyAll();
         try
         {
-            await _restart();
+            if (await _restart() is not { } refusal) return;
+            Say(refusal);
+            // Clicked in the message line: the answer comes there too.
+            if (fromMessage) _toasts.Show(new ToastMessage(refusal, []));
         }
         finally
         {
@@ -162,7 +178,7 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
 
     private async Task SwitchAsync(Func<Task> store)
     {
-        _saveFailed = null;
+        _said = null;
         try
         {
             await store();
@@ -170,10 +186,18 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceWarning($"An update setting could not be saved: {e.GetType().Name}");
-            _saveFailed = (Format(Strings.SettingsSaveFailed, e.Message), _service.State);
+            Say(Format(Strings.SettingsSaveFailed, e.Message));
         }
 
         NotifyAll();
+    }
+
+    private void Say(string text) => _said = (text, _service.FinishedLooks);
+
+    private async Task OpenNewsAsync(Version version)
+    {
+        var page = ReleaseFeed.Page(version);
+        if (!await _pages.OpenAsync(page)) _toasts.Show(new ToastMessage(Format(Strings.UpdateNewsFailed, page), []));
     }
 
     private void OnChanged()
@@ -184,12 +208,20 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
 
     private void NotifyAll()
     {
+        var state = _service.State;
+        var sentence = (Said, state.Phase, state.Version);
+        Announce = sentence == _announced && sentence is (null, UpdatePhase.Downloading, _)
+            ? AutomationLiveSetting.Off
+            : AutomationLiveSetting.Polite;
+        _announced = sentence;
+        OnPropertyChanged(nameof(Announce));
         OnPropertyChanged(nameof(StateText));
         OnPropertyChanged(nameof(Automatic));
         OnPropertyChanged(nameof(Tests));
         OnPropertyChanged(nameof(IsInstalled));
         OnPropertyChanged(nameof(CanCheck));
         OnPropertyChanged(nameof(ShowRestart));
+        OnPropertyChanged(nameof(ShowStartCheck));
         OnPropertyChanged(nameof(CanRestart));
         CheckCommand.NotifyCanExecuteChanged();
         RestartCommand.NotifyCanExecuteChanged();
@@ -212,8 +244,8 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
         if (!_told.Add(version)) return;
         var message = new ToastMessage(Format(Strings.UpdateReady, ReleaseVersion.Text(version)),
         [
-            new ToastAction(Strings.UpdateRestart, RestartAsync) { KeepsMessage = true },
-            new ToastAction(Strings.UpdateNews, () => _pages.OpenAsync(ReleaseFeed.Page(version))) { KeepsMessage = true },
+            new ToastAction(Strings.UpdateRestart, () => RestartAsync(fromMessage: true)) { KeepsMessage = true },
+            new ToastAction(Strings.UpdateNews, () => OpenNewsAsync(version)) { KeepsMessage = true },
         ])
         {
             IsNews = true,

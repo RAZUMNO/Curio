@@ -172,6 +172,37 @@ public class UpdateMessageTests
     }
 
     [AvaloniaFact]
+    public async Task What_is_new_with_no_browser_says_the_address()
+    {
+        await using var rig = new UpdateRig();
+        rig.Pages.Fails = true;
+        await rig.FindAsync(Next);
+        var message = Message(rig);
+
+        await rig.Toasts.RunAsync(message, message.Actions[1]);
+
+        var address = $"https://github.com/RAZUMNO/Curio/releases/tag/v{ReleaseVersion.Text(Next)}";
+        Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.UpdateNewsFailed, address), rig.Toasts.Current?.Text);
+        Assert.Empty(rig.Toasts.Current!.Actions);
+        Assert.True(rig.Toasts.IsPending(message));
+    }
+
+    [AvaloniaFact]
+    public async Task Restart_now_with_the_download_gone_says_so_in_a_message_too()
+    {
+        await using var rig = new UpdateRig();
+        await rig.FindAsync(Next);
+        var message = Message(rig);
+        rig.Updater.OnDisk = null;
+
+        await rig.Toasts.RunAsync(message, message.Actions[0]);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(Strings.UpdateGone, rig.Toasts.Current?.Text);
+        Assert.Equal(Strings.UpdateGone, rig.Updates.StateText);
+    }
+
+    [AvaloniaFact]
     public async Task Restart_now_keeps_the_message_and_says_why_not()
     {
         await using var rig = new UpdateRig();

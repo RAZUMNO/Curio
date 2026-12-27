@@ -15,6 +15,7 @@ public partial class SettingsSections : UserControl
     public SettingsSections()
     {
         InitializeComponent();
+        FocusPair.Keep(CheckButton, RestartButton);
         SectionList.SelectionChanged += (_, e) =>
         {
             if (ReferenceEquals(e.Source, SectionList)) ShowSection();

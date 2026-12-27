@@ -40,10 +40,10 @@
                      FontSize="{StaticResource FontSizeSecondary}" />
           <TextBlock x:Name="UpdateStateText" Classes="secondary" Text="{Binding StateText}" VerticalAlignment="Center"
                      FontSize="{StaticResource FontSizeSecondary}" TextWrapping="Wrap"
-                     AutomationProperties.LiveSetting="Polite" />
+                     AutomationProperties.LiveSetting="{Binding Announce}" />
           <Button x:Name="CheckButton" Classes="link" Content="{x:Static res:Strings.UpdateCheckStart}"
                   FontSize="{StaticResource FontSizeSecondary}" Command="{Binding CheckCommand}"
-                  IsVisible="{Binding !ShowRestart}" />
+                  IsVisible="{Binding ShowStartCheck}" />
           <Button x:Name="RestartButton" Classes="link" Content="{x:Static res:Strings.UpdateRestart}"
                   FontSize="{StaticResource FontSizeSecondary}" Command="{Binding RestartCommand}"
                   IsVisible="{Binding ShowRestart}" />
