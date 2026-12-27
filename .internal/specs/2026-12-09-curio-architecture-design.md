@@ -68,6 +68,10 @@ presets, TagStudio.
   FFmpeg (M3 measures the options). The AI model, gallery-dl and possibly ONNX Runtime
   are optional downloads: the user consents, they come from pinned URLs, and they are
   checksum-verified.
+- **Packaging and updates** (milestone MU; spec `2026-12-27-auto-update-design.md`, `ADR-0002`): one setup file made
+  with Velopack (`vpk`), installed per user in `%LOCALAPPDATA%\CurioApp`. The code is public and versions are its
+  GitHub releases. Curio downloads them itself and installs only what our ECDSA signature covers.
+  `scripts/release.ps1` makes a release.
 - **Licensing posture:** personal use first. Prefer permissive dependencies; LGPL
   (libvips, FFmpeg LGPL build) is acceptable when dynamically linked. Check every new
   native dependency's licence before adding it.
@@ -81,7 +85,9 @@ src/
   Curio.Media    type sniffing, SHA-256/MD5, perceptual hashes, libvips, FFmpeg
   Curio.Online   HTTP stack, cookie jars, download manager, site adapters, reverse-search engines
   Curio.AI       ONNX Runtime, embeddings, similarity index
-  Curio.App      Avalonia UI (views, view-models, theme)
+  Curio.App      Avalonia UI (views, view-models, theme); the only project with Velopack
+tools/
+  Curio.Release  makes the signing keys and signs a release's list of versions; never shipped
 tests/
   Curio.<X>.Tests (one per project), Curio.App.Tests (headless UI)
 ```
@@ -299,6 +305,8 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   (uniform cells keep arrow-key navigation predictable; Ctrl+wheel resizes); right
   **inspector** (preview, tags as chips grouped and coloured by namespace, add-tag box with
   autocomplete and counts, URLs, relations, file info).
+- **Updates** (MU): a message beside the page title when a new version is ready, a section **Updates**, last in
+  Settings, and one quiet line on the start page.
 - **Keyboard-first:** arrows/Enter in the grid, `T` focuses tag entry, `A` archives, `F` adds
   to a folder, Shift+Del takes out of the open folder, Ctrl+E exports, Del =
   trash (undoable), Ctrl+Z for tag and folder edits, number keys in duplicate review; a **Ctrl+K command
@@ -334,6 +342,9 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
   in-process, so a decoder exploit could run code as the user. Mitigations: pinned and
   updated decoders, header-first limits, quarantine. A sandboxed out-of-process decoder
   (low-privilege AppContainer worker) is on the backlog and is revisited in M10.
+- **Signed updates** (MU spec §9): the list of versions carries an ECDSA P-256 signature, and the app holds the public
+  keys, an everyday one and a spare. Nothing unsigned is installed, and no setting changes the address or the keys.
+  The repository is public, so nothing private is committed; the private keys are never in it.
 - Optional downloads (AI model, gallery-dl) come only from pinned URLs and are
   SHA-256 verified before use.
 - Export/filename templates sanitized; no path traversal outside the target folder, and never
@@ -447,6 +458,9 @@ languages (e.g. Russian).
 - 2026-12-23, user-approved (PR 21, `ts-8lt`): new milestone MD between M2 and M3 with four
   themes; visual language, panes, messages and snapshot font changed (§9, §11, §12). Details:
   new-look spec.
+- 2026-12-27, written by Claude as built in MU (the design was approved by the user, PR 23): packaging and updates with
+  Velopack, `tools/`, the Updates section and signed updates from a public repository (§3, §4, §9, §10). Details:
+  auto-update spec, `ADR-0002`.
 
 ### Deferred / Parking Lot
 - Sandboxed out-of-process decoder (backlog, decision in M10).

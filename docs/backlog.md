@@ -64,6 +64,16 @@ Reproduced in the final review: back up, purge or resolve a file, move the files
 
 Measured by RAZUMNO on Windows 2026-12-23 without .pdb files: 121.34 MB (1024-based, as scripts/check-publish-size.sh counts), so the CI size check will fail once Actions runs. Largest: ffmpeg.exe and ffprobe.exe 25.9 + 25.7 million bytes with the same libraries linked in twice, app about 37, libvips 19, Skia 12. Measured on Linux: StackTraceSupport=false saves 2.1 million bytes but removes method names from logged errors; OptimizationPreference=Size saves 0.8. Sharing FFmpeg's libraries between the two exes would save most of 25.
 
+### B-3 · Before the first new database script: failed updates must keep the first backup
+
+`LibrarySession` notes the backup made before a version (row `version_backup`) and uses it again only for the same
+version. If 0.2.0 fails to migrate and 0.2.1 and 0.2.2 fail too, each backs up what may be half migrated, and after the
+first success only two "before" backups stay, so the true one from before can be deleted. No release is at risk until
+one adds a database script.
+
+**Done when:** after a chain of versions that each failed to migrate, the backup made before the first of them is still
+there. Before the first release that adds a database script.
+
 ## Priority 3: worth doing
 
 ### ts-0pi · Export: an empty {name} leaves a space at the start of the file name
@@ -358,6 +368,42 @@ RAZUMNO decided on 2026-12-27 to release 0.1.0 on .NET 10 and try .NET 11 afterw
 
 **Done when:** it was tried and measured. Switch if the tests pass and Curio is at least as fast as on .NET 10; otherwise write down why not.
 
+### B-4 · A library whose stored paths lie inside the program folder gets no warning
+
+Curio refuses a library, files folder or backup folder inside `%LOCALAPPDATA%\CurioApp` when it is picked or opened. A
+files or backup folder that the library already stores there (set by an unpacked copy), or a move still pending, is not
+looked at, and uninstalling would delete it.
+
+**Done when:** opening such a library shows a banner that says so.
+
+### B-5 · Backups: a library without an id fills a custom backup folder
+
+In a backup folder that is not the default one, only backups that carry this library's id are rotated. A library
+without an id rotates nothing there, so the folder grows without end (`BackupService.Rotate`).
+
+**Done when:** the number of such a library's backups there stays bounded, and no other library's are deleted.
+
+### B-6 · Two Curio processes can lose each other's change to settings.json
+
+`AppSettingsStore.Update` reads, changes and replaces the file under a lock of its own process only. Two windows that
+write at once keep one change. Older than the updates; they write it more often.
+
+**Done when:** a change by one window survives a write by another at the same time.
+
+### B-7 · "None of the backups can be read" when they are only too old
+
+Restoring the newest backup skips every one from an early test version and then says
+`ToastBackupUnusable`, which is untrue: they can be read (`LibraryRestore.Restore`).
+
+**Done when:** when all of them are too old, the message says so.
+
+### B-8 · The Blue Archive theme needs a public picture and the updates lines (MD-b)
+
+The city picture was left out of the public repository (auto-update spec §5.2, step 1).
+
+**Done when:** MD-b has made a picture that may be public and new drawings that show it, and the Updates section and the
+start page line have their looks in the three game themes.
+
 ## Priority 4: maybe
 
 ### ts-2t3 · Cancel in Settings right after the theme button can leave the screen and the settings file different
@@ -412,6 +458,40 @@ Optional (user-approved backlog, 2026-12-10). Let the files root (spec §5 'Loca
 - Reconciliation and 'check library' never hash online-only files (that would download the whole library); they check existence and size only.
 - Missing or offline files root (drive not mounted, sync app stopped) is reported clearly, without marking files as deleted.
 - Windows smoke check with at least one real sync client.
+
+### B-9 · Small leftovers of the update service
+
+From the reviews of the milestone "Installer and updates". None of them installs anything unsigned.
+
+- A look that starts between the cancel and the gate of a restart makes the restart wait for a download.
+- A version that could not be installed is hashed again at every close.
+- A window with an older answer from GitHub can replace a newer download by an older one (costs a download).
+- The same version published again with another hash deletes the ready package before the new one is downloaded (our
+  script never replaces a release).
+- "Restart now" refused while Settings is open is told in the main window, behind the veil.
+- "Curio {0} is out. Check for updates to get it." is not kept: the next start says "Up to date" with the old time.
+
+**Done when:** each is fixed or dropped for a stated reason.
+
+### B-10 · M10: portable zip, code signing, downloading only the differences
+
+From the auto-update spec §15. The portable zip comes with the question where its settings live.
+
+**Done when:** M10's spec decides each of the three.
+
+### B-11 · M4: move the update check onto the shared HTTP client
+
+`Curio.Online/Updates/HttpsFetch.cs` is a small client of its own. Its limits and its HTTPS-only redirects must stay.
+
+**Done when:** the update check uses M4's client and its tests still pass.
+
+### B-12 · UpdateKeyboardTests: the focus is now and then not where the test expects it
+
+Seen on Linux in filtered runs of the update and restore tests, about one run in five, a different test each time (for
+example `On_the_start_page_Enter_after_a_check_restarts`, `In_Settings_a_withdrawn_version_hands_the_focus_to_the_check`).
+Each passes when its class runs alone.
+
+**Done when:** the tests wait for the focus to be moved, or the cause is fixed, and a hundred runs pass.
 
 ## Notes for later milestones
 

@@ -27,6 +27,32 @@ The pictures are from the automated screen tests; the artworks in them are publi
 
 ---
 
+## Installing
+
+Download `Curio-Setup.exe` from the [releases page](https://github.com/RAZUMNO/Curio/releases) and start it. It asks no
+questions and needs no administrator rights. It adds **Curio** to the Start menu and to Windows' list of apps.
+
+**Windows warns about an unknown publisher** ("Windows protected your PC"), because Curio is not signed with a
+certificate, which costs money every year. Click **More info**, then **Run anyway**. On a PC with **Smart App Control**
+switched on, Windows blocks unsigned apps altogether.
+
+The program is in `%LOCALAPPDATA%\CurioApp`, which uninstalling deletes. Your libraries are where you made them, and
+Curio's settings are in `%LOCALAPPDATA%\Curio`; installing, updating and uninstalling leave both alone.
+
+### Updates
+
+Curio looks for a new version on GitHub once a day, downloads it, and installs it when you close Curio, or at once
+with **Restart now**. A version is installed only if it carries Curio's own signature. Before a new version first
+opens a library, it backs the library up.
+
+- **Switch it off:** **Settings…** → **Updates**, untick **Get updates automatically**. **Check now** still looks when
+  you ask, and downloads what it finds.
+- **What GitHub sees:** your network address, as with any download, and the name `Curio/<version>`. Nothing about you
+  or your files is sent.
+- **An old version again:** [going back](docs/going-back.md).
+
+---
+
 ## What Curio does
 
 ### A page made for looking
@@ -78,7 +104,8 @@ between drives without breaking anything.
 - Rename, merge and delete tags on the Tags page. Ctrl+Z undoes changes made since the
   library was opened.
 - Copy the tags of one file and paste them onto others.
-- Curio keeps daily and weekly backups, and **Restore a backup…** goes back to one.
+- Curio keeps daily and weekly backups, and one from before each new version of Curio; **Restore a backup…** goes back
+  to one.
 
 ### Sort into folders
 
@@ -168,13 +195,14 @@ where it left off. An import you cancel stops and does not resume.
 | M2a Tags | Tags, groups, synonyms and parents, suggestions, bulk tagging, rating, Inbox and archive, tag search, restoring a backup | **Built**, not yet tested on Windows |
 | M2b Organize | Folders, smart folders, folder import, export | **Built**, not yet tested on Windows |
 | MD-a New look | A new page layout and the Curio theme on every screen, light and dark | **Built**, not yet tested on Windows |
+| MU Installer and updates | One setup file; Curio finds, checks and installs its own new versions | **Built**, not yet tested on Windows |
 | MD-b Themes | Three more themes to choose from in Settings | Planned |
 | M3 Viewer | In-app image and video viewer, external viewers | Planned |
 | M4–M6 Online | Accounts, downloads, booru sites, reverse image search | Planned |
 | M7–M8 Duplicates and AI | Compare screen, alternates, "find similar" | Planned |
 | M9 More sources | Pixiv, X and others | Planned |
 | M11 Linked folders | Index in place, versions, readable mirror | Planned |
-| M10 Release | Portable zip and installer, settings, accessibility pass | Planned |
+| M10 Release | Portable zip, settings, accessibility pass | Planned |
 
 ### Performance targets
 
@@ -189,10 +217,11 @@ Results so far are in [docs/benchmarks](docs/benchmarks/), all measured on Linux
 yet: idle memory (about 190 MB without tags, more with many tags), and one rare tag search
 (50,000 matches at the far end of the sort, 36–53 ms). Windows has not been measured.
 
-The Windows checks of the new look ([MDa.md](docs/windows-smoke/MDa.md)), M1
+The Windows checks of the installer and updates ([MU.md](docs/windows-smoke/MU.md)), the new look
+([MDa.md](docs/windows-smoke/MDa.md)), M1
 ([M1.md](docs/windows-smoke/M1.md)), M2a ([M2a.md](docs/windows-smoke/M2a.md)) and M2b
-([M2b.md](docs/windows-smoke/M2b.md)) are still open. GitHub CI has stopped running, and the
-new look has not run on Windows.
+([M2b.md](docs/windows-smoke/M2b.md)) are still open. GitHub CI has stopped running, and neither the
+new look nor the installer has run on Windows.
 
 ---
 
@@ -228,9 +257,9 @@ dotnet test --filter "Category=Performance"      # the 500k-file benchmarks
 
 UI tests run headless and save screenshots to `artifacts/snapshots/`.
 
-Windows builds come from the CI workflow (the `Curio-win-x64` artifact of a green run
-under **Actions**). CI is not running at the moment, so there is no build of the current
-code.
+Releases are made with `scripts/release.ps1`, on a Windows PC or in GitHub Actions
+([docs/releasing.md](docs/releasing.md)). The CI workflow also builds Windows (the `Curio-win-x64` artifact of a green
+run under **Actions**). CI is not running at the moment.
 
 ---
 
