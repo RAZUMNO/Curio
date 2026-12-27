@@ -4,7 +4,6 @@
 - **Milestone:** **MU**, after the whole redesign (MD-a and MD-b) and before the viewer (M3) (U, 2026-12-27). Frame: the architecture spec
   (`.internal/specs/2026-12-09-curio-architecture-design.md`), §3, §7, §10 and §12. §14 lists what changes there.
 - **Marks:** **(U)** decided by the user. **(C)** Claude's call; the user can overrule it in review.
-  **(open)** asked, not yet answered; the text follows the recommended answer.
 - **Tracking:** no beads (U, 2026-12-27). Steps live in the build plan; what outlasts it goes to `docs/backlog.md` once
   that file exists, and until then in §15.
 
@@ -84,7 +83,7 @@ Each release has the tag `v<version>` and these files:
 
 ### 5.2 Going public
 
-**How (open):** a **new** public repository `RAZUMNO/Curio` gets the history without the city picture and with the user's
+**How (U, 2026-12-27):** a **new** public repository `RAZUMNO/Curio` gets the history without the city picture and with the user's
 GitHub no-reply address instead of the private one; today's repository is renamed `Curio-archive` and stays private. Cleaning
 today's repository and opening it would not be enough: GitHub keeps old commits reachable through old pull requests (the
 picture is in 21 and 22), and only its support can remove those.
@@ -97,9 +96,15 @@ Order, all before the first release:
 3. Fonts and pictures of all four themes are listed with their licences in `THIRD-PARTY.md`.
 4. A `LICENSE` file, chosen by the user. Without one, others may look but not reuse anything (C, until the user chooses).
    An open-source licence would also let Curio ask for free code signing (§9).
-5. The user makes the repository, looks at it while it is still private, and makes it public. **No Claude session does
-   this step**, because it cannot be taken back.
-6. The project's settings point to the new repository, and the README says how to install.
+5. **Everything is merged and nothing works on the old repository any more:** no open branch or pull request that is still
+   wanted, no thread that still pushes. GitHub sends the old address to the renamed repository only until a new one takes
+   the name. After that, an old copy that still points to `RAZUMNO/Curio` would push the private history into the public
+   repository.
+6. The user renames today's repository to `Curio-archive`, makes a new **private** repository `Curio`, and points the
+   project's settings to it. The cleaned history is pushed there from a fresh copy. The copy on the user's PC is made anew.
+7. With the new repository still private, its branches and history are checked once more: nothing but the cleaned history.
+   Then the user makes it public. **No Claude session does this step**, because it cannot be taken back.
+8. The README says how to install.
 
 The game themes carry the games' names, but no picture, logo or font file of the games may be in a public version; step 3
 checks that.
@@ -239,7 +244,7 @@ GitHub gives each run, so there is no access key to renew.
 
 **What only the user can do, once** (the plan gives exact steps):
 
-- going public (§5.2, steps 4 to 6);
+- going public (§5.2, steps 4, 6 and 7);
 - run the key tool on their PC, keep the private keys somewhere safe, and add the first as the secret `CURIO_UPDATE_KEY` of a
   protected environment `release`, so that a run waits for the user's approval before it can read the key.
 
