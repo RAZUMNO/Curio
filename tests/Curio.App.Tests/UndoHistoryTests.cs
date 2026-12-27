@@ -105,6 +105,30 @@ public class UndoHistoryTests
     }
 
     [AvaloniaFact]
+    public void A_removed_step_takes_its_offer_with_it()
+    {
+        var history = new UndoHistory();
+        var toasts = new FakeToastService();
+        FakeStep older = new("older"), step = new("step");
+        history.Push(older);
+        history.Push(step);
+        history.Offer(step, "done", toasts, () => Task.CompletedTask);
+        var changes = 0;
+        history.Changed += () => changes++;
+        var dropped = new List<IUndoStep>();
+        history.Dropped += dropped.Add;
+        Assert.Equal([older, step], history.Steps);
+
+        history.Remove(step);
+        history.Remove(step);   // not there: nothing
+
+        Assert.Equal([older], history.Steps);
+        Assert.Equal([step], dropped);
+        Assert.Equal(1, changes);
+        Assert.False(toasts.IsPending(toasts.Shown[^1]));
+    }
+
+    [AvaloniaFact]
     public async Task A_failed_undo_keeps_the_step()
     {
         var log = new List<string>();

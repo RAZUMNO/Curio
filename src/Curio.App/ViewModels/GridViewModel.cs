@@ -356,6 +356,16 @@ public sealed partial class GridViewModel : ObservableObject
         }
     }
 
+    /// <summary>The files are deleted for good: no stream that still runs brings them back.</summary>
+    internal void Deleted(IReadOnlyCollection<long> ids)
+    {
+        _trashed.UnionWith(ids);
+        _restored.UnionWith(ids);
+    }
+
+    /// <summary>The search that ran has terms: it may hide files of the view.</summary>
+    internal bool IsFiltered => _request is { Query: not (null or AndNode { Terms.Count: 0 }) };
+
     internal void RequestFocus(int index) => FocusRequested?.Invoke(index);
 
     // Without the files folder, or while a move has the files, it says so instead.
@@ -577,8 +587,7 @@ public sealed partial class GridViewModel : ObservableObject
     {
         if (Items.Count == 0 && _request is { } request)
         {
-            var filtered = request.Query is not (null or AndNode { Terms.Count: 0 });
-            EmptyReason = filtered ? EmptyReason.NoMatch
+            EmptyReason = IsFiltered ? EmptyReason.NoMatch
                 : request.Folder is not null ? EmptyReason.EmptyFolder
                 : request.View == LibraryView.Trash ? EmptyReason.TrashEmpty
                 : !anyFile ? EmptyReason.NoFiles
