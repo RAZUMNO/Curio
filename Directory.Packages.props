@@ -11,6 +11,8 @@
     <PackageVersion Include="Avalonia.Controls.ItemsRepeater" Version="12.0.0" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <!-- The native library. Named here because Microsoft.Data.Sqlite 11.0.1 would bring the older 3.53.4. -->
+    <PackageVersion Include="SQLite" Version="3.55.0" />
     <PackageVersion Include="NetVips" Version="3.2.0" />
     <PackageVersion Include="NetVips.Native" Version="8.18.8" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
