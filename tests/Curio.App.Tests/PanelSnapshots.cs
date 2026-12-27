@@ -53,7 +53,8 @@ internal static class PanelSnapshots
         var path = Source(f, name);
         using var photo = ReviewFixture.Photo(400, 300, seed);
         using var sized = photo.Resize(scale);
-        sized.WriteToFile(path);
+        // Written by .NET: with a long name the path passes 260 characters, which Windows allows .NET and not libvips.
+        File.WriteAllBytes(path, sized.WriteToBuffer(Path.GetExtension(name)));
         return path;
     }
 }
