@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
 using Curio.App.Controls;
 
@@ -104,7 +105,11 @@ internal sealed class CurioTilePainter : ITilePainter
         var box = new Size(text.Width + padding.Left + padding.Right, tile.BadgeHeight);
         var origin = new Point(margin.Left, bounds.Bottom - margin.Bottom - box.Height);
         context.DrawRectangle(tile.BadgeBackground, null, new RoundedRect(new Rect(origin, box), tile.BadgeRadius.TopLeft));
-        context.DrawText(text, origin + new Point(padding.Left, (box.Height - text.Height) / 2));
+        // The capitals and digits in the middle, not the line, which has more room above them than below. Their baseline
+        // goes on a whole device pixel, so that they stay sharp.
+        var scale = TopLevel.GetTopLevel(tile)?.RenderScaling ?? 1;
+        var baseline = Math.Round((origin.Y + ((box.Height + tile.BadgeCapitalHeight) / 2)) * scale) / scale;
+        context.DrawText(text, new Point(origin.X + padding.Left, baseline - text.Baseline));
     }
 
     // The accent corner at the top right, rounded where it meets the picture.

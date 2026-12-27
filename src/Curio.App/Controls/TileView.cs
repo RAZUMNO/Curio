@@ -229,8 +229,13 @@ public sealed class TileView : Control
     /// <summary>The badge's text, laid out once and kept like <see cref="LayoutCache"/>; null without a badge.</summary>
     internal FormattedText? BadgeText => _tile?.Badge is { } badge
         ? _badgeText ??= new FormattedText(badge, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface(GetValue(TextElement.FontFamilyProperty), weight: FontWeight.SemiBold), FontSize, BadgeForeground)
+            BadgeFace, FontSize, BadgeForeground)
         : null;
+
+    /// <summary>The height of the badge's capitals and digits, which a painter centres on.</summary>
+    internal double BadgeCapitalHeight => CapitalHeight.Of(BadgeFace, FontSize);
+
+    private Typeface BadgeFace => new(GetValue(TextElement.FontFamilyProperty), weight: FontWeight.SemiBold);
 
     /// <summary>The icon drawn now, from the token <c>Placeholder…Geometry</c>; null when there is none.</summary>
     internal Geometry? Icon

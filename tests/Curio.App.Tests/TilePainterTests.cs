@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -104,6 +105,55 @@ public class TilePainterTests
             tile.IsSelected = true;
             Draw();
             Assert.Equal(before, other.Measured);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // The capitals and digits, not the line box, stand in the middle of the plate.
+    [AvaloniaTheory]
+    [InlineData("0:07", 1.0)]
+    [InlineData("0:07", 1.25)]
+    [InlineData("0:07", 1.5)]
+    [InlineData("0:07", 2.0)]
+    [InlineData("GIF", 1.0)]
+    [InlineData("GIF", 1.25)]
+    [InlineData("GIF", 1.5)]
+    [InlineData("GIF", 2.0)]
+    public void A_badges_letters_stand_in_the_middle_of_its_plate(string badge, double scale)
+    {
+        var file = new FileTile(1) { Info = Info(1), Badge = badge };
+        var tile = new TileView { DataContext = file, Width = 156, Height = 204 };
+        var window = new Window { Content = new Canvas { Children = { tile } }, Width = 300, Height = 300 };
+        window.Styles.Add(new StyleInclude((Uri?)null) { Source = new Uri("avares://Curio.App/Views/TileStyles.axaml") });
+        try
+        {
+            window.Show();
+            window.SetRenderScaling(scale);
+            Dispatcher.UIThread.RunJobs();
+            // Plain colours, so that the letters' pixels can be told from the plate's.
+            tile.Background = Brushes.Black;
+            tile.BadgeBackground = Brushes.Blue;
+            tile.BadgeForeground = Brushes.White;
+            tile.IconBrush = Brushes.Black;
+            Dispatcher.UIThread.RunJobs();
+            var frame = Snapshots.Capture(window, $"badge-{badge.Replace(':', '-')}-{scale * 100:0}");
+            var plateTop = (tile.Bounds.Height - tile.BadgeMargin.Bottom - tile.BadgeHeight) * scale;
+            var plateBottom = plateTop + (tile.BadgeHeight * scale);
+
+            // How white the whitest pixel of a row is: red is 0 in the plate and round it.
+            var rows = Enumerable.Range((int)plateTop, (int)Math.Ceiling(tile.BadgeHeight * scale))
+                .Select(y => (Y: y, Cover: Enumerable.Range((int)(tile.BadgeMargin.Left * scale), (int)(40 * scale))
+                    .Max(x => (Snapshots.PixelAt(frame, x, y) >> 8) & 255) / 255.0))
+                .Where(row => row.Cover > 0.02)
+                .ToList();
+
+            // A row that a letter covers in part counts for that part.
+            var above = rows[0].Y + 1 - rows[0].Cover - plateTop;
+            var below = plateBottom - (rows[^1].Y + rows[^1].Cover);
+            Assert.True(Math.Abs(above - below) <= 1, $"{above} above, {below} below");
         }
         finally
         {
