@@ -29,3 +29,8 @@
 
 ## Rulings
 - Task 1: complete (9c76489, easy: no review of its own; read by the controller)
+- Task 1b: complete (5961ad0..02ae3d6), Opus Low review: approved. Controller compared schema, columns and built-in rows of the seven old scripts with the new one: identical (82 objects).
+  - minor, carried into Task 8: a database locked by another program takes 60 s instead of 30 to fail (the read-only first look waits too): pass a busy error on at once.
+  - minor (deferred): "None of the backups can be read" when all of them are only too old.
+  - Ruling: a restore of an early backup cut off in the middle and finished by the new version ends in "too old" with the good library beside it as library-replaced — not fixed; needs a crash right before the upgrade, deletes nothing, and no one but RAZUMNO has such backups.
+  - Core has 974 tests (the report's 972 was a slip).
