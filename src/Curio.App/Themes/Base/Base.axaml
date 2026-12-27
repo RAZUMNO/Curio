@@ -25,7 +25,7 @@
   <Style Selector=":is(Control)">
     <Setter Property="FocusAdorner">
       <FocusAdornerTemplate>
-        <Border Name="FocusOutline" Margin="{StaticResource FocusOutlineMargin}"
+        <ctl:FocusOutline Name="FocusOutline" Margin="{StaticResource FocusOutlineMargin}"
                 BorderThickness="{StaticResource FocusOutlineThickness}" BorderBrush="{DynamicResource FocusBrush}"
                 CornerRadius="{DynamicResource FocusRadius}" />
       </FocusAdornerTemplate>
@@ -33,6 +33,15 @@
   </Style>
   <!-- A row's outline stays inside its own room: beside it are the next rows. -->
   <Style Selector="ListBoxItem, MenuItem">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
+                BorderBrush="{DynamicResource FocusBrush}" CornerRadius="{DynamicResource ItemRadius}" />
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+  <!-- A tag chip's parts fill the chip and stand close: the outline stays inside, off the dot and the next part. -->
+  <Style Selector="ctl|TagChip /template/ Button">
     <Setter Property="FocusAdorner">
       <FocusAdornerTemplate>
         <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
