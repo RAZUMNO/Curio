@@ -110,6 +110,7 @@ public partial class CurioHeader : UserControl, IPageHeader
         ThemeButton.IsVisible = themes.Pack.HasLight;
         ThemeGlyph.IconKey = dark ? "MoonGeometry" : "SunGeometry";
         ThemeLabel.Text = name;
+        ThemeLabelRoom.Text = dark ? Strings.HeaderThemeLight : Strings.HeaderThemeDark;
         AutomationProperties.SetName(ThemeButton, name);
         ToolTip.SetTip(ThemeButton, dark ? Strings.HeaderThemeDarkTip : Strings.HeaderThemeLightTip);
     }

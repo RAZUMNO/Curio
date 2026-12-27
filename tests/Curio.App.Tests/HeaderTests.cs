@@ -194,6 +194,43 @@ public class HeaderTests
         }
     }
 
+    // A click on the theme button under a resting pointer: the other name is not as wide.
+    [AvaloniaFact]
+    public async Task The_theme_button_keeps_its_place_and_the_hand_under_a_resting_pointer()
+    {
+        await using var f = await FolderFixture.OpenAsync(width: 1440, height: 900);
+        f.Window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Default;   // the mode is the theme service's
+        try
+        {
+            App.Themes.Apply(App.Themes.Theme, ThemeMode.Light);
+            TagChipsTests.Pump(f);
+            var button = f.Named<Button>("ThemeButton");
+            var place = new Rect(button.TranslatePoint(default, f.Window)!.Value, button.Bounds.Size);
+            foreach (var x in new[] { 1.0, place.Width - 2 })
+            {
+                var at = new Point(place.X + x, place.Y + 3);   // on the button, off its icon and name
+                f.Window.MouseMove(at);
+                for (var i = 0; i < 2; i++)
+                {
+                    f.Window.MouseDown(at, MouseButton.Left);
+                    f.Window.MouseUp(at, MouseButton.Left);
+                    TagChipsTests.Pump(f);
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    TagChipsTests.Pump(f);
+
+                    Assert.Equal(place, new Rect(button.TranslatePoint(default, f.Window)!.Value, button.Bounds.Size));
+                    Assert.True(button.IsPointerOver, $"{x}: the pointer is off the button");
+                    var under = f.Window.GetVisualDescendants().OfType<Control>().Last(c => c.IsPointerOver);
+                    Assert.Equal("Hand", under.Cursor?.ToString());
+                }
+            }
+        }
+        finally
+        {
+            App.Themes.Apply(App.Themes.Theme, ThemeMode.System);
+        }
+    }
+
     [AvaloniaFact]
     public async Task Every_header_part_has_a_command_and_a_name()
     {

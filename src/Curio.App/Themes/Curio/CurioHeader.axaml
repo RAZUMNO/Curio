@@ -123,7 +123,7 @@
     <Style Selector="ToggleButton.panel:checked">
       <Setter Property="FontWeight" Value="Medium" />
     </Style>
-    <Style Selector="curio|CurioHeader.bare TextBlock.label">
+    <Style Selector="curio|CurioHeader.bare TextBlock.label, curio|CurioHeader.bare Panel.label">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="curio|CurioHeader.bare Button.tool, curio|CurioHeader.bare ToggleButton.panel">
@@ -288,7 +288,12 @@
         <Button x:Name="ThemeButton" Classes="quiet tool" Command="{Binding ToggleThemeCommand}">
           <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
             <ctl:ThemeIcon x:Name="ThemeGlyph" Size="{StaticResource HeaderIconSize}" VerticalAlignment="Center" />
-            <TextBlock x:Name="ThemeLabel" Classes="label" VerticalAlignment="Center" />
+            <!-- The other name, unseen, holds the room: the button keeps its width and place under a resting pointer. -->
+            <Panel Classes="label" VerticalAlignment="Center">
+              <TextBlock x:Name="ThemeLabel" />
+              <TextBlock x:Name="ThemeLabelRoom" Opacity="0" IsHitTestVisible="False"
+                         AutomationProperties.AccessibilityView="Raw" />
+            </Panel>
           </StackPanel>
         </Button>
         <Button x:Name="SettingsButton" Classes="quiet tool" Command="{Binding OpenSettingsCommand}"
