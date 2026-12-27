@@ -44,7 +44,8 @@ pwsh ./scripts/release.ps1 -Version 0.1.0 -Phase Build -Trial
    is `C:\Curio\artifacts\release\0.1.0\Curio-Setup.exe`. If it stops with a line that begins `release:`, copy that line
    and stop here.
 
-**A trial copy can never update itself**: the signing keys do not exist yet. You may go on using it; part 2 replaces it.
+**A trial copy gets no update**: there is no released version yet, and a trial built before the signing keys were in Curio
+accepts none at all. You may go on using it; part 2 replaces it.
 
 ### Install
 
