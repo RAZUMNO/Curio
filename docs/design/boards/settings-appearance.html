@@ -12,6 +12,7 @@
 .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin-bottom:22px}
 .card{position:relative;background:#121718;border:1px solid #323E3F;border-radius:5px;padding:7px 7px 0;text-align:left}
 .card img{display:block;width:100%;height:154px;object-fit:cover;object-position:left top;border-radius:3px}
+.card .swatch{display:block;height:154px;border-radius:3px;background:#BFE6F8}
 .card span{display:flex;height:34px;align-items:center;justify-content:space-between;padding:0 4px;font-weight:500}
 .card.on{outline:3px solid #E5B552;outline-offset:-1px}.tick{position:absolute;right:0;top:0;width:32px;height:32px;background:#E5B552;color:#1C1606;border-radius:0 5px 0 6px;display:grid;place-items:center}
 .seg{display:inline-flex;background:#1E2526;border:1px solid #323E3F;border-radius:6px;padding:3px}.seg b{font-weight:500;padding:6px 18px;border-radius:4px;color:#C9D3D1}.seg .on{background:#E5B552;color:#1C1606;font-weight:600}
@@ -26,7 +27,7 @@
 <div class="card on"><img src="assets/previews/curio-default.webp" alt=""><i class="tick"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8.500l3.500 3.500L13 4.500"/></svg></i><span>Curio</span></div>
 <div class="card"><img src="assets/previews/silver-palace.webp" alt=""><span>Silver Palace<em class="dim" style="font-style:normal">Night only</em></span></div>
 <div class="card"><img src="assets/previews/endfield-dark.webp" alt=""><span>Arknights: Endfield</span></div>
-<div class="card"><img src="assets/previews/blue-archive-day.webp" alt=""><span>Blue Archive</span></div></div>
+<div class="card"><i class="swatch"></i><span>Blue Archive</span></div></div>
 <div class="row"><span class="h" style="margin:0">Light or dark</span><div class="seg"><b>Light</b><b class="on">Dark</b><b>Same as Windows</b></div></div>
 </div>
 <div class="foot"><span class="dim" style="margin-right:auto">The theme changes as soon as you pick it.</span><div class="b">Cancel</div><div class="b def">Save</div></div>
