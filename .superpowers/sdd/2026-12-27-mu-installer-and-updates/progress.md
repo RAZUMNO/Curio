@@ -51,3 +51,5 @@
   - deferred minor: the same version published again with another hash deletes the ready package before its download starts (a release is never replaced by our script).
   - for Task 5: call ReadyAsync after a Damaged from InstallAsync.
   - for Task 12 (MU.md): Update.exe installs while Curio holds the package and then ends; its window comes to the front; start Curio again while the update runs.
+- Task 5: built (e2e5de5..f45f96a; includes the rests of Task 4: fine); Opus Low review: needs fixes, 1 Important (a failed check at install marks the version as tried for good) and 7 Minor, all in task-5-findings.md.
+  - Ruling: the fixes are the first commit of Task 6's implementer, who builds on this class, and are re-reviewed with Task 6 — saves one full context; Task 6 starts only after that commit passes its tests.
