@@ -40,6 +40,7 @@ internal sealed class FakeUpdater : IAppUpdater
 
     public TaskCompletionSource? DownloadGate { get; set; }
 
+    /// <summary>A download or an install that does not come back on a cancel.</summary>
     public bool Deaf { get; set; }
 
     /// <summary>When set, the next question about the disk waits for it and does not listen to the cancel.</summary>
@@ -112,11 +113,13 @@ internal sealed class FakeUpdater : IAppUpdater
         return Task.FromResult(true);
     });
 
-    public Task InstallAsync(ReadyUpdate update, bool restart) => Alone(async () =>
+    public Task InstallAsync(ReadyUpdate update, bool restart, CancellationToken ct) => Alone(async () =>
     {
         InstallBegun.TrySetResult();
         Installing?.Invoke();
-        if (InstallGate is { } gate) await gate.Task;
+        if (InstallGate is { } gate) await gate.Task.WaitAsync(Deaf ? CancellationToken.None : ct);
+        // Directly before the start, as the real one.
+        ct.ThrowIfCancellationRequested();
         if (InstallFails is { } e) throw e;
         Installed.Add((update, restart));
         return true;
@@ -153,6 +156,9 @@ internal sealed class HandDelay
         _asked.Writer.TryWrite((span, end));
         return end.Task;
     }
+
+    /// <summary>A wait was asked for that nobody has taken.</summary>
+    public bool AskedAgain => _asked.Reader.TryPeek(out _);
 
     /// <summary>The next wait that was asked for. A time limit, so that a wait that never comes fails and does not hang.</summary>
     public async Task<(TimeSpan Span, TaskCompletionSource End)> NextAsync() =>

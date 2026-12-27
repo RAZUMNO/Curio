@@ -78,16 +78,19 @@ public sealed class VelopackUpdater(
         }
     });
 
-    public Task InstallAsync(ReadyUpdate update, bool restart) => Task.Run(async () =>
+    public Task InstallAsync(ReadyUpdate update, bool restart, CancellationToken ct) => Task.Run(async () =>
     {
         if (Here() is not { } here) throw new UpdateException(UpdateProblem.NotInstalled);
 
         _held?.Dispose();
         _held = null;
-        var package = await HoldAsync(here, update);
+        var package = await HoldAsync(here, update, ct);
         try
         {
-            StartUpdate(here, package.Name, restart);
+            // Asked again this late: the check of the package takes a while, and an update stops every process of
+            // the folder.
+            if (OtherCopyRuns() || UpdateRuns()) throw new UpdateException(UpdateProblem.InUse);
+            StartUpdate(here, package.Name, restart, ct);
         }
         catch
         {
@@ -96,7 +99,7 @@ public sealed class VelopackUpdater(
         }
 
         _held = package;
-    });
+    }, ct);
 
     public bool OtherCopyRuns() => Here() is { } here && _processes.OtherCopyRuns(here.Folder);
 
@@ -168,11 +171,11 @@ public sealed class VelopackUpdater(
     }
 
     // The package of what is ready, checked through the handle that is then kept.
-    private async Task<FileStream> HoldAsync(Installation here, ReadyUpdate update)
+    private async Task<FileStream> HoldAsync(Installation here, ReadyUpdate update, CancellationToken ct)
     {
         try
         {
-            var list = await ReadListAsync(here, CancellationToken.None);
+            var list = await ReadListAsync(here, ct);
             if (list is null || list.Version <= here.Version || new ReadyUpdate(list.Version, list.Sha256) != update)
             {
                 throw new UpdateException(UpdateProblem.Damaged);
@@ -182,7 +185,7 @@ public sealed class VelopackUpdater(
             var fits = false;
             try
             {
-                fits = await FitsAsync(package, list, CancellationToken.None);
+                fits = await FitsAsync(package, list, ct);
             }
             finally
             {
@@ -203,7 +206,7 @@ public sealed class VelopackUpdater(
 
     // Not WaitExitThenApplyUpdates: it leaves --package out when the file is not there at that moment, and Update.exe then
     // picks the newest package by itself, which may be one that we never signed. The arguments are Velopack 1.2.161's.
-    private void StartUpdate(Installation here, string package, bool restart)
+    private void StartUpdate(Installation here, string package, bool restart, CancellationToken ct)
     {
         var process = _locator.Process;
         List<string> arguments =
@@ -221,6 +224,8 @@ public sealed class VelopackUpdater(
             throw new UpdateException(UpdateProblem.NotInstalled);
         }
 
+        // The last moment at which nothing has been started.
+        ct.ThrowIfCancellationRequested();
         try
         {
             process.StartProcess(program, arguments, Path.GetDirectoryName(program)!, showWindow: false);

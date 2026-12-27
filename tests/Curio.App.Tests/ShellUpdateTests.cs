@@ -26,14 +26,15 @@ public class ShellUpdateTests
 
         private Rig()
         {
-            var settings = new AppSettingsStore(Path.Combine(_tmp.Path, "settings.json"));
+            var settings = Settings = new AppSettingsStore(Path.Combine(_tmp.Path, "settings.json"));
+            // The service's own short waits pass; the limit of an install is ended by hand.
             Updates = new UpdateService(Updater, settings, Fixture.Clock, ImmediateUiDispatcher.Instance,
-                (_, ct) => Task.Delay(5, ct));
+                (span, ct) => span < TimeSpan.FromSeconds(1) ? Task.Delay(5, ct) : Limits.Delay(span, ct));
             Shell = new ShellViewModel(ImmediateUiDispatcher.Instance, Dialogs, settings, Fixture.Platform(), Toasts, updates: Updates);
             Shell.OpenForTests = (r, p, ct) =>
             {
                 Opens++;
-                return LibraryHost.OpenAsync(r, Fixture.Platform(), p, ct, Fixture.Options(Steps));
+                return Opening?.Invoke(r, p, ct) ?? LibraryHost.OpenAsync(r, Fixture.Platform(), p, ct, Fixture.Options(Steps));
             };
             Window = new MainWindow { DataContext = Shell };
             Window.Closed += (_, _) =>
@@ -53,6 +54,26 @@ public class ShellUpdateTests
         public MainWindow Window { get; }
         public bool Closed { get; private set; }
         public int Opens { get; private set; }
+        public AppSettingsStore Settings { get; }
+        public HandDelay Limits { get; } = new();
+
+        /// <summary>Takes the place of an open while it gives a task.</summary>
+        public Func<HostOpenRequest, IProgress<OpenStage>, CancellationToken, Task<LibraryHost>?>? Opening { get; set; }
+
+        // Ends the wait for the install, and the short one for it to come back after the cancel.
+        public async Task LetTheLimitPass()
+        {
+            var (limit, end) = await Limits.NextAsync();
+            Assert.Equal(TimeSpan.FromSeconds(14), limit);
+            end.SetResult();
+        }
+
+        public async Task LetTheGracePass()
+        {
+            var (grace, end) = await Limits.NextAsync();
+            Assert.Equal(TimeSpan.FromSeconds(1), grace);
+            end.SetResult();
+        }
 
         public static async Task<Rig> CreateAsync(bool library = true, bool ready = true)
         {
@@ -183,8 +204,190 @@ public class ShellUpdateTests
 
         Assert.True(rig.Closed);
         rig.Updater.InstallGate.SetResult();
+        // What the app does at exit.
+        await rig.Updates.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        Assert.Empty(rig.Updater.Installed);
+        Assert.Null(rig.Settings.Load().UpdateTried);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_install_that_never_comes_back_is_given_up_after_the_limit(bool restart)
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Updater.InstallGate = new();
+        rig.Updater.Deaf = true;
+
+        if (restart) await rig.Shell.RestartToUpdateAsync();
+        else rig.Window.Close();
+        await WaitUntilAsync(() => rig.Updater.InstallBegun.Task.IsCompleted);
+        await rig.LetTheLimitPass();
         await SettleAsync();
-        Assert.Single(rig.Updater.Installed);
+        // Cancelled, and given a moment to come back.
+        Assert.False(rig.Closed);
+        await rig.LetTheGracePass();
+        await WaitUntilAsync(() => rig.Closed);
+
+        // It cannot be ruled out that the update program is started, so nothing is opened again.
+        Assert.Equal(1, rig.Opens);
+        Assert.False(rig.Shell.HasLibrary);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_install_that_comes_back_from_the_limit_reopens_only_for_a_restart(bool restart)
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Updater.InstallGate = new();
+
+        if (restart) await rig.Shell.RestartToUpdateAsync();
+        else rig.Window.Close();
+        await WaitUntilAsync(() => rig.Updater.InstallBegun.Task.IsCompleted);
+        await rig.LetTheLimitPass();
+        await WaitUntilAsync(() => restart ? rig.Toasts.Shown.Any(t => t.Text == Strings.UpdateRestartFailed) : rig.Closed);
+
+        Assert.Equal(!restart, rig.Closed);
+        Assert.Equal(restart, rig.Shell.HasLibrary);
+        Assert.Empty(rig.Updater.Installed);
+        Assert.Null(rig.Settings.Load().UpdateTried);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_second_click_on_close_during_the_install_gives_it_up(bool deaf)
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Updater.InstallGate = new();
+        rig.Updater.Deaf = deaf;
+        await rig.Shell.RestartToUpdateAsync();
+        await WaitUntilAsync(() => rig.Updater.InstallBegun.Task.IsCompleted);
+
+        rig.Window.Close();
+        await WaitUntilAsync(() => rig.Closed);
+
+        Assert.Empty(rig.Updater.Installed);
+        Assert.Equal(1, rig.Opens);
+    }
+
+    [AvaloniaFact]
+    public async Task A_close_that_a_dialog_stops_forgets_the_restart()
+    {
+        await using var rig = await Rig.CreateAsync();
+        void Stop(object? sender, WindowClosingEventArgs e) => e.Cancel = true;
+        rig.Window.Closing += Stop;
+
+        await rig.Shell.RestartToUpdateAsync();
+        rig.Window.Closing -= Stop;
+        rig.Window.Close();
+        await WaitUntilAsync(() => rig.Closed);
+
+        Assert.Equal([(FakeUpdater.Ready(Next), false)], rig.Updater.Installed);
+    }
+
+    [AvaloniaFact]
+    public async Task A_restart_that_finds_Curio_in_use_at_the_last_moment_says_so()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Updater.InstallFails = new Curio.Online.Updates.UpdateException(Curio.Online.Updates.UpdateProblem.InUse);
+
+        await rig.Shell.RestartToUpdateAsync();
+        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == Strings.UpdateOtherCopy));
+
+        Assert.False(rig.Closed);
+        Assert.True(rig.Shell.HasLibrary);
+        Assert.Null(rig.Settings.Load().UpdateTried);
+    }
+
+    private static async Task<(Task Restore, List<string> Restored)> RestoreADamagedLibrary(Rig rig)
+    {
+        var restored = new List<string>();
+        rig.Shell.RestoreForTests = (root, _, _) =>
+        {
+            restored.Add(root);
+            return Task.FromResult("backup.db");
+        };
+        rig.Opening = (r, _, _) => restored.Count == 0
+            ? Task.FromException<LibraryHost>(new LibraryOpenException(OpenFailure.Unreadable, "x",
+                new Microsoft.Data.Sqlite.SqliteException("x", 11)))
+            : null;
+        await rig.Shell.OpenLibraryAsync(new HostOpenRequest(rig.Fixture.Root, false));
+        rig.Dialogs.ConfirmAnswer = true;
+        rig.Updater.UpdateRunning = true;
+        var restore = Assert.IsType<StartPageViewModel>(rig.Shell.CurrentPage).RestoreCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => rig.Shell.CurrentPage is OpeningPageViewModel { StageText: var text } && text == Strings.OpenStageUpdating);
+        await SettleAsync();
+        Assert.Empty(restored);
+        return (restore, restored);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("done")]
+    [InlineData("cancel")]
+    [InlineData("close")]
+    public async Task A_backup_is_restored_only_after_the_update_program(string how)
+    {
+        await using var rig = await Rig.CreateAsync(library: false, ready: false);
+        var (restore, restored) = await RestoreADamagedLibrary(rig);
+
+        if (how == "done") rig.Updater.UpdateRunning = false;
+        else if (how == "cancel") ((OpeningPageViewModel)rig.Shell.CurrentPage!).CancelCommand.Execute(null);
+        else rig.Window.Close();
+        await WaitUntilAsync(() => restore.IsCompleted && (how != "close" || rig.Closed));
+
+        Assert.Equal(how == "done" ? [rig.Fixture.Root] : [], restored);
+        if (how == "cancel") Assert.IsType<StartPageViewModel>(rig.Shell.CurrentPage);
+    }
+
+    [AvaloniaFact]
+    public async Task A_restart_that_cannot_start_brings_back_the_library_being_restored()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var done = new TaskCompletionSource<string>();
+        rig.Shell.RestoreForTests = (_, _, _) => done.Task;
+        rig.Dialogs.ConfirmAnswer = true;
+        rig.Shell.AddBanner(new IntegrityNotice("database disk image is malformed"));
+        var restore = rig.Shell.Banners.Single(b => b.Tone == BannerTone.Error).Actions[0].RunCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => rig.Shell.CurrentPage is OpeningPageViewModel);
+        rig.Updater.InstallFails = new Curio.Online.Updates.UpdateException(Curio.Online.Updates.UpdateProblem.NotInstalled);
+
+        await rig.Shell.RestartToUpdateAsync();
+        done.SetResult("backup.db");
+        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == Strings.UpdateRestartFailed));
+        await restore;
+
+        var page = Assert.IsType<LibraryPageViewModel>(rig.Shell.CurrentPage);
+        Assert.Equal(rig.Fixture.Root, page.Host!.Session.Layout.LibraryRoot);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_restart_that_cannot_start_brings_back_the_library_being_created(bool finishes)
+    {
+        await using var rig = await Rig.CreateAsync(library: false);
+        var release = new TaskCompletionSource();
+        rig.Shell.OpenForTests = async (r, p, ct) =>
+        {
+            rig.Steps.Record("opening");
+            // A creation that is too far to stop ends well; any other is cancelled by the close.
+            await release.Task.WaitAsync(finishes ? CancellationToken.None : ct);
+            return await LibraryHost.OpenAsync(r, rig.Fixture.Platform(), p, CancellationToken.None,
+                rig.Fixture.Options(rig.Steps));
+        };
+        var create = rig.Shell.OpenLibraryAsync(new HostOpenRequest(rig.Fixture.Root, true));
+        rig.Updater.InstallFails = new Curio.Online.Updates.UpdateException(Curio.Online.Updates.UpdateProblem.NotInstalled);
+
+        await rig.Shell.RestartToUpdateAsync();
+        if (finishes) release.SetResult();
+        await WaitUntilAsync(() => rig.Toasts.Shown.Any(t => t.Text == Strings.UpdateRestartFailed));
+        await create;
+
+        if (finishes) Assert.True(rig.Shell.HasLibrary);
+        else Assert.IsType<StartPageViewModel>(rig.Shell.CurrentPage);
+        Assert.Equal(finishes ? 2 : 1, rig.Steps.Steps.Count(s => s == "opening"));
     }
 
     [AvaloniaFact]
@@ -380,7 +583,6 @@ public class ShellUpdateTests
         rig.Window.Close();
         rig.Window.Close();
         await WaitUntilAsync(() => rig.Updater.InstallBegun.Task.IsCompleted);
-        rig.Window.Close();
         await rig.Shell.RestartToUpdateAsync();
         await SettleAsync();
         Assert.False(rig.Closed);

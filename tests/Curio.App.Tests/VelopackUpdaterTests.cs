@@ -232,7 +232,7 @@ public sealed class VelopackUpdaterTests : IDisposable
         Assert.Equal(ready, await updater.ReadyAsync(Ct));
         Change(Nupkg("0.2.0"), "changed");
 
-        Assert.Equal(UpdateProblem.Damaged, await Problem(updater.InstallAsync(ready, restart: true)));
+        Assert.Equal(UpdateProblem.Damaged, await Problem(updater.InstallAsync(ready, restart: true, Ct)));
         Assert.Empty(_process.Started);
     }
 
@@ -243,9 +243,9 @@ public sealed class VelopackUpdaterTests : IDisposable
         var ready = await Download(updater);
 
         Assert.Equal(UpdateProblem.Damaged,
-            await Problem(updater.InstallAsync(ready with { Version = new Version(0, 3, 0) }, restart: true)));
+            await Problem(updater.InstallAsync(ready with { Version = new Version(0, 3, 0) }, restart: true, Ct)));
         Assert.Equal(UpdateProblem.Damaged,
-            await Problem(updater.InstallAsync(ready with { Sha256 = new string('0', 64) }, restart: true)));
+            await Problem(updater.InstallAsync(ready with { Sha256 = new string('0', 64) }, restart: true, Ct)));
         Assert.Empty(_process.Started);
     }
 
@@ -256,7 +256,7 @@ public sealed class VelopackUpdaterTests : IDisposable
     {
         var updater = Updater();
 
-        await updater.InstallAsync(await Download(updater), restart);
+        await updater.InstallAsync(await Download(updater), restart, Ct);
 
         var (program, arguments) = Assert.Single(_process.Started);
         Assert.Equal(UpdateExe, program);
@@ -281,7 +281,7 @@ public sealed class VelopackUpdaterTests : IDisposable
         // What Velopack itself throws when no process comes of it.
         else _process.Refuses = new Exception("Failed to launch process.");
 
-        Assert.Equal(UpdateProblem.NotInstalled, await Problem(updater.InstallAsync(ready, restart: true)));
+        Assert.Equal(UpdateProblem.NotInstalled, await Problem(updater.InstallAsync(ready, restart: true, Ct)));
         Assert.Empty(_process.Started);
     }
 
@@ -403,7 +403,7 @@ public sealed class VelopackUpdaterTests : IDisposable
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "the handle is tried with .NET's own lock");
         var updater = Updater();
-        await updater.InstallAsync(await Download(updater), restart: true);
+        await updater.InstallAsync(await Download(updater), restart: true, Ct);
 
         updater.Dispose();
 
@@ -458,7 +458,7 @@ public sealed class VelopackUpdaterTests : IDisposable
         var ready = await Download(updater);
         _process.Meanwhile = () => File.Delete(Nupkg("0.2.0"));
 
-        Assert.Equal(UpdateProblem.Damaged, await Problem(updater.InstallAsync(ready, restart: true)));
+        Assert.Equal(UpdateProblem.Damaged, await Problem(updater.InstallAsync(ready, restart: true, Ct)));
         Assert.Empty(_process.Started);
     }
 
@@ -471,15 +471,56 @@ public sealed class VelopackUpdaterTests : IDisposable
         var heldMeanwhile = false;
         _process.Meanwhile = () => heldMeanwhile = Held(Nupkg("0.2.0"));
 
-        await updater.InstallAsync(ready, restart: true);
+        await updater.InstallAsync(ready, restart: true, Ct);
 
         Assert.True(heldMeanwhile);
         Assert.True(Held(Nupkg("0.2.0")));
 
         // Once more, and this time the start fails: then nothing is left open.
         _process.Refuses = new InvalidOperationException();
-        await Problem(updater.InstallAsync(ready, restart: true));
+        await Problem(updater.InstallAsync(ready, restart: true, Ct));
         Assert.False(Held(Nupkg("0.2.0")));
+    }
+
+    [Theory]
+    [InlineData("Curio")]
+    [InlineData("Update")]
+    public async Task Nothing_is_started_while_Curio_or_its_update_program_runs(string running)
+    {
+        var runs = false;
+        var processes = new CurioProcesses(
+            name => runs && name == running
+                ? [new RunningProcess(2, name, Path.Combine(_root, name == "Update" ? "Update.exe" : "current/Curio.exe"))]
+                : [],
+            1, "Curio");
+        string[] keys = [_key.Public];
+        var updater = Kept(new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), keys), keys,
+            new Installed(_root, "0.1.0", _process), processes));
+        var ready = await Download(updater);
+        runs = true;
+
+        Assert.Equal(UpdateProblem.InUse, await Problem(updater.InstallAsync(ready, restart: true, Ct)));
+
+        Assert.Empty(_process.Started);
+        if (!OperatingSystem.IsWindows()) Assert.False(Held(Nupkg("0.2.0")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_cancelled_install_starts_nothing(bool atTheLastMoment)
+    {
+        var updater = Updater();
+        var ready = await Download(updater);
+        using var cancel = new CancellationTokenSource();
+        if (atTheLastMoment) _process.Meanwhile = cancel.Cancel;
+        else cancel.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => updater.InstallAsync(ready, restart: true, cancel.Token));
+
+        Assert.Empty(_process.Started);
+        if (!OperatingSystem.IsWindows()) Assert.False(Held(Nupkg("0.2.0")));
     }
 
     private static bool Held(string file)
@@ -576,7 +617,7 @@ public sealed class VelopackUpdaterTests : IDisposable
             Assert.Equal(UpdateProblem.NotInstalled, await Problem(updater.DownloadAsync(offer, null, Ct)));
             await updater.DiscardAsync();
             Assert.Equal(UpdateProblem.NotInstalled,
-                await Problem(updater.InstallAsync(new ReadyUpdate(New, offer.List.Sha256), restart: true)));
+                await Problem(updater.InstallAsync(new ReadyUpdate(New, offer.List.Sha256), restart: true, Ct)));
             Assert.False(updater.OtherCopyRuns());
             Assert.False(updater.UpdateRuns());
         }

@@ -6,7 +6,6 @@ using Curio.App.Controls;
 using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
-using Curio.Online.Updates;
 
 namespace Curio.App;
 
@@ -42,23 +41,15 @@ public partial class App : Application
             var toasts = new ToastService(dispatcher);
             MainWindow? window = null;
             var dialogs = new DialogService(() => window, toasts);
-            // Never disposed: once it started the update program, it holds the package until the process ends.
-            IAppUpdater updater = demoItems is null
-                ? new VelopackUpdater(new ReleaseFeed(ReleaseFeed.NewHandler(), AppVersion.Current, ReleaseKeys.All), ReleaseKeys.All)
-                : new NoUpdater();
-            var updates = new UpdateService(updater, settings, platform.Clock, dispatcher);
+            var updates = new AppUpdates(AppUpdates.UpdaterFor(demo: demoItems is not null), settings, platform.Clock, dispatcher);
             var shell = new ShellViewModel(dispatcher, dialogs, settings, platform, toasts, demoItems,
                 new AvaloniaClipboardFiles(() => window), new AvaloniaClipboardText(() => window),
-                new DispatcherPlaybackClock(), updates);
+                new DispatcherPlaybackClock(), updates.Service);
             window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;
-            window.Opened += (_, _) =>
-            {
-                updates.Start();
-                _ = shell.StartAsync();
-            };
-            // Cancels a look and waits for the settings being written.
-            desktop.Exit += (_, _) => updates.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
+            updates.StartWhenShown(window);
+            window.Opened += (_, _) => _ = shell.StartAsync();
+            desktop.Exit += (_, _) => updates.Exit();
             // A theme picked just before closing is still written.
             desktop.Exit += (_, _) => Themes.Written.Wait(TimeSpan.FromSeconds(2));
         }

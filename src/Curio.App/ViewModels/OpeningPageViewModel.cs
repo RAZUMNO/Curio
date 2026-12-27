@@ -37,14 +37,16 @@ public sealed partial class OpeningPageViewModel : ObservableObject
     /// <summary>The library is closed and its backup is being restored (UI thread).</summary>
     internal void ShowRestoring()
     {
-        StageText = Strings.OpenStageRestoring;
+        if (!_closing) StageText = Strings.OpenStageRestoring;
         CanCancel = false;
     }
 
     /// <summary>The update program runs: the library waits for it, and the wait can be given up (UI thread).</summary>
     internal void ShowUpdating()
     {
-        if (!_closing) StageText = Strings.OpenStageUpdating;
+        if (_closing) return;
+        StageText = Strings.OpenStageUpdating;
+        CanCancel = true;
     }
 
     /// <summary>The window is closing: the page says so, whatever stage still arrives (UI thread).</summary>

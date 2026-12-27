@@ -474,7 +474,7 @@ public sealed class UpdateServiceTests : IDisposable
         _updater.InstallFails = new UpdateException(problem);
         if (problem == UpdateProblem.Damaged) _updater.Installing = () => _updater.OnDisk = null;
 
-        Assert.Equal(problem, await service.InstallAsync(restart: false));
+        Assert.Equal(problem, await service.InstallAsync(restart: false, TestContext.Current.CancellationToken));
         Assert.Null(Store.Load().UpdateTried);
         await service.CheckNowAsync();
 
@@ -491,7 +491,7 @@ public sealed class UpdateServiceTests : IDisposable
         var (service, _) = await Started();
         _updater.InstallFails = new UpdateException(UpdateProblem.Disk);
 
-        Assert.Equal(UpdateProblem.Disk, await service.InstallAsync(restart: true));
+        Assert.Equal(UpdateProblem.Disk, await service.InstallAsync(restart: true, TestContext.Current.CancellationToken));
 
         Assert.Equal(Text(Next), Store.Load().UpdateTried);
         Assert.False(service.InstallsOnClose);
@@ -505,7 +505,7 @@ public sealed class UpdateServiceTests : IDisposable
         var (service, _) = await Started();
         _updater.InstallFails = new UpdateException(UpdateProblem.NotInstalled);
 
-        Assert.Equal(UpdateProblem.NotInstalled, await service.InstallAsync(restart: false));
+        Assert.Equal(UpdateProblem.NotInstalled, await service.InstallAsync(restart: false, TestContext.Current.CancellationToken));
 
         Assert.Equal(Text(Next), Store.Load().UpdateTried);
         Assert.False(service.InstallsOnClose);
@@ -526,7 +526,7 @@ public sealed class UpdateServiceTests : IDisposable
         {
             _updater.InstallGate = new();
             _updater.InstallFails = new UpdateException(UpdateProblem.NotInstalled);
-            var install = service.InstallAsync(restart: true);
+            var install = service.InstallAsync(restart: true, TestContext.Current.CancellationToken);
             await Within(_updater.InstallBegun.Task);
             await service.SetTestsAsync(false);
             _updater.InstallGate.SetResult();
@@ -648,7 +648,7 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal(Text(Next), Store.Load().UpdateTried);
 
         // Restart now still tries it.
-        Assert.Null(await service.InstallAsync(restart: true));
+        Assert.Null(await service.InstallAsync(restart: true, TestContext.Current.CancellationToken));
         Assert.Single(_updater.Installed);
     }
 
@@ -704,7 +704,7 @@ public sealed class UpdateServiceTests : IDisposable
         string? noted = null;
         _updater.Installing = () => noted = Store.Load().UpdateTried;
 
-        Assert.Null(await service.InstallAsync(restart: false));
+        Assert.Null(await service.InstallAsync(restart: false, TestContext.Current.CancellationToken));
 
         Assert.Equal([(FakeUpdater.Ready(Next), false)], _updater.Installed);
         Assert.Equal(Text(Next), noted);
@@ -712,7 +712,7 @@ public sealed class UpdateServiceTests : IDisposable
         var asked = _updater.Asked;
         await service.CheckNowAsync();
         await Turn(wait);
-        Assert.Null(await service.InstallAsync(restart: false));
+        Assert.Null(await service.InstallAsync(restart: false, TestContext.Current.CancellationToken));
         Assert.Empty(_updater.Finds);
         Assert.Equal(asked, _updater.Asked);
         Assert.Single(_updater.Installed);
@@ -729,8 +729,8 @@ public sealed class UpdateServiceTests : IDisposable
         await Within(_updater.Downloading.Task);
         var asked = _updater.Asked;
 
-        var first = service.InstallAsync(restart: true);
-        var second = service.InstallAsync(restart: true);
+        var first = service.InstallAsync(restart: true, TestContext.Current.CancellationToken);
+        var second = service.InstallAsync(restart: true, TestContext.Current.CancellationToken);
 
         await Within(check);
         Assert.Null(await first);
@@ -744,7 +744,7 @@ public sealed class UpdateServiceTests : IDisposable
     {
         var service = Service();
 
-        Assert.Equal(UpdateProblem.Damaged, await service.InstallAsync(restart: true));
+        Assert.Equal(UpdateProblem.Damaged, await service.InstallAsync(restart: true, TestContext.Current.CancellationToken));
 
         Assert.Empty(_updater.Installed);
         Assert.Null(Store.Load().UpdateTried);
@@ -757,7 +757,7 @@ public sealed class UpdateServiceTests : IDisposable
         var (service, _) = await Started();
         Directory.CreateDirectory(SettingsFile + ".tmp");
 
-        Assert.Equal(UpdateProblem.Disk, await service.InstallAsync(restart: true));
+        Assert.Equal(UpdateProblem.Disk, await service.InstallAsync(restart: true, TestContext.Current.CancellationToken));
 
         Assert.Empty(_updater.Installed);
     }
@@ -770,7 +770,7 @@ public sealed class UpdateServiceTests : IDisposable
         _updater.InstallFails = new UpdateException(UpdateProblem.Damaged);
         _updater.OnDisk = null;
 
-        Assert.Equal(UpdateProblem.Damaged, await service.InstallAsync(restart: true));
+        Assert.Equal(UpdateProblem.Damaged, await service.InstallAsync(restart: true, TestContext.Current.CancellationToken));
 
         Assert.Null(service.Ready);
         Assert.Equal(new UpdateState(UpdatePhase.Idle), service.State);
@@ -786,10 +786,72 @@ public sealed class UpdateServiceTests : IDisposable
         _updater.InstallFails = new InvalidOperationException("a bug");
         var service = Service();
 
-        Assert.Equal(UpdateProblem.NotInstalled, await service.InstallAsync(restart: true));
+        Assert.Equal(UpdateProblem.NotInstalled, await service.InstallAsync(restart: true, TestContext.Current.CancellationToken));
 
         _updater.InstallFails = null;
-        Assert.Null(await service.InstallAsync(restart: true));
+        Assert.Null(await service.InstallAsync(restart: true, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("look")]
+    [InlineData("note")]
+    [InlineData("updater")]
+    public async Task A_cancelled_install_starts_nothing_and_leaves_no_mark(string during)
+    {
+        Stored(s => s with { UpdateTried = Text(AppVersion.Current) });
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        _updater.Offered = FakeUpdater.Offer(Later);
+        if (during == "look")
+        {
+            // A download that does not listen: the install still has to come back.
+            _updater.DownloadGate = new();
+            _updater.Deaf = true;
+        }
+        else if (during == "updater")
+        {
+            _updater.InstallGate = new();
+        }
+
+        var store = Store;
+        var service = Service(store: store);
+        Task check = Task.CompletedTask;
+        if (during == "look")
+        {
+            check = service.CheckNowAsync();
+            await Within(_updater.Downloading.Task);
+        }
+
+        using var cancel = new CancellationTokenSource();
+        var held = during == "note" ? new HeldStore(store) : null;
+        var install = service.InstallAsync(restart: true, cancel.Token);
+        if (during == "updater") await Within(_updater.InstallBegun.Task);
+        if (held is not null) await Within(_updater.Asking.Task);
+        cancel.Cancel();
+        if (held is not null)
+        {
+            await held.LetGo();
+            held.Dispose();
+        }
+
+        // Not started; who cancelled knows why from the token.
+        Assert.Equal(UpdateProblem.NotInstalled, await install.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        Assert.Empty(_updater.Installed);
+        Assert.Equal(Text(AppVersion.Current), Store.Load().UpdateTried);
+        _updater.DownloadGate?.TrySetResult();
+        await Within(check);
+    }
+
+    [Fact]
+    public async Task An_install_that_finds_Curio_in_use_leaves_no_mark()
+    {
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        _updater.InstallFails = new UpdateException(UpdateProblem.InUse);
+        var service = Service();
+
+        Assert.Equal(UpdateProblem.InUse, await service.InstallAsync(restart: false, TestContext.Current.CancellationToken));
+
+        Assert.Null(Store.Load().UpdateTried);
+        Assert.Equal(new UpdateState(UpdatePhase.Ready, Next), service.State);
     }
 
     [Fact]
@@ -844,7 +906,7 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal(new UpdateState(UpdatePhase.NotInstalled), service.State);
         Assert.Null(service.Ready);
         Assert.False(service.InstallsOnClose);
-        Assert.Equal(UpdateProblem.NotInstalled, await service.InstallAsync(restart: true));
+        Assert.Equal(UpdateProblem.NotInstalled, await service.InstallAsync(restart: true, TestContext.Current.CancellationToken));
         Assert.Empty(_updater.Finds);
         Assert.Equal(0, _updater.Asked);
         Assert.Equal(AppVersion.Text, Store.Load().UpdateTried);

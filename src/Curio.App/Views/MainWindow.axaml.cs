@@ -25,7 +25,8 @@ public partial class MainWindow : Window
 
     // Closing with a library open lets the library go first (a running import commits what it holds, the lock is released):
     // the close is cancelled, the shell disposes the host, and the window closes once that finished. Nothing waits here.
-    // An update that is ready is started the same way, after the library; when Windows shuts down it is left for later.
+    // An update that is ready is started the same way, after the library; a second close meanwhile gives it up. When
+    // Windows shuts down it is left for later.
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);

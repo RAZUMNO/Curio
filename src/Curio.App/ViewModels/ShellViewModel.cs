@@ -7,6 +7,7 @@ using Curio.App.Services;
 using Curio.Core.Files;
 using Curio.Data.Library;
 using Curio.Data.Maintenance;
+using Curio.Online.Updates;
 
 namespace Curio.App.ViewModels;
 
@@ -37,10 +38,11 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private bool _opening;
     private bool _closing;
     private readonly UpdateService? _updates;
-    private string? _openingRoot;      // the library the running open is for
+    private HostOpenRequest? _openRequest;   // what the running open is for
+    private string? _restoringRoot;          // the library a running restore puts a backup into
     private bool _restartWanted;       // "Restart now": the next close installs and starts Curio again
     private bool _noInstall;           // Windows shuts down: the running close starts no update program
-    private bool _onlyUpdateLeft;      // the running close has let the library go
+    private UpdateOnClose? _updateOnClose;   // set once the running close has only the update program left
 
     /// <param name="demoItemCount">Null opens the last library; a count shows the demo library page with that many tiles.</param>
     public ShellViewModel(IUiDispatcher dispatcher, IDialogService dialogs, AppSettingsStore settings, PlatformServices platform,
@@ -126,7 +128,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(request);
         if (Busy) return Task.CompletedTask;
         _opening = true;
-        _openingRoot = request.Root;
+        _openRequest = request;
         var task = OpenCoreAsync(request);
         if (!task.IsCompleted) _openTask = task;
         return task;
@@ -157,6 +159,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
         _restartWanted = true;
         CloseWanted?.Invoke();
+        // A close that something stopped before it got here (a dialog of the window) must not leave it set.
+        _restartWanted = false;
     }
 
     /// <summary>
@@ -166,31 +170,39 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     internal bool GiveUpInstall()
     {
         _noInstall = true;
-        return _closing && _onlyUpdateLeft;
+        var onlyThatLeft = _updateOnClose is not null;
+        _updateOnClose?.GiveUp();
+        return onlyThatLeft;
     }
 
     /// <summary>
-    /// The window is closing: returns false when the shell is already closing (a second close request is ignored), else
-    /// waits for an open, a dispose or a restore in progress, lets the library go, starts the update program when there is
-    /// one to start and returns true when the window may close. False too when unsaved settings are kept, or when a
-    /// restart could not be had: the library is then opened again.
+    /// The window is closing: returns false when the shell is already closing. A second close request is then ignored,
+    /// but gives up an update that is being started, so that the first one closes the window. Else it waits for an open, a
+    /// dispose or a restore in progress, lets the library go, starts the update program when there is one to start and
+    /// returns true when the window may close. False too when unsaved settings are kept, or when a restart could not be
+    /// had: the library is then opened again.
     /// </summary>
     /// <param name="install">False when Windows shuts down: nothing is installed.</param>
     public async Task<bool> RequestCloseAsync(bool install = true)
     {
-        if (_closing) return false;
+        if (_closing)
+        {
+            _updateOnClose?.GiveUp();
+            return false;
+        }
+
         if (!NeedsCloseConfirmation && !(install && InstallsOnClose)) return true;
         var restart = install && _restartWanted;
         _restartWanted = false;   // forgotten, however this close ends
         _noInstall = !install;
         _closing = true;
-        string? reopen;
+        HostOpenRequest? reopen;
         string? failure = null;
         try
         {
             // Unsaved settings: the same question as closing their window.
             if (CurrentPage is LibraryPageViewModel { Settings: { } settings } && !await settings.CanCloseAsync()) return false;
-            reopen = _host?.Session.Layout.LibraryRoot ?? _openingRoot;
+            var (opening, restoring) = (_openRequest, _restoringRoot);
             ShowClosing();
             CancelOpen();
             await WaitForAsync(_openTask);
@@ -201,6 +213,12 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
                 await WaitForAsync(waiting);
             }
 
+            // What a restart that cannot start brings back. A library whose creation this close stopped is not created
+            // after all: the start page.
+            var root = _host?.Session.Layout.LibraryRoot ?? restoring;
+            reopen = root is not null ? new HostOpenRequest(root, Create: false)
+                : opening is { Create: false } ? opening
+                : null;
             await CloseHostAsync();
             if (!_noInstall && _updates is { } updates && (restart || updates.MayInstallOnClose))
             {
@@ -212,33 +230,31 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         finally
         {
             _closing = false;
-            _onlyUpdateLeft = false;
+            _updateOnClose = null;
         }
 
         // The window stays, with what it had.
-        if (reopen is not null) await OpenLibraryAsync(new HostOpenRequest(reopen, Create: false));
+        if (reopen is not null) await OpenLibraryAsync(reopen);
         else CurrentPage = NewStartPage();
         Toast(failure);
         return false;
     }
 
-    // The library is let go: what is left is to start the update program. Returns why a restart could not be had. After an
-    // ordinary close there is nobody to tell; the next start says that the version was not installed.
+    // The library is let go: what is left is to start the update program. Returns why a restart could not be had and the
+    // window stays. After an ordinary close there is nobody to tell; the next start says that the version was not
+    // installed.
     private async Task<string?> InstallUpdateAsync(UpdateService updates, bool restart)
     {
-        _onlyUpdateLeft = true;
+        var last = _updateOnClose = new UpdateOnClose(updates);
         // The page of the library that is gone must take no more clicks.
         var closing = CurrentPage as OpeningPageViewModel ?? new OpeningPageViewModel(_ui.Dispatcher, CancelOpen);
         closing.ShowClosing();
         CurrentPage = closing;
 
-        // Asked here and not at the click: the question about unsaved settings can wait for minutes.
-        var other = await Task.Run(updates.OtherCopyRuns);
-        if (_noInstall) return null;
-        if (other) return restart ? Strings.UpdateOtherCopy : null;
-        var problem = await updates.InstallAsync(restart);
-        // One sentence until there is one for each reason.
-        return problem is not null && restart && !_noInstall ? Strings.UpdateRestartFailed : null;
+        var problem = await last.RunAsync(restart);
+        if (problem is null || !restart) return null;
+        // One sentence for the rest until there is one for each reason.
+        return problem == UpdateProblem.InUse ? Strings.UpdateOtherCopy : Strings.UpdateRestartFailed;
     }
 
     /// <summary>Adds the banner for <paramref name="notice"/> (on the UI thread); equal notices are shown once.</summary>
@@ -377,8 +393,33 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         finally
         {
             _opening = false;
-            _openingRoot = null;
+            _openRequest = null;
             _openTask = null;
+        }
+    }
+
+    // Before a backup is written: false when the wait for the update program was given up. A window that is closing
+    // does not wait at all, and so restores nothing while that program runs.
+    private async Task<bool> UpdateProgramEndedAsync(OpeningPageViewModel page)
+    {
+        if (_updates is not { } updates || !await Task.Run(updates.UpdateRuns)) return true;
+        if (_closing) return false;
+
+        using var cts = new CancellationTokenSource();
+        _openCts = cts;
+        page.ShowUpdating();
+        try
+        {
+            await updates.WaitForUpdateAsync(cts.Token);
+            return true;
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            return false;
+        }
+        finally
+        {
+            if (ReferenceEquals(_openCts, cts)) _openCts = null;
         }
     }
 
@@ -630,6 +671,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     private async Task TrackRestoreAsync(string root, Func<Task<string>> put, bool chosen)
     {
+        _restoringRoot = root;
         var restore = RestoreCoreAsync(root, put, chosen);
         _restoring = restore;
         try
@@ -639,6 +681,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         finally
         {
             if (ReferenceEquals(_restoring, restore)) _restoring = null;
+            _restoringRoot = null;
         }
     }
 
@@ -646,10 +689,17 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private async Task RestoreCoreAsync(string root, Func<Task<string>> put, bool chosen)
     {
         await CloseHostAsync();
-        var restoring = new OpeningPageViewModel(_ui.Dispatcher, () => { });
+        var restoring = new OpeningPageViewModel(_ui.Dispatcher, CancelOpen);
         restoring.ShowRestoring();
         if (_closing) restoring.ShowClosing();
         CurrentPage = restoring;
+        if (!await UpdateProgramEndedAsync(restoring))
+        {
+            CurrentPage = NewStartPage();
+            return;
+        }
+
+        restoring.ShowRestoring();
         string? unfinished = null;
         try
         {

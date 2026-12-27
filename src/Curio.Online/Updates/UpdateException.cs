@@ -12,6 +12,9 @@ public enum UpdateProblem
     DiskFull,
     Disk,
     NotInstalled,
+
+    /// <summary>Another Curio of this program folder runs, or the update program already does.</summary>
+    InUse,
 }
 
 public sealed class UpdateException(UpdateProblem problem, Exception? inner = null) : Exception(problem.ToString(), inner)

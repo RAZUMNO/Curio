@@ -246,9 +246,15 @@ public sealed class UpdateService : IAsyncDisposable
 
     /// <summary>
     /// Starts the update program for what is ready; null when it was started, else why not. A running look is cancelled
-    /// first. Never throws. It does not ask for other copies: that is for who calls.
+    /// first. Never throws. It does not ask for other copies first: the updater does, just before the start
+    /// (<see cref="UpdateProblem.InUse"/>).
     /// </summary>
-    public Task<UpdateProblem?> InstallAsync(bool restart)
+    /// <param name="ct">
+    /// Gives the install up: unless the update program was started already, nothing is started, the note of the
+    /// version goes back, and the answer is <see cref="UpdateProblem.NotInstalled"/>. Who cancelled tells that apart
+    /// by the token.
+    /// </param>
+    public Task<UpdateProblem?> InstallAsync(bool restart, CancellationToken ct = default)
     {
         if (!_updater.IsInstalled) return Task.FromResult<UpdateProblem?>(UpdateProblem.NotInstalled);
 
@@ -269,7 +275,7 @@ public sealed class UpdateService : IAsyncDisposable
         cancel?.Cancel();
         _ = Task.Run(async () =>
         {
-            var problem = await InstallAfterAsync(look, restart).ConfigureAwait(false);
+            var problem = await InstallAfterAsync(look, restart, ct).ConfigureAwait(false);
             if (problem is not null)
             {
                 lock (_lock)
@@ -296,21 +302,31 @@ public sealed class UpdateService : IAsyncDisposable
         }
     }
 
-    /// <summary>Cancels a look and does not wait for it; waits only for the settings that are being written.</summary>
+    /// <summary>The clock of the waits, for who limits one of the calls here.</summary>
+    internal Task Delay(TimeSpan span, CancellationToken ct) => _delay(span, ct);
+
+    /// <summary>
+    /// Cancels a look and does not wait for it; waits for an install that runs, which may still take back its note, and
+    /// for the settings that are being written. An install that hangs never ends: who must go on limits the wait.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         CancellationTokenSource? look;
-        Task writes;
+        Task? install;
         lock (_lock)
         {
             _disposed = true;
             look = _lookCancel;
-            writes = _writes;
+            install = _install;
         }
 
         // Not under the lock: what waits for the cancel runs on this thread.
         _closing.Cancel();
         look?.Cancel();
+        if (install is not null) await install.ConfigureAwait(false);
+        // Read after the install: it writes to the end.
+        Task writes;
+        lock (_lock) writes = _writes;
         await writes.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
@@ -554,15 +570,25 @@ public sealed class UpdateService : IAsyncDisposable
         }
     }
 
-    private async Task<UpdateProblem?> InstallAfterAsync(Task look, bool restart)
+    private async Task<UpdateProblem?> InstallAfterAsync(Task look, bool restart, CancellationToken ct)
     {
-        await look.ConfigureAwait(false);
-        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // Neither a look nor the gate is waited for once the install is given up.
+            await look.WaitAsync(ct).ConfigureAwait(false);
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return UpdateProblem.NotInstalled;
+        }
+
         try
         {
             bool known;
             lock (_lock) known = _known;
-            if (!known) await AskAsync(CancellationToken.None).ConfigureAwait(false);
+            if (!known) await AskAsync(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             if (Ready is not { } ready) return UpdateProblem.Damaged;
 
             // Noted first: without the note a version that does not install would be tried at every close.
@@ -583,13 +609,14 @@ public sealed class UpdateService : IAsyncDisposable
             lock (_lock) (earlier, _tried) = (_tried, ready.Version);
             try
             {
-                await _updater.InstallAsync(ready, restart).ConfigureAwait(false);
+                await _updater.InstallAsync(ready, restart, ct).ConfigureAwait(false);
                 return null;
             }
             catch (Exception failure)
             {
-                // The check before the update program failed, so nothing says that this version does not install.
-                if (failure is UpdateException { Problem: not UpdateProblem.NotInstalled })
+                // Given up, or the check before the update program failed: nothing says that this version does not install.
+                var givenUp = failure is OperationCanceledException && ct.IsCancellationRequested;
+                if (givenUp || failure is UpdateException { Problem: not UpdateProblem.NotInstalled })
                 {
                     lock (_lock)
                     {
@@ -608,13 +635,17 @@ public sealed class UpdateService : IAsyncDisposable
                     _rest = Settled();
                 }
 
-                try
+                // Not after giving up: who waits for that must not wait for the disk. The next turn of the loop asks.
+                if (!givenUp)
                 {
-                    await AskAsync(CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (UpdateException)
-                {
-                    // Still not known: the next turn of the loop asks.
+                    try
+                    {
+                        await AskAsync(ct).ConfigureAwait(false);
+                    }
+                    catch (UpdateException)
+                    {
+                        // Still not known: the next turn of the loop asks.
+                    }
                 }
 
                 throw;
@@ -623,6 +654,10 @@ public sealed class UpdateService : IAsyncDisposable
         catch (UpdateException e)
         {
             return e.Problem;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return UpdateProblem.NotInstalled;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

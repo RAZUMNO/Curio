@@ -33,9 +33,11 @@ public interface IAppUpdater
 
     /// <summary>
     /// Checks once more, then starts the update program, which waits 60 seconds for this process to end: call it when
-    /// nothing slow is left to do. The package is held open from the check on.
+    /// nothing slow is left to do. The package is held open from the check on. Starts nothing while another Curio of
+    /// this folder or the update program runs (<see cref="UpdateProblem.InUse"/>), or once <paramref name="ct"/> is
+    /// cancelled, which is looked at last, directly before the start.
     /// </summary>
-    Task InstallAsync(ReadyUpdate update, bool restart);
+    Task InstallAsync(ReadyUpdate update, bool restart, CancellationToken ct);
 
     /// <summary>Another Curio from the same program folder runs.</summary>
     bool OtherCopyRuns();
@@ -60,7 +62,7 @@ public sealed class NoUpdater : IAppUpdater
 
     public Task DiscardAsync() => Task.CompletedTask;
 
-    public Task InstallAsync(ReadyUpdate update, bool restart) =>
+    public Task InstallAsync(ReadyUpdate update, bool restart, CancellationToken ct) =>
         Task.FromException(new UpdateException(UpdateProblem.NotInstalled));
 
     public bool OtherCopyRuns() => false;
