@@ -25,6 +25,9 @@ internal sealed class FakeTileSource : ITileSource
     /// <summary>When set, thumbnails wait for it (whether or not their token is cancelled).</summary>
     public TaskCompletionSource? Gate { get; set; }
 
+    /// <summary>Which files wait for <see cref="Gate"/>; null: all of them.</summary>
+    public Func<long, bool>? Gated { get; set; }
+
     public Func<long, TileInfo> Info { get; set; } = id => new TileInfo(id, "image/png", "png", 64, 48, null, 1, DecodeState.Ok, "inbox");
 
     public Func<long, bool> HasThumb { get; set; } = _ => true;
@@ -41,7 +44,7 @@ internal sealed class FakeTileSource : ITileSource
     public async Task<EncodedThumb?> GetThumbAsync(long fileId, ThumbKind kind, CancellationToken ct)
     {
         ThumbCalls.Enqueue((fileId, kind, ct, Environment.CurrentManagedThreadId));
-        if (Gate is { } gate) await gate.Task.ConfigureAwait(false);
+        if (Gate is { } gate && (Gated?.Invoke(fileId) ?? true)) await gate.Task.ConfigureAwait(false);
         return HasThumb(fileId) ? new EncodedThumb(Picture?.Invoke(fileId) ?? _webp, 64, 48) : null;
     }
 }

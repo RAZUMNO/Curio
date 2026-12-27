@@ -205,26 +205,38 @@ buffers, not the encoded loops).
 
 ### Scrolling over playing tiles
 
-`GridPerformanceTests.Scroll_step_over_playing_tiles_stays_under_budget`, measured on 2026-12-23 (`Release`, the same
-4-core Linux container, 1-minute load average about 1.0–1.5, 3 runs). A 1280×800 headless grid of videos with 256×192 loops
-of 10 frames, all 35 tiles in view playing at the start. The offset goes back and forth by one step for 200 measured steps,
-each ticking the player and taking 16 ms of real time. After 120 px steps all 35 tiles still play; of a page (800 px) step
-only the row the two pages share, 7 tiles, does: the others left the view, and no loop is read while the grid scrolls.
+`GridPerformanceTests`, `Release`, the 4-core Linux container, measured before and after loops started being read during a
+scroll (ts-8lt.32), 3 runs each. Other work loaded the machine: the 1-minute load average was 8–14 for the runs before and
+3.5–8 for the runs after. A 1280×800 headless grid of videos with 256×192 loops of 10 frames.
 
-UI thread per step (scroll, layout, tick, frames put on screen), ms. The average is what the budget holds for; p50, p95 and
-max are the middle run.
+- `Scroll_step_over_playing_tiles_stays_under_budget`: all 35 tiles in view play at the start; the offset goes back and
+  forth by one step for 200 steps of 16 ms, each ticking the player.
+- `Scroll_step_with_tiles_starting_stays_under_budget`: the grid scrolls on into new tiles, in frames of 16 ms, a wheel
+  notch every 6 frames (1,200 px/s; 100 steps) or a page every 31 frames (30 steps), the player ticking every 100 ms. A
+  step's time is the sum over all its frames, so it has the reading, buffers and first frames of the tiles that came in.
 
-| Step (budget) | Keep playing | Average, 3 runs | p50 | p95 | Max | Frames decoded |
-|---|---|---|---|---|---|---|
-| 120 px (8) | on | 0.83–0.96 | 0.83 | 1.22 | 2.8 | 1085–1094 |
-| 120 px (8) | off | 0.62–0.64 | 0.64 | 1.01 | 1.8 | 0 |
-| 800 px (16) | on | 2.35–2.67 | 2.18 | 4.46 | 19.2 | 224 |
-| 800 px (16) | off | 3.13–4.14 | 2.49 | 9.48 | 14.6 | 0 |
+UI thread per step, ms (averages of the 3 runs). Budgets: 8 ms per wheel step, 16 ms per page step.
 
-- Playing while scrolling costs the UI thread about 0.2–0.3 ms per wheel step. Both settings are far inside the budgets.
-- **Not in these numbers: drawing.** The headless platform renders in software, 11–14 ms per step on average here (some
-  20 ms a frame), with the setting on or off, and also with nothing playing at all. The app draws with the GPU, so this says
-  nothing about the user's PC: smoothness there is checked by the Windows smoke checklist, step 34.
+| Scroll | Keep playing | Before | After | Loops read, before → after |
+|---|---|---|---|---|
+| Back and forth, 120 px | on | 1.03 / 1.12 / 1.14 | 0.99 / 1.08 / 1.03 | — |
+| Back and forth, 120 px | off | 0.94 / 0.81 / 0.92 | 0.75 / 0.85 / 0.88 | — |
+| Back and forth, 800 px | on | 4.16 / 4.53 / 6.54 | 3.00 / 4.27 / 3.60 | — |
+| Back and forth, 800 px | off | 2.38 / 2.09 / 2.33 | 2.09 / 2.15 / 2.12 | — |
+| On into new tiles, 120 px (8) | on | 0.91 / 1.19 / 1.05 | 2.32 / 2.25 / 2.20 | 0 → 395 |
+| On into new tiles, 800 px (16) | on | 10.68 / 12.32 / 10.82 | 9.35 / 10.51 / 10.38 | 791 → 791 |
+
+- A steady wheel scroll used to start nothing. Now the tiles start while it moves, for about 1.2 ms more per step. The
+  worst single frame of the wheel runs was 2.6–5.8 ms.
+- A page every half second rested long enough to start loops before too, so it costs what it did. Its worst single frame
+  was 6.7–18 ms after (19–25 ms before).
+- **Not in these numbers: drawing.** The headless platform renders in software (8–11 ms per step here, with anything
+  playing or not). The app draws with the GPU, so smoothness is checked on the user's PC (Windows smoke checklist).
+- **Stills first, in view only.** During a steady scroll the rows realized beyond the view load stills all the time. With
+  every still holding the loops back, a probe with stills that take 150 ms to read showed 0.4 of 33 tiles playing
+  (88% of the asks held) although 31 of them had their pictures.
+- **No cache of encoded loops.** Reading a stored loop from `thumbs.db` and opening its decoder took 0.37 ms at p50 and
+  1.6 ms at p95 (100 loops of about 375 KB), so a tile scrolled back to is read again.
 
 ### Import throughput
 

@@ -90,7 +90,9 @@ public sealed partial class GridViewModel : ObservableObject
         Tiles = tiles is null ? new TileLoader(host, cache, ui.Dispatcher) : new TileLoader(tiles, cache, ui.Dispatcher);
         Player = new PreviewPlayer(loops ?? new LibraryLoopSource(host), ui.Dispatcher, ui.Playback)
         {
-            HoldRequests = () => Tiles.IsLoadingThumbnails,
+            // While playing through a scroll, the rows realized beyond the view load stills all the time: only those in view
+            // come first then, or the loops would wait for the scroll to end.
+            HoldRequests = () => Player!.PlayWhileScrolling ? Player.InView.Any(Tiles.IsLoadingThumbnail) : Tiles.IsLoadingThumbnails,
         };
         var settings = ui.AppSettings.Load();
         _playSetting = settings.PlayInGrid;

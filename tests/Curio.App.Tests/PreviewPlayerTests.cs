@@ -389,9 +389,45 @@ public class PreviewPlayerTests
     }
 
     [AvaloniaFact]
-    public void No_loop_is_asked_for_while_scrolling()
+    public void A_tile_that_stays_in_view_during_a_scroll_gets_its_loop_and_plays()
+    {
+        var player = Player(loop: Eight);
+        var tile = Tile(1);
+        player.Visible(tile);
+
+        ScrollFor(player, 2);
+        Assert.Empty(_source.Calls);   // not before it stayed for the dwell time
+        ScrollFor(player, 1);
+        Assert.Single(_source.Calls);
+        Assert.Equal(Loops.Level(0), Shown(tile));
+        ScrollFor(player, 1);
+
+        Assert.Equal(Loops.Level(1), Shown(tile));
+    }
+
+    [AvaloniaFact]
+    public void Tiles_that_rush_past_in_a_fling_start_nothing()
     {
         var player = Player();
+        FileTile[] before = [];
+        for (var step = 0; step < 10; step++)
+        {
+            // Each row is in view for 200 ms, less than the dwell time.
+            FileTile[] row = [.. Enumerable.Range(1, 4).Select(i => Tile((step * 4) + i))];
+            foreach (var tile in before) player.Hidden(tile);
+            foreach (var tile in row) player.Visible(tile);
+            before = row;
+            ScrollFor(player, 2);
+        }
+
+        Assert.Empty(_source.Calls);
+    }
+
+    [AvaloniaFact]
+    public void Without_playing_while_scrolling_no_loop_is_asked_for_until_the_grid_rests()
+    {
+        var player = Player();
+        player.PlayWhileScrolling = false;
         player.Visible(Tile(1));
 
         for (var i = 0; i < 10; i++)

@@ -30,10 +30,10 @@ public sealed class LibraryLoopSource(LibraryHost host) : ILoopSource
 
 /// <summary>
 /// Plays the preview loops of the tiles on screen, on one timer at 10 frames a second, also while the grid scrolls (unless
-/// <see cref="PlayWhileScrolling"/> is off: then tiles hold their picture until the grid has rested for 200 ms). A tile
-/// that stayed visible for a moment has its loop read (a few at a time, none while the grid scrolls or stills load); its
-/// frames are then decoded off the UI thread, a few tiles at a time, into a bitmap of its own that is copied to the one the
-/// tile draws on the UI thread. A
+/// <see cref="PlayWhileScrolling"/> is off: then tiles hold their picture, and no loop is read, until the grid has rested
+/// for 200 ms). A tile that stayed visible for 300 ms has its loop read (a few at a time, none while stills load), so a
+/// scroll shows moving tiles and a fling starts nothing for the tiles that rush past. Its frames are then decoded off the
+/// UI thread, a few tiles at a time, into a bitmap of its own that is copied to the one the tile draws on the UI thread. A
 /// frame that is not ready by the next tick is passed over. The two buffers of every playing tile together stay within the
 /// budget; tiles beyond it stay still. Buffers and decoder are freed as soon as the tile is hidden, or when its running
 /// decode ends. With nothing to play, or the window minimized, the timer stops.
@@ -72,7 +72,7 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     /// <summary>Runs work off the UI thread (tests run it inline, or hold it).</summary>
     internal Func<Func<Task>, Task> Work { get; set; } = Task.Run;
 
-    /// <summary>True while loops must not be asked for (still thumbnails are loading: they come first).</summary>
+    /// <summary>True while loops must not be asked for (still thumbnails are loading: they come first; the grid's owner says which).</summary>
     internal Func<bool> HoldRequests { get; set; } = () => false;
 
     /// <summary>Makes a tile's two frame buffers (tests make it fail).</summary>
@@ -136,7 +136,10 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         }
     }
 
-    /// <summary>Tiles the grid said are in view (tests).</summary>
+    /// <summary>Tiles the grid said are in view.</summary>
+    internal IReadOnlyCollection<FileTile> InView => _visible.Keys;
+
+    /// <summary>How many those are (tests).</summary>
     internal int InViewCount => _visible.Count;
 
     /// <summary>The tile came into view.</summary>
@@ -158,8 +161,8 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     }
 
     /// <summary>
-    /// The grid moved: no new loop is read until it has rested for 200 ms. Tiles that play go on playing, or, without
-    /// <see cref="PlayWhileScrolling"/>, hold their picture that long.
+    /// The grid moved. Without <see cref="PlayWhileScrolling"/>, tiles hold their picture and no new loop is read until it
+    /// has rested for 200 ms.
     /// </summary>
     public void ScrollActivity()
     {
@@ -319,7 +322,7 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     {
         if (_closed || _minimized || _loading >= MaxLoading || HoldRequests()) return;
         var now = clock.UtcNow;
-        if (now < _scrollUntil) return;   // the grid has not rested yet
+        if (Holding(now)) return;
         foreach (var entry in _order.ToArray())
         {
             if (_full || _loading >= MaxLoading) return;
