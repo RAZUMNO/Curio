@@ -25,9 +25,10 @@
   <Style Selector=":is(Control)">
     <Setter Property="FocusAdorner">
       <FocusAdornerTemplate>
-        <ctl:FocusOutline Name="FocusOutline" Margin="{StaticResource FocusOutlineMargin}"
-                BorderThickness="{StaticResource FocusOutlineThickness}" BorderBrush="{DynamicResource FocusBrush}"
-                CornerRadius="{DynamicResource FocusRadius}" />
+        <ctl:FocusOutline Margin="{StaticResource FocusOutlineMargin}">
+          <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
+                  BorderBrush="{DynamicResource FocusBrush}" CornerRadius="{DynamicResource FocusRadius}" />
+        </ctl:FocusOutline>
       </FocusAdornerTemplate>
     </Setter>
   </Style>

@@ -141,6 +141,68 @@ public class ChipKeyboardTests
         await Task.CompletedTask;
     }
 
+    [AvaloniaFact]
+    public void The_outline_of_a_control_cut_by_the_viewport_is_cut_with_it()
+    {
+        var button = new Button { Content = "Half", Width = 100, Height = 40, Margin = new Thickness(10) };
+        InScroller(button, offset: 30, (window, frame) =>
+        {
+            var at = button.TranslatePoint(default, window)!.Value;   // 20 px of it are above the viewport's top, at 100
+            Assert.Equal(80, at.Y);
+            Assert.False(IsFocus(window, frame, at.X + 50, at.Y - 3), "the top of the outline is over what is above");
+            Assert.False(IsFocus(window, frame, at.X - 3, 90), "the left side is over what is above");
+            Assert.False(IsFocus(window, frame, at.X + 102, 90), "the right side is over what is above");
+            Assert.True(IsFocus(window, frame, at.X - 3, 110), "no left side");
+            Assert.True(IsFocus(window, frame, at.X + 102, 110), "no right side");
+            Assert.True(IsFocus(window, frame, at.X + 50, at.Y + 42), "no bottom");
+        });
+    }
+
+    [AvaloniaFact]
+    public void A_tall_control_keeps_the_outline_of_its_visible_part_when_its_middle_is_out_of_sight()
+    {
+        var button = new Button { Content = "Tall", Width = 100, Height = 300, Margin = new Thickness(10) };
+        InScroller(button, offset: 240, (window, frame) =>
+        {
+            var at = button.TranslatePoint(default, window)!.Value;
+            Assert.True(IsFocus(window, frame, at.X - 3, 130), "no left side");
+            Assert.True(IsFocus(window, frame, at.X + 102, 130), "no right side");
+            Assert.True(IsFocus(window, frame, at.X + 50, at.Y + 302), "no bottom");
+            Assert.False(IsFocus(window, frame, at.X - 3, 95), "the outline is over what is above");
+        });
+    }
+
+    // The control, focused by Tab, in a 100 px high viewport that starts 100 px down the window, then scrolled.
+    private static void InScroller(Control control, double offset, Action<Window, WriteableBitmap> assert)
+    {
+        var content = new StackPanel { Children = { control, new Border { Height = 400 } } };
+        var scroll = new ScrollViewer { Content = content, Height = 100 };
+        var window = new Window { Content = new StackPanel { Children = { new Border { Height = 100 }, scroll } }, Width = 300, Height = 300 };
+        try
+        {
+            window.Show();
+            TagChipsTests.Pump2(window);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            TagChipsTests.Pump2(window);
+            scroll.Offset = new Vector(0, offset);
+            TagChipsTests.Pump2(window);
+            assert(window, Snapshots.Capture(window, "outline-cut"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static bool IsFocus(Window window, WriteableBitmap frame, double x, double y)
+    {
+        Assert.True(window.TryFindResource("FocusBrush", window.ActualThemeVariant, out var brush));
+        var colour = ((ISolidColorBrush)brush!).Color;
+        var pixel = Snapshots.PixelAt(frame, (int)x, (int)y);
+        return Math.Abs((byte)pixel - colour.R) < 30 && Math.Abs((byte)(pixel >> 8) - colour.G) < 30
+            && Math.Abs((byte)(pixel >> 16) - colour.B) < 30;
+    }
+
     private static async Task<FolderFixture> OpenAsync(string variant)
     {
         var f = await FolderFixture.OpenAsync(3, variant, width: 1440, height: 900);
