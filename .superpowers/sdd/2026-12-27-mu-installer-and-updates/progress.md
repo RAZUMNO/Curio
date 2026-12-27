@@ -53,3 +53,6 @@
   - for Task 12 (MU.md): Update.exe installs while Curio holds the package and then ends; its window comes to the front; start Curio again while the update runs.
 - Task 5: built (e2e5de5..f45f96a; includes the rests of Task 4: fine); Opus Low review: needs fixes, 1 Important (a failed check at install marks the version as tried for good) and 7 Minor, all in task-5-findings.md.
   - Ruling: the fixes are the first commit of Task 6's implementer, who builds on this class, and are re-reviewed with Task 6 — saves one full context; Task 6 starts only after that commit passes its tests.
+- Task 5: fix round 1/5 (8 addressed, 0 open; commits 8b39b16..1e4cdf5). Task 5: complete (e2e5de5..1e4cdf5).
+- Task 6: built (1e4cdf5..d1f49b1); Opus Low review: needs fixes, 3 Important (start during a Windows shutdown, a hanging install keeps the window, other copies checked too early), 4 Minor, all in task-6-findings.md.
+  - Ruling: IAppUpdater.InstallAsync and UpdateService.InstallAsync get a CancellationToken, UpdateProblem gets InUse — the plan's interface could not stop a start once Windows shuts down; costs nothing for later tasks but one more sentence in Task 7.
