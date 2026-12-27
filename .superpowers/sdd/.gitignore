@@ -1,0 +1,6 @@
+# Superpowers keeps one folder per plan here. Only its ledger is committed, so that it outlives a cloud session;
+# briefs, reports and review diffs are not. The folder is deleted when the plan is finished.
+*
+!.gitignore
+!*/
+!*/progress.md
