@@ -277,7 +277,7 @@ public sealed class MakeThumbnailViewModelTests : IAsyncDisposable
             await UntilAsync(() => tile.Thumbnail is not null, "the thumbnail");
             var before = tile.Thumbnail;
             grid.Selection.Select(0);
-            string? Modified() => page.Inspector!.Rows.FirstOrDefault(r => r.Label == Strings.InspectorModified)?.Value;
+            string? Modified() => page.Inspector!.MoreRows.FirstOrDefault(r => r.Label == Strings.InspectorModified)?.Value;
             await UntilAsync(() => Modified() is not null, "the inspector");
             var modified = Modified();
             var closed = false;

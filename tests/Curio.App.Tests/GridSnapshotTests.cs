@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -10,6 +12,7 @@ using Curio.App.Views;
 using Curio.Core.Files;
 using Curio.Core.Import;
 using Curio.Data.Maintenance;
+using Curio.Data.Queries;
 using Curio.Core.Search;
 using Curio.Media.Files;
 using Curio.Media.Imaging;
@@ -109,6 +112,72 @@ public class GridSnapshotTests
             Assert.Equal(2, drawn.Count(t => t.Icon is not null));   // the quarantined and the unsupported file
             var rendered = Snapshots.Capture(window, "grid-thumbnails");
             Assert.True(Snapshots.DistinctColors(rendered) >= 6);
+        }
+        finally
+        {
+            await vm.CloseAsync();
+            window.Close();
+        }
+    }
+
+    // The board's own sample pictures at the width its grid has, to compare the two by eye.
+    [AvaloniaTheory]
+    [InlineData("mda-grid-dark", "dark", 1.0)]
+    [InlineData("mda-grid-light", "light", 1.0)]
+    [InlineData("mda-grid-150", "dark", 1.5)]
+    public async Task The_grid_looks_like_the_board(string snapshot, string variant, double scale)
+    {
+        string[] samples =
+        [
+            "shower", "tiger", "fuji", "coral", "flowers", "fox", "turner", "helmet", "crow", "takigawa",
+            "planes", "passion", "heade", "redon", "rain", "peaches", "flirt", "nocturne", "denis", "court",
+        ];
+        var thumbs = samples.Select(name =>
+        {
+            using var image = Image.Thumbnail(Path.Combine(RepoPaths.Root, "docs", "design", "boards", "assets", name + ".jpg"), 512,
+                height: 512, size: Enums.Size.Down);
+            return image.WebpsaveBuffer();
+        }).ToArray();
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var source = new FakeTileSource
+        {
+            Picture = id => thumbs[id - 1],
+            HasThumb = id => id <= samples.Length,
+            Info = id => id switch
+            {
+                6 => new TileInfo(id, "image/gif", "gif", 64, 48, null, 2, DecodeState.Ok, "inbox"),
+                8 => new TileInfo(id, "video/mp4", "mp4", 64, 48, 42_000, 1, DecodeState.Ok, "inbox"),
+                21 => new TileInfo(id, "video/mp4", "mp4", 64, 48, null, 1, DecodeState.Unsupported, "inbox"),
+                _ => new TileInfo(id, "image/jpeg", "jpg", 64, 48, null, 1, DecodeState.Ok, "inbox"),
+            },
+        };
+        var vm = new GridViewModel(host, SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, f.Tmp.Path), new FakeSearchEngine(), source);
+        var view = new ResultsGrid { DataContext = vm };
+        var window = new Window
+        {
+            Width = 904, Height = 1070, Content = view,
+            RequestedThemeVariant = variant == "dark" ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light,
+        };
+        window.Bind(Window.BackgroundProperty, window.GetResourceObservable("SurfaceBaseBrush"));
+        window.Show();
+        window.SetRenderScaling(scale);
+        try
+        {
+            vm.Items.Append([.. Enumerable.Range(1, 21).Select(i => (long)i)]);
+            await SearchTestSupport.UntilAsync(() =>
+            {
+                Dispatcher.UIThread.RunJobs();
+                var tiles = view.GetVisualDescendants().OfType<TileView>().Select(t => (FileTile)t.DataContext!).ToList();
+                return tiles.Count == 21 && tiles.All(t => t.Info is not null && (t.Thumbnail is not null || t.Id == 21));
+            }, "the pictures");
+            vm.Selection.Select(1);
+            var containers = view.GetVisualDescendants().OfType<ListBoxItem>().ToDictionary(i => ((FileTile)i.DataContext!).Id);
+            containers[13].Focus(Avalonia.Input.NavigationMethod.Tab);
+            window.MouseMove(containers[4].TranslatePoint(new Avalonia.Point(40, 40), window)!.Value);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(Snapshots.DistinctColors(Snapshots.Capture(window, snapshot)) >= 16);
         }
         finally
         {

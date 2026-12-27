@@ -28,7 +28,8 @@ public class InspectorSnapshotTests
         var ui = new UiContext(AvaloniaUiDispatcher.Instance, new FakeDialogService(), new FakeToastService(),
             new AppSettingsStore(Path.Combine(Path.GetTempPath(), "curio-unused-settings.json")));
         var vm = new InspectorViewModel(ui, (_, _) => Task.FromResult<FileDetails?>(file), (_, _) => Task.FromResult(0L));
-        var window = new Window { Width = 280, Height = 720, Content = new InspectorPanel { DataContext = vm } };
+        var window = new Window { Width = 280, Height = 720, Content = new FactsPanel { DataContext = vm } };
+        vm.IsMoreOpen = true;
         window.Show();
         try
         {

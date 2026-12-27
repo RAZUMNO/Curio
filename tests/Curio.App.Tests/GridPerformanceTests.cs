@@ -52,7 +52,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
         };
         var clock = new ManualPlaybackClock();
         var loop = Loops.Webp(256, 192, 100, 100);
-        var loops = new FakeLoopSource { Loop = _ => loop };
+        var loops = new FakeLoopSource { Loop = _ => loop, Stored = _ => loop };
         var ui = SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, f.Tmp.Path) with { Playback = clock };
         var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, loops);
         var view = new ResultsGrid { DataContext = vm };
@@ -120,7 +120,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
         var loop = Loops.Webp(256, 192, [.. Enumerable.Repeat(100, 10)]);
         var posted = new QueuedUiDispatcher();
         var ui = SearchTestSupport.Ui(posted, f.Tmp.Path) with { Playback = clock };
-        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, new FakeLoopSource { Loop = _ => loop });
+        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, new FakeLoopSource { Loop = _ => loop, Stored = _ => loop });
         vm.Player.PlayWhileScrolling = playWhileScrolling;
         var view = new ResultsGrid { DataContext = vm };
         var window = new Window { Width = 1280, Height = 800, Content = view };
@@ -194,6 +194,93 @@ public class GridPerformanceTests(ITestOutputHelper output)
             .Count(c => c.DataContext is FileTile { PreviewFrame: not null });
     }
 
+    // Scrolling on into new videos: a wheel notch every 100 ms (1,200 px/s), or a page every 500 ms, in frames of 16 ms of real
+    // time. Tiles stay in view longer than the dwell time, so their loops are read, their buffers made and their first frames
+    // decoded while the grid moves. A step's cost is the UI thread's time of all its frames: the scroll itself and what the
+    // tiles that came in bring with them.
+    [AvaloniaTheory]
+    [InlineData(120.0, 6, 100, 8.0)]
+    [InlineData(800.0, 31, 30, 16.0)]
+    public async Task Scroll_step_with_tiles_starting_stays_under_budget(double stepPx, int framesPerStep, int steps, double budgetMs)
+    {
+        using var f = new HostFixture();
+        await using var host = await f.OpenAsync(create: true);
+        var source = new FakeTileSource { Info = id => new TileInfo(id, "video/mp4", "mp4", 64, 48, 61_000, 100, DecodeState.Ok, "inbox") };
+        var clock = new ManualPlaybackClock();
+        var loop = Loops.Webp(256, 192, [.. Enumerable.Repeat(100, 10)]);
+        var loops = new FakeLoopSource { Loop = _ => loop, Stored = _ => loop };
+        var posted = new QueuedUiDispatcher();
+        var ui = SearchTestSupport.Ui(posted, f.Tmp.Path) with { Playback = clock };
+        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, loops);
+        var view = new ResultsGrid { DataContext = vm };
+        var window = new Window { Width = 1280, Height = 800, Content = view };
+        window.Show();
+        try
+        {
+            vm.Items.Append([.. Enumerable.Range(1, 100_000).Select(i => (long)i)]);
+            Dispatcher.UIThread.RunJobs();
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().First();
+            var (sw, y, frames) = (new Stopwatch(), 0.0, new List<double>());
+
+            // The timer of the player ticks every 100 ms: every sixth frame of 16 ms. The clock moves on every frame.
+            var frame = 0;
+            double Frame(double move)
+            {
+                sw.Restart();
+                if (move > 0)
+                {
+                    scroll.Offset = new Avalonia.Vector(0, y += move);
+                    window.UpdateLayout();
+                }
+
+                if (++frame % 6 == 0) clock.Tick(96);
+                posted.RunAll();
+                window.UpdateLayout();
+                sw.Stop();
+                var ms = sw.Elapsed.TotalMilliseconds;
+                Dispatcher.UIThread.RunJobs();   // the render, when one is due: not timed (software, see above)
+                var left = 16 - (ms + 1);
+                if (left > 0) Thread.Sleep(TimeSpan.FromMilliseconds(left));
+                return ms;
+            }
+
+            double Step()
+            {
+                var total = 0.0;
+                for (var i = 0; i < framesPerStep; i++)
+                {
+                    var ms = Frame(i == 0 ? stepPx : 0);
+                    frames.Add(ms);
+                    total += ms;
+                }
+
+                return total;
+            }
+
+            for (var i = 0; i < 20; i++) Step();   // warm-up
+            var (read, decoded) = (loops.Calls.Count + loops.StoredCalls.Count, vm.Player.FramesDecoded);
+            frames.Clear();
+            var times = new double[steps];
+            for (var i = 0; i < times.Length; i++) times[i] = Step();
+            (read, decoded) = (loops.Calls.Count + loops.StoredCalls.Count - read, vm.Player.FramesDecoded - decoded);
+            var playing = view.GetVisualDescendants().OfType<ListBoxItem>().Count(c => c.DataContext is FileTile { PreviewFrame: not null });
+
+            var avg = times.Average();
+            Array.Sort(times);
+            frames.Sort();
+            output.WriteLine($"Tiles starting, {stepPx}px every {framesPerStep} frames: step avg {avg:F2}, p95 {times[times.Length * 95 / 100]:F2}, "
+                + $"max {times[^1]:F2} ms; frame p95 {frames[frames.Count * 95 / 100]:F2}, max {frames[^1]:F2} ms "
+                + $"({read} loops read, {decoded} frames decoded, {playing} playing at the end, over {steps} steps)");
+            Assert.True(read > 0, "no loop was read while scrolling");
+            Assert.True(avg < budgetMs, $"avg {avg:F2} ms per {stepPx}px step (budget {budgetMs} ms)");
+        }
+        finally
+        {
+            await vm.CloseAsync();
+            window.Close();
+        }
+    }
+
     // What playing costs the UI thread per tick of the shared timer: starting 40 decodes (which run elsewhere), then
     // copying the 40 frames, telling the tiles and drawing them.
     [AvaloniaFact]
@@ -205,7 +292,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
         var loop = Loops.Webp(256, 256, 100, 100);
         var clock = new ManualPlaybackClock();
         var ui = SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, f.Tmp.Path) with { Playback = clock };
-        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, new FakeLoopSource { Loop = _ => loop });
+        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, new FakeLoopSource { Loop = _ => loop, Stored = _ => loop });
         var decodes = new List<Task>();
         vm.Player.Work = work =>
         {

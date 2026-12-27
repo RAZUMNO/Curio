@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Input;
+using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
@@ -20,15 +21,40 @@ public enum TagAction { Rename, AddSynonym, AddParent }
 /// <summary>A choice of the rating picker; null is "Not rated".</summary>
 public sealed record RatingChoice(FileRating? Value, string Text);
 
+/// <summary>One of the four rating buttons.</summary>
+public sealed class RatingButton(FileRating value, string text, Action<RatingButton> press) : ObservableObject
+{
+    private bool _chosen;
+    private ICommand? _press;
+
+    public FileRating Value { get; } = value;
+
+    public string Text { get; } = text;
+
+    /// <summary>What a screen reader calls it.</summary>
+    public string Name { get; } = string.Format(CultureInfo.CurrentCulture, Strings.RatingButtonName, text);
+
+    public bool IsChosen
+    {
+        get => _chosen;
+        set => SetProperty(ref _chosen, value);
+    }
+
+    public ICommand Press => _press ??= new RelayCommand(() => press(this));
+
+    /// <summary>The button pressed itself; this puts it back to what is true.</summary>
+    internal void Refresh() => OnPropertyChanged(nameof(IsChosen));
+}
+
 /// <summary>A group's heading in the tag list.</summary>
 public sealed record TagPanelHeader(string Title, string ColorKey);
 
 /// <summary>What a row shows: two readings with equal rows change nothing on screen.</summary>
 public sealed record TagPanelRow(
     long Tag, TagRef Ref, string Name, string CountText, string? Note, bool IsDimmed, bool CanRemove, bool CanAddToAll,
-    bool CanEdit, string AccessibleName)
+    bool CanEdit, string AccessibleName, string ColorKey)
 {
-    public bool HasNote => Note is not null;
+    public string Tooltip => Note is null ? Name : $"{Name}\n{Note}";
 
     public string RemoveName => string.Format(CultureInfo.CurrentCulture, Strings.TagsPanelRemove, Name);
 
@@ -37,23 +63,172 @@ public sealed record TagPanelRow(
     public string SearchName => string.Format(CultureInfo.CurrentCulture, Strings.TagsPanelSearch, Name);
 }
 
-/// <summary>A tag of the selection with what can be done with it.</summary>
+/// <summary>A tag of the selection with what can be done with it. An edit changes it in place, so that its chip stays.</summary>
 public sealed class TagPanelItem(TagPanelRow row, ICommand remove, ICommand addToAll, ICommand search, ICommand addToSearch, ICommand exclude,
-    ICommand rename, ICommand addSynonym, ICommand addParent)
+    ICommand rename, ICommand addSynonym, ICommand addParent) : ObservableObject
 {
-    public TagPanelRow Row { get; } = row;
-    public ICommand Remove { get; } = remove;
-    public ICommand AddToAll { get; } = addToAll;
-    public ICommand Search { get; } = search;
-    public ICommand AddToSearch { get; } = addToSearch;
-    public ICommand Exclude { get; } = exclude;
-    public ICommand Rename { get; } = rename;
-    public ICommand AddSynonym { get; } = addSynonym;
-    public ICommand AddParent { get; } = addParent;
+    public TagPanelRow Row { get; private set; } = row;
+    public ICommand Remove { get; private set; } = remove;
+    public ICommand AddToAll { get; private set; } = addToAll;
+    public ICommand Search { get; private set; } = search;
+    public ICommand AddToSearch { get; private set; } = addToSearch;
+    public ICommand Exclude { get; private set; } = exclude;
+    public ICommand Rename { get; private set; } = rename;
+    public ICommand AddSynonym { get; private set; } = addSynonym;
+    public ICommand AddParent { get; private set; } = addParent;
+
+    /// <summary>The chip's ✕ and +: none where there is nothing to do, so that the button is not shown.</summary>
+    public ICommand? RemoveShown => Row.CanRemove ? Remove : null;
+
+    public ICommand? AddShown => Row.CanAddToAll ? AddToAll : null;
+
+    /// <summary>Takes what a new reading of the same tag says.</summary>
+    internal void Take(TagPanelItem read)
+    {
+        if (read.Row == Row) return;
+        (Row, Remove, AddToAll, Search, AddToSearch, Exclude, Rename, AddSynonym, AddParent) =
+            (read.Row, read.Remove, read.AddToAll, read.Search, read.AddToSearch, read.Exclude, read.Rename, read.AddSynonym, read.AddParent);
+        OnPropertyChanged(string.Empty);
+    }
 }
 
-/// <summary>A group and its tags.</summary>
-public sealed record TagPanelGroup(TagPanelHeader Header, IReadOnlyList<TagPanelItem> Tags);
+/// <summary>How much one step may do: so many chips, and no more once its time is up; at least one.</summary>
+internal sealed class ChipStep(int count, Func<long> clock)
+{
+    private readonly long _until = clock() + (Stopwatch.Frequency / 40);   // 25 ms
+
+    public int Made { get; private set; }
+
+    public bool Take()
+    {
+        if (Made >= count || Made > 0 && clock() >= _until) return false;
+        Made++;
+        return true;
+    }
+}
+
+/// <summary>
+/// A group and its tags: <see cref="Folded"/> of them are shown until more are asked for. Their chips come a few at a
+/// time (<see cref="Fill"/>), each being a millisecond's work or more.
+/// </summary>
+public sealed class TagPanelGroup : ObservableObject
+{
+    internal const int Folded = 60;
+    private const int Step = 500;
+
+    private int _wanted = Folded;
+
+    internal TagPanelGroup(string name, TagPanelHeader header, IReadOnlyList<TagPanelItem> tags, Action more)
+    {
+        Name = name;
+        Header = header;
+        Tags = tags;
+        ShowMore = new RelayCommand(() =>
+        {
+            if (!HasMore) return;
+            _wanted = Target + Step;
+            Told();
+            more();
+        });
+    }
+
+    internal string Name { get; }
+
+    public TagPanelHeader Header { get; private set; }
+
+    public IReadOnlyList<TagPanelItem> Tags { get; private set; }
+
+    /// <summary>The tags that have a chip.</summary>
+    public AvaloniaList<TagPanelItem> Shown { get; } = [];
+
+    public ICommand ShowMore { get; }
+
+    // How many chips there are once all have come.
+    private int Target => Math.Min(_wanted, Tags.Count);
+
+    public bool HasMore => Target < Tags.Count;
+
+    public string? MoreText => !HasMore ? null
+        : Tags.Count - Target <= Step ? string.Format(CultureInfo.CurrentCulture, Strings.TagsPanelShowAll, Tags.Count)
+        : string.Format(CultureInfo.CurrentCulture, Strings.TagsPanelShowMore, Step);
+
+    /// <summary>
+    /// Takes a new reading of the same group of the same files. A tag that stays keeps its item and so its chip; chips of
+    /// tags that went leave at once, those of new ones come with <see cref="Fill"/>.
+    /// </summary>
+    internal void Take(TagPanelGroup read)
+    {
+        // All shown stays all shown, up to a step's worth.
+        if (!HasMore) _wanted = Math.Max(_wanted, Math.Min(read.Tags.Count, Math.Max(Step, Tags.Count + 1)));
+        var had = Tags.ToDictionary(t => t.Row.Tag);
+        var tags = new List<TagPanelItem>(read.Tags.Count);
+        foreach (var item in read.Tags)
+        {
+            if (had.TryGetValue(item.Row.Tag, out var kept))
+            {
+                kept.Take(item);
+                tags.Add(kept);
+            }
+            else tags.Add(item);
+        }
+
+        Tags = tags;
+        var stay = tags.ToHashSet();
+        for (var i = Shown.Count - 1; i >= 0; i--)
+        {
+            if (!stay.Contains(Shown[i])) Shown.RemoveAt(i);
+        }
+
+        if (Header != read.Header)
+        {
+            Header = read.Header;
+            OnPropertyChanged(nameof(Header));
+        }
+
+        Told();
+    }
+
+    /// <summary>
+    /// Makes chips until there are all that should show, or <paramref name="step"/> is over. False: some are left.
+    /// </summary>
+    internal bool Fill(ChipStep step)
+    {
+        var target = Target;
+        for (var i = 0; i < target; i++)
+        {
+            if (i < Shown.Count && ReferenceEquals(Shown[i], Tags[i])) continue;
+            if (!step.Take()) return false;
+            var at = Shown.IndexOf(Tags[i]);
+            if (at >= 0) Shown.Move(at, i);
+            else Shown.Insert(i, Tags[i]);
+        }
+
+        while (Shown.Count > target) Shown.RemoveAt(Shown.Count - 1);
+        return true;
+    }
+
+    private void Told()
+    {
+        OnPropertyChanged(nameof(HasMore));
+        OnPropertyChanged(nameof(MoreText));
+    }
+}
+
+/// <summary>
+/// The groups of one selection on screen. Once another takes its place it is out of sight, and is emptied a step at a
+/// time: taking hundreds of chips down at once would hold the UI thread long.
+/// </summary>
+public sealed partial class TagPanelList : ObservableObject
+{
+    public AvaloniaList<TagPanelGroup> Groups { get; } = [];
+
+    [ObservableProperty]
+    public partial bool IsShown { get; internal set; } = true;
+
+    /// <summary>So many groups that only those in sight are made; the scrollbar then guesses the heights.</summary>
+    [ObservableProperty]
+    public partial bool HasManyGroups { get; internal set; }
+}
 
 /// <summary>
 /// The tags and the rating of the selected files (spec §6.2, §6.3), and the tag box above them. The tags are read off the
@@ -66,6 +241,18 @@ public sealed partial class TagPanelViewModel : ObservableObject
 {
     /// <summary>Above this many selected files the panel says "Counting tags…" while it reads.</summary>
     internal const int CountingAbove = 5_000;
+
+    // Chips come and go in steps, so that no step holds the UI thread long. The first is larger and is not cut short: it
+    // is what is seen at once. Those after it make as many as the one before would have made in its time.
+    private const int FirstChips = 40;
+    private const int ChipsPerStep = 20;
+    private const int FewestChips = 5;
+    private const int MostChips = 100;
+    private const int ManyGroups = 50;   // a library with hundreds of groups would take seconds to lay all out
+
+    private int _filling;   // the number of the filling that runs; another stops it
+    private TagPanelList _list = new();
+    private bool _takingDown;
 
     private readonly LibraryHost _host;
     private readonly UiContext _ui;
@@ -95,14 +282,19 @@ public sealed partial class TagPanelViewModel : ObservableObject
             new(null, Strings.RatingNone), new(FileRating.General, Strings.RatingGeneral), new(FileRating.Sensitive, Strings.RatingSensitive),
             new(FileRating.Questionable, Strings.RatingQuestionable), new(FileRating.Explicit, Strings.RatingExplicit),
         ];
+        Lists = [_list];
         host.Tags.Changed += OnTagsChanged;
         host.Matches.Written += OnCountsWritten;
         edits.Done += OnEditDone;
+        RatingButtons = [.. Ratings.Where(r => r.Value is not null).Select(r => new RatingButton(r.Value!.Value, r.Text, Press))];
     }
 
     public TagBoxViewModel Box { get; }
 
     public IReadOnlyList<RatingChoice> Ratings { get; }
+
+    /// <summary>General to Explicit; the chosen one is <see cref="Rating"/>'s, and pressing it again takes it off.</summary>
+    public IReadOnlyList<RatingButton> RatingButtons { get; }
 
     /// <summary>A click on a tag or its menu: search for it, add it to the search or exclude it.</summary>
     public event Action<TagRef, TagClick>? TagClicked;
@@ -116,16 +308,29 @@ public sealed partial class TagPanelViewModel : ObservableObject
     [ObservableProperty]
     public partial IReadOnlyList<TagPanelGroup> Groups { get; private set; } = [];
 
+    /// <summary>
+    /// The <see cref="Groups"/> on screen: they come with their chips, step by step. The list is another one for another
+    /// selection; an edit changes it in place.
+    /// </summary>
+    public AvaloniaList<TagPanelGroup> ShownGroups => _list.Groups;
+
+    /// <summary>The list on screen, last, and those before it that are not empty yet.</summary>
+    public AvaloniaList<TagPanelList> Lists { get; }
+
+    /// <summary>Test seam: what the length of a step is measured by.</summary>
+    internal Func<long> Clock { get; set; } = Stopwatch.GetTimestamp;
+
     /// <summary>The same as <see cref="Groups"/>, flat: a heading, its tags, the next heading (the list is virtualized).</summary>
     [ObservableProperty]
     public partial IReadOnlyList<object> Entries { get; private set; } = [];
 
-    /// <summary>The picker's choice; null while the files differ ("mixed") or nothing is read.</summary>
+    /// <summary>The files' rating; null while the files differ ("mixed") or nothing is read.</summary>
     [ObservableProperty]
     public partial RatingChoice? Rating { get; set; }
 
-    /// <summary>What the picker shows without a choice: "mixed" only when the files are known to differ.</summary>
+    /// <summary>"mixed" only when the files are known to differ, else empty.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMixed))]
     public partial string RatingPlaceholder { get; private set; } = "";
 
     [ObservableProperty]
@@ -151,6 +356,8 @@ public sealed partial class TagPanelViewModel : ObservableObject
 
     public bool HasFailed => Failure is not null;
 
+    public bool IsMixed => RatingPlaceholder.Length > 0;
+
     public bool CanEdit => HasFiles && !IsReadOnly;
 
     public bool ShowTrashNote => HasFiles && IsReadOnly;
@@ -169,6 +376,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
         _files = [.. files];
         IsReadOnly = readOnly;
         HasFiles = _files.Length > 0;
+        if (!same) _filling++;
         if (!HasFiles)
         {
             Stop();
@@ -200,8 +408,16 @@ public sealed partial class TagPanelViewModel : ObservableObject
         return Task.WhenAll(Idle, Box.CloseAsync());
     }
 
+    private void Press(RatingButton button)
+    {
+        if (CanEdit) Rating = button.IsChosen ? Ratings[0] : Ratings.First(r => r.Value == button.Value);
+        foreach (var each in RatingButtons) each.Refresh();
+    }
+
     partial void OnRatingChanged(RatingChoice? value)
     {
+        if (value is not null) RatingPlaceholder = "";
+        foreach (var button in RatingButtons) button.IsChosen = button.Value == value?.Value;
         if (_applying || _closed || value is null || !CanEdit) return;
         _ = _edits.RateAsync(_files, value.Value);
     }
@@ -234,7 +450,9 @@ public sealed partial class TagPanelViewModel : ObservableObject
     private void Clear()
     {
         _loadedFor = [];
+        _filling++;
         Groups = [];
+        NewList(0);
         Entries = [];
         HasNoTags = false;
         Failure = null;
@@ -302,16 +520,16 @@ public sealed partial class TagPanelViewModel : ObservableObject
             var title = DisplayText.SanitizeName(group.Display);
             var items = members
                 .OrderBy(t => t.Display, byName).ThenBy(t => t.Id)
-                .Select(t => Item(t, title, files, readOnly, given, graph, from, tags))
+                .Select(t => Item(t, title, group.Color, files, readOnly, given, graph, from, tags))
                 .ToList();
-            result.Add(new TagPanelGroup(new TagPanelHeader(title, group.Color), items));
+            result.Add(new TagPanelGroup(group.Name, new TagPanelHeader(title, group.Color), items, () => Fill(ChipsPerStep)));
         }
 
         ct.ThrowIfCancellationRequested();
         return (result, (given.Rating, given.MixedRating));
     }
 
-    private TagPanelItem Item(TagInfo tag, string group, long[] files, bool readOnly, GivenTags given, TagGraph graph,
+    private TagPanelItem Item(TagInfo tag, string group, string color, long[] files, bool readOnly, GivenTags given, TagGraph graph,
         Dictionary<long, IReadOnlyList<long>> from, IReadOnlyDictionary<long, TagInfo> tags)
     {
         var culture = CultureInfo.CurrentCulture;
@@ -343,7 +561,7 @@ public sealed partial class TagPanelViewModel : ObservableObject
         var accessible = string.Join(", ", new[] { name, group, countSaid, note }.Where(part => part is not null));
 
         var row = new TagPanelRow(tag.Id, tag.Ref, name, count, note, direct == 0,
-            !readOnly && direct > 0, !readOnly && !one && shown < given.Files, !readOnly, accessible);
+            !readOnly && direct > 0, !readOnly && !one && shown < given.Files, !readOnly, accessible, color);
         var request = new TagRequest(tag.Ref, tag.Display);
         return new TagPanelItem(row,
             new RelayCommand(() => { if (Current(files)) _ = _edits.RemoveAsync(_files, [tag.Id]); }),
@@ -363,14 +581,22 @@ public sealed partial class TagPanelViewModel : ObservableObject
     {
         IsCounting = false;
         Failure = null;
-        var same = _loadedFor.AsSpan().SequenceEqual(files)
-                   && Entries.Select(Key).SequenceEqual(groups.SelectMany(Flat).Select(Key));
+        var unchanged = _loadedFor.AsSpan().SequenceEqual(files);
+        var same = unchanged && Entries.Select(Key).SequenceEqual(groups.SelectMany(Flat).Select(Key));
         _loadedFor = files;
         if (!same)
         {
-            Groups = groups;
-            Entries = [.. groups.SelectMany(Flat)];
+            if (unchanged) Update(groups);
+            else
+            {
+                Groups = groups;
+                NewList(groups.Count);
+            }
+
+            Entries = [.. Groups.SelectMany(Flat)];
+            Fill(unchanged ? ChipsPerStep : FirstChips);
         }
+        else Fill(ChipsPerStep);   // a filling that a passing selection stopped goes on
 
         HasNoTags = groups.Count == 0;
         RatingPlaceholder = rating.Mixed ? Strings.RatingMixed : "";
@@ -379,6 +605,118 @@ public sealed partial class TagPanelViewModel : ObservableObject
         static IEnumerable<object> Flat(TagPanelGroup g) => g.Tags.Cast<object>().Prepend(g.Header);
 
         static object Key(object entry) => entry is TagPanelItem item ? item.Row : entry;
+    }
+
+    // The same files read again (an edit): what stays on screen is not made anew, and stays as unfolded as it was.
+    private void Update(IReadOnlyList<TagPanelGroup> read)
+    {
+        var had = Groups.ToDictionary(g => g.Name, StringComparer.Ordinal);
+        var groups = new List<TagPanelGroup>(read.Count);
+        foreach (var group in read)
+        {
+            if (had.TryGetValue(group.Name, out var kept))
+            {
+                kept.Take(group);
+                groups.Add(kept);
+            }
+            else groups.Add(group);
+        }
+
+        Groups = groups;
+        for (var i = ShownGroups.Count - 1; i >= 0; i--)
+        {
+            if (!groups.Contains(ShownGroups[i])) ShownGroups.RemoveAt(i);
+        }
+    }
+
+    // Another list takes the place of the one on screen; one that has nothing to take down serves again.
+    private void NewList(int groups)
+    {
+        if (_list.Groups.Count > 0)
+        {
+            _list.IsShown = false;
+            _list = new TagPanelList { HasManyGroups = groups > ManyGroups };
+            Lists.Add(_list);
+            OnPropertyChanged(nameof(ShownGroups));
+            if (!_takingDown)
+            {
+                PostTakeDown(new ChipStep(ChipsPerStep, Clock), 0);
+            }
+        }
+        else _list.HasManyGroups = groups > ManyGroups;
+    }
+
+    // Since the last step began, it has also been laid out: that is what its chips cost.
+    private ChipStep After(ChipStep last, ref long began)
+    {
+        var now = Clock();
+        var fits = (long)last.Made * (Stopwatch.Frequency / 40) / Math.Max(1, now - began);
+        began = now;
+        var most = Math.Min(MostChips, Math.Max(ChipsPerStep, 2 * last.Made));   // a step may be cheap by chance
+        return new ChipStep((int)Math.Clamp(fits, FewestChips, most), Clock);
+    }
+
+    private void PostTakeDown(ChipStep step, long began)
+    {
+        _takingDown = true;
+        _ui.Dispatcher.PostBackground(() => TakeDown(step, began));
+    }
+
+    // One step of emptying the lists out of sight, from the end.
+    private void TakeDown(ChipStep step, long began)
+    {
+        _takingDown = false;
+        if (_closed) return;
+        if (step.Made > 0) step = After(step, ref began);
+        else (step, began) = (new ChipStep(ChipsPerStep, Clock), Clock());
+        while (Lists.Count > 1)
+        {
+            var groups = Lists[0].Groups;
+            if (groups.Count == 0) Lists.RemoveAt(0);
+            else if (groups[^1].Shown is { Count: > 0 } chips)
+            {
+                if (!step.Take()) break;
+                chips.RemoveAt(chips.Count - 1);
+            }
+            else groups.RemoveAt(groups.Count - 1);
+        }
+
+        if (Lists.Count > 1) PostTakeDown(step, began);
+    }
+
+    // One step of the filling, and the next one posted behind what is drawn and typed meanwhile.
+    private void Fill(int count)
+    {
+        var number = ++_filling;
+        var began = Clock();
+        var step = new ChipStep(count, count == FirstChips ? () => 0 : Clock);
+        if (!Step(step)) Next();
+
+        void Next() => _ui.Dispatcher.PostBackground(() =>
+        {
+            if (number != _filling || _closed) return;
+            step = After(step, ref began);
+            if (!Step(step)) Next();
+        });
+    }
+
+    private bool Step(ChipStep step)
+    {
+        for (var i = 0; i < Groups.Count; i++)
+        {
+            var group = Groups[i];
+            if (i >= ShownGroups.Count || !ReferenceEquals(ShownGroups[i], group))
+            {
+                if (!step.Take()) return false;   // a heading is about a chip's work
+                var at = ShownGroups.IndexOf(group);
+                if (at >= 0) ShownGroups.Move(at, i);
+                else ShownGroups.Insert(i, group);
+            }
+
+            if (!group.Fill(step)) return false;
+        }
+
+        return true;
     }
 
     // Raises the change even when the value is the same: the picker may show what the user chose and did not get.

@@ -11,13 +11,8 @@ using Curio.Core.Folders;
 namespace Curio.App.ViewModels;
 
 /// <summary>One visible folder of the tree.</summary>
-public sealed partial class FolderRowViewModel(long id) : ObservableObject
+public sealed partial class FolderRowViewModel(long id) : SidebarRowViewModel(id)
 {
-    public long Id { get; } = id;
-
-    [ObservableProperty]
-    public partial string Name { get; set; } = "";
-
     [ObservableProperty]
     public partial int Depth { get; set; }
 
@@ -25,12 +20,8 @@ public sealed partial class FolderRowViewModel(long id) : ObservableObject
     public partial bool HasChildren { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Arrow), nameof(ArrowName))]
+    [NotifyPropertyChangedFor(nameof(ArrowAngle), nameof(ArrowName))]
     public partial bool IsOpen { get; set; }
-
-    /// <summary>The folder the page shows.</summary>
-    [ObservableProperty]
-    public partial bool IsCurrent { get; set; }
 
     /// <summary>What a drag over this row would do, for the line or frame it gets.</summary>
     [ObservableProperty]
@@ -43,7 +34,8 @@ public sealed partial class FolderRowViewModel(long id) : ObservableObject
 
     public bool DropAfter => Drop == FolderDropZone.After;
 
-    public string Arrow => IsOpen ? "▾" : "▸";
+    /// <summary>The theme's arrow points down; a closed folder's points right.</summary>
+    public double ArrowAngle => IsOpen ? 0 : -90;
 
     public string ArrowName => IsOpen ? Strings.FoldersCollapse : Strings.FoldersExpand;
 }
@@ -206,6 +198,22 @@ public sealed partial class FolderTreeViewModel : ObservableObject
 
     public FolderRowList Rows { get; } = [];
 
+    private IReadOnlyDictionary<long, int> _counts = new Dictionary<long, int>();
+
+    /// <summary>The rows on screen changed (the view says so).</summary>
+    internal event Action<IReadOnlyList<SidebarRowViewModel>>? RowsShown;
+
+    internal void ShowRows(IReadOnlyList<SidebarRowViewModel> rows) => RowsShown?.Invoke(rows);
+
+    /// <summary>The number at each folder; a folder that is not in it has none yet.</summary>
+    internal void ShowCounts(IReadOnlyDictionary<long, int> counts)
+    {
+        _counts = counts;
+        foreach (var row in _rows.Values) row.Count = CountOf(row.Id);
+    }
+
+    private int? CountOf(long folder) => _counts.TryGetValue(folder, out var count) ? count : null;
+
     /// <summary>The row the keys are on (the list's selection); opening a folder is <see cref="Open"/>.</summary>
     [ObservableProperty]
     public partial FolderRowViewModel? Cursor { get; set; }
@@ -240,7 +248,7 @@ public sealed partial class FolderTreeViewModel : ObservableObject
             if (!SetProperty(ref _includeSubfolders, value)) return;
             try
             {
-                _settings.Save(_settings.Load() with { IncludeSubfolders = value });
+                _settings.Update(s => s with { IncludeSubfolders = value });
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -351,6 +359,7 @@ public sealed partial class FolderTreeViewModel : ObservableObject
             (row.Name, row.Depth, row.HasChildren) = (node.Name, depth, children.Count > 0);
             row.IsOpen = children.Count > 0 && _open.Contains(node.Id);
             row.IsCurrent = node.Id == _current;
+            row.Count = CountOf(node.Id);
             target.Add(row);
             seen.Add(node.Id);
             if (row.IsOpen) Push(children, depth + 1);

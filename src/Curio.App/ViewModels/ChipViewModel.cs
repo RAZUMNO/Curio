@@ -19,5 +19,5 @@ public sealed record ChipViewModel(string Text, string? ErrorText, string? Warni
     public string Shown => WarningText ?? Text;
 
     /// <summary>The error, or the term as typed, which a warning stands in place of.</summary>
-    public string? Tip => ErrorText ?? (HasWarning ? Text : null);
+    public string? Tip => ErrorText ?? Text;
 }

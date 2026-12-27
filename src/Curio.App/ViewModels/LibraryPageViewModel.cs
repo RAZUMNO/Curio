@@ -15,9 +15,9 @@ using Curio.Core.Undo;
 namespace Curio.App.ViewModels;
 
 /// <summary>
-/// The library page: sidebar (the Library menu and the navigation views), the top bar with the search slot, the banner
-/// area, the grid slot, the right pane with its four tabs and the status bar. Later tasks fill the empty slots
-/// (<see cref="SidebarCommands"/>, <see cref="Search"/>, <see cref="Grid"/>, <see cref="Inspector"/>, <see cref="Jobs"/>,
+/// The library page: the header (the library menu, the places, the search box, Add files and the right side's buttons), the
+/// sidebar with the folders, the banner area, the grid slot, the title row and the right side. Later tasks fill the empty
+/// slots (<see cref="Search"/>, <see cref="Grid"/>, <see cref="Inspector"/>, <see cref="Jobs"/>,
 /// <see cref="Review"/>, <see cref="CheckPanel"/>); a null slot renders nothing. With a null host and
 /// <c>demoItemCount</c> &gt; 0 the page is the demo library: placeholder tiles and no library behind them.
 /// </summary>
@@ -26,9 +26,8 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     private static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(3);
 
     private readonly CancellationTokenSource _closing = new();
-    private NavItem _lastEnabled;
     private NavItem _lastFiles;
-    private bool _reverting;
+    private string? _textOnTags;   // the search box as the Tags page found it
     private bool _waiting;       // a reading during an import was asked for less than ReadEvery ago
     private bool _moreArrived;   // and more jobs ended since
 
@@ -44,10 +43,10 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             new NavItem("all", Strings.NavAllFiles),
             new NavItem("trash", Strings.NavTrash),
             new NavItem("tags", Strings.NavTags),
-            new NavItem("downloads", Strings.NavDownloads, false, Strings.NavLaterTooltip),
         ];
-        _lastEnabled = _lastFiles = NavItems[0];
-        SelectedView = _lastEnabled;
+        _lastFiles = NavItems[0];
+        SelectedView = _lastFiles;
+        StartPlaces();
         RightPane = new RightPaneViewModel();
         Jobs = host is null ? null : new JobsViewModel(host, ui, RightPane);
         Import = host is null ? null : new ImportCommandsViewModel(host, ui, RightPane, Jobs);
@@ -57,8 +56,17 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (Jobs is not null) Jobs.PropertyChanged += OnJobsChanged;
         if (host is not null) (Search, Grid) = StartSearch(host, ui);
         if (host is not null) Inspector = new InspectorViewModel(host, ui);
+        if (host is not null)
+        {
+            Preview = new PreviewViewModel(host, ui);
+            // The preview reads pictures only while the file's information is on screen.
+            RightPane.PropertyChanged += (_, _) => Preview.IsOnScreen = RightPane.IsInfo && RightPane.IsShown;
+        }
         if (Grid is not null) StartTags(host!, ui, Grid);
         if (Grid is not null) StartFolders(host!, ui, Grid, Search!);
+        if (Folders is not null) Counts = StartCounts(host!, ui, Folders);
+        if (Counts is not null) StartCovers(host!, ui, Counts);
+        FollowCounts();
         if (Grid is not null) StartExport(Grid, Folders!);
         if (Grid is not null) FollowSelection(Grid, Inspector!);
         if (host is not null) TagsPage = StartTags(host, ui);
@@ -70,7 +78,15 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             Jobs.BatchFinished += OnBatchFinished;
             Jobs.Progressed += OnImportProgressed;
         }
+
+        Title = new TitleViewModel(this);
     }
+
+    /// <summary>What the title row says about the page.</summary>
+    public TitleViewModel Title { get; }
+
+    // The place that is shown, or behind a smart folder that is gone, the last one of files.
+    internal NavItem ShownPlace => SelectedView ?? _lastFiles;
 
     /// <summary>The open library, or null in demo mode.</summary>
     public LibraryHost? Host { get; }
@@ -126,13 +142,14 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     [ObservableProperty]
     public partial ObservableCollection<BannerViewModel>? Banners { get; set; }
 
+    /// <summary>The shell's message, shown beside the title; null while no shell set it.</summary>
+    [ObservableProperty]
+    public partial ToastHostViewModel? Messages { get; set; }
+
     /// <summary>The ways to import; null in demo mode, where there is no library to import into.</summary>
     public ImportCommandsViewModel? Import { get; }
 
-    /// <summary>Slot above the navigation list: Add files… / Add folder….</summary>
-    public object? SidebarCommands => Import;
-
-    /// <summary>The search bar in the top bar; null in demo mode.</summary>
+    /// <summary>The search box in the header and the row under it; null in demo mode.</summary>
     public SearchBarViewModel? Search { get; }
 
     /// <summary>The grid of the search result; null in demo mode (the placeholder tiles show instead).</summary>
@@ -140,6 +157,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     /// <summary>The Info tab: the selected file's details; null in demo mode.</summary>
     public InspectorViewModel? Inspector { get; }
+
+    /// <summary>The selected file's picture and name; null in demo mode.</summary>
+    public PreviewViewModel? Preview { get; }
 
     /// <summary>The Tags page, which takes the grid's place while <see cref="IsTagsView"/>; null in demo mode.</summary>
     public TagsPageViewModel? TagsPage { get; }
@@ -175,22 +195,14 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     public bool IsEmpty => Grid?.FoundNothing ?? Items.Count == 0;
 
     /// <summary>Why there is nothing, about the search that ran; only meant while <see cref="IsEmpty"/>.</summary>
-    public string EmptyText => Grid?.EmptyReason switch
-    {
-        null => Strings.EmptyLibrary,
-        EmptyReason.NoMatch => Strings.EmptyNoMatch,
-        EmptyReason.TrashEmpty => Strings.EmptyTrash,
-        _ when Jobs?.ActivityText is not null => Strings.EmptyImporting,
-        EmptyReason.InboxEmpty => Strings.EmptyInbox,
-        EmptyReason.NoFilesHere => Strings.EmptyNoFilesHere,
-        EmptyReason.EmptyFolder => Strings.EmptyFolder,
-        _ => Strings.EmptyLibrary,
-    };
+    public EmptyState Empty => EmptyState.For(Grid?.EmptyReason, Jobs?.ActivityText is not null);
+
+    public string EmptyText => Empty.Title;
 
     /// <summary>False in the demo library (the view shows a hint instead).</summary>
     public bool HasInspector => Inspector is not null;
 
-    /// <summary>The status bar's file count.</summary>
+    /// <summary>The number of files the grid has, as words.</summary>
     [ObservableProperty]
     public partial string StatusText { get; private set; }
 
@@ -270,7 +282,9 @@ public sealed partial class LibraryPageViewModel : ObservableObject
     {
         if (_closing.IsCancellationRequested || Grid is null) return;
         Grid.Tiles.Refresh(fileId);
+        Covers?.Refresh(fileId);
         Inspector?.Show(Grid.SelectedIds(), null);
+        Preview?.Refresh(fileId);
     }
 
     /// <summary>The library is closing: stops the search bar and waits for the running search to let go of the library.</summary>
@@ -295,14 +309,33 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             if (e.PropertyName == nameof(GridViewModel.CountText)) StatusText = grid.CountText;
             if (e.PropertyName is nameof(GridViewModel.FoundNothing) or nameof(GridViewModel.EmptyReason))
             {
+                OnPropertyChanged(nameof(Empty));
                 OnPropertyChanged(nameof(EmptyText));
                 OnPropertyChanged(nameof(IsEmpty));
             }
         };
         grid.Commands.ActivityChanged += UpdateActivity;
         grid.MakeThumbnailRequested += id => _ = ShowMakeThumbnailAsync(id);
+        search.PropertyChanged += (_, e) =>
+        {
+            // Text changed on the Tags page: what is searched next is asked for there, even when it reads as before.
+            if (e.PropertyName == nameof(SearchBarViewModel.Text) && IsTagsView) _textOnTags = _rewriting ? search.Text : null;
+        };
+        // Enter or a picked suggestion on the Tags page: its files, also when the text is the one it had.
+        search.Asked += () =>
+        {
+            if (IsTagsView && !search.HasError) SearchAllFiles(search);
+        };
         search.SearchRequested += request =>
         {
+            // The first search typed on the Tags page shows its files. Only what nobody asked for leaves the page alone.
+            if (IsTagsView && !_rewriting && !string.IsNullOrWhiteSpace(search.Text) && search.Text != _textOnTags)
+            {
+                var searchesAgain = search.View != LibraryView.All;
+                SelectedView = NavItems.First(n => n.Key == "all");
+                if (searchesAgain) return;   // the view's change asked for its own
+            }
+
             DropMore();
             _ = _rewriting ? grid.ReplaceAsync(request) : grid.RunAsync(request);
             if (_fromTag && request.View != LibraryView.All) _counting = Task.WhenAll(_counting, CountMoreAsync(host, ui, request));
@@ -572,6 +605,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         if (Grid is not { } grid || _closing.IsCancellationRequested) return;
         var selected = grid.SelectedIds();
         Inspector?.Show(selected, null);
+        Preview?.Show(selected, null);
         Tags?.Show(selected, grid.IsTrashView);
     }
 
@@ -580,9 +614,14 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         var review = new ImportReviewViewModel(host, ui);
         review.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(ImportReviewViewModel.Count)) OnPropertyChanged(nameof(ReviewHeader));
+            if (e.PropertyName != nameof(ImportReviewViewModel.Count)) return;
+            OnPropertyChanged(nameof(ReviewHeader));
+            OnPropertyChanged(nameof(ReviewCountText));
+            OnPropertyChanged(nameof(ReviewWaits));
         };
-        review.OpenRequested += () => RightPane.SelectedTab = RightPaneTab.Review;
+        review.IsOnScreen = RightPane.ReviewShown;
+        RightPane.PropertyChanged += (_, _) => review.IsOnScreen = RightPane.ReviewShown;
+        review.OpenRequested += () => RightPane.Open(RightPaneTab.Review);
         review.LibraryChanged += () => Grid?.RefreshIfUndisturbed();
         // Items a running batch held show when the tab is looked at, not only when the batch ends.
         RightPane.PropertyChanged += (_, e) =>
@@ -604,6 +643,13 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         };
     }
 
+    private void SearchAllFiles(SearchBarViewModel search)
+    {
+        var changesView = search.View != LibraryView.All;
+        SelectedView = NavItems.First(n => n.Key == "all");
+        if (!changesView) search.SubmitNow();   // the view's change searches by itself
+    }
+
     // A tag opened on the Tags page is searched in All files.
     private TagsPageViewModel StartTags(LibraryHost host, UiContext ui)
     {
@@ -615,9 +661,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         {
             if (Search is null) return;
             Search.Text = SearchText.QuoteTag(tag);
-            var changesView = Search.View != LibraryView.All;
-            SelectedView = NavItems.First(n => n.Key == "all");
-            if (!changesView) Search.SubmitNow();   // the sidebar's change searches by itself
+            SearchAllFiles(Search);
         };
         return tags;
     }
@@ -627,7 +671,10 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         var check = new LibraryCheckViewModel(host, ui);
         check.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(LibraryCheckViewModel.Count)) OnPropertyChanged(nameof(CheckHeader));
+            if (e.PropertyName != nameof(LibraryCheckViewModel.Count)) return;
+            OnPropertyChanged(nameof(CheckHeader));
+            OnPropertyChanged(nameof(CheckCountText));
+            OnPropertyChanged(nameof(CheckWaits));
         };
         check.LibraryChanged += () => Grid?.RefreshIfUndisturbed();
         check.Finished += () => _ = Review?.RefreshAsync();   // it may have held files
@@ -696,7 +743,14 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     private void OnJobsChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(JobsViewModel.IsRunning))
+        {
+            OnPropertyChanged(nameof(IsJobsRunning));
+            OnPropertyChanged(nameof(JobsName));
+        }
+
         if (e.PropertyName != nameof(JobsViewModel.ActivityText)) return;
+        OnPropertyChanged(nameof(Empty));
         OnPropertyChanged(nameof(EmptyText));
         UpdateActivity();
     }
@@ -714,7 +768,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
         UpdateActivity();
     }
 
-    /// <summary>The status bar text of work on the files folder; null when it ended.</summary>
+    /// <summary>The title row's text of work on the files folder; null when it ended.</summary>
     internal void ShowFilesActivity(string? text)
     {
         _filesActivity = text;
@@ -731,23 +785,18 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
     partial void OnSelectedViewChanged(NavItem? value)
     {
-        if (_reverting) return;
-        if (value is { IsEnabled: false })
-        {
-            // The views that arrive in a later version cannot be selected: put the previous one back.
-            _reverting = true;
-            SelectedView = Search?.Folder is null ? _lastEnabled : null;
-            _reverting = false;
-            return;
-        }
-
+        MarkPlace();
         if (value is null) return;
-        _lastEnabled = value;
+        using var held = Title?.Hold();   // none yet while the page is made
         if (ViewOf(value) is not null) _lastFiles = value;
-        IsTagsView = TagsPage is not null && value.Key == "tags";
+        var tagsView = TagsPage is not null && value.Key == "tags";
+        if (tagsView) _textOnTags = Search?.Text;
+        IsTagsView = tagsView;
         if (IsTagsView) TagsPage!.Show();
         else TagsPage?.Hide();
         if (Search?.Folder is not null) LeaveFolder(ViewOf(value));
         else if (Search is not null && ViewOf(value) is { } view) Search.View = view;
+        // A place of files was chosen while a saved search still shows as it is saved: it is left.
+        if (ViewOf(value) is not null && SmartFolders is { } smart && smart.Rows.Any(r => r.IsCurrent)) smart.Forget();
     }
 }

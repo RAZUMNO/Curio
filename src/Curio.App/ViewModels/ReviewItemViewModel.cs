@@ -7,17 +7,25 @@ using Curio.Core.Import;
 using Curio.Core.Library;
 using Curio.Core.Text;
 using Curio.Data.Repositories;
+using Curio.Data.Sql;
 
 namespace Curio.App.ViewModels;
 
 /// <summary>What a held item matches, as found when the list was read.</summary>
 public enum ReviewMatchKind { File, TrashedFile, Held, Deleted, Skipped, Replaced, None }
 
+/// <summary>A file's facts, as the comparison shows them.</summary>
+public sealed record ReviewFacts(string Name, long Size, int? Width, int? Height);
+
 /// <summary>
 /// The other side of a held item: a library file (<see cref="FileId"/>), another item waiting here (<see cref="Staged"/>),
 /// or a file that is gone, known by <see cref="Hash"/> (hex).
 /// </summary>
-public sealed record ReviewMatch(ReviewMatchKind Kind, long? FileId = null, ReviewItem? Staged = null, string? Hash = null);
+public sealed record ReviewMatch(ReviewMatchKind Kind, long? FileId = null, ReviewItem? Staged = null, string? Hash = null)
+{
+    /// <summary>Null when the other side is gone.</summary>
+    public ReviewFacts? Facts { get; init; }
+}
 
 /// <summary>One row of Import review, as read from the library (off the UI thread).</summary>
 public sealed record ReviewEntry(ReviewItem Item, ReviewMatch Match, bool FromLibraryCheck)
@@ -70,6 +78,10 @@ public sealed partial class ReviewItemViewModel : ObservableObject
     public partial string? Problem { get; internal set; }
 
     public bool HasProblem => Problem is not null;
+
+    /// <summary>The pictures and facts, while this is the only selected item of a shown list; else null.</summary>
+    [ObservableProperty]
+    public partial ReviewComparisonViewModel? Comparison { get; internal set; }
 
     public string AccessibleName => string.Join(' ', new[] { Name, RealType, Explanation, Place, Warning, Problem }.Where(t => t is not null));
 
@@ -166,10 +178,21 @@ public sealed partial class ReviewItemViewModel : ObservableObject
         Hash256? sha = item.MatchHash is { } bytes ? Hash256.FromBytes(bytes) : null;
         // A newcomer that looked like another held one finds it stored by now, or still waiting.
         if (row is null && sha is { } s && item.Kind == ImportReasons.NearMatch) row = FilesRepository.GetBySha(c, null, s);
-        if (row is not null) return new ReviewMatch(row.Status == "trashed" ? ReviewMatchKind.TrashedFile : ReviewMatchKind.File, row.Id);
+        if (row is not null)
+        {
+            return new ReviewMatch(row.Status == "trashed" ? ReviewMatchKind.TrashedFile : ReviewMatchKind.File, row.Id)
+            {
+                Facts = FactsOf(c, row),
+            };
+        }
         if (sha is not { } hash) return new ReviewMatch(ReviewMatchKind.Deleted);
         if (held.TryGetValue(hash, out var same) && same.FirstOrDefault(h => h.Id != item.Id) is { } other)
-            return new ReviewMatch(ReviewMatchKind.Held, Staged: other);
+        {
+            return new ReviewMatch(ReviewMatchKind.Held, Staged: other)
+            {
+                Facts = new ReviewFacts(NameText.Of(other.ArrivalName), other.File.Size, other.File.Width, other.File.Height),
+            };
+        }
         var known = KnownHashesRepository.Get(c, null, HashAlgo.Sha256, hash.ToArray());
         var gone = known?.Status switch
         {
@@ -178,6 +201,17 @@ public sealed partial class ReviewItemViewModel : ObservableObject
             _ => ReviewMatchKind.Deleted,
         };
         return new ReviewMatch(gone, Hash: hash.ToHex());
+    }
+
+    // The name is the first the file arrived with, as the grid's.
+    private static ReviewFacts FactsOf(Microsoft.Data.Sqlite.SqliteConnection c, FileRow row)
+    {
+        using var cmd = c.Cmd("SELECT width, height, (SELECT name FROM file_names WHERE file_id = files.id ORDER BY id LIMIT 1) "
+            + "FROM files WHERE id = $id").P("$id", row.Id);
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return new ReviewFacts(row.Ext, row.Size, null, null);
+        return new ReviewFacts(r.IsDBNull(2) ? $"{row.Sha256.ToHex()}.{row.Ext}" : NameText.Of(r.GetString(2)), row.Size,
+            r.IsDBNull(0) ? null : r.GetInt32(0), r.IsDBNull(1) ? null : r.GetInt32(1));
     }
 
     // The library check holds a file it found in the store: its "source" is that store file, named by its own hash in its

@@ -2,142 +2,153 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.JobsPanel"
-             x:DataType="vm:JobsViewModel">
+             x:DataType="vm:JobsViewModel"
+             FontSize="{StaticResource FontSizeBody}">
   <UserControl.Styles>
-    <Style Selector="Border.batch">
+    <StyleInclude Source="avares://Curio.App/Views/PanelStyles.axaml" />
+    <Style Selector="Border.entry">
       <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
-      <Setter Property="BorderThickness" Value="{StaticResource BatchBorderThickness}" />
-      <Setter Property="Padding" Value="{StaticResource BatchPadding}" />
+      <Setter Property="BorderThickness" Value="{StaticResource PanelEntryBorderThickness}" />
+      <Setter Property="Padding" Value="{StaticResource PanelEntryPadding}" />
     </Style>
-    <Style Selector="Border.warning">
-      <Setter Property="Background" Value="{DynamicResource BannerErrorBrush}" />
-      <Setter Property="Padding" Value="{StaticResource BannerPadding}" />
+    <!-- The rows' text stands under the report's header; their fill reaches round it. -->
+    <Style Selector="ListBox.report">
+      <Setter Property="Margin" Value="{StaticResource PanelReportMargin}" />
     </Style>
-    <Style Selector="ListBox > ListBoxItem" x:DataType="vm:ReportProblemRow">
+    <Style Selector="ListBox.report > ListBoxItem" x:DataType="vm:ReportProblemRow">
+      <Setter Property="Padding" Value="{StaticResource PanelRowPadding}" />
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
-    </Style>
-    <Style Selector="TextBlock">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
-    <Style Selector="TextBlock.secondary">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
   </UserControl.Styles>
 
+  <UserControl.DataTemplates>
+    <DataTemplate x:DataType="vm:ReportProblemRow">
+      <StackPanel>
+        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
+                   ToolTip.Tip="{Binding Name}" />
+        <TextBlock Classes="secondary" Text="{Binding Text}" />
+        <HyperlinkButton Content="{x:Static res:Strings.JobsReview}" Command="{Binding Review}"
+                         IsVisible="{Binding CanReview}" FontSize="{StaticResource FontSizeSecondary}" />
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
   <DockPanel>
-    <Button x:Name="ClearFinishedButton" DockPanel.Dock="Top" HorizontalAlignment="Right"
-            Content="{x:Static res:Strings.JobsClearFinished}" Command="{Binding ClearFinishedCommand}"
-            IsVisible="{Binding HasFinished}" FontSize="{StaticResource FontSizeSmall}" Padding="{StaticResource TagButtonPadding}" />
+    <ctl:PanelHeader DockPanel.Dock="Top" Title="{x:Static res:Strings.RightPaneJobs}">
+      <Button x:Name="ClearFinishedButton" Classes="quiet" Content="{x:Static res:Strings.JobsClearFinished}"
+              Command="{Binding ClearFinishedCommand}" IsVisible="{Binding HasFinished}" />
+    </ctl:PanelHeader>
     <Panel>
-    <TextBlock Classes="secondary" Text="{x:Static res:Strings.JobsEmpty}" IsVisible="{Binding HasNoBatches}" />
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-      <ItemsControl ItemsSource="{Binding Batches}">
-        <ItemsControl.DataTemplates>
-          <!-- An export's batch is a BatchViewModel too: its template comes first. -->
-          <DataTemplate x:DataType="vm:ExportBatchViewModel">
-            <Border Classes="batch">
-              <StackPanel Spacing="{StaticResource Space2}">
-                <TextBlock Text="{Binding TargetName}" ToolTip.Tip="{Binding Target}" />
-                <StackPanel IsVisible="{Binding Running}" Spacing="{StaticResource Space2}">
-                  <TextBlock Text="{Binding RunningText}" IsVisible="{Binding RunningText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                  <ProgressBar Maximum="{Binding Total}" Value="{Binding Done}" MinWidth="0"
-                               Height="{StaticResource ProgressBarHeight}" MinHeight="0" />
-                  <TextBlock Classes="secondary" Text="{Binding StateText}" IsVisible="{Binding StateText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                  <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-                    <Button Content="{x:Static res:Strings.ExportContinue}" Command="{Binding ContinueCommand}"
-                            IsVisible="{Binding IsSetAside}" />
-                    <Button Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}" />
-                  </StackPanel>
-                </StackPanel>
-                <StackPanel IsVisible="{Binding Finished}" Spacing="{StaticResource Space2}">
-                  <ItemsControl ItemsSource="{Binding Headline}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String">
-                        <TextBlock Text="{Binding}" />
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <Expander IsVisible="{Binding HasProblems}" IsExpanded="{Binding IsExpanded}"
-                            Header="{Binding ProblemsHeader}" HorizontalAlignment="Stretch">
-                    <StackPanel>
-                      <ListBox ItemsSource="{Binding Problems}" MaxHeight="{StaticResource ReportListMaxHeight}"
-                               Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemTemplate>
-                          <DataTemplate x:DataType="vm:ReportProblemRow">
-                            <StackPanel>
-                              <TextBlock Text="{Binding Name}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-                              <TextBlock Classes="secondary" Text="{Binding Text}" />
-                            </StackPanel>
-                          </DataTemplate>
-                        </ListBox.ItemTemplate>
-                      </ListBox>
-                      <TextBlock Classes="secondary" Text="{Binding MoreProblems}"
-                                 IsVisible="{Binding MoreProblems, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <ctl:EmptyNote IconKey="JobsGeometry" Text="{x:Static res:Strings.JobsEmpty}" IsVisible="{Binding HasNoBatches}"
+                     Margin="{StaticResource PanelPadding}" />
+      <!-- One scroll for every entry and its report. -->
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding Batches}">
+          <ItemsControl.DataTemplates>
+            <!-- An export's batch is a BatchViewModel too: its template comes first. -->
+            <DataTemplate x:DataType="vm:ExportBatchViewModel">
+              <Border Classes="entry">
+                <StackPanel Spacing="{StaticResource Space2}">
+                  <TextBlock Classes="entryTitle" Text="{Binding TargetName}" ToolTip.Tip="{Binding Target}" />
+                  <StackPanel IsVisible="{Binding Running}" Spacing="{StaticResource Space2}">
+                    <TextBlock Classes="secondary" Text="{Binding RunningText}"
+                               IsVisible="{Binding RunningText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <DockPanel HorizontalSpacing="{StaticResource Space2}">
+                      <TextBlock DockPanel.Dock="Right" Classes="secondary" Text="{Binding PercentText}" FontFeatures="tnum"
+                                 IsVisible="{Binding PercentText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      <ProgressBar Maximum="{Binding Total}" Value="{Binding Done}" MinWidth="0" />
+                    </DockPanel>
+                    <DockPanel IsVisible="{Binding StateText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                               HorizontalSpacing="{StaticResource Space2}">
+                      <ctl:ThemeIcon DockPanel.Dock="Left" IconKey="WarningGeometry" VerticalAlignment="Top"
+                                     Foreground="{DynamicResource ErrorTextBrush}" IsVisible="{Binding IsSetAside}" />
+                      <TextBlock Classes="secondary" Text="{Binding StateText}" />
+                    </DockPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                      <Button Classes="small" Content="{x:Static res:Strings.ExportContinue}" Command="{Binding ContinueCommand}"
+                              IsVisible="{Binding IsSetAside}" />
+                      <Button Classes="quiet" Classes.lead="{Binding !IsSetAside}" Content="{x:Static res:Strings.CommonCancel}"
+                              Command="{Binding CancelCommand}" />
                     </StackPanel>
-                  </Expander>
-                  <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-                    <Button Content="{x:Static res:Strings.ExportOpenFolder}" Command="{Binding OpenFolderCommand}" />
-                    <Button Content="{x:Static res:Strings.CommonDismiss}" Command="{Binding DismissCommand}" />
+                  </StackPanel>
+                  <StackPanel IsVisible="{Binding Finished}" Spacing="{StaticResource Space2}">
+                    <ItemsControl ItemsSource="{Binding Headline}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <TextBlock Classes="secondary" Text="{Binding}" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                      <Button Classes="small" Content="{x:Static res:Strings.ExportOpenFolder}" Command="{Binding OpenFolderCommand}" />
+                      <Button Classes="quiet" Content="{x:Static res:Strings.CommonDismiss}" Command="{Binding DismissCommand}" />
+                    </StackPanel>
+                    <Expander IsVisible="{Binding HasProblems}" IsExpanded="{Binding IsExpanded}"
+                              Header="{Binding ProblemsHeader}" HorizontalAlignment="Stretch">
+                      <StackPanel>
+                        <ListBox Classes="report" ItemsSource="{Binding Problems}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled" />
+                        <TextBlock Classes="secondary" Text="{Binding MoreProblems}"
+                                   IsVisible="{Binding MoreProblems, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      </StackPanel>
+                    </Expander>
                   </StackPanel>
                 </StackPanel>
-              </StackPanel>
-            </Border>
-          </DataTemplate>
-          <DataTemplate x:DataType="vm:BatchViewModel">
-            <Border Classes="batch">
-              <Panel>
-                <StackPanel IsVisible="{Binding Running}" Spacing="{StaticResource Space2}">
-                  <TextBlock Text="{Binding ProgressText}" />
-                  <ProgressBar Maximum="{Binding Total}" Value="{Binding Done}" MinWidth="0"
-                               Height="{StaticResource ProgressBarHeight}" MinHeight="0" />
-                  <Button Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}" />
+              </Border>
+            </DataTemplate>
+            <DataTemplate x:DataType="vm:BatchViewModel">
+              <Border Classes="entry">
+                <StackPanel Spacing="{StaticResource Space2}">
+                  <TextBlock Classes="entryTitle" Text="{x:Static res:Strings.JobsImportTitle}" />
+                  <StackPanel IsVisible="{Binding Running}" Spacing="{StaticResource Space2}">
+                    <TextBlock Classes="secondary" Text="{Binding ProgressText}" />
+                    <DockPanel HorizontalSpacing="{StaticResource Space2}">
+                      <TextBlock DockPanel.Dock="Right" Classes="secondary" Text="{Binding PercentText}" FontFeatures="tnum"
+                                 IsVisible="{Binding PercentText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      <ProgressBar Maximum="{Binding Total}" Value="{Binding Done}" MinWidth="0" />
+                    </DockPanel>
+                    <Button Classes="quiet lead" Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CancelCommand}" />
+                  </StackPanel>
+                  <StackPanel IsVisible="{Binding Finished}" Spacing="{StaticResource Space2}">
+                    <StackPanel>
+                      <ItemsControl ItemsSource="{Binding Headline}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="x:String">
+                            <TextBlock Classes="secondary" Text="{Binding}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <ItemsControl ItemsSource="{Binding KeptLines}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="x:String">
+                            <TextBlock Classes="secondary" Text="{Binding}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                    <DockPanel IsVisible="{Binding HasWarning}" HorizontalSpacing="{StaticResource Space2}">
+                      <ctl:ThemeIcon DockPanel.Dock="Left" IconKey="WarningGeometry" VerticalAlignment="Top"
+                                     Foreground="{DynamicResource ErrorTextBrush}" />
+                      <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <Button Classes="quiet lead" Content="{x:Static res:Strings.CommonDismiss}" Command="{Binding DismissCommand}" />
+                    <Expander IsVisible="{Binding HasProblems}" IsExpanded="{Binding IsExpanded}"
+                              Header="{Binding ProblemsHeader}" HorizontalAlignment="Stretch">
+                      <!-- A ListBox virtualizes its rows, also inside the panel's scroll: thousands of problem files stay cheap. -->
+                      <ListBox Classes="report" ItemsSource="{Binding Problems}"
+                               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                               ScrollViewer.VerticalScrollBarVisibility="Disabled" />
+                    </Expander>
+                  </StackPanel>
                 </StackPanel>
-                <StackPanel IsVisible="{Binding Finished}" Spacing="{StaticResource Space2}">
-                  <ItemsControl ItemsSource="{Binding Headline}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String">
-                        <TextBlock Text="{Binding}" />
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <ItemsControl ItemsSource="{Binding KeptLines}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String">
-                        <TextBlock Classes="secondary" Text="{Binding}" />
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <Border Classes="warning" IsVisible="{Binding HasWarning}">
-                    <TextBlock Text="{Binding Warning}" />
-                  </Border>
-                  <Expander IsVisible="{Binding HasProblems}" IsExpanded="{Binding IsExpanded}"
-                            Header="{Binding ProblemsHeader}" HorizontalAlignment="Stretch">
-                    <!-- A ListBox virtualizes its rows: a batch of thousands of problem files stays cheap. -->
-                    <ListBox ItemsSource="{Binding Problems}" MaxHeight="{StaticResource ReportListMaxHeight}"
-                             Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                      <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:ReportProblemRow">
-                          <StackPanel>
-                            <TextBlock Text="{Binding Name}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-                            <TextBlock Classes="secondary" Text="{Binding Text}" />
-                            <HyperlinkButton Content="{x:Static res:Strings.JobsReview}" Command="{Binding Review}"
-                                             IsVisible="{Binding CanReview}" Padding="{StaticResource NoBorderThickness}" />
-                          </StackPanel>
-                        </DataTemplate>
-                      </ListBox.ItemTemplate>
-                    </ListBox>
-                  </Expander>
-                  <Button Content="{x:Static res:Strings.CommonDismiss}" Command="{Binding DismissCommand}" />
-                </StackPanel>
-              </Panel>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.DataTemplates>
-      </ItemsControl>
-    </ScrollViewer>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.DataTemplates>
+        </ItemsControl>
+      </ScrollViewer>
     </Panel>
   </DockPanel>
 </UserControl>

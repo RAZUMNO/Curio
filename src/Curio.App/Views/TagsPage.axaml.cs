@@ -10,8 +10,9 @@ using Curio.App.ViewModels;
 namespace Curio.App.Views;
 
 /// <summary>
-/// The Tags page's input: Enter or a double click on a tag searches for it, F2 renames it, Del deletes the selection, Down in the filter goes to the list, and in
-/// the group editor Enter saves and Esc closes. When the list is read again it stays where it was (a tag that moved does not
+/// The Tags page's input: Enter or a double click on a tag searches for it, F2 renames it, Del deletes the selection, Down in
+/// the filter goes to the list, and in the group editor Enter saves and Esc closes. The strip under the table comes and goes
+/// without hiding the chosen row, and the focus stays in it when a rule's chip goes. When the list is read again it stays where it was (a tag that moved does not
 /// take the view with it), with the focus on the same tag, or on the row in its place when it is gone.
 /// </summary>
 public partial class TagsPage : UserControl
@@ -21,6 +22,8 @@ public partial class TagsPage : UserControl
     private (long Id, int Index, bool InList)? _focused;
     private double _offset;
     private int _count;
+    private long? _pressed;   // the row of the last single press
+    private int _removed = -1;   // the place of the rule's ✕ that was pressed, until the chips are made anew
 
     public TagsPage()
     {
@@ -28,7 +31,12 @@ public partial class TagsPage : UserControl
         TagList.AddHandler(KeyDownEvent, OnListKey, RoutingStrategies.Tunnel);
         TagList.DoubleTapped += OnDoubleTapped;
         TagFilter.KeyDown += OnFilterKey;
-        GroupArea.KeyDown += OnEditorKey;
+        Groups.KeyDown += OnEditorKey;
+        AddGroup.KeyDown += OnEditorKey;
+        GroupEditor.KeyDown += OnEditorKey;
+        AddHandler(PointerPressedEvent, OnPressed, RoutingStrategies.Tunnel);
+        TagList.SizeChanged += OnListResized;
+        RuleList.AddHandler(Button.ClickEvent, OnRuleButton);
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -39,6 +47,7 @@ public partial class TagsPage : UserControl
             _page.Rows.Replacing -= OnReplacing;
             _page.Rows.Replaced -= OnReplaced;
             _page.GroupList.PropertyChanged -= OnGroupsChanged;
+            _page.Detail.RulesShown -= OnRulesShown;
         }
 
         _page = DataContext as TagsPageViewModel;
@@ -46,6 +55,7 @@ public partial class TagsPage : UserControl
         _page.Rows.Replacing += OnReplacing;
         _page.Rows.Replaced += OnReplaced;
         _page.GroupList.PropertyChanged += OnGroupsChanged;
+        _page.Detail.RulesShown += OnRulesShown;
         TagList.ItemsSource = _page.Rows;
         TagList.Selection = _page.Selection;
     }
@@ -61,6 +71,9 @@ public partial class TagsPage : UserControl
             else (GroupColors.ContainerFromIndex(GroupColors.SelectedIndex) ?? GroupColors).Focus(NavigationMethod.Tab);
         });
     }
+
+    /// <summary>Where the rows begin: a message over the page starts there.</summary>
+    internal double TableTop => TagTable.Bounds.Y;
 
     private ScrollViewer? Scroll => TagList.Scroll as ScrollViewer;
 
@@ -164,6 +177,62 @@ public partial class TagsPage : UserControl
         TagList.ContainerFromIndex(index)?.Focus(NavigationMethod.Tab);
     }
 
+    // The first press of a double click opens the strip, which may move the row away from under the pointer: the second
+    // still means that row, and nothing that lies there now.
+    private void OnPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var row = RowOf(e.Source);
+        if (e.ClickCount == 2 && e.KeyModifiers == KeyModifiers.None && _pressed is { } id && row?.Id != id && _page is not null)
+        {
+            _pressed = null;
+            e.Handled = true;
+            _page.Open(_page.Rows.IndexOfId(id));
+            return;
+        }
+
+        _pressed = e.GetCurrentPoint(this).Properties.IsLeftButtonPressed ? row?.Id : null;
+    }
+
+    // The strip took the list's lower part: the chosen row that was there comes back into view. The rows above stay.
+    private void OnListResized(object? sender, SizeChangedEventArgs e)
+    {
+        var (before, now) = (e.PreviousSize.Height, e.NewSize.Height);
+        if (now >= before) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+            var row = focused?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { IsSelected: true } own && TagList.IsVisualAncestorOf(own)
+                ? own
+                : TagList.GetRealizedContainers().OfType<ListBoxItem>().FirstOrDefault(i => i.IsSelected);
+            if (row?.TranslatePoint(default, TagList) is { } at && at.Y < before && at.Y + row.Bounds.Height > now) row.BringIntoView();
+        });
+    }
+
+    private List<Button> Crosses() =>
+        [.. RuleList.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "PART_Remove" && b.IsEffectivelyVisible)];
+
+    private void OnRuleButton(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is Button { Name: "PART_Remove" } cross) _removed = Crosses().IndexOf(cross);
+    }
+
+    // The pressed ✕ went with its chip: the next one takes the focus, or the strip's first button when none is left.
+    private void OnRulesShown()
+    {
+        var at = _removed;
+        _removed = -1;
+        if (at < 0) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+            if (focused is not null && TopLevel.GetTopLevel(focused) is not null) return;   // the user went elsewhere
+            UpdateLayout();
+            var crosses = Crosses();
+            Control next = crosses.Count > 0 ? crosses[Math.Min(at, crosses.Count - 1)] : TagRename;
+            next.Focus(NavigationMethod.Tab);
+        });
+    }
+
     private void OnDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (_page is null || RowOf(e.Source) is not { } row) return;
@@ -172,7 +241,15 @@ public partial class TagsPage : UserControl
 
     private void OnListKey(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.None || _page is null) return;
+        if (_page is null) return;
+        if (e.Key is Key.Left or Key.Right)
+        {
+            e.Handled = true;   // the rows' panel is a grid's: one column of rows has nothing to either side
+            return;
+        }
+
+        if (e.KeyModifiers != KeyModifiers.None) return;
+
         if (e.Key is Key.F2 or Key.Delete)
         {
             (e.Key == Key.F2 ? _page.RenameCommand : _page.DeleteCommand).Execute(null);

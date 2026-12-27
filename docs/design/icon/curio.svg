@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The app's icon from 32 px up: a butterfly under a glass dome (the logo of docs/design/boards/curio-default.html)
+     in brass on a dark green plate, so that it reads on a dark and on a light taskbar. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect x="4" y="4" width="248" height="248" rx="52" fill="#213B3C"/>
+  <g transform="translate(22.4 27.5) scale(4.4)" fill="#E5B552">
+    <path d="M7.5 39V22.5a16.5 16.5 0 0 1 33 0V39" fill="none" stroke="#E5B552" stroke-width="2.8"/>
+    <circle cx="24" cy="3.2" r="2.5"/>
+    <rect x="3" y="39" width="42" height="6" rx="2"/>
+    <g transform="translate(10.56 11.3) scale(.56)">
+      <path d="M23 24V9.5C19 5 11 3 5.5 5.5c-2.2 1-2.6 3.5-2 6.5C4.7 18.5 9 23 23 24Z"/>
+      <path d="M23 25.5C14 25 8 28 7.5 33.5c-.4 5 3.5 9.5 7.5 9 4.500-.6 7.5-6 8-11z"/>
+      <path d="M25 24V9.5C29 5 37 3 42.5 5.5c2.2 1 2.6 3.5 2 6.5C43.3 18.5 39 23 25 24Z"/>
+      <path d="M25 25.5C34 25 40 28 40.5 33.5c.4 5-3.5 9.5-7.5 9-4.5-.6-7.5-6-8-11z"/>
+    </g>
+  </g>
+</svg>

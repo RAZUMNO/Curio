@@ -15,6 +15,9 @@ public interface ILoopSource
 {
     Task<byte[]?> GetLoopAsync(long fileId, CancellationToken ct);
 
+    /// <summary>The stored loop, without making one; null: none is stored.</summary>
+    Task<byte[]?> GetStoredLoopAsync(long fileId, CancellationToken ct);
+
     /// <summary>Forgets a stored loop that turned out to be damaged, so that it is made again when next asked for.</summary>
     Task DiscardAsync(long fileId, CancellationToken ct) => Task.CompletedTask;
 }
@@ -25,15 +28,20 @@ public sealed class LibraryLoopSource(LibraryHost host) : ILoopSource
     public async Task<byte[]?> GetLoopAsync(long fileId, CancellationToken ct) =>
         (await host.Thumbs.GetAsync(fileId, ThumbKind.Loop, ct).ConfigureAwait(false))?.Data;
 
+    public Task<byte[]?> GetStoredLoopAsync(long fileId, CancellationToken ct) =>
+        Task.FromResult(host.Thumbs.GetStored(fileId, ThumbKind.Loop)?.Data);
+
     public Task DiscardAsync(long fileId, CancellationToken ct) => host.Session.Thumbs.DeleteAsync(fileId, [ThumbKind.Loop]);
 }
 
 /// <summary>
 /// Plays the preview loops of the tiles on screen, on one timer at 10 frames a second, also while the grid scrolls (unless
-/// <see cref="PlayWhileScrolling"/> is off: then tiles hold their picture until the grid has rested for 200 ms). A tile
-/// that stayed visible for a moment has its loop read (a few at a time, none while the grid scrolls or stills load); its
-/// frames are then decoded off the UI thread, a few tiles at a time, into a bitmap of its own that is copied to the one the
-/// tile draws on the UI thread. A
+/// <see cref="PlayWhileScrolling"/> is off: then tiles hold their picture, and no loop is read, until the grid has rested
+/// for 200 ms). A tile that stayed visible for 300 ms has its loop read (a few at a time, none while stills load), so a
+/// scroll shows moving tiles and a fling starts nothing for the tiles that rush past. While the grid scrolls only stored
+/// loops are read: a loop still to be made is made once the grid rests, and one being made when a scroll starts goes on,
+/// without counting against the reads of the scroll. Its frames are then decoded off the
+/// UI thread, a few tiles at a time, into a bitmap of its own that is copied to the one the tile draws on the UI thread. A
 /// frame that is not ready by the next tick is passed over. The two buffers of every playing tile together stay within the
 /// budget; tiles beyond it stay still. Buffers and decoder are freed as soon as the tile is hidden, or when its running
 /// decode ends. With nothing to play, or the window minimized, the timer stops.
@@ -64,7 +72,8 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     private bool _held;    // a scroll stopped the pictures: the clock is taken up again when it is over
     private bool _full;    // a loop did not fit the budget: nothing more is read until a buffer is freed
     private bool _closed;
-    private int _loading;
+    private int _loading;          // loops being read or made
+    private int _storedLoading;    // those of them that only read a stored one
     private int _active;   // decodes running
     private DateTime _lastTick;
     private int _framesDecoded;
@@ -72,7 +81,7 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     /// <summary>Runs work off the UI thread (tests run it inline, or hold it).</summary>
     internal Func<Func<Task>, Task> Work { get; set; } = Task.Run;
 
-    /// <summary>True while loops must not be asked for (still thumbnails are loading: they come first).</summary>
+    /// <summary>True while loops must not be asked for (still thumbnails are loading: they come first; the grid's owner says which).</summary>
     internal Func<bool> HoldRequests { get; set; } = () => false;
 
     /// <summary>Makes a tile's two frame buffers (tests make it fail).</summary>
@@ -136,7 +145,10 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         }
     }
 
-    /// <summary>Tiles the grid said are in view (tests).</summary>
+    /// <summary>Tiles the grid said are in view.</summary>
+    internal IReadOnlyCollection<FileTile> InView => _visible.Keys;
+
+    /// <summary>How many those are (tests).</summary>
     internal int InViewCount => _visible.Count;
 
     /// <summary>The tile came into view.</summary>
@@ -158,8 +170,8 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
     }
 
     /// <summary>
-    /// The grid moved: no new loop is read until it has rested for 200 ms. Tiles that play go on playing, or, without
-    /// <see cref="PlayWhileScrolling"/>, hold their picture that long.
+    /// The grid moved. Without <see cref="PlayWhileScrolling"/>, tiles hold their picture and no new loop is read until it
+    /// has rested for 200 ms.
     /// </summary>
     public void ScrollActivity()
     {
@@ -279,12 +291,14 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         var holding = Holding(now);
         if (stalled || (_held && !holding)) Resume(now);
         _held = holding;
-        // Stills come first: a loop still being read or made gives its turn up and is asked for again afterwards.
+        // Stills come first: a loop still being read or made gives its turn up and is asked for again afterwards. Not one
+        // that was being made when a scroll began: it is in nobody's way, and ending it would lose the work.
         if (HoldRequests())
         {
+            var scrolling = !holding && now < _scrollUntil;
             foreach (var entry in _order.ToArray())
             {
-                if (entry.State == State.Loading) Restart(entry);
+                if (entry.State == State.Loading && (entry.StoredOnly || !scrolling)) Restart(entry);
             }
         }
 
@@ -317,28 +331,37 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
 
     private void Pump()
     {
-        if (_closed || _minimized || _loading >= MaxLoading || HoldRequests()) return;
+        if (_closed || _minimized || HoldRequests()) return;
         var now = clock.UtcNow;
-        if (now < _scrollUntil) return;   // the grid has not rested yet
+        if (Holding(now)) return;
+        var scrolling = now < _scrollUntil;
         foreach (var entry in _order.ToArray())
         {
-            if (_full || _loading >= MaxLoading) return;
-            if (!entry.Released && now - entry.Since >= Dwell && Wanted(entry, now)) Request(entry);
+            // While the grid scrolls, loops being made do not count: their slots are free for the stored ones.
+            if (_full || (scrolling ? _storedLoading : _loading) >= MaxLoading) return;
+            if (scrolling && entry.NotStored) continue;
+            if (!entry.Released && now - entry.Since >= Dwell && Wanted(entry, now)) Request(entry, storedOnly: scrolling);
         }
     }
 
-    private void Request(Entry entry)
+    private void Request(Entry entry, bool storedOnly)
     {
         entry.State = State.Loading;
+        entry.StoredOnly = storedOnly;
+        entry.NotStored = false;
         _loading++;
+        if (storedOnly) _storedLoading++;
         var (id, ct) = (entry.Tile.Id, entry.Cancel.Token);
         Track(Work(async () =>
         {
             WebpFrameDecoder? decoder = null;
             var damaged = false;
+            var notStored = false;
             try
             {
-                if (await loops.GetLoopAsync(id, ct).ConfigureAwait(false) is { } bytes) decoder = new WebpFrameDecoder(bytes);
+                var read = storedOnly ? loops.GetStoredLoopAsync(id, ct) : loops.GetLoopAsync(id, ct);
+                if (await read.ConfigureAwait(false) is { } bytes) decoder = new WebpFrameDecoder(bytes);
+                else notStored = storedOnly;
             }
             catch (InvalidDataException e)
             {
@@ -356,17 +379,23 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
             ui.Post(() =>
             {
                 if (damaged) Discard(id);
-                Loaded(entry, decoder);
+                Loaded(entry, decoder, notStored);
             });
         }));
     }
 
-    private void Loaded(Entry entry, WebpFrameDecoder? decoder)
+    private void Loaded(Entry entry, WebpFrameDecoder? decoder, bool notStored)
     {
         _loading--;
+        if (entry.StoredOnly) _storedLoading--;
         if (entry.Released)
         {
             decoder?.Dispose();
+        }
+        else if (notStored)
+        {
+            entry.State = State.Waiting;   // not a failure: it is made once the grid rests
+            entry.NotStored = true;
         }
         else if (decoder is null || decoder.FrameCount < 2)
         {
@@ -554,6 +583,12 @@ public sealed class PreviewPlayer(ILoopSource loops, IUiDispatcher ui, IPlayback
         public DateTime Since { get; } = since;
         public CancellationTokenSource Cancel { get; } = new();
         public State State { get; set; }
+
+        /// <summary>The running load only reads a stored loop.</summary>
+        public bool StoredOnly { get; set; }
+
+        /// <summary>A scroll found no stored loop: none is asked for again until the grid rests.</summary>
+        public bool NotStored { get; set; }
         public bool Released { get => _released; set => _released = value; }
         /// <summary>A decode waits for its turn or runs.</summary>
         public bool Decoding { get; set; }

@@ -105,10 +105,13 @@ public sealed partial class JobsViewModel : ObservableObject
 
     public bool HasFinished => Batches.Any(b => b.Finished);
 
+    /// <summary>A batch is at work or waits its turn. An export that is set aside is neither.</summary>
+    public bool IsRunning => Batches.Any(b => b.Running && b is not ExportBatchViewModel { IsSetAside: true });
+
     /// <summary>True from <see cref="CloseAsync"/> on.</summary>
     internal bool IsClosed => _closed;
 
-    /// <summary>The batches, newest first.</summary>
+    /// <summary>The batches: those still running first, the newest first in each.</summary>
     public ObservableCollection<BatchViewModel> Batches { get; } = [];
 
     /// <summary>"Importing 34 of 120…" over the running batches; null when none runs.</summary>
@@ -437,6 +440,18 @@ public sealed partial class JobsViewModel : ObservableObject
         Batches.Insert(at, batch);
     }
 
+    // What still runs (or waits) stands above what has ended; the newest first in each.
+    private void RunningFirst()
+    {
+        var at = 0;
+        foreach (var batch in Batches.OrderByDescending(b => b.Running).ThenByDescending(b => b.BatchId).ToList())
+        {
+            var was = Batches.IndexOf(batch);
+            if (was != at) Batches.Move(was, at);
+            at++;
+        }
+    }
+
     private async Task OpenFolderAsync(string folder)
     {
         if (_closed) return;
@@ -459,7 +474,7 @@ public sealed partial class JobsViewModel : ObservableObject
 
     private IReadOnlyList<ReportProblemRow> Rows(ImportReport report)
     {
-        var review = new RelayCommand(() => _rightPane.SelectedTab = RightPaneTab.Review);
+        var review = new RelayCommand(() => _rightPane.Open(RightPaneTab.Review));
         return [.. report.Problems.Select(line =>
         {
             var original = ImportReportText.RowOriginal(line.Original);
@@ -524,9 +539,11 @@ public sealed partial class JobsViewModel : ObservableObject
             if (change.Announce && _announced.Add(change.BatchId)) finished.Add(batch);
         }
 
+        RunningFirst();
         ActivityText = activity;
         OnPropertyChanged(nameof(HasNoBatches));
         OnPropertyChanged(nameof(HasFinished));
+        OnPropertyChanged(nameof(IsRunning));
         if (progressed) Progressed?.Invoke();
         foreach (var batch in finished)
         {
@@ -555,7 +572,7 @@ public sealed partial class JobsViewModel : ObservableObject
     {
         if (!_closed)
         {
-            _rightPane.SelectedTab = RightPaneTab.Jobs;
+            _rightPane.Open(RightPaneTab.Jobs);
             batch.IsExpanded = true;
         }
 
@@ -623,6 +640,7 @@ public sealed partial class JobsViewModel : ObservableObject
             if (batch is ExportBatchViewModel export) WithdrawPausedToast(export);
             OnPropertyChanged(nameof(HasNoBatches));
             OnPropertyChanged(nameof(HasFinished));
+            OnPropertyChanged(nameof(IsRunning));
         });
     }
 

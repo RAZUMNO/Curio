@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using System.Globalization;
 using Curio.App.Resources;
 using Curio.App.Services;
@@ -251,7 +252,7 @@ public sealed class GridViewModelTests : IAsyncDisposable
         Assert.Equal(0, host.Maintenance.ActiveSearches);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task First_paint_starts_maintenance_once()
     {
         var delays = new List<TimeSpan>();
@@ -265,7 +266,7 @@ public sealed class GridViewModelTests : IAsyncDisposable
             },
         };
         var host = await HostAsync(options);
-        var page = new LibraryPageViewModel(host, Ui(ImmediateUiDispatcher.Instance, _fixture.Tmp.Path));
+        var page = new LibraryPageViewModel(host, Ui(AvaloniaUiDispatcher.Instance, _fixture.Tmp.Path));
         var grid = Assert.IsType<GridViewModel>(page.Grid);
         var raised = 0;
         grid.FirstPaint += () => raised++;
@@ -279,14 +280,14 @@ public sealed class GridViewModelTests : IAsyncDisposable
         await page.CloseSearchAsync();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task View_switch_searches()
     {
         var host = await HostAsync();
         await SeedAsync(host, 3);
         await SeedAsync(host, 2, "archived");
         await SeedAsync(host, 1, "trashed");
-        var page = new LibraryPageViewModel(host, Ui(ImmediateUiDispatcher.Instance, _fixture.Tmp.Path));
+        var page = new LibraryPageViewModel(host, Ui(AvaloniaUiDispatcher.Instance, _fixture.Tmp.Path));
         var grid = Assert.IsType<GridViewModel>(page.Grid);
         var bar = Assert.IsType<SearchBarViewModel>(page.Search);
         await UntilAsync(() => page.StatusText == Done(3), "the inbox");
@@ -301,7 +302,9 @@ public sealed class GridViewModelTests : IAsyncDisposable
         await page.CloseSearchAsync();
     }
 
-    [Fact]
+    // On the UI thread, as the app runs the page: with posts run where they are made, a reading asked from a worker thread
+    // could take the place of the typed search before its notice.
+    [AvaloniaFact]
     public async Task The_page_shows_deleted_notices_and_failures_in_the_search_bar()
     {
         var host = await HostAsync();
@@ -312,7 +315,7 @@ public sealed class GridViewModelTests : IAsyncDisposable
             cmd.CommandText = "INSERT INTO known_hashes(algo, hash, status, first_seen) VALUES('md5', x'00112233445566778899aabbccddeeff', 'deleted', 0)";
             return cmd.ExecuteNonQuery();
         }, TestContext.Current.CancellationToken);
-        var page = new LibraryPageViewModel(host, Ui(ImmediateUiDispatcher.Instance, _fixture.Tmp.Path));
+        var page = new LibraryPageViewModel(host, Ui(AvaloniaUiDispatcher.Instance, _fixture.Tmp.Path));
         var bar = page.Search!;
 
         bar.Text = "md5:00112233445566778899aabbccddeeff";

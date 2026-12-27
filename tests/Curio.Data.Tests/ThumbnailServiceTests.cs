@@ -114,6 +114,25 @@ public class ThumbnailServiceTests
     }
 
     [Fact]
+    public async Task A_stored_only_read_gives_the_current_thumbnail_and_renders_nothing()
+    {
+        using var tmp = new TempDir();
+        await using var s = await NewSession(tmp);
+        var maker = new CountingMaker();
+        var svc = new ThumbnailService(s, maker);
+        var (id, sha) = await AddFileAsync(s, [1, 2, 3]);
+
+        Assert.Null(svc.GetStored(id, ThumbKind.T256));
+        await s.Thumbs.PutAsync(id, ThumbKind.T256, new EncodedThumb([1], 1, 1), "stale-key");
+        Assert.Null(svc.GetStored(id, ThumbKind.T256));
+        await s.Thumbs.PutAsync(id, ThumbKind.T256, new EncodedThumb([42], 9, 8), ThumbSpec.SourceKey(sha, null));
+
+        Assert.Equal([42], svc.GetStored(id, ThumbKind.T256)!.Data);
+        Assert.Null(svc.GetStored(id + 1, ThumbKind.T256));
+        Assert.Empty(maker.Calls);
+    }
+
+    [Fact]
     public async Task Regenerates_when_missing_or_stale()
     {
         using var tmp = new TempDir();

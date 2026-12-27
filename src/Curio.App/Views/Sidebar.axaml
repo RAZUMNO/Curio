@@ -1,0 +1,79 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:views="using:Curio.App.Views"
+             xmlns:res="using:Curio.App.Resources"
+             x:Class="Curio.App.Views.Sidebar"
+             x:DataType="vm:LibraryPageViewModel">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:FolderTreeViewModel" x:DataType="vm:FolderTreeViewModel">
+      <views:FolderTree>
+        <views:FolderTree.Below>
+          <ContentControl x:Name="SmartSlot"
+                          Content="{Binding $parent[views:Sidebar].((vm:LibraryPageViewModel)DataContext).SmartFolders}" />
+        </views:FolderTree.Below>
+      </views:FolderTree>
+    </DataTemplate>
+    <DataTemplate DataType="vm:SmartFoldersViewModel" x:DataType="vm:SmartFoldersViewModel">
+      <views:SmartFolders />
+    </DataTemplate>
+  </UserControl.DataTemplates>
+  <UserControl.Styles>
+    <Style Selector="StackPanel.key">
+      <Setter Property="Orientation" Value="Horizontal" />
+      <Setter Property="Spacing" Value="{StaticResource SidebarKeyLabelGap}" />
+      <Setter Property="Height" Value="{StaticResource BodyLineHeight}" />
+    </Style>
+    <Style Selector="StackPanel.key Border.keycap">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="StackPanel.key > TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <!-- A reminder of the keys, not buttons. In the Trash the only one that works there is Restore. -->
+    <Border x:Name="KeysArea" DockPanel.Dock="Bottom">
+      <Border.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="Folders" Converter="{x:Static ObjectConverters.IsNotNull}" />
+          <Binding Path="Layout.SidebarKeys" />
+        </MultiBinding>
+      </Border.IsVisible>
+      <StackPanel x:Name="Keys" Margin="{StaticResource SidebarKeysMargin}">
+        <StackPanel x:Name="FileKeys" Spacing="{StaticResource SidebarKeyGap}" IsVisible="{Binding !#TrashKeys.IsVisible}">
+          <StackPanel Classes="key">
+            <Border Classes="keycap"><TextBlock Text="{x:Static res:Strings.GridKeyTag}" /></Border>
+            <TextBlock Text="{x:Static res:Strings.TagsKeyAddTag}" />
+          </StackPanel>
+          <StackPanel Classes="key">
+            <Border Classes="keycap"><TextBlock Text="{x:Static res:Strings.GridKeyArchive}" /></Border>
+            <TextBlock Text="{x:Static res:Strings.GridArchive}" />
+          </StackPanel>
+          <StackPanel Classes="key">
+            <Border Classes="keycap"><TextBlock Text="{x:Static res:Strings.GridKeyAddToFolder}" /></Border>
+            <TextBlock Text="{x:Static res:Strings.FoldersKeyAddTo}" />
+          </StackPanel>
+          <StackPanel Classes="key">
+            <Border Classes="keycap"><TextBlock Text="{x:Static res:Strings.GridKeyTrash}" /></Border>
+            <TextBlock Text="{x:Static res:Strings.GridMoveToTrash}" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel x:Name="TrashKeys" Classes="key">
+          <StackPanel.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="!IsTagsView" />
+              <Binding Path="Grid.IsTrashView" FallbackValue="False" />
+            </MultiBinding>
+          </StackPanel.IsVisible>
+          <Border Classes="keycap"><TextBlock Text="{x:Static res:Strings.GridKeyRestore}" /></Border>
+          <TextBlock Text="{x:Static res:Strings.GridRestore}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <ContentControl x:Name="FolderSlot" Content="{Binding Folders}" />
+  </DockPanel>
+</UserControl>

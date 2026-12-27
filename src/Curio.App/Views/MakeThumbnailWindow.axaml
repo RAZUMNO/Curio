@@ -2,45 +2,60 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Curio.App.ViewModels"
         xmlns:res="using:Curio.App.Resources"
+        xmlns:ctl="using:Curio.App.Controls"
         x:Class="Curio.App.Views.MakeThumbnailWindow"
         x:DataType="vm:MakeThumbnailViewModel"
+        x:Name="Root"
         Title="{x:Static res:Strings.ThumbTitle}"
         Width="{StaticResource ThumbWindowWidth}" Height="{StaticResource ThumbWindowHeight}"
-        Background="{DynamicResource SurfaceRaisedBrush}" ShowInTaskbar="False"
+        MinWidth="{StaticResource ThumbMinWidth}" MinHeight="{StaticResource ThumbMinHeight}"
+        ExtendClientAreaToDecorationsHint="True" WindowDecorations="BorderOnly"
+        Background="{DynamicResource SurfaceRaisedBrush}" ShowInTaskbar="False" CanMinimize="False"
         WindowStartupLocation="CenterOwner">
   <Window.Styles>
-    <Style Selector="TextBlock">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Style Selector="TextBlock.position">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+      <Setter Property="FontFeatures" Value="tnum" />
       <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    </Style>
-    <Style Selector="TextBlock.secondary">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
   </Window.Styles>
 
-  <DockPanel Margin="{StaticResource PanePadding}">
-    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Space2}"
-          Margin="{StaticResource DialogButtonsMargin}">
-      <Button x:Name="ResetButton" Content="{x:Static res:Strings.ThumbReset}" Command="{Binding ResetCommand}" />
-      <Button x:Name="CloseButton" Grid.Column="2" Content="{x:Static res:Strings.CommonCancel}" />
-      <Button x:Name="UseButton" Grid.Column="3" Content="{x:Static res:Strings.ThumbUse}" Command="{Binding UseCommand}"
-              IsDefault="True" />
-    </Grid>
-    <StackPanel DockPanel.Dock="Bottom" Spacing="{StaticResource Space1}">
-      <Slider x:Name="PositionSlider" Minimum="0" Maximum="{Binding SliderMaximum}" Value="{Binding SliderValue}"
-              TickFrequency="1" IsSnapToTickEnabled="True" IsVisible="{Binding HasRange}"
-              AutomationProperties.Name="{x:Static res:Strings.ThumbSliderName}" />
-      <TextBlock Classes="secondary" Text="{Binding PositionText}" HorizontalAlignment="Center" IsVisible="{Binding HasRange}" />
-      <TextBlock Classes="secondary" Text="{x:Static res:Strings.ThumbOneFrame}" HorizontalAlignment="Center"
-                 IsVisible="{Binding HasOneFrame}" />
-    </StackPanel>
-    <Panel>
-      <Image x:Name="Picture" Source="{Binding Preview}" Stretch="Uniform" StretchDirection="DownOnly"
-             AutomationProperties.Name="{x:Static res:Strings.ThumbPreviewName}" />
-      <TextBlock Classes="secondary" Text="{Binding Message}" IsVisible="{Binding HasMessage}"
-                 HorizontalAlignment="Center" VerticalAlignment="Center" />
-    </Panel>
-  </DockPanel>
+  <Panel>
+    <Decorator Padding="{Binding #Root.OffScreenMargin}">
+      <DockPanel>
+        <ctl:TitleStrip DockPanel.Dock="Top" />
+        <Border DockPanel.Dock="Bottom" Padding="{StaticResource ToolBarPadding}"
+                BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource ToolBarBorderThickness}">
+          <StackPanel>
+            <Panel MinHeight="{StaticResource ThumbControlsHeight}" Margin="{StaticResource ThumbControlsMargin}">
+              <StackPanel VerticalAlignment="Bottom" Spacing="{StaticResource Space1}" IsVisible="{Binding HasRange}">
+                <TextBlock Classes="secondary position" Text="{Binding PositionText}" />
+                <Slider x:Name="PositionSlider" Minimum="0" Maximum="{Binding SliderMaximum}" Value="{Binding SliderValue}"
+                        TickFrequency="1" IsSnapToTickEnabled="True"
+                        AutomationProperties.Name="{x:Static res:Strings.ThumbSliderName}" />
+              </StackPanel>
+              <TextBlock Classes="secondary position" Text="{x:Static res:Strings.ThumbOneFrame}" VerticalAlignment="Center"
+                         IsVisible="{Binding HasOneFrame}" />
+            </Panel>
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Space3}">
+              <Button x:Name="ResetButton" Content="{x:Static res:Strings.ThumbReset}" Command="{Binding ResetCommand}" />
+              <Button x:Name="CloseButton" Grid.Column="2" Content="{x:Static res:Strings.CommonCancel}" />
+              <Button x:Name="UseButton" Grid.Column="3" Classes="main" Content="{x:Static res:Strings.ThumbUse}"
+                      Command="{Binding UseCommand}" IsDefault="True" />
+            </Grid>
+          </StackPanel>
+        </Border>
+        <Border Background="{DynamicResource MatBrush}" Padding="{StaticResource ToolContentPadding}">
+          <Panel>
+            <Image x:Name="Picture" Source="{Binding Preview}" Stretch="Uniform" StretchDirection="DownOnly"
+                   AutomationProperties.Name="{x:Static res:Strings.ThumbPreviewName}" />
+            <TextBlock Classes="secondary position" Text="{Binding Message}" IsVisible="{Binding HasMessage}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Panel>
+        </Border>
+      </DockPanel>
+    </Decorator>
+    <Border Classes="veil" />
+  </Panel>
 </Window>

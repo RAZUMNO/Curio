@@ -1,0 +1,320 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Spacing, sizes and text sizes, the same in every theme. Colours, fonts, shapes and icons are each theme's own. -->
+  <!-- 4 px spacing grid -->
+  <x:Double x:Key="Space1">4</x:Double>
+  <x:Double x:Key="Space2">8</x:Double>
+  <x:Double x:Key="Space3">12</x:Double>
+  <x:Double x:Key="Space4">16</x:Double>
+  <x:Double x:Key="Space6">24</x:Double>
+  <Thickness x:Key="PanePadding">12</Thickness>
+  <Thickness x:Key="SidebarPadding">0,6,0,12</Thickness>
+  <Thickness x:Key="HairlineBorderThickness">1</Thickness>
+  <!-- The left edge of a panel that lies over another. -->
+  <Thickness x:Key="RaisedBorderThickness">1,0,0,0</Thickness>
+  <Thickness x:Key="NoBorderThickness">0</Thickness>
+  <!-- Above and below a filled or quiet button, unseen: its text stands where an outlined button's does. -->
+  <Thickness x:Key="UnseenBorderThickness">0,1</Thickness>
+  <Thickness x:Key="DropBorderThickness">2</Thickness>
+  <Thickness x:Key="BannerPadding">12,8</Thickness>
+  <Thickness x:Key="BannerMargin">16,0,16,8</Thickness>
+  <!-- With TilePadding round each tile: the tiles stand 16 from the sides, 4 below the top and 20 above the end. -->
+  <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
+  <Thickness x:Key="DialogButtonsMargin">0,12,0,0</Thickness>
+  <Thickness x:Key="BannerDismissMargin">8,0,0,0</Thickness>
+  <Thickness x:Key="TilePadding">4</Thickness>
+  <Thickness x:Key="ChipPadding">8,4</Thickness>
+  <Thickness x:Key="ChipMargin">0,0,4,4</Thickness>
+  <x:Double x:Key="ChipMaxWidth">240</x:Double>
+  <!-- Jobs, Review and Check: the heading's back arrow stands on the 16 px text column, as does what is under it. -->
+  <Thickness x:Key="PanelHeaderMargin">10,0,6,0</Thickness>
+  <Thickness x:Key="PanelTitleMargin">4,0,8,0</Thickness>
+  <Thickness x:Key="PanelActionMargin">0,0,10,0</Thickness>
+  <Thickness x:Key="PanelPadding">16,0,16,16</Thickness>
+  <Thickness x:Key="PanelTopPadding">16,0,16,8</Thickness>
+  <Thickness x:Key="PanelEntryPadding">16,12</Thickness>
+  <Thickness x:Key="PanelEntryBorderThickness">0,0,0,1</Thickness>
+  <Thickness x:Key="PanelBarBorderThickness">0,1,0,0</Thickness>
+  <Thickness x:Key="PanelGroupPadding">16,16,16,4</Thickness>
+  <!-- A quiet button's text stands on the column, its shade round it outside. -->
+  <Thickness x:Key="PanelQuietLeadMargin">-10,0,0,0</Thickness>
+  <Thickness x:Key="PanelReportMargin">-8,0,0,0</Thickness>
+  <Thickness x:Key="PanelRowPadding">8,4</Thickness>
+  <x:Double x:Key="PanelPictureHeight">146</x:Double>
+  <x:Double x:Key="PanelPictureIconSize">32</x:Double>
+  <GridLength x:Key="SplitterColumnWidth">1</GridLength>
+  <!-- The library page's sidebar and inspector columns (220 and 316 px). -->
+  <GridLength x:Key="SidebarWidth">220</GridLength>
+  <!-- The splitters stop here: room for a long number and the folder's controls on a line. -->
+  <x:Double x:Key="ContentMinWidth">360</x:Double>
+  <GridLength x:Key="InspectorWidth">316</GridLength>
+  <x:Double x:Key="StartPageWidth">420</x:Double>
+  <x:Double x:Key="DialogWidth">440</x:Double>
+  <!-- The dialog's frame: title, content and buttons on one left edge, 24 from the sides. The content's room above and
+       below keeps the outlines at its edge whole. -->
+  <x:Double x:Key="DialogMaxHeight">544</x:Double>
+  <Thickness x:Key="DialogTitleMargin">24,20,8,0</Thickness>
+  <Thickness x:Key="DialogContentMargin">24,8</Thickness>
+  <Thickness x:Key="DialogFooterMargin">24,12,24,24</Thickness>
+  <!-- A note under a check box, on its label's edge. -->
+  <Thickness x:Key="DialogNoteMargin">26,0,0,0</Thickness>
+  <!-- The folder rows of "Add to folder": the arrow hangs left of the dialog's edge, the icon stands on it. -->
+  <x:Double x:Key="DialogPickerHeight">252</x:Double>
+  <Thickness x:Key="DialogTreeMargin">-18,0,-8,0</Thickness>
+  <Thickness x:Key="DialogRowPadding">0,0,8,0</Thickness>
+  <!-- The other lists: a line above and below, the rows' text on the dialog's edge. -->
+  <Thickness x:Key="DialogRowsBorderThickness">0,1</Thickness>
+  <Thickness x:Key="DialogRowsPadding">0,4</Thickness>
+  <Thickness x:Key="DialogRowsMargin">-8,0</Thickness>
+  <x:Double x:Key="DialogUnusedHeight">256</x:Double>
+  <x:Double x:Key="DialogBackupHeight">192</x:Double>
+  <x:Double x:Key="DialogSmallLineHeight">18</x:Double>
+  <x:Double x:Key="WideDialogWidth">520</x:Double>
+  <!-- Settings: the section list and, beside it, the section, which scrolls. The window shrinks to fit its owner. The
+       list's rows stand like the sidebar's, their text on the column of the title; the section's first line stands level
+       with the first row. -->
+  <x:Double x:Key="SettingsWindowWidth">880</x:Double>
+  <x:Double x:Key="SettingsWindowHeight">664</x:Double>
+  <x:Double x:Key="SettingsMinWidth">680</x:Double>
+  <x:Double x:Key="SettingsMinHeight">400</x:Double>
+  <x:Double x:Key="SettingsListWidth">204</x:Double>
+  <Thickness x:Key="SettingsListPadding">10,12</Thickness>
+  <x:Double x:Key="SettingsRowHeight">40</x:Double>
+  <Thickness x:Key="SettingsRowPadding">10,0</Thickness>
+  <Thickness x:Key="SettingsSectionPadding">24,22,24,16</Thickness>
+  <Thickness x:Key="SettingsAppearancePadding">24,16,24,16</Thickness>
+  <x:Double x:Key="SettingsFieldGap">18</x:Double>
+  <x:Double x:Key="SettingsNumberWidth">120</x:Double>
+  <x:Double x:Key="SettingsChoiceWidth">320</x:Double>
+  <x:Double x:Key="FieldErrorIconSize">14</x:Double>
+  <Thickness x:Key="FieldErrorIconMargin">0,3,8,0</Thickness>
+  <Thickness x:Key="BandTitleMargin">20,14,8,14</Thickness>
+  <Thickness x:Key="BandFooterPadding">20,12</Thickness>
+  <Thickness x:Key="BandTopBorderThickness">0,1,0,0</Thickness>
+  <x:Double x:Key="ProgressBarHeight">4</x:Double>
+  <x:Double x:Key="ThumbWindowWidth">640</x:Double>
+  <x:Double x:Key="ThumbWindowHeight">560</x:Double>
+  <x:Double x:Key="PeekWidth">900</x:Double>
+  <x:Double x:Key="PeekHeight">600</x:Double>
+  <x:Double x:Key="InspectorLabelWidth">90</x:Double>
+  <!-- The right side's information: round the name and the tags, and round the facts at its end. -->
+  <Thickness x:Key="InfoHeadMargin">16,14,16,0</Thickness>
+  <Thickness x:Key="InfoFootMargin">16,14,16,16</Thickness>
+  <Thickness x:Key="InfoMorePadding">0,4,0,0</Thickness>
+  <Thickness x:Key="InfoNameMargin">0,0,0,12</Thickness>
+  <Thickness x:Key="InfoLabelMargin">0,0,8,0</Thickness>
+  <x:Double x:Key="InfoNameLineHeight">22</x:Double>
+  <x:Double x:Key="FactsSpacing">3</x:Double>
+  <x:Double x:Key="InspectorListMaxHeight">240</x:Double>
+  <!-- The tag suggestion list. -->
+  <!-- The sidebar (numbers from the board). Its rows' backgrounds stand 12 from the left and 10 from the right; the
+       icon is 6 further in, and a folder's arrow hangs in those 18. -->
+  <Thickness x:Key="SidebarHeadingMargin">18,0,10,0</Thickness>
+  <Thickness x:Key="SidebarSubheadingMargin">18,14,10,0</Thickness>
+  <x:Double x:Key="SidebarHeadingHeight">28</x:Double>
+  <x:Double x:Key="SidebarRowHeight">42</x:Double>
+  <Thickness x:Key="SidebarRowMargin">12,0,10,0</Thickness>
+  <Thickness x:Key="SidebarRowPadding">6,0,12,0</Thickness>
+  <Thickness x:Key="SidebarIconMargin">0,0,10,0</Thickness>
+  <Thickness x:Key="SidebarCountMargin">10,0,0,0</Thickness>
+  <!-- Puts the name on the baseline of the number beside it. -->
+  <Thickness x:Key="SidebarNameMargin">0,2,0,0</Thickness>
+  <x:Double x:Key="FolderIndent">14</x:Double>
+  <x:Double x:Key="FolderArrowWidth">18</x:Double>
+  <x:Double x:Key="FolderArrowSize">12</x:Double>
+  <x:Double x:Key="FolderDropLineHeight">2</x:Double>
+  <Thickness x:Key="FolderDropBorderThickness">2</Thickness>
+  <!-- The keys at the bottom: hidden when the folders would get less than SidebarFoldersMinHeight. -->
+  <Thickness x:Key="SidebarKeysMargin">18,14,10,0</Thickness>
+  <x:Double x:Key="SidebarKeyGap">7</x:Double>
+  <x:Double x:Key="SidebarKeyLabelGap">8</x:Double>
+  <x:Double x:Key="SidebarFoldersMinHeight">200</x:Double>
+  <!-- Dragging tiles: the line between tiles and the label at the pointer. -->
+  <x:Double x:Key="TileDropLineWidth">2</x:Double>
+  <x:Double x:Key="DragLabelOffset">16</x:Double>
+  <!-- Near an edge of the grid or the folder tree dragged tiles scroll it: how near, and the most per tick. -->
+  <x:Double x:Key="DragScrollZone">48</x:Double>
+  <x:Double x:Key="DragScrollStep">24</x:Double>
+  <Thickness x:Key="DragLabelPadding">8,4</Thickness>
+  <Thickness x:Key="TagRowPadding">8,4</Thickness>
+  <Thickness x:Key="TagRowColumnMargin">8,0,0,0</Thickness>
+  <x:Double x:Key="AnnouncerHeight">0</x:Double>
+  <x:Double x:Key="TagRowHeight">28</x:Double>
+  <x:Double x:Key="TagGroupMaxWidth">88</x:Double>
+  <x:Double x:Key="TagListMaxHeight">320</x:Double>
+  <!-- The tag panel. -->
+  <!-- A group's name in its column, the gap to its chips in it, and between chips; the name's padding puts it on the
+       baseline of the first chip. -->
+  <x:Double x:Key="TagGroupColumn">72</x:Double>
+  <Thickness x:Key="TagGroupNamePadding">0,0,6,0</Thickness>
+  <Thickness x:Key="TagGroupMargin">0,0,0,8</Thickness>
+  <x:Double x:Key="TagChipGap">5</x:Double>
+  <x:Double x:Key="TagBoxIconSize">15</x:Double>
+  <Thickness x:Key="TagBoxIconMargin">11,0,0,0</Thickness>
+  <!-- The least the right side can be dragged to: the four rating words fit. -->
+  <x:Double x:Key="InspectorMinWidth">300</x:Double>
+  <Thickness x:Key="RatingSegmentPadding">3,0</Thickness>
+  <Thickness x:Key="TagBoxSlotPadding">0,0,0,8</Thickness>
+  <!-- The Tags page. The row height is fixed: the list keeps its place by it. The table's fills reach 8 px further out
+       than the text, so that the dots stand on the page's 16 px line. -->
+  <Thickness x:Key="TagsPageTopPadding">16,0,8,12</Thickness>
+  <x:Double x:Key="TagsPageFilterWidth">280</x:Double>
+  <Thickness x:Key="TagsPageGroupsMargin">12,0,8,0</Thickness>
+  <Thickness x:Key="TagsPageHeadMargin">16,0,16,0</Thickness>
+  <x:Double x:Key="TagsPageHeadHeight">28</x:Double>
+  <Thickness x:Key="TagsPageHeadBorderThickness">0,0,0,1</Thickness>
+  <!-- The dot and its gap, so that "Name" stands over the names. -->
+  <Thickness x:Key="TagsPageHeadNameMargin">14,0,0,0</Thickness>
+  <Thickness x:Key="TagsPageDotMargin">0,0,8,0</Thickness>
+  <Thickness x:Key="TagsPageListMargin">8,4,0,0</Thickness>
+  <!-- Keeps the rows' text clear of the scroll bar at the pane's edge. -->
+  <Thickness x:Key="TagsPageRowMargin">0,0,8,0</Thickness>
+  <Thickness x:Key="TagsPageRowPadding">8,0</Thickness>
+  <x:Double x:Key="TagsPageRowHeight">32</x:Double>
+  <!-- A cell wider than any window: the list is one column of the grid's panel. -->
+  <x:Double x:Key="TagsPageOneColumn">100000</x:Double>
+  <x:Double x:Key="TagsPageColumnGap">12</x:Double>
+  <x:Double x:Key="TagsPageSynonymMaxWidth">200</x:Double>
+  <GridLength x:Key="TagsPageGroupColumn">112</GridLength>
+  <GridLength x:Key="TagsPageNumberColumn">72</GridLength>
+  <Thickness x:Key="TagsPageEmptyMargin">16,48,16,0</Thickness>
+  <!-- The strip of the chosen tags under the table. -->
+  <Thickness x:Key="TagsPageStripBorderThickness">0,1,0,0</Thickness>
+  <Thickness x:Key="TagsPageStripPadding">16,10</Thickness>
+  <x:Double x:Key="TagsPageStripRulesMaxHeight">112</x:Double>
+  <GridLength x:Key="TagsPageRuleColumn">96</GridLength>
+  <!-- The group editor. -->
+  <Thickness x:Key="TagsPageEditorMargin">16,0,16,12</Thickness>
+  <Thickness x:Key="TagsPageEditorPadding">16</Thickness>
+  <x:Double x:Key="TagsPageEditorNameWidth">280</x:Double>
+  <Thickness x:Key="TagsPageSwatchPadding">6</Thickness>
+  <x:Double x:Key="TagsPageSwatchSize">18</x:Double>
+  <!-- The text sizes; nothing is smaller than 12, and body text is 14. -->
+  <x:Double x:Key="FontSizeSmall">12</x:Double>
+  <x:Double x:Key="FontSizeSecondary">13</x:Double>
+  <x:Double x:Key="FontSizeBody">14</x:Double>
+  <x:Double x:Key="FontSizeHeading">16</x:Double>
+  <x:Double x:Key="FontSizeLarge">20</x:Double>
+  <x:Double x:Key="FontSizeTitle">26</x:Double>
+
+  <!-- A tile's badge from its lower left corner. -->
+  <Thickness x:Key="BadgeMargin">10</Thickness>
+  <x:Double x:Key="PlaceholderIconSize">32</x:Double>
+  <!-- The ordinary controls (MD-a's looks and, after it, every theme's). -->
+  <x:Double x:Key="ButtonHeight">36</x:Double>
+  <x:Double x:Key="QuietButtonHeight">30</x:Double>
+  <x:Double x:Key="PanelToggleHeight">32</x:Double>
+  <x:Double x:Key="PlaceHeight">38</x:Double>
+  <x:Double x:Key="IconButtonSize">28</x:Double>
+  <x:Double x:Key="FieldHeight">34</x:Double>
+  <x:Double x:Key="RowHeight">32</x:Double>
+  <x:Double x:Key="SegmentHeight">28</x:Double>
+  <x:Double x:Key="CheckSize">18</x:Double>
+  <x:Double x:Key="SliderThumbSize">16</x:Double>
+  <x:Double x:Key="SwitchWidth">30</x:Double>
+  <x:Double x:Key="SwitchHeight">16</x:Double>
+  <x:Double x:Key="SwitchKnobSize">10</x:Double>
+  <x:Double x:Key="ScrollBarSize">10</x:Double>
+  <x:Double x:Key="ScrollThumbLength">24</x:Double>
+  <x:Double x:Key="SplitterGripWidth">5</x:Double>
+  <x:Double x:Key="TooltipMaxWidth">360</x:Double>
+  <x:Double x:Key="PopupMinWidth">160</x:Double>
+  <x:Double x:Key="MenuMarkWidth">16</x:Double>
+  <Thickness x:Key="SplitterGripMargin">-2,0</Thickness>
+  <Thickness x:Key="SplitterGripRowMargin">0,-2</Thickness>
+  <Thickness x:Key="ButtonPadding">18,0</Thickness>
+  <!-- A button as high as the field beside it: the field's extra px below, so that both have one baseline. -->
+  <Thickness x:Key="BesideButtonPadding">18,0,18,1</Thickness>
+  <Thickness x:Key="QuietButtonPadding">10,0</Thickness>
+  <Thickness x:Key="PlaceButtonPadding">13,0,15,0</Thickness>
+  <!-- One px more below, so that the capitals stand in the middle (TextCentreTests). -->
+  <Thickness x:Key="FieldPadding">11,0,11,1</Thickness>
+  <Thickness x:Key="WrappedFieldPadding">11,6</Thickness>
+  <Thickness x:Key="RowPadding">10,6</Thickness>
+  <Thickness x:Key="PopupPadding">4</Thickness>
+  <Thickness x:Key="TooltipPadding">9,5</Thickness>
+  <Thickness x:Key="SegmentPadding">14,0</Thickness>
+  <Thickness x:Key="SegmentBarPadding">2</Thickness>
+  <Thickness x:Key="MenuSeparatorMargin">6,4</Thickness>
+  <Thickness x:Key="SwitchContentMargin">8,0,0,0</Thickness>
+  <Thickness x:Key="CheckContentMargin">8,0,0,0</Thickness>
+  <Thickness x:Key="GestureMargin">24,0,0,0</Thickness>
+  <Thickness x:Key="FieldArrowMargin">8,0,0,0</Thickness>
+  <Thickness x:Key="ExpanderContentPadding">24,4,0,4</Thickness>
+  <!-- The keyboard's outline: 2 px wide, 2 px away from what it marks. -->
+  <Thickness x:Key="FocusOutlineThickness">2</Thickness>
+  <Thickness x:Key="FocusOutlineMargin">-4</Thickness>
+  <x:Double x:Key="FocusOutlineGap">2</x:Double>
+  <!-- The button Enter would press: a 3 px outline, 3 px away. It takes no room. -->
+  <Thickness x:Key="EnterOutlineThickness">3</Thickness>
+  <Thickness x:Key="EnterOutlineMargin">-6</Thickness>
+  <!-- Curio's own parts. -->
+  <x:Double x:Key="TagChipHeight">26</x:Double>
+  <x:Double x:Key="TagDotSize">6</x:Double>
+  <Thickness x:Key="TagChipPadding">11,0,0,0</Thickness>
+  <Thickness x:Key="TagChipNamePadding">6,0,2,0</Thickness>
+  <Thickness x:Key="TagChipCountMargin">4,0,0,0</Thickness>
+  <x:Double x:Key="TagChipButtonWidth">23</x:Double>
+  <x:Double x:Key="TagChipEndWidth">7</x:Double>
+  <x:Double x:Key="TagChipIconSize">9</x:Double>
+  <x:Double x:Key="FolderIconWidth">38.64</x:Double>
+  <x:Double x:Key="FolderIconHeight">33.6</x:Double>
+  <x:Double x:Key="EmptyNoteIconSize">56</x:Double>
+  <x:Double x:Key="EmptyNoteGap">14</x:Double>
+  <x:Double x:Key="EmptyNoteMaxWidth">420</x:Double>
+  <Thickness x:Key="BadgeLabelPadding">7,0</Thickness>
+  <x:Double x:Key="BadgeHeight">20</x:Double>
+  <Thickness x:Key="KeyCapPadding">5,0</Thickness>
+  <x:Double x:Key="KeyCapMinWidth">24</x:Double>
+  <x:Double x:Key="KeyCapHeight">19</x:Double>
+  <!-- The Start and Opening pages: one column, on one left edge. -->
+  <x:Double x:Key="StartLogoSize">64</x:Double>
+  <Thickness x:Key="StartLogoMargin">0,0,0,16</Thickness>
+  <Thickness x:Key="StartNameMargin">0,0,0,8</Thickness>
+  <Thickness x:Key="StartIntroMargin">0,0,0,24</Thickness>
+  <Thickness x:Key="StartMessageMargin">0,0,0,20</Thickness>
+  <x:Double x:Key="OpeningCancelHeight">30</x:Double>
+  <!-- The tool windows: the strip with the title and window buttons, the content, the bar of controls under it. -->
+  <x:Double x:Key="TitleStripHeight">48</x:Double>
+  <Thickness x:Key="TitleStripTitleMargin">16,0</Thickness>
+  <Thickness x:Key="ToolContentPadding">16</Thickness>
+  <Thickness x:Key="ToolBarPadding">16,12,16,16</Thickness>
+  <Thickness x:Key="ToolBarBorderThickness">0,1,0,0</Thickness>
+  <!-- The position and the slider; the room is kept while the file is read. -->
+  <x:Double x:Key="ThumbControlsHeight">52</x:Double>
+  <Thickness x:Key="ThumbControlsMargin">0,0,0,12</Thickness>
+  <x:Double x:Key="ThumbMinWidth">480</x:Double>
+  <x:Double x:Key="ThumbMinHeight">400</x:Double>
+  <x:Double x:Key="PeekMinWidth">640</x:Double>
+  <x:Double x:Key="PeekMinHeight">420</x:Double>
+  <!-- The window's header and its own buttons. -->
+  <x:Double x:Key="HeaderHeight">56</x:Double>
+  <x:Double x:Key="CaptionButtonWidth">46</x:Double>
+  <x:Double x:Key="CaptionButtonHeight">34</x:Double>
+  <x:Double x:Key="CaptionIconSize">12</x:Double>
+  <x:Double x:Key="CaptionIconLine">1.625</x:Double>
+  <Thickness x:Key="WordmarkMargin">16,0</Thickness>
+  <!-- The title row and the message beside the title, or over the top of the grid when the row is too narrow. -->
+  <x:Double x:Key="TitleRowHeight">46</x:Double>
+  <Thickness x:Key="TitleRowPadding">16,0,8,0</Thickness>
+  <!-- What names the page: its line, the least a folder's name and its parents shrink to, and the sort button's arrow. -->
+  <x:Double x:Key="TitleLineHeight">24</x:Double>
+  <!-- Puts the title on the baseline of the small texts beside it. -->
+  <Thickness x:Key="TitleTextMargin">0,0,0,4</Thickness>
+  <x:Double x:Key="TitleNameMinWidth">240</x:Double>
+  <x:Double x:Key="TitleParentsMinWidth">32</x:Double>
+  <x:Double x:Key="SortArrowSize">12</x:Double>
+  <x:Double x:Key="SortArrowGap">7</x:Double>
+  <Thickness x:Key="FeedbackMargin">16,0,16,4</Thickness>
+  <x:Double x:Key="MessageMinWidth">280</x:Double>
+  <x:Double x:Key="MessageMaxWidth">640</x:Double>
+  <!-- What a message's text gets at least; the work's plate over the grid. -->
+  <x:Double x:Key="MessageTextMinWidth">200</x:Double>
+  <Thickness x:Key="WorkPlatePadding">12,2</Thickness>
+  <x:Double x:Key="MessageMinHeight">32</x:Double>
+  <x:Double x:Key="BodyLineHeight">20</x:Double>
+  <Thickness x:Key="MessageMarkThickness">4,0,0,0</Thickness>
+  <Thickness x:Key="MessagePadding">12,2,4,2</Thickness>
+  <Thickness x:Key="MessageOverGridMargin">16,4,16,0</Thickness>
+  <Thickness x:Key="WindowMessageMargin">16,8,16,0</Thickness>
+</ResourceDictionary>

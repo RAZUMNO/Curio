@@ -79,6 +79,16 @@ public sealed class ThumbnailService : IAsyncDisposable, IFileReaders
     /// </summary>
     public Task<EncodedThumb?> GetAsync(long fileId, ThumbKind kind, CancellationToken ct) => GetAsync(fileId, kind, liveOnly: false, ct);
 
+    /// <summary>
+    /// The file's stored thumbnail of this kind, when its source key is current; nothing is rendered. Null when there is
+    /// none, or for a file <see cref="GetAsync(long, ThumbKind, CancellationToken)"/> gives none for.
+    /// </summary>
+    public EncodedThumb? GetStored(long fileId, ThumbKind kind)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Source(fileId, liveOnly: false) is { } src ? Current(fileId, kind, SourceKey(src, kind)) : null;
+    }
+
     /// <param name="liveOnly">Null for a file in the Trash, instead of rendering it.</param>
     private async Task<EncodedThumb?> GetAsync(long fileId, ThumbKind kind, bool liveOnly, CancellationToken ct)
     {
@@ -95,20 +105,29 @@ public sealed class ThumbnailService : IAsyncDisposable, IFileReaders
 
     private async Task<(EncodedThumb? Thumb, bool Stopped)> TryGetAsync(long fileId, ThumbKind kind, bool liveOnly, CancellationToken ct)
     {
-        ThumbSource? src;
-        using (var c = _s.Db.OpenReader()) src = FilesRepository.GetThumbSource(c, null, fileId);
-        if (src is null || src.DecodeState != DecodeState.Ok || (liveOnly && src.Status == "trashed")) return default;
-
-        // A loop plays the whole clip, so the chosen thumbnail time does not make it stale.
-        var key = ThumbSpec.SourceKey(src.Sha256, kind == ThumbKind.Loop ? null : src.ThumbTimeMs);
-        if (ReadStored(fileId, kind) is { } row && row.SourceKey == key)
-        {
-            if (kind != ThumbKind.T256) _s.Thumbs.Touch(fileId, kind);   // t256 is never evicted
-            return (new EncodedThumb(row.Data, row.Width, row.Height), false);
-        }
-
+        if (Source(fileId, liveOnly) is not { } src) return default;
+        var key = SourceKey(src, kind);
+        if (Current(fileId, kind, key) is { } stored) return (stored, false);
         if ((kind == ThumbKind.Loop && _loops is null) || !_s.FilesRootAvailable) return default;   // stored thumbnails still show
         return await JoinRenderAsync((fileId, kind, key), src, ct).ConfigureAwait(false);
+    }
+
+    private ThumbSource? Source(long fileId, bool liveOnly)
+    {
+        ThumbSource? src;
+        using (var c = _s.Db.OpenReader()) src = FilesRepository.GetThumbSource(c, null, fileId);
+        return src is null || src.DecodeState != DecodeState.Ok || (liveOnly && src.Status == "trashed") ? null : src;
+    }
+
+    // A loop plays the whole clip, so the chosen thumbnail time does not make it stale.
+    private static string SourceKey(ThumbSource src, ThumbKind kind) =>
+        ThumbSpec.SourceKey(src.Sha256, kind == ThumbKind.Loop ? null : src.ThumbTimeMs);
+
+    private EncodedThumb? Current(long fileId, ThumbKind kind, string key)
+    {
+        if (ReadStored(fileId, kind) is not { } row || row.SourceKey != key) return null;
+        if (kind != ThumbKind.T256) _s.Thumbs.Touch(fileId, kind);   // t256 is never evicted
+        return new EncodedThumb(row.Data, row.Width, row.Height);
     }
 
     /// <summary>

@@ -1,0 +1,67 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctl="using:Curio.App.Controls">
+  <!-- A pack includes this after its own styles, so that the mark outdoes the button kinds. -->
+  <!-- The button Enter would press (EnterMark). In a window that marks it, it alone looks filled: a main button that
+       lost the mark is outlined like any other, and keeps the same size. -->
+  <Style Selector=":is(ContentControl).enterMarked Button, :is(ContentControl).enterMarked HyperlinkButton, :is(ContentControl).enterMarked RepeatButton, :is(ContentControl).enterMarked DropDownButton">
+    <!-- The mark says where the keys are; the keyboard's outline would lie over it. -->
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <Style Selector=":is(ContentControl).enterMarked Button.main">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+  </Style>
+  <Style Selector=":is(ContentControl).enterMarked Button.main:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector=":is(ContentControl).enterMarked Button.main:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+  </Style>
+  <Style Selector=":is(ContentControl).enterMarked Button.main /template/ Border#Shade">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <Style Selector=":is(Button).enter">
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <!-- A button clips to itself, and the outline lies outside. -->
+    <Setter Property="ClipToBounds" Value="False" />
+  </Style>
+  <Style Selector=":is(Button).enter:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector=":is(Button).enter:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector=":is(Button).enter.danger">
+    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+  </Style>
+  <Style Selector=":is(Button).enter.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+  </Style>
+  <Style Selector=":is(Button).enter.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+  </Style>
+  <Style Selector=":is(Button).enter:pointerover /template/ Border#Shade">
+    <Setter Property="Background" Value="{DynamicResource LiftBrush}" />
+  </Style>
+  <Style Selector=":is(Button).enter:pressed /template/ Border#Shade">
+    <Setter Property="Background" Value="{DynamicResource PressBrush}" />
+  </Style>
+  <!-- What a tag chip draws dim is drawn like the rest on the accent. -->
+  <Style Selector=":is(Button).enter TextBlock#Count">
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+  <Style Selector=":is(Button).enter ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+  <Style Selector=":is(Button).enter /template/ Border#EnterOutline">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+</Styles>

@@ -2,12 +2,27 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.ImportCommands"
              x:DataType="vm:ImportCommandsViewModel">
-  <StackPanel Spacing="{StaticResource Space1}">
-    <Button Content="{x:Static res:Strings.ImportAddFiles}" Command="{Binding AddFilesCommand}"
-            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
-    <Button Content="{x:Static res:Strings.ImportAddFolder}" Command="{Binding AddFolderCommand}"
-            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+  <!-- "Add files" with an arrow for the menu; a theme's header gives the two halves their shape. -->
+  <StackPanel x:Name="Split" Orientation="Horizontal">
+    <Button x:Name="AddFilesButton" Classes="main add" Command="{Binding AddFilesCommand}"
+            AutomationProperties.Name="{x:Static res:Strings.HeaderAddFiles}">
+      <StackPanel Orientation="Horizontal">
+        <ctl:ThemeIcon IconKey="PlusGeometry" Classes="plus" />
+        <TextBlock Text="{x:Static res:Strings.HeaderAddFiles}" VerticalAlignment="Center" />
+      </StackPanel>
+    </Button>
+    <Button x:Name="AddMoreButton" Classes="main more" ToolTip.Tip="{x:Static res:Strings.HeaderAddMore}"
+            AutomationProperties.Name="{x:Static res:Strings.HeaderAddMore}">
+      <ctl:ThemeIcon IconKey="ArrowGeometry" Classes="arrow" />
+      <Button.Flyout>
+        <MenuFlyout Placement="BottomEdgeAlignedRight">
+          <MenuItem x:Name="AddFilesMenuItem" Header="{x:Static res:Strings.ImportAddFiles}" Command="{Binding AddFilesCommand}" />
+          <MenuItem x:Name="AddFolderMenuItem" Header="{x:Static res:Strings.ImportAddFolder}" Command="{Binding AddFolderCommand}" />
+        </MenuFlyout>
+      </Button.Flyout>
+    </Button>
   </StackPanel>
 </UserControl>

@@ -143,8 +143,12 @@ public sealed partial class ExportViewModel : ObservableObject
 
     partial void OnSubfoldersChanged(bool value) => Refresh();
 
-    [RelayCommand]
-    private async Task Choose()
+    private readonly OneAtATime _choosing = new();
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task Choose() => _choosing.RunAsync(ChooseFolderAsync);
+
+    private async Task ChooseFolderAsync()
     {
         try
         {
@@ -295,7 +299,7 @@ public sealed partial class ExportViewModel : ObservableObject
     {
         try
         {
-            _ui.AppSettings.Save(_ui.AppSettings.Load() with { ExportPattern = Pattern });
+            _ui.AppSettings.Update(s => s with { ExportPattern = Pattern });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

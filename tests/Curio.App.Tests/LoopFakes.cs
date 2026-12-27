@@ -89,6 +89,17 @@ internal sealed class FakeLoopSource : ILoopSource
 
     public Func<long, byte[]?> Loop { get; set; } = _ => null;
 
+    /// <summary>The stored loops; null: the file's loop is not made yet.</summary>
+    public Func<long, byte[]?> Stored { get; set; } = _ => null;
+
+    public ConcurrentQueue<long> StoredCalls { get; } = new();
+
+    public Task<byte[]?> GetStoredLoopAsync(long fileId, CancellationToken ct)
+    {
+        StoredCalls.Enqueue(fileId);
+        return Task.FromResult(Stored(fileId));
+    }
+
     /// <summary>When set, answers wait for it, and give up when their token is cancelled.</summary>
     public TaskCompletionSource? Gate { get; set; }
 

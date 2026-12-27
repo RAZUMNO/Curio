@@ -1,55 +1,51 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:Curio.App.ViewModels"
-        xmlns:res="using:Curio.App.Resources"
-        xmlns:sys="using:System"
-        x:Class="Curio.App.Views.ImportOptionsDialog"
-        x:DataType="vm:ImportOptionsViewModel"
-        Title="{x:Static res:Strings.ImportDialogTitle}"
-        Width="{StaticResource DialogWidth}" SizeToContent="Height"
-        CanResize="False" ShowInTaskbar="False" Focusable="True"
-        WindowStartupLocation="CenterOwner">
-  <Window.Styles>
-    <Style Selector="Window">
-      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    </Style>
-  </Window.Styles>
-
-  <StackPanel Margin="{StaticResource PanePadding}" Spacing="{StaticResource Space2}">
-    <TextBlock x:Name="CountText" Text="{Binding CountText}"
-               FontSize="{StaticResource FontSizeHeading}" Foreground="{DynamicResource TextPrimaryBrush}" />
-    <ProgressBar IsIndeterminate="{Binding Scanning}" IsVisible="{Binding Scanning}"
-                 MinHeight="{StaticResource ProgressBarHeight}" Height="{StaticResource ProgressBarHeight}" />
-    <ItemsControl ItemsSource="{Binding ProblemLines}">
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="sys:String">
-          <TextBlock Text="{Binding}" TextWrapping="Wrap"
-                     FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" />
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
-    <CheckBox x:Name="RecreateFoldersBox" IsVisible="{Binding OffersRecreate}" IsChecked="{Binding RecreateFolders}"
-              Content="{x:Static res:Strings.ImportRecreateFolders}" />
-    <!-- A text block: a plain string would take an underscore of the folder's name as an access key. -->
-    <CheckBox x:Name="PutIntoBox" IsVisible="{Binding OffersPutInto}" IsChecked="{Binding PutInto}"
-              AutomationProperties.Name="{Binding PutIntoText}">
-      <TextBlock Text="{Binding PutIntoText}" TextWrapping="Wrap" />
-    </CheckBox>
-    <CheckBox x:Name="DeleteOriginalsBox" IsChecked="{Binding DeleteOriginals}"
-              Content="{x:Static res:Strings.ImportDeleteOriginals}" />
-    <ItemsControl x:Name="VolumeNotes" ItemsSource="{Binding VolumeNotes}">
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="sys:String">
-          <TextBlock Text="{Binding}" TextWrapping="Wrap"
-                     FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
-                Spacing="{StaticResource Space2}" Margin="{StaticResource DialogButtonsMargin}">
-      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" />
-      <Button x:Name="ImportButton" Content="{x:Static res:Strings.ImportConfirm}" Click="OnImport"
-              IsEnabled="{Binding CanImport}" Classes="accent" />
+<views:DialogWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="using:Curio.App.ViewModels"
+                    xmlns:views="using:Curio.App.Views"
+                    xmlns:res="using:Curio.App.Resources"
+                    xmlns:sys="using:System"
+                    x:Class="Curio.App.Views.ImportOptionsDialog"
+                    x:DataType="vm:ImportOptionsViewModel"
+                    Title="{x:Static res:Strings.ImportDialogTitle}"
+                    Width="{StaticResource DialogWidth}">
+  <StackPanel Spacing="{StaticResource Space6}">
+    <StackPanel Spacing="{StaticResource Space2}">
+      <TextBlock x:Name="CountText" Text="{Binding CountText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+      <ProgressBar IsIndeterminate="{Binding Scanning}" IsVisible="{Binding Scanning}"
+                   MinHeight="{StaticResource ProgressBarHeight}" Height="{StaticResource ProgressBarHeight}" />
+      <ItemsControl ItemsSource="{Binding ProblemLines}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="sys:String">
+            <TextBlock Classes="secondary" Text="{Binding}" TextWrapping="Wrap" LineHeight="{StaticResource BodyLineHeight}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+    <StackPanel Spacing="{StaticResource Space1}">
+      <CheckBox x:Name="RecreateFoldersBox" IsVisible="{Binding OffersRecreate}" IsChecked="{Binding RecreateFolders}"
+                Content="{x:Static res:Strings.ImportRecreateFolders}" />
+      <!-- A text block: a plain string would take an underscore of the folder's name as an access key. -->
+      <CheckBox x:Name="PutIntoBox" IsVisible="{Binding OffersPutInto}" IsChecked="{Binding PutInto}"
+                AutomationProperties.Name="{Binding PutIntoText}">
+        <TextBlock Text="{Binding PutIntoText}" TextWrapping="Wrap" />
+      </CheckBox>
+      <CheckBox x:Name="DeleteOriginalsBox" IsChecked="{Binding DeleteOriginals}"
+                Content="{x:Static res:Strings.ImportDeleteOriginals}" />
+      <!-- Under the box it is about, on its label's edge. -->
+      <ItemsControl x:Name="VolumeNotes" ItemsSource="{Binding VolumeNotes}" Margin="{StaticResource DialogNoteMargin}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="sys:String">
+            <TextBlock Classes="secondary" Text="{Binding}" TextWrapping="Wrap" FontSize="{StaticResource FontSizeSmall}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
     </StackPanel>
   </StackPanel>
-</Window>
+  <views:DialogWindow.Footer>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Space3}">
+      <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" />
+      <Button x:Name="ImportButton" Content="{x:Static res:Strings.ImportConfirm}" Click="OnImport" IsDefault="True"
+              IsEnabled="{Binding CanImport}" />
+    </StackPanel>
+  </views:DialogWindow.Footer>
+</views:DialogWindow>

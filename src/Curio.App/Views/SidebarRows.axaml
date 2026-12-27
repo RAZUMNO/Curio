@@ -1,0 +1,87 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Curio.App.ViewModels">
+  <!-- The rows of the folder and smart folder lists (ListBox.sidebarRows). The item spans the sidebar; what is filled,
+       hovered or marked for a drop is inset in it. -->
+  <Style Selector="ListBox.sidebarRows">
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    <!-- The sidebar scrolls as one; the list only virtualizes. -->
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+  </Style>
+  <Style Selector="ListBox.sidebarRows > ListBoxItem" x:DataType="vm:SidebarRowViewModel">
+    <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+    <Setter Property="MinHeight" Value="{StaticResource SidebarRowHeight}" />
+    <Setter Property="Height" Value="{StaticResource SidebarRowHeight}" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+    <Setter Property="ToolTip.Tip" Value="{Binding Name}" />
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border Name="FocusOutline" Margin="{StaticResource SidebarRowMargin}"
+                BorderThickness="{StaticResource FocusOutlineThickness}" BorderBrush="{DynamicResource FocusBrush}"
+                CornerRadius="{DynamicResource SmallRadius}" />
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ListBox.sidebarRows > ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBox.sidebarRows > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <Style Selector="Border.sidebarRow">
+    <Setter Property="Margin" Value="{StaticResource SidebarRowMargin}" />
+    <Setter Property="Padding" Value="{StaticResource SidebarRowPadding}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <!-- Under the pointer, or where the keys or the menu are. -->
+  <Style Selector="ListBoxItem:pointerover Border.sidebarRow">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected Border.sidebarRow">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector="Border.sidebarRow.current">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.rowName">
+    <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="{StaticResource SidebarNameMargin}" />
+  </Style>
+  <Style Selector="TextBlock.rowCount">
+    <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.sidebarRow.current TextBlock.rowName">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.sidebarRow.current TextBlock.rowCount">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <!-- What a drag would do: into the row, or before or after it. -->
+  <Style Selector="Border.dropInto">
+    <Setter Property="Margin" Value="{StaticResource SidebarRowMargin}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+    <Setter Property="BorderThickness" Value="{StaticResource FolderDropBorderThickness}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource DropHighlightBrush}" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+  <Style Selector="Border.dropLine">
+    <Setter Property="Margin" Value="{StaticResource SidebarRowMargin}" />
+    <Setter Property="Background" Value="{DynamicResource DropHighlightBrush}" />
+    <Setter Property="Height" Value="{StaticResource FolderDropLineHeight}" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+</Styles>

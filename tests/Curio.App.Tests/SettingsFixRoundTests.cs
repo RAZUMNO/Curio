@@ -23,7 +23,7 @@ public class SettingsFixRoundTests
 
         Assert.Equal(target, vm.FilesRoot);
         Assert.Equal(Strings.SettingsBackupReserved, vm.BackupFolderError);
-        Assert.False(vm.SaveCommand.CanExecute(null));
+        await SettingsFixture.AssertRefusedAsync(vm, "BackupFolder");
     }
 
     // The move runs from somewhere else: the window hears nothing of it.

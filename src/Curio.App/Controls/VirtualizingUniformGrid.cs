@@ -13,7 +13,10 @@ namespace Curio.App.Controls;
 /// Only rows that intersect the effective viewport (plus <see cref="BufferRows"/> above
 /// and below) own a container; containers that scroll out are recycled.
 /// Uniform cells make the maths exact: row = index / Columns. Cells stretch so each row
-/// fills the available width exactly, keeping the ItemWidth:ItemHeight aspect ratio.
+/// fills the available width exactly, keeping the ItemWidth:ItemHeight aspect ratio
+/// (or the height, with <see cref="FixedHeight"/>). Their left edges stand on whole device
+/// pixels, so that at any scaling the gaps between the cells' contents are all alike and the
+/// widths differ by a pixel at most.
 /// As in Avalonia's VirtualizingStackPanel, the focused tile (and the ItemsControl's
 /// TabOnceActiveElement) keeps its container while it is outside that range, and a
 /// ScrollIntoView target stays realized until the viewport it scrolls to arrives, so
@@ -37,6 +40,9 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
     public static readonly StyledProperty<int> BufferRowsProperty =
         AvaloniaProperty.Register<VirtualizingUniformGrid, int>(nameof(BufferRows), 2, validate: rows => rows >= 0);
 
+    public static readonly StyledProperty<bool> FixedHeightProperty =
+        AvaloniaProperty.Register<VirtualizingUniformGrid, bool>(nameof(FixedHeight));
+
     private readonly Dictionary<int, Control> _realized = new();
     private readonly Dictionary<Control, int> _indexOf = new();
     private readonly Dictionary<Control, object> _recycleKeyOf = new();
@@ -47,6 +53,7 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
     private int _columns = 1;
     private double _cellWidth;
     private double _cellHeight;
+    private double _scale = 1;
     private int _firstIndex;
     private int _lastIndex = -1;
     private int _scrollToIndex = -1;
@@ -58,7 +65,8 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
 
     static VirtualizingUniformGrid()
     {
-        AffectsMeasure<VirtualizingUniformGrid>(ItemWidthProperty, ItemHeightProperty, BufferRowsProperty);
+        AffectsMeasure<VirtualizingUniformGrid>(ItemWidthProperty, ItemHeightProperty, BufferRowsProperty,
+            FixedHeightProperty);
     }
 
     public VirtualizingUniformGrid()
@@ -82,6 +90,13 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
     {
         get => GetValue(BufferRowsProperty);
         set => SetValue(BufferRowsProperty, value);
+    }
+
+    /// <summary>A row stays <see cref="ItemHeight"/> high while its cells stretch sideways.</summary>
+    public bool FixedHeight
+    {
+        get => GetValue(FixedHeightProperty);
+        set => SetValue(FixedHeightProperty, value);
     }
 
     /// <summary>Number of columns computed by the last measure pass.</summary>
@@ -115,7 +130,8 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
 
         _columns = Math.Max(1, (int)(width / ItemWidth));
         _cellWidth = width / _columns;
-        _cellHeight = ItemHeight * (_cellWidth / ItemWidth);
+        _scale = LayoutHelper.GetLayoutScale(this);
+        _cellHeight = FixedHeight ? Math.Round(ItemHeight * _scale) / _scale : ItemHeight * (_cellWidth / ItemWidth);
         var rows = (count + _columns - 1) / _columns;
 
         var (first, last) = ComputeRange(count, availableSize);
@@ -141,10 +157,9 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             Recycle(index);
         }
 
-        var cell = new Size(_cellWidth, _cellHeight);
         for (var i = first; i <= last; i++)
         {
-            GetOrRealize(items[i], i).Measure(cell);
+            GetOrRealize(items[i], i).Measure(CellRect(i).Size);
         }
 
         // A measure alone does not arrange again. When the width changes but layout rounding
@@ -198,7 +213,7 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
             _scrollToIndex = index;
         }
 
-        container.Measure(new Size(_cellWidth, _cellHeight));
+        container.Measure(CellRect(index).Size);
         container.Arrange(CellRect(index));
         container.BringIntoView();
         return container;
@@ -546,8 +561,14 @@ public sealed class VirtualizingUniformGrid : VirtualizingPanel
         return (firstRow * _columns, Math.Min(count - 1, ((lastRow + 1) * _columns) - 1));
     }
 
-    private Rect CellRect(int index) =>
-        new((index % _columns) * _cellWidth, (index / _columns) * _cellHeight, _cellWidth, _cellHeight);
+    private Rect CellRect(int index)
+    {
+        var column = index % _columns;
+        var left = DevicePixel(column * _cellWidth);
+        return new Rect(left, (index / _columns) * _cellHeight, DevicePixel((column + 1) * _cellWidth) - left, _cellHeight);
+    }
+
+    private double DevicePixel(double x) => Math.Floor((x * _scale) + 0.001) / _scale;
 
     private Control GetOrRealize(object? item, int index)
     {

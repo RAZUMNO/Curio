@@ -425,3 +425,113 @@ Applied on 2026-12-23, after the approval:
 - **§12:** new row **MD, New look**, after M2; M3 and every later milestone build their screens with the theme kit, in
   all four themes.
 - `CLAUDE.md`: the token rule names the packs.
+
+## Build amendments (MD-a)
+
+What MD-a built differently from the text above, or decided while building (**(C)** unless marked; the user can
+overrule any of them).
+
+**Window, header, title row**
+- The window keeps a Windows resize frame and no system title bar (`BorderOnly`); Curio draws the three window buttons.
+  Curio adds back Windows' own window menu (right click on the top row, Alt+Space), also over a focused control.
+- The shared text sizes are 12, 13, 14, 16, 20 and 26: §5.1's 15 is used nowhere.
+- The search box says "Search tags and files"; the syntax example is its tooltip.
+- "Something waits" is a small accent dot at the icon's upper right in Curio (its board draws none).
+- Places drop their names also when long numbers leave no room, not only when the search box is under 240.
+- A sidebar dragged wide gives way to the header; widths the user dragged come back when there is room.
+- A title row too narrow for all its parts lets the message go first, then shortens the parents and the name, then
+  wraps the buttons. The folder's name keeps at least 240.
+- Tags on the Tags page sort by "By name" and seven more named orders, in the one sort button.
+- A message in a narrow window lies over the top of the grid; on the Tags page under the column titles. An action
+  in it goes under its text only when the text would get less than 200.
+- Narrowing the window always closes the right side. An import or export picks Jobs without opening it.
+- Outside the library (Start, Opening) the header is only the window buttons.
+
+**Sidebar**
+- Two lists (folders, smart folders) in one scrolling area; arrow keys stay inside one list, as before.
+- A smart folder's icon has a magnifying lens where a folder's has its label holder, so that the two differ in shape.
+- In the Trash only "Ctrl+R Restore" is shown.
+- A folder that shows no file has the number 0; a number not read yet is blank.
+
+**Right side**
+- One scrolling column: preview, name, tag box, chips, facts, rating. "Imported" is called "Added".
+- The large preview is read after 150 ms on a file, and only while the information is on screen.
+- Name 16 (board 18: not one of the shared sizes).
+- Delete on a focused chip takes the tag off; the menu key opens its menu.
+- "mixed" stands above the rating buttons, not beside them.
+- Review shows the two pictures side by side when exactly one item is selected. Every import batch is titled "Import".
+
+**Grid, lists, Tags page**
+- A selected list row has a fill and heavier text, no stripe at its edge. A hovered row has its own
+  lighter fill (`RowHoverBrush`).
+- A picture that fills its tile loses 30 % of the cut at the top and 70 % at the bottom. The badge is at the lower left.
+- The Tags page's hint "Select a tag to see its rules…" and the word "Groups" are no longer on screen.
+- A kind of rule shows 60 chips, then "Show N more".
+- The Tags list keeps its rows and their content while scrolling (`RowListBox`): a page step over 100,000 tags
+  missed 16 ms otherwise.
+
+**Dialogs and settings**
+- Fields have a 3 : 1 outline (`FieldLineBrush`) and links their own colour (`LinkBrush`): §12 beats the boards.
+- A dialog has a close button and a 20 px title; fixed dialogs are at most 544 high and scroll inside.
+- An unmarked danger button is outlined; it is filled only when it has the mark.
+- Restore a backup: Enter in the list now cancels (before, it did nothing).
+- Settings' Save stays enabled with a wrong value; it opens the section and puts the cursor in the field.
+- If the library part of a save fails, the mode is already stored, and Cancel in Settings leaves it stored.
+- Toggles, check boxes, list rows and combo boxes take Enter themselves, so no button is marked while they have the focus.
+- A tool window (Compare, Make a thumbnail) has no minimize button: both are modal. No modal window can be minimized
+  from the window menu or the taskbar either.
+
+**Motion and states**
+- Indeterminate progress stands still (§11 names no motion for it); a changing text stands beside it.
+- Opening shows nothing for 200 ms, so that a quick opening does not flash.
+- The empty Inbox and empty library also have "Add files…" and "Add folder…" buttons.
+- Not built, although §7.1 names them for the theme choice: the theme pictures and the sentence about Silver Palace's
+  night version (MD-b).
+
+## What a new theme pack must supply
+
+From `ThemePack`, `TokenKeys` and the Curio pack as they are after MD-a.
+
+1. **A class from `ThemePack`** in `Themes/<Name>/`: `Key`, `HasLight` (false hides the header's theme button and keeps
+   the pack dark), `TilePainter` (set by a property initializer: the base constructor reads it), `CreateHeader()`,
+   `CreatePreviewFrame()`, and `Release()` if it decodes pictures.
+2. **Its XAML**, as `CurioTheme.axaml`: merged tokens, icons and folder icon; the `LogoTemplate` data template;
+   `StyleInclude Base/Base.axaml` first, its own styles, `Base/Enter.axaml` last. A line in `ThemeList` and the name in
+   `Strings.resx`.
+3. **Every `TokenKeys.Brushes`**, in Light and Dark unless the theme is dark only, passing `TokenKeys.Pairs`
+   (surfaces, text, accent, danger, banners, field outline, link, selection, badge, folder colours, tag colours).
+4. **Every `TokenKeys.PackMetrics`** that the class does not set from its painter: the font
+   (`ContentControlThemeFontFamily`), the radii (tile, control, small, item, place, focus, enter, badge),
+   `PageSidebarReach` (how far the sidebar reaches up into the header) and `RaisedShadow`.
+5. **Every `TokenKeys.Icons`** (stroked geometries on a 20 grid), the window button glyphs and tile placeholders among
+   them.
+6. **Every `TokenKeys.Pictures`**: `LogoTemplate` and the six empty-page geometries (drawn at 56 px, stroked). The app
+   icon is not a pack's.
+7. **The folder icon**: `FolderIconTemplate` and the `ControlTheme` for `FolderIcon` (`Curio/Controls/FolderIcon.axaml`).
+8. **A tile painter** (`ITilePainter`: `CellSize`, `Measure`, `Paint`): everything a tile shows, with selected,
+   hovered and keyboard focus; it creates no controls and keeps its text layout.
+9. **A header**, data context `LibraryPageViewModel`, implementing `IPageHeader` (`SidebarEdge`, `SidebarRoom` and its
+   event, `SearchField`, `FocusSearch`, `FocusPanel`). It hosts `SearchBox`, `ImportCommands`, `WindowButtons`, the four
+   places, Jobs, Review, Check, the theme button and Settings, each with a name and tooltip, marks its empty background as
+   the title bar, and hides what `page.Layout` says. A header whose search box depends on the place names must give
+   `PageLayout.For` the width it would have with names, or it can swing.
+10. **A preview frame**, data context `PreviewViewModel`: picture, placeholder icon, and for several files the stack
+    and the count.
+
+Optional, only where it draws differently:
+- A control's shape, by giving a `ControlTemplate` of that key and keeping its part names: `ButtonTemplate`,
+  `SwitchTemplate`, `TextBoxTemplate`, `ComboBoxTemplate`, `CheckBoxTemplate`, `SliderTemplate`, `SliderFillTemplate`,
+  `SliderThumbTemplate`, `ListBoxItemTemplate`, `SegmentTemplate`, `ExpanderTemplate`, `ExpanderHeaderTemplate`,
+  `MenuTemplate`, `MenuItemTemplate`, `SeparatorTemplate`, `ToolTipTemplate`, `ScrollBarTemplate`, `ScrollThumbTemplate`,
+  `ScrollPageTemplate`, `ProgressBarTemplate`, `GridSplitterTemplate`, `TagChipTemplate`, `TagChipButtonTemplate`,
+  `EmptyNoteTemplate`.
+- The small radii and the chip's point: the keys in `Base/Shapes.axaml`.
+
+**What the kit cannot do yet** (MD-b has to add it):
+- No place for a theme's pictures behind the sidebar, the preview or the header beyond what its own header and preview
+  frame draw: `PageLayout.Art` is worked out but nothing reads it.
+- The empty pages take stroked geometries only, not bitmaps (Blue Archive's city in the empty Trash).
+- Settings has no theme choice.
+- The pack tests run over every entry of `ThemeList`, but the header tests (named parts, Tab order) run on the default
+  pack only.
+- A pack that lacks a look for a control the pack before styled keeps that old pack alive: cover every control.

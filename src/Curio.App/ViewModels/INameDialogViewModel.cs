@@ -31,6 +31,9 @@ public interface INameDialogViewModel : ITagSuggestionList
 
     bool IsMerge { get; }
 
+    /// <summary>False while what the text stands for is being read, so that what Enter will do is not known.</summary>
+    bool IsKnown { get; }
+
     bool IsBusy { get; }
 
     bool CanPress { get; }

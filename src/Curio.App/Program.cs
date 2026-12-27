@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Media;
 
 namespace Curio.App;
 
@@ -19,6 +20,9 @@ internal static class Program
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
-            .WithInterFont()
+            .With(Fonts())
             .LogToTrace();
+
+    /// <summary>The font of any text no theme gave one; the app carries it (<c>Assets/Fonts</c>).</summary>
+    internal static FontManagerOptions Fonts() => new() { DefaultFamilyName = "avares://Curio.App/Assets/Fonts#Golos Text" };
 }

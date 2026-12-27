@@ -8,26 +8,14 @@
              xmlns:views="using:Curio.App.Views"
              x:DataType="vm:LibraryPageViewModel">
   <UserControl.DataTemplates>
-    <DataTemplate DataType="vm:ImportCommandsViewModel" x:DataType="vm:ImportCommandsViewModel">
-      <views:ImportCommands />
-    </DataTemplate>
     <DataTemplate DataType="vm:SearchBarViewModel" x:DataType="vm:SearchBarViewModel">
-      <views:SearchBar />
-    </DataTemplate>
-    <DataTemplate DataType="vm:FolderTreeViewModel" x:DataType="vm:FolderTreeViewModel">
-      <views:FolderTree />
-    </DataTemplate>
-    <DataTemplate DataType="vm:SmartFoldersViewModel" x:DataType="vm:SmartFoldersViewModel">
-      <views:SmartFolders />
+      <views:SearchFeedback />
     </DataTemplate>
     <DataTemplate DataType="vm:GridViewModel" x:DataType="vm:GridViewModel">
       <views:ResultsGrid />
     </DataTemplate>
     <DataTemplate DataType="vm:TagsPageViewModel" x:DataType="vm:TagsPageViewModel">
       <views:TagsPage />
-    </DataTemplate>
-    <DataTemplate DataType="vm:InspectorViewModel" x:DataType="vm:InspectorViewModel">
-      <views:InspectorPanel />
     </DataTemplate>
     <DataTemplate DataType="vm:JobsViewModel" x:DataType="vm:JobsViewModel">
       <views:JobsPanel />
@@ -40,131 +28,71 @@
     </DataTemplate>
   </UserControl.DataTemplates>
   <UserControl.Styles>
+    <StyleInclude Source="avares://Curio.App/Views/TileStyles.axaml" />
+    <!-- A banner's buttons stand beside its sentence without making it taller than it has to be. -->
+    <Style Selector="Border.banner Button">
+      <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />
+      <Setter Property="Padding" Value="{StaticResource QuietButtonPadding}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    </Style>
+    <!-- Over the grid, in a narrow window: a raised panel. -->
+    <Style Selector="Border#Inspector.overlay">
+      <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource RaisedBorderThickness}" />
+      <Setter Property="BoxShadow" Value="{DynamicResource RaisedShadow}" />
+    </Style>
     <Style Selector="Border#Sidebar">
-      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    </Style>
-    <Style Selector="ListBox#NavigationList > ListBoxItem" x:DataType="vm:NavItem">
-      <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
-      <Setter Property="ToolTip.Tip" Value="{Binding Tooltip}" />
-      <Setter Property="ToolTip.ShowOnDisabled" Value="True" />
-    </Style>
-    <Style Selector="ListBox#FileGrid > ListBoxItem">
-      <Setter Property="Padding" Value="{StaticResource TilePadding}" />
-    </Style>
-    <Style Selector="GridSplitter">
-      <Setter Property="Background" Value="{DynamicResource SeparatorBrush}" />
-      <Setter Property="MinWidth" Value="{StaticResource GridSplitterWidth}" />
-    </Style>
-    <Style Selector="TabControl#RightTabs > TabItem">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeTabHeader}" />
-      <Setter Property="Padding" Value="{StaticResource TabHeaderPadding}" />
-    </Style>
-    <Style Selector="Button.link">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
-      <Setter Property="Foreground" Value="{DynamicResource TagBlueBrush}" />
-    </Style>
-    <Style Selector="Border.banner">
-      <Setter Property="Background" Value="{DynamicResource BannerInfoBrush}" />
-    </Style>
-    <Style Selector="Border.banner.info">
-      <Setter Property="Background" Value="{DynamicResource BannerInfoBrush}" />
-    </Style>
-    <Style Selector="Border.banner.warning">
-      <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
-    </Style>
-    <Style Selector="Border.banner.error">
-      <Setter Property="Background" Value="{DynamicResource BannerErrorBrush}" />
+      <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
     </Style>
   </UserControl.Styles>
 
   <Panel>
-  <DockPanel>
-    <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Height="{StaticResource StatusBarHeight}"
-            BorderThickness="{StaticResource StatusBarBorderThickness}" BorderBrush="{DynamicResource SeparatorBrush}"
-            Background="{DynamicResource SurfaceRaisedBrush}" Padding="{StaticResource StatusBarPadding}">
-      <DockPanel>
-        <TextBlock x:Name="StatusText" DockPanel.Dock="Left" Text="{Binding StatusText}" VerticalAlignment="Center"
-                   AutomationProperties.LiveSetting="Polite"
-                   FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
-        <Button x:Name="CancelEditButton" DockPanel.Dock="Right" Content="{x:Static res:Strings.TagsCancelEdit}"
-                Command="{Binding CancelEditCommand}" IsVisible="{Binding CanCancelEdit}"
-                Padding="{StaticResource TagButtonPadding}" VerticalAlignment="Center"
-                Margin="{StaticResource TagRowColumnMargin}" FontSize="{StaticResource FontSizeSmall}" />
-        <Button x:Name="MoreInAllLink" DockPanel.Dock="Left" Classes="link"
-                Command="{Binding ShowMoreCommand}" IsVisible="{Binding HasMore}" VerticalAlignment="Center"
-                Margin="{StaticResource TagRowColumnMargin}" AutomationProperties.Name="{Binding MoreText}">
-          <TextBlock Text="{Binding MoreText}" TextDecorations="Underline" />
-        </Button>
-        <TextBlock x:Name="ActivityText" Text="{Binding ActivityText}" IsVisible="{Binding HasActivity}"
-                   HorizontalAlignment="Right" VerticalAlignment="Center"
-                   FontSize="{StaticResource FontSizeSmall}" Foreground="{DynamicResource TextSecondaryBrush}" />
-      </DockPanel>
-    </Border>
-
-    <!-- The columns are the sidebar, a 1 px splitter, the content, a 1 px splitter and the inspector; the sidebar and
-         inspector follow their column, so dragging a splitter widens or narrows them. -->
-    <Grid x:Name="LayoutGrid">
+    <!-- The rows are the header and the panes under it. The columns are the sidebar, a 1 px splitter, the content, a 1 px
+         splitter and the right side; sidebar and right side follow their column, so dragging a splitter widens or narrows
+         them. The sidebar reaches up beside the header's row of places, as far as the theme says. -->
+    <Grid x:Name="LayoutGrid" RowDefinitions="Auto,*">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="{StaticResource SidebarWidth}" />
         <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
-        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="*" MinWidth="{StaticResource ContentMinWidth}" />
         <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
-        <ColumnDefinition Width="{StaticResource InspectorWidth}" />
+        <ColumnDefinition Width="{StaticResource InspectorWidth}" MinWidth="{StaticResource InspectorMinWidth}" />
       </Grid.ColumnDefinitions>
 
-      <Border x:Name="Sidebar" Grid.Column="0" Padding="{StaticResource SidebarPadding}">
-        <DockPanel>
-          <Button x:Name="LibraryMenuButton" DockPanel.Dock="Top" Content="{x:Static res:Strings.LibraryMenu}"
-                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                  Margin="{StaticResource SidebarMenuMargin}">
-            <Button.Flyout>
-              <MenuFlyout>
-                <MenuItem x:Name="CloseLibraryMenuItem" Header="{x:Static res:Strings.LibraryMenuClose}"
-                          Command="{Binding CloseLibraryCommand}" />
-                <MenuItem x:Name="OpenAnotherMenuItem" Header="{x:Static res:Strings.LibraryMenuOpenAnother}"
-                          Command="{Binding OpenAnotherCommand}" />
-                <MenuItem x:Name="RestoreBackupMenuItem" Header="{x:Static res:Strings.RestoreMenu}"
-                          Command="{Binding RestoreBackupCommand}" />
-                <MenuItem x:Name="SettingsMenuItem" Header="{x:Static res:Strings.LibraryMenuSettings}"
-                          Command="{Binding OpenSettingsCommand}" />
-              </MenuFlyout>
-            </Button.Flyout>
-          </Button>
-          <ContentControl x:Name="SidebarCommands" DockPanel.Dock="Top" Content="{Binding SidebarCommands}"
-                          Margin="{StaticResource SidebarMenuMargin}" />
-          <ListBox x:Name="NavigationList" DockPanel.Dock="Top" ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedView}"
-                   Background="Transparent">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:NavItem">
-                <TextBlock Text="{Binding Title}" />
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <!-- Under the tree, which takes the rest of the height. -->
-          <ContentControl x:Name="SmartSlot" DockPanel.Dock="Bottom" Content="{Binding SmartFolders}" />
-          <ContentControl x:Name="FolderSlot" Content="{Binding Folders}" />
-        </DockPanel>
+      <!-- The theme's header goes here. It is before the sidebar, which lies over its lower left and follows it for Tab. -->
+      <Border x:Name="HeaderSlot" Grid.ColumnSpan="5" />
+
+      <Border x:Name="Sidebar" Grid.Row="1" Grid.Column="0" Padding="{StaticResource SidebarPadding}">
+        <views:Sidebar />
       </Border>
 
-      <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
+      <GridSplitter Grid.Row="1" Grid.Column="1" ResizeDirection="Columns" />
 
-      <DockPanel x:Name="ContentPane" Grid.Column="2" Background="{DynamicResource SurfaceBaseBrush}">
-        <ContentControl x:Name="SearchSlot" DockPanel.Dock="Top" Content="{Binding Search}" IsVisible="{Binding !IsTagsView}"
-                        Margin="{StaticResource TopBarMargin}" />
+      <DockPanel x:Name="ContentPane" Grid.Row="1" Grid.Column="2" Background="{DynamicResource SurfaceBaseBrush}">
+        <views:TitleRow x:Name="TitleRow" DockPanel.Dock="Top" />
+        <!-- Only while the search has something to say. -->
+        <ContentControl x:Name="SearchSlot" DockPanel.Dock="Top" Content="{Binding Search}" Margin="{StaticResource FeedbackMargin}">
+          <ContentControl.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <!-- On the Tags page only an error, which nothing else would answer. -->
+              <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                <Binding Path="!IsTagsView" />
+                <Binding Path="Search.HasError" FallbackValue="False" />
+              </MultiBinding>
+              <Binding Path="Search.HasFeedback" FallbackValue="False" />
+            </MultiBinding>
+          </ContentControl.IsVisible>
+        </ContentControl>
         <ItemsControl x:Name="BannerArea" DockPanel.Dock="Top" ItemsSource="{Binding Banners}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:BannerViewModel">
               <Border Classes="banner" Classes.info="{Binding IsInfo}" Classes.warning="{Binding IsWarning}"
                       Classes.error="{Binding IsError}"
-                      Margin="{StaticResource BannerMargin}" Padding="{StaticResource BannerPadding}"
-                      CornerRadius="{StaticResource TileRadius}">
-                <DockPanel>
-                  <Button DockPanel.Dock="Right" Content="{x:Static res:Strings.CommonDismiss}"
-                          Command="{Binding DismissCommand}" IsVisible="{Binding Dismissable}"
-                          VerticalAlignment="Center" Margin="{StaticResource BannerDismissMargin}" />
-                  <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding Actions}" VerticalAlignment="Center">
+                      Margin="{StaticResource BannerMargin}">
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                  <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
+                             FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                  <ItemsControl Grid.Column="1" ItemsSource="{Binding Actions}" VerticalAlignment="Center">
                     <ItemsControl.ItemsPanel>
                       <ItemsPanelTemplate>
                         <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" />
@@ -176,9 +104,10 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
-                             FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}" />
-                </DockPanel>
+                  <Button Grid.Column="2" Classes="quiet" Content="{x:Static res:Strings.CommonDismiss}"
+                          Command="{Binding DismissCommand}" IsVisible="{Binding Dismissable}"
+                          VerticalAlignment="Center" Margin="{StaticResource BannerDismissMargin}" />
+                </Grid>
               </Border>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
@@ -186,76 +115,67 @@
         <Panel>
           <Panel x:Name="FilesArea" IsVisible="{Binding !IsTagsView}">
             <ContentControl x:Name="GridSlot" Content="{Binding Grid}" />
-            <ListBox x:Name="FileGrid" IsVisible="{Binding IsPlaceholderGrid}" ItemsSource="{Binding Items}"
-                     Background="Transparent" SelectionMode="Multiple" Padding="{StaticResource GridPadding}">
+            <ListBox x:Name="FileGrid" Classes="tiles" IsVisible="{Binding IsPlaceholderGrid}" ItemsSource="{Binding Items}"
+                     Background="Transparent" SelectionMode="Multiple">
               <ListBox.ItemsPanel>
                 <ItemsPanelTemplate>
-                  <ctl:VirtualizingUniformGrid ItemWidth="{StaticResource TileSize}" ItemHeight="{StaticResource TileSize}" />
+                  <ctl:VirtualizingUniformGrid ItemWidth="{DynamicResource TileCellWidth}" ItemHeight="{DynamicResource TileCellHeight}"
+                                                 FixedHeight="True" />
                 </ItemsPanelTemplate>
               </ListBox.ItemsPanel>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="sys:Int32">
-                  <Border Background="{DynamicResource TilePlaceholderBrush}"
-                          CornerRadius="{StaticResource TileRadius}" />
+                  <ctl:TileView />
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
-            <TextBlock x:Name="EmptyState" Text="{Binding EmptyText}"
-                       IsVisible="{Binding IsEmpty}"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TextSecondaryBrush}" />
+            <ctl:EmptyNote x:Name="EmptyState" IconKey="{Binding Empty.Picture}" Title="{Binding Empty.Title}"
+                           Text="{Binding Empty.Hint}" IsVisible="{Binding IsEmpty}" Margin="{StaticResource PanePadding}">
+              <StackPanel x:Name="EmptyAdd" Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                <StackPanel.IsVisible>
+                  <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="Empty.OffersAdd" />
+                    <Binding Path="Import" Converter="{x:Static ObjectConverters.IsNotNull}" />
+                  </MultiBinding>
+                </StackPanel.IsVisible>
+                <Button Content="{x:Static res:Strings.ImportAddFiles}" Command="{Binding Import.AddFilesCommand}" />
+                <Button Content="{x:Static res:Strings.ImportAddFolder}" Command="{Binding Import.AddFolderCommand}" />
+              </StackPanel>
+            </ctl:EmptyNote>
           </Panel>
           <ContentControl x:Name="TagsPageSlot" Content="{Binding TagsPage}" IsVisible="{Binding IsTagsView}" />
+          <!-- The message, while the title row has no room for it. -->
+          <Decorator x:Name="NoticeOverlay" VerticalAlignment="Top" Margin="{StaticResource MessageOverGridMargin}" />
           <Border x:Name="DropHighlight" IsVisible="False" IsHitTestVisible="False"
-                  Margin="{StaticResource PanePadding}" CornerRadius="{StaticResource TileRadius}"
+                  Margin="{StaticResource PanePadding}" CornerRadius="{DynamicResource TileRadius}"
                   BorderThickness="{StaticResource DropBorderThickness}"
                   BorderBrush="{DynamicResource DropHighlightBrush}" />
         </Panel>
       </DockPanel>
 
-      <GridSplitter Grid.Column="3" ResizeDirection="Columns" />
+      <GridSplitter x:Name="RightSplitter" Grid.Row="1" Grid.Column="3" ResizeDirection="Columns" />
 
-      <Border x:Name="Inspector" Grid.Column="4"
-              Padding="{StaticResource PanePadding}" Background="{DynamicResource SurfaceRaisedBrush}">
-        <TabControl x:Name="RightTabs" SelectedIndex="{Binding RightPane.SelectedIndex}">
-          <TabItem Header="{x:Static res:Strings.RightPaneInfo}">
-            <Panel>
-              <!-- The tag box stays in place; tags, rating and the file's details scroll below it. -->
-              <DockPanel x:Name="InfoPane" IsVisible="{Binding HasInspector}">
-                <Border x:Name="TagBoxSlot" DockPanel.Dock="Top" IsVisible="{Binding Tags.CanEdit, FallbackValue=False}"
-                        Padding="{StaticResource TagBoxSlotPadding}">
-                  <views:TagBox x:Name="TagEditor" DataContext="{Binding Tags.Box}" />
-                </Border>
-                <ScrollViewer x:Name="InfoScroll" HorizontalScrollBarVisibility="Disabled">
-                  <StackPanel Spacing="{StaticResource Space4}">
-                    <views:TagPanel x:Name="TagsSlot" DataContext="{Binding Tags}"
-                                    IsVisible="{Binding HasFiles, FallbackValue=False}" />
-                    <ContentControl x:Name="InspectorSlot" Content="{Binding Inspector}" />
-                  </StackPanel>
-                </ScrollViewer>
-              </DockPanel>
-              <TextBlock x:Name="InspectorPlaceholder" Text="{x:Static res:Strings.InspectorEmpty}"
-                         TextWrapping="Wrap" IsVisible="{Binding !HasInspector}"
-                         Foreground="{DynamicResource TextSecondaryBrush}" />
-            </Panel>
-          </TabItem>
-          <TabItem Header="{x:Static res:Strings.RightPaneJobs}">
-            <ContentControl x:Name="JobsSlot" Content="{Binding Jobs}" />
-          </TabItem>
-          <TabItem x:Name="ReviewTab" Header="{Binding ReviewHeader}">
-            <ContentControl x:Name="ReviewSlot" Content="{Binding Review}" />
-          </TabItem>
-          <TabItem x:Name="CheckTab" Header="{Binding CheckHeader}">
-            <ContentControl x:Name="CheckSlot" Content="{Binding CheckPanel}" />
-          </TabItem>
-        </TabControl>
+      <!-- In a narrow window it has no column: it is closed, or lies over the grid's right side (see the code). -->
+      <Border x:Name="Inspector" Grid.Row="1" Grid.Column="4" Background="{DynamicResource SurfaceRaisedBrush}"
+              Classes.overlay="{Binding RightPane.IsOverlay}" IsVisible="{Binding RightPane.IsShown}">
+        <!-- One of four shows, opened from the header; the others keep their state while hidden. -->
+        <Panel x:Name="RightPanels">
+          <Panel x:Name="InfoArea" IsVisible="{Binding RightPane.IsInfo}">
+            <views:InspectorPanel x:Name="InfoPane" IsVisible="{Binding HasInspector}" />
+            <TextBlock x:Name="InspectorPlaceholder" Text="{x:Static res:Strings.InspectorEmpty}"
+                       TextWrapping="Wrap" IsVisible="{Binding !HasInspector}" Margin="{StaticResource PanePadding}"
+                       Foreground="{DynamicResource TextSecondaryBrush}" />
+          </Panel>
+          <ContentControl x:Name="JobsSlot" Content="{Binding Jobs}" IsVisible="{Binding RightPane.IsJobs}" />
+          <ContentControl x:Name="ReviewSlot" Content="{Binding Review}" IsVisible="{Binding RightPane.IsReview}" />
+          <ContentControl x:Name="CheckSlot" Content="{Binding CheckPanel}" IsVisible="{Binding RightPane.IsCheck}" />
+        </Panel>
       </Border>
     </Grid>
-  </DockPanel>
     <!-- How many files the pointer drags. -->
     <Canvas IsHitTestVisible="False">
       <Border x:Name="DragLabel" IsVisible="False" Background="{DynamicResource BadgeBackgroundBrush}"
-              CornerRadius="{StaticResource TileRadius}" Padding="{StaticResource DragLabelPadding}">
+              CornerRadius="{DynamicResource TileRadius}" Padding="{StaticResource DragLabelPadding}">
         <TextBlock x:Name="DragLabelText" FontSize="{StaticResource FontSizeSmall}"
                    Foreground="{DynamicResource BadgeTextBrush}" />
       </Border>

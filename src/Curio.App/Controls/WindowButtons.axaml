@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
+             x:Class="Curio.App.Controls.WindowButtons"
+             VerticalAlignment="Top">
+  <!-- The roles let Windows treat them as its own: snap layouts appear over maximize. The clicks are ours. -->
+  <StackPanel Orientation="Horizontal">
+    <Button x:Name="MinimizeButton" Classes="caption" Focusable="False" IsTabStop="False"
+            WindowDecorationProperties.ElementRole="MinimizeButton" Click="OnMinimize"
+            ToolTip.Tip="{x:Static res:Strings.WindowMinimize}"
+            AutomationProperties.Name="{x:Static res:Strings.WindowMinimize}">
+      <ctl:ThemeIcon IconKey="WindowMinimizeGeometry" Size="{StaticResource CaptionIconSize}"
+                     Line="{StaticResource CaptionIconLine}" />
+    </Button>
+    <Button x:Name="MaximizeButton" Classes="caption" Focusable="False" IsTabStop="False"
+            WindowDecorationProperties.ElementRole="MaximizeButton" Click="OnMaximize">
+      <ctl:ThemeIcon x:Name="MaximizeIcon" Size="{StaticResource CaptionIconSize}"
+                     Line="{StaticResource CaptionIconLine}" />
+    </Button>
+    <Button x:Name="CloseButton" Classes="caption close" Focusable="False" IsTabStop="False"
+            WindowDecorationProperties.ElementRole="CloseButton" Click="OnClose"
+            ToolTip.Tip="{x:Static res:Strings.CommonClose}"
+            AutomationProperties.Name="{x:Static res:Strings.CommonClose}">
+      <ctl:ThemeIcon IconKey="WindowCloseGeometry" Size="{StaticResource CaptionIconSize}"
+                     Line="{StaticResource CaptionIconLine}" />
+    </Button>
+  </StackPanel>
+</UserControl>

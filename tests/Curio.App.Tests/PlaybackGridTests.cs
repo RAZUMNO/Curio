@@ -129,6 +129,44 @@ public class PlaybackGridTests
     }
 
     // An import reads the grid again every few seconds: what plays goes on playing.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_stills_of_tiles_in_view_hold_the_loops_back(bool inViewStillWaits)
+    {
+        // 800x600 shows the first 12 files and realizes rows beyond them.
+        await using var g = await Grid.ShowAsync(before: grid =>
+        {
+            grid.Tiles.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Three at most, so that one of the loader's four slots stays free for the others.
+            grid.Tiles.Gated = inViewStillWaits ? id => id == 1 : id => id is > 12 and <= 15;
+        });
+        try
+        {
+            Assert.Equal(12, g.InView.Max(t => t.Id));
+            Assert.True(g.Realized.Count > g.InView.Count);
+            await g.TickUntilAsync(() => g.InView.All(t => (inViewStillWaits && t.Id == 1) || t.Thumbnail is not null), "the stills in view");
+
+            if (!inViewStillWaits)
+            {
+                await g.PlayViewportAsync();
+                return;
+            }
+
+            for (var i = 0; i < 20; i++)
+            {
+                g.Clock.Tick();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Assert.Empty(g.Loops.Calls);
+        }
+        finally
+        {
+            g.Tiles.Gate!.SetResult();
+        }
+    }
+
     [AvaloniaFact]
     public async Task A_reading_in_place_does_not_restart_playback()
     {

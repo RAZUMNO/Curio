@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -7,9 +8,10 @@ namespace Curio.App.Views;
 
 /// <summary>
 /// The settings window. Enter saves (on a button it presses that button), Esc and Cancel close; closing with unsaved
-/// changes asks first. It closes when the view-model says so (saved, or the library is closing).
+/// changes asks first, and any close that did not save puts light or dark back. It closes when the view-model says so
+/// (saved, or the library is closing). It shrinks to fit a small owner.
 /// </summary>
-public partial class SettingsWindow : Window
+public partial class SettingsWindow : DialogWindow
 {
     private SettingsViewModel? _watched;
     private bool _approved;
@@ -23,11 +25,21 @@ public partial class SettingsWindow : Window
         Enter.Attach(this, CancelButton, OnDialogKeyDown);
     }
 
+    // With the list open, Enter picks from it.
+    protected override bool EnterWorks => Sections is not { IsDropDownOpen: true };
+
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
+        if (Owner is Window owner) FitInto(owner);
         _watched = DataContext as SettingsViewModel;
-        if (_watched is not null) _watched.CloseRequested += OnCloseRequested;
+        if (_watched is not null)
+        {
+            _watched.CloseRequested += OnCloseRequested;
+            _watched.FieldRefused += Sections.ShowField;
+        }
+
+        Sections.FocusList();
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
@@ -43,7 +55,23 @@ public partial class SettingsWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
-        if (_watched is not null) _watched.CloseRequested -= OnCloseRequested;
+        if (_watched is null) return;
+        _watched.CloseRequested -= OnCloseRequested;
+        _watched.FieldRefused -= Sections.ShowField;
+        _watched.LeaveAppearance();
+    }
+
+    // Kept inside the owner, and in its middle: the list and the buttons stay in sight, the section scrolls.
+    private void FitInto(Window owner)
+    {
+        var margin = this.FindResource("Space4") as double? ?? 0;
+        var room = owner.ClientSize;
+        var size = new Size(Math.Min(Width, room.Width - margin), Math.Min(Height, room.Height - margin));
+        if (size == new Size(Width, Height)) return;
+        (MinWidth, MinHeight) = (Math.Min(MinWidth, size.Width), Math.Min(MinHeight, size.Height));
+        (Width, Height) = (size.Width, size.Height);
+        Position = owner.Position + PixelPoint.FromPoint(
+            new Point((room.Width - size.Width) / 2, (room.Height - size.Height) / 2), owner.DesktopScaling);
     }
 
     private async Task AskAsync(SettingsViewModel vm)
@@ -70,12 +98,12 @@ public partial class SettingsWindow : Window
 
     private void OnDialogKeyDown(KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && !PlayBox.IsDropDownOpen)
+        if (e.Key == Key.Escape && !Sections.IsDropDownOpen)
         {
             e.Handled = true;
             Close();
         }
-        else if (e.Key == Key.Enter && !PlayBox.IsDropDownOpen && (e.Source is not Button || e.Source is CheckBox))
+        else if (e.Key == Key.Enter && !Sections.IsDropDownOpen && (e.Source is not Button || e.Source is CheckBox))
         {
             e.Handled = true;
             if (_watched is { } vm && vm.SaveCommand.CanExecute(null)) vm.SaveCommand.Execute(null);

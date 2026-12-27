@@ -1,0 +1,57 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctl="using:Curio.App.Controls">
+  <!-- A grid of tiles (ListBox.tiles). The theme's painter draws all of a tile, its selection and the keyboard's
+       outline too, so the row is bare and only tells the tile how the list treats it. -->
+  <Styles.Resources>
+    <ControlTheme x:Key="TileItem" TargetType="ListBoxItem">
+      <Setter Property="Padding" Value="{StaticResource TilePadding}" />
+      <Setter Property="Template">
+        <ControlTemplate TargetType="ListBoxItem">
+          <!-- Transparent, so that a press between two tiles is still on a row. -->
+          <ContentPresenter Name="PART_ContentPresenter" Background="Transparent" Padding="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+
+  <Style Selector="ListBox.tiles">
+    <Setter Property="ItemContainerTheme" Value="{StaticResource TileItem}" />
+    <Setter Property="Padding" Value="{StaticResource GridPadding}" />
+  </Style>
+  <Style Selector="ListBox.tiles > ListBoxItem">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+
+  <Style Selector="ctl|TileView">
+    <Setter Property="Painter" Value="{DynamicResource TilePainter}" />
+    <Setter Property="Background" Value="{DynamicResource MatBrush}" />
+    <Setter Property="IconBrush" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="BadgeBackground" Value="{DynamicResource BadgeBackgroundBrush}" />
+    <Setter Property="BadgeForeground" Value="{DynamicResource BadgeTextBrush}" />
+    <Setter Property="AccentBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="OnAccentBrush" Value="{DynamicResource OnAccentBrush}" />
+    <Setter Property="SelectedBrush" Value="{DynamicResource SelectedBrush}" />
+    <Setter Property="HoverFrameBrush" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="FocusBrush" Value="{DynamicResource FocusBrush}" />
+    <Setter Property="Tick" Value="{DynamicResource PickGeometry}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource TileRadius}" />
+    <Setter Property="BadgeRadius" Value="{DynamicResource BadgeRadius}" />
+    <Setter Property="BadgeMargin" Value="{StaticResource BadgeMargin}" />
+    <Setter Property="BadgePadding" Value="{StaticResource BadgeLabelPadding}" />
+    <Setter Property="BadgeHeight" Value="{StaticResource BadgeHeight}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+    <Setter Property="IconSize" Value="{StaticResource PlaceholderIconSize}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected ctl|TileView">
+    <Setter Property="IsSelected" Value="True" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover ctl|TileView">
+    <Setter Property="IsHovered" Value="True" />
+  </Style>
+  <Style Selector="ListBoxItem:focus-visible ctl|TileView">
+    <Setter Property="HasKeyboardFocus" Value="True" />
+  </Style>
+</Styles>

@@ -73,7 +73,7 @@ public class SmartFolderPageTests
     public async Task The_placeholder_is_gone_and_saving_is_offered_with_text_or_a_folder()
     {
         await using var f = await FolderFixture.OpenAsync();
-        Assert.Equal(["inbox", "all", "trash", "tags", "downloads"], f.Page.NavItems.Select(n => n.Key));
+        Assert.Equal(["inbox", "all", "trash", "tags"], f.Page.NavItems.Select(n => n.Key));
         Assert.False(Shows(f, "SaveSearchButton"));
         f.Search.Text = "width:>1";
         Assert.True(Shows(f, "SaveSearchButton"));
@@ -174,7 +174,7 @@ public class SmartFolderPageTests
         Assert.Null(f.Search.Folder);
         Assert.Equal(LibraryView.All, request.View);
         Assert.Equal(new SortOrder(SortKey.Size, false), request.Sort);
-        Assert.Equal("all", f.Page.SelectedView!.Key);
+        Assert.Null(f.Page.SelectedView);
         Assert.False(f.Row("Fate").IsCurrent);
         await f.ShowsAsync(6);
         Assert.True(Row(f, "Wide").IsCurrent);

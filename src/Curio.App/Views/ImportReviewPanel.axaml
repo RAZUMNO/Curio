@@ -2,35 +2,58 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.ImportReviewPanel"
-             x:DataType="vm:ImportReviewViewModel">
+             x:DataType="vm:ImportReviewViewModel"
+             FontSize="{StaticResource FontSizeBody}">
   <UserControl.Styles>
-    <Style Selector="TextBlock">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
-    <Style Selector="TextBlock.secondary">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-    </Style>
-    <Style Selector="Border.warning">
-      <Setter Property="Background" Value="{DynamicResource BannerWarningBrush}" />
-      <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
-    </Style>
+    <StyleInclude Source="avares://Curio.App/Views/PanelStyles.axaml" />
     <Style Selector="ListBox#ReviewList > ListBoxItem" x:DataType="vm:ReviewItemViewModel">
-      <Setter Property="Padding" Value="{StaticResource ChipPadding}" />
+      <Setter Property="Padding" Value="{StaticResource PanelEntryPadding}" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource PanelEntryBorderThickness}" />
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
     </Style>
-    <Style Selector="WrapPanel > Button">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-      <Setter Property="Margin" Value="{StaticResource ChipMargin}" />
+    <!-- A tall block with pictures: a quieter fill than a row's, and only the name heavier, for heavier text in the
+         comparison means that it differs. -->
+    <Style Selector="ListBox#ReviewList > ListBoxItem:selected">
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style Selector="ListBox#ReviewList > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="ListBox#ReviewList TextBlock.entryTitle">
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="ListBox#ReviewList > ListBoxItem:selected TextBlock.entryTitle">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="WrapPanel > Button.quiet">
+      <Setter Property="MinHeight" Value="{StaticResource ButtonHeight}" />
+    </Style>
+    <!-- The frame of one picture, on the preview's mat. -->
+    <Style Selector="Border.picture">
+      <Setter Property="Background" Value="{DynamicResource MatBrush}" />
+      <Setter Property="Height" Value="{StaticResource PanelPictureHeight}" />
+      <Setter Property="Padding" Value="{StaticResource PopupPadding}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
+    </Style>
+    <Style Selector="Grid#Compare TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="Grid#Compare TextBlock.differs">
+      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
   </UserControl.Styles>
 
   <DockPanel>
+    <ctl:PanelHeader DockPanel.Dock="Top" Title="{x:Static res:Strings.RightPaneReview}" />
     <ComboBox x:Name="KindFilter" DockPanel.Dock="Top" HorizontalAlignment="Stretch" ItemsSource="{Binding Filters}"
-              SelectedItem="{Binding SelectedFilter}" Margin="{StaticResource SidebarMenuMargin}"
-              AutomationProperties.Name="{x:Static res:Strings.ReviewFilterName}">
+              SelectedItem="{Binding SelectedFilter}" Margin="{StaticResource PanelTopPadding}"
+              IsVisible="{Binding Count}" AutomationProperties.Name="{x:Static res:Strings.ReviewFilterName}">
       <ComboBox.ItemTemplate>
         <DataTemplate x:DataType="vm:ReviewFilter">
           <TextBlock Text="{Binding Title}" />
@@ -38,40 +61,95 @@
       </ComboBox.ItemTemplate>
     </ComboBox>
 
-    <WrapPanel x:Name="Actions" DockPanel.Dock="Bottom">
-      <Button x:Name="Peek" Content="{x:Static res:Strings.ReviewPeek}" Command="{Binding PeekCommand}"
-              ToolTip.Tip="{x:Static res:Strings.ReviewPeekTip}" />
-      <Button x:Name="ImportAnyway" Content="{x:Static res:Strings.ReviewImportAnyway}" Command="{Binding ImportAnywayCommand}"
-              IsVisible="{Binding ShowImportActions}" ToolTip.Tip="{x:Static res:Strings.ReviewImportAnywayTip}" />
-      <Button x:Name="Skip" Content="{x:Static res:Strings.ReviewSkip}" Command="{Binding SkipCommand}"
-              IsVisible="{Binding ShowImportActions}" ToolTip.Tip="{x:Static res:Strings.ReviewSkipTip}" />
-      <Button x:Name="Restore" Content="{x:Static res:Strings.ReviewRestore}" Command="{Binding RestoreCommand}"
-              IsVisible="{Binding ShowTrashActions}" ToolTip.Tip="{x:Static res:Strings.ReviewRestoreTip}" />
-      <Button x:Name="Discard" Content="{x:Static res:Strings.ReviewDiscard}" Command="{Binding DiscardCommand}"
-              IsVisible="{Binding ShowTrashActions}" ToolTip.Tip="{x:Static res:Strings.ReviewDiscardTip}" />
-      <Button x:Name="Later" Content="{x:Static res:Strings.ReviewLater}" Command="{Binding LaterCommand}"
-              IsVisible="{Binding ShowTrashActions}" ToolTip.Tip="{x:Static res:Strings.ReviewLaterTip}" />
-    </WrapPanel>
+    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource SeparatorBrush}"
+            BorderThickness="{StaticResource PanelBarBorderThickness}" Padding="{StaticResource PanelEntryPadding}"
+            IsVisible="{Binding !IsEmpty}">
+      <!-- What deletes comes last, after every harmless choice. -->
+      <WrapPanel x:Name="Actions" ItemSpacing="{StaticResource Space2}" LineSpacing="{StaticResource Space2}">
+        <Button x:Name="ImportAnyway" Classes.main="{Binding !ShowTrashActions}"
+                Content="{x:Static res:Strings.ReviewImportAnyway}" Command="{Binding ImportAnywayCommand}"
+                IsVisible="{Binding ShowImportActions}" ToolTip.Tip="{x:Static res:Strings.ReviewImportAnywayTip}" />
+        <Button x:Name="Restore" Classes="main" Content="{x:Static res:Strings.ReviewRestore}" Command="{Binding RestoreCommand}"
+                IsVisible="{Binding ShowTrashActions}" ToolTip.Tip="{x:Static res:Strings.ReviewRestoreTip}" />
+        <Button x:Name="Later" Classes="quiet" Content="{x:Static res:Strings.ReviewLater}" Command="{Binding LaterCommand}"
+                IsVisible="{Binding ShowTrashActions}" ToolTip.Tip="{x:Static res:Strings.ReviewLaterTip}" />
+        <Button x:Name="Peek" Classes="quiet" Content="{x:Static res:Strings.ReviewPeek}" Command="{Binding PeekCommand}"
+                ToolTip.Tip="{x:Static res:Strings.ReviewPeekTip}" />
+        <Button x:Name="Skip" Classes="danger" Content="{x:Static res:Strings.ReviewSkip}" Command="{Binding SkipCommand}"
+                IsVisible="{Binding ShowImportActions}" ToolTip.Tip="{x:Static res:Strings.ReviewSkipTip}" />
+        <Button x:Name="Discard" Classes="danger" Content="{x:Static res:Strings.ReviewDiscard}" Command="{Binding DiscardCommand}"
+                IsVisible="{Binding ShowTrashActions}" ToolTip.Tip="{x:Static res:Strings.ReviewDiscardTip}" />
+      </WrapPanel>
+    </Border>
 
     <Panel>
-      <TextBlock Classes="secondary" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" />
+      <ctl:EmptyNote IconKey="ReviewGeometry" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}"
+                     Margin="{StaticResource PanelPadding}" />
       <!-- A ListBox virtualizes its rows. -->
       <ListBox x:Name="ReviewList" ItemsSource="{Binding Items}" Selection="{Binding Selection}" SelectionMode="Multiple"
-               Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                AutomationProperties.Name="{x:Static res:Strings.RightPaneReview}">
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:ReviewItemViewModel">
             <StackPanel Spacing="{StaticResource Space1}">
-              <TextBlock Text="{Binding Name}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+              <TextBlock Classes="entryTitle" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
               <TextBlock Classes="secondary" Text="{Binding RealType}" IsVisible="{Binding HasRealType}" />
               <TextBlock Classes="secondary" Text="{Binding Explanation}" />
               <TextBlock Classes="secondary" Text="{Binding Place}" IsVisible="{Binding HasPlace}" />
-              <Border Classes="warning" IsVisible="{Binding HasWarning}">
-                <TextBlock Text="{Binding Warning}" />
-              </Border>
-              <Border Classes="warning" IsVisible="{Binding HasProblem}">
-                <TextBlock Text="{Binding Problem}" />
-              </Border>
+              <DockPanel IsVisible="{Binding HasWarning}" HorizontalSpacing="{StaticResource Space2}">
+                <ctl:ThemeIcon DockPanel.Dock="Left" IconKey="WarningGeometry" VerticalAlignment="Top"
+                               Foreground="{DynamicResource ErrorTextBrush}" />
+                <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" />
+              </DockPanel>
+              <DockPanel IsVisible="{Binding HasProblem}" HorizontalSpacing="{StaticResource Space2}">
+                <ctl:ThemeIcon DockPanel.Dock="Left" IconKey="WarningGeometry" VerticalAlignment="Top"
+                               Foreground="{DynamicResource ErrorTextBrush}" />
+                <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" />
+              </DockPanel>
+              <!-- The two side by side; rows of the same grid, so that line stands beside line. -->
+              <ContentControl Content="{Binding Comparison}" IsVisible="{Binding Comparison, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <ContentControl.ContentTemplate>
+                  <DataTemplate x:DataType="vm:ReviewComparisonViewModel">
+                    <Grid x:Name="Compare" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                          ColumnSpacing="{StaticResource Space2}" RowSpacing="{StaticResource Space1}"
+                          Margin="{StaticResource DialogButtonsMargin}">
+                      <TextBlock Classes="secondary" Text="{x:Static res:Strings.ReviewPeekNew}" />
+                      <TextBlock Grid.Column="1" Classes="secondary" Text="{Binding Peek.MatchTitle}" />
+                      <Border Grid.Row="1" Classes="picture">
+                        <Panel>
+                          <Image Source="{Binding Peek.NewBitmap}" Stretch="Uniform" StretchDirection="DownOnly"
+                                 AutomationProperties.Name="{x:Static res:Strings.ReviewPeekNew}" />
+                          <TextBlock Classes="secondary" Text="{Binding Peek.NewNote}" HorizontalAlignment="Center"
+                                     VerticalAlignment="Center" />
+                        </Panel>
+                      </Border>
+                      <Border Grid.Row="1" Grid.Column="1" Classes="picture">
+                        <Panel>
+                          <Image Source="{Binding Peek.MatchBitmap}" Stretch="Uniform" StretchDirection="DownOnly"
+                                 AutomationProperties.Name="{Binding Peek.MatchTitle}" />
+                          <TextBlock Classes="secondary" Text="{Binding Peek.MatchNote}" HorizontalAlignment="Center"
+                                     VerticalAlignment="Center" />
+                          <!-- A file that is gone has no picture to show. -->
+                          <ctl:ThemeIcon IconKey="PlaceholderOtherGeometry" Size="{StaticResource PanelPictureIconSize}"
+                                         Foreground="{DynamicResource TextSecondaryBrush}" IsVisible="{Binding !HasMatch}"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Panel>
+                      </Border>
+                      <ctl:SaidTextBlock Grid.Row="2" Classes.differs="{Binding NameDiffers}" Text="{Binding NewName}" AutomationProperties.Name="{Binding NewNameSaid}"
+                                 ToolTip.Tip="{Binding NewName}" MaxLines="3" TextTrimming="CharacterEllipsis" />
+                      <ctl:SaidTextBlock Grid.Row="2" Grid.Column="1" Classes.differs="{Binding NameDiffers}" Text="{Binding MatchName}" AutomationProperties.Name="{Binding MatchNameSaid}"
+                                 ToolTip.Tip="{Binding MatchName}" MaxLines="3" TextTrimming="CharacterEllipsis" />
+                      <ctl:SaidTextBlock Grid.Row="3" Classes.differs="{Binding SizeDiffers}" Text="{Binding NewSize}" AutomationProperties.Name="{Binding NewSizeSaid}" FontFeatures="tnum" />
+                      <ctl:SaidTextBlock Grid.Row="3" Grid.Column="1" Classes.differs="{Binding SizeDiffers}" Text="{Binding MatchSize}" AutomationProperties.Name="{Binding MatchSizeSaid}"
+                                 FontFeatures="tnum" />
+                      <ctl:SaidTextBlock Grid.Row="4" Classes.differs="{Binding DimensionsDiffer}" Text="{Binding NewDimensions}" AutomationProperties.Name="{Binding NewDimensionsSaid}"
+                                 FontFeatures="tnum" />
+                      <ctl:SaidTextBlock Grid.Row="4" Grid.Column="1" Classes.differs="{Binding DimensionsDiffer}"
+                                 Text="{Binding MatchDimensions}" AutomationProperties.Name="{Binding MatchDimensionsSaid}" FontFeatures="tnum" />
+                    </Grid>
+                  </DataTemplate>
+                </ContentControl.ContentTemplate>
+              </ContentControl>
             </StackPanel>
           </DataTemplate>
         </ListBox.ItemTemplate>

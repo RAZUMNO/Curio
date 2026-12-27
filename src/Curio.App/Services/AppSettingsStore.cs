@@ -11,43 +11,57 @@ namespace Curio.App.Services;
 /// </summary>
 public sealed class AppSettingsStore(string path)
 {
+    private const int ReadAttempts = 5;
+
     private readonly object _lock = new();
 
     /// <summary><c>%LOCALAPPDATA%\Curio\settings.json</c> on Windows; <c>$XDG_DATA_HOME</c> or <c>~/.local/share</c> elsewhere.</summary>
     public static string DefaultPath() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Curio", "settings.json");
 
+    /// <summary>Test seam: the pause before a file that could not be read is read again.</summary>
+    internal Action<TimeSpan> Wait { get; init; } = Thread.Sleep;
+
     /// <summary>The stored settings, or the defaults when there are none or they are corrupt.</summary>
     public AppSettings Load()
     {
         lock (_lock)
         {
-            string text;
             try
             {
-                text = File.ReadAllText(path);
-            }
-            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
-            {
-                return new AppSettings();
+                return Read();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 Trace.TraceWarning($"App settings '{path}' cannot be read, defaults are used: {e.Message}");
                 return new AppSettings();
             }
+        }
+    }
 
-            try
-            {
-                var settings = JsonSerializer.Deserialize(text, AppJson.Default.AppSettings) ?? throw new JsonException("The file holds null.");
-                // The converter also takes numbers, so a hand-edited file can name no value at all.
-                return settings.PlayInGrid is { } play && !Enum.IsDefined(play) ? settings with { PlayInGrid = null } : settings;
-            }
-            catch (JsonException e)
-            {
-                KeepCorruptCopy(e);
-                return new AppSettings();
-            }
+    // Throws when there is a file and it cannot be read.
+    private AppSettings Read()
+    {
+        string text;
+        try
+        {
+            text = File.ReadAllText(path);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new AppSettings();
+        }
+
+        try
+        {
+            var settings = JsonSerializer.Deserialize(text, AppJson.Default.AppSettings) ?? throw new JsonException("The file holds null.");
+            // The converter also takes numbers, so a hand-edited file can name no value at all.
+            return settings.PlayInGrid is { } play && !Enum.IsDefined(play) ? settings with { PlayInGrid = null } : settings;
+        }
+        catch (JsonException e)
+        {
+            KeepCorruptCopy(e);
+            return new AppSettings();
         }
     }
 
@@ -75,6 +89,32 @@ public sealed class AppSettingsStore(string path)
                 try { if (File.Exists(temp)) File.Delete(temp); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the next save overwrites it */ }
                 throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Saves the stored settings with <paramref name="change"/> made to them, in one step, so that no other save comes
+    /// between the read and the write. A file that cannot be read is tried again for a short while and then left as it
+    /// is: defaults written over it would lose what it holds. Throws what that read threw, or like <see cref="Save"/>.
+    /// </summary>
+    public void Update(Func<AppSettings, AppSettings> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        lock (_lock) Save(change(ReadToChange()));
+    }
+
+    private AppSettings ReadToChange()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return Read();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < ReadAttempts)
+            {
+                Wait(TimeSpan.FromMilliseconds(50));
             }
         }
     }

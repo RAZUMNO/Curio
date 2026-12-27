@@ -442,11 +442,14 @@ import starts and is dropped after 5 minutes without imports, so it costs no idl
   cap and regenerated on demand.
 - Grid playback: only visible tiles; each tile keeps its current frame and decodes the next
   off the UI thread on one shared timer (SkiaSharp `SKCodec` frame decoding); tiles that play
-  keep playing while the grid scrolls, and no new loop is read until it rests; playback pauses
-  when the window is minimized.
+  keep playing while the grid scrolls, and a tile that has been in view for 300 ms gets its loop
+  although the grid still moves (a fling starts nothing for the tiles that rush past). Still
+  thumbnails of tiles in view come first: loops wait for them, not for those of the rows
+  realized around the view. While the grid moves only stored loops are read; one that is still to be
+  made is made once the grid rests. Playback pauses when the window is minimized.
 - Setting **Keep playing while scrolling** (on by default, for a PC that stutters): off, the
-  playing tiles hold the frame they show, nothing is decoded, and 200 ms after the last scroll
-  they go on from that frame. It has no effect with *Play in grid* Off.
+  playing tiles hold the frame they show, nothing is decoded and no new loop is read, and 200 ms
+  after the last scroll they go on from that frame. It has no effect with *Play in grid* Off.
 - Setting **Play in grid**: Off / GIFs only / GIFs and videos. Default *GIFs and videos*,
   or *Off* when Windows "Animation effects" is off.
 - Budget: decoded preview frames ≤ 64 MB (tested). The architecture spec's idle-RAM
@@ -816,8 +819,13 @@ sync folder (`ts-tm3`).
   be determined (a size policy, or no `MaxCapacity`, with the volume size unreadable; the policy replaces `MaxCapacity`, so no fallback to it), or a settings or policy key cannot be read.
   Only the "is the bin turned off" question is left to the sink when its inputs are unknown. A volume whose bin is turned off
   also answers "cannot recycle" up front, for the import dialog's note.
-- §7.3 tiles keep playing while the grid scrolls instead of showing `t256`; no new loop is read
-  until the grid rests for 200 ms (user feedback from the Windows check, 2026-12-23).
+- §7.3 tiles keep playing while the grid scrolls instead of showing `t256` (user feedback from
+  the Windows check, 2026-12-23).
+- §7.3 a tile that stays in view for 300 ms gets its loop during a scroll too (until then no loop
+  was read before the grid had rested for 200 ms; user report from the Windows check of the new
+  look, bead ts-8lt.32).
+- §7.3 during a scroll only stored loops are read: making one (ffmpeg) waits until the grid rests
+  (a scroll otherwise started, ended and started again the making of the same file, bead ts-8lt.32).
 - §7.3 that is now a setting, **Keep playing while scrolling**, on by default, so that a low-end
   PC can turn it off (user request, 2026-12-23).
 - §7 A reading of new files that is left out because a tile is selected or the grid is scrolled

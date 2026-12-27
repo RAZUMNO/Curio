@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Curio.App.Controls;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
@@ -123,8 +124,7 @@ public class ShellSnapshotTests
         {
             var library = Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
             var page = UiTestHarness.LibraryPageOf(window);
-            Assert.Equal(5, Visible<ListBoxItem>(page.FindControl<ListBox>("NavigationList")!).Count);
-            Assert.Equal(4, Visible<TabItem>(page.FindControl<TabControl>("RightTabs")!).Count);
+            Assert.Equal(4, page.GetVisualDescendants().OfType<StateButton>().Count(b => b.IsEffectivelyVisible && b.Classes.Contains("place")));
             Assert.True(ShowsText(page, library.StatusText));
             var frame = Snapshots.Capture(window, "shell-library-empty");
             Assert.True(Snapshots.DistinctColors(frame) >= 4);

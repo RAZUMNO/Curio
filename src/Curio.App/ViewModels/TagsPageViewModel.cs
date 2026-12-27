@@ -93,6 +93,14 @@ public sealed partial class TagsPageViewModel : ObservableObject
     [ObservableProperty]
     public partial string EmptyText { get; private set; } = "";
 
+    /// <summary>The list was read and there is nothing in it to show.</summary>
+    [ObservableProperty]
+    public partial bool HasNoRows { get; private set; }
+
+    /// <summary>The list could not be read again: the old rows stay, and <see cref="EmptyText"/> says why.</summary>
+    [ObservableProperty]
+    public partial bool HasStaleRows { get; private set; }
+
     /// <summary>A double click or Enter on a tag.</summary>
     public event Action<TagRef>? SearchRequested;
 
@@ -285,6 +293,8 @@ public sealed partial class TagsPageViewModel : ObservableObject
             ? Strings.TagsPageCountOne
             : string.Format(CultureInfo.CurrentCulture, Strings.TagsPageCount, Rows.Count);
         IsEmpty = ids is null || Rows.Count == 0;
+        HasNoRows = IsEmpty && Rows.Count == 0;
+        HasStaleRows = IsEmpty && Rows.Count > 0;
         EmptyText = ids is null ? Strings.TagsPageReadFailed
             : string.IsNullOrWhiteSpace(filter) ? Strings.TagsPageNoTags : Strings.TagsPageNoMatch;
         if (_again) Read(toTop: false);

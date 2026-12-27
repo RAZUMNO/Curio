@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Curio.App.Controls;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
@@ -12,7 +13,9 @@ public partial class ReviewPeekWindow : Window
 
     public ReviewPeekWindow()
     {
+        WindowFrame.Attach(this);
         InitializeComponent();
+        EnterMark.Attach(this);
         CloseButton.Click += (_, _) => Close();
         KeyDown += (_, e) =>
         {
@@ -20,6 +23,12 @@ public partial class ReviewPeekWindow : Window
             e.Handled = true;
             Close();
         };
+    }
+
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        Veil.Cast(this);
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -35,6 +44,7 @@ public partial class ReviewPeekWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        Veil.Lift(this);
         base.OnClosed(e);
         var vm = _vm;
         Unfollow();

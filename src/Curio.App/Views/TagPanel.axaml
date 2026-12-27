@@ -3,35 +3,70 @@
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:views="using:Curio.App.Views"
              xmlns:res="using:Curio.App.Resources"
+             xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.TagPanel"
              x:DataType="vm:TagPanelViewModel">
+  <UserControl.Resources>
+    <!-- One menu for every chip: it goes to the chip it is asked on (see the code). -->
+    <ContextMenu x:Key="TagMenu" x:DataType="vm:TagPanelItem">
+      <MenuItem Name="AddToSearchItem" Header="{x:Static res:Strings.TagsMenuAddToSearch}" Command="{Binding AddToSearch}" />
+      <MenuItem Name="ExcludeItem" Header="{x:Static res:Strings.TagsMenuExclude}" Command="{Binding Exclude}" />
+      <Separator IsVisible="{Binding Row.CanEdit}" />
+      <MenuItem Name="RenameItem" Header="{x:Static res:Strings.TagsMenuRename}" Command="{Binding Rename}"
+                IsVisible="{Binding Row.CanEdit}" />
+      <MenuItem Name="SynonymItem" Header="{x:Static res:Strings.TagsMenuSynonym}" Command="{Binding AddSynonym}"
+                IsVisible="{Binding Row.CanEdit}" />
+      <MenuItem Name="ParentItem" Header="{x:Static res:Strings.TagsMenuParent}" Command="{Binding AddParent}"
+                IsVisible="{Binding Row.CanEdit}" />
+    </ContextMenu>
+    <DataTemplate x:Key="Group" x:DataType="vm:TagPanelGroup">
+      <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Margin="{StaticResource TagGroupMargin}">
+        <TextBlock x:Name="GroupName" Width="{StaticResource TagGroupColumn}" Text="{Binding Header.Title}"
+                   views:TagColor.Key="{Binding Header.ColorKey}" TextTrimming="CharacterEllipsis"
+                   ToolTip.Tip="{Binding Header.Title}" VerticalAlignment="Top"
+                   Padding="{StaticResource TagGroupNamePadding}" />
+        <ItemsControl Grid.Column="1" ItemsSource="{Binding Shown}" AutomationProperties.Name="{Binding Header.Title}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel ItemSpacing="{StaticResource TagChipGap}" LineSpacing="{StaticResource TagChipGap}" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TagPanelItem">
+              <ctl:TagChip Text="{Binding Row.Name}" CountText="{Binding Row.CountText}" ColorKey="{Binding Row.ColorKey}"
+                           IsImplied="{Binding Row.IsDimmed}" AccessibleName="{Binding Row.AccessibleName}"
+                           Command="{Binding Search}" ToolTip.Tip="{Binding Row.Tooltip}"
+                           AddCommand="{Binding AddShown}" AddName="{Binding Row.AddAllName}"
+                           RemoveCommand="{Binding RemoveShown}" RemoveName="{Binding Row.RemoveName}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button x:Name="MoreTags" Grid.Row="1" Grid.Column="1" Classes="link" Content="{Binding MoreText}"
+                Command="{Binding ShowMore}" IsVisible="{Binding HasMore}" HorizontalAlignment="Left" />
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
   <UserControl.Styles>
-    <Style Selector="TextBlock">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Style Selector="ItemsControl.many">
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </Setter>
     </Style>
     <Style Selector="TextBlock.secondary">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
-    <Style Selector="TextBlock.heading">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
+    <Style Selector="TextBlock#GroupName">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="LineHeight" Value="{StaticResource TagChipHeight}" />
     </Style>
-    <Style Selector="Button.flat">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="{StaticResource TagButtonPadding}" />
-      <Setter Property="MinHeight" Value="{StaticResource TagRowHeight}" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
-    </Style>
-    <Style Selector="Button.name">
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-    </Style>
-    <!-- Dimmed by colour, not by opacity, so that it stays readable. -->
-    <Style Selector="StackPanel.dimmed Button.name TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Style Selector="Button#MoreTags">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="MinHeight" Value="{StaticResource TagChipHeight}" />
+      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
     </Style>
   </UserControl.Styles>
 
@@ -43,70 +78,15 @@
     <TextBlock x:Name="Failure" Classes="secondary" TextWrapping="Wrap" Text="{Binding Failure}" IsVisible="{Binding HasFailed}" />
     <TextBlock x:Name="NoTags" Classes="secondary" Text="{x:Static res:Strings.TagsPanelNone}" IsVisible="{Binding HasNoTags}" />
 
-    <!-- Virtualized inside the page's one ScrollViewer: many selected files can have thousands of tags. -->
-    <ItemsControl x:Name="TagList" ItemsSource="{Binding Entries}">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate>
-          <VirtualizingStackPanel />
-        </ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
-      <ItemsControl.DataTemplates>
-        <DataTemplate DataType="vm:TagPanelHeader" x:DataType="vm:TagPanelHeader">
-          <TextBlock Classes="heading" Text="{Binding Title}" views:TagColor.Key="{Binding ColorKey}"
-                     Margin="{StaticResource TagHeaderMargin}" />
+    <!-- A group's name on the left, its chips beside it. Groups and chips come a few at a time (see the view model), and
+         a group has chips for 60 of its tags until more are asked for. -->
+    <ItemsControl x:Name="TagList" ItemsSource="{Binding Lists}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:TagPanelList">
+          <ItemsControl x:Name="TagGroups" ItemsSource="{Binding Groups}" IsVisible="{Binding IsShown}"
+                        Classes.many="{Binding HasManyGroups}" ItemTemplate="{StaticResource Group}" />
         </DataTemplate>
-        <DataTemplate DataType="vm:TagPanelItem" x:DataType="vm:TagPanelItem">
-          <Grid ColumnDefinitions="*,Auto,Auto,Auto" Background="Transparent">
-            <Grid.ContextMenu>
-              <ContextMenu>
-                <MenuItem Name="AddToSearchItem" Header="{x:Static res:Strings.TagsMenuAddToSearch}" Command="{Binding AddToSearch}" />
-                <MenuItem Name="ExcludeItem" Header="{x:Static res:Strings.TagsMenuExclude}" Command="{Binding Exclude}" />
-                <Separator IsVisible="{Binding Row.CanEdit}" />
-                <MenuItem Name="RenameItem" Header="{x:Static res:Strings.TagsMenuRename}" Command="{Binding Rename}"
-                          IsVisible="{Binding Row.CanEdit}" />
-                <MenuItem Name="SynonymItem" Header="{x:Static res:Strings.TagsMenuSynonym}" Command="{Binding AddSynonym}"
-                          IsVisible="{Binding Row.CanEdit}" />
-                <MenuItem Name="ParentItem" Header="{x:Static res:Strings.TagsMenuParent}" Command="{Binding AddParent}"
-                          IsVisible="{Binding Row.CanEdit}" />
-              </ContextMenu>
-            </Grid.ContextMenu>
-            <StackPanel Grid.Column="0" Classes.dimmed="{Binding Row.IsDimmed}" VerticalAlignment="Center">
-              <Button x:Name="NameButton" Classes="flat name" Command="{Binding Search}" ToolTip.Tip="{Binding Row.Name}"
-                      AutomationProperties.Name="{Binding Row.AccessibleName}">
-                <TextBlock Text="{Binding Row.Name}" TextTrimming="CharacterEllipsis" />
-              </Button>
-              <TextBlock x:Name="Note" Classes="secondary" Text="{Binding Row.Note}" IsVisible="{Binding Row.HasNote}"
-                         TextWrapping="Wrap" Margin="{StaticResource TagNoteMargin}" />
-            </StackPanel>
-            <Button x:Name="AddAllButton" Grid.Column="1" Classes="flat" Content="{x:Static res:Strings.TagsPanelAddAll}"
-                    Command="{Binding AddToAll}" IsVisible="{Binding Row.CanAddToAll}" VerticalAlignment="Center"
-                    AutomationProperties.Name="{Binding Row.AddAllName}" />
-            <TextBlock x:Name="Count" Grid.Column="2" Classes="secondary" Text="{Binding Row.CountText}"
-                       VerticalAlignment="Center" Margin="{StaticResource TagRowColumnMargin}" />
-            <!-- The column keeps its width without the button, so that the counts line up. -->
-            <Panel Grid.Column="3" Width="{StaticResource TagRowHeight}">
-              <Button x:Name="RemoveButton" Classes="flat" Content="✕" Command="{Binding Remove}"
-                      HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding Row.CanRemove}"
-                      ToolTip.Tip="{Binding Row.RemoveName}" AutomationProperties.Name="{Binding Row.RemoveName}" />
-            </Panel>
-          </Grid>
-        </DataTemplate>
-      </ItemsControl.DataTemplates>
+      </ItemsControl.ItemTemplate>
     </ItemsControl>
-
-    <DockPanel x:Name="RatingRow" Margin="{StaticResource TagHeaderMargin}">
-      <TextBlock DockPanel.Dock="Left" Classes="secondary" Text="{x:Static res:Strings.RatingLabel}"
-                 Width="{StaticResource InspectorLabelWidth}" VerticalAlignment="Center" />
-      <ComboBox x:Name="RatingPicker" ItemsSource="{Binding Ratings}" SelectedItem="{Binding Rating}"
-                IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch"
-                PlaceholderText="{Binding RatingPlaceholder}"
-                AutomationProperties.Name="{x:Static res:Strings.RatingLabel}">
-        <ComboBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:RatingChoice">
-            <TextBlock Text="{Binding Text}" />
-          </DataTemplate>
-        </ComboBox.ItemTemplate>
-      </ComboBox>
-    </DockPanel>
   </StackPanel>
 </UserControl>
