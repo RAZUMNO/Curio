@@ -278,6 +278,13 @@ public class UpdatesViewModelTests
         Assert.NotEqual(Strings.UpdateGone, rig.Updates.StateText);
     }
 
+    [Fact]
+    public void A_newer_version_that_was_not_downloaded_is_told()
+    {
+        Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.UpdateNewer, "9.8.7"),
+            UpdatesViewModel.Text(new UpdateState(UpdatePhase.Idle, new Version(9, 8, 7)), 0, 0));
+    }
+
     [AvaloniaFact]
     public async Task Restart_now_while_the_update_program_runs_says_that()
     {

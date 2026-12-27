@@ -232,6 +232,7 @@
   <data name="UpdateDownloading" xml:space="preserve"><value>Downloading Curio {0}, {1} %</value></data>
   <data name="UpdateNone" xml:space="preserve"><value>Up to date. Last checked {0}.</value></data>
   <data name="UpdateNever" xml:space="preserve"><value>Not checked yet.</value></data>
+  <data name="UpdateNewer" xml:space="preserve"><value>Curio {0} is out. Check for updates to get it.</value></data>
   <data name="UpdateTimeToday" xml:space="preserve"><value>today at {0}</value></data>
   <data name="UpdateTimeYesterday" xml:space="preserve"><value>yesterday at {0}</value></data>
   <data name="UpdateNotInstalled" xml:space="preserve"><value>This copy was not installed, so it does not update itself.</value></data>

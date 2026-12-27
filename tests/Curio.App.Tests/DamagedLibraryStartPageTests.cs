@@ -202,6 +202,24 @@ public sealed class DamagedLibraryStartPageTests
         await shell.CloseLibraryAsync();
     }
 
+    // The first line of the list can be the database that a restore put aside: not what "newest backup" means.
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void Asked_to_choose_the_list_does_not_start_at_a_replaced_database(bool chooseOne, int selected)
+    {
+        BackupFile[] files =
+        [
+            new("library-replaced", 3, 1, BackupKind.Replaced),
+            new("library-newer", 2, 1, BackupKind.Backup),
+            new("library-older", 1, 1, BackupKind.Backup),
+        ];
+
+        var list = new RestoreBackupViewModel(files, chooseOne: chooseOne);
+
+        Assert.Same(list.Rows[selected], list.Selected);
+    }
+
     [Fact]
     public void A_folder_that_cannot_be_read_is_said_before_the_choice()
     {

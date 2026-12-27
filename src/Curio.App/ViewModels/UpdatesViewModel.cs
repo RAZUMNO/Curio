@@ -25,6 +25,7 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
     private readonly IWebPages _pages;
     private readonly HashSet<Version> _told = [];
     private (ToastMessage Message, Version Version)? _message;
+    private ToastMessage? _gone;   // the message that says the download is gone
     private (string Text, int Looks)? _said;   // what a click did not get done: until the next click or a finished look
     private (string?, UpdatePhase, Version?) _announced;
     private bool _checked;       // "Check now" was pressed: what it fetches is news also with automatic updates off
@@ -112,6 +113,7 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
         UpdatePhase.Downloading => Format(Strings.UpdateDownloading, ReleaseVersion.Text(state.Version!), state.Percent),
         UpdatePhase.Ready => Format(Strings.UpdateReady, ReleaseVersion.Text(state.Version!)),
         UpdatePhase.Failed => ProblemText(state.Problem ?? UpdateProblem.Unreadable, state.Version),
+        _ when state.Version is { } newer => Format(Strings.UpdateNewer, ReleaseVersion.Text(newer)),
         _ => When(lastLook, now) is { } when ? Format(Strings.UpdateNone, when) : Strings.UpdateNever,
     };
 
@@ -167,7 +169,12 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
             if (await _restart() is not { } refusal) return;
             Say(refusal);
             // Clicked in the message line: the answer comes there too.
-            if (fromMessage) _toasts.Show(new ToastMessage(refusal, []));
+            if (fromMessage)
+            {
+                var message = new ToastMessage(refusal, []);
+                if (refusal == Strings.UpdateGone) _gone = message;
+                _toasts.Show(message);
+            }
         }
         finally
         {
@@ -206,8 +213,19 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
         Tell();
     }
 
+    // "The download is gone" holds only until a version is ready again, however it got there.
+    private void DropGone()
+    {
+        if (_service.Ready is null) return;
+        if (_said?.Text == Strings.UpdateGone) _said = null;
+        if (_gone is not { } message) return;
+        (_toasts as IToastTracker)?.Withdraw(message);
+        _gone = null;
+    }
+
     private void NotifyAll()
     {
+        DropGone();
         var state = _service.State;
         var sentence = (Said, state.Phase, state.Version);
         Announce = sentence == _announced && sentence is (null, UpdatePhase.Downloading, _)

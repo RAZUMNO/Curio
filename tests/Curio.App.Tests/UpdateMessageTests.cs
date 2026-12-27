@@ -188,6 +188,26 @@ public class UpdateMessageTests
     }
 
     [AvaloniaFact]
+    public async Task The_sentence_that_the_download_is_gone_ends_when_a_version_is_ready_again()
+    {
+        await using var rig = new UpdateRig();
+        await rig.FindAsync(Next);
+        var message = Message(rig);
+        rig.Updater.OnDisk = null;
+        await rig.Toasts.RunAsync(message, message.Actions[0]);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(Strings.UpdateGone, rig.Updates.StateText);
+
+        // Another window has downloaded it, and this one asks the disk: no look finishes.
+        rig.Updater.OnDisk = FakeUpdater.Ready(Next);
+        Assert.Null(await rig.Service.CheckReadyAsync());
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.UpdateReady, ReleaseVersion.Text(Next)), rig.Updates.StateText);
+        Assert.NotEqual(Strings.UpdateGone, rig.Toasts.Current?.Text);
+    }
+
+    [AvaloniaFact]
     public async Task Restart_now_with_the_download_gone_says_so_in_a_message_too()
     {
         await using var rig = new UpdateRig();

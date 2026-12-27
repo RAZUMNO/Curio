@@ -7,7 +7,10 @@ namespace Curio.App.Services;
 
 public enum UpdatePhase { NotInstalled, Idle, Checking, Downloading, Ready, Failed }
 
-/// <summary>What Curio says about updates. <see cref="Version"/> is the one being downloaded, ready or not installed.</summary>
+/// <summary>
+/// What Curio says about updates. <see cref="Version"/> is the one being downloaded, ready or not installed; while idle,
+/// a newer one that was seen and not downloaded.
+/// </summary>
 public sealed record UpdateState(UpdatePhase Phase, Version? Version = null, int Percent = 0, UpdateProblem? Problem = null);
 
 /// <summary>
@@ -596,13 +599,25 @@ public sealed class UpdateService : IAsyncDisposable
             var ready = Ready;
             if (offer is null ? ready is null : ready == new ReadyUpdate(offer.List.Version, offer.List.Sha256)) return true;
 
+            // A version older than the one offered was not taken back: it stays, and the newer one is still to be done.
+            if (withdrawOnly && offer is not null && ready is not null && ready.Version < offer.List.Version)
+            {
+                lock (_lock) _retry = true;
+                return false;
+            }
+
             try
             {
                 if (offer is null || withdrawOnly)
                 {
                     // Withdrawn.
                     await _updater.DiscardAsync().ConfigureAwait(false);
-                    lock (_lock) SetReady(null);
+                    lock (_lock)
+                    {
+                        SetReady(null);
+                        // Another one is offered and not fetched: "Up to date" would be untrue.
+                        if (offer is not null) _rest = new UpdateState(UpdatePhase.Idle, offer.List.Version);
+                    }
                 }
                 else
                 {
