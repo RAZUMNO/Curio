@@ -135,7 +135,8 @@ you close it.
 2. **Settings…** → **Updates** → **Check now**. Expected: "Up to date. Last checked today at …" (your time format).
 3. Tick **Get test versions too**. Expected: "Downloading Curio 0.1.1, … %", then "Curio 0.1.1 is ready." with
    **Restart now** beside **Check now**. Close Settings: the message "Curio 0.1.1 is ready." has **Restart now**,
-   **What's new** and ✕. **What's new** opens the release's page in your browser.
+   **What's new** and ✕. Close your browser, then click **What's new**: it opens the release's page in your browser.
+   **Leave that browser open** until step 5 is done: a browser that Curio started must not stop the update.
 4. Untick **Get test versions too**. Expected: the message goes away and Settings says "Up to date. …". Tick it again:
    the version is downloaded again.
 5. **Restart now.** First change a setting (for example under **Import and Trash**), do not save, and under
@@ -167,7 +168,13 @@ you close it.
 12. **Windows shuts down.** Get 0.1.1 ready and restart Windows with Curio open. Expected: Windows restarts without
     waiting for Curio, and nothing is installed. Start Curio: it is still 0.1.0, and says "Curio 0.1.1 is ready."
     without downloading again.
-13. **Uninstall.** Expected: as in step 15 of part 1.
+13. **An update that fails.** Get 0.1.1 ready. Press Win+R, type `cmd`, and enter
+    `cd /d %LOCALAPPDATA%\CurioApp\current`, which keeps the update from replacing that folder. Leave the black window
+    open and press **Restart now**. Expected: after 10 seconds or more, 0.1.0 starts again with your library, and
+    **Settings…** → **Updates** says "Curio 0.1.1 could not be installed. You still have 0.1.0." Write down anything the
+    update's own window shows. Close the black window and press **Restart now** again. Expected: 0.1.1 installs and
+    starts.
+14. **Uninstall.** Expected: as in step 15 of part 1.
 
 ## Results
 
@@ -184,4 +191,5 @@ Report back: "MU part 1 smoke: all pass" (or part 2), or the failing step number
 | Part 2, step 1: the warning of Windows | |
 | Part 2, step 5: progress window in front, any warning | |
 | Part 2, steps 8–12: import, two windows, second start, network, shutdown | |
+| Part 2, step 13: the failed update, and what its window showed | |
 | Anything slow, confusing or wrong-looking | |

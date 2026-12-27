@@ -15,6 +15,8 @@ it. Four steps:
    that is newer than the one you went back to. Curio starts with the newest of them chosen. If it answers "That backup
    was made by a newer version of Curio, so nothing was changed.", choose an older one.
 
+**If Curio does not start at all after an update,** run `Curio-Setup.exe` again. Your settings and your libraries stay.
+
 What you changed in the library after the backup was made is lost, such as tags. Your pictures and videos are not
 deleted. The database you replace is kept and can be chosen again.
 

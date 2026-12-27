@@ -64,7 +64,7 @@ Reproduced in the final review: back up, purge or resolve a file, move the files
 
 Measured by RAZUMNO on Windows 2026-12-23 without .pdb files: 121.34 MB (1024-based, as scripts/check-publish-size.sh counts), so the CI size check will fail once Actions runs. Largest: ffmpeg.exe and ffprobe.exe 25.9 + 25.7 million bytes with the same libraries linked in twice, app about 37, libvips 19, Skia 12. Measured on Linux: StackTraceSupport=false saves 2.1 million bytes but removes method names from logged errors; OptimizationPreference=Size saves 0.8. Sharing FFmpeg's libraries between the two exes would save most of 25.
 
-### B-3 · Before the first new database script: failed updates must keep the first backup
+### B-3 · Before the first release that adds a database script: failed updates must keep the first backup
 
 `LibrarySession` notes the backup made before a version (row `version_backup`) and uses it again only for the same
 version. If 0.2.0 fails to migrate and 0.2.1 and 0.2.2 fail too, each backs up what may be half migrated, and after the
@@ -72,7 +72,7 @@ first success only two "before" backups stay, so the true one from before can be
 one adds a database script.
 
 **Done when:** after a chain of versions that each failed to migrate, the backup made before the first of them is still
-there. Before the first release that adds a database script.
+there.
 
 ## Priority 3: worth doing
 

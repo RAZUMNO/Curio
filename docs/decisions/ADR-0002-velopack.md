@@ -37,7 +37,8 @@ App Installer (needs a paid certificate, and Windows decides when to update).
   when its own step fails, which after our check leaves little: a move inside the folder.
 - **A gap remains.** From the end of Curio until `Update.exe` opens the package, nothing holds it, and `Update.exe` does
   not know our signature. A program that runs as the same user could swap the file in that moment (it could as well
-  replace the installed program itself). What `Update.exe` does when the named file is gone was not examined.
+  replace the installed program itself). When the named package is gone, the update fails (read in its Rust source at
+  1.2.161): the old version is started again if a restart was asked for, and no other package is picked.
 - The arguments of `Update.exe` are written out in `VelopackUpdater`: check them when the Velopack version changes.
 - **Velopack writes a log**, which cannot be switched off through the locator it makes: on Windows
   `%LOCALAPPDATA%\velopack\velopack_CurioApp.log` (`velopack.log` when not installed), on Linux `/tmp/velopack.log`. It holds
