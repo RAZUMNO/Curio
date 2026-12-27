@@ -1,8 +1,7 @@
 # MD-a Windows smoke checklist: the new look (about 20 minutes)
 
-Nothing of the new look has run on Windows yet. It was built and tested on Linux, so this list
-is about what only your PC can show: the window itself, dialogs, two screens, and whether it
-looks right.
+Run on Windows before the merge of 2026-12-27; what it found is fixed. The new look was built and tested on Linux, so this
+list is about what only your PC can show: the window itself, dialogs, two screens, and whether it looks right.
 
 **Get the build, one of two ways.**
 

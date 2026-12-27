@@ -11,7 +11,7 @@ if [ ! -d "$dir" ]; then
 fi
 
 failed=0
-for notice in THIRD-PARTY.md libvips-THIRD-PARTY-NOTICES.md SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt \
+for notice in LICENSE.txt THIRD-PARTY.md libvips-THIRD-PARTY-NOTICES.md SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt \
               ANGLE-LICENSE.txt ffmpeg-LICENSES.txt ffmpeg-SOURCE.txt; do
   if [ ! -s "$dir/$notice" ]; then
     echo "::error::Missing or empty licence notice: $notice"

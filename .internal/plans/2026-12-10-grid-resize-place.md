@@ -27,7 +27,6 @@ It remembers that place through a drag until the user scrolls. The rules are in 
 - Before every commit, run `bash scripts/bd-save.sh` and then `git add .beads/`. Put the task's bead ID in the commit message. End the message with:
   ```
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-  Claude-Session: (link removed)
   ```
 - Never run `bd dolt push`. Push only to `claude/exciting-ritchie-va7irq`.
 - Commands:
@@ -614,8 +613,7 @@ Run: `dotnet build` and expect 0 warnings and 0 errors. Then run `dotnet test --
 
 ```bash
 bash scripts/bd-save.sh && git add .beads/ src/Curio.App/Controls/VirtualizingUniformGrid.cs tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs
-git commit -m "Grid: on resize keep the top, the end or the top-left tile's row at the top (<task-1 bead id>)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: (link removed)"
+git commit -m "Grid: on resize keep the top, the end or the top-left tile's row at the top (<task-1 bead id>)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 Do not push yet. Until Task 2 lands, the "pushed to an edge, then narrowed" case is untested and works only halfway. Push only after Task 3 (see "After all tasks").
@@ -835,8 +833,7 @@ Run: `dotnet build` and expect 0 warnings. Then run `dotnet test --filter "Categ
 
 ```bash
 bash scripts/bd-save.sh && git add .beads/ src/Curio.App/Controls/VirtualizingUniformGrid.cs tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs
-git commit -m "Grid: remember the resize place through forced edges and appends (<task-2 bead id>)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: (link removed)"
+git commit -m "Grid: remember the resize place through forced edges and appends (<task-2 bead id>)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
@@ -1105,8 +1102,7 @@ Run: `dotnet build` and expect 0 warnings. Then run `dotnet test --filter "Categ
 
 ```bash
 bash scripts/bd-save.sh && git add .beads/ src/Curio.App/Controls/VirtualizingUniformGrid.cs tests/Curio.App.Tests/FileGrid.cs tests/Curio.App.Tests/VirtualizingUniformGridResizeTests.cs docs/windows-smoke/M0.md
-git commit -m "Grid: keep the end on a height-only resize; checklist step 7 (<task-3 bead id>)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: (link removed)"
+git commit -m "Grid: keep the end on a height-only resize; checklist step 7 (<task-3 bead id>)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---

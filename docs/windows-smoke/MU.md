@@ -1,9 +1,9 @@
 # MU Windows smoke checklist: installer and updates
 
-None of this has run on Windows yet. It was built and tested on Linux, where there is no setup file to run, no Task
-Manager and no real update, so this list is about what only your PC can show.
+Part 1 was run on Windows on 2026-12-27, part 2 not yet. All of it was built and tested on Linux, where there is no setup
+file to run, no Task Manager and no real update, so this list is about what only your PC can show.
 
-It has two parts. **Part 1** (about 20 minutes, plus the build) is done now, on the branch, before the pull request is
+It has two parts. **Part 1** (about 20 minutes, plus the build) was done on the branch, before the pull request was
 merged. **Part 2** (about 30 minutes) is done later, when the code is public and versions 0.1.0 and 0.1.1 exist.
 
 "Message" below means the strip with a coloured mark that shows beside the page's title. "The Curio menu" is the menu
@@ -44,7 +44,8 @@ pwsh ./scripts/release.ps1 -Version 0.1.0 -Phase Build -Trial
    is `C:\Curio\artifacts\release\0.1.0\Curio-Setup.exe`. If it stops with a line that begins `release:`, copy that line
    and stop here.
 
-**A trial copy can never update itself**: the signing keys do not exist yet. You may go on using it; part 2 replaces it.
+**A trial copy gets no update**: there is no released version yet, and a trial built before the signing keys were in Curio
+accepts none at all. You may go on using it; part 2 replaces it.
 
 ### Install
 

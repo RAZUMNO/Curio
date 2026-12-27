@@ -404,6 +404,13 @@ The city picture was left out of the public repository (auto-update spec §5.2, 
 **Done when:** MD-b has made a picture that may be public and new drawings that show it, and the Updates section and the
 start page line have their looks in the three game themes.
 
+### B-13 · Before 0.1.0 leaves its test phase: keep copies of the LGPL sources?
+
+The sources of the LGPL libraries in the app (FFmpeg, libvips and what is in it) are only linked on other people's
+servers (`THIRD-PARTY.md`, the FFmpeg notices). A link that dies leaves a release without the sources it must offer.
+
+**Done when:** it is decided whether to keep copies beside the releases, and if so they are there.
+
 ## Priority 4: maybe
 
 ### ts-2t3 · Cancel in Settings right after the theme button can leave the screen and the settings file different

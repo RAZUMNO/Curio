@@ -539,6 +539,21 @@ public sealed partial class ReleaseScriptTests : IDisposable
             .TakeWhile(line => line.Trim().Length == 0 || line.Length - line.TrimStart().Length > indent)));
     }
 
+    // The script reads the keys of a released version out of the source file with a pattern of its own.
+    [Fact]
+    public void The_script_reads_the_built_in_keys_from_their_file()
+    {
+        var script = File.ReadAllText(Path.Combine(RepoPaths.Root, "scripts", "release.ps1"));
+        var pattern = Regex.Match(script, @"\[regex\]::Matches\(\$code, '([^']+)'\)").Groups[1].Value;
+        Assert.NotEmpty(pattern);
+        var code = File.ReadLines(Path.Combine(RepoPaths.Src, "Curio.Online", "Updates", "ReleaseKeys.cs"))
+            .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal));
+
+        var read = Regex.Matches(string.Join('\n', code), pattern).Select(match => match.Groups[1].Value);
+
+        Assert.Equal(ReleaseKeys.All, read);
+    }
+
     private static List<string> Keys(string block, int indent) => block.Split('\n').Skip(1)
         .Where(line => line.Length - line.TrimStart().Length == indent && line.TrimStart() is [not '#', ..])
         .Select(line => line.Trim().Split(':')[0]).ToList();

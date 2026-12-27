@@ -5,8 +5,10 @@
   (`.internal/specs/2026-12-09-curio-architecture-design.md`), §7, §9, §11 and §12. §17 lists every change this spec
   makes to it.
 - **Drawings:** `docs/design/`. `pictures/` holds the drawn screens: library page, Tags page, empty Trash, a dialog
-  and the viewer in every look, and Settings; `boards/` holds the drawings themselves (`node docs/design/preview.js`
-  serves them, clickable). **The boards are the reference** for colours, sizes, fonts, shapes and vector art: take
+  and the viewer in each look; `boards/` holds the drawings themselves, and the Settings window (`node
+  docs/design/preview.js` serves them, clickable). The Blue Archive drawings and the drawn picture of Settings are kept
+  outside the public repository because they contain a picture whose rights are not Curio's; MD-b makes its own.
+  **The boards are the reference** for colours, sizes, fonts, shapes and vector art: take
   numbers from their source, not from the pictures. Where a board and this text differ, this text wins.
 - **Marks:** **(U)** decided by the user. **(C)** Claude's call; the user can overrule it in review.
 
@@ -255,7 +257,7 @@ All of these are restyled; none loses anything:
 
 ### 7.1 Settings
 
-`pictures/settings-appearance.webp`. Settings gets four sections on the left:
+`boards/settings-appearance.html`. Settings gets four sections on the left:
 
 - **Appearance** (new, first): the four themes as pictures with their names, and "Light or dark": Light, Dark, Same as
   Windows. With Silver Palace chosen this choice is grey and says "Silver Palace has only a night version."
@@ -322,9 +324,9 @@ What must be kept. The numbers are in the boards.
 - "Curio" slanted, with a halo and a star. Slanted panels and buttons.
 - **Add files is the yellow button of the recruit screen** (U). The default button in dialogs stays blue.
 - Icons are flat with one hard-edged shade: no gradients, no gloss. The Trash is the straight-on bin (U).
-- The city is **the picture the user supplied** (U): beside the folders, behind the preview, in the empty Trash and in
-  the viewer. By day its clouds lie behind the header. The night version is the reworked picture in
-  `boards/assets/art-night.webp`; use it as it is.
+- A city stands beside the folders, behind the preview, in the empty Trash and in the viewer. By day its clouds lie
+  behind the header, and there is a night version. The drawings used a picture the user supplied (U); its rights are
+  not Curio's, so MD-b makes its own.
 - No halo runs behind text, and halos do not cross each other (U).
 
 **Viewer:** the boards also draw the file viewer. M3 builds it, in these looks.
@@ -355,11 +357,11 @@ Nothing moves when Windows' "Animation effects" is off. No moving backgrounds.
 
 ## 13. Pictures and rights
 
-- The raven (an 1875 print) and the sample pictures on the boards (Cleveland Museum of Art, CC0) are public domain.
-  Icons, lettering, ornaments, gold leaf, patterns and the night version were made for Curio.
-- **Blue Archive's city looks like official art.** That is acceptable for a private app. If Curio is ever given to
-  others or the repository is made public, the picture must be replaced or licensed first. It lives in one folder,
-  with a note there and in `THIRD-PARTY.md`.
+- The raven (an 1875 print) and the sample pictures on the boards (Cleveland Museum of Art, CC0) are public domain;
+  [`docs/design/README.md`](../../docs/design/README.md) lists each one. Icons, lettering, ornaments, gold leaf and
+  patterns were made for Curio.
+- **Blue Archive's city in the drawings is not Curio's** and looks like official art. It is not in the public
+  repository, and Curio does not ship it: MD-b makes its own picture.
 - `THIRD-PARTY.md` also says that the three themes are inspired by games and not connected with their makers.
 - The sample pictures are for the boards only and are not shipped, except inside the four small theme pictures in
   Settings.
