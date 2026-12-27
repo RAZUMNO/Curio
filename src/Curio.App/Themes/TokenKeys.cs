@@ -66,7 +66,7 @@ public static class TokenKeys
         "SidebarPadding", "SidebarHeadingMargin", "SidebarSubheadingMargin", "SidebarHeadingHeight", "SidebarRowHeight",
         "SidebarRowMargin", "SidebarRowPadding", "SidebarIconMargin", "SidebarCountMargin", "SidebarNameMargin", "FolderArrowSize",
         "FolderDropBorderThickness", "SidebarKeysMargin", "SidebarKeyGap", "SidebarKeyLabelGap", "SidebarFoldersMinHeight",
-        "TagGroupColumn", "TagGroupNamePadding", "TagGroupMargin", "TagChipGap", "ContentMinWidth", "InspectorMinWidth", "RatingSegmentPadding", "TagBoxIconSize", "TagBoxIconMargin",
+        "TagGroupColumn", "TagGroupNamePadding", "TagGroupMargin", "TagChipGap", "FocusOutlineGap", "ContentMinWidth", "InspectorMinWidth", "RatingSegmentPadding", "TagBoxIconSize", "TagBoxIconMargin",
         "PanelHeaderMargin", "PanelTitleMargin", "PanelActionMargin", "PanelPadding", "PanelTopPadding", "PanelEntryPadding",
         "PanelEntryBorderThickness", "PanelBarBorderThickness", "PanelGroupPadding", "PanelQuietLeadMargin", "PanelReportMargin",
         "PanelRowPadding", "PanelPictureHeight", "PanelPictureIconSize",

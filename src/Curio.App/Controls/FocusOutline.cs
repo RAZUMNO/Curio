@@ -15,14 +15,30 @@ namespace Curio.App.Controls;
 /// </summary>
 public sealed class FocusOutline : Decorator
 {
+    public static readonly StyledProperty<bool> AroundTemplatedParentProperty =
+        AvaloniaProperty.Register<FocusOutline, bool>(nameof(AroundTemplatedParent));
+
     private Layoutable? _adorned;
     private Rect? _viewport;   // in the control's own coordinates
 
     public FocusOutline() => AdornerLayer.SetIsClipEnabled(this, false);
 
+    /// <summary>
+    /// The outline lies around the control whose template holds the focused one, not around that part alone (a tag chip,
+    /// for its name).
+    /// </summary>
+    public bool AroundTemplatedParent
+    {
+        get => GetValue(AroundTemplatedParentProperty);
+        set => SetValue(AroundTemplatedParentProperty, value);
+    }
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        // The adorner layer was told the focused control; it follows a change.
+        if (AroundTemplatedParent && AdornerLayer.GetAdornedElement(this) is Control { TemplatedParent: Visual owner })
+            AdornerLayer.SetAdornedElement(this, owner);
         _adorned = AdornerLayer.GetAdornedElement(this) as Layoutable;
         if (_adorned is not null) _adorned.EffectiveViewportChanged += OnViewportChanged;
     }

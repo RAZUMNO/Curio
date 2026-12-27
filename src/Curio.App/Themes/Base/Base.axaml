@@ -41,12 +41,24 @@
       </FocusAdornerTemplate>
     </Setter>
   </Style>
-  <!-- A tag chip's parts fill the chip and stand close: the outline stays inside, off the dot and the next part. -->
+  <!-- A tag chip's add and remove fill the chip and stand close: the outline stays inside, off the next part. -->
   <Style Selector="ctl|TagChip /template/ Button">
     <Setter Property="FocusAdorner">
       <FocusAdornerTemplate>
         <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
                 BorderBrush="{DynamicResource FocusBrush}" CornerRadius="{DynamicResource ItemRadius}" />
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+  <!-- A chip's name stands for the chip: the outline is around all of it, in its shape, as far off as any other. -->
+  <Style Selector="ctl|TagChip /template/ Button#PART_Name">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <ctl:FocusOutline AroundTemplatedParent="True" Margin="{StaticResource FocusOutlineMargin}">
+          <ctl:TagShape Name="FocusOutline" Stroke="{DynamicResource FocusBrush}"
+                        StrokeThickness="{StaticResource FocusOutlineThickness}" Gap="{StaticResource FocusOutlineGap}"
+                        Point="{DynamicResource TagChipPoint}" Radius="{DynamicResource TagChipRadius}" />
+        </ctl:FocusOutline>
       </FocusAdornerTemplate>
     </Setter>
   </Style>

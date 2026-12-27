@@ -244,6 +244,7 @@
   <!-- The keyboard's outline: 2 px wide, 2 px away from what it marks. -->
   <Thickness x:Key="FocusOutlineThickness">2</Thickness>
   <Thickness x:Key="FocusOutlineMargin">-4</Thickness>
+  <x:Double x:Key="FocusOutlineGap">2</x:Double>
   <!-- The button Enter would press: a 3 px outline, 3 px away. It takes no room. -->
   <Thickness x:Key="EnterOutlineThickness">3</Thickness>
   <Thickness x:Key="EnterOutlineMargin">-6</Thickness>

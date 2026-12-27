@@ -203,6 +203,21 @@ public class ChipKeyboardTests
             && Math.Abs((byte)(pixel >> 16) - colour.B) < 30;
     }
 
+    private static void AssertChipOutline(Window window, TagChip chip, WriteableBitmap frame)
+    {
+        var at = chip.TranslatePoint(default, window)!.Value;
+        var (w, h) = (chip.Bounds.Width, chip.Bounds.Height);
+        Assert.True(IsFocus(window, frame, at.X + (w / 2), at.Y - 3), $"{chip.Text}: no top");
+        Assert.True(IsFocus(window, frame, at.X + (w / 2), at.Y + h + 2), $"{chip.Text}: no bottom");
+        Assert.True(IsFocus(window, frame, at.X + w + 2, at.Y + (h / 2)), $"{chip.Text}: no right side");
+        Assert.True(IsFocus(window, frame, at.X - 4, at.Y + (h / 2)), $"{chip.Text}: no point");
+        // A box would have its corner here: the chip's point leaves it empty.
+        Assert.False(IsFocus(window, frame, at.X - 2, at.Y - 3), $"{chip.Text}: the outline is a box");
+        var name = chip.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_Name");
+        var inner = name.TranslatePoint(default, window)!.Value;
+        Assert.False(IsFocus(window, frame, inner.X + 1, inner.Y + (h / 2)), $"{chip.Text}: a box is left beside the dot");
+    }
+
     private static async Task<FolderFixture> OpenAsync(string variant)
     {
         var f = await FolderFixture.OpenAsync(3, variant, width: 1440, height: 900);
@@ -227,15 +242,22 @@ public class ChipKeyboardTests
         TagChipsTests.Pump(f);
     }
 
-    /// <summary>The focus colour is on the screen on all four sides: 3 px out from the control, or for a chip's part, which
-    /// keeps its outline inside, 1 px in.</summary>
+    /// <summary>The focus colour is on the screen on all four sides: 3 px out from the control, or for a chip's add and
+    /// remove, which keep their outline inside, 1 px in. A chip's name has the whole chip outlined, in the chip's shape.</summary>
     private static void AssertOutline(FolderFixture f, Control control, WriteableBitmap frame)
     {
         Assert.True(f.Window.TryFindResource("FocusBrush", f.Window.ActualThemeVariant, out var brush));
         var colour = ((ISolidColorBrush)brush!).Color;
+        var chip = control.FindAncestorOfType<TagChip>();
+        if (chip is not null && control.Name == "PART_Name")
+        {
+            AssertChipOutline(f.Window, chip, frame);
+            return;
+        }
+
         var at = control.TranslatePoint(default, f.Window)!.Value;
         var (w, h) = (control.Bounds.Width, control.Bounds.Height);
-        var out3 = control.FindAncestorOfType<TagChip>() is null ? 3 : -1;
+        var out3 = chip is null ? 3 : -1;
         foreach (var (side, x, y) in new[]
         {
             ("top", at.X + (w / 2), at.Y - out3), ("bottom", at.X + (w / 2), at.Y + h + out3 - 1),
