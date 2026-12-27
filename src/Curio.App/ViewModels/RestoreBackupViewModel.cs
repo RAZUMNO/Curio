@@ -5,7 +5,10 @@ using Curio.Data.Library;
 
 namespace Curio.App.ViewModels;
 
-/// <summary>One line of the "Restore a backup" list: when (local time), how big, and whether an earlier restore replaced it.</summary>
+/// <summary>
+/// One line of the "Restore a backup" list: when (local time), how big, and whether an earlier restore replaced it or it was
+/// made before another version.
+/// </summary>
 public sealed class BackupRow
 {
     public BackupRow(BackupFile file, TimeZoneInfo zone)
@@ -14,7 +17,12 @@ public sealed class BackupRow
         ArgumentNullException.ThrowIfNull(zone);
         File = file;
         var when = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(file.TimeMs), zone).ToString("g", CultureInfo.CurrentCulture);
-        Title = file.Kind == BackupKind.Replaced ? string.Format(CultureInfo.CurrentCulture, Strings.RestoreReplacedOn, when) : when;
+        Title = file.Kind switch
+        {
+            BackupKind.Replaced => string.Format(CultureInfo.CurrentCulture, Strings.RestoreReplacedOn, when),
+            BackupKind.BeforeUpdate => string.Format(CultureInfo.CurrentCulture, Strings.RestoreBeforeVersion, file.Version, when),
+            _ => when,
+        };
         Size = InspectorViewModel.Size(file.Bytes);
     }
 

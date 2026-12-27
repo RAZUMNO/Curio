@@ -15,7 +15,8 @@ namespace Curio.Data.Library;
 
 /// <summary>
 /// An open library (spec §3). Start-up is exactly: lock, open DB, migrate (backup first when a non-empty DB has pending
-/// migrations), load settings, open <c>thumbs.db</c> (<see cref="Thumbs"/>). The daily backup is not taken here; M1b schedules it via <see cref="BackupService.IsDailyDue"/>.
+/// migrations, and before another version of Curio first has it), load settings, open <c>thumbs.db</c>
+/// (<see cref="Thumbs"/>). The daily backup is not taken here; M1b schedules it via <see cref="BackupService.IsDailyDue"/>.
 /// </summary>
 public sealed class LibrarySession : IAsyncDisposable
 {
@@ -283,6 +284,9 @@ public sealed class LibrarySession : IAsyncDisposable
     /// <summary>The files root is <c>files</c> inside the library folder, where nobody else's library sits.</summary>
     internal bool HasDefaultFilesRoot => LibraryPaths.SamePath(Layout.FilesRoot, LibraryPaths.DefaultLayout(Layout.LibraryRoot).FilesRoot);
 
+    /// <summary>Why no backup could be made before this version had the library for the first time; else null.</summary>
+    public string? VersionBackupError { get; private init; }
+
     public LibraryLayout Layout { get; private set; }
 
     /// <summary>
@@ -338,28 +342,36 @@ public sealed class LibrarySession : IAsyncDisposable
     internal object TrashMoves { get; } = new();
 
     /// <summary>Creates a new library; the task faults with <see cref="InvalidOperationException"/> if <c>library.db</c> exists.</summary>
-    public static Task<LibrarySession> CreateAsync(string root, IClock clock, IFileStore files)
-        => OpenCoreAsync(root, clock, files, create: true, null, null);
+    /// <param name="appVersion">The program's version, noted in the library; null notes nothing.</param>
+    public static Task<LibrarySession> CreateAsync(string root, IClock clock, IFileStore files, string? appVersion = null)
+        => OpenCoreAsync(root, clock, files, create: true, null, null, appVersion);
 
     /// <summary>Opens an existing library; the task faults with <see cref="FileNotFoundException"/> if <c>library.db</c> is missing.</summary>
     public static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files)
-        => OpenCoreAsync(root, clock, files, create: false, null, null);
+        => OpenCoreAsync(root, clock, files, create: false, null, null, null);
 
     /// <summary>
     /// Opens an existing library like <see cref="OpenAsync(string, IClock, IFileStore)"/>, calling <paramref name="onMigrating"/>
     /// on the opening thread just before the pre-migration backup, only when migrations are pending on a non-empty
-    /// database: the App switches its opening screen to "updating" then (spec §3 ST-M1-8). This method runs the backup and
-    /// the migrations synchronously on the caller: call it off the UI thread.
+    /// database, or when another version of the program had it last: the App switches its opening screen to "updating" then
+    /// (spec §3 ST-M1-8). This method runs the backup and the migrations synchronously on the caller: call it off the UI
+    /// thread.
     /// </summary>
-    public static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files, Action onMigrating)
+    /// <param name="appVersion">
+    /// The program's version. When another one (or none) had the library last, a backup is made before anything is written
+    /// (<c>library-before-…</c>): the backup of a migration takes that name; without one, a backup that fails leaves the
+    /// library open and says why in <see cref="VersionBackupError"/>. Null does none of this.
+    /// </param>
+    public static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files, Action onMigrating, string? appVersion = null)
     {
         ArgumentNullException.ThrowIfNull(onMigrating);
-        return OpenCoreAsync(root, clock, files, create: false, null, onMigrating);
+        return OpenCoreAsync(root, clock, files, create: false, null, onMigrating, appVersion);
     }
 
     /// <summary>Open with a replaceable migration step (tests use it to simulate a pending migration).</summary>
-    internal static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files, MigrateStep migrate, Action? onMigrating = null)
-        => OpenCoreAsync(root, clock, files, create: false, migrate, onMigrating);
+    internal static Task<LibrarySession> OpenAsync(string root, IClock clock, IFileStore files, MigrateStep migrate, Action? onMigrating = null,
+        string? appVersion = null)
+        => OpenCoreAsync(root, clock, files, create: false, migrate, onMigrating, appVersion);
 
     internal delegate int MigrateStep(SqliteConnection connection, Action beforeFirstMigration);
 
@@ -370,7 +382,7 @@ public sealed class LibrarySession : IAsyncDisposable
     }
 
     private static async Task<LibrarySession> OpenCoreAsync(string root, IClock clock, IFileStore files, bool create, MigrateStep? migrate,
-        Action? onMigrating)
+        Action? onMigrating, string? appVersion)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));   // locations derive from it and are compared as normalised paths
         var defaults = LibraryPaths.DefaultLayout(root);
@@ -398,21 +410,58 @@ public sealed class LibrarySession : IAsyncDisposable
             if (!create) RefuseTooOld(files, defaults.LibraryDb);
 
             db = new SqliteDatabase(defaults.LibraryDb);
+            BackupService backups;
+            LibraryLayout backupLayout;
+            string? lastVersion = null;
+            var backUpForVersion = false;
+            string? madeBefore = null;
             using (var c = db.OpenReader())
             {
                 if (!create) RefuseEmptied(c, files, defaults);
                 // The configured backup folder is readable before migrating once the settings table exists (schema >= 1).
-                var backupLayout = defaults.WithBackupFolder(SettingsRepository.ReadBackupFolder(c, root) ?? defaults.BackupFolder);
-                var backups = new BackupService(backupLayout, db, clock, files);
+                backupLayout = defaults.WithBackupFolder(SettingsRepository.ReadBackupFolder(c, root) ?? defaults.BackupFolder);
+                backups = new BackupService(backupLayout, db, clock, files);
+                // Without the settings table there is nothing of an older version to keep.
+                if (!create && appVersion is not null && SettingsRepository.HasTable(c))
+                {
+                    lastVersion = SettingsRepository.Read(c, null, SettingsRepository.LastVersionKey);
+                    backUpForVersion = lastVersion != appVersion;
+                }
+
                 var step = migrate ?? ((conn, hook) => Migrator.Migrate(conn, LibraryMigrations, hook));
                 step(c, () =>
                 {
                     onMigrating?.Invoke();   // only when migrations are pending on a non-empty DB (Migrator's hook)
-                    BackupBeforeMigration(backups, defaults, backupLayout, db, clock, files);
+                    var made = BackUpWithFallback("before migration", backUpForVersion ? appVersion : null, backups, defaults,
+                        backupLayout, db, clock, files);
+                    if (backUpForVersion) madeBefore = made;
                 });
             }
 
             await ForgetRestoreMarkAsync(db);
+            string? backupError = null;
+            // Before anything else writes: the backup is what the older version left.
+            if (appVersion is not null && (create || lastVersion != appVersion))
+            {
+                if (backUpForVersion && madeBefore is null)
+                {
+                    onMigrating?.Invoke();
+                    try
+                    {
+                        madeBefore = BackUpWithFallback("before update", appVersion, backups, defaults, backupLayout, db, clock, files);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+                    {
+                        Trace.TraceWarning($"No backup could be made before this version opened the library: {e.Message}");
+                        backupError = e.Message;
+                    }
+                }
+
+                // Also after a failed backup: at the next start this version has had the library, and the name would be untrue.
+                await NoteVersionAsync(db, appVersion);
+                if (!create) backups.RotateBefore(madeBefore);
+            }
+
             var settings = await new SettingsRepository(db, root).LoadAsync();
             var layout = Resolve(root, settings);
             // A new library makes its folders (unless another library's mark is there); an existing one only when the folder
@@ -427,7 +476,11 @@ public sealed class LibrarySession : IAsyncDisposable
 
             if (available) EnsureRootFolders(files, layout);
             thumbs = await OpenThumbsAsync(defaults.ThumbsDb, clock, files);
-            var session = new LibrarySession(lck, layout, db, thumbs, settings, clock, files) { _filesRootAvailable = available };
+            var session = new LibrarySession(lck, layout, db, thumbs, settings, clock, files)
+            {
+                _filesRootAvailable = available,
+                VersionBackupError = backupError,
+            };
             if (available) await session.ClaimFilesRootAsync(layout);
             return session;
         }
@@ -467,10 +520,28 @@ public sealed class LibrarySession : IAsyncDisposable
 
             throw;
         }
-        catch (SqliteException e)
+        // Not when it is busy (SQLITE_BUSY): the wait is over then, and the open that follows would wait as long again.
+        catch (SqliteException e) when (e.SqliteErrorCode != 5)
         {
             // Not readable this way: the open that follows says what is wrong with it.
             Trace.TraceWarning($"'{libraryDb}' could not be looked at before opening: {e.Message}");
+        }
+    }
+
+    // A note, no more: a disk too full for it must not keep the library closed. The next open then backs up once again.
+    private static async Task NoteVersionAsync(SqliteDatabase db, string appVersion)
+    {
+        try
+        {
+            await db.Writer.RunAsync((c, tx) =>
+            {
+                SettingsRepository.Put(c, tx, SettingsRepository.LastVersionKey, appVersion);
+                return 0;
+            });
+        }
+        catch (SqliteException e)
+        {
+            Trace.TraceWarning($"The version that had the library could not be noted: {e.Message}");
         }
     }
 
@@ -512,19 +583,20 @@ public sealed class LibrarySession : IAsyncDisposable
         files.EnsureDirectory(layout.DecodingDir);
     }
 
-    // A configured backup folder on a drive that is not there must not make the migration, and so the open, fail.
-    private static void BackupBeforeMigration(BackupService configured, LibraryLayout defaults, LibraryLayout configuredLayout, SqliteDatabase db,
-        IClock clock, IFileStore files)
+    // A configured backup folder on a drive that is not there must not make the migration, and so the open, fail, or leave
+    // a new version without its backup.
+    private static string BackUpWithFallback(string reason, string? beforeVersion, BackupService configured, LibraryLayout defaults,
+        LibraryLayout configuredLayout, SqliteDatabase db, IClock clock, IFileStore files)
     {
         try
         {
-            configured.Create("before migration");
+            return configured.Create(reason, beforeVersion);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException
                                   && !LibraryPaths.SamePath(configuredLayout.BackupFolder, defaults.BackupFolder))
         {
             Trace.TraceWarning($"The backup folder '{configuredLayout.BackupFolder}' cannot be used; the backup before the update goes to '{defaults.BackupFolder}': {e.Message}");
-            new BackupService(defaults, db, clock, files).Create("before migration");
+            return new BackupService(defaults, db, clock, files).Create(reason, beforeVersion);
         }
     }
 

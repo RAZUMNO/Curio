@@ -113,12 +113,15 @@ public sealed record RestoredNotice(int Held, int LiveAgain, int SetAside, strin
 /// <summary>The daily backup failed.</summary>
 public sealed record BackupFailedNotice(string Detail) : HostNotice;
 
+/// <summary>This version opened the library for the first time and no backup could be made before.</summary>
+public sealed record VersionBackupFailedNotice(string Detail) : HostNotice;
+
 /// <summary>The bundled ffmpeg is missing or was changed: videos get no thumbnails and loops until it is reinstalled.</summary>
 public sealed record FfmpegNotice(FfmpegStatus Status) : HostNotice;
 
 /// <summary>The machine-specific services the host is built on (Windows ones in the app, fakes in tests).</summary>
 public sealed record PlatformServices(IClock Clock, IFileStore Files, IRecycleBin RecycleBin, ISyncFolderDetector SyncDetector, IFreeSpace FreeSpace,
-    string AppFolder);
+    string AppFolder, string? AppVersion = null);
 
 /// <summary>
 /// The media side of an open library. <paramref name="Video"/> and <paramref name="Ffmpeg"/> are null while ffmpeg is missing

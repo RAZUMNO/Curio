@@ -27,6 +27,7 @@ public static class HostNoticeText
         TagRulesNotice => Strings.BannerTagRulesLoop,
         MovePendingNotice move => string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, MoveErrorText.For(move.Error)),
         BackupFailedNotice backup => string.Format(CultureInfo.CurrentCulture, Strings.BannerBackupFailed, backup.Detail),
+        VersionBackupFailedNotice backup => string.Format(CultureInfo.CurrentCulture, Strings.BannerVersionBackupFailed, backup.Detail),
         FfmpegNotice => Strings.BannerFfmpeg,
         RestoredNotice restored => Restored(restored),
         MoveAbandonedNotice abandoned => Abandoned(abandoned.Target, abandoned.Unreachable, abandoned.Kept),
@@ -65,13 +66,14 @@ public static class HostNoticeText
         SyncFolderNotice { Target: SyncTarget.Database } => BannerTone.Warning,
         SyncFolderNotice => BannerTone.Info,
         IntegrityNotice => BannerTone.Error,
-        TagRulesNotice or MovePendingNotice or BackupFailedNotice or FfmpegNotice or FilesRootUnavailableNotice or PauseNotice => BannerTone.Warning,
+        TagRulesNotice or MovePendingNotice or BackupFailedNotice or VersionBackupFailedNotice or FfmpegNotice or FilesRootUnavailableNotice or PauseNotice => BannerTone.Warning,
         MoveAbandonedNotice { Unreachable: true } => BannerTone.Warning,
         RestoredNotice { Complete: false } => BannerTone.Warning,
         _ => BannerTone.Info,
     };
 
-    public static bool Dismissable(HostNotice notice) => notice is BackupFailedNotice or FfmpegNotice or MoveAbandonedNotice or RestoredNotice;
+    public static bool Dismissable(HostNotice notice) => notice is
+        BackupFailedNotice or VersionBackupFailedNotice or FfmpegNotice or MoveAbandonedNotice or RestoredNotice;
 
     public static IReadOnlyList<BannerAction> Actions(HostNotice notice, HostNoticeActions actions)
     {

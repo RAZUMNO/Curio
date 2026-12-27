@@ -58,6 +58,15 @@ public sealed class RestoreBackupDialogTests
     }
 
     [AvaloniaFact]
+    public void The_restore_list_says_which_version()
+    {
+        var (dialog, _) = Show([new("/lib/backups/library-before-0.2.0-20260304-093000.db", At(4, 9), 900, BackupKind.BeforeUpdate, "0.2.0")]);
+
+        Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == $"Before Curio 0.2.0, {Local(At(4, 9))}");
+        dialog.Close();
+    }
+
+    [AvaloniaFact]
     public async Task The_dialog_says_what_is_lost_and_returns_the_chosen_backup()
     {
         var (dialog, result) = Show(Files);

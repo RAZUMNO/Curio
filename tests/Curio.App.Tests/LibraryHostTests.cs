@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Curio.App.Services;
+using Curio.App.ViewModels;
 using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Data.Folders;
@@ -1253,6 +1254,36 @@ public class LibraryHostTests
             current = await waits.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct);
         });
     }
+
+    [Fact]
+    public async Task A_new_version_backs_the_library_up_and_says_when_it_cannot()
+    {
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+
+        await using (var host = await LibraryHost.OpenAsync(new HostOpenRequest(f.Root, false), f.Platform() with { AppVersion = "0.2.0" },
+                         new RecordingProgress(), Ct, f.Options()))
+        {
+            Assert.DoesNotContain(host.StartupNotices, n => n is VersionBackupFailedNotice);
+        }
+
+        Assert.Single(Directory.GetFiles(Path.Combine(f.Root, "backups"), "library-before-0.2.0-*.db"));
+
+        var files = new EnsureDirectoryFaultStore(dir => dir.EndsWith("backups", StringComparison.Ordinal));
+        var progress = new RecordingProgress();
+        await using var again = await LibraryHost.OpenAsync(new HostOpenRequest(f.Root, false), f.Platform(files) with { AppVersion = "0.3.0" },
+            progress, Ct, f.Options());
+
+        var notice = Assert.Single(again.StartupNotices.OfType<VersionBackupFailedNotice>());
+        Assert.Contains(OpenStage.Migrating, progress.Stages);
+        Assert.Equal($"No backup could be made before this version opened the library: {notice.Detail}", HostNoticeText.Text(notice));
+        Assert.Equal(BannerTone.Warning, HostNoticeText.Tone(notice));
+        Assert.True(HostNoticeText.Dismissable(notice));
+    }
+
+    [Fact]
+    public void The_app_gives_its_version_to_the_library() =>
+        Assert.Equal(AppVersion.Text, PlatformFactory.CreateDefault().AppVersion);
 
     private static int BackupCount(HostFixture f) => Directory.GetFiles(Path.Combine(f.Root, "backups"), "library-*.db").Length;
 

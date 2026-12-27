@@ -274,7 +274,8 @@ public sealed class LibraryHost : IAsyncDisposable
 
     /// <summary>
     /// Opens or creates the library, entirely off the calling thread (migrations and repairs block), reporting the stage
-    /// as it goes: <see cref="OpenStage.Locking"/>, <see cref="OpenStage.Migrating"/> (only when a migration runs),
+    /// as it goes: <see cref="OpenStage.Locking"/>, <see cref="OpenStage.Migrating"/> (only when a migration runs, or another
+    /// version of the program had the library last and it is backed up),
     /// <see cref="OpenStage.Repairing"/>, <see cref="OpenStage.Ready"/>. <paramref name="progress"/> is called on the
     /// worker thread. Cancelling stops between steps, never inside a migration, and closes what was opened.
     /// </summary>
@@ -487,11 +488,13 @@ public sealed class LibraryHost : IAsyncDisposable
             var files = platform.Files;
             var session = request.Create
                 ? await CreateSessionAsync(root, platform).ConfigureAwait(false)
-                : await LibrarySession.OpenAsync(root, platform.Clock, files, () => progress.Report(OpenStage.Migrating)).ConfigureAwait(false);
+                : await LibrarySession.OpenAsync(root, platform.Clock, files, () => progress.Report(OpenStage.Migrating), platform.AppVersion)
+                    .ConfigureAwait(false);
             parts.Session = session;
             inSessionOpen = false;
             ct.ThrowIfCancellationRequested();
             progress.Report(OpenStage.Repairing);
+            if (session.VersionBackupError is { } noBackup) notices.Add(new VersionBackupFailedNotice(noBackup));
 
             // 1. Decode markers a crash left: read, save in the database and commit, only then delete. All before anything decodes.
             var markers = new QuarantineMarkers(session.Layout, files);
@@ -706,7 +709,7 @@ public sealed class LibraryHost : IAsyncDisposable
         if (platform.Files.Exists(LibraryPaths.DefaultLayout(root).LibraryDb)) throw new LibraryOpenException(OpenFailure.AlreadyExists, null);
         try
         {
-            return await LibrarySession.CreateAsync(root, platform.Clock, platform.Files).ConfigureAwait(false);
+            return await LibrarySession.CreateAsync(root, platform.Clock, platform.Files, platform.AppVersion).ConfigureAwait(false);
         }
         catch (InvalidOperationException e)
         {

@@ -29,6 +29,9 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// </summary>
     public const string BackupFolderReserved = "settings.backup_folder.reserved";
 
+    /// <summary>Raw row: the version of Curio that had the library last (<see cref="LibrarySession"/>).</summary>
+    public const string LastVersionKey = "last_version";
+
     internal const string FilesRootKey = "files_root";
 
     internal const string BackupFolderKey = "backup_folder";
@@ -141,12 +144,15 @@ public sealed class SettingsRepository(SqliteDatabase db, string libraryRoot)
     /// <summary>The configured backup folder (<see cref="ValidBackupFolder"/>), readable before migrating once the <c>settings</c> table exists; else null.</summary>
     internal static string? ReadBackupFolder(SqliteConnection c, string libraryRoot)
     {
-        using (var cmd = c.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='settings'"))
-        {
-            if ((long)cmd.ExecuteScalar()! == 0) return null;
-        }
-
+        if (!HasTable(c)) return null;
         return ValidBackupFolder(Read(c, null, BackupFolderKey), libraryRoot, LibraryPaths.Normalize(Read(c, null, FilesRootKey)));
+    }
+
+    /// <summary>Whether the <c>settings</c> table is there: before migrating, it may not be.</summary>
+    internal static bool HasTable(SqliteConnection c)
+    {
+        using var cmd = c.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='settings'");
+        return (long)cmd.ExecuteScalar()! != 0;
     }
 
     /// <summary>The files root the DB has committed (normalised; the default one when none is set).</summary>
