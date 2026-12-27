@@ -433,6 +433,8 @@ overrule any of them).
 
 **Window, header, title row**
 - The window keeps a Windows resize frame and no system title bar (`BorderOnly`); Curio draws the three window buttons.
+  Curio adds back Windows' own window menu (right click on the top row, Alt+Space), also over a focused control.
+- The shared text sizes are 12, 13, 14, 16, 20 and 26: §5.1's 15 is used nowhere.
 - The search box says "Search tags and files"; the syntax example is its tooltip.
 - "Something waits" is a small accent dot at the icon's upper right in Curio (its board draws none).
 - Places drop their names also when long numbers leave no room, not only when the search box is under 240.
@@ -474,8 +476,10 @@ overrule any of them).
 - An unmarked danger button is outlined; it is filled only when it has the mark.
 - Restore a backup: Enter in the list now cancels (before, it did nothing).
 - Settings' Save stays enabled with a wrong value; it opens the section and puts the cursor in the field.
+- If the library part of a save fails, the mode is already stored, and Cancel in Settings leaves it stored.
 - Toggles, check boxes, list rows and combo boxes take Enter themselves, so no button is marked while they have the focus.
-- A tool window (Compare, Make a thumbnail) has no minimize button: both are modal.
+- A tool window (Compare, Make a thumbnail) has no minimize button: both are modal. No modal window can be minimized
+  from the window menu or the taskbar either.
 
 **Motion and states**
 - Indeterminate progress stands still (§11 names no motion for it); a changing text stands beside it.
