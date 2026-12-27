@@ -65,9 +65,9 @@ Numbers show in your Russian format (`12 000`). Write your answers in the table 
    light theme, also in a dialog. Hold the mouse button on each, then move away before you let
    go: nothing happens, and no second, old-style Windows button appears under it. Make the
    window as small as it goes: it stops where it did before. Snap it to a half (Win+Left), then
-   restore: nothing is cut off and no gap shows along the top edge. Expected also: the corners are
-   round and, with **Settings → Personalisation → Colours → Show accent colour on title bars
-   and window borders** on, the window's border is in your accent colour. Both stay so after
+   restore: nothing is cut off and no gap shows along the top edge. Expected also: the window
+   has its shadow and round corners and, with **Settings → Personalisation → Colours → Show accent colour on title bars
+   and window borders** on, the window's border is in your accent colour. All stay so after
    minimize and restore and after maximize and restore (maximized or snapped, the corners are
    square). Click another window: Curio's border turns grey.
 7. Maximize. Expected: nothing is cut off at any edge, and the taskbar is still visible. Now

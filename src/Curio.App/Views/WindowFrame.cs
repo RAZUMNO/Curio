@@ -16,7 +16,9 @@ namespace Curio.App.Views;
 /// <item>Round corners, which Windows 11 by itself may deny a window whose frame is changed. It leaves a maximized or
 /// snapped window square.</item>
 /// <item>With a caption, <c>WM_NCPAINT</c> and <c>WM_NCACTIVATE</c> go to Windows, as Avalonia does only for its full
-/// decorations. Otherwise DWM is not told of the frame or whether it is active, and draws no accent border.</item>
+/// decorations. Otherwise DWM is not told of the frame or whether it is active, and draws no shadow or accent border.</item>
+/// <item>One px of DWM's frame under the top row of the client area, where Avalonia asks for none: with none at all DWM can
+/// take the window for one without a frame. The page covers it.</item>
 /// <item>A title bar height hint, so that Avalonia's hit test does not take that height for a title bar.</item>
 /// <item>The smallest size: Avalonia would add the caption's height to it.</item>
 /// <item>Maximized, 2 px left free at an edge of the screen where the taskbar hides. Without them the window covers the
@@ -117,7 +119,12 @@ internal static partial class WindowFrame
         }
 
         if (message == WmGetMinMaxInfo) return SetTrackSizes(window, handle, lParam);
-        if (message == WmNcCalcSize && wParam != 0) return KeepBarEdges(window, handle, lParam);
+        if (message == WmNcCalcSize && wParam != 0)
+        {
+            KeepFrame(handle);
+            return KeepBarEdges(window, handle, lParam);
+        }
+
         if (IsWorkAreaChange(message, wParam)) Recalculate(handle);   // and passed on: Avalonia hears of it as before
         return false;
     }

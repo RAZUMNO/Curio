@@ -35,6 +35,15 @@ internal static partial class WindowFrame
         return true;
     }
 
+    // Avalonia sets the margins to 0 whenever the state or the frame changes, and asks for the client area right after it.
+    [SupportedOSPlatform("windows")]
+    private static void KeepFrame(nint handle)
+    {
+        if (!HasCaption((uint)GetWindowLong(handle, GwlStyle)) || IsZoomed(handle) || IsIconic(handle)) return;
+        var margins = new Margins { Top = 1 };
+        _ = DwmExtendFrameIntoClientArea(handle, in margins);
+    }
+
     // For a maximized window with a caption where a taskbar hides, in place of Avalonia's answer to WM_NCCALCSIZE: the
     // same, but for the strips. Otherwise Avalonia's stands.
     [SupportedOSPlatform("windows")]
@@ -115,6 +124,15 @@ internal static partial class WindowFrame
     {
         public Point Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Margins
+    {
+        public int Left, Right, Top, Bottom;
+    }
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmExtendFrameIntoClientArea(nint window, in Margins margins);
 
     [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")]
     private static partial nint DefWindowProc(nint window, uint message, nint wParam, nint lParam);
