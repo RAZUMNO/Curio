@@ -36,3 +36,14 @@
   up which rows are gone and count those as deleted — the clean-up keeps its behaviour — costs a less exact "freed" number.
 - Task 1: complete (7c844e64, 74ad8617). Review fixes checked in the diff by the controller, no second review (project
   instructions: one quick pass). 403 pass on Trash|CrashSafety|FilesRoot.
+- Task 2: built (3453fd4f). Opus Low review: no path that deletes a wrong file; two Important (the "search hides files" line
+  compared counts, not ids; false messages when every file is busy), five Minor. Fix round 1 takes all but Minor 3.
+- Ruling: when every file asked about is still being moved or deleted by an earlier request, a delete does nothing and says
+  nothing, as Del and Restore do (first ruled: `ToastDeleteNothing` / `EmptyTrash`, which would be untrue) — costs a press
+  without an answer.
+- Ruling: one more text than the plan's table, `ToastDeleteNothingFailed` "Nothing was deleted: {0}", because "Not all files
+  were deleted" is untrue when none was — costs one string.
+- Task 2: minor (deferred): `_busy` has no count of holders: an Undo queued during a delete can lose its ids from it early, and
+  a stale tile can come back until the next reading of the grid. Nothing is lost.
+- Task 2: complete (3453fd4f, 0aae4f4d). 378 pass on the brief's filter, one `GridPerformanceTests` time budget failed under
+  load and passed alone. An Undo asked before the delete now wins silently (follows from the first ruling above).
