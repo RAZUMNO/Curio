@@ -1,7 +1,8 @@
 # Installer and updates (design spec)
 
 - **Date:** 2026-12-27 · **Status:** draft, waiting for the user's approval
-- **Milestone:** **MU**, after the whole redesign (MD-a and MD-b) and before the viewer (M3) (U, 2026-12-27). Frame: the architecture spec
+- **Milestone:** **MU**, after the new Curio look (MD-a, merged) and **before the three game themes** (MD-b) and the viewer
+  (M3) (U, 2026-12-27; this replaces the earlier choice "after the game themes"). Frame: the architecture spec
   (`.internal/specs/2026-12-09-curio-architecture-design.md`), §3, §7, §10 and §12. §14 lists what changes there.
 - **Marks:** **(U)** decided by the user. **(C)** Claude's call; the user can overrule it in review.
 - **Tracking:** no beads (U, 2026-12-27). Steps live in the build plan; what outlasts it goes to `docs/backlog.md` once
@@ -91,11 +92,14 @@ picture is in 21 and 22), and only its support can remove those.
 
 Order, all before the first release:
 
-1. MD-b replaces the city picture, in the app and in `docs/design/`, with one that may be shown publicly.
-2. A cleaned copy of the history is made and checked: the picture (`art-day.webp`, `art-night.webp`), the drawings and
-   screenshots that show it (`blue-archive-*` under `docs/design/pictures/` and `boards/assets/previews/`), and the
-   address are in no commit; the search for keys is repeated; the checks pass on the copy.
-3. Fonts and pictures of all four themes are listed with their licences in `THIRD-PARTY.md`. The sample
+1. **The city picture is left out, not replaced.** The app does not contain it: MD-a uses no picture of the game themes. Only
+   the drawings do, and they are not needed before MD-b. So nothing new has to be drawn before the first release. The
+   drawings stay in the private archive and in the project's files, and MD-b makes a picture that may be public (C).
+2. A cleaned copy of the history is made and checked. Out of every commit go the picture (`art-day.webp`, `art-night.webp`),
+   the drawings and screenshots that show it (`blue-archive-*` under `docs/design/pictures/`, `docs/design/boards/` and
+   `boards/assets/previews/`, and `pictures/settings-appearance.webp`), and the private address. Then no commit holds the
+   picture or the address, the search for keys is repeated, and the checks pass on the copy.
+3. The fonts and pictures in the app are listed with their licences in `THIRD-PARTY.md`. The sample
    pictures of the drawings in `docs/design/boards/assets/` were chosen as public museum works, but nobody has checked each
    one yet; that happens here.
 4. A `LICENSE` file, chosen by the user. Without one, others may look but not reuse anything (C, until the user chooses).
@@ -110,8 +114,8 @@ Order, all before the first release:
    Then the user makes it public. **No Claude session does this step**, because it cannot be taken back.
 8. The README says how to install.
 
-The game themes carry the games' names, but no picture, logo or font file of the games may be in a public version; step 3
-checks that.
+From then on everything is built in public. The game themes carry the games' names, but no picture, logo or font file of the
+games may be committed or shipped.
 
 ### 5.3 Room for Linux later
 
@@ -157,7 +161,7 @@ name of the package that Curio downloads itself.
 - `Curio.App.csproj` gets `AssemblyName` `Curio` and the title and product name "Curio". The code project, its folder and its
   namespaces stay `Curio.App`; renaming those was not asked for.
 - Avalonia finds its styles and fonts by the assembly's name, so every `avares://Curio.App/` becomes `avares://Curio/`
-  (16 files on the redesign branch today, more after MD-b). A test fails if the old form comes back.
+  (18 files today). A test fails if the old form comes back.
 - Also changed: `app.manifest`, the self-test steps in `ci.yml`, `THIRD-PARTY.md` and the Windows checklists.
 - This is the **first step** of the milestone, before anything is packed. The library and the settings do not depend on the
   file's name.
@@ -192,7 +196,7 @@ name of the package that Curio downloads itself.
 It waits its turn behind an undo or an error, does not hide by itself, and does not come back after ✕ until Curio is
 started again. **What's new** opens the release's page in the browser.
 
-**Settings → Updates**, a new last section:
+**Settings → Updates**, a new last section (after Grid and previews):
 
 ```
 Curio 0.1.0
@@ -340,8 +344,9 @@ calls Velopack first, before the self-tests and Avalonia, because the installer 
 
 ## 13. Order and size
 
-After **MD-b** (U, 2026-12-27) and before M3. The Updates section and the start page line are therefore drawn in all four
-themes at once, and MD-b is still installed by hand.
+After **MD-a** and before **MD-b** (U, 2026-12-27). The Updates section and the start page line are built in the Curio theme,
+the only one there is, from the shared controls, so MD-b gives them its three looks together with the rest. The game themes
+then reach the user as updates.
 
 About one session: roughly ten steps, of which signing, downloading, installing and the version backup are "risky" in the
 sense of the project instructions, plus going public.
@@ -354,6 +359,7 @@ sense of the project instructions, plus going public.
 
 ## 15. Follow-ups that outlast this milestone
 
-- MD-b: the replacement for Blue Archive's city picture (§5.2, step 1).
+- MD-b: a public picture for Blue Archive's city, new drawings that show it (§5.2, step 1), and its looks for the Updates
+  section and the start page line.
 - M10: portable zip and where its settings live; code signing; downloading only the differences.
 - M4: the update check uses its own small HTTP client; move it onto M4's shared one.
