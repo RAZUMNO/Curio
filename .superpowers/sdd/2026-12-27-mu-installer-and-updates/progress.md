@@ -91,3 +91,4 @@
 - Task 11: fix round 1/5 (I1–I4, M1–M5 addressed; commit 90d7a40); App 2848 pass on the merged libraries. The re-review is part of checkpoint C.
   - accepted: FFmpeg for a release made on the PC comes from a CI run on main, which may use the cache; every action is pinned now.
 - After the merge: tell the thread that adds permanent delete and Empty Trash ((id removed)) that it can start, and whether to wait for the move to the new repository.
+- Task 12: complete (9f92918..90751f8), easy. Three Minor of checkpoint B fixed first. Suite on the merged libraries: Core 972, Media 984 (+1 known load failure), Data 1929 (+1 load failure, passes alone), Online 146, App 2853 pass. Publish 68.27 to 71.26 MiB, start within noise. B-12: focus tests that fail now and then.
