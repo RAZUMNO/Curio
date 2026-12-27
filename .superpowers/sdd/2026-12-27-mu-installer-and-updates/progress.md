@@ -98,3 +98,4 @@
   - Ruling: unknown settings are kept too (JsonExtensionData), because only 0.1.0 can carry that for its own users.
   - for Task 13: README lines on CI and Windows must be true on the day; the ledger's thread id must not go public.
 - Final review fixes (c78588b..f3684df): F1–F8 fixed. Suite at HEAD: Core 972, Online 146, Data 1930, App 2879 pass; Media 984 and the known load failure. Linux AOT publish 0 warnings, runs. Round 2 (scoped, Opus High) starts.
+- Final review round 2 (Opus High, scoped): F1–F8 all addressed, ready to merge; 2 Minor to the backlog (B-12). The pull request is opened. Next: RAZUMNO runs part 1 of docs/windows-smoke/MU.md and merges; then Tasks 13 and 14.
