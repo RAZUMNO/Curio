@@ -354,6 +354,12 @@ Batch fix report M2b: a Cancel pressed exactly while a running export sets itsel
 
 Once on Linux 2026-12-23 with all four test projects running at once: timed out after 30 s waiting for the tile. Passed in 16 repeats (4 at a time) and on Windows. Either a lost grid refresh (a real race) or load; not found out.
 
+### B-1 · Bundled ffmpeg: update dav1d from 1.5.5 to 1.6.0
+
+Dependabot does not watch `scripts/ffmpeg/versions.sh`. On 2026-12-27 FFmpeg 9.1 was the newest release and dav1d 1.6.0 was out. The other pins there were not checked.
+
+**Done when:** the pins are current, the ffmpeg build passes on Linux and win64, and its effect on stored pixel hashes (the build's config hash is part of the decoder id) is known.
+
 ## Priority 4: maybe
 
 ### ts-2t3 · Cancel in Settings right after the theme button can leave the screen and the settings file different
