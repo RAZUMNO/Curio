@@ -386,7 +386,7 @@ public sealed class TagActions
     }
 
     private Task<bool> AskTooLargeAsync() => _ui.Dialogs.ConfirmAsync(
-        Strings.TagsUndoTooLargeTitle, Strings.TagsUndoTooLargeMessage, Strings.TagsUndoTooLargeContinue, cancelByDefault: true);
+        Strings.TagsUndoTooLargeTitle, Strings.TagsUndoTooLargeMessage, Strings.TagsUndoTooLargeContinue, cancelByDefault: true, danger: true);
 
     private void Done(IUndoStep step, string format, params object[] args) => Offer(step, string.Format(CultureInfo.CurrentCulture, format, args));
 

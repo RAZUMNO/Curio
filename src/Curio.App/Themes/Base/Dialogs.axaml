@@ -10,23 +10,24 @@
       <VisualLayerManager>
         <Panel>
           <Decorator Padding="{TemplateBinding OffScreenMargin}">
-            <DockPanel>
-              <Grid Name="Head" DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Background="Transparent"
+            <!-- A grid, so that the buttons stand at the foot and still come after the content, for Tab and screen readers. -->
+            <Grid RowDefinitions="Auto,*,Auto">
+              <Grid Name="Head" ColumnDefinitions="*,Auto" Background="Transparent"
                     WindowDecorationProperties.ElementRole="TitleBar">
                 <TextBlock Name="DialogTitle" Text="{TemplateBinding Title}" Margin="{StaticResource DialogTitleMargin}"
                            FontSize="{StaticResource FontSizeLarge}" FontWeight="SemiBold" TextWrapping="Wrap"
                            LineHeight="{StaticResource TitleLineHeight}" AutomationProperties.HeadingLevel="1" />
                 <ctl:WindowButtons Grid.Column="1" CanMinimize="False" />
               </Grid>
-              <ContentPresenter Name="Foot" DockPanel.Dock="Bottom" Content="{TemplateBinding Footer}"
-                                Margin="{StaticResource DialogFooterMargin}" />
               <!-- The padding is inside what scrolls, so that the outlines of what stands at its edge are not cut. -->
-              <ScrollViewer Name="Body" HorizontalScrollBarVisibility="Disabled">
+              <ScrollViewer Name="Body" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
                 <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
                                   ContentTemplate="{TemplateBinding ContentTemplate}"
                                   Margin="{StaticResource DialogContentMargin}" />
               </ScrollViewer>
-            </DockPanel>
+              <ContentPresenter Name="Foot" Grid.Row="2" Content="{TemplateBinding Footer}"
+                                Margin="{StaticResource DialogFooterMargin}" />
+            </Grid>
           </Decorator>
           <Border Classes="veil" />
           <Border BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource HairlineBorderThickness}"

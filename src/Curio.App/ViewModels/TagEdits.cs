@@ -138,7 +138,7 @@ public sealed class TagEdits
         if (!_undo.Fits(pairs * BytesPerPair))
         {
             var go = await _ui.Dialogs.ConfirmAsync(Strings.TagsUndoTooLargeTitle, Strings.TagsUndoTooLargeMessage,
-                Strings.TagsUndoTooLargeContinue, cancelByDefault: true);
+                Strings.TagsUndoTooLargeContinue, cancelByDefault: true, danger: true);
             if (_closed) return;
             if (!go)
             {

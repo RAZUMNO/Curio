@@ -29,9 +29,9 @@ public partial class TagNameDialog : DialogWindow
     internal EnterGuard Enter { get; } = new();
 
     // What OnNameKey does with Enter: it confirms from the box, but not while it would write a picked suggestion, merge, or
-    // do what was only offered.
+    // do what was only offered. Nothing is marked while that is not known yet.
     protected override bool EnterWorks => TagNameBox.IsFocused
-        && _vm is { IsMerge: false, SelectedIndex: < 0 } and not FolderNameViewModel { IsOffering: true };
+        && _vm is { IsKnown: true, IsMerge: false, SelectedIndex: < 0 } and not FolderNameViewModel { IsOffering: true };
 
     protected override void OnDataContextChanged(EventArgs e)
     {

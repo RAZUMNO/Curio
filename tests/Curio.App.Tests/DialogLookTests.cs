@@ -27,7 +27,7 @@ using Xunit;
 namespace Curio.App.Tests;
 
 /// <summary>Every dialog: the marked button is the one Enter presses, it fits the smallest window, and the owner dims.</summary>
-public sealed class DialogLookTests
+public sealed partial class DialogLookTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -284,7 +284,7 @@ public sealed class DialogLookTests
     private static void Press(Window window, Key key)
     {
         if (!window.IsVisible) return;
-        var physical = key == Key.Tab ? PhysicalKey.Tab : PhysicalKey.Enter;
+        var physical = key switch { Key.Tab => PhysicalKey.Tab, Key.Down => PhysicalKey.ArrowDown, _ => PhysicalKey.Enter };
         window.KeyPress(key, RawInputModifiers.None, physical, null);
         if (window.IsVisible) window.KeyRelease(key, RawInputModifiers.None, physical, null);
         Dispatcher.UIThread.RunJobs();
@@ -297,6 +297,7 @@ public sealed class DialogLookTests
         // Every place Tab goes to, from the one the dialog opens on, once round and a few more.
         var failures = new List<string>();
         var seen = new HashSet<string>();
+        var places = new HashSet<string>();
         for (var tabs = 0; tabs < 24; tabs++)
         {
             await using var subject = await CreateAsync(name);
@@ -309,6 +310,7 @@ public sealed class DialogLookTests
                 for (var i = 0; i < tabs; i++) Press(dialog, Key.Tab);
                 var focused = dialog.FocusManager?.GetFocusedElement() as Control;
                 var place = $"{tabs}: {focused?.GetType().Name} {focused?.Name}";
+                places.Add(Place(focused));
                 var marked = Marked(dialog).Select(b => b.Name ?? b.Content?.ToString() ?? "?").ToList();
                 string? clicked = null;
                 dialog.AddHandler(Button.ClickEvent,
@@ -332,6 +334,255 @@ public sealed class DialogLookTests
         }
 
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures.Distinct()));
+        // A dialog that Tab does not move in would pass the rest with one place.
+        Assert.Equal(Places[name], places.Count);
+    }
+
+    // How many different places Tab visits, the one the dialog opens on among them ("nothing" counts where it opens so).
+    private static readonly Dictionary<string, int> Places = new()
+    {
+        ["confirm"] = 3, ["confirm-delete"] = 2, ["confirm-restore"] = 2, ["import"] = 5, ["export"] = 17,
+        ["folder-picker"] = 3, ["folder-name"] = 3, ["tag-rename"] = 4, ["unused-tags"] = 3, ["restore-backup"] = 3,
+        ["restore-empty"] = 1, ["move"] = 2, ["move-ended"] = 2, ["relocate"] = 4, ["settings"] = 4,
+    };
+
+    private static string Place(Control? focused) =>
+        focused is null ? "nothing" : $"{focused.GetType().Name} {focused.Name} {(focused as ContentControl)?.Content}";
+
+    // What is in the dialog comes before its buttons, for Tab and for a screen reader.
+    [AvaloniaTheory]
+    [InlineData("relocate", "VerifyAllBox")]
+    [InlineData("import", "RecreateFoldersBox")]
+    [InlineData("export", "ChooseButton")]
+    public async Task Tab_goes_through_the_content_before_the_buttons(string name, string first)
+    {
+        await using var subject = await CreateAsync(name);
+        var dialog = subject.Dialog;
+        var owner = Owner();
+        try
+        {
+            Open(dialog, owner);
+            dialog.FocusManager!.Focus(null);   // from the start of the dialog
+
+            Press(dialog, Key.Tab);
+
+            Assert.Equal(first, (dialog.FocusManager.GetFocusedElement() as Control)?.Name);
+            var parts = dialog.GetVisualDescendants().OfType<Control>().Select(c => c.Name).Where(n => n is "Body" or "Foot");
+            Assert.Equal(["Body", "Foot"], parts);
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    // The mark says what Enter will do, and after typing that is not known until the new name has been looked up.
+    [AvaloniaFact]
+    public async Task No_button_is_marked_until_the_typed_tag_name_has_been_read()
+    {
+        await using var subject = await CreateAsync("tag-rename");
+        var dialog = (TagNameDialog)subject.Dialog;
+        var vm = (TagNameDialogViewModel)dialog.DataContext!;
+        var owner = Owner();
+        try
+        {
+            Open(dialog, owner);
+            Assert.Single(Marked(dialog));
+
+            vm.Text = "character:someone_else";
+            Assert.Empty(Marked(dialog));
+
+            await TagsPageFixture.UntilAsync(() => vm.Idle.IsCompleted, "the reads");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("ConfirmButton", Assert.Single(Marked(dialog)).Name);
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task The_mark_follows_a_check_of_a_located_folder()
+    {
+        var gate = new TaskCompletionSource<RelocateReport>();
+        var vm = new RelocateViewModel("/media/usb/Curio files", (_, _, _, _) => gate.Task, () => false, ImmediateUiDispatcher.Instance);
+        var dialog = new RelocateDialog { DataContext = vm };
+        var owner = Owner();
+        try
+        {
+            Open(dialog, owner);
+            var start = dialog.FindControl<Button>("StartButton")!;
+            Assert.Empty(Marked(dialog));   // before the check, Enter presses nothing
+
+            start.Focus(NavigationMethod.Tab);
+            Assert.Same(start, Assert.Single(Marked(dialog)));
+            Press(dialog, Key.Enter);
+            Assert.True(vm.IsRunning);
+            Assert.Equal([], Marked(dialog).Where(b => !b.IsFocused || !b.IsVisible).Select(b => b.Name));
+
+            gate.SetResult(new RelocateReport(RelocateResult.MissingFiles, 4000, 12, 1));
+            await TagsPageFixture.UntilAsync(() => !vm.IsRunning, "the check");
+            Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain(Marked(dialog), b => !b.IsFocused || !b.IsEffectivelyVisible);
+        }
+        finally
+        {
+            gate.TrySetCanceled();
+            owner.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task The_mark_follows_an_import_scan()
+    {
+        using var tmp = new TempDir();
+        var vm = new ImportOptionsViewModel(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")), null);
+        var dialog = new ImportOptionsDialog { DataContext = vm };
+        var owner = Owner();
+        try
+        {
+            Open(dialog, owner);
+            Assert.Empty(Marked(dialog));
+
+            vm.Complete(new ImportScan(["/a/1.png"], 0, 1, new Dictionary<RecycleVolumeState, int>()));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("ImportButton", Assert.Single(Marked(dialog)).Name);
+            await Task.CompletedTask;
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task The_mark_leaves_Export_while_the_pattern_is_wrong()
+    {
+        await using var subject = await CreateAsync("export");
+        var vm = (ExportViewModel)subject.Dialog.DataContext!;
+        var owner = Owner();
+        try
+        {
+            Open(subject.Dialog, owner);
+            Assert.Equal("ExportButton", Assert.Single(Marked(subject.Dialog)).Name);
+            var pattern = vm.Pattern;
+
+            vm.Pattern = "{nothing}";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.HasPatternError);
+            Assert.Empty(Marked(subject.Dialog));
+
+            vm.Pattern = pattern;
+            await TagsPageFixture.UntilAsync(() => vm.CanExport, "the names");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("ExportButton", Assert.Single(Marked(subject.Dialog)).Name);
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    // The focus stays on the disabled Delete, and Enter presses the default, Cancel.
+    [AvaloniaFact]
+    public async Task The_mark_goes_to_Cancel_when_the_focused_Delete_is_disabled()
+    {
+        await using var subject = await CreateAsync("unused-tags");
+        var vm = (UnusedTagsViewModel)subject.Dialog.DataContext!;
+        var owner = Owner();
+        try
+        {
+            Open(subject.Dialog, owner);
+            Arm(subject.Dialog);
+            var delete = subject.Dialog.FindControl<Button>("DeleteButton")!;
+            delete.Focus(NavigationMethod.Tab);
+            Assert.Same(delete, Assert.Single(Marked(subject.Dialog)));
+
+            foreach (var item in vm.Items) item.IsTicked = false;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("CancelButton", Assert.Single(Marked(subject.Dialog)).Name);
+            Press(subject.Dialog, Key.Enter);
+            Assert.Equal("CancelButton", subject.Done());
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("merge")]
+    [InlineData("suggestion")]
+    public async Task No_button_is_marked_for_a_merge_or_a_picked_suggestion(string state)
+    {
+        await using var subject = await CreateAsync("tag-rename");
+        var dialog = (TagNameDialog)subject.Dialog;
+        var vm = (TagNameDialogViewModel)dialog.DataContext!;
+        var owner = Owner();
+        try
+        {
+            Open(dialog, owner);
+
+            vm.Text = state == "merge" ? "character:saber" : "character:sab";
+            await TagsPageFixture.UntilAsync(() => vm.Idle.IsCompleted, "the reads");
+            Dispatcher.UIThread.RunJobs();
+            if (state == "merge")
+            {
+                Assert.True(vm.IsMerge);
+            }
+            else
+            {
+                Assert.Single(Marked(dialog));
+                Press(dialog, Key.Down);
+                Assert.Equal(0, vm.SelectedIndex);
+            }
+
+            Assert.Empty(Marked(dialog));
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void A_long_text_scrolls_by_keys_from_the_buttons()
+    {
+        var dialog = new ConfirmDialog("Restore a backup",
+            string.Join(' ', Enumerable.Repeat(Strings.ConfirmRestoreMessage, 12)), "Restore");
+        var owner = Owner();
+        try
+        {
+            Open(dialog, owner);
+            var scroll = dialog.GetVisualDescendants().OfType<ScrollViewer>().First();
+            var end = scroll.Extent.Height - scroll.Viewport.Height;
+            Assert.True(end > 0);
+            dialog.FindControl<Button>("CancelButton")!.Focus(NavigationMethod.Tab);
+
+            double After(PhysicalKey physical, Key key)
+            {
+                dialog.KeyPress(key, RawInputModifiers.None, physical, null);
+                dialog.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Dispatcher.UIThread.RunJobs();
+                return scroll.Offset.Y;
+            }
+
+            var line = After(PhysicalKey.ArrowDown, Key.Down);
+            Assert.InRange(line, 1, end);
+            Assert.Equal(0, After(PhysicalKey.ArrowUp, Key.Up));
+            var page = After(PhysicalKey.PageDown, Key.PageDown);
+            Assert.True(page > line || page == end);
+            Assert.Equal(0, After(PhysicalKey.PageUp, Key.PageUp));
+            Assert.Equal(end, After(PhysicalKey.End, Key.End), 0.5);
+            Assert.Equal(0, After(PhysicalKey.Home, Key.Home));
+        }
+        finally
+        {
+            owner.Close();
+        }
     }
 
     // What has the mark when the dialog opens.

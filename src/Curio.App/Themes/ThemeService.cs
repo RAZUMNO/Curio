@@ -75,8 +75,8 @@ public sealed class ThemeService
         Changed?.Invoke();
     }
 
-    /// <summary>Writes what shows to the app settings.</summary>
-    public void Save()
+    /// <summary>Writes what shows to the app settings. Null when written, else why not.</summary>
+    public string? Save()
     {
         try
         {
@@ -86,9 +86,11 @@ public sealed class ThemeService
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"The theme could not be saved: {e.Message}");
+            return e.Message;
         }
 
         Saved?.Invoke();
+        return null;
     }
 
     /// <summary>Light when dark shows and dark when light shows, applied and saved.</summary>

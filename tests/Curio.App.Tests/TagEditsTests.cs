@@ -89,6 +89,7 @@ public class TagEditsTests
         await f.SettleAsync();
 
         var asked = Assert.Single(f.Dialogs.Confirms);
+        Assert.Equal((true, true), (f.Dialogs.LastCancelByDefault, f.Dialogs.LastDanger));
         Assert.Equal("This can't be undone. Continue?", asked.Message);
         Assert.Equal([go ? "3" : "0"], f.Query("SELECT count(*) FROM file_tags"));
         Assert.False(f.Undo.CanUndo);

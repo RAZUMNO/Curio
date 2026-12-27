@@ -601,6 +601,7 @@ public class TileDragTests
         f.Dialogs.ConfirmAnswer = go;
         await edits.AddFilesAsync(fate, f.Files[..3]);
         Assert.Equal(Strings.TagsUndoTooLargeMessage, Assert.Single(f.Dialogs.Confirms).Message);
+        Assert.Equal((true, true), (f.Dialogs.LastCancelByDefault, f.Dialogs.LastDanger));
         Assert.Equal(added, f.Query("SELECT count(*) FROM folder_files"));
         await edits.CloseAsync();
     }

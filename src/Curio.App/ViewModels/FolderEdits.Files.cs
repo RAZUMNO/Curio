@@ -184,7 +184,7 @@ public sealed partial class FolderEdits
 
         async Task<bool> AskAsync() =>
             await _ui.Dialogs.ConfirmAsync(Strings.TagsUndoTooLargeTitle, Strings.TagsUndoTooLargeMessage,
-                Strings.TagsUndoTooLargeContinue, cancelByDefault: true)
+                Strings.TagsUndoTooLargeContinue, cancelByDefault: true, danger: true)
             && !ct.IsCancellationRequested;
     }
 

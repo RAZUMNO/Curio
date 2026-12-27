@@ -223,8 +223,8 @@ public sealed partial class TagGroupsViewModel : ObservableObject
             if (again) question = Strings.TagsChangedMeanwhile + " " + question;
             if (tooLarge) question += " " + Strings.TagsPageTooLargeToUndo;
             if (!await _ui.Dialogs.ConfirmAsync(Strings.TagsPageMergeTitle, question, Strings.TagsPageMergeConfirm, cancelByDefault: true,
-                        danger: true))
-                    return;
+                    danger: true))
+                return;
             if (ct.IsCancellationRequested) return;
             if (!tooLarge && !UndoFits(await Work(_tags.EstimateAsync(taken.Tags, merge: true, ct)))) continue;
             change = await Work(_tags.DeleteGroupAsync(group.Id, taken.Tags, ct));

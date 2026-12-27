@@ -7,7 +7,7 @@
                     x:Class="Curio.App.Views.ImportOptionsDialog"
                     x:DataType="vm:ImportOptionsViewModel"
                     Title="{x:Static res:Strings.ImportDialogTitle}"
-                    Width="{StaticResource DialogWidth}" Focusable="True">
+                    Width="{StaticResource DialogWidth}">
   <StackPanel Spacing="{StaticResource Space6}">
     <StackPanel Spacing="{StaticResource Space2}">
       <TextBlock x:Name="CountText" Text="{Binding CountText}" FontWeight="SemiBold" TextWrapping="Wrap" />

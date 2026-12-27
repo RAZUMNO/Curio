@@ -70,11 +70,8 @@ public sealed partial class AppearanceViewModel : ObservableObject
 
     public bool IsDirty => Theme != _theme || Mode != _mode;
 
-    /// <summary>Stores what shows, if it is not what is stored.</summary>
-    public void Keep()
-    {
-        if (IsDirty) _themes.Save();
-    }
+    /// <summary>Stores what shows, if it is not what is stored. Null when nothing is left to store, else why not.</summary>
+    public string? Keep() => IsDirty ? _themes.Save() : null;
 
     /// <summary>Shows what is stored again.</summary>
     public void Undo()

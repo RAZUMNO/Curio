@@ -207,7 +207,7 @@ public class TagActionsTests
         await ActAsync(f, f.Tags.Actions.RenameAsync(a));
 
         Assert.Equal((Strings.TagsUndoTooLargeTitle, Strings.TagsUndoTooLargeMessage, Strings.TagsUndoTooLargeContinue), f.Dialogs.Confirms[^1]);
-        Assert.True(f.Dialogs.LastCancelByDefault);
+        Assert.Equal((true, true), (f.Dialogs.LastCancelByDefault, f.Dialogs.LastDanger));
         Assert.Equal(["bbb bbb 2"], await TagsAsync(f));
     }
 

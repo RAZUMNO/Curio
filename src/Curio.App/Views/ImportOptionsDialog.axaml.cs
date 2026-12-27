@@ -39,7 +39,8 @@ public partial class ImportOptionsDialog : DialogWindow
         }
 
         _watched.Cancelled += OnCancelled;
-        Focus();
+        // The first box, so that Tab has a place to start from. Enter imports from it and leaves it as it is.
+        new[] { RecreateFoldersBox, PutIntoBox, DeleteOriginalsBox }.First(b => b.IsVisible).Focus();
     }
 
     protected override void OnClosed(EventArgs e)

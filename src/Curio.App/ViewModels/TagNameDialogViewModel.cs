@@ -116,6 +116,9 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, INameDial
     public partial string ConfirmText { get; private set; } = "";
 
     [ObservableProperty]
+    public partial bool IsKnown { get; private set; }
+
+    [ObservableProperty]
     public partial bool IsMerge { get; private set; }
 
     /// <summary>True while the change is made: nothing can be pressed.</summary>
@@ -277,6 +280,7 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, INameDial
         Error = null;
         SelectedIndex = -1;
         _shown = null;
+        IsKnown = false;
         if (!_prefilling) Load(suggest: true);
     }
 
@@ -383,6 +387,7 @@ public sealed partial class TagNameDialogViewModel : ObservableObject, INameDial
     private void Show(Found found)
     {
         _shown = found;
+        IsKnown = true;
         IsMerge = IsMergeOf(found);
         ConfirmText = Action != TagAction.Rename ? Strings.TagsDialogAdd : IsMerge ? Strings.TagsDialogMerge : Strings.TagsDialogRename;
         Notice = NoticeOf(found);

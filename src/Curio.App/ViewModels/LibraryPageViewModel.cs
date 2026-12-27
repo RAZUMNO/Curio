@@ -310,7 +310,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
             if (e.PropertyName is nameof(GridViewModel.FoundNothing) or nameof(GridViewModel.EmptyReason))
             {
                 OnPropertyChanged(nameof(Empty));
-                OnPropertyChanged(nameof(EmptyText));
+        OnPropertyChanged(nameof(EmptyText));
                 OnPropertyChanged(nameof(IsEmpty));
             }
         };
@@ -751,7 +751,7 @@ public sealed partial class LibraryPageViewModel : ObservableObject
 
         if (e.PropertyName != nameof(JobsViewModel.ActivityText)) return;
         OnPropertyChanged(nameof(Empty));
-                OnPropertyChanged(nameof(EmptyText));
+        OnPropertyChanged(nameof(EmptyText));
         UpdateActivity();
     }
 
