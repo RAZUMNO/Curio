@@ -150,4 +150,47 @@ public class AppSettingsStoreTests
 
         Assert.Equal(new AppSettings { LastLibraryPath = "kept", DeleteOriginals = true }, store.Load());
     }
+
+    [Fact]
+    public void A_file_that_is_gone_or_corrupt_says_nothing()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        var waits = 0;
+        var store = new AppSettingsStore(path) { Wait = _ => waits++ };
+
+        Assert.Null(store.LoadStored());
+        Assert.Equal(4, waits);
+        File.WriteAllText(path, "{ \"GetUpd");
+        Assert.Null(store.LoadStored());
+        Assert.True(File.Exists(Path.Combine(tmp.Path, "settings.corrupt.json")));
+    }
+
+    [Fact]
+    public void A_file_that_is_missing_for_a_moment_is_read_again()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        var store = new AppSettingsStore(path) { Wait = _ => new AppSettingsStore(path).Save(new AppSettings { GetUpdates = false }) };
+
+        Assert.False(store.LoadStored()!.GetUpdates);
+    }
+
+    [Theory]
+    [InlineData("gone")]
+    [InlineData("corrupt")]
+    public void A_write_after_the_file_is_gone_or_corrupt_keeps_what_it_held(string how)
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        var store = new AppSettingsStore(path);
+        store.Save(new AppSettings { GetUpdates = false });
+        if (how == "gone") File.Delete(path);
+        else File.WriteAllText(path, "{ \"GetUpd");
+
+        store.Update(s => s with { LastLibraryPath = "library" });
+
+        Assert.False(store.Load().GetUpdates);
+        Assert.Equal("library", store.Load().LastLibraryPath);
+    }
 }

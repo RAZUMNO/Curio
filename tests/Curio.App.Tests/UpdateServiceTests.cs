@@ -435,10 +435,14 @@ public sealed class UpdateServiceTests : IDisposable
         _updater.DownloadGate = new();
         var store = Store;
         var service = Service(store: store);
+        _updater.ReadyGate = new();
+        var check = service.CheckNowAsync();
+        // The look has read the settings file; the switch it asks with is read after the disk.
+        await Within(_updater.Asking.Task);
         using var held = new HeldStore(store);
         var click = service.SetTestsAsync(true);
-        // Reads the switch before it is known that it cannot be written.
-        var check = service.CheckNowAsync();
+        // Asks with the switch before it is known that it cannot be written.
+        _updater.ReadyGate.SetResult();
         await Within(_updater.Downloading.Task);
         Directory.CreateDirectory(SettingsFile + ".tmp");
         await held.LetGo();
@@ -1098,6 +1102,82 @@ public sealed class UpdateServiceTests : IDisposable
         wait.SetResult();
         await Within(check);
         Assert.Single(_updater.Finds);
+    }
+
+    [Theory]
+    [InlineData("gone", false)]
+    [InlineData("corrupt", false)]
+    [InlineData("gone", true)]
+    [InlineData("corrupt", true)]
+    public async Task Updates_stay_off_when_the_settings_file_is_gone_or_corrupt(string how, bool lookedMeanwhile)
+    {
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        _updater.Offered = FakeUpdater.Offer(Next);
+        var service = Service(store: new AppSettingsStore(SettingsFile) { Wait = _ => { } });
+        await service.SetAutomaticAsync(false);
+        await service.CheckReadyAsync();
+        if (how == "gone") File.Delete(SettingsFile);
+        else File.WriteAllText(SettingsFile, "{ \"GetUpd");
+        // A look writes when it was: that must not bring back a file that says on.
+        if (lookedMeanwhile) await service.CheckNowAsync();
+
+        Assert.NotNull(await service.InstallAsync(restart: false, TestContext.Current.CancellationToken));
+
+        Assert.Empty(_updater.Installed);
+        Assert.False(service.Automatic);
+    }
+
+    [Fact]
+    public async Task A_ready_version_installs_on_close_when_there_never_was_a_settings_file()
+    {
+        _updater.OnDisk = FakeUpdater.Ready(Next);
+        var service = Service(store: new AppSettingsStore(SettingsFile) { Wait = _ => { } });
+        await service.CheckReadyAsync();
+
+        Assert.True(await ClosingInstalls(service));
+    }
+
+    [Fact]
+    public async Task A_click_during_a_read_wins_only_for_what_was_clicked()
+    {
+        var store = Store;
+        var service = Service(store: store);
+        Stored(s => s with { GetUpdates = false });
+        using var held = new HeldStore(store);
+        var read = service.ReadSettingsAsync();
+        var click = service.SetTestsAsync(true);
+
+        await held.LetGo();
+        await Within(Task.WhenAll(read, click));
+
+        Assert.False(service.Automatic);
+        Assert.True(service.Tests);
+    }
+
+    [Fact]
+    public async Task A_tried_version_is_judged_in_a_later_turn_when_the_first_wait_failed()
+    {
+        // Nothing on disk and no look due: only the judging can say it.
+        Stored(s => s with { UpdateTried = Text(Next), LastUpdateLook = HoursAgo(1) });
+        _updater.UpdateRunsFails = new InvalidOperationException("no process list");
+        var (service, wait) = await Started();
+
+        _updater.UpdateRunsFails = null;
+        await Turn(wait);
+
+        Assert.Equal(new UpdateState(UpdatePhase.Failed, Next, Problem: UpdateProblem.NotInstalled), service.State);
+    }
+
+    [Fact]
+    public async Task Check_now_reads_the_settings_first()
+    {
+        var service = Service();
+        // Another window.
+        Stored(s => s with { GetTestVersions = true });
+
+        await service.CheckNowAsync();
+
+        Assert.Equal([true], _updater.Finds);
     }
 
     // The close as the window does it: the quick check, then the rest off the UI thread.

@@ -16,8 +16,7 @@ internal sealed class UpdateSettings
     // All of the below under _gate.
     private bool _automatic, _tests;
     private bool _storedAutomatic, _storedTests;
-    private int _automaticClicks, _testsClicks;
-    private int _writesAsked;
+    private int _automaticClicks, _testsClicks, _triedWrites;
     private Task _line = Task.CompletedTask;
     private long? _lastLook;
     private Version? _tried;
@@ -101,7 +100,11 @@ internal sealed class UpdateSettings
     public Task NoteTriedAsync(Version version)
     {
         var text = ReleaseVersion.Text(version);
-        lock (_gate) return Write(s => s with { UpdateTried = text }, () => _tried = version);
+        lock (_gate)
+        {
+            _triedWrites++;
+            return Write(s => s with { UpdateTried = text }, () => _tried = version);
+        }
     }
 
     /// <summary>Takes a note back, or clears it: counts at once.</summary>
@@ -111,29 +114,33 @@ internal sealed class UpdateSettings
         lock (_gate)
         {
             _tried = version;
+            _triedWrites++;
             return Write(s => s with { UpdateTried = text });
         }
     }
 
     /// <summary>
-    /// Takes over what the file says now. Throws when there is a file and it cannot be read: nothing changes then.
+    /// Takes over what the file says now. A file that is gone or corrupt says nothing: this window keeps what it has.
+    /// Throws when there is a file and it cannot be read: nothing changes then either.
     /// </summary>
     public Task ReadAsync()
     {
         lock (_gate)
         {
-            var asked = _writesAsked;
+            var (automatic, tests, tried) = (_automaticClicks, _testsClicks, _triedWrites);
             return Follow(() =>
             {
-                var stored = _store.LoadOrThrow();
+                if (_store.LoadStored() is not { } stored) return;
                 lock (_gate)
                 {
-                    if (asked != _writesAsked) return;
-                    _automatic = _storedAutomatic = stored.GetUpdates;
-                    _tests = _storedTests = stored.GetTestVersions;
+                    // What this window asked to write after the read was asked for wins, value by value.
+                    _storedAutomatic = stored.GetUpdates;
+                    _storedTests = stored.GetTestVersions;
+                    if (automatic == _automaticClicks) _automatic = _storedAutomatic;
+                    if (tests == _testsClicks) _tests = _storedTests;
+                    if (tried == _triedWrites) _tried = ReleaseVersion.Parse(stored.UpdateTried);
                     // Never back: a look of this window may not have been written.
                     if (stored.LastUpdateLook is { } at && !(_lastLook >= at)) _lastLook = at;
-                    _tried = ReleaseVersion.Parse(stored.UpdateTried);
                 }
             });
         }
@@ -142,7 +149,6 @@ internal sealed class UpdateSettings
     // Under the gate. What follows a write that worked runs under the gate too, and in the order of the writes.
     private Task Write(Func<AppSettings, AppSettings> change, Action? written = null)
     {
-        _writesAsked++;
         return Follow(() =>
         {
             _store.Update(change);

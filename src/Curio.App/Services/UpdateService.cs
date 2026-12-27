@@ -333,13 +333,12 @@ public sealed class UpdateService : IAsyncDisposable
     private async Task RunAsync()
     {
         var ct = _closing.Token;
+        var judged = false;
         try
         {
             await Guarded(async () =>
             {
-                // Nothing is judged or asked while the update program still changes the program folder.
-                await WaitForUpdateAsync(ct).ConfigureAwait(false);
-                JudgeTried();
+                await JudgeOnceAsync().ConfigureAwait(false);
                 await AskDiskAsync(again: false, ct).ConfigureAwait(false);
             }).ConfigureAwait(false);
             await _delay(FirstLook, ct).ConfigureAwait(false);
@@ -353,6 +352,7 @@ public sealed class UpdateService : IAsyncDisposable
                     lock (_lock) due = Automatic && IsLookDue(atStart);
                     try
                     {
+                        await JudgeOnceAsync().ConfigureAwait(false);
                         await AskDiskAsync(again: !atStart, ct).ConfigureAwait(false);
                     }
                     catch when (due)
@@ -370,6 +370,16 @@ public sealed class UpdateService : IAsyncDisposable
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // closing
+        }
+
+        // In the first turn that gets this far.
+        async Task JudgeOnceAsync()
+        {
+            if (judged) return;
+            // Nothing is judged or asked while the update program still changes the program folder.
+            await WaitForUpdateAsync(ct).ConfigureAwait(false);
+            JudgeTried();
+            judged = true;
         }
 
         // The loop lives as long as the app: nothing that one turn throws may end it.
@@ -547,12 +557,16 @@ public sealed class UpdateService : IAsyncDisposable
     {
         // Not while the update program changes the program folder.
         await WaitForUpdateAsync(ct).ConfigureAwait(false);
+        // Another window may have changed the settings. When they cannot be read, this window's hold.
+        await ReadSettingsAsync().WaitAsync(ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        ct.ThrowIfCancellationRequested();
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            bool known, tests;
-            lock (_lock) (known, tests) = (_known, Tests);
+            bool known;
+            lock (_lock) known = _known;
             if (!known) await AskAsync(ct).ConfigureAwait(false);
+            var tests = Tests;
 
             var offer = await _updater.FindAsync(tests, ct).ConfigureAwait(false);
             var ready = Ready;
