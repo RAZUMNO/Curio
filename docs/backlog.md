@@ -485,6 +485,18 @@ From the auto-update spec §15. The portable zip comes with the question where i
 
 **Done when:** the update check uses M4's client and its tests still pass.
 
+### B-12 · Two small leftovers of the release script and the settings file
+
+From the final review of MU (2026-12-27).
+
+- `scripts/release.ps1`, `Assert-ReleasedKeys`: `git ls-remote … 'v*'` also finds tags like `old/v1`, and any `v…` tag that
+  is no version stops every release. It fails safe, and no such tag exists.
+- `AppSettingsStore`: an unknown entry whose *name* holds half of a surrogate pair still counts as a corrupt file, so the
+  settings are the defaults again. Only a file damaged by hand can have one.
+
+**Done when:** only tags `v<n>.<n>.<n>` are read, as `Assert-Newer` does; the test
+`An_unknown_entry_that_is_no_text_stops_neither_reading_nor_writing` also covers a name and asserts that the last library is kept.
+
 ## Notes for later milestones
 
 ### M3 · Opening a file in an external viewer
