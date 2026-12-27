@@ -43,3 +43,6 @@
   - carried into Task 4 as its first commit: write the package beside its name (.partial) and move it once the hash fits; map errors of ReadAsStreamAsync too.
   - for Task 4: the real handler sets AllowAutoRedirect = false and UseCookies = false, no credentials, with a test on its properties.
   - Ruling: the .partial step of Task 3's review is dropped — Velopack already hands DownloadReleaseEntry a .partial path and renames it only after checking size and hash itself; Task 4 has a test for a left-over file. Costs nothing if wrong but a second hash check, which ReadyAsync does anyway.
+- Task 4: built (c8878b7..62be670); Opus Low review: needs fixes. Round 1 fixes I1 (package released between check and install), I2 (a failed download deletes the ready version) and M1–M4, all in task-4-findings.md.
+  - for Task 5: the updater does not serialize its calls; UpdateService must (never ReadyAsync, InstallAsync or DiscardAsync during a download).
+  - for Task 10: Update.exe and Setup.exe are Rust programs with third-party code of their own.
