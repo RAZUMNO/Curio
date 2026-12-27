@@ -41,6 +41,12 @@ public sealed partial class OpeningPageViewModel : ObservableObject
         CanCancel = false;
     }
 
+    /// <summary>The update program runs: the library waits for it, and the wait can be given up (UI thread).</summary>
+    internal void ShowUpdating()
+    {
+        if (!_closing) StageText = Strings.OpenStageUpdating;
+    }
+
     /// <summary>The window is closing: the page says so, whatever stage still arrives (UI thread).</summary>
     internal void ShowClosing()
     {

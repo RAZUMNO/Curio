@@ -69,6 +69,9 @@ internal sealed class FakeUpdater : IAppUpdater
 
     public Queue<bool> UpdateRunsAnswers { get; } = new();
 
+    /// <summary>The update program runs until this is false again.</summary>
+    public bool UpdateRunning { get; set; }
+
     public static ReleaseOffer Offer(Version version, char hash = 'A') =>
         new(new SignedList(version, "package", 1, new string(hash, 64), [], ""), new Uri("https://example.invalid/package"));
 
@@ -121,7 +124,7 @@ internal sealed class FakeUpdater : IAppUpdater
 
     public bool OtherCopyRuns() => OtherCopy;
 
-    public bool UpdateRuns() => UpdateRunsAnswers.TryDequeue(out var runs) && runs;
+    public bool UpdateRuns() => UpdateRunning || UpdateRunsAnswers.TryDequeue(out var runs) && runs;
 
     private async Task<T> Alone<T>(Func<Task<T>> call)
     {

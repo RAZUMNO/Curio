@@ -213,6 +213,9 @@
   <data name="OpenStageMigrating" xml:space="preserve"><value>Updating the library database. Don't close the app.</value></data>
   <data name="OpenStageRepairing" xml:space="preserve"><value>Checking unfinished imports…</value></data>
   <data name="OpenStageReady" xml:space="preserve"><value>Finishing up…</value></data>
+  <data name="OpenStageUpdating" xml:space="preserve"><value>Curio is being updated…</value></data>
+  <data name="UpdateOtherCopy" xml:space="preserve"><value>Close the other Curio window first.</value></data>
+  <data name="UpdateRestartFailed" xml:space="preserve"><value>Curio could not install the update.</value></data>
   <data name="BannerSyncDatabaseCloudFiles" xml:space="preserve"><value>{0} keeps this library's folder in the cloud. Cloud sync can corrupt the library database: move the library out of the synced folder.</value></data>
   <data name="BannerSyncDatabaseCloudFilesUnnamed" xml:space="preserve"><value>A cloud storage app keeps this library's folder in the cloud. Cloud sync can corrupt the library database: move the library out of the synced folder.</value></data>
   <data name="BannerSyncFilesRootCloudFiles" xml:space="preserve"><value>{0} keeps the library's files folder in the cloud. Cloud sync can remove files from the disk: move the files folder out of the synced folder.</value></data>

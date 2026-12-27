@@ -106,18 +106,15 @@ public sealed class UpdateService : IAsyncDisposable
         get { lock (_lock) return _tests; }
     }
 
-    public bool InstallsOnClose
+    /// <summary>
+    /// <see cref="InstallsOnClose"/> without the look at the other processes, which the UI thread must not wait for.
+    /// </summary>
+    public bool MayInstallOnClose
     {
-        get
-        {
-            lock (_lock)
-            {
-                if (!_updater.IsInstalled || !_automatic || _ready is null || _ready.Version == _tried) return false;
-            }
-
-            return !_updater.OtherCopyRuns();
-        }
+        get { lock (_lock) return _updater.IsInstalled && _automatic && _ready is not null && _ready.Version != _tried; }
     }
+
+    public bool InstallsOnClose => MayInstallOnClose && !_updater.OtherCopyRuns();
 
     /// <summary>Completes when no look runs.</summary>
     internal Task WhenIdle
@@ -288,6 +285,8 @@ public sealed class UpdateService : IAsyncDisposable
     }
 
     public bool OtherCopyRuns() => _updater.OtherCopyRuns();
+
+    public bool UpdateRuns() => _updater.UpdateRuns();
 
     public async Task WaitForUpdateAsync(CancellationToken ct)
     {
