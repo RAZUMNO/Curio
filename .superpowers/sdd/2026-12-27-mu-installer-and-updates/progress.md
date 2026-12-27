@@ -28,3 +28,4 @@
 | each task | its own text | 1b deletes tests of old steps: named in the plan, not silent. No task contradicts itself |
 
 ## Rulings
+- Task 1: complete (9c76489, easy: no review of its own; read by the controller)
