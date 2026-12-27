@@ -21,8 +21,10 @@ RAZUMNO wants to free that space when they choose.
 - No undo. Deleted files leave the undo steps of earlier Dels; the existing "no longer there" handling covers the rest.
 - Refused with the existing messages when the files folder is missing or a files-folder move runs. Also refused while a
   restored backup is not yet reconciled (the clean-up stands still then too).
-- Only files whose bytes could be removed count as freed. A file that is locked is left to the library check, as today, and
-  the closing message says so.
+- Only files whose bytes could be removed count as freed. A file that is locked at the delete is left to the library check,
+  as today, and the closing message says so. One that was locked already when it was trashed, so that it still lies in the
+  store, and cannot be moved now either, is not deleted: it stays in the Trash and the message says so (else the library
+  check would take it in again).
 - A file whose stored copy can't be found is kept in the list and reported, unless the files folder is proven to be the
   library's (the clean-up's rule: an unplugged or wrong folder must never make Curio forget files).
 - Closing the library stops after the current batch.
