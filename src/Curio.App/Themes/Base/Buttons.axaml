@@ -48,14 +48,26 @@
     <Style Selector="^.main">
       <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
-      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="BorderThickness" Value="{StaticResource UnseenBorderThickness}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="^.danger">
       <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
-      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="BorderThickness" Value="{StaticResource UnseenBorderThickness}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <!-- The fill reaches under the unseen line. -->
+    <Style Selector="^.main /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
+    </Style>
+    <Style Selector="^.danger /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
+    </Style>
+    <Style Selector="^.quiet /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
     </Style>
     <Style Selector="^.main:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
@@ -83,7 +95,8 @@
     </Style>
 
     <Style Selector="^.quiet">
-      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="BorderThickness" Value="{StaticResource UnseenBorderThickness}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
       <Setter Property="Padding" Value="{StaticResource QuietButtonPadding}" />
       <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />

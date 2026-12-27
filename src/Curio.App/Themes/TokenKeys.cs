@@ -50,7 +50,7 @@ public static class TokenKeys
     /// <summary>The metrics every theme has alike: Themes/Shared.axaml holds them.</summary>
     public static IReadOnlyList<string> SharedMetrics { get; } =
     [
-        "Space1", "Space2", "Space3", "Space4", "Space6",
+        "Space1", "Space2", "Space3", "Space4", "Space6", "UnseenBorderThickness", "BesideButtonPadding",
         "FontSizeSmall", "FontSizeSecondary", "FontSizeBody", "FontSizeHeading", "FontSizeLarge",
         "FontSizeTitle", "TitleRowHeight", "TitleLineHeight", "TitleTextMargin", "TitleNameMinWidth", "TitleParentsMinWidth", "SortArrowSize",
         "SortArrowGap", "FeedbackMargin",

@@ -13,6 +13,8 @@
   <!-- The left edge of a panel that lies over another. -->
   <Thickness x:Key="RaisedBorderThickness">1,0,0,0</Thickness>
   <Thickness x:Key="NoBorderThickness">0</Thickness>
+  <!-- Above and below a filled or quiet button, unseen: its text stands where an outlined button's does. -->
+  <Thickness x:Key="UnseenBorderThickness">0,1</Thickness>
   <Thickness x:Key="DropBorderThickness">2</Thickness>
   <Thickness x:Key="BannerPadding">12,8</Thickness>
   <Thickness x:Key="BannerMargin">16,0,16,8</Thickness>
@@ -221,9 +223,12 @@
   <Thickness x:Key="SplitterGripMargin">-2,0</Thickness>
   <Thickness x:Key="SplitterGripRowMargin">0,-2</Thickness>
   <Thickness x:Key="ButtonPadding">18,0</Thickness>
+  <!-- A button as high as the field beside it: the field's extra px below, so that both have one baseline. -->
+  <Thickness x:Key="BesideButtonPadding">18,0,18,1</Thickness>
   <Thickness x:Key="QuietButtonPadding">10,0</Thickness>
   <Thickness x:Key="PlaceButtonPadding">13,0,15,0</Thickness>
-  <Thickness x:Key="FieldPadding">11,0</Thickness>
+  <!-- One px more below, so that the capitals stand in the middle (TextCentreTests). -->
+  <Thickness x:Key="FieldPadding">11,0,11,1</Thickness>
   <Thickness x:Key="WrappedFieldPadding">11,6</Thickness>
   <Thickness x:Key="RowPadding">10,6</Thickness>
   <Thickness x:Key="PopupPadding">4</Thickness>

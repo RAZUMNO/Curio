@@ -34,9 +34,9 @@
     <Thickness x:Key="LogoMargin">8,0,0,0</Thickness>
     <Thickness x:Key="LogoPadding">10,0</Thickness>
     <Thickness x:Key="SearchIconMargin">11,0,0,0</Thickness>
-    <Thickness x:Key="SearchTextPadding">9,0,11,0</Thickness>
+    <Thickness x:Key="SearchTextPadding">9,0,11,1</Thickness>
     <Thickness x:Key="AddMargin">10,0,14,0</Thickness>
-    <Thickness x:Key="AddPadding">12,0,13,0</Thickness>
+    <Thickness x:Key="AddPadding">12,0,13,1</Thickness>
     <Thickness x:Key="PanelsMargin">0,0,10,0</Thickness>
     <Thickness x:Key="BarePanelPadding">8,0</Thickness>
     <!-- Up and right of its icon. -->
