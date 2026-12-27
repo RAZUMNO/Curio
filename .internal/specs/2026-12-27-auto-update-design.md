@@ -1,7 +1,7 @@
 # Installer and updates (design spec)
 
 - **Date:** 2026-12-27 · **Status:** draft, waiting for the user's approval
-- **Milestone:** **MU**, between the redesign (MD) and the viewer (M3). Frame: the architecture spec
+- **Milestone:** **MU**, after the whole redesign (MD-a and MD-b) and before the viewer (M3) (U, 2026-12-27). Frame: the architecture spec
   (`.internal/specs/2026-12-09-curio-architecture-design.md`), §3, §7, §10 and §12. §14 lists what changes there.
 - **Marks:** **(U)** decided by the user. **(C)** Claude's call; the user can overrule it in review.
   **(open)** asked, not yet answered; the text follows the recommended answer.
@@ -39,7 +39,8 @@ statistics about who updates.
 
 | Finding | What it means here |
 |---|---|
-| The repository is private and has no releases | the app cannot download from it without signing in: §5 |
+| The repository is private and has no releases | the app cannot download from it without signing in; it becomes public: §5 |
+| All 627 commits, searched on 2026-12-27 for keys, tokens and private addresses in files: none. But the Blue Archive city picture is in the history since 2026-12-23, and the user's own e-mail address is on 16 merge commits | what must happen before going public: §5.2 |
 | GitHub starts no Actions runs (billing; until the new year) | a release must also be possible from the user's PC: §8 |
 | Settings are in `%LOCALAPPDATA%\Curio\settings.json`, and the update tool installs into `%LOCALAPPDATA%\<id>` and **deletes that whole folder on uninstall** | the id must not be `Curio`: §6 |
 | A library is backed up before its database format changes, but not when a version changes without that | §7.4 |
@@ -59,10 +60,12 @@ statistics about who updates.
 
 Whole versions are downloaded, not differences (C). A release comes about once per milestone, and differences would add steps to every release. They can be added later.
 
-## 5. Where versions are published (open)
+## 5. Where versions are published
 
-A second GitHub repository, **`RAZUMNO/Curio-downloads`**, public, holds nothing but a short README and the releases.
-Curio's code stays private. The app reads it without signing in.
+### 5.1 Releases of the public repository
+
+The code becomes public (U, 2026-12-27), and versions are ordinary **releases of that repository**. The app reads them
+without signing in, and GitHub charges no build minutes for public repositories.
 
 Each release has the tag `v<version>` and these files:
 
@@ -75,15 +78,31 @@ Each release has the tag `v<version>` and these files:
 
 - A release is uploaded as a **draft** and published only when all four files are there, so no copy sees half of one.
 - The app looks only at tags that begin with `v`.
-- **FFmpeg lives there too (C)**, as its own release `ffmpeg-<hash>`: the Windows build that Curio ships, the sources it
-  was made from and the scripts that build it. FFmpeg's licence (LGPL) gives everyone who receives Curio a right to these,
-  and today's notice points to the private repository, so `ffmpeg-SOURCE.txt` is changed to point here. The release script
-  takes the build from there as well (§8).
 - A release marked **pre-release** on GitHub is a **test version**: only copies that ask for test versions get it. When
   the Windows checklist passes, the user removes the mark, and the same files become the released version.
+- The repository's address is one constant in the app. It must be final before 0.1.0, because installed copies look there.
 
-**If the user keeps downloads private instead:** the releases go to the `Curio` repository, Settings gets a field for a
-GitHub access key, and the key is stored encrypted with Windows' DPAPI. That moves a piece of M4 forward.
+### 5.2 Going public
+
+**How (open):** a **new** public repository `RAZUMNO/Curio` gets the history without the city picture and with the user's
+GitHub no-reply address instead of the private one; today's repository is renamed `Curio-archive` and stays private. Cleaning
+today's repository and opening it would not be enough: GitHub keeps old commits reachable through old pull requests (the
+picture is in 21 and 22), and only its support can remove those.
+
+Order, all before the first release:
+
+1. MD-b replaces the city picture, in the app and in `docs/design/`, with one that may be shown publicly.
+2. A cleaned copy of the history is made and checked: the picture, the drawings and screenshots that show it, and the
+   address are in no commit; the search for keys is repeated; the checks pass on the copy.
+3. Fonts and pictures of all four themes are listed with their licences in `THIRD-PARTY.md`.
+4. A `LICENSE` file, chosen by the user. Without one, others may look but not reuse anything (C, until the user chooses).
+   An open-source licence would also let Curio ask for free code signing (§9).
+5. The user makes the repository, looks at it while it is still private, and makes it public. **No Claude session does
+   this step**, because it cannot be taken back.
+6. The project's settings point to the new repository, and the README says how to install.
+
+The game themes carry the games' names, but no picture, logo or font file of the games may be in a public version; step 3
+checks that.
 
 ## 6. Installing
 
@@ -112,7 +131,7 @@ GitHub access key, and the key is stored encrypted with Windows' DPAPI. That mov
 
 - With **Get updates automatically** on (default, C), Curio looks 30 seconds after the first page is shown and then every
   24 hours while it runs, but not within 12 hours of the last automatic look. The time is kept in the app settings.
-- It asks GitHub for the last ten releases of the downloads repository, takes the newest published one (test versions
+- It asks GitHub for the last ten releases, takes the newest published one (test versions
   only if wanted) that has all files, checks the signature of the list (§9), and compares the version with its own. An
   older or equal version is never installed.
 - A newer version is downloaded in the background. Nothing is shown while that happens, except in Settings.
@@ -193,7 +212,7 @@ This covers every library, not only the one that was open during the update, and
 
 ### 7.5 Going back
 
-`docs/going-back.md`, linked from the downloads README, in four steps: turn off automatic updates, download the older
+`docs/going-back.md`, linked from the README, in four steps: turn off automatic updates, download the older
 `Setup.exe` from the releases page, install it over the new one, and, if it says the library was made by a newer Curio,
 use "Restore a backup…" with the backup from before the update. Restoring must work for a library that is too new to open;
 the plan checks that and fixes it if it does not. There is no button for going back (C).
@@ -205,25 +224,24 @@ One script, `scripts/release.ps1`, does all of it, on the user's PC and in GitHu
 1. refuses a version that is not newer than the last release, a working copy with changes, or a version without
    `docs/releases/<version>.md`: a few plain sentences on what is new, written with the milestone (C). They become the text
    that **What's new** opens;
-2. fetches the FFmpeg build from its release (§5) and checks it against the hash kept in the repository;
+2. takes the FFmpeg build from `artifacts/ffmpeg`, as every Windows build does today (in Actions the job of `ci.yml` makes
+   it; on the PC it is the unpacked zip), and refuses one whose hashes are not those of the pinned build;
 3. publishes the NativeAOT build and runs the checks CI runs on it (size, licence notices, self-tests);
 4. packs it with `vpk`, whose version is pinned in the repository;
 5. signs the list and checks the result with the public key that is built into that very app;
-6. uploads the four files as a draft and then publishes it as a test version. Without an upload key it stops before this
-   and says where the files are, so they can be uploaded in the browser.
+6. uploads the four files as a draft and then publishes it as a test version. On a PC without
+   upload rights it stops before this and says where the files are, so they can be uploaded in the browser.
 
 The PC needs what a local build needs today: the .NET SDK, the C++ build tools and Git (whose bash runs the check scripts).
 
-`.github/workflows/release.yml` runs the script, started only by hand with a version number. By GitHub's current prices a
-run of 15 to 25 minutes on Windows costs about $0.15 to $0.25 of the $12 a month that a free account includes.
+`.github/workflows/release.yml` runs the script, started only by hand with a version number. It publishes with the token that
+GitHub gives each run, so there is no access key to renew.
 
 **What only the user can do, once** (the plan gives exact steps):
 
-- make the `Curio-downloads` repository;
-- run the key tool on their PC, keep the private keys somewhere safe, and add the first as the Actions secret
-  `CURIO_UPDATE_KEY`;
-- make a GitHub access key that may write to `Curio-downloads` only, as the secret `CURIO_DOWNLOADS_TOKEN`. It expires
-  and must then be renewed; installed copies are not affected by that.
+- going public (§5.2, steps 4 to 6);
+- run the key tool on their PC, keep the private keys somewhere safe, and add the first as the secret `CURIO_UPDATE_KEY` of a
+  protected environment `release`, so that a run waits for the user's approval before it can read the key.
 
 ## 9. Security
 
@@ -233,7 +251,8 @@ run of 15 to 25 minutes on Windows costs about $0.15 to $0.25 of the $12 a month
 - **Two keys.** The app accepts an everyday key and a spare. The spare's private half never goes online. If the everyday
   key is lost or leaks, the next version is signed with the spare and brings new keys. If both are lost, everyone has to
   install by hand once.
-- **What this does not protect against:** whoever can read the `Curio` repository's secrets can sign a version.
+- **What this does not protect against:** whoever can approve a release run in the repository can sign a version. Runs for
+  other people's pull requests get no secrets.
 - **Limits:** HTTPS only, also after a redirect; the list at most 64 KB; the package exactly as long as the signed list
   says; the file is checked again after it is written.
 - **Privacy:** the request carries `Curio/<version>` as its name and nothing else about the user. GitHub sees the
@@ -241,10 +260,10 @@ run of 15 to 25 minutes on Windows costs about $0.15 to $0.25 of the $12 a month
 - **Windows' own warnings.** Without a bought certificate, Windows shows "Windows protected your PC" for the first
   `Setup.exe` ("More info", "Run anyway"). Updates that Curio downloads itself should not show it; the checklist checks
   that. On a PC with **Smart App Control** on, Windows blocks unsigned apps with no exception for a single one. A
-  certificate costs roughly $150 to $300 a year outside the USA and Canada, so this is looked at again in M10 (C).
-- **Pictures.** Public downloads are "given to others" in the sense of the new-look spec: Blue Archive's city picture must
-  be replaced or licensed before a version with that theme is published.
-- **Licences.** The first public release needs the FFmpeg sources in place (§5) and Velopack in `THIRD-PARTY.md`.
+  certificate costs roughly $150 to $300 a year outside the USA and Canada. SignPath Foundation signs qualifying open-source
+  projects for free, which depends on the licence (§5.2). Looked at again in M10 (C).
+- **Licences.** Velopack goes into `THIRD-PARTY.md`. FFmpeg's notice sends people to the build scripts in the repository,
+  which works once that is public.
 
 ## 10. Limits
 
@@ -281,23 +300,22 @@ calls Velopack first, before the self-tests and Avalonia, because the installer 
   settings and library are there; update with **Restart now**; update by closing; during an import; with two windows; start
   Curio again while it updates; pull the network; uninstall and see that settings and library are still there; go back to 0.1.0.
 
-## 13. Order and size (open)
+## 13. Order and size
 
-After **MD-a** (the update section needs its Settings page) and before **MD-b** (the three game themes), so that the themes
-arrive as the first real update and the picture question of §9 does not hold up the first release. The update section and
-the start page line then get their three other looks in MD-b.
+After **MD-b** (U, 2026-12-27) and before M3. The Updates section and the start page line are therefore drawn in all four
+themes at once, and MD-b is still installed by hand.
 
 About one session: roughly ten steps, of which signing, downloading, installing and the version backup are "risky" in the
-sense of the project instructions.
+sense of the project instructions, plus going public.
 
 ## 14. Changes to the architecture spec
 
 - §12: a row **MU** after MD; M10 keeps the portable zip and loses the installer. *(done with this spec)*
-- §3, §4, §9 and §10 (packaging, `tools/`, the section in Settings, signed updates) are written when MU is built, together
+- §3, §4, §9 and §10 (packaging, `tools/`, the section in Settings, signed updates, the public repository) are written when MU is built, together
   with `ADR-0002` for Velopack.
 
 ## 15. Follow-ups that outlast this milestone
 
-- MD-b: replace or license Blue Archive's city picture before its first public version (§9).
+- MD-b: the replacement for Blue Archive's city picture (§5.2, step 1).
 - M10: portable zip and where its settings live; code signing; downloading only the differences.
 - M4: the update check uses its own small HTTP client; move it onto M4's shared one.
