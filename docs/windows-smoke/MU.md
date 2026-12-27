@@ -28,12 +28,13 @@ you want it to start with a test library, open the test library in the old Curio
 1. You need PowerShell 7. In a PowerShell window, type `pwsh`. If it is not found:
    `winget install Microsoft.PowerShell`, then close the window and open a new one. The C++ build tools you have
    already, and the FFmpeg files in `C:\Curio\artifacts\ffmpeg` from your earlier build are still the right ones.
-2. Close Curio. Then:
+2. Close Curio. The script below deletes the folder `C:\Curio\artifacts\publish\win-x64`, from where you have started
+   Curio until now, and everything in it. If you ever made a library inside that folder, move it out first. Then:
 
 ```powershell
 cd C:\Curio
 git fetch
-git switch claude/project-thread-xzafa9
+git switch claude/project-thread-xzafa9   # after the pull request is merged: git switch main
 git pull
 pwsh ./scripts/release.ps1 -Version 0.1.0 -Phase Build -Trial
 ```
@@ -124,6 +125,10 @@ Do this when the code is public and version 0.1.0 is on the releases page, and o
 To get an update again after you had one, **go back** to 0.1.0 (step 6), then tick **Get updates automatically**
 again (going back switches it off) and click **Check now**.
 
+When an update has installed as you closed Curio, **start the new version once before you go back**. Else 0.1.0 takes it
+that the update failed: it says "Curio 0.1.1 could not be installed. You still have 0.1.0." and does not install it when
+you close it.
+
 1. Download `Curio-Setup.exe` of 0.1.0 from the releases page in your browser and start it. Expected: "Windows
    protected your PC", because the publisher is unknown to Windows. **More info**, then **Run anyway**. Curio starts
    with your settings and your last library. The name is "Curio" everywhere, as in steps 5 and 6 of part 1.
@@ -151,7 +156,8 @@ again (going back switches it off) and click **Check now**.
 9. **Two windows.** Start Curio twice. The second says "This library is open in another window or in another app
     instance. Close it there and try again."; open another test library in it. Get 0.1.1 ready. Press **Restart now**
     in one window. Expected: "Close the other Curio window first.", and nothing closes. Close one window with ✕:
-    nothing is installed and the other goes on working. Close the last one: now it installs. Go back.
+    nothing is installed and the other goes on working. Close the last one: now it installs. Start Curio once, so that
+   0.1.1 has run, and go back.
 10. **Started again while it updates.** Get 0.1.1 ready, close Curio, and at once start it from the Start menu.
     Expected: it opens no library while the update runs (it says "Curio is being updated…"), then opens it. If that
     second start simply vanishes, start Curio once more, and write it down. Go back.

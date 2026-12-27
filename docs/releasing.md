@@ -20,10 +20,12 @@ A release is always made of `main` as it is on GitHub at that moment. If `main` 
 
 ### Set up once, before the first time
 
-This keeps the key to runs from `main` that you approve. In the repository on GitHub:
+This keeps the key to runs from `main` that you approve. Do it after the repository is public: for a private repository
+GitHub offers required reviewers only with a paid plan. In the repository on GitHub:
 
 1. **Settings** → **Environments** → **New environment**, named `release`.
 2. Tick **Required reviewers** and add yourself. Leave **Prevent self-review** off, or you cannot approve your own run.
+   If **Required reviewers** is not offered, stop and do not add the key.
 3. Untick **Allow administrators to bypass configured protection rules**. Save the protection rules.
 4. Under **Deployment branches and tags** choose **Selected branches and tags**, and add one branch rule: `main`.
 5. Under **Environment secrets** add `CURIO_UPDATE_KEY` with the everyday private key.

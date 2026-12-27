@@ -88,7 +88,9 @@ Microsoft's WebView2 loader.
 
 ## Where the texts come from
 
-Every file is the project's own, unchanged but for line ends.
+Every file is the project's own, unchanged but for line ends, except three collections made for Curio:
+`licenses/velopack-crates.txt` and `licenses/librsvg-crates.txt` (by `scripts/rust-licences.py`) and
+`licenses/rust-crates-missing.txt` (the licence files of crates that are published without one).
 
 | File in `licenses/` | Version | Source |
 |---|---|---|
