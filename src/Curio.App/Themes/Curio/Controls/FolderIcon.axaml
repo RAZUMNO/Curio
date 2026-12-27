@@ -3,7 +3,8 @@
                     xmlns:ctl="using:Curio.App.Controls">
   <!-- Curio's folder: the drawing is the theme's own. -->
   <ControlTemplate x:Key="FolderIconTemplate" TargetType="ctl:FolderIcon">
-    <Viewbox Width="{StaticResource FolderIconWidth}" Height="{StaticResource FolderIconHeight}">
+    <!-- The cover rises past the icon's top under the pointer: nothing of the drawing is cut at its bounds. -->
+    <Viewbox Width="{StaticResource FolderIconWidth}" Height="{StaticResource FolderIconHeight}" ClipToBounds="False">
       <Canvas Width="46" Height="40">
         <Path Fill="{DynamicResource FolderBackBrush}"
               Data="M4,6.5 A2.5,2.5 0 0 1 6.5,4 H39.5 A2.5,2.5 0 0 1 42,6.5 V34 H4 Z" />
@@ -36,6 +37,7 @@
        folder has a brass lens instead of the label. The numbers are the board's, on its 46 x 40 grid. -->
   <ControlTheme x:Key="{x:Type ctl:FolderIcon}" TargetType="ctl:FolderIcon">
     <Setter Property="Template" Value="{DynamicResource FolderIconTemplate}" />
+    <Setter Property="ClipToBounds" Value="False" />
     <Style Selector="^:cover /template/ Border#Cover">
       <Setter Property="IsVisible" Value="True" />
     </Style>
