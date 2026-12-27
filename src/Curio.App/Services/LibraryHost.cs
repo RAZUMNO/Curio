@@ -310,7 +310,7 @@ public sealed class LibraryHost : IAsyncDisposable
     /// the database stays beside it as <c>library-replaced-…</c>) and returns the file's name.
     /// </summary>
     /// <exception cref="FileNotFoundException">The file is not there any more (<see cref="LibraryRestore.NoBackup"/>).</exception>
-    /// <exception cref="InvalidDataException">The file is damaged, not ours, or of a newer Curio.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged, not ours, or of a newer Curio or an early test version.</exception>
     /// <exception cref="LibraryInUseException">The library is open.</exception>
     public static async Task<string> RestoreBackupAsync(string root, string backupPath, PlatformServices platform)
     {
@@ -718,6 +718,7 @@ public sealed class LibraryHost : IAsyncDisposable
     {
         LibraryInUseException => new LibraryOpenException(OpenFailure.Locked, null, e),
         DatabaseTooNewException => new LibraryOpenException(OpenFailure.TooNew, e.Message, e),
+        DatabaseTooOldException => new LibraryOpenException(OpenFailure.TooOld, e.Message, e),
         FileNotFoundException when inSessionOpen && !create => new LibraryOpenException(OpenFailure.NotALibrary, e.Message, e),
         SqliteException or IOException or UnauthorizedAccessException => new LibraryOpenException(OpenFailure.Unreadable, e.Message, e),
         _ => null,

@@ -32,53 +32,6 @@ public class MigratorTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Upgrading_from_version_6_fills_the_sort_keys_or_changes_nothing(bool failing)
-    {
-        using var tmp = new TempDir();
-        using var c = Connect(tmp, "library.db");
-        c.Open();
-        foreach (var script in typeof(Migrator).Assembly.GetManifestResourceNames()
-                     .Where(n => n.StartsWith(Prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).Take(6))
-        {
-            using var reader = new StreamReader(typeof(Migrator).Assembly.GetManifestResourceStream(script)!);
-            c.Cmd(reader.ReadToEnd()).RunNonQuery();
-        }
-
-        c.Cmd("""
-            PRAGMA user_version = 6;
-            INSERT INTO tags(group_id, name, display, file_count, created_at)
-            VALUES (1, 'zz20', 'ZZ20', 1, 0), (1, 'zz3', 'zz3', 1, 0), (2, 'wlop', 'WLOP', 0, 0), (1, 'page_007', 'page_007', 0, 0)
-            """).RunNonQuery();
-        // Stands in for a crash in the middle of the fill.
-        if (failing) c.Cmd("CREATE TRIGGER stop BEFORE UPDATE ON tags WHEN old.name = 'wlop' BEGIN SELECT RAISE(ABORT, 'stop'); END").RunNonQuery();
-
-        if (failing)
-        {
-            Assert.ThrowsAny<SqliteException>(() => Migrator.Migrate(c, Prefix, null));
-            Assert.Equal(6L, (long)c.Cmd("PRAGMA user_version").RunScalar()!);
-            Assert.Equal(0L, (long)c.Cmd("SELECT count(*) FROM pragma_table_info('tags') WHERE name = 'sort_key'").RunScalar()!);
-            Assert.Equal(1L, (long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE name = 'ix_tags_count' AND sql LIKE '%file_count DESC, name)%'").RunScalar()!);
-            return;
-        }
-
-        Assert.Equal(7, Migrator.Migrate(c, Prefix, null));
-
-        var keys = new List<string>();
-        using (var cmd = c.Cmd("SELECT name || ' ' || sort_key FROM tags ORDER BY sort_key, name"))
-        using (var r = cmd.ExecuteReader())
-        {
-            while (r.Read()) keys.Add(r.GetString(0));
-        }
-
-        Assert.Equal(["page_007 page_017", "wlop wlop", "zz3 zz013", "zz20 zz0220"], keys);
-        Assert.Equal(2L, (long)c.Cmd("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN ('ix_tags_sort', 'ix_tags_count') AND sql LIKE '%sort_key, name)%'").RunScalar()!);
-        // The names did not change, so the trigram index did not have to.
-        c.Cmd("INSERT INTO tags_fts(tags_fts) VALUES('integrity-check')").RunNonQuery();
-    }
-
     [Fact]
     public void The_Tags_page_and_the_suggestions_read_in_the_order_of_their_indexes()
     {
@@ -195,85 +148,16 @@ public class MigratorTests
     }
 
     [Fact]
-    public async Task Migrates_m1a_library_to_the_latest_version()
+    public void The_Jobs_panel_counts_a_batch_in_its_index()
     {
         using var tmp = new TempDir();
-        // An M1a library: only 0001 applied (user_version 1), with a file and a remembered deletion in it.
-        using (var c = Connect(tmp, "library.db"))
-        {
-            c.Open();
-            using (var stream = typeof(Migrator).Assembly.GetManifestResourceStream(Prefix + "0001_initial.sql")!)
-            using (var reader = new StreamReader(stream))
-                c.Cmd(reader.ReadToEnd()).RunNonQuery();
-            c.Cmd("PRAGMA user_version = 1").RunNonQuery();
-            c.Cmd("INSERT INTO files(id, sha256, ext, md5, size, mime, imported_at, modified_at, disk_mtime) VALUES (7, zeroblob(32), 'png', zeroblob(16), 5, 'image/png', 11, 11, 11)").RunNonQuery();
-            c.Cmd("INSERT INTO known_hashes(algo, hash, status, file_id, first_seen) VALUES ('sha256', zeroblob(32), 'deleted', NULL, 3)").RunNonQuery();
-        }
+        using var c = Connect(tmp, "library.db");
+        c.Open();
+        Migrator.Migrate(c, Prefix, null);
 
-        await using var s = await Curio.Data.Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new Curio.Media.Files.FileStore());
-
-        Assert.Equal(7, s.Db.UserVersion);
-        using (var c = s.Db.OpenReader())
-        {
-            Assert.Equal(7L, (long)c.Cmd("SELECT id FROM files").RunScalar()!);
-            Assert.Equal(DBNull.Value, c.Cmd("SELECT status_changed_at FROM known_hashes WHERE status = 'deleted'").RunScalar());   // written before 0002: unknown
-            Assert.Equal(3L, (long)c.Cmd("SELECT first_seen FROM known_hashes").RunScalar()!);
-            var indexes = new List<string>();
-            using (var cmd = c.Cmd("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'ix_files_%' ORDER BY name"))
-            using (var r = cmd.ExecuteReader())
-            {
-                while (r.Read()) indexes.Add(r.GetString(0));
-            }
-
-            foreach (var name in new[] { "ix_files_status_size", "ix_files_status_res", "ix_files_status_duration", "ix_files_live_imported", "ix_files_live_size", "ix_files_live_res", "ix_files_live_duration" })
-                Assert.Contains(name, indexes);
-            // The Jobs panel counts and lists a batch up to ten times a second (JobStore.CountBatchAsync).
-            Assert.Equal(["SEARCH jobs USING COVERING INDEX ix_jobs_batch (batch_id=?)"],
-                QueryPlan(c, "SELECT count(*), count(*) FILTER (WHERE state IN ('done','failed','cancelled')) FROM jobs WHERE batch_id=$b"));
-        }
-
-        // The pre-migration backup was taken, at version 1.
-        var backup = Assert.Single(Directory.GetFiles(s.Layout.BackupFolder));
-        using var b = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = backup, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString());
-        b.Open();
-        Assert.Equal(1L, (long)b.Cmd("PRAGMA user_version").RunScalar()!);
-    }
-
-    // 0004 rebuilds the findings table: what an M1 library had found stays.
-    [Fact]
-    public async Task Findings_of_a_version_3_library_survive_the_tag_migration()
-    {
-        using var tmp = new TempDir();
-        using (var c = Connect(tmp, "library.db"))
-        {
-            c.Open();
-            foreach (var script in new[] { "0001_initial.sql", "0002_search.sql", "0003_quarantine.sql" })
-            {
-                using var stream = typeof(Migrator).Assembly.GetManifestResourceStream(Prefix + script)!;
-                using var reader = new StreamReader(stream);
-                c.Cmd(reader.ReadToEnd()).RunNonQuery();
-            }
-
-            c.Cmd("PRAGMA user_version = 3").RunNonQuery();
-            c.Cmd("INSERT INTO files(id, sha256, ext, md5, size, mime, imported_at, modified_at, disk_mtime) VALUES (7, zeroblob(32), 'png', zeroblob(16), 5, 'image/png', 11, 11, 11)").RunNonQuery();
-            c.Cmd("""
-                INSERT INTO findings(id, kind, file_id, path, detail, found_at)
-                VALUES (3, 'missing', 7, NULL, 'gone', 21), (5, 'unknown_in_trash', NULL, '/lib/files/.trash/x', NULL, 22)
-                """).RunNonQuery();
-        }
-
-        await using var s = await Curio.Data.Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new Curio.Media.Files.FileStore());
-
-        Assert.Equal(7, s.Db.UserVersion);
-        var rows = new List<string>();
-        using (var c = s.Db.OpenReader())
-        using (var cmd = c.Cmd("SELECT id, kind, file_id, path, detail, found_at FROM findings ORDER BY id"))
-        using (var r = cmd.ExecuteReader())
-        {
-            while (r.Read()) rows.Add(string.Join('|', Enumerable.Range(0, 6).Select(i => r.IsDBNull(i) ? "-" : r.GetValue(i).ToString())));
-        }
-
-        Assert.Equal(["3|missing|7|-|gone|21", "5|unknown_in_trash|-|/lib/files/.trash/x|-|22"], rows);
+        // Up to ten times a second (JobStore.CountBatchAsync).
+        Assert.Equal(["SEARCH jobs USING COVERING INDEX ix_jobs_batch (batch_id=?)"],
+            QueryPlan(c, "SELECT count(*), count(*) FILTER (WHERE state IN ('done','failed','cancelled')) FROM jobs WHERE batch_id=$b"));
     }
 
     /// <summary>An unpooled connection: closing it lets go of the file, as the folder's teardown checks (<see cref="TempDir"/>).</summary>

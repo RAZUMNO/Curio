@@ -11,7 +11,7 @@ using Curio.Data.Tags;
 
 namespace Curio.Data.Tests;
 
-/// <summary>Imports follow a folder that is renamed or moved while they run (ts-uee.51): migration 0006.</summary>
+/// <summary>Imports follow a folder that is renamed or moved while they run (ts-uee.51).</summary>
 public class FolderMovesTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -388,23 +388,18 @@ public class FolderMovesTests
         Assert.Equal(0, old.Since);
     }
 
+    // A library at version 7 may hold targets an earlier test version wrote, without a time.
     [Fact]
-    public async Task A_version_5_library_upgrades_and_its_waiting_imports_follow_everything()
+    public async Task A_held_target_without_a_time_follows_every_move()
     {
-        const string prefix = "Curio.Data.Migrations.Library.";
         using var tmp = new TempDir();
+        await using (await Library.LibrarySession.CreateAsync(tmp.Path, new FakeClock(1_000), new Media.Files.FileStore()))
+        {
+        }
+
         using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={tmp.File("library.db")};Pooling=False"))
         {
             c.Open();
-            var assembly = typeof(Migrations.Migrator).Assembly;
-            foreach (var script in assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal))
-                         .OrderBy(n => n, StringComparer.Ordinal).Take(5))
-            {
-                using var reader = new StreamReader(assembly.GetManifestResourceStream(script)!);
-                c.Cmd(reader.ReadToEnd()).RunNonQuery();
-            }
-
-            c.Cmd("PRAGMA user_version = 5").RunNonQuery();
             c.Cmd("""
                 INSERT INTO folders(id, kind, name, name_key, position, created_at) VALUES (1, 'manual', 'Fate', 'fate', 0, 0);
                 INSERT INTO import_review(id, kind, staged_name, sha256, md5, size, mime, ext, arrival_name, created_at, folder_target)
@@ -416,7 +411,6 @@ public class FolderMovesTests
         await using var s = await Library.LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_000), new Media.Files.FileStore());
         await using var folders = await FolderService.OpenAsync(s.Db, new TagIndex(s.Db), new FakeClock(1_000));
 
-        Assert.Equal(7, s.Db.UserVersion);
         Assert.Equal(0, folders.Tree.Moves);
         Assert.Null((await folders.RenameAsync(1, "X", Ct)).Refusal);
         using (var c = s.Db.OpenReader())

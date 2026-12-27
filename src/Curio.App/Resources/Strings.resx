@@ -203,6 +203,7 @@
   <data name="StartOpenTitle" xml:space="preserve"><value>Choose a library folder</value></data>
   <data name="StartErrorLocked" xml:space="preserve"><value>This library is open in another window or in another app instance. Close it there and try again.</value></data>
   <data name="StartErrorTooNew" xml:space="preserve"><value>This library was made by a newer version of Curio. Update Curio to open it.</value></data>
+  <data name="StartErrorTooOld" xml:space="preserve"><value>This library was made by an early test version of Curio and can't be opened any more.</value></data>
   <data name="StartErrorNotALibrary" xml:space="preserve"><value>That folder is not a Curio library.</value></data>
   <data name="StartErrorAlreadyExists" xml:space="preserve"><value>That folder already holds a library. Open it instead of creating a new one.</value></data>
   <data name="StartErrorUnreadable" xml:space="preserve"><value>The library could not be read: {0}</value></data>
@@ -264,6 +265,7 @@
   <data name="RestoreGone" xml:space="preserve"><value>That backup is no longer there, so nothing was changed.</value></data>
   <data name="RestoreRefusedUnusable" xml:space="preserve"><value>That backup is damaged or is not a Curio library, so nothing was changed.</value></data>
   <data name="RestoreRefusedTooNew" xml:space="preserve"><value>That backup was made by a newer version of Curio, so nothing was changed.</value></data>
+  <data name="RestoreRefusedTooOld" xml:space="preserve"><value>This backup is from an early test version of Curio and can't be restored any more.</value></data>
   <data name="RestoreListFailed" xml:space="preserve"><value>The backups could not be read: {0}</value></data>
   <data name="ConfirmRestoreTitle" xml:space="preserve"><value>Restore a backup</value></data>
   <data name="ConfirmRestoreMessage" xml:space="preserve"><value>The newest backup that can be read replaces the damaged database. Changes made since that backup are lost, and imports still waiting are cancelled. No files are deleted: files the backup does not know are taken back into the library or wait in Import review, and files in the Trash stay there for the full period again. The damaged database stays beside it. Restore the backup?</value></data>

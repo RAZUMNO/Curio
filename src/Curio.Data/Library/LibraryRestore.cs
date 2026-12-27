@@ -22,8 +22,8 @@ public sealed class RestoreUnfinishedException(string backup, Exception inner) :
 /// <summary>
 /// Puts a backup, or a database an earlier restore put aside, in place of the library database (spec §9, §9.1). Run it with
 /// the library closed: it takes the library lock itself. The source is copied beside <c>library.db</c> (with its <c>-wal</c>,
-/// if it has one), flushed and checked (<c>quick_check</c>, ours, not from a newer Curio), made complete by itself and only
-/// then given the name that says so (<c>library.db.restore-tmp</c>); then
+/// if it has one), flushed and checked (<c>quick_check</c>, ours, not from a newer Curio or an early test version), made
+/// complete by itself and only then given the name that says so (<c>library.db.restore-tmp</c>); then
 /// <c>library.db</c> and its <c>-wal</c> and <c>-shm</c> are renamed to <c>library-replaced-&lt;UTC stamp&gt;.db</c> (the user
 /// chose the source) or <c>library-damaged-&lt;UTC stamp&gt;.db</c> (the newest backup over a damaged database) beside it,
 /// never deleted; then the copy is renamed to <c>library.db</c>. A crash between those renames is finished at the next open
@@ -48,6 +48,10 @@ public static class LibraryRestore
     /// <summary><see cref="InvalidDataException"/> message: the chosen database was written by a newer Curio; nothing was
     /// changed.</summary>
     public const string TooNew = "restore.too_new";
+
+    /// <summary><see cref="InvalidDataException"/> message: the chosen database is from an early test version of Curio; nothing
+    /// was changed.</summary>
+    public const string TooOld = "restore.too_old";
 
     // The copy while it is made, and once it is checked, marked and complete.
     private const string CopySuffix = ".restore-copy", TempSuffix = ".restore-tmp";
@@ -90,8 +94,8 @@ public static class LibraryRestore
     /// <exception cref="LibraryInUseException">The library is open; nothing was changed.</exception>
     /// <exception cref="FileNotFoundException"><see cref="NoBackup"/>: the path is not one of the listed files (or is no
     /// longer there); nothing was changed.</exception>
-    /// <exception cref="InvalidDataException"><see cref="NoUsableBackup"/> (damaged, or not a Curio library database) or
-    /// <see cref="TooNew"/>; nothing was changed.</exception>
+    /// <exception cref="InvalidDataException"><see cref="NoUsableBackup"/> (damaged, or not a Curio library database),
+    /// <see cref="TooNew"/> or <see cref="TooOld"/>; nothing was changed.</exception>
     /// <exception cref="IOException">As for <see cref="RestoreNewestAsync"/>.</exception>
     public static Task<string> RestoreAsync(string libraryRoot, string backupPath, IFileStore files, IClock clock)
     {
@@ -238,7 +242,7 @@ public static class LibraryRestore
     }
 
     // Copies the source to the temporary file, checks it and marks it restored. Null when done; else why it is not a database
-    // to restore (NoUsableBackup or TooNew). Anything else that goes wrong (a full disk, a drive that fails) is the restore's
+    // to restore (NoUsableBackup, TooNew or TooOld). Anything else that goes wrong (a full disk, a drive that fails) is the restore's
     // failure, not a reason to fall back to an older backup.
     private static string? TryPrepare(IFileStore files, string backup, string temp, long now, string aside, Folders? today)
     {
@@ -258,6 +262,10 @@ public static class LibraryRestore
                 if (version > Migrator.Newest(LibrarySession.LibraryMigrations))
                 {
                     reason = TooNew;
+                }
+                else if (version > 0 && version < Migrator.Oldest(LibrarySession.LibraryMigrations) && IsLibrary(copy))
+                {
+                    reason = TooOld;
                 }
                 else if (version > 0)
                 {
@@ -315,6 +323,14 @@ public static class LibraryRestore
         using var c = Open(database, SqliteOpenMode.ReadWrite);
         using var cmd = c.Cmd("PRAGMA quick_check(1)");
         return cmd.ExecuteScalar() is "ok";
+    }
+
+    // Tables every Curio library has had: without them a low version is some other program's.
+    private static bool IsLibrary(string database)
+    {
+        using var c = Open(database, SqliteOpenMode.ReadWrite);
+        using var cmd = c.Cmd("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('settings', 'files')");
+        return (long)cmd.ExecuteScalar()! == 2;
     }
 
     private static long UserVersion(string database)

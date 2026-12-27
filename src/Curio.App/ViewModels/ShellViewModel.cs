@@ -584,6 +584,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         {
             Toast(Strings.RestoreRefusedTooNew);
         }
+        catch (InvalidDataException e) when (e.Message == LibraryRestore.TooOld)
+        {
+            Toast(Strings.RestoreRefusedTooOld);
+        }
         catch (FileNotFoundException e) when (e.Message == LibraryRestore.NoBackup)
         {
             Toast(string.Format(CultureInfo.CurrentCulture, Strings.ToastBackupMissing, e.FileName ?? root));

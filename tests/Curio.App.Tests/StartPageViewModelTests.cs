@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Headless.XUnit;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
@@ -82,6 +83,7 @@ public class StartPageViewModelTests
     [Theory]
     [InlineData(OpenFailure.Locked)]
     [InlineData(OpenFailure.TooNew)]
+    [InlineData(OpenFailure.TooOld)]
     [InlineData(OpenFailure.NotALibrary)]
     [InlineData(OpenFailure.AlreadyExists)]
     [InlineData(OpenFailure.Unreadable)]
@@ -96,6 +98,23 @@ public class StartPageViewModelTests
         if (failure == OpenFailure.Unreadable) Assert.Contains("the database is locked", page.ErrorText, StringComparison.Ordinal);
     }
 
+    [AvaloniaFact]
+    public async Task The_start_page_says_that_an_early_library_is_too_old()
+    {
+        using var tmp = new TempDir();
+        using var f = new HostFixture();
+        await f.CreateAndCloseAsync();
+        f.Sql("PRAGMA user_version = 6");
+        var shell = UiTestHarness.Shell(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")), f.Platform());
+        shell.OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, f.Platform(), p, ct, f.Options());
+
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
+
+        var page = Assert.IsType<StartPageViewModel>(shell.CurrentPage);
+        Assert.Equal("This library was made by an early test version of Curio and can't be opened any more.", page.ErrorText);
+        Assert.False(page.CanRestore);   // not damage: no backup is offered
+    }
+
     [Fact]
     public void Every_open_failure_has_its_own_sentence()
     {
@@ -108,6 +127,7 @@ public class StartPageViewModelTests
     [Theory]
     [InlineData(OpenFailure.Locked, false)]
     [InlineData(OpenFailure.TooNew, false)]
+    [InlineData(OpenFailure.TooOld, false)]
     [InlineData(OpenFailure.NotALibrary, true)]
     [InlineData(OpenFailure.AlreadyExists, false)]
     [InlineData(OpenFailure.Unreadable, false)]

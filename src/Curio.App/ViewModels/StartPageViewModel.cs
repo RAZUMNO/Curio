@@ -56,6 +56,7 @@ public sealed partial class StartPageViewModel : ObservableObject
     {
         OpenFailure.Locked => Strings.StartErrorLocked,
         OpenFailure.TooNew => Strings.StartErrorTooNew,
+        OpenFailure.TooOld => Strings.StartErrorTooOld,
         OpenFailure.NotALibrary => Strings.StartErrorNotALibrary,
         OpenFailure.AlreadyExists => Strings.StartErrorAlreadyExists,
         OpenFailure.Unreadable => string.Format(CultureInfo.CurrentCulture, Strings.StartErrorUnreadable, detail ?? ""),

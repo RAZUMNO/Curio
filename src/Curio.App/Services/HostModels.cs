@@ -23,6 +23,9 @@ public enum OpenFailure
     /// <summary>Made by a newer version of the app.</summary>
     TooNew,
 
+    /// <summary>Made by an early test version of the app, which this one cannot bring up to date.</summary>
+    TooOld,
+
     /// <summary>There is no <c>library.db</c> where a library was to be opened.</summary>
     NotALibrary,
 

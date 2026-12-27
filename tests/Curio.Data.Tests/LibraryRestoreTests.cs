@@ -393,6 +393,37 @@ public class LibraryRestoreTests
     }
 
     [Fact]
+    public async Task An_early_backup_is_refused_and_changes_nothing()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(Noon);
+        var (_, _, newest) = await ThreeBackups(tmp.Path, clock);
+        Run(newest, "PRAGMA user_version = 6");
+        var (database, backup) = (File.ReadAllBytes(Db(tmp.Path)), File.ReadAllBytes(newest));
+
+        var e = await Assert.ThrowsAsync<InvalidDataException>(() => LibraryRestore.RestoreAsync(tmp.Path, newest, new FileStore(), clock));
+
+        Assert.Equal(LibraryRestore.TooOld, e.Message);
+        Assert.Equal(database, File.ReadAllBytes(Db(tmp.Path)));
+        Assert.Equal(backup, File.ReadAllBytes(newest));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "library-replaced-*"));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "*.restore-*"));
+    }
+
+    [Fact]
+    public async Task Repairing_passes_over_an_early_backup()
+    {
+        using var tmp = new TempDir();
+        var clock = new FakeClock(Noon);
+        var (_, middle, newest) = await ThreeBackups(tmp.Path, clock);
+        Run(newest, "PRAGMA user_version = 6");
+        File.WriteAllText(Db(tmp.Path), new string('x', 5000));
+
+        Assert.Equal(Path.GetFileName(middle), await LibraryRestore.RestoreNewestAsync(tmp.Path, new FileStore(), clock));
+        Assert.Equal(12, await TrashDays(tmp.Path, clock));
+    }
+
+    [Fact]
     public async Task Only_listed_files_are_accepted()
     {
         using var tmp = new TempDir();

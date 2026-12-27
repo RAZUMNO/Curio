@@ -26,7 +26,7 @@ public sealed record SearchRequest(SearchNode? Query, LibraryView View, SortOrde
 /// <summary>
 /// A hash in the query that the library remembers as deleted or skipped, and holds no file for: the App tells the user why
 /// it finds nothing. <see cref="Skipped"/> = the row is <c>ignored</c> (skipped in Import review), otherwise <c>deleted</c>;
-/// <see cref="AtMs"/> = when its status last changed (UTC Unix ms), null for a row written before migration 0002.
+/// <see cref="AtMs"/> = when its status last changed (UTC Unix ms), null for a row an early test version wrote.
 /// </summary>
 public sealed record DeletedHashNotice(HashAlgoFilter Algo, bool Skipped, long? AtMs);
 

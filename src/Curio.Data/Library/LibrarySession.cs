@@ -395,6 +395,7 @@ public sealed class LibrarySession : IAsyncDisposable
             if (create && exists) throw new InvalidOperationException($"A library already exists at {root}.");
             if (!create && !exists) throw new FileNotFoundException("No library here.", defaults.LibraryDb);
             ownsNewLibrary = create;
+            if (!create) RefuseTooOld(files, defaults.LibraryDb);
 
             db = new SqliteDatabase(defaults.LibraryDb);
             using (var c = db.OpenReader())
@@ -434,6 +435,42 @@ public sealed class LibrarySession : IAsyncDisposable
         {
             await CleanUpAfterFailureAsync(files, defaults, db, thumbs, lck, ownsNewLibrary, rootCreated, root);
             throw;
+        }
+    }
+
+    // Looked at before anything opens it for writing, so that an early library is refused as it was found: a writing
+    // connection switches the journal mode, and copies a -wal into the database when it closes.
+    private static void RefuseTooOld(IFileStore files, string libraryDb)
+    {
+        var absent = new[] { libraryDb + "-wal", libraryDb + "-shm" }.Where(p => !files.Exists(p)).ToList();
+        try
+        {
+            var cs = new SqliteConnectionStringBuilder { DataSource = libraryDb, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
+            using var c = new SqliteConnection(cs.ToString());
+            c.Open();
+            Migrator.RefuseTooOld(c, Migrator.Oldest(LibraryMigrations));
+        }
+        catch (DatabaseTooOldException)
+        {
+            // Reading a database in WAL mode makes these, and a reading connection leaves them.
+            foreach (var path in absent)
+            {
+                try
+                {
+                    if (files.Exists(path)) files.Delete(path);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Trace.TraceWarning($"'{path}' could not be deleted: {e.Message}");
+                }
+            }
+
+            throw;
+        }
+        catch (SqliteException e)
+        {
+            // Not readable this way: the open that follows says what is wrong with it.
+            Trace.TraceWarning($"'{libraryDb}' could not be looked at before opening: {e.Message}");
         }
     }
 

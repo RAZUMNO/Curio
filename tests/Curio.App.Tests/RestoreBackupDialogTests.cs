@@ -199,6 +199,7 @@ public sealed class RestoreBackupDialogTests
     [InlineData("damaged", "That backup is damaged or is not a Curio library, so nothing was changed.")]
     [InlineData("newer", "That backup was made by a newer version of Curio, so nothing was changed.")]
     [InlineData("gone", "That backup is no longer there, so nothing was changed.")]
+    [InlineData("early", "This backup is from an early test version of Curio and can't be restored any more.")]
     public async Task Refused_backup_reopens_the_library(string what, string said)
     {
         using var l = await Library.OpenAsync();
@@ -213,7 +214,7 @@ public sealed class RestoreBackupDialogTests
                 using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={file.Path};Pooling=False");
                 c.Open();
                 using var cmd = c.CreateCommand();
-                cmd.CommandText = "PRAGMA user_version = 999";
+                cmd.CommandText = what == "early" ? "PRAGMA user_version = 6" : "PRAGMA user_version = 999";
                 cmd.ExecuteNonQuery();
             }
 

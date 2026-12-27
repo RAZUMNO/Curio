@@ -10,20 +10,22 @@ public sealed class DatabaseTooNewException(int databaseVersion, int appVersion)
     public int AppVersion { get; } = appVersion;
 }
 
+/// <summary>A database from before the first script: an early test version's, which nothing here can bring up to date.</summary>
+public sealed class DatabaseTooOldException(int databaseVersion, int oldest)
+    : Exception($"The database is version {databaseVersion}; this app understands {oldest} and later.")
+{
+    public int DatabaseVersion { get; } = databaseVersion;
+    public int Oldest { get; } = oldest;
+}
+
 /// <summary>Applies embedded NNNN_name.sql scripts in order, one transaction each (spec §4).</summary>
 public static class Migrator
 {
-    /// <summary>Where a script stops for what SQL cannot do by itself (<see cref="Code"/>).</summary>
-    private const string CodeMarker = "-- @code";
-
-    // By script name; each runs in its script's transaction. Not SQL functions: those are native callbacks under NativeAOT.
-    private static readonly Dictionary<string, Action<SqliteConnection, SqliteTransaction>> Code = new(StringComparer.Ordinal)
-    {
-        ["Curio.Data.Migrations.Library.0007_tag_sort_key.sql"] = TagSortKeys.Fill,
-    };
-
     /// <summary>The newest schema version the embedded scripts under <paramref name="resourcePrefix"/> make.</summary>
     public static int Newest(string resourcePrefix) => Scripts(typeof(Migrator).Assembly, resourcePrefix).LastOrDefault().Version;
+
+    /// <summary>The number of the first script under <paramref name="resourcePrefix"/>: no older database can be brought up.</summary>
+    public static int Oldest(string resourcePrefix) => Scripts(typeof(Migrator).Assembly, resourcePrefix).FirstOrDefault().Version;
 
     private static List<(string Name, int Version)> Scripts(System.Reflection.Assembly asm, string resourcePrefix) =>
     [
@@ -43,41 +45,48 @@ public static class Migrator
         if (duplicate is not null)
             throw new InvalidOperationException($"Duplicate migration version {duplicate.Key:D4} under '{resourcePrefix}'.");
         var appVersion = scripts.Count == 0 ? 0 : scripts[^1].Version;
-        int current;
-        using (var cmd = conn.Cmd("PRAGMA user_version")) current = Convert.ToInt32((long)cmd.ExecuteScalar()!);
+        var current = UserVersion(conn);
         if (current > appVersion) throw new DatabaseTooNewException(current, appVersion);
+
+        if (scripts.Count > 0) RefuseTooOld(conn, current, scripts[0].Version);
 
         var pending = scripts.Where(s => s.Version > current).ToList();
         if (pending.Count == 0) return current;
 
-        bool hasTables;
-        using (var cmd = conn.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table'")) hasTables = (long)cmd.ExecuteScalar()! > 0;
-        if (hasTables) beforeFirstMigration?.Invoke();
+        if (HasTables(conn)) beforeFirstMigration?.Invoke();
 
         foreach (var (name, version) in pending)
         {
             using var stream = asm.GetManifestResourceStream(name)!;
             using var reader = new StreamReader(stream);
-            var sql = reader.ReadToEnd();
             using var tx = conn.BeginTransaction();
-            if (Code.TryGetValue(name, out var code))
-            {
-                var parts = sql.Split(CodeMarker, 2);
-                using (var cmd = conn.Cmd(parts[0], tx)) cmd.ExecuteNonQuery();
-                code(conn, tx);
-                using (var cmd = conn.Cmd(parts[1], tx)) cmd.ExecuteNonQuery();
-            }
-            else
-            {
-                using var cmd = conn.Cmd(sql, tx);
-                cmd.ExecuteNonQuery();
-            }
-
+            using (var cmd = conn.Cmd(reader.ReadToEnd(), tx)) cmd.ExecuteNonQuery();
             using (var cmd = conn.Cmd($"PRAGMA user_version = {version}", tx)) cmd.ExecuteNonQuery();
             tx.Commit();
             current = version;
         }
 
         return current;
+    }
+
+    /// <exception cref="DatabaseTooOldException">The database has tables and a version below <paramref name="oldest"/>.
+    /// Version 0 is no early library's: it is a new database, or one that is not ours.</exception>
+    public static void RefuseTooOld(SqliteConnection conn, int oldest) => RefuseTooOld(conn, UserVersion(conn), oldest);
+
+    private static void RefuseTooOld(SqliteConnection conn, int current, int oldest)
+    {
+        if (current > 0 && current < oldest && HasTables(conn)) throw new DatabaseTooOldException(current, oldest);
+    }
+
+    private static int UserVersion(SqliteConnection conn)
+    {
+        using var cmd = conn.Cmd("PRAGMA user_version");
+        return Convert.ToInt32((long)cmd.ExecuteScalar()!);
+    }
+
+    private static bool HasTables(SqliteConnection conn)
+    {
+        using var cmd = conn.Cmd("SELECT count(*) FROM sqlite_master WHERE type='table'");
+        return (long)cmd.ExecuteScalar()! > 0;
     }
 }

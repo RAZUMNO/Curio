@@ -216,6 +216,79 @@ public class LibraryHostTests
         AssertLockIsFree(f.Root);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public async Task An_early_library_is_refused_and_left_alone(int version)
+    {
+        using var f = new HostFixture();
+        Directory.CreateDirectory(f.Root);
+        var db = Path.Combine(f.Root, "library.db");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "library", "version-7.db"), db);
+        f.Sql($"PRAGMA user_version = {version}");
+        var before = File.ReadAllBytes(db);
+
+        var e = await FailsAsync(f.OpenAsync());
+
+        Assert.Equal(OpenFailure.TooOld, e.Failure);
+        Assert.False(e.DatabaseDamaged);
+        Assert.Equal(before, File.ReadAllBytes(db));
+        Assert.Equal(["library.db", "library.lock"], Directory.EnumerateFileSystemEntries(f.Root).Select(p => Path.GetFileName(p)!).Order(StringComparer.Ordinal));
+        AssertLockIsFree(f.Root);
+    }
+
+    // A backup put in place by hand is not in WAL mode: opening it for writing would switch it.
+    [Fact]
+    public async Task An_early_library_without_a_write_ahead_log_is_left_alone()
+    {
+        using var f = new HostFixture();
+        Directory.CreateDirectory(f.Root);
+        var db = Path.Combine(f.Root, "library.db");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "library", "version-7.db"), db);
+        f.Sql("PRAGMA journal_mode=DELETE; PRAGMA user_version = 6");
+        var before = File.ReadAllBytes(db);
+
+        var e = await FailsAsync(f.OpenAsync());
+
+        Assert.Equal(OpenFailure.TooOld, e.Failure);
+        Assert.Equal(before, File.ReadAllBytes(db));
+        Assert.Equal(["library.db", "library.lock"], Directory.EnumerateFileSystemEntries(f.Root).Select(p => Path.GetFileName(p)!).Order(StringComparer.Ordinal));
+    }
+
+    // What a crash leaves: the last changes, the version among them, are in the -wal only.
+    [Fact]
+    public async Task An_early_library_with_changes_in_its_journal_is_left_alone()
+    {
+        using var f = new HostFixture();
+        Directory.CreateDirectory(f.Root);
+        var db = Path.Combine(f.Root, "library.db");
+        var scratch = Path.Combine(f.Tmp.Path, "scratch.db");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "library", "version-7.db"), scratch);
+        using (var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = scratch, Pooling = false }.ToString()))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version = 6";
+            cmd.ExecuteNonQuery();
+            File.Copy(scratch, db);   // while the connection is open
+            File.Copy(scratch + "-wal", db + "-wal");
+        }
+
+        var (database, wal) = (File.ReadAllBytes(db), File.ReadAllBytes(db + "-wal"));
+
+        var e = await FailsAsync(f.OpenAsync());
+
+        Assert.Equal(OpenFailure.TooOld, e.Failure);
+        Assert.Equal(database, File.ReadAllBytes(db));
+        Assert.Equal(wal, File.ReadAllBytes(db + "-wal"));
+        Assert.Equal(["library.db", "library.db-wal", "library.lock"],
+            Directory.EnumerateFileSystemEntries(f.Root).Select(p => Path.GetFileName(p)!).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public async Task Garbage_db_is_Unreadable_and_releases_the_lock()
     {
@@ -286,26 +359,19 @@ public class LibraryHostTests
         await using (var host = await f.OpenAsync(progress: plain)) { }
         Assert.Equal([OpenStage.Locking, OpenStage.Repairing, OpenStage.Ready], plain.Stages);
 
-        // A library from before migration 0003: what 0003 to 0006 added is taken out again.
-        f.Sql("""
-            DROP TABLE folder_moves; DROP TABLE export_items; DROP TABLE folder_files; DROP TABLE folders;
-            ALTER TABLE import_review DROP COLUMN folder_target;
-            DROP TABLE quarantined;
-            DROP TRIGGER files_status_tag_counts; DROP TRIGGER files_delete_tag_counts;
-            DROP TABLE tag_parents; DROP TABLE tag_aliases; DROP TABLE tag_rejections; DROP TABLE file_tags; DROP TABLE tag_origins;
-            DROP TABLE tags_fts; DROP TABLE tags; DROP TABLE tag_groups;
-            DROP INDEX ix_files_rating; DROP INDEX ix_files_tag_count;
-            ALTER TABLE files DROP COLUMN rating; ALTER TABLE files DROP COLUMN tag_count;
-            PRAGMA user_version = 2
-            """);
+        // A database with tables and no version still gets the schema, with a backup first: what a later format change will do.
+        var other = new HostFixture();
+        using var _ = other;
+        Directory.CreateDirectory(other.Root);
+        other.Sql("CREATE TABLE legacy(x INTEGER)");
         var migrating = new RecordingProgress();
-        await using (var host = await f.OpenAsync(progress: migrating))
+        await using (var host = await other.OpenAsync(progress: migrating))
         {
             Assert.Equal(7, host.Session.Db.UserVersion);
         }
 
         Assert.Equal([OpenStage.Locking, OpenStage.Migrating, OpenStage.Repairing, OpenStage.Ready], migrating.Stages);
-        Assert.NotEmpty(Directory.GetFiles(Path.Combine(f.Root, "backups"), "library-*.db"));   // the pre-migration backup
+        Assert.Single(Directory.GetFiles(Path.Combine(other.Root, "backups"), "library-*.db"));   // the pre-migration backup
     }
 
     [Fact]

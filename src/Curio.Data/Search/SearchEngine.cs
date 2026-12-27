@@ -12,8 +12,8 @@ namespace Curio.Data.Search;
 /// seek on <c>(sort key, id)</c> from the last row of the one before (never <c>OFFSET</c>, which rereads every skipped row).
 /// Each chunk is one statement on its own pooled connection and no transaction is kept open between chunks, so a writer is
 /// never held up by a grid that is not being scrolled, and the library can be closed while a stream is paused. The sort keys
-/// are the expressions the indexes of migration 0002 are declared with (<see cref="SqlCompiler.SortExpression"/>); a folder's
-/// own order (<see cref="SortKey.FolderOrder"/>) seeks on <c>(position, file_id)</c> of migration 0005 instead.
+/// are the expressions the schema's indexes are declared with (<see cref="SqlCompiler.SortExpression"/>); a folder's
+/// own order (<see cref="SortKey.FolderOrder"/>) seeks on <c>(position, file_id)</c> instead.
 /// </summary>
 public sealed class SearchEngine(SqliteDatabase db, TagIndex? tags = null) : ISearchEngine
 {
