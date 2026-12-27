@@ -360,6 +360,12 @@ Dependabot does not watch `scripts/ffmpeg/versions.sh`. On 2026-12-27 FFmpeg 9.1
 
 **Done when:** the pins are current, the ffmpeg build passes on Linux and win64, and its effect on stored pixel hashes (the build's config hash is part of the decoder id) is known.
 
+### B-2 · After 0.1.0: try moving Curio from .NET 10 to .NET 11
+
+RAZUMNO decided on 2026-12-27 to release 0.1.0 on .NET 10 and try .NET 11 afterwards. There is no hurry: Microsoft supports both until 2028-11-14. Check that Avalonia, NativeAOT and Velopack work on net11.0. .NET 11 raises the minimum x64 processor to x86-64-v2 ([What's new in the .NET 11 runtime](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime)), which Windows 11 needs anyway.
+
+**Done when:** it was tried and measured. Switch if the tests pass and Curio is at least as fast as on .NET 10; otherwise write down why not.
+
 ## Priority 4: maybe
 
 ### ts-2t3 · Cancel in Settings right after the theme button can leave the screen and the settings file different
