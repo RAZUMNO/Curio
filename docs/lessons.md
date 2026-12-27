@@ -5,7 +5,7 @@ person, and say how it was found.
 
 ## Avalonia 12.2.1: controls and tests
 
-- `Avalonia.Headless.XUnit` 12.2.1 needs xunit.v3 3.2.x, not 4.x. Use `[assembly: AvaloniaTestApplication]`
+- `Avalonia.Headless.XUnit` 12.2.2 needs xunit.v3 3.2.x, not 4.x. Use `[assembly: AvaloniaTestApplication]`
   (namespace `Avalonia.Headless`) and `[AvaloniaFact]` / `[AvaloniaTheory]` (`Avalonia.Headless.XUnit`).
 - `KeyboardNavigationHandler` is internal. Send keys with `window.KeyPress(Key, RawInputModifiers, PhysicalKey, null)`.
 - `Bitmap.Save(path)` is obsolete. Use `Save(path, PngBitmapEncoderOptions.Default)`.
