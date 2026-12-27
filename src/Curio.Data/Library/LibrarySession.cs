@@ -430,7 +430,10 @@ public sealed class LibrarySession : IAsyncDisposable
                     remembered = SettingsRepository.Read(c, null, SettingsRepository.VersionBackupKey);
                     backUpForVersion = appVersion is not null && lastVersion != appVersion;
                     // An earlier try of this update made it: what is here now may be half updated.
-                    if (backUpForVersion) madeBefore = Remembered(files, remembered, appVersion!);
+                    if (backUpForVersion)
+                    {
+                        madeBefore = Remembered(files, remembered, appVersion!, [backupLayout.BackupFolder, defaults.BackupFolder]);
+                    }
                 }
 
                 var step = migrate ?? ((conn, hook) => Migrator.Migrate(conn, LibraryMigrations, hook));
@@ -539,9 +542,12 @@ public sealed class LibrarySession : IAsyncDisposable
         }
     }
 
-    // The backup an earlier try of the update to this version made, while it is still there; else null.
-    private static string? Remembered(IFileStore files, string? note, string appVersion) =>
-        note?.Split('|', 2) is [var version, var path] && version == appVersion && files.Exists(path) ? path : null;
+    // The backup an earlier try of the update to this version made, while it is still there; else null. The library or its
+    // backup folder may have been moved since, so its name is looked for in the folders of today too.
+    private static string? Remembered(IFileStore files, string? note, string appVersion, string[] folders) =>
+        note?.Split('|', 2) is [var version, var path] && version == appVersion
+            ? folders.Select(folder => Path.Combine(folder, Path.GetFileName(path))).Prepend(path).FirstOrDefault(files.Exists)
+            : null;
 
     // Writes or removes the note of the backup made before an update. It is committed at once, before the update changes
     // anything. A write that fails is no reason to stop: the next try then backs up again.

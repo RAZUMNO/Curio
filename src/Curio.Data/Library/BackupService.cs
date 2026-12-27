@@ -203,13 +203,22 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     public bool IsDailyDue()
     {
         var now = clock.NowMs;
-        return !Backups().Any(f => Math.Abs(now - Stamp(f)) <= 24L * 3600 * 1000);
+        var recent = Backups().Where(f => Math.Abs(now - Stamp(f)) <= 24L * 3600 * 1000);
+        // In a shared folder another library's backup is no backup of this one.
+        if (IsShared(layout))
+        {
+            var id = ReadOwnId();
+            recent = recent.Where(f => OwnerOf(f) == id);
+        }
+
+        return !recent.Any();
     }
 
     /// <summary>
     /// Keeps the newest <paramref name="keep"/> backups and, of the ISO weeks (UTC) whose newest backup is not among those,
     /// the newest backup of each of the <paramref name="weeks"/> latest; deletes the other backups. Other files in the folder
-    /// are left alone. A backup that cannot be deleted now is left for the next rotation.
+    /// are left alone. A backup that cannot be deleted now is left for the next rotation. In a folder that is not the library's
+    /// own default one, which others may use too, only backups with this library's id count or go; without an id, none.
     /// <para>
     /// Backups stamped later than now (the clock was or is wrong) take none of those places: they are kept by the same rule
     /// among themselves. So all a rotation had kept stay, and the folder holds at most twice <paramref name="keep"/> plus
@@ -218,8 +227,15 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     /// </summary>
     public void Rotate(int keep = 7, int weeks = 4, string? made = null)
     {
+        var mine = Backups();
+        if (IsShared(layout))
+        {
+            if (ReadOwnId() is not { } id) return;
+            mine = mine.Where(f => OwnerOf(f) == id);
+        }
+
         var now = clock.NowMs;
-        var later = Backups().ToLookup(f => Stamp(f) > now);
+        var later = mine.ToLookup(f => Stamp(f) > now);
         var madeName = made is null ? null : Path.GetFileName(made);
         foreach (var old in ToDelete(later[false], keep, weeks).Concat(ToDelete(later[true], keep, weeks)))
         {
@@ -238,9 +254,7 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     /// </summary>
     public void RotateBefore(string? made, int keep = 2)
     {
-        string? id;
-        using (var c = db.OpenReader()) id = LibraryMarker.ReadId(c);
-        if (id is null) return;
+        if (ReadOwnId() is not { } id) return;
 
         var now = clock.NowMs;
         var mine = BackupFolders(layout).SelectMany(ListOrEmpty)
@@ -255,9 +269,40 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
         }
     }
 
+    private string? ReadOwnId()
+    {
+        using var c = db.OpenReader();
+        return LibraryMarker.ReadId(c);
+    }
+
+    /// <summary>Whether the backup folder is not the library's own default one, so that others may put backups there.</summary>
+    internal static bool IsShared(LibraryLayout layout) =>
+        !LibraryPaths.SamePath(layout.BackupFolder, LibraryPaths.DefaultLayout(layout.LibraryRoot).BackupFolder);
+
+    /// <summary>
+    /// The id of a library's database that may not be open here, its <c>-wal</c> included; null when it has none or cannot
+    /// be read.
+    /// </summary>
+    internal static string? IdOfLibrary(string libraryDb)
+    {
+        if (!File.Exists(libraryDb)) return null;
+        try
+        {
+            using var c = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = libraryDb, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            c.Open();
+            return LibraryMarker.ReadId(c);
+        }
+        catch (SqliteException e)
+        {
+            Trace.TraceWarning($"The id of '{libraryDb}' cannot be read: {e.Message}");
+            return null;
+        }
+    }
+
     // The library id a backup carries; null when it has none or cannot be read. Read as a file nobody writes
     // ("immutable"), so that no -wal or -shm appears beside it.
-    private static string? OwnerOf(string path)
+    internal static string? OwnerOf(string path)
     {
         // A URI in SQLite's form: a drive letter needs a slash before it, a share keeps both of its own.
         var escaped = path.Replace("%", "%25", StringComparison.Ordinal).Replace("?", "%3f", StringComparison.Ordinal)
@@ -274,7 +319,7 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
         }
         catch (SqliteException e)
         {
-            Trace.TraceWarning($"'{path}' cannot be read, so it is not counted among the old backups: {e.Message}");
+            Trace.TraceWarning($"'{path}' cannot be read, so whose backup it is cannot be told: {e.Message}");
             return null;
         }
     }
@@ -348,8 +393,9 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
     /// <summary>
     /// What can be restored: the backups in the backup folder, and in the default one when another is set, because a backup
     /// falls back to it; and the databases an earlier restore put aside in the library folder (<c>library-replaced-…</c>,
-    /// <c>library-damaged-…</c>), newest first. Equal names of equal size in the two backup folders are listed once. A
-    /// folder that cannot be read is left out while another has something to show.
+    /// <c>library-damaged-…</c>), newest first. From a backup folder that is not the default one, files that carry another
+    /// library's id are left out; those without one or unreadable stay, for the user to judge. Equal names of equal size in the
+    /// two backup folders are listed once. A folder that cannot be read is left out while another has something to show.
     /// </summary>
     /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: a folder cannot be listed, and the others
     /// hold nothing.</exception>
@@ -374,10 +420,14 @@ public sealed partial class BackupService(LibraryLayout layout, SqliteDatabase d
         }
 
         // The default folder first: of two equal ones, it is surely this library's.
+        var id = IsShared(layout) ? IdOfLibrary(layout.LibraryDb) : null;
+        bool Theirs(string path) => id is not null && OwnerOf(path) is { } owner && owner != id;
         foreach (var folder in BackupFolders(layout).Reverse())
         {
+            var shared = IsShared(layout) && LibraryPaths.SamePath(folder, layout.BackupFolder);
             Add(() => Named(files, folder, BackupName(), BackupKind.Backup)
-                .Concat(Named(files, folder, BeforeUpdateName(), BackupKind.BeforeUpdate)));
+                .Concat(Named(files, folder, BeforeUpdateName(), BackupKind.BeforeUpdate))
+                .Where(f => !shared || !Theirs(f.File.Path)));
         }
 
         Add(() => Named(files, layout.LibraryRoot, ReplacedName(), BackupKind.Replaced));

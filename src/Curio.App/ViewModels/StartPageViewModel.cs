@@ -42,7 +42,9 @@ public sealed partial class StartPageViewModel : ObservableObject
     public bool CanRestore => RestoreText is not null;
 
     /// <summary>Shows why a library did not open (<see cref="OpenFailure"/>).</summary>
-    public void ShowFailure(OpenFailure failure, string? detail) => ErrorText = Text(failure, detail);
+    /// <param name="opening">An existing library was opened: "choose another folder" would not help with it.</param>
+    public void ShowFailure(OpenFailure failure, string? detail, bool opening = false) =>
+        ErrorText = opening && failure == OpenFailure.InProgramFolder ? Strings.StartErrorOpenInProgramFolder : Text(failure, detail);
 
     /// <summary>Offers to restore a backup over the library; <paramref name="older"/> when one was tried already.</summary>
     internal void OfferRestore(Func<Task> restore, bool older)

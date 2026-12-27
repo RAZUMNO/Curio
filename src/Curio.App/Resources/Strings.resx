@@ -205,6 +205,7 @@
   <data name="StartErrorTooNew" xml:space="preserve"><value>This library was made by a newer version of Curio. Update Curio to open it.</value></data>
   <data name="StartErrorTooOld" xml:space="preserve"><value>This library was made by an early test version of Curio and can't be opened any more.</value></data>
   <data name="StartErrorInProgramFolder" xml:space="preserve"><value>This folder is inside Curio's own program folder, which is deleted when Curio is uninstalled. Choose another folder.</value></data>
+  <data name="StartErrorOpenInProgramFolder" xml:space="preserve"><value>This library is inside Curio's own program folder, which is deleted when Curio is uninstalled. Move it somewhere else with File Explorer, then open it there.</value></data>
   <data name="StartErrorNotALibrary" xml:space="preserve"><value>That folder is not a Curio library.</value></data>
   <data name="StartErrorAlreadyExists" xml:space="preserve"><value>That folder already holds a library. Open it instead of creating a new one.</value></data>
   <data name="StartErrorUnreadable" xml:space="preserve"><value>The library could not be read: {0}</value></data>

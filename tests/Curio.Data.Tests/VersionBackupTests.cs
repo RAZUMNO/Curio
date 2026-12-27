@@ -357,7 +357,7 @@ public sealed class VersionBackupTests : IDisposable
         var backup = Assert.Single(Names(Default));
         await File.WriteAllTextAsync(Database, new string('x', 8192), Ct);
 
-        Assert.Equal(backup, await LibraryRestore.RestoreNewestAsync(Root, new FileStore(), _clock));
+        Assert.Equal(backup, await LibraryRestore.RestoreAsync(Root, Path.Combine(Default, backup!), new FileStore(), _clock));
 
         await Open("0.2.0");
     }
@@ -421,6 +421,23 @@ public sealed class VersionBackupTests : IDisposable
         for (var i = 0; i < 3; i++) await Failing("0.2.0");
 
         Assert.Single(Names(Default));
+    }
+
+    // The note holds a full path: the library, or its backup folder, may have been moved since.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_noted_backup_is_found_again_by_its_name(bool configured)
+    {
+        var folder = configured ? Path.Combine(_tmp.Path, "drive") : Default;
+        await Create("0.1.0", configured ? folder : null);
+        await Failing("0.2.0");
+        var name = Assert.Single(Names(folder));
+        Execute(Database, $"UPDATE settings SET value = '0.2.0|{Path.Combine(_tmp.Path, "gone", name)}' WHERE key = 'version_backup'");
+
+        await Failing("0.2.0");
+
+        Assert.Equal([name], Names(folder));
     }
 
     [Fact]

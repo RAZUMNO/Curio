@@ -42,8 +42,12 @@ public sealed class DamagedLibraryStartPageTests
         File.WriteAllBytes(Path.Combine(f.Root, "library.db"), garbage);
     }
 
+    private static void PickSelected(FakeDialogService dialogs) =>
+        dialogs.BackupDialog = vm => Task.FromResult<BackupFile?>(vm.Selected!.File);
+
+    // Where the backups are is not known then, so nothing is restored by itself.
     [Fact]
-    public async Task A_damaged_database_offers_the_restore_and_opens_after_it()
+    public async Task A_damaged_database_offers_the_restore_shows_the_list_and_opens_after_it()
     {
         var (f, dialogs, shell, tmp) = await ShellAsync();
         using var _ = f;
@@ -61,8 +65,10 @@ public sealed class DamagedLibraryStartPageTests
         Assert.Empty(Directory.GetFiles(f.Root, "library-damaged-*"));
 
         dialogs.ConfirmAnswer = true;
+        PickSelected(dialogs);
         await page.RestoreCommand.ExecuteAsync(null);
 
+        Assert.Single(dialogs.BackupDialogs);
         Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
         Assert.Equal(Strings.ConfirmRestoreMessage, dialogs.Confirms[^1].Message);
         await shell.CloseLibraryAsync();
@@ -83,6 +89,7 @@ public sealed class DamagedLibraryStartPageTests
         var page = Assert.IsType<StartPageViewModel>(shell.CurrentPage);
         Assert.True(page.CanRestore);
         dialogs.ConfirmAnswer = true;
+        PickSelected(dialogs);
         await page.RestoreCommand.ExecuteAsync(null);
 
         Assert.IsType<LibraryPageViewModel>(shell.CurrentPage);
@@ -98,13 +105,17 @@ public sealed class DamagedLibraryStartPageTests
         using var __ = tmp;
         Backup(f, "INSERT OR REPLACE INTO settings(key, value) VALUES ('trash_days', '11')");
         Backup(f, "INSERT OR REPLACE INTO settings(key, value) VALUES ('trash_days', '12')");
-        Damage(f);
+        var open = shell.OpenForTests!;
+        var fails = true;   // the database, and what is first restored over it
+        shell.OpenForTests = (r, p, ct) => fails
+            ? Task.FromException<LibraryHost>(new LibraryOpenException(OpenFailure.Unreadable, "x", new SqliteException("x", 11)))
+            : open(r, p, ct);
         var asked = new List<string?>();
         shell.RestoreForTests = async (root, platform, olderThan) =>
         {
             asked.Add(olderThan);
             var name = await LibraryHost.RestoreNewestBackupAsync(root, platform, olderThan);
-            if (olderThan is null) Damage(f);   // what was restored does not open either
+            fails = olderThan is null;
             return name;
         };
         await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
@@ -120,6 +131,52 @@ public sealed class DamagedLibraryStartPageTests
         Assert.NotNull(asked[1]);
         await shell.CloseLibraryAsync();
         Assert.Equal(["11"], f.Rows("SELECT value FROM settings WHERE key = 'trash_days'"));
+    }
+
+    // Another library's newer backup in the same folder is neither selected in the list nor taken as the newest.
+    [Fact]
+    public async Task With_two_libraries_in_one_folder_only_this_ones_backup_is_selected_and_restored()
+    {
+        var (f, dialogs, shell, tmp) = await ShellAsync();
+        using var _ = f;
+        using var __ = tmp;
+        var shared = Path.Combine(tmp.Path, "drive");
+        string mine;
+        await using (var h = await f.OpenAsync())
+        {
+            await h.Session.SaveSettingsAsync(h.Session.Settings with { BackupFolder = shared });
+            mine = h.Session.Backups.Create("daily");
+        }
+
+        var theirs = Path.Combine(shared, "library-20991231-000000.db");
+        File.Copy(mine, theirs);
+        using (var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = theirs, Pooling = false }.ToString()))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = $"UPDATE settings SET value = '{Guid.NewGuid():N}' WHERE key = 'library_id'";
+            Assert.Equal(1, cmd.ExecuteNonQuery());
+        }
+
+        Assert.Equal(mine, new RestoreBackupViewModel(LibraryRestore.List(f.Root, new FileStore())).Selected!.File.Path);
+
+        var open = shell.OpenForTests!;
+        var fails = true;
+        shell.OpenForTests = (r, p, ct) => fails
+            ? Task.FromException<LibraryHost>(new LibraryOpenException(OpenFailure.Unreadable, "x", new SqliteException("x", 11)))
+            : open(r, p, ct);
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
+        var page = Assert.IsType<StartPageViewModel>(shell.CurrentPage);
+        fails = false;
+        dialogs.ConfirmAnswer = true;
+        string? restored = null;
+        shell.RestoreForTests = async (root, platform, olderThan) =>
+            restored = await LibraryHost.RestoreNewestBackupAsync(root, platform, olderThan);
+
+        await page.RestoreCommand.ExecuteAsync(null);
+
+        Assert.Equal(Path.GetFileName(mine), restored);
+        await shell.CloseLibraryAsync();
     }
 
     [Theory]

@@ -59,7 +59,7 @@ public sealed class VelopackUpdater(
 
     public bool IsInstalled => Here() is not null;
 
-    public string? ProgramFolder => Here()?.Folder;
+    public string? ProgramFolder => InstalledFolder();
 
     public bool HasSignedList => Here() is { } here && File.Exists(here.File(ListName));
 
@@ -124,10 +124,13 @@ public sealed class VelopackUpdater(
 
     public bool UpdateRuns() => Here() is { } here && _processes.UpdateRuns(here.Folder);
 
+    // What uninstalling deletes, whether or not the copy can update itself.
+    private string? InstalledFolder() =>
+        _locator.CurrentlyInstalledVersion is not null && _locator.AppId == SignedList.PackageId ? _locator.RootAppDir : null;
+
     private Installation? Here() =>
         // Velopack takes a folder elsewhere when it cannot write into the program's: there nothing is ours to delete.
-        _locator.CurrentlyInstalledVersion is { } version && _locator.AppId == SignedList.PackageId
-        && _locator.RootAppDir is { } folder && _locator.PackagesDir is { } packages
+        InstalledFolder() is { } folder && _locator.CurrentlyInstalledVersion is { } version && _locator.PackagesDir is { } packages
         && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(packages)),
             Path.GetFullPath(Path.Combine(folder, "packages")), StringComparison.OrdinalIgnoreCase)
             ? new Installation(folder, packages, new Version(version.Major, version.Minor, version.Patch))

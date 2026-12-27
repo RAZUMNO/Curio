@@ -706,6 +706,18 @@ public sealed partial class VelopackUpdaterTests : IDisposable
         Assert.True(updater.UpdateRuns());
     }
 
+    // Velopack keeps its packages elsewhere when it cannot write into the program's folder: uninstalling deletes it still.
+    [Fact]
+    public void An_installed_copy_knows_its_folder_wherever_its_packages_are()
+    {
+        var updater = Kept(new VelopackUpdater(new ReleaseFeed(_github, new Version(0, 1, 0), [_key.Public]), [_key.Public],
+            new Installed(_root, "0.1.0", _process, packages: Path.Combine(_root, "..", "elsewhere")),
+            new CurioProcesses(_ => [], 1, "Curio")));
+
+        Assert.False(updater.IsInstalled);
+        Assert.Equal(_root, updater.ProgramFolder);
+    }
+
     private sealed class DiskFillsUp : IProgress<int>
     {
         // ENOSPC, told while the package is being written.

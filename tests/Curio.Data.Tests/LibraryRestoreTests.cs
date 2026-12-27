@@ -151,7 +151,7 @@ public class LibraryRestoreTests
     }
 
     [Fact]
-    public async Task A_database_that_cannot_be_read_still_restores_from_the_default_folder_and_its_journal_files_travel_with_it()
+    public async Task A_database_that_cannot_be_read_is_replaced_by_the_chosen_backup_and_its_journal_files_travel_with_it()
     {
         using var tmp = new TempDir();
         var clock = new FakeClock(1_700_000_000_000);
@@ -164,8 +164,9 @@ public class LibraryRestoreTests
         File.WriteAllText(Path.Combine(tmp.Path, "library.db-wal"), "wal");
         File.WriteAllText(Path.Combine(tmp.Path, "library.db-shm"), "shm");
 
-        await LibraryRestore.RestoreNewestAsync(tmp.Path, new FileStore(), clock);   // first restore
-        var damaged = Assert.Single(Directory.GetFiles(tmp.Path, "library-damaged-*.db"));
+        var backup = Assert.Single(LibraryRestore.List(tmp.Path, new FileStore())).Path;
+        await LibraryRestore.RestoreAsync(tmp.Path, backup, new FileStore(), clock);   // first restore
+        var damaged = Assert.Single(Directory.GetFiles(tmp.Path, "library-replaced-*.db"));
         Assert.Equal(garbage, File.ReadAllBytes(damaged));
         Assert.Equal("wal", File.ReadAllText(damaged + "-wal"));
         Assert.True(File.Exists(damaged + "-shm"));   // SQLite may rewrite the shared-memory index while the settings are read
@@ -173,9 +174,9 @@ public class LibraryRestoreTests
         Assert.False(File.Exists(Path.Combine(tmp.Path, "library.db-shm")));
         await using (await LibrarySession.OpenAsync(tmp.Path, clock, new FileStore())) { }
 
-        // A second restore in the same second does not overwrite the first damaged copy.
-        await LibraryRestore.RestoreNewestAsync(tmp.Path, new FileStore(), clock);
-        Assert.Equal(2, Directory.GetFiles(tmp.Path, "library-damaged-*.db").Length);
+        // A second restore in the same second does not overwrite the first copy set aside.
+        await LibraryRestore.RestoreAsync(tmp.Path, backup, new FileStore(), clock);
+        Assert.Equal(2, Directory.GetFiles(tmp.Path, "library-replaced-*.db").Length);
         Assert.Equal(garbage, File.ReadAllBytes(damaged));
     }
 
@@ -209,6 +210,7 @@ public class LibraryRestoreTests
         var clock = new FakeClock(1_700_000_000_000);
         await using (var s = await LibrarySession.CreateAsync(tmp.Path, clock, new FileStore()))
             await s.Backups.CreateAsync("good");
+        var backup = Assert.Single(Directory.GetFiles(Path.Combine(tmp.Path, "backups")));
 
         var garbage = new byte[8192];
         Array.Fill(garbage, (byte)0x5A);
@@ -217,15 +219,15 @@ public class LibraryRestoreTests
         File.WriteAllText(db + "-wal", "wal");
         File.WriteAllText(db + "-shm", "shm");
 
-        // library.db has moved to library-damaged-*.db when the journal file's move fails (an antivirus scan holds it).
-        var files = new MoveFaultStore((_, to) => Path.GetFileName(to).StartsWith("library-damaged-", StringComparison.Ordinal)
+        // library.db has moved to library-replaced-*.db when the journal file's move fails (an antivirus scan holds it).
+        var files = new MoveFaultStore((_, to) => Path.GetFileName(to).StartsWith("library-replaced-", StringComparison.Ordinal)
             && to.EndsWith(".db" + failing, StringComparison.Ordinal) ? new IOException("injected") : null);
-        await Assert.ThrowsAsync<IOException>(() => LibraryRestore.RestoreNewestAsync(tmp.Path, files, clock));
+        await Assert.ThrowsAsync<IOException>(() => LibraryRestore.RestoreAsync(tmp.Path, backup, files, clock));
 
         Assert.Equal(garbage, File.ReadAllBytes(db));
         Assert.Equal("wal", File.ReadAllText(db + "-wal"));
         Assert.True(File.Exists(db + "-shm"));   // SQLite may rewrite the shared-memory index while the settings are read
-        Assert.Empty(Directory.GetFiles(tmp.Path, "library-damaged-*"));
+        Assert.Empty(Directory.GetFiles(tmp.Path, "library-replaced-*"));
     }
 
     [Fact]
@@ -418,7 +420,6 @@ public class LibraryRestoreTests
         var clock = new FakeClock(Noon);
         var (_, middle, newest) = await ThreeBackups(tmp.Path, clock);
         Run(newest, "PRAGMA user_version = 6");
-        File.WriteAllText(Db(tmp.Path), new string('x', 5000));
 
         Assert.Equal(Path.GetFileName(middle), await LibraryRestore.RestoreNewestAsync(tmp.Path, new FileStore(), clock));
         Assert.Equal(12, await TrashDays(tmp.Path, clock));
@@ -493,7 +494,7 @@ public class LibraryRestoreTests
         Run(newest, "INSERT INTO settings(key, value) VALUES('files_root', '/then/files')");
         File.WriteAllText(Db(tmp.Path), new string('x', 5000));
 
-        await LibraryRestore.RestoreNewestAsync(tmp.Path, new FileStore(), clock);
+        await LibraryRestore.RestoreAsync(tmp.Path, newest, new FileStore(), clock);
 
         Assert.Equal("/then/files", Setting(Db(tmp.Path), "files_root"));
     }

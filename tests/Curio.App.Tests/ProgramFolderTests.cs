@@ -60,7 +60,7 @@ public sealed class ProgramFolderTests
 
                 await shell.OpenLibraryAsync(new HostOpenRequest(target, Create: false));
 
-                Assert.Equal(Strings.StartErrorInProgramFolder, Assert.IsType<StartPageViewModel>(shell.CurrentPage).ErrorText);
+                Assert.Equal(Strings.StartErrorOpenInProgramFolder, Assert.IsType<StartPageViewModel>(shell.CurrentPage).ErrorText);
                 Assert.Equal(database, File.ReadAllBytes(Path.Combine(target, "library.db")));
                 break;
             }

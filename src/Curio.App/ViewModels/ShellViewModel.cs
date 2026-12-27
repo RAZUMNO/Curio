@@ -464,10 +464,14 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private void ShowFailure(HostOpenRequest request, LibraryOpenException e)
     {
         var start = NewStartPage();
-        start.ShowFailure(e.Failure, e.Detail);
+        start.ShowFailure(e.Failure, e.Detail, opening: !request.Create);
         if (e.DatabaseDamaged) start.OfferRestore(() => RestoreClosedAsync(request.Root), _restored.ContainsKey(request.Root));
         // Going back to an older Curio: only a backup from before the update opens here.
-        else if (e.Failure == OpenFailure.TooNew) start.OfferRestore(() => ChooseBackupAsync(request.Root, host: null), older: false);
+        else if (e.Failure == OpenFailure.TooNew)
+        {
+            start.OfferRestore(() => ChooseBackupAsync(request.Root, host: null, preferBeforeUpdate: true), older: false);
+        }
+
         CurrentPage = start;
         if (e.Failure == OpenFailure.NotALibrary) ForgetIfRemembered(request.Root);
     }
@@ -653,11 +657,12 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         () => (RestoreForTests ?? LibraryHost.RestoreNewestBackupAsync)(root, _platform, olderThan);
 
     // "Restore a backup…" of the Library menu.
-    private Task RestoreChosenAsync() => _host is { } host ? ChooseBackupAsync(host.Session.Layout.LibraryRoot, host) : Task.CompletedTask;
+    private Task RestoreChosenAsync() =>
+        _host is { } host ? ChooseBackupAsync(host.Session.Layout.LibraryRoot, host, preferBeforeUpdate: false) : Task.CompletedTask;
 
     // The list, the choice, then the same way as the banner's restore. host: the open library; null when it is on the
-    // start page, because it does not open.
-    private async Task ChooseBackupAsync(string root, LibraryHost? host)
+    // start page, because it does not open. preferBeforeUpdate: it is too new, so the backup from before the update opens.
+    private async Task ChooseBackupAsync(string root, LibraryHost? host, bool preferBeforeUpdate)
     {
         if (Busy || _picking) return;
         _picking = true;
@@ -685,8 +690,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             }
 
             if (Busy || Gone()) return;
-            // Too new: the backup from before the update is the one that opens.
-            var chosen = await _ui.Dialogs.PickBackupAsync(new RestoreBackupViewModel(backups, preferBeforeUpdate: host is null, away: away));
+            var chosen = await _ui.Dialogs.PickBackupAsync(
+                new RestoreBackupViewModel(backups, preferBeforeUpdate: preferBeforeUpdate, away: away));
             if (chosen is null || Busy || Gone()) return;
             await TrackRestoreAsync(root, () => LibraryHost.RestoreBackupAsync(root, chosen.Path, _platform), chosen: true);
         }
@@ -726,7 +731,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
 
         // The newest was not taken by itself: the user chooses.
-        if (choose) await ChooseBackupAsync(root, _host);
+        if (choose) await ChooseBackupAsync(root, _host, preferBeforeUpdate: false);
     }
 
     // put restores over the closed library and names the file it put there; chosen: the user picked that file.
@@ -761,7 +766,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             unfinished = e.Backup;
             if (!chosen) _restored[root] = e.Backup;
         }
-        catch (FileNotFoundException e) when (e.Message == LibraryRestore.FolderAway)
+        catch (FileNotFoundException e) when (e.Message is LibraryRestore.FolderAway or LibraryRestore.Choose)
         {
             choose = true;
         }

@@ -113,9 +113,9 @@ From Task 13 fix round (ts-2km): ImportPipeline.IsInside compares Path.GetFullPa
 
 From Task 13 fix round (ts-2km): a job paused at commit (disk full) keeps its staged copy; if the source is then deleted, the resumed job ends Skipped(original_removed) and the staging check later deletes the unreferenced staged copy, the only copy of those bytes. Fix idea: record the staged sha/ext in the job (payload update after staging) so a resumed job can finish from the staged copy, and count it as a reference in the §8 staging check.
 
-### ts-ahp.17 · Backups: two libraries sharing one backup folder interfere (rotation, daily check, leftover sweep)
+### ts-ahp.17 · Backups: a shared backup folder's leftover sweep does not tell libraries apart
 
-From the M1a final review (BackupService.cs:191-199, :293-297, :300-307). Backup names don't identify their library, so with one shared backup folder: rotation keeps the newest 7 of both (one library's backups can all go), IsDailyDue sees the other library's backup and skips this one, SweepLeftovers deletes the other library's in-progress .partial. Direction: library id in the name pattern or a per-library subfolder; match only own files. Needs a spec §3 note (name fixed there). Severity Minor, confidence medium.
+`BackupService.SweepLeftovers` deletes every `library-….db.partial` in the backup folder, also the copy another library (another process) is just writing there. Rotation, the daily check, the list and "Restore newest" already go by the library's id. Done when a sweep leaves another library's running backup alone. Severity Minor, confidence medium.
 
 ### ts-ahp.29 · Real iPhone HEIC: auxiliary alpha and nclx-only wide gamut
 

@@ -60,6 +60,37 @@ public sealed class GoingBackTests
         await shell.CloseLibraryAsync();
     }
 
+    // A damaged database whose restore changed nothing and that still does not open is not one that is too new.
+    [AvaloniaFact]
+    public async Task A_damaged_library_that_still_does_not_open_gets_its_newest_backup_selected()
+    {
+        using var f = new HostFixture();
+        var configured = Path.Combine(f.Tmp.Path, "drive");
+        await using (var h = await f.OpenAsync(create: true))
+        {
+            h.Session.Backups.Create("before update", "0.2.0");
+            f.Clock.Advance(TimeSpan.FromMinutes(1));
+            h.Session.Backups.Create("daily");
+            await h.Session.SaveSettingsAsync(h.Session.Settings with { BackupFolder = configured });
+        }
+
+        var dialogs = new FakeDialogService();
+        var shell = Shell(f, dialogs, new FakeToastService());
+        shell.OpenForTests = (_, _, _) =>
+            Task.FromException<LibraryHost>(new LibraryOpenException(OpenFailure.Unreadable, "x", new SqliteException("x", 11)));
+        await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
+        BackupKind? preselected = null;
+        dialogs.BackupDialog = vm =>
+        {
+            preselected = vm.Selected!.File.Kind;
+            return Task.FromResult<BackupFile?>(null);
+        };
+
+        await Assert.IsType<StartPageViewModel>(shell.CurrentPage).RestoreCommand.ExecuteAsync(null);
+
+        Assert.Equal(BackupKind.Backup, preselected);
+    }
+
     // Restore newest does not take the default folder's backup by itself while the chosen folder is away.
     [AvaloniaFact]
     public async Task With_the_backup_folder_away_the_list_is_offered()
