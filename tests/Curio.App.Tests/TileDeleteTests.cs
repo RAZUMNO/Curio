@@ -419,8 +419,8 @@ public sealed class TileDeleteTests : IAsyncDisposable
 
         Assert.Equal([3L], Rows());
         Assert.Equal([3L], Shown(grid));
-        Assert.Equal(Format(Strings.ToastDeletedMany, 2, Size(0)) + " " + Format(Strings.ToastDeleteFailed, "broken"),
-            _toasts.Shown[^1].Text);
+        Assert.Equal(string.Join(' ', Format(Strings.ToastDeletedMany, 2, Size(0)), Format(Strings.ToastDeleteLeftMany, 2),
+            Format(Strings.ToastDeleteFailed, "broken")), _toasts.Shown[^1].Text);
     }
 
     [AvaloniaFact]
@@ -490,7 +490,7 @@ public sealed class TileDeleteTests : IAsyncDisposable
 
         Assert.Empty(_dialogs.Confirms);
         Assert.Equal([1L, 2], Rows("status = 'inbox'"));
-        Assert.Contains(_toasts.Shown, t => t.Text == Strings.ToastDeleteNothing);
+        Assert.DoesNotContain(_toasts.Shown, t => t.Text == Strings.ToastDeleteNothing);
     }
 
     [AvaloniaFact]
@@ -508,6 +508,262 @@ public sealed class TileDeleteTests : IAsyncDisposable
 
         Assert.Equal([1L, 2], Rows("status = 'inbox'"));
         Assert.Equal(Strings.ToastDeleteNothing, Assert.Single(_toasts.Shown).Text);
+    }
+
+    /// <summary>Holds the worker at the first call until <see cref="Hold.Release"/>.</summary>
+    private sealed class Hold : IDisposable
+    {
+        private readonly ManualResetEventSlim _go = new();
+        private int _calls;
+
+        public bool Entered => Volatile.Read(ref _calls) > 0;
+
+        public void Wait()
+        {
+            if (Interlocked.Increment(ref _calls) == 1) _go.Wait(TimeSpan.FromSeconds(30));
+        }
+
+        public void Release() => _go.Set();
+
+        public void Dispose() => _go.Dispose();
+    }
+
+    [AvaloniaFact]
+    public async Task Empty_says_that_the_search_hides_files_while_shown_ones_are_on_their_way()
+    {
+        var grid = await OpenAsync(4);
+        _dialogs.ConfirmAnswer = false;
+        await SqlAsync("UPDATE files SET width = 5000 WHERE id IN (1, 2)");
+        await Settled(grid.RunAsync(In(LibraryView.Trash, "width:>1000")));
+        using var hold = new Hold();
+        grid.Commands.Moving = _ => hold.Wait();
+        Select(grid, 1, 2);
+        var restore = grid.Commands.RestoreSelectedAsync();
+        await UntilUiAsync(() => hold.Entered, "the restore");
+
+        await Settled(grid.Commands.EmptyTrashAsync());
+        hold.Release();
+        await Settled(restore);
+
+        Assert.Equal(Format(Strings.DeleteForeverMany, 2, Size(2000)) + " " + Strings.EmptyTrashHidden,
+            Assert.Single(_dialogs.Confirms).Message);
+    }
+
+    [AvaloniaFact]
+    public async Task Delete_pressed_again_on_files_being_deleted_says_nothing()
+    {
+        var grid = await OpenAsync(2);
+        using var hold = new Hold();
+        _store.BeforeDelete = _ => hold.Wait();
+        Select(grid, 1, 2);
+        var first = grid.Commands.DeleteSelectedAsync();
+        await UntilUiAsync(() => hold.Entered, "the delete");
+
+        await Settled(grid.Commands.DeleteSelectedAsync());
+        Assert.Empty(_toasts.Shown);
+        hold.Release();
+        await Settled(first);
+
+        Assert.Single(_dialogs.Confirms);
+        Assert.Equal(Deleted(2), Assert.Single(_toasts.Shown).Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Empty_while_everything_is_being_deleted_says_nothing()
+    {
+        var grid = await OpenAsync(3);
+        grid.Commands.DeleteBatchSize = 1;
+        using var hold = new Hold();
+        _store.BeforeDelete = _ => hold.Wait();
+        var first = grid.Commands.EmptyTrashAsync();
+        await UntilUiAsync(() => hold.Entered, "the first batch");   // two rows are still there
+
+        await Settled(grid.Commands.EmptyTrashAsync());
+        Assert.Empty(_toasts.Shown);
+        hold.Release();
+        await Settled(first);
+
+        Assert.Single(_dialogs.Confirms);
+        Assert.Equal(Deleted(3), Assert.Single(_toasts.Shown).Text);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Files_all_taken_while_the_question_is_open_say_nothing(bool everything)
+    {
+        var grid = await OpenAsync(2);
+        using var hold = new Hold();
+        grid.Commands.Moving = _ => hold.Wait();
+        Task restore = Task.CompletedTask;
+        _dialogs.Confirm = () =>
+        {
+            restore = grid.Commands.RestoreSelectedAsync();
+            return Task.FromResult(true);
+        };
+        Select(grid, 1, 2);
+
+        await Settled(everything ? grid.Commands.EmptyTrashAsync() : grid.Commands.DeleteSelectedAsync());
+        Assert.Empty(_toasts.Shown);
+        hold.Release();
+        await Settled(restore);
+
+        Assert.Equal([1L, 2], Rows("status = 'inbox'"));
+        Assert.Empty(_toasts.Shown);
+    }
+
+    [AvaloniaFact]
+    public async Task An_error_after_the_last_commit_does_not_say_that_files_were_not_deleted()
+    {
+        var grid = await OpenAsync(2);
+        _store.BeforeDelete = _ => throw new InvalidOperationException("broken");
+
+        await Settled(grid.Commands.EmptyTrashAsync());
+
+        Assert.Empty(Rows());
+        Assert.Empty(grid.Items);
+        Assert.Equal(Format(Strings.ToastDeletedMany, 2, Size(0)) + " " + Format(Strings.ToastDeleteLeftMany, 2),
+            Assert.Single(_toasts.Shown).Text);
+    }
+
+    [AvaloniaFact]
+    public async Task An_error_before_anything_was_deleted_is_told_so()
+    {
+        var grid = await OpenAsync(2);
+        await SqlAsync("CREATE TRIGGER refuse BEFORE DELETE ON files BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        await Settled(grid.Commands.EmptyTrashAsync());
+
+        Assert.Equal([1L, 2], Rows());
+        Assert.Equal(Format(Strings.ToastDeleteNothingFailed, "SQLite Error 19: 'refused'."), Assert.Single(_toasts.Shown).Text);
+    }
+
+    [AvaloniaFact]
+    public async Task A_Trash_that_cannot_be_read_is_told()
+    {
+        var grid = await OpenAsync(2);
+        grid.Commands.Listing = () => throw new InvalidOperationException("broken");
+
+        await Settled(grid.Commands.EmptyTrashAsync());
+
+        Assert.Empty(_dialogs.Confirms);
+        Assert.Equal(Format(Strings.ToastDeleteNothingFailed, "broken"), Assert.Single(_toasts.Shown).Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Files_cleaned_up_while_the_question_is_open_leave_the_grid_and_the_undo()
+    {
+        var grid = await OpenAsync(2, LibraryView.Inbox, "inbox");
+        Select(grid, 1, 2);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        await Settled(grid.RunAsync(In(LibraryView.Trash)));
+        _dialogs.Confirm = async () =>
+        {
+            await SqlAsync("UPDATE files SET trashed_at = 0");
+            Assert.Equal(2, await _host.Trash.PurgeAsync(Ct));
+            return true;
+        };
+
+        await Settled(grid.Commands.EmptyTrashAsync());
+
+        Assert.Empty(grid.Items);
+        Assert.False(grid.Commands.CanUndo);
+        Assert.Equal(Strings.ToastDeleteNothing, _toasts.Shown[^1].Text);
+    }
+
+    [AvaloniaFact]
+    public async Task An_undo_pressed_while_the_delete_runs_finds_the_files_gone()
+    {
+        var grid = await OpenAsync(2, LibraryView.Inbox, "inbox");
+        Select(grid, 1, 2);
+        await Settled(grid.Commands.TrashSelectedAsync());
+        await Settled(grid.RunAsync(In(LibraryView.Trash)));
+        using var hold = new Hold();
+        _store.BeforeDelete = _ => hold.Wait();
+        var delete = grid.Commands.EmptyTrashAsync();
+        await UntilUiAsync(() => hold.Entered, "the delete");
+
+        var undo = grid.Commands.UndoAsync();
+        hold.Release();
+        await Settled(Task.WhenAll(delete, undo));
+
+        Assert.Empty(Rows());
+        Assert.Contains(_toasts.Shown, t => t.Text == Deleted(2));
+        Assert.Equal(Format(Strings.UndoGoneFileMany, 2), _toasts.Shown[^1].Text);
+        Assert.False(grid.Commands.CanUndo);
+    }
+
+    /// <summary>The library's search, which can read a result and hold it back.</summary>
+    private sealed class LateSearch(ISearchEngine real) : ISearchEngine
+    {
+        public TaskCompletionSource? Gate { get; set; }
+
+        public TaskCompletionSource Read { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async IAsyncEnumerable<long[]> StreamIdsAsync(SearchRequest request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            var chunks = new List<long[]>();
+            await foreach (var chunk in real.StreamIdsAsync(request, ct)) chunks.Add(chunk);
+            if (Gate is { } gate)
+            {
+                Read.TrySetResult();
+                await gate.Task.WaitAsync(ct);
+            }
+
+            foreach (var chunk in chunks) yield return chunk;
+        }
+
+        public Task<IReadOnlyList<DeletedHashNotice>> DeletedHashesAsync(SearchNode? query, CancellationToken ct) =>
+            real.DeletedHashesAsync(query, ct);
+    }
+
+    [AvaloniaFact]
+    public async Task A_view_switch_while_the_delete_runs_brings_no_tile_back()
+    {
+        _host = await _fixture.OpenAsync(create: true, files: _store);
+        await SeedAsync(_host, 3, "trashed");
+        var search = new LateSearch(_host.Search);
+        var ui = new UiContext(AvaloniaUiDispatcher.Instance, _dialogs, _toasts,
+            new AppSettingsStore(Path.Combine(_fixture.Tmp.Path, "settings.json")));
+        var grid = _grid = new GridViewModel(_host, ui, search, history: _history);
+        grid.Selection.Source = grid.Items;
+        await Settled(grid.RunAsync(In(LibraryView.Trash)));
+        grid.Commands.DeleteBatchSize = 1;
+        using var hold = new Hold();
+        _store.BeforeDelete = _ => hold.Wait();
+        var delete = grid.Commands.EmptyTrashAsync();
+        await UntilUiAsync(() => hold.Entered, "the first batch");
+
+        await Settled(grid.RunAsync(In(LibraryView.Inbox)));
+        search.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var back = grid.RunAsync(In(LibraryView.Trash));   // reads two rows that are still there
+        await UntilUiAsync(() => search.Read.Task.IsCompleted, "the reading");
+        hold.Release();
+        await Settled(delete);
+        search.Gate.SetResult();
+        await Settled(back);
+
+        Assert.Empty(Rows());
+        Assert.Empty(grid.Items);
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_waits_for_the_reading_of_the_Trash()
+    {
+        var grid = await OpenAsync(2);
+        using var hold = new Hold();
+        grid.Commands.Listing = hold.Wait;
+        var delete = grid.Commands.EmptyTrashAsync();
+        await UntilUiAsync(() => hold.Entered, "the reading");
+
+        var close = grid.CloseAsync();
+        Assert.False(close.IsCompleted);
+        hold.Release();
+        await Settled(Task.WhenAll(delete, close));
+
+        Assert.Empty(_dialogs.Confirms);
+        Assert.Equal([1L, 2], Rows());
     }
 
     [AvaloniaFact]

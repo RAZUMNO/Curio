@@ -480,6 +480,7 @@
   <data name="ToastDeleteNothing" xml:space="preserve"><value>Nothing was deleted: the files are no longer in the Trash.</value></data>
   <data name="ToastDeleteRestorePending" xml:space="preserve"><value>Nothing was deleted: Curio has not yet looked at all of the files since the backup was restored. Press Check library first.</value></data>
   <data name="ToastDeleteFailed" xml:space="preserve"><value>Not all files were deleted: {0}</value></data>
+  <data name="ToastDeleteNothingFailed" xml:space="preserve"><value>Nothing was deleted: {0}</value></data>
   <data name="GridNameImage" xml:space="preserve"><value>Image</value></data>
   <data name="GridNameVideo" xml:space="preserve"><value>Video</value></data>
   <data name="GridNameAnimation" xml:space="preserve"><value>Animation</value></data>
