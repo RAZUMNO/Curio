@@ -5,7 +5,8 @@
 - **Milestone:** **MU**, after the new Curio look (MD-a, merged) and **before the three game themes** (MD-b) and the viewer
   (M3) (U, 2026-12-27; this replaces the earlier choice "after the game themes"). Frame: the architecture spec
   (`.internal/specs/2026-12-09-curio-architecture-design.md`), §3, §7, §10 and §12. §14 lists what changes there.
-- **Marks:** **(U)** decided by the user. **(C)** Claude's call; the user can overrule it in review.
+- **Marks:** **(U)** decided by the user. **(C)** Claude's call; the user can overrule it in review. **(C, built)** is
+  Claude's change to this text to say what was built.
 - **Tracking:** no beads (U, 2026-12-27). Steps live in the build plan; what outlasts it goes to `docs/backlog.md`.
 
 ## 1. Why
@@ -146,7 +147,7 @@ keep the rules of 0.1.0, so these are chosen now to allow it:
 ```
 %LOCALAPPDATA%\CurioApp\          the program; deleted by uninstall
     current\                      the app, replaced as a whole by an update
-    packages\                     the downloaded version
+    packages\                     the downloaded version, its signed list, and curio.lock
     Update.exe
 %LOCALAPPDATA%\Curio\             the user's settings; never touched
 ```
@@ -178,7 +179,7 @@ name of the package that Curio downloads itself.
 
 - With **Get updates automatically** on (default, C), Curio looks 30 seconds after the first page is shown and then every
   24 hours while it runs, but not within 12 hours of the last automatic look. The time is kept in the app settings.
-- It asks GitHub for the last ten releases, takes the newest published one (test versions only if wanted) that has all
+- It asks GitHub for the last thirty releases (C, built), takes the newest published one (test versions only if wanted) that has all
   files for Windows, checks the signature of the list (§9), and compares the version with its own. An older or equal
   version is never installed.
 - A newer version is downloaded in the background. Nothing is shown while that happens, except in Settings.
@@ -187,6 +188,12 @@ name of the package that Curio downloads itself.
 - **A version can be withdrawn.** When a look succeeds and the downloaded version is no longer offered, because its release
   was removed or test versions were switched off, the download is deleted and its message goes away. Without a network a
   downloaded version stays good.
+- With test versions switched off while automatic updates are off, nothing is downloaded. A ready released version that
+  is older than the one now offered stays; a ready test version is deleted (after a restart of Curio, any ready one that
+  is not the one now offered counts as such). If a released version newer than the running one is offered and none is
+  ready, the state says "Curio 0.2.0 is out. Check for updates to get it." and not "Up to date" (C, built).
+- Every window of Curio works in the one `packages` folder, so whoever reads or changes it holds `curio.lock` there; a
+  window that cannot get it says that an update is already running (C, built: the problem `InUse`).
 - The signed list is kept beside the download. Signature and file are checked once more right before installing, because
   Velopack does not check a file that is already there.
 - A copy that was not installed (a build started from a folder) never looks. Settings says so.
@@ -215,12 +222,14 @@ Curio 0.1.0
 Up to date. Last checked today at 14:05.                      [Check now]
 ```
 
-The last line is the state: "Checking…", "Downloading Curio 0.2.0, 45 %", "Curio 0.2.0 is ready" with **Restart now**,
-"Up to date", the reason it failed, or "This copy was not installed, so it does not update itself."
+The last line is the state: "Checking…", "Downloading Curio 0.2.0, 45 %", "Curio 0.2.0 is ready", "Up to date", the
+reason it failed, or "This copy was not installed, so it does not update itself." **Check now** stays beside it, and
+**Restart now** comes beside that while a version is ready (C, built).
 The two switches act at once, like the theme; they are not part of Save.
 
 **The start page** shows the version and **Check for updates** in one quiet line, with the same states. So a library that
-needs a newer Curio is not a dead end.
+needs a newer Curio is not a dead end. While a version is ready the line has **Restart now** in place of **Check for
+updates** (C, built).
 
 With updates switched off, **Check now** still looks, and downloads what it finds.
 
@@ -310,7 +319,8 @@ GitHub gives each run, so there is no access key to renew.
   carries the public keys and accepts a list only if one of them fits. The list holds the package's SHA-256, so the
   package is covered too. A missing or wrong signature means: not installed, and said so after **Check now**.
 - **Two keys.** The app accepts an everyday key and a spare. The spare's private half never goes online. If the everyday
-  key is lost or leaks, the next version is signed with the spare and brings new keys. If both are lost, everyone has to
+  key is lost or leaks, the next version is signed with the spare and brings new keys. Every release after that is signed with the spare too, because a copy that missed one knows
+  only the first keys; the release script refuses a signature that does not fit every released version (C, built). If both are lost, everyone has to
   install by hand once.
 - **What this does not protect against:** whoever can approve a release run in the repository can sign a version. Runs for
   other people's pull requests get no secrets.
@@ -345,7 +355,7 @@ GitHub gives each run, so there is no access key to renew.
 | `UpdateService` | `Curio.App/Services` | when to look, the state, one download at a time, "is another Curio open", what closing does |
 | `UpdatesViewModel` | `Curio.App/ViewModels` | the state as text and buttons, for Settings and the start page |
 | Version backup | `Curio.Data/Library/LibrarySession.cs` | §7.4 |
-| Key and signing tool | `tools/Curio.Release` | `keygen`, `sign`, `verify`; never part of the app |
+| Key and signing tool | `tools/Curio.Release` | `keygen`, `sign`; never part of the app. The signature is checked by the app itself (§8, step 5) (C, built) |
 
 Only `Curio.App` gets the package `Velopack`; the direction between projects stays as it is. `Program.Main`
 calls Velopack first, before the self-tests and Avalonia, because the installer starts the app with its own arguments.

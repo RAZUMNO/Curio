@@ -7,7 +7,7 @@
              x:DataType="vm:ImportReviewViewModel"
              FontSize="{StaticResource FontSizeBody}">
   <UserControl.Styles>
-    <StyleInclude Source="avares://Curio.App/Views/PanelStyles.axaml" />
+    <StyleInclude Source="avares://Curio/Views/PanelStyles.axaml" />
     <Style Selector="ListBox#ReviewList > ListBoxItem" x:DataType="vm:ReviewItemViewModel">
       <Setter Property="Padding" Value="{StaticResource PanelEntryPadding}" />
       <Setter Property="CornerRadius" Value="0" />

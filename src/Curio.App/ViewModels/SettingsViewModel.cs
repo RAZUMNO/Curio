@@ -108,6 +108,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public AppearanceViewModel Appearance => _appearance ??= new AppearanceViewModel(_ui.Themes);
 
+    /// <summary>The Updates section. Its switches act at once and are no part of Save.</summary>
+    public UpdatesViewModel? Updates => _ui.Updates;
+
     public IAsyncRelayCommand SaveCommand { get; }
 
     public IAsyncRelayCommand BrowseBackupCommand { get; }
@@ -305,7 +308,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         });
     }
 
+    // As typed: asked at every letter, so nothing of the disk. Saving looks closer (LibraryHost.InProgramFolder).
     private string? BackupError() =>
+        LibraryPaths.Normalize(BackupFolder) is { } typed && LibraryPaths.Normalize(_host.ProgramFolder) is { } program
+        && LibraryPaths.IsSameOrInside(typed, program) ? Strings.SettingsFolderInProgram :
         SettingsRepository.ValidateBackupFolder(_host.Session.Layout.LibraryRoot, _host.Session.Layout.FilesRoot, BackupFolder) switch
         {
             null => null,
@@ -429,6 +435,13 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         try
         {
+            if (next.BackupFolder is { } backups && IsEdited(nameof(BackupFolder)) && await Task.Run(() => _host.InProgramFolder(backups)))
+            {
+                SetError(nameof(BackupFolder), Strings.SettingsFolderInProgram);
+                Refused();
+                return;
+            }
+
             if (next != current) await Task.Run(() => _host.Session.SaveSettingsAsync(next));
             if (next.ThumbCacheCapBytes < current.ThumbCacheCapBytes) await EvictAsync();
         }
@@ -521,6 +534,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
 
         if (await _ui.Dialogs.PickFolderAsync(Strings.SettingsMovePickTitle) is not { } target || _closed) return;
+        StatusText = null;
+        if (await Task.Run(() => _host.InProgramFolder(target)))
+        {
+            Tell(Strings.SettingsFolderInProgram);
+            return;
+        }
+
         if (!await _ui.Dialogs.ConfirmAsync(Strings.SettingsMoveConfirmTitle, Strings.SettingsMoveConfirmMessage, Strings.SettingsMoveConfirmButton) || _closed)
             return;
 

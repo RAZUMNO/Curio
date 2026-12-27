@@ -8,9 +8,9 @@
   <Styles.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Tokens.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Icons.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Curio/Controls/FolderIcon.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Curio/Tokens.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Curio/Icons.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Curio/Controls/FolderIcon.axaml" />
       </ResourceDictionary.MergedDictionaries>
       <!-- The base of the dome stands a little in from the drawing's edge: pulled out to the text's column. -->
       <DataTemplate x:Key="LogoTemplate">
@@ -19,10 +19,10 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <StyleInclude Source="avares://Curio.App/Themes/Base/Base.axaml" />
+  <StyleInclude Source="avares://Curio/Themes/Base/Base.axaml" />
   <!-- The cover rises out of its folder under the pointer. Enter.axaml stays last. -->
   <Style Selector="ListBoxItem:pointerover ctl|FolderIcon /template/ Border#Cover">
     <Setter Property="RenderTransform" Value="rotate(-3deg) translate(0px, -3px)" />
   </Style>
-  <StyleInclude Source="avares://Curio.App/Themes/Base/Enter.axaml" />
+  <StyleInclude Source="avares://Curio/Themes/Base/Enter.axaml" />
 </themes:ThemePack>

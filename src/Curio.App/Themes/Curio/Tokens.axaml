@@ -129,5 +129,5 @@
   <x:Double x:Key="PageSidebarReach">38</x:Double>
 
   <!-- Golos Text (THIRD-PARTY.md), then the Windows UI fonts for the scripts it has no letters for. -->
-  <FontFamily x:Key="ContentControlThemeFontFamily">avares://Curio.App/Assets/Fonts#Golos Text, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
+  <FontFamily x:Key="ContentControlThemeFontFamily">avares://Curio/Assets/Fonts#Golos Text, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
 </ResourceDictionary>

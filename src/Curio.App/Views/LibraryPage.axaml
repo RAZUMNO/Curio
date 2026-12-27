@@ -28,7 +28,7 @@
     </DataTemplate>
   </UserControl.DataTemplates>
   <UserControl.Styles>
-    <StyleInclude Source="avares://Curio.App/Views/TileStyles.axaml" />
+    <StyleInclude Source="avares://Curio/Views/TileStyles.axaml" />
     <!-- A banner's buttons stand beside its sentence without making it taller than it has to be. -->
     <Style Selector="Border.banner Button">
       <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />

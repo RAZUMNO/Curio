@@ -7,7 +7,7 @@
              x:DataType="vm:JobsViewModel"
              FontSize="{StaticResource FontSizeBody}">
   <UserControl.Styles>
-    <StyleInclude Source="avares://Curio.App/Views/PanelStyles.axaml" />
+    <StyleInclude Source="avares://Curio/Views/PanelStyles.axaml" />
     <Style Selector="Border.entry">
       <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
       <Setter Property="BorderThickness" Value="{StaticResource PanelEntryBorderThickness}" />

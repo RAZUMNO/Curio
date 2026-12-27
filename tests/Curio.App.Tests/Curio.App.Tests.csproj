@@ -18,6 +18,8 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <!-- The library as the app wrote it before its schema became one script. -->
+    <None Include="..\fixtures\library\*.db" LinkBase="fixtures\library" CopyToOutputDirectory="PreserveNewest" />
     <!-- Host tests use real temp libraries: the Data tests' temp folder (it fails a test that leaves a file open) and file store
          fault injectors, and the shared test support (ffmpeg lookup, trace capture). -->
     <Compile Include="..\Curio.Data.Tests\TempDir.cs" Link="Shared\TempDir.cs" />
@@ -27,6 +29,9 @@
     <Compile Include="..\Curio.Data.Tests\TagSeed.cs" Link="Shared\TagSeed.cs" />
     <Compile Include="..\Curio.Media.Tests\PngFiles.cs" Link="Shared\PngFiles.cs" />
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <!-- GitHub without a network, and keys made when the test runs. -->
+    <Compile Include="..\Curio.Online.Tests\FakeGitHub.cs" Link="Shared\FakeGitHub.cs" />
+    <Compile Include="..\Curio.Online.Tests\TestKey.cs" Link="Shared\TestKey.cs" />
     <!-- The 500,000-file library and the timing helpers of the M1 benchmarks. -->
     <Compile Include="..\Curio.Data.Tests\Performance\SyntheticLibrary.cs" Link="Performance\SyntheticLibrary.cs" />
     <Compile Include="..\Curio.Data.Tests\Performance\SyntheticFolders.cs" Link="Performance\SyntheticFolders.cs" />

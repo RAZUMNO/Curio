@@ -90,6 +90,10 @@
             <TextBlock Text="{x:Static res:Strings.SettingsSectionGrid}" />
           </DockPanel>
         </ListBoxItem>
+        <ListBoxItem x:Name="UpdatesItem" AutomationProperties.Name="{x:Static res:Strings.SettingsSectionUpdates}"
+                     IsVisible="{Binding Updates, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
+          <TextBlock Text="{x:Static res:Strings.SettingsSectionUpdates}" />
+        </ListBoxItem>
       </ListBox>
     </Border>
 
@@ -199,6 +203,35 @@
                          Margin="{StaticResource DialogNoteMargin}" />
             </StackPanel>
           </StackPanel>
+        </StackPanel>
+
+        <!-- Nothing here waits for Save: the switches act at once. -->
+        <StackPanel x:Name="UpdatesSection" Classes="section" DataContext="{Binding Updates}" x:DataType="vm:UpdatesViewModel">
+          <TextBlock x:Name="VersionText" Classes="label" Text="{Binding VersionText}" />
+          <StackPanel>
+            <CheckBox x:Name="AutomaticBox" IsChecked="{Binding Automatic}" IsEnabled="{Binding IsInstalled}"
+                      Content="{x:Static res:Strings.UpdateAutomatic}"
+                      AutomationProperties.Name="{x:Static res:Strings.UpdateAutomatic}"
+                      AutomationProperties.HelpText="{x:Static res:Strings.UpdateAutomaticHint}" />
+            <TextBlock Classes="note" Text="{x:Static res:Strings.UpdateAutomaticHint}"
+                       Margin="{StaticResource DialogNoteMargin}" />
+          </StackPanel>
+          <StackPanel>
+            <CheckBox x:Name="TestsBox" IsChecked="{Binding Tests}" IsEnabled="{Binding IsInstalled}"
+                      Content="{x:Static res:Strings.UpdateTests}"
+                      AutomationProperties.Name="{x:Static res:Strings.UpdateTests}"
+                      AutomationProperties.HelpText="{x:Static res:Strings.UpdateTestsHint}" />
+            <TextBlock Classes="note" Text="{x:Static res:Strings.UpdateTestsHint}"
+                       Margin="{StaticResource DialogNoteMargin}" />
+          </StackPanel>
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock x:Name="UpdateStateText" Text="{Binding StateText}" VerticalAlignment="Center" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="{Binding Announce}" />
+            <Button x:Name="CheckButton" Grid.Column="1" Classes="beside" Content="{x:Static res:Strings.UpdateCheckNow}"
+                    Command="{Binding CheckCommand}" />
+            <Button x:Name="RestartButton" Grid.Column="2" Classes="beside" Content="{x:Static res:Strings.UpdateRestart}"
+                    Command="{Binding RestartCommand}" IsVisible="{Binding ShowRestart}" />
+          </Grid>
         </StackPanel>
       </Panel>
     </ScrollViewer>

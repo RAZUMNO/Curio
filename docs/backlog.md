@@ -60,17 +60,19 @@ Reproduced in the final review: back up, purge or resolve a file, move the files
 
 - Missing files are accepted when the folder carries this library's mark and the library was restored; size mismatches and the source end of a move are still refused.
 
-### ts-ahp.46 · Ship full licence texts before any public release
-
-THIRD-PARTY.md links the MIT, Apache, OFL and LGPL texts; the LGPL and Apache ask for the text itself with the distribution.
-
-**Done when:**
-
-- Full texts in the publish folder, checked by scripts/check-publish-notices.sh, within the 120 MB size limit (ts-ahp.42 measures it; linux-x64 was 119.2 MB without symbols).
-
 ### ts-sla · App size is 121.3 MB, over the 120 MB limit
 
 Measured by RAZUMNO on Windows 2026-12-23 without .pdb files: 121.34 MB (1024-based, as scripts/check-publish-size.sh counts), so the CI size check will fail once Actions runs. Largest: ffmpeg.exe and ffprobe.exe 25.9 + 25.7 million bytes with the same libraries linked in twice, app about 37, libvips 19, Skia 12. Measured on Linux: StackTraceSupport=false saves 2.1 million bytes but removes method names from logged errors; OptimizationPreference=Size saves 0.8. Sharing FFmpeg's libraries between the two exes would save most of 25.
+
+### B-3 · Before the first release that adds a database script: failed updates must keep the first backup
+
+`LibrarySession` notes the backup made before a version (row `version_backup`) and uses it again only for the same
+version. If 0.2.0 fails to migrate and 0.2.1 and 0.2.2 fail too, each backs up what may be half migrated, and after the
+first success only two "before" backups stay, so the true one from before can be deleted. No release is at risk until
+one adds a database script.
+
+**Done when:** after a chain of versions that each failed to migrate, the backup made before the first of them is still
+there.
 
 ## Priority 3: worth doing
 
@@ -113,9 +115,9 @@ From Task 13 fix round (ts-2km): ImportPipeline.IsInside compares Path.GetFullPa
 
 From Task 13 fix round (ts-2km): a job paused at commit (disk full) keeps its staged copy; if the source is then deleted, the resumed job ends Skipped(original_removed) and the staging check later deletes the unreferenced staged copy, the only copy of those bytes. Fix idea: record the staged sha/ext in the job (payload update after staging) so a resumed job can finish from the staged copy, and count it as a reference in the §8 staging check.
 
-### ts-ahp.17 · Backups: two libraries sharing one backup folder interfere (rotation, daily check, leftover sweep)
+### ts-ahp.17 · Backups: a shared backup folder's leftover sweep does not tell libraries apart
 
-From the M1a final review (BackupService.cs:191-199, :293-297, :300-307). Backup names don't identify their library, so with one shared backup folder: rotation keeps the newest 7 of both (one library's backups can all go), IsDailyDue sees the other library's backup and skips this one, SweepLeftovers deletes the other library's in-progress .partial. Direction: library id in the name pattern or a per-library subfolder; match only own files. Needs a spec §3 note (name fixed there). Severity Minor, confidence medium.
+`BackupService.SweepLeftovers` deletes every `library-….db.partial` in the backup folder, also the copy another library (another process) is just writing there. Rotation, the daily check, the list and "Restore newest" already go by the library's id. Done when a sweep leaves another library's running backup alone. Severity Minor, confidence medium.
 
 ### ts-ahp.29 · Real iPhone HEIC: auxiliary alpha and nclx-only wide gamut
 
@@ -366,6 +368,42 @@ RAZUMNO decided on 2026-12-27 to release 0.1.0 on .NET 10 and try .NET 11 afterw
 
 **Done when:** it was tried and measured. Switch if the tests pass and Curio is at least as fast as on .NET 10; otherwise write down why not.
 
+### B-4 · A library whose stored paths lie inside the program folder gets no warning
+
+Curio refuses a library, files folder or backup folder inside `%LOCALAPPDATA%\CurioApp` when it is picked or opened. A
+files or backup folder that the library already stores there (set by an unpacked copy), or a move still pending, is not
+looked at, and uninstalling would delete it.
+
+**Done when:** opening such a library shows a banner that says so.
+
+### B-5 · Backups: a library without an id fills a custom backup folder
+
+In a backup folder that is not the default one, only backups that carry this library's id are rotated. A library
+without an id rotates nothing there, so the folder grows without end (`BackupService.Rotate`).
+
+**Done when:** the number of such a library's backups there stays bounded, and no other library's are deleted.
+
+### B-6 · Two Curio processes can lose each other's change to settings.json
+
+`AppSettingsStore.Update` reads, changes and replaces the file under a lock of its own process only. Two windows that
+write at once keep one change. Older than the updates; they write it more often.
+
+**Done when:** a change by one window survives a write by another at the same time.
+
+### B-7 · "None of the backups can be read" when they are only too old
+
+Restoring the newest backup skips every one from an early test version and then says
+`ToastBackupUnusable`, which is untrue: they can be read (`LibraryRestore.Restore`).
+
+**Done when:** when all of them are too old, the message says so.
+
+### B-8 · The Blue Archive theme needs a public picture and the updates lines (MD-b)
+
+The city picture was left out of the public repository (auto-update spec §5.2, step 1).
+
+**Done when:** MD-b has made a picture that may be public and new drawings that show it, and the Updates section and the
+start page line have their looks in the three game themes.
+
 ## Priority 4: maybe
 
 ### ts-2t3 · Cancel in Settings right after the theme button can leave the screen and the settings file different
@@ -420,6 +458,44 @@ Optional (user-approved backlog, 2026-12-10). Let the files root (spec §5 'Loca
 - Reconciliation and 'check library' never hash online-only files (that would download the whole library); they check existence and size only.
 - Missing or offline files root (drive not mounted, sync app stopped) is reported clearly, without marking files as deleted.
 - Windows smoke check with at least one real sync client.
+
+### B-9 · Small leftovers of the update service
+
+From the reviews of the milestone "Installer and updates". None of them installs anything unsigned.
+
+- A look that starts between the cancel and the gate of a restart makes the restart wait for a download.
+- A version that could not be installed is hashed again at every close.
+- A window with an older answer from GitHub can replace a newer download by an older one (costs a download).
+- The same version published again with another hash deletes the ready package before the new one is downloaded (our
+  script never replaces a release).
+- "Restart now" refused while Settings is open is told in the main window, behind the veil.
+- "Curio {0} is out. Check for updates to get it." is not kept: the next start says "Up to date" with the old time.
+
+**Done when:** each is fixed or dropped for a stated reason.
+
+### B-10 · M10: portable zip, code signing, downloading only the differences
+
+From the auto-update spec §15. The portable zip comes with the question where its settings live.
+
+**Done when:** M10's spec decides each of the three.
+
+### B-11 · M4: move the update check onto the shared HTTP client
+
+`Curio.Online/Updates/HttpsFetch.cs` is a small client of its own. Its limits and its HTTPS-only redirects must stay.
+
+**Done when:** the update check uses M4's client and its tests still pass.
+
+### B-12 · Two small leftovers of the release script and the settings file
+
+From the final review of MU (2026-12-27).
+
+- `scripts/release.ps1`, `Assert-ReleasedKeys`: `git ls-remote … 'v*'` also finds tags like `old/v1`, and any `v…` tag that
+  is no version stops every release. It fails safe, and no such tag exists.
+- `AppSettingsStore`: an unknown entry whose *name* holds half of a surrogate pair still counts as a corrupt file, so the
+  settings are the defaults again. Only a file damaged by hand can have one.
+
+**Done when:** only tags `v<n>.<n>.<n>` are read, as `Assert-Newer` does; the test
+`An_unknown_entry_that_is_no_text_stops_neither_reading_nor_writing` also covers a name and asserts that the last library is kept.
 
 ## Notes for later milestones
 

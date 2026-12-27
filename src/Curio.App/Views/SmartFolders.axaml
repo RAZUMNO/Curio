@@ -6,7 +6,7 @@
              x:Class="Curio.App.Views.SmartFolders"
              x:DataType="vm:SmartFoldersViewModel">
   <UserControl.Styles>
-    <StyleInclude Source="avares://Curio.App/Views/SidebarRows.axaml" />
+    <StyleInclude Source="avares://Curio/Views/SidebarRows.axaml" />
   </UserControl.Styles>
 
   <StackPanel>

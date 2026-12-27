@@ -27,7 +27,7 @@ namespace Curio.Data.Search;
 internal static class SqlCompiler
 {
     /// <summary>
-    /// The view's filter exactly as the partial indexes of migration 0002 are declared. <paramref name="idDriven"/> writes
+    /// The view's filter exactly as the schema's partial indexes are declared. <paramref name="idDriven"/> writes
     /// <c>+status</c>: the unary plus keeps SQLite from using the status indexes for the term. Without statistics SQLite takes
     /// <c>status = ?</c> for a very selective constraint and walks the whole view in sort order, probing the hash for each row,
     /// where the hash index would find the few files at once.
@@ -94,7 +94,7 @@ internal static class SqlCompiler
     }
 
     /// <summary>
-    /// The sort key as SQL. The text is the same in the indexes of migration 0002 and in the statements
+    /// The sort key as SQL. The text is the same in the schema's indexes and in the statements
     /// (<see cref="SearchEngine"/>), or SQLite would not use the index. A file without the value sorts as -1: first when
     /// ascending, last when descending.
     /// </summary>

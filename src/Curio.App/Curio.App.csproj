@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- The name of the program file, and what Task Manager shows (MU spec §6.1). The code keeps its namespace. -->
+    <AssemblyName>Curio</AssemblyName>
     <RootNamespace>Curio.App</RootNamespace>
     <PublishAot>true</PublishAot>
     <!-- The source-generated P/Invoke of AnimationSettings.Windows.cs and RevealInFolder.Windows.cs. -->
@@ -17,6 +19,7 @@
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Velopack" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/**" />
@@ -44,11 +47,13 @@
     <Error Condition="!Exists('$(FfmpegDir)ffmpeg-manifest.json') Or !Exists('$(FfmpegDir)ffmpeg.exe') Or !Exists('$(FfmpegDir)ffprobe.exe')"
            Text="Publishing for Windows needs the bundled ffmpeg in artifacts/ffmpeg: ffmpeg.exe, ffprobe.exe and ffmpeg-manifest.json (scripts/ffmpeg)." />
   </Target>
-  <!-- Licence notices in the published app (final review K-4): THIRD-PARTY.md, and the notice files the native packages
-       ship, taken from the package each published native library comes from. scripts/check-publish-notices.sh fails when one
+  <!-- Licence notices in the published app (final review K-4): THIRD-PARTY.md, the full texts in licenses/ that it names
+       (ts-ahp.46), and the notice files the native packages ship, taken from the package each published native library comes from. scripts/check-publish-notices.sh fails when one
        is missing or a published library is not named. -->
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)../../THIRD-PARTY.md" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)../../licenses/**" Link="licenses/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
   <Target Name="PublishThirdPartyNotices" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>

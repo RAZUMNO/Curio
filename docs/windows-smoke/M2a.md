@@ -11,7 +11,7 @@
 **Get the build:** GitHub → Actions → CI → latest green run on the branch → Artifacts →
 `Curio-win-x64`. In that run, the step **NativeAOT tag search self-test** must be green (it is
 part of the Windows job). GitHub Actions is not available until the new year, so the build
-appears once it runs again. Unzip it anywhere and run `Curio.App.exe`.
+appears once it runs again. Unzip it anywhere and run `Curio.exe`.
 
 The M1 checklist (`M1.md`) has not been run yet either. Do it first if you can.
 
@@ -28,7 +28,7 @@ The M1 checklist (`M1.md`) has not been run yet either. Do it first if you can.
 4. Close Curio. Delete the files inside `C:\curio-test\Tags library\backups` (only that folder).
    Start Curio again and wait 2 minutes without touching it. Curio now makes a fresh backup of
    the library **without any tags**. Step 46 goes back to it.
-5. In Task Manager → **Details**, read **Memory (private working set)** for `Curio.App.exe` and
+5. In Task Manager → **Details**, read **Memory (private working set)** for `Curio.exe` and
    write it down ("memory before").
 
 "Message" below means the small box Curio shows for a short time, sometimes with **Undo**.

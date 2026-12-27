@@ -8,7 +8,7 @@
                     Title="{x:Static res:Strings.TagsUnusedTitle}"
                     Width="{StaticResource DialogWidth}">
   <Window.Styles>
-    <StyleInclude Source="avares://Curio.App/Views/DialogRows.axaml" />
+    <StyleInclude Source="avares://Curio/Views/DialogRows.axaml" />
     <Style Selector="ListBoxItem" x:DataType="vm:UnusedTagViewModel">
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
     </Style>

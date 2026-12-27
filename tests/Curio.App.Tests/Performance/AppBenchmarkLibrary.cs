@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Curio.App.Services;
+using Curio.Data.Library;
 using Curio.Data.Tests.Performance;
 
 namespace Curio.App.Tests.Performance;
@@ -35,6 +37,10 @@ public sealed class AppBenchmarkLibrary : IAsyncLifetime
             tags: Environment.GetEnvironmentVariable("CURIO_BENCH_TAGS") == "1",
             folders: Environment.GetEnvironmentVariable("CURIO_BENCH_FOLDERS") == "1");
         GeneratedSeconds = sw.Elapsed.TotalSeconds;
+        // Opened by this version once: what is measured is an ordinary start, not the first one after an update, which
+        // backs the library up first.
+        var platform = PlatformFactory.CreateDefault();
+        await using (await LibrarySession.OpenAsync(Root, platform.Clock, platform.Files, () => { }, AppVersion.Text)) { }
         _oldBackups = Backups();
     }
 

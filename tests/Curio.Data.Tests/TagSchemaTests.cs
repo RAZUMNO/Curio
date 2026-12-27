@@ -1,83 +1,14 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Curio.Data.Library;
-using Curio.Data.Migrations;
 using Curio.Data.Sql;
 using Curio.Media.Files;
 
 namespace Curio.Data.Tests;
 
-/// <summary>Migration 0004: the tag tables, their triggers and what an older library keeps.</summary>
+/// <summary>The tag tables and their triggers.</summary>
 public class TagSchemaTests
 {
-    private const string Prefix = "Curio.Data.Migrations.Library.";
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(6)]
-    public async Task Upgrades_from_every_earlier_version(int version)
-    {
-        using var tmp = new TempDir();
-        List<string> before;
-        using (var c = Connect(tmp.File("library.db")))
-        {
-            c.Open();
-            foreach (var script in typeof(Migrator).Assembly.GetManifestResourceNames()
-                         .Where(n => n.StartsWith(Prefix, StringComparison.Ordinal))
-                         .OrderBy(n => n, StringComparer.Ordinal).Take(version))
-            {
-                using var reader = new StreamReader(typeof(Migrator).Assembly.GetManifestResourceStream(script)!);
-                c.Cmd(reader.ReadToEnd()).RunNonQuery();
-            }
-
-            c.Cmd($"PRAGMA user_version = {version}").RunNonQuery();
-            c.Cmd("""
-                INSERT INTO files(id, sha256, ext, md5, size, mime, width, height, imported_at, modified_at, disk_mtime)
-                VALUES (7, randomblob(32), 'png', randomblob(16), 5, 'image/png', 3, 4, 11, 12, 13);
-                INSERT INTO files(id, sha256, ext, md5, size, mime, status, restore_status, trashed_at, imported_at, modified_at, disk_mtime)
-                VALUES (9, randomblob(32), 'jpg', randomblob(16), 6, 'image/jpeg', 'trashed', 'archived', 20, 14, 15, 16);
-                INSERT INTO file_names(id, file_id, name, source, first_seen) VALUES (1, 7, 'holiday.png', 'import', 2);
-                INSERT INTO known_hashes(algo, hash, status, file_id, first_seen) VALUES ('sha256', randomblob(32), 'in_library', 7, 3);
-                """).RunNonQuery();
-            if (version >= 2) c.Cmd("UPDATE known_hashes SET status_changed_at = 17").RunNonQuery();
-            if (version >= 3) c.Cmd("INSERT INTO quarantined(name, found_at) VALUES ('ab.png', 18)").RunNonQuery();
-            c.Cmd("""
-                INSERT INTO import_review(id, kind, staged_name, sha256, md5, size, mime, ext, arrival_name, created_at)
-                VALUES (5, 'in_trash', 'held.png', randomblob(32), randomblob(16), 8, 'image/png', 'png', 'held.png', 19);
-                INSERT INTO jobs(id, type, payload, state, created_at, updated_at) VALUES (6, 'import', '{}', 'queued', 20, 21);
-                """).RunNonQuery();
-            if (version >= 4)
-                c.Cmd("""
-                    INSERT INTO tags(id, group_id, name, display, created_at) VALUES (8, 1, 'sky', 'sky', 22);
-                    INSERT INTO file_tags(tag_id, file_id, origin_id, added_at) VALUES (8, 7, 1, 23);
-                    UPDATE files SET rating = 2, tag_count = 1 WHERE id = 7;
-                    UPDATE tags SET file_count = 1 WHERE id = 8;
-                    """).RunNonQuery();
-            before = Dump(c, version);
-        }
-
-        await using var s = await LibrarySession.OpenAsync(tmp.Path, new FakeClock(1_700_000_000_000), new FileStore());
-
-        Assert.Equal(7, s.Db.UserVersion);
-        using (var c = s.Db.OpenReader())
-        {
-            Assert.Equal(before, Dump(c, version));
-            if (version < 4)
-                Assert.Equal(2L, (long)c.Cmd("SELECT count(*) FROM files WHERE rating IS NULL AND tag_count = 0").RunScalar()!);
-            Assert.Equal(["5|"], Rows(c, "SELECT id, folder_target FROM import_review"));
-            Assert.Equal(0L, (long)c.Cmd("SELECT (SELECT count(*) FROM folders) + (SELECT count(*) FROM folder_files) + (SELECT count(*) FROM export_items) + (SELECT count(*) FROM folder_moves)").RunScalar()!);
-        }
-
-        using var backup = Connect(Assert.Single(Directory.GetFiles(s.Layout.BackupFolder)), SqliteOpenMode.ReadOnly);
-        backup.Open();
-        Assert.Equal((long)version, (long)backup.Cmd("PRAGMA user_version").RunScalar()!);
-        Assert.Equal(before, Dump(backup, version));
-    }
-
     [Fact]
     public async Task Built_in_groups_exist()
     {
@@ -248,21 +179,6 @@ public class TagSchemaTests
         return ids;
     }
 
-    /// <summary>Every row of the tables a library of <paramref name="version"/> already has, in the columns it has there.</summary>
-    private static List<string> Dump(SqliteConnection c, int version) =>
-    [
-        .. Rows(c, "SELECT id, hex(sha256), storage, ext, hex(md5), size, mime, width, height, status, restore_status, trashed_at, decode_state, imported_at, modified_at, disk_mtime FROM files ORDER BY id"),
-        .. Rows(c, "SELECT id, file_id, name, source, first_seen FROM file_names ORDER BY id"),
-        .. Rows(c, "SELECT algo, hex(hash), status, file_id, first_seen FROM known_hashes ORDER BY algo, hash"),
-        .. version >= 2 ? Rows(c, "SELECT algo, hex(hash), status_changed_at FROM known_hashes ORDER BY algo, hash") : [],
-        .. version >= 3 ? Rows(c, "SELECT name, found_at FROM quarantined ORDER BY name") : [],
-        .. Rows(c, "SELECT id, kind, staged_name, hex(sha256), hex(md5), size, mime, ext, arrival_name, created_at FROM import_review ORDER BY id"),
-        .. Rows(c, "SELECT id, type, payload, state, created_at, updated_at FROM jobs ORDER BY id"),
-        .. version >= 4 ? Rows(c, "SELECT id, group_id, name, display, file_count, created_at FROM tags ORDER BY id") : [],
-        .. version >= 4 ? Rows(c, "SELECT tag_id, file_id, origin_id, added_at FROM file_tags ORDER BY tag_id") : [],
-        .. version >= 4 ? Rows(c, "SELECT id, rating, tag_count FROM files ORDER BY id") : [],
-    ];
-
     private static List<string> Rows(SqliteConnection c, string sql)
     {
         using var cmd = c.Cmd(sql);
@@ -272,7 +188,4 @@ public class TagSchemaTests
             rows.Add(string.Join('|', Enumerable.Range(0, r.FieldCount).Select(i => Convert.ToString(r.GetValue(i), CultureInfo.InvariantCulture))));
         return rows;
     }
-
-    private static SqliteConnection Connect(string path, SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate) =>
-        new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, Mode = mode }.ToString());
 }

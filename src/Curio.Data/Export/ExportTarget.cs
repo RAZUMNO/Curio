@@ -49,7 +49,7 @@ internal sealed class ExportWalls
             .. new[] { layout.LibraryRoot, layout.FilesRoot, layout.BackupFolder }
                 .Select(folder => LibraryPaths.Normalize(folder) is { } full ? RealPaths.Real(full) : folder),
         ];
-        _final = [.. _real.Select(wall => Final(wall) ?? wall)];
+        _final = [.. _real.Select(wall => ProgramFolderCheck.Final(finals, wall) ?? wall)];
     }
 
     /// <summary>
@@ -59,23 +59,10 @@ internal sealed class ExportWalls
     public bool Block(string realFolder)
     {
         if (IsInside(realFolder, _real) || IsMarked(realFolder)) return true;
-        return Final(realFolder) is { } final && (IsInside(final, _final) || IsMarked(final));
+        return ProgramFolderCheck.Final(_finals, realFolder) is { } final && (IsInside(final, _final) || IsMarked(final));
     }
 
     private static bool IsInside(string path, string[] walls) => walls.Any(wall => LibraryPaths.IsSameOrInside(path, wall));
-
-    // The final path of a folder that need not exist: that of the nearest folder above it that has one, and the rest as written.
-    private string? Final(string path)
-    {
-        for (var at = path; at is not null; at = Path.GetDirectoryName(at))
-        {
-            if (!Directory.Exists(at) || _finals.Final(at) is not { } final) continue;
-            var rest = path[at.Length..].TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            return rest.Length == 0 ? final : Path.Join(final, rest);
-        }
-
-        return null;
-    }
 
     // ".curio-library" (a files folder), or "library.db" with "thumbs.db" or a "files" folder beside it (a library folder;
     // "library.db" alone is a common name), in the folder or in one above it.

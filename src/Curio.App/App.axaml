@@ -4,8 +4,8 @@
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://Curio.App/Themes/Shared.axaml" />
-        <ResourceInclude Source="avares://Curio.App/Themes/Frames.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Shared.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Frames.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Application.Resources>

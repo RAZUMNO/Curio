@@ -58,6 +58,15 @@ public sealed class RestoreBackupDialogTests
     }
 
     [AvaloniaFact]
+    public void The_restore_list_says_which_version()
+    {
+        var (dialog, _) = Show([new("/lib/backups/library-before-0.2.0-20260304-093000.db", At(4, 9), 900, BackupKind.BeforeUpdate, "0.2.0")]);
+
+        Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == $"Before Curio 0.2.0, {Local(At(4, 9))}");
+        dialog.Close();
+    }
+
+    [AvaloniaFact]
     public async Task The_dialog_says_what_is_lost_and_returns_the_chosen_backup()
     {
         var (dialog, result) = Show(Files);
@@ -199,6 +208,7 @@ public sealed class RestoreBackupDialogTests
     [InlineData("damaged", "That backup is damaged or is not a Curio library, so nothing was changed.")]
     [InlineData("newer", "That backup was made by a newer version of Curio, so nothing was changed.")]
     [InlineData("gone", "That backup is no longer there, so nothing was changed.")]
+    [InlineData("early", "This backup is from an early test version of Curio and can't be restored any more.")]
     public async Task Refused_backup_reopens_the_library(string what, string said)
     {
         using var l = await Library.OpenAsync();
@@ -213,7 +223,7 @@ public sealed class RestoreBackupDialogTests
                 using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={file.Path};Pooling=False");
                 c.Open();
                 using var cmd = c.CreateCommand();
-                cmd.CommandText = "PRAGMA user_version = 999";
+                cmd.CommandText = what == "early" ? "PRAGMA user_version = 6" : "PRAGMA user_version = 999";
                 cmd.ExecuteNonQuery();
             }
 

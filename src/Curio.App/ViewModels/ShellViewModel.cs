@@ -2,11 +2,13 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Data.Sqlite;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.Core.Files;
 using Curio.Data.Library;
 using Curio.Data.Maintenance;
+using Curio.Online.Updates;
 
 namespace Curio.App.ViewModels;
 
@@ -36,11 +38,18 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private bool _picking;                            // the backups are being listed or their window is open
     private bool _opening;
     private bool _closing;
+    private readonly UpdateService? _updates;
+    private HostOpenRequest? _openRequest;   // what the running open is for
+    private string? _restoringRoot;          // the library a running restore puts a backup into
+    private bool _restartWanted;       // "Restart now": the next close installs and starts Curio again
+    private bool _noInstall;           // Windows shuts down: the running close starts no update program
+    private UpdateOnClose? _updateOnClose;   // set once the running close has only the update program left
 
     /// <param name="demoItemCount">Null opens the last library; a count shows the demo library page with that many tiles.</param>
     public ShellViewModel(IUiDispatcher dispatcher, IDialogService dialogs, AppSettingsStore settings, PlatformServices platform,
         IToastService? toasts = null, int? demoItemCount = null, IClipboardFiles? clipboard = null,
-        IClipboardText? clipboardText = null, IPlaybackClock? playback = null)
+        IClipboardText? clipboardText = null, IPlaybackClock? playback = null, UpdateService? updates = null,
+        IWebPages? pages = null)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(dialogs);
@@ -54,6 +63,15 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             Playback = playback ?? StoppedPlaybackClock.Instance,
         };
         _platform = platform;
+        _updates = updates;
+        if (updates is not null)
+        {
+            _ui = _ui with
+            {
+                Updates = new UpdatesViewModel(updates, platform.Clock, _ui.Toasts, RestartToUpdateAsync, pages ?? NoWebPages.Instance),
+            };
+        }
+
         _demoItemCount = demoItemCount;
         _noticeActions = new HostNoticeActions(RestoreBackupAsync, RetryMoveAsync, AbandonMoveAsync, ResumeJobsAsync,
             RecheckFilesRootAsync, LocateFilesRootAsync, UseFilesRootAnywayAsync);
@@ -78,12 +96,23 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     public bool HasLibrary => _host is not null;
 
+    internal UpdatesViewModel? Updates => _ui.Updates;
+
     /// <summary>
     /// True when closing the window must wait for the library to be let go: a library is open, one is opening, or a close
     /// or a backup restore is running.
     /// </summary>
     public bool NeedsCloseConfirmation =>
         _host is not null || _opening || _closing || _disposing is not null || _restoring is not null;
+
+    /// <summary>
+    /// True when closing the window may have an update to start, so the window waits also with no library open. The rest
+    /// is asked by the close itself, off the UI thread.
+    /// </summary>
+    public bool HasUpdateToStart => _updates is { } updates && (_restartWanted || updates.MayInstallOnClose);
+
+    /// <summary>The shell asks the window to close itself the ordinary way.</summary>
+    public event Action? CloseWanted;
 
     /// <summary>Test seam: replaces <see cref="LibraryHost.OpenAsync(HostOpenRequest, PlatformServices, IProgress{OpenStage}, CancellationToken)"/>.</summary>
     internal Func<HostOpenRequest, IProgress<OpenStage>, CancellationToken, Task<LibraryHost>>? OpenForTests { get; set; }
@@ -111,6 +140,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(request);
         if (Busy) return Task.CompletedTask;
         _opening = true;
+        _openRequest = request;
         var task = OpenCoreAsync(request);
         if (!task.IsCompleted) _openTask = task;
         return task;
@@ -125,18 +155,71 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// The window is closing: returns false when the shell is already closing (a second close request is ignored), else
-    /// waits for an open, a dispose or a restore in progress, lets the library go and returns true when the window may close.
+    /// "Restart now": closes the window the ordinary way, installs what is ready and starts Curio again. With a second
+    /// Curio open nothing is closed. Returns why nothing was asked of the window, for who was clicked to say it; null
+    /// when the close was asked for, or one runs already.
     /// </summary>
-    public async Task<bool> RequestCloseAsync()
+    public async Task<string?> RestartToUpdateAsync()
     {
-        if (_closing) return false;
-        if (!NeedsCloseConfirmation) return true;
+        if (_updates is not { } updates || _closing) return null;
+        var other = await Task.Run(updates.OtherCopyRuns);
+        if (_closing) return null;
+        if (other) return Strings.UpdateOtherCopy;
+
+        // Asked before anything is closed: another window may have deleted the download.
+        var problem = await updates.CheckReadyAsync();
+        if (_closing) return null;
+        // Damaged: nothing is left to install.
+        if (problem == UpdateProblem.Damaged) return Strings.UpdateGone;
+        if (problem is not null) return UpdatesViewModel.ProblemText(problem.Value, updates.Ready?.Version);
+
+        _restartWanted = true;
+        CloseWanted?.Invoke();
+        // A close that something stopped before it got here (a dialog of the window) must not leave it set.
+        _restartWanted = false;
+        return null;
+    }
+
+    /// <summary>
+    /// Windows shuts down: a close that runs starts no update program. True when that was all it still had to do, so the
+    /// window may go at once.
+    /// </summary>
+    internal bool GiveUpInstall()
+    {
+        _noInstall = true;
+        var onlyThatLeft = _updateOnClose is not null;
+        _updateOnClose?.GiveUp();
+        return onlyThatLeft;
+    }
+
+    /// <summary>
+    /// The window is closing: returns false when the shell is already closing. A second close request is then ignored,
+    /// but gives up an update that is being started, so that the first one closes the window. Else it waits for an open, a
+    /// dispose or a restore in progress, lets the library go, starts the update program when there is one to start and
+    /// returns true when the window may close. False too when unsaved settings are kept, or when a restart could not be
+    /// had: the library is then opened again.
+    /// </summary>
+    /// <param name="install">False when Windows shuts down: nothing is installed.</param>
+    public async Task<bool> RequestCloseAsync(bool install = true)
+    {
+        if (_closing)
+        {
+            _updateOnClose?.GiveUp();
+            return false;
+        }
+
+        if (!NeedsCloseConfirmation && !(install && HasUpdateToStart)) return true;
+        var restart = install && _restartWanted;
+        _restartWanted = false;   // forgotten, however this close ends
+        _noInstall = !install;
         _closing = true;
+        HostOpenRequest? reopen;
+        string? failure = null;
         try
         {
             // Unsaved settings: the same question as closing their window.
             if (CurrentPage is LibraryPageViewModel { Settings: { } settings } && !await settings.CanCloseAsync()) return false;
+            var (opening, restoring) = (_openRequest, _restoringRoot);
             ShowClosing();
             CancelOpen();
             await WaitForAsync(_openTask);
@@ -147,13 +230,51 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
                 await WaitForAsync(waiting);
             }
 
+            // What a restart that cannot start brings back. A library whose creation this close stopped is not created
+            // after all: the start page.
+            var root = _host?.Session.Layout.LibraryRoot ?? restoring;
+            reopen = root is not null ? new HostOpenRequest(root, Create: false)
+                : opening is { Create: false } ? opening
+                : null;
             await CloseHostAsync();
-            return true;
+            if (!_noInstall && _updates is { } updates && (restart || updates.MayInstallOnClose))
+            {
+                failure = await InstallUpdateAsync(updates, restart);
+            }
+
+            if (failure is null) return true;
         }
         finally
         {
             _closing = false;
+            _updateOnClose = null;
         }
+
+        // The window stays, with what it had.
+        if (reopen is not null) await OpenLibraryAsync(reopen);
+        else CurrentPage = NewStartPage();
+        Toast(failure);
+        return false;
+    }
+
+    // The library is let go: what is left is to start the update program. Returns why a restart could not be had and the
+    // window stays. After an ordinary close there is nobody to tell; the next start says that the version was not
+    // installed.
+    private async Task<string?> InstallUpdateAsync(UpdateService updates, bool restart)
+    {
+        var last = _updateOnClose = new UpdateOnClose(updates);
+        // The page of the library that is gone must take no more clicks.
+        var closing = CurrentPage as OpeningPageViewModel ?? new OpeningPageViewModel(_ui.Dispatcher, CancelOpen);
+        closing.ShowClosing();
+        CurrentPage = closing;
+
+        var version = updates.Ready?.Version;   // a failed install may forget it
+        var problem = await last.RunAsync(restart);
+        if (problem is null || !restart) return null;
+        // In use by another copy that was opened meanwhile, or by the update program.
+        return problem == UpdateProblem.InUse && await Task.Run(updates.OtherCopyRuns)
+            ? Strings.UpdateOtherCopy
+            : UpdatesViewModel.ProblemText(problem.Value, version);
     }
 
     /// <summary>Adds the banner for <paramref name="notice"/> (on the UI thread); equal notices are shown once.</summary>
@@ -199,6 +320,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         ToastHost.Dispose();
+        _ui.Updates?.Dispose();
         if (_host is not null && _noticeHandler is not null) _host.Notice -= _noticeHandler;
         _noticeHandler = null;
         _host = null;
@@ -229,6 +351,13 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             CurrentPage = opening;
             try
             {
+                // Nothing of a library is touched while the update program may still stop this process.
+                if (_updates is { } updates && await Task.Run(updates.UpdateRuns, cts.Token))
+                {
+                    opening.ShowUpdating();
+                    await updates.WaitForUpdateAsync(cts.Token);
+                }
+
                 var open = OpenForTests ?? ((r, progress, ct) => LibraryHost.OpenAsync(r, _platform, progress, ct));
                 var host = await open(request, new StageProgress(opening), cts.Token);
                 _host = host;
@@ -285,7 +414,33 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         finally
         {
             _opening = false;
+            _openRequest = null;
             _openTask = null;
+        }
+    }
+
+    // Before a backup is written: false when the wait for the update program was given up. A window that is closing
+    // does not wait at all, and so restores nothing while that program runs.
+    private async Task<bool> UpdateProgramEndedAsync(OpeningPageViewModel page)
+    {
+        if (_updates is not { } updates || !await Task.Run(updates.UpdateRuns)) return true;
+        if (_closing) return false;
+
+        using var cts = new CancellationTokenSource();
+        _openCts = cts;
+        page.ShowUpdating();
+        try
+        {
+            await updates.WaitForUpdateAsync(cts.Token);
+            return true;
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            return false;
+        }
+        finally
+        {
+            if (ReferenceEquals(_openCts, cts)) _openCts = null;
         }
     }
 
@@ -304,8 +459,14 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private void ShowFailure(HostOpenRequest request, LibraryOpenException e)
     {
         var start = NewStartPage();
-        start.ShowFailure(e.Failure, e.Detail);
+        start.ShowFailure(e.Failure, e.Detail, opening: !request.Create);
         if (e.DatabaseDamaged) start.OfferRestore(() => RestoreClosedAsync(request.Root), _restored.ContainsKey(request.Root));
+        // Going back to an older Curio: only a backup from before the update opens here.
+        else if (e.Failure == OpenFailure.TooNew)
+        {
+            start.OfferRestore(() => ChooseBackupAsync(request.Root, host: null, preferBeforeUpdate: true), older: false);
+        }
+
         CurrentPage = start;
         if (e.Failure == OpenFailure.NotALibrary) ForgetIfRemembered(request.Root);
     }
@@ -404,7 +565,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
     }
 
-    private StartPageViewModel NewStartPage() => new(_ui.Dialogs, OpenLibraryAsync);
+    private StartPageViewModel NewStartPage() => new(_ui.Dialogs, OpenLibraryAsync) { Updates = _ui.Updates };
 
     private LibraryPageViewModel NewLibraryPage(LibraryHost? host, int demoItemCount = 0)
     {
@@ -490,30 +651,44 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private Func<Task<string>> NewestBackup(string root, string? olderThan) =>
         () => (RestoreForTests ?? LibraryHost.RestoreNewestBackupAsync)(root, _platform, olderThan);
 
-    // "Restore a backup…" of the Library menu: the list, the choice, then the same way as the banner's restore.
-    private async Task RestoreChosenAsync()
+    // "Restore a backup…" of the Library menu.
+    private Task RestoreChosenAsync() =>
+        _host is { } host ? ChooseBackupAsync(host.Session.Layout.LibraryRoot, host, preferBeforeUpdate: false) : Task.CompletedTask;
+
+    // The list, the choice, then the same way as the banner's restore. host: the open library; null when it is on the
+    // start page, because it does not open. preferBeforeUpdate: it is too new, so the backup from before the update opens.
+    // chooseOne: the newest was not taken by itself, because it could not be told which backup that is.
+    private async Task ChooseBackupAsync(string root, LibraryHost? host, bool preferBeforeUpdate, bool chooseOne = false)
     {
-        if (Busy || _picking || _host is not { } host) return;
+        if (Busy || _picking) return;
         _picking = true;
         try
         {
-            var layout = host.Session.Layout;
+            var page = CurrentPage;
+            bool Gone() => !ReferenceEquals(_host, host) || (host is null && !ReferenceEquals(CurrentPage, page));
             IReadOnlyList<BackupFile> backups;
+            string? away;
             try
             {
-                backups = await Task.Run(() => BackupService.List(_platform.Files, layout));
+                // An open library knows its backup folder; a closed one is asked.
+                var layout = host?.Session.Layout;
+                (backups, away) = await Task.Run(() => (
+                    layout is null ? LibraryRestore.List(root, _platform.Files) : BackupService.List(_platform.Files, layout),
+                    LibraryRestore.BackupFolderAway(root, _platform.Files)));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
             {
-                if (ReferenceEquals(_host, host))
-                    _toasts?.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, Strings.RestoreListFailed, e.Message), []));
+                if (Gone()) return;
+                var failed = string.Format(CultureInfo.CurrentCulture, Strings.RestoreListFailed, e.Message);
+                if (host is null) Toast(failed);
+                else _toasts?.Show(new ToastMessage(failed, []));
                 return;
             }
 
-            if (Busy || !ReferenceEquals(_host, host)) return;
-            var chosen = await _ui.Dialogs.PickBackupAsync(new RestoreBackupViewModel(backups));
-            if (chosen is null || Busy || !ReferenceEquals(_host, host)) return;
-            var root = layout.LibraryRoot;
+            if (Busy || Gone()) return;
+            var chosen = await _ui.Dialogs.PickBackupAsync(
+                new RestoreBackupViewModel(backups, preferBeforeUpdate: preferBeforeUpdate, away: away, chooseOne: chooseOne));
+            if (chosen is null || Busy || Gone()) return;
             await TrackRestoreAsync(root, () => LibraryHost.RestoreBackupAsync(root, chosen.Path, _platform), chosen: true);
         }
         finally
@@ -537,29 +712,47 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     private async Task TrackRestoreAsync(string root, Func<Task<string>> put, bool chosen)
     {
+        _restoringRoot = root;
         var restore = RestoreCoreAsync(root, put, chosen);
         _restoring = restore;
+        string? choose;
         try
         {
-            await restore;
+            choose = await restore;
         }
         finally
         {
             if (ReferenceEquals(_restoring, restore)) _restoring = null;
+            _restoringRoot = null;
+        }
+
+        // The newest was not taken by itself: the user chooses.
+        if (choose is not null)
+        {
+            await ChooseBackupAsync(root, _host, preferBeforeUpdate: false, chooseOne: choose == LibraryRestore.Choose);
         }
     }
 
     // put restores over the closed library and names the file it put there; chosen: the user picked that file.
-    private async Task RestoreCoreAsync(string root, Func<Task<string>> put, bool chosen)
+    // When the user has to choose the backup, returns why; else null.
+    private async Task<string?> RestoreCoreAsync(string root, Func<Task<string>> put, bool chosen)
     {
         await CloseHostAsync();
-        var restoring = new OpeningPageViewModel(_ui.Dispatcher, () => { });
+        var restoring = new OpeningPageViewModel(_ui.Dispatcher, CancelOpen);
         restoring.ShowRestoring();
         if (_closing) restoring.ShowClosing();
         CurrentPage = restoring;
         string? unfinished = null;
+        string? choose = null;
         try
         {
+            if (!await UpdateProgramEndedAsync(restoring))
+            {
+                CurrentPage = NewStartPage();
+                return null;
+            }
+
+            restoring.ShowRestoring();
             var backup = await put();
             // What the user chose is not where the start page's "older backup" goes on from.
             if (!chosen) _restored[root] = backup;
@@ -572,6 +765,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             unfinished = e.Backup;
             if (!chosen) _restored[root] = e.Backup;
         }
+        catch (FileNotFoundException e) when (e.Message is LibraryRestore.FolderAway or LibraryRestore.Choose)
+        {
+            choose = e.Message;
+        }
         catch (FileNotFoundException e) when (chosen && e.Message == LibraryRestore.NoBackup)
         {
             Toast(Strings.RestoreGone);
@@ -583,6 +780,10 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         catch (InvalidDataException e) when (e.Message == LibraryRestore.TooNew)
         {
             Toast(Strings.RestoreRefusedTooNew);
+        }
+        catch (InvalidDataException e) when (e.Message == LibraryRestore.TooOld)
+        {
+            Toast(Strings.RestoreRefusedTooOld);
         }
         catch (FileNotFoundException e) when (e.Message == LibraryRestore.NoBackup)
         {
@@ -599,11 +800,12 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
         _restoring = null;   // the restore is over: reopening is an ordinary open again
         await OpenLibraryAsync(new HostOpenRequest(root, Create: false));
-        if (unfinished is null) return;
+        if (unfinished is null) return choose;
         var database = LibraryPaths.DefaultLayout(root).LibraryDb;
         Toast(await Task.Run(() => _platform.Files.Exists(database))
             ? string.Format(CultureInfo.CurrentCulture, Strings.ToastBackupRestored, unfinished)
             : Strings.ToastRestoreUnfinished);
+        return null;
     }
 
     /// <summary>
@@ -868,6 +1070,13 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     {
         if (Busy || _host is not { } host || _relocate is not null) return;
         if (await _ui.Dialogs.PickFolderAsync(Strings.RelocatePickTitle) is not { } target) return;
+        if (Busy || !ReferenceEquals(_host, host) || _relocate is not null) return;
+        if (await Task.Run(() => host.InProgramFolder(target)))
+        {
+            if (ReferenceEquals(_host, host)) _toasts?.Show(new ToastMessage(Strings.SettingsFolderInProgram, []));
+            return;
+        }
+
         if (Busy || !ReferenceEquals(_host, host) || _relocate is not null) return;
         var relocate = new RelocateViewModel(target,
             (root, verifyAll, progress, ct) => StartRelocate(host, root, verifyAll, progress, ct),

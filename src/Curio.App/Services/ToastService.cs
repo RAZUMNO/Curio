@@ -13,6 +13,7 @@ namespace Curio.App.Services;
 /// <item>A new Undo also takes it from a plain toast.</item>
 /// <item>A report takes the screen from nothing: an Undo gives way to whatever waits after <see cref="PlainDuration"/>.</item>
 /// <item>There is at most one report: the newest replaces the older.</item>
+/// <item>News (<see cref="ToastMessage.IsNews"/>) has no place in the line: it shows while nothing else does.</item>
 /// </list>
 /// Thread-safe: toasts come from worker threads, and <see cref="Changed"/> is raised through the UI dispatcher. The
 /// view-model <c>ToastHostViewModel</c> shows what <see cref="Current"/> holds.
@@ -27,6 +28,7 @@ public sealed class ToastService : IToastService, IToastTracker, IDisposable
     private readonly object _lock = new();
     private readonly LinkedList<ToastMessage> _queue = new();
     private ToastMessage? _current;
+    private ToastMessage? _news;   // waits until nothing else has the screen
     private CancellationTokenSource? _timer;
 
     public ToastService(IUiDispatcher ui, Func<TimeSpan, CancellationToken, Task>? delay = null)
@@ -54,8 +56,19 @@ public sealed class ToastService : IToastService, IToastTracker, IDisposable
         lock (_lock)
         {
             var before = _current;
-            if (toast.IsReport) AddReportLocked(toast);
-            else AddLocked(toast);
+            if (toast.IsNews) AddNewsLocked(toast);
+            else
+            {
+                if (_current is { IsNews: true })
+                {
+                    _news = _current;
+                    _current = null;
+                }
+
+                if (toast.IsReport) AddReportLocked(toast);
+                else AddLocked(toast);
+            }
+
             StartTimerLocked();
             changed = !ReferenceEquals(before, _current);
         }
@@ -65,7 +78,11 @@ public sealed class ToastService : IToastService, IToastTracker, IDisposable
 
     public bool IsPending(ToastMessage toast)
     {
-        lock (_lock) return ReferenceEquals(_current, toast) || _queue.Any(t => ReferenceEquals(t, toast));
+        lock (_lock)
+        {
+            return ReferenceEquals(_current, toast) || ReferenceEquals(_news, toast)
+                || _queue.Any(t => ReferenceEquals(t, toast));
+        }
     }
 
     public void Withdraw(ToastMessage toast) => Close(toast);
@@ -82,6 +99,7 @@ public sealed class ToastService : IToastService, IToastTracker, IDisposable
         {
             if (!ReferenceEquals(_current, toast))
             {
+                if (ReferenceEquals(_news, toast)) _news = null;
                 RemoveQueuedLocked(t => ReferenceEquals(t, toast));
                 return;
             }
@@ -93,7 +111,7 @@ public sealed class ToastService : IToastService, IToastTracker, IDisposable
     }
 
     /// <summary>
-    /// Runs the action and closes its toast, also when the action throws: the failure is traced and shown as a toast
+    /// Runs the action and closes its toast (unless <see cref="ToastAction.KeepsMessage"/>), also when the action throws: the failure is traced and shown as a toast
     /// with the message, never thrown into the UI thread.
     /// </summary>
     public async Task RunAsync(ToastMessage toast, ToastAction action)
@@ -111,7 +129,7 @@ public sealed class ToastService : IToastService, IToastTracker, IDisposable
         }
         finally
         {
-            Close(toast);
+            if (!action.KeepsMessage) Close(toast);
         }
     }
 
@@ -122,12 +140,13 @@ public sealed class ToastService : IToastService, IToastTracker, IDisposable
             StopTimerLocked();
             _queue.Clear();
             _current = null;
+            _news = null;
         }
     }
 
-    private static bool IsUndo(ToastMessage toast) => toast is { IsReport: false, Actions.Count: > 0 };
+    private static bool IsUndo(ToastMessage toast) => toast is { IsReport: false, IsNews: false, Actions.Count: > 0 };
 
-    // The four methods below run under _lock.
+    // The five methods below run under _lock.
     private void AddLocked(ToastMessage toast)
     {
         if (_current is null)
@@ -161,6 +180,12 @@ public sealed class ToastService : IToastService, IToastTracker, IDisposable
         else _queue.AddLast(report);
     }
 
+    private void AddNewsLocked(ToastMessage news)
+    {
+        if (_current is null || _current.IsNews) ShowLocked(news);
+        else _news = news;
+    }
+
     private void RemoveQueuedLocked(Func<ToastMessage, bool> match)
     {
         for (var node = _queue.First; node is not null;)
@@ -183,13 +208,15 @@ public sealed class ToastService : IToastService, IToastTracker, IDisposable
         StopTimerLocked();
         _current = _queue.First?.Value;
         if (_current is not null) _queue.RemoveFirst();
+        else (_current, _news) = (_news, null);
         StartTimerLocked();
     }
 
-    // A plain toast's time runs while it shows; an Undo's only while something waits for the screen; a report has none.
+    // A plain toast's time runs while it shows; an Undo's only while something waits for the screen; a report and news
+    // have none.
     private void StartTimerLocked()
     {
-        if (_timer is not null || _current is not { } toast || toast.IsReport) return;
+        if (_timer is not null || _current is not { } toast || toast.IsReport || toast.IsNews) return;
         if (IsUndo(toast) && _queue.Count == 0) return;
         var timer = new CancellationTokenSource();
         _timer = timer;

@@ -38,6 +38,9 @@ public sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs,
 {
     public ThemeService Themes { get; init; } = App.Themes;
 
+    /// <summary>The updates as Settings shows them; null where there are none to show.</summary>
+    public ViewModels.UpdatesViewModel? Updates { get; init; }
+
     /// <summary>"More" under a file's facts is open: kept while the app runs.</summary>
     public bool IsMoreOpen { get; set; }
 

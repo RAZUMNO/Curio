@@ -273,6 +273,8 @@
   <Thickness x:Key="StartNameMargin">0,0,0,8</Thickness>
   <Thickness x:Key="StartIntroMargin">0,0,0,24</Thickness>
   <Thickness x:Key="StartMessageMargin">0,0,0,20</Thickness>
+  <!-- The line about updates may reach past the column, so that it stays one line also in the smallest window. -->
+  <Thickness x:Key="StartUpdatesMargin">0,16,-232,0</Thickness>
   <x:Double x:Key="OpeningCancelHeight">30</x:Double>
   <!-- The tool windows: the strip with the title and window buttons, the content, the bar of controls under it. -->
   <x:Double x:Key="TitleStripHeight">48</x:Double>

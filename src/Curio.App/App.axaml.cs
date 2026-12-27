@@ -33,7 +33,8 @@ public partial class App : Application
                 : (int?)null;
 
             var dispatcher = AvaloniaUiDispatcher.Instance;
-            var platform = PlatformFactory.CreateDefault();
+            var updater = AppUpdates.UpdaterFor(demo: demoItems is not null);
+            var platform = PlatformFactory.CreateDefault(updater.ProgramFolder);
             var settings = new AppSettingsStore(AppSettingsStore.DefaultPath());
             // Before the first window, so that it never shows in another theme or mode.
             Themes = new ThemeService(this, settings);
@@ -41,12 +42,15 @@ public partial class App : Application
             var toasts = new ToastService(dispatcher);
             MainWindow? window = null;
             var dialogs = new DialogService(() => window, toasts);
+            var updates = new AppUpdates(updater, settings, platform.Clock, dispatcher);
             var shell = new ShellViewModel(dispatcher, dialogs, settings, platform, toasts, demoItems,
                 new AvaloniaClipboardFiles(() => window), new AvaloniaClipboardText(() => window),
-                new DispatcherPlaybackClock());
+                new DispatcherPlaybackClock(), updates.Service, new AvaloniaWebPages(() => window));
             window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;
+            updates.StartWhenShown(window);
             window.Opened += (_, _) => _ = shell.StartAsync();
+            desktop.Exit += (_, _) => updates.Exit();
             // A theme picked just before closing is still written.
             desktop.Exit += (_, _) => Themes.Written.Wait(TimeSpan.FromSeconds(2));
         }

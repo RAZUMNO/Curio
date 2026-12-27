@@ -1,0 +1,98 @@
+# Makes a release with scripts/release.ps1 (MU spec §8). Started by hand, on main only; docs/releasing.md says how.
+# The signing key and the right to write exist in the last job alone, which waits for the approval of the environment
+# "release".
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, as in Directory.Build.props (for example 0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  ffmpeg:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ffmpeg.yml
+    with:
+      cache: false
+
+  build:
+    if: github.ref == 'refs/heads/main'
+    needs: ffmpeg
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download ffmpeg build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-win64
+          path: artifacts/ffmpeg
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build and pack
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./scripts/release.ps1 -Version $env:VERSION -Phase Build
+
+      - name: Hand on the files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: artifacts/release
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: artifacts/release
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Sign
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          CURIO_UPDATE_KEY: ${{ secrets.CURIO_UPDATE_KEY }}
+        run: ./scripts/release.ps1 -Version $env:VERSION -Phase Sign
+
+      - name: Publish
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/release.ps1 -Version $env:VERSION -Phase Publish

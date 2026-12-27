@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:res="using:Curio.App.Resources"
+             xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="Curio.App.Views.StartPage"
              x:DataType="vm:StartPageViewModel">
   <Border Background="{DynamicResource SurfaceBaseBrush}">
@@ -30,6 +31,24 @@
                 Command="{Binding OpenCommand}" MinHeight="{StaticResource ButtonHeight}"
                 FontSize="{StaticResource FontSizeBody}" />
       </StackPanel>
+      <!-- The version and the state of the updates, quietly. A library that needs a newer Curio is no dead end. -->
+      <Border Margin="{StaticResource StartUpdatesMargin}"
+              IsVisible="{Binding Updates, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
+        <WrapPanel x:Name="UpdateLine" DataContext="{Binding Updates}" x:DataType="vm:UpdatesViewModel"
+                   ItemSpacing="{StaticResource Space3}" LineSpacing="{StaticResource Space1}">
+          <TextBlock x:Name="VersionText" Classes="secondary" Text="{Binding VersionText}" VerticalAlignment="Center"
+                     FontSize="{StaticResource FontSizeSecondary}" />
+          <TextBlock x:Name="UpdateStateText" Classes="secondary" Text="{Binding StateText}" VerticalAlignment="Center"
+                     FontSize="{StaticResource FontSizeSecondary}" TextWrapping="Wrap"
+                     AutomationProperties.LiveSetting="{Binding Announce}" />
+          <Button x:Name="CheckButton" Classes="link" Content="{x:Static res:Strings.UpdateCheckStart}"
+                  FontSize="{StaticResource FontSizeSecondary}" Command="{Binding CheckCommand}"
+                  IsVisible="{Binding ShowStartCheck}" />
+          <Button x:Name="RestartButton" Classes="link" Content="{x:Static res:Strings.UpdateRestart}"
+                  FontSize="{StaticResource FontSizeSecondary}" Command="{Binding RestartCommand}"
+                  IsVisible="{Binding ShowRestart}" />
+        </WrapPanel>
+      </Border>
     </StackPanel>
   </Border>
 </UserControl>

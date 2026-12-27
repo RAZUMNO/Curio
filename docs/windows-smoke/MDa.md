@@ -15,11 +15,11 @@ git fetch
 git switch claude/project-thread-u0qfwk   # after the pull request is merged: git switch main
 git pull
 dotnet publish src/Curio.App/Curio.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64
-.\artifacts\publish\win-x64\Curio.App.exe
+.\artifacts\publish\win-x64\Curio.exe
 ```
 
 *Or download it:* GitHub → Actions → CI → latest green run on the branch → Artifacts →
-`Curio-win-x64`. Unzip it anywhere and run `Curio.App.exe`. (This needs GitHub Actions to be
+`Curio-win-x64`. Unzip it anywhere and run `Curio.exe`. (This needs GitHub Actions to be
 running again.)
 
 **Use copies only.** Never use the only copy of anything.
@@ -79,7 +79,7 @@ Numbers show in your Russian format (`12 000`). Write your answers in the table 
 8. With two screens, one of them at 150% (**Settings → System → Display → Scale**): drag
    Curio from one to the other, and maximize it on each. Expected: text stays sharp, nothing is
    cut off, and it stays on that screen. (One screen only: set it to 150% and back.)
-9. Look at the icon in the taskbar and in Alt+Tab, and at `Curio.App.exe` in Explorer with
+9. Look at the icon in the taskbar and in Alt+Tab, and at `Curio.exe` in Explorer with
    **View → Small icons**. Expected: the butterfly under the dome, clear at the small size, not
    a blank or a blur.
 
@@ -180,7 +180,7 @@ Numbers show in your Russian format (`12 000`). Write your answers in the table 
 ## Memory and last look
 
 30. Close Curio, start it again, wait 2 minutes and read **Memory (private working set)** for
-    `Curio.App.exe` in Task Manager → **Details**. Write it down. Then scroll the whole grid,
+    `Curio.exe` in Task Manager → **Details**. Write it down. Then scroll the whole grid,
     open a few files and read it again. (In M2a it was about 132 MB at rest and 186 MB after use.)
 31. Empty the search box, open **Trash** (put a file there first with **Del**) and click the
     file. Expected: a **Restore** button beside the title, and at the bottom of the sidebar only

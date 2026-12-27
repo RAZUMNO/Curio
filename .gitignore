@@ -5,7 +5,13 @@
 bin/
 obj/
 artifacts/
+# What scripts/release.ps1 makes, and no private key ever
+artifacts/release/
+*.pem
 TestResults/
 *.user
 .vs/
 .idea/
+
+# A test fixture: a library as the app writes it
+!tests/fixtures/library/*.db

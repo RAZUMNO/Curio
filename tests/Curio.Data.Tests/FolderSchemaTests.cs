@@ -6,7 +6,7 @@ using Curio.Media.Files;
 
 namespace Curio.Data.Tests;
 
-/// <summary>Migration 0005: folders, smart folders, the held file's target and the export rows.</summary>
+/// <summary>Folders, smart folders, the held file's target and the export rows.</summary>
 public class FolderSchemaTests
 {
     [Fact]

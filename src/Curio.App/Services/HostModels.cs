@@ -2,6 +2,8 @@ using Curio.Core.Files;
 using Curio.Core.Import;
 using Curio.Core.Thumbs;
 using Curio.Core.Time;
+using Curio.Data.Library;
+using Curio.Media.Files;
 using Curio.Media.Imaging;
 using Curio.Media.Previews;
 using Curio.Media.Video;
@@ -22,6 +24,12 @@ public enum OpenFailure
 
     /// <summary>Made by a newer version of the app.</summary>
     TooNew,
+
+    /// <summary>Made by an early test version of the app, which this one cannot bring up to date.</summary>
+    TooOld,
+
+    /// <summary>The folder is Curio's own program folder or lies in it, which an uninstall deletes.</summary>
+    InProgramFolder,
 
     /// <summary>There is no <c>library.db</c> where a library was to be opened.</summary>
     NotALibrary,
@@ -110,12 +118,19 @@ public sealed record RestoredNotice(int Held, int LiveAgain, int SetAside, strin
 /// <summary>The daily backup failed.</summary>
 public sealed record BackupFailedNotice(string Detail) : HostNotice;
 
+/// <summary>This version opened the library for the first time and no backup could be made before.</summary>
+public sealed record VersionBackupFailedNotice(string Detail) : HostNotice;
+
 /// <summary>The bundled ffmpeg is missing or was changed: videos get no thumbnails and loops until it is reinstalled.</summary>
 public sealed record FfmpegNotice(FfmpegStatus Status) : HostNotice;
 
 /// <summary>The machine-specific services the host is built on (Windows ones in the app, fakes in tests).</summary>
 public sealed record PlatformServices(IClock Clock, IFileStore Files, IRecycleBin RecycleBin, ISyncFolderDetector SyncDetector, IFreeSpace FreeSpace,
-    string AppFolder);
+    string AppFolder, string? AppVersion = null, string? ProgramFolder = null)
+{
+    /// <summary>Whether nothing of a library may go into <paramref name="path"/> (<see cref="ProgramFolderCheck"/>). Looks at the disk.</summary>
+    public bool InProgramFolder(string path) => ProgramFolderCheck.Holds(ProgramFolder, path, new FinalPaths());
+}
 
 /// <summary>
 /// The media side of an open library. <paramref name="Video"/> and <paramref name="Ffmpeg"/> are null while ffmpeg is missing

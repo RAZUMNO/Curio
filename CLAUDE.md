@@ -41,8 +41,11 @@ Recorded decisions: `docs/decisions/INDEX.md`.
 
 Code layout (`Curio.slnx`): `src/Curio.App` (Avalonia UI, NativeAOT) references
 `src/Curio.{Data,Media,Online,AI}`, which reference only `src/Curio.Core`;
-`ArchitectureTests` enforces that direction. Tests: `tests/Curio.App.Tests`
-(xunit v3 + Avalonia headless).
+`ArchitectureTests` enforces that direction. `tools/Curio.Release` makes and uses the signing keys and is never part
+of the app. Tests: `tests/Curio.App.Tests` (xunit v3 + Avalonia headless) and one project per library
+(`tests/Curio.{Core,Data,Media,Online}.Tests`).
+
+Releases: `scripts/release.ps1` (`docs/releasing.md`). The installed app is updated only by a signed release.
 
 ## Conventions & Patterns
 

@@ -8,7 +8,7 @@
                     Title="{x:Static res:Strings.RestoreDialogTitle}"
                     Width="{StaticResource DialogWidth}">
   <Window.Styles>
-    <StyleInclude Source="avares://Curio.App/Views/DialogRows.axaml" />
+    <StyleInclude Source="avares://Curio/Views/DialogRows.axaml" />
     <Style Selector="ListBoxItem" x:DataType="vm:BackupRow">
       <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
     </Style>
@@ -22,6 +22,8 @@
 
   <StackPanel Spacing="{StaticResource Space3}">
     <TextBlock x:Name="WarningText" Text="{x:Static res:Strings.RestoreWarning}" TextWrapping="Wrap" IsVisible="{Binding !IsEmpty}"
+               LineHeight="{StaticResource BodyLineHeight}" />
+    <TextBlock x:Name="AwayText" Text="{Binding AwayText}" TextWrapping="Wrap" IsVisible="{Binding IsAway}"
                LineHeight="{StaticResource BodyLineHeight}" />
     <TextBlock x:Name="EmptyText" Classes="secondary" Text="{x:Static res:Strings.RestoreEmpty}" IsVisible="{Binding IsEmpty}" />
     <Border Classes="rows" IsVisible="{Binding !IsEmpty}">

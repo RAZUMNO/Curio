@@ -22,8 +22,8 @@ public sealed class RestoreUnfinishedException(string backup, Exception inner) :
 /// <summary>
 /// Puts a backup, or a database an earlier restore put aside, in place of the library database (spec §9, §9.1). Run it with
 /// the library closed: it takes the library lock itself. The source is copied beside <c>library.db</c> (with its <c>-wal</c>,
-/// if it has one), flushed and checked (<c>quick_check</c>, ours, not from a newer Curio), made complete by itself and only
-/// then given the name that says so (<c>library.db.restore-tmp</c>); then
+/// if it has one), flushed and checked (<c>quick_check</c>, ours, not from a newer Curio or an early test version), made
+/// complete by itself and only then given the name that says so (<c>library.db.restore-tmp</c>); then
 /// <c>library.db</c> and its <c>-wal</c> and <c>-shm</c> are renamed to <c>library-replaced-&lt;UTC stamp&gt;.db</c> (the user
 /// chose the source) or <c>library-damaged-&lt;UTC stamp&gt;.db</c> (the newest backup over a damaged database) beside it,
 /// never deleted; then the copy is renamed to <c>library.db</c>. A crash between those renames is finished at the next open
@@ -49,6 +49,19 @@ public static class LibraryRestore
     /// changed.</summary>
     public const string TooNew = "restore.too_new";
 
+    /// <summary><see cref="InvalidDataException"/> message: the chosen database is from an early test version of Curio; nothing
+    /// was changed.</summary>
+    public const string TooOld = "restore.too_old";
+
+    /// <summary><see cref="FileNotFoundException"/> message: a backup folder cannot be read, and newer backups may be in it
+    /// than in the other one; nothing was changed.</summary>
+    public const string FolderAway = "restore.folder_away";
+
+    /// <summary><see cref="FileNotFoundException"/> message: which backup is this library's newest cannot be told (its
+    /// settings or its id cannot be read, or a shared folder holds backups that carry none); the user chooses
+    /// (<see cref="List"/>). Nothing was changed.</summary>
+    public const string Choose = "restore.choose";
+
     // The copy while it is made, and once it is checked, marked and complete.
     private const string CopySuffix = ".restore-copy", TempSuffix = ".restore-tmp";
     private const string DamagedPrefix = "library-damaged", ReplacedPrefix = "library-replaced";
@@ -67,7 +80,9 @@ public static class LibraryRestore
     /// <exception cref="FileNotFoundException"><see cref="NoBackup"/>: there is no backup in the folder it looked in, which is the
     /// exception's <see cref="FileNotFoundException.FileName"/> (the damaged database's configured backup folder, or the default
     /// <c>backups</c> when that cannot be read; a configured folder on a missing drive is not replaced by the default); nothing
-    /// was changed.</exception>
+    /// was changed. Or <see cref="FolderAway"/>: the configured folder or the default one cannot be read while the other holds
+    /// backups; the user chooses then (<see cref="List"/>). The <see cref="FileNotFoundException.FileName"/> is that folder.
+    /// Or <see cref="Choose"/>, likewise.</exception>
     /// <exception cref="InvalidDataException"><see cref="NoUsableBackup"/>.</exception>
     /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>: copying or renaming failed. A failure before the
     /// renames leaves <c>library.db</c> as it was and deletes the copy (best effort); a failure of any rename puts back what had
@@ -84,14 +99,63 @@ public static class LibraryRestore
     }
 
     /// <summary>
+    /// What can be restored over a library that is not open (<see cref="BackupService.List"/>, with the backup folder its
+    /// database names). Reads folders: call it off the UI thread.
+    /// </summary>
+    /// <exception cref="IOException">Or <see cref="UnauthorizedAccessException"/>, as <see cref="BackupService.List"/>.</exception>
+    /// <exception cref="SqliteException">The database cannot be read for another reason than damage.</exception>
+    public static IReadOnlyList<BackupFile> List(string libraryRoot, IFileStore files)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(libraryRoot);
+        ArgumentNullException.ThrowIfNull(files);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(libraryRoot));
+        var layout = LibraryPaths.DefaultLayout(root);
+        return BackupService.List(files, layout.WithBackupFolder(ConfiguredBackupFolder(files, root, layout) ?? layout.BackupFolder));
+    }
+
+    /// <summary>
+    /// The backup folder of the library that cannot be read now (a configured one that is not there, say on an unplugged
+    /// drive); null when all can. Reads folders: call it off the UI thread.
+    /// </summary>
+    public static string? BackupFolderAway(string libraryRoot, IFileStore files)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(libraryRoot);
+        ArgumentNullException.ThrowIfNull(files);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(libraryRoot));
+        var layout = LibraryPaths.DefaultLayout(root);
+        return Away(files, ConfiguredBackupFolder(files, root, layout) ?? layout.BackupFolder, layout.BackupFolder);
+    }
+
+    // The default folder that is not there was never needed; a configured one that is not there may hold the newest.
+    private static string? Away(IFileStore files, string configured, string usual)
+    {
+        var own = LibraryPaths.SamePath(configured, usual);
+        if (!own && !Directory.Exists(configured)) return configured;
+        foreach (var folder in own ? [usual] : new[] { configured, usual })
+        {
+            try
+            {
+                _ = files.Enumerate(folder).Any();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"Restore: '{folder}' cannot be read: {e.Message}");
+                return folder;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Restores <paramref name="backupPath"/>, one of <see cref="BackupService.List"/> (see the class remarks), and returns
     /// its file name. The database it replaces stays as <c>library-replaced-…</c>.
     /// </summary>
     /// <exception cref="LibraryInUseException">The library is open; nothing was changed.</exception>
     /// <exception cref="FileNotFoundException"><see cref="NoBackup"/>: the path is not one of the listed files (or is no
     /// longer there); nothing was changed.</exception>
-    /// <exception cref="InvalidDataException"><see cref="NoUsableBackup"/> (damaged, or not a Curio library database) or
-    /// <see cref="TooNew"/>; nothing was changed.</exception>
+    /// <exception cref="InvalidDataException"><see cref="NoUsableBackup"/> (damaged, or not a Curio library database),
+    /// <see cref="TooNew"/> or <see cref="TooOld"/>; nothing was changed.</exception>
     /// <exception cref="IOException">As for <see cref="RestoreNewestAsync"/>.</exception>
     public static Task<string> RestoreAsync(string libraryRoot, string backupPath, IFileStore files, IClock clock)
     {
@@ -109,11 +173,46 @@ public static class LibraryRestore
         using var lck = LibraryLock.Acquire(layout.LockFile);
         FinishInterrupted(files, layout);
         var folder = ConfiguredBackupFolder(files, root, layout);
-        var backups = BackupService.NewestFirst(files, folder, olderThan).ToList();
+        if (folder is null)
+        {
+            // Newer backups may be in a folder nobody can name now.
+            var usual = layout.BackupFolder;
+            throw new FileNotFoundException(BackupService.NewestFirst(files, usual).Any() ? Choose : NoBackup, usual);
+        }
+
+        // A backup falls back to the default folder, so the newest may be in either.
+        List<string> folders = LibraryPaths.SamePath(folder, layout.BackupFolder) ? [folder] : [folder, layout.BackupFolder];
+        if (folders.Count > 1 && Away(files, folder, layout.BackupFolder) is { } away)
+        {
+            var other = LibraryPaths.SamePath(away, folder) ? layout.BackupFolder : folder;
+            if (BackupService.NewestFirst(files, other).Any()) throw new FileNotFoundException(FolderAway, away);
+            throw new FileNotFoundException(NoBackup, folder);
+        }
+
+        var backups = BackupService.NewestFirst(files, folders, olderThan).ToList();
+        // Others may put backups into a folder that is not the default one: from there only this library's own are taken.
+        var unsure = false;
+        if (BackupService.IsShared(layout.WithBackupFolder(folder)))
+        {
+            var id = BackupService.IdOfLibrary(layout.LibraryDb);
+            if (id is null && backups.Count > 0) throw new FileNotFoundException(Choose, folder);
+            var own = false;
+            backups.RemoveAll(path =>
+            {
+                if (!LibraryPaths.SamePath(Path.GetDirectoryName(path)!, folder)) return false;
+                var owner = BackupService.OwnerOf(path);
+                if (owner is not null && owner == id) own = true;
+                else if (owner is null) unsure = true;
+                return owner is null || owner != id;
+            });
+            // One without an id may be this library's newest.
+            if (unsure && !own) throw new FileNotFoundException(Choose, folder);
+        }
+
         if (backups.Count == 0) throw new FileNotFoundException(NoBackup, folder);
         return PutInPlace(files, layout, clock, DamagedPrefix, (temp, aside, today) =>
             backups.FirstOrDefault(b => TryPrepare(files, b, temp, clock.NowMs, aside, today) is null)
-            ?? throw new InvalidDataException(NoUsableBackup));
+            ?? throw (unsure ? new FileNotFoundException(Choose, folder) : new InvalidDataException(NoUsableBackup)));
     }
 
     private static string RestoreChosen(string libraryRoot, string backupPath, IFileStore files, IClock clock)
@@ -123,7 +222,7 @@ public static class LibraryRestore
         using var lck = LibraryLock.Acquire(layout.LockFile);
         FinishInterrupted(files, layout);
         var asked = Path.GetFullPath(backupPath);
-        var listed = BackupService.List(files, layout.WithBackupFolder(ConfiguredBackupFolder(files, root, layout)));
+        var listed = List(root, files);
         var backup = listed.FirstOrDefault(b => string.Equals(Path.GetFullPath(b.Path), asked, StringComparison.Ordinal))?.Path
                      ?? throw new FileNotFoundException(NoBackup, backupPath);
         return PutInPlace(files, layout, clock, ReplacedPrefix, (temp, aside, today) =>
@@ -238,7 +337,7 @@ public static class LibraryRestore
     }
 
     // Copies the source to the temporary file, checks it and marks it restored. Null when done; else why it is not a database
-    // to restore (NoUsableBackup or TooNew). Anything else that goes wrong (a full disk, a drive that fails) is the restore's
+    // to restore (NoUsableBackup, TooNew or TooOld). Anything else that goes wrong (a full disk, a drive that fails) is the restore's
     // failure, not a reason to fall back to an older backup.
     private static string? TryPrepare(IFileStore files, string backup, string temp, long now, string aside, Folders? today)
     {
@@ -258,6 +357,10 @@ public static class LibraryRestore
                 if (version > Migrator.Newest(LibrarySession.LibraryMigrations))
                 {
                     reason = TooNew;
+                }
+                else if (version > 0 && version < Migrator.Oldest(LibrarySession.LibraryMigrations) && IsLibrary(copy))
+                {
+                    reason = TooOld;
                 }
                 else if (version > 0)
                 {
@@ -315,6 +418,14 @@ public static class LibraryRestore
         using var c = Open(database, SqliteOpenMode.ReadWrite);
         using var cmd = c.Cmd("PRAGMA quick_check(1)");
         return cmd.ExecuteScalar() is "ok";
+    }
+
+    // Tables every Curio library has had: without them a low version is some other program's.
+    private static bool IsLibrary(string database)
+    {
+        using var c = Open(database, SqliteOpenMode.ReadWrite);
+        using var cmd = c.Cmd("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('settings', 'files')");
+        return (long)cmd.ExecuteScalar()! == 2;
     }
 
     private static long UserVersion(string database)
@@ -377,7 +488,7 @@ public static class LibraryRestore
         foreach (var key in new[]
                  {
                      SettingsRepository.MovePendingKey, SettingsRepository.MoveCleanupKey, SettingsRepository.MoveAbandonKey,
-                     SettingsRepository.MoveIdKey, SettingsRepository.MoveCleanupIdKey,
+                     SettingsRepository.MoveIdKey, SettingsRepository.MoveCleanupIdKey, SettingsRepository.VersionBackupKey,
                  })
         {
             SettingsRepository.Remove(c, tx, key);
@@ -415,8 +526,8 @@ public static class LibraryRestore
         }
     }
 
-    // The damaged database may not open: then the default folder is where its backups are.
-    private static string ConfiguredBackupFolder(IFileStore files, string root, LibraryLayout defaults)
+    // Null when the database's settings cannot be read (damaged, or emptied): where its backups are is not known then.
+    private static string? ConfiguredBackupFolder(IFileStore files, string root, LibraryLayout defaults)
     {
         if (!files.Exists(defaults.LibraryDb)) return defaults.BackupFolder;
         try
@@ -424,12 +535,12 @@ public static class LibraryRestore
             var cs = new SqliteConnectionStringBuilder { DataSource = defaults.LibraryDb, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
             using var c = new SqliteConnection(cs.ToString());
             c.Open();
-            return SettingsRepository.ReadBackupFolder(c, root) ?? defaults.BackupFolder;
+            return SettingsRepository.HasTable(c) ? SettingsRepository.ReadBackupFolder(c, root) ?? defaults.BackupFolder : null;
         }
         catch (SqliteException e) when (IsDamage(e))
         {
-            Trace.TraceWarning($"Restore: the damaged database's settings cannot be read ({e.Message}); using the default backup folder.");
-            return defaults.BackupFolder;
+            Trace.TraceWarning($"Restore: the damaged database's settings cannot be read ({e.Message}).");
+            return null;
         }
     }
 
