@@ -19,12 +19,14 @@ public sealed class ThemeService
     private bool _applying;
     private Task _writes = Task.CompletedTask;
     private int _saves;   // counts what was asked to be saved
+    private int _storedSave;   // the one of them that Stored holds
 
     /// <param name="store">Where <see cref="Save"/> writes; null keeps nothing.</param>
     public ThemeService(Application app, AppSettingsStore? store)
     {
         ArgumentNullException.ThrowIfNull(app);
         (_app, _store) = (app, store);
+        Stored = (ThemeList.Default.Key, ThemeMode.System);
         if (!app.Styles.OfType<ThemePack>().Any()) app.Styles.Add(ThemeList.Default.Create());
         app.ActualThemeVariantChanged += (_, _) =>
         {
@@ -36,11 +38,8 @@ public sealed class ThemeService
     /// <summary>The theme or the mode changed, or Windows did while the mode is System.</summary>
     public event Action? Changed;
 
-    /// <summary>The user's choice was kept: what was written.</summary>
-    public event Action<string, ThemeMode>? Saved;
-
     /// <summary>Test seam: how many listen.</summary>
-    internal int Listeners => (Changed?.GetInvocationList().Length ?? 0) + (Saved?.GetInvocationList().Length ?? 0);
+    internal int Listeners => Changed?.GetInvocationList().Length ?? 0;
 
     /// <summary>The pack that shows.</summary>
     public ThemePack Pack => _app.Styles.OfType<ThemePack>().First();
@@ -48,6 +47,12 @@ public sealed class ThemeService
     public string Theme => Pack.Key;
 
     public ThemeMode Mode { get; private set; }
+
+    /// <summary>
+    /// What the app settings hold: as read at the start, then as last written. It differs from what shows until that is
+    /// written, and stays so when a write fails.
+    /// </summary>
+    public (string Theme, ThemeMode Mode) Stored { get; private set; }
 
     public bool IsDark => _app.ActualThemeVariant == ThemeVariant.Dark;
 
@@ -85,10 +90,9 @@ public sealed class ThemeService
     public string? Save()
     {
         _writes.Wait();
-        var (theme, mode) = (Theme, Mode);
-        _saves++;
+        var (theme, mode, save) = (Theme, Mode, ++_saves);
         var error = Write(theme, mode);
-        if (error is null) Saved?.Invoke(theme, mode);
+        if (error is null) Wrote(save, theme, mode);
         return error;
     }
 
@@ -103,17 +107,19 @@ public sealed class ThemeService
         _writes = _writes.ContinueWith(
             _ =>
             {
-                if (Write(theme, mode) is null)
-                {
-                    // Not if something newer has been saved meanwhile.
-                    Dispatcher.UIThread.Post(() => { if (save == _saves) Saved?.Invoke(theme, mode); });
-                }
+                if (Write(theme, mode) is null) Dispatcher.UIThread.Post(() => Wrote(save, theme, mode));
             },
             CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
     /// <summary>Ends when the theme button's writes are done.</summary>
     internal Task Written => _writes;
+
+    // The button's writes are reported late: an older one does not replace what a newer one stored.
+    private void Wrote(int save, string theme, ThemeMode mode)
+    {
+        if (save > _storedSave) (_storedSave, Stored) = (save, (theme, mode));
+    }
 
     private string? Write(string theme, ThemeMode mode)
     {
@@ -140,6 +146,7 @@ public sealed class ThemeService
             "dark" => ThemeMode.Dark,
             _ => ThemeMode.System,
         });
+        Stored = (Theme, Mode);
     }
 
     // The new pack goes in before the old one leaves, so that no control is ever without its tokens.

@@ -442,17 +442,19 @@ internal static class WholeLook
             await gate.Task.WaitAsync(ct);
             throw new OperationCanceledException(ct);
         };
+        var wait = OpeningPage.Wait;
+        OpeningPage.Wait = (_, _) => Task.CompletedTask;   // the column shows at once
         try
         {
             window.Show();
             var open = shell.OpenLibraryAsync(new HostOpenRequest(f.Root, false));
-            await Task.Delay(OpeningPage.ShowAfter + TimeSpan.FromMilliseconds(100), Ct);
             await walk.ScreenAsync("opening", window);
             gate.TrySetResult();
             await open;
         }
         finally
         {
+            OpeningPage.Wait = wait;
             window.Close();
         }
     }

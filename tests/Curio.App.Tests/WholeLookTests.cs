@@ -78,9 +78,8 @@ public sealed partial class WholeLookTests
         var words = Word().Matches(text).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
         // The tag colours' keys are put together from the colour's name.
         words.UnionWith(TagPalette.Names.Select(n => $"Tag{char.ToUpperInvariant(n[0])}{n[1..]}Brush"));
-        // Put together from the kind of file, and the text sizes are one shared scale (spec §5.1).
+        // Put together from the kind of file.
         words.UnionWith(TokenKeys.Icons.Where(k => k.StartsWith("Placeholder", StringComparison.Ordinal)));
-        words.Add("FontSizeSection");
         var unused = Sources("Themes", "*.axaml").SelectMany(f => Definition().Matches(File.ReadAllText(f)).Select(m => m.Groups[1].Value))
             .Where(k => !words.Contains(k)).Distinct().Order().ToList();
         Assert.True(unused.Count == 0, string.Join(Environment.NewLine, unused));

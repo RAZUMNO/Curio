@@ -13,23 +13,19 @@ public sealed record ModeOption(ThemeMode Value, string Text)
 
 /// <summary>
 /// The Appearance section of Settings. A choice shows as soon as it is made; <see cref="Keep"/> stores it and
-/// <see cref="Undo"/> goes back to the one stored last, which the header's theme button can change meanwhile.
+/// <see cref="Undo"/> goes back to <see cref="ThemeService.Stored"/>, which the header's theme button can change meanwhile.
 /// UI thread only; <see cref="Leave"/> lets go of the theme service.
 /// </summary>
 public sealed partial class AppearanceViewModel : ObservableObject
 {
     private readonly ThemeService _themes;
-    private string _theme;
-    private ThemeMode _mode;
     private bool _left;
 
     public AppearanceViewModel(ThemeService themes)
     {
         ArgumentNullException.ThrowIfNull(themes);
         _themes = themes;
-        (_theme, _mode) = (themes.Theme, themes.Mode);
         themes.Changed += OnChanged;
-        themes.Saved += OnSaved;
     }
 
     public IReadOnlyList<ThemeEntry> Themes { get; } = ThemeList.All;
@@ -68,7 +64,7 @@ public sealed partial class AppearanceViewModel : ObservableObject
     /// <summary>False for a theme that has one version only.</summary>
     public bool CanPickMode => _themes.Pack.HasLight;
 
-    public bool IsDirty => Theme != _theme || Mode != _mode;
+    public bool IsDirty => (Theme, Mode) != _themes.Stored;
 
     /// <summary>Stores what shows, if it is not what is stored. Null when nothing is left to store, else why not.</summary>
     public string? Keep() => IsDirty ? _themes.Save() : null;
@@ -76,7 +72,7 @@ public sealed partial class AppearanceViewModel : ObservableObject
     /// <summary>Shows what is stored again.</summary>
     public void Undo()
     {
-        if (!_left && IsDirty) _themes.Apply(_theme, _mode);
+        if (!_left && IsDirty) _themes.Apply(_themes.Stored.Theme, _themes.Stored.Mode);
     }
 
     /// <summary>The window is gone: what was not kept is undone.</summary>
@@ -85,7 +81,6 @@ public sealed partial class AppearanceViewModel : ObservableObject
         Undo();
         _left = true;
         _themes.Changed -= OnChanged;
-        _themes.Saved -= OnSaved;
     }
 
     private void OnChanged()
@@ -95,6 +90,4 @@ public sealed partial class AppearanceViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedMode));
         OnPropertyChanged(nameof(CanPickMode));
     }
-
-    private void OnSaved(string theme, ThemeMode mode) => (_theme, _mode) = (theme, mode);
 }

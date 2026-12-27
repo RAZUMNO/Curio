@@ -85,8 +85,7 @@ public sealed class SettingsSaveFailureTests
         try
         {
             themes.Apply("curio", ThemeMode.Dark);
-            var saved = 0;
-            themes.Saved += (_, _) => saved++;
+            themes.Save();
             Directory.CreateDirectory(path + ".tmp");
 
             themes.Toggle();
@@ -94,7 +93,92 @@ public sealed class SettingsSaveFailureTests
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(ThemeMode.Light, themes.Mode);
-            Assert.Equal(0, saved);
+            Assert.Equal(("curio", ThemeMode.Dark), themes.Stored);
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+    }
+
+    // The header's button could not write light: Settings, opened after that, still has it to write.
+    [AvaloniaFact]
+    public async Task A_mode_the_header_button_could_not_write_is_saved_from_Settings()
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var themes = Themes(f);
+        var blocked = Path.Combine(f.Library.Tmp.Path, "settings.json.tmp");
+        Directory.CreateDirectory(blocked);
+        SettingsViewModel? vm = null;
+        try
+        {
+            themes.Toggle();
+            await themes.Written;
+            Dispatcher.UIThread.RunJobs();
+            Directory.Delete(blocked);
+
+            vm = new SettingsViewModel(f.Host, f.Ui with { Themes = themes });
+            await vm.SettledAsync();
+            Assert.True(vm.Appearance.IsDirty);
+
+            await vm.SaveCommand.ExecuteAsync(null);
+
+            Assert.Equal("light", f.AppSettings.Load().ThemeMode);
+            Assert.False(vm.Appearance.IsDirty);
+        }
+        finally
+        {
+            if (vm is not null) await vm.CloseAsync();
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+    }
+
+    // Stored is what the file holds: what was read, then the last write that worked.
+    [AvaloniaFact]
+    public async Task What_is_stored_follows_the_reads_and_the_writes_that_worked()
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        var store = new AppSettingsStore(path);
+        store.Save(new AppSettings { ThemeMode = "dark" });
+        var themes = new ThemeService(Application.Current!, store);
+        try
+        {
+            themes.ApplyStored();
+            Assert.Equal(("curio", ThemeMode.Dark), themes.Stored);
+
+            themes.Toggle();
+            await themes.Written;
+            Directory.CreateDirectory(path + ".tmp");
+            themes.Toggle();   // cannot be written
+            await themes.Written;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(("curio", ThemeMode.Light), themes.Stored);
+            Assert.Equal("light", store.Load().ThemeMode);
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+    }
+
+    // A write of the button reported late does not take the place of a newer save.
+    [AvaloniaFact]
+    public async Task A_late_report_of_an_older_write_does_not_undo_a_newer_one()
+    {
+        using var tmp = new TempDir();
+        var themes = new ThemeService(Application.Current!, new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")));
+        try
+        {
+            themes.Apply("curio", ThemeMode.Dark);
+            themes.Toggle();
+            themes.Apply("curio", ThemeMode.System);
+            themes.Save();   // waits for the button's write, whose report is still queued
+            await themes.Written;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(("curio", ThemeMode.System), themes.Stored);
         }
         finally
         {

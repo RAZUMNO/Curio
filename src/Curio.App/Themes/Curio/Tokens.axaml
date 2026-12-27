@@ -1,8 +1,7 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Curio's colours: the variables of docs/design/boards/curio-default.html. The tag colours are darker or lighter than
-       the board's where a tag would be hard to read; the banners and the danger colours are not on it.
-        -->
+       the board's where a tag would be hard to read; the banners and the danger colours are not on it. -->
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">
       <SolidColorBrush x:Key="ChromeBrush" Color="#FF1E2526" />

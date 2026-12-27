@@ -64,9 +64,10 @@ public class TagsPageRowTests
         list.ContainerFromIndex(2)!.Focus(NavigationMethod.Tab);
         f.Tags.Selection.Select(2);
 
+        foreach (var held in new[] { RawInputModifiers.None, RawInputModifiers.Control, RawInputModifiers.Shift })
         foreach (var key in new[] { PhysicalKey.ArrowLeft, PhysicalKey.ArrowRight })
         {
-            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyPressQwerty(key, held);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal([2], f.Tags.Selection.SelectedIndexes);
         }

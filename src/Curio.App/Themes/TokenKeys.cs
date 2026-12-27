@@ -33,7 +33,7 @@ public static class TokenKeys
         "InboxGeometry", "FilesGeometry", "TagsGeometry", "TrashGeometry", "SearchGeometry",
         "PlusGeometry", "ArrowGeometry", "BackGeometry", "JobsGeometry", "ReviewGeometry", "CheckGeometry",
         "SunGeometry", "MoonGeometry", "SettingsGeometry", "CloseGeometry", "PickGeometry",
-          "WarningGeometry", "ErrorGeometry", "RingGeometry",
+        "WarningGeometry", "ErrorGeometry", "RingGeometry",
         "WindowMinimizeGeometry", "WindowMaximizeGeometry", "WindowRestoreGeometry", "WindowCloseGeometry",
         "PlaceholderImageGeometry", "PlaceholderVideoGeometry", "PlaceholderAnimationGeometry", "PlaceholderVectorGeometry",
         "PlaceholderOtherGeometry", "PlaceholderUnsupportedGeometry", "PlaceholderQuarantinedGeometry",
@@ -51,7 +51,7 @@ public static class TokenKeys
     public static IReadOnlyList<string> SharedMetrics { get; } =
     [
         "Space1", "Space2", "Space3", "Space4", "Space6",
-        "FontSizeSmall", "FontSizeSecondary", "FontSizeBody", "FontSizeSection", "FontSizeHeading", "FontSizeLarge",
+        "FontSizeSmall", "FontSizeSecondary", "FontSizeBody", "FontSizeHeading", "FontSizeLarge",
         "FontSizeTitle", "TitleRowHeight", "TitleLineHeight", "TitleTextMargin", "TitleNameMinWidth", "TitleParentsMinWidth", "SortArrowSize",
         "SortArrowGap", "FeedbackMargin",
         "TagsPageTopPadding", "TagsPageFilterWidth", "TagsPageGroupsMargin", "TagsPageHeadMargin", "TagsPageHeadHeight",

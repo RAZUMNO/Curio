@@ -57,7 +57,7 @@ public class ThemeTokenTests
             }),
         ];
 
-        Assert.Equal([12, 13, 14, 15, 16, 20, 26], sizes);
+        Assert.Equal([12, 13, 14, 16, 20, 26], sizes);   // nothing is drawn at 15
         Assert.True(Application.Current!.TryGetResource("FontSizeBody", ThemeVariant.Dark, out var body));
         Assert.Equal(14d, body);
     }

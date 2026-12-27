@@ -81,6 +81,14 @@ public class StartSnapshotTests
             await gate.Task.WaitAsync(ct);
             throw new OperationCanceledException(ct);
         };
+        var delay = new TaskCompletionSource();
+        var asked = TimeSpan.Zero;
+        var wait = OpeningPage.Wait;
+        OpeningPage.Wait = (time, ct) =>
+        {
+            asked = time;
+            return delay.Task.WaitAsync(ct);
+        };
         try
         {
             window.Show();
@@ -89,7 +97,8 @@ public class StartSnapshotTests
             var column = window.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "OpeningColumn");
             Assert.Equal(0, column.Opacity);   // a quick opening shows nothing that would flash
 
-            await Task.Delay(OpeningPage.ShowAfter + TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+            Assert.Equal(TimeSpan.FromMilliseconds(200), asked);
+            delay.SetResult();
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(1, column.Opacity);
@@ -102,6 +111,7 @@ public class StartSnapshotTests
         }
         finally
         {
+            OpeningPage.Wait = wait;
             window.Close();
             App.Themes.Apply("curio", ThemeMode.System);
         }
