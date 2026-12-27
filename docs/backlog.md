@@ -512,6 +512,15 @@ too soon and a stale tile can show until the grid is read again. Nothing is lost
 
 **Done when:** ids are held until the last request that has them ends, with a test.
 
+### B-15 · A trashed file with a damaged copy in `.trash` cannot be deleted by the user
+
+From the trash-delete plan (2026-12-27). A trashed file whose good copy is still in the store, while `.trash` holds other
+bytes under its name (damage): `TrashPlacement` (`src/Curio.Data/Library`) throws on each try, so
+`TrashService.DeleteAsync` keeps the file in the Trash and only the 30-day clean-up removes it. Do not simply let such
+files into the batch: with a locked stored copy the library check would bring the file back in Review.
+
+**Done when:** the user can delete such a file, with a test.
+
 ## Notes for later milestones
 
 ### M3 · Opening a file in an external viewer

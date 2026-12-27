@@ -70,7 +70,7 @@ $hold = [System.IO.File]::Open(PATH, 'Open', 'Read', 'Read')
    in Curio, click the video and press **Del**. Expected: "Moved 1 file to the Trash.", and the file is still in that
    folder under `files`.
 9. In **Trash**, click the video, press **Del** and confirm. Expected: the video stays in the Trash, and "1 file was not
-   deleted, because another program is using it. Close that program and try again." In PowerShell, type `$hold.Close()`.
+   deleted, because it could not be moved. Another program may be using it: close that program and try again." In PowerShell, type `$hold.Close()`.
    In Curio, delete the video again. Expected: it is gone, "Deleted 1 file for good. … freed.", and the file is neither
    under `files` nor in `.trash` (press F5 in File Explorer).
 

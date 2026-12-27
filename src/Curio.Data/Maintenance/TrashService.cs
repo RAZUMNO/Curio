@@ -186,6 +186,8 @@ public sealed class TrashService
         var dn = _s.Settings.RememberDeleted ? 1 : 0;
         if (files.Count == 0) return _s.ProveFilesRoot() ? new TrashDeletion([], [], 0, 0, []) : throw new FilesRootUnavailableException();
         var asked = Read(files);
+        // Before anything moves: a file in another folder under one of these names is not ours to take.
+        if (!_s.ProveFilesRoot()) throw new FilesRootUnavailableException();
         var held = await TakeFromStoreAsync(asked, layout, ct).ConfigureAwait(false);
         // Also when all are held: the batch proves the folder first, and one that went away is not "in use".
         var batch = await RemoveBatchAsync([.. asked.Except(held)], layout, dn, ct).ConfigureAwait(false)

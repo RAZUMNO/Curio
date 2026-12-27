@@ -155,6 +155,25 @@ public class TrashDeleteTests
     }
 
     [Fact]
+    public async Task A_folder_that_is_not_the_librarys_has_nothing_moved()
+    {
+        await using var f = await PipelineFixture.CreateAsync();
+        var ids = await TrashedAsync(f, 5);
+        var stored = Stored(f, Row(f, ids[0]));
+        var trash = Service(f);
+        var asked = trash.List();
+        var root = f.Session.Layout.FilesRoot;
+        Directory.Move(root, root + ".away");
+        Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
+        await File.WriteAllTextAsync(stored, "file x", Ct);   // the first file's bytes, in another folder
+
+        await Assert.ThrowsAsync<FilesRootUnavailableException>(() => trash.DeleteAsync(asked, Ct));
+
+        Assert.True(File.Exists(stored));
+        Assert.Equal(5, f.Count("SELECT count(*) FROM files WHERE status='trashed'"));
+    }
+
+    [Fact]
     public async Task A_missing_stored_copy_is_kept_when_the_folder_shows_no_file_of_ours()
     {
         await using var f = await PipelineFixture.CreateAsync();

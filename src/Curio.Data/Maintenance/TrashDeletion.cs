@@ -8,5 +8,5 @@ public sealed record TrashedFile(long Id, long TrashedAt, long Size);
 /// <param name="Missing">Kept: their stored copy was not found.</param>
 /// <param name="Left">How many of the deleted still have a file on disk.</param>
 /// <param name="FreedBytes">Sizes of the files really removed.</param>
-/// <param name="InUse">Kept in the Trash: another program has the stored copy open, so it could not be taken out of the store.</param>
+/// <param name="InUse">Kept in the Trash: the stored copy could not be taken out of the store (another program may have it open).</param>
 public sealed record TrashDeletion(IReadOnlyList<long> Deleted, IReadOnlyList<long> Missing, int Left, long FreedBytes, IReadOnlyList<long> InUse);

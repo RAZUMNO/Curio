@@ -50,3 +50,10 @@
 - Task 3: complete (e6b39caf). Pictures looked at by the controller: dark and smallest window, three buttons fit on the line.
 - Task 4: complete (a402c07a). Full run on e6b39caf: Core 972, Online 149, Data 1947 (11 skipped), App 2889 (43 skipped) pass;
   Media 984 pass, 28 skipped, the known apng test failed under load and passed alone. `dotnet publish -r linux-x64`: no warning.
+- Final review round 1 (Opus High, 5a37d4a0..25c5c938): no path that deletes a file nobody asked about. One Important, four
+  Minor; B-14 may wait. All five are fixed in one wave, then round 2 looks at that wave only.
+- Ruling: a file that can't be moved into `.trash` before the delete (open in another program since its Del) is not deleted: its
+  row stays, and the message says so. Before, its row went and the library check brought the file back in Review. The spec's
+  "a file that is locked is left to the library check" stays for files that lie in `.trash` — costs one more message pair.
+- Ruling: `ToastDeleteLeft…` no longer promises that the check removes the file, because it does not when the user vouched for
+  the files folder.
