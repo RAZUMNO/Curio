@@ -166,6 +166,8 @@ public class JobSchedulerTests
 
         s.Resume("import");
         first.SetResult();
+        for (var waited = System.Diagnostics.Stopwatch.StartNew(); order.IsEmpty && waited.Elapsed < Limit;)
+            await Task.Delay(5, TestContext.Current.CancellationToken);
         await Task.Delay(100, TestContext.Current.CancellationToken);
         Assert.Equal(["l1"], order);   // the second loop waits for the import that now runs
         import.SetResult();

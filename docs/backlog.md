@@ -412,6 +412,9 @@ edit, against 1.4 s on GitHub's Linux machine and 0.86 s on RAZUMNO's PC (2026-1
 Curio on Windows. Also over their budgets there: `TagChipsPerformanceTests.Thousands_of_tags_do_not_freeze_the_panel`
 (longest step 83 ms) and the far end of the sort (ts-uee.28: 32 ms; GitHub's Linux machine 44 ms).
 
+Since 0.1.3 CI's temp folder is on the other disk (D:), and the test projects run one after another. Look at the times and
+the disk space of a run after that before doing more.
+
 **Done when:** the step has the room it needs (a temp folder on the other disk) and ends in about 20 minutes.
 
 ### B-18 · Curio started while its update runs may just vanish
