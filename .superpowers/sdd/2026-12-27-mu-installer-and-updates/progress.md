@@ -117,3 +117,7 @@
 - Task 15 (new, from that test): complete (2e98978, cc3145d; Sonnet Medium), read by the controller (Opus): approved. Online 154, App 2901 pass.
   - Ruling: a test version switches test versions on once and stores it, so removing its mark later does not end them - RAZUMNO's wish read as 'stay on that track' - cost if wrong: testers untick once.
   - Ruling: a stored false of 0.1.0/0.1.1 counts as a choice, though those versions wrote it unasked - only copies of the first day are affected - cost: they tick the box once.
+- 0.1.2 released by RAZUMNO (run 52315792944, main 9dfb4fb, 2026-12-28); files, signature and list checked.
+- Task 16 (new): complete (011a4f5; Sonnet Medium), read by the controller (Opus): approved. Online 173, App 2918 pass. RAZUMNO saw that Task 15's rule takes a 0.9 tester past 1.0 to 1.1 alpha; the running version's mark decides now, and only a click is a choice.
+  - Ruling: a finished version ends the test versions for who never chose - RAZUMNO's example - cost if wrong: testers tick the box by hand.
+  - Ruling: step 7 of Task 14 (remove the pre-release mark) waits for 1.0, unless RAZUMNO decides otherwise: a mark removed from a 0.x would end the test versions there.
