@@ -41,3 +41,8 @@
   pictures are the same apart from noise: 77 of 453 already differ between two runs of the old code.
   - One token more than planned: `AppNameFontWeight` ("Curio" on the start page is Bold, other headings SemiBold).
   - Carried into Task 5: in narrow windows the right side lies over the grid with `PanelFillBrush`; a see-through fill shows it.
+- Task 2: complete (73c6864, easy: no review of its own; gallery and popups looked at by the controller). 3014 pass.
+  - Ruling 4: `TextCentreTests` lets Silver Palace's capitals stand up to 1.2 px off the middle (1.6 device px at 200 %), Curio's
+    bounds are unchanged — its font puts capitals 0.65 px low and layout rounds to whole px — costs a barely lower label.
+  - Skipped: seeing a tokens-only pack fail by name (the failing names were seen in Task 1's tests instead).
+  - Carried into Task 5: `PanelFillBrush` is nearly solid (F2) instead of the board's .8, for narrow windows.
