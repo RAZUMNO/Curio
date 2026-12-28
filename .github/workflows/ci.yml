@@ -65,12 +65,20 @@ jobs:
         id: build
         run: dotnet build --no-restore -c Release
 
+      # Windows keeps its temp folder on C:, which is slow and nearly full on these machines; the runner's own is on D:.
+      # (Linux does not look at these two.)
       - name: Test
         run: dotnet test --no-build -c Release --filter "Category!=Performance"
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
       - name: Performance (reported, not gating)
         continue-on-error: true
         run: dotnet test --no-build -c Release --filter "Category=Performance" --logger "console;verbosity=detailed"
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
       - name: Upload UI snapshots
         if: always()

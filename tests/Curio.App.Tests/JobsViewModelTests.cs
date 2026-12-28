@@ -117,8 +117,19 @@ public class JobsViewModelTests
 {
     private static BatchViewModel? Find(JobsViewModel panel, long id) => panel.Batches.ToArray().FirstOrDefault(b => b.BatchId == id);
 
-    private static Task FinishedAsync(JobsViewModel panel, long id) =>
-        JobsFixture.WaitAsync(() => Find(panel, id) is { Finished: true }, $"batch {id} to finish");
+    // The limit counts from the last job that ended: how long a batch takes says only how fast the machine's disk is.
+    private static async Task FinishedAsync(JobsViewModel panel, long id)
+    {
+        var (watch, done) = (Stopwatch.StartNew(), -1);
+        while (Find(panel, id) is not { Finished: true })
+        {
+            var (now, total) = Find(panel, id) is { } batch ? (batch.Done, batch.Total) : (-1, 0);
+            if (now != done) watch.Restart();
+            done = now;
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"batch {id} stands still at {done} of {total}");
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+    }
 
     [Fact]
     public async Task Problem_rows_show_sanitized_names()
