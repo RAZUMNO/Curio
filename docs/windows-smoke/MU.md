@@ -1,7 +1,8 @@
 # MU Windows smoke checklist: installer and updates
 
-Part 1 was run on Windows on 2026-12-27, part 2 not yet. All of it was built and tested on Linux, where there is no setup
-file to run, no Task Manager and no real update, so this list is about what only your PC can show.
+Part 1 was run on Windows on 2026-12-27, part 2 not yet (0.1.0 is on the releases page since
+2026-12-28). All of it was built and tested on Linux, where there is no setup file to run, no Task Manager and no real
+update, so this list is about what only your PC can show.
 
 It has two parts. **Part 1** (about 20 minutes, plus the build) was done on the branch, before the pull request was
 merged. **Part 2** (about 30 minutes) is done later, when the code is public and versions 0.1.0 and 0.1.1 exist.
