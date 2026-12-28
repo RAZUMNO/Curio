@@ -192,11 +192,11 @@ where it left off. An import you cancel stops and does not resume.
 |---|---|---|
 | M0 Foundation | App shell, dark and light, a thumbnail grid that scrolls 500,000 items smoothly, CI with a NativeAOT Windows build | **Done** |
 | M1a Library engine | Library folder, database, import pipeline, all hashes, near-duplicate hold, trash, library check, backups | **Done** |
-| M1b See and find | Thumbnails for images and videos, previews that play in the grid, import and review screens, search, settings | **Done**, checked on Windows |
-| M2a Tags | Tags, groups, synonyms and parents, suggestions, bulk tagging, rating, Inbox and archive, tag search, restoring a backup | **Done**, checked on Windows |
-| M2b Organize | Folders, smart folders, folder import, export | **Built**, not yet checked on Windows |
-| MD-a New look | A new page layout and the Curio theme on every screen, light and dark | **Done**, checked on Windows |
-| MU Installer and updates | One setup file; Curio finds, checks and installs its own new versions | **Built**; installing checked on Windows, updating not yet |
+| M1b See and find | Thumbnails for images and videos, previews that play in the grid, import and review screens, search, settings | **Done** |
+| M2a Tags | Tags, groups, synonyms and parents, suggestions, bulk tagging, rating, Inbox and archive, tag search, restoring a backup | **Done** |
+| M2b Organize | Folders, smart folders, folder import, export | **Done** |
+| MD-a New look | A new page layout and the Curio theme on every screen, light and dark | **Done** |
+| MU Installer and updates | One setup file; Curio finds, checks and installs its own new versions | **Done** |
 | MD-b Themes | Three more themes to choose from in Settings | Planned |
 | M3 Viewer | In-app image and video viewer, external viewers | Planned |
 | M4–M6 Online | Accounts, downloads, booru sites, reverse image search | Planned |
@@ -219,11 +219,8 @@ yet: idle memory (about 190 MB without tags, more with many tags), and one rare 
 (50,000 matches at the far end of the sort, 36–53 ms). The speed targets have not been measured
 on Windows. There, on 2026-12-23, idle memory was about 180 MB and the program folder 121 MB.
 
-The Windows checklists of M1 ([M1.md](docs/windows-smoke/M1.md)), M2a ([M2a.md](docs/windows-smoke/M2a.md)) and
-the new look ([MDa.md](docs/windows-smoke/MDa.md)) have passed, after fixes. Part 1 of the installer's
-([MU.md](docs/windows-smoke/MU.md)), installing, starting and uninstalling, was run on 2026-12-27. Still open are M2b's
-([M2b.md](docs/windows-smoke/M2b.md)) and part 2 of MU, updating, which needs the first releases. GitHub CI is not
-running.
+The Windows checklists of every finished milestone since M1, and the one for deleting files for
+good, have passed. They are in [docs/windows-smoke](docs/windows-smoke/).
 
 ---
 
