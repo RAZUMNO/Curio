@@ -32,3 +32,12 @@
 
 ## Progress
 
+- Baseline on 0ad18a4 (no ffmpeg in artifacts), 8.5 min: Core 972, Online 173, Data 1954 (11 skipped), App 2939 (43 skipped)
+  pass; Media 984 pass, 28 skipped, 1 failed under load (`An_apng_frame_that_lasts_for_hours…`, known from MU and TD).
+- Ruling 3: at the end of a task only `Curio.App.Tests` runs whole (8.5 min); the libraries are not touched. The whole
+  solution runs in Task 9 and in CI.
+- 0.1.5 was released 2026-12-28 22:24 UTC, so 0.2.0 stands on its own.
+- Task 1: complete (9e54c3e, easy: no review of its own; new controls and the report read by the controller). 2956 pass. Curio's
+  pictures are the same apart from noise: 77 of 453 already differ between two runs of the old code.
+  - One token more than planned: `AppNameFontWeight` ("Curio" on the start page is Bold, other headings SemiBold).
+  - Carried into Task 5: in narrow windows the right side lies over the grid with `PanelFillBrush`; a see-through fill shows it.
