@@ -24,6 +24,7 @@ internal sealed class UpdateSettings
     private Version? _tried;
     private (string? Version, bool IsTest) _mark, _storedMark;
     private bool _markUnsaved;   // _mark was answered to this run and is not in the file: it counts over what is read
+    private int? _openTick;      // the click that ticked the box before the running version's mark was known
 
     public UpdateSettings(AppSettingsStore store, Lock gate)
     {
@@ -99,7 +100,8 @@ internal sealed class UpdateSettings
 
     /// <summary>
     /// As <see cref="SetAutomaticAsync"/>. On while a test version runs is no choice: test versions come until the finished
-    /// one, as for who never touched the switch, so that switching it off and on again does not lead past it.
+    /// one, as for who never touched the switch, so that switching it off and on again does not lead past it. While it is
+    /// not known whether one runs, on is stored as such, and <see cref="SawMark"/> decides what it meant.
     /// </summary>
     public Task SetTestsAsync(bool on)
     {
@@ -108,6 +110,7 @@ internal sealed class UpdateSettings
             bool? choice = on && KnownTest ? null : on;
             _tests = choice;
             var click = ++_testsClicks;
+            _openTick = on && !MarkKnown ? click : null;
             return OrGoBack(Write(s => s with { GetTestVersions = choice }, () => _storedTests = choice), () =>
             {
                 if (click == _testsClicks) _tests = _storedTests;
@@ -118,30 +121,47 @@ internal sealed class UpdateSettings
     /// <summary>
     /// What an answer said about the running version: counts at once, and is written when the file says something else.
     /// Not a click. A write that fails is passed over, and the next answer tries again.
+    /// A tick made while the mark was not known, and still the last click, is made again when a test version runs.
     /// </summary>
-    public async Task SawMarkAsync(bool isTest)
+    /// <returns>
+    /// Settled: such a tick was taken as one on a test version, so the choice is another now. Saved: completes when what
+    /// was to be written is through; it does not throw.
+    /// </returns>
+    public (bool Settled, Task Saved) SawMark(bool isTest)
     {
-        Task write;
         lock (_gate)
         {
             var mark = (Version: AppVersion.Text, IsTest: isTest);
             _mark = mark;
             _markUnsaved = mark != _storedMark;
-            if (!_markUnsaved) return;
-            write = Write(s => s with { UpdateMarkSeenFor = mark.Version, UpdateMarkIsTest = isTest }, () =>
+            var saved = Task.CompletedTask;
+            if (_markUnsaved)
             {
-                _storedMark = mark;
-                if (_mark == mark) _markUnsaved = false;
-            });
-        }
+                var write = Write(s => s with { UpdateMarkSeenFor = mark.Version, UpdateMarkIsTest = isTest }, () =>
+                {
+                    _storedMark = mark;
+                    if (_mark == mark) _markUnsaved = false;
+                });
+                saved = PassOver(write, "The mark of this version");
+            }
 
+            var open = _openTick;
+            _openTick = null;
+            var settled = isTest && open == _testsClicks && _tests == true;
+            if (settled) saved = Task.WhenAll(saved, PassOver(SetTestsAsync(true), "The choice about test versions"));
+            return (settled, saved);
+        }
+    }
+
+    private static async Task PassOver(Task write, string what)
+    {
         try
         {
             await write.ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            Trace.TraceWarning($"The mark of this version could not be saved: {e.GetType().Name}");
+            Trace.TraceWarning($"{what} could not be saved: {e.GetType().Name}");
         }
     }
 

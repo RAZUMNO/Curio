@@ -105,7 +105,13 @@ internal sealed class FakeUpdater : IAppUpdater
         Finding.TrySetResult();
         if (FindGate is { } gate) await gate.Task.WaitAsync(ct);
         if (FindFails is { } e) throw e;
-        var offer = (tests ?? InstalledIsTest ?? knownTest) && OfferedToTesters is not null ? OfferedToTesters : Offered;
+        // As the real one: nobody chose means the finished version, and a test version only while there is none.
+        var offer = tests switch
+        {
+            true => OfferedToTesters ?? Offered,
+            false => Offered,
+            null => Offered ?? (InstalledIsTest ?? knownTest ? OfferedToTesters : null),
+        };
         return new ReleaseAnswer(offer, InstalledIsTest);
     }
 
