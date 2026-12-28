@@ -188,19 +188,22 @@ name of the package that Curio downloads itself.
 - If looking or downloading fails by itself (no network, GitHub's limit of 60 questions an hour, disk full), Curio says
   nothing and tries at the next time. After **Check now** the reason is shown.
 - **A test version leads to its own finished version** (U, 2026-12-28). The box **Get test versions too** is the user's choice,
-  and only a click stores it. As long as nobody chose, the running version decides, by its mark on GitHub:
+  and only a click stores it. As long as nobody chose, the running version decides, by its mark on GitHub. **A tick on a test
+  version** is the same as never touching the box (U, 2026-12-28): who unticks it by mistake and ticks it again gets the
+  finished version and stops there.
 
   | The box | Running | Offered |
   |---|---|---|
-  | ticked by hand | any | the newest version, test or finished |
+  | ticked on a finished version | any | the newest version, test or finished |
   | unticked by hand | any | the newest finished version |
-  | never touched | a finished version | the newest finished version |
-  | never touched | a test version | a finished version that is newer; while there is none, the newest test version |
+  | never touched, or ticked on a test version | a finished version | the newest finished version |
+  | never touched, or ticked on a test version | a test version | a finished version that is newer; while there is none, the newest test version |
 
   So 0.9 (test) goes to 0.9.1 (test), then to 1.0, and not on to 1.1 (test). While somebody gets test versions this way the
   box shows ticked, with "You use a test version, so you get newer ones until the finished version is out." The mark is
   stored with the version it was seen for; after an update the first start looks for it (C). The number of a version says
-  nothing here. **A mark that is removed ends the test versions there** for all who never touched the box.
+  nothing here. **A mark that is removed ends the test versions there** for all who did not tick the box on a finished version.
+  Before the mark of the running version was ever seen, a tick counts as one on a finished version (C).
 - **A version can be withdrawn.** When a look succeeds and the downloaded version is no longer offered, because its release
   was removed or test versions were switched off, the download is deleted and its message goes away. Without a network a
   downloaded version stays good.

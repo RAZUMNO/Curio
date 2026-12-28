@@ -1483,6 +1483,53 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Null(service.Ready);
     }
 
+    // RAZUMNO, 2026-12-28: unticked by mistake and ticked again must not lead past the finished version.
+    [Fact]
+    public async Task Ticked_again_on_a_test_version_it_ends_with_the_finished_one()
+    {
+        RunningATestVersion();
+        var service = Service();
+        await service.CheckNowAsync();
+        await service.SetTestsAsync(false);
+        await Within(service.WhenIdle);
+
+        await service.SetTestsAsync(true);
+        await Within(service.WhenIdle);
+
+        Assert.Equal([null, false, null], _updater.Finds);
+        Assert.Null(Store.Load().GetTestVersions);
+        Assert.True(service.Tests);
+        Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
+    }
+
+    [Theory]
+    [InlineData(true)]     // a finished version runs
+    [InlineData(false)]    // its mark was never seen
+    public async Task Ticked_on_any_other_version_it_brings_every_test_version(bool seen)
+    {
+        if (seen) Marked(test: false);
+        var service = Service();
+
+        await service.SetTestsAsync(true);
+
+        Assert.True(Store.Load().GetTestVersions);
+        Assert.True(service.Tests);
+    }
+
+    // The choice was made on the finished version before: it stays when a test version runs, until somebody clicks there.
+    [Fact]
+    public async Task A_choice_made_on_a_finished_version_stays_on_the_test_version_after_it()
+    {
+        RunningATestVersion();
+        Stored(s => s with { GetTestVersions = true });
+        var service = Service();
+
+        await service.CheckNowAsync();
+
+        Assert.Equal([true], _updater.Finds);
+        Assert.True(Store.Load().GetTestVersions);
+    }
+
     [Fact]
     public async Task A_click_before_the_answer_is_not_overruled_by_it()
     {

@@ -2,7 +2,7 @@
 
 One script does everything: `scripts/release.ps1`. It builds Curio, runs the same checks as CI, signs the list of
 versions and uploads four files as a **test version** (a GitHub pre-release). Copies of Curio
-get it when "Get test versions too" is ticked, or when they run a test version themselves, never touched that box, and no
+get it when "Get test versions too" is ticked, or when they run a test version themselves, did not untick that box, and no
 finished version newer than theirs is out.
 
 ## Before every release
@@ -81,7 +81,8 @@ Test the version on a PC (`docs/windows-smoke/MU.md`). When it is a finished ver
 GitHub and untick **Set as a pre-release**: the same files become the finished version, and everybody gets it.
 
 **Leave the mark on a version that is only a step towards one**, such as all of 0.x before 1.0, also when it is good. People who
-run test versions and never touched "Get test versions too" stop getting them at the first version without the mark.
+run test versions stop getting them at the first version without the mark, unless they tick "Get test versions too" there or
+had ticked it on an earlier finished version.
 
 ### Taking a version back
 
