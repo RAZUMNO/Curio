@@ -112,3 +112,4 @@
 - Task 14, step 5: 0.1.0 released as a test version by RAZUMNO (run 52277944433, 2026-12-28). Its files were downloaded and checked: hashes, signature with the everyday key, Curio's own reading of the list. Not run here: the setup file.
 - A tag on 10,000 files took 32 s on GitHub's Windows machine; RAZUMNO's PC takes 0.86 s, so it is that machine (B-15).
 - Task 14, step 6: 0.1.1 is ts-i9e.10 (the sidebar's least width, 160). Ruling: ts-ahp.42 is closed by the green Windows run 52184613306; ts-ahp.36 stays open by itself.
+- Task 14, step 6: PR 3 merged and 0.1.1 released as a test version by RAZUMNO (run 52305812879, main 4bae4bc, 2026-12-28); files, signature and list checked as for 0.1.0. RAZUMNO runs part 2 of MU.md from step 3. The Trash thread was told that PR 2 need not wait any longer.
