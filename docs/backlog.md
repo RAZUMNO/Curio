@@ -35,14 +35,6 @@ From Task 25 (docs/benchmarks/m1-library.md): the NativeAOT app idles at 188 MB 
 - Working set measured on Windows with the M1 smoke checklist (library page open, playback off, 10 s idle).
 - Under 150 MB, or the largest contributors named and reduced, or the budget changed by the user.
 
-### ts-ahp.42 · Verify the new Windows CI steps once GitHub Actions runs again
-
-Actions has refused jobs since ed7c9d5 (billing). Not yet run on Windows: the four self-test steps from Task 26, the Recycle Bin tests from Task 7a, the ffmpeg rebuild, the 120 MB size check.
-
-**Done when:**
-
-- One green Windows run on the M1b code; wrong expected values corrected; ts-ahp.36 closed.
-
 ### ts-ahp.43 · After restoring a backup: close two small races and unclear messages
 
 From the last M1b check (2026-12-22), none loses a file. Code: LibraryCheck.Restore.cs, LibraryCheck.cs:343-346, ImportPipeline.HoldRestoredAsync, LibraryHost.LookAtRelocatedAsync.
@@ -258,15 +250,6 @@ End with no current item focuses the last item; wrap behaviour on a partial last
 
 Severity: Minor. Confidence: high. Evidence: M0 T7 task review.
 
-### ts-i9e.10 · The sidebar can be dragged to width 0
-
-What is left of an M0 review; the redesign did the rest. In `Views/LibraryPage.axaml` the content and the right side have a
-`MinWidth`, the sidebar's column has none.
-
-**Done when:**
-
-- The sidebar has a least width from a token, or hiding it that way is a recorded decision.
-
 ### ts-i9e.14 · Benchmark the grid in the shipped ListBox configuration
 
 Final M0 review, Minor 3. tests/Curio.App.Tests/GridHost.cs:20-23 measures an ItemsControl with ContentPresenter containers, 160 px cells, 8 columns; the shell's FileGrid (MainWindow.axaml:62-66) is a ListBox (heavier ListBoxItem containers, Multiple selection), 168 px tiles, about 4 columns. docs/benchmarks/m0-grid.md presents its numbers as ST-10 evidence and says to re-measure when the tile template grows; the shipped container is already heavier. Add a performance case (or switch GridHost) for the shipped configuration and update the benchmark doc. Windows smoke step 6 is the real 60 fps check meanwhile.
@@ -420,6 +403,16 @@ The sources of the LGPL libraries in the app (FFmpeg, libvips and what is in it)
 servers (`THIRD-PARTY.md`, the FFmpeg notices). A link that dies leaves a release without the sources it must offer.
 
 **Done when:** it is decided whether to keep copies beside the releases, and if so they are there.
+
+### B-15 · CI: the performance step on Windows takes 49 minutes and runs out of disk space
+
+CI run 52184613306 (2026-12-27). `IdleMemory…` and `ColdStart…` end with "There is not enough space on the disk" (the temp
+folder is on C:). Ten of the minutes are `TagBudgetTests.One_tag_added_to_ten_thousand_files_and_undone`: 32 s for each
+edit, against 1.4 s on GitHub's Linux machine and 0.86 s on RAZUMNO's PC (2026-12-28), so it is that machine and not
+Curio on Windows. Also over their budgets there: `TagChipsPerformanceTests.Thousands_of_tags_do_not_freeze_the_panel`
+(longest step 83 ms) and the far end of the sort (ts-uee.28: 32 ms; GitHub's Linux machine 44 ms).
+
+**Done when:** the step has the room it needs (a temp folder on the other disk) and ends in about 20 minutes.
 
 ## Priority 4: maybe
 

@@ -109,3 +109,6 @@
 - Task 13: complete. PR 30 of the archive merged; the cleaned copy was made from it, checked, built and tested, and is the first history of this repository.
 - Task 14, steps 1 to 4: moved and public since 2026-12-27; what GitHub holds was compared object by object with the checked copy first. The environment `release` is set up by RAZUMNO.
 - CI runs again: main failed 143 tests on Windows and 1 on Linux. 11 fixes (d95fbd2..9045d18): one fault of the app (a public key off the curve threw on Windows instead of being refused), the rest in the tests. B-14 to the backlog. Read by the controller (Opus): approved.
+- Task 14, step 5: 0.1.0 released as a test version by RAZUMNO (run 52277944433, 2026-12-28). Its files were downloaded and checked: hashes, signature with the everyday key, Curio's own reading of the list. Not run here: the setup file.
+- A tag on 10,000 files took 32 s on GitHub's Windows machine; RAZUMNO's PC takes 0.86 s, so it is that machine (B-15).
+- Task 14, step 6: 0.1.1 is ts-i9e.10 (the sidebar's least width, 160). Ruling: ts-ahp.42 is closed by the green Windows run 52184613306; ts-ahp.36 stays open by itself.

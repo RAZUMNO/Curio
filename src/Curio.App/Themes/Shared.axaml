@@ -45,7 +45,9 @@
   <GridLength x:Key="SplitterColumnWidth">1</GridLength>
   <!-- The library page's sidebar and inspector columns (220 and 316 px). -->
   <GridLength x:Key="SidebarWidth">220</GridLength>
-  <!-- The splitters stop here: room for a long number and the folder's controls on a line. -->
+  <!-- The splitters stop here: a folder's name beside its number, and in the content a long number and the folder's
+       controls on a line. -->
+  <x:Double x:Key="SidebarMinWidth">160</x:Double>
   <x:Double x:Key="ContentMinWidth">360</x:Double>
   <GridLength x:Key="InspectorWidth">316</GridLength>
   <x:Double x:Key="StartPageWidth">420</x:Double>
