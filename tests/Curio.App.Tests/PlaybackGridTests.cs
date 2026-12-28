@@ -42,7 +42,7 @@ public class PlaybackGridTests
             before?.Invoke(grid);
             grid.Host = await grid._fixture.OpenAsync(create: true);
             grid.Ui = SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, grid._fixture.Tmp.Path) with { Playback = grid.Clock };
-            grid.Vm = new GridViewModel(grid.Host, grid.Ui, new FakeSearchEngine(), grid.Tiles, grid.Loops);
+            grid.Vm = new GridViewModel(grid.Host, grid.Ui, new FakeSearchEngine(), grid.Tiles, grid.Loops).WithAnimations();
             grid.View = new ResultsGrid { DataContext = grid.Vm };
             grid.Window = new Window { Width = 800, Height = 600, Content = grid.View };
             grid.Window.Show();

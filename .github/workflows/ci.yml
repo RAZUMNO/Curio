@@ -62,6 +62,7 @@ jobs:
           dotnet tool restore
 
       - name: Build
+        id: build
         run: dotnet build --no-restore -c Release
 
       - name: Test
@@ -79,23 +80,25 @@ jobs:
           path: artifacts/snapshots
           if-no-files-found: ignore
 
+      # The Windows checks from here run after failed tests too, so that one run shows everything; the job stays red.
       - name: Publish NativeAOT (win-x64)
-        if: runner.os == 'Windows'
+        id: publish
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os == 'Windows' }}
         run: dotnet publish src/Curio.App/Curio.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64
 
       - name: Check install size
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' && runner.os == 'Windows' }}
         shell: bash
         run: bash scripts/check-publish-size.sh artifacts/publish/win-x64 130  # 120 again with M3 (ts-sla)
 
       - name: Check licence notices
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' && runner.os == 'Windows' }}
         shell: bash
         run: bash scripts/check-publish-notices.sh artifacts/publish/win-x64
 
       # The published app's native paths, the same as a release runs (scripts/self-tests.ps1).
       - name: NativeAOT self-tests
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' && runner.os == 'Windows' }}
         shell: pwsh
         run: ./scripts/self-tests.ps1 -App artifacts/publish/win-x64
 

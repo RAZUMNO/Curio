@@ -54,7 +54,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
         var loop = Loops.Webp(256, 192, 100, 100);
         var loops = new FakeLoopSource { Loop = _ => loop, Stored = _ => loop };
         var ui = SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, f.Tmp.Path) with { Playback = clock };
-        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, loops);
+        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, loops).WithAnimations();
         var view = new ResultsGrid { DataContext = vm };
         var window = new Window { Width = 1280, Height = 800, Content = view };
         window.Show();
@@ -120,7 +120,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
         var loop = Loops.Webp(256, 192, [.. Enumerable.Repeat(100, 10)]);
         var posted = new QueuedUiDispatcher();
         var ui = SearchTestSupport.Ui(posted, f.Tmp.Path) with { Playback = clock };
-        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, new FakeLoopSource { Loop = _ => loop, Stored = _ => loop });
+        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, new FakeLoopSource { Loop = _ => loop, Stored = _ => loop }).WithAnimations();
         vm.Player.PlayWhileScrolling = playWhileScrolling;
         var view = new ResultsGrid { DataContext = vm };
         var window = new Window { Width = 1280, Height = 800, Content = view };
@@ -211,7 +211,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
         var loops = new FakeLoopSource { Loop = _ => loop, Stored = _ => loop };
         var posted = new QueuedUiDispatcher();
         var ui = SearchTestSupport.Ui(posted, f.Tmp.Path) with { Playback = clock };
-        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, loops);
+        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, loops).WithAnimations();
         var view = new ResultsGrid { DataContext = vm };
         var window = new Window { Width = 1280, Height = 800, Content = view };
         window.Show();
@@ -292,7 +292,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
         var loop = Loops.Webp(256, 256, 100, 100);
         var clock = new ManualPlaybackClock();
         var ui = SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, f.Tmp.Path) with { Playback = clock };
-        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, new FakeLoopSource { Loop = _ => loop, Stored = _ => loop });
+        var vm = new GridViewModel(host, ui, new FakeSearchEngine(), source, new FakeLoopSource { Loop = _ => loop, Stored = _ => loop }).WithAnimations();
         var decodes = new List<Task>();
         vm.Player.Work = work =>
         {
