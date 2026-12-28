@@ -95,6 +95,24 @@ public class LayoutRoomTests
         Assert.True(edge > 220, $"the sidebar could not be widened: {edge}");
     }
 
+    [AvaloniaTheory]
+    [InlineData(900, 560)]
+    [InlineData(1440, 900)]
+    public async Task The_sidebar_cannot_be_dragged_away(int width, int height)
+    {
+        await using var f = await FolderFixture.OpenAsync(3, width: width, height: height);
+        Settle(f);
+
+        Drag(f, 1, 0);
+        Assert.Equal(160, Width(f, 0), 0.5);
+        NothingLeaves(f, "sidebar at its least width");
+
+        await ResizeAsync(f, width + 100, height);
+        Assert.Equal(160, Width(f, 0), 0.5);
+        Drag(f, 1, 300);
+        Assert.InRange(Width(f, 0), 280, 320);
+    }
+
     [AvaloniaFact]
     public async Task A_sidebar_dragged_wide_gives_way_to_the_header_and_comes_back()
     {

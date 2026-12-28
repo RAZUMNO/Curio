@@ -146,6 +146,8 @@ and not M2a.
 - The far end with 50,000 matches (bead ts-uee.28).
 - **Windows:** start-up, idle memory and every timing here are Linux numbers; the NativeAOT build has to be measured on the
   user's PC.
+  One timing is measured there (2026-12-28, 16 cores, 5e637c1): a tag added to 10,000 files 859 ms (worst 1,565 of 9),
+  undone 847 ms (worst 1,058); budget 1 s.
 
 ---
 
