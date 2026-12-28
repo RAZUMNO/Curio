@@ -158,6 +158,50 @@ public class UpdateMessageTests
     }
 
     [AvaloniaFact]
+    public async Task A_withdrawn_version_that_comes_back_is_told_again()
+    {
+        await using var rig = new UpdateRig(stored: s => s with { GetTestVersions = true });
+        rig.Updater.OfferedToTesters = FakeUpdater.Offer(Next, test: true);
+        await rig.CheckAsync();
+        var message = Message(rig);
+        // Behind an error: still in the line, not closed.
+        var error = new ToastMessage("failed", []);
+        rig.Toasts.Show(error);
+
+        await Switch(rig, tests: false);
+        Assert.False(rig.Toasts.IsPending(message));
+        rig.Toasts.Close(error);
+        Assert.Null(rig.Toasts.Current);
+
+        await Switch(rig, tests: true);
+
+        Message(rig);
+    }
+
+    [AvaloniaFact]
+    public async Task A_message_that_was_closed_stays_closed_when_its_version_comes_back()
+    {
+        await using var rig = new UpdateRig();
+        await rig.FindAsync(Next);
+        rig.Toasts.Close(Message(rig));
+
+        rig.Updater.Offered = null;
+        await rig.CheckAsync();
+        await rig.FindAsync(Next);
+
+        Assert.Equal(Next, rig.Service.Ready?.Version);
+        Assert.Null(rig.Toasts.Current);
+    }
+
+    private static async Task Switch(UpdateRig rig, bool tests)
+    {
+        rig.Updates.Tests = tests;
+        await rig.Updates.Saving;
+        await rig.Service.WhenIdle;
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
     public async Task What_is_new_opens_the_release_page_and_keeps_the_message()
     {
         await using var rig = new UpdateRig();

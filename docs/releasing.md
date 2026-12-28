@@ -2,7 +2,8 @@
 
 One script does everything: `scripts/release.ps1`. It builds Curio, runs the same checks as CI, signs the list of
 versions and uploads four files as a **test version** (a GitHub pre-release). Only copies of Curio with "Get test
-versions too" switched on get it.
+versions too" switched on get it. Curio switches that on by itself when the version it runs is a test version and the
+user never chose, so whoever installs a test version gets the next ones too.
 
 ## Before every release
 

@@ -218,6 +218,22 @@ public class UpdatesViewModelTests
         });
     }
 
+    [AvaloniaFact]
+    public async Task The_box_ticks_itself_on_a_test_version()
+    {
+        await using var rig = new UpdateRig();
+        await WithSection(rig, async window =>
+        {
+            var box = Named<CheckBox>(window, "TestsBox");
+            Assert.False(box.IsChecked);
+
+            rig.Updater.InstalledIsTest = true;
+            await rig.CheckAsync();
+
+            Assert.True(box.IsChecked);
+        });
+    }
+
     // The saying beside the buttons stays until the next click or a finished look, and then is gone.
     [AvaloniaFact]
     public async Task A_refusal_stays_through_a_download_and_goes_with_the_finished_look()

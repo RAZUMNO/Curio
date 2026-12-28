@@ -27,7 +27,8 @@ public interface IAppUpdater
     /// <summary>What can be installed now: checked at this moment. What does not fit is deleted.</summary>
     Task<ReadyUpdate?> ReadyAsync(CancellationToken ct);
 
-    Task<ReleaseOffer?> FindAsync(bool tests, CancellationToken ct);
+    /// <param name="tests">The user's choice about test versions; null when there is none.</param>
+    Task<ReleaseAnswer> FindAsync(bool? tests, CancellationToken ct);
 
     /// <summary>
     /// When this does not end well, what was ready before stays ready. One exception: when the last hand-over to Velopack,
@@ -64,7 +65,7 @@ public sealed class NoUpdater : IAppUpdater
 
     public Task<ReadyUpdate?> ReadyAsync(CancellationToken ct) => Task.FromResult<ReadyUpdate?>(null);
 
-    public Task<ReleaseOffer?> FindAsync(bool tests, CancellationToken ct) => Task.FromResult<ReleaseOffer?>(null);
+    public Task<ReleaseAnswer> FindAsync(bool? tests, CancellationToken ct) => Task.FromResult(new ReleaseAnswer(null, false));
 
     public Task<ReadyUpdate> DownloadAsync(ReleaseOffer offer, IProgress<int>? progress, CancellationToken ct) =>
         Task.FromException<ReadyUpdate>(new UpdateException(UpdateProblem.NotInstalled));

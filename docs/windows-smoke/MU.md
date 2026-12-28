@@ -1,11 +1,12 @@
 # MU Windows smoke checklist: installer and updates
 
-Part 1 was run on Windows on 2026-12-27, part 2 not yet (0.1.0 is on the releases page since
-2026-12-28). All of it was built and tested on Linux, where there is no setup file to run, no Task Manager and no real
+Part 1 was run on Windows on 2026-12-27, part 2 on 2026-12-28: all as expected but steps 5 (the message was gone after
+step 4: fixed in 0.1.2) and 10 (its text was wrong, see there). Part 3 is still to do. All of it was built and tested on Linux, where there is no setup file to run, no Task Manager and no real
 update, so this list is about what only your PC can show.
 
-It has two parts. **Part 1** (about 20 minutes, plus the build) was done on the branch, before the pull request was
+It has three parts. **Part 1** (about 20 minutes, plus the build) was done on the branch, before the pull request was
 merged. **Part 2** (about 30 minutes) is done later, when the code is public and versions 0.1.0 and 0.1.1 exist.
+**Part 3** (5 minutes) is for 0.1.2.
 
 "Message" below means the strip with a coloured mark that shows beside the page's title. "The Curio menu" is the menu
 that opens when you click the word **Curio** at the top left. Write your answers in the table at the end.
@@ -140,7 +141,7 @@ you close it.
    **What's new** and ✕. Close your browser, then click **What's new**: it opens the release's page in your browser.
    **Leave that browser open** until step 5 is done: a browser that Curio started must not stop the update.
 4. Untick **Get test versions too**. Expected: the message goes away and Settings says "Up to date. …". Tick it again:
-   the version is downloaded again.
+   the version is downloaded again, and from 0.1.2 on the message comes back too.
 5. **Restart now.** First change a setting (for example under **Import and Trash**), do not save, and under
    **Updates** press **Restart now**. Expected: Curio asks whether to discard the change. Click **Cancel**: nothing is
    installed.
@@ -162,8 +163,8 @@ you close it.
     nothing is installed and the other goes on working. Close the last one: now it installs. Start Curio once, so that
    0.1.1 has run, and go back.
 10. **Started again while it updates.** Get 0.1.1 ready, close Curio, and at once start it from the Start menu.
-    Expected: it opens no library while the update runs (it says "Curio is being updated…"), then opens it. If that
-    second start simply vanishes, start Curio once more, and write it down. Go back.
+    Expected: it opens no library while the update runs. It may say "Curio is being updated…" and then open it, or the
+    update stops this copy and its window vanishes. Then start Curio once more: it is 0.1.1, with your library. Go back.
 11. **No network.** Turn the network off and click **Check now**. Expected: "GitHub could not be reached. Check the
     internet connection." Turn it on, get 0.1.1 ready, turn it off again. Expected: **Restart now** still installs.
     Turn it on and go back.
@@ -177,6 +178,17 @@ you close it.
     update's own window shows. Close the black window and press **Restart now** again. Expected: 0.1.1 installs and
     starts.
 14. **Uninstall.** Expected: as in step 15 of part 1.
+
+## Part 3: with 0.1.2
+
+1. In 0.1.1, with **Get test versions too** ticked: **Check now**, then **Restart now**. Expected: Curio 0.1.2.
+2. **A test version ticks the box itself.** Close Curio. Press Win+R, enter `%LOCALAPPDATA%\Curio\settings.json`, delete the
+   line with `"GetTestVersions"` and save. This makes Curio forget that you ever chose. Start Curio, open **Settings…** →
+   **Updates**: the box is not ticked. Click **Check now**. Expected: **Get test versions too** ticks itself, and the text
+   says "Up to date. …".
+3. Untick it, click **Check now** and start Curio again. Expected: it stays unticked. Tick it again.
+4. With the next test version (0.1.3 or later) ready: untick **Get test versions too**, tick it again, and close Settings when
+   it has been downloaded. Expected: the message that it is ready is there again.
 
 ## Results
 
@@ -194,4 +206,5 @@ Report back: "MU part 1 smoke: all pass" (or part 2), or the failing step number
 | Part 2, step 5: progress window in front, any warning | |
 | Part 2, steps 8–12: import, two windows, second start, network, shutdown | |
 | Part 2, step 13: the failed update, and what its window showed | |
+| Part 3 | |
 | Anything slow, confusing or wrong-looking | |

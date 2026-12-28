@@ -414,6 +414,18 @@ Curio on Windows. Also over their budgets there: `TagChipsPerformanceTests.Thous
 
 **Done when:** the step has the room it needs (a temp folder on the other disk) and ends in about 20 minutes.
 
+### B-18 · Curio started while its update runs may just vanish
+
+RAZUMNO's update test, 2026-12-28 (step 10 of `docs/windows-smoke/MU.md`). Closing Curio with a version ready starts the update
+program without a restart. When the user starts Curio again in those seconds, the update program stops that copy, because it
+runs from the folder that is replaced, and nothing starts Curio afterwards. No data is at risk: the copy has no library open.
+
+Whether Curio starts again is fixed when the update program is started (`IAppUpdater.InstallAsync`, `restart`), so the second
+copy cannot change it any more. Ideas: something outside the program folder that waits for the update program and then
+starts Curio, or the `start` command of the update program, if it can wait for another one.
+
+**Done when:** Curio opens by itself after an update during which the user started it.
+
 ## Priority 4: maybe
 
 ### ts-2t3 · Cancel in Settings right after the theme button can leave the screen and the settings file different
