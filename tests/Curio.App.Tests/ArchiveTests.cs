@@ -141,10 +141,16 @@ public class ArchiveTests
         var ids = Ids(p);
         p.ClickTile(1);
 
+        // The archiving waits until both keys were pressed: once the tile has left, nothing is selected for Shift+A.
+        using var hold = new ManualResetEventSlim();
+        var held = p.Library.Host!.Session.Db.Writer.RunAsync((_, _) => hold.Wait(TimeSpan.FromSeconds(30)) ? 1 : 0,
+            TestContext.Current.CancellationToken);
         p.Press(Key.A, PhysicalKey.A);
         Release(p);
         p.Press(Key.A, PhysicalKey.A, RawInputModifiers.Shift);
         Release(p, RawInputModifiers.Shift);
+        hold.Set();
+        Assert.Equal(1, await held);
         await IdleAsync(p);
         await p.PumpAsync(() => p.Grid.Items.Count == 3, "the tile");
         await p.SettleAsync();
