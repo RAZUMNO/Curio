@@ -252,13 +252,16 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
         RestartCommand.NotifyCanExecuteChanged();
     }
 
-    // The message: it comes when a version is ready, and goes when that version is withdrawn.
+    // The message: it comes when a version is ready, goes when that version is withdrawn, and stays away once closed.
     private void Tell()
     {
         var ready = _seen.Ready;
         if (_message is { } shown && shown.Version != ready?.Version)
         {
-            (_toasts as IToastTracker)?.Withdraw(shown.Message);
+            var tracker = _toasts as IToastTracker;
+            // Not closed by the user: it is told again when its version is ready again.
+            if (tracker?.IsPending(shown.Message) == true) _told.Remove(shown.Version);
+            tracker?.Withdraw(shown.Message);
             _message = null;
         }
 

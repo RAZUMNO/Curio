@@ -66,9 +66,11 @@ public sealed record AppSettings
     [JsonConverter(typeof(OnUnlessSaidOtherwise))]
     public bool GetUpdates { get; set; } = true;
 
-    /// <summary>Whether test versions are offered too.</summary>
-    [JsonConverter(typeof(OffUnlessSaidOtherwise))]
-    public bool GetTestVersions { get; set; }
+    /// <summary>
+    /// Whether test versions are offered too. Null: the user never chose, and who runs a test version gets them.
+    /// </summary>
+    [JsonConverter(typeof(OnOffOrNothing))]
+    public bool? GetTestVersions { get; set; }
 
     /// <summary>When a look last got an answer, in ms since 1970; null for never.</summary>
     [JsonConverter(typeof(TimeOrNothing))]
@@ -119,6 +121,22 @@ public sealed class OffUnlessSaidOtherwise : LenientConverter<bool>
     public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options) => writer.WriteBooleanValue(value);
 
     protected override bool Value(ref Utf8JsonReader reader) => reader.TokenType == JsonTokenType.True;
+}
+
+public sealed class OnOffOrNothing : LenientConverter<bool?>
+{
+    public override void Write(Utf8JsonWriter writer, bool? value, JsonSerializerOptions options)
+    {
+        if (value is { } on) writer.WriteBooleanValue(on);
+        else writer.WriteNullValue();
+    }
+
+    protected override bool? Value(ref Utf8JsonReader reader) => reader.TokenType switch
+    {
+        JsonTokenType.True => true,
+        JsonTokenType.False => false,
+        _ => null,
+    };
 }
 
 /// <summary>By name, or by number as a file edited by hand may have it; anything else follows Windows (null).</summary>
