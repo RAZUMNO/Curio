@@ -27,18 +27,6 @@ namespace Curio.App.Tests;
 
 public class ThemeKitTests
 {
-    public static TheoryData<string, bool> PacksAndModes()
-    {
-        var data = new TheoryData<string, bool>();
-        foreach (var entry in ThemeList.All)
-        {
-            data.Add(entry.Key, true);
-            data.Add(entry.Key, false);
-        }
-
-        return data;
-    }
-
     // What a pack lacks, looked up in the pack alone.
     private static List<string> Missing(ThemePack pack, ThemeVariant variant) =>
     [
@@ -64,7 +52,11 @@ public class ThemeKitTests
     private static Color? Colour(ThemePack pack, string key, ThemeVariant variant) =>
         pack.TryGetResource(key, variant, out var value) && value is ISolidColorBrush brush ? brush.Color : null;
 
-    [AvaloniaTheory, MemberData(nameof(PacksAndModes))]
+    [AvaloniaFact]
+    public void The_night_only_themes_are_those_the_tests_name() =>
+        Assert.Equal(PackData.NightOnly, ThemeList.All.Where(e => !e.Create().HasLight).Select(e => e.Key));
+
+    [AvaloniaTheory, MemberData(nameof(PackData.PacksAndModes), MemberType = typeof(PackData))]
     public void A_pack_has_every_token(string key, bool dark) =>
         Assert.Empty(Missing(ThemeList.Find(key).Create(), dark ? ThemeVariant.Dark : ThemeVariant.Light));
 
@@ -170,7 +162,7 @@ public class ThemeKitTests
         }
     }
 
-    [AvaloniaTheory, MemberData(nameof(PacksAndModes))]
+    [AvaloniaTheory, MemberData(nameof(PackData.PacksAndModes), MemberType = typeof(PackData))]
     public void Text_and_icons_are_readable(string key, bool dark)
     {
         var pack = ThemeList.Find(key).Create();
@@ -501,17 +493,25 @@ public class ThemeKitTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static WeakReference Held(ThemeService themes) => new(themes.Pack);
 
-    [AvaloniaFact]
-    public void Text_is_drawn_in_the_packs_font()
+    [AvaloniaTheory, MemberData(nameof(PackData.Keys), MemberType = typeof(PackData))]
+    public void Text_is_drawn_in_the_packs_font(string key)
     {
+        var (family, size, heading) = key switch
+        {
+            "silver-palace" => ("Ysabeau Office", 16, new[] { "Oranienbaum", "Ysabeau Office" }),
+            _ => ("Golos Text", 14, ["Golos Text"]),
+        };
+        string[] windows = ["Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic"];
         var texts = new[] { FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold }
             .SelectMany(w => new[] { "Aa", "Жд" }.Select(t => new TextBlock { Text = t, FontWeight = w }))
             .ToList();
-        var panel = new StackPanel();
+        var title = new TextBlock { Text = "Aa Жд", Classes = { "title" } };
+        var panel = new StackPanel { Children = { title } };
         panel.Children.AddRange(texts);
         var window = new Window { Content = panel };
         try
         {
+            App.Themes.Apply(key, ThemeMode.System);
             window.Show();
             Dispatcher.UIThread.RunJobs();
 
@@ -519,18 +519,20 @@ public class ThemeKitTests
             {
                 var run = Assert.Single(text.TextLayout.TextLines[0].TextRuns.OfType<ShapedTextRun>());
                 var face = run.ShapedBuffer.GlyphTypeface;
-                Assert.StartsWith("Golos Text", face.FamilyName);
+                Assert.StartsWith(family, face.FamilyName);
                 Assert.Equal(text.FontWeight, face.Weight);
-                Assert.Equal(14, text.FontSize);
+                Assert.Equal(size, text.FontSize);
             }
 
-            Assert.Equal(
-                ["Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic"],
-                window.FontFamily.FamilyNames.Skip(1));
+            Assert.All(title.TextLayout.TextLines[0].TextRuns.OfType<ShapedTextRun>(),
+                run => Assert.StartsWith(heading[0], run.ShapedBuffer.GlyphTypeface.FamilyName));
+            Assert.Equal(windows, window.FontFamily.FamilyNames.Skip(1));
+            Assert.Equal([.. heading.Skip(1), .. windows], title.FontFamily.FamilyNames.Skip(1));
         }
         finally
         {
             window.Close();
+            Restore();
         }
     }
 
@@ -694,16 +696,29 @@ public class ThemeKitTests
         }
     }
 
-    public static TheoryData<string> States() => new(
+    private static readonly string[] CheckedAndDisabled =
+    [
         "button disabled", "main disabled", "toggle checked", "place checked", "panel checked", "switch checked",
-        "checkbox checked", "checkbox disabled", "row selected", "segment selected", "menu item checked", "field disabled");
+        "checkbox checked", "checkbox disabled", "row selected", "segment selected", "menu item checked", "field disabled",
+    ];
+
+    public static TheoryData<string, string> States()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var entry in ThemeList.All)
+        {
+            foreach (var state in CheckedAndDisabled) data.Add(entry.Key, state);
+        }
+
+        return data;
+    }
 
     [AvaloniaTheory, MemberData(nameof(States))]
-    public void Disabled_and_checked_look_different_in_grey(string state)
+    public void Disabled_and_checked_look_different_in_grey(string key, string state)
     {
         foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Light })
         {
-            App.Themes.Apply("curio", mode);
+            App.Themes.Apply(key, mode);
             try
             {
                 var plain = Greys(Sample(state, on: false));
@@ -712,7 +727,7 @@ public class ThemeKitTests
                 // Lightness alone: a change of hue with the same lightness does not count.
                 // 20 pixels is a small mark, such as a menu's tick.
                 var differing = plain.Zip(shown).Count(p => Math.Abs(p.First - p.Second) > 12);
-                Assert.True(differing >= 20, $"{state} in {mode}: {differing} pixels differ");
+                Assert.True(differing >= 20, $"{key}: {state} in {mode}: {differing} pixels differ");
             }
             finally
             {

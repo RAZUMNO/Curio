@@ -1,0 +1,106 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ctl="using:Curio.App.Controls">
+  <!-- The controls that have a shape of their own here. -->
+
+  <!-- The search box and the tag box: a lozenge. Otherwise Base's TextBoxTemplate. -->
+  <ControlTemplate x:Key="LozengeTextBoxTemplate" TargetType="TextBox">
+    <Panel Name="Root">
+      <ctl:PlateShape Name="PART_BorderElement" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}"
+                      Left="Point" Right="Point" Depth="9" />
+      <DockPanel Margin="{TemplateBinding BorderThickness}">
+        <ContentPresenter DockPanel.Dock="Left" Content="{TemplateBinding InnerLeftContent}" />
+        <ContentPresenter DockPanel.Dock="Right" Content="{TemplateBinding InnerRightContent}" />
+        <ScrollViewer Name="PART_ScrollViewer" Padding="{TemplateBinding Padding}"
+                      HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                      VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}"
+                      IsScrollChainingEnabled="{TemplateBinding (ScrollViewer.IsScrollChainingEnabled)}"
+                      BringIntoViewOnFocusChange="{TemplateBinding (ScrollViewer.BringIntoViewOnFocusChange)}">
+          <Panel VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+            <TextBlock Name="Placeholder" Text="{TemplateBinding PlaceholderText}"
+                       Foreground="{TemplateBinding PlaceholderForeground}" TextAlignment="{TemplateBinding TextAlignment}"
+                       TextWrapping="{TemplateBinding TextWrapping}">
+              <TextBlock.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="#PART_TextPresenter.PreeditText" Converter="{x:Static StringConverters.IsNullOrEmpty}" />
+                  <Binding Path="Text" RelativeSource="{RelativeSource TemplatedParent}"
+                           Converter="{x:Static StringConverters.IsNullOrEmpty}" />
+                </MultiBinding>
+              </TextBlock.IsVisible>
+            </TextBlock>
+            <TextPresenter Name="PART_TextPresenter" Text="{TemplateBinding Text, Mode=TwoWay}"
+                           CaretIndex="{TemplateBinding CaretIndex}" CaretBlinkInterval="{TemplateBinding CaretBlinkInterval}"
+                           SelectionStart="{TemplateBinding SelectionStart}" SelectionEnd="{TemplateBinding SelectionEnd}"
+                           TextAlignment="{TemplateBinding TextAlignment}" TextWrapping="{TemplateBinding TextWrapping}"
+                           LineHeight="{TemplateBinding LineHeight}" LetterSpacing="{TemplateBinding LetterSpacing}"
+                           PasswordChar="{TemplateBinding PasswordChar}" RevealPassword="{TemplateBinding RevealPassword}"
+                           CaretBrush="{TemplateBinding CaretBrush}" SelectionBrush="{TemplateBinding SelectionBrush}"
+                           SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                           TextElement.Foreground="{TemplateBinding Foreground}" />
+          </Panel>
+        </ScrollViewer>
+      </DockPanel>
+      <ctl:PlateShape Name="FocusRing" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2"
+                      Left="Point" Right="Point" Depth="9" IsVisible="False" IsHitTestVisible="False" />
+    </Panel>
+  </ControlTemplate>
+
+  <!-- A tag chip with a notch at the left. Otherwise Base's TagChipTemplate. -->
+  <ControlTemplate x:Key="TagChipTemplate" TargetType="ctl:TagChip">
+    <Panel Height="{StaticResource TagChipHeight}">
+      <ctl:PlateShape Name="Shape" Fill="{TemplateBinding Background}" Left="Notch" Depth="6" />
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="{StaticResource TagChipPadding}">
+        <Border Name="Dot" Width="{StaticResource TagDotSize}" Height="{StaticResource TagDotSize}"
+                Background="{TemplateBinding DotBrush}" VerticalAlignment="Center" />
+        <Button Name="PART_Name" Grid.Column="1" Theme="{StaticResource TagChipButton}" Command="{TemplateBinding Command}"
+                Padding="{StaticResource TagChipNamePadding}" Foreground="{TemplateBinding Foreground}"
+                AutomationProperties.Name="{TemplateBinding NameText}">
+          <DockPanel>
+            <TextBlock Name="Count" DockPanel.Dock="Right" Text="{TemplateBinding CountText}"
+                       FontSize="{DynamicResource FontSizeSecondary}" Margin="{StaticResource TagChipCountMargin}"
+                       Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"
+                       IsVisible="{TemplateBinding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <TextBlock Text="{TemplateBinding Text}" MaxWidth="{StaticResource ChipMaxWidth}"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          </DockPanel>
+        </Button>
+        <Button Name="PART_Add" Grid.Column="2" Theme="{StaticResource TagChipButton}" Width="{StaticResource TagChipButtonWidth}"
+                Command="{TemplateBinding AddCommand}" ToolTip.Tip="{TemplateBinding AddName}"
+                AutomationProperties.Name="{TemplateBinding AddName}"
+                IsVisible="{TemplateBinding AddCommand, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <ctl:ThemeIcon IconKey="PlusGeometry" Size="{StaticResource TagChipIconSize}" Line="2.5"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+        </Button>
+        <Button Name="PART_Remove" Grid.Column="3" Theme="{StaticResource TagChipButton}" Width="{StaticResource TagChipButtonWidth}"
+                Command="{TemplateBinding RemoveCommand}" ToolTip.Tip="{TemplateBinding RemoveName}"
+                AutomationProperties.Name="{TemplateBinding RemoveName}"
+                IsVisible="{TemplateBinding RemoveCommand, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <ctl:ThemeIcon IconKey="CloseGeometry" Size="{StaticResource TagChipIconSize}" Line="2.5"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+        </Button>
+        <Border Grid.Column="4" Width="{StaticResource TagChipEndWidth}"
+                IsVisible="{TemplateBinding RemoveCommand, Converter={x:Static ObjectConverters.IsNull}}" />
+      </Grid>
+    </Panel>
+  </ControlTemplate>
+
+  <!-- A slider's thumb is a diamond. -->
+  <ControlTemplate x:Key="SliderThumbTemplate" TargetType="Thumb">
+    <Border Name="Dot" Margin="2" Background="{DynamicResource AccentBrush}" BorderThickness="1"
+            BorderBrush="{DynamicResource BadgeBackgroundBrush}" RenderTransform="rotate(45deg)" />
+  </ControlTemplate>
+
+  <ControlTemplate x:Key="BackdropTemplate" TargetType="ctl:Backdrop">
+    <Border Background="{DynamicResource SurfaceBaseBrush}" />
+  </ControlTemplate>
+
+  <!-- The logo: the night's four-pointed stars, in gold. -->
+  <DataTemplate x:Key="LogoTemplate">
+    <Viewbox HorizontalAlignment="Left">
+      <Canvas Width="48" Height="48">
+        <Path Fill="{DynamicResource AccentBrush}"
+              Data="M20,4 Q22.5,22.5 40,26 22.5,29.5 20,47 17.5,29.5 0,26 17.5,22.5 20,4 Z M39,0 Q39.9,8.1 48,9 39.9,9.9 39,18 38.1,9.9 30,9 38.1,8.1 39,0 Z" />
+      </Canvas>
+    </Viewbox>
+  </DataTemplate>
+</ResourceDictionary>

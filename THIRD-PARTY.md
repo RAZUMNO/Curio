@@ -21,6 +21,8 @@ app; the full licence texts are in `licenses/`, and [where each comes from](#whe
 | MicroCom | in `Curio.exe` | NuGet `MicroCom.Runtime` (through `Avalonia`) | MIT: `licenses/microcom.txt` | https://github.com/kekekeks/MicroCom |
 | Tmds.DBus.Protocol | in `Curio.exe` | NuGet `Tmds.DBus.Protocol` (through `Avalonia.Desktop`) | MIT: `licenses/tmds-dbus.txt` | https://github.com/tmds/Tmds.DBus |
 | Golos Text typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/golos-text-ofl.txt` | https://github.com/googlefonts/golos-text |
+| Ysabeau Office typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/ysabeau-office-ofl.txt` | https://github.com/CatharsisFonts/Ysabeau |
+| Oranienbaum typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/oranienbaum-ofl.txt` | https://fonts.google.com/specimen/Oranienbaum |
 | Velopack | in `Curio.exe` | NuGet `Velopack` | MIT: `licenses/velopack.txt` | https://github.com/velopack/velopack |
 | Velopack's installer and updater, with their Rust crates and the WebView2 loader ([below](#velopacks-programs)) | `Setup.exe`, `Update.exe`, the start stub | the same version as NuGet `Velopack` (the `vpk` tool) | MIT and others: `licenses/velopack.txt`, `licenses/velopack-crates.txt`, `licenses/rust-crates-missing.txt`, `licenses/webview2.txt`, `licenses/webview2-notice.txt`, `licenses/rust-mit.txt`, `licenses/rust-apache.txt`, `licenses/rust-copyright.txt`, `licenses/mpl-2.0.txt` | https://github.com/velopack/velopack |
 | CommunityToolkit.Mvvm | in `Curio.exe` | NuGet `CommunityToolkit.Mvvm` | MIT: `licenses/communitytoolkit.txt`, `licenses/communitytoolkit-notices.txt` | https://github.com/CommunityToolkit/dotnet |
@@ -111,6 +113,8 @@ Every file is the project's own, unchanged but for line ends, except three colle
 | `licenses/microcom.txt` | 0.11.7 | https://raw.githubusercontent.com/kekekeks/MicroCom/cd2fa3c89525fbe7b46bd13f9ec8c77bd829e815/LICENSE |
 | `licenses/tmds-dbus.txt` | 0.94.1 | https://raw.githubusercontent.com/tmds/Tmds.DBus/b4a7fed0b878f74cb54f7cca84d2889af4e596ba/COPYING |
 | `licenses/golos-text-ofl.txt` | commit 4675bc9 (no tags) | https://raw.githubusercontent.com/googlefonts/golos-text/4675bc94a323a730ffe6d26748e84d4daccca7a0/OFL.txt |
+| `licenses/ysabeau-office-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/ysabeauoffice/OFL.txt |
+| `licenses/oranienbaum-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/oranienbaum/OFL.txt |
 | `licenses/velopack.txt` | 1.2.161 | https://raw.githubusercontent.com/velopack/velopack/1.2.161/LICENSE |
 | `licenses/velopack-crates.txt` | Velopack 1.2.161 | https://crates.io, by `scripts/rust-licences.py`; crates without a licence file: [below](#crates-without-a-licence-file) |
 | `licenses/webview2.txt`, `licenses/webview2-notice.txt` | 1.0.3650.58, the SDK of `webview2-com-sys` 0.39.1 | https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3650.58 |
@@ -170,3 +174,20 @@ Static TTF files as Google Fonts serves them, not subset and not changed.
 | `GolosText-500.ttf` | `6dd89b893d2534ebb655520f2a1ac9258007af1a0daf4b8a32763f13b47fad4a` |
 | `GolosText-600.ttf` | `1d38fc3b3f03e9f22003bbf360e4cd58e8890f81e65f9a98b3773a0199ba4354` |
 | `GolosText-700.ttf` | `8b9ab44deba060e3f7a1a60bd2d8b19c4bab581e85c2e1f150a1e73a4f6aa8b4` |
+
+**Ysabeau Office 2.002.** Copyright 2023 The Ysabeau Project Authors (https://github.com/CatharsisFonts/Ysabeau)
+
+| File | SHA-256 |
+|---|---|
+| `YsabeauOffice-400.ttf` | `f5066d901421d1ffe61d9dbb6a92de2ccd85222a2e64b40b46fe2346d4722430` |
+| `YsabeauOffice-500.ttf` | `f7f7af1231f7a4c8e3b44fa8cd6c7cf8d8b3b068634ac7495f650d1b3bb9fdf5` |
+| `YsabeauOffice-600.ttf` | `f502f299dc8c8299887c5901e009dd64631f23377a90013e395b3149cf23c65f` |
+| `YsabeauOffice-700.ttf` | `fa2241a6698d96963ddeee8a12eb53f822842f208eb65eec41243bf8ee3e9362` |
+
+**Oranienbaum 1.001.** Copyright (c) 2012, Oleg Pospelov (oleg@pospelov.com), Jovanny Lemonad (lemonad@jovanny.ru),
+with Reserved Font Name 'Oranienbaum'. The reserved name means the file is shipped as it is: a changed or subset copy
+would need another name.
+
+| File | SHA-256 |
+|---|---|
+| `Oranienbaum-400.ttf` | `fdb8fbd129099ab769e4c5510e06333a11bfbec73d82cc4bfd805e890db9eb7f` |

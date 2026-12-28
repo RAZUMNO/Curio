@@ -9,12 +9,18 @@ namespace Curio.App.Tests;
 
 public class ThemeSnapshotTests
 {
-    [AvaloniaTheory]
-    [InlineData(ThemeMode.Dark, "dark")]
-    [InlineData(ThemeMode.Light, "light")]
-    public void The_gallery(ThemeMode mode, string name)
+    // Curio's pictures keep their names; Silver Palace has one version.
+    public static TheoryData<string, ThemeMode, string, string> Looks() => new()
     {
-        App.Themes.Apply("curio", mode);
+        { "curio", ThemeMode.Dark, "mda-", "-dark" },
+        { "curio", ThemeMode.Light, "mda-", "-light" },
+        { "silver-palace", ThemeMode.Dark, "sp-", "" },
+    };
+
+    [AvaloniaTheory, MemberData(nameof(Looks))]
+    public void The_gallery(string key, ThemeMode mode, string prefix, string suffix)
+    {
+        App.Themes.Apply(key, mode);
         var window = ThemeGallery.Create();
         try
         {
@@ -24,7 +30,7 @@ public class ThemeSnapshotTests
             window.GetVisualDescendants().OfType<Button>().First().Focus(Avalonia.Input.NavigationMethod.Tab);
             Dispatcher.UIThread.RunJobs();
 
-            var frame = Snapshots.Capture(window, $"mda-gallery-{name}");
+            var frame = Snapshots.Capture(window, $"{prefix}gallery{suffix}");
 
             Assert.True(Snapshots.DistinctColors(frame) >= 16);
         }
@@ -35,23 +41,21 @@ public class ThemeSnapshotTests
         }
     }
 
-    [AvaloniaTheory]
-    [InlineData(ThemeMode.Dark, "dark")]
-    [InlineData(ThemeMode.Light, "light")]
-    public void The_enter_outline_in_a_dialog(ThemeMode mode, string name)
+    [AvaloniaTheory, MemberData(nameof(Looks))]
+    public void The_enter_outline_in_a_dialog(string key, ThemeMode mode, string prefix, string suffix)
     {
-        App.Themes.Apply("curio", mode);
+        App.Themes.Apply(key, mode);
         var dialog = new Views.ConfirmDialog("Clear unused tags?",
             "3 tags are on no file: lonely, test, untitled. This cannot be undone.", "Clear", cancelByDefault: true);
         try
         {
             dialog.Show();
             Dispatcher.UIThread.RunJobs();
-            Snapshots.Capture(dialog, $"mda-enter-default-{name}");
+            Snapshots.Capture(dialog, $"{prefix}enter-default{suffix}");
 
             dialog.FindControl<Button>("ConfirmButton")!.Focus(Avalonia.Input.NavigationMethod.Tab);
             Dispatcher.UIThread.RunJobs();
-            Snapshots.Capture(dialog, $"mda-enter-moved-{name}");
+            Snapshots.Capture(dialog, $"{prefix}enter-moved{suffix}");
 
             Assert.Contains("enter", dialog.FindControl<Button>("ConfirmButton")!.Classes);
         }
@@ -62,12 +66,10 @@ public class ThemeSnapshotTests
         }
     }
 
-    [AvaloniaTheory]
-    [InlineData(ThemeMode.Dark, "dark")]
-    [InlineData(ThemeMode.Light, "light")]
-    public void The_popups(ThemeMode mode, string name)
+    [AvaloniaTheory, MemberData(nameof(Looks))]
+    public void The_popups(string key, ThemeMode mode, string prefix, string suffix)
     {
-        App.Themes.Apply("curio", mode);
+        App.Themes.Apply(key, mode);
         var combo = new ComboBox { ItemsSource = new[] { "Newest first", "Size", "Resolution" }, SelectedIndex = 0, Width = 160 };
         var target = new Button { Content = "Menu", Margin = new Avalonia.Thickness(200, 0, 0, 0) };
         var tipped = new Button { Content = "Tip", Margin = new Avalonia.Thickness(380, 0, 0, 0) };
@@ -85,6 +87,8 @@ public class ThemeSnapshotTests
         var window = new Window { Content = new Panel { Children = { combo, target, tipped } }, Width = 640, Height = 300 };
         window[!Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty] =
             new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("SurfaceBaseBrush");
+        window[!Avalonia.Controls.Primitives.TemplatedControl.FontSizeProperty] =
+            new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("FontSizeBody");
         try
         {
             combo.VerticalAlignment = target.VerticalAlignment = tipped.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
@@ -96,7 +100,7 @@ public class ThemeSnapshotTests
             ToolTip.SetIsOpen(tipped, true);
             Dispatcher.UIThread.RunJobs();
 
-            Snapshots.Capture(window, $"mda-popups-{name}");
+            Snapshots.Capture(window, $"{prefix}popups{suffix}");
 
             Assert.Equal(3, window.GetVisualDescendants().OfType<ComboBoxItem>().Count());
         }

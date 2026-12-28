@@ -1,0 +1,115 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Silver Palace's colours, those of docs/design/boards/silver-palace.html. It is night only, so there is one set for
+       both variants. Where a text would be hard to read the colour differs from the board: the selected blue is darker. -->
+  <SolidColorBrush x:Key="ChromeBrush" Color="#FF090A1D" />
+  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FF0D102F" />
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FF0C0F2C" />
+  <SolidColorBrush x:Key="FieldBrush" Color="#FF0A0B1C" />
+  <SolidColorBrush x:Key="HoverBrush" Color="#FF23287A" />
+  <SolidColorBrush x:Key="RowHoverBrush" Color="#FF1C2160" />
+  <SolidColorBrush x:Key="SelectedBrush" Color="#FF25389A" />
+  <SolidColorBrush x:Key="ChipBrush" Color="#FF262C6B" />
+  <SolidColorBrush x:Key="MatBrush" Color="#FF14173F" />
+  <SolidColorBrush x:Key="FieldLineBrush" Color="#FF8E93BD" />
+  <SolidColorBrush x:Key="LinkBrush" Color="#FFEBCF8C" />
+  <SolidColorBrush x:Key="TextSelectionBrush" Color="#FF3B4CAE" />
+  <SolidColorBrush x:Key="SeparatorBrush" Color="#FF4A4F86" />
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFE4E5F5" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FFA9AED8" />
+  <SolidColorBrush x:Key="AccentBrush" Color="#FFEBCF8C" />
+  <SolidColorBrush x:Key="OnAccentBrush" Color="#FF17152B" />
+  <SolidColorBrush x:Key="ShadeBrush" Color="#B3060710" />
+  <SolidColorBrush x:Key="FocusBrush" Color="#FFFFF1C4" />
+  <SolidColorBrush x:Key="DangerBrush" Color="#FFF5A08C" />
+  <SolidColorBrush x:Key="OnDangerBrush" Color="#FF2A0D07" />
+  <SolidColorBrush x:Key="ErrorTextBrush" Color="#FFF5AC9C" />
+  <SolidColorBrush x:Key="BannerInfoBrush" Color="#FF1E2870" />
+  <SolidColorBrush x:Key="BannerWarningBrush" Color="#FF47361A" />
+  <SolidColorBrush x:Key="BannerErrorBrush" Color="#FF551F2C" />
+  <SolidColorBrush x:Key="DropHighlightBrush" Color="#FFEBCF8C" />
+  <!-- The cream plates: badges, key caps, tooltips and the open place. -->
+  <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#FFEFEBDD" />
+  <SolidColorBrush x:Key="BadgeTextBrush" Color="#FF17152B" />
+  <SolidColorBrush x:Key="FolderBackBrush" Color="#FF141A52" />
+  <LinearGradientBrush x:Key="FolderFrontBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FF4A6BEB" />
+    <GradientStop Offset="1" Color="#FF2436A0" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="FolderPrintBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="FolderSheenBrush" Color="#57FFFFFF" />
+  <SolidColorBrush x:Key="FolderLabelBrush" Color="#FFF4F5FF" />
+  <SolidColorBrush x:Key="FolderInkBrush" Color="#FF1B2670" />
+  <LinearGradientBrush x:Key="FolderBrassBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+    <GradientStop Offset="0" Color="#FFFBE3A8" />
+    <GradientStop Offset="0.5" Color="#FFD8A859" />
+    <GradientStop Offset="1" Color="#FFF3D28E" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="TagRedBrush" Color="#FFF5AC9C" />
+  <SolidColorBrush x:Key="TagPurpleBrush" Color="#FFD0B4F7" />
+  <SolidColorBrush x:Key="TagGreenBrush" Color="#FF9ADDB4" />
+  <SolidColorBrush x:Key="TagBlueBrush" Color="#FFA9C6FA" />
+  <SolidColorBrush x:Key="TagGreyBrush" Color="#FFC3C7E4" />
+  <SolidColorBrush x:Key="TagAmberBrush" Color="#FFEBCF8C" />
+  <SolidColorBrush x:Key="TagTealBrush" Color="#FF8FD8D2" />
+  <SolidColorBrush x:Key="TagPinkBrush" Color="#FFF5B0D0" />
+  <SolidColorBrush x:Key="LiftBrush" Color="#33FFFFFF" />
+  <SolidColorBrush x:Key="PressBrush" Color="#26000000" />
+  <SolidColorBrush x:Key="CloseHoverBrush" Color="#FFC42B1C" />
+  <SolidColorBrush x:Key="ClosePressedBrush" Color="#E6C42B1C" />
+  <SolidColorBrush x:Key="OnCloseBrush" Color="#FFFFFFFF" />
+  <!-- The light strip of a message. -->
+  <SolidColorBrush x:Key="MessageBrush" Color="#FFEFEBDD" />
+  <SolidColorBrush x:Key="MessageTextBrush" Color="#FF17152B" />
+  <SolidColorBrush x:Key="MessageLinkBrush" Color="#FF2C49C4" />
+
+  <!-- Gold for what Enter or the user would press first. -->
+  <LinearGradientBrush x:Key="AccentFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FFFBEBB4" />
+    <GradientStop Offset="1" Color="#FFE4BE66" />
+  </LinearGradientBrush>
+  <!-- The panes show what lies behind them; only the right side has a veil of its own, thick enough for text where it
+       lies over the grid (a narrow window). -->
+  <SolidColorBrush x:Key="SidebarFillBrush" Color="Transparent" />
+  <SolidColorBrush x:Key="PageFillBrush" Color="Transparent" />
+  <SolidColorBrush x:Key="PanelFillBrush" Color="#F2090A1D" />
+
+  <!-- Ysabeau Office is small for its size: a lower-case letter is 0.41 of it (Golos Text: 0.53). -->
+  <x:Double x:Key="FontSizeSmall">13</x:Double>
+  <x:Double x:Key="FontSizeSecondary">15</x:Double>
+  <x:Double x:Key="FontSizeBody">16</x:Double>
+  <x:Double x:Key="FontSizeHeading">20</x:Double>
+  <x:Double x:Key="FontSizeLarge">28</x:Double>
+  <x:Double x:Key="FontSizeTitle">34</x:Double>
+  <x:Double x:Key="BodyLineHeight">21</x:Double>
+  <x:Double x:Key="TitleLineHeight">32</x:Double>
+  <x:Double x:Key="InfoNameLineHeight">26</x:Double>
+  <x:Double x:Key="DialogSmallLineHeight">20</x:Double>
+
+  <!-- Ysabeau Office and Oranienbaum (THIRD-PARTY.md), then the Windows UI fonts for the scripts they have no letters
+       for. Oranienbaum has no bold, and a made-up one looks smeared: the headings are Normal. -->
+  <FontFamily x:Key="ContentControlThemeFontFamily">avares://Curio/Assets/Fonts#Ysabeau Office, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
+  <FontFamily x:Key="HeadingFontFamily">avares://Curio/Assets/Fonts#Oranienbaum, avares://Curio/Assets/Fonts#Ysabeau Office, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
+  <FontWeight x:Key="HeadingFontWeight">Normal</FontWeight>
+  <FontWeight x:Key="AppNameFontWeight">Normal</FontWeight>
+
+  <BoxShadows x:Key="RaisedShadow">-8 0 24 0 #80000000</BoxShadows>
+
+  <!-- Square everywhere. -->
+  <CornerRadius x:Key="TileRadius">0</CornerRadius>
+  <CornerRadius x:Key="ControlRadius">0</CornerRadius>
+  <CornerRadius x:Key="SmallRadius">0</CornerRadius>
+  <CornerRadius x:Key="ItemRadius">0</CornerRadius>
+  <CornerRadius x:Key="PlaceRadius">0</CornerRadius>
+  <CornerRadius x:Key="FocusRadius">0</CornerRadius>
+  <CornerRadius x:Key="EnterRadius">0</CornerRadius>
+  <CornerRadius x:Key="BadgeRadius">0</CornerRadius>
+  <CornerRadius x:Key="SwitchTrackRadius">0</CornerRadius>
+  <CornerRadius x:Key="SwitchKnobRadius">0</CornerRadius>
+  <CornerRadius x:Key="SliderThumbRadius">0</CornerRadius>
+  <CornerRadius x:Key="TrackRadius">0</CornerRadius>
+  <CornerRadius x:Key="ScrollThumbRadius">0</CornerRadius>
+  <CornerRadius x:Key="DotRadius">0</CornerRadius>
+
+  <x:Double x:Key="PageSidebarReach">38</x:Double>
+</ResourceDictionary>

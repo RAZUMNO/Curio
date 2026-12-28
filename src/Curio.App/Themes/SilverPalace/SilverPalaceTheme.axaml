@@ -1,0 +1,139 @@
+<themes:ThemePack xmlns="https://github.com/avaloniaui"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:themes="using:Curio.App.Themes"
+                  xmlns:ctl="using:Curio.App.Controls"
+                  xmlns:views="using:Curio.App.Views"
+                  x:Class="Curio.App.Themes.SilverPalace.SilverPalaceTheme">
+  <!-- Silver Palace's colours, shapes, icons and folder, over the common looks. -->
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Tokens.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Icons.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Controls/FolderIcon.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <!-- The blue of a chosen segment. -->
+      <LinearGradientBrush x:Key="SegmentFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#FF4764DC" />
+        <GradientStop Offset="1" Color="#FF2A41AE" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="OnSegmentBrush" Color="#FFFFFFFF" />
+      <!-- The dark gold edge of a gold button. -->
+      <SolidColorBrush x:Key="GoldLineBrush" Color="#FF8F6420" />
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <StyleInclude Source="avares://Curio/Themes/Base/Base.axaml" />
+  <!-- After Base, so that these shapes replace the common ones. -->
+  <Styles>
+    <Styles.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+          <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Shapes.axaml" />
+        </ResourceDictionary.MergedDictionaries>
+      </ResourceDictionary>
+    </Styles.Resources>
+  </Styles>
+
+  <Style Selector="Button.main">
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldLineBrush}" />
+  </Style>
+
+  <!-- Sidebar headings are gold, in the heading font. -->
+  <Style Selector="TextBlock.heading">
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeHeading}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+
+  <Style Selector="views|SearchBox TextBox">
+    <Setter Property="Template" Value="{DynamicResource LozengeTextBoxTemplate}" />
+  </Style>
+  <Style Selector="views|TagBox TextBox">
+    <Setter Property="Template" Value="{DynamicResource LozengeTextBoxTemplate}" />
+  </Style>
+  <Style Selector="TextBox:focus-within /template/ ctl|PlateShape#FocusRing">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+
+  <!-- The keyboard's outline around a chip has the chip's notch. -->
+  <Style Selector="ctl|TagChip /template/ Button#PART_Name">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <ctl:FocusOutline AroundTemplatedParent="True" Margin="{StaticResource FocusOutlineMargin}">
+          <ctl:PlateShape Name="FocusOutline" Stroke="{DynamicResource FocusBrush}" StrokeThickness="2" Left="Notch"
+                          Depth="6" />
+        </ctl:FocusOutline>
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+
+  <!-- The open place is a cream plate. -->
+  <Style Selector="ToggleButton.place:checked">
+    <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.place:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource BadgeBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="ToggleButton.place:checked ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
+  </Style>
+
+  <!-- The chosen segment is blue. -->
+  <Style Selector="ListBox.segments ListBoxItem:selected">
+    <Setter Property="Foreground" Value="{DynamicResource OnSegmentBrush}" />
+  </Style>
+  <Style Selector="ListBox.segments ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SegmentFillBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked">
+    <Setter Property="Foreground" Value="{DynamicResource OnSegmentBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SegmentFillBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked:disabled">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+  </Style>
+
+  <Style Selector="MenuItem:selected /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+  </Style>
+  <Style Selector="MenuItem:selected /template/ TextBlock#PART_InputGestureText">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <!-- Tooltips and key caps are cream plates with dark text. -->
+  <Style Selector="ToolTip">
+    <Setter Property="Background" Value="{DynamicResource BadgeBackgroundBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldLineBrush}" />
+  </Style>
+  <Style Selector="Border.keycap">
+    <Setter Property="Background" Value="{DynamicResource BadgeBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BadgeBackgroundBrush}" />
+  </Style>
+  <Style Selector="Border.keycap TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="Border.badge TextBlock">
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+
+  <Style Selector="ProgressBar">
+    <Setter Property="Foreground" Value="{DynamicResource AccentFillBrush}" />
+  </Style>
+  <Style Selector="ScrollBar /template/ Thumb /template/ Border#Bar">
+    <Setter Property="Margin" Value="3" />
+  </Style>
+
+  <!-- The cover rises out of its folder under the pointer. Enter.axaml stays last. -->
+  <Style Selector="ListBoxItem:pointerover ctl|FolderIcon /template/ Border#Cover">
+    <Setter Property="RenderTransform" Value="rotate(-3deg) translate(0px, -3px)" />
+  </Style>
+  <StyleInclude Source="avares://Curio/Themes/Base/Enter.axaml" />
+</themes:ThemePack>

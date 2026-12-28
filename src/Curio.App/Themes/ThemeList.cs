@@ -1,5 +1,6 @@
 using Curio.App.Resources;
 using Curio.App.Themes.Curio;
+using Curio.App.Themes.SilverPalace;
 
 namespace Curio.App.Themes;
 
@@ -10,7 +11,10 @@ public sealed record ThemeEntry(string Key, string Name, Func<ThemePack> Create)
 public static class ThemeList
 {
     public static IReadOnlyList<ThemeEntry> All { get; } =
-        [new(CurioTheme.ThemeKey, Strings.ThemeCurio, static () => new CurioTheme())];
+    [
+        new(CurioTheme.ThemeKey, Strings.ThemeCurio, static () => new CurioTheme()),
+        new(SilverPalaceTheme.ThemeKey, Strings.ThemeSilverPalace, static () => new SilverPalaceTheme()),
+    ];
 
     public static ThemeEntry Default => All[0];
 

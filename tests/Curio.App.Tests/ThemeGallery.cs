@@ -94,6 +94,7 @@ internal static class ThemeGallery
         };
         var window = new Window { Content = body, Width = 1600, Height = 940 };
         window[!TemplatedControl.BackgroundProperty] = new DynamicResourceExtension("SurfaceBaseBrush");
+        window[!TemplatedControl.FontSizeProperty] = new DynamicResourceExtension("FontSizeBody");
         return window;
     }
 
