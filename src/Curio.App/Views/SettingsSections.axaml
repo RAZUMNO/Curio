@@ -220,8 +220,8 @@
             <CheckBox x:Name="TestsBox" IsChecked="{Binding Tests}" IsEnabled="{Binding IsInstalled}"
                       Content="{x:Static res:Strings.UpdateTests}"
                       AutomationProperties.Name="{x:Static res:Strings.UpdateTests}"
-                      AutomationProperties.HelpText="{x:Static res:Strings.UpdateTestsHint}" />
-            <TextBlock Classes="note" Text="{x:Static res:Strings.UpdateTestsHint}"
+                      AutomationProperties.HelpText="{Binding TestsHint}" />
+            <TextBlock x:Name="TestsNote" Classes="note" Text="{Binding TestsHint}"
                        Margin="{StaticResource DialogNoteMargin}" />
           </StackPanel>
           <Grid ColumnDefinitions="*,Auto,Auto">

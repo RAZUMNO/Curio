@@ -11,10 +11,10 @@ public sealed record ReleaseOffer(SignedList List, Uri Package, bool Test);
 /// <summary>What GitHub's list of releases says to a running copy.</summary>
 /// <param name="Offer">A newer version, or null.</param>
 /// <param name="InstalledIsTest">
-/// The running version is shown there as a test version. False when its release is not in the answer. Not signed either:
+/// The running version is shown there as a test version; null when its release is not in the answer. Not signed either:
 /// it decides only which signed version is offered.
 /// </param>
-public sealed record ReleaseAnswer(ReleaseOffer? Offer, bool InstalledIsTest);
+public sealed record ReleaseAnswer(ReleaseOffer? Offer, bool? InstalledIsTest);
 
 /// <summary>
 /// The releases of Curio on GitHub (MU spec §5, §7.1). What GitHub says is not signed: it only tells where to look, and
@@ -50,13 +50,17 @@ public sealed class ReleaseFeed(
         new($"https://github.com/{Repository}/releases/tag/v{ReleaseVersion.Text(version)}");
 
     /// <summary>The highest version that is newer than this one and has all its files, if there is one.</summary>
-    /// <param name="tests">Whether test versions count; null: as the running version is one itself.</param>
+    /// <param name="tests">
+    /// Whether test versions count. Null: nobody chose. A running test version then gets the finished version that is newer
+    /// than it, and test versions only while there is none; a finished one gets finished versions.
+    /// </param>
+    /// <param name="knownTest">Whether it was a test version when last seen: counts where the answer does not list it.</param>
     /// <exception cref="UpdateException">GitHub could not be asked, or what it gave is not a release of ours.</exception>
-    public async Task<ReleaseAnswer> FindAsync(bool? tests, CancellationToken ct)
+    public async Task<ReleaseAnswer> FindAsync(bool? tests, bool knownTest, CancellationToken ct)
     {
         var answer = await _fetch.BytesAsync(Releases, MaxAnswerBytes, "application/vnd.github+json", ct);
-        var (release, installedIsTest) = Highest(answer, tests);
-        if (release is null || release.Version <= current) return new ReleaseAnswer(null, installedIsTest);
+        var (release, installedIsTest) = Pick(answer, tests, knownTest);
+        if (release is null) return new ReleaseAnswer(null, installedIsTest);
 
         var list = await _fetch.BytesAsync(release.List, SignedList.MaxListBytes, null, ct);
         var signature = await _fetch.BytesAsync(release.Signature, SignedList.MaxSignatureBytes, null, ct);
@@ -74,7 +78,8 @@ public sealed class ReleaseFeed(
     public Task DownloadAsync(ReleaseOffer offer, string file, IProgress<int>? progress, CancellationToken ct) =>
         _fetch.FileAsync(offer.Package, file, offer.List.Size, offer.List.Sha256, progress, ct);
 
-    private (Release? Highest, bool InstalledIsTest) Highest(byte[] answer, bool? tests)
+    // What is offered of the answer, always newer than this one, and what it says about this one.
+    private (Release? Offered, bool? InstalledIsTest) Pick(byte[] answer, bool? tests, bool knownTest)
     {
         JsonDocument document;
         try
@@ -93,18 +98,14 @@ public sealed class ReleaseFeed(
                 throw new UpdateException(UpdateProblem.Unreadable);
             }
 
-            // First, because it decides what counts when nobody chose.
-            var installedIsTest = document.RootElement.EnumerateArray().Any(IsInstalledTest);
-            Release? highest = null;
+            Release? highest = null, finished = null;
             foreach (var element in document.RootElement.EnumerateArray())
             {
                 try
                 {
-                    if (Read(element, tests ?? installedIsTest) is { } release
-                        && (highest is null || release.Version > highest.Version))
-                    {
-                        highest = release;
-                    }
+                    if (Read(element) is not { } release || release.Version <= current) continue;
+                    if (highest is null || release.Version > highest.Version) highest = release;
+                    if (!release.Test && (finished is null || release.Version > finished.Version)) finished = release;
                 }
                 catch (InvalidOperationException)
                 {
@@ -112,23 +113,33 @@ public sealed class ReleaseFeed(
                 }
             }
 
-            return (highest, installedIsTest);
+            var installedIsTest = document.RootElement.EnumerateArray().Select(Mark).FirstOrDefault(mark => mark is not null);
+            var offered = tests switch
+            {
+                true => highest,
+                false => finished,
+                null => finished ?? (installedIsTest ?? knownTest ? highest : null),
+            };
+            return (offered, installedIsTest);
         }
     }
 
-    // Its files do not matter here: the mark is all that is asked.
-    private bool IsInstalledTest(JsonElement release)
+    // Whether this is the release of the running version, and then its mark. Its files do not matter here.
+    private bool? Mark(JsonElement release)
     {
         try
         {
             return release.ValueKind == JsonValueKind.Object
                 && release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.False
-                && release.TryGetProperty("prerelease", out var prerelease) && prerelease.ValueKind == JsonValueKind.True
-                && Tagged(release) == current;
+                && release.TryGetProperty("prerelease", out var prerelease)
+                && prerelease.ValueKind is JsonValueKind.True or JsonValueKind.False
+                && Tagged(release) == current
+                    ? prerelease.ValueKind == JsonValueKind.True
+                    : null;
         }
         catch (InvalidOperationException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -136,12 +147,12 @@ public sealed class ReleaseFeed(
         Text(release, "tag_name") is ['v', .. var number] ? ReleaseVersion.Parse(number) : null;
 
     // Null for a release that is not for us, or is not as GitHub describes one.
-    private static Release? Read(JsonElement release, bool tests)
+    private static Release? Read(JsonElement release)
     {
         if (release.ValueKind != JsonValueKind.Object
             || !release.TryGetProperty("draft", out var draft) || draft.ValueKind != JsonValueKind.False
             || !release.TryGetProperty("prerelease", out var prerelease)
-            || !(prerelease.ValueKind == JsonValueKind.False || (tests && prerelease.ValueKind == JsonValueKind.True))
+            || prerelease.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
             || Tagged(release) is not { } version
             || !release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
         {

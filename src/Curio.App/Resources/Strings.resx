@@ -223,6 +223,7 @@
   <data name="UpdateAutomaticHint" xml:space="preserve"><value>Looks once a day on GitHub. A new version is installed when you close Curio.</value></data>
   <data name="UpdateTests" xml:space="preserve"><value>Get test versions too</value></data>
   <data name="UpdateTestsHint" xml:space="preserve"><value>They come first and are less tested.</value></data>
+  <data name="UpdateTestsHintRunning" xml:space="preserve"><value>You use a test version, so you get newer ones until the finished version is out.</value></data>
   <data name="UpdateCheckNow" xml:space="preserve"><value>Check now</value></data>
   <data name="UpdateCheckStart" xml:space="preserve"><value>Check for updates</value></data>
   <data name="UpdateRestart" xml:space="preserve"><value>Restart now</value></data>

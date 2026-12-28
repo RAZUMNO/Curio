@@ -219,19 +219,71 @@ public class UpdatesViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task The_box_ticks_itself_on_a_test_version()
+    public async Task The_box_is_ticked_while_a_test_version_runs_and_nobody_chose()
     {
         await using var rig = new UpdateRig();
         await WithSection(rig, async window =>
         {
             var box = Named<CheckBox>(window, "TestsBox");
+            var note = Named<TextBlock>(window, "TestsNote");
             Assert.False(box.IsChecked);
+            Assert.Equal(Strings.UpdateTestsHint, note.Text);
 
             rig.Updater.InstalledIsTest = true;
             await rig.CheckAsync();
 
             Assert.True(box.IsChecked);
+            Assert.Equal(Strings.UpdateTestsHintRunning, note.Text);
+            Assert.Equal(Strings.UpdateTestsHintRunning, AutomationProperties.GetHelpText(box));
+            Assert.Null(rig.Settings.Load().GetTestVersions);
         });
+    }
+
+    [AvaloniaFact]
+    public async Task Unticking_it_stores_the_choice_and_changes_the_note()
+    {
+        await using var rig = new UpdateRig(u => u.InstalledIsTest = true);
+        await rig.CheckAsync();
+        await WithSection(rig, async window =>
+        {
+            var box = Named<CheckBox>(window, "TestsBox");
+
+            box.IsChecked = false;
+            await rig.Updates.Saving;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(rig.Settings.Load().GetTestVersions);
+            Assert.Equal(Strings.UpdateTestsHint, Named<TextBlock>(window, "TestsNote").Text);
+
+            box.IsChecked = true;
+            await rig.Updates.Saving;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(rig.Settings.Load().GetTestVersions);
+            Assert.Equal(Strings.UpdateTestsHint, Named<TextBlock>(window, "TestsNote").Text);
+        });
+    }
+
+    // The mark is known to the service and the view has not heard yet: the box still shows "off", and a tick counts.
+    [AvaloniaFact]
+    public async Task A_tick_counts_also_before_the_view_heard_of_the_mark()
+    {
+        var ui = new HeldDispatcher();
+        await using var rig = new UpdateRig(u => u.InstalledIsTest = true, dispatcher: ui);
+        await rig.Service.CheckNowAsync();
+        Assert.False(rig.Updates.Tests);
+
+        rig.Updates.Tests = true;
+        await rig.Updates.Saving;
+
+        Assert.True(rig.Settings.Load().GetTestVersions);
+    }
+
+    private sealed class HeldDispatcher : IUiDispatcher
+    {
+        public void Post(Action action)
+        {
+        }
     }
 
     // The saying beside the buttons stays until the next click or a finished look, and then is gone.

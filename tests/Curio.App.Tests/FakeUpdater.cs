@@ -28,10 +28,13 @@ internal sealed class FakeUpdater : IAppUpdater
     /// <summary>What a test version offers on top, for copies that ask for them.</summary>
     public ReleaseOffer? OfferedToTesters { get; set; }
 
-    /// <summary>What GitHub says about the running version.</summary>
-    public bool InstalledIsTest { get; set; }
+    /// <summary>What GitHub says about the running version; null when its release is not listed.</summary>
+    public bool? InstalledIsTest { get; set; }
 
     public List<bool?> Finds { get; } = [];
+
+    /// <summary>What Curio knew about the running version, find by find.</summary>
+    public List<bool> Known { get; } = [];
     public int Downloads { get; private set; }
     public int Discards { get; private set; }
     public int Asked { get; private set; }
@@ -95,13 +98,14 @@ internal sealed class FakeUpdater : IAppUpdater
         return OnDisk;
     });
 
-    public async Task<ReleaseAnswer> FindAsync(bool? tests, CancellationToken ct)
+    public async Task<ReleaseAnswer> FindAsync(bool? tests, bool knownTest, CancellationToken ct)
     {
         Finds.Add(tests);
+        Known.Add(knownTest);
         Finding.TrySetResult();
         if (FindGate is { } gate) await gate.Task.WaitAsync(ct);
         if (FindFails is { } e) throw e;
-        var offer = (tests ?? InstalledIsTest) && OfferedToTesters is not null ? OfferedToTesters : Offered;
+        var offer = (tests ?? InstalledIsTest ?? knownTest) && OfferedToTesters is not null ? OfferedToTesters : Offered;
         return new ReleaseAnswer(offer, InstalledIsTest);
     }
 

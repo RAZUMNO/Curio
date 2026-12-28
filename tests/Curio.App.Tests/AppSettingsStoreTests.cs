@@ -106,6 +106,8 @@ public class AppSettingsStoreTests
             ("GetTestVersions", "true", notSwitch),
             ("LastUpdateLook", "5", ["\"x\"", "1.5", "1e40", "true", "null", "[]"]),
             ("UpdateTried", "\"0.2.0\"", notText),
+            ("UpdateMarkSeenFor", "\"0.1.0\"", notText),
+            ("UpdateMarkIsTest", "true", notSwitch),
         };
         Assert.Equal(
             typeof(AppSettings).GetProperties().Where(p => p.SetMethod is not null && p.Name != "Unknown").Select(p => p.Name).Order(),
@@ -204,12 +206,33 @@ public class AppSettingsStoreTests
         Assert.Equal(choice, new AppSettingsStore(path).Load().GetTestVersions);
     }
 
+    [Theory]
+    [InlineData("", null, false)]
+    [InlineData("\"UpdateMarkSeenFor\": null, \"UpdateMarkIsTest\": null", null, false)]
+    [InlineData("\"UpdateMarkSeenFor\": 1, \"UpdateMarkIsTest\": \"true\"", null, false)]
+    [InlineData("\"UpdateMarkSeenFor\": [\"0.1.0\"], \"UpdateMarkIsTest\": 1", null, false)]
+    [InlineData("\"UpdateMarkSeenFor\": \"0.1.0\", \"UpdateMarkIsTest\": true", "0.1.0", true)]
+    public void The_mark_of_the_running_version_is_read_leniently(string entries, string? seenFor, bool test)
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        File.WriteAllText(path, $"{{ \"LastLibraryPath\": \"kept\"{(entries == "" ? "" : ", ")}{entries} }}");
+
+        var settings = new AppSettingsStore(path).Load();
+
+        Assert.Equal(("kept", seenFor, test), (settings.LastLibraryPath, settings.UpdateMarkSeenFor, settings.UpdateMarkIsTest));
+    }
+
     [Fact]
     public void The_update_settings_round_trip()
     {
         using var tmp = new TempDir();
         var store = new AppSettingsStore(Path.Combine(tmp.Path, "settings.json"));
-        var saved = new AppSettings { GetUpdates = false, GetTestVersions = true, LastUpdateLook = 1_800_000_000_000, UpdateTried = "0.2.0" };
+        var saved = new AppSettings
+        {
+            GetUpdates = false, GetTestVersions = true, LastUpdateLook = 1_800_000_000_000, UpdateTried = "0.2.0",
+            UpdateMarkSeenFor = "0.1.0", UpdateMarkIsTest = true,
+        };
 
         store.Save(saved);
         Assert.Equal(saved, store.Load());

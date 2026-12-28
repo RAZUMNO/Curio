@@ -32,12 +32,18 @@ public sealed class ReleaseFeedTests : IDisposable
         foreach (var version in versions) _github.Publish(version, _key, Package);
     }
 
+    private void Releases((string Version, bool Test)[] releases)
+    {
+        _github.Releases([.. releases.Select(r => FakeGitHub.Release(r.Version, prerelease: r.Test))]);
+        foreach (var (version, _) in releases) _github.Publish(version, _key, Package);
+    }
+
     private static async Task<UpdateProblem> Problem(Task task) => (await Assert.ThrowsAsync<UpdateException>(() => task)).Problem;
 
     private async Task<ReleaseOffer> Offer()
     {
         Publish("0.2.0");
-        return (await Feed().FindAsync(false, Ct)).Offer!;
+        return (await Feed().FindAsync(false, false, Ct)).Offer!;
     }
 
     private string PackageAddress => FakeGitHub.Download("0.2.0", FakeGitHub.PackageName("0.2.0"));
@@ -50,7 +56,7 @@ public sealed class ReleaseFeedTests : IDisposable
             Path.Combine(AppContext.BaseDirectory, "fixtures", "updates", "github-releases.json")));
         _github.Publish("0.2.0", _key, Package);
 
-        var offer = (await Feed().FindAsync(false, Ct)).Offer!;
+        var offer = (await Feed().FindAsync(false, false, Ct)).Offer!;
 
         Assert.Equal((new Version(0, 2, 0), PackageAddress), (offer.List.Version, offer.Package.AbsoluteUri));
         Assert.Equal(Package.Length, offer.List.Size);
@@ -64,7 +70,7 @@ public sealed class ReleaseFeedTests : IDisposable
             FakeGitHub.Release("0.2.0"));
         _github.Publish("0.2.0", _key, Package);
 
-        Assert.Equal(new Version(0, 2, 0), (await Feed().FindAsync(false, Ct)).Offer!.List.Version);
+        Assert.Equal(new Version(0, 2, 0), (await Feed().FindAsync(false, false, Ct)).Offer!.List.Version);
     }
 
     [Fact]
@@ -74,8 +80,8 @@ public sealed class ReleaseFeedTests : IDisposable
         _github.Publish("0.3.0", _key, Package);
         _github.Publish("0.2.0", _key, Package);
 
-        var released = (await Feed().FindAsync(false, Ct)).Offer!;
-        var test = (await Feed().FindAsync(true, Ct)).Offer!;
+        var released = (await Feed().FindAsync(false, false, Ct)).Offer!;
+        var test = (await Feed().FindAsync(true, false, Ct)).Offer!;
 
         Assert.Equal((new Version(0, 2, 0), false), (released.List.Version, released.Test));
         Assert.Equal((new Version(0, 3, 0), true), (test.List.Version, test.Test));
@@ -87,15 +93,16 @@ public sealed class ReleaseFeedTests : IDisposable
         _github.Releases(FakeGitHub.Release("0.3.0", prerelease: true), FakeGitHub.Release("0.1.0", prerelease: true));
         _github.Publish("0.3.0", _key, Package);
 
-        var answer = await Feed().FindAsync(null, Ct);
+        var answer = await Feed().FindAsync(null, false, Ct);
 
         Assert.True(answer.InstalledIsTest);
         Assert.Equal((new Version(0, 3, 0), true), (answer.Offer!.List.Version, answer.Offer.Test));
         // One request to the list.
         Assert.Single(_github.Requests, r => r.Address == FakeGitHub.Api);
         // A choice is followed all the same.
-        var off = await Feed().FindAsync(false, Ct);
-        Assert.Equal((true, null), (off.InstalledIsTest, off.Offer));
+        var off = await Feed().FindAsync(false, false, Ct);
+        Assert.True(off.InstalledIsTest);
+        Assert.Null(off.Offer);
     }
 
     [Fact]
@@ -105,7 +112,7 @@ public sealed class ReleaseFeedTests : IDisposable
         _github.Publish("0.3.0", _key, Package);
         _github.Publish("0.2.0", _key, Package);
 
-        var answer = await Feed().FindAsync(null, Ct);
+        var answer = await Feed().FindAsync(null, false, Ct);
 
         Assert.False(answer.InstalledIsTest);
         Assert.Equal(new Version(0, 2, 0), answer.Offer!.List.Version);
@@ -120,9 +127,10 @@ public sealed class ReleaseFeedTests : IDisposable
             FakeGitHub.Release("0.1.0", draft: true, prerelease: true),
             FakeGitHub.Release("0.0.9", prerelease: true));
 
-        var answer = await Feed().FindAsync(null, Ct);
+        var answer = await Feed().FindAsync(null, false, Ct);
 
-        Assert.Equal((false, null), (answer.InstalledIsTest, answer.Offer));
+        Assert.Null(answer.InstalledIsTest);
+        Assert.Null(answer.Offer);
     }
 
     [Theory]
@@ -134,10 +142,86 @@ public sealed class ReleaseFeedTests : IDisposable
         _github.Releases(newer ? [FakeGitHub.Release("0.2.0"), own] : [own]);
         _github.Publish("0.2.0", _key, Package);
 
-        var answer = await Feed().FindAsync(null, Ct);
+        var answer = await Feed().FindAsync(null, false, Ct);
 
         Assert.True(answer.InstalledIsTest);
         Assert.Equal(newer ? new Version(0, 2, 0) : null, answer.Offer?.List.Version);
+    }
+
+    // Running 0.9.0. Out: 0.9.1 as a test version, and with "all" also 1.0.0 finished and 1.1.0 as a test version.
+    [Theory]
+    [InlineData(true, true, true, "1.1.0")]
+    [InlineData(false, true, true, "1.0.0")]
+    [InlineData(null, true, true, "1.0.0")]
+    [InlineData(true, true, false, "0.9.1")]
+    [InlineData(false, true, false, null)]
+    [InlineData(null, true, false, "0.9.1")]
+    [InlineData(true, false, true, "1.1.0")]
+    [InlineData(false, false, true, "1.0.0")]
+    [InlineData(null, false, true, "1.0.0")]
+    [InlineData(true, false, false, "0.9.1")]
+    [InlineData(false, false, false, null)]
+    [InlineData(null, false, false, null)]
+    public async Task What_is_offered(bool? tests, bool runsTest, bool all, string? offered)
+    {
+        Releases(all
+            ? [("0.9.0", runsTest), ("0.9.1", true), ("1.0.0", false), ("1.1.0", true)]
+            : [("0.9.0", runsTest), ("0.9.1", true)]);
+
+        var answer = await Feed("0.9.0").FindAsync(tests, false, Ct);
+
+        Assert.Equal(runsTest, answer.InstalledIsTest);
+        Assert.Equal(offered is null ? null : Version.Parse(offered), answer.Offer?.List.Version);
+    }
+
+    [Fact]
+    public async Task A_finished_version_older_than_the_running_test_version_does_not_end_it()
+    {
+        Releases([("1.1.0", true), ("1.0.1", false), ("1.1.1", true)]);
+
+        var offer = (await Feed("1.1.0").FindAsync(null, false, Ct)).Offer!;
+
+        Assert.Equal(new Version(1, 1, 1), offer.List.Version);
+    }
+
+    [Fact]
+    public async Task A_finished_version_without_its_files_does_not_count()
+    {
+        _github.Releases(
+            FakeGitHub.Release("1.0.0", names: ["releases.win.json"]),
+            FakeGitHub.Release("0.9.1", prerelease: true),
+            FakeGitHub.Release("0.9.0", prerelease: true));
+        _github.Publish("0.9.1", _key, Package);
+
+        var offer = (await Feed("0.9.0").FindAsync(null, false, Ct)).Offer!;
+
+        Assert.Equal(new Version(0, 9, 1), offer.List.Version);
+    }
+
+    [Theory]
+    [InlineData(true, true, "1.0.0")]
+    [InlineData(false, true, "1.0.0")]
+    [InlineData(true, false, "0.9.1")]
+    [InlineData(false, false, null)]
+    public async Task What_was_known_counts_when_the_running_version_is_not_listed(bool knownTest, bool finishedOut, string? offered)
+    {
+        Releases(finishedOut ? [("0.9.1", true), ("1.0.0", false)] : [("0.9.1", true)]);
+
+        var answer = await Feed("0.9.0").FindAsync(null, knownTest, Ct);
+
+        Assert.Null(answer.InstalledIsTest);
+        Assert.Equal(offered is null ? null : Version.Parse(offered), answer.Offer?.List.Version);
+    }
+
+    [Fact]
+    public async Task What_was_known_does_not_count_when_the_answer_says_otherwise()
+    {
+        Releases([("0.9.0", false), ("0.9.1", true)]);
+
+        var answer = await Feed("0.9.0").FindAsync(null, true, Ct);
+
+        Assert.False(answer.InstalledIsTest);
+        Assert.Null(answer.Offer);
     }
 
     [Theory]
@@ -148,7 +232,7 @@ public sealed class ReleaseFeedTests : IDisposable
     {
         Publish("0.2.0", "0.1.0");
 
-        Assert.Null((await Feed(current).FindAsync(true, Ct)).Offer);
+        Assert.Null((await Feed(current).FindAsync(true, false, Ct)).Offer);
     }
 
     [Fact]
@@ -156,7 +240,7 @@ public sealed class ReleaseFeedTests : IDisposable
     {
         Publish("0.1.0");
 
-        Assert.Null((await Feed().FindAsync(false, Ct)).Offer);
+        Assert.Null((await Feed().FindAsync(false, false, Ct)).Offer);
         Assert.Equal(FakeGitHub.Api, Assert.Single(_github.Requests).Address);
     }
 
@@ -167,7 +251,7 @@ public sealed class ReleaseFeedTests : IDisposable
         // A list that is ours, moved to a newer tag.
         _github.Publish("0.3.0", _key, Package, listed: "0.2.0");
 
-        Assert.Equal(UpdateProblem.Unreadable, await Problem(Feed().FindAsync(false, Ct)));
+        Assert.Equal(UpdateProblem.Unreadable, await Problem(Feed().FindAsync(false, false, Ct)));
     }
 
     [Fact]
@@ -177,7 +261,7 @@ public sealed class ReleaseFeedTests : IDisposable
         Publish("0.3.0", "0.2.0");
         _github.Publish("0.3.0", other, Package);
 
-        Assert.Equal(UpdateProblem.NotSigned, await Problem(Feed().FindAsync(false, Ct)));
+        Assert.Equal(UpdateProblem.NotSigned, await Problem(Feed().FindAsync(false, false, Ct)));
         Assert.DoesNotContain(_github.Requests, r => r.Address.Contains("v0.2.0"));
     }
 
@@ -214,7 +298,7 @@ public sealed class ReleaseFeedTests : IDisposable
         _github.Publish("0.2.0", _key, Package);
         _github.Answer(FakeGitHub.Api, $"[{odd},{FakeGitHub.Release("0.2.0").ToJsonString()}]");
 
-        Assert.Equal(new Version(0, 2, 0), (await Feed().FindAsync(false, Ct)).Offer!.List.Version);
+        Assert.Equal(new Version(0, 2, 0), (await Feed().FindAsync(false, false, Ct)).Offer!.List.Version);
     }
 
     [Theory]
@@ -227,7 +311,7 @@ public sealed class ReleaseFeedTests : IDisposable
     {
         _github.Answer(FakeGitHub.Api, answer);
 
-        Assert.Equal(UpdateProblem.Unreadable, await Problem(Feed().FindAsync(false, Ct)));
+        Assert.Equal(UpdateProblem.Unreadable, await Problem(Feed().FindAsync(false, false, Ct)));
     }
 
     [Fact]
@@ -238,7 +322,7 @@ public sealed class ReleaseFeedTests : IDisposable
             Content = new StringContent("<html>Sign in to the hotel network</html>", Encoding.UTF8, "text/html"),
         });
 
-        Assert.Equal(UpdateProblem.Unreadable, await Problem(Feed().FindAsync(false, Ct)));
+        Assert.Equal(UpdateProblem.Unreadable, await Problem(Feed().FindAsync(false, false, Ct)));
     }
 
     private static HttpResponseMessage Redirect(string to, HttpStatusCode status = HttpStatusCode.Found)
@@ -315,7 +399,7 @@ public sealed class ReleaseFeedTests : IDisposable
         var body = new SlowBody([], SlowBody.Then.Endless);
         _github.Answer(which == "answer" ? FakeGitHub.Api : FakeGitHub.Download("0.2.0", which), () => SlowBody.Response(body));
 
-        Assert.Equal(UpdateProblem.Unreadable, await Problem(Feed().FindAsync(false, Ct)));
+        Assert.Equal(UpdateProblem.Unreadable, await Problem(Feed().FindAsync(false, false, Ct)));
         Assert.InRange(body.Given, limit + 1, limit + 128 * 1024);
     }
 
@@ -324,7 +408,7 @@ public sealed class ReleaseFeedTests : IDisposable
     {
         _github.Answer(FakeGitHub.Api, "[]".PadRight(2 * 1024 * 1024));
 
-        Assert.Null((await Feed().FindAsync(false, Ct)).Offer);
+        Assert.Null((await Feed().FindAsync(false, false, Ct)).Offer);
     }
 
     [Fact]
@@ -403,7 +487,7 @@ public sealed class ReleaseFeedTests : IDisposable
             return response;
         });
 
-        Assert.Equal(problem, await Problem(Feed().FindAsync(false, Ct)));
+        Assert.Equal(problem, await Problem(Feed().FindAsync(false, false, Ct)));
     }
 
     [Fact]
@@ -411,7 +495,7 @@ public sealed class ReleaseFeedTests : IDisposable
     {
         _github.Answer(FakeGitHub.Api, () => throw new HttpRequestException("no such host"));
 
-        Assert.Equal(UpdateProblem.Offline, await Problem(Feed().FindAsync(false, Ct)));
+        Assert.Equal(UpdateProblem.Offline, await Problem(Feed().FindAsync(false, false, Ct)));
     }
 
     [Fact]
@@ -515,7 +599,7 @@ public sealed class ReleaseFeedTests : IDisposable
         var body = new SlowBody("["u8.ToArray(), SlowBody.Then.Still);
         _github.Answer(FakeGitHub.Api, () => SlowBody.Response(body));
 
-        var find = Feed().FindAsync(false, Ct);
+        var find = Feed().FindAsync(false, false, Ct);
         await body.StandsStill.WaitAsync(Ct);
         _time.Advance(TimeSpan.FromSeconds(29));
         Assert.False(find.IsCompleted);
@@ -538,7 +622,7 @@ public sealed class ReleaseFeedTests : IDisposable
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download);
         Assert.False(File.Exists(Target));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Feed().FindAsync(false, cancel.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Feed().FindAsync(false, false, cancel.Token));
     }
 
     [Theory]
@@ -548,7 +632,7 @@ public sealed class ReleaseFeedTests : IDisposable
     {
         var offer = await Offer();
         var address = which == "answer" ? FakeGitHub.Api : PackageAddress;
-        Task Ask() => which == "answer" ? Feed().FindAsync(false, Ct) : Feed().DownloadAsync(offer, Target, null, Ct);
+        Task Ask() => which == "answer" ? Feed().FindAsync(false, false, Ct) : Feed().DownloadAsync(offer, Target, null, Ct);
 
         foreach (var failure in new Exception[] { new IOException("reset"), new HttpRequestException("reset") })
         {
@@ -567,7 +651,7 @@ public sealed class ReleaseFeedTests : IDisposable
         var offer = await Offer();
         var address = which == "answer" ? FakeGitHub.Api : PackageAddress;
         Task Ask(CancellationToken ct) =>
-            which == "answer" ? Feed().FindAsync(false, ct) : Feed().DownloadAsync(offer, Target, null, ct);
+            which == "answer" ? Feed().FindAsync(false, false, ct) : Feed().DownloadAsync(offer, Target, null, ct);
 
         var late = new NoBody(null);
         _github.Answer(address, () => new HttpResponseMessage { Content = late });

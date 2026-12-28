@@ -59,7 +59,7 @@ public sealed record AppSettings
     [JsonConverter(typeof(TextOrNothing))]
     public string ThemeMode { get; set => field = value ?? "system"; } = "system";
 
-    // The four below are about updates (MU spec §7).
+    // The six below are about updates (MU spec §7).
 
     /// <summary>Whether Curio looks for new versions by itself.</summary>
     /// <remarks>Not <c>init</c>, like <see cref="IncludeSubfolders"/>.</remarks>
@@ -67,7 +67,7 @@ public sealed record AppSettings
     public bool GetUpdates { get; set; } = true;
 
     /// <summary>
-    /// Whether test versions are offered too. Null: the user never chose, and who runs a test version gets them.
+    /// Whether test versions are offered too. Null: the user never chose; it then goes by whether the running version is one.
     /// </summary>
     [JsonConverter(typeof(OnOffOrNothing))]
     public bool? GetTestVersions { get; set; }
@@ -79,6 +79,15 @@ public sealed record AppSettings
     /// <summary>The version that was about to be installed, written right before; cleared once it runs.</summary>
     [JsonConverter(typeof(TextOrNothing))]
     public string? UpdateTried { get; set; }
+
+    /// <summary>The version the mark below was seen for.</summary>
+    [JsonConverter(typeof(TextOrNothing))]
+    public string? UpdateMarkSeenFor { get; set; }
+
+    /// <summary>GitHub showed that version as a test version.</summary>
+    /// <remarks>Not <c>init</c>, like <see cref="IncludeSubfolders"/>.</remarks>
+    [JsonConverter(typeof(OffUnlessSaidOtherwise))]
+    public bool UpdateMarkIsTest { get; set; }
 
     /// <summary>
     /// The entries that this version does not know, written back as they are: an older Curio must not drop the settings of

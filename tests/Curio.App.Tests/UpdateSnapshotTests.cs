@@ -44,6 +44,7 @@ public class UpdateSnapshotTests
     {
         rig.Updater.Offered = state is "ready" or "not-installed-version" or "failed-ready" ? FakeUpdater.Offer(UpdateRig.Next) : null;
         if (state == "failed") rig.Updater.FindFails = new UpdateException(UpdateProblem.NotSigned);
+        if (state == "running-test") rig.Updater.InstalledIsTest = true;
         if (state != "not-installed") await rig.Updates.CheckCommand.ExecuteAsync(null);
         if (state == "failed-ready")
         {
@@ -138,6 +139,7 @@ public class UpdateSnapshotTests
     [InlineData("not-installed")]
     [InlineData("not-installed-version")]
     [InlineData("failed-ready")]
+    [InlineData("running-test")]
     public async Task Update_snapshots_of_Settings(string state)
     {
         await using var f = await SettingsFixture.CreateAsync();
@@ -169,6 +171,17 @@ public class UpdateSnapshotTests
                 {
                     AssertReachable(window, Named<Button>(window, "RestartButton"));
                 }
+                if (state == "running-test")
+                {
+                    var note = Named<TextBlock>(window, "TestsNote");
+                    Assert.Equal(Strings.UpdateTestsHintRunning, note.Text);
+                    // It wraps inside the window.
+                    note.BringIntoView();
+                    window.UpdateLayout();
+                    Assert.True(note.TextLayout.TextLines.Count > 1);
+                    Assert.True(note.TranslatePoint(new Point(note.Bounds.Width, note.Bounds.Height), window)!.Value.X <= window.Width);
+                }
+
                 Snapshots.Capture(window, $"mu-settings-{state}-{name}");
 
                 if (state == "idle" && mode == ThemeMode.Dark)

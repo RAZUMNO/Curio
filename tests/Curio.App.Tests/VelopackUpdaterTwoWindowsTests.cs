@@ -139,7 +139,7 @@ public sealed partial class VelopackUpdaterTests
         _github.Releases(FakeGitHub.Release("0.3.0"), FakeGitHub.Release("0.2.0"));
         _github.Publish("0.3.0", _key, Package);
         var b = Updater();
-        var newer = (await b.FindAsync(false, Ct)).Offer!;
+        var newer = (await b.FindAsync(false, false, Ct)).Offer!;
         var writing = new Stopped();
         var download = a.DownloadAsync(newer, writing, Ct);
         await writing.Reached.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);

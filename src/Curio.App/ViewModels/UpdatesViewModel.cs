@@ -82,11 +82,15 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
         get => _seen.Tests;
         set
         {
-            if (value == _service.Tests) return;
+            // Against what is shown: the service may know the mark of a test version before the view does.
+            if (value == _seen.Tests) return;
             Saving = SwitchAsync(() => _service.SetTestsAsync(value));
             NotifyAll();
         }
     }
+
+    /// <summary>The note under the box, and its help text.</summary>
+    public string TestsHint => _seen.TestsByVersion ? Strings.UpdateTestsHintRunning : Strings.UpdateTestsHint;
 
     /// <summary>The last switch being stored.</summary>
     internal Task Saving { get; private set; } = Task.CompletedTask;
@@ -243,6 +247,7 @@ public sealed partial class UpdatesViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(StateText));
         OnPropertyChanged(nameof(Automatic));
         OnPropertyChanged(nameof(Tests));
+        OnPropertyChanged(nameof(TestsHint));
         OnPropertyChanged(nameof(IsInstalled));
         OnPropertyChanged(nameof(CanCheck));
         OnPropertyChanged(nameof(ShowRestart));
