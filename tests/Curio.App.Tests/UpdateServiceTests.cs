@@ -118,6 +118,7 @@ public sealed class UpdateServiceTests : IDisposable
     public async Task After_a_long_sleep_there_is_one_look()
     {
         Stored(s => s with { LastUpdateLook = HoursAgo(1) });
+        Marked(test: false);
         var (_, wait) = await Started();
         wait = await Turn(wait);
         Assert.Empty(_updater.Finds);
@@ -339,6 +340,7 @@ public sealed class UpdateServiceTests : IDisposable
     public async Task A_file_held_at_start_is_asked_for_again_an_hour_later()
     {
         Stored(s => s with { LastUpdateLook = HoursAgo(1) });
+        Marked(test: false);
         _updater.OnDisk = FakeUpdater.Ready(Next);
         _updater.ReadyFails = new UpdateException(UpdateProblem.Disk);
         var (service, wait) = await Started();
@@ -1302,6 +1304,7 @@ public sealed class UpdateServiceTests : IDisposable
     {
         // Nothing on disk and no look due: only the judging can say it.
         Stored(s => s with { UpdateTried = Text(Next), LastUpdateLook = HoursAgo(1) });
+        Marked(test: false);
         _updater.UpdateRunsFails = new InvalidOperationException("no process list");
         var (service, wait) = await Started();
 
@@ -1330,8 +1333,11 @@ public sealed class UpdateServiceTests : IDisposable
         _updater.OfferedToTesters = FakeUpdater.Offer(Next, test: true);
     }
 
+    private void Marked(bool test, string? version = null) =>
+        Stored(s => s with { UpdateMarkSeenFor = version ?? AppVersion.Text, UpdateMarkIsTest = test });
+
     [Fact]
-    public async Task A_test_version_turns_test_versions_on_and_the_choice_is_stored()
+    public async Task The_mark_is_stored_and_no_choice_is_made()
     {
         RunningATestVersion();
         _updater.DownloadGate = new();
@@ -1344,7 +1350,8 @@ public sealed class UpdateServiceTests : IDisposable
         await Within(_updater.Downloading.Task);
 
         // Before the download.
-        Assert.True(Store.Load().GetTestVersions);
+        var stored = Store.Load();
+        Assert.Equal((AppVersion.Text, true, null), (stored.UpdateMarkSeenFor, stored.UpdateMarkIsTest, stored.GetTestVersions));
         Assert.True(service.Tests);
         Assert.True(told);
         _updater.DownloadGate.SetResult();
@@ -1353,19 +1360,96 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal([null], _updater.Finds);
     }
 
-    [Fact]
-    public async Task It_stays_on_when_the_mark_is_removed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_mark_is_stored_also_when_there_is_a_choice(bool choice)
     {
         RunningATestVersion();
+        Stored(s => s with { GetTestVersions = choice });
         var service = Service();
+
         await service.CheckNowAsync();
 
+        var stored = Store.Load();
+        Assert.Equal((AppVersion.Text, true, choice), (stored.UpdateMarkSeenFor, stored.UpdateMarkIsTest, stored.GetTestVersions));
+        Assert.Equal(choice, service.Tests);
+    }
+
+    [Fact]
+    public async Task A_mark_of_another_version_does_not_count()
+    {
+        Marked(test: true, version: "0.0.1");
+        _updater.OfferedToTesters = FakeUpdater.Offer(Next, test: true);
+        var service = Service();
+        Assert.False(service.Tests);
+
+        await service.CheckNowAsync();
+
+        Assert.Equal([false], _updater.Known);
+        Assert.Null(service.Ready);
+    }
+
+    [Fact]
+    public async Task A_stored_mark_counts_when_the_release_is_not_listed()
+    {
+        Marked(test: true);
+        _updater.OfferedToTesters = FakeUpdater.Offer(Next, test: true);
+        var service = Service();
+        Assert.True(service.Tests);
+
+        await service.CheckNowAsync();
+
+        Assert.Equal([true], _updater.Known);
+        Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
+        Assert.True(Store.Load().UpdateMarkIsTest);
+    }
+
+    [Theory]
+    [InlineData("0.0.1", null, true)]
+    [InlineData(null, null, true)]
+    [InlineData(null, false, false)]
+    [InlineData(null, true, false)]
+    [InlineData("", null, false)]
+    public async Task The_mark_is_asked_for_after_an_update_also_when_a_look_is_not_due(string? markFor, bool? choice, bool looks)
+    {
+        // "": the mark of the running version is known.
+        Stored(s => s with
+        {
+            LastUpdateLook = HoursAgo(1),
+            UpdateMarkSeenFor = markFor == "" ? AppVersion.Text : markFor,
+            GetTestVersions = choice,
+        });
+        var (_, wait) = await Started();
+
+        wait = await Turn(wait);
+
+        Assert.Equal(looks ? 1 : 0, _updater.Finds.Count);
+
+        // Only at start: a version that is not listed is not asked for every hour.
+        _clock.Advance(TimeSpan.FromHours(1));
+        await Turn(wait);
+
+        Assert.Equal(looks ? 1 : 0, _updater.Finds.Count);
+    }
+
+    [Fact]
+    public async Task A_mark_that_was_removed_ends_the_test_versions()
+    {
+        Marked(test: true);
+        _updater.OnDisk = FakeUpdater.Ready(Next);
         _updater.InstalledIsTest = false;
-        _updater.OfferedToTesters = FakeUpdater.Offer(Later, test: true);
+        _updater.OfferedToTesters = FakeUpdater.Offer(Next, test: true);
+        var service = Service();
+
         await service.CheckNowAsync();
 
-        Assert.Equal([null, true], _updater.Finds);
-        Assert.Equal(FakeUpdater.Ready(Later), service.Ready);
+        Assert.Equal([true], _updater.Known);
+        Assert.False(service.Tests);
+        Assert.False(Store.Load().UpdateMarkIsTest);
+        Assert.Null(Store.Load().GetTestVersions);
+        // The test version that was downloaded is not offered any more.
+        Assert.Null(service.Ready);
     }
 
     [Theory]
@@ -1419,30 +1503,26 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Null(service.Ready);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_choice_of_another_window_wins(bool other)
+    [Fact]
+    public async Task A_downloaded_test_version_gives_way_to_the_finished_one()
     {
-        RunningATestVersion();
-        _updater.FindGate = new();
+        _updater.InstalledIsTest = true;
+        _updater.OfferedToTesters = FakeUpdater.Offer(Later, test: true);
         var service = Service();
-        var check = service.CheckNowAsync();
-        await Within(_updater.Finding.Task);
+        await service.CheckNowAsync();
+        Assert.Equal(FakeUpdater.Ready(Later), service.Ready);
 
-        Stored(s => s with { GetTestVersions = other });
-        _updater.FindGate.SetResult();
-        await Within(check);
+        // A finished version is out, older than the test version that lies ready.
+        _updater.OfferedToTesters = null;
+        _updater.Offered = FakeUpdater.Offer(Next);
+        await service.CheckNowAsync();
 
-        Assert.Equal(other, Store.Load().GetTestVersions);
-        Assert.Equal(other, service.Tests);
-        // Off: the test version it was offered is not downloaded.
-        Assert.Equal(other ? [null] : new bool?[] { null, false }, _updater.Finds);
-        Assert.Equal(other ? 1 : 0, _updater.Downloads);
+        Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
+        Assert.Equal(new UpdateState(UpdatePhase.Ready, Next), service.State);
     }
 
     [Fact]
-    public async Task A_choice_that_cannot_be_written_does_not_stop_the_look()
+    public async Task A_mark_that_cannot_be_written_counts_for_this_run()
     {
         RunningATestVersion();
         // Where the store writes first.
@@ -1450,17 +1530,17 @@ public sealed class UpdateServiceTests : IDisposable
         var service = Service();
 
         await service.CheckNowAsync();
+        await service.ReadSettingsAsync();
 
         Assert.Equal(new UpdateState(UpdatePhase.Ready, Next), service.State);
-        Assert.False(service.Tests);
+        Assert.True(service.Tests);
 
-        // The next look tries again.
+        // The next answer writes it.
         Directory.Delete(SettingsFile + ".tmp");
         await service.CheckNowAsync();
 
-        Assert.Equal([null, null], _updater.Finds);
-        Assert.True(service.Tests);
-        Assert.True(Store.Load().GetTestVersions);
+        Assert.True(Store.Load().UpdateMarkIsTest);
+        Assert.Equal(AppVersion.Text, Store.Load().UpdateMarkSeenFor);
     }
 
     // The close as the window does it: the quick check, then the rest off the UI thread.

@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using System.Diagnostics;
 using System.Text.Json;
 using Curio.App.Resources;
@@ -116,8 +117,19 @@ public class JobsViewModelTests
 {
     private static BatchViewModel? Find(JobsViewModel panel, long id) => panel.Batches.ToArray().FirstOrDefault(b => b.BatchId == id);
 
-    private static Task FinishedAsync(JobsViewModel panel, long id) =>
-        JobsFixture.WaitAsync(() => Find(panel, id) is { Finished: true }, $"batch {id} to finish");
+    // The limit counts from the last job that ended: how long a batch takes says only how fast the machine's disk is.
+    private static async Task FinishedAsync(JobsViewModel panel, long id)
+    {
+        var (watch, done) = (Stopwatch.StartNew(), -1);
+        while (Find(panel, id) is not { Finished: true })
+        {
+            var (now, total) = Find(panel, id) is { } batch ? (batch.Done, batch.Total) : (-1, 0);
+            if (now != done) watch.Restart();
+            done = now;
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"batch {id} stands still at {done} of {total}");
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+    }
 
     [Fact]
     public async Task Problem_rows_show_sanitized_names()
@@ -275,7 +287,7 @@ public class JobsViewModelTests
         Assert.All(await f.Host.Jobs.ListBatchAsync(id), j => Assert.Equal(JobState.Cancelled, j.State));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Closing_the_library_closes_the_panel()
     {
         await using var f = new ImportFixture();
@@ -468,7 +480,7 @@ public class JobsViewModelTests
         Assert.Equal([string.Format(Strings.ReportKeptNoRecycleBin, 1)], batch.KeptLines);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task The_shell_shows_the_activity_in_the_status_bar_and_imports_report()
     {
         await using var f = new ImportFixture();

@@ -42,10 +42,14 @@ Found while fixing the grid that lost its place on resize (ts-i9e.17, ts-t3o, ts
 
 ## Tests on busy machines
 
-- Windows CI runners have 4 cores and run 4 test projects at once, so work on the thread pool that a test waits for can
-  starve, and threads that spin without yielding make it worse. A time limit in a race or stress test must check
+- `dotnet test` runs the test projects at once, on CI's 4 cores too, so work on the thread pool that a test waits for can
+  starve, and threads that spin without yielding make it worse. CI runs them one after another since 0.1.3 (`-m:1`), with
+  the temp folder on the fast disk; a `dotnet test` on your own machine does not. A time limit in a race or stress test must check
   progress (time since the last event seen), not throughput (N items in T seconds). Found in the `JobSchedulerTests`
   cancel race (ts-ahp.32).
+- A test that opens a library through a shell is an `[AvaloniaFact]` with `UiThreadDispatcher`. With
+  `ImmediateUiDispatcher` a worker does the UI's work beside the test (seen as "The tasks argument included a null value"
+  from `GridViewModel.CloseAsync`, rare and only on a busy machine). Such a test waits for a worker with `await`, never by blocking.
 
 ## Windows
 

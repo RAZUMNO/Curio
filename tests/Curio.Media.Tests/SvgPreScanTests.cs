@@ -350,8 +350,9 @@ public sealed class SvgPreScanTests : IDisposable
     public void Elements_at_the_cap_pass_and_one_more_is_refused()
     {
         var cap = SvgPreScan.MaxElements;
-        Passes(Svg(Repeat("<g/>", cap - 1)));
-        Refused(SvgPreScan.Elements, Svg(Repeat("<g/>", cap)));
+        var limits = SvgScanLimits.Default with { MaxScanTime = TimeSpan.MaxValue };   // a busy machine must not refuse it first
+        Passes(Svg(Repeat("<g/>", cap - 1)), limits);
+        Refused(SvgPreScan.Elements, Svg(Repeat("<g/>", cap)), limits);
     }
 
     [Fact]

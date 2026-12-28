@@ -27,7 +27,7 @@ internal sealed class ImportFixture : IAsyncDisposable
     public ImportFixture(IUiDispatcher? dispatcher = null)
     {
         Settings = new AppSettingsStore(Path.Combine(_host.Tmp.Path, "settings.json"));
-        Shell = new ShellViewModel(dispatcher ?? ImmediateUiDispatcher.Instance, Dialogs, Settings, _host.Platform(), Toasts, clipboard: Clipboard)
+        Shell = new ShellViewModel(dispatcher ?? UiThreadDispatcher.Instance, Dialogs, Settings, _host.Platform(), Toasts, clipboard: Clipboard)
         {
             OpenForTests = (r, progress, ct) => LibraryHost.OpenAsync(r, _host.Platform(), progress, ct, _host.Options()),
         };
@@ -86,7 +86,7 @@ internal sealed class ImportFixture : IAsyncDisposable
 
 public class ImportCommandsTests
 {
-    [Fact]
+    [AvaloniaFact]
     public async Task Add_files_opens_dialog_and_enqueues()
     {
         await using var f = new ImportFixture();
@@ -108,7 +108,7 @@ public class ImportCommandsTests
         Assert.Equal(RightPaneTab.Jobs, f.Page.RightPane.SelectedTab);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Unticking_the_recycle_box_keeps_the_originals_and_is_remembered()
     {
         await using var f = new ImportFixture();
@@ -130,7 +130,7 @@ public class ImportCommandsTests
         Assert.False(f.Settings.Load().DeleteOriginals);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_batch_being_enqueued_when_the_library_closes_goes_in_whole()
     {
         await using var f = new ImportFixture();
@@ -161,7 +161,7 @@ public class ImportCommandsTests
         Assert.Equal(["1500"], f.Rows("SELECT COUNT(*) FROM jobs"));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_batch_that_is_only_partly_added_says_so_and_shows_the_jobs()
     {
         await using var f = new ImportFixture();
@@ -182,7 +182,7 @@ public class ImportCommandsTests
         Assert.Contains(f.Toasts.Shown, t => t.Text.StartsWith(prefix, StringComparison.Ordinal));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Cancelled_dialog_enqueues_and_saves_nothing()
     {
         await using var f = new ImportFixture();
@@ -203,7 +203,7 @@ public class ImportCommandsTests
         Assert.Equal(RightPaneTab.Info, f.Page.RightPane.SelectedTab);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Add_folder_scans_recursively()
     {
         await using var f = new ImportFixture();
@@ -218,7 +218,7 @@ public class ImportCommandsTests
         Assert.Equal([a, b], Assert.Single(await f.BatchesAsync()).Select(p => p.SourcePath));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Paste_with_files_imports()
     {
         await using var f = new ImportFixture();
@@ -231,7 +231,7 @@ public class ImportCommandsTests
         Assert.Equal([a], Assert.Single(await f.BatchesAsync()).Select(p => p.SourcePath));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Paste_without_files_does_nothing()
     {
         await using var f = new ImportFixture();
@@ -245,7 +245,7 @@ public class ImportCommandsTests
         Assert.Empty(await f.BatchesAsync());
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Picker_items_without_local_path_toast()
     {
         await using var f = new ImportFixture();
@@ -262,7 +262,7 @@ public class ImportCommandsTests
         Assert.Equal([string.Format(Strings.ToastFilesSkipped, 2), Strings.ToastFileSkippedOne], f.Toasts.Shown.Select(t => t.Text));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Closing_the_library_cancels_the_dialog_and_every_entry_point()
     {
         await using var f = new ImportFixture();
@@ -298,7 +298,7 @@ public class ImportCommandsTests
         Assert.Empty(await f.BatchesAsync());
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Demo_library_offers_no_import()
     {
         using var shell = UiTestHarness.DemoShell(3);

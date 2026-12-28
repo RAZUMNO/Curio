@@ -4,7 +4,7 @@ using Curio.Core.Updates;
 namespace Curio.App.Services;
 
 /// <summary>
-/// The four settings about updates as this window knows them (MU spec §7). The writes follow each other, off the
+/// The settings about updates as this window knows them (MU spec §7). The writes follow each other, off the
 /// caller's thread. Another Curio window writes the same file, so they are also read again; a read takes its place in
 /// the same line, and what this window asked to write meanwhile wins over what was read.
 /// </summary>
@@ -22,6 +22,8 @@ internal sealed class UpdateSettings
     private Task _line = Task.CompletedTask;
     private long? _lastLook;
     private Version? _tried;
+    private (string? Version, bool IsTest) _mark, _storedMark;
+    private bool _markUnsaved;   // _mark was answered to this run and is not in the file: it counts over what is read
 
     public UpdateSettings(AppSettingsStore store, Lock gate)
     {
@@ -32,6 +34,7 @@ internal sealed class UpdateSettings
         _tests = _storedTests = stored.GetTestVersions;
         _lastLook = stored.LastUpdateLook;
         _tried = ReleaseVersion.Parse(stored.UpdateTried);
+        _mark = _storedMark = (stored.UpdateMarkSeenFor, stored.UpdateMarkIsTest);
     }
 
     public bool Automatic
@@ -39,9 +42,22 @@ internal sealed class UpdateSettings
         get { lock (_gate) return _automatic; }
     }
 
+    /// <summary>The choice, or with none whether the running version is a test version.</summary>
     public bool Tests
     {
-        get { lock (_gate) return _tests == true; }
+        get { lock (_gate) return _tests ?? KnownTest; }
+    }
+
+    /// <summary>The running version was shown as a test version when its release was last seen.</summary>
+    public bool KnownTest
+    {
+        get { lock (_gate) return MarkKnown && _mark.IsTest; }
+    }
+
+    /// <summary>Its release was seen at some time, whatever it said.</summary>
+    public bool MarkKnown
+    {
+        get { lock (_gate) return _mark.Version == AppVersion.Text; }
     }
 
     /// <summary>What the user chose about test versions; null for nothing yet.</summary>
@@ -96,45 +112,32 @@ internal sealed class UpdateSettings
     }
 
     /// <summary>
-    /// A test version runs and nobody chose: test versions are on from now, as if ticked, but it is no click. A choice of
-    /// this window or of another one stays. A write that fails is passed over, and the next look tries again.
+    /// What an answer said about the running version: counts at once, and is written when the file says something else.
+    /// Not a click. A write that fails is passed over, and the next answer tries again.
     /// </summary>
-    /// <returns>Whether the file holds another window's "off".</returns>
-    public async Task<bool> FollowTestsAsync()
+    public async Task SawMarkAsync(bool isTest)
     {
         Task write;
-        int click;
-        var kept = true;
         lock (_gate)
         {
-            if (_tests is not null) return false;
-            _tests = true;
-            click = _testsClicks;
-            write = Write(s =>
+            var mark = (Version: AppVersion.Text, IsTest: isTest);
+            _mark = mark;
+            _markUnsaved = mark != _storedMark;
+            if (!_markUnsaved) return;
+            write = Write(s => s with { UpdateMarkSeenFor = mark.Version, UpdateMarkIsTest = isTest }, () =>
             {
-                kept = s.GetTestVersions ?? true;
-                return s with { GetTestVersions = kept };
-            }, () =>
-            {
-                _storedTests = kept;
-                if (click == _testsClicks) _tests = kept;
+                _storedMark = mark;
+                if (_mark == mark) _markUnsaved = false;
             });
         }
 
         try
         {
             await write.ConfigureAwait(false);
-            return !kept;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            Trace.TraceWarning($"The choice about test versions could not be saved: {e.GetType().Name}");
-            lock (_gate)
-            {
-                if (click == _testsClicks) _tests = _storedTests;
-            }
-
-            return false;
+            Trace.TraceWarning($"The mark of this version could not be saved: {e.GetType().Name}");
         }
     }
 
@@ -190,6 +193,8 @@ internal sealed class UpdateSettings
                     if (automatic == _automaticClicks) _automatic = _storedAutomatic;
                     if (tests == _testsClicks) _tests = _storedTests;
                     if (tried == _triedWrites) _tried = ReleaseVersion.Parse(stored.UpdateTried);
+                    _storedMark = (stored.UpdateMarkSeenFor, stored.UpdateMarkIsTest);
+                    if (!_markUnsaved) _mark = _storedMark;
                     // Never back: a look of this window may not have been written.
                     if (stored.LastUpdateLook is { } at && !(_lastLook >= at)) _lastLook = at;
                 }

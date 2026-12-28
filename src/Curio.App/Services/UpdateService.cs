@@ -14,8 +14,10 @@ public enum UpdatePhase { NotInstalled, Idle, Checking, Downloading, Ready, Fail
 public sealed record UpdateState(UpdatePhase Phase, Version? Version = null, int Percent = 0, UpdateProblem? Problem = null);
 
 /// <summary>What a view shows of <see cref="UpdateService"/>, all of one moment.</summary>
+/// <param name="TestsByVersion">Nobody chose, and test versions come because the running version is one.</param>
 internal sealed record UpdateSnapshot(
-    UpdateState State, ReadyUpdate? Ready, int FinishedLooks, long? LastLook, bool Automatic, bool Tests);
+    UpdateState State, ReadyUpdate? Ready, int FinishedLooks, long? LastLook, bool Automatic, bool Tests,
+    bool TestsByVersion);
 
 /// <summary>
 /// When Curio looks for a new version, what it knows about one, and what closing does with it (MU spec §7). There is one
@@ -100,6 +102,7 @@ public sealed class UpdateService : IAsyncDisposable
 
     public bool Automatic => _settings.Automatic;
 
+    /// <summary>Whether test versions are got: by choice, or else because the running version is one.</summary>
     public bool Tests => _settings.Tests;
 
     /// <summary>
@@ -115,7 +118,11 @@ public sealed class UpdateService : IAsyncDisposable
     internal UpdateSnapshot Snapshot()
     {
         // The settings share the lock.
-        lock (_lock) return new(State, _ready, _finishedLooks, LastLook, Automatic, Tests);
+        lock (_lock)
+        {
+            return new(State, _ready, _finishedLooks, LastLook, Automatic, Tests,
+                _settings.TestsChoice is null && _settings.KnownTest);
+        }
     }
 
     /// <summary>Completes when no look runs.</summary>
@@ -437,10 +444,12 @@ public sealed class UpdateService : IAsyncDisposable
         Raise();
     }
 
-    // Under the lock. A lasting fault would cost the whole download again every hour: a day then.
+    // Under the lock. A lasting fault would cost the whole download again every hour: a day then. At a start with no choice
+    // about test versions it also matters whether this version is one: asked for when that is not known, as after an update.
     private bool IsLookDue(bool atStart) =>
         _lasting is { } at ? IsDue(at, _clock.NowMs, atStart: false)
-        : _retry || IsDue(_settings.LastLook, _clock.NowMs, atStart);
+        : _retry || (atStart && _settings.TestsChoice is null && !_settings.MarkKnown)
+            || IsDue(_settings.LastLook, _clock.NowMs, atStart);
 
     // What is on disk; again: also when it was asked before.
     private async Task AskDiskAsync(bool again, CancellationToken ct)
@@ -607,18 +616,13 @@ public sealed class UpdateService : IAsyncDisposable
             lock (_lock) known = _known;
             if (!known) await AskAsync(ct).ConfigureAwait(false);
             if (withdrawOnly && Ready is null) return false;
-            var tests = _settings.TestsChoice;
-
-            var answer = await _updater.FindAsync(tests, ct).ConfigureAwait(false);
-            if (tests is null && answer.InstalledIsTest)
+            var answer = await _updater.FindAsync(_settings.TestsChoice, _settings.KnownTest, ct).ConfigureAwait(false);
+            if (answer.InstalledIsTest is { } isTest)
             {
-                // Stored before the download: it stays also when the mark is gone by the next look.
-                var follow = _settings.FollowTestsAsync();
+                // Before the download: it is kept however that ends.
+                var saved = _settings.SawMarkAsync(isTest);
                 Raise();
-                var refused = await follow.WaitAsync(ct).ConfigureAwait(false);
-                Raise();
-                // What it was offered is not wanted after all.
-                if (refused) answer = await _updater.FindAsync(false, ct).ConfigureAwait(false);
+                await saved.WaitAsync(ct).ConfigureAwait(false);
             }
 
             var offer = answer.Offer;

@@ -28,7 +28,8 @@ public interface IAppUpdater
     Task<ReadyUpdate?> ReadyAsync(CancellationToken ct);
 
     /// <param name="tests">The user's choice about test versions; null when there is none.</param>
-    Task<ReleaseAnswer> FindAsync(bool? tests, CancellationToken ct);
+    /// <param name="knownTest">The running version was a test version when last seen.</param>
+    Task<ReleaseAnswer> FindAsync(bool? tests, bool knownTest, CancellationToken ct);
 
     /// <summary>
     /// When this does not end well, what was ready before stays ready. One exception: when the last hand-over to Velopack,
@@ -65,7 +66,8 @@ public sealed class NoUpdater : IAppUpdater
 
     public Task<ReadyUpdate?> ReadyAsync(CancellationToken ct) => Task.FromResult<ReadyUpdate?>(null);
 
-    public Task<ReleaseAnswer> FindAsync(bool? tests, CancellationToken ct) => Task.FromResult(new ReleaseAnswer(null, false));
+    public Task<ReleaseAnswer> FindAsync(bool? tests, bool knownTest, CancellationToken ct) =>
+        Task.FromResult(new ReleaseAnswer(null, null));
 
     public Task<ReadyUpdate> DownloadAsync(ReleaseOffer offer, IProgress<int>? progress, CancellationToken ct) =>
         Task.FromException<ReadyUpdate>(new UpdateException(UpdateProblem.NotInstalled));

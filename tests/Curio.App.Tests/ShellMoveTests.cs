@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using Curio.Data.Thumbs;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -142,7 +143,7 @@ public class ShellMoveTests
         }
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(0)]   // Try again
     [InlineData(1)]   // Abandon the move
     public async Task Closing_waits_for_the_move_and_no_file_is_touched_afterwards(int action)
@@ -177,7 +178,7 @@ public class ShellMoveTests
         Assert.IsType<StartPageViewModel>(f.Shell.CurrentPage);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task An_abandon_cut_short_by_closing_is_finished_at_the_next_open_not_the_move()
     {
         await using var f = new MoveFixture();
@@ -202,7 +203,7 @@ public class ShellMoveTests
         Assert.False(File.Exists(Path.Combine(f.Target, "ab", "stray.bin")));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_move_runs_off_the_calling_thread_and_one_at_a_time()
     {
         await using var f = new MoveFixture();
@@ -229,7 +230,7 @@ public class ShellMoveTests
         Assert.Equal(f.Target, f.Host.Session.Layout.FilesRoot);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Closing_the_library_leaves_none_of_its_toasts()
     {
         using var host = new HostFixture();
@@ -260,7 +261,7 @@ public class ShellMoveTests
             .Select(f => (string)f.GetRawConstantValue()!),
     ];
 
-    [Theory]
+    [AvaloniaTheory]
     [MemberData(nameof(MoveKeys))]
     public void Every_move_key_has_its_own_sentence(string key)
     {
@@ -275,7 +276,7 @@ public class ShellMoveTests
         Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.BannerMovePending, text), banner);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void The_unreachable_sentence_says_to_reconnect_the_drive()
     {
         Assert.Contains("Reconnect the drive", MoveErrorText.For(MoveFilesRoot.UnreachableRoot), StringComparison.Ordinal);
@@ -284,7 +285,7 @@ public class ShellMoveTests
     }
 
     // A-4: closing the window while one library is let go for the next: the next one's opening page says "Closing" too.
-    [Fact]
+    [AvaloniaFact]
     public async Task A_close_while_opening_another_library_still_says_closing()
     {
         await using var f = new MoveFixture();
@@ -309,7 +310,7 @@ public class ShellMoveTests
     }
 
     // T20-c: closing the main window with unsaved settings asks what closing the settings window asks.
-    [Fact]
+    [AvaloniaFact]
     public async Task Closing_the_window_with_unsaved_settings_asks()
     {
         await using var f = new MoveFixture();
@@ -339,7 +340,7 @@ public class ShellMoveTests
     }
 
     // T20-b: a rebuild that fails is told, not only shown by the button coming back.
-    [Fact]
+    [AvaloniaFact]
     public async Task A_failed_rebuild_is_told()
     {
         await using var f = new MoveFixture();

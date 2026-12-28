@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
@@ -18,7 +19,7 @@ public class PauseBannerTests
 
     private static BannerViewModel Banner(ImportFixture f, string text) => Assert.Single(f.Shell.Banners, b => b.Text == text);
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("disk_full")]
     [InlineData("store_error")]
     public async Task Pause_banner_resumes(string reason)
@@ -36,7 +37,7 @@ public class PauseBannerTests
         Assert.DoesNotContain(f.Shell.Banners, b => b.Text == text);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_thumbnail_rebuild_paused_by_the_database_has_its_own_banner()
     {
         var (f, host) = await OpenAsync();
@@ -50,7 +51,7 @@ public class PauseBannerTests
         Assert.DoesNotContain(f.Shell.Banners, b => b.Text == Strings.BannerPauseRebuildStoreError);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Preview_loops_paused_by_the_database_have_their_own_banner()
     {
         var (f, host) = await OpenAsync();
@@ -64,7 +65,7 @@ public class PauseBannerTests
         Assert.DoesNotContain(f.Shell.Banners, b => b.Text == Strings.BannerPauseLoopStoreError);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Banner_goes_when_resumed_elsewhere_and_comes_back_on_the_next_pause()
     {
         var (f, host) = await OpenAsync();
@@ -78,7 +79,7 @@ public class PauseBannerTests
         Banner(f, Strings.BannerPauseDiskFull);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_type_already_paused_when_the_library_opens_has_its_banner()
     {
         await using var f = new ImportFixture();
@@ -95,7 +96,7 @@ public class PauseBannerTests
         Banner(f, Strings.BannerPauseDiskFull);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_stale_pause_notice_adds_no_banner()
     {
         var (f, _) = await OpenAsync();
@@ -106,7 +107,7 @@ public class PauseBannerTests
         Assert.DoesNotContain(f.Shell.Banners, b => b.Actions.Any(a => a.Label == Strings.BannerResume));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task An_unavailable_files_root_replaces_the_banner_with_none()
     {
         var (f, host) = await OpenAsync();
