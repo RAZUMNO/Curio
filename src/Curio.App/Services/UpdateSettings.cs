@@ -60,7 +60,7 @@ internal sealed class UpdateSettings
         get { lock (_gate) return _mark.Version == AppVersion.Text; }
     }
 
-    /// <summary>What the user chose about test versions; null for nothing yet.</summary>
+    /// <summary>What the user chose about test versions; null to go by the running version.</summary>
     public bool? TestsChoice
     {
         get { lock (_gate) return _tests; }
@@ -97,14 +97,18 @@ internal sealed class UpdateSettings
         }
     }
 
-    /// <summary>As <see cref="SetAutomaticAsync"/>.</summary>
+    /// <summary>
+    /// As <see cref="SetAutomaticAsync"/>. On while a test version runs is no choice: test versions come until the finished
+    /// one, as for who never touched the switch, so that switching it off and on again does not lead past it.
+    /// </summary>
     public Task SetTestsAsync(bool on)
     {
         lock (_gate)
         {
-            _tests = on;
+            bool? choice = on && KnownTest ? null : on;
+            _tests = choice;
             var click = ++_testsClicks;
-            return OrGoBack(Write(s => s with { GetTestVersions = on }, () => _storedTests = on), () =>
+            return OrGoBack(Write(s => s with { GetTestVersions = choice }, () => _storedTests = choice), () =>
             {
                 if (click == _testsClicks) _tests = _storedTests;
             });

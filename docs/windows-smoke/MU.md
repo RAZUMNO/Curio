@@ -1,7 +1,7 @@
 # MU Windows smoke checklist: installer and updates
 
 Part 1 was run on Windows on 2026-12-27, part 2 on 2026-12-28: all as expected but steps 5 (the message was gone after
-step 4: fixed in 0.1.2) and 10 (its text was wrong, see there). Part 3 is still to do. All of it was built and tested on
+step 4: fixed in 0.1.2) and 10 (its text was wrong, see there), and part 3 the same day: all as expected. All of it was built and tested on
 Linux, where there is no setup file to run, no Task Manager and no real update, so this list is about what only your PC
 can show.
 
@@ -191,6 +191,8 @@ you close it.
    get newer ones until the finished version is out."
 3. **A choice stays.** Untick it, then close Curio and start it again. Expected: still unticked, with "They come first and are
    less tested." Tick it again: from now on you get every test version, also after a finished one.
+4. **From 0.1.4 on: a second tick stops at the finished version.** After the update to 0.1.4, untick the box and tick it
+   again. Expected: under it stands again "You use a test version, so you get newer ones until the finished version is out."
 
 ## Results
 

@@ -259,12 +259,15 @@ public class UpdatesViewModelTests
             await rig.Updates.Saving;
             Dispatcher.UIThread.RunJobs();
 
-            Assert.True(rig.Settings.Load().GetTestVersions);
-            Assert.Equal(Strings.UpdateTestsHint, Named<TextBlock>(window, "TestsNote").Text);
+            // Ticked again on a test version: until the finished one, as if it had never been touched.
+            Assert.True(box.IsChecked);
+            Assert.Null(rig.Settings.Load().GetTestVersions);
+            Assert.Equal(Strings.UpdateTestsHintRunning, Named<TextBlock>(window, "TestsNote").Text);
         });
     }
 
-    // The mark is known to the service and the view has not heard yet: the box still shows "off", and a tick counts.
+    // The mark is known to the service and the view has not heard yet: the box still shows "off", and a tick is one on a
+    // test version.
     [AvaloniaFact]
     public async Task A_tick_counts_also_before_the_view_heard_of_the_mark()
     {
@@ -276,7 +279,8 @@ public class UpdatesViewModelTests
         rig.Updates.Tests = true;
         await rig.Updates.Saving;
 
-        Assert.True(rig.Settings.Load().GetTestVersions);
+        Assert.Null(rig.Settings.Load().GetTestVersions);
+        Assert.True(rig.Service.Tests);
     }
 
     private sealed class HeldDispatcher : IUiDispatcher

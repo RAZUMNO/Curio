@@ -67,7 +67,8 @@ public sealed record AppSettings
     public bool GetUpdates { get; set; } = true;
 
     /// <summary>
-    /// Whether test versions are offered too. Null: the user never chose; it then goes by whether the running version is one.
+    /// Whether test versions are offered too. Null: it goes by whether the running version is one. So for who never chose, and
+    /// for who switched it on while a test version ran.
     /// </summary>
     [JsonConverter(typeof(OnOffOrNothing))]
     public bool? GetTestVersions { get; set; }
