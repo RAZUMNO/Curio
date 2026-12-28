@@ -230,16 +230,6 @@ Each listed form is either caught by a committed test or explicitly accepted.
 
 Severity: Minor. Confidence: high. Evidence: M0 T4 task review (a6d28f4), reviewer ran the pattern.
 
-### ts-i9e.6 · Make theme token tests catch a missing spacing key and a flattened theme
-
-What is left of an M0 review; the redesign did the rest. `ThemeTokenTests.Spacing_follows_the_4px_grid` ignores
-`TryGetResource`'s result, so a missing key is a `NullReferenceException` that doesn't name it. Nothing checks that the
-themed brushes differ between Dark and Light.
-
-**Done when:**
-
-- A missing key fails with its name, and a pack whose Dark and Light brushes are all the same fails a test.
-
 ### ts-i9e.8 · Grid keyboard navigation edge cases (no current item, wrap on partial rows)
 
 From the M0 T7 review: src/Curio.App/Controls/VirtualizingUniformGrid.cs GetControl sends every direction to item 0 when there is no current item (Last/End should go to the last item); with wrap on, Up/Down wrap by modulo over the item count, so on a partial last row they land in a different column. Decide the intended behaviour and pin it with tests.

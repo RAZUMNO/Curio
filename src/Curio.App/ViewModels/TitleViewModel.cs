@@ -23,6 +23,7 @@ public sealed class TitleViewModel : ObservableObject
 {
     private readonly LibraryPageViewModel _page;
     private string _countText = "";
+    private int _count;   // the number in _countText
     private (string? Place, long? Folder, long? Smart) _countOf;   // what the number is of
     private int _held;
 
@@ -51,6 +52,17 @@ public sealed class TitleViewModel : ObservableObject
     /// number known for it, or nothing until the answer.
     /// </summary>
     public string CountText => _countText;
+
+    /// <summary>The number in <see cref="CountText"/>; null where that is empty.</summary>
+    public int? Count => _countText.Length > 0 ? _count : null;
+
+    /// <summary>What <see cref="Count"/> counts, as one word; empty without it.</summary>
+    public string CountUnit => Count switch
+    {
+        null => "",
+        1 => _page.IsTagsView ? Strings.UnitTag : Strings.UnitFile,
+        _ => _page.IsTagsView ? Strings.UnitTags : Strings.UnitFiles,
+    };
 
     /// <summary>A folder is open: it can be left.</summary>
     public bool IsFolder => Folder is not null;
@@ -182,14 +194,18 @@ public sealed class TitleViewModel : ObservableObject
         {
             // Empty until the tags were read once: a number of files would say something else here.
             _countText = _page.TagsPage?.CountText ?? "";
+            _count = _page.TagsPage?.Counted ?? 0;
         }
         else if (_page.Grid is not { IsStreaming: true })
         {
             _countText = _page.StatusText;
+            _count = _page.Grid?.Counted ?? _page.Items.Count;
         }
         else if (of != _countOf)
         {
-            _countText = KnownCount() is { } known ? GridViewModel.Count(known) : "";
+            var known = KnownCount();
+            _countText = known is { } number ? GridViewModel.Count(number) : "";
+            _count = known ?? 0;
         }
 
         _countOf = of;

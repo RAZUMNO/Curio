@@ -20,7 +20,7 @@
         <ContentControl x:Name="Status" Classes="problem" Content="{Binding StatusText}"
                         IsVisible="{Binding StatusText, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
         <TextBlock x:Name="HintText" Classes="secondary" Text="{x:Static res:Strings.ThemeHint}" TextWrapping="Wrap"
-                   FontSize="{StaticResource FontSizeSecondary}">
+                   FontSize="{DynamicResource FontSizeSecondary}">
           <TextBlock.IsVisible>
             <MultiBinding Converter="{x:Static BoolConverters.And}">
               <Binding Path="#Sections.OnAppearance" />

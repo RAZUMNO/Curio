@@ -134,12 +134,17 @@
           <ctl:ThemeIcon DockPanel.Dock="Left" IconKey="ErrorGeometry" Size="{StaticResource FieldErrorIconSize}"
                          Foreground="{DynamicResource ErrorTextBrush}" Margin="{StaticResource FieldErrorIconMargin}"
                          VerticalAlignment="Top" />
-          <TextBlock Text="{Binding}" FontSize="{StaticResource FontSizeSecondary}" TextWrapping="Wrap"
-                     LineHeight="{StaticResource BodyLineHeight}" Foreground="{DynamicResource ErrorTextBrush}"
+          <TextBlock Text="{Binding}" FontSize="{DynamicResource FontSizeSecondary}" TextWrapping="Wrap"
+                     LineHeight="{DynamicResource BodyLineHeight}" Foreground="{DynamicResource ErrorTextBrush}"
                      AutomationProperties.LiveSetting="Polite" />
         </DockPanel>
       </DataTemplate>
     </Setter>
+  </Style>
+
+  <!-- A message's plate has a link colour of its own. -->
+  <Style Selector="ctl|MessageStrip Button.link">
+    <Setter Property="Foreground" Value="{DynamicResource MessageLinkBrush}" />
   </Style>
 
   <!-- :is, for the text a button makes of a string is an AccessText. -->
@@ -226,7 +231,7 @@
   </Style>
   <Style Selector="Border.badge TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="HorizontalAlignment" Value="Center" />
@@ -241,15 +246,23 @@
     <Setter Property="Height" Value="{StaticResource KeyCapHeight}" />
   </Style>
   <Style Selector="Border.keycap TextBlock">
-    <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="HorizontalAlignment" Value="Center" />
   </Style>
 
+  <!-- What names a page, a panel, a dialog, a window or a file takes the theme's font for headings, as does the
+       sidebar's heading below. A font may come in one weight, so no heading names its own. -->
+  <Style Selector="TextBlock.title, TextBlock.appname, TextBlock.heading">
+    <Setter Property="FontFamily" Value="{DynamicResource HeadingFontFamily}" />
+    <Setter Property="FontWeight" Value="{DynamicResource HeadingFontWeight}" />
+  </Style>
+  <Style Selector="TextBlock.appname">
+    <Setter Property="FontWeight" Value="{DynamicResource AppNameFontWeight}" />
+  </Style>
   <Style Selector="TextBlock.heading">
-    <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
   </Style>
   <Style Selector="TextBlock.secondary">

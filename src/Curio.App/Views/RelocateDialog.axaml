@@ -8,13 +8,13 @@
                     Title="{x:Static res:Strings.RelocateTitle}"
                     Width="{StaticResource DialogWidth}">
   <StackPanel Spacing="{StaticResource Space3}">
-    <TextBlock Text="{Binding IntroText}" TextWrapping="Wrap" LineHeight="{StaticResource BodyLineHeight}" />
+    <TextBlock Text="{Binding IntroText}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}" />
     <CheckBox x:Name="VerifyAllBox" Content="{x:Static res:Strings.RelocateVerifyAll}" IsChecked="{Binding VerifyAll}"
               IsEnabled="{Binding CanChoose}" />
     <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" IsVisible="{Binding IsRunning}"
                  MinHeight="{StaticResource ProgressBarHeight}" Height="{StaticResource ProgressBarHeight}" />
     <TextBlock Text="{Binding ResultText}" IsVisible="{Binding HasResult}" TextWrapping="Wrap"
-               LineHeight="{StaticResource BodyLineHeight}" />
+               LineHeight="{DynamicResource BodyLineHeight}" />
   </StackPanel>
   <views:DialogWindow.Footer>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Space3}">

@@ -13,12 +13,12 @@
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
     </Style>
     <Style Selector="TextBlock">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
     <Style Selector="TextBlock.name">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
     </Style>
     <Style Selector="TextBlock.secondary">
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />

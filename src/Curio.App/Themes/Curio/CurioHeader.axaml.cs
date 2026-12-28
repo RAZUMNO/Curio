@@ -57,6 +57,14 @@ public partial class CurioHeader : UserControl, IPageHeader
 
     public event Action? SidebarRoomChanged;
 
+    public bool ShowsCount => false;
+
+    public event Action? ShowsCountChanged
+    {
+        add { }
+        remove { }
+    }
+
     public Control SearchField => Search.Field;
 
     public void FocusSearch() => Search.Field.Focus();

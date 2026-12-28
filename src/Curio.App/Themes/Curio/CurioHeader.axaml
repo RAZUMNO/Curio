@@ -91,7 +91,7 @@
     </Style>
 
     <Style Selector="TextBlock.count">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="FontFeatures" Value="tnum" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
@@ -187,7 +187,7 @@
         <StackPanel Orientation="Horizontal" Spacing="{StaticResource LogoGap}">
           <curio:CurioLogo Width="{StaticResource LogoSize}" Height="{StaticResource LogoSize}" />
           <TextBlock Text="{x:Static res:Strings.AppTitle}" VerticalAlignment="Center"
-                     FontSize="{StaticResource FontSizeLarge}" FontWeight="Bold" LetterSpacing="{StaticResource LogoSpacing}" />
+                     FontSize="{DynamicResource FontSizeLarge}" FontWeight="Bold" LetterSpacing="{StaticResource LogoSpacing}" />
           <ctl:ThemeIcon IconKey="ArrowGeometry" Size="{StaticResource SmallIconSize}" VerticalAlignment="Center"
                          Foreground="{DynamicResource TextSecondaryBrush}" />
         </StackPanel>

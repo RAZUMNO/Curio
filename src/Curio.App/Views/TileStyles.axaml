@@ -42,7 +42,7 @@
     <Setter Property="BadgeMargin" Value="{StaticResource BadgeMargin}" />
     <Setter Property="BadgePadding" Value="{StaticResource BadgeLabelPadding}" />
     <Setter Property="BadgeHeight" Value="{StaticResource BadgeHeight}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}" />
     <Setter Property="IconSize" Value="{StaticResource PlaceholderIconSize}" />
   </Style>
   <Style Selector="ListBoxItem:selected ctl|TileView">

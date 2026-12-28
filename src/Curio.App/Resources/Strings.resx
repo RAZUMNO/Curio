@@ -460,6 +460,10 @@
   <data name="EmptyNoFilesHere" xml:space="preserve"><value>No files here.</value></data>
   <data name="EmptyNoFilesHereHint" xml:space="preserve"><value>Drop files here to import them.</value></data>
   <data name="StatusItemCountOne" xml:space="preserve"><value>1 file</value></data>
+  <data name="UnitFile" xml:space="preserve"><value>file</value></data>
+  <data name="UnitFiles" xml:space="preserve"><value>files</value></data>
+  <data name="UnitTag" xml:space="preserve"><value>tag</value></data>
+  <data name="UnitTags" xml:space="preserve"><value>tags</value></data>
   <data name="StatusItemCountStreamingOne" xml:space="preserve"><value>1 file…</value></data>
   <data name="ToastImportPartial" xml:space="preserve"><value>Not all files could be added: {0}</value></data>
   <data name="StatusTrashing" xml:space="preserve"><value>Moving {0:N0} of {1:N0} to the Trash…</value></data>

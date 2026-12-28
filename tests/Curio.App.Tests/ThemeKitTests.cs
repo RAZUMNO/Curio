@@ -16,8 +16,10 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
+using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.Themes;
+using Curio.App.ViewModels;
 using Curio.Data.Tests;
 using Xunit;
 
@@ -41,10 +43,26 @@ public class ThemeKitTests
     private static List<string> Missing(ThemePack pack, ThemeVariant variant) =>
     [
         .. TokenKeys.Brushes.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is IBrush)),
-        .. TokenKeys.Icons.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is Geometry)),
+        .. TokenKeys.Fills.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is IBrush)),
+        .. TokenKeys.TextMetrics.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is not null)),
+        .. TokenKeys.Templates.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is IControlTemplate)),
+        .. TokenKeys.Icons.Where(k => !(pack.TryGetResource(k, variant, out var v)
+            && (v is Geometry || (v is FilledIcon && DrawnByThemeIconOnly(k))))),
         .. TokenKeys.PackMetrics.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is not null)),
-        .. TokenKeys.Pictures.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is Geometry or IDataTemplate)),
+        .. TokenKeys.Pictures.Where(k => !(pack.TryGetResource(k, variant, out var v) && v is Geometry or IDataTemplate || (v is FilledIcon && DrawnByThemeIconOnly(k)))),
     ];
+
+    // The tile painter, a tile's tick and the window's buttons draw these as stroked geometries themselves.
+    private static bool DrawnByThemeIconOnly(string key) =>
+        !key.StartsWith("Placeholder", StringComparison.Ordinal) && !key.StartsWith("Window", StringComparison.Ordinal)
+        && key != "PickGeometry";
+
+    // Whether a pack with two modes really has two: a light version that is a copy of the dark one is none.
+    private static bool ModesDiffer(ThemePack pack) =>
+        !pack.HasLight || TokenKeys.Brushes.Any(k => Colour(pack, k, ThemeVariant.Dark) != Colour(pack, k, ThemeVariant.Light));
+
+    private static Color? Colour(ThemePack pack, string key, ThemeVariant variant) =>
+        pack.TryGetResource(key, variant, out var value) && value is ISolidColorBrush brush ? brush.Color : null;
 
     [AvaloniaTheory, MemberData(nameof(PacksAndModes))]
     public void A_pack_has_every_token(string key, bool dark) =>
@@ -57,7 +75,7 @@ public class ThemeKitTests
 
         Assert.NotEmpty(TokenKeys.SharedMetrics);
         Assert.All(TokenKeys.SharedMetrics, k => Assert.True(shared.TryGetResource(k, ThemeVariant.Dark, out _), $"{k} missing"));
-        Assert.All(TokenKeys.PackMetrics, k => Assert.False(shared.ContainsKey(k), $"{k} is shared"));
+        Assert.All(TokenKeys.PackMetrics.Concat(TokenKeys.TextMetrics), k => Assert.False(shared.ContainsKey(k), $"{k} is shared"));
     }
 
     [AvaloniaFact]
@@ -69,7 +87,7 @@ public class ThemeKitTests
 
         // The tile's own three come with every pack.
         string[] given = ["TilePainter", "TileCellWidth", "TileCellHeight"];
-        Assert.Equal(TokenKeys.Brushes.Count + TokenKeys.Icons.Count + TokenKeys.PackMetrics.Count + TokenKeys.Pictures.Count - given.Length, missing.Count);
+        Assert.Equal(TokenKeys.Brushes.Count + TokenKeys.Fills.Count + TokenKeys.TextMetrics.Count + TokenKeys.Templates.Count + TokenKeys.Icons.Count + TokenKeys.PackMetrics.Count + TokenKeys.Pictures.Count - given.Length, missing.Count);
         Assert.All(ListedTypes, control => Assert.False(empty.TryGetResource(control, ThemeVariant.Dark, out _)));
     }
 
@@ -83,7 +101,8 @@ public class ThemeKitTests
         var shared = File.ReadAllText(Path.Combine(app, "Themes", "Shared.axaml"));
         var defined = files.Append(shared).SelectMany(f => Regex.Matches(f, "x:Key=\"([A-Za-z0-9]+)\""))
             .Select(m => m.Groups[1].Value).ToHashSet();
-        var listed = TokenKeys.Brushes.Concat(TokenKeys.Icons).Concat(TokenKeys.PackMetrics).Concat(TokenKeys.Pictures).ToHashSet();
+        var listed = TokenKeys.Brushes.Concat(TokenKeys.Fills).Concat(TokenKeys.TextMetrics).Concat(TokenKeys.Templates)
+            .Concat(TokenKeys.Icons).Concat(TokenKeys.PackMetrics).Concat(TokenKeys.Pictures).ToHashSet();
 
         var used = files.SelectMany(f => Regex.Matches(f, "\\{(?:Static|Dynamic)Resource ([A-Za-z0-9]+)\\}|IconKey=\"([A-Za-z]+)\""))
             .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Distinct();
@@ -177,7 +196,26 @@ public class ThemeKitTests
             }
         }
 
+        // A fill may be a gradient: the text on it is read on every stop.
+        var label = Of("OnAccentBrush");
+        foreach (var stop in Stops(pack, "AccentFillBrush", variant))
+        {
+            var ratio = Contrast(label, stop);
+            if (stop.A != 255 || ratio < 4.5) failures.Add($"OnAccentBrush on AccentFillBrush {stop}: {ratio:F2} < 4.5");
+        }
+
         Assert.Empty(failures);
+    }
+
+    private static Color[] Stops(ThemePack pack, string key, ThemeVariant variant)
+    {
+        Assert.True(pack.TryGetResource(key, variant, out var value), $"{key} missing");
+        return value switch
+        {
+            ISolidColorBrush solid => [solid.Color],
+            IGradientBrush gradient => [.. gradient.GradientStops.Select(s => s.Color)],
+            _ => throw new Xunit.Sdk.XunitException($"{key} is no fill"),
+        };
     }
 
     [AvaloniaFact]
@@ -415,7 +453,7 @@ public class ThemeKitTests
                 Children =
                 {
                     new Button { Content = "Ok" }, new TextBox(), new ComboBox(), new TagChip { Text = "a" }, new FolderIcon(),
-                    new ThemeIcon { IconKey = "InboxGeometry" }, new ListBox { ItemsSource = new[] { "a" } },
+                    new ThemeIcon { IconKey = "InboxGeometry" }, new Backdrop(), new ListBox { ItemsSource = new[] { "a" } },
                 },
             },
         };
@@ -501,7 +539,7 @@ public class ThemeKitTests
         typeof(Button), typeof(ToggleButton), typeof(TextBox), typeof(ComboBox), typeof(ComboBoxItem), typeof(CheckBox),
         typeof(ListBoxItem), typeof(ContextMenu), typeof(MenuFlyoutPresenter), typeof(MenuItem), typeof(Separator),
         typeof(ToolTip), typeof(ScrollBar), typeof(ProgressBar), typeof(Slider), typeof(Expander), typeof(HyperlinkButton),
-        typeof(GridSplitter), typeof(TagChip), typeof(FolderIcon), typeof(EmptyNote),
+        typeof(GridSplitter), typeof(TagChip), typeof(FolderIcon), typeof(EmptyNote), typeof(Backdrop),
     ];
 
     public static TheoryData<string, Type> ListedControls()
@@ -808,6 +846,379 @@ public class ThemeKitTests
         }
     }
 
+    // Curio's pack under another key, with some of its tokens replaced.
+    private static ThemeService WithOwnTokens(Action<IResourceDictionary> give, Func<Control>? header = null)
+    {
+        var other = new ThemeEntry("other", "Other", () =>
+        {
+            var pack = new Renamed(ThemeList.Default.Create()) { Header = header ?? (() => new Border()) };
+            give(pack.Resources);
+            return pack;
+        });
+        return new ThemeService(Application.Current!, null) { Find = key => key == "other" ? other : ThemeList.Find(key) };
+    }
+
+    private static void Settle(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
+    public void A_pack_has_its_own_text_sizes()
+    {
+        var themes = WithOwnTokens(r => r["FontSizeBody"] = 16d);
+        var text = new TextBlock { Text = "Aa" };
+        var field = new TextBox { Text = "Aa" };
+        var window = new Window { Content = new StackPanel { Children = { text, field } } };
+        try
+        {
+            window.Show();
+            Settle(window);
+            Assert.Equal((14d, 14d), (text.FontSize, field.FontSize));
+
+            themes.Apply("other", ThemeMode.Dark);
+            Settle(window);
+
+            Assert.Equal((16d, 16d), (text.FontSize, field.FontSize));
+        }
+        finally
+        {
+            window.Close();
+            Restore();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Headings_take_the_heading_font_and_other_text_does_not()
+    {
+        var themes = WithOwnTokens(r =>
+        {
+            r["HeadingFontFamily"] = new FontFamily("Heading Test");
+            r["HeadingFontWeight"] = FontWeight.Thin;
+            r["AppNameFontWeight"] = FontWeight.ExtraLight;
+        });
+        var side = new TextBlock { Text = "Folders", Classes = { "heading" } };
+        var panel = new PanelHeader { Title = "Jobs" };
+        var empty = new EmptyNote { Title = "Nothing here", Text = "Body" };
+        var strip = new Curio.App.Controls.TitleStrip();
+        var body = new Button { Content = "Ok" };
+        var window = new Window
+        {
+            Title = "Peek", Width = 400, Height = 500,
+            Content = new StackPanel { Children = { side, panel, empty, strip, body } },
+        };
+        var shell = UiTestHarness.DemoShell(3);
+        var main = new Curio.App.Views.MainWindow { DataContext = shell };
+        var start = new Curio.App.Views.StartPage();
+        var startWindow = new Window { Content = start };
+        var dialog = new Curio.App.Views.DialogWindow { Title = "Sure?" };
+        try
+        {
+            themes.Apply("other", ThemeMode.Dark);
+            window.Show();
+            main.Show();
+            startWindow.Show();
+            dialog.Show();
+            Settle(dialog);
+            Settle(window);
+            Settle(main);
+            Settle(startWindow);
+
+            var headings = new[] { window, main, startWindow, (Window)dialog }
+                .SelectMany(w => w.GetVisualDescendants().OfType<TextBlock>())
+                .Where(t => t.IsEffectivelyVisible && t.FontFamily.Name == "Heading Test").ToList();
+
+            Assert.Equal(
+                ((string[])[Strings.NavInbox, Strings.AppTitle, "Folders", "Jobs", "Nothing here", "Peek", "Sure?"]).Order(StringComparer.Ordinal),
+                headings.Select(t => t.Text).Order(StringComparer.Ordinal));
+            Assert.All(headings.Where(t => t.Text != Strings.AppTitle), t => Assert.Equal(FontWeight.Thin, t.FontWeight));
+            Assert.Equal(FontWeight.ExtraLight, headings.Single(t => t.Text == Strings.AppTitle).FontWeight);
+        }
+        finally
+        {
+            window.Close();
+            main.Close();
+            startWindow.Close();
+            dialog.Close();
+            Restore();
+        }
+    }
+
+    [AvaloniaFact]
+    public void A_filled_icon_is_filled_and_a_line_is_drawn()
+    {
+        static uint Middle(object drawing)
+        {
+            var icon = new ThemeIcon { IconKey = "TestSquare", Size = 64, Foreground = Brushes.White };
+            var window = new Window { Content = icon, Width = 100, Height = 100, Background = Brushes.Black };
+            window.Resources["TestSquare"] = drawing;
+            try
+            {
+                window.Show();
+                Settle(window);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using var shot = window.CaptureRenderedFrame()!;
+                var at = icon.TranslatePoint(new Point(icon.Bounds.Width / 2, icon.Bounds.Height / 2), window)!.Value;
+                return Snapshots.PixelAt(shot, (int)at.X, (int)at.Y) & 0xFF;
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        Assert.Equal(255u, Middle(new FilledIcon { Data = Geometry.Parse("M4,4 L28,4 28,28 4,28 Z"), Grid = 32 }));
+        Assert.Equal(0u, Middle(Geometry.Parse("M4,4 L16,4 16,16 4,16 Z")));
+    }
+
+    [AvaloniaFact]
+    public void Plate_ends_point_and_notch()
+    {
+        static bool[] Filled(PlateShape plate, params Point[] at)
+        {
+            (plate.Width, plate.Height, plate.Depth, plate.Fill) = (100, 30, 10, Brushes.White);
+            var window = new Window { Content = new Canvas { Children = { plate } }, Width = 120, Height = 50, Background = Brushes.Black };
+            try
+            {
+                window.Show();
+                Settle(window);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using var shot = window.CaptureRenderedFrame()!;
+                return [.. at.Select(p => (Snapshots.PixelAt(shot, (int)p.X, (int)p.Y) & 0xFF) > 128)];
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        Point corner = new(1, 1), middle = new(1, 15), farCorner = new(98, 1), farMiddle = new(98, 15), low = new(98, 28);
+        Assert.Equal([false, true, false, true], Filled(new PlateShape { Left = PlateEnd.Point, Right = PlateEnd.Point }, corner, middle, farCorner, farMiddle));
+        Assert.Equal([true, false, true, false], Filled(new PlateShape { Left = PlateEnd.Notch, Right = PlateEnd.Notch }, corner, middle, farCorner, farMiddle));
+        Assert.Equal([true, true, false], Filled(new PlateShape { Cut = 10 }, corner, farCorner, low));
+    }
+
+    [AvaloniaFact]
+    public async Task Toggle_does_nothing_in_a_night_only_theme()
+    {
+        using var tmp = new TempDir();
+        var store = new AppSettingsStore(Path.Combine(tmp.Path, "settings.json"));
+        store.Save(new AppSettings { Theme = "other", ThemeMode = "light" });
+        var entry = new ThemeEntry("other", "Other", () => new OtherPack());
+        var themes = new ThemeService(Application.Current!, store) { Find = key => key == "other" ? entry : ThemeList.Find(key) };
+        var changes = 0;
+        try
+        {
+            themes.ApplyStored();
+            themes.Changed += () => changes++;
+
+            themes.Toggle();
+            await themes.Written;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal((ThemeMode.Light, true, 0), (themes.Mode, themes.IsDark, changes));
+            Assert.Equal("light", store.Load().ThemeMode);
+        }
+        finally
+        {
+            Restore();
+        }
+    }
+
+    [AvaloniaFact]
+    public void A_pack_whose_modes_are_alike_fails()
+    {
+        Assert.All(ThemeList.All, entry => Assert.True(ModesDiffer(entry.Create()), $"{entry.Key}: Light is a copy of Dark"));
+
+        var flat = new FlatPack();
+
+        Assert.False(ModesDiffer(flat));
+    }
+
+    [AvaloniaFact]
+    public void The_count_moves_to_a_header_that_shows_it()
+    {
+        var header = new CountingHeader();
+        var themes = WithOwnTokens(_ => { }, () => header);
+        var shell = UiTestHarness.DemoShell(3);
+        var window = new Curio.App.Views.MainWindow { DataContext = shell };
+        try
+        {
+            themes.Apply("other", ThemeMode.Dark);
+            window.Show();
+            Settle(window);
+            var page = (LibraryPageViewModel)shell.CurrentPage!;
+            typeof(LibraryPageViewModel).GetProperty(nameof(LibraryPageViewModel.MoreText))!.SetValue(page, "12 more in All files");
+            var view = UiTestHarness.LibraryPageOf(window);
+            var count = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "StatusText");
+            var more = view.GetVisualDescendants().OfType<Button>().Single(t => t.Name == "MoreInAllLink");
+            Settle(window);
+            Assert.True(count.IsVisible);
+
+            header.Show(true);
+            Settle(window);
+            Assert.False(count.IsVisible);
+            Assert.True(more.IsEffectivelyVisible);
+
+            header.Show(false);
+            Settle(window);
+            Assert.True(count.IsVisible);
+
+            // Another pack's header starts anew: nothing of the old one stays.
+            header.Show(true);
+            App.Themes.Apply("curio", ThemeMode.Dark);
+            Settle(window);
+            Assert.True(count.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+            Restore();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1, "file")]
+    [InlineData(1234, "files")]
+    public void The_title_gives_its_number_and_unit(int files, string unit)
+    {
+        var shell = UiTestHarness.DemoShell(files);
+
+        var title = ((LibraryPageViewModel)shell.CurrentPage!).Title;
+
+        Assert.Equal(((int?)files, unit), (title.Count, title.CountUnit));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1, "tag")]
+    [InlineData(91, "tags")]
+    public async Task The_title_gives_the_number_of_tags(int tags, string unit)
+    {
+        await using var f = await TagsPageFixture.OpenAsync();
+        for (var i = 0; i < tags; i++) await f.TagAsync($"tag{i}");
+        var seen = new List<(string, int?)>();
+        f.Page.Title.PropertyChanged += (_, _) => seen.Add((f.Page.Title.CountText, f.Page.Title.Count));
+
+        await f.ShowAsync();
+        await TagsPageFixture.UntilAsync(() => f.Page.Title.CountText.Length > 0, "the tags");
+
+        Assert.Equal(((int?)tags, unit), (f.Page.Title.Count, f.Page.Title.CountUnit));
+        // No number while there is no text of it, and never one without the other.
+        Assert.All(seen, s => Assert.Equal(s.Item1.Length == 0, s.Item2 is null));
+        Assert.Contains(seen, s => s.Item2 is null);
+    }
+
+    [AvaloniaFact]
+    public void The_panes_and_messages_use_their_own_tokens()
+    {
+        static SolidColorBrush Plain(Color colour) => new(colour);
+        var themes = WithOwnTokens(r =>
+        {
+            r["SidebarFillBrush"] = Plain(Colors.Red);
+            r["PageFillBrush"] = Plain(Colors.Lime);
+            r["PanelFillBrush"] = Plain(Colors.Blue);
+            r["AccentFillBrush"] = Plain(Colors.Fuchsia);
+            r["MessageBrush"] = Plain(Colors.Aqua);
+            r["MessageTextBrush"] = Plain(Colors.Navy);
+            r["MessageLinkBrush"] = Plain(Colors.Teal);
+        });
+        var shell = UiTestHarness.DemoShell(3);
+        var window = new Curio.App.Views.MainWindow { DataContext = shell };
+        var main = new Button { Content = "Ok", Classes = { "main" } };
+        var enter = new Button { Content = "Ok", Classes = { "enter" } };
+        var strip = new MessageStrip { DataContext = shell.ToastHost };
+        var parts = new Window { Content = new StackPanel { Children = { main, enter, strip } } };
+        try
+        {
+            themes.Apply("other", ThemeMode.Dark);
+            window.Show();
+            parts.Show();
+            shell.ToastHost.Show(new ToastMessage("Restored", [new ToastAction("Undo", () => Task.CompletedTask)]));
+            Settle(window);
+            Settle(parts);
+            static Color Of(IBrush? brush) => ((ISolidColorBrush)brush!).Color;
+            var view = UiTestHarness.LibraryPageOf(window);
+
+            Assert.Equal(Colors.Red, Of(view.FindControl<Border>("Sidebar")!.Background));
+            Assert.Equal(Colors.Lime, Of(view.FindControl<DockPanel>("ContentPane")!.Background));
+            Assert.Equal(Colors.Blue, Of(view.FindControl<Border>("Inspector")!.Background));
+            foreach (var button in new[] { main, enter })
+            {
+                var fill = button.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+                    .First(p => p.Name == "PART_ContentPresenter");
+                Assert.Equal(Colors.Fuchsia, Of(fill.Background));
+            }
+
+            var plate = strip.FindControl<Border>("Strip")!;
+            Assert.Equal(Colors.Aqua, Of(plate.Background));
+            Assert.Equal(Colors.Navy, Of(strip.FindControl<TextBlock>("MessageText")!.Foreground));
+            var buttons = strip.GetVisualDescendants().OfType<Button>().ToList();
+            Assert.Equal(Colors.Teal, Of(buttons.Single(b => b.Classes.Contains("link")).Foreground));
+            Assert.Equal(Colors.Navy, Of(buttons.Single(b => b.Name == "CloseMessage").Foreground));
+        }
+        finally
+        {
+            window.Close();
+            parts.Close();
+            Restore();
+        }
+    }
+
+    private sealed class CountingHeader : Border, IPageHeader
+    {
+        public bool ShowsCount { get; private set; }
+
+        public event Action? ShowsCountChanged;
+
+        public void Show(bool count)
+        {
+            ShowsCount = count;
+            ShowsCountChanged?.Invoke();
+        }
+
+        public double SidebarEdge
+        {
+            set { }
+        }
+
+        public double SidebarRoom => double.PositiveInfinity;
+
+        public event Action? SidebarRoomChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public Control SearchField { get; } = new Border();
+
+        public void FocusSearch()
+        {
+        }
+
+        public void FocusPanel(RightPaneTab tab)
+        {
+        }
+    }
+
+    // A pack with two modes and one set of colours.
+    private sealed class FlatPack : ThemePack
+    {
+        public FlatPack()
+        {
+            foreach (var key in TokenKeys.Brushes) Resources[key] = new SolidColorBrush(Colors.Gray);
+        }
+
+        public override string Key => "flat";
+
+        public override ITilePainter TilePainter { get; } = new NoPainter();
+
+        public override Control CreateHeader() => new Border();
+
+        public override Control CreatePreviewFrame() => new Border();
+    }
+
     private sealed class EmptyPack : ThemePack
     {
         public override string Key => "empty";
@@ -832,7 +1243,9 @@ public class ThemeKitTests
 
         public override ITilePainter TilePainter { get; } = new NoPainter();
 
-        public override Control CreateHeader() => new Border();
+        public Func<Control> Header { get; init; } = () => new Border();
+
+        public override Control CreateHeader() => Header();
 
         public override Control CreatePreviewFrame() => new Border();
     }

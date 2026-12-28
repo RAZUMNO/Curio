@@ -15,6 +15,12 @@ public interface IPageHeader
     /// <summary><see cref="SidebarRoom"/> changed.</summary>
     event Action? SidebarRoomChanged;
 
+    /// <summary>The header shows the number of what shows, so the title row does not.</summary>
+    bool ShowsCount { get; }
+
+    /// <summary><see cref="ShowsCount"/> changed.</summary>
+    event Action? ShowsCountChanged;
+
     /// <summary>The search box's field; its width decides what a narrow header hides.</summary>
     Control SearchField { get; }
 

@@ -85,6 +85,9 @@ public sealed partial class TagsPageViewModel : ObservableObject
     [ObservableProperty]
     public partial string CountText { get; private set; } = "";
 
+    /// <summary>The number <see cref="CountText"/> says.</summary>
+    public int Counted { get; private set; }
+
     /// <summary>True when the list was read and has nothing.</summary>
     [ObservableProperty]
     public partial bool IsEmpty { get; private set; }
@@ -289,6 +292,7 @@ public sealed partial class TagsPageViewModel : ObservableObject
             FollowSelection();   // its names and rules may have changed
         }
 
+        Counted = Rows.Count;
         CountText = Rows.Count == 1
             ? Strings.TagsPageCountOne
             : string.Format(CultureInfo.CurrentCulture, Strings.TagsPageCount, Rows.Count);

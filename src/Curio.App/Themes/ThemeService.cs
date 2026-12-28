@@ -98,10 +98,12 @@ public sealed class ThemeService
 
     /// <summary>
     /// Light when dark shows and dark when light shows, applied now and saved off the UI thread: a settings file that
-    /// another program holds is tried again for a while (<see cref="Written"/> ends when that is over).
+    /// another program holds is tried again for a while (<see cref="Written"/> ends when that is over). Nothing in a
+    /// theme without a light version.
     /// </summary>
     public void Toggle()
     {
+        if (!Pack.HasLight) return;   // one version: nothing to turn, and the chosen mode is kept
         Apply(Theme, IsDark ? ThemeMode.Light : ThemeMode.Dark);
         var (theme, mode, save) = (Theme, Mode, ++_saves);
         _writes = _writes.ContinueWith(

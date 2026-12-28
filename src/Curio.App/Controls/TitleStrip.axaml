@@ -7,8 +7,8 @@
           WindowDecorationProperties.ElementRole="TitleBar">
     <DockPanel>
       <ctl:WindowButtons DockPanel.Dock="Right" CanMinimize="False" />
-      <TextBlock Text="{Binding $parent[Window].Title}" Margin="{StaticResource TitleStripTitleMargin}"
-                 VerticalAlignment="Center" FontSize="{StaticResource FontSizeHeading}" FontWeight="SemiBold"
+      <TextBlock Classes="title" Text="{Binding $parent[Window].Title}" Margin="{StaticResource TitleStripTitleMargin}"
+                 VerticalAlignment="Center" FontSize="{DynamicResource FontSizeHeading}"
                  Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"
                  AutomationProperties.HeadingLevel="1" />
     </DockPanel>

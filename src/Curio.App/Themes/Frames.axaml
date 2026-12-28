@@ -20,7 +20,7 @@
     <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
     <Setter Property="TransparencyBackgroundFallback" Value="{DynamicResource SurfaceBaseBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
     <Setter Property="FontFamily" Value="{DynamicResource ContentControlThemeFontFamily}" />
     <Setter Property="Template" Value="{DynamicResource WindowTemplate}" />
   </ControlTheme>

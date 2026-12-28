@@ -20,7 +20,7 @@
     <DockPanel>
       <ctl:WindowButtons DockPanel.Dock="Right" />
       <TextBlock x:Name="Wordmark" Text="{x:Static res:Strings.AppTitle}" Margin="{StaticResource WordmarkMargin}"
-                 VerticalAlignment="Center" FontSize="{StaticResource FontSizeLarge}" FontWeight="Bold"
+                 VerticalAlignment="Center" FontSize="{DynamicResource FontSizeLarge}" FontWeight="Bold"
                  Foreground="{DynamicResource TextPrimaryBrush}" />
     </DockPanel>
   </Border>

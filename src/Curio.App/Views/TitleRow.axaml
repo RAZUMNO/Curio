@@ -5,26 +5,32 @@
              xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.TitleRow"
              x:DataType="vm:LibraryPageViewModel">
+  <UserControl.Styles>
+    <!-- A header that shows the number itself (IPageHeader.ShowsCount). -->
+    <Style Selector=":is(UserControl).countabove TextBlock#StatusText">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+  </UserControl.Styles>
   <ctl:TitlePanel x:Name="Row" Line="{StaticResource TitleRowHeight}" Gap="{StaticResource Space3}"
                   NameGap="{StaticResource Space1}" NameMinWidth="{StaticResource TitleNameMinWidth}"
                   ParentsMinWidth="{StaticResource TitleParentsMinWidth}" Margin="{StaticResource TitleRowPadding}">
     <!-- What names the page: a folder's parents small before its name. -->
     <TextBlock x:Name="ParentsText" Text="{Binding Title.Parents}" IsVisible="{Binding Title.HasParents}"
-               ToolTip.Tip="{Binding Title.Parents}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="{StaticResource FontSizeBody}"
-               LineHeight="{StaticResource BodyLineHeight}" Foreground="{DynamicResource TextSecondaryBrush}" />
-    <TextBlock x:Name="TitleText" Text="{Binding Title.Title}" ToolTip.Tip="{Binding Title.Title}"
-               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="{StaticResource FontSizeLarge}"
-               FontWeight="SemiBold" LineHeight="{StaticResource TitleLineHeight}"
+               ToolTip.Tip="{Binding Title.Parents}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeBody}"
+               LineHeight="{DynamicResource BodyLineHeight}" Foreground="{DynamicResource TextSecondaryBrush}" />
+    <TextBlock x:Name="TitleText" Classes="title" Text="{Binding Title.Title}" ToolTip.Tip="{Binding Title.Title}"
+               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeLarge}"
+               LineHeight="{DynamicResource TitleLineHeight}"
                AutomationProperties.HeadingLevel="1" Margin="{StaticResource TitleTextMargin}" />
 
     <StackPanel x:Name="TitleFacts" Orientation="Horizontal" Spacing="{StaticResource Space3}">
       <TextBlock x:Name="StatusText" Text="{Binding Title.CountText}" VerticalAlignment="Center" FontFeatures="tnum"
-                 AutomationProperties.LiveSetting="Polite" FontSize="{StaticResource FontSizeBody}"
-                 LineHeight="{StaticResource BodyLineHeight}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                 AutomationProperties.LiveSetting="Polite" FontSize="{DynamicResource FontSizeBody}"
+                 LineHeight="{DynamicResource BodyLineHeight}" Foreground="{DynamicResource TextSecondaryBrush}" />
       <Button x:Name="MoreInAllLink" Classes="link" Command="{Binding ShowMoreCommand}" IsVisible="{Binding HasMore}"
               VerticalAlignment="Center" AutomationProperties.Name="{Binding MoreText}">
         <TextBlock Text="{Binding MoreText}" TextDecorations="Underline"
-                   LineHeight="{StaticResource BodyLineHeight}" />
+                   LineHeight="{DynamicResource BodyLineHeight}" />
       </Button>
     </StackPanel>
 
@@ -62,7 +68,7 @@
                     IsVisible="{Binding CanCancelEdit}" />
             <TextBlock x:Name="ActivityText" Text="{Binding ActivityText}" ToolTip.Tip="{Binding ActivityText}"
                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                       FontSize="{StaticResource FontSizeBody}" LineHeight="{StaticResource BodyLineHeight}"
+                       FontSize="{DynamicResource FontSizeBody}" LineHeight="{DynamicResource BodyLineHeight}"
                        Foreground="{DynamicResource TextSecondaryBrush}" />
           </DockPanel>
         </Border>

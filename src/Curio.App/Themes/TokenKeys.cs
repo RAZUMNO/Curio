@@ -26,9 +26,27 @@ public static class TokenKeys
         "CloseHoverBrush", "ClosePressedBrush", "OnCloseBrush",
         "BadgeBackgroundBrush", "BadgeTextBrush", "FolderBackBrush", "FolderFrontBrush", "FolderPrintBrush",
         "FolderSheenBrush", "FolderLabelBrush", "FolderInkBrush", "FolderBrassBrush",
+        "MessageBrush", "MessageTextBrush", "MessageLinkBrush",
         .. Tags,
     ];
 
+    /// <summary>What fills the main buttons and the panes; a gradient or see-through, unlike <see cref="Brushes"/>.
+    /// Every stop of <c>AccentFillBrush</c> stands behind <c>OnAccentBrush</c>.</summary>
+    public static IReadOnlyList<string> Fills { get; } =
+        ["AccentFillBrush", "SidebarFillBrush", "PageFillBrush", "PanelFillBrush"];
+
+    /// <summary>The text sizes, line heights and the headings' font of a theme.</summary>
+    public static IReadOnlyList<string> TextMetrics { get; } =
+    [
+        "FontSizeSmall", "FontSizeSecondary", "FontSizeBody", "FontSizeHeading", "FontSizeLarge", "FontSizeTitle",
+        "BodyLineHeight", "TitleLineHeight", "InfoNameLineHeight", "DialogSmallLineHeight",
+        "HeadingFontFamily", "HeadingFontWeight", "AppNameFontWeight",
+    ];
+
+    /// <summary>Control templates that each pack gives its own.</summary>
+    public static IReadOnlyList<string> Templates { get; } = ["BackdropTemplate"];
+
+    /// <summary>Stroked geometries; where only <c>ThemeIcon</c> draws a key, a <c>FilledIcon</c> may stand instead.</summary>
     public static IReadOnlyList<string> Icons { get; } =
     [
         "InboxGeometry", "FilesGeometry", "TagsGeometry", "TrashGeometry", "SearchGeometry",
@@ -52,8 +70,7 @@ public static class TokenKeys
     public static IReadOnlyList<string> SharedMetrics { get; } =
     [
         "Space1", "Space2", "Space3", "Space4", "Space6", "UnseenBorderThickness", "BesideButtonPadding",
-        "FontSizeSmall", "FontSizeSecondary", "FontSizeBody", "FontSizeHeading", "FontSizeLarge",
-        "FontSizeTitle", "TitleRowHeight", "TitleLineHeight", "TitleTextMargin", "TitleNameMinWidth", "TitleParentsMinWidth", "SortArrowSize",
+        "TitleRowHeight", "TitleTextMargin", "TitleNameMinWidth", "TitleParentsMinWidth", "SortArrowSize",
         "SortArrowGap", "FeedbackMargin",
         "TagsPageTopPadding", "TagsPageFilterWidth", "TagsPageGroupsMargin", "TagsPageHeadMargin", "TagsPageHeadHeight",
         "TagsPageHeadBorderThickness", "TagsPageHeadNameMargin", "TagsPageDotMargin", "TagsPageListMargin", "TagsPageRowPadding", "TagsPageRowMargin",
@@ -72,7 +89,7 @@ public static class TokenKeys
         "PanelRowPadding", "PanelPictureHeight", "PanelPictureIconSize",
         "DialogMaxHeight", "DialogTitleMargin", "DialogContentMargin", "DialogFooterMargin",
         "DialogNoteMargin", "DialogPickerHeight", "DialogTreeMargin", "DialogRowPadding", "DialogRowsBorderThickness",
-        "DialogRowsPadding", "DialogRowsMargin", "DialogUnusedHeight", "DialogBackupHeight", "DialogSmallLineHeight",
+        "DialogRowsPadding", "DialogRowsMargin", "DialogUnusedHeight", "DialogBackupHeight",
         "WideDialogWidth", "SettingsWindowWidth", "SettingsWindowHeight", "SettingsMinWidth", "SettingsMinHeight", "SettingsListWidth",
         "SettingsListPadding", "SettingsRowHeight", "SettingsRowPadding", "SettingsSectionPadding", "SettingsAppearancePadding",
         "SettingsFieldGap", "SettingsNumberWidth", "SettingsChoiceWidth", "FieldErrorIconSize", "FieldErrorIconMargin",
@@ -104,6 +121,8 @@ public static class TokenKeys
         foreach (var surface in (string[])["SurfaceBaseBrush", "SurfaceRaisedBrush", "HoverBrush"])
             pairs.Add(("DangerBrush", surface, 4.5));
         pairs.Add(("BadgeTextBrush", "BadgeBackgroundBrush", 4.5));
+        pairs.Add(("MessageTextBrush", "MessageBrush", 4.5));
+        pairs.Add(("MessageLinkBrush", "MessageBrush", 4.5));
         pairs.Add(("OnCloseBrush", "CloseHoverBrush", 4.5));
         foreach (var mark in (string[])["AccentBrush", "FocusBrush"])
         {

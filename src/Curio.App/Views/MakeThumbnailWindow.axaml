@@ -14,8 +14,8 @@
         WindowStartupLocation="CenterOwner">
   <Window.Styles>
     <Style Selector="TextBlock.position">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
-      <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
+      <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
       <Setter Property="FontFeatures" Value="tnum" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>

@@ -35,10 +35,10 @@
     </Style>
     <Style Selector="TextBlock.label">
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+      <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
     </Style>
     <Style Selector="TextBlock.note">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
     <!-- The button beside a field is as high as the field. -->
@@ -102,8 +102,8 @@
         <!-- The theme pictures go above, once there is more than one theme. -->
         <StackPanel x:Name="AppearanceSection" Margin="{StaticResource SettingsAppearancePadding}">
           <WrapPanel ItemSpacing="{StaticResource Space4}" LineSpacing="{StaticResource Space2}">
-            <TextBlock Text="{x:Static res:Strings.ThemeLightOrDark}" FontSize="{StaticResource FontSizeHeading}"
-                       FontWeight="SemiBold" VerticalAlignment="Center" />
+            <TextBlock Classes="title" Text="{x:Static res:Strings.ThemeLightOrDark}" FontSize="{DynamicResource FontSizeHeading}"
+                       VerticalAlignment="Center" />
             <ListBox x:Name="ModeBox" Classes="segments" ItemsSource="{Binding Appearance.Modes}"
                      SelectedItem="{Binding Appearance.SelectedMode}" IsEnabled="{Binding Appearance.CanPickMode}"
                      AutomationProperties.Name="{x:Static res:Strings.ThemeLightOrDark}">

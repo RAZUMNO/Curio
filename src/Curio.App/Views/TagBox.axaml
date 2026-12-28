@@ -24,7 +24,7 @@
       </Border>
     </Popup>
     <TextBlock x:Name="Message" Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
-               FontSize="{StaticResource FontSizeSmall}" AutomationProperties.LiveSetting="Polite" />
+               FontSize="{DynamicResource FontSizeSmall}" AutomationProperties.LiveSetting="Polite" />
     <!-- Heard, not seen. -->
     <TextBlock x:Name="Announcer" Text="{Binding Announcement}" Opacity="0" IsHitTestVisible="False"
                Height="{StaticResource AnnouncerHeight}" AutomationProperties.LiveSetting="Polite" />

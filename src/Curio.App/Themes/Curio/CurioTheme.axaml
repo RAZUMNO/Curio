@@ -12,6 +12,10 @@
         <ResourceInclude Source="avares://Curio/Themes/Curio/Icons.axaml" />
         <ResourceInclude Source="avares://Curio/Themes/Curio/Controls/FolderIcon.axaml" />
       </ResourceDictionary.MergedDictionaries>
+      <!-- Curio has no picture behind its panes. -->
+      <ControlTemplate x:Key="BackdropTemplate" TargetType="ctl:Backdrop">
+        <Panel />
+      </ControlTemplate>
       <!-- The base of the dome stands a little in from the drawing's edge: pulled out to the text's column. -->
       <DataTemplate x:Key="LogoTemplate">
         <curio:CurioLogo Margin="-4,0,0,0" />

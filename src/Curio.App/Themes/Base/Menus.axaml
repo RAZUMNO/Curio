@@ -59,7 +59,7 @@
                             ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalAlignment="Center"
                             RecognizesAccessKey="True" />
           <TextBlock Name="PART_InputGestureText" Grid.Column="2" Margin="{StaticResource GestureMargin}"
-                     VerticalAlignment="Center" FontSize="{StaticResource FontSizeSecondary}"
+                     VerticalAlignment="Center" FontSize="{DynamicResource FontSizeSecondary}"
                      Foreground="{DynamicResource TextSecondaryBrush}"
                      Text="{TemplateBinding InputGesture, Converter={StaticResource KeyText}}" />
           <ctl:ThemeIcon Name="Chevron" Grid.Column="3" IconKey="ArrowGeometry" RenderTransform="rotate(-90deg)"
@@ -135,7 +135,7 @@
     <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
     <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
     <Setter Property="Padding" Value="{StaticResource TooltipPadding}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
     <Setter Property="MaxWidth" Value="{StaticResource TooltipMaxWidth}" />
     <Setter Property="Template" Value="{DynamicResource ToolTipTemplate}" />
   </ControlTheme>

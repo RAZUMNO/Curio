@@ -49,15 +49,15 @@
   </Style>
 
   <Style Selector="TextBlock.rowName">
-    <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Margin" Value="{StaticResource SidebarNameMargin}" />
   </Style>
   <Style Selector="TextBlock.rowCount">
-    <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     <Setter Property="VerticalAlignment" Value="Center" />

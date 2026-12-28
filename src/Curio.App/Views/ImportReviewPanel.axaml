@@ -5,7 +5,7 @@
              xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.ImportReviewPanel"
              x:DataType="vm:ImportReviewViewModel"
-             FontSize="{StaticResource FontSizeBody}">
+             FontSize="{DynamicResource FontSizeBody}">
   <UserControl.Styles>
     <StyleInclude Source="avares://Curio/Views/PanelStyles.axaml" />
     <Style Selector="ListBox#ReviewList > ListBoxItem" x:DataType="vm:ReviewItemViewModel">
@@ -40,7 +40,7 @@
       <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
     </Style>
     <Style Selector="Grid#Compare TextBlock">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="VerticalAlignment" Value="Top" />
     </Style>

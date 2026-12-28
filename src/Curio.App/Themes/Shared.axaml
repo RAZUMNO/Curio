@@ -1,6 +1,6 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- Spacing, sizes and text sizes, the same in every theme. Colours, fonts, shapes and icons are each theme's own. -->
+  <!-- Spacing and sizes, the same in every theme. Colours, fonts, text sizes, shapes and icons are each theme's own. -->
   <!-- 4 px spacing grid -->
   <x:Double x:Key="Space1">4</x:Double>
   <x:Double x:Key="Space2">8</x:Double>
@@ -70,7 +70,6 @@
   <Thickness x:Key="DialogRowsMargin">-8,0</Thickness>
   <x:Double x:Key="DialogUnusedHeight">256</x:Double>
   <x:Double x:Key="DialogBackupHeight">192</x:Double>
-  <x:Double x:Key="DialogSmallLineHeight">18</x:Double>
   <x:Double x:Key="WideDialogWidth">520</x:Double>
   <!-- Settings: the section list and, beside it, the section, which scrolls. The window shrinks to fit its owner. The
        list's rows stand like the sidebar's, their text on the column of the title; the section's first line stands level
@@ -105,7 +104,6 @@
   <Thickness x:Key="InfoMorePadding">0,4,0,0</Thickness>
   <Thickness x:Key="InfoNameMargin">0,0,0,12</Thickness>
   <Thickness x:Key="InfoLabelMargin">0,0,8,0</Thickness>
-  <x:Double x:Key="InfoNameLineHeight">22</x:Double>
   <x:Double x:Key="FactsSpacing">3</x:Double>
   <x:Double x:Key="InspectorListMaxHeight">240</x:Double>
   <!-- The tag suggestion list. -->
@@ -191,13 +189,6 @@
   <x:Double x:Key="TagsPageEditorNameWidth">280</x:Double>
   <Thickness x:Key="TagsPageSwatchPadding">6</Thickness>
   <x:Double x:Key="TagsPageSwatchSize">18</x:Double>
-  <!-- The text sizes; nothing is smaller than 12, and body text is 14. -->
-  <x:Double x:Key="FontSizeSmall">12</x:Double>
-  <x:Double x:Key="FontSizeSecondary">13</x:Double>
-  <x:Double x:Key="FontSizeBody">14</x:Double>
-  <x:Double x:Key="FontSizeHeading">16</x:Double>
-  <x:Double x:Key="FontSizeLarge">20</x:Double>
-  <x:Double x:Key="FontSizeTitle">26</x:Double>
 
   <!-- A tile's badge from its lower left corner. -->
   <Thickness x:Key="BadgeMargin">10</Thickness>
@@ -302,7 +293,6 @@
   <x:Double x:Key="TitleRowHeight">46</x:Double>
   <Thickness x:Key="TitleRowPadding">16,0,8,0</Thickness>
   <!-- What names the page: its line, the least a folder's name and its parents shrink to, and the sort button's arrow. -->
-  <x:Double x:Key="TitleLineHeight">24</x:Double>
   <!-- Puts the title on the baseline of the small texts beside it. -->
   <Thickness x:Key="TitleTextMargin">0,0,0,4</Thickness>
   <x:Double x:Key="TitleNameMinWidth">240</x:Double>
@@ -316,7 +306,6 @@
   <x:Double x:Key="MessageTextMinWidth">200</x:Double>
   <Thickness x:Key="WorkPlatePadding">12,2</Thickness>
   <x:Double x:Key="MessageMinHeight">32</x:Double>
-  <x:Double x:Key="BodyLineHeight">20</x:Double>
   <Thickness x:Key="MessageMarkThickness">4,0,0,0</Thickness>
   <Thickness x:Key="MessagePadding">12,2,4,2</Thickness>
   <Thickness x:Key="MessageOverGridMargin">16,4,16,0</Thickness>
