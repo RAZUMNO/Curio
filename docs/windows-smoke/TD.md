@@ -1,8 +1,8 @@
 # TD Windows smoke checklist: delete from the Trash (about 10 minutes)
 
 In the Trash, Curio can now delete the selected files, or everything, for good, and give the disk space back at once.
-**Nothing of this has run on Windows yet.** It was built and tested on Linux, so this list is about what only your PC can
-show.
+**Run on Windows on 2026-12-28 by RAZUMNO: all steps passed.** It was built and tested on Linux, so this list is about what
+only your PC can show.
 
 **Get the build.** GitHub → Actions → CI → the latest green run on the branch `claude/project-thread-u0oa60` (after the
 pull request is merged: on `main`) → Artifacts → `Curio-win-x64`. Unzip it into a new folder. Don't start it before the

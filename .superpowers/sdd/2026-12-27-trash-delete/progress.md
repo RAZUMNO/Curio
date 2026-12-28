@@ -60,8 +60,9 @@
 - Fix wave: 2ca26d6d, 4aa6aca5. Final review round 2 (Opus High, that wave): all five addressed, ready to merge, two Minor.
   Both fixed in b1c6263f (folder proven before anything moves; the text for a file that can't be moved); B-17 added (first as B-15).
 - Leftovers in the backlog: B-16 (`_busy` has no count of holders), B-17 (damaged bytes in `.trash` under the file's name).
-- Nothing has run on Windows by hand: `docs/windows-smoke/TD.md`.
 - CI on e4471920: 1 test failed on Linux and 143 on Windows, exactly those that failed on main; none of this branch's. Main with
   its fixes (5e637c1b) taken in 2026-12-28; this branch's B-14 became B-16, because main took B-14.
 - CI on a6d4f94e: all green on Linux and Windows. Release 0.1.1 is out (2026-12-28, main 4bae4bc2): the pull request need not wait
   any more. Main taken in again; this branch's B-15 became B-17, because main took B-15.
+- CI on 1898fcbe (with 0.1.1): all green. RAZUMNO ran `docs/windows-smoke/TD.md` on Windows on 2026-12-28 with that build: all
+  good. Main with release 0.1.2 (9dfb4fbc) taken in after that, no conflict.
