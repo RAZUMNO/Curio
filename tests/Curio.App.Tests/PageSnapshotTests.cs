@@ -1,7 +1,10 @@
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
 using Curio.App.Themes;
 using Curio.App.ViewModels;
+using Curio.App.Views;
 using Curio.Core.Hashing;
 using Curio.Core.Search;
 using Curio.Core.Tags;
@@ -89,6 +92,51 @@ public class PageSnapshotTests
 
             var frame = Snapshots.Capture(f.Window, name);
             Assert.True(Snapshots.DistinctColors(frame) >= 16);
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ThemeMode.Dark, 1440, 900, "td-trash-dark")]
+    [InlineData(ThemeMode.Light, 1440, 900, "td-trash-light")]
+    [InlineData(ThemeMode.Dark, 900, 560, "td-trash-narrow")]   // the smallest window
+    public async Task The_Trash(ThemeMode mode, int width, int height, string name)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        App.Themes.Apply("curio", mode);
+        try
+        {
+            await using var f = await FolderFixture.OpenAsync(Library.Length, width: width, height: height);
+            f.Window.RequestedThemeVariant = ThemeVariant.Default;
+            var ids = await FillAsync(f);
+            var page = f.Page;
+            await f.UntilAsync(() => page.Grid!.Items.Count == 20 && page.Grid.Items.IdAt(1) == ids[1], "the Inbox");
+            foreach (var id in ids.Take(9)) await f.Host.Trash.TrashAsync(id);
+            page.SelectedView = page.NavItems.Single(n => n.Key == "trash");
+            await f.UntilAsync(() => page.Grid!.IsTrashView && page.Grid.Items.Count == 9, "the Trash");
+            page.Grid!.Selection.Source = page.Grid.Items;
+            TagChipsTests.Pump(f);
+            page.Grid.Selection.Select(1);
+            if (width >= 1040) await f.UntilAsync(() => page.Places.All(p => p.Count is not null), "the counts");
+            for (var i = 0; i < 20; i++)
+            {
+                TagChipsTests.Pump(f);
+                await Task.Delay(25, ct);   // the tiles' pictures
+            }
+
+            var frame = Snapshots.Capture(f.Window, name);
+            Assert.True(Snapshots.DistinctColors(frame) >= 16);
+            var row = f.Named<TitleRow>("TitleRow");
+            foreach (var button in new[] { "RestoreButton", "DeleteForeverButton", "EmptyTrashButton", "SortButton" })
+            {
+                var shown = f.Named<Button>(button);
+                var at = new Rect(shown.TranslatePoint(default, row)!.Value, shown.Bounds.Size);
+                Assert.True(shown.IsEffectivelyVisible && new Rect(row.Bounds.Size).Contains(at), $"{button} at {at} in {row.Bounds.Size}");
+                Assert.True(shown.Bounds.Width >= shown.DesiredSize.Width - 0.5, $"{button} is cut");
+            }
         }
         finally
         {

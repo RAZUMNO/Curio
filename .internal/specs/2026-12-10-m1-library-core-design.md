@@ -493,6 +493,8 @@ import starts and is dropped after 5 minutes without imports, so it costs no idl
   Restore reverses both. A purge job removes files trashed longer than N days (default 30)
   and their `files` rows, and marks their hashes `deleted`; `do_not_reimport` is set when
   "Remember deleted files" is on (default on). Trashed files appear only in the Trash view.
+  The user can also delete from the Trash at once, the selected files or all of them
+  (`2026-12-27-trash-delete-design.md`).
 - **Startup check (incremental, background slices).**
   - `.staging/` first (ST-M1-1): a `<sha256>.<ext>` whose `files` row exists but whose store
     file is missing is renamed into place (finishing a commit interrupted by a crash). An

@@ -327,6 +327,52 @@ public class TitleRowTests
         await f.ShowsAsync(5);
     }
 
+    [AvaloniaFact]
+    public async Task The_title_row_offers_three_buttons_in_the_Trash()
+    {
+        await using var f = await FolderFixture.OpenAsync();
+        await f.ShowsAsync(6);
+        string[] names = ["RestoreButton", "DeleteForeverButton", "EmptyTrashButton"];
+        foreach (var place in new[] { "inbox", "all", "tags" })
+        {
+            f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == place);
+            Assert.All(names, name => Assert.False(Shows(f, name), $"{name} in {place}"));
+        }
+
+        // An empty Trash: all three show, none can be pressed.
+        f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "trash");
+        await f.UntilAsync(() => f.Page.Grid!.FoundNothing, "the empty Trash");
+        Settle(f);
+        var buttons = names.Select(f.Named<Button>).ToArray();
+        Assert.All(buttons, b => Assert.False(b.IsEffectivelyEnabled, b.Name));
+
+        await f.Host.Trash.TrashAsync(f.Files[0]);
+        f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "all");
+        await f.ShowsAsync(5);
+        f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "trash");
+        await f.ShowsAsync(1);
+        Assert.All(names, name => Assert.True(Shows(f, name), name));
+        Assert.Equal([Strings.GridRestore, Strings.GridDeleteForever, Strings.GridEmptyTrash], buttons.Select(b => b.Content));
+        Assert.All(buttons, b => Assert.Contains("quiet", b.Classes));
+        var row = f.Named<TitleRow>("TitleRow");
+        Assert.All(buttons, b => Assert.True(row.IsVisualAncestorOf(b)));
+        var lefts = buttons.Select(b => In(b, f.Window).Left).ToList();
+        Assert.Equal(lefts.Order(), lefts);
+        Assert.Equal([false, false, true], buttons.Select(b => b.IsEffectivelyEnabled));   // nothing selected
+
+        f.Page.Grid!.Selection.Select(0);
+        Settle(f);
+        Assert.All(buttons, b => Assert.True(b.IsEffectivelyEnabled, b.Name));
+
+        f.Dialogs.ConfirmAnswer = false;
+        Click(f, buttons[1]);
+        await f.UntilAsync(() => f.Dialogs.Confirms.Count == 1, "the question");
+        Assert.Equal(Strings.DeleteForeverTitle, f.Dialogs.Confirms[0].Title);
+        Click(f, buttons[2]);
+        await f.UntilAsync(() => f.Dialogs.Confirms.Count == 2, "the second question");
+        Assert.Equal(Strings.EmptyTrashTitle, f.Dialogs.Confirms[1].Title);
+    }
+
     // Everything the row offers at once: a long folder five deep, its search saved and changed, a message and work.
     private static async Task<FolderFixture> LongNamesAsync(string variant, int width, int height)
     {

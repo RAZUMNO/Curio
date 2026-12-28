@@ -17,8 +17,9 @@ public sealed record DraggedFiles(IReadOnlyList<long> Ids);
 /// <summary>
 /// The grid of search results. A new search (a <c>Reset</c> of the items) scrolls to the top, so that no earlier position
 /// (the End, for one) is applied to the new result; removals and readings in place keep the scroll position. The containers
-/// tell the tile loader which tiles are on screen. Del moves the selection to the Trash, A archives it and Shift+A returns it
-/// to the Inbox (once per press: a held key does nothing more). A click beside the tiles and Esc clear the selection. The first layout tells the
+/// tell the tile loader which tiles are on screen. Del moves the selection to the Trash, or in the Trash asks to delete it
+/// for good. A archives it and Shift+A returns it to the Inbox (once per press: a held key does nothing more). A click
+/// beside the tiles and Esc clear the selection. The first layout tells the
 /// view-model the grid was painted.
 /// </summary>
 public partial class ResultsGrid : UserControl
@@ -264,7 +265,9 @@ public partial class ResultsGrid : UserControl
 
         var command = (e.Key, e.KeyModifiers) switch
         {
-            (Key.Delete, KeyModifiers.None) => _grid?.Commands.TrashCommand,
+            (Key.Delete, KeyModifiers.None) => _grid is { IsTrashView: true }
+                ? _grid.Commands.DeleteForeverCommand
+                : _grid?.Commands.TrashCommand,
             (Key.Delete, KeyModifiers.Shift) => _grid?.RemoveFromFolderCommand,
             (Key.E, KeyModifiers.Control) => _grid?.ExportCommand,
             (Key.F, KeyModifiers.None) => _grid?.AddToFolderCommand,

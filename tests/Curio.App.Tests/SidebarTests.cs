@@ -204,7 +204,7 @@ public class SidebarTests
         f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "trash");
         await f.UntilAsync(() => f.Page.Grid!.IsTrashView);
         Settle(f);
-        Assert.Equal(["Ctrl+R", "Restore"], Keys(f.Window));
+        Assert.Equal(["Ctrl+R", "Restore", "Del", "Delete permanently"], Keys(f.Window));
 
         f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "tags");
         Settle(f);

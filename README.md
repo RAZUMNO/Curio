@@ -90,7 +90,8 @@ between drives without breaking anything.
 - Every write follows a crash-safe order (copy, flush, commit, then rename), so a
   crash or power cut never leaves the library half-written. A background check repairs
   or reports anything out of place.
-- Deleted files go to a trash folder you can restore from (for 30 days by default).
+- Deleted files go to a trash folder you can restore from (for 30 days by default). To free the space sooner, delete
+  them from the Trash for good, the selected ones or all of them.
 - Executables and scripts are never stored with a runnable extension, and files that
   are too large to decode safely are refused a full decode.
 

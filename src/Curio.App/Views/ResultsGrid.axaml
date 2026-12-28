@@ -31,6 +31,8 @@
                     Command="{Binding Commands.TrashCommand}" IsVisible="{Binding !IsTrashView}" />
           <MenuItem Name="RestoreMenuItem" Header="{x:Static res:Strings.GridRestore}" InputGesture="Ctrl+R"
                     Command="{Binding Commands.RestoreCommand}" IsVisible="{Binding IsTrashView}" />
+          <MenuItem Name="DeleteForeverMenuItem" Header="{x:Static res:Strings.GridDeleteForever}" InputGesture="Delete"
+                    Command="{Binding Commands.DeleteForeverCommand}" IsVisible="{Binding IsTrashView}" />
         </ContextMenu>
       </ListBox.ContextMenu>
       <ListBox.ItemsPanel>
