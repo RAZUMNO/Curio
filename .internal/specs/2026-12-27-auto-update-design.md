@@ -80,7 +80,7 @@ Each release has the tag `v<version>` and these files:
 
 - A release is uploaded as a **draft** and published only when all four files are there, so no copy sees half of one.
 - The app looks only at tags that begin with `v`.
-- A release marked **pre-release** on GitHub is a **test version**: only copies that ask for test versions get it. When
+- A release marked **pre-release** on GitHub is a **test version**: only copies that ask for test versions get it (§7.1). When
   the Windows checklist passes, the user removes the mark, and the same files become the released version.
 - The repository's address is one constant in the app. It must be final before 0.1.0, because installed copies look there.
 
@@ -186,6 +186,11 @@ name of the package that Curio downloads itself.
 - A newer version is downloaded in the background. Nothing is shown while that happens, except in Settings.
 - If looking or downloading fails by itself (no network, GitHub's limit of 60 questions an hour, disk full), Curio says
   nothing and tries at the next time. After **Check now** the reason is shown.
+- **Who installs a test version keeps getting test versions** (U, 2026-12-28: "if people install alpha/beta/gamma/etc
+  versions that they automatically also got updates for alpha/beta/gamma/etc, not just the stable v1.0"). When the user
+  never chose and GitHub shows the running version as a test version, the first look switches **Get test versions too** on
+  and stores it. It stays on when the mark of that version is removed later, and unticking it is never overruled (C). The
+  number of a version says nothing here, only the mark does.
 - **A version can be withdrawn.** When a look succeeds and the downloaded version is no longer offered, because its release
   was removed or test versions were switched off, the download is deleted and its message goes away. Without a network a
   downloaded version stays good.
@@ -208,7 +213,7 @@ name of the package that Curio downloads itself.
 ```
 
 It waits its turn behind an undo or an error, does not hide by itself, and does not come back after ✕ until Curio is
-started again. **What's new** opens the release's page in the browser.
+started again. When its version is withdrawn it goes, and it comes back with it. **What's new** opens the release's page in the browser.
 
 **Settings → Updates**, a new last section (after Grid and previews):
 
@@ -246,7 +251,8 @@ With updates switched off, **Check now** still looks, and downloads what it find
   **Restart now** then says "Close the other Curio window first."; after a normal close, the last window installs.
 - The update program shows its small progress window, also after a normal close, so it is visible that Curio is still busy.
 - **Curio started again while that runs:** it opens no library until the update program has ended. The update program may
-  stop this waiting copy, which harms nothing, because it has nothing open yet.
+  stop this waiting copy, which harms nothing, because it has nothing open yet. The user then starts Curio once more
+  (seen on Windows 2026-12-28; backlog B-18).
 - If the folder cannot be replaced, the old version stays. After **Restart now** it starts again by itself, otherwise at the
   user's next start, and Settings says that the update did not work.
 - Turning **Get updates automatically** off with a version ready: it is not installed on closing, only with **Restart now**.
