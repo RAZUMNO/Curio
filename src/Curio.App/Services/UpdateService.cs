@@ -620,9 +620,14 @@ public sealed class UpdateService : IAsyncDisposable
             if (answer.InstalledIsTest is { } isTest)
             {
                 // Before the download: it is kept however that ends.
-                var saved = _settings.SawMarkAsync(isTest);
+                var (settled, saved) = _settings.SawMark(isTest);
                 Raise();
                 await saved.WaitAsync(ct).ConfigureAwait(false);
+                // The answer was picked for every test version, perhaps: that could lead past the finished one.
+                if (settled)
+                {
+                    answer = await _updater.FindAsync(_settings.TestsChoice, _settings.KnownTest, ct).ConfigureAwait(false);
+                }
             }
 
             var offer = answer.Offer;

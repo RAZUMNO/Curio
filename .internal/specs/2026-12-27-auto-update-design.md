@@ -190,7 +190,8 @@ name of the package that Curio downloads itself.
 - **A test version leads to its own finished version** (U, 2026-12-28). The box **Get test versions too** is the user's choice,
   and only a click stores it. As long as nobody chose, the running version decides, by its mark on GitHub. **A tick on a test
   version** is the same as never touching the box (U, 2026-12-28): who unticks it by mistake and ticks it again gets the
-  finished version and stops there.
+  finished version and stops there. A tick made before GitHub said what the running version is, as right after an update,
+  is decided by that answer, while this Curio runs (C, 0.1.5).
 
   | The box | Running | Offered |
   |---|---|---|

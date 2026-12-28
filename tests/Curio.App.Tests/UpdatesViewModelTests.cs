@@ -266,6 +266,31 @@ public class UpdatesViewModelTests
         });
     }
 
+    // As after an update with a stored choice: unticked and ticked again before the running version's mark is known.
+    [AvaloniaFact]
+    public async Task Unticked_and_ticked_before_the_answer_the_note_tells_of_the_running_version()
+    {
+        await using var rig = new UpdateRig(u => u.InstalledIsTest = true, s => s with { GetTestVersions = true });
+        rig.Updater.FindGate = new();
+        await WithSection(rig, async window =>
+        {
+            var box = Named<CheckBox>(window, "TestsBox");
+
+            box.IsChecked = false;
+            await rig.Updates.Saving;
+            await rig.Updater.Finding.Task;
+            box.IsChecked = true;
+            await rig.Updates.Saving;
+            rig.Updater.FindGate.SetResult();
+            await rig.Service.WhenIdle;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(box.IsChecked);
+            Assert.Null(rig.Settings.Load().GetTestVersions);
+            Assert.Equal(Strings.UpdateTestsHintRunning, Named<TextBlock>(window, "TestsNote").Text);
+        });
+    }
+
     // The mark is known to the service and the view has not heard yet: the box still shows "off", and a tick is one on a
     // test version.
     [AvaloniaFact]

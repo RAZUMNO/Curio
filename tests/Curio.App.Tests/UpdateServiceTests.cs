@@ -1502,6 +1502,109 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
     }
 
+    // As after an update with a stored choice: test versions, and the mark of the running one is not known yet.
+    private UpdateService ChosenBeforeAnUpdate()
+    {
+        Stored(s => s with { GetTestVersions = true });
+        Marked(test: true, version: "0.0.1");
+        _updater.FindGate = new();
+        return Service();
+    }
+
+    [Fact]
+    public async Task Ticked_again_before_the_answer_on_a_test_version_it_ends_with_the_finished_one()
+    {
+        RunningATestVersion();
+        var service = ChosenBeforeAnUpdate();
+        await service.SetTestsAsync(false);
+        await Within(_updater.Finding.Task);
+
+        await service.SetTestsAsync(true);
+        _updater.FindGate!.SetResult();
+        await Within(service.WhenIdle);
+
+        Assert.Null(Store.Load().GetTestVersions);
+        Assert.True(service.Tests);
+        Assert.True(service.Snapshot().TestsByVersion);
+        Assert.Null(_updater.Finds[^1]);
+        Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
+    }
+
+    [Theory]
+    [InlineData(false)]    // the held answer was asked for with test versions off
+    [InlineData(true)]     // and here for every test version: it leads past the finished one
+    public async Task Ticked_again_before_the_answer_nothing_past_the_finished_version_is_downloaded(bool askedBefore)
+    {
+        _updater.InstalledIsTest = true;
+        _updater.Offered = FakeUpdater.Offer(Next);
+        _updater.OfferedToTesters = FakeUpdater.Offer(Later, test: true);
+        var service = ChosenBeforeAnUpdate();
+        if (askedBefore)
+        {
+            _ = service.CheckNowAsync();
+            await Within(_updater.Finding.Task);
+        }
+
+        await service.SetTestsAsync(false);
+        await Within(_updater.Finding.Task);
+        await service.SetTestsAsync(true);
+        _updater.FindGate!.SetResult();
+        await Within(service.WhenIdle);
+
+        Assert.Equal(askedBefore, _updater.Finds[0] is true);
+        Assert.Null(Store.Load().GetTestVersions);
+        Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
+        Assert.Equal(1, _updater.Downloads);
+    }
+
+    [Fact]
+    public async Task Ticked_again_before_the_answer_on_a_finished_version_the_choice_stays()
+    {
+        _updater.InstalledIsTest = false;
+        var service = ChosenBeforeAnUpdate();
+        await service.SetTestsAsync(false);
+        await Within(_updater.Finding.Task);
+
+        await service.SetTestsAsync(true);
+        _updater.FindGate!.SetResult();
+        await Within(service.WhenIdle);
+
+        Assert.True(Store.Load().GetTestVersions);
+        Assert.True(service.Tests);
+    }
+
+    [Fact]
+    public async Task Ticked_and_unticked_before_the_answer_it_stays_unticked()
+    {
+        RunningATestVersion();
+        var service = ChosenBeforeAnUpdate();
+        await service.SetTestsAsync(true);
+        await Within(_updater.Finding.Task);
+
+        await service.SetTestsAsync(false);
+        _updater.FindGate!.SetResult();
+        await Within(service.WhenIdle);
+
+        Assert.False(Store.Load().GetTestVersions);
+        Assert.False(service.Tests);
+    }
+
+    [Fact]
+    public async Task Ticked_while_GitHub_cannot_be_reached_the_later_answer_decides()
+    {
+        RunningATestVersion();
+        _updater.FindFails = new UpdateException(UpdateProblem.Offline);
+        var service = Service();
+        await service.SetTestsAsync(true);
+        await Within(service.WhenIdle);
+
+        _updater.FindFails = null;
+        await Within(service.CheckNowAsync());
+
+        Assert.Null(Store.Load().GetTestVersions);
+        Assert.True(service.Tests);
+    }
+
     [Theory]
     [InlineData(true)]     // a finished version runs
     [InlineData(false)]    // its mark was never seen

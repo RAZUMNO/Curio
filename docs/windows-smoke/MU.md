@@ -191,8 +191,8 @@ you close it.
    get newer ones until the finished version is out."
 3. **A choice stays.** Untick it, then close Curio and start it again. Expected: still unticked, with "They come first and are
    less tested." Tick it again: from now on you get every test version, also after a finished one.
-4. **From 0.1.4 on: a second tick stops at the finished version.** After the update to 0.1.4, untick the box and tick it
-   again. Expected: under it stands again "You use a test version, so you get newer ones until the finished version is out."
+4. **From 0.1.5 on: a second tick stops at the finished version.** Right after the update to 0.1.5, untick the box and tick
+   it again, as fast as you like. Expected: under it stands again "You use a test version, so you get newer ones until the finished version is out."
 
 ## Results
 
