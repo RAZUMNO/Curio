@@ -515,7 +515,7 @@ too soon and a stale tile can show until the grid is read again. Nothing is lost
 
 **Done when:** ids are held until the last request that has them ends, with a test.
 
-### B-15 · A trashed file with a damaged copy in `.trash` cannot be deleted by the user
+### B-17 · A trashed file with a damaged copy in `.trash` cannot be deleted by the user
 
 From the trash-delete plan (2026-12-27). A trashed file whose good copy is still in the store, while `.trash` holds other
 bytes under its name (damage): `TrashPlacement` (`src/Curio.Data/Library`) throws on each try, so
