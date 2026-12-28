@@ -22,7 +22,7 @@ public class StartPageViewModelTests
         return (page, dialogs, opens);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Create_picks_folder_and_opens()
     {
         var (page, dialogs, opens) = Make();
@@ -36,7 +36,7 @@ public class StartPageViewModelTests
         Assert.False(page.HasError);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Open_picks_folder_and_opens()
     {
         var (page, dialogs, opens) = Make();
@@ -49,7 +49,7 @@ public class StartPageViewModelTests
         Assert.Equal([Strings.StartOpenTitle], dialogs.FolderTitles);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task A_folder_picker_that_fails_says_so(bool create)
@@ -63,11 +63,11 @@ public class StartPageViewModelTests
         Assert.Equal(string.Format(CultureInfo.CurrentCulture, Strings.StartErrorPick, "no portal"), page.ErrorText);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void The_restore_confirmation_says_which_backup() =>
         Assert.StartsWith("The newest backup that can be read replaces the damaged database.", Strings.ConfirmRestoreMessage, StringComparison.Ordinal);
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Cancelled_picker_does_nothing()
     {
         var (page, dialogs, opens) = Make();
@@ -80,7 +80,7 @@ public class StartPageViewModelTests
         Assert.Equal(2, dialogs.FolderTitles.Count);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(OpenFailure.Locked)]
     [InlineData(OpenFailure.TooNew)]
     [InlineData(OpenFailure.TooOld)]
@@ -115,7 +115,7 @@ public class StartPageViewModelTests
         Assert.False(page.CanRestore);   // not damage: no backup is offered
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Every_open_failure_has_its_own_sentence()
     {
         var sentences = Enum.GetValues<OpenFailure>().Select(f => StartPageViewModel.Text(f, "detail")).ToList();
@@ -124,7 +124,7 @@ public class StartPageViewModelTests
         Assert.All(sentences, s => Assert.False(string.IsNullOrWhiteSpace(s)));
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(OpenFailure.Locked, false)]
     [InlineData(OpenFailure.TooNew, false)]
     [InlineData(OpenFailure.TooOld, false)]

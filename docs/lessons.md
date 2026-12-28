@@ -46,6 +46,9 @@ Found while fixing the grid that lost its place on resize (ts-i9e.17, ts-t3o, ts
   starve, and threads that spin without yielding make it worse. A time limit in a race or stress test must check
   progress (time since the last event seen), not throughput (N items in T seconds). Found in the `JobSchedulerTests`
   cancel race (ts-ahp.32).
+- A test that opens a library through a shell is an `[AvaloniaFact]` with `UiThreadDispatcher`. With
+  `ImmediateUiDispatcher` a worker does the UI's work beside the test (seen as "The tasks argument included a null value"
+  from `GridViewModel.CloseAsync`, rare and only on a busy machine). Such a test waits for a worker with `await`, never by blocking.
 
 ## Windows
 

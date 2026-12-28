@@ -124,11 +124,11 @@ public class FilesRootBannerTests
 
     // ---- the host
 
-    [Fact]
+    [AvaloniaFact]
     public void An_abandoned_target_that_could_not_be_listed_is_not_called_cleared_up() =>
         Assert.Equal(Format(Strings.BannerAbandonUnchecked, "there"), HostNoticeText.Abandoned("there", unreachable: false, kept: null));
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_folder_lost_again_while_coming_back_stays_held()
     {
         using var store = new BlockingStore();
@@ -157,7 +157,7 @@ public class FilesRootBannerTests
         Assert.True(host.Scheduler.IsPaused(ThumbnailService.RebuildJobType));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Unreachable_root_pauses_imports_and_raises_notice()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -173,7 +173,7 @@ public class FilesRootBannerTests
         Assert.False(Directory.Exists(f.FilesRoot));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Recheck_resumes_when_reachable()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -196,7 +196,7 @@ public class FilesRootBannerTests
         Assert.False(File.Exists(Path.Combine(f.FilesRoot, ".staging", Path.GetFileName(temp))), "staging was not repaired");
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Maintenance_skips_file_steps_when_degraded()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -220,7 +220,7 @@ public class FilesRootBannerTests
         Assert.Equal([".trash"], Directory.EnumerateFileSystemEntries(f.FilesRoot).Select(Path.GetFileName));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Relocating_through_the_host_resumes_imports()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -236,7 +236,7 @@ public class FilesRootBannerTests
     }
 
     // Once the switch is made the library comes back, whatever is cancelled after it (T21-2).
-    [Fact]
+    [AvaloniaFact]
     public async Task A_cancel_after_the_switch_still_resumes_imports()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -257,7 +257,7 @@ public class FilesRootBannerTests
     }
 
     // A drive pulled while the library is open (T21-a).
-    [Fact]
+    [AvaloniaFact]
     public async Task A_files_folder_lost_while_open_pauses_and_says_so()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -278,7 +278,7 @@ public class FilesRootBannerTests
     }
 
     // Most files deleted outside the app: the recorded folder can be taken on the user's word (T21-b).
-    [Fact]
+    [AvaloniaFact]
     public async Task Use_anyway_takes_the_recorded_folder_and_deletes_and_forgets_nothing()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -306,7 +306,7 @@ public class FilesRootBannerTests
     }
 
     // Another library's mark: said so, and not to be taken on the user's word.
-    [Fact]
+    [AvaloniaFact]
     public async Task Another_librarys_folder_is_said_so_and_cannot_be_used_anyway()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -319,7 +319,7 @@ public class FilesRootBannerTests
         Assert.Equal([Strings.BannerFilesRootRetry, Strings.BannerFilesRootLocate], banner.Actions.Select(a => a.Label));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Use_anyway_refuses_a_folder_that_cannot_be_reached()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -332,7 +332,7 @@ public class FilesRootBannerTests
         Assert.False(Directory.Exists(f.FilesRoot));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Banner_use_anyway_asks_with_the_number_of_missing_files()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -355,7 +355,7 @@ public class FilesRootBannerTests
         Assert.Equal(Strings.ToastFilesAnyway, f.Toasts.Shown[^1].Text);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Banner_use_anyway_says_when_the_folder_cannot_be_reached()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -368,7 +368,7 @@ public class FilesRootBannerTests
     }
 
     // With no file there is nothing to protect: "Try again" makes the folder again, an existing one is left alone (T21-c).
-    [Fact]
+    [AvaloniaFact]
     public async Task Try_again_recreates_the_folder_of_an_empty_library()
     {
         using var fixture = new HostFixture();
@@ -382,7 +382,7 @@ public class FilesRootBannerTests
         Assert.True(Directory.Exists(Path.Combine(fixture.FilesRoot, ".staging")));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Try_again_takes_over_no_existing_folder_for_an_empty_library()
     {
         using var fixture = new HostFixture();
@@ -397,7 +397,7 @@ public class FilesRootBannerTests
     }
 
     // The start-up check and purge were skipped while the folder was away: they run once it is back (T21-d).
-    [Fact]
+    [AvaloniaFact]
     public async Task Coming_back_runs_the_skipped_startup_check_and_purge()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -423,7 +423,7 @@ public class FilesRootBannerTests
     }
 
     // A-3: an abandon finished at open says what it came to; an unreachable target is tried again.
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task An_abandoned_move_finished_at_open_says_so(bool reachable)
@@ -451,7 +451,7 @@ public class FilesRootBannerTests
 
     // ---- the banner
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Banner_try_again()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -512,7 +512,7 @@ public class FilesRootBannerTests
         Assert.True(condition(), "Timed out waiting for " + what + ".");
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Banner_locate_relocates()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -534,7 +534,7 @@ public class FilesRootBannerTests
         Assert.Contains(Strings.RelocatePickTitle, f.Dialogs.FolderTitles);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Banner_locate_says_what_is_wrong_with_the_folder()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -557,7 +557,7 @@ public class FilesRootBannerTests
         Assert.Equal(f.FilesRoot, f.Host.Session.Layout.FilesRoot);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Closing_cancels_and_awaits_a_relocation_and_nothing_changes()
     {
         using var store = new BlockingStore();
@@ -592,7 +592,7 @@ public class FilesRootBannerTests
 
     // ---- what needs the files refuses
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Actions_that_need_the_files_refuse_and_change_nothing()
     {
         await using var f = await UnpluggedFixture.CreateAsync();
@@ -683,7 +683,7 @@ public class FilesRootBannerTests
 
     // ---- forget the old files folder
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Forgetting_the_old_folder_is_offered_only_while_a_cleanup_is_pending(bool fromSettings)

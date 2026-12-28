@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using System.Globalization;
 using Curio.App.Resources;
 using Curio.App.Services;
@@ -58,7 +59,7 @@ public class MoveFilesRootViewModelTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Confirm_then_move_succeeds()
     {
         await using var f = await ShellFixture.CreateAsync();
@@ -87,7 +88,7 @@ public class MoveFilesRootViewModelTests
             "the sync banner of the new folder");
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Declined_or_cancelled_picker_moves_nothing(bool picked)
@@ -104,7 +105,7 @@ public class MoveFilesRootViewModelTests
         Assert.Null(f.Page.Host!.Move.PendingTarget);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Cancel_during_move()
     {
         await using var f = await ShellFixture.CreateAsync();
@@ -135,7 +136,7 @@ public class MoveFilesRootViewModelTests
         Assert.DoesNotContain(f.Shell.Banners, b => b.Actions.Count == 2);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Closing_waits_for_a_move_from_the_settings_and_closes_its_windows(bool window)
@@ -183,7 +184,7 @@ public class MoveFilesRootViewModelTests
         Assert.False(settings!.MoveFilesRootCommand.CanExecute(null));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_second_move_while_one_runs_is_not_started()
     {
         await using var f = await ShellFixture.CreateAsync();
@@ -201,7 +202,7 @@ public class MoveFilesRootViewModelTests
         Assert.Equal(MoveOutcome.Moved, (await first!).Outcome);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_move_that_waits_for_an_export_says_so()
     {
         await using var f = await ExportPanelFixture.OpenAsync();
@@ -223,7 +224,7 @@ public class MoveFilesRootViewModelTests
         Assert.Equal(Strings.ToastMoveResumed, vm.ResultText);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Refused_target_shows_reason()
     {
         await using var f = await ShellFixture.CreateAsync();
@@ -240,7 +241,7 @@ public class MoveFilesRootViewModelTests
 
     public static TheoryData<string> MoveKeys => ShellMoveTests.MoveKeys;
 
-    [Theory]
+    [AvaloniaTheory]
     [MemberData(nameof(MoveKeys))]
     public void Every_move_key_has_text(string key)
     {

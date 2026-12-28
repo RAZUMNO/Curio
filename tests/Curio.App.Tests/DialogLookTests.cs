@@ -889,7 +889,7 @@ public sealed partial class DialogLookTests
 
     // ---- the two questions that now start on Cancel
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Restore_and_Abandon_start_on_Cancel()
     {
         using var f = new HostFixture();

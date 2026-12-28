@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
@@ -46,7 +47,7 @@ public sealed class DamagedLibraryStartPageTests
         dialogs.BackupDialog = vm => Task.FromResult<BackupFile?>(vm.Selected!.File);
 
     // Where the backups are is not known then, so nothing is restored by itself.
-    [Fact]
+    [AvaloniaFact]
     public async Task A_damaged_database_offers_the_restore_shows_the_list_and_opens_after_it()
     {
         var (f, dialogs, shell, tmp) = await ShellAsync();
@@ -75,7 +76,7 @@ public sealed class DamagedLibraryStartPageTests
     }
 
     // Final review L-5.
-    [Fact]
+    [AvaloniaFact]
     public async Task An_emptied_database_offers_the_restore_too()
     {
         var (f, dialogs, shell, tmp) = await ShellAsync();
@@ -97,7 +98,7 @@ public sealed class DamagedLibraryStartPageTests
         Assert.Equal(["11"], f.Rows("SELECT value FROM settings WHERE key = 'trash_days'"));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_restored_backup_that_does_not_open_either_is_followed_by_the_next_older_one()
     {
         var (f, dialogs, shell, tmp) = await ShellAsync();
@@ -134,7 +135,7 @@ public sealed class DamagedLibraryStartPageTests
     }
 
     // Another library's newer backup in the same folder is neither selected in the list nor taken as the newest.
-    [Fact]
+    [AvaloniaFact]
     public async Task With_two_libraries_in_one_folder_only_this_ones_backup_is_selected_and_restored()
     {
         var (f, dialogs, shell, tmp) = await ShellAsync();
@@ -180,7 +181,7 @@ public sealed class DamagedLibraryStartPageTests
     }
 
     // "Restore newest" could not tell which backup is this library's: the list says why it opened.
-    [Fact]
+    [AvaloniaFact]
     public async Task The_list_says_why_it_opened_instead_of_restoring()
     {
         var (f, dialogs, shell, tmp) = await ShellAsync();
@@ -203,7 +204,7 @@ public sealed class DamagedLibraryStartPageTests
     }
 
     // The first line of the list can be the database that a restore put aside: not what "newest backup" means.
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(true, 1)]
     [InlineData(false, 0)]
     public void Asked_to_choose_the_list_does_not_start_at_a_replaced_database(bool chooseOne, int selected)
@@ -220,7 +221,7 @@ public sealed class DamagedLibraryStartPageTests
         Assert.Same(list.Rows[selected], list.Selected);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void A_folder_that_cannot_be_read_is_said_before_the_choice()
     {
         var list = new RestoreBackupViewModel([], away: "/backups", chooseOne: true);
@@ -228,7 +229,7 @@ public sealed class DamagedLibraryStartPageTests
         Assert.Equal(string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.RestoreFolderAway, "/backups"), list.AwayText);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(5, false)]    // SQLITE_BUSY
     [InlineData(14, false)]   // SQLITE_CANTOPEN
     [InlineData(11, true)]    // SQLITE_CORRUPT

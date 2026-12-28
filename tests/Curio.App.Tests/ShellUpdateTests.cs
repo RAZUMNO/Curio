@@ -34,7 +34,7 @@ public class ShellUpdateTests
             // The service's own short waits pass; the limit of an install is ended by hand.
             Updates = new UpdateService(Updater, settings, Fixture.Clock, UiThreadDispatcher.Instance,
                 (span, ct) => span < TimeSpan.FromSeconds(1) ? Task.Delay(5, ct) : Limits.Delay(span, ct));
-            Shell = new ShellViewModel(ImmediateUiDispatcher.Instance, Dialogs, settings, Fixture.Platform(), Toasts, updates: Updates);
+            Shell = new ShellViewModel(UiThreadDispatcher.Instance, Dialogs, settings, Fixture.Platform(), Toasts, updates: Updates);
             Shell.OpenForTests = (r, p, ct) =>
             {
                 Opens++;

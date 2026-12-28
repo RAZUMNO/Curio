@@ -10,7 +10,7 @@ using Curio.Media.Platform;
 
 namespace Curio.App.Tests;
 
-/// <summary>Builds the shell and the platform services the way the app does, with fakes and the immediate dispatcher.</summary>
+/// <summary>Builds the shell and the platform services the way the app does, with fakes; what workers tell comes on the UI thread.</summary>
 internal static class UiTestHarness
 {
     public static PlatformServices Platform(IFileStore? files = null, ISyncFolderDetector? sync = null, IClock? clock = null, string? appFolder = null) =>
@@ -20,7 +20,7 @@ internal static class UiTestHarness
     /// <summary>The shell with no library: the start page, unless <paramref name="demoItemCount"/> makes it a demo library page.</summary>
     public static ShellViewModel Shell(AppSettingsStore settings, PlatformServices? platform = null, IDialogService? dialogs = null,
         IToastService? toasts = null, int? demoItemCount = null) =>
-        new(ImmediateUiDispatcher.Instance, dialogs ?? new FakeDialogService(), settings, platform ?? Platform(), toasts, demoItemCount);
+        new(UiThreadDispatcher.Instance, dialogs ?? new FakeDialogService(), settings, platform ?? Platform(), toasts, demoItemCount);
 
     /// <summary>The demo library page with <paramref name="demoItemCount"/> placeholder tiles and no library.</summary>
     public static ShellViewModel DemoShell(int demoItemCount, AppSettingsStore? settings = null, IDialogService? dialogs = null,

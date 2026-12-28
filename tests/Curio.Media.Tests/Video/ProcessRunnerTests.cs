@@ -7,7 +7,9 @@ namespace Curio.Media.Tests.Video;
 // Each test runs on Linux and on Windows: /bin/sh there, cmd or PowerShell here (Windows CI runs them).
 public class ProcessRunnerTests
 {
-    private static readonly TimeSpan Long = TimeSpan.FromSeconds(60);
+    // Only ends a run that hangs. PowerShell once gave no answer within a minute on GitHub's Windows machine, beside three
+    // other test programs.
+    private static readonly TimeSpan Long = TimeSpan.FromMinutes(5);
     private readonly ProcessRunner _runner = new();
 
     [Fact]
@@ -49,6 +51,8 @@ public class ProcessRunnerTests
                 Long, 1 << 20, TestContext.Current.CancellationToken);
         }
 
+        Assert.False(result.TimedOut);
+        Assert.True(result.ExitCode == 0, $"exit code {result.ExitCode}: {result.StderrTail}");
         Assert.Equal("two words|$HOME|%PATH%|", Encoding.UTF8.GetString(result.Stdout));
     }
 

@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using System.Globalization;
 using Curio.App.Resources;
 using Curio.App.Services;
@@ -19,7 +20,7 @@ public class BannerTests
         _ => "Dropbox",
     };
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(SyncHitKind.CloudFilesSyncRoot, SyncTarget.Database)]
     [InlineData(SyncHitKind.CloudFilesSyncRoot, SyncTarget.FilesRoot)]
     [InlineData(SyncHitKind.KnownClient, SyncTarget.Database)]
@@ -44,7 +45,7 @@ public class BannerTests
         if (kind is SyncHitKind.KnownClient or SyncHitKind.FolderName) Assert.Contains("Dropbox", text, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Sync_banner_names_a_cloud_provider_when_it_has_a_name()
     {
         var notice = new SyncFolderNotice(new SyncFolderHit(SyncHitKind.CloudFilesSyncRoot, "Contoso Drive"), SyncTarget.FilesRoot);
@@ -55,7 +56,7 @@ public class BannerTests
         Assert.DoesNotContain("Cloud Files", text, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Sync_banner_for_the_database_and_the_files_root_differ()
     {
         var hit = new SyncFolderHit(SyncHitKind.KnownClient, "Dropbox");
@@ -64,7 +65,7 @@ public class BannerTests
             HostNoticeText.Text(new SyncFolderNotice(hit, SyncTarget.FilesRoot)));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Integrity_banner_has_the_restore_action_and_no_dismiss()
     {
         var notice = new IntegrityNotice("database disk image is malformed");
@@ -78,7 +79,7 @@ public class BannerTests
     }
 
     // Final review L-4: the banner says "use Locate folder", so it has that button.
-    [Fact]
+    [AvaloniaFact]
     public void The_restored_banner_offers_Locate_folder_only_when_it_names_an_unfinished_move()
     {
         var moved = new RestoredNotice(0, 0, 0, "D:\\files", true);
@@ -88,7 +89,7 @@ public class BannerTests
     }
 
     // Final review L-6: an unreadable backup is passed over, so no title or banner promises "the newest backup".
-    [Fact]
+    [AvaloniaFact]
     public void Restore_texts_do_not_promise_the_newest_backup()
     {
         foreach (var text in new[] { Strings.BannerIntegrity, Strings.BannerRestoreBackup, Strings.ConfirmRestoreTitle })
@@ -97,7 +98,7 @@ public class BannerTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Backup_failed_and_ffmpeg_banners_are_warnings_and_dismissable()
     {
         var backup = new BackupFailedNotice("disk full");
@@ -113,13 +114,13 @@ public class BannerTests
         Assert.Empty(HostNoticeText.Actions(backup, Actions()));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Pauses_of_the_files_root_have_no_banner_here()
     {
         Assert.Null(HostNoticeText.Text(new PauseNotice("import", "files_root_unavailable")));   // Task 21's
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("store_error", nameof(Strings.ExportBannerStoreError))]
     public async Task A_paused_export_says_what_to_do_and_can_be_tried_again(string reason, string key)
     {
@@ -140,7 +141,7 @@ public class BannerTests
         Assert.Equal(["export"], resumed);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Ffmpeg_banner_is_dismissable()
     {
         var shell = UiTestHarness.DemoShell(0);
@@ -156,7 +157,7 @@ public class BannerTests
         Assert.Empty(shell.Banners);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Duplicate_notices_show_once()
     {
         var shell = UiTestHarness.DemoShell(0);
@@ -171,7 +172,7 @@ public class BannerTests
         Assert.Single(shell.Banners, b => b.Text == Strings.BannerFfmpeg);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Integrity_banner_restores_and_reopens()
     {
         using var f = new HostFixture();
@@ -206,7 +207,7 @@ public class BannerTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Integrity_banner_without_backup_says_so()
     {
         using var f = new HostFixture();
@@ -234,7 +235,7 @@ public class BannerTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Move_pending_banner_retry_and_abandon()
     {
         using var f = new HostFixture();
@@ -269,7 +270,7 @@ public class BannerTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Abandon_move_does_nothing_when_not_confirmed()
     {
         using var f = new HostFixture();
@@ -296,7 +297,7 @@ public class BannerTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Move_resumed_text_names_the_folder_where_old_copies_are_left()
     {
         var pending = ShellViewModel.MoveResumedText(new MoveResult(MoveOutcome.MovedCleanupPending, 2, "/old/files"));
@@ -306,7 +307,7 @@ public class BannerTests
         Assert.Equal(Strings.ToastMoveResumed, ShellViewModel.MoveResumedText(new MoveResult(MoveOutcome.NothingPending, 0, null)));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Any_restore_failure_shows_the_toast_and_reopens_the_library()
     {
         using var f = new HostFixture();

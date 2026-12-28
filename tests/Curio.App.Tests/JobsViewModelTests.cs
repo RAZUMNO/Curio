@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using System.Diagnostics;
 using System.Text.Json;
 using Curio.App.Resources;
@@ -275,7 +276,7 @@ public class JobsViewModelTests
         Assert.All(await f.Host.Jobs.ListBatchAsync(id), j => Assert.Equal(JobState.Cancelled, j.State));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Closing_the_library_closes_the_panel()
     {
         await using var f = new ImportFixture();
@@ -468,7 +469,7 @@ public class JobsViewModelTests
         Assert.Equal([string.Format(Strings.ReportKeptNoRecycleBin, 1)], batch.KeptLines);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task The_shell_shows_the_activity_in_the_status_bar_and_imports_report()
     {
         await using var f = new ImportFixture();

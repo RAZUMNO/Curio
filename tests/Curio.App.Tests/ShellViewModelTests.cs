@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.ViewModels;
@@ -13,7 +14,7 @@ public class ShellViewModelTests
 {
     private static AppSettingsStore TempSettings(TempDir tmp) => new(Path.Combine(tmp.Path, "settings.json"));
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Auto_opens_last_library()
     {
         using var f = new HostFixture();
@@ -36,7 +37,7 @@ public class ShellViewModelTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Failed_auto_open_shows_start_page_with_error()
     {
         using var f = new HostFixture();
@@ -54,7 +55,7 @@ public class ShellViewModelTests
         Assert.Null(store.Load().LastLibraryPath);   // NotALibrary forgets the path
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Opening_page_follows_stages()
     {
         using var f = new HostFixture();
@@ -94,7 +95,7 @@ public class ShellViewModelTests
         { OpenStage.Ready, Strings.OpenStageReady, true },
     };
 
-    [Theory]
+    [AvaloniaTheory]
     [MemberData(nameof(StageCases))]
     public void Opening_page_text_and_cancel_per_stage(OpenStage stage, string text, bool canCancel)
     {
@@ -106,7 +107,7 @@ public class ShellViewModelTests
         Assert.Equal(canCancel, page.CanCancel);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Cancel_while_opening_cancels_the_open_and_returns_to_the_start_page()
     {
         using var f = new HostFixture();
@@ -141,7 +142,7 @@ public class ShellViewModelTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Closing_the_window_while_opening_says_so_on_the_opening_page()
     {
         using var f = new HostFixture();
@@ -169,7 +170,7 @@ public class ShellViewModelTests
         Assert.True(await close);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Closing_the_library_to_open_another_or_restore_is_shown(bool restore)
@@ -225,7 +226,7 @@ public class ShellViewModelTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Close_library_returns_to_start()
     {
         using var f = new HostFixture();
@@ -244,7 +245,7 @@ public class ShellViewModelTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Request_close_disposes_host_once()
     {
         using var f = new HostFixture();
@@ -266,7 +267,7 @@ public class ShellViewModelTests
         Assert.Equal(Strings.StatusClosing, page.ActivityText);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Request_close_without_a_host_closes_at_once()
     {
         using var tmp = new TempDir();
@@ -276,7 +277,7 @@ public class ShellViewModelTests
         Assert.True(await shell.RequestCloseAsync());
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Open_another_closes_current_first()
     {
         using var f = new HostFixture();
@@ -313,7 +314,7 @@ public class ShellViewModelTests
     }
 
     // Final review J-M5: closing the window while the first library is let go must not open the second.
-    [Fact]
+    [AvaloniaFact]
     public async Task Closing_the_window_while_another_library_is_being_opened_opens_none()
     {
         using var f = new HostFixture();
@@ -337,7 +338,7 @@ public class ShellViewModelTests
         await shell.OpenLibraryAsync(new HostOpenRequest(f.Root, true));
 
         var open = shell.OpenLibraryAsync(new HostOpenRequest(secondRoot, true));
-        Assert.True(disposing.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.True(await Task.Run(() => disposing.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)));
         var close = shell.RequestCloseAsync();
         release.Set();
         await open;
@@ -348,7 +349,7 @@ public class ShellViewModelTests
         Assert.False(Directory.Exists(secondRoot));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Demo_mode_shows_library_page_without_host()
     {
         var shell = UiTestHarness.DemoShell(250);
@@ -361,7 +362,7 @@ public class ShellViewModelTests
         Assert.Null(page.Search);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Start_page_is_shown_when_nothing_is_remembered()
     {
         using var tmp = new TempDir();
@@ -370,7 +371,7 @@ public class ShellViewModelTests
         Assert.IsType<StartPageViewModel>(shell.CurrentPage);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task An_unexpected_open_failure_shows_the_start_page_with_the_unreadable_sentence()
     {
         using var f = new HostFixture();
@@ -386,7 +387,7 @@ public class ShellViewModelTests
         Assert.False(shell.NeedsCloseConfirmation);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_startup_notice_posted_before_close_does_not_show_on_the_next_library()
     {
         using var f = new HostFixture();
