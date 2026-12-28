@@ -139,7 +139,7 @@ public partial class LibraryPage : UserControl
         {
             var give = _overlaid ? 0 : Math.Min(over, Math.Max(0, panel - right.MinWidth));
             panel -= give;
-            side = Math.Max(0, side - (over - give));
+            side = Math.Max(Math.Min(sidebar.MinWidth, most), side - (over - give));
         }
 
         _arranging = true;

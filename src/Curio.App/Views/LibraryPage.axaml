@@ -52,7 +52,7 @@
          them. The sidebar reaches up beside the header's row of places, as far as the theme says. -->
     <Grid x:Name="LayoutGrid" RowDefinitions="Auto,*">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="{StaticResource SidebarWidth}" />
+        <ColumnDefinition Width="{StaticResource SidebarWidth}" MinWidth="{StaticResource SidebarMinWidth}" />
         <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
         <ColumnDefinition Width="*" MinWidth="{StaticResource ContentMinWidth}" />
         <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
