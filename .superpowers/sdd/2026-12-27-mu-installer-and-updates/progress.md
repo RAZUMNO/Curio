@@ -131,3 +131,4 @@
 - Task 17 (new, RAZUMNO's wish and choice on a card, "Tick lasts until 1.0"): "Get test versions too" ticked on a test version stores no choice, so it ends with the finished version; ticked on a finished version it means every test version. Update and settings tests 405 pass. Version 0.1.4.
   - Ruling: a tick before the running version's mark was ever seen counts as one on a finished version - the mark is asked for at the first start after an update, so this needs a start without a network - cost if wrong: that tester unticks and ticks once.
   - Ruling: a tick stored by 0.1.3 or earlier keeps meaning every test version - it cannot be told from one made on a finished version; the notes of 0.1.4 say how to change it.
+- PR 6 (0.1.4) merged by RAZUMNO 2026-12-28 20:45 UTC (394e41c), tests green on Linux and Windows. **MU is done.** Left over: B-13, B-14, B-15, B-18. README brought up to date.
