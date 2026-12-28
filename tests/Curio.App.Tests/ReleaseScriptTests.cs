@@ -146,7 +146,7 @@ public sealed partial class ReleaseScriptTests : IDisposable
         var (code, output) = repo.Release(["-Version", version, .. phase]);
 
         Assert.NotEqual(0, code);
-        Assert.Contains(reason, output);
+        AssertSays(reason, output);
         Assert.False(Directory.Exists(repo.PathTo("artifacts/release")));
         Assert.False(Directory.Exists(repo.PathTo("artifacts/publish")));
     }
@@ -158,7 +158,7 @@ public sealed partial class ReleaseScriptTests : IDisposable
         var (code, output) = Repository().Release(["-Version", Version, "-Phase", "Build"]);
 
         Assert.NotEqual(0, code);
-        Assert.Contains("dotnet publish failed", output);
+        AssertSays("dotnet publish failed", output);
     }
 
     // Part 1 of the Windows checklist builds a setup file from a branch that is not merged yet.
@@ -171,7 +171,7 @@ public sealed partial class ReleaseScriptTests : IDisposable
         var (code, output) = repo.Release(["-Version", Version, "-Phase", "Build", "-Trial"]);
 
         Assert.NotEqual(0, code);
-        Assert.Contains("dotnet publish failed", output);
+        AssertSays("dotnet publish failed", output);
     }
 
     [Theory]
@@ -182,7 +182,7 @@ public sealed partial class ReleaseScriptTests : IDisposable
         var (code, output) = Repository().Release(["-Version", Version, "-Phase", phase, "-Trial"]);
 
         Assert.NotEqual(0, code);
-        Assert.Contains("-Trial goes with -Phase Build", output);
+        AssertSays("-Trial goes with -Phase Build", output);
     }
 
     [Fact]
@@ -558,6 +558,9 @@ public sealed partial class ReleaseScriptTests : IDisposable
         .Where(line => line.Length - line.TrimStart().Length == indent && line.TrimStart() is [not '#', ..])
         .Select(line => line.Trim().Split(':')[0]).ToList();
 
+    // Assert.Contains cuts a long output short, and what the script lists after a colon is what tells why.
+    private static void AssertSays(string part, string output) => Assert.True(output.Contains(part, StringComparison.Ordinal), output);
+
     private static void AssertNoKey(ECDsaKey key, string text) => Assert.All(
         key.Pem.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(line => !line.StartsWith('-')),
         line => Assert.DoesNotContain(line.Trim(), text));
@@ -826,8 +829,7 @@ public sealed partial class ReleaseScriptTests : IDisposable
             environment.Remove("CURIO_UPDATE_KEY");
             environment.Remove("GH_TOKEN");
             environment.Remove("GITHUB_TOKEN");
-            // Nobody's own settings: they may rewrite addresses.
-            environment["GIT_CONFIG_GLOBAL"] = environment["GIT_CONFIG_SYSTEM"] = Path.Combine(_outside, "no-git-config");
+            IgnoreMachinesGit(environment);
             if (key is not null) environment["CURIO_UPDATE_KEY"] = key;
             // The owner's PC: numbers and dates must not depend on it.
             environment["LANG"] = environment["LC_ALL"] = "ru_RU.UTF-8";
@@ -932,7 +934,12 @@ public sealed partial class ReleaseScriptTests : IDisposable
             .Select(folder => Path.Combine(folder, OperatingSystem.IsWindows() ? name + ".exe" : name))
             .FirstOrDefault(File.Exists);
 
-        private static string Git(string folder, params string[] arguments)
+        // Nobody's own settings, for the script and for the git that builds the copy alike: they may rewrite addresses, and
+        // a copy committed with core.autocrlf (Git for Windows) looks changed to a git without it.
+        private void IgnoreMachinesGit(IDictionary<string, string?> environment) =>
+            environment["GIT_CONFIG_GLOBAL"] = environment["GIT_CONFIG_SYSTEM"] = Path.Combine(_outside, "no-git-config");
+
+        private string Git(string folder, params string[] arguments)
         {
             var start = new ProcessStartInfo("git") { WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var argument in new[] { "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false" }
@@ -941,6 +948,7 @@ public sealed partial class ReleaseScriptTests : IDisposable
                 start.ArgumentList.Add(argument);
             }
 
+            IgnoreMachinesGit(start.Environment);
             using var process = Process.Start(start)!;
             var error = process.StandardError.ReadToEndAsync();
             var output = process.StandardOutput.ReadToEnd();

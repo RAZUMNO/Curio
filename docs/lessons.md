@@ -59,3 +59,9 @@ Found while fixing the grid that lost its place on resize (ts-i9e.17, ts-t3o, ts
   once that branch is merged into `main`.
 - Put extra worktrees outside the repository: `git worktree add /home/user/wt/<name> -b <branch>`. Bring their commits
   back with `git cherry-pick`, then remove the worktree and the branch.
+- CI's Windows is a Server with things the owner's PC has not: animation effects are off (a test that needs playback
+  answers `SystemAnimations` itself), and git is set to `core.autocrlf=true` (a repository a test makes must ignore the
+  machine's git settings, or a CRLF file looks changed). Found when CI ran again for the first time in weeks.
+- .NET opens paths over 260 characters, libvips does not (seen as "unable to open for write" for a test picture with a
+  long name). Read-only files (git's objects) stop `Directory.Delete`, and ECDSA says `PlatformNotSupportedException`,
+  not `CryptographicException`, for a public key off the curve.

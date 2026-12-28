@@ -15,7 +15,17 @@ public sealed class TempDir : IDisposable
     public void Dispose()
     {
         var open = OpenFilesUnder(Path);
-        Directory.Delete(Path, recursive: true);
+        try
+        {
+            Directory.Delete(Path, recursive: true);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Git's object files are read-only, and Windows deletes no read-only file.
+            ClearReadOnly(Path);
+            Directory.Delete(Path, recursive: true);
+        }
+
         AssertNoneOpen(open, "at the end of the test");
     }
 
@@ -67,6 +77,13 @@ public sealed class TempDir : IDisposable
 
         open.Sort(StringComparer.Ordinal);
         return open;
+    }
+
+    // Links are neither followed nor changed: what they point to is not this folder's.
+    private static void ClearReadOnly(string dir)
+    {
+        var all = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (var file in new DirectoryInfo(dir).EnumerateFiles("*", all)) file.IsReadOnly = false;
     }
 
     private static void AssertNoneOpen(IReadOnlyList<string> open, string when)

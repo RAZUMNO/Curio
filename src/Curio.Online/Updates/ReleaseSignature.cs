@@ -51,9 +51,9 @@ public static class ReleaseSignature
             ecdsa.ImportSubjectPublicKeyInfo(key[..KeyBytes], out _);
             return ecdsa.VerifyData(list, signature, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         }
-        catch (CryptographicException)
+        catch (Exception e) when (e is CryptographicException or PlatformNotSupportedException)
         {
-            // A point that is not on the curve.
+            // A point that is not on the curve. Windows calls that a curve it does not support.
             return false;
         }
     }

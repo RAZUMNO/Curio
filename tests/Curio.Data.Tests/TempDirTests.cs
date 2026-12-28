@@ -36,6 +36,18 @@ public class TempDirTests
         Assert.False(Directory.Exists(tmp.Path));
     }
 
+    // As git leaves its object files. Only Windows minds: there this failed every test that used git.
+    [Fact]
+    public void A_read_only_file_is_deleted_with_the_folder()
+    {
+        var tmp = new TempDir();
+        var file = Directory.CreateDirectory(tmp.File(".git")).FullName + "/object";
+        File.WriteAllText(file, "x");
+        new FileInfo(file).IsReadOnly = true;
+        tmp.Dispose();
+        Assert.False(Directory.Exists(tmp.Path));
+    }
+
     /// <summary>The Windows CI failure, on purpose: a closed connection whose command was left to the garbage collector.</summary>
     [Fact]
     public async Task A_command_left_to_the_garbage_collector_keeps_its_closed_connection_open()

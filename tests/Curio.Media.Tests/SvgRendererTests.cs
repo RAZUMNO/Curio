@@ -454,7 +454,8 @@ public sealed class SvgRendererTests : IDisposable
                                         + TestText.Join(count, i => $" L{i % 997} {i % 991}") + "\"/></svg>"),
         };
 
-        var scan = SvgPreScan.Scan(svg, SvgScanLimits.Default, Ct);
+        // About memory: the biggest of these scan for too long on a slow machine, so the scan's clock does not count.
+        var scan = SvgPreScan.Scan(svg, SvgScanLimits.Default with { MaxScanTime = TimeSpan.MaxValue }, Ct);
         Assert.Null(scan.Refusal);
         var estimate = SvgRenderer.EstimateBytes(svg, scan);
         Assert.True(estimate >= measuredMiB << 20, $"{estimate >> 20} MiB");

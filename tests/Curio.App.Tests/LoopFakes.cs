@@ -1,8 +1,23 @@
 using System.Collections.Concurrent;
 using Curio.App.Services;
+using Curio.App.ViewModels;
 using NetVips;
 
 namespace Curio.App.Tests;
+
+internal static class PlaybackAnswers
+{
+    /// <summary>
+    /// The grid plays whatever the machine says: a Windows Server, CI's too, has animation effects off, and then nothing
+    /// plays.
+    /// </summary>
+    public static GridViewModel WithAnimations(this GridViewModel vm)
+    {
+        vm.SystemAnimations = () => true;
+        vm.ApplyPlayMode();
+        return vm;
+    }
+}
 
 /// <summary>Small generated WebP animations: every frame is one grey level, so a frame is told by any of its pixels.</summary>
 internal static class Loops
