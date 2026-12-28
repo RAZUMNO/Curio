@@ -519,6 +519,23 @@ From the final review of MU (2026-12-27).
 **Done when:** only tags `v<n>.<n>.<n>` are read, as `Assert-Newer` does; the test
 `An_unknown_entry_that_is_no_text_stops_neither_reading_nor_writing` also covers a name and asserts that the last library is kept.
 
+### B-16 · A delete can end `IsWorking` too soon for an Undo queued behind it
+
+From the trash-delete plan (2026-12-27). `TileCommands._busy` (`src/Curio.App/ViewModels`) has no count of holders. An
+Undo queued while a delete runs shares ids with it, and `ShowDeleted` takes them out early, so `IsWorking` can go false
+too soon and a stale tile can show until the grid is read again. Nothing is lost, because each move reads the row again.
+
+**Done when:** ids are held until the last request that has them ends, with a test.
+
+### B-17 · A trashed file with a damaged copy in `.trash` cannot be deleted by the user
+
+From the trash-delete plan (2026-12-27). A trashed file whose good copy is still in the store, while `.trash` holds other
+bytes under its name (damage): `TrashPlacement` (`src/Curio.Data/Library`) throws on each try, so
+`TrashService.DeleteAsync` keeps the file in the Trash and only the 30-day clean-up removes it. Do not simply let such
+files into the batch: with a locked stored copy the library check would bring the file back in Review.
+
+**Done when:** the user can delete such a file, with a test.
+
 ## Notes for later milestones
 
 ### M3 · Opening a file in an external viewer

@@ -35,7 +35,7 @@
   </UserControl.Styles>
 
   <DockPanel>
-    <!-- A reminder of the keys, not buttons. In the Trash the only one that works there is Restore. -->
+    <!-- A reminder of the keys, not buttons. The Trash has keys of its own. -->
     <Border x:Name="KeysArea" DockPanel.Dock="Bottom">
       <Border.IsVisible>
         <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -62,15 +62,21 @@
             <TextBlock Text="{x:Static res:Strings.GridMoveToTrash}" />
           </StackPanel>
         </StackPanel>
-        <StackPanel x:Name="TrashKeys" Classes="key">
+        <StackPanel x:Name="TrashKeys" Spacing="{StaticResource SidebarKeyGap}">
           <StackPanel.IsVisible>
             <MultiBinding Converter="{x:Static BoolConverters.And}">
               <Binding Path="!IsTagsView" />
               <Binding Path="Grid.IsTrashView" FallbackValue="False" />
             </MultiBinding>
           </StackPanel.IsVisible>
-          <Border Classes="keycap"><TextBlock Text="{x:Static res:Strings.GridKeyRestore}" /></Border>
-          <TextBlock Text="{x:Static res:Strings.GridRestore}" />
+          <StackPanel Classes="key">
+            <Border Classes="keycap"><TextBlock Text="{x:Static res:Strings.GridKeyRestore}" /></Border>
+            <TextBlock Text="{x:Static res:Strings.GridRestore}" />
+          </StackPanel>
+          <StackPanel Classes="key">
+            <Border Classes="keycap"><TextBlock Text="{x:Static res:Strings.GridKeyTrash}" /></Border>
+            <TextBlock Text="{x:Static res:Strings.GridDeleteForever}" />
+          </StackPanel>
         </StackPanel>
       </StackPanel>
     </Border>

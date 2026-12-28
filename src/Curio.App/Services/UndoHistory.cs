@@ -39,7 +39,7 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
             ? string.Format(CultureInfo.CurrentCulture, Strings.UndoRunningFiles, undo.Done, undo.Files)
             : Strings.UndoRunning;
 
-    /// <summary>A step was dropped for the limits (not: taken out to run).</summary>
+    /// <summary>A step was dropped for the limits, or removed (not: taken out to run).</summary>
     internal event Action<IUndoStep>? Dropped;
 
     public bool CanUndo => _steps.Count > 0;
@@ -56,6 +56,19 @@ public sealed class UndoHistory(int maxSteps = 100, long maxBytes = 64L << 20)
     internal long NewestOrder => _steps.Count > 0 ? _steps[^1].Order : 0;
 
     public bool Contains(IUndoStep step) => IndexOf(step) >= 0;
+
+    /// <summary>The steps still to be undone, oldest first (not those asked for already).</summary>
+    internal IReadOnlyList<IUndoStep> Steps => [.. _steps.Select(e => e.Step)];
+
+    /// <summary>Drops a step that has nothing left to undo; nothing when it is not there.</summary>
+    internal void Remove(IUndoStep step)
+    {
+        var index = IndexOf(step);
+        if (index < 0) return;
+        _steps.RemoveAt(index);
+        Dropped?.Invoke(step);
+        OnChanged();
+    }
 
     /// <summary>
     /// Says what was done, with "Undo" while the step is in the history: the offer before it goes at once, so that the new

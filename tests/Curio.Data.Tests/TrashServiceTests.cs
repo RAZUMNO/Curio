@@ -7,6 +7,7 @@ using Curio.Data.Library;
 using Curio.Data.Maintenance;
 using Curio.Data.Repositories;
 using Curio.Data.Sql;
+using static Curio.Data.Tests.TrashTestHelpers;
 
 namespace Curio.Data.Tests;
 
@@ -16,19 +17,7 @@ public class TrashServiceTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static Hash256 Sha(string path) => Hash256.FromBytes(SHA256.HashData(File.ReadAllBytes(path)));
-
     private static string Hex(Hash256 h) => Convert.ToHexString(h.ToArray());
-
-    private static FileRow Row(PipelineFixture f, long id)
-    {
-        using var c = f.Session.Db.OpenReader();
-        return FilesRepository.GetById(c, null, id)!;
-    }
-
-    private static string Stored(PipelineFixture f, FileRow r) => f.Session.Layout.StoredPath(r.Sha256, r.Ext);
-
-    private static string Trashed(PipelineFixture f, FileRow r) => f.Session.Layout.TrashPath(r.Sha256, r.Ext);
 
     /// <summary>The file holding the <c>in_library</c> pixel-hash row of <paramref name="px"/>, or null.</summary>
     private static long? PixelHolder(PipelineFixture f, Hash256 px)
@@ -1026,17 +1015,6 @@ public class TrashServiceTests
         public void Hit(string p)
         {
             if (p == point) throw new SimulatedCrashException(p);
-        }
-    }
-
-    /// <summary>Runs <paramref name="action"/> once when the code passes <paramref name="point"/>, then lets it go on.</summary>
-    private sealed class HookAt(string point, Action action) : ICrashPoints
-    {
-        private int _done;
-
-        public void Hit(string p)
-        {
-            if (p == point && Interlocked.Exchange(ref _done, 1) == 0) action();
         }
     }
 

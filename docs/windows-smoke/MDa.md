@@ -182,8 +182,8 @@ Numbers show in your Russian format (`12 000`). Write your answers in the table 
     `Curio.exe` in Task Manager → **Details**. Write it down. Then scroll the whole grid,
     open a few files and read it again. (In M2a it was about 132 MB at rest and 186 MB after use.)
 31. Empty the search box, open **Trash** (put a file there first with **Del**) and click the
-    file. Expected: a **Restore** button beside the title, and at the bottom of the sidebar only
-    "Ctrl+R Restore".
+    file. Expected: a **Restore** button beside the title, and at the bottom of the sidebar
+    "Ctrl+R Restore" and "Del Delete permanently".
 32. Go through the screens once more in both light and dark. **What looks wrong, unfinished or
     generated?** Anything: spacing, a colour, a word, a picture, something that feels slow or
     hard to find.
