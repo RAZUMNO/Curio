@@ -26,7 +26,7 @@
 
 ## Global Constraints
 
-- **The repository is public.** No picture, logo, lettering or font of a game, and nothing of the supplied city picture, in any commit, not even for a trial. The raven, gold, stars, rosette and lettering come from `docs/design/boards/assets/` and are public domain or made for Curio.
+- **The repository is public.** No picture, logo or lettering of a game, no font whose licence does not allow shipping it in a public repository (whether a game uses the font too does not matter), and nothing of the supplied city picture, in any commit, not even for a trial. The raven, gold, stars, rosette and lettering come from `docs/design/boards/assets/` and are public domain or made for Curio.
 - **The Curio theme looks exactly as before.** A theme never changes what Curio does, nor the order of things.
 - Views, controls and view models name no colour, font or theme (`WholeLookTests.Views_name_no_colour_font_or_theme`). "Silver Palace" stands only in `Themes/SilverPalace/`, `ThemeList.cs`, `Strings.resx`, tests and docs.
 - Text at least 4.5 : 1 and icons and outlines 3 : 1 against what is really behind them. No text under 12.
