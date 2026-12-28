@@ -66,8 +66,8 @@ public sealed class VelopackUpdater(
     // Task.Run: files are read, hashed and deleted, which the UI thread must not wait for.
     public Task<ReadyUpdate?> ReadyAsync(CancellationToken ct) => Task.Run(() => CheckAsync(ct), ct);
 
-    public Task<ReleaseOffer?> FindAsync(bool tests, CancellationToken ct) =>
-        IsInstalled ? Task.Run(() => feed.FindAsync(tests, ct), ct) : Task.FromResult<ReleaseOffer?>(null);
+    public Task<ReleaseAnswer> FindAsync(bool? tests, CancellationToken ct) =>
+        IsInstalled ? Task.Run(() => feed.FindAsync(tests, ct), ct) : Task.FromResult(new ReleaseAnswer(null, false));
 
     public Task<ReadyUpdate> DownloadAsync(ReleaseOffer offer, IProgress<int>? progress, CancellationToken ct) =>
         Task.Run(() => FetchAsync(offer, progress, ct), ct);

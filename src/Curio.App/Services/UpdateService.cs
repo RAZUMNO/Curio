@@ -607,9 +607,21 @@ public sealed class UpdateService : IAsyncDisposable
             lock (_lock) known = _known;
             if (!known) await AskAsync(ct).ConfigureAwait(false);
             if (withdrawOnly && Ready is null) return false;
-            var tests = Tests;
+            var tests = _settings.TestsChoice;
 
-            var offer = await _updater.FindAsync(tests, ct).ConfigureAwait(false);
+            var answer = await _updater.FindAsync(tests, ct).ConfigureAwait(false);
+            if (tests is null && answer.InstalledIsTest)
+            {
+                // Stored before the download: it stays also when the mark is gone by the next look.
+                var follow = _settings.FollowTestsAsync();
+                Raise();
+                var refused = await follow.WaitAsync(ct).ConfigureAwait(false);
+                Raise();
+                // What it was offered is not wanted after all.
+                if (refused) answer = await _updater.FindAsync(false, ct).ConfigureAwait(false);
+            }
+
+            var offer = answer.Offer;
             var ready = Ready;
             if (offer is null ? ready is null : ready == new ReadyUpdate(offer.List.Version, offer.List.Sha256))
             {

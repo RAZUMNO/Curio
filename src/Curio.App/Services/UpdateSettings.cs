@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Curio.Core.Updates;
 
 namespace Curio.App.Services;
@@ -14,8 +15,9 @@ internal sealed class UpdateSettings
     private readonly Lock _gate;
 
     // All of the below under _gate.
-    private bool _automatic, _tests;
-    private bool _storedAutomatic, _storedTests;
+    private bool _automatic;
+    private bool _storedAutomatic;
+    private bool? _tests, _storedTests;   // null: never chosen
     private int _automaticClicks, _testsClicks, _triedWrites;
     private Task _line = Task.CompletedTask;
     private long? _lastLook;
@@ -38,6 +40,12 @@ internal sealed class UpdateSettings
     }
 
     public bool Tests
+    {
+        get { lock (_gate) return _tests == true; }
+    }
+
+    /// <summary>What the user chose about test versions; null for nothing yet.</summary>
+    public bool? TestsChoice
     {
         get { lock (_gate) return _tests; }
     }
@@ -84,6 +92,49 @@ internal sealed class UpdateSettings
             {
                 if (click == _testsClicks) _tests = _storedTests;
             });
+        }
+    }
+
+    /// <summary>
+    /// A test version runs and nobody chose: test versions are on from now, as if ticked, but it is no click. A choice of
+    /// this window or of another one stays. A write that fails is passed over, and the next look tries again.
+    /// </summary>
+    /// <returns>Whether the file holds another window's "off".</returns>
+    public async Task<bool> FollowTestsAsync()
+    {
+        Task write;
+        int click;
+        var kept = true;
+        lock (_gate)
+        {
+            if (_tests is not null) return false;
+            _tests = true;
+            click = _testsClicks;
+            write = Write(s =>
+            {
+                kept = s.GetTestVersions ?? true;
+                return s with { GetTestVersions = kept };
+            }, () =>
+            {
+                _storedTests = kept;
+                if (click == _testsClicks) _tests = kept;
+            });
+        }
+
+        try
+        {
+            await write.ConfigureAwait(false);
+            return !kept;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"The choice about test versions could not be saved: {e.GetType().Name}");
+            lock (_gate)
+            {
+                if (click == _testsClicks) _tests = _storedTests;
+            }
+
+            return false;
         }
     }
 

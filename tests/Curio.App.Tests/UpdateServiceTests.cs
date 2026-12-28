@@ -486,7 +486,7 @@ public sealed class UpdateServiceTests : IDisposable
         await Within(check);
         await Within(service.WhenIdle);
 
-        Assert.Equal([false, true], _updater.Finds);
+        Assert.Equal([null, true], _updater.Finds);
         Assert.Equal(1, _updater.Downloads);
     }
 
@@ -593,7 +593,7 @@ public sealed class UpdateServiceTests : IDisposable
         _updater.DownloadGate.SetResult();
         await Within(check);
 
-        Assert.Equal([true, false], _updater.Finds);
+        Assert.Equal([true, null], _updater.Finds);
     }
 
     [Fact]
@@ -606,7 +606,7 @@ public sealed class UpdateServiceTests : IDisposable
 
         await Turn(wait);
 
-        Assert.Equal([false, false], _updater.Finds);
+        Assert.Equal([null, null], _updater.Finds);
     }
 
     [Theory]
@@ -1321,6 +1321,146 @@ public sealed class UpdateServiceTests : IDisposable
         await service.CheckNowAsync();
 
         Assert.Equal([true], _updater.Finds);
+    }
+
+    // A test version runs, and GitHub offers a newer one of them.
+    private void RunningATestVersion()
+    {
+        _updater.InstalledIsTest = true;
+        _updater.OfferedToTesters = FakeUpdater.Offer(Next, test: true);
+    }
+
+    [Fact]
+    public async Task A_test_version_turns_test_versions_on_and_the_choice_is_stored()
+    {
+        RunningATestVersion();
+        _updater.DownloadGate = new();
+        var service = Service();
+        Assert.False(service.Tests);
+        var told = false;
+        service.Changed += () => told |= service.Tests;
+
+        var check = service.CheckNowAsync();
+        await Within(_updater.Downloading.Task);
+
+        // Before the download.
+        Assert.True(Store.Load().GetTestVersions);
+        Assert.True(service.Tests);
+        Assert.True(told);
+        _updater.DownloadGate.SetResult();
+        await Within(check);
+        Assert.Equal(FakeUpdater.Ready(Next), service.Ready);
+        Assert.Equal([null], _updater.Finds);
+    }
+
+    [Fact]
+    public async Task It_stays_on_when_the_mark_is_removed()
+    {
+        RunningATestVersion();
+        var service = Service();
+        await service.CheckNowAsync();
+
+        _updater.InstalledIsTest = false;
+        _updater.OfferedToTesters = FakeUpdater.Offer(Later, test: true);
+        await service.CheckNowAsync();
+
+        Assert.Equal([null, true], _updater.Finds);
+        Assert.Equal(FakeUpdater.Ready(Later), service.Ready);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unticked_stays_unticked_on_a_test_version(bool duringTheLook)
+    {
+        RunningATestVersion();
+        var service = Service();
+        if (duringTheLook)
+        {
+            _updater.DownloadGate = new();
+            var check = service.CheckNowAsync();
+            await Within(_updater.Downloading.Task);
+            await service.SetTestsAsync(false);
+            _updater.DownloadGate.SetResult();
+            await Within(check);
+        }
+        else
+        {
+            await service.CheckNowAsync();
+            await service.SetTestsAsync(false);
+        }
+
+        await Within(service.WhenIdle);
+        await service.CheckNowAsync();
+
+        Assert.Equal([null, false, false], _updater.Finds);
+        Assert.False(service.Tests);
+        Assert.False(Store.Load().GetTestVersions);
+        Assert.Null(service.Ready);
+    }
+
+    [Fact]
+    public async Task A_click_before_the_answer_is_not_overruled_by_it()
+    {
+        RunningATestVersion();
+        _updater.FindGate = new();
+        var service = Service();
+        var check = service.CheckNowAsync();
+        await Within(_updater.Finding.Task);
+
+        await service.SetTestsAsync(false);
+        _updater.FindGate.SetResult();
+        await Within(check);
+        await Within(service.WhenIdle);
+
+        Assert.Equal([null, false], _updater.Finds);
+        Assert.False(service.Tests);
+        Assert.False(Store.Load().GetTestVersions);
+        Assert.Null(service.Ready);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_choice_of_another_window_wins(bool other)
+    {
+        RunningATestVersion();
+        _updater.FindGate = new();
+        var service = Service();
+        var check = service.CheckNowAsync();
+        await Within(_updater.Finding.Task);
+
+        Stored(s => s with { GetTestVersions = other });
+        _updater.FindGate.SetResult();
+        await Within(check);
+
+        Assert.Equal(other, Store.Load().GetTestVersions);
+        Assert.Equal(other, service.Tests);
+        // Off: the test version it was offered is not downloaded.
+        Assert.Equal(other ? [null] : new bool?[] { null, false }, _updater.Finds);
+        Assert.Equal(other ? 1 : 0, _updater.Downloads);
+    }
+
+    [Fact]
+    public async Task A_choice_that_cannot_be_written_does_not_stop_the_look()
+    {
+        RunningATestVersion();
+        // Where the store writes first.
+        Directory.CreateDirectory(SettingsFile + ".tmp");
+        var service = Service();
+
+        await service.CheckNowAsync();
+
+        Assert.Equal(new UpdateState(UpdatePhase.Ready, Next), service.State);
+        Assert.False(service.Tests);
+
+        // The next look tries again.
+        Directory.Delete(SettingsFile + ".tmp");
+        await service.CheckNowAsync();
+
+        Assert.Equal([null, null], _updater.Finds);
+        Assert.True(service.Tests);
+        Assert.True(Store.Load().GetTestVersions);
     }
 
     // The close as the window does it: the quick check, then the rest off the UI thread.

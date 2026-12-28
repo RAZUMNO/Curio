@@ -183,6 +183,27 @@ public class AppSettingsStoreTests
         Assert.True(store.Load().DeleteOriginals);
     }
 
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("\"GetTestVersions\": null", null)]
+    [InlineData("\"GetTestVersions\": \"true\"", null)]
+    [InlineData("\"GetTestVersions\": 0", null)]
+    [InlineData("\"GetTestVersions\": true", true)]
+    [InlineData("\"GetTestVersions\": false", false)]
+    public void The_test_versions_choice_is_told_from_no_choice(string entry, bool? choice)
+    {
+        using var tmp = new TempDir();
+        var path = Path.Combine(tmp.Path, "settings.json");
+        File.WriteAllText(path, $"{{ {entry} }}");
+        var store = new AppSettingsStore(path);
+
+        Assert.Equal(choice, store.Load().GetTestVersions);
+
+        // A save keeps what there is, and no choice stays none.
+        store.Update(s => s with { DeleteOriginals = true });
+        Assert.Equal(choice, new AppSettingsStore(path).Load().GetTestVersions);
+    }
+
     [Fact]
     public void The_update_settings_round_trip()
     {

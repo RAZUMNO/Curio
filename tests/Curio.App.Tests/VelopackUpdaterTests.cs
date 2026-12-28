@@ -67,7 +67,7 @@ public sealed partial class VelopackUpdaterTests : IDisposable
     }
 
     private static async Task<ReadyUpdate> Download(VelopackUpdater updater, IProgress<int>? progress = null) =>
-        await updater.DownloadAsync((await updater.FindAsync(false, Ct))!, progress, Ct);
+        await updater.DownloadAsync((await updater.FindAsync(false, Ct)).Offer!, progress, Ct);
 
     private static async Task<UpdateProblem> Problem(Task task) => (await Assert.ThrowsAsync<UpdateException>(() => task)).Problem;
 
@@ -381,7 +381,7 @@ public sealed partial class VelopackUpdaterTests : IDisposable
         var ready = await Download(updater);
         _github.Releases(FakeGitHub.Release("0.3.0"), FakeGitHub.Release("0.2.0"));
         _github.Publish("0.3.0", _key, Package);
-        var newer = (await updater.FindAsync(false, Ct))!;
+        var newer = (await updater.FindAsync(false, Ct)).Offer!;
         var address = FakeGitHub.Download("0.3.0", FakeGitHub.PackageName("0.3.0"));
         using var cancel = new CancellationTokenSource();
         if (how == "damaged") _github.Answer(address, Package[..^1]);
@@ -622,7 +622,7 @@ public sealed partial class VelopackUpdaterTests : IDisposable
             return new HttpResponseMessage { Content = new ByteArrayContent(Package) };
         });
         var updater = Updater();
-        var offer = (await updater.FindAsync(false, Ct))!;
+        var offer = (await updater.FindAsync(false, Ct)).Offer!;
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.DownloadAsync(offer, null, cancel.Token));
         Assert.Null(await updater.ReadyAsync(Ct));
@@ -645,7 +645,7 @@ public sealed partial class VelopackUpdaterTests : IDisposable
     public async Task An_offer_that_nobody_signed_gets_nowhere()
     {
         var updater = Updater();
-        var offer = (await updater.FindAsync(false, Ct))!;
+        var offer = (await updater.FindAsync(false, Ct)).Offer!;
         var forged = offer with { List = offer.List with { FileName = "../current/Curio.exe", Bytes = "{}"u8.ToArray() } };
         var asked = _github.Requests.Count;
 
@@ -664,7 +664,7 @@ public sealed partial class VelopackUpdaterTests : IDisposable
     [InlineData("0.3.0")]
     public async Task An_offer_that_is_not_newer_is_not_downloaded(string current)
     {
-        var offer = (await Updater().FindAsync(false, Ct))!;
+        var offer = (await Updater().FindAsync(false, Ct)).Offer!;
 
         Assert.Equal(UpdateProblem.Unreadable, await Problem(Updater(current: current).DownloadAsync(offer, null, Ct)));
         Assert.Equal(0, PackagesAsked);
@@ -673,7 +673,7 @@ public sealed partial class VelopackUpdaterTests : IDisposable
     [Fact]
     public async Task A_copy_that_was_not_installed_can_do_nothing()
     {
-        var offer = (await Updater().FindAsync(false, Ct))!;
+        var offer = (await Updater().FindAsync(false, Ct)).Offer!;
         var asked = _github.Requests.Count;
         var processes = new CurioProcesses(_ => [new RunningProcess(2, "Curio", null)], 1, "Curio");
         IAppUpdater[] updaters =
@@ -689,7 +689,7 @@ public sealed partial class VelopackUpdaterTests : IDisposable
             Assert.False(updater.IsInstalled);
             Assert.Null(updater.ProgramFolder);
             Assert.Null(await updater.ReadyAsync(Ct));
-            Assert.Null(await updater.FindAsync(false, Ct));
+            Assert.Null((await updater.FindAsync(false, Ct)).Offer);
             Assert.Equal(UpdateProblem.NotInstalled, await Problem(updater.DownloadAsync(offer, null, Ct)));
             await updater.DiscardAsync();
             Assert.Equal(UpdateProblem.NotInstalled,
