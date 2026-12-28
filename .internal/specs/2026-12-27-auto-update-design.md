@@ -81,7 +81,8 @@ Each release has the tag `v<version>` and these files:
 - A release is uploaded as a **draft** and published only when all four files are there, so no copy sees half of one.
 - The app looks only at tags that begin with `v`.
 - A release marked **pre-release** on GitHub is a **test version**: only copies that ask for test versions get it (§7.1). When
-  the Windows checklist passes, the user removes the mark, and the same files become the released version.
+  a finished version passes the Windows checklist, the user removes the mark, and the same files become the released
+  version. A version on the way to one, as 0.x before 1.0, keeps the mark.
 - The repository's address is one constant in the app. It must be final before 0.1.0, because installed copies look there.
 
 ### 5.2 Going public
@@ -186,11 +187,20 @@ name of the package that Curio downloads itself.
 - A newer version is downloaded in the background. Nothing is shown while that happens, except in Settings.
 - If looking or downloading fails by itself (no network, GitHub's limit of 60 questions an hour, disk full), Curio says
   nothing and tries at the next time. After **Check now** the reason is shown.
-- **Who installs a test version keeps getting test versions** (U, 2026-12-28: "if people install alpha/beta/gamma/etc
-  versions that they automatically also got updates for alpha/beta/gamma/etc, not just the stable v1.0"). When the user
-  never chose and GitHub shows the running version as a test version, the first look switches **Get test versions too** on
-  and stores it. It stays on when the mark of that version is removed later, and unticking it is never overruled (C). The
-  number of a version says nothing here, only the mark does.
+- **A test version leads to its own finished version** (U, 2026-12-28). The box **Get test versions too** is the user's choice,
+  and only a click stores it. As long as nobody chose, the running version decides, by its mark on GitHub:
+
+  | The box | Running | Offered |
+  |---|---|---|
+  | ticked by hand | any | the newest version, test or finished |
+  | unticked by hand | any | the newest finished version |
+  | never touched | a finished version | the newest finished version |
+  | never touched | a test version | a finished version that is newer; while there is none, the newest test version |
+
+  So 0.9 (test) goes to 0.9.1 (test), then to 1.0, and not on to 1.1 (test). While somebody gets test versions this way the
+  box shows ticked, with "You use a test version, so you get newer ones until the finished version is out." The mark is
+  stored with the version it was seen for; after an update the first start looks for it (C). The number of a version says
+  nothing here. **A mark that is removed ends the test versions there** for all who never touched the box.
 - **A version can be withdrawn.** When a look succeeds and the downloaded version is no longer offered, because its release
   was removed or test versions were switched off, the download is deleted and its message goes away. Without a network a
   downloaded version stays good.

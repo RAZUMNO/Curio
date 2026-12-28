@@ -1,9 +1,9 @@
 # Making a release
 
 One script does everything: `scripts/release.ps1`. It builds Curio, runs the same checks as CI, signs the list of
-versions and uploads four files as a **test version** (a GitHub pre-release). Only copies of Curio with "Get test
-versions too" switched on get it. Curio switches that on by itself when the version it runs is a test version and the
-user never chose, so whoever installs a test version gets the next ones too.
+versions and uploads four files as a **test version** (a GitHub pre-release). Copies of Curio
+get it when "Get test versions too" is ticked, or when they run a test version themselves, never touched that box, and no
+finished version newer than theirs is out.
 
 ## Before every release
 
@@ -77,8 +77,11 @@ or uploaded.
 
 ## After the upload
 
-Test the version on a PC (`docs/windows-smoke/MU.md`). When it is good, open the release on GitHub and untick
-**Set as a pre-release**: the same files become the released version.
+Test the version on a PC (`docs/windows-smoke/MU.md`). When it is a finished version, open the release on
+GitHub and untick **Set as a pre-release**: the same files become the finished version, and everybody gets it.
+
+**Leave the mark on a version that is only a step towards one**, such as all of 0.x before 1.0, also when it is good. People who
+run test versions and never touched "Get test versions too" stop getting them at the first version without the mark.
 
 ### Taking a version back
 

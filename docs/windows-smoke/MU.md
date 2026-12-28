@@ -1,12 +1,13 @@
 # MU Windows smoke checklist: installer and updates
 
 Part 1 was run on Windows on 2026-12-27, part 2 on 2026-12-28: all as expected but steps 5 (the message was gone after
-step 4: fixed in 0.1.2) and 10 (its text was wrong, see there). Part 3 is still to do. All of it was built and tested on Linux, where there is no setup file to run, no Task Manager and no real
-update, so this list is about what only your PC can show.
+step 4: fixed in 0.1.2) and 10 (its text was wrong, see there). Part 3 is still to do. All of it was built and tested on
+Linux, where there is no setup file to run, no Task Manager and no real update, so this list is about what only your PC
+can show.
 
 It has three parts. **Part 1** (about 20 minutes, plus the build) was done on the branch, before the pull request was
 merged. **Part 2** (about 30 minutes) is done later, when the code is public and versions 0.1.0 and 0.1.1 exist.
-**Part 3** (5 minutes) is for 0.1.2.
+**Part 3** (5 minutes) goes from 0.1.2 to 0.1.3.
 
 "Message" below means the strip with a coloured mark that shows beside the page's title. "The Curio menu" is the menu
 that opens when you click the word **Curio** at the top left. Write your answers in the table at the end.
@@ -179,16 +180,17 @@ you close it.
     starts.
 14. **Uninstall.** Expected: as in step 15 of part 1.
 
-## Part 3: with 0.1.2
+## Part 3: from 0.1.2 to 0.1.3
 
-1. In 0.1.1, with **Get test versions too** ticked: **Check now**, then **Restart now**. Expected: Curio 0.1.2.
-2. **A test version ticks the box itself.** Close Curio. Press Win+R, enter `%LOCALAPPDATA%\Curio\settings.json`, delete the
-   line with `"GetTestVersions"` and save. This makes Curio forget that you ever chose. Start Curio, open **Settings…** →
-   **Updates**: the box is not ticked. Click **Check now**. Expected: **Get test versions too** ticks itself, and the text
-   says "Up to date. …".
-3. Untick it, click **Check now** and start Curio again. Expected: it stays unticked. Tick it again.
-4. With the next test version (0.1.3 or later) ready: untick **Get test versions too**, tick it again, and close Settings when
-   it has been downloaded. Expected: the message that it is ready is there again.
+1. **The message comes back.** In 0.1.2, with **Get test versions too** ticked: **Check now**, and wait for "Curio 0.1.3 is
+   ready." Untick **Get test versions too**, tick it again, wait until it is ready again, and close Settings. Expected: the
+   message "Curio 0.1.3 is ready." is there again. Press **Restart now**. Expected: Curio 0.1.3.
+2. **Nobody chose.** Close Curio. Press Win+R, enter `%LOCALAPPDATA%\Curio\settings.json`, delete the line with
+   `"GetTestVersions"` and save. This makes Curio forget that you ever chose. Start Curio, open **Settings…** → **Updates** and
+   click **Check now**. Expected: **Get test versions too** is ticked, and under it stands "You use a test version, so you
+   get newer ones until the finished version is out."
+3. **A choice stays.** Untick it, then close Curio and start it again. Expected: still unticked, with "They come first and are
+   less tested." Tick it again: from now on you get every test version, also after a finished one.
 
 ## Results
 
