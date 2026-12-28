@@ -404,18 +404,19 @@ servers (`THIRD-PARTY.md`, the FFmpeg notices). A link that dies leaves a releas
 
 **Done when:** it is decided whether to keep copies beside the releases, and if so they are there.
 
-### B-15 · CI: the performance step on Windows takes 49 minutes and runs out of disk space
+### B-15 · CI: the app's speed measurements on Windows run out of disk space
 
-CI run 52184613306 (2026-12-27). `IdleMemory…` and `ColdStart…` end with "There is not enough space on the disk" (the temp
-folder is on C:). Ten of the minutes are `TagBudgetTests.One_tag_added_to_ten_thousand_files_and_undone`: 32 s for each
-edit, against 1.4 s on GitHub's Linux machine and 0.86 s on RAZUMNO's PC (2026-12-28), so it is that machine and not
-Curio on Windows. Also over their budgets there: `TagChipsPerformanceTests.Thousands_of_tags_do_not_freeze_the_panel`
-(longest step 83 ms) and the far end of the sort (ts-uee.28: 32 ms; GitHub's Linux machine 44 ms).
+`IdleMemory…` and `ColdStart…` end with "There is not enough space on the disk": their library with real pictures does not
+fit on D: either, where the temp folder is since 0.1.3 (before, it was C:). So nobody measures the app's start and idle
+memory on Windows.
 
-Since 0.1.3 CI's temp folder is on the other disk (D:), and the test projects run one after another. Look at the times and
-the disk space of a run after that before doing more.
+The other half is done (run 52364639287, 2026-12-28): with the temp folder on D: and one test project after another, the
+tests take 13 minutes instead of 24, the speed step 24 instead of 49, and a tag on 10,000 files 2.3 s instead of 32 s (1.4 s
+on GitHub's Linux machine, 0.86 s on RAZUMNO's PC). Still over their budgets there:
+`TagChipsPerformanceTests.Thousands_of_tags_do_not_freeze_the_panel` (longest step 59 ms), that tag, and the far end of the
+sort (ts-uee.28: 51 ms).
 
-**Done when:** the step has the room it needs (a temp folder on the other disk) and ends in about 20 minutes.
+**Done when:** those two measure something on Windows, with a smaller library or files deleted before they start.
 
 ### B-18 · Curio started while its update runs may just vanish
 
