@@ -51,7 +51,7 @@
 - Task 4: complete (a402c07a). Full run on e6b39caf: Core 972, Online 149, Data 1947 (11 skipped), App 2889 (43 skipped) pass;
   Media 984 pass, 28 skipped, the known apng test failed under load and passed alone. `dotnet publish -r linux-x64`: no warning.
 - Final review round 1 (Opus High, 5a37d4a0..25c5c938): no path that deletes a file nobody asked about. One Important, four
-  Minor; B-14 may wait. All five are fixed in one wave, then round 2 looks at that wave only.
+  Minor; the deferred one (now B-16) may wait. All five are fixed in one wave, then round 2 looks at that wave only.
 - Ruling: a file that can't be moved into `.trash` before the delete (open in another program since its Del) is not deleted: its
   row stays, and the message says so. Before, its row went and the library check brought the file back in Review. The spec's
   "a file that is locked is left to the library check" stays for files that lie in `.trash` — costs one more message pair.
@@ -59,5 +59,7 @@
   the files folder.
 - Fix wave: 2ca26d6d, 4aa6aca5. Final review round 2 (Opus High, that wave): all five addressed, ready to merge, two Minor.
   Both fixed in b1c6263f (folder proven before anything moves; the text for a file that can't be moved); B-15 added.
-- Leftovers in the backlog: B-14 (`_busy` has no count of holders), B-15 (damaged bytes in `.trash` under the file's name).
+- Leftovers in the backlog: B-16 (`_busy` has no count of holders), B-15 (damaged bytes in `.trash` under the file's name).
 - Nothing has run on Windows by hand: `docs/windows-smoke/TD.md`.
+- CI on e4471920: 1 test failed on Linux and 143 on Windows, exactly those that failed on main; none of this branch's. Main with
+  its fixes (5e637c1b) taken in 2026-12-28; this branch's B-14 became B-16, because main took B-14.

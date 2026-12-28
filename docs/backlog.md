@@ -514,7 +514,7 @@ From the final review of MU (2026-12-27).
 **Done when:** only tags `v<n>.<n>.<n>` are read, as `Assert-Newer` does; the test
 `An_unknown_entry_that_is_no_text_stops_neither_reading_nor_writing` also covers a name and asserts that the last library is kept.
 
-### B-14 · A delete can end `IsWorking` too soon for an Undo queued behind it
+### B-16 · A delete can end `IsWorking` too soon for an Undo queued behind it
 
 From the trash-delete plan (2026-12-27). `TileCommands._busy` (`src/Curio.App/ViewModels`) has no count of holders. An
 Undo queued while a delete runs shares ids with it, and `ShowDeleted` takes them out early, so `IsWorking` can go false
