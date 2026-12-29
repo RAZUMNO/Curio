@@ -1,7 +1,10 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
+using Curio.App.Services;
 using Curio.App.Themes;
+using Curio.Online.Updates;
 
 namespace Curio.App.ViewModels;
 
@@ -15,18 +18,32 @@ public sealed record ModeOption(ThemeMode Value, string Text)
 /// <summary>
 /// The Appearance section of Settings. A choice shows as soon as it is made; <see cref="KeepAsync"/> stores it and
 /// <see cref="Undo"/> goes back to <see cref="ThemeService.Stored"/>, which the header's theme button can change meanwhile.
-/// UI thread only; <see cref="Leave"/> lets go of the theme service.
+/// The font the picked theme offers is downloaded and removed here at once, whatever becomes of the choice.
+/// UI thread only; <see cref="Leave"/> lets go of the theme service and the fonts.
 /// </summary>
 public sealed partial class AppearanceViewModel : ObservableObject
 {
     private readonly ThemeService _themes;
+    private readonly ThemeFonts? _fonts;
+    private readonly IWebPages _pages;
+    private readonly IToastService? _toasts;
+    private bool _notRemoved;
     private bool _left;
 
-    public AppearanceViewModel(ThemeService themes)
+    public AppearanceViewModel(ThemeService themes, IWebPages? pages = null, IToastService? toasts = null)
     {
         ArgumentNullException.ThrowIfNull(themes);
         _themes = themes;
+        _fonts = themes.Fonts;
+        _pages = pages ?? NoWebPages.Instance;
+        _toasts = toasts;
+        // Another Curio window may have downloaded or removed the font since it was last looked at.
+        themes.Dress();
         themes.Changed += OnChanged;
+        if (_fonts is not null) _fonts.Changed += OnFontChanged;
+        // Not disabled while it runs: the same button cancels the download, and a disabled one would lose the focus.
+        FontCommand = new AsyncRelayCommand(FontAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
+        FontLicenceCommand = new AsyncRelayCommand(LicenceAsync);
     }
 
     public IReadOnlyList<ThemeEntry> Themes { get; } = ThemeList.All;
@@ -78,6 +95,54 @@ public sealed partial class AppearanceViewModel : ObservableObject
     /// <summary>False for a theme that has one version only.</summary>
     public bool CanPickMode => _themes.Pack.HasLight;
 
+    private OptionalFont? Font => _themes.Pack.OptionalFont;
+
+    private FontState? State => _fonts is not null && Font is { } font ? _fonts.State(font) : null;
+
+    /// <summary>The picked theme offers a font.</summary>
+    public bool HasFont => _fonts is not null && Font is not null;
+
+    /// <summary>Which font is in use, or that one is being downloaded.</summary>
+    public string? FontText => State switch
+    {
+        null => null,
+        FontState.Ready => Strings.FontInUse,
+        FontState.Loading => Strings.FontLoading,
+        _ => Strings.FontBuiltIn,
+    };
+
+    /// <summary>Why the last download or removal did not work; null when nothing went wrong.</summary>
+    public string? FontProblem => State switch
+    {
+        FontState.Ready when _notRemoved => Strings.FontNotRemoved,
+        FontState.Failed => _fonts!.Problem(Font!) is { } problem ? FontProblemText(problem) : Strings.FontFailedLoad,
+        _ => null,
+    };
+
+    /// <summary>What the one button does now.</summary>
+    public string FontButtonText => State switch
+    {
+        FontState.Ready => Strings.FontRemove,
+        FontState.Loading => Strings.CommonCancel,
+        FontState.Failed => Strings.FontTryAgain,
+        _ => Strings.FontDownload,
+    };
+
+    public IAsyncRelayCommand FontCommand { get; }
+
+    public IAsyncRelayCommand FontLicenceCommand { get; }
+
+    /// <summary>The sentence for a reason, in the manner of the update line's.</summary>
+    internal static string FontProblemText(UpdateProblem problem) => problem switch
+    {
+        UpdateProblem.Offline => Strings.FontFailedOffline,
+        UpdateProblem.Limit => Strings.FontFailedLimit,
+        UpdateProblem.Damaged => Strings.UpdateFailedDamaged,
+        UpdateProblem.DiskFull => Strings.FontFailedDiskFull,
+        UpdateProblem.Disk => Strings.FontFailedDisk,
+        _ => Strings.FontFailedServer,
+    };
+
     public bool IsDirty => (Theme, Mode) != _themes.Stored;
 
     /// <summary>
@@ -97,6 +162,40 @@ public sealed partial class AppearanceViewModel : ObservableObject
         Undo();
         _left = true;
         _themes.Changed -= OnChanged;
+        if (_fonts is not null) _fonts.Changed -= OnFontChanged;
+    }
+
+    private async Task FontAsync()
+    {
+        if (_fonts is null || Font is not { } font) return;
+        _notRemoved = false;
+        switch (_fonts.State(font))
+        {
+            case FontState.Ready:
+                _notRemoved = !_fonts.Remove(font);
+                OnFontChanged();
+                break;
+            case FontState.Loading:
+                _fonts.Cancel(font);
+                break;
+            default:
+                await _fonts.DownloadAsync(font);
+                break;
+        }
+    }
+
+    private async Task LicenceAsync()
+    {
+        if (Font is not { } font || await _pages.OpenAsync(font.Licence)) return;
+        _toasts?.Show(new ToastMessage(string.Format(CultureInfo.CurrentCulture, Strings.UpdateNewsFailed, font.Licence), []));
+    }
+
+    private void OnFontChanged()
+    {
+        OnPropertyChanged(nameof(HasFont));
+        OnPropertyChanged(nameof(FontText));
+        OnPropertyChanged(nameof(FontProblem));
+        OnPropertyChanged(nameof(FontButtonText));
     }
 
     private void OnChanged()
@@ -107,5 +206,6 @@ public sealed partial class AppearanceViewModel : ObservableObject
         OnPropertyChanged(nameof(Mode));
         OnPropertyChanged(nameof(SelectedMode));
         OnPropertyChanged(nameof(CanPickMode));
+        OnFontChanged();
     }
 }

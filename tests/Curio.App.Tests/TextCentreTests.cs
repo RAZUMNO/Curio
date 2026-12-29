@@ -6,14 +6,18 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
 using Curio.App.Services;
 using Curio.App.Themes;
+using Curio.App.Themes.Endfield;
 using Curio.App.Views;
 using Curio.Data.Library;
 using Curio.Data.Tests;
+using Curio.Online.Downloads;
+using Curio.Online.Updates;
 using Xunit;
 
 namespace Curio.App.Tests;
@@ -23,12 +27,17 @@ public class TextCentreTests
 {
     private const string Capitals = "HEIT";
 
+    // Endfield with the game's own font in front. No test holds that file: these run only where this variable names a
+    // copy of it.
+    private const string WithGameFont = "endfield, game font";
+    private const string GameFontVariable = "CURIO_GAME_FONT";
+
     private static TheoryData<string, double> At(params double[] scales)
     {
         var data = new TheoryData<string, double>();
-        foreach (var entry in ThemeList.All)
+        foreach (var key in ThemeList.All.Select(entry => entry.Key).Append(WithGameFont))
         {
-            foreach (var scale in scales) data.Add(entry.Key, scale);
+            foreach (var scale in scales) data.Add(key, scale);
         }
 
         return data;
@@ -38,7 +47,10 @@ public class TextCentreTests
 
     // Silver Palace's font stands in the middle at 100 %. Layout and text round to whole device pixels, and at 125 and 150 % both
     // round its capitals up, in a field by up to 1.2 px: its bounds are wider there. In device pixels.
-    private static double? Own(string key, double scale) => key == "endfield" && scale == 1.25
+    private static double? Own(string key, double scale) => key == WithGameFont && scale == 1.5
+        // Its danger button reads -0.84 at 150 %.
+        ? 0.85
+        : key == "endfield" && scale == 1.25
         // Google Sans in the 40 px field reads +0.81 at 125 %.
         ? 0.85
         : key != "silver-palace" ? null : scale switch
@@ -54,9 +66,33 @@ public class TextCentreTests
     private static double BodySize => (double)Application.Current!.FindResource("FontSizeBody")!;
 
     // Every test here reads a pack's own font and shapes.
-    private static void InPack(string key) => App.Themes.Apply(key, ThemeMode.System);
+    private static void InPack(string key)
+    {
+        if (key != WithGameFont)
+        {
+            App.Themes.Apply(key, ThemeMode.System);
+            return;
+        }
 
-    private static void Restore() => App.Themes.Apply(ThemeList.Default.Key, ThemeMode.System);
+        var file = Environment.GetEnvironmentVariable(GameFontVariable);
+        Assert.SkipUnless(File.Exists(file), $"{GameFontVariable} names no copy of the game's font.");
+        var folder = Directory.CreateTempSubdirectory("curio-game-font-").FullName;
+        File.Copy(file!, Path.Combine(folder, EndfieldTheme.GameFont.Key + ".ttf"));
+        // Never fetches: the file is there.
+        App.Themes.Fonts = new ThemeFonts(folder, new PinnedDownload(ReleaseFeed.NewHandler(), new Version(0, 0, 0)));
+        App.Themes.Apply(EndfieldTheme.ThemeKey, ThemeMode.System);
+        Assert.StartsWith("HarmonyOS Sans", ((FontFamily)Application.Current!.FindResource("ContentControlThemeFontFamily")!).Name);
+    }
+
+    private static void Restore()
+    {
+        App.Themes.Apply(ThemeList.Default.Key, ThemeMode.System);
+        App.Themes.Fonts = null;
+    }
+
+    private static void Report(string what, double scale, IEnumerable<Ink> measured) =>
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            string.Create(CultureInfo.InvariantCulture, $"MEASURE {what} {scale}: {string.Join("; ", measured)}"));
 
     [AvaloniaTheory, MemberData(nameof(Scales))]
     public void Capitals_stand_in_the_middle_of_buttons_and_fields(string key, double scale)
@@ -89,7 +125,9 @@ public class TextCentreTests
 
         try
         {
-            var wrong = Measure(row, scale).Where(m => Math.Abs(m.Offset) > allowed).ToList();
+            var measured = Measure(row, scale);
+            Report(key + " buttons and fields", scale, measured);
+            var wrong = measured.Where(m => Math.Abs(m.Offset) > allowed).ToList();
 
             Assert.True(wrong.Count == 0, string.Join("; ", wrong));
         }
@@ -116,6 +154,7 @@ public class TextCentreTests
             var marked = Measure(row, scale, window => EnterMark.Attach(window));
             var unmarked = Measure([new Button { Name = "main", Content = Capitals, Classes = { "main" } }], scale);
 
+            Report(key + " row", scale, marked);
             Assert.Single(marked.Select(m => m.Baseline).Distinct());
             Assert.Equal(marked[0].Baseline, unmarked[0].Baseline);
         }
@@ -153,10 +192,13 @@ public class TextCentreTests
             var button = Read(frame, window, add, scale);
             var field = Read(frame, window, search, scale);
 
+            Report(key + " header", scale, [button, field]);
+
             // One device px apart at 200 %, where that is half a px: a field and a button round their baseline apart.
             Assert.InRange(button.Baseline - field.Baseline, 0, scale == 2 ? 1 : 0);
             // At 200 % the px of padding that centres the capitals at 100 % is two, and lifts them up to a px over.
-            var allowed = Own(key, scale) ?? (scale == 1 ? 0.6 : scale == 2 ? 1.2 : 0.8);
+            // With the game's font "Add files" reads -0.68 at 100 %.
+            var allowed = Own(key, scale) ?? (scale == 1 ? (key == WithGameFont ? 0.7 : 0.6) : scale == 2 ? 1.2 : 0.8);
             Assert.InRange(button.Offset, -allowed, allowed);
             Assert.InRange(field.Offset, -allowed, allowed);
         }
@@ -183,6 +225,7 @@ public class TextCentreTests
                 new Button { Name = "beside", Content = Capitals, MinHeight = 34, Padding = padding },
             ], scale);
 
+            Report(key + " beside", scale, row);
             Assert.Equal(row[0].Baseline, row[1].Baseline);
         }
         finally

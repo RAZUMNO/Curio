@@ -186,6 +186,18 @@
               </ListBox.ItemTemplate>
             </ListBox>
           </StackPanel>
+          <!-- The font the picked theme offers for download. One button for all it can do, so that the focus stays. -->
+          <StackPanel x:Name="FontRow" Spacing="{StaticResource Space2}" IsVisible="{Binding Appearance.HasFont}">
+            <TextBlock x:Name="FontText" Classes="note" Text="{Binding Appearance.FontText}"
+                       AutomationProperties.LiveSetting="Polite" />
+            <ContentControl x:Name="FontProblem" Classes="problem" Content="{Binding Appearance.FontProblem}"
+                            IsVisible="{Binding Appearance.FontProblem, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space4}">
+              <Button x:Name="FontButton" Content="{Binding Appearance.FontButtonText}" Command="{Binding Appearance.FontCommand}" />
+              <Button x:Name="FontLicenceButton" Classes="link" Content="{x:Static res:Strings.FontLicenceRead}"
+                      Command="{Binding Appearance.FontLicenceCommand}" VerticalAlignment="Center" />
+            </StackPanel>
+          </StackPanel>
           <StackPanel Spacing="{StaticResource Space2}">
             <WrapPanel ItemSpacing="{StaticResource Space4}" LineSpacing="{StaticResource Space2}">
               <TextBlock Classes="title" Text="{x:Static res:Strings.ThemeLightOrDark}"

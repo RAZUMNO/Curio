@@ -1,6 +1,8 @@
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Curio.App.Controls;
+using Curio.Online.Downloads;
 
 namespace Curio.App.Themes;
 
@@ -11,6 +13,10 @@ namespace Curio.App.Themes;
 /// </summary>
 public abstract class ThemePack : Styles
 {
+    private static readonly string[] FontKeys = ["ContentControlThemeFontFamily", "HeadingFontFamily"];
+
+    private FontFamily? _font;
+
     protected ThemePack()
     {
         // What the grid takes from the pack, through resources, so that each pack brings its own. In a child of their
@@ -37,8 +43,49 @@ public abstract class ThemePack : Styles
     /// <summary>Set by an initializer: the constructor of this class reads it.</summary>
     public abstract ITilePainter TilePainter { get; }
 
+    /// <summary>The font the theme offers for download; null for none.</summary>
+    public virtual OptionalFont? OptionalFont => null;
+
+    /// <summary>
+    /// Puts <paramref name="family"/> before the pack's own font list, for text and headings, so that the list's fonts
+    /// give the letters it lacks. Null takes it out.
+    /// </summary>
+    public void UseFont(FontFamily? family)
+    {
+        if (ReferenceEquals(family, _font)) return;
+        _font = family;
+        foreach (var key in FontKeys)
+        {
+            // The pack's own entry is in a dictionary merged into Resources, which an entry of Resources itself hides.
+            Resources.Remove(key);
+            if (family is not null && TryGetResource(key, null, out var own) && own is FontFamily list)
+                Resources[key] = new FontFamily($"{Listed(family)}, {Listed(list)}");
+        }
+    }
+
+    // A family as the text that makes it again. Avalonia keeps a list of several behind a word of its own.
+    private static string Listed(FontFamily family)
+    {
+        const string several = "compositefont:";
+        if (family.Key?.Source.OriginalString is not { } source) return family.Name;
+        return source.StartsWith(several, StringComparison.Ordinal) ? source[several.Length..] : $"{source}#{family.Name}";
+    }
+
     /// <summary>Frees the decoded pictures. Called once the next pack is in place.</summary>
     public virtual void Release()
     {
     }
+}
+
+/// <summary>A font a theme can use but does not come with: it is downloaded only when the user asks.</summary>
+/// <param name="Key">The name of its file, and the word remembered once the user was asked about it.</param>
+/// <param name="Family">The family's name in the file.</param>
+public sealed record OptionalFont(string Key, string Family, PinnedFile File, Uri Licence)
+{
+    /// <summary>
+    /// How far a line reaches above and below its baseline, in the font's units; null as the file says. The pack's shapes
+    /// are set for the line of its own font: with the same one, the words stand where they stood. It changes the faces in
+    /// memory only, never the file.
+    /// </summary>
+    public (short Ascent, short Descent)? LineBox { get; init; }
 }

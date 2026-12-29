@@ -39,7 +39,10 @@ Silver Palace's raven (`Assets/Themes/silver-raven.png`) is the silhouette of a 
 `docs/design/icon`.
 Endfield's height lines (`Assets/Themes/endfield-contour.png`) and its icons were made for Curio.
 The themes named after games, today Silver Palace and Arknights: Endfield, are inspired by them and are not connected with the games or their
-makers. No picture or logo of a game is in Curio, and its fonts are all under the SIL Open Font License.
+makers. No picture or logo of a game is in Curio, and the fonts it contains are all under the SIL Open Font License.
+
+**HarmonyOS Sans is not part of Curio.** The Endfield theme offers it for download, and Curio fetches it only when you
+ask ([how](#harmonyos-sans-on-request)).
 
 ## Inside `libvips-42.dll`
 
@@ -213,3 +216,15 @@ reserves no name. The source files are those Google Fonts serves (their SHA-256 
 | `GoogleSans-500.ttf` | `d5188a93e10259237eaaec204a8846f7f7e2eba8215577028d36f0414971c7de` | `4d6fb537efc4fd169ff6779cff64b3be9fe375dc8451a03bbcc171ad72f20029` |
 | `GoogleSans-600.ttf` | `0da4cdaf33f95b45a172c9eb1bd9790ba487a0b481059738a48fedb9eab415ec` | `421165bde8e945d07ef5b3ef4954f1bcc33e03a2bf7d07000b854554317cdf73` |
 | `GoogleSans-700.ttf` | `565cb7241356e5144e6463674f532ef2cc2c2c6a05197c3a8810bfdf7de86e7f` | `68092940b2cfa0ced959ee66fba3a24247f9b28f6c308b920e8744e4380ddd77` |
+
+### HarmonyOS Sans, on request
+
+Copyright Huawei Device Co., Ltd. It is under Huawei's own licence, the HarmonyOS Sans Fonts License Agreement, which is
+not an open-source licence: it allows the font to be used and passed on unchanged, with a prominent notice where it is
+used. Curio does not contain it and does not pass it on. On request it downloads one file from the OpenHarmony project,
+[`fonts/HarmonyOS_Sans.ttf`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v5.0.0-Release/fonts/HarmonyOS_Sans.ttf)
+(342,076 bytes, SHA-256 `72d5adb60242fae60686ca94c27e10b89cb7ed2008531390d3f22ac61ad64593`), and keeps it unchanged in
+`fonts` beside the app's settings. The licence is beside it in the same release:
+[`LICENSE_Fonts`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v5.0.0-Release/LICENSE_Fonts).
+For drawing, Curio makes the weights it needs from the file in memory and gives them the line height of Google Sans.
+Settings names the font while it is used.

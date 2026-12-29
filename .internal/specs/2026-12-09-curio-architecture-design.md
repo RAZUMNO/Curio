@@ -345,7 +345,7 @@ library from two PCs at once is not supported. A files root inside a cloud sync 
 - **Signed updates** (MU spec §9): the list of versions carries an ECDSA P-256 signature, and the app holds the public
   keys, an everyday one and a spare. Nothing unsigned is installed, and no setting changes the address or the keys.
   The repository is public, so nothing private is committed; the private keys are never in it.
-- Optional downloads (AI model, gallery-dl) come only from pinned URLs and are
+- Optional downloads (AI model, gallery-dl, a theme's font) come only from pinned URLs, only on request, and are
   SHA-256 verified before use.
 - Export/filename templates sanitized; no path traversal outside the target folder, and never
   into the library, its files folder or its backups, also through an alias (M2).

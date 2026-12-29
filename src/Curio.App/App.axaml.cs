@@ -6,6 +6,8 @@ using Curio.App.Controls;
 using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
+using Curio.Online.Downloads;
+using Curio.Online.Updates;
 
 namespace Curio.App;
 
@@ -37,8 +39,11 @@ public partial class App : Application
             var platform = PlatformFactory.CreateDefault(updater.ProgramFolder);
             var settings = new AppSettingsStore(AppSettingsStore.DefaultPath());
             // Before the first window, so that it never shows in another theme or mode.
-            Themes = new ThemeService(this, settings);
+            var fonts = new ThemeFonts(Path.Combine(Path.GetDirectoryName(AppSettingsStore.DefaultPath())!, "fonts"),
+                new PinnedDownload(ReleaseFeed.NewHandler(), AppVersion.Current));
+            Themes = new ThemeService(this, settings) { Fonts = fonts };
             Themes.ApplyStored();
+            desktop.Exit += (_, _) => fonts.Shutdown();
             var toasts = new ToastService(dispatcher);
             MainWindow? window = null;
             var dialogs = new DialogService(() => window, toasts);

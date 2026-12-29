@@ -23,6 +23,7 @@ public sealed class ThemeService
     private Task _writes = Task.CompletedTask;   // one after the other, in the order asked
     private (string Theme, ThemeMode Mode) _asked;   // what the newest of them writes
     private int _choices;   // counts what was applied or asked to be saved
+    private ThemeFonts? _fonts;
     private readonly Lock _lock = new();
     private (string Theme, ThemeMode Mode) _stored;
 
@@ -58,6 +59,26 @@ public sealed class ThemeService
 
     /// <summary>Test seam: how many listen.</summary>
     internal int Listeners => Changed?.GetInvocationList().Length ?? 0;
+
+    /// <summary>The fonts that packs offer for download; with none, every pack keeps its own.</summary>
+    public ThemeFonts? Fonts
+    {
+        get => _fonts;
+        set
+        {
+            if (_fonts is { } old)
+            {
+                old.Changed -= Dress;
+                Pack.UseFont(null);
+                old.KeepOnly(null);
+            }
+
+            _fonts = value;
+            if (value is null) return;
+            value.Changed += Dress;
+            Dress();
+        }
+    }
 
     /// <summary>The pack that shows.</summary>
     public ThemePack Pack => _app.Styles.OfType<ThemePack>().First();
@@ -135,6 +156,16 @@ public sealed class ThemeService
             CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
+    /// <summary>Puts the pack's optional font in front when it is there, and takes it out when it is not.</summary>
+    internal void Dress()
+    {
+        if (_fonts is null) return;
+        var font = Pack.OptionalFont;
+        var family = _fonts.Open(font);
+        Pack.UseFont(family);
+        _fonts.KeepOnly(family is null ? null : font);
+    }
+
     private void Show((string Theme, ThemeMode Mode) what)
     {
         if (what != (Theme, Mode)) Apply(what.Theme, what.Mode);
@@ -207,6 +238,9 @@ public sealed class ThemeService
     private void Swap(ThemePack next)
     {
         var old = Pack;
+        // Before the pack goes in, so that it never shows without its font.
+        var family = _fonts?.Open(next.OptionalFont);
+        next.UseFont(family);
         _swapping = true;
         try
         {
@@ -219,5 +253,6 @@ public sealed class ThemeService
         }
 
         old.Release();
+        _fonts?.KeepOnly(family is null ? null : next.OptionalFont);
     }
 }

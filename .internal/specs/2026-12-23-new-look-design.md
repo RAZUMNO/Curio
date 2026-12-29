@@ -114,7 +114,10 @@ Rules:
 | Arknights: Endfield | Google Sans 400, 500, 600, 700 (until 2026-12-29 Onest). On request the game's own HarmonyOS Sans is downloaded and takes its place (U, 2026-12-29) | same; the CURIO lettering is drawn as shapes |
 | Blue Archive | M PLUS 1p 500, 700, 800, 900 | same; "Curio" and the big number in Russo One, slanted |
 
-- All are SIL Open Font License, embedded in the app and listed in `THIRD-PARTY.md`. All have Latin and Cyrillic
+- HarmonyOS Sans (not an open licence) is never in the app: one pinned variable file, fetched only on request, checked
+  before each load, its weights made in memory with the HarfBuzz instancer that ships with the app (Avalonia 12.2.2 draws only the
+  default weight) and its line set to Google Sans' (MD-b Task 6).
+- All embedded fonts are SIL Open Font License, embedded in the app and listed in `THIRD-PARTY.md`. All have Latin and Cyrillic
   (checked 2026-12-23). For other scripts, every font list ends with the Windows UI fonts.
 - M PLUS 1p is 1.7 MB per weight because of its kanji. Ship a cut of Latin, Greek, Cyrillic, kana and punctuation
   (0.27 MB per weight, measured); kanji come from Windows. **Do not cut Russo One**: its name is
