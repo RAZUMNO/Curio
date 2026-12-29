@@ -1,5 +1,6 @@
 using Curio.App.Resources;
 using Curio.App.Themes.Curio;
+using Curio.App.Themes.Endfield;
 using Curio.App.Themes.SilverPalace;
 
 namespace Curio.App.Themes;
@@ -18,6 +19,7 @@ public static class ThemeList
         new(CurioTheme.ThemeKey, Strings.ThemeCurio, true, PictureOf(CurioTheme.ThemeKey), static () => new CurioTheme()),
         new(SilverPalaceTheme.ThemeKey, Strings.ThemeSilverPalace, false, PictureOf(SilverPalaceTheme.ThemeKey),
             static () => new SilverPalaceTheme()),
+        new(EndfieldTheme.ThemeKey, Strings.ThemeEndfield, true, PictureOf(EndfieldTheme.ThemeKey), static () => new EndfieldTheme()),
     ];
 
     public static ThemeEntry Default => All[0];

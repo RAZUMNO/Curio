@@ -1,0 +1,148 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ctl="using:Curio.App.Controls">
+  <!-- Endfield's icons: solid blocks with cut corners. Those the boards draw are the drawing's own paths on their own grids
+       (docs/design/boards/endfield-dark.html: places 40, the tools' discs 24, small marks 18); the others are on a 40 grid in
+       the same manner. F0: what overlaps is cut out. -->
+  <ctl:FilledIcon x:Key="InboxGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M3 23.5H13L16 28.5H24L27 23.5H37V36.5H3Z M16 3H24V8.5L20 12.5 16 8.5Z M9.5 11.5H14.5L20 17 25.5 11.5H30.5L20 22Z M3 12.5 7 8.5V16.5L3 20.5Z M37 12.5 33 8.5V16.5L37 20.5Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="FilesGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M4 4H18.5V14L14 18.5H4Z M4 21.5H14L18.5 26V36H4Z M21.5 26 26 21.5H36V31.5L31.5 36H21.5Z M29 2.5 38 11.5 29 20.5 20 11.5Z M29 8.5 26 11.5 29 14.5 32 11.5Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="TagsGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M3 5.5H16.5L29 18 16 34.5 3 20Z M10 9.5A3 3 0 1 0 10 15.5 3 3 0 0 0 10 9.5Z M20 5.5H24.5L37.5 18.5 23 36.5H18.5L33 18.5Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="TrashGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M14 3H26V6.5H35.5V12H4.5V6.5H14Z M17 5.5V6.5H23V5.5Z M6.5 14.5H33.5L31 37H13L6.5 31Z M13.5 19 14.7 32H18L17.3 19Z M26.5 19H22.7L22 32H25.3Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="SearchGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M18 4A14 14 0 1 0 18 32 14 14 0 0 0 18 4Z M18 9A9 9 0 1 1 18 27 9 9 0 0 1 18 9Z M27.5 24.5 37 34 34 37 24.5 27.5Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="PlusGeometry" Grid="18">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F1 M7.7 1.5h2.6v5L9 7.8 7.7 6.5Z M7.7 16.5h2.6v-5L9 10.2 7.7 11.5Z M1.5 7.7v2.6h5L7.8 9 6.5 7.7Z M16.5 7.7v2.6h-5L10.2 9 11.5 7.7Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="ArrowGeometry" Grid="16">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>M3 5H13L8 11Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="BackGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>M24 6 32 6 20 20 32 34 24 34 10 20Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="JobsGeometry" Grid="24">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z M11 6h2.5v6l4 2.3-1.2 2.1L11 13.5Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="ReviewGeometry" Grid="24">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M2 12C5 7 8 5 12 5s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7Z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="CheckGeometry" Grid="24">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M3 3h18v18H3Z M10.5 16.5l8-8-1.8-1.8-6.2 6.2-3-3-1.8 1.8Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="SunGeometry" Grid="24">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F1 M12 7.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6Z M10.8 1.5h2.4l-.4 3.6h-1.6Z M10.8 22.5h2.4l-.4-3.6h-1.6Z M1.5 10.8v2.4l3.6-.4v-1.6Z M22.5 10.8v2.4l-3.6-.4v-1.6Z M3.7 5.4l1.7-1.7 2.3 2.9-1.1 1.1Z M18.6 3.7l1.7 1.7-2.9 2.3-1.1-1.1Z M3.7 18.6l1.7 1.7 2.3-2.9-1.1-1.1Z M18.6 20.3l1.7-1.7-2.9-2.3-1.1 1.1Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="MoonGeometry" Grid="24">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M10 2.2A10 10 0 1 0 21.8 14 8.3 8.3 0 0 1 10 2.2Z M16 3l1.1 2.9L20 7l-2.9 1.1L16 11l-1.1-2.9L12 7l2.9-1.1Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="SettingsGeometry" Grid="24">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M10 2h4v3l2.5 1L19 4.5 21.5 7 20 9.5l.8 1.5H22v3h-2l-1 2.5 1.5 2-2.5 2.5-2-1.5-2 .8V22h-4v-2l-2.5-1L5 20.5 2.5 18 4 15.5 3 13H2v-3h2l1-2.5L3.5 5 6 2.5 8 4l2-.8Z M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="CloseGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>M9 4 20 15 31 4 36 9 25 20 36 31 31 36 20 25 9 36 4 31 15 20 4 9Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <!-- A tile's tick is drawn stroked by the painter. -->
+  <StreamGeometry x:Key="PickGeometry">M3.75,10.5 l4,4 L16.25,5.5</StreamGeometry>
+  <ctl:FilledIcon x:Key="WarningGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M17 4H23L38 32V36H2V32Z M17.5 14V26H22.5V14Z M17.5 29V33H22.5V29Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="ErrorGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M12 3H28L37 12V28L28 37H12L3 28V12Z M17.5 10V23H22.5V10Z M17.5 26V31H22.5V26Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+
+  <!-- The window's own buttons, stroked, as the board draws them. -->
+  <StreamGeometry x:Key="WindowMinimizeGeometry">M3.33,10 h13.33</StreamGeometry>
+  <StreamGeometry x:Key="WindowMaximizeGeometry">M3.89,3.89 h12.22 v12.22 h-12.22 z</StreamGeometry>
+  <StreamGeometry x:Key="WindowRestoreGeometry">M3.89,7.22 h8.89 v8.89 h-8.89 z M7.22,7.22 V3.89 h8.89 v8.89 H12.78</StreamGeometry>
+  <StreamGeometry x:Key="WindowCloseGeometry">M3.89,3.89 L16.11,16.11 M16.11,3.89 L3.89,16.11</StreamGeometry>
+
+  <!-- The running ring of Jobs: three quarters of a solid ring. -->
+  <ctl:FilledIcon x:Key="RingGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>M20 3A17 17 0 1 1 3 20H9A11 11 0 1 0 20 9Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+
+  <!-- The pictures of the empty pages, solid like the icons. The Trash is the board's. -->
+  <ctl:FilledIcon x:Key="EmptyInboxGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M3 23.5H13L16 28.5H24L27 23.5H37V36.5H3Z M16 3H24V8.5L20 12.5 16 8.5Z M9.5 11.5H14.5L20 17 25.5 11.5H30.5L20 22Z M3 12.5 7 8.5V16.5L3 20.5Z M37 12.5 33 8.5V16.5L37 20.5Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="EmptyLibraryGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M4 4H18.5V14L14 18.5H4Z M4 21.5H14L18.5 26V36H4Z M21.5 26 26 21.5H36V31.5L31.5 36H21.5Z M29 2.5 38 11.5 29 20.5 20 11.5Z M29 8.5 26 11.5 29 14.5 32 11.5Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="EmptyFolderGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M3 6H16L20 10H37V30L33 34H3Z M3 14H37V16H3Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="EmptySearchGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M18 4A14 14 0 1 0 18 32 14 14 0 0 0 18 4Z M18 9A9 9 0 1 1 18 27 9 9 0 0 1 18 9Z M27.5 24.5 37 34 34 37 24.5 27.5Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="EmptyTrashGeometry" Grid="24">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M9 2h6v2h6v3H3V4h6Z M5 9h14l-1 13H6Z M9 12v7h2v-7Z M13 12v7h2v-7Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+  <ctl:FilledIcon x:Key="EmptyTagsGeometry" Grid="40">
+    <ctl:FilledIcon.Data>
+      <StreamGeometry>F0 M3 5.5H16.5L29 18 16 34.5 3 20Z M10 9.5A3 3 0 1 0 10 15.5 3 3 0 0 0 10 9.5Z M20 5.5H24.5L37.5 18.5 23 36.5H18.5L33 18.5Z</StreamGeometry>
+    </ctl:FilledIcon.Data>
+  </ctl:FilledIcon>
+
+  <!-- What a tile draws when it has no thumbnail: stroked, with cut corners. -->
+  <StreamGeometry x:Key="PlaceholderImageGeometry">M3,3.5 H14 l3,3 V16.5 H3 z M3,14.5 L8,9.5 l4,4 2,-2 3,3 M11.5,6.5 h2 v2 h-2 z</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderVideoGeometry">M6,4 L16,10 6,16 z</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderAnimationGeometry">M3,3 H11 l2,2 V13 H3 z M17,6.5 V15 l-2,2 H6.5</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderVectorGeometry">M2,14.5 h3.5 v3.5 H2 z M14.5,2 h3.5 v3.5 h-3.5 z M3.75,14.5 L5,9 9,5 14.5,3.75</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderOtherGeometry">M4,2.5 H12 l4,4 V17.5 H4 z M12,2.5 V6.5 H16</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderUnsupportedGeometry">M4,2.5 H12 l4,4 V17.5 H4 z M12,2.5 V6.5 H16 M7.5,10 l5,5 M12.5,10 l-5,5</StreamGeometry>
+  <StreamGeometry x:Key="PlaceholderQuarantinedGeometry">M9,3 h2 l7,13 v1 H2 v-1 z M10,8 v4 M10,14.5 h0.013</StreamGeometry>
+</ResourceDictionary>

@@ -393,8 +393,8 @@ public sealed class AppearanceTests
 
         var items = Enumerable.Range(0, o.ThemeBox.ItemCount).Select(i => (ListBoxItem)o.ThemeBox.ContainerFromIndex(i)!).ToArray();
 
-        Assert.Equal([Strings.ThemeCurio, Strings.ThemeSilverPalace], items.Select(AutomationProperties.GetName));
-        Assert.Equal([null, Strings.ThemeNightOnly], items.Select(AutomationProperties.GetHelpText));
+        Assert.Equal([Strings.ThemeCurio, Strings.ThemeSilverPalace, Strings.ThemeEndfield], items.Select(AutomationProperties.GetName));
+        Assert.Equal([null, Strings.ThemeNightOnly, null], items.Select(AutomationProperties.GetHelpText));
         Assert.Equal(Strings.ThemeHeading, AutomationProperties.GetName(o.ThemeBox));
     }
 

@@ -70,7 +70,7 @@ public static class TokenKeys
     /// <summary>The metrics every theme has alike: Themes/Shared.axaml holds them.</summary>
     public static IReadOnlyList<string> SharedMetrics { get; } =
     [
-        "Space1", "Space2", "Space3", "Space4", "Space6", "UnseenBorderThickness", "BesideButtonPadding",
+        "Space1", "Space2", "Space3", "Space4", "Space6", "UnseenBorderThickness",
         "TitleRowHeight", "TitleTextMargin", "TitleNameMinWidth", "TitleParentsMinWidth", "SortArrowSize",
         "SortArrowGap", "FeedbackMargin",
         "TagsPageTopPadding", "TagsPageFilterWidth", "TagsPageGroupsMargin", "TagsPageHeadMargin", "TagsPageHeadHeight",
@@ -104,7 +104,7 @@ public static class TokenKeys
     [
         "ContentControlThemeFontFamily", "TilePainter", "TileCellWidth", "TileCellHeight", "GridPadding", "TileRadius", "ControlRadius",
         "SmallRadius", "ItemRadius", "PlaceRadius", "FocusRadius", "EnterRadius", "BadgeRadius", "PageSidebarReach",
-        "RaisedShadow", "StartLogoSize", "StartLogoLowSize",
+        "RaisedShadow", "StartLogoSize", "StartLogoLowSize", "BesideButtonPadding",
     ];
 
     public static IReadOnlyList<(string Text, string Surface, double Least)> Pairs { get; } = BuildPairs();

@@ -1,0 +1,258 @@
+<themes:ThemePack xmlns="https://github.com/avaloniaui"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:themes="using:Curio.App.Themes"
+                  xmlns:ctl="using:Curio.App.Controls"
+                  xmlns:views="using:Curio.App.Views"
+                  xmlns:ef="using:Curio.App.Themes.Endfield"
+                  x:Class="Curio.App.Themes.Endfield.EndfieldTheme">
+  <!-- Endfield's colours, shapes, icons and folder, over the common looks. -->
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Curio/Themes/Endfield/Tokens.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Endfield/Icons.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Endfield/Controls/FolderIcon.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <StyleInclude Source="avares://Curio/Themes/Base/Base.axaml" />
+  <!-- After Base, so that these shapes and the button's theme replace the common ones. -->
+  <Styles>
+    <Styles.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+          <ResourceInclude Source="avares://Curio/Themes/Endfield/Shapes.axaml" />
+        </ResourceDictionary.MergedDictionaries>
+      </ResourceDictionary>
+    </Styles.Resources>
+  </Styles>
+
+  <!-- A main or danger button keeps its colour: hover and press shade it. -->
+  <Style Selector="Button.main:pointerover /template/ Border#Shade">
+    <Setter Property="Background" Value="{DynamicResource LiftBrush}" />
+  </Style>
+  <Style Selector="Button.danger:pointerover /template/ Border#Shade">
+    <Setter Property="Background" Value="{DynamicResource LiftBrush}" />
+  </Style>
+  <Style Selector="Button.main:pressed /template/ Border#Shade">
+    <Setter Property="Background" Value="{DynamicResource PressBrush}" />
+  </Style>
+  <Style Selector="Button.danger:pressed /template/ Border#Shade">
+    <Setter Property="Background" Value="{DynamicResource PressBrush}" />
+  </Style>
+  <Style Selector="Button.main /template/ Border#LinesClip">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+
+  <!-- Choice boxes are white pills too. -->
+  <Style Selector="ComboBox">
+    <Setter Property="Background" Value="{DynamicResource PillBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource PillTextBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PillLineBrush}" />
+    <Setter Property="CornerRadius" Value="100" />
+    <Setter Property="Padding" Value="16,0.5,14,-0.5" />
+  </Style>
+  <Style Selector="ComboBox:pointerover /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource PillHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PillLineBrush}" />
+  </Style>
+  <Style Selector="ComboBox:pressed /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource PillPressedBrush}" />
+  </Style>
+  <Style Selector="ComboBox /template/ TextBlock#PlaceholderTextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource PillTextBrush}" />
+  </Style>
+
+  <!-- Fields are pills; one of several lines keeps small corners. -->
+  <Style Selector="TextBox">
+    <Setter Property="CornerRadius" Value="100" />
+    <Setter Property="Padding" Value="16,0.5,16,-0.5" />
+  </Style>
+  <Style Selector="TextBox[TextWrapping=Wrap]">
+    <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />
+    <Setter Property="Padding" Value="{StaticResource WrappedFieldPadding}" />
+  </Style>
+
+  <!-- A choice among a few: a grey track, and a white (light: black) pill for what is chosen. -->
+  <Style Selector="ListBox.segments">
+    <Setter Property="Background" Value="{DynamicResource TrackBrush}" />
+    <Setter Property="CornerRadius" Value="100" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+  <Style Selector="Border.segmentBar">
+    <Setter Property="Background" Value="{DynamicResource TrackBrush}" />
+    <Setter Property="CornerRadius" Value="100" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+  <Style Selector="ListBox.segments ListBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource TrackTextBrush}" />
+    <Setter Property="CornerRadius" Value="100" />
+  </Style>
+  <Style Selector="ListBox.segments ListBoxItem:selected">
+    <Setter Property="Foreground" Value="{DynamicResource OnTextBrush}" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="ListBox.segments ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource OnBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment">
+    <Setter Property="Foreground" Value="{DynamicResource TrackTextBrush}" />
+    <Setter Property="CornerRadius" Value="100" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked">
+    <Setter Property="Foreground" Value="{DynamicResource OnTextBrush}" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource OnBrush}" />
+  </Style>
+  <!-- Where nothing can be changed the choice is still read, only without its white (black) pill. -->
+  <Style Selector="ToggleButton.segment:disabled">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked:disabled">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+  </Style>
+
+  <!-- A switch: a white thumb on a grey track; on, the track is white (light: black) and the thumb its opposite. -->
+  <Style Selector="ToggleButton.switch /template/ Border#Track">
+    <Setter Property="Background" Value="{DynamicResource SwitchOffBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SwitchOffBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.switch /template/ Border#Knob">
+    <Setter Property="Background" Value="{DynamicResource SwitchKnobBrush}" />
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="12" />
+  </Style>
+  <Style Selector="ToggleButton.switch:pointerover /template/ Border#Track">
+    <Setter Property="BorderBrush" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.switch:checked /template/ Border#Track">
+    <Setter Property="Background" Value="{DynamicResource OnBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OnBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.switch:checked /template/ Border#Knob">
+    <Setter Property="Background" Value="{DynamicResource OnTextBrush}" />
+  </Style>
+
+  <Style Selector="CheckBox /template/ Border#Box">
+    <Setter Property="CornerRadius" Value="2" />
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Border#Box">
+    <Setter Property="Background" Value="{DynamicResource OnBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OnBrush}" />
+  </Style>
+  <Style Selector="CheckBox:indeterminate /template/ Border#Box">
+    <Setter Property="Background" Value="{DynamicResource OnBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OnBrush}" />
+  </Style>
+  <Style Selector="CheckBox:checked /template/ ctl|ThemeIcon#Tick">
+    <Setter Property="Foreground" Value="{DynamicResource OnTextBrush}" />
+  </Style>
+  <Style Selector="CheckBox:indeterminate /template/ Border#Dash">
+    <Setter Property="Background" Value="{DynamicResource OnTextBrush}" />
+  </Style>
+  <Style Selector="MenuItem:radio /template/ Border#Dot">
+    <Setter Property="Background" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="ScrollBar:vertical /template/ Border#Line">
+    <Setter Property="Width" Value="1" />
+  </Style>
+  <Style Selector="ScrollBar:horizontal /template/ Border#Line">
+    <Setter Property="Height" Value="1" />
+  </Style>
+  <Style Selector="ProgressBar">
+    <Setter Property="MinHeight" Value="10" />
+    <Setter Property="Height" Value="10" />
+  </Style>
+  <Style Selector="ProgressBar:indeterminate /template/ Line#Unknown">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+
+  <!-- A tooltip, a key cap and a list's chosen row. -->
+  <Style Selector="ListBoxItem:selected">
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="Border.keycap">
+    <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+    <Setter Property="BorderThickness" Value="1,1,1,2" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+  <Style Selector="Border.keycap TextBlock">
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="Border.badge TextBlock">
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+
+  <!-- The keyboard's outline around a chip has the chip's corners. -->
+  <Style Selector="ctl|TagChip /template/ Button#PART_Name">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <ctl:FocusOutline AroundTemplatedParent="True" Margin="{StaticResource FocusOutlineMargin}">
+          <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
+                  BorderBrush="{DynamicResource FocusBrush}" CornerRadius="{DynamicResource ControlRadius}" />
+        </ctl:FocusOutline>
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ctl|TagChip /template/ Button /template/ Border#EnterOutline">
+    <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />
+  </Style>
+
+  <!-- A message is white (light: black): its link and close cross take its text's colour. -->
+  <Style Selector="ctl|MessageStrip Button.icon:pointerover, ctl|MessageStrip Button.icon:pressed">
+    <Setter Property="Background" Value="{DynamicResource MessageHoverBrush}" />
+  </Style>
+
+  <!-- Sidebar headings: yellow words in the dark, black in the light. -->
+  <Style Selector="TextBlock.heading">
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeHeading}" />
+    <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}" />
+  </Style>
+  <!-- The file's name. -->
+  <Style Selector="views|InspectorPanel TextBlock.title#PreviewName">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="LineHeight" Value="25" />
+  </Style>
+
+  <!-- The cover rises out of its folder under the pointer. Enter.axaml stays last but for what only it outdoes. -->
+  <Style Selector="ListBoxItem:pointerover ctl|FolderIcon /template/ Border#Cover">
+    <Setter Property="RenderTransform" Value="rotate(-3deg) translate(0px, -3px)" />
+  </Style>
+  <StyleInclude Source="avares://Curio/Themes/Base/Enter.axaml" />
+
+  <!-- A main button that lost the mark is a white pill like any other, not an outline: Enter.axaml is for themes whose
+       buttons are outlines. -->
+  <Style Selector=":is(ContentControl).enterMarked Button.main:not(.enter)">
+    <Setter Property="Background" Value="{DynamicResource PillBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource PillTextBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PillLineBrush}" />
+  </Style>
+  <Style Selector=":is(ContentControl).enterMarked Button.main:not(.enter):pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PillHoverBrush}" />
+  </Style>
+  <Style Selector=":is(ContentControl).enterMarked Button.main:not(.enter):pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PillPressedBrush}" />
+  </Style>
+  <Style Selector=":is(ContentControl).enterMarked Button.main:not(.enter) /template/ Border#LinesClip">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <!-- The marked pill has no line of its own: the second outline stands round it. -->
+  <Style Selector=":is(Button).enter:not(.danger)">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentFillBrush}" />
+  </Style>
+  <!-- The marked button has the lines too, the red one not. -->
+  <Style Selector=":is(Button).enter /template/ Border#LinesClip">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector=":is(Button).danger /template/ Border#LinesClip">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+</themes:ThemePack>

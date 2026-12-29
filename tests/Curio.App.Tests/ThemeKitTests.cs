@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
@@ -10,6 +11,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
@@ -207,6 +209,83 @@ public class ThemeKitTests
             Assert.Equal(255, stop.A);
             Assert.True(Contrast(words, stop) >= 4.5, $"OnAccentFillBrush on AccentFillBrush {stop}: {Contrast(words, stop):F2} < 4.5");
         });
+    }
+
+    // Endfield's pills are white in the dark mode: their words stay readable whatever happens to the control.
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Pill_words_are_readable_in_every_state(bool dark)
+    {
+        var window = new Window { Width = 300, Height = 200 };
+        try
+        {
+            App.Themes.Apply("endfield", dark ? ThemeMode.Dark : ThemeMode.Light);
+            window[!TemplatedControl.BackgroundProperty] = new DynamicResourceExtension("SurfaceBaseBrush");
+            var segment = new ToggleButton { Content = "HEIT", Classes = { "segment" } };
+            var chosen = new ToggleButton { Content = "HEIT", Classes = { "segment" }, IsChecked = true };
+            var bar = new Border { Child = segment, Classes = { "segmentBar" } };
+            var chosenBar = new Border { Child = chosen, Classes = { "segmentBar" } };
+            var button = new Button { Content = "HEIT" };
+            var danger = new Button { Content = "HEIT", Classes = { "danger" } };
+            var combo = new ComboBox { ItemsSource = new[] { "HEIT" }, SelectedIndex = 0 };
+            window.Content = new StackPanel { Children = { button, danger, combo, bar, chosenBar } };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var page = ((ISolidColorBrush)window.Background!).Color;
+
+            var failures = new List<string>();
+            foreach (var control in new TemplatedControl[] { button, danger, combo, segment, chosen })
+            {
+                var normal = Seen(control, page);
+                foreach (var state in new[] { "normal", ":pointerover", ":pressed", ":disabled" })
+                {
+                    var classes = (IPseudoClasses)control.Classes;
+                    classes.Set(":pointerover", state is ":pointerover" or ":pressed");
+                    classes.Set(":pressed", state == ":pressed");
+                    control.IsEnabled = state != ":disabled";
+                    Dispatcher.UIThread.RunJobs();
+                    var (words, fill) = Seen(control, page);
+                    var ratio = Contrast(words, fill);
+                    var name = $"{control.GetType().Name} {string.Join('.', control.Classes)} {state}";
+                    if (ratio < (state == ":disabled" ? 2 : 4.5)) failures.Add($"{name}: {words} on {fill} is {ratio:F2}");
+                    // Told apart from normal without colour.
+                    if (state == ":disabled" && Math.Abs(Luminance(fill) - Luminance(normal.Fill)) < 0.02
+                        && Math.Abs(Luminance(words) - Luminance(normal.Words)) < 0.02)
+                        failures.Add($"{name}: looks like normal");
+                }
+
+                control.IsEnabled = true;
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+        }
+        finally
+        {
+            window.Close();
+            Restore();
+        }
+    }
+
+    // What the words and their ground come to on the page: the fill, the shade over both, and a see-through control.
+    private static (Color Words, Color Fill) Seen(TemplatedControl control, Color page)
+    {
+        var parts = control.GetVisualDescendants().OfType<Control>().ToList();
+        var (ground, words) = control is ComboBox
+            ? (parts.OfType<Border>().Single(b => b.Name == "Background").Background,
+                parts.OfType<TextBlock>().First(t => t.IsEffectivelyVisible && t.Text == "HEIT").Foreground)
+            : (parts.OfType<ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter").Background,
+                parts.OfType<ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter").Foreground);
+        // A segment not chosen is see-through: its bar's track shows.
+        var under = control.Parent is Border { Background: ISolidColorBrush track } ? track.Color : page;
+        var fill = Over(((ISolidColorBrush)ground!).Color, under);
+        var ink = Over(((ISolidColorBrush)words!).Color, fill);
+        if (parts.OfType<Border>().FirstOrDefault(b => b.Name == "Shade")?.Background is ISolidColorBrush shade)
+            (ink, fill) = (Over(shade.Color, ink), Over(shade.Color, fill));
+        var opacity = control.Opacity * (parts.OfType<Panel>().FirstOrDefault(p => p.Name == "Root")?.Opacity ?? 1);
+        Color Fade(Color c) => Over(Color.FromArgb((byte)Math.Round(255 * opacity), c.R, c.G, c.B), page);
+        return (Fade(ink), Fade(fill));
     }
 
     private static Color[] Stops(ThemePack pack, string key, ThemeVariant variant)
@@ -838,6 +917,7 @@ public class ThemeKitTests
         var (family, size, heading) = key switch
         {
             "silver-palace" => ("Inter", 14, new[] { "EB Garamond", "Inter" }),
+            "endfield" => ("Google Sans", 14, ["Google Sans"]),
             _ => ("Golos Text", 14, ["Golos Text"]),
         };
         string[] windows = ["Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic"];
@@ -1190,8 +1270,11 @@ public class ThemeKitTests
         var (x, y) = (Luminance(a), Luminance(b));
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
 
-        static double Luminance(Color color) =>
-            (0.2126 * Linear(color.R)) + (0.7152 * Linear(color.G)) + (0.0722 * Linear(color.B));
+    }
+
+    private static double Luminance(Color color)
+    {
+        return (0.2126 * Linear(color.R)) + (0.7152 * Linear(color.G)) + (0.0722 * Linear(color.B));
 
         static double Linear(byte channel)
         {

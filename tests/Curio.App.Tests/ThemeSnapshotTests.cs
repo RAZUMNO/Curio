@@ -15,6 +15,8 @@ public class ThemeSnapshotTests
         { "curio", ThemeMode.Dark, "mda-", "-dark" },
         { "curio", ThemeMode.Light, "mda-", "-light" },
         { "silver-palace", ThemeMode.Dark, "sp-", "" },
+        { "endfield", ThemeMode.Dark, "ef-dark-", "" },
+        { "endfield", ThemeMode.Light, "ef-light-", "" },
     };
 
     [AvaloniaTheory, MemberData(nameof(Looks))]

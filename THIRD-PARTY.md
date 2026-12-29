@@ -23,6 +23,7 @@ app; the full licence texts are in `licenses/`, and [where each comes from](#whe
 | Golos Text typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/golos-text-ofl.txt` | https://github.com/googlefonts/golos-text |
 | Inter typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/inter-ofl.txt` | https://github.com/rsms/inter |
 | EB Garamond typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/eb-garamond-ofl.txt` | https://github.com/octaviopardo/EBGaramond12 |
+| Google Sans typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/google-sans-ofl.txt` | https://github.com/googlefonts/googlesans |
 | Velopack | in `Curio.exe` | NuGet `Velopack` | MIT: `licenses/velopack.txt` | https://github.com/velopack/velopack |
 | Velopack's installer and updater, with their Rust crates and the WebView2 loader ([below](#velopacks-programs)) | `Setup.exe`, `Update.exe`, the start stub | the same version as NuGet `Velopack` (the `vpk` tool) | MIT and others: `licenses/velopack.txt`, `licenses/velopack-crates.txt`, `licenses/rust-crates-missing.txt`, `licenses/webview2.txt`, `licenses/webview2-notice.txt`, `licenses/rust-mit.txt`, `licenses/rust-apache.txt`, `licenses/rust-copyright.txt`, `licenses/mpl-2.0.txt` | https://github.com/velopack/velopack |
 | CommunityToolkit.Mvvm | in `Curio.exe` | NuGet `CommunityToolkit.Mvvm` | MIT: `licenses/communitytoolkit.txt`, `licenses/communitytoolkit-notices.txt` | https://github.com/CommunityToolkit/dotnet |
@@ -36,7 +37,8 @@ Silver Palace's raven (`Assets/Themes/silver-raven.png`) is the silhouette of a 
 1883) drew for "The Raven", 1875; it is in the public domain by age. Its other pictures (`silver-gold.jpg`, `silver-night.jpg`,
 `silver-sky.jpg` and `silver-plate.webp` in `Assets/Themes`) and its icons were made for Curio by the scripts in
 `docs/design/icon`.
-The themes named after games, today Silver Palace, are inspired by them and are not connected with the games or their
+Endfield's height lines (`Assets/Themes/endfield-contour.png`) and its icons were made for Curio.
+The themes named after games, today Silver Palace and Arknights: Endfield, are inspired by them and are not connected with the games or their
 makers. No picture or logo of a game is in Curio, and its fonts are all under the SIL Open Font License.
 
 ## Inside `libvips-42.dll`
@@ -122,6 +124,7 @@ Every file is the project's own, unchanged but for line ends, except three colle
 | `licenses/golos-text-ofl.txt` | commit 4675bc9 (no tags) | https://raw.githubusercontent.com/googlefonts/golos-text/4675bc94a323a730ffe6d26748e84d4daccca7a0/OFL.txt |
 | `licenses/inter-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/inter/OFL.txt |
 | `licenses/eb-garamond-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/ebgaramond/OFL.txt |
+| `licenses/google-sans-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/googlesans/OFL.txt |
 | `licenses/velopack.txt` | 1.2.161 | https://raw.githubusercontent.com/velopack/velopack/1.2.161/LICENSE |
 | `licenses/velopack-crates.txt` | Velopack 1.2.161 | https://crates.io, by `scripts/rust-licences.py`; crates without a licence file: [below](#crates-without-a-licence-file) |
 | `licenses/webview2.txt`, `licenses/webview2-notice.txt` | 1.0.3650.58, the SDK of `webview2-com-sys` 0.39.1 | https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3650.58 |
@@ -199,3 +202,14 @@ same way; the licence reserves no name.
 |---|---|
 | `EBGaramond-400.ttf` | `c0667a12f8e474f962164cfb4b990cb53c5a124d3147d86d0b3f87f8b84fe4ba` |
 | `EBGaramond-500.ttf` | `b4139a9c1b635ba7ddc4c6042e17700a63ae5e3714b6d9b931603b6e3f5bcdf7` |
+
+**Google Sans 14.000.** Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans). Cut by
+`docs/design/icon/cut-font.py` to Latin, Greek, Cyrillic, punctuation and signs, otherwise unchanged; the licence
+reserves no name. The source files are those Google Fonts serves (their SHA-256 in the last column).
+
+| File | SHA-256 | Source file's SHA-256 |
+|---|---|---|
+| `GoogleSans-400.ttf` | `858558f99a1f93df345a945469c687feca5bbbd0de4bb20207de1416f44f3947` | `76c68aca8b2191521031d36621b19380cd248b614aff5b75984c2158cd251b6a` |
+| `GoogleSans-500.ttf` | `d5188a93e10259237eaaec204a8846f7f7e2eba8215577028d36f0414971c7de` | `4d6fb537efc4fd169ff6779cff64b3be9fe375dc8451a03bbcc171ad72f20029` |
+| `GoogleSans-600.ttf` | `0da4cdaf33f95b45a172c9eb1bd9790ba487a0b481059738a48fedb9eab415ec` | `421165bde8e945d07ef5b3ef4954f1bcc33e03a2bf7d07000b854554317cdf73` |
+| `GoogleSans-700.ttf` | `565cb7241356e5144e6463674f532ef2cc2c2c6a05197c3a8810bfdf7de86e7f` | `68092940b2cfa0ced959ee66fba3a24247f9b28f6c308b920e8744e4380ddd77` |

@@ -1,0 +1,223 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Endfield's colours: the variables of docs/design/boards/endfield-{dark,light}.html. Where a text or an outline would be
+       hard to read the lightness differs from the board's. -->
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="ChromeBrush" Color="#FF0B0D0E" />
+      <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FF0D1011" />
+      <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FF2C2D2F" />
+      <SolidColorBrush x:Key="FieldBrush" Color="#FF000000" />
+      <SolidColorBrush x:Key="HoverBrush" Color="#FF3A3B3D" />
+      <SolidColorBrush x:Key="RowHoverBrush" Color="#FF262728" />
+      <SolidColorBrush x:Key="SelectedBrush" Color="#FF3D3D3D" />
+      <SolidColorBrush x:Key="ChipBrush" Color="#FF2C2D2F" />
+      <SolidColorBrush x:Key="MatBrush" Color="#FF2C2D2F" />
+      <SolidColorBrush x:Key="FieldLineBrush" Color="#FF8A8C8F" />
+      <SolidColorBrush x:Key="LinkBrush" Color="#FFF4F4F4" />
+      <SolidColorBrush x:Key="TextSelectionBrush" Color="#FF585858" />
+      <SolidColorBrush x:Key="SeparatorBrush" Color="#FF45474A" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFF4F4F4" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FFADADAD" />
+      <SolidColorBrush x:Key="AccentBrush" Color="#FFFFF500" />
+      <SolidColorBrush x:Key="OnAccentBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="OnAccentFillBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="ShadeBrush" Color="#A8000000" />
+      <SolidColorBrush x:Key="FocusBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="DangerBrush" Color="#FFFF8A75" />
+      <SolidColorBrush x:Key="OnDangerBrush" Color="#FF2A0B05" />
+      <SolidColorBrush x:Key="ErrorTextBrush" Color="#FFFF9580" />
+      <SolidColorBrush x:Key="BannerInfoBrush" Color="#FF1F3440" />
+      <SolidColorBrush x:Key="BannerWarningBrush" Color="#FF443A10" />
+      <SolidColorBrush x:Key="BannerErrorBrush" Color="#FF4D221C" />
+      <SolidColorBrush x:Key="DropHighlightBrush" Color="#FFFFF500" />
+      <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="FolderBackBrush" Color="#FF6E706D" />
+      <SolidColorBrush x:Key="FolderPrintBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="FolderSheenBrush" Color="#FFD6D7D4" />
+      <SolidColorBrush x:Key="FolderLabelBrush" Color="#FFFFF500" />
+      <SolidColorBrush x:Key="FolderInkBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="FolderBrassBrush" Color="#FFFFF500" />
+      <SolidColorBrush x:Key="FolderBackEdgeBrush" Color="#FF9A9C99" />
+      <SolidColorBrush x:Key="TagRedBrush" Color="#FFFF9C86" />
+      <SolidColorBrush x:Key="TagPurpleBrush" Color="#FFC9AEF7" />
+      <SolidColorBrush x:Key="TagGreenBrush" Color="#FF6FD684" />
+      <SolidColorBrush x:Key="TagBlueBrush" Color="#FF7FBBFF" />
+      <SolidColorBrush x:Key="TagGreyBrush" Color="#FFC2C4C0" />
+      <SolidColorBrush x:Key="TagAmberBrush" Color="#FFF0A63C" />
+      <SolidColorBrush x:Key="TagTealBrush" Color="#FF62D6CC" />
+      <SolidColorBrush x:Key="TagPinkBrush" Color="#FFFFA3C8" />
+      <SolidColorBrush x:Key="LiftBrush" Color="#33FFFFFF" />
+      <SolidColorBrush x:Key="PressBrush" Color="#24000000" />
+      <SolidColorBrush x:Key="CloseHoverBrush" Color="#FFC42B1C" />
+      <SolidColorBrush x:Key="ClosePressedBrush" Color="#E6C42B1C" />
+      <SolidColorBrush x:Key="OnCloseBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="StartNameBrush" Color="#FFF4F4F4" />
+      <SolidColorBrush x:Key="MessageBrush" Color="#FFF2F2F2" />
+      <SolidColorBrush x:Key="MessageTextBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="MessageLinkBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="MessageHoverBrush" Color="#FFD2D1D0" />
+      <SolidColorBrush x:Key="PillBrush" Color="#FFEEECED" />
+      <SolidColorBrush x:Key="PillHoverBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="PillPressedBrush" Color="#FFD2D1D0" />
+      <SolidColorBrush x:Key="PillTextBrush" Color="#FF2E2E2E" />
+      <SolidColorBrush x:Key="PillLineBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="OnBrush" Color="#FFF2F2F2" />
+      <SolidColorBrush x:Key="OnTextBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="TrackBrush" Color="#FF4A4B4C" />
+      <SolidColorBrush x:Key="TrackTextBrush" Color="#FFE6E6E6" />
+      <SolidColorBrush x:Key="SwitchOffBrush" Color="#FF5B5B5B" />
+      <SolidColorBrush x:Key="SwitchKnobBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="HeadingBrush" Color="#FFFFF500" />
+      <SolidColorBrush x:Key="ScrollThumbBrush" Color="#FFD0D0CE" />
+      <SolidColorBrush x:Key="ScrollTrackBrush" Color="#33FFFFFF" />
+      <SolidColorBrush x:Key="AccentFillBrush" Color="#FFFFF500" />
+      <LinearGradientBrush x:Key="FolderFrontBrush" StartPoint="0%,0%" EndPoint="50%,100%">
+        <GradientStop Offset="0" Color="#FFF4F5F2" />
+        <GradientStop Offset="1" Color="#FFBCBEBA" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="PageFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#FF070A0C" />
+        <GradientStop Offset="1" Color="#FF171918" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="SidebarFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#FF26282A" />
+        <GradientStop Offset="1" Color="#FF1F2123" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="PanelFillBrush" Color="#FF1F2020" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="ChromeBrush" Color="#FFF1F1F0" />
+      <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FFE4E4E3" />
+      <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="HoverBrush" Color="#FFE0E0DF" />
+      <SolidColorBrush x:Key="RowHoverBrush" Color="#FFEFEFEE" />
+      <SolidColorBrush x:Key="SelectedBrush" Color="#FFD9D9D8" />
+      <SolidColorBrush x:Key="ChipBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="MatBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="FieldLineBrush" Color="#FF727373" />
+      <SolidColorBrush x:Key="LinkBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="TextSelectionBrush" Color="#FFB4B4B4" />
+      <SolidColorBrush x:Key="SeparatorBrush" Color="#FFC6C6C5" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF5A5A5A" />
+      <SolidColorBrush x:Key="AccentBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="OnAccentFillBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="ShadeBrush" Color="#A8000000" />
+      <SolidColorBrush x:Key="FocusBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="DangerBrush" Color="#FFA8301C" />
+      <SolidColorBrush x:Key="OnDangerBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="ErrorTextBrush" Color="#FF9E2C18" />
+      <SolidColorBrush x:Key="BannerInfoBrush" Color="#FFDCE8F0" />
+      <SolidColorBrush x:Key="BannerWarningBrush" Color="#FFFFF7B8" />
+      <SolidColorBrush x:Key="BannerErrorBrush" Color="#FFF7DDD6" />
+      <SolidColorBrush x:Key="DropHighlightBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="BadgeTextBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="FolderBackBrush" Color="#FF6E706D" />
+      <SolidColorBrush x:Key="FolderPrintBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="FolderSheenBrush" Color="#FFD6D7D4" />
+      <SolidColorBrush x:Key="FolderLabelBrush" Color="#FFFFF500" />
+      <SolidColorBrush x:Key="FolderInkBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="FolderBrassBrush" Color="#FFFFF500" />
+      <SolidColorBrush x:Key="FolderBackEdgeBrush" Color="#FF9A9C99" />
+      <SolidColorBrush x:Key="TagRedBrush" Color="#FF9E3420" />
+      <SolidColorBrush x:Key="TagPurpleBrush" Color="#FF6D40B0" />
+      <SolidColorBrush x:Key="TagGreenBrush" Color="#FF19622E" />
+      <SolidColorBrush x:Key="TagBlueBrush" Color="#FF175592" />
+      <SolidColorBrush x:Key="TagGreyBrush" Color="#FF4D504C" />
+      <SolidColorBrush x:Key="TagAmberBrush" Color="#FF765000" />
+      <SolidColorBrush x:Key="TagTealBrush" Color="#FF09625C" />
+      <SolidColorBrush x:Key="TagPinkBrush" Color="#FFA02F68" />
+      <SolidColorBrush x:Key="LiftBrush" Color="#1FFFFFFF" />
+      <SolidColorBrush x:Key="PressBrush" Color="#24000000" />
+      <SolidColorBrush x:Key="CloseHoverBrush" Color="#FFC42B1C" />
+      <SolidColorBrush x:Key="ClosePressedBrush" Color="#E6C42B1C" />
+      <SolidColorBrush x:Key="OnCloseBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="StartNameBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="MessageBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="MessageTextBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="MessageLinkBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="MessageHoverBrush" Color="#FF3D3D3D" />
+      <SolidColorBrush x:Key="PillBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="PillHoverBrush" Color="#FFEDEDEC" />
+      <SolidColorBrush x:Key="PillPressedBrush" Color="#FFDCDCDB" />
+      <SolidColorBrush x:Key="PillTextBrush" Color="#FF2E2E2E" />
+      <SolidColorBrush x:Key="PillLineBrush" Color="#FFB9B9B8" />
+      <SolidColorBrush x:Key="OnBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="OnTextBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="TrackBrush" Color="#FFD5D5D4" />
+      <SolidColorBrush x:Key="TrackTextBrush" Color="#FF333333" />
+      <SolidColorBrush x:Key="SwitchOffBrush" Color="#FF808180" />
+      <SolidColorBrush x:Key="SwitchKnobBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="HeadingBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="ScrollThumbBrush" Color="#FF5A5A5A" />
+      <SolidColorBrush x:Key="ScrollTrackBrush" Color="#26000000" />
+      <SolidColorBrush x:Key="AccentFillBrush" Color="#FFFFF500" />
+      <LinearGradientBrush x:Key="FolderFrontBrush" StartPoint="0%,0%" EndPoint="50%,100%">
+        <GradientStop Offset="0" Color="#FFF4F5F2" />
+        <GradientStop Offset="1" Color="#FFBCBEBA" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="PageFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#FFECECEB" />
+        <GradientStop Offset="1" Color="#FFDADAD9" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="SidebarFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#FFF1F1F0" />
+        <GradientStop Offset="1" Color="#FFE9E9E8" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="PanelFillBrush" Color="#FFF2F2F1" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+
+  <!-- The sizes are Curio's, but the page's title is 22 and the headings and names are Medium. -->
+  <x:Double x:Key="StartLogoSize">64</x:Double>
+  <x:Double x:Key="StartLogoLowSize">64</x:Double>
+  <x:Double x:Key="FontSizeSmall">12</x:Double>
+  <x:Double x:Key="FontSizeSecondary">13</x:Double>
+  <x:Double x:Key="FontSizeBody">14</x:Double>
+  <x:Double x:Key="FontSizeHeading">16</x:Double>
+  <x:Double x:Key="FontSizeLarge">22</x:Double>
+  <x:Double x:Key="FontSizeTitle">26</x:Double>
+  <x:Double x:Key="BodyLineHeight">20</x:Double>
+  <x:Double x:Key="TitleLineHeight">28</x:Double>
+  <x:Double x:Key="InfoNameLineHeight">22</x:Double>
+  <x:Double x:Key="DialogSmallLineHeight">18</x:Double>
+
+  <!-- Google Sans (THIRD-PARTY.md), then the Windows UI fonts for the scripts it has no letters for. -->
+  <FontFamily x:Key="ContentControlThemeFontFamily">avares://Curio/Assets/Fonts#Google Sans, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
+  <FontFamily x:Key="HeadingFontFamily">avares://Curio/Assets/Fonts#Google Sans, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
+  <FontWeight x:Key="HeadingFontWeight">Medium</FontWeight>
+  <FontWeight x:Key="AppNameFontWeight">Bold</FontWeight>
+
+  <BoxShadows x:Key="RaisedShadow">-6 0 20 0 #60000000</BoxShadows>
+
+  <!-- Buttons, choice boxes and fields are pills (their themes and styles); panels, rows, chips and menus have small
+       corners. -->
+  <CornerRadius x:Key="TileRadius">0</CornerRadius>
+  <CornerRadius x:Key="ControlRadius">4</CornerRadius>
+  <CornerRadius x:Key="SmallRadius">3</CornerRadius>
+  <CornerRadius x:Key="ItemRadius">3</CornerRadius>
+  <CornerRadius x:Key="PlaceRadius">3</CornerRadius>
+  <!-- The outlines round a pill: the keyboard's and the Enter button's. -->
+  <CornerRadius x:Key="FocusRadius">100</CornerRadius>
+  <CornerRadius x:Key="EnterRadius">100</CornerRadius>
+  <CornerRadius x:Key="BadgeRadius">3</CornerRadius>
+  <CornerRadius x:Key="SwitchTrackRadius">9</CornerRadius>
+  <CornerRadius x:Key="SwitchKnobRadius">7</CornerRadius>
+  <CornerRadius x:Key="SliderThumbRadius">8</CornerRadius>
+  <CornerRadius x:Key="TrackRadius">2</CornerRadius>
+  <CornerRadius x:Key="ScrollThumbRadius">2</CornerRadius>
+  <CornerRadius x:Key="DotRadius">0</CornerRadius>
+
+  <!-- Stand-in until Task 2: the sidebar reaches up beside the places, as far as the stand-in header's row is high. -->
+  <x:Double x:Key="PageSidebarReach">38</x:Double>
+
+  <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
+  <!-- A button as high as the field beside it, both with one baseline. Google Sans's capitals stand half a px high in a
+       pill: the top of each one's padding makes up for it (also in the buttons, fields and choice boxes themselves). -->
+  <Thickness x:Key="BesideButtonPadding">18,0.5,18,0</Thickness>
+</ResourceDictionary>

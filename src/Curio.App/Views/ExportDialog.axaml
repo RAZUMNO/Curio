@@ -21,7 +21,7 @@
     <!-- The button beside a field is as high as the field. -->
     <Style Selector="Button.beside">
       <Setter Property="MinHeight" Value="{StaticResource FieldHeight}" />
-      <Setter Property="Padding" Value="{StaticResource BesideButtonPadding}" />
+      <Setter Property="Padding" Value="{DynamicResource BesideButtonPadding}" />
       <Setter Property="Margin" Value="{StaticResource TagRowColumnMargin}" />
     </Style>
   </Window.Styles>

@@ -224,8 +224,6 @@
   <Thickness x:Key="SplitterGripMargin">-2,0</Thickness>
   <Thickness x:Key="SplitterGripRowMargin">0,-2</Thickness>
   <Thickness x:Key="ButtonPadding">18,0</Thickness>
-  <!-- A button as high as the field beside it: the field's extra px below, so that both have one baseline. -->
-  <Thickness x:Key="BesideButtonPadding">18,0,18,1</Thickness>
   <Thickness x:Key="QuietButtonPadding">10,0</Thickness>
   <Thickness x:Key="PlaceButtonPadding">13,0,15,0</Thickness>
   <!-- One px more below, so that the capitals stand in the middle (TextCentreTests). -->
