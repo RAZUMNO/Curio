@@ -79,3 +79,13 @@
 - Task 7, first half (e873d72, 6b9ce34, 35fc2bd; start and opening pages looked at by the controller): the seven Minor points of Task 6's
   review, the start page centred in the disc with the lettering, and the readability failure under load: the header is right, the
   test read places and picture at two moments (the Check count came between). App tests 3905 pass, 60 skipped, 0 failed.
+- Task 7: complete (17d5f5b; comparison pictures looked at by the controller). Changed after the game: place icons larger (39.5 px drawn),
+  heading bar and line, white segment part as high as its track, yellow outline and longer height lines on the main button, thinner
+  ring and larger dots of the round screen, page gradient dithered (no bands). App tests: 3947 pass, 6 failed and pass since. WholeLook
+  1 m 39 s before, 2 m 28 s after. Performance alone 1.3 and 6.9 ms.
+  - Ruling 11: the page is drawn by `PageGlows.cs` with Skia's dithering, not with a noise tile — noise over a finished picture cannot
+    remove a one-level step — costs one custom draw that only Windows can confirm.
+  - Left different from the game: darker segment track (words must be readable), name strip 38 px (drawing), no dash and chevron on
+    buttons, no colour line under the name (user), dot spacing.
+  - Ruling 12: the game's edged rows have faint height lines; ours get them in fix round B (facts box, Settings rows) — flat
+    surfaces were what the user found wrong in Silver Palace — costs one style if not liked.
