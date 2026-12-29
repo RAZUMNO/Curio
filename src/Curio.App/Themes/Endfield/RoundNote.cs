@@ -28,6 +28,7 @@ public sealed class RoundNote : Panel
 
     private double _disc;    // 0: none
     private double _top;     // of the icon, from the disc's middle
+    private ScaleTransform? _shrunk;
 
     private RadarField Screen => (RadarField)Children[0];
     private ThemeIcon Icon => (ThemeIcon)Children[1];
@@ -48,11 +49,18 @@ public sealed class RoundNote : Panel
         var round = _disc > 0;
         if (!round) Dress(false, Math.Min(available.Width, PlainWidth));
         Screen.Opacity = round ? 1 : 0;
-        Screen.RenderTransform = round && _disc < Drawn ? new ScaleTransform(_disc / Drawn, _disc / Drawn) : null;
+        Screen.RenderTransform = round && _disc < Drawn ? Shrunk(_disc / Drawn) : null;
         Screen.Measure(round ? Field : default);
         if (round) return available;
         return new Size(Math.Max(Icon.DesiredSize.Width, Math.Max(Title.DesiredSize.Width,
             Math.Max(Said.DesiredSize.Width, Buttons.DesiredSize.Width))), Stacked(Close));
+    }
+
+    // The same transform while the size is the same: a new one would have the field make its geometries anew.
+    private ScaleTransform Shrunk(double by)
+    {
+        if (_shrunk?.ScaleX != by) _shrunk = new ScaleTransform(by, by);
+        return _shrunk;
     }
 
     // Sizes the parts for one of the two arrangements (the pack's styles of .round) and measures them.

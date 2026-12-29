@@ -108,6 +108,15 @@
       <SolidColorBrush x:Key="TileEdgeBrush" Color="#29FFFFFF" />
       <SolidColorBrush x:Key="TileCrossBrush" Color="#FF4A4A4A" />
       <!-- A dialog's surface, the edge of a row (drawn inside it, so that it takes no room) and the round screen. -->
+      <!-- An edged row under the pointer and chosen: plainly lighter than a plain one; the chosen one with the sidebar's bar. -->
+      <LinearGradientBrush x:Key="EdgedHoverBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Offset="0" Color="#FF363739" />
+        <GradientStop Offset="1" Color="#FF47484A" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="EdgedSelectedBrush" Color="#FF5C5D60" />
+      <BoxShadows x:Key="SelectedEdgeShadow">inset 5 0 0 0 #FFF2F2F2, inset 0 0 0 1 #FF77797C</BoxShadows>
+      <!-- The height lines on the larger edged surfaces: a few levels lighter than the fill. -->
+      <SolidColorBrush x:Key="SurfaceLinesBrush" Color="#0CFFFFFF" />
       <SolidColorBrush x:Key="DialogBrush" Color="#FF1F2020" />
       <BoxShadows x:Key="EdgeShadow">inset 0 0 0 1 #FF4F5153</BoxShadows>
       <!-- The second outline round a yellow button: yellow in the dark, as the game's; black on light. -->
@@ -224,6 +233,13 @@
       <SolidColorBrush x:Key="TileEdgeBrush" Color="#29FFFFFF" />
       <SolidColorBrush x:Key="TileCrossBrush" Color="#FFB9B9B8" />
       <!-- A dialog's surface, the edge of a row (drawn inside it, so that it takes no room) and the round screen. -->
+      <LinearGradientBrush x:Key="EdgedHoverBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Offset="0" Color="#FFEDEDEC" />
+        <GradientStop Offset="1" Color="#FFD6D6D5" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="EdgedSelectedBrush" Color="#FFBDBDBC" />
+      <BoxShadows x:Key="SelectedEdgeShadow">inset 5 0 0 0 #FF191919, inset 0 0 0 1 #FF9C9C9B</BoxShadows>
+      <SolidColorBrush x:Key="SurfaceLinesBrush" Color="#0C000000" />
       <SolidColorBrush x:Key="DialogBrush" Color="#FFF2F2F1" />
       <BoxShadows x:Key="EdgeShadow">inset 0 0 0 1 #FFC2C2C1</BoxShadows>
       <SolidColorBrush x:Key="EnterRingBrush" Color="#FF191919" />

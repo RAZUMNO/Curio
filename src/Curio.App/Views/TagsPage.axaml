@@ -111,39 +111,43 @@
             DataContext="{Binding GroupList, DataType=vm:TagsPageViewModel}" IsVisible="{Binding IsEditing}"
             Margin="{StaticResource TagsPageEditorMargin}" Padding="{StaticResource TagsPageEditorPadding}"
             CornerRadius="{DynamicResource ControlRadius}" Background="{DynamicResource SurfaceRaisedBrush}">
-      <StackPanel Spacing="{StaticResource Space3}">
-        <TextBlock Text="{Binding EditTitle}" TextWrapping="Wrap" FontWeight="SemiBold" />
-        <WrapPanel ItemSpacing="{StaticResource Space3}" LineSpacing="{StaticResource Space2}">
-          <TextBox x:Name="GroupNameBox" Text="{Binding EditName}" IsVisible="{Binding CanRename}" MaxLength="200"
-                   Width="{StaticResource TagsPageEditorNameWidth}" VerticalAlignment="Center"
-                   PlaceholderText="{x:Static res:Strings.TagsPageGroupName}"
-                   AutomationProperties.Name="{x:Static res:Strings.TagsPageGroupName}" />
-          <ListBox x:Name="GroupColors" ItemsSource="{Binding Colors}" SelectedItem="{Binding EditChoice}" Background="Transparent"
-                   VerticalAlignment="Center" AutomationProperties.Name="{x:Static res:Strings.TagsPageColor}">
-            <ListBox.ItemsPanel>
-              <ItemsPanelTemplate>
-                <WrapPanel />
-              </ItemsPanelTemplate>
-            </ListBox.ItemsPanel>
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:TagColorChoice">
-                <Border Width="{StaticResource TagsPageSwatchSize}" Height="{StaticResource TagsPageSwatchSize}"
-                        CornerRadius="{DynamicResource ItemRadius}" views:TagColor.Key="{Binding Key}" />
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-        </WrapPanel>
-        <TextBlock x:Name="GroupMessage" Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
-                   Foreground="{DynamicResource ErrorTextBrush}" AutomationProperties.LiveSetting="Polite" />
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-            <Button x:Name="GroupSave" Classes="quiet main" Content="{x:Static res:Strings.CommonSave}" Command="{Binding SaveCommand}" />
-            <Button x:Name="GroupCancel" Classes="quiet" Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CloseCommand}" />
-          </StackPanel>
-          <Button x:Name="GroupDelete" Grid.Column="1" Classes="quiet danger" Content="{x:Static res:Strings.TagsPageDeleteGroup}"
-                  Command="{Binding DeleteCommand}" IsVisible="{Binding CanDelete}" />
-        </Grid>
-      </StackPanel>
+      <Panel>
+        <!-- What a theme puts on the surface, under its words. -->
+        <TemplatedControl x:Name="EditorArt" Classes="surfaceArt" />
+        <StackPanel Spacing="{StaticResource Space3}">
+          <TextBlock Text="{Binding EditTitle}" TextWrapping="Wrap" FontWeight="SemiBold" />
+          <WrapPanel ItemSpacing="{StaticResource Space3}" LineSpacing="{StaticResource Space2}">
+            <TextBox x:Name="GroupNameBox" Text="{Binding EditName}" IsVisible="{Binding CanRename}" MaxLength="200"
+                     Width="{StaticResource TagsPageEditorNameWidth}" VerticalAlignment="Center"
+                     PlaceholderText="{x:Static res:Strings.TagsPageGroupName}"
+                     AutomationProperties.Name="{x:Static res:Strings.TagsPageGroupName}" />
+            <ListBox x:Name="GroupColors" ItemsSource="{Binding Colors}" SelectedItem="{Binding EditChoice}" Background="Transparent"
+                     VerticalAlignment="Center" AutomationProperties.Name="{x:Static res:Strings.TagsPageColor}">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:TagColorChoice">
+                  <Border Width="{StaticResource TagsPageSwatchSize}" Height="{StaticResource TagsPageSwatchSize}"
+                          CornerRadius="{DynamicResource ItemRadius}" views:TagColor.Key="{Binding Key}" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </WrapPanel>
+          <TextBlock x:Name="GroupMessage" Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
+                     Foreground="{DynamicResource ErrorTextBrush}" AutomationProperties.LiveSetting="Polite" />
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+              <Button x:Name="GroupSave" Classes="quiet main" Content="{x:Static res:Strings.CommonSave}" Command="{Binding SaveCommand}" />
+              <Button x:Name="GroupCancel" Classes="quiet" Content="{x:Static res:Strings.CommonCancel}" Command="{Binding CloseCommand}" />
+            </StackPanel>
+            <Button x:Name="GroupDelete" Grid.Column="1" Classes="quiet danger" Content="{x:Static res:Strings.TagsPageDeleteGroup}"
+                    Command="{Binding DeleteCommand}" IsVisible="{Binding CanDelete}" />
+          </Grid>
+        </StackPanel>
+      </Panel>
     </Border>
 
     <!-- The column titles, each over its cells' text. -->
@@ -232,67 +236,70 @@
             BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource TagsPageStripBorderThickness}"
             AutomationProperties.Name="{x:Static res:Strings.TagsStripName}" AutomationProperties.AccessibilityView="Control"
             AutomationProperties.ControlTypeOverride="Group">
-      <StackPanel Spacing="{StaticResource Space2}">
-        <WrapPanel ItemSpacing="{StaticResource Space3}" LineSpacing="{StaticResource Space2}">
-          <ctl:TagChip x:Name="DetailChip" Text="{Binding Detail.Title}" ColorKey="{Binding Detail.ColorKey}"
-                       ToolTip.Tip="{Binding Detail.Title}" IsVisible="{Binding Detail.HasOne}" VerticalAlignment="Center" />
-          <TextBlock x:Name="DetailTitle" Classes="cell" Text="{Binding Detail.Title}" IsVisible="{Binding !Detail.HasOne}"
-                     AutomationProperties.LiveSetting="Polite" />
-          <WrapPanel x:Name="TagButtons" ItemSpacing="{StaticResource Space1}">
-            <Button x:Name="TagRename" Classes="quiet" Content="{x:Static res:Strings.TagsMenuRename}"
-                    Command="{Binding RenameCommand}" IsVisible="{Binding Detail.HasOne}" />
-            <Button x:Name="TagSynonym" Classes="quiet" Content="{x:Static res:Strings.TagsMenuSynonym}"
-                    Command="{Binding AddSynonymCommand}" IsVisible="{Binding Detail.HasOne}" />
-            <Button x:Name="TagParent" Classes="quiet" Content="{x:Static res:Strings.TagsMenuParent}"
-                    Command="{Binding AddParentCommand}" IsVisible="{Binding Detail.HasOne}" />
-            <Button x:Name="TagDelete" Classes="quiet danger" Content="{x:Static res:Strings.TagsPageDelete}"
-                    Command="{Binding DeleteCommand}" />
+      <Panel>
+        <TemplatedControl x:Name="DetailArt" Classes="surfaceArt" />
+        <StackPanel Spacing="{StaticResource Space2}">
+          <WrapPanel ItemSpacing="{StaticResource Space3}" LineSpacing="{StaticResource Space2}">
+            <ctl:TagChip x:Name="DetailChip" Text="{Binding Detail.Title}" ColorKey="{Binding Detail.ColorKey}"
+                         ToolTip.Tip="{Binding Detail.Title}" IsVisible="{Binding Detail.HasOne}" VerticalAlignment="Center" />
+            <TextBlock x:Name="DetailTitle" Classes="cell" Text="{Binding Detail.Title}" IsVisible="{Binding !Detail.HasOne}"
+                       AutomationProperties.LiveSetting="Polite" />
+            <WrapPanel x:Name="TagButtons" ItemSpacing="{StaticResource Space1}">
+              <Button x:Name="TagRename" Classes="quiet" Content="{x:Static res:Strings.TagsMenuRename}"
+                      Command="{Binding RenameCommand}" IsVisible="{Binding Detail.HasOne}" />
+              <Button x:Name="TagSynonym" Classes="quiet" Content="{x:Static res:Strings.TagsMenuSynonym}"
+                      Command="{Binding AddSynonymCommand}" IsVisible="{Binding Detail.HasOne}" />
+              <Button x:Name="TagParent" Classes="quiet" Content="{x:Static res:Strings.TagsMenuParent}"
+                      Command="{Binding AddParentCommand}" IsVisible="{Binding Detail.HasOne}" />
+              <Button x:Name="TagDelete" Classes="quiet danger" Content="{x:Static res:Strings.TagsPageDelete}"
+                      Command="{Binding DeleteCommand}" />
+            </WrapPanel>
           </WrapPanel>
-        </WrapPanel>
-        <ScrollViewer MaxHeight="{StaticResource TagsPageStripRulesMaxHeight}" HorizontalScrollBarVisibility="Disabled"
-                      IsVisible="{Binding Detail.HasOne}">
-          <StackPanel>
-            <TextBlock x:Name="NoRules" Classes="secondary" Text="{x:Static res:Strings.TagsDetailNoRules}"
-                       IsVisible="{Binding Detail.HasNoRules}" />
-            <ItemsControl x:Name="RuleList" ItemsSource="{Binding Detail.Groups}"
-                          AutomationProperties.Name="{x:Static res:Strings.TagsRules}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <StackPanel Spacing="{StaticResource Space2}" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:TagRuleGroupViewModel">
-                  <Grid RowDefinitions="Auto,Auto">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="{StaticResource TagsPageRuleColumn}" />
-                      <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Classes="secondary" Text="{Binding Title}" VerticalAlignment="Top"
-                               LineHeight="{StaticResource TagChipHeight}" />
-                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Shown}" AutomationProperties.Name="{Binding Title}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <WrapPanel ItemSpacing="{StaticResource TagChipGap}" LineSpacing="{StaticResource TagChipGap}" />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:TagRuleLineViewModel">
-                          <ctl:TagChip Text="{Binding Name}" ColorKey="{Binding ColorKey}" AccessibleName="{Binding Text}"
-                                       ToolTip.Tip="{Binding Text}" RemoveCommand="{Binding Remove}"
-                                       RemoveName="{Binding RemoveName}" />
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <Button x:Name="MoreRules" Grid.Row="1" Grid.Column="1" Classes="link" Content="{Binding MoreText}"
-                            Command="{Binding ShowMoreCommand}" IsVisible="{Binding HasMore}" HorizontalAlignment="Left" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-        </ScrollViewer>
-      </StackPanel>
+          <ScrollViewer MaxHeight="{StaticResource TagsPageStripRulesMaxHeight}" HorizontalScrollBarVisibility="Disabled"
+                        IsVisible="{Binding Detail.HasOne}">
+            <StackPanel>
+              <TextBlock x:Name="NoRules" Classes="secondary" Text="{x:Static res:Strings.TagsDetailNoRules}"
+                         IsVisible="{Binding Detail.HasNoRules}" />
+              <ItemsControl x:Name="RuleList" ItemsSource="{Binding Detail.Groups}"
+                            AutomationProperties.Name="{x:Static res:Strings.TagsRules}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Spacing="{StaticResource Space2}" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TagRuleGroupViewModel">
+                    <Grid RowDefinitions="Auto,Auto">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="{StaticResource TagsPageRuleColumn}" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Classes="secondary" Text="{Binding Title}" VerticalAlignment="Top"
+                                 LineHeight="{StaticResource TagChipHeight}" />
+                      <ItemsControl Grid.Column="1" ItemsSource="{Binding Shown}" AutomationProperties.Name="{Binding Title}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <WrapPanel ItemSpacing="{StaticResource TagChipGap}" LineSpacing="{StaticResource TagChipGap}" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TagRuleLineViewModel">
+                            <ctl:TagChip Text="{Binding Name}" ColorKey="{Binding ColorKey}" AccessibleName="{Binding Text}"
+                                         ToolTip.Tip="{Binding Text}" RemoveCommand="{Binding Remove}"
+                                         RemoveName="{Binding RemoveName}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <Button x:Name="MoreRules" Grid.Row="1" Grid.Column="1" Classes="link" Content="{Binding MoreText}"
+                              Command="{Binding ShowMoreCommand}" IsVisible="{Binding HasMore}" HorizontalAlignment="Left" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+        </StackPanel>
+      </Panel>
     </Border>
   </Grid>
 </UserControl>

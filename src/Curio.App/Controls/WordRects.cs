@@ -8,6 +8,9 @@ namespace Curio.App.Controls;
 /// <summary>Where the words and buttons of a page stand, for a picture behind them that keeps clear of them.</summary>
 internal static class WordRects
 {
+    /// <summary>The class of what a view draws as words without a text block: a lettering.</summary>
+    private const string Lettering = "lettering";
+
     /// <summary>
     /// The shown texts, buttons, bars and marks in <paramref name="column"/>, in the coordinates of
     /// <paramref name="within"/>; a text only as wide as its words.
@@ -21,7 +24,7 @@ internal static class WordRects
         void Add(Visual visual)
         {
             if (!visual.IsVisible) return;
-            if (visual is Button or ProgressBar or ContentControl { Name: "StartLogo" } or TextBlock)
+            if (visual is Button or ProgressBar or TextBlock || visual.Classes.Contains(Lettering))
             {
                 if (visual.Bounds is { Width: > 0, Height: > 0 } && visual.TransformToVisual(within) is { } to)
                 {

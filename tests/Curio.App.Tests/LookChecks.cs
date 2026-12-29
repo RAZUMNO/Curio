@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -37,29 +38,44 @@ internal static class LookChecks
     }
 
     /// <summary>
-    /// Words and icons in yellow, which on a light page is 1.1 : 1 and so marks nothing: only a yellow surface under them,
-    /// where they are read by the surface's own ink, is allowed.
+    /// Words, icons and small filled marks in yellow, which on a light page is 1.1 : 1 and so marks nothing: only a yellow
+    /// surface right under them, where they are read by the surface's own ink, is allowed. A heading's bar
+    /// (<c>HeadingBar</c>) is the one mark that stays yellow, beside its black heading.
     /// </summary>
     public static void Yellow(string screen, string size, Window window, List<LookFinding> found)
     {
+        const double Thin = 16;   // a filled shape up to this across is a mark, a larger one a surface
         static bool IsYellow(IBrush? brush) => brush is ISolidColorBrush { Color: { A: > 0, R: > 200, G: > 180, B: < 110 } };
+        static bool IsOpaque(IBrush? brush) => brush switch
+        {
+            ISolidColorBrush solid => solid.Color.A == 255 && solid.Opacity >= 1,
+            IGradientBrush gradient => gradient.Opacity >= 1 && gradient.GradientStops.All(s => s.Color.A == 255),
+            _ => false,
+        };
+        static IBrush? Fill(Visual v) => v switch
+        {
+            Border border => border.Background,
+            ContentPresenter presenter => presenter.Background,
+            Panel panel => panel.Background,
+            _ => null,
+        };
         foreach (var c in window.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible))
         {
+            // A shape is as large as what it draws, whatever room it has.
+            var drawn = (c as Shape)?.RenderedGeometry?.Bounds.Size ?? c.Bounds.Size;
+            var small = Math.Min(drawn.Width, drawn.Height) is > 0 and <= Thin && c.Name != "HeadingBar"
+                && c.Parent is not Canvas;   // a piece of a drawing (a folder's brass strip) marks nothing by itself
             var ink = c switch
             {
                 TextBlock { Text.Length: > 0 } text => text.Foreground,
                 ThemeIcon icon => icon.Foreground,
+                Border { Child: null } border when small => border.Background,
+                Shape shape when small => shape.Fill,
                 _ => null,
             };
             if (!IsYellow(ink)) continue;
-            var onYellow = c.GetVisualAncestors().Any(a => a switch
-            {
-                Border border => IsYellow(border.Background),
-                ContentPresenter presenter => IsYellow(presenter.Background),
-                Panel panel => IsYellow(panel.Background),
-                _ => false,
-            });
-            if (!onYellow) found.Add(new LookFinding(screen, size, Look.Yellow, $"{Say(c)} is yellow"));
+            var under = c.GetVisualAncestors().Select(Fill).FirstOrDefault(IsOpaque);
+            if (!IsYellow(under)) found.Add(new LookFinding(screen, size, Look.Yellow, $"{Say(c)} is yellow"));
         }
     }
 

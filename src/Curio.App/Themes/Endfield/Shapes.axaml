@@ -257,7 +257,7 @@
   <!-- A sidebar heading: the yellow bar at the window's edge, the line under it and the dashes at the line's end. -->
   <ControlTemplate x:Key="HeadingMarkTemplate" TargetType="TemplatedControl">
     <Panel>
-      <Border Width="4" Height="20" Margin="0,0,0,1" Background="#FFFFF500" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+      <Border Name="HeadingBar" Width="4" Height="20" Margin="0,0,0,1" Background="#FFFFF500" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
       <Border Height="1" Margin="15,0,34,1" VerticalAlignment="Bottom" Background="{DynamicResource TextSecondaryBrush}" />
       <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Bottom">
         <Border Width="14" Height="3" Background="{DynamicResource TextSecondaryBrush}" />
@@ -355,6 +355,57 @@
           <Border Classes="veil" />
         </Panel>
       </VisualLayerManager>
+    </Panel>
+  </ControlTemplate>
+
+  <!-- A segment: Base's, with the keyboard's ring inside it (EndfieldTheme.axaml shows and colours it). -->
+  <ControlTemplate x:Key="SegmentTemplate" TargetType="ListBoxItem">
+    <Panel>
+      <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}"
+                        CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                        Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+      <Border Name="FocusRing" Margin="3" BorderThickness="2" BorderBrush="{DynamicResource TrackTextBrush}"
+              CornerRadius="100" IsVisible="False" IsHitTestVisible="False" />
+    </Panel>
+  </ControlTemplate>
+
+  <!-- The game's faint height lines on an edged surface, coming in towards its right half. One picture, so that a
+       surface wider than it (about 1900) ends bare. -->
+  <ControlTemplate x:Key="SurfaceLinesTemplate" TargetType="TemplatedControl">
+    <ef:ContourLines Ink="{DynamicResource SurfaceLinesBrush}" Origin="-120,-60" Zoom="0.9">
+      <ef:ContourLines.OpacityMask>
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+          <GradientStop Offset="0.15" Color="#40000000" />
+          <GradientStop Offset="0.6" Color="#FF000000" />
+        </LinearGradientBrush>
+      </ef:ContourLines.OpacityMask>
+    </ef:ContourLines>
+  </ControlTemplate>
+
+  <!-- The facts' box: its fill, the lines, the facts. -->
+  <ControlTemplate x:Key="FactsTemplate" TargetType="ItemsControl">
+    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+      <Panel>
+        <TemplatedControl Classes="surfaceArt" />
+        <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+      </Panel>
+    </Border>
+  </ControlTemplate>
+
+  <!-- A section of Settings, as the game's rows: fill and edge, the lines, the name. -->
+  <ControlTemplate x:Key="SectionRowTemplate" TargetType="ListBoxItem">
+    <Panel Name="Root">
+      <Border Name="Fill" Margin="0,2" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
+              BoxShadow="{DynamicResource EdgeShadow}" />
+      <TemplatedControl Classes="surfaceArt" Margin="0,2" />
+      <ContentPresenter Name="PART_ContentPresenter" Margin="0,2" CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}" Content="{TemplateBinding Content}"
+                        ContentTemplate="{TemplateBinding ContentTemplate}"
+                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
     </Panel>
   </ControlTemplate>
 

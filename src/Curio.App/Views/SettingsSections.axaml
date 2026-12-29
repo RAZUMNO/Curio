@@ -83,8 +83,12 @@
             <Border Name="Card" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
                     BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource HairlineBorderThickness}"
                     Padding="{StaticResource ThemeCardPadding}">
-              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
-                                ContentTemplate="{TemplateBinding ContentTemplate}" />
+              <Panel>
+                <!-- What a theme puts on the card, under its picture. -->
+                <TemplatedControl x:Name="ThemeArt" Classes="surfaceArt" />
+                <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}" />
+              </Panel>
             </Border>
             <Panel Name="Chosen" IsVisible="False" IsHitTestVisible="False">
               <Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="{StaticResource ThemeCardFrameThickness}"

@@ -106,6 +106,17 @@
   <Style Selector="ListBox.segments ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource OnBrush}" />
   </Style>
+  <!-- The keyboard's outline on a segment is inside the chosen pill's room, in the colour of its words (SegmentTemplate):
+       the common one, at the item's corners, shows only there. -->
+  <Style Selector="ListBox.segments ListBoxItem">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <Style Selector="ListBox.segments ListBoxItem:focus-visible /template/ Border#FocusRing">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="ListBox.segments ListBoxItem:selected /template/ Border#FocusRing">
+    <Setter Property="BorderBrush" Value="{DynamicResource OnTextBrush}" />
+  </Style>
   <Style Selector="ToggleButton.segment">
     <Setter Property="MinHeight" Value="34" />
     <Setter Property="Foreground" Value="{DynamicResource TrackTextBrush}" />
@@ -369,6 +380,7 @@
   </Style>
   <!-- The facts: a box of two columns, each fact's name over its value. -->
   <Style Selector="ItemsControl.facts#Facts">
+    <Setter Property="Template" Value="{DynamicResource FactsTemplate}" />
     <Setter Property="Background" Value="{DynamicResource FactsFillBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource FactsLineBrush}" />
     <Setter Property="BorderThickness" Value="1" />
@@ -494,9 +506,57 @@
     <Setter Property="Background" Value="{DynamicResource FactsFillBrush}" />
     <Setter Property="CornerRadius" Value="2" />
   </Style>
-  <Style Selector="views|SettingsSections ListBox#SectionList ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Margin" Value="0,2" />
-    <Setter Property="BoxShadow" Value="{DynamicResource EdgeShadow}" />
+  <Style Selector="views|SettingsSections ListBox#SectionList ListBoxItem">
+    <Setter Property="Template" Value="{DynamicResource SectionRowTemplate}" />
+  </Style>
+
+  <!-- A section under the pointer and the open one: lighter, the open one with its bar. The row's own parts carry them;
+       the presenter over them stays clear. -->
+  <Style Selector="views|SettingsSections ListBox#SectionList ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="views|SettingsSections ListBox#SectionList ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="views|SettingsSections ListBox#SectionList ListBoxItem:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="views|SettingsSections ListBox#SectionList ListBoxItem:pointerover /template/ Border#Fill">
+    <Setter Property="Background" Value="{DynamicResource EdgedHoverBrush}" />
+  </Style>
+  <Style Selector="views|SettingsSections ListBox#SectionList ListBoxItem:selected /template/ Border#Fill">
+    <Setter Property="Background" Value="{DynamicResource EdgedSelectedBrush}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource SelectedEdgeShadow}" />
+  </Style>
+
+  <!-- The keyboard's outline on a theme's card, in two tones: the chosen card's frame is yellow (light: black), as near
+       the outline's own colour, which needs the other tone between them. -->
+  <Style Selector="views|SettingsSections ListBox#ThemeBox ListBoxItem">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border Margin="{StaticResource ThemeCardFocusMargin}" BorderThickness="{StaticResource FocusOutlineThickness}"
+                BorderBrush="{DynamicResource OnTextBrush}" CornerRadius="{DynamicResource ItemRadius}">
+          <Border Name="FocusOutline" BorderThickness="{StaticResource FocusOutlineThickness}"
+                  BorderBrush="{DynamicResource FocusBrush}" CornerRadius="{DynamicResource ItemRadius}" />
+        </Border>
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+
+  <!-- ==== Height lines on the larger edged surfaces, where a view leaves room for a picture. ==== -->
+  <Style Selector="TemplatedControl.surfaceArt">
+    <Setter Property="Template" Value="{DynamicResource SurfaceLinesTemplate}" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+  <!-- Each to its surface's edges, over its padding. -->
+  <Style Selector="views|SettingsSections TemplatedControl#ThemeArt">
+    <Setter Property="Margin" Value="-6,-6,-6,0" />
+  </Style>
+  <Style Selector="views|TagsPage TemplatedControl#EditorArt">
+    <Setter Property="Margin" Value="-16" />
+  </Style>
+  <Style Selector="views|TagsPage TemplatedControl#DetailArt">
+    <Setter Property="Margin" Value="-16,-10" />
   </Style>
 
   <!-- ==== The Tags page: the table's rows, the strip of rules and the group's editor, edged. ==== -->
@@ -507,6 +567,24 @@
   <Style Selector="views|TagsPage ListBox#TagList > ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Margin" Value="0,1" />
     <Setter Property="BoxShadow" Value="{DynamicResource EdgeShadow}" />
+  </Style>
+  <!-- Under the pointer a row is lighter, chosen lighter still with the sidebar's bar; its grey and coloured words
+       are then as its other words, to stay readable (the dot keeps the group's colour). -->
+  <Style Selector="views|TagsPage ListBox#TagList > ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource EdgedHoverBrush}" />
+  </Style>
+  <Style Selector="views|TagsPage ListBox#TagList > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource EdgedSelectedBrush}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource SelectedEdgeShadow}" />
+  </Style>
+  <Style Selector="views|TagsPage ListBox#TagList > ListBoxItem:pointerover TextBlock.secondary">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="views|TagsPage ListBox#TagList > ListBoxItem:selected TextBlock.secondary">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="views|TagsPage ListBox#TagList > ListBoxItem:selected TextBlock.cellGroup">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
   <Style Selector="views|TagsPage Border#TagDetail">
     <Setter Property="Margin" Value="16,0,16,8" />

@@ -11,7 +11,7 @@
     <Panel>
       <ctl:Backdrop x:Name="Behind" Outside="True" Margin="{StaticResource UnderStripMargin}" />
       <StackPanel x:Name="StartColumn" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <ContentControl x:Name="StartLogo" Focusable="False" Content="{Binding}" ContentTemplate="{DynamicResource LogoTemplate}" />
+        <ContentControl x:Name="StartLogo" Classes="lettering" Focusable="False" Content="{Binding}" ContentTemplate="{DynamicResource LogoTemplate}" />
         <TextBlock Classes="appname" Text="{x:Static res:Strings.AppTitle}" FontSize="{DynamicResource FontSizeTitle}"
                    Foreground="{DynamicResource StartNameBrush}" Margin="{StaticResource StartNameMargin}" />
         <TextBlock x:Name="IntroText" Text="{x:Static res:Strings.StartIntro}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}"

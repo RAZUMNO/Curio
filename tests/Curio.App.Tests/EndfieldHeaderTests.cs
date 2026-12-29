@@ -448,7 +448,7 @@ public sealed class EndfieldHeaderTests : IDisposable
         {
             window.Show();
             await WholeLook.SettleAsync(window);
-            using var frame = Snapshots.Capture(window, $"ef-{(dark ? "dark" : "light")}-start");
+            using var frame = Snapshots.Capture(window, $"ef-{(dark ? "dark" : "light")}-start-nocolour");
             for (var y = 0; y < frame.PixelSize.Height; y++)
             {
                 for (var x = 0; x < frame.PixelSize.Width; x++) Assert.NotEqual(Pink, Pixel(frame, x, y));
