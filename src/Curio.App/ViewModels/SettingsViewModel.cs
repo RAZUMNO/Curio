@@ -113,6 +113,10 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public IAsyncRelayCommand SaveCommand { get; }
 
+    /// <summary>While true the window takes no change: what Save writes is already read, and a later one would be lost.</summary>
+    [ObservableProperty]
+    public partial bool IsSaving { get; private set; }
+
     public IAsyncRelayCommand BrowseBackupCommand { get; }
 
     public IAsyncRelayCommand MoveFilesRootCommand { get; }
@@ -411,6 +415,19 @@ public sealed partial class SettingsViewModel : ObservableObject
         // layer would silently use the default instead.
         Validate(nameof(BackupFolder));
         if (Refused()) return;
+        IsSaving = true;
+        try
+        {
+            await WriteAsync();
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private async Task WriteAsync()
+    {
         // The current settings, not the ones the window opened with: only what the user edited here is replaced.
         var current = _host.Session.Settings;
         var next = current;
@@ -439,6 +456,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             if (next.BackupFolder is { } backups && IsEdited(nameof(BackupFolder)) && await Task.Run(() => _host.InProgramFolder(backups)))
             {
                 SetError(nameof(BackupFolder), Strings.SettingsFolderInProgram);
+                IsSaving = false;   // the window can then go to the field
                 Refused();
                 return;
             }
@@ -454,6 +472,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         catch (ArgumentException e) when (e.Message.StartsWith(SettingsRepository.BackupFolderInMove, StringComparison.Ordinal))
         {
             SetError(nameof(BackupFolder), Strings.SettingsBackupInMove);
+            IsSaving = false;
             Refused();
             return;
         }

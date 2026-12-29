@@ -15,12 +15,9 @@ public static class PackData
         foreach (var entry in ThemeList.All)
         {
             data.Add(entry.Key, true);
-            if (!NightOnly.Contains(entry.Key)) data.Add(entry.Key, false);
+            if (entry.HasLight) data.Add(entry.Key, false);
         }
 
         return data;
     }
-
-    // Named here: a pack cannot be made while the test data is, off the UI thread. ThemeKitTests holds it to the packs.
-    public static IReadOnlyList<string> NightOnly { get; } = ["silver-palace"];
 }

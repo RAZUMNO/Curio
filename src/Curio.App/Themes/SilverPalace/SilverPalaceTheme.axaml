@@ -20,6 +20,9 @@
       <SolidColorBrush x:Key="OnSegmentBrush" Color="#FFFFFFFF" />
       <!-- The dark gold edge of a gold button. -->
       <SolidColorBrush x:Key="GoldLineBrush" Color="#FF8F6420" />
+      <!-- A message's cream, darker under the pointer and pressed. -->
+      <SolidColorBrush x:Key="MessageHoverBrush" Color="#FFDDD6C0" />
+      <SolidColorBrush x:Key="MessagePressedBrush" Color="#FFCDC4A8" />
     </ResourceDictionary>
   </Styles.Resources>
 
@@ -34,6 +37,14 @@
       </ResourceDictionary>
     </Styles.Resources>
   </Styles>
+
+  <!-- The message's close cross: the common hover is navy, which its dark cross does not show on. -->
+  <Style Selector="ctl|MessageStrip Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MessageHoverBrush}" />
+  </Style>
+  <Style Selector="ctl|MessageStrip Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MessagePressedBrush}" />
+  </Style>
 
   <Style Selector="Button.main">
     <Setter Property="BorderBrush" Value="{DynamicResource GoldLineBrush}" />

@@ -53,8 +53,8 @@ public class ThemeKitTests
         pack.TryGetResource(key, variant, out var value) && value is ISolidColorBrush brush ? brush.Color : null;
 
     [AvaloniaFact]
-    public void The_night_only_themes_are_those_the_tests_name() =>
-        Assert.Equal(PackData.NightOnly, ThemeList.All.Where(e => !e.Create().HasLight).Select(e => e.Key));
+    public void A_theme_entry_says_what_its_pack_has() =>
+        Assert.All(ThemeList.All, e => Assert.Equal(e.Create().HasLight, e.HasLight));
 
     [AvaloniaTheory, MemberData(nameof(PackData.PacksAndModes), MemberType = typeof(PackData))]
     public void A_pack_has_every_token(string key, bool dark) =>
@@ -910,7 +910,7 @@ public class ThemeKitTests
     }
 
     // WCAG 2 contrast of two opaque colours.
-    private static double Contrast(Color a, Color b)
+    internal static double Contrast(Color a, Color b)
     {
         var (x, y) = (Luminance(a), Luminance(b));
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);

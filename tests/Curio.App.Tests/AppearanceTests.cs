@@ -532,6 +532,112 @@ public sealed class AppearanceTests
         AssertSame(o, ThemeMode.Dark, "dark");
     }
 
+    // The older write succeeds and the newer one fails: what the first stored shows.
+    [AvaloniaFact]
+    public async Task Cancel_after_two_presses_when_only_the_first_write_succeeds()
+    {
+        await using var o = await Opened.CreateAsync();
+        using var go = new ManualResetEventSlim();
+        var writes = 0;
+        o.Themes.BeforeWrite = () =>
+        {
+            if (++writes == 1) go.Wait(TimeSpan.FromSeconds(10));
+            else throw new IOException("held");
+        };
+        o.Themes.Toggle();
+        o.Themes.Toggle();
+
+        Click(o.Window, "CancelButton");
+        await o.EndAsync();
+        go.Set();
+        await WrittenAsync(o.Themes);
+
+        AssertSame(o, ThemeMode.Light, "light");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Settings_opened_again_while_the_buttons_write_runs(bool written)
+    {
+        using var locked = new Locked();
+        await using var o = await Opened.CreateAsync(store: locked.Store);
+        Click(o.Window, "CancelButton");
+        await o.EndAsync();
+        locked.Hold();
+        o.Themes.Toggle();
+
+        var model = new SettingsViewModel(o.Fixture.Host, o.Fixture.Ui with { Themes = o.Themes });
+        await model.SettledAsync();
+        var window = new SettingsWindow { DataContext = model };
+        var closed = window.ShowDialog(o.Owner);
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            Named<ListBox>(window, "ThemeBox").SelectedItem = model.Appearance!.Themes.Single(t => t.Key == Night);
+            Dispatcher.UIThread.RunJobs();
+            Click(window, "CancelButton");
+            await closed.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            locked.Release(written);
+            await WrittenAsync(o.Themes);
+            locked.Free();
+
+            if (written) AssertSame(o, ThemeMode.Light, "light");
+            else AssertSame(o, ThemeMode.Dark, "dark");
+        }
+        finally
+        {
+            window.Close();
+            await model.CloseAsync();
+        }
+    }
+
+    // What would be changed while Save runs would be lost with the window: nothing but Cancel takes a change.
+    [AvaloniaTheory]
+    [InlineData("card")]
+    [InlineData("SaveButton")]
+    public async Task While_Save_writes_the_sections_take_nothing(string from)
+    {
+        using var locked = new Locked();
+        await using var o = await Opened.CreateAsync(store: locked.Store);
+        o.PickTheme(Night);
+        var sections = Named<SettingsSections>(o.Window, "Sections");
+        var card = (Control)o.ThemeBox.ContainerFromIndex(o.ThemeBox.SelectedIndex)!;
+        var focused = from == "card" ? card : Named<Button>(o.Window, from);
+        focused.Focus(NavigationMethod.Tab);
+        locked.Hold();
+        o.Window.Enter.Now = () => Environment.TickCount64 + 5000;   // no Enter held over from the opening
+
+        if (from == "card") o.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        else Click(o.Window, from);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(sections.IsEffectivelyEnabled);
+        Assert.True(Named<Button>(o.Window, "CancelButton").IsEffectivelyEnabled);
+
+        locked.Release(false);
+        await o.Model.SaveCommand.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await WrittenAsync(o.Themes);
+        locked.Free();
+
+        Assert.True(sections.IsEffectivelyEnabled);
+        Assert.Same(focused, o.Window.FocusManager!.GetFocusedElement());
+    }
+
+    [AvaloniaFact]
+    public async Task A_write_that_fails_in_any_way_is_told_and_not_thrown()
+    {
+        await using var o = await Opened.CreateAsync();
+        o.Themes.BeforeWrite = () => throw new InvalidOperationException("broken");
+
+        o.Themes.Toggle();
+        await WrittenAsync(o.Themes);   // the app waits for this when it ends
+
+        Assert.Equal("broken", await o.Themes.SaveAsync());
+        Assert.Equal(("curio", ThemeMode.Dark), o.Themes.Stored);
+        o.Themes.BeforeWrite = null;
+    }
+
     // What is shown after Cancel is not taken back when the write it waited for ends.
     [AvaloniaFact]
     public async Task A_choice_made_after_Cancel_stays()

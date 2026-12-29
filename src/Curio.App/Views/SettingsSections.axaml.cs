@@ -50,7 +50,9 @@ public partial class SettingsSections : UserControl
     // Another theme builds the list's cards anew, and the one with the focus goes with the old ones.
     private void FocusTheme()
     {
-        if (_onThemes is not { } method || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not null) return;
+        // Posted: the window can be closed by now.
+        if (TopLevel.GetTopLevel(this) is not { IsVisible: true } window) return;
+        if (_onThemes is not { } method || window.FocusManager?.GetFocusedElement() is not null) return;
         UpdateLayout();
         ThemeBox.ContainerFromIndex(ThemeBox.SelectedIndex)?.Focus(
             method == NavigationMethod.Pointer ? NavigationMethod.Pointer : NavigationMethod.Tab);

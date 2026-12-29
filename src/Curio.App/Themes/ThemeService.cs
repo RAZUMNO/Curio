@@ -38,7 +38,7 @@ public sealed class ThemeService
         }
     });
 
-    /// <param name="store">Where <see cref="Save"/> writes; null keeps nothing.</param>
+    /// <param name="store">Where <see cref="SaveAsync"/> writes; null keeps nothing.</param>
     public ThemeService(Application app, AppSettingsStore? store)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -79,6 +79,9 @@ public sealed class ThemeService
     public bool Writing => !_writes.IsCompleted;
 
     public bool IsDark => _app.ActualThemeVariant == ThemeVariant.Dark;
+
+    /// <summary>Test seam: runs before each write, on its thread.</summary>
+    internal Action? BeforeWrite { get; set; }
 
     /// <summary>Test seam: the themes there are.</summary>
     internal Func<string?, ThemeEntry> Find { get; init; } = ThemeList.Find;
@@ -174,11 +177,12 @@ public sealed class ThemeService
     {
         try
         {
+            BeforeWrite?.Invoke();
             var word = mode switch { ThemeMode.Light => "light", ThemeMode.Dark => "dark", _ => "system" };
             _store?.Update(s => s with { Theme = theme, ThemeMode = word });
             return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceWarning($"The theme could not be saved: {e.Message}");
             return e.Message;

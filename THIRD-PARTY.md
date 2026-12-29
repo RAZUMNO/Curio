@@ -30,7 +30,8 @@ app; the full licence texts are in `licenses/`, and [where each comes from](#whe
 | FFmpeg, with dav1d, libjxl, Highway, Brotli, Little CMS, zlib and the mingw-w64 runtime | `ffmpeg.exe`, `ffprobe.exe` | `scripts/ffmpeg/versions.sh` | LGPL-2.1-or-later and others: `ffmpeg-LICENSES.txt`; sources in `ffmpeg-SOURCE.txt` | https://ffmpeg.org |
 
 The app icon (`Assets/curio.ico`), the icons, the logo, the folder icon and the empty pages' drawings were made for
-Curio. The artworks in the README's pictures are public domain (Cleveland Museum of Art, CC0); they are not shipped.
+Curio. The artworks in the README's pictures and in the theme pictures of Settings are public domain (Cleveland Museum
+of Art, CC0); of them only the small copies inside the theme pictures are shipped.
 
 ## Inside `libvips-42.dll`
 
