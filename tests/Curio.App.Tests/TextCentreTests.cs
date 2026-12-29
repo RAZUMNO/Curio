@@ -40,7 +40,7 @@ public class TextCentreTests
     // pixels, so no padding centres them at every scale: its bounds are wider, still within a px of the layout.
     // Windows rasterizes a little differently (Curio's font: 0.83 against 0.72), so its bounds get 0.15 more.
     private static double? Own(string key, double scale) =>
-        key == "silver-palace" ? (scale == 2 ? 1.6 : 1.2) + (OperatingSystem.IsWindows() ? 0.15 : 0) : null;
+        key == "silver-palace" ? (scale == 1 ? 0.6 : scale == 2 ? 1.6 : 1.05) + (OperatingSystem.IsWindows() ? 0.15 : 0) : null;
 
     // The text size of the pack that shows.
     private static double BodySize => (double)Application.Current!.FindResource("FontSizeBody")!;

@@ -83,3 +83,5 @@
   drawn 20 px too low, with an edge across it: fixed, pictures made again.
 - CI on GitHub's Linux machine: `A_title_in_any_script_has_its_letters` failed, it has no Japanese font. The Japanese name is now
   only asked for where the system has one.
+- CI on Windows: two text centring cases failed because the test gave one button Curio's text size in Silver Palace. With the right
+  size the text stands within 0.51 px at 100 %, so Ruling 4's bounds are tighter now: 0.6 at 100 %, 1.05 at 125 and 150 %.
