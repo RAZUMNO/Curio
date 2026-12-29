@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -5,6 +6,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
 using Curio.App.Resources;
@@ -105,6 +107,71 @@ public sealed class EndfieldScreensTests : IDisposable
         var rows = tiles.Select(t => t.Y).Distinct().ToList();
         Assert.Equal(178, rows[0], 0.5);
         Assert.Equal(234, rows[1] - rows[0], 0.5);
+    }
+
+    // The page's slow gradients step by one level of 255 at a time, which a dark, even screen shows as bands. With the
+    // dithering each row is a mix of two levels, and the mean of a row moves on by less than a level.
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_page_has_no_bands(bool dark)
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, dark ? ThemeMode.Dark : ThemeMode.Light);
+        var window = new Window
+        {
+            Width = 600, Height = 700, Content = new Backdrop(), RequestedThemeVariant = ThemeVariant.Default,
+            WindowDecorations = WindowDecorations.None,
+        };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            using var frame = Snapshots.Capture(window, dark ? "ef-dark-page-glows" : "ef-light-page-glows");
+            using var pixels = frame.Lock();
+            var row = new int[pixels.Size.Width];
+            var means = new List<double>();
+            for (var y = 0; y < pixels.Size.Height; y++)
+            {
+                Marshal.Copy(pixels.Address + (y * pixels.RowBytes), row, 0, row.Length);
+                means.Add(row.Skip(380).Take(128).Average(p => (p >> 8) & 0xFF));   // green, clear of the sidebar's veil
+            }
+
+            // The light mode's fine lines repeat every 3 rows: take three rows as one.
+            var of3 = means.Chunk(3).Where(c => c.Length == 3).Select(c => c.Average()).ToList();
+            var steps = of3.Zip(of3.Skip(1), (a, b) => Math.Abs(a - b)).ToList();
+            Assert.InRange(steps.Max(), 0, 0.75);   // one level without it
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // The game's second outline is yellow. A red button keeps white, and the light mode black.
+    [AvaloniaTheory]
+    [InlineData(true, false, "#FFFFF500")]
+    [InlineData(true, true, "#FFFFFFFF")]
+    [InlineData(false, false, "#FF191919")]
+    [InlineData(false, true, "#FF191919")]
+    public void The_outline_round_the_marked_button_has_the_games_colour(bool dark, bool danger, string colour)
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, dark ? ThemeMode.Dark : ThemeMode.Light);
+        var button = new Button { Content = "Ok", IsDefault = true, Classes = { "enter" } };
+        button.Classes.Add(danger ? "danger" : "main");
+        var window = new Window { Content = button, RequestedThemeVariant = ThemeVariant.Default };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var ring = button.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "EnterOutline");
+            Assert.True(ring.IsVisible);
+            Assert.Equal(Color.Parse(colour), ((ISolidColorBrush)ring.BorderBrush!).Color);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaFact]

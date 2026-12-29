@@ -660,12 +660,20 @@ public class ThemeKitTests
             }
 
             var left = new List<WeakReference>();
+            var shown = "curio";
             for (var i = 0; i < rounds; i++)
             {
-                foreach (var key in new[] { "silver-palace", "curio" })
+                foreach (var (key, mode) in new[]
+                         {
+                             ("silver-palace", ThemeMode.Dark), ("endfield", ThemeMode.Dark), ("endfield", ThemeMode.Light),
+                             ("curio", ThemeMode.Dark),
+                         })
                 {
-                    left.Add(Held(themes));
-                    themes.Apply(key, ThemeMode.Dark);
+                    // A change of the mode alone keeps the pack. Told by the keys: a reference compared here could
+                    // still hold the pack when it is collected.
+                    if (key != shown) left.Add(Held(themes));
+                    shown = key;
+                    themes.Apply(key, mode);
                     window.UpdateLayout();
                     Dispatcher.UIThread.RunJobs();
                 }
@@ -832,7 +840,7 @@ public class ThemeKitTests
             pattern.Text = "{artist} kept {name}";
             Settle(dialog);
 
-            void Kept(string key)
+            void Kept(string key, ThemeVariant? variant = null)
             {
                 Settle(window);
                 Settle(dialog);
@@ -846,7 +854,7 @@ public class ThemeKitTests
                 // What is open has the new look, not only what it had in it.
                 object Own(string token)
                 {
-                    Assert.True(themes.Pack.TryGetResource(token, ThemeVariant.Dark, out var value), token);
+                    Assert.True(themes.Pack.TryGetResource(token, variant ?? ThemeVariant.Dark, out var value), token);
                     return value!;
                 }
 
@@ -870,6 +878,11 @@ public class ThemeKitTests
             themes.Apply("curio", ThemeMode.Dark);
             Kept("curio-again");
             Assert.Equal(offset, scroll.Offset.Y, 0.5);
+            // After the offset: Endfield's tiles are higher, so the rows above the chosen one add up to another offset.
+            themes.Apply("endfield", ThemeMode.Dark);
+            Kept("endfield-dark");
+            themes.Apply("endfield", ThemeMode.Light);
+            Kept("endfield-light", ThemeVariant.Light);
         }
         finally
         {

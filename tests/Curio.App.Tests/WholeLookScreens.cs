@@ -17,7 +17,8 @@ namespace Curio.App.Tests;
 /// The one list of screens the whole-look tests go through, in every theme. Screens that share a library are one group:
 /// the group is built once per theme, walked screen by screen, each screen resized and checked, and the findings are kept
 /// for the tests to read. The pictures come with it: <c>mda-size-*</c> of the default theme at 900 × 560, and of another
-/// theme <c>sp-size-*</c> at both of its sizes.
+/// theme <c>sp-size-*</c> or <c>ef-{dark,light}-size-*</c> at both of its sizes. A theme with a light version
+/// is looked at in both.
 /// </summary>
 internal static class WholeLook
 {
@@ -62,6 +63,21 @@ internal static class WholeLook
         {
             var data = new TheoryData<string, string>();
             foreach (var theme in ThemeList.All)
+            {
+                foreach (var (screen, _) in List) data.Add(theme.Key, screen);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>The screens of every theme that has a light version.</summary>
+    public static TheoryData<string, string> LightScreens
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var theme in ThemeList.All.Where(e => e.HasLight && !IsDefault(e.Key)))
             {
                 foreach (var (screen, _) in List) data.Add(theme.Key, screen);
             }
@@ -153,7 +169,21 @@ internal static class WholeLook
                 LookChecks.Run(screen, size, window, Findings);
                 if (!IsDefault(theme))
                 {
-                    Snapshots.Capture(window, resizes ? $"sp-size-{screen}-{width}" : $"sp-size-{screen}");
+                    var tail_ = resizes ? $"{screen}-{width}" : screen;
+                    if (!ThemeList.Find(theme).HasLight)
+                    {
+                        Snapshots.Capture(window, $"sp-size-{tail_}");
+                        continue;
+                    }
+
+                    Snapshots.Capture(window, $"ef-dark-size-{tail_}");
+                    App.Themes.Apply(theme, ThemeMode.Light);
+                    await SettleAsync(window);
+                    LookChecks.Run(screen, size, window, Findings);
+                    LookChecks.Yellow(screen, size, window, Findings);
+                    Snapshots.Capture(window, $"ef-light-size-{tail_}");
+                    App.Themes.Apply(theme, ThemeMode.Dark);
+                    await SettleAsync(window);
                     continue;
                 }
 

@@ -75,7 +75,7 @@
       <x:Double x:Key="CapTextSize">12.5</x:Double>
       <x:Double x:Key="CapTextLine">17</x:Double>
       <x:Double x:Key="RingBox">54</x:Double>
-      <x:Double x:Key="PlaceIconSize">42</x:Double>
+      <x:Double x:Key="PlaceIconSize">46</x:Double>
       <x:Double x:Key="PlaceIconHalo">3.2</x:Double>
       <x:Double x:Key="NameLine">20</x:Double>
       <!-- The logo: the lettering, and under it the library menu. -->

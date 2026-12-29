@@ -110,6 +110,8 @@
       <!-- A dialog's surface, the edge of a row (drawn inside it, so that it takes no room) and the round screen. -->
       <SolidColorBrush x:Key="DialogBrush" Color="#FF1F2020" />
       <BoxShadows x:Key="EdgeShadow">inset 0 0 0 1 #FF4F5153</BoxShadows>
+      <!-- The second outline round a yellow button: yellow in the dark, as the game's; black on light. -->
+      <SolidColorBrush x:Key="EnterRingBrush" Color="#FFFFF500" />
       <SolidColorBrush x:Key="RadarDiskBrush" Color="#FF000000" />
       <SolidColorBrush x:Key="RadarGoldBrush" Color="#CCC58A00" />
     </ResourceDictionary>
@@ -224,6 +226,7 @@
       <!-- A dialog's surface, the edge of a row (drawn inside it, so that it takes no room) and the round screen. -->
       <SolidColorBrush x:Key="DialogBrush" Color="#FFF2F2F1" />
       <BoxShadows x:Key="EdgeShadow">inset 0 0 0 1 #FFC2C2C1</BoxShadows>
+      <SolidColorBrush x:Key="EnterRingBrush" Color="#FF191919" />
       <SolidColorBrush x:Key="RadarDiskBrush" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="RadarGoldBrush" Color="#CCC58A00" />
     </ResourceDictionary>

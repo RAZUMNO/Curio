@@ -72,7 +72,9 @@ public class TextCentreTests
         }
 
         var copies = Environment.GetEnvironmentVariable(GameFontVariable);
-        var names = EndfieldTheme.GameFont.Files.Select(f => Path.GetFileName(f.Address.AbsolutePath)).ToList();
+        // With the licence: without it the font does not count as downloaded.
+        var names = EndfieldTheme.GameFont.Files.Append(EndfieldTheme.GameFont.Licence)
+            .Select(f => Path.GetFileName(f.Address.AbsolutePath)).ToList();
         Assert.SkipUnless(names.All(name => File.Exists(Path.Combine(copies ?? "", name))),
             $"{GameFontVariable} names no folder with the game's font.");
         var folder = Directory.CreateTempSubdirectory("curio-game-font-").FullName;
@@ -253,6 +255,10 @@ public class TextCentreTests
         {
             window.Show();
             window.SetRenderScaling(scale);
+            Dispatcher.UIThread.RunJobs();
+            // A pack may draw height lines on a main button; here they would be read as the words' ink.
+            foreach (var lines in window.GetVisualDescendants().OfType<Curio.App.Themes.Endfield.ContourLines>())
+                lines.IsVisible = false;
             Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             using var frame = window.CaptureRenderedFrame()!;

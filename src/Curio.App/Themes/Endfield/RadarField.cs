@@ -197,7 +197,7 @@ public sealed class RadarField : Control
                 for (var x = -far; x <= far; x += 32)
                 {
                     var (left, top) = (centre.X + x, centre.Y + (32 * (row - 6)));
-                    if (Math.Abs(x) >= near && Free(new Rect(left, top, 2.4, 2.4))) Square(path, left, top, 2.4);
+                    if (Math.Abs(x) >= near && Free(new Rect(left, top, 3, 3))) Square(path, left, top, 3);
                 }
             }
         }
@@ -215,7 +215,7 @@ public sealed class RadarField : Control
         _rings =
         [
             Ring(centre, 232, 1, 0.25),
-            Ring(centre, 250, 7, 0.8, (130, 34), (167, 44), (214, 30), (310, 34), (347, 44), (34, 30)),
+            Ring(centre, 250, 5, 0.8, (130, 34), (167, 44), (214, 30), (310, 34), (347, 44), (34, 30)),
             Ring(centre, 196, 1, 0.18, (20, 100), (140, 100), (260, 100)),
             Ring(centre, 274, 1, 0.14),
             // With no dash left, a ring without arcs would be a whole circle.

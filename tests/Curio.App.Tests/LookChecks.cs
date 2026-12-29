@@ -13,7 +13,7 @@ using Curio.App.Controls;
 namespace Curio.App.Tests;
 
 /// <summary>What can be wrong with a screen.</summary>
-internal enum Look { Layout, Stock, Unnamed, Link }
+internal enum Look { Layout, Stock, Unnamed, Link, Yellow }
 
 internal sealed record LookFinding(string Screen, string Size, Look Kind, string Text)
 {
@@ -34,6 +34,33 @@ internal static class LookChecks
         Stock(window, all.Prepend(window), t => Add(Look.Stock, t));
         Names(all, t => Add(Look.Unnamed, t));
         Links(all, t => Add(Look.Link, t));
+    }
+
+    /// <summary>
+    /// Words and icons in yellow, which on a light page is 1.1 : 1 and so marks nothing: only a yellow surface under them,
+    /// where they are read by the surface's own ink, is allowed.
+    /// </summary>
+    public static void Yellow(string screen, string size, Window window, List<LookFinding> found)
+    {
+        static bool IsYellow(IBrush? brush) => brush is ISolidColorBrush { Color: { A: > 0, R: > 200, G: > 180, B: < 110 } };
+        foreach (var c in window.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible))
+        {
+            var ink = c switch
+            {
+                TextBlock { Text.Length: > 0 } text => text.Foreground,
+                ThemeIcon icon => icon.Foreground,
+                _ => null,
+            };
+            if (!IsYellow(ink)) continue;
+            var onYellow = c.GetVisualAncestors().Any(a => a switch
+            {
+                Border border => IsYellow(border.Background),
+                ContentPresenter presenter => IsYellow(presenter.Background),
+                Panel panel => IsYellow(panel.Background),
+                _ => false,
+            });
+            if (!onYellow) found.Add(new LookFinding(screen, size, Look.Yellow, $"{Say(c)} is yellow"));
+        }
     }
 
     private static string Say(Control c)

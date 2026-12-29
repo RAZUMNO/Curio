@@ -152,7 +152,7 @@ public sealed class EndfieldHeaderTests : IDisposable
         Assert.Equal(21, caps[0].Height, 0.5);
         for (var i = 1; i < 4; i++) Assert.Equal(100, caps[i].Center.X - caps[i - 1].Center.X, 1.0);
         var icon = Places(window)[0].GetVisualDescendants().OfType<ThemeIcon>().Single();
-        Assert.Equal(42, icon.Size);
+        Assert.Equal(46, icon.Size);   // drawn 42; the game's glyphs are twice their key cap
         Assert.Equal(57, Box(window, icon).Center.Y, 1.0);
         Near(new Rect(708.8, 12, 416.2, 38), Box(window, f.Named<TextBox>("SearchText")), "search");
         Near(new Rect(1134.9, 10, 165.1, 42), Box(window, Part<Panel>(window, "AddSlot")), "add files");

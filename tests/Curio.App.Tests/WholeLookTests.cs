@@ -29,6 +29,12 @@ public sealed partial class WholeLookTests
     public async Task Links_are_underlined(string theme, string screen) =>
         None(await WholeLook.FindingsAsync(theme, screen), f => f.Kind == Look.Link);
 
+    // Yellow on light grey is 1.1 : 1: in the light mode yellow is only a surface.
+    [AvaloniaTheory]
+    [MemberData(nameof(WholeLook.LightScreens), MemberType = typeof(WholeLook))]
+    public async Task No_yellow_word_or_mark_on_light(string theme, string screen) =>
+        None(await WholeLook.FindingsAsync(theme, screen), f => f.Kind == Look.Yellow);
+
     private static void None(IReadOnlyList<LookFinding> findings, Func<LookFinding, bool> about)
     {
         var bad = findings.Where(about).Select(f => f.ToString()).Distinct().ToList();

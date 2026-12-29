@@ -86,14 +86,16 @@
   <Style Selector="ListBox.segments">
     <Setter Property="Background" Value="{DynamicResource TrackBrush}" />
     <Setter Property="CornerRadius" Value="100" />
-    <Setter Property="Padding" Value="3" />
+    <Setter Property="Padding" Value="0" />
   </Style>
   <Style Selector="Border.segmentBar">
     <Setter Property="Background" Value="{DynamicResource TrackBrush}" />
     <Setter Property="CornerRadius" Value="100" />
-    <Setter Property="Padding" Value="3" />
+    <Setter Property="Padding" Value="0" />
   </Style>
+  <!-- What is chosen is as high as its track, as the game's switches. -->
   <Style Selector="ListBox.segments ListBoxItem">
+    <Setter Property="MinHeight" Value="34" />
     <Setter Property="Foreground" Value="{DynamicResource TrackTextBrush}" />
     <Setter Property="CornerRadius" Value="100" />
   </Style>
@@ -105,6 +107,7 @@
     <Setter Property="Background" Value="{DynamicResource OnBrush}" />
   </Style>
   <Style Selector="ToggleButton.segment">
+    <Setter Property="MinHeight" Value="34" />
     <Setter Property="Foreground" Value="{DynamicResource TrackTextBrush}" />
     <Setter Property="CornerRadius" Value="100" />
   </Style>
@@ -236,16 +239,16 @@
     <Setter Property="Template" Value="{DynamicResource HeadingMarkTemplate}" />
   </Style>
   <Style Selector="Border.headingRow TextBlock.heading">
-    <Setter Property="Margin" Value="15,0,0,3" />
+    <Setter Property="Margin" Value="15,13,0,0" />
   </Style>
   <!-- New folder: a round disc above the line's end. -->
   <Style Selector="Border.headingRow Button.icon">
-    <Setter Property="Width" Value="26" />
-    <Setter Property="Height" Value="26" />
-    <Setter Property="MinWidth" Value="26" />
-    <Setter Property="MinHeight" Value="26" />
-    <Setter Property="Margin" Value="0,0,0,3" />
-    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="Width" Value="22" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="MinWidth" Value="22" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="Margin" Value="0,9,0,0" />
+    <Setter Property="CornerRadius" Value="11" />
     <Setter Property="Background" Value="{DynamicResource SideDiscBrush}" />
   </Style>
   <Style Selector="Border.headingRow Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
@@ -253,7 +256,7 @@
   </Style>
   <Style Selector="Border.headingRow Button.icon ctl|ThemeIcon">
     <Setter Property="Foreground" Value="{DynamicResource SideDiscInkBrush}" />
-    <Setter Property="RenderTransform" Value="scale(1.28)" />
+    <Setter Property="RenderTransform" Value="scale(1.1)" />
   </Style>
   <Style Selector="Border.headingRow Button.icon:pointerover ctl|ThemeIcon">
     <Setter Property="Foreground" Value="{DynamicResource OnAccentFillBrush}" />
@@ -355,7 +358,7 @@
   </Style>
   <Style Selector="views|InspectorPanel TemplatedControl#NameRule">
     <Setter Property="Template" Value="{DynamicResource NameRuleTemplate}" />
-    <Setter Property="Margin" Value="0,0,0,-2" />
+    <Setter Property="Margin" Value="0,0,0,-6" />
   </Style>
   <Style Selector="views|InspectorPanel TextBlock#PreviewFullName">
     <Setter Property="IsVisible" Value="True" />
@@ -469,7 +472,7 @@
     <Setter Property="FontSize" Value="15" />
     <Setter Property="LineHeight" Value="22" />
   </Style>
-  <!-- The buttons at the foot: 40 high and 18 apart. The default one, which the board marks, is wider and bolder; by
+  <!-- The buttons at the foot: 40 high and 18 apart. The default one, which the board marks, is wider, its words larger; by
        IsDefault and not by the mark, so that nothing moves when Tab moves the mark. -->
   <Style Selector=":is(views|DialogWindow) /template/ ContentPresenter#Foot Button">
     <Setter Property="MinHeight" Value="40" />
@@ -481,7 +484,6 @@
   <Style Selector=":is(views|DialogWindow) /template/ ContentPresenter#Foot Button[IsDefault=True]">
     <Setter Property="Padding" Value="26.5,0.5,26.5,0" />
     <Setter Property="FontSize" Value="15" />
-    <Setter Property="FontWeight" Value="Bold" />
   </Style>
 
   <!-- ==== Settings: its sections as the game's rows, its headings yellow (light: black). ==== -->
@@ -614,5 +616,9 @@
   </Style>
   <Style Selector=":is(Button).danger /template/ Border#LinesClip">
     <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <!-- The second outline round a yellow button is yellow; a red button keeps the template's. -->
+  <Style Selector=":is(Button).enter:not(.danger) /template/ Border#EnterOutline">
+    <Setter Property="BorderBrush" Value="{DynamicResource EnterRingBrush}" />
   </Style>
 </themes:ThemePack>

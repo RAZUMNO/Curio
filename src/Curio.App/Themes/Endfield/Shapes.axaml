@@ -21,9 +21,9 @@
         <ef:ContourLines Ink="{DynamicResource OnAccentFillBrush}" Origin="-300,-90" Zoom="0.41" Opacity="0.28">
           <ef:ContourLines.OpacityMask>
             <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-              <!-- From behind the words on: the lines show in the pill's right end, clear of a short word. -->
-              <GradientStop Offset="0.74" Color="#00000000" />
-              <GradientStop Offset="1" Color="#FF000000" />
+              <!-- From behind the words on, as the game has them; faint enough to leave the words readable. -->
+              <GradientStop Offset="0.45" Color="#00000000" />
+              <GradientStop Offset="0.85" Color="#FF000000" />
             </LinearGradientBrush>
           </ef:ContourLines.OpacityMask>
         </ef:ContourLines>
@@ -237,45 +237,15 @@
     </Panel>
   </ControlTemplate>
 
-  <!-- Behind sidebar and grid as one: the page's gradient with its three glows; in the light mode fine lines too. The
-       glows are placed as drawn in a window 1440 x 900, whose upper 116 the header covers. -->
+  <!-- Behind sidebar and grid as one: the page's gradient with its three glows and the sidebar's veil (PageGlows, which
+       dithers them); in the light mode fine lines too. -->
   <ControlTemplate x:Key="BackdropTemplate" TargetType="ctl:Backdrop">
     <Panel>
-      <Border>
-        <Border.Background>
-          <LinearGradientBrush StartPoint="0%,-14.8%" EndPoint="0%,100%">
-            <GradientStop Offset="0" Color="{DynamicResource PageTopColor}" />
-            <GradientStop Offset="1" Color="{DynamicResource PageFootColor}" />
-          </LinearGradientBrush>
-        </Border.Background>
-      </Border>
-      <!-- The yellow glow at the lower left (light: the grey one). -->
-      <Border>
-        <Border.Background>
-          <RadialGradientBrush Center="4%,79.3%" GradientOrigin="4%,79.3%" RadiusX="760" RadiusY="420">
-            <GradientStop Offset="0" Color="{DynamicResource LeftGlowColor}" />
-            <GradientStop Offset="0.72" Color="{DynamicResource LeftGlowEndColor}" />
-          </RadialGradientBrush>
-        </Border.Background>
-      </Border>
-      <Border>
-        <Border.Background>
-          <RadialGradientBrush Center="66%,17%" GradientOrigin="66%,17%" RadiusX="900" RadiusY="460">
-            <GradientStop Offset="0" Color="{DynamicResource MidGlowColor}" />
-            <GradientStop Offset="0.72" Color="{DynamicResource GlowEndColor}" />
-          </RadialGradientBrush>
-        </Border.Background>
-      </Border>
-      <Border>
-        <Border.Background>
-          <RadialGradientBrush Center="40%,104.6%" GradientOrigin="40%,104.6%" RadiusX="700" RadiusY="380">
-            <GradientStop Offset="0" Color="{DynamicResource LowGlowColor}" />
-            <GradientStop Offset="0.72" Color="{DynamicResource GlowEndColor}" />
-          </RadialGradientBrush>
-        </Border.Background>
-      </Border>
+      <ef:PageGlows Top="{DynamicResource PageTopColor}" Foot="{DynamicResource PageFootColor}"
+                    Left="{DynamicResource LeftGlowColor}" LeftEnd="{DynamicResource LeftGlowEndColor}"
+                    Mid="{DynamicResource MidGlowColor}" Low="{DynamicResource LowGlowColor}"
+                    End="{DynamicResource GlowEndColor}" Veil="{DynamicResource SidebarVeilBrush}" />
       <Border Background="{DynamicResource PageLinesBrush}" />
-      <Border Background="{DynamicResource SidebarVeilBrush}" />
       <!-- Start and Opening: the round screen behind the column, which stands in what the header strip leaves. -->
       <ef:RadarField Part="Page" Margin="{StaticResource UnderStripPadding}" Ink="{DynamicResource TextPrimaryBrush}"
                      Disk="{DynamicResource RadarDiskBrush}" Line="{DynamicResource RadarGoldBrush}"
@@ -287,7 +257,7 @@
   <!-- A sidebar heading: the yellow bar at the window's edge, the line under it and the dashes at the line's end. -->
   <ControlTemplate x:Key="HeadingMarkTemplate" TargetType="TemplatedControl">
     <Panel>
-      <Border Width="6" Height="24" Margin="0,5,0,0" Background="#FFFFF500" HorizontalAlignment="Left" VerticalAlignment="Top" />
+      <Border Width="4" Height="20" Margin="0,0,0,1" Background="#FFFFF500" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
       <Border Height="1" Margin="15,0,34,1" VerticalAlignment="Bottom" Background="{DynamicResource TextSecondaryBrush}" />
       <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Bottom">
         <Border Width="14" Height="3" Background="{DynamicResource TextSecondaryBrush}" />
@@ -299,12 +269,13 @@
 
   <!-- The line under the file's name, with two small squares under its right end. -->
   <ControlTemplate x:Key="NameRuleTemplate" TargetType="TemplatedControl">
-    <!-- The squares reach 2 below the 9 the line takes, as drawn: the control's margin gives those back. -->
-    <Panel Height="11">
-      <Border Height="1" Margin="0,4,0,0" VerticalAlignment="Top" Background="{DynamicResource SeparatorBrush}" />
-      <Border Width="4" Height="4" Margin="0,7,0,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+    <!-- The line 8 under the strip, as the game has it. It takes 9 of the column, as drawn: the control's margin gives the
+         rest back, so that the squares reach down beside the file name's first line. -->
+    <Panel Height="15">
+      <Border Height="1" Margin="0,8,0,0" VerticalAlignment="Top" Background="{DynamicResource SeparatorBrush}" />
+      <Border Width="4" Height="4" Margin="0,11,0,0" HorizontalAlignment="Right" VerticalAlignment="Top"
               Background="{DynamicResource TextSecondaryBrush}" />
-      <Border Width="4" Height="4" Margin="0,7,7,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+      <Border Width="4" Height="4" Margin="0,11,7,0" HorizontalAlignment="Right" VerticalAlignment="Top"
               Background="{DynamicResource SeparatorBrush}" />
     </Panel>
   </ControlTemplate>
