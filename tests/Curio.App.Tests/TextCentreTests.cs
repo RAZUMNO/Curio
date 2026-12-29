@@ -61,6 +61,7 @@ public class TextCentreTests
             return button;
         }
 
+        InPack(key);   // before the buttons: one of them takes the pack's body size
         var tall = Make("main40", "main");
         tall.Height = 40;
         var open = Make("quiet36", "quiet");
@@ -78,7 +79,6 @@ public class TextCentreTests
         // Windows rasterizes the same font a little differently: at 125 % its tall button reads 0.83 (Linux 0.72).
         if (OperatingSystem.IsWindows() && scale == 1.25) allowed = Own(key, scale) ?? 0.85;
 
-        InPack(key);
         try
         {
             var wrong = Measure(row, scale).Where(m => Math.Abs(m.Offset) > allowed).ToList();

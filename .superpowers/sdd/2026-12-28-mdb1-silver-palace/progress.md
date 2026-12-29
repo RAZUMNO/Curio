@@ -78,3 +78,8 @@
 - Fix round C and Task 9: built (72d3d76, d950e72, ebebb86). Whole solution on Linux passes but the known APNG test under load (passes
   alone). NativeAOT publish for linux-x64 without warnings. Cold start 343 to 387 ms (Curio), 478 to 504 ms (Silver Palace), idle
   memory 198 to 203 and 205 to 206 MB, size +1.2 MiB, grid steps inside the budgets. New backlog: B-19, B-20.
+- Last batch review (Opus Low over Tasks 8 and 9, and the Review Focus): ready after one small fix; one Important (text centring too
+  tight for Windows), five Minor. All fixed (6e0bd75 and the commit with this line). The new seam test showed that the gold band was
+  drawn 20 px too low, with an edge across it: fixed, pictures made again.
+- CI on GitHub's Linux machine: `A_title_in_any_script_has_its_letters` failed, it has no Japanese font. The Japanese name is now
+  only asked for where the system has one.

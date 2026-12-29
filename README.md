@@ -262,7 +262,7 @@ UI tests run headless and save screenshots to `artifacts/snapshots/`.
 
 Releases are made with `scripts/release.ps1`, on a Windows PC or in GitHub Actions
 ([docs/releasing.md](docs/releasing.md)). The CI workflow also builds Windows (the `Curio-win-x64` artifact of a green
-run under **Actions**). GitHub Actions is not running at the moment.
+run under **Actions**).
 
 ---
 

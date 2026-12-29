@@ -12,13 +12,14 @@ public partial class SilverHeader : PageHeader
 {
     private const double GoldWidth = 1152;   // the gold's tile as drawn, from 1800 x 200
     private const double GoldHeight = 128;
+    private const double BandHeight = 80;
     private const double RavenWidth = 372;
     private const double Side = 18;          // from the window's edges
     private const double Least = 240;        // the search box
 
     private SilverHeaderLayout? _layout;
     private double _namesWidth;      // the places' row with their names, as last seen
-    private (double Width, double Scale) _gold;
+    private double _goldScale;
     private Bitmap? _ravenPicture, _goldPicture;
 
     public SilverHeader()
@@ -114,13 +115,16 @@ public partial class SilverHeader : PageHeader
             SilverPictures.Drop(ref _ravenPicture);
         }
 
-        if (_gold == (Bounds.Width, scale)) return;
-        _gold = (Bounds.Width, scale);
+        if (_goldScale == scale) return;
+        _goldScale = scale;
         // Every other tile mirrored, so that no seam shows.
         Gold.Background = new ImageBrush(SilverPictures.Hold(ref _goldPicture, "silver-gold.jpg", (int)Math.Ceiling(GoldWidth * scale), 1800))
         {
             TileMode = TileMode.FlipX,
-            DestinationRect = new RelativeRect((Bounds.Width - GoldWidth) / 2, -20, GoldWidth, GoldHeight, RelativeUnit.Absolute),
+            // The part that shows, as the source: Avalonia takes a destination that starts left of or above 0 the other way
+            // round, and the picture's lower edge then runs across the band.
+            SourceRect = new RelativeRect(0, 20 / GoldHeight, 1, BandHeight / GoldHeight, RelativeUnit.Relative),
+            DestinationRect = new RelativeRect(0, 0, GoldWidth, BandHeight, RelativeUnit.Absolute),
         };
     }
 
@@ -129,7 +133,7 @@ public partial class SilverHeader : PageHeader
         base.OnDetachedFromVisualTree(e);
         Raven.Source = null;
         Gold.Background = null;
-        _gold = default;
+        _goldScale = 0;
         SilverPictures.Drop(ref _ravenPicture);
         SilverPictures.Drop(ref _goldPicture);
     }

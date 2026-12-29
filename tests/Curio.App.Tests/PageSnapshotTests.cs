@@ -345,6 +345,9 @@ public class PageSnapshotTests
             await using var f = await FolderFixture.OpenAsync(3, width: 1440, height: 900);
             foreach (var folder in (string[])["Ελληνικά", "Отпуск", "日本の版画"])
             {
+                // Curio ships no Japanese font: those letters come from the system. GitHub's Linux machine has none.
+                if (folder[0] == '日' && !FontManager.Current.TryMatchCharacter('日', FontStyle.Normal, FontWeight.Normal,
+                        FontStretch.Normal, null, null, out _)) continue;
                 await f.FolderAsync(folder);
                 await f.UntilAsync(() => f.Tree.Rows.Any(r => r.Name == folder), folder);
                 f.Tree.Open(f.Row(folder));

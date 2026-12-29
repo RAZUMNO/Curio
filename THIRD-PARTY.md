@@ -36,7 +36,7 @@ Silver Palace's raven (`Assets/Themes/silver-raven.png`) is the silhouette of a 
 1883) drew for "The Raven", 1875; it is in the public domain by age. Its gold (`Assets/Themes/silver-gold.jpg`) was made
 for Curio.
 The themes named after games, today Silver Palace, are inspired by them and are not connected with the games or their
-makers. No picture, logo or font of a game is in Curio.
+makers. No picture or logo of a game is in Curio, and its fonts are all under the SIL Open Font License.
 
 ## Inside `libvips-42.dll`
 

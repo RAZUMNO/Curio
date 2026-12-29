@@ -3,21 +3,8 @@
 The theme was built and tested on Linux, so this list is about what only your PC can show: the window itself, dialogs,
 scaling, and whether it looks right.
 
-**Get the build, one of two ways.**
-
-*Build it yourself* (the FFmpeg files you unpacked before are still the right ones):
-
-```powershell
-cd C:\Curio
-git fetch
-git switch claude/project-thread-tr219n   # after the pull request is merged: git switch main
-git pull
-dotnet publish src/Curio.App/Curio.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64
-.\artifacts\publish\win-x64\Curio.exe
-```
-
-*Or download it:* GitHub → Actions → CI → latest green run on the branch → Artifacts → `Curio-win-x64`. (This needs
-GitHub Actions to be running.)
+**Get the build.** GitHub → Actions → CI → the latest green run on the branch `claude/project-thread-tr219n` (after the
+pull request is merged: on `main`) → Artifacts → `Curio-win-x64`. Unzip it into a new folder and start `Curio.exe` there.
 
 **Use your test library, with copies only.** It should have a few hundred photos, some GIFs and videos, and two folders:
 rename one to `Ελληνικά` and one to `日本の版画`.
