@@ -6,7 +6,7 @@
                     x:Class="Curio.App.Views.UnusedTagsDialog"
                     x:DataType="vm:UnusedTagsViewModel"
                     Title="{x:Static res:Strings.TagsUnusedTitle}"
-                    Width="{StaticResource DialogWidth}">
+                    Classes="narrow">
   <Window.Styles>
     <StyleInclude Source="avares://Curio/Views/DialogRows.axaml" />
     <Style Selector="ListBoxItem" x:DataType="vm:UnusedTagViewModel">
@@ -15,7 +15,7 @@
   </Window.Styles>
 
   <StackPanel Spacing="{StaticResource Space3}">
-    <TextBlock x:Name="IntroText" Text="{Binding Intro}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}" />
+    <TextBlock x:Name="IntroText" Classes="message" Text="{Binding Intro}" TextWrapping="Wrap" />
     <Border Classes="rows">
       <ListBox x:Name="UnusedList" ItemsSource="{Binding Items}" Margin="{StaticResource DialogRowsMargin}"
                MaxHeight="{StaticResource DialogUnusedHeight}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"

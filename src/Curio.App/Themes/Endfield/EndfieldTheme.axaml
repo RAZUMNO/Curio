@@ -458,6 +458,81 @@
     <Setter Property="Width" Value="24" />
   </Style>
 
+  <!-- ==== Dialogs, as the board's question. ==== -->
+  <Style Selector=":is(views|DialogWindow)">
+    <Setter Property="Background" Value="{DynamicResource DialogBrush}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow).narrow">
+    <Setter Property="Width" Value="470" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow) TextBlock.message">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="LineHeight" Value="22" />
+  </Style>
+  <!-- The buttons at the foot: 40 high and 18 apart. The default one, which the board marks, is wider and bolder; by
+       IsDefault and not by the mark, so that nothing moves when Tab moves the mark. -->
+  <Style Selector=":is(views|DialogWindow) /template/ ContentPresenter#Foot Button">
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="21,0.5,21,0" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow) /template/ ContentPresenter#Foot Button:nth-child(n+2)">
+    <Setter Property="Margin" Value="6,0,0,0" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow) /template/ ContentPresenter#Foot Button[IsDefault=True]">
+    <Setter Property="Padding" Value="26.5,0.5,26.5,0" />
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+
+  <!-- ==== Settings: its sections as the game's rows, its headings yellow (light: black). ==== -->
+  <Style Selector="views|SettingsSections TextBlock.title, views|SettingsSections TextBlock.label">
+    <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}" />
+  </Style>
+  <Style Selector="views|SettingsSections ListBox#SectionList ListBoxItem">
+    <Setter Property="Background" Value="{DynamicResource FactsFillBrush}" />
+    <Setter Property="CornerRadius" Value="2" />
+  </Style>
+  <Style Selector="views|SettingsSections ListBox#SectionList ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Margin" Value="0,2" />
+    <Setter Property="BoxShadow" Value="{DynamicResource EdgeShadow}" />
+  </Style>
+
+  <!-- ==== The Tags page: the table's rows, the strip of rules and the group's editor, edged. ==== -->
+  <Style Selector="views|TagsPage ListBox#TagList > ListBoxItem">
+    <Setter Property="Background" Value="{DynamicResource FactsFillBrush}" />
+    <Setter Property="CornerRadius" Value="2" />
+  </Style>
+  <Style Selector="views|TagsPage ListBox#TagList > ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="BoxShadow" Value="{DynamicResource EdgeShadow}" />
+  </Style>
+  <Style Selector="views|TagsPage Border#TagDetail">
+    <Setter Property="Margin" Value="16,0,16,8" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Background" Value="{DynamicResource FactsFillBrush}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource EdgeShadow}" />
+  </Style>
+  <Style Selector="views|TagsPage Border#GroupEditor">
+    <Setter Property="BoxShadow" Value="{DynamicResource EdgeShadow}" />
+  </Style>
+
+  <!-- ==== An empty page (RoundNote): as in Curio, and larger on the round screen. ==== -->
+  <Style Selector="ef|RoundNote > ctl|ThemeIcon">
+    <Setter Property="Size" Value="56" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="ef|RoundNote > TextBlock#Title">
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeHeading}" />
+  </Style>
+  <Style Selector="ef|RoundNote.round > ctl|ThemeIcon">
+    <Setter Property="Size" Value="72" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="Opacity" Value="0.9" />
+  </Style>
+  <Style Selector="ef|RoundNote.round > TextBlock#Title">
+    <Setter Property="FontSize" Value="19" />
+  </Style>
+
   <!-- The cover rises out of its folder under the pointer. Enter.axaml stays last but for what only it outdoes. -->
   <Style Selector="ListBoxItem:pointerover ctl|FolderIcon /template/ Border#Cover">
     <Setter Property="RenderTransform" Value="rotate(-3deg) translate(0px, -3px)" />

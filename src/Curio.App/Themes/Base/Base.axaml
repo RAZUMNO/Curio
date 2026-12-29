@@ -106,6 +106,14 @@
     <Setter Property="Background" Value="Transparent" />
   </Style>
 
+  <!-- A dialog of the common width, and its question or message: a pack may draw them wider and larger. -->
+  <Style Selector=":is(views|DialogWindow).narrow">
+    <Setter Property="Width" Value="{StaticResource DialogWidth}" />
+  </Style>
+  <Style Selector=":is(views|DialogWindow) TextBlock.message">
+    <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
+  </Style>
+
   <!-- A dialog in bands (Settings): the title and the buttons on the chrome, and a content that reaches the sides and
        does its own scrolling. -->
   <Style Selector=":is(views|DialogWindow).bands /template/ Grid#Head">

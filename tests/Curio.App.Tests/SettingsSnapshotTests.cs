@@ -3,10 +3,12 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Resources;
+using Curio.App.Services;
 using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
@@ -66,10 +68,15 @@ public class SettingsSnapshotTests
     [InlineData("sp-settings", "silver-palace", 1440, 900)]
     [InlineData("sp-settings-curio-dark", "curio", 1440, 900)]
     [InlineData("sp-settings-small", "silver-palace", 900, 560)]
-    public async Task Settings_with_the_theme_choice(string snapshot, string theme, int width, int height)
+    [InlineData("ef-dark-settings-choice", "endfield", 1440, 900)]
+    [InlineData("ef-light-settings-choice", "endfield", 1440, 900, ThemeMode.Light)]
+    [InlineData("ef-dark-settings-small", "endfield", 900, 560)]
+    [InlineData("ef-light-settings-small", "endfield", 900, 560, ThemeMode.Light)]
+    public async Task Settings_with_the_theme_choice(string snapshot, string theme, int width, int height,
+        ThemeMode mode = ThemeMode.Dark)
     {
         await using var f = await SettingsFixture.CreateAsync();
-        App.Themes.Apply(theme, ThemeMode.Dark);
+        App.Themes.Apply(theme, mode);
         var vm = await f.OpenAsync();
         var owner = new Window { Width = width, Height = height };
         owner.Show();
@@ -83,6 +90,16 @@ public class SettingsSnapshotTests
             var frame = Snapshots.Capture(window, snapshot);
 
             Assert.True(Snapshots.DistinctColors(frame) >= 16);
+            if (theme == "endfield")
+            {
+                // Its section headings are the game's: yellow words, black in the light.
+                var heading = window.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == Strings.ThemeHeading);
+                Assert.Equal(Color.Parse(mode == ThemeMode.Dark ? "#FFFFF500" : "#FF191919"),
+                    ((ISolidColorBrush)heading.Foreground!).Color);
+                var found = LookChecks.Contrast(window, snapshot + "-bare");
+                Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
+            }
+
             // Two beside each other, inside the section.
             var cards = Enumerable.Range(0, themes.ItemCount).Select(i => (Control)themes.ContainerFromIndex(i)!).ToArray();
             Assert.Equal(cards[0].Bounds.Y, cards[1].Bounds.Y);

@@ -56,9 +56,18 @@ public class EmptyStateTests
     [InlineData(ThemeMode.Light, 1440, 900, "Search", "mda-empty-search-light")]
     [InlineData(ThemeMode.Dark, 900, 560, "Folder", "mda-empty-folder-900-dark")]
     [InlineData(ThemeMode.Light, 1440, 900, "Folder", "mda-empty-folder-light")]
-    public async Task The_empty_page(ThemeMode mode, int width, int height, string what, string name)
+    [InlineData(ThemeMode.Dark, 1440, 900, "Inbox", "ef-dark-empty-inbox", "endfield")]
+    [InlineData(ThemeMode.Light, 1440, 900, "Inbox", "ef-light-empty-inbox", "endfield")]
+    [InlineData(ThemeMode.Dark, 900, 560, "Inbox", "ef-dark-empty-inbox-900", "endfield")]
+    [InlineData(ThemeMode.Light, 900, 560, "Inbox", "ef-light-empty-inbox-900", "endfield")]
+    [InlineData(ThemeMode.Dark, 1440, 900, "Trash", "ef-dark-empty-trash", "endfield")]
+    [InlineData(ThemeMode.Light, 1440, 900, "Trash", "ef-light-empty-trash", "endfield")]
+    [InlineData(ThemeMode.Dark, 1440, 900, "Search", "ef-dark-empty-search", "endfield")]
+    [InlineData(ThemeMode.Light, 1440, 900, "Folder", "ef-light-empty-folder", "endfield")]
+    [InlineData(ThemeMode.Dark, 1440, 760, "Folder", "ef-dark-empty-folder-760", "endfield")]
+    public async Task The_empty_page(ThemeMode mode, int width, int height, string what, string name, string key = "curio")
     {
-        App.Themes.Apply("curio", mode);
+        App.Themes.Apply(key, mode);
         try
         {
             await using var f = await FolderFixture.OpenAsync(what == "Library" ? 0 : 3, width: width, height: height);

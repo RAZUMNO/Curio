@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
@@ -12,6 +13,7 @@ using Curio.App.Themes;
 using Curio.App.Themes.Endfield;
 using Curio.App.ViewModels;
 using Curio.App.Views;
+using Curio.Data.Tests;
 using Xunit;
 
 namespace Curio.App.Tests;
@@ -181,6 +183,182 @@ public sealed class EndfieldScreensTests : IDisposable
         var diamonds = f.Window.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "Diamond").ToList();
         Assert.Equal(shown, diamonds.Any(d => d.IsEffectivelyVisible && d.Bounds.Width > 0));
         f.Page.Messages = null;
+    }
+
+    private static bool Round(EmptyNote note) => note.GetVisualDescendants().OfType<RadarField>().Any(r => r.Bounds.Width > 0);
+
+    // The empty Inbox, whose two buttons make it the fullest empty page.
+    [AvaloniaTheory]
+    [InlineData(900, 560, false)]
+    [InlineData(1440, 900, true)]
+    public async Task The_round_screen_leaves_room_for_the_buttons(int width, int height, bool round)
+    {
+        await using var f = await FolderFixture.OpenAsync(0, width: width, height: height);
+        f.Window.RequestedThemeVariant = ThemeVariant.Default;
+        var note = f.Named<EmptyNote>("EmptyState");
+        await f.UntilAsync(() => note.IsEffectivelyVisible && !string.IsNullOrEmpty(note.Title), "the empty Inbox");
+        await WholeLook.SettleAsync(f.Window);
+        Snapshots.Capture(f.Window, $"ef-dark-round-{width}");
+
+        Assert.Equal(round, Round(note));
+        var area = Box(f.Window, (Control)note.GetVisualParent()!);
+        var parts = note.GetVisualDescendants().OfType<Control>()
+            .Where(c => c.IsEffectivelyVisible && c.Bounds.Width > 0 && c.Opacity > 0
+                && c is Button or ThemeIcon { TemplatedParent: EmptyNote } or TextBlock { Text.Length: > 0, TemplatedParent: EmptyNote })
+            .Select(c => (c, At: Box(f.Window, c))).ToList();
+        Assert.Equal(5, parts.Count);   // icon, title, hint and two buttons
+        foreach (var (part, at) in parts)
+        {
+            Assert.True(area.Contains(at), $"{part.GetType().Name} at {at} in {area}");
+            Assert.True(part.Bounds.Width >= part.DesiredSize.Width - part.Margin.Left - part.Margin.Right - 0.5, $"{part} is cut");
+            foreach (var (other, there) in parts)
+            {
+                var both = at.Intersect(there);
+                Assert.False(other != part && both is { Width: > 0.5, Height: > 0.5 }, $"{part} {at} over {other} {there}");
+            }
+        }
+
+        if (!round) return;
+        // All of it inside the disc, round its middle.
+        var field = note.GetVisualDescendants().OfType<RadarField>().Single();
+        var centre = field.TranslatePoint(new Point(field.Bounds.Width / 2, field.Bounds.Height / 2), f.Window)!.Value;
+        foreach (var (part, at) in parts)
+        {
+            foreach (var corner in new[] { at.TopLeft, at.TopRight, at.BottomLeft, at.BottomRight })
+            {
+                var away = corner - centre;
+                Assert.True(Math.Sqrt((away.X * away.X) + (away.Y * away.Y)) <= 232, $"{part} {at} leaves the disc at {centre}");
+            }
+        }
+    }
+
+    // 464, 400 or 340 across, as the room allows; in a low window and a narrow panel icon and text alone.
+    [AvaloniaTheory]
+    [InlineData(900, 900, 800, 720, 464)]
+    [InlineData(900, 760, 800, 480, 400)]
+    [InlineData(900, 760, 800, 400, 340)]
+    [InlineData(900, 760, 800, 360, 0)]
+    [InlineData(900, 900, 336, 700, 0)]
+    [InlineData(900, 690, 800, 600, 0)]
+    public void The_round_screen_is_as_large_as_the_room(int width, int height, int roomWidth, int roomHeight, int disc)
+    {
+        var note = new EmptyNote { IconKey = "EmptyTrashGeometry", Title = Strings.EmptyTrash };
+        var window = new Window
+        {
+            Width = width, Height = height, Content = new Border { Width = roomWidth, Height = roomHeight, Child = note },
+        };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+
+            var field = note.GetVisualDescendants().OfType<RadarField>().Single();
+            Assert.Equal(disc > 0, Round(note));
+            if (disc > 0) Assert.Equal(disc, 464 * (field.RenderTransform?.Value.M11 ?? 1), 0.5);
+            var title = note.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "Title");
+            Assert.Equal(disc > 0 ? 19 : 16, title.FontSize);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    public static TheoryData<string, bool> Dialogs()
+    {
+        var data = new TheoryData<string, bool>();
+        foreach (var name in DialogLookTests.AllDialogs.Select(d => d.Data).Concat(["delete-forever", "empty-trash"]))
+        {
+            data.Add(name, true);
+            data.Add(name, false);
+        }
+
+        return data;
+    }
+
+    // Spec §7's dialogs: the yellow band, the drawn surface, buttons 40 high, all of it in the smallest window.
+    [AvaloniaTheory]
+    [MemberData(nameof(Dialogs))]
+    public async Task A_dialog_has_its_band_and_fits(string name, bool dark)
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, dark ? ThemeMode.Dark : ThemeMode.Light);
+        await using var subject = name switch
+        {
+            "delete-forever" => Confirm(Strings.DeleteForeverTitle, string.Format(Strings.DeleteForeverMany, 500_000, "1.2 TB"),
+                Strings.GridDeleteForever),
+            "empty-trash" => Confirm(Strings.EmptyTrashTitle,
+                string.Format(Strings.DeleteForeverMany, 12_345, "48 GB") + " " + Strings.EmptyTrashHidden, Strings.GridEmptyTrash),
+            _ => await DialogLookTests.CreateAsync(name),
+        };
+        var dialog = subject.Dialog;
+        var owner = new MainWindow { DataContext = UiTestHarness.DemoShell(0), Width = 900, Height = 560 };
+        owner.Show();
+        try
+        {
+            dialog.RequestedThemeVariant = ThemeVariant.Default;
+            _ = dialog.ShowDialog(owner);
+            await WholeLook.SettleAsync(dialog);
+            var picture = $"ef-{(dark ? "dark" : "light")}-dialog-{name}";
+            var found = LookChecks.Contrast(dialog, picture);
+            using var frame = Snapshots.Capture(dialog, picture);
+
+            Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
+            if (!dialog.CanResize) Assert.True(dialog.Bounds.Height <= 544, $"{dialog.Bounds.Height} high");
+            if (name is "confirm" or "unused-tags") Assert.Equal(470, dialog.ClientSize.Width);
+            var band = dialog.GetVisualDescendants().OfType<Panel>().Single(p => p.Name == "Band");
+            Assert.Equal(new Rect(0, 0, dialog.ClientSize.Width, 22), Box(dialog, band));
+            // Yellow with its lines: most of the band is the bare yellow, some of it a line.
+            var yellow = Enumerable.Range(0, (int)dialog.ClientSize.Width).Count(at => Rgb(frame, at, 11) == Color.Parse("#FFFFF500"));
+            Assert.InRange(yellow, (int)dialog.ClientSize.Width / 2, (int)dialog.ClientSize.Width - 8);
+            Assert.Equal(Color.Parse(dark ? "#FF1F2020" : "#FFF2F2F1"), ((ISolidColorBrush)dialog.Background!).Color);
+            var title = dialog.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "DialogTitle");
+            Assert.Equal(FontWeight.Medium, title.FontWeight);
+            var buttons = dialog.GetVisualDescendants().OfType<ContentPresenter>().Single(p => p.Name == "Foot")
+                .GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
+            Assert.NotEmpty(buttons);
+            foreach (var button in buttons)
+            {
+                Assert.Equal(40, button.Bounds.Height, 0.5);
+                // With the 4 px of the second outline round it.
+                Assert.True(new Rect(dialog.ClientSize).Contains(Box(dialog, button).Inflate(4)), $"{button.Name} at {Box(dialog, button)}");
+                Assert.True(button.Bounds.Width >= button.DesiredSize.Width - button.Margin.Left - button.Margin.Right - 0.5,
+                    $"{button.Name} is cut");
+            }
+        }
+        finally
+        {
+            owner.Close();
+        }
+
+        static DialogLookTests.Subject Confirm(string title, string message, string confirm) =>
+            new(new ConfirmDialog(title, message, confirm, cancelByDefault: true, danger: true));
+    }
+
+    // The table's rows stand in the game's edge, as the facts do.
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_tags_table_has_edged_rows(bool dark)
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, dark ? ThemeMode.Dark : ThemeMode.Light);
+        await using var f = await FolderFixture.OpenAsync(3, width: 1440, height: 900);
+        f.Window.RequestedThemeVariant = ThemeVariant.Default;
+        await f.UntilAsync(() => f.Page.Grid!.Items.Count == 3, "the files");
+        await f.Host.Tags.AddAsync([.. f.Files], [TagFixture.Tag("landscape"), TagFixture.Tag("sky")], null,
+            TestContext.Current.CancellationToken);
+        f.Page.SelectedView = f.Page.NavItems.Single(n => n.Key == "tags");
+        await f.UntilAsync(() => f.Page.TagsPage!.Idle.IsCompleted && f.Page.TagsPage.Rows.Count == 2, "the tags");
+        await WholeLook.SettleAsync(f.Window);
+        var list = f.Named<ListBox>("TagList");
+        var rows = list.GetRealizedContainers().Select(c => Box(f.Window, c)).OrderBy(b => b.Y).ToList();
+        using var frame = Snapshots.Capture(f.Window, $"ef-{(dark ? "dark" : "light")}-tags-rows");
+
+        Assert.Equal(2, rows.Count);
+        var edge = Color.Parse(dark ? "#FF4F5153" : "#FFC2C2C1");
+        var x = (int)rows[0].X + 100;
+        Assert.Equal(edge, Rgb(frame, x, (int)rows[0].Y + 1));
+        Assert.Equal(edge, Rgb(frame, x, (int)rows[0].Bottom - 2));
+        Assert.NotEqual(edge, Rgb(frame, x, (int)rows[0].Y + 4));
     }
 
     private static Color Rgb(Avalonia.Media.Imaging.WriteableBitmap frame, int x, int y)

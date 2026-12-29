@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:ctl="using:Curio.App.Controls"
-                    xmlns:ef="using:Curio.App.Themes.Endfield">
+                    xmlns:ef="using:Curio.App.Themes.Endfield"
+                    xmlns:views="using:Curio.App.Views">
   <!-- The controls that have a shape of their own here. Their looks by state are plain styles (EndfieldTheme.axaml). -->
 
   <!-- A button: Base's, with the height lines that a main button and the Enter-marked one show on their right half, and
@@ -275,6 +276,10 @@
       </Border>
       <Border Background="{DynamicResource PageLinesBrush}" />
       <Border Background="{DynamicResource SidebarVeilBrush}" />
+      <!-- Start and Opening: the round screen behind the column, which stands in what the header strip leaves. -->
+      <ef:RadarField Part="Page" Margin="{StaticResource UnderStripPadding}" Ink="{DynamicResource TextPrimaryBrush}"
+                     Disk="{DynamicResource RadarDiskBrush}" Line="{DynamicResource RadarGoldBrush}"
+                     IsVisible="{Binding Outside, RelativeSource={RelativeSource TemplatedParent}}" />
     </Panel>
   </ControlTemplate>
 
@@ -346,5 +351,55 @@
       <Border Name="FocusRing" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2"
               CornerRadius="{TemplateBinding CornerRadius}" IsVisible="False" IsHitTestVisible="False" />
     </Panel>
+  </ControlTemplate>
+
+  <!-- A dialog: a square panel under the game's yellow band with its height lines, as the board's question. -->
+  <ControlTemplate x:Key="DialogTemplate" TargetType="views:DialogWindow">
+    <Panel>
+      <Border Name="PART_TransparencyFallback" IsHitTestVisible="False" />
+      <Border Background="{TemplateBinding Background}" />
+      <VisualLayerManager Name="PART_VisualLayerManager">
+        <Panel>
+          <Decorator Padding="{TemplateBinding OffScreenMargin}">
+            <!-- As Base's: the buttons stand at the foot and still come after the content, for Tab and screen readers. -->
+            <Grid RowDefinitions="Auto,Auto,*,Auto">
+              <Panel Name="Band" Height="22" Background="#FFFFF500" ClipToBounds="True"
+                     WindowDecorationProperties.ElementRole="TitleBar">
+                <ef:ContourLines Ink="#FF191919" Origin="-200,-130" Zoom="0.7727" Opacity="0.5" />
+              </Panel>
+              <Grid Name="Head" Grid.Row="1" ColumnDefinitions="*,Auto" Background="Transparent"
+                    WindowDecorationProperties.ElementRole="TitleBar">
+                <TextBlock Name="DialogTitle" Classes="title" Text="{TemplateBinding Title}" Margin="26,20,8,0" FontSize="21"
+                           FontWeight="Medium" LineHeight="26" TextWrapping="Wrap" AutomationProperties.HeadingLevel="1" />
+                <ctl:WindowButtons Grid.Column="1" CanMinimize="False" VerticalAlignment="Top" />
+              </Grid>
+              <ScrollViewer Name="Body" Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+                <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}" Margin="26,8,26,4" />
+              </ScrollViewer>
+              <ContentPresenter Name="Foot" Grid.Row="3" Content="{TemplateBinding Footer}" Margin="26,22,26,28" />
+            </Grid>
+          </Decorator>
+          <Border Classes="veil" />
+        </Panel>
+      </VisualLayerManager>
+    </Panel>
+  </ControlTemplate>
+
+  <!-- An empty page: on the round screen where there is room (RoundNote). -->
+  <ControlTemplate x:Key="EmptyNoteTemplate" TargetType="ctl:EmptyNote">
+    <ef:RoundNote ClipToBounds="True">
+      <ef:RadarField Part="Page" Ink="{DynamicResource TextPrimaryBrush}" Disk="{DynamicResource RadarDiskBrush}"
+                     Line="{DynamicResource RadarGoldBrush}" />
+      <ctl:ThemeIcon IconKey="{TemplateBinding IconKey}" Line="1.125" />
+      <TextBlock Name="Title" Classes="title" Text="{TemplateBinding Title}" LineHeight="26" TextAlignment="Center"
+                 TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
+                 IsVisible="{TemplateBinding Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Name="Text" Text="{TemplateBinding Text}" FontSize="{DynamicResource FontSizeBody}"
+                 Foreground="{DynamicResource TextSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap"
+                 IsVisible="{TemplateBinding Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                        IsVisible="{TemplateBinding Content, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    </ef:RoundNote>
   </ControlTemplate>
 </ResourceDictionary>

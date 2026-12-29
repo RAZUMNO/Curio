@@ -31,6 +31,10 @@ public class StartSnapshotTests
     [InlineData(ThemeMode.Dark, 1440, 900, "sp-start", "silver-palace")]
     [InlineData(ThemeMode.Dark, 900, 560, "sp-start-900", "silver-palace")]
     [InlineData(ThemeMode.Dark, 900, 560, "mda-start-900-dark")]
+    [InlineData(ThemeMode.Dark, 1440, 900, "ef-dark-start", "endfield")]
+    [InlineData(ThemeMode.Light, 1440, 900, "ef-light-start", "endfield")]
+    [InlineData(ThemeMode.Dark, 900, 560, "ef-dark-start-900", "endfield")]
+    [InlineData(ThemeMode.Light, 900, 560, "ef-light-start-900", "endfield")]
     public void Start(ThemeMode mode, int width, int height, string name, string key = "curio") => WithStart(mode, width, height, (window, _) =>
     {
         var logo = Visible<ContentControl>(window).Single(c => c.Name == "StartLogo");
@@ -55,6 +59,13 @@ public class StartSnapshotTests
             SkyReachesTheTop(window);
         }
 
+        if (key == "endfield")
+        {
+            TheRoundScreenStandsBehind(window);
+            var found = LookChecks.Contrast(window, name);
+            Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
+        }
+
         Snapshots.Capture(window, name);
     }, key);
 
@@ -62,6 +73,8 @@ public class StartSnapshotTests
     [InlineData(ThemeMode.Dark, 900, 560, "mda-start-damaged-dark")]
     [InlineData(ThemeMode.Light, 900, 560, "mda-start-damaged-light")]
     [InlineData(ThemeMode.Dark, 900, 560, "sp-start-damaged", "silver-palace")]
+    [InlineData(ThemeMode.Dark, 900, 560, "ef-dark-start-damaged", "endfield")]
+    [InlineData(ThemeMode.Light, 900, 560, "ef-light-start-damaged", "endfield")]
     public void Start_with_a_damaged_library(ThemeMode mode, int width, int height, string name, string key = "curio") => WithStart(mode, width, height, (window, shell) =>
     {
         var start = (StartPageViewModel)shell.CurrentPage!;
@@ -85,6 +98,18 @@ public class StartSnapshotTests
 
     // A low window has the small logo, where the theme has two sizes.
     private static double LogoSide(string key, int height) => key != "silver-palace" ? 64 : height < 700 ? 96 : 168;
+
+    // Endfield: the round screen of the main menu, behind the column in the middle of what the header strip leaves.
+    private static void TheRoundScreenStandsBehind(MainWindow window)
+    {
+        var field = Assert.Single(Visible<Curio.App.Themes.Endfield.RadarField>(window));
+        Assert.Equal(Curio.App.Themes.Endfield.RadarPart.Page, field.Part);
+        var column = window.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name is "StartColumn" or "OpeningColumn");
+        var centre = field.TranslatePoint(new Point(field.Bounds.Width / 2, field.Bounds.Height / 2), window)!.Value;
+        var middle = column.TranslatePoint(new Point(column.Bounds.Width / 2, column.Bounds.Height / 2), window)!.Value;
+        Assert.Equal(middle.X, centre.X, 1.0);
+        Assert.Equal(middle.Y, centre.Y, 1.0);
+    }
 
     // Behind the window's buttons is the page's own sky: no step in its colour where the header strip ends, and the
     // strip still drags the window.
@@ -111,6 +136,8 @@ public class StartSnapshotTests
     [InlineData(ThemeMode.Dark, "mda-opening-dark")]
     [InlineData(ThemeMode.Light, "mda-opening-light")]
     [InlineData(ThemeMode.Dark, "sp-opening", "silver-palace")]
+    [InlineData(ThemeMode.Dark, "ef-dark-opening", "endfield")]
+    [InlineData(ThemeMode.Light, "ef-light-opening", "endfield")]
     public async Task Opening(ThemeMode mode, string name, string key = "curio")
     {
         App.Themes.Apply(key, mode);
@@ -151,6 +178,13 @@ public class StartSnapshotTests
             Assert.Single(Visible<TextBlock>(window), t => t.Text == Strings.AppTitle);
             Snapshots.Capture(window, name);
             if (key == "silver-palace") SkyReachesTheTop(window);
+            if (key == "endfield")
+            {
+                TheRoundScreenStandsBehind(window);
+                var found = LookChecks.Contrast(window, name + "-bare");
+                Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
+            }
+
             gate.TrySetResult();
             await open;
         }

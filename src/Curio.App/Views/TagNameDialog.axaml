@@ -7,7 +7,7 @@
                     x:Class="Curio.App.Views.TagNameDialog"
                     x:DataType="vm:INameDialogViewModel"
                     Title="{Binding Title}"
-                    Width="{StaticResource DialogWidth}">
+                    Classes="narrow">
   <StackPanel Spacing="{StaticResource Space3}">
     <TextBlock x:Name="PromptText" Text="{Binding Prompt}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}" />
     <StackPanel>

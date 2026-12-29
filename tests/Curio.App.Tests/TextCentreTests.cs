@@ -143,6 +143,9 @@ public class TextCentreTests
             var add = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "AddFilesButton");
             var search = window.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "SearchText");
             search.Text = Capitals;
+            // A pack may draw height lines behind "Add files"; here they would be read as the words' ink.
+            foreach (var lines in window.GetVisualDescendants().OfType<Curio.App.Themes.Endfield.ContourLines>())
+                lines.IsVisible = false;
             Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             using var frame = window.CaptureRenderedFrame()!;

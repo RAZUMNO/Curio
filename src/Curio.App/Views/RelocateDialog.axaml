@@ -6,7 +6,7 @@
                     x:Class="Curio.App.Views.RelocateDialog"
                     x:DataType="vm:RelocateViewModel"
                     Title="{x:Static res:Strings.RelocateTitle}"
-                    Width="{StaticResource DialogWidth}">
+                    Classes="narrow">
   <StackPanel Spacing="{StaticResource Space3}">
     <TextBlock Text="{Binding IntroText}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}" />
     <CheckBox x:Name="VerifyAllBox" Content="{x:Static res:Strings.RelocateVerifyAll}" IsChecked="{Binding VerifyAll}"
