@@ -491,35 +491,76 @@ overrule any of them).
 - Not built, although §7.1 names them for the theme choice: the theme pictures and the sentence about Silver Palace's
   night version (MD-b).
 
+## Build amendments (MD-b)
+
+What Silver Palace, the second theme, built differently from the text above (**(C)** unless marked; the user can overrule
+any of them). Endfield and Blue Archive follow with plans of their own.
+
+**Theme kit and Settings**
+- Text sizes are each pack's, not shared (§5.1): Silver Palace's are one or two sizes larger (body 16, not 14). Its
+  lower-case letters are 0.41 of the size, Golos Text's 0.53.
+- A pack also gives its heading font, four fills that may be gradients or see-through, a backdrop template, the message's
+  colours, the grid's padding and the start logo's two sizes.
+- A night-only theme keeps the stored mode as it is. Settings says why the choice is off.
+- A theme's picture in Settings is made from the real library page over public-domain samples.
+- State looks of `/template/` parts are plain styles, never nested in a `ControlTheme`: Avalonia keeps the latter's
+  parts subscribed after a template is replaced, and with them the pack that left.
+- One hidden button may keep one left pack until it shows again (about 1 MB, not growing).
+
+**Silver Palace's library page**
+- The horizon at the bottom of the page never lies behind text (white on it is 1.8 : 1). With folders down to the bottom
+  the sidebar ends dark.
+- The count stands in the medallion above the raven and not again beside the title. Below 1100 px of width or 700 of
+  height the medallion goes and the count is beside the title.
+- Windows lower than 700 px get a low header (104 px, not 152): no raven, icon and name of a place on one line.
+- Below 1200 the header's tools are icons only.
+- The file's name is 24 (board 26). The facts stay a labelled list, so in a 900 px high window the rating can end below
+  the fold when a file has many tags.
+- The count ribbons stand 8 px out of their plates, so that 500,000 clears the icon.
+- A file without a name has no name plate on its tile. A picture shown whole does not move when selected.
+- The board's brighter picture under the pointer is not built.
+
+**Dialogs and other pages**
+- The curls of a dialog's silver frame stay inside its window (on the board they reach past it, which needs a
+  see-through window). They are smaller than the board's and have no stars.
+- The Tags page keeps its table (§7), on a dark plate.
+- The horizon also shows on the Start and Opening pages in high windows.
+
 ## What a new theme pack must supply
 
-From `ThemePack`, `TokenKeys` and the Curio pack as they are after MD-a.
+From `ThemePack`, `TokenKeys` and the two packs as they are after Silver Palace.
 
 1. **A class from `ThemePack`** in `Themes/<Name>/`: `Key`, `HasLight` (false hides the header's theme button and keeps
    the pack dark), `TilePainter` (set by a property initializer: the base constructor reads it), `CreateHeader()`,
-   `CreatePreviewFrame()`, and `Release()` if it decodes pictures.
+   `CreatePreviewFrame()`, and `Release()` if it decodes or draws pictures.
 2. **Its XAML**, as `CurioTheme.axaml`: merged tokens, icons and folder icon; the `LogoTemplate` data template;
-   `StyleInclude Base/Base.axaml` first, its own styles, `Base/Enter.axaml` last. A line in `ThemeList` and the name in
-   `Strings.resx`.
-3. **Every `TokenKeys.Brushes`**, in Light and Dark unless the theme is dark only, passing `TokenKeys.Pairs`
-   (surfaces, text, accent, danger, banners, field outline, link, selection, badge, folder colours, tag colours).
-4. **Every `TokenKeys.PackMetrics`** that the class does not set from its painter: the font
-   (`ContentControlThemeFontFamily`), the radii (tile, control, small, item, place, focus, enter, badge),
-   `PageSidebarReach` (how far the sidebar reaches up into the header) and `RaisedShadow`.
-5. **Every `TokenKeys.Icons`** (stroked geometries on a 20 grid), the window button glyphs and tile placeholders among
-   them.
-6. **Every `TokenKeys.Pictures`**: `LogoTemplate` and the six empty-page geometries (drawn at 56 px, stroked). The app
-   icon is not a pack's.
-7. **The folder icon**: `FolderIconTemplate` and the `ControlTheme` for `FolderIcon` (`Curio/Controls/FolderIcon.axaml`).
-8. **A tile painter** (`ITilePainter`: `CellSize`, `Measure`, `Paint`): everything a tile shows, with selected,
-   hovered and keyboard focus; it creates no controls and keeps its text layout.
-9. **A header**, data context `LibraryPageViewModel`, implementing `IPageHeader` (`SidebarEdge`, `SidebarRoom` and its
-   event, `SearchField`, `FocusSearch`, `FocusPanel`). It hosts `SearchBox`, `ImportCommands`, `WindowButtons`, the four
-   places, Jobs, Review, Check, the theme button and Settings, each with a name and tooltip, marks its empty background as
-   the title bar, and hides what `page.Layout` says. A header whose search box depends on the place names must give
-   `PageLayout.For` the width it would have with names, or it can swing.
-10. **A preview frame**, data context `PreviewViewModel`: picture, placeholder icon, and for several files the stack
-    and the count.
+   `StyleInclude Base/Base.axaml` first, its own styles, `Base/Enter.axaml` last. A `ThemeEntry` in `ThemeList` (key,
+   name in `Strings.resx`, `HasLight`, picture, how to make the pack).
+3. **Its picture** for Settings, `Assets/Themes/<key>.webp`, at most 60 KB, made by the `ThemePictures` test
+   (`CURIO_MAKE_THEME_PICTURES=1`), which also makes the README's picture in `docs/pictures/`.
+4. **Every `TokenKeys.Brushes`** (the message's and the start page's name among them), in Light and Dark unless the theme
+   is dark only, passing `TokenKeys.Pairs`.
+5. **Every `TokenKeys.Fills`** (main buttons, sidebar, page, panels): solid, gradient or see-through. Every stop of the
+   main buttons' fill is checked against the text on it.
+6. **Every `TokenKeys.TextMetrics`**: the text sizes and line heights, the headings' font and weight.
+7. **Every `TokenKeys.PackMetrics`** that the class does not set from its painter: the font
+   (`ContentControlThemeFontFamily`), `GridPadding`, the radii, `PageSidebarReach`, `RaisedShadow`, the start logo's two
+   sizes.
+8. **Every `TokenKeys.Icons`**: stroked geometries on a 20 grid. Where only `ThemeIcon` draws a key, a `FilledIcon`
+   (filled, on a grid of its own) may stand instead; placeholders and window buttons stay stroked.
+9. **Every `TokenKeys.Pictures`**: `LogoTemplate` and the six empty-page geometries. The app icon is not a pack's.
+10. **`BackdropTemplate`**: what lies behind the panes and behind Start and Opening; empty if there is nothing. `Art`
+    (`:plain` when off) says the window has room for big pictures, `Outside` that no library page shows.
+11. **The folder icon**: `FolderIconTemplate` and the `ControlTheme` for `FolderIcon`.
+12. **A tile painter** (`ITilePainter`: `CellSize`, `Measure`, `Paint`): everything a tile shows, with selected,
+    hovered and keyboard focus; it creates no controls and keeps its text layout.
+13. **A header** from `PageHeader`, data context `LibraryPageViewModel`, implementing `IPageHeader` (with `ShowsCount`: a
+    header that shows the count itself hides the title row's). It hosts `SearchBox`, `ImportCommands`, `WindowButtons`,
+    the four places, Jobs, Review, Check, the theme button and Settings, each with a name and tooltip, marks its empty
+    background as the title bar, and hides what `page.Layout` says. A header whose search box depends on the place names
+    must give `PageLayout.For` the width it would have with names, or it can swing.
+14. **A preview frame**, data context `PreviewViewModel`: picture, placeholder icon, and for several files the stack
+    (`CardStack`) and the count.
 
 Optional, only where it draws differently:
 - A control's shape, by giving a `ControlTemplate` of that key and keeping its part names: `ButtonTemplate`,
@@ -528,13 +569,15 @@ Optional, only where it draws differently:
   `MenuTemplate`, `MenuItemTemplate`, `SeparatorTemplate`, `ToolTipTemplate`, `ScrollBarTemplate`, `ScrollThumbTemplate`,
   `ScrollPageTemplate`, `ProgressBarTemplate`, `GridSplitterTemplate`, `TagChipTemplate`, `TagChipButtonTemplate`,
   `EmptyNoteTemplate`.
-- The small radii and the chip's point: the keys in `Base/Shapes.axaml`.
+- The small radii and the chip's point: the keys in `Base/Shapes.axaml`. Notched and pointed plates: `PlateShape`.
 
-**What the kit cannot do yet** (MD-b has to add it):
-- No place for a theme's pictures behind the sidebar, the preview or the header beyond what its own header and preview
-  frame draw: `PageLayout.Art` is worked out but nothing reads it.
-- The empty pages take stroked geometries only, not bitmaps (Blue Archive's city in the empty Trash).
-- Settings has no theme choice.
-- The pack tests run over every entry of `ThemeList`, but the header tests (named parts, Tab order) run on the default
-  pack only.
+Rules:
+- State looks of `/template/` parts are plain styles (as `Base/States.axaml`), never nested in a `ControlTheme`.
+- A pack uses nothing of another pack's; what two packs need goes to `Controls/` or `Themes/Base/`.
 - A pack that lacks a look for a control the pack before styled keeps that old pack alive: cover every control.
+
+**What the kit cannot do yet**
+- The empty pages' pictures are geometries. A bitmap (Blue Archive's city in the empty Trash) needs the pack's own
+  `EmptyNoteTemplate` or control.
+- The dialog frame cannot reach past its window.
+- A theme's header cannot be shorter or taller by setting: it decides its own rows from the window's size.
