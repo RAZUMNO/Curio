@@ -213,8 +213,8 @@
   <CornerRadius x:Key="ScrollThumbRadius">2</CornerRadius>
   <CornerRadius x:Key="DotRadius">0</CornerRadius>
 
-  <!-- Stand-in until Task 2: the sidebar reaches up beside the places, as far as the stand-in header's row is high. -->
-  <x:Double x:Key="PageSidebarReach">38</x:Double>
+  <!-- The header ends in a straight line: the sidebar starts under it. -->
+  <x:Double x:Key="PageSidebarReach">0</x:Double>
 
   <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
   <!-- A button as high as the field beside it, both with one baseline. Google Sans's capitals stand half a px high in a

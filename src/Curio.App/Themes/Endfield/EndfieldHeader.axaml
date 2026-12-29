@@ -1,132 +1,414 @@
 <ctl:PageHeader xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Curio.App.ViewModels"
-             xmlns:views="using:Curio.App.Views"
-             xmlns:res="using:Curio.App.Resources"
-             xmlns:ctl="using:Curio.App.Controls"
-             xmlns:ef="using:Curio.App.Themes.Endfield"
-             x:Class="Curio.App.Themes.Endfield.EndfieldHeader"
-             x:DataType="vm:LibraryPageViewModel"
-             Classes.bare="{Binding !Layout.PanelLabels}">
-  <!-- Stand-in until Task 2: two plain rows, the logo, search and Add files over the places and the right side's
-       buttons. -->
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:Curio.App.ViewModels"
+                xmlns:views="using:Curio.App.Views"
+                xmlns:res="using:Curio.App.Resources"
+                xmlns:ctl="using:Curio.App.Controls"
+                xmlns:ef="using:Curio.App.Themes.Endfield"
+                x:Class="Curio.App.Themes.Endfield.EndfieldHeader"
+                x:DataType="vm:LibraryPageViewModel">
+  <!-- As docs/design/boards/endfield-{dark,light}.html draw it: the logo's light plate, the places as the game's menu
+       entries, the field of circles behind them, search and Add files, and the tools in one hatched pill. Where the sizes
+       follow the window, the code sets them. -->
   <ctl:PageHeader.Resources>
-    <GridLength x:Key="TopRow">52</GridLength>
-    <GridLength x:Key="PlacesRow">38</GridLength>
-    <!-- Takes all the room up to the search box's width, before the empty column beside it does. -->
-    <GridLength x:Key="SearchColumn">10000*</GridLength>
-    <x:Double x:Key="SearchFieldWidth">420</x:Double>
-    <x:Double x:Key="SearchFieldHeight">34</x:Double>
-    <x:Double x:Key="LogoHeight">42</x:Double>
-    <x:Double x:Key="LogoGap">11</x:Double>
-    <x:Double x:Key="SmallIconSize">12</x:Double>
-    <x:Double x:Key="PlusIconSize">14</x:Double>
-    <x:Double x:Key="HeaderIconSize">16</x:Double>
-    <x:Double x:Key="AddGap">7</x:Double>
-    <x:Double x:Key="SplitGap">1</x:Double>
-    <x:Double x:Key="SplitArrowWidth">28</x:Double>
-    <x:Double x:Key="PlaceGap">2</x:Double>
-    <x:Double x:Key="CountMinWidth">16</x:Double>
-    <x:Double x:Key="WaitingSize">7</x:Double>
-    <Thickness x:Key="WaitingRing">1.5</Thickness>
-    <Thickness x:Key="LogoMargin">8,0,0,0</Thickness>
-    <Thickness x:Key="LogoPadding">10,0</Thickness>
-    <Thickness x:Key="SearchIconMargin">11,0,0,0</Thickness>
-    <Thickness x:Key="SearchTextPadding">9,0.5,11,-0.5</Thickness>
-    <Thickness x:Key="AddMargin">10,0,14,0</Thickness>
-    <Thickness x:Key="AddPadding">12,0.5,13,0</Thickness>
-    <Thickness x:Key="PanelsMargin">0,0,10,0</Thickness>
-    <Thickness x:Key="BarePanelPadding">8,0</Thickness>
-    <!-- Up and right of its icon. -->
-    <Thickness x:Key="WaitingMargin">0,-3,-4,0</Thickness>
-    <CornerRadius x:Key="WaitingRadius">4</CornerRadius>
-    <CornerRadius x:Key="AddRadius">7,0,0,7</CornerRadius>
-    <CornerRadius x:Key="MoreRadius">0,7,7,0</CornerRadius>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="FieldDiskBrush" Color="#FF000000" />
+          <LinearGradientBrush x:Key="PlateFillBrush" StartPoint="106.5,-18.8" EndPoint="133.5,134.8">
+            <GradientStop Offset="0.45" Color="#FFF1F1EF" />
+            <GradientStop Offset="1" Color="#FFCBCCC9" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="CapLineBrush" Color="#FF77797A" />
+          <SolidColorBrush x:Key="CapFillBrush" Color="#B80C0E0F" />
+          <SolidColorBrush x:Key="TrayFillBrush" Color="#FF333433" />
+          <SolidColorBrush x:Key="TrayLineBrush" Color="#FF4A4B4A" />
+          <LinearGradientBrush x:Key="TrayHatchBrush" SpreadMethod="Repeat" StartPoint="0,0" EndPoint="4.243,4.243">
+            <GradientStop Offset="0" Color="#1AFFFFFF" />
+            <GradientStop Offset="0.333" Color="#1AFFFFFF" />
+            <GradientStop Offset="0.333" Color="#00FFFFFF" />
+            <GradientStop Offset="1" Color="#00FFFFFF" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="DiscBrush" Color="#FFEFEFEC" />
+          <SolidColorBrush x:Key="DiscInkBrush" Color="#FF4A4B4A" />
+          <BoxShadows x:Key="DiscShadow">0 2 4 0 #66000000, inset 0 0 0 1 #80FFFFFF</BoxShadows>
+          <BoxShadows x:Key="AddShadow">0 3 10 0 #61000000</BoxShadows>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="FieldDiskBrush" Color="#FFFFFFFF" />
+          <LinearGradientBrush x:Key="PlateFillBrush" StartPoint="106.5,-18.8" EndPoint="133.5,134.8">
+            <GradientStop Offset="0.45" Color="#FFFFFFFF" />
+            <GradientStop Offset="1" Color="#FFE2E2E0" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="CapLineBrush" Color="#FF8C8E8C" />
+          <SolidColorBrush x:Key="CapFillBrush" Color="#FFFFFFFF" />
+          <SolidColorBrush x:Key="TrayFillBrush" Color="#FFFFFFFF" />
+          <SolidColorBrush x:Key="TrayLineBrush" Color="#FFC9CAC8" />
+          <LinearGradientBrush x:Key="TrayHatchBrush" SpreadMethod="Repeat" StartPoint="0,0" EndPoint="4.243,4.243">
+            <GradientStop Offset="0" Color="#17000000" />
+            <GradientStop Offset="0.333" Color="#17000000" />
+            <GradientStop Offset="0.333" Color="#00000000" />
+            <GradientStop Offset="1" Color="#00000000" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="DiscBrush" Color="#FF191919" />
+          <SolidColorBrush x:Key="DiscInkBrush" Color="#FFFFFFFF" />
+          <BoxShadows x:Key="DiscShadow">0 1 3 0 #59000000</BoxShadows>
+          <BoxShadows x:Key="AddShadow">0 3 8 0 #47000000</BoxShadows>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+
+      <!-- The same in both modes: what stands on the light plate or on yellow, the golden circle and the orange mark. -->
+      <SolidColorBrush x:Key="PlateInkBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="YellowBrush" Color="#FFFFF500" />
+      <SolidColorBrush x:Key="MenuDiscBrush" Color="#FF4A4A12" />
+      <SolidColorBrush x:Key="OnMenuDiscBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="GoldHeaderBrush" Color="#80B8860B" />
+      <SolidColorBrush x:Key="WaitingBrush" Color="#FFFF7500" />
+      <SolidColorBrush x:Key="WaitingLineBrush" Color="#8CFF7500" />
+
+      <!-- The places: the icon in its ring is 54, the key cap over it 21, the name under it 20. -->
+      <x:Double x:Key="PlaceHeight">100</x:Double>
+      <x:Double x:Key="BarePlaceHeight">76</x:Double>
+      <x:Double x:Key="CapHeight">21</x:Double>
+      <x:Double x:Key="CapMinWidth">30</x:Double>
+      <x:Double x:Key="CapTextSize">12.5</x:Double>
+      <x:Double x:Key="CapTextLine">17</x:Double>
+      <x:Double x:Key="RingBox">54</x:Double>
+      <x:Double x:Key="PlaceIconSize">42</x:Double>
+      <x:Double x:Key="PlaceIconHalo">3.2</x:Double>
+      <x:Double x:Key="NameLine">20</x:Double>
+      <!-- The logo: the lettering, and under it the library menu. -->
+      <x:Double x:Key="LetterWidth">151</x:Double>
+      <x:Double x:Key="LetterHeight">36</x:Double>
+      <!-- Search and Add files. -->
+      <x:Double x:Key="SearchHeight">38</x:Double>
+      <x:Double x:Key="SearchTextSize">15</x:Double>
+      <x:Double x:Key="SearchIconSize">14</x:Double>
+      <x:Double x:Key="AddHeight">42</x:Double>
+      <x:Double x:Key="AddTextSize">15</x:Double>
+      <x:Double x:Key="PlusRingSize">26</x:Double>
+      <x:Double x:Key="MenuDiscSize">34</x:Double>
+      <x:Double x:Key="MenuHalfWidth">38</x:Double>
+      <!-- The tools. -->
+      <x:Double x:Key="TrayHeight">36</x:Double>
+      <x:Double x:Key="ToolHeight">28</x:Double>
+      <x:Double x:Key="DiscSize">28</x:Double>
+      <x:Double x:Key="ToolIconSize">16</x:Double>
+
+      <ControlTemplate x:Key="BareTemplate" TargetType="Button">
+        <Panel Background="Transparent">
+          <ContentPresenter Name="Content" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Foreground="{TemplateBinding Foreground}" Padding="{TemplateBinding Padding}" />
+        </Panel>
+      </ControlTemplate>
+
+      <!-- The yellow pill's left half: the ringed plus and the words. -->
+      <ControlTemplate x:Key="AddTemplate" TargetType="Button">
+        <Panel Background="Transparent">
+          <Border Name="Shade" CornerRadius="21,0,0,21" IsHitTestVisible="False" />
+          <StackPanel Orientation="Horizontal" Margin="{TemplateBinding Padding}">
+            <Panel Width="{StaticResource PlusRingSize}" Height="{StaticResource PlusRingSize}" VerticalAlignment="Center">
+              <Ellipse Stroke="{TemplateBinding Foreground}" StrokeThickness="2" />
+              <Path Data="M13,9 V17 M9,13 H17" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.75" />
+            </Panel>
+            <ContentPresenter Name="Content" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Panel>
+      </ControlTemplate>
+      <!-- Its right half: the dark disc that opens the menu. -->
+      <ControlTemplate x:Key="MoreTemplate" TargetType="Button">
+        <Panel Background="Transparent">
+          <Border Name="Shade" CornerRadius="0,21,21,0" IsHitTestVisible="False" />
+          <Border Name="Disc" Width="{StaticResource MenuDiscSize}" Height="{StaticResource MenuDiscSize}" CornerRadius="17"
+                  Background="{StaticResource MenuDiscBrush}" HorizontalAlignment="Left">
+            <Path Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Data="M2.4,4.25 h12.2 M2.4,8.5 h12.2 M2.4,12.75 h12.2" Stroke="{StaticResource OnMenuDiscBrush}"
+                  StrokeThickness="1.7" />
+          </Border>
+        </Panel>
+      </ControlTemplate>
+    </ResourceDictionary>
   </ctl:PageHeader.Resources>
 
   <ctl:PageHeader.Styles>
     <StyleInclude Source="avares://Curio/Controls/PageHeader.axaml" />
-    <Style Selector="Button#LibraryMenuButton">
-      <Setter Property="Height" Value="{StaticResource LogoHeight}" />
-      <Setter Property="Margin" Value="{StaticResource LogoMargin}" />
-      <Setter Property="Padding" Value="{StaticResource LogoPadding}" />
+
+    <Style Selector="Button.caption">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="38" />
     </Style>
+
+    <!-- The library menu, on the light plate in both modes. -->
+    <Style Selector="Button#LibraryMenuButton">
+      <Setter Property="Template" Value="{StaticResource BareTemplate}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <ctl:FocusOutline Margin="{StaticResource FocusOutlineMargin}">
+            <Border Name="FocusOutline" BorderThickness="2" CornerRadius="4" BorderBrush="{StaticResource PlateInkBrush}" />
+          </ctl:FocusOutline>
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+
+    <!-- Search: a pill with the glass at its right. -->
     <Style Selector="views|SearchBox TextBox">
-      <Setter Property="MinHeight" Value="{StaticResource SearchFieldHeight}" />
-      <Setter Property="Height" Value="{StaticResource SearchFieldHeight}" />
-      <Setter Property="Padding" Value="{StaticResource SearchTextPadding}" />
+      <Setter Property="MinHeight" Value="{StaticResource SearchHeight}" />
+      <Setter Property="Height" Value="{StaticResource SearchHeight}" />
+      <Setter Property="Padding" Value="16,1,5,0.5" />
+      <Setter Property="FontSize" Value="{StaticResource SearchTextSize}" />
     </Style>
     <Style Selector="views|SearchBox ctl|ThemeIcon.search">
-      <Setter Property="Margin" Value="{StaticResource SearchIconMargin}" />
-      <Setter Property="Size" Value="{StaticResource HeaderIconSize}" />
+      <Setter Property="Margin" Value="0,0,12,0" />
+      <Setter Property="Size" Value="{StaticResource SearchIconSize}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
 
-    <!-- Add files: one button in two halves. -->
-    <Style Selector="views|ImportCommands StackPanel#Split">
-      <Setter Property="Spacing" Value="{StaticResource SplitGap}" />
-    </Style>
+    <!-- Add files: one yellow pill, which the header draws behind its two buttons. -->
     <Style Selector="views|ImportCommands Button.main">
-      <Setter Property="MinHeight" Value="{StaticResource SearchFieldHeight}" />
-      <Setter Property="Height" Value="{StaticResource SearchFieldHeight}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Height" Value="{StaticResource AddHeight}" />
+      <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
     </Style>
     <Style Selector="views|ImportCommands Button.add">
-      <Setter Property="CornerRadius" Value="{StaticResource AddRadius}" />
-      <Setter Property="Padding" Value="{StaticResource AddPadding}" />
-    </Style>
-    <Style Selector="views|ImportCommands Button.add StackPanel">
-      <Setter Property="Spacing" Value="{StaticResource AddGap}" />
-    </Style>
-    <Style Selector="views|ImportCommands ctl|ThemeIcon.plus">
-      <Setter Property="Size" Value="{StaticResource PlusIconSize}" />
-    </Style>
-    <Style Selector="views|ImportCommands Button.more">
-      <Setter Property="CornerRadius" Value="{StaticResource MoreRadius}" />
-      <Setter Property="Width" Value="{StaticResource SplitArrowWidth}" />
-      <Setter Property="Padding" Value="0" />
-    </Style>
-    <Style Selector="views|ImportCommands ctl|ThemeIcon.arrow">
-      <Setter Property="Size" Value="{StaticResource SmallIconSize}" />
-    </Style>
-
-    <Style Selector="TextBlock.count">
-      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="FontFeatures" Value="tnum" />
-      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="ToggleButton.place TextBlock.count">
-      <Setter Property="MinWidth" Value="{StaticResource CountMinWidth}" />
-    </Style>
-    <Style Selector="Border.waiting">
-      <Setter Property="Width" Value="{StaticResource WaitingSize}" />
-      <Setter Property="Height" Value="{StaticResource WaitingSize}" />
-      <Setter Property="CornerRadius" Value="{StaticResource WaitingRadius}" />
-      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource ChromeBrush}" />
-      <Setter Property="BorderThickness" Value="{StaticResource WaitingRing}" />
-      <Setter Property="HorizontalAlignment" Value="Right" />
-      <Setter Property="VerticalAlignment" Value="Top" />
-      <Setter Property="Margin" Value="{StaticResource WaitingMargin}" />
-    </Style>
-    <Style Selector="ToggleButton.place:checked Border.waiting">
-      <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBaseBrush}" />
-    </Style>
-
-    <!-- The right side's buttons, theme and Settings: one row of one kind. -->
-    <Style Selector="Button.tool, ToggleButton.panel">
-      <Setter Property="MinHeight" Value="{StaticResource PanelToggleHeight}" />
-    </Style>
-    <!-- Marked by its fill; a heavier word would move its neighbours. -->
-    <Style Selector="ToggleButton.panel:checked">
+      <Setter Property="Template" Value="{StaticResource AddTemplate}" />
+      <Setter Property="Padding" Value="9,0,19,0" />
+      <Setter Property="FontSize" Value="{StaticResource AddTextSize}" />
       <Setter Property="FontWeight" Value="Medium" />
     </Style>
-    <Style Selector="ef|EndfieldHeader.bare TextBlock.label, ef|EndfieldHeader.bare Panel.label">
+    <!-- The words, after the ring; the icon of every theme's button is drawn by the template here. -->
+    <Style Selector="views|ImportCommands Button.add TextBlock">
+      <Setter Property="Margin" Value="12,1,0,0" />
+    </Style>
+    <Style Selector="views|ImportCommands ctl|ThemeIcon">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="ef|EndfieldHeader.bare Button.tool, ef|EndfieldHeader.bare ToggleButton.panel">
-      <Setter Property="Padding" Value="{StaticResource BarePanelPadding}" />
+    <Style Selector="views|ImportCommands Button.more">
+      <Setter Property="Template" Value="{StaticResource MoreTemplate}" />
+      <Setter Property="Width" Value="{StaticResource MenuHalfWidth}" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.more:pointerover /template/ Border#Disc">
+      <Setter Property="Background" Value="{StaticResource PlateInkBrush}" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.more:flyout-open /template/ Border#Disc">
+      <Setter Property="Background" Value="{StaticResource PlateInkBrush}" />
+    </Style>
+    <Style Selector="ef|EndfieldHeader.shortadd views|ImportCommands Button.add TextBlock">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ef|EndfieldHeader.shortadd views|ImportCommands Button.add">
+      <Setter Property="Padding" Value="9,0,8,0" />
+      <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.HeaderAddFiles}" />
+    </Style>
+
+    <!-- A place: key cap with the count, the icon in its broken ring, the name. No plate behind it. -->
+    <Style Selector="ToggleButton.place">
+      <Setter Property="Template" Value="{StaticResource BareTemplate}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Height" Value="{StaticResource PlaceHeight}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="{DynamicResource PlaceWidth}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Top" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <Border Name="FocusOutline" BorderThickness="2" CornerRadius="8" BorderBrush="{DynamicResource FocusBrush}" />
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+    <!-- The fill of a checked toggle is Base's; here the key cap and the ring say which place is open. -->
+    <Style Selector="ToggleButton.place:checked">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Border.cap">
+      <Setter Property="Height" Value="{StaticResource CapHeight}" />
+      <Setter Property="MinWidth" Value="{StaticResource CapMinWidth}" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CapLineBrush}" />
+      <Setter Property="Background" Value="{DynamicResource CapFillBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.cap TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource CapTextSize}" />
+      <Setter Property="LineHeight" Value="{StaticResource CapTextLine}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ef|EndfieldHeader.tight Border.cap">
+      <Setter Property="Padding" Value="3,0" />
+    </Style>
+    <Style Selector="ToggleButton.place:pointerover Border.cap">
+      <Setter Property="BorderBrush" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.place:checked Border.cap">
+      <Setter Property="BorderBrush" Value="{DynamicResource OnBrush}" />
+      <Setter Property="Background" Value="{DynamicResource OnBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.place:checked Border.cap TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OnTextBrush}" />
+    </Style>
+    <Style Selector="Canvas.ring">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="rotate(-40deg)" />
+    </Style>
+    <Style Selector="ToggleButton.place:pointerover Canvas.ring">
+      <Setter Property="Opacity" Value="0.4" />
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    </Style>
+    <Style Selector="ToggleButton.place:checked Canvas.ring">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    </Style>
+    <!-- The ring turns into place only where things may move. -->
+    <Style Selector="ef|EndfieldHeader:not(.still) Canvas.ring">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="ToggleButton.place ctl|ThemeIcon">
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="Size" Value="{StaticResource PlaceIconSize}" />
+      <Setter Property="Halo" Value="{DynamicResource ChromeBrush}" />
+      <Setter Property="HaloWidth" Value="{StaticResource PlaceIconHalo}" />
+    </Style>
+    <Style Selector="TextBlock.placename">
+      <Setter Property="LineHeight" Value="{StaticResource NameLine}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ef|EndfieldHeader.bareplaces TextBlock.placename">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ef|EndfieldHeader.bareplaces ToggleButton.place" x:DataType="vm:PlaceViewModel">
+      <Setter Property="Height" Value="{StaticResource BarePlaceHeight}" />
+      <Setter Property="ToolTip.Tip" Value="{Binding Title}" />
+    </Style>
+
+    <!-- Something waits: the orange square on the corner, with a thin outline. On a tool's disc it is smaller. -->
+    <Style Selector="Panel.waiting">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Margin" Value="0,-1,-4,0" />
+      <Setter Property="RenderTransform" Value="rotate(45deg)" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <Style Selector="Panel.waiting > Border.outline">
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{StaticResource WaitingLineBrush}" />
+    </Style>
+    <Style Selector="Panel.waiting > Border.mark">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ChromeBrush}" />
+      <Setter Property="Background" Value="{StaticResource WaitingBrush}" />
+    </Style>
+    <Style Selector="Button.tool Panel.waiting">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="Margin" Value="0,-2,-2,0" />
+    </Style>
+    <Style Selector="Button.tool Panel.waiting > Border.mark">
+      <Setter Property="Width" Value="10" />
+      <Setter Property="Height" Value="10" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+
+    <!-- A tool: the word, then a round disc that turns yellow under the pointer and while its panel is open. -->
+    <Style Selector=":is(Button).tool">
+      <Setter Property="Template" Value="{StaticResource BareTemplate}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="Padding" Value="5,0,0,0" />
+      <Setter Property="Height" Value="{StaticResource ToolHeight}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <!-- Round the word and the disc, off the line after them. -->
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <Border Name="FocusOutline" Margin="0,0,14,0" BorderThickness="2" CornerRadius="14"
+                  BorderBrush="{DynamicResource FocusBrush}" />
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ef|EndfieldHeader.bare :is(Button).tool">
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <Border Name="FocusOutline" Margin="0,0,10,0" BorderThickness="2" CornerRadius="14"
+                  BorderBrush="{DynamicResource FocusBrush}" />
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+    <!-- No line follows the last. -->
+    <Style Selector="ef|EndfieldHeader Button#SettingsButton">
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <Border Name="FocusOutline" BorderThickness="2" CornerRadius="14" BorderBrush="{DynamicResource FocusBrush}" />
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ToggleButton.tool:checked">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Border.disc">
+      <Setter Property="Width" Value="{StaticResource DiscSize}" />
+      <Setter Property="Height" Value="{StaticResource DiscSize}" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Background" Value="{DynamicResource DiscBrush}" />
+      <Setter Property="BoxShadow" Value="{DynamicResource DiscShadow}" />
+    </Style>
+    <Style Selector="Border.disc ctl|ThemeIcon">
+      <Setter Property="Size" Value="{StaticResource ToolIconSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource DiscInkBrush}" />
+    </Style>
+    <Style Selector=":is(Button).tool:pointerover Border.disc">
+      <Setter Property="Background" Value="{StaticResource YellowBrush}" />
+    </Style>
+    <Style Selector=":is(Button).tool:pointerover Border.disc ctl|ThemeIcon">
+      <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.tool:checked Border.disc">
+      <Setter Property="Background" Value="{StaticResource YellowBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.tool:checked Border.disc ctl|ThemeIcon">
+      <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
+    </Style>
+    <!-- The line between two tools. -->
+    <Style Selector="Border.between">
+      <Setter Property="Width" Value="1" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Margin" Value="2,0,7,0" />
+      <Setter Property="Background" Value="{DynamicResource TrayLineBrush}" />
+    </Style>
+    <Style Selector="ef|EndfieldHeader.bare StackPanel#Panels TextBlock.label, ef|EndfieldHeader.bare StackPanel#Panels Panel.label">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ef|EndfieldHeader.bare :is(Button).tool">
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ef|EndfieldHeader.bare Border.between">
+      <Setter Property="Margin" Value="0,0,5,0" />
     </Style>
     <Style Selector="ef|EndfieldHeader.bare ToggleButton#JobsButton">
       <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.RightPaneJobs}" />
@@ -140,156 +422,198 @@
     <Style Selector="ef|EndfieldHeader.bare Button#SettingsButton">
       <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.HeaderSettings}" />
     </Style>
-    <Style Selector="ef|EndfieldHeader.bareplaces TextBlock.placename">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="ef|EndfieldHeader.bareplaces ToggleButton.place" x:DataType="vm:PlaceViewModel">
-      <Setter Property="ToolTip.Tip" Value="{Binding Title}" />
-    </Style>
   </ctl:PageHeader.Styles>
 
-  <Grid>
-    <Grid.RowDefinitions>
-      <RowDefinition Height="{StaticResource TopRow}" />
-      <RowDefinition Height="{StaticResource PlacesRow}" />
-    </Grid.RowDefinitions>
+  <Panel>
+    <!-- Behind everything, so that only the empty parts drag the window and a double click there maximizes. What is
+         drawn over it here takes no pointer. -->
+    <Border x:Name="TitleBar" Background="{DynamicResource ChromeBrush}" WindowDecorationProperties.ElementRole="TitleBar" />
+    <ef:RadarField x:Name="Field" Ink="{DynamicResource TextPrimaryBrush}" Disk="{DynamicResource FieldDiskBrush}"
+                   Line="{StaticResource GoldHeaderBrush}" />
+    <Border Height="1" VerticalAlignment="Bottom" IsHitTestVisible="False" Background="{DynamicResource SeparatorBrush}" />
+    <ef:EndfieldPlate x:Name="Plate" Width="262" HorizontalAlignment="Left" Fill="{DynamicResource PlateFillBrush}" />
 
-    <!-- Behind everything, so that only the empty parts drag the window and a double click there maximizes. -->
-    <Border x:Name="TitleBar" Grid.RowSpan="2" Background="{DynamicResource ChromeBrush}"
-            WindowDecorationProperties.ElementRole="TitleBar" />
-
-    <Grid>
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="{StaticResource SearchColumn}" MaxWidth="{StaticResource SearchFieldWidth}" />
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="Auto" />
-      </Grid.ColumnDefinitions>
-
-      <Button x:Name="LibraryMenuButton" Classes="quiet" VerticalAlignment="Center"
-              ToolTip.Tip="{x:Static res:Strings.HeaderLibraryTip}"
-              AutomationProperties.Name="{x:Static res:Strings.HeaderLibraryMenu}">
-        <StackPanel Orientation="Horizontal" Spacing="{StaticResource LogoGap}">
-          <TextBlock Text="{x:Static res:Strings.AppTitle}" VerticalAlignment="Center"
-                     FontSize="{DynamicResource FontSizeLarge}" FontWeight="Medium" />
-          <ctl:ThemeIcon IconKey="ArrowGeometry" Size="{StaticResource SmallIconSize}" VerticalAlignment="Center"
-                         Foreground="{DynamicResource TextSecondaryBrush}" />
+    <Button x:Name="LibraryMenuButton" HorizontalAlignment="Left" VerticalAlignment="Top"
+            ToolTip.Tip="{x:Static res:Strings.HeaderLibraryTip}"
+            AutomationProperties.Name="{x:Static res:Strings.HeaderLibraryMenu}">
+      <StackPanel Spacing="13">
+        <Viewbox Width="{StaticResource LetterWidth}" Height="{StaticResource LetterHeight}" HorizontalAlignment="Left">
+          <Canvas Width="184" Height="44">
+            <Path Data="{DynamicResource EndfieldLetters}" Fill="{StaticResource PlateInkBrush}" />
+          </Canvas>
+        </Viewbox>
+        <StackPanel Orientation="Horizontal" Spacing="7">
+          <TextBlock x:Name="LibraryWord" Text="{x:Static res:Strings.HeaderLibraryTip}" FontSize="{DynamicResource FontSizeBody}"
+                     LineHeight="18" FontWeight="Medium" />
+          <Path Width="10" Height="10" Data="M2.2,3.9 L5,6.7 7.8,3.9" Stroke="{StaticResource PlateInkBrush}"
+                StrokeThickness="1.45" VerticalAlignment="Center" />
         </StackPanel>
-        <Button.Flyout>
-          <MenuFlyout Placement="BottomEdgeAlignedLeft">
-            <MenuItem x:Name="CloseLibraryMenuItem" Header="{x:Static res:Strings.LibraryMenuClose}"
-                      Command="{Binding CloseLibraryCommand}" />
-            <MenuItem x:Name="OpenAnotherMenuItem" Header="{x:Static res:Strings.LibraryMenuOpenAnother}"
-                      Command="{Binding OpenAnotherCommand}" />
-            <MenuItem x:Name="RestoreBackupMenuItem" Header="{x:Static res:Strings.RestoreMenu}"
-                      Command="{Binding RestoreBackupCommand}" />
-            <MenuItem x:Name="SettingsMenuItem" Header="{x:Static res:Strings.LibraryMenuSettings}"
-                      Command="{Binding OpenSettingsCommand}" />
-          </MenuFlyout>
-        </Button.Flyout>
-      </Button>
+      </StackPanel>
+      <Button.Flyout>
+        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+          <MenuItem x:Name="CloseLibraryMenuItem" Header="{x:Static res:Strings.LibraryMenuClose}"
+                    Command="{Binding CloseLibraryCommand}" />
+          <MenuItem x:Name="OpenAnotherMenuItem" Header="{x:Static res:Strings.LibraryMenuOpenAnother}"
+                    Command="{Binding OpenAnotherCommand}" />
+          <MenuItem x:Name="RestoreBackupMenuItem" Header="{x:Static res:Strings.RestoreMenu}"
+                    Command="{Binding RestoreBackupCommand}" />
+          <MenuItem x:Name="SettingsMenuItem" Header="{x:Static res:Strings.LibraryMenuSettings}"
+                    Command="{Binding OpenSettingsCommand}" />
+        </MenuFlyout>
+      </Button.Flyout>
+    </Button>
 
-      <Panel Grid.Column="2" VerticalAlignment="Center"
-             IsVisible="{Binding Search, Converter={x:Static ObjectConverters.IsNotNull}}">
-        <views:SearchBox x:Name="Search" DataContext="{Binding Search}" />
-      </Panel>
+    <Panel x:Name="SearchSlot" HorizontalAlignment="Left" VerticalAlignment="Top"
+           IsVisible="{Binding Search, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <views:SearchBox x:Name="Search" DataContext="{Binding Search}" />
+    </Panel>
+    <Panel x:Name="AddSlot" HorizontalAlignment="Left" VerticalAlignment="Top">
+      <!-- The pill: under the pointer and pressed, each half shades itself. -->
+      <Border x:Name="AddPill" IsHitTestVisible="False" CornerRadius="21" ClipToBounds="False"
+              Background="{StaticResource YellowBrush}" BorderBrush="{StaticResource YellowBrush}" BorderThickness="1"
+              BoxShadow="{DynamicResource AddShadow}"
+              IsVisible="{Binding Import, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Border CornerRadius="20" ClipToBounds="True">
+          <ef:ContourLines Ink="{StaticResource PlateInkBrush}" Origin="-300,-90" Zoom="0.41" Opacity="0.28">
+            <ef:ContourLines.OpacityMask>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                <GradientStop Offset="0.55" Color="#00000000" />
+                <GradientStop Offset="1" Color="#FF000000" />
+              </LinearGradientBrush>
+            </ef:ContourLines.OpacityMask>
+          </ef:ContourLines>
+        </Border>
+      </Border>
+      <views:ImportCommands x:Name="Adds" DataContext="{Binding Import}"
+                            IsVisible="{Binding $parent[UserControl].((vm:LibraryPageViewModel)DataContext).Import,
+                              Converter={x:Static ObjectConverters.IsNotNull}}" />
+    </Panel>
 
-      <Panel Grid.Column="3" VerticalAlignment="Center" Margin="{StaticResource AddMargin}">
-        <views:ImportCommands DataContext="{Binding Import}"
-                              IsVisible="{Binding $parent[UserControl].((vm:LibraryPageViewModel)DataContext).Import,
-                                Converter={x:Static ObjectConverters.IsNotNull}}" />
-      </Panel>
-
-      <ctl:WindowButtons Grid.Column="4" />
-    </Grid>
-
-    <Grid x:Name="PlacesLine" Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto">
-      <Border x:Name="SidebarSpace" />
-      <ItemsControl x:Name="PlacesList" Grid.Column="1" ItemsSource="{Binding Places}" VerticalAlignment="Bottom">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <StackPanel Orientation="Horizontal" Spacing="{StaticResource PlaceGap}" />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:PlaceViewModel">
-            <ctl:StateButton Classes="place" IsChecked="{Binding IsCurrent, Mode=OneWay}" Command="{Binding OpenCommand}"
-                             AutomationProperties.Name="{Binding AccessibleName}">
-              <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-                <Panel VerticalAlignment="Center">
-                  <ctl:ThemeIcon IconKey="{Binding IconKey}" Size="{StaticResource HeaderIconSize}" />
-                  <Border Classes="waiting" IsVisible="{Binding Waits}" />
+    <ItemsControl x:Name="PlacesList" ItemsSource="{Binding Places}" HorizontalAlignment="Left" VerticalAlignment="Top">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:PlaceViewModel">
+          <ctl:StateButton Classes="place" IsChecked="{Binding IsCurrent, Mode=OneWay}" Command="{Binding OpenCommand}"
+                           AutomationProperties.Name="{Binding AccessibleName}">
+            <StackPanel>
+              <Panel Height="{StaticResource CapHeight}">
+                <Border Classes="cap"
+                        IsVisible="{Binding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                  <TextBlock Classes="count" Text="{Binding CountText}" />
+                </Border>
+              </Panel>
+              <Panel Width="{StaticResource RingBox}" Height="{StaticResource RingBox}" HorizontalAlignment="Center">
+                <Canvas Classes="ring">
+                  <Path Stroke="{StaticResource YellowBrush}" StrokeThickness="5.5"
+                        Data="M47.35,14.28 A24,24 0 0 1 18.31,49.37 M6.65,39.72 A24,24 0 0 1 35.7,4.63" />
+                  <Path Stroke="{StaticResource YellowBrush}" StrokeThickness="2.5"
+                        Data="M11.84,35.75 A17.5,17.5 0 0 1 16.99,12.64 M27.35,9.5 A17.5,17.5 0 0 1 38.35,13.68 M42.17,18.27 A17.5,17.5 0 0 1 36.99,41.37 M26.63,44.5 A17.5,17.5 0 0 1 15.63,40.31" />
+                </Canvas>
+                <ctl:ThemeIcon IconKey="{Binding IconKey}" />
+                <Panel Name="Waiting" Classes="waiting" IsVisible="{Binding Waits}">
+                  <Border Classes="outline" />
+                  <Border Classes="mark" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Panel>
-                <TextBlock Classes="placename" Text="{Binding Title}" VerticalAlignment="Center" />
-                <TextBlock Classes="count" Text="{Binding CountText}" />
-              </StackPanel>
-            </ctl:StateButton>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+              </Panel>
+              <TextBlock Classes="placename" Text="{Binding Title}" />
+            </StackPanel>
+          </ctl:StateButton>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
 
-      <StackPanel x:Name="Panels" Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="{StaticResource PanelsMargin}">
-        <ctl:StateButton x:Name="JobsButton" Classes="panel" IsChecked="{Binding RightPane.JobsShown, Mode=OneWay}"
+    <Panel x:Name="Tray" HorizontalAlignment="Right" VerticalAlignment="Top" Height="{StaticResource TrayHeight}">
+      <Border CornerRadius="18" IsHitTestVisible="False" Background="{DynamicResource TrayFillBrush}"
+              BoxShadow="0 3 8 0 #38000000" />
+      <Border CornerRadius="18" IsHitTestVisible="False" Background="{DynamicResource TrayHatchBrush}"
+              BorderBrush="{DynamicResource TrayLineBrush}" BorderThickness="1" />
+      <StackPanel x:Name="Panels" Orientation="Horizontal" Margin="10,0,4,0" VerticalAlignment="Center">
+        <ctl:StateButton x:Name="JobsButton" Classes="tool panel" IsChecked="{Binding RightPane.JobsShown, Mode=OneWay}"
                          Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Jobs}"
                          IsVisible="{Binding Jobs, Converter={x:Static ObjectConverters.IsNotNull}}"
                          AutomationProperties.Name="{Binding JobsName}">
-          <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
-            <Panel VerticalAlignment="Center">
-              <ctl:ThemeIcon IconKey="JobsGeometry" Size="{StaticResource HeaderIconSize}" IsVisible="{Binding !IsJobsRunning}" />
-              <ctl:ThemeIcon x:Name="Ring" IconKey="RingGeometry" Size="{StaticResource HeaderIconSize}"
-                             IsVisible="{Binding IsJobsRunning}" Classes.turning="{Binding IsJobsRunning}"
-                             Foreground="{DynamicResource AccentBrush}" />
-            </Panel>
+          <StackPanel Orientation="Horizontal" Spacing="7">
             <TextBlock Classes="label" Text="{x:Static res:Strings.RightPaneJobs}" VerticalAlignment="Center" />
+            <Border Classes="disc">
+              <Panel>
+                <ctl:ThemeIcon IconKey="JobsGeometry" IsVisible="{Binding !IsJobsRunning}" />
+                <ctl:ThemeIcon x:Name="Ring" IconKey="RingGeometry" IsVisible="{Binding IsJobsRunning}"
+                               Classes.turning="{Binding IsJobsRunning}" />
+              </Panel>
+            </Border>
+            <Border Classes="between" />
           </StackPanel>
         </ctl:StateButton>
-        <ctl:StateButton x:Name="ReviewButton" Classes="panel" IsChecked="{Binding RightPane.ReviewShown, Mode=OneWay}"
+        <ctl:StateButton x:Name="ReviewButton" Classes="tool panel" IsChecked="{Binding RightPane.ReviewShown, Mode=OneWay}"
                          Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Review}"
                          IsVisible="{Binding Review, Converter={x:Static ObjectConverters.IsNotNull}}"
                          AutomationProperties.Name="{Binding ReviewHeader}">
-          <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
-            <Panel VerticalAlignment="Center">
-              <ctl:ThemeIcon IconKey="ReviewGeometry" Size="{StaticResource HeaderIconSize}" />
-              <Border Classes="waiting" IsVisible="{Binding ReviewWaits}" />
-            </Panel>
+          <StackPanel Orientation="Horizontal" Spacing="7">
             <TextBlock Classes="label" Text="{x:Static res:Strings.RightPaneReview}" VerticalAlignment="Center" />
-            <TextBlock Classes="count" Text="{Binding ReviewCountText}" IsVisible="{Binding ReviewWaits}" />
+            <TextBlock Classes="count" Text="{Binding ReviewCountText}" IsVisible="{Binding ReviewWaits}"
+                       VerticalAlignment="Center" />
+            <Panel>
+              <Border Classes="disc">
+                <ctl:ThemeIcon IconKey="ReviewGeometry" />
+              </Border>
+              <Panel Classes="waiting" IsVisible="{Binding ReviewWaits}">
+                <Border Classes="mark" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Panel>
+            </Panel>
+            <Border Classes="between" />
           </StackPanel>
         </ctl:StateButton>
-        <ctl:StateButton x:Name="CheckButton" Classes="panel" IsChecked="{Binding RightPane.CheckShown, Mode=OneWay}"
+        <ctl:StateButton x:Name="CheckButton" Classes="tool panel" IsChecked="{Binding RightPane.CheckShown, Mode=OneWay}"
                          Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Check}"
                          IsVisible="{Binding CheckPanel, Converter={x:Static ObjectConverters.IsNotNull}}"
                          AutomationProperties.Name="{Binding CheckHeader}">
-          <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
-            <Panel VerticalAlignment="Center">
-              <ctl:ThemeIcon IconKey="CheckGeometry" Size="{StaticResource HeaderIconSize}" />
-              <Border Classes="waiting" IsVisible="{Binding CheckWaits}" />
-            </Panel>
+          <StackPanel Orientation="Horizontal" Spacing="7">
             <TextBlock Classes="label" Text="{x:Static res:Strings.RightPaneCheck}" VerticalAlignment="Center" />
-            <TextBlock Classes="count" Text="{Binding CheckCountText}" IsVisible="{Binding CheckWaits}" />
+            <TextBlock Classes="count" Text="{Binding CheckCountText}" IsVisible="{Binding CheckWaits}"
+                       VerticalAlignment="Center" />
+            <Panel>
+              <Border Classes="disc">
+                <ctl:ThemeIcon IconKey="CheckGeometry" />
+              </Border>
+              <Panel Classes="waiting" IsVisible="{Binding CheckWaits}">
+                <Border Classes="mark" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Panel>
+            </Panel>
+            <Border Classes="between" />
           </StackPanel>
         </ctl:StateButton>
-        <Button x:Name="ThemeButton" Classes="quiet tool" Command="{Binding ToggleThemeCommand}">
-          <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
-            <ctl:ThemeIcon x:Name="ThemeGlyph" Size="{StaticResource HeaderIconSize}" VerticalAlignment="Center" />
+        <Button x:Name="ThemeButton" Classes="tool" Command="{Binding ToggleThemeCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="7">
             <!-- The other name, unseen, holds the room: the button keeps its width and place under a resting pointer. -->
-            <Panel Classes="label" VerticalAlignment="Center">
-              <TextBlock x:Name="ThemeLabel" />
+            <!-- The room for the longer name is taken from the gap before it. -->
+            <Panel Classes="label" VerticalAlignment="Center" Margin="-2,0,0,0">
+              <TextBlock x:Name="ThemeLabel" HorizontalAlignment="Right" />
               <TextBlock x:Name="ThemeLabelRoom" Opacity="0" IsHitTestVisible="False"
                          AutomationProperties.AccessibilityView="Raw" />
             </Panel>
+            <Border Classes="disc">
+              <ctl:ThemeIcon x:Name="ThemeGlyph" />
+            </Border>
+            <Border Classes="between" />
           </StackPanel>
         </Button>
-        <Button x:Name="SettingsButton" Classes="quiet tool" Command="{Binding OpenSettingsCommand}"
+        <Button x:Name="SettingsButton" Classes="tool" Command="{Binding OpenSettingsCommand}"
                 IsVisible="{Binding Import, Converter={x:Static ObjectConverters.IsNotNull}}"
                 AutomationProperties.Name="{x:Static res:Strings.HeaderSettings}">
-          <StackPanel Orientation="Horizontal" Spacing="{StaticResource AddGap}">
-            <ctl:ThemeIcon IconKey="SettingsGeometry" Size="{StaticResource HeaderIconSize}" VerticalAlignment="Center" />
+          <StackPanel Orientation="Horizontal" Spacing="7">
             <TextBlock Classes="label" Text="{x:Static res:Strings.HeaderSettings}" VerticalAlignment="Center" />
+            <Border Classes="disc">
+              <ctl:ThemeIcon IconKey="SettingsGeometry" />
+            </Border>
           </StackPanel>
         </Button>
       </StackPanel>
-    </Grid>
-  </Grid>
+    </Panel>
+
+    <ctl:WindowButtons x:Name="Captions" HorizontalAlignment="Right" />
+  </Panel>
 </ctl:PageHeader>

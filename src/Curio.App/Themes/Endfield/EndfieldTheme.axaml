@@ -11,6 +11,7 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://Curio/Themes/Endfield/Tokens.axaml" />
         <ResourceInclude Source="avares://Curio/Themes/Endfield/Icons.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/Endfield/Wordmark.axaml" />
         <ResourceInclude Source="avares://Curio/Themes/Endfield/Controls/FolderIcon.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>

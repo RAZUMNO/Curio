@@ -1,0 +1,309 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using Curio.App.Controls;
+using Curio.App.Services;
+using Curio.App.Themes;
+using Curio.App.Themes.Endfield;
+using Curio.App.ViewModels;
+using Curio.App.Views;
+using Xunit;
+
+namespace Curio.App.Tests;
+
+/// <summary>Endfield's header: what shows at which size, where the drawing has it, and what it must never cover.</summary>
+public sealed class EndfieldHeaderTests : IDisposable
+{
+    private static readonly uint Pink = 0xFFF03CC8;
+
+    public EndfieldHeaderTests() => App.Themes.Apply(EndfieldTheme.ThemeKey, ThemeMode.Dark);
+
+    public void Dispose() => App.Themes.Apply("curio", ThemeMode.System);
+
+    private static Rect Box(Window window, Visual control) =>
+        new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+
+    private static EndfieldHeader Header(Window window) => window.GetVisualDescendants().OfType<EndfieldHeader>().Single();
+
+    private static T Part<T>(Window window, string name) where T : Control =>
+        Header(window).GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
+    private static List<StateButton> Places(Window window) => Header(window).GetVisualDescendants().OfType<StateButton>()
+        .Where(b => b.Classes.Contains("place")).ToList();
+
+    private static List<Border> Caps(Window window) => Header(window).GetVisualDescendants().OfType<Border>()
+        .Where(b => b.Classes.Contains("cap") && b.IsEffectivelyVisible).ToList();
+
+    private static async Task<FolderFixture> OpenAsync(int width, int height = 900, int files = 6)
+    {
+        var f = await FolderFixture.OpenAsync(files, width: width, height: height);
+        f.Window.RequestedThemeVariant = ThemeVariant.Default;   // the mode is the theme service's
+        await f.UntilAsync(() => f.Page.Places.Single(p => p.Key == "inbox").Count == files);
+        TagChipsTests.Pump(f);
+        return f;
+    }
+
+    private static uint Pixel(WriteableBitmap frame, int x, int y)
+    {
+        using var buffer = frame.Lock();
+        var value = (uint)Marshal.ReadInt32(buffer.Address, (y * buffer.RowBytes) + (x * 4));
+        // Both the headless formats keep alpha on top; one swaps red and blue.
+        return buffer.Format == Avalonia.Platform.PixelFormat.Rgba8888
+            ? (value & 0xFF00FF00) | ((value & 0xFF) << 16) | ((value >> 16) & 0xFF)
+            : value;
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1440, true, false, true, true)]
+    [InlineData(1200, true, false, true, true)]
+    [InlineData(1199, true, false, true, false)]
+    [InlineData(1040, true, false, true, false)]
+    [InlineData(1039, true, false, false, false)]
+    [InlineData(1440, false, true, false, false)]
+    public void Layout_by_width_and_height(double width, bool art, bool low, bool names, bool words) =>
+        Assert.Equal(new EndfieldHeaderLayout(low, names, words), EndfieldHeaderLayout.For(width, art));
+
+    [AvaloniaTheory]
+    [InlineData(900, 900)]
+    [InlineData(1040, 900)]
+    [InlineData(1199, 900)]
+    [InlineData(1200, 900)]
+    [InlineData(1440, 900)]
+    [InlineData(1920, 900)]
+    [InlineData(1440, 640)]
+    [InlineData(900, 560)]
+    public async Task Each_size_shows_its_parts(int width, int height)
+    {
+        await using var f = await OpenAsync(width, height);
+        var window = f.Window;
+        var wanted = EndfieldHeaderLayout.For(width, height >= 700);
+        var header = Header(window);
+        Snapshots.Capture(window, $"ef-dark-header-{width}" + (height < 700 ? "-low" : ""));
+
+        Assert.Equal(wanted.Low ? 92 : 116, header.Bounds.Height, 0.5);
+        Assert.False(((IPageHeader)header).ShowsCount);
+        var names = header.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("placename")).ToList();
+        Assert.All(names, n => Assert.Equal(wanted.Names, n.IsEffectivelyVisible));
+        Assert.All(header.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("label")),
+            t => Assert.Equal(wanted.Words, t.IsEffectivelyVisible));
+        NothingCovered(window);
+    }
+
+    // The parts stand clear of each other and inside the window.
+    private static void NothingCovered(Window window)
+    {
+        var header = Box(window, Header(window));
+        var search = Box(window, Part<Panel>(window, "SearchSlot"));
+        Assert.True(search.Width >= 239.5, $"search is {search.Width} wide");
+        var parts = new List<(string Name, Rect Box)>
+        {
+            ("logo", Box(window, Part<Button>(window, "LibraryMenuButton"))),
+            ("search", search),
+            ("add", Box(window, Part<Panel>(window, "AddSlot"))),
+            ("tools", Box(window, Part<Panel>(window, "Tray"))),
+            ("captions", Box(window, Part<WindowButtons>(window, "Captions"))),
+        };
+        parts.AddRange(Places(window).Select((p, i) => ($"place {i}", Box(window, p))));
+        foreach (var (name, box) in parts)
+        {
+            Assert.True(box.Left >= 0 && box.Right <= header.Right + 0.5 && box.Top >= 0 && box.Bottom <= header.Bottom + 0.5,
+                $"{name} {box} leaves the header {header}");
+        }
+
+        for (var i = 0; i < parts.Count; i++)
+        {
+            for (var j = i + 1; j < parts.Count; j++)
+            {
+                var both = parts[i].Box.Intersect(parts[j].Box);
+                Assert.False(both is { Width: > 0.5, Height: > 0.5 }, $"{parts[i].Name} {parts[i].Box} on {parts[j].Name} {parts[j].Box}");
+            }
+        }
+
+        // No word of a tool is cut.
+        foreach (var text in Header(window).GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Opacity > 0))
+            Assert.True(text.TextLayout.Width <= text.Bounds.Width + 0.5, $"{text.Text} is cut");
+    }
+
+    // docs/design/boards/endfield-dark.html at 1440 x 900, as a browser lays it out.
+    [AvaloniaFact]
+    public async Task The_spaces_are_the_drawings()
+    {
+        await using var f = await OpenAsync(1440);
+        var window = f.Window;
+
+        void Near(Rect wanted, Rect got, string what) => Assert.True(
+            Math.Abs(wanted.X - got.X) <= 1 && Math.Abs(wanted.Y - got.Y) <= 1 && Math.Abs(wanted.Right - got.Right) <= 1
+            && Math.Abs(wanted.Bottom - got.Bottom) <= 1, $"{what}: drawn {wanted}, is {got}");
+
+        var header = Header(window);
+        Near(new Rect(0, 0, 1440, 116), Box(window, header), "header");
+        Assert.Equal(262, Part<Control>(window, "Plate").Bounds.Width);   // 240 and the strip behind its slant
+        var caps = Caps(window).Select(c => Box(window, c)).ToList();
+        Assert.Equal(325, caps[0].Center.X, 1.0);
+        Assert.Equal(9, caps[0].Y, 1.0);
+        Assert.Equal(21, caps[0].Height, 0.5);
+        for (var i = 1; i < 4; i++) Assert.Equal(100, caps[i].Center.X - caps[i - 1].Center.X, 1.0);
+        var icon = Places(window)[0].GetVisualDescendants().OfType<ThemeIcon>().Single();
+        Assert.Equal(42, icon.Size);
+        Assert.Equal(57, Box(window, icon).Center.Y, 1.0);
+        Near(new Rect(708.8, 12, 416.2, 38), Box(window, f.Named<TextBox>("SearchText")), "search");
+        Near(new Rect(1134.9, 10, 165.1, 42), Box(window, Part<Panel>(window, "AddSlot")), "add files");
+        // The theme button keeps room for its other name too, so the tools' pill begins a few px further left.
+        var tools = Box(window, Part<Panel>(window, "Tray"));
+        Near(new Rect(896.9, 67, 530.1, 36), tools.WithX(896.9).WithWidth(tools.Right - 896.9), "tools");
+        Assert.InRange(tools.X, 893, 898);
+        Near(new Rect(20, 22, 151, 67), Box(window, Part<Button>(window, "LibraryMenuButton")), "logo");
+        Near(new Rect(1308, 0, 132, 38), Box(window, Part<WindowButtons>(window, "Captions")), "window buttons");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(900, 900)]
+    [InlineData(1040, 900)]
+    [InlineData(1440, 900)]
+    [InlineData(900, 560)]
+    public async Task Big_numbers_fit(int width, int height)
+    {
+        await using var f = await OpenAsync(width, height);
+        foreach (var place in f.Page.Places) place.Count = place.Key == "tags" ? 1_000_000 : 500_000;
+        TagChipsTests.Pump(f);
+        Snapshots.Capture(f.Window, $"ef-dark-header-big-{width}" + (height < 700 ? "-low" : ""));
+
+        var caps = Caps(f.Window);
+        Assert.Equal(4, caps.Count);
+        var boxes = caps.Select(c => Box(f.Window, c)).ToList();
+        foreach (var cap in caps)
+        {
+            var text = cap.GetVisualDescendants().OfType<TextBlock>().Single();
+            Assert.True(text.TextLayout.Width <= text.Bounds.Width + 0.5, $"{text.Text} is cut");
+        }
+
+        Assert.Equal(500_000.ToString("N0", CultureInfo.CurrentCulture), caps[0].GetVisualDescendants().OfType<TextBlock>().Single().Text);
+        for (var i = 1; i < boxes.Count; i++) Assert.True(boxes[i - 1].Right < boxes[i].Left, $"{boxes[i - 1]} touches {boxes[i]}");
+        NothingCovered(f.Window);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    public async Task The_header_fills_any_width(double scale)
+    {
+        await using var f = await OpenAsync(3840);
+        f.Window.Background = Brushes.Magenta;
+        f.Window.SetRenderScaling(scale);
+        TagChipsTests.Pump(f);
+
+        var field = Part<Control>(f.Window, "Field");
+        Assert.InRange(field.Bounds.Width, f.Window.ClientSize.Width - 0.5, f.Window.ClientSize.Width + 1);
+        using var frame = Snapshots.Capture(f.Window, $"ef-dark-header-wide-{scale * 100:0}");
+        var bottom = (int)(116 * scale) - 1;
+        for (var y = 0; y < bottom; y += 3)
+        {
+            for (var x = (int)(frame.PixelSize.Width * 0.7); x < frame.PixelSize.Width; x++)
+                Assert.False(Pixel(frame, x, y) == 0xFFFF00FF, $"the window shows through at {x},{y}");
+        }
+    }
+
+    // Device pixels round each measured width; the header must still settle, in every arrangement.
+    [AvaloniaTheory]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    public async Task The_layout_comes_to_rest_at_any_scale(double scale)
+    {
+        await using var f = await OpenAsync(1440);
+        f.Window.SetRenderScaling(scale);
+        foreach (var width in new[] { 1440, 1155, 1040, 960, 900 })
+        {
+            WholeLook.Resize(f.Window, width, 900);
+            TagChipsTests.Pump(f);
+            NothingCovered(f.Window);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task The_field_follows_the_mode()
+    {
+        await using var f = await OpenAsync(1440);
+        uint InDisc()
+        {
+            TagChipsTests.Pump(f);
+            using var frame = Snapshots.Capture(f.Window, "ef-header-mode");
+            return Pixel(frame, 1190, 62);   // in the black disc, between search and tools
+        }
+
+        Assert.Equal(0xFF000000, InDisc());
+        App.Themes.Apply(EndfieldTheme.ThemeKey, ThemeMode.Light);
+        Assert.Equal(0xFFFFFFFF, InDisc());
+    }
+
+    public static TheoryData<bool, int> Modes() => new() { { true, 1440 }, { true, 900 }, { false, 1440 }, { false, 900 } };
+
+    [AvaloniaTheory, MemberData(nameof(Modes))]
+    public async Task The_colour_line_is_there_once(bool dark, int width)
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, dark ? ThemeMode.Dark : ThemeMode.Light);
+        await using var f = await OpenAsync(width);
+        var mode = dark ? "dark" : "light";
+
+        void OnlyUnderThePlate(string page)
+        {
+            TagChipsTests.Pump(f);
+            using var frame = Snapshots.Capture(f.Window, $"ef-{mode}-header-{width}-{page}");
+            var seen = 0;
+            for (var y = 0; y < frame.PixelSize.Height; y++)
+            {
+                for (var x = 0; x < frame.PixelSize.Width; x++)
+                {
+                    if (Pixel(frame, x, y) != Pink) continue;
+                    seen++;
+                    Assert.True(x < 80 && y is >= 110 and < 115, $"pink at {x},{y} on {page}");
+                }
+            }
+
+            Assert.True(seen >= 80 * 4, $"{seen} pink pixels on {page}");
+        }
+
+        OnlyUnderThePlate("library");
+        f.Page.Places.Single(p => p.Key == "tags").OpenCommand.Execute(null);
+        OnlyUnderThePlate("tags");
+        f.Page.Places.Single(p => p.Key == "trash").OpenCommand.Execute(null);
+        OnlyUnderThePlate("trash");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_start_page_has_no_colour_line(bool dark)
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, dark ? ThemeMode.Dark : ThemeMode.Light);
+        var window = new Window
+        {
+            Width = 1440,
+            Height = 900,
+            Content = new StartPage { DataContext = new StartPageViewModel(new FakeDialogService(), _ => Task.CompletedTask) },
+        };
+        try
+        {
+            window.Show();
+            await WholeLook.SettleAsync(window);
+            using var frame = Snapshots.Capture(window, $"ef-{(dark ? "dark" : "light")}-start");
+            for (var y = 0; y < frame.PixelSize.Height; y++)
+            {
+                for (var x = 0; x < frame.PixelSize.Width; x++) Assert.NotEqual(Pink, Pixel(frame, x, y));
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+}

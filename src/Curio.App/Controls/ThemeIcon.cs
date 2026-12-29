@@ -22,6 +22,9 @@ public sealed class ThemeIcon : Control
 
     public static readonly StyledProperty<IBrush?> ShadowProperty = AvaloniaProperty.Register<ThemeIcon, IBrush?>(nameof(Shadow));
 
+    public static readonly StyledProperty<IBrush?> HaloProperty = AvaloniaProperty.Register<ThemeIcon, IBrush?>(nameof(Halo));
+    public static readonly StyledProperty<double> HaloWidthProperty = AvaloniaProperty.Register<ThemeIcon, double>(nameof(HaloWidth));
+
     // A Geometry, stroked, or a FilledIcon.
     private static readonly StyledProperty<object?> DrawingProperty =
         AvaloniaProperty.Register<ThemeIcon, object?>("Drawing");
@@ -30,7 +33,8 @@ public sealed class ThemeIcon : Control
 
     static ThemeIcon()
     {
-        AffectsRender<ThemeIcon>(DrawingProperty, ForegroundProperty, ShadowProperty, SizeProperty, LineProperty);
+        AffectsRender<ThemeIcon>(DrawingProperty, ForegroundProperty, ShadowProperty, SizeProperty, LineProperty, HaloProperty,
+            HaloWidthProperty);
         AffectsMeasure<ThemeIcon>(SizeProperty);
     }
 
@@ -67,6 +71,20 @@ public sealed class ThemeIcon : Control
         set => SetValue(ShadowProperty, value);
     }
 
+    /// <summary>A filled icon's outline under it, which keeps it off what lies behind.</summary>
+    public IBrush? Halo
+    {
+        get => GetValue(HaloProperty);
+        set => SetValue(HaloProperty, value);
+    }
+
+    /// <summary>The whole stroke of <see cref="Halo"/>, on the icon's own grid; half of it shows.</summary>
+    public double HaloWidth
+    {
+        get => GetValue(HaloWidthProperty);
+        set => SetValue(HaloWidthProperty, value);
+    }
+
     /// <summary>What the pack that shows draws for <see cref="IconKey"/>.</summary>
     internal Geometry? Geometry => GetValue(DrawingProperty) is FilledIcon filled ? filled.Data : GetValue(DrawingProperty) as Geometry;
 
@@ -101,6 +119,9 @@ public sealed class ThemeIcon : Control
         }
 
         using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(at.X, at.Y)))
+        {
+            if (filled is not null && Halo is { } halo) context.DrawGeometry(null, new Pen(halo, HaloWidth), geometry);
             context.DrawGeometry(filled is null ? null : brush, filled is null ? _pen : null, geometry);
+        }
     }
 }

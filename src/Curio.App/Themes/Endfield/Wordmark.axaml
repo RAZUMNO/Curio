@@ -1,0 +1,15 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- The drawn lettering CURIO, on a canvas of 184 x 44 (docs/design/boards/endfield-dark.html). -->
+  <StreamGeometry x:Key="EndfieldLetters">F0 M7 0H38L31 12H12V32H31L38 44H7L0 37V7Z M43 0H55V32H69V0H81V37L74 44H50L43 37Z M86 0H117L124 7V23L119 28L124 44H111L107 30H98V44H86Z M98 11H112V20H98Z M129 0H141V44H129Z M153 0H170L184 14V37L177 44H153L146 37V7Z M158 12H167L172 17V32H158Z</StreamGeometry>
+
+  <!-- The start page's mark: the C on a corner of the header's light plate, which is light in both modes. -->
+  <DataTemplate x:Key="LogoTemplate">
+    <Viewbox>
+      <Canvas Width="64" Height="64">
+        <Path Fill="#FFF1F1EF" Data="M0 0H48L64 32V64H0Z" />
+        <Path Canvas.Left="10" Canvas.Top="10" Fill="#FF191919" Data="M7 0H38L31 12H12V32H31L38 44H7L0 37V7Z" />
+      </Canvas>
+    </Viewbox>
+  </DataTemplate>
+</ResourceDictionary>
