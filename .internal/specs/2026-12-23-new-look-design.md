@@ -110,14 +110,14 @@ Rules:
 | Theme | Text | Headings, lettering |
 |---|---|---|
 | Curio | Golos Text 400, 500, 600, 700 | same |
-| Silver Palace | Ysabeau Office 400, 500, 600, 700 | Oranienbaum |
+| Silver Palace | Inter 400, 500, 600, 700 (until 2026-12-29 Ysabeau Office) | EB Garamond 400, 500 (Oranienbaum) |
 | Arknights: Endfield | Onest 400, 500, 600, 700, 800 | same; the CURIO lettering is drawn as shapes |
 | Blue Archive | M PLUS 1p 500, 700, 800, 900 | same; "Curio" and the big number in Russo One, slanted |
 
 - All are SIL Open Font License, embedded in the app and listed in `THIRD-PARTY.md`. All have Latin and Cyrillic
   (checked 2026-12-23). For other scripts, every font list ends with the Windows UI fonts.
 - M PLUS 1p is 1.7 MB per weight because of its kanji. Ship a cut of Latin, Greek, Cyrillic, kana and punctuation
-  (0.27 MB per weight, measured); kanji come from Windows. **Do not cut Oranienbaum or Russo One**: their names are
+  (0.27 MB per weight, measured); kanji come from Windows. **Do not cut Russo One**: its name is
   reserved, so a changed file may not carry them.
 - `Avalonia.Fonts.Inter` (1.9 MB) goes away. Together the fonts add about 0.5 MB.
 - Because every theme brings its font, snapshots on Linux look like Windows.
@@ -497,8 +497,7 @@ What Silver Palace, the second theme, built differently from the text above (**(
 any of them). Endfield and Blue Archive follow with plans of their own.
 
 **Theme kit and Settings**
-- Text sizes are each pack's, not shared (§5.1): Silver Palace's are one or two sizes larger (body 16, not 14). Its
-  lower-case letters are 0.41 of the size, Golos Text's 0.53.
+- Text sizes are each pack's, not shared (§5.1).
 - A pack also gives its heading font, four fills that may be gradients or see-through, a backdrop template, the message's
   colours, the grid's padding and the start logo's two sizes.
 - A night-only theme keeps the stored mode as it is. Settings says why the choice is off.
@@ -521,6 +520,12 @@ any of them). Endfield and Blue Archive follow with plans of their own.
   line in a selected tile. The leaves lie where the game has its "New": inside the plate or tile, a twentieth of its height
   down, the right edge on the plate's. So plates are 64 px high (board 62) with 26 px icons, and a number of five digits
   or more just touches the icon. Other sizes and places stay the board's; the lettering is 4 px lower.
+- **(U)** "Learn more from the screenshots, so the theme is more accurate", and "the background is kinda flat" (2026-12-29). So:
+  Inter and EB Garamond, whose letters are those of the game's menu as far as two screenshots show; new filled icons, solid
+  beside outlined, with a shadow; a painted night behind the pages and in the header, with clouds, birds and pale ground;
+  a gold band with mosaics, scrolls and arches; a worn surface and a gold foot line on the plates; the game's red dot, not a
+  star, where something waits. All of it is drawn by `docs/design/icon/silver-icons.py` and `silver-paint.py`, nothing is the
+  game's. Text sizes are Curio's again (12 to 14).
 - A file without a name has no name plate on its tile. A picture shown whole does not move when selected.
 - The board's brighter picture under the pointer is not built.
 

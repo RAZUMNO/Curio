@@ -103,3 +103,7 @@
   came after the scan's end on the busy runner. The test now cancels by the scan's own clock, at a fixed read.
 - RAZUMNO asked for the counts where the game has them (2026-12-29 09:25 UTC): inside the plate, 3 px down, right edge flush
   (measured: 5 % down, 19 % of the plate high, flush). Plates 64 instead of 62, icons 26, tile badges flush as well.
+- RAZUMNO (2026-12-29 09:43 to 09:46 UTC): the icons differ from the game's, adjust whatever else differs, the background is flat.
+  Done inline: icons, fonts, painted pictures, plates, red dot (spec, "Build amendments (MD-b)"). Ruling: tile mats are 80 %
+  night, no less, so that text on them stays readable on white. Ruling: in fields at 125 and 150 % the capitals stand up to
+  1.2 px high, because layout and text both round; at 100 % they are centred.

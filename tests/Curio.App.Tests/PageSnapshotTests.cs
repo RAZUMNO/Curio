@@ -390,8 +390,9 @@ public class PageSnapshotTests
                 return Color.FromRgb((byte)(pixel >> red), (byte)(pixel >> 8), (byte)(pixel >> (16 - red)));
             }
 
+            // The painted ground, under the sidebar's veil.
             var horizon = Corner("sp-sidebar-keys");
-            Assert.True(horizon.R > 0x70 && horizon.B > 0xC0, $"with the keys: {horizon}");
+            Assert.True(horizon.R > 0x60 && horizon.B > 0x60, $"with the keys: {horizon}");
 
             f.Page.Layout = f.Page.Layout with { SidebarKeys = false };
             await WholeLook.SettleAsync(f.Window);

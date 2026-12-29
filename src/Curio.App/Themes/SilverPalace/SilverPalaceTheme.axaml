@@ -52,11 +52,6 @@
     <Setter Property="BorderBrush" Value="{DynamicResource GoldLineBrush}" />
   </Style>
 
-  <!-- Ysabeau Office is thin: the board sets every text at least Medium. -->
-  <Style Selector=":is(Window)">
-    <Setter Property="FontWeight" Value="Medium" />
-  </Style>
-
   <!-- Beside a file, the group's name stands left of its chips in its colour, so they need no mark of it. -->
   <Style Selector="views|TagPanel TextBlock#GroupName">
     <Setter Property="FontWeight" Value="SemiBold" />
@@ -164,8 +159,8 @@
   </Style>
 
   <!-- The page: where text could come to stand on the horizon it goes, so that a low window ends in dark blue. -->
-  <Style Selector="ctl|Backdrop:plain /template/ Border#Horizon">
-    <Setter Property="IsVisible" Value="False" />
+  <Style Selector="ctl|Backdrop:plain /template/ sp|NightPainting#Night">
+    <Setter Property="Ground" Value="False" />
   </Style>
   <!-- Outside the library the sky runs to the window's top edge, behind the window's buttons. -->
   <Style Selector="ctl|HeaderStrip Border#Strip">
@@ -176,7 +171,7 @@
   </Style>
   <!-- With the keys at its bottom the sidebar shows the page behind it; without them folders reach down to its end. -->
   <Style Selector="views|LibraryPage Border#Sidebar:not(.keys)">
-    <Setter Property="Background" Value="{DynamicResource NightSkyBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SidebarVeilBrush}" />
   </Style>
   <Style Selector="views|LibraryPage Border#Sidebar.keys Border#KeysArea">
     <Setter Property="Background" Value="{DynamicResource KeysPlateBrush}" />
@@ -264,18 +259,12 @@
   <!-- The file's name in the heading font, large; a usual file name still fits a line. -->
   <Style Selector="views|InspectorPanel TextBlock.title#PreviewName">
     <Setter Property="FontSize" Value="24" />
-    <Setter Property="LineHeight" Value="28" />
+    <Setter Property="LineHeight" Value="32" />
   </Style>
 
-  <!-- The sidebar starts further down, as on the board, and a number stands on its name's line. -->
+  <!-- The sidebar starts further down, as on the board. -->
   <Style Selector="views|LibraryPage views|Sidebar">
     <Setter Property="Margin" Value="0,14,0,0" />
-  </Style>
-  <Style Selector="TextBlock#RowName">
-    <Setter Property="RenderTransform" Value="translate(0px, -1px)" />
-  </Style>
-  <Style Selector="TextBlock#RowCount">
-    <Setter Property="RenderTransform" Value="translate(0px, 2px)" />
   </Style>
 
   <!-- An empty page's title is cream in its rosette. -->

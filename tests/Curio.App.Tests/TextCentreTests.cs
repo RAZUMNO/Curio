@@ -36,12 +36,15 @@ public class TextCentreTests
 
     public static TheoryData<string, double> Scales() => At(1, 1.25, 1.5, 2);
 
-    // Silver Palace's font sets its capitals about 0.65 px low at its body size, and layout rounds to whole device
-    // pixels, so no padding centres them at every scale: its bounds are wider, still within a px of the layout.
-    // Windows rasterizes a little differently: at 100 % its red button reads 0.76 (Linux 0.51).
-    private static double? Own(string key, double scale) => key != "silver-palace" ? null : OperatingSystem.IsWindows()
-        ? (scale == 1 ? 0.85 : scale == 2 ? 1.75 : 1.2)
-        : (scale == 1 ? 0.6 : scale == 2 ? 1.6 : 1.05);
+    // Silver Palace's font stands in the middle at 100 %. Layout and text round to whole device pixels, and at 125 and 150 % both
+    // round its capitals up, in a field by up to 1.2 px: its bounds are wider there. In device pixels.
+    private static double? Own(string key, double scale) => key != "silver-palace" ? null : scale switch
+    {
+        1 => OperatingSystem.IsWindows() ? 0.85 : 0.6,
+        2 => 1.6,
+        1.25 => 1.5,
+        _ => 1.85,
+    };
 
     // The text size of the pack that shows.
     private static double BodySize => (double)Application.Current!.FindResource("FontSizeBody")!;

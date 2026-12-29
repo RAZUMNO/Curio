@@ -94,9 +94,8 @@
 
   <ControlTemplate x:Key="BackdropTemplate" TargetType="ctl:Backdrop">
     <Panel>
-      <Border Name="Night" Background="{DynamicResource NightSkyBrush}" />
-      <!-- Hidden where text could come to stand on it (the styles in SilverPalaceTheme.axaml). -->
-      <Border Name="Horizon" Background="{DynamicResource HorizonBrush}" />
+      <!-- Its pale ground goes where text could come to stand on it (the styles in SilverPalaceTheme.axaml). -->
+      <sp:NightPainting Name="Night" />
       <sp:StarSky Name="Field" Field="True" IsVisible="{Binding Outside, RelativeSource={RelativeSource TemplatedParent}}" />
       <!-- The shadow the header's gold band throws on the page; outside the library there is no band. -->
       <Border Name="BandShadow" Height="20" VerticalAlignment="Top" IsVisible="{Binding !Outside, RelativeSource={RelativeSource TemplatedParent}}">

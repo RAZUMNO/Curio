@@ -21,8 +21,8 @@ app; the full licence texts are in `licenses/`, and [where each comes from](#whe
 | MicroCom | in `Curio.exe` | NuGet `MicroCom.Runtime` (through `Avalonia`) | MIT: `licenses/microcom.txt` | https://github.com/kekekeks/MicroCom |
 | Tmds.DBus.Protocol | in `Curio.exe` | NuGet `Tmds.DBus.Protocol` (through `Avalonia.Desktop`) | MIT: `licenses/tmds-dbus.txt` | https://github.com/tmds/Tmds.DBus |
 | Golos Text typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/golos-text-ofl.txt` | https://github.com/googlefonts/golos-text |
-| Ysabeau Office typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/ysabeau-office-ofl.txt` | https://github.com/CatharsisFonts/Ysabeau |
-| Oranienbaum typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/oranienbaum-ofl.txt` | https://fonts.google.com/specimen/Oranienbaum |
+| Inter typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/inter-ofl.txt` | https://github.com/rsms/inter |
+| EB Garamond typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/eb-garamond-ofl.txt` | https://github.com/octaviopardo/EBGaramond12 |
 | Velopack | in `Curio.exe` | NuGet `Velopack` | MIT: `licenses/velopack.txt` | https://github.com/velopack/velopack |
 | Velopack's installer and updater, with their Rust crates and the WebView2 loader ([below](#velopacks-programs)) | `Setup.exe`, `Update.exe`, the start stub | the same version as NuGet `Velopack` (the `vpk` tool) | MIT and others: `licenses/velopack.txt`, `licenses/velopack-crates.txt`, `licenses/rust-crates-missing.txt`, `licenses/webview2.txt`, `licenses/webview2-notice.txt`, `licenses/rust-mit.txt`, `licenses/rust-apache.txt`, `licenses/rust-copyright.txt`, `licenses/mpl-2.0.txt` | https://github.com/velopack/velopack |
 | CommunityToolkit.Mvvm | in `Curio.exe` | NuGet `CommunityToolkit.Mvvm` | MIT: `licenses/communitytoolkit.txt`, `licenses/communitytoolkit-notices.txt` | https://github.com/CommunityToolkit/dotnet |
@@ -33,8 +33,9 @@ The app icon (`Assets/curio.ico`), the icons, the logo, the folder icon and the 
 Curio. The artworks in the README's pictures and in the theme pictures of Settings are public domain (Cleveland Museum
 of Art, CC0); of them only the small copies inside the theme pictures are shipped.
 Silver Palace's raven (`Assets/Themes/silver-raven.png`) is the silhouette of a flying raven that Édouard Manet (died
-1883) drew for "The Raven", 1875; it is in the public domain by age. Its gold (`Assets/Themes/silver-gold.jpg`) was made
-for Curio.
+1883) drew for "The Raven", 1875; it is in the public domain by age. Its other pictures (`silver-gold.jpg`, `silver-night.jpg`,
+`silver-sky.jpg` and `silver-plate.webp` in `Assets/Themes`) and its icons were made for Curio by the scripts in
+`docs/design/icon`.
 The themes named after games, today Silver Palace, are inspired by them and are not connected with the games or their
 makers. No picture or logo of a game is in Curio, and its fonts are all under the SIL Open Font License.
 
@@ -119,8 +120,8 @@ Every file is the project's own, unchanged but for line ends, except three colle
 | `licenses/microcom.txt` | 0.11.7 | https://raw.githubusercontent.com/kekekeks/MicroCom/cd2fa3c89525fbe7b46bd13f9ec8c77bd829e815/LICENSE |
 | `licenses/tmds-dbus.txt` | 0.94.1 | https://raw.githubusercontent.com/tmds/Tmds.DBus/b4a7fed0b878f74cb54f7cca84d2889af4e596ba/COPYING |
 | `licenses/golos-text-ofl.txt` | commit 4675bc9 (no tags) | https://raw.githubusercontent.com/googlefonts/golos-text/4675bc94a323a730ffe6d26748e84d4daccca7a0/OFL.txt |
-| `licenses/ysabeau-office-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/ysabeauoffice/OFL.txt |
-| `licenses/oranienbaum-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/oranienbaum/OFL.txt |
+| `licenses/inter-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/inter/OFL.txt |
+| `licenses/eb-garamond-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/ebgaramond/OFL.txt |
 | `licenses/velopack.txt` | 1.2.161 | https://raw.githubusercontent.com/velopack/velopack/1.2.161/LICENSE |
 | `licenses/velopack-crates.txt` | Velopack 1.2.161 | https://crates.io, by `scripts/rust-licences.py`; crates without a licence file: [below](#crates-without-a-licence-file) |
 | `licenses/webview2.txt`, `licenses/webview2-notice.txt` | 1.0.3650.58, the SDK of `webview2-com-sys` 0.39.1 | https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3650.58 |
@@ -170,7 +171,7 @@ licence's text) and `selectors` (MPL-2.0, `licenses/mpl-2.0.txt`). Their sources
 
 ## Fonts
 
-Static TTF files as Google Fonts serves them, not subset and not changed.
+Static TTF files as Google Fonts serves them, not changed unless it says so.
 
 **Golos Text 2.004.** Copyright 2019 The Golos Text Project Authors (https://github.com/googlefonts/golos-text)
 
@@ -181,19 +182,20 @@ Static TTF files as Google Fonts serves them, not subset and not changed.
 | `GolosText-600.ttf` | `1d38fc3b3f03e9f22003bbf360e4cd58e8890f81e65f9a98b3773a0199ba4354` |
 | `GolosText-700.ttf` | `8b9ab44deba060e3f7a1a60bd2d8b19c4bab581e85c2e1f150a1e73a4f6aa8b4` |
 
-**Ysabeau Office 2.002.** Copyright 2023 The Ysabeau Project Authors (https://github.com/CatharsisFonts/Ysabeau)
+**Inter 4.001.** Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter). Cut with fontTools' `pyftsubset` to
+Latin, Greek, Cyrillic and punctuation, otherwise unchanged; the licence reserves no name.
 
 | File | SHA-256 |
 |---|---|
-| `YsabeauOffice-400.ttf` | `f5066d901421d1ffe61d9dbb6a92de2ccd85222a2e64b40b46fe2346d4722430` |
-| `YsabeauOffice-500.ttf` | `f7f7af1231f7a4c8e3b44fa8cd6c7cf8d8b3b068634ac7495f650d1b3bb9fdf5` |
-| `YsabeauOffice-600.ttf` | `f502f299dc8c8299887c5901e009dd64631f23377a90013e395b3149cf23c65f` |
-| `YsabeauOffice-700.ttf` | `fa2241a6698d96963ddeee8a12eb53f822842f208eb65eec41243bf8ee3e9362` |
+| `Inter-400.ttf` | `8a3d87a1c689c09f49a3c9514d78986e35ddb4e8bdeeec04042f5fc629f60e4f` |
+| `Inter-500.ttf` | `84bb244163064644cb51b7fca7534af05818e8b0c3e9a2bc886b7d9d409dcda6` |
+| `Inter-600.ttf` | `ce513c9040c968b7fd356591effb4b87987ad40b10561af1fdda6b538162801f` |
+| `Inter-700.ttf` | `0b6448f5359453c612c93c617cd402d567d7d776ace154aa7eaed3435658a841` |
 
-**Oranienbaum 1.001.** Copyright (c) 2012, Oleg Pospelov (oleg@pospelov.com), Jovanny Lemonad (lemonad@jovanny.ru),
-with Reserved Font Name 'Oranienbaum'. The reserved name means the file is shipped as it is: a changed or subset copy
-would need another name.
+**EB Garamond 1.003.** Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12). Cut in the
+same way; the licence reserves no name.
 
 | File | SHA-256 |
 |---|---|
-| `Oranienbaum-400.ttf` | `fdb8fbd129099ab769e4c5510e06333a11bfbec73d82cc4bfd805e890db9eb7f` |
+| `EBGaramond-400.ttf` | `c0667a12f8e474f962164cfb4b990cb53c5a124d3147d86d0b3f87f8b84fe4ba` |
+| `EBGaramond-500.ttf` | `b4139a9c1b635ba7ddc4c6042e17700a63ae5e3714b6d9b931603b6e3f5bcdf7` |

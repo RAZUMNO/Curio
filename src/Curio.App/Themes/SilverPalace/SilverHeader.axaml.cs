@@ -13,6 +13,7 @@ public partial class SilverHeader : PageHeader
     private const double GoldWidth = 1152;   // the gold's tile as drawn, from 1800 x 200
     private const double GoldHeight = 128;
     private const double BandHeight = 80;
+    private const int GrainWidth = 234;      // the surface of a dark plate
     private const double RavenWidth = 372;
     private const double Side = 18;          // from the window's edges
     private const double Least = 240;        // the search box
@@ -20,7 +21,7 @@ public partial class SilverHeader : PageHeader
     private SilverHeaderLayout? _layout;
     private double _namesWidth;      // the places' row with their names, as last seen
     private double _goldScale;
-    private Bitmap? _ravenPicture, _goldPicture;
+    private Bitmap? _ravenPicture, _goldPicture, _grainPicture;
 
     public SilverHeader()
     {
@@ -117,6 +118,10 @@ public partial class SilverHeader : PageHeader
 
         if (_goldScale == scale) return;
         _goldScale = scale;
+        Resources["PlateGrainBrush"] = new ImageBrush(SilverPictures.Hold(ref _grainPicture, "silver-plate.webp", GrainWidth, GrainWidth))
+        {
+            Stretch = Stretch.UniformToFill,
+        };
         // Every other tile mirrored, so that no seam shows.
         Gold.Background = new ImageBrush(SilverPictures.Hold(ref _goldPicture, "silver-gold.jpg", (int)Math.Ceiling(GoldWidth * scale), 1800))
         {
@@ -136,5 +141,7 @@ public partial class SilverHeader : PageHeader
         _goldScale = 0;
         SilverPictures.Drop(ref _ravenPicture);
         SilverPictures.Drop(ref _goldPicture);
+        Resources.Remove("PlateGrainBrush");
+        SilverPictures.Drop(ref _grainPicture);
     }
 }

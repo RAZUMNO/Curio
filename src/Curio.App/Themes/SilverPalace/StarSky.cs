@@ -2,24 +2,23 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 
 namespace Curio.App.Themes.SilverPalace;
 
 /// <summary>
-/// The night sky behind the header's upper row: a gradient, circles about its middle and stars. Its pattern is
-/// 1920 wide, stands in the middle and repeats to both sides. Decoration.
+/// The night sky behind the header's upper row: painted clouds and birds (<c>docs/design/icon/silver-paint.py</c>) and stars. Its
+/// pattern is 1920 wide, stands in the middle and repeats to both sides, every other one mirrored. Decoration.
 /// </summary>
 public sealed class StarSky : Control
 {
     private const double PatternWidth = 1920;
     private const double PatternHeight = 80;   // a lower or higher row shows its middle
 
-    private static readonly IImmutableBrush Sky = new ImmutableLinearGradientBrush(
-        [new ImmutableGradientStop(0, Color.FromRgb(0x04, 0x0A, 0x14)), new ImmutableGradientStop(1, Color.FromRgb(0x0F, 0x2C, 0x5F))],
-        startPoint: new RelativePoint(0, 0, RelativeUnit.Relative), endPoint: new RelativePoint(0, 1, RelativeUnit.Relative));
-    private static readonly IPen Orbit = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(0x7A, 0x9D, 0xDA), 0.34), 0.8);
-    private static readonly double[] Orbits = [330, 336, 430, 520, 526, 620, 710, 716, 810, 900, 906];
+    private const int PaintedWidth = 2880;    // drawn PatternWidth wide
+    private const double PaintedHeight = 100;
+
     private static readonly Color[] Lights = [Colors.White, Color.FromRgb(0xB9, 0xD2, 0xFF), Color.FromRgb(0xEB, 0xCF, 0x8C)];
     private static readonly IImmutableBrush Gold = new ImmutableSolidColorBrush(Color.FromRgb(0xF3, 0xDD, 0xA4));
 
@@ -64,6 +63,7 @@ public sealed class StarSky : Control
 
     private const double RowHeight = 90;
     private bool _field;
+    private Bitmap? _painting;
 
     /// <summary>Stars alone, over the whole height, with no sky of its own behind them: the pages outside the library.</summary>
     public bool Field
@@ -82,6 +82,18 @@ public sealed class StarSky : Control
         ClipToBounds = true;
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (!Field) SilverPictures.Hold(ref _painting, "silver-sky.jpg", PaintedWidth, PaintedWidth);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        SilverPictures.Drop(ref _painting);
+    }
+
     private static IEnumerable<double[]> Read(string rows) => rows.Split(' ', StringSplitOptions.RemoveEmptyEntries)
         .Select(row => row.Split(',').Select(n => double.Parse(n, CultureInfo.InvariantCulture)).ToArray());
 
@@ -93,13 +105,22 @@ public sealed class StarSky : Control
             return;
         }
 
-        context.FillRectangle(Sky, new Rect(Bounds.Size));
-        var first = (Bounds.Width - PatternWidth) / 2;
-        for (var x = first - (Math.Ceiling(first / PatternWidth) * PatternWidth); x < Bounds.Width; x += PatternWidth)
+        var middle = (Bounds.Width - PatternWidth) / 2;
+        var before = (int)Math.Ceiling(Math.Max(0, middle) / PatternWidth);
+        for (var k = -before; middle + (k * PatternWidth) < Bounds.Width; k++)
         {
+            var x = middle + (k * PatternWidth);
+            if (_painting is { } painting)
+            {
+                // From the foot: the clouds stand on the band below, in a low row too.
+                using var turned = context.PushTransform(k % 2 == 0
+                    ? Matrix.CreateTranslation(x, Bounds.Height - PaintedHeight)
+                    : Matrix.CreateScale(-1, 1) * Matrix.CreateTranslation(x + PatternWidth, Bounds.Height - PaintedHeight));
+                context.DrawImage(painting, new Rect(painting.Size), new Rect(0, 0, PatternWidth, PaintedHeight));
+            }
+
             using var at = context.PushTransform(Matrix.CreateTranslation(x, (Bounds.Height - PatternHeight) / 2));
-            foreach (var radius in Orbits) context.DrawEllipse(null, Orbit, new Point(PatternWidth / 2, -10), radius, radius);
-            foreach (var (point, radius, brush) in Points) context.DrawEllipse(brush, null, point, radius, radius);
+            for (var i = 0; i < Points.Length; i += 2) context.DrawEllipse(Points[i].Brush, null, Points[i].At, Points[i].Radius, Points[i].Radius);
             foreach (var (point, arm) in Stars) context.DrawGeometry(Gold, null, Star(point, arm));
         }
     }

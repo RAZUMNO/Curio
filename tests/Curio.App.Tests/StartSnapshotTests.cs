@@ -93,15 +93,16 @@ public class StartSnapshotTests
         using var frame = Snapshots.Capture(window, "sp-sky");
         var header = window.GetVisualDescendants().OfType<HeaderStrip>().Single();
         var edge = (int)header.Bounds.Height;
-        var steps = 0;
-        for (var x = 0; x < frame.PixelSize.Width; x++)
+        int Steps(int y) => Enumerable.Range(0, frame.PixelSize.Width).Count(x =>
         {
-            var above = Snapshots.PixelAt(frame, x, edge - 1);
-            var below = Snapshots.PixelAt(frame, x, edge);
-            if (Enumerable.Range(0, 3).Any(i => Math.Abs((int)((above >> (8 * i)) & 0xFF) - (int)((below >> (8 * i)) & 0xFF)) > 2)) steps++;
-        }
+            var above = Snapshots.PixelAt(frame, x, y - 1);
+            var below = Snapshots.PixelAt(frame, x, y);
+            return Enumerable.Range(0, 3).Any(i => Math.Abs((int)((above >> (8 * i)) & 0xFF) - (int)((below >> (8 * i)) & 0xFF)) > 2);
+        });
 
-        Assert.True(steps < frame.PixelSize.Width / 50, $"a step at {steps} of {frame.PixelSize.Width} pixels");
+        // A painted sky changes a little from row to row: no more there than in the rows beside it.
+        var usual = new[] { edge - 6, edge - 4, edge + 4, edge + 6 }.Max(Steps);
+        Assert.True(Steps(edge) < usual + (frame.PixelSize.Width / 50), $"a step at {Steps(edge)} of {frame.PixelSize.Width} pixels, beside it {usual}");
         var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(new Point(300, 10)));
         Assert.Contains(hit.GetSelfAndVisualAncestors().OfType<Control>(), c => c.Name == "Strip");
     }

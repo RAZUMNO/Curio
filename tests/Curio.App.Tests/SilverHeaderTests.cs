@@ -175,7 +175,7 @@ public sealed class SilverHeaderTests : IDisposable
         var heading = Box(window, f.Named<Border>("FolderHeading"));
         var rows = Box(window, f.Named<ListBox>("FolderList"));
         Assert.Equal((172.0, 205.0, 211.0), (heading.Top, heading.Bottom, rows.Top));
-        Assert.Equal(FontWeight.Medium, window.FontWeight);
+        Assert.Equal(FontWeight.Normal, window.FontWeight);
     }
 
     // A name's letters as drawn, g, j and y with their lower ends.
@@ -371,7 +371,7 @@ public sealed class SilverHeaderTests : IDisposable
         }
 
         var at100 = Held();
-        Assert.Equal((2, 1, 1), at100);   // gold and raven, the medallion, the curls
+        Assert.Equal((5, 1, 1), at100);   // gold, raven, plate, sky and night, the medallion, the curls
         foreach (var scale in new[] { 1.5, 1.0, 1.25 })
         {
             f.Window.SetRenderScaling(scale);

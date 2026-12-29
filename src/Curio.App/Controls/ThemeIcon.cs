@@ -20,6 +20,8 @@ public sealed class ThemeIcon : Control
     public static readonly StyledProperty<double> LineProperty = AvaloniaProperty.Register<ThemeIcon, double>(nameof(Line), 2);
     public static readonly StyledProperty<IBrush?> ForegroundProperty = TextElement.ForegroundProperty.AddOwner<ThemeIcon>();
 
+    public static readonly StyledProperty<IBrush?> ShadowProperty = AvaloniaProperty.Register<ThemeIcon, IBrush?>(nameof(Shadow));
+
     // A Geometry, stroked, or a FilledIcon.
     private static readonly StyledProperty<object?> DrawingProperty =
         AvaloniaProperty.Register<ThemeIcon, object?>("Drawing");
@@ -28,7 +30,7 @@ public sealed class ThemeIcon : Control
 
     static ThemeIcon()
     {
-        AffectsRender<ThemeIcon>(DrawingProperty, ForegroundProperty, SizeProperty, LineProperty);
+        AffectsRender<ThemeIcon>(DrawingProperty, ForegroundProperty, ShadowProperty, SizeProperty, LineProperty);
         AffectsMeasure<ThemeIcon>(SizeProperty);
     }
 
@@ -58,6 +60,13 @@ public sealed class ThemeIcon : Control
         set => SetValue(ForegroundProperty, value);
     }
 
+    /// <summary>A filled icon's own shape again under it, a twentieth of its size to the right and down.</summary>
+    public IBrush? Shadow
+    {
+        get => GetValue(ShadowProperty);
+        set => SetValue(ShadowProperty, value);
+    }
+
     /// <summary>What the pack that shows draws for <see cref="IconKey"/>.</summary>
     internal Geometry? Geometry => GetValue(DrawingProperty) is FilledIcon filled ? filled.Data : GetValue(DrawingProperty) as Geometry;
 
@@ -85,6 +94,12 @@ public sealed class ThemeIcon : Control
         if (filled is null) _pen ??= new Pen(brush, Line, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         var scale = Size / (filled?.Grid ?? Grid);
         var at = new Point((Bounds.Width - Size) / 2, (Bounds.Height - Size) / 2);
+        if (filled is not null && Shadow is { } shadow)
+        {
+            using var under = context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(at.X + (Size / 20), at.Y + (Size / 20)));
+            context.DrawGeometry(shadow, null, geometry);
+        }
+
         using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(at.X, at.Y)))
             context.DrawGeometry(filled is null ? null : brush, filled is null ? _pen : null, geometry);
     }

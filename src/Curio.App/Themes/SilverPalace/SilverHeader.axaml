@@ -28,12 +28,12 @@
     <!-- Between a count's leaf and the name. -->
     <x:Double x:Key="IconSize">26</x:Double>
     <x:Double x:Key="LowIconSize">24</x:Double>
-    <x:Double x:Key="PlateTextSize">14</x:Double>
-    <x:Double x:Key="RibbonTextSize">13</x:Double>
-    <x:Double x:Key="LowRibbonTextSize">12</x:Double>
+    <x:Double x:Key="PlateTextSize">13</x:Double>
+    <x:Double x:Key="RibbonTextSize">14</x:Double>
+    <x:Double x:Key="LowRibbonTextSize">13</x:Double>
     <x:Double x:Key="CountNumberSize">38</x:Double>
-    <x:Double x:Key="CountNumberLine">37</x:Double>
-    <x:Double x:Key="CountWordSize">14</x:Double>
+    <x:Double x:Key="CountNumberLine">39</x:Double>
+    <x:Double x:Key="CountWordSize">13</x:Double>
     <x:Double x:Key="CountWordLine">16</x:Double>
 
     <!-- The sky and the medallion. -->
@@ -52,6 +52,10 @@
     <SolidColorBrush x:Key="BandLineBrush" Color="#994A2608" />
     <!-- The plates. -->
     <SolidColorBrush x:Key="PlateBrush" Color="#9E140E0A" />
+    <SolidColorBrush x:Key="PlateFootBrush" Color="#B3A58A4E" />
+    <SolidColorBrush x:Key="IconShadowBrush" Color="#B80B0704" />
+    <SolidColorBrush x:Key="WaitingBrush" Color="#FFF4482A" />
+    <SolidColorBrush x:Key="WaitingGlowBrush" Color="#66F4482A" />
     <SolidColorBrush x:Key="PlateHoverBrush" Color="#D96B5645" />
     <SolidColorBrush x:Key="PlateOpenBrush" Color="#FFF1EEE3" />
     <SolidColorBrush x:Key="PlateTextBrush" Color="#FFF3EFE2" />
@@ -65,10 +69,13 @@
     </LinearGradientBrush>
 
     <ControlTemplate x:Key="PlateTemplate" TargetType="Button">
-      <Border Name="Plate" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+      <Panel>
+        <Border Name="Plate" Background="{TemplateBinding Background}" />
+        <Border Name="Grain" Background="{DynamicResource PlateGrainBrush}" BorderThickness="0,0,0,1"
+                BorderBrush="{StaticResource PlateFootBrush}" />
         <ContentPresenter Name="Content" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
-                          ContentTemplate="{TemplateBinding ContentTemplate}" />
-      </Border>
+                          ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" />
+      </Panel>
     </ControlTemplate>
     <!-- One half of the gold lozenge. -->
     <ControlTemplate x:Key="GoldHalfTemplate" TargetType="Button">
@@ -109,7 +116,7 @@
     <Style Selector="views|SearchBox TextBox">
       <Setter Property="MinHeight" Value="{StaticResource SearchHeight}" />
       <Setter Property="Height" Value="{StaticResource SearchHeight}" />
-      <Setter Property="Padding" Value="9,0,16,0.5" />
+      <Setter Property="Padding" Value="9,0,16,0.7" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="sp|SilverHeader.low views|SearchBox TextBox">
@@ -141,7 +148,7 @@
       <Setter Property="Background" Value="{StaticResource GoldHoverBrush}" />
     </Style>
     <Style Selector="views|ImportCommands Button.add">
-      <Setter Property="Padding" Value="18,0,12,1" />
+      <Setter Property="Padding" Value="18,0,12,0.4" />
     </Style>
     <Style Selector="views|ImportCommands Button.add /template/ ctl|PlateShape#Plate">
       <Setter Property="Left" Value="Point" />
@@ -191,7 +198,7 @@
       <Setter Property="Padding" Value="4,0" />
       <Setter Property="ClipToBounds" Value="False" />
       <Setter Property="FontSize" Value="{StaticResource PlateTextSize}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontWeight" Value="Normal" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Stretch" />
     </Style>
@@ -202,8 +209,15 @@
       <Setter Property="Background" Value="{StaticResource PlateOpenBrush}" />
       <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
     </Style>
+    <Style Selector=":is(Button).plate ctl|ThemeIcon">
+      <Setter Property="Shadow" Value="{StaticResource IconShadowBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.plate:checked /template/ Border#Grain">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <Style Selector="ToggleButton.plate:checked ctl|ThemeIcon">
       <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
+      <Setter Property="Shadow" Value="{x:Null}" />
     </Style>
     <Style Selector="ItemsControl#PlacesList > ContentPresenter:nth-child(1) :is(Button).plate">
       <Setter Property="MinWidth" Value="{StaticResource FirstPlateWidth}" />
@@ -294,8 +308,9 @@
     <Style Selector="Panel.ribbon TextBlock">
       <!-- The font sits low in its line: raised, so that the digits are in the middle. -->
       <Setter Property="Margin" Value="7,-1,7,1" />
+      <Setter Property="FontFamily" Value="{DynamicResource HeadingFontFamily}" />
       <Setter Property="FontSize" Value="{StaticResource RibbonTextSize}" />
-      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="FontFeatures" Value="tnum" />
       <Setter Property="LineHeight" Value="16" />
       <Setter Property="Foreground" Value="{DynamicResource LeafTextBrush}" />
@@ -317,20 +332,19 @@
       <Setter Property="LineHeight" Value="15" />
     </Style>
 
-    <!-- Something waits: a four-pointed star in the plate's other corner. -->
+    <!-- Something waits: the game's red dot with its glow, in the plate's other corner. -->
     <Style Selector="Path.waiting">
-      <Setter Property="Data" Value="M6,0 Q7,5 12,6 Q7,7 6,12 Q5,7 0,6 Q5,5 6,0 Z" />
-      <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Data" Value="M7,3.5 A3.5,3.5 0 1 1 7,10.5 A3.5,3.5 0 1 1 7,3.5 Z" />
+      <Setter Property="Fill" Value="{StaticResource WaitingBrush}" />
+      <Setter Property="Stroke" Value="{StaticResource WaitingGlowBrush}" />
+      <Setter Property="StrokeThickness" Value="4" />
       <Setter Property="HorizontalAlignment" Value="Left" />
       <Setter Property="VerticalAlignment" Value="Top" />
-      <Setter Property="Margin" Value="0,4,0,0" />
+      <Setter Property="Margin" Value="0,2,0,0" />
     </Style>
-    <!-- Low, the icon stands where the star would: in the corner left of it. -->
+    <!-- Low, the icon stands where the dot would: in the corner left of it. -->
     <Style Selector="sp|SilverHeader.low Path.waiting">
-      <Setter Property="Margin" Value="-9,1,0,0" />
-    </Style>
-    <Style Selector="ToggleButton.plate:checked Path.waiting">
-      <Setter Property="Fill" Value="{StaticResource RibbonOpenBrush}" />
+      <Setter Property="Margin" Value="-10,0,0,0" />
     </Style>
 
     <Style Selector="ctl|ThemeIcon#Ring">
@@ -362,7 +376,7 @@
         <Ellipse Canvas.Left="134" Canvas.Top="-180" Width="372" Height="372" Fill="{StaticResource SealGroundBrush}" />
         <sp:Rosette x:Name="Seal" Canvas.Left="130" Canvas.Top="-184" Width="380" Height="380" />
       </Canvas>
-      <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,3,0,0">
+      <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center">
         <Viewbox x:Name="CountFit" MaxWidth="140" Height="{StaticResource CountNumberLine}" StretchDirection="DownOnly"
                  HorizontalAlignment="Center">
           <TextBlock x:Name="CountNumber" Text="{Binding Title.Count, StringFormat='{}{0:N0}'}"
@@ -372,7 +386,7 @@
         </Viewbox>
         <TextBlock x:Name="CountWord" Text="{Binding Title.CountUnit}" HorizontalAlignment="Center"
                    FontSize="{StaticResource CountWordSize}" LineHeight="{StaticResource CountWordLine}"
-                   FontWeight="SemiBold" Foreground="{StaticResource CountWordBrush}"
+                   Foreground="{StaticResource CountWordBrush}"
                    AutomationProperties.AccessibilityView="Raw" />
       </StackPanel>
     </Panel>

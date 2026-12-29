@@ -828,7 +828,7 @@ public class ThemeKitTests
     {
         var (family, size, heading) = key switch
         {
-            "silver-palace" => ("Ysabeau Office", 16, new[] { "Oranienbaum", "Ysabeau Office" }),
+            "silver-palace" => ("Inter", 14, new[] { "EB Garamond", "Inter" }),
             _ => ("Golos Text", 14, ["Golos Text"]),
         };
         string[] windows = ["Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic"];
