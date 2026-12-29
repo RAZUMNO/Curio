@@ -32,3 +32,10 @@
 
 ## Progress
 
+- Task 1: complete (5b09ee1, f54dbbc, easy: no review of its own; report read and galleries looked at by the controller). App tests:
+  3703 pass, 10 failed and were corrected after the run (362 of the classes touched pass). Fonts 0.15 MB a weight, assets 0.98 MB,
+  so 2.2 of the 3 MB with Silver Palace.
+  - Ruling 4: `TextCentreTests` lets the 40 px field stand 0.85 px off at 125 % for this theme (measured 0.81; else 0.8) — costs nothing.
+  - `BesideButtonPadding` moved from `Shared.axaml` into each pack; the other two keep their value.
+  - Main buttons' height lines start at 55 % of the width (drawn 40 %), so that they do not run under the words.
+  - Carried into Task 5: dialogs' surface `#1F2020`, yellow band, and buttons 40 px high as drawn (now 36).
