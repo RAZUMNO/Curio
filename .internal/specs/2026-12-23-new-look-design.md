@@ -518,8 +518,9 @@ any of them). Endfield and Blue Archive follow with plans of their own.
   the fold when a file has many tags.
 - **(U)** Colours after the game's menu, not the board's (2026-12-29): blues at hue 218 instead of 233, places on warm black
   plates at 62 %, counts and tile badges as cream leaves (two round corners, two square) instead of notched ribbons, no dark
-  line in a selected tile. Sizes and places stay the board's; the lettering is 4 px lower, the icons are 29 px so that
-  500,000 clears them.
+  line in a selected tile. The leaves lie where the game has its "New": inside the plate or tile, a twentieth of its height
+  down, the right edge on the plate's. So plates are 64 px high (board 62) with 26 px icons, and a number of five digits
+  or more just touches the icon. Other sizes and places stay the board's; the lettering is 4 px lower.
 - A file without a name has no name plate on its tile. A picture shown whole does not move when selected.
 - The board's brighter picture under the pointer is not built.
 

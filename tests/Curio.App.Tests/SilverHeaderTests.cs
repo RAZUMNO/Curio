@@ -132,7 +132,7 @@ public sealed class SilverHeaderTests : IDisposable
             var text = ribbon.GetVisualDescendants().OfType<TextBlock>().Single();
             Assert.True(text.TextLayout.Width <= text.Bounds.Width + 0.5, $"{text.Text} is cut");
             var plate = Box(f.Window, ribbon.FindAncestorOfType<Button>()!);
-            Assert.True(box.Left >= plate.Left - 0.5 && box.Right <= plate.Right + 4.5, $"{box} leaves {plate}");
+            Assert.True(box.Left >= plate.Left - 0.5 && box.Right <= plate.Right + 0.5 && box.Top > plate.Top, $"{box} leaves {plate}");
             Assert.True(box.Top >= 0 && box.Right <= width);
         }
 
@@ -143,7 +143,7 @@ public sealed class SilverHeaderTests : IDisposable
         Assert.Equal(8, icons.Count);
         foreach (var icon in icons)
         {
-            Assert.All(boxes, box => Assert.False(box.Deflate(0.25).Intersects(icon), $"the ribbon {box} covers the icon {icon}"));
+            Assert.All(boxes, box => Assert.False(box.Deflate(1.5).Intersects(icon), $"the ribbon {box} covers the icon {icon}"));
         }
 
         if (width >= 1100 && height >= 700)
@@ -163,8 +163,8 @@ public sealed class SilverHeaderTests : IDisposable
         var header = Header(window);
         var plate = Box(window, header.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("plate")));
         var ribbon = Box(window, header.GetVisualDescendants().OfType<Panel>().First(p => p.Name == "Ribbon"));
-        Assert.Equal(new Rect(18, 82, 98, 62), plate);
-        Assert.Equal((77.0, 18.0, 120.0), (ribbon.Top, ribbon.Height, ribbon.Right));
+        Assert.Equal(new Rect(18, 81, 98, 64), plate);
+        Assert.Equal((84.0, 16.0, 116.0), (ribbon.Top, ribbon.Height, ribbon.Right));
         Assert.Equal(16, Box(window, Part<Control>(window, "Wordmark")).Left);
         Assert.Equal(56, Box(window, Part<Control>(window, "Raven")).Top);
         Assert.Equal((31.0, 69.0), (Box(window, f.Named<TextBox>("SearchText")).Top, Box(window, f.Named<TextBox>("SearchText")).Bottom));

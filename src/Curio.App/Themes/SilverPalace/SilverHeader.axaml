@@ -20,16 +20,17 @@
     <x:Double x:Key="CaptionHeight">31</x:Double>
     <x:Double x:Key="LowSearchHeight">34</x:Double>
     <x:Double x:Key="SearchIconSize">16</x:Double>
-    <x:Double x:Key="PlateHeight">62</x:Double>
+    <x:Double x:Key="PlateHeight">64</x:Double>
     <x:Double x:Key="LowPlateHeight">44</x:Double>
     <x:Double x:Key="FirstPlateWidth">98</x:Double>
     <x:Double x:Key="PlateWidth">78</x:Double>
     <x:Double x:Key="BarePlateWidth">58</x:Double>
-    <!-- Between a count's ribbon and the name. -->
-    <x:Double x:Key="IconSize">29</x:Double>
+    <!-- Between a count's leaf and the name. -->
+    <x:Double x:Key="IconSize">26</x:Double>
     <x:Double x:Key="LowIconSize">24</x:Double>
     <x:Double x:Key="PlateTextSize">14</x:Double>
     <x:Double x:Key="RibbonTextSize">13</x:Double>
+    <x:Double x:Key="LowRibbonTextSize">12</x:Double>
     <x:Double x:Key="CountNumberSize">38</x:Double>
     <x:Double x:Key="CountNumberLine">37</x:Double>
     <x:Double x:Key="CountWordSize">14</x:Double>
@@ -63,7 +64,6 @@
       <GradientStop Offset="1" Color="#FFF1D48A" />
     </LinearGradientBrush>
 
-    <!-- A plate clips nothing: its count stands out of its corner. -->
     <ControlTemplate x:Key="PlateTemplate" TargetType="Button">
       <Border Name="Plate" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
         <ContentPresenter Name="Content" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
@@ -233,7 +233,8 @@
       <Setter Property="Orientation" Value="Horizontal" />
       <Setter Property="Spacing" Value="7" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Margin" Value="0" />
+      <!-- Under the count. -->
+      <Setter Property="Margin" Value="0,10,0,0" />
     </Style>
     <Style Selector="sp|SilverHeader.low StackPanel.face ctl|ThemeIcon">
       <Setter Property="Size" Value="{StaticResource LowIconSize}" />
@@ -276,26 +277,27 @@
       <Setter Property="ToolTip.Tip" Value="{Binding Title}" />
     </Style>
 
-    <!-- A count on a cream leaf at the plate's corner, after the game's own: two round corners, two square ones, and a soft
-         light round it. Blue on the open place, whose plate is cream itself. -->
+    <!-- A count on a cream leaf, after the game's own: two round corners, two square ones, and a soft light round it. It lies
+         inside the plate, a twentieth of its height down, with its right edge on the plate's (the plate's padding is undone). Blue on the open place, whose plate is cream itself. -->
     <Style Selector="Panel.ribbon">
-      <Setter Property="Height" Value="18" />
+      <Setter Property="Height" Value="16" />
       <Setter Property="MinWidth" Value="26" />
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="VerticalAlignment" Value="Top" />
-      <Setter Property="Margin" Value="0,-5,-8,0" />
+      <Setter Property="Margin" Value="0,3,-4,0" />
     </Style>
     <Style Selector="Panel.ribbon > Border">
-      <Setter Property="CornerRadius" Value="7,0,7,0" />
+      <Setter Property="CornerRadius" Value="6,0,6,0" />
       <Setter Property="Background" Value="{DynamicResource LeafBrush}" />
       <Setter Property="BoxShadow" Value="0 0 5 0 #8CEFE3B8" />
     </Style>
-    <Style Selector="Panel.ribbon > TextBlock">
-      <Setter Property="Margin" Value="7,0" />
+    <Style Selector="Panel.ribbon TextBlock">
+      <!-- The font sits low in its line: raised, so that the digits are in the middle. -->
+      <Setter Property="Margin" Value="7,-1,7,1" />
       <Setter Property="FontSize" Value="{StaticResource RibbonTextSize}" />
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="FontFeatures" Value="tnum" />
-      <Setter Property="LineHeight" Value="18" />
+      <Setter Property="LineHeight" Value="16" />
       <Setter Property="Foreground" Value="{DynamicResource LeafTextBrush}" />
       <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
@@ -303,15 +305,16 @@
       <Setter Property="Background" Value="{StaticResource RibbonOpenBrush}" />
       <Setter Property="BoxShadow" Value="none" />
     </Style>
-    <Style Selector="ToggleButton.plate:checked Panel.ribbon > TextBlock">
+    <Style Selector="ToggleButton.plate:checked Panel.ribbon TextBlock">
       <Setter Property="Foreground" Value="{StaticResource RibbonOpenTextBrush}" />
     </Style>
     <Style Selector="sp|SilverHeader.low Panel.ribbon">
-      <Setter Property="Height" Value="16" />
-      <Setter Property="Margin" Value="0,-6,-8,0" />
+      <Setter Property="Height" Value="15" />
+      <Setter Property="Margin" Value="0,1,-10,0" />
     </Style>
-    <Style Selector="sp|SilverHeader.low Panel.ribbon > TextBlock">
-      <Setter Property="LineHeight" Value="16" />
+    <Style Selector="sp|SilverHeader.low Panel.ribbon TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource LowRibbonTextSize}" />
+      <Setter Property="LineHeight" Value="15" />
     </Style>
 
     <!-- Something waits: a four-pointed star in the plate's other corner. -->
@@ -419,8 +422,7 @@
     </Panel>
 
     <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="18,3,18,1">
-      <!-- As high as the band: the counts stand above the plates and would be cut off at its own edge. -->
-      <ItemsControl x:Name="PlacesList" ItemsSource="{Binding Places}" ClipToBounds="False">
+      <ItemsControl x:Name="PlacesList" ItemsSource="{Binding Places}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <StackPanel Orientation="Horizontal" Spacing="8" />
@@ -439,7 +441,9 @@
                 <Panel Name="Ribbon" Classes="ribbon"
                        IsVisible="{Binding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                   <Border />
-                  <TextBlock Text="{Binding CountText}" />
+                  <Panel ClipToBounds="True">
+                    <TextBlock Text="{Binding CountText}" />
+                  </Panel>
                 </Panel>
               </Panel>
             </ctl:StateButton>
@@ -473,7 +477,9 @@
             <Path Classes="waiting" IsVisible="{Binding ReviewWaits}" />
             <Panel Classes="ribbon" IsVisible="{Binding ReviewWaits}">
               <Border />
-              <TextBlock Text="{Binding ReviewCountText}" />
+              <Panel ClipToBounds="True">
+                <TextBlock Text="{Binding ReviewCountText}" />
+              </Panel>
             </Panel>
           </Panel>
         </ctl:StateButton>
@@ -489,7 +495,9 @@
             <Path Classes="waiting" IsVisible="{Binding CheckWaits}" />
             <Panel Classes="ribbon" IsVisible="{Binding CheckWaits}">
               <Border />
-              <TextBlock Text="{Binding CheckCountText}" />
+              <Panel ClipToBounds="True">
+                <TextBlock Text="{Binding CheckCountText}" />
+              </Panel>
             </Panel>
           </Panel>
         </ctl:StateButton>

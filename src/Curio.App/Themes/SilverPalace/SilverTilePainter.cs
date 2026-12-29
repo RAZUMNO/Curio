@@ -31,7 +31,6 @@ internal sealed class SilverTilePainter : ITilePainter
     private const double IconLine = 2;                  // on the icons' 20 grid, as ThemeIcon draws it
     private const double CropFromTop = 0.3;             // of what a filling picture loses in height
     private const double LeafTop = 8;
-    private const double LeafOut = 4;
     private const double LeafRadius = 7;
     private const double LeafPadding = 9;
     private const int LeafGlow = 2;
@@ -143,7 +142,7 @@ internal sealed class SilverTilePainter : ITilePainter
     {
         if (tile.BadgeText is not { } text || look is null) return;
         var width = Math.Ceiling(text.Width + (2 * LeafPadding));
-        var box = new Rect(bounds.Width + LeafOut - width, LeafTop, width, tile.BadgeHeight);
+        var box = new Rect(bounds.Width - width, LeafTop, width, tile.BadgeHeight);
         for (var far = LeafGlow; far > 0; far--) context.DrawRectangle(look.LeafGlow, null, Leaf(box.Inflate(far), LeafRadius + far));
         context.DrawRectangle(look.Leaf, null, Leaf(box, LeafRadius));
         var baseline = Math.Round((box.Y + ((box.Height + tile.BadgeCapitalHeight) / 2)) * scale) / scale;

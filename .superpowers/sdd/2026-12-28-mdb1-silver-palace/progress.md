@@ -101,3 +101,5 @@
   on the colours of `docs/design/boards/silver-palace.html` are out of date; its sizes and places still hold.
 - CI of 3464b00 failed on Windows in `SvgPreScanTests.A_cancelled_token_stops_the_scan` (not this plan's code): its 20 ms timer
   came after the scan's end on the busy runner. The test now cancels by the scan's own clock, at a fixed read.
+- RAZUMNO asked for the counts where the game has them (2026-12-29 09:25 UTC): inside the plate, 3 px down, right edge flush
+  (measured: 5 % down, 19 % of the plate high, flush). Plates 64 instead of 62, icons 26, tile badges flush as well.
