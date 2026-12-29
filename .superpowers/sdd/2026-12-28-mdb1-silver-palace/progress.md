@@ -66,3 +66,8 @@
 - Task 7: built (9fc1c03, easy: no review of its own; all 17 dialogs, empty pages, Tags and start page looked at by the controller).
   3192 pass, 1 (an unused token) corrected after the run. One flaw seen: on the start page a lighter bar with a hard edge lies
   behind the window buttons. Goes into fix round B with what checkpoint B finds.
+- Checkpoint B (Opus Low over Tasks 4 to 7): approve after a small fix round; no Critical, two Important (low start logo never
+  applied, long counts over the place icons), four Minor. Fix round B (`fix-b-brief.md`) takes all, and Task 8 is done by the
+  same implementer after it.
+- Fix round B and Task 8: built (ebfa279, a08f275). 3404 pass. WholeLook: 232 tests in 26 s before, 428 in about 55 s now.
+  `ThemeService.MakeAnew` reaches into hidden controls to free old packs: shared code, so it gets a quick Opus Low pass.
