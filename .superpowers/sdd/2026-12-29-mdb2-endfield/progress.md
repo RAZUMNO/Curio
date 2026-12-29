@@ -76,3 +76,6 @@
     0.44 MB) byte for byte; the plan's file is replaced — costs a changed address if wrong. Weight 600 is drawn by Bold.
   - App tests in three parts: 3888 pass, 60 skipped, 0 failed. Online 184. With the real font 93 pass, words within 0.5 px of the middle.
   - Quick Opus Low pass: no Critical, no Important, seven Minor; all go into Task 7's fix commit.
+- Task 7, first half (e873d72, 6b9ce34, 35fc2bd; start and opening pages looked at by the controller): the seven Minor points of Task 6's
+  review, the start page centred in the disc with the lettering, and the readability failure under load: the header is right, the
+  test read places and picture at two moments (the Check count came between). App tests 3905 pass, 60 skipped, 0 failed.
