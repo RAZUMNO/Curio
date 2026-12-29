@@ -62,6 +62,20 @@ public sealed class StarSky : Control
 
     private static readonly (Point At, double Arm)[] Stars = [.. Read(Sparks).Select(s => (new Point(s[0], s[1]), s[2]))];
 
+    private const double RowHeight = 90;
+    private bool _field;
+
+    /// <summary>Stars alone, over the whole height, with no sky of its own behind them: the pages outside the library.</summary>
+    public bool Field
+    {
+        get => _field;
+        set
+        {
+            _field = value;
+            InvalidateVisual();
+        }
+    }
+
     public StarSky()
     {
         IsHitTestVisible = false;
@@ -73,6 +87,12 @@ public sealed class StarSky : Control
 
     public override void Render(DrawingContext context)
     {
+        if (Field)
+        {
+            RenderField(context);
+            return;
+        }
+
         context.FillRectangle(Sky, new Rect(Bounds.Size));
         var first = (Bounds.Width - PatternWidth) / 2;
         for (var x = first - (Math.Ceiling(first / PatternWidth) * PatternWidth); x < Bounds.Width; x += PatternWidth)
@@ -81,6 +101,23 @@ public sealed class StarSky : Control
             foreach (var radius in Orbits) context.DrawEllipse(null, Orbit, new Point(PatternWidth / 2, -10), radius, radius);
             foreach (var (point, radius, brush) in Points) context.DrawEllipse(brush, null, point, radius, radius);
             foreach (var (point, arm) in Stars) context.DrawGeometry(Gold, null, Star(point, arm));
+        }
+    }
+
+    // The pattern in rows, each moved along so that no column repeats; fainter toward the bottom.
+    private void RenderField(DrawingContext context)
+    {
+        for (var row = 0; row * RowHeight < Bounds.Height; row++)
+        {
+            var moved = (row * 697) % PatternWidth;
+            using var fade = context.PushOpacity(Math.Max(0.25, 0.8 - (row * RowHeight / Bounds.Height * 0.6)));
+            for (var x = -moved; x < Bounds.Width; x += PatternWidth)
+            {
+                using var at = context.PushTransform(Matrix.CreateTranslation(x, row * RowHeight));
+                for (var i = row % 3; i < Points.Length; i += 3)
+                    context.DrawEllipse(Points[i].Brush, null, Points[i].At, Points[i].Radius, Points[i].Radius);
+                for (var i = row % 4; i < Stars.Length; i += 4) context.DrawGeometry(Gold, null, Star(Stars[i].At, Stars[i].Arm));
+            }
         }
     }
 

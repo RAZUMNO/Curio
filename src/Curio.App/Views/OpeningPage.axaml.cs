@@ -9,7 +9,11 @@ public partial class OpeningPage : UserControl
     private static readonly TimeSpan ShowAfter = TimeSpan.FromMilliseconds(200);
     private CancellationTokenSource? _waiting;
 
-    public OpeningPage() => InitializeComponent();
+    public OpeningPage()
+    {
+        InitializeComponent();
+        WindowHeight.Follow(this, Behind);
+    }
 
     /// <summary>Test seam: the wait before the column shows.</summary>
     internal static Func<TimeSpan, CancellationToken, Task> Wait { get; set; } = Task.Delay;

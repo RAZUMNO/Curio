@@ -159,18 +159,14 @@ public class PageSnapshotTests
 
     private static readonly string[] Screens =
         ["page", "page-many-folders", "page-many-folders-keys", "page-few-files", "page-several", "page-nothing", "page-900",
-         "jobs", "review", "check"];
-
-    // Silver Palace's join with Task 7: until then these run for the other themes only.
-    private static readonly string[] NotYetInSilverPalace = ["tags", "trash-empty", "settings"];
+         "jobs", "review", "check", "tags", "trash-empty", "settings"];
 
     public static TheoryData<string, bool, string> ReadScreens()
     {
         var data = new TheoryData<string, bool, string>();
         foreach (var theme in ThemeList.All)
         {
-            var screens = theme.Key == "silver-palace" ? Screens : [.. Screens, .. NotYetInSilverPalace];
-            foreach (var screen in screens)
+            foreach (var screen in Screens)
             {
                 data.Add(theme.Key, true, screen);
                 if (theme.HasLight) data.Add(theme.Key, false, screen);

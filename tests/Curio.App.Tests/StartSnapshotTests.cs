@@ -27,7 +27,9 @@ public class StartSnapshotTests
     [AvaloniaTheory]
     [InlineData(ThemeMode.Dark, 1440, 900, "mda-start-dark")]
     [InlineData(ThemeMode.Light, 1440, 900, "mda-start-light")]
-    public void Start(ThemeMode mode, int width, int height, string name) => WithStart(mode, width, height, (window, _) =>
+    [InlineData(ThemeMode.Dark, 1440, 900, "sp-start", "silver-palace")]
+    [InlineData(ThemeMode.Dark, 900, 560, "sp-start-900", "silver-palace")]
+    public void Start(ThemeMode mode, int width, int height, string name, string key = "curio") => WithStart(mode, width, height, (window, _) =>
     {
         var logo = Visible<ContentControl>(window).Single(c => c.Name == "StartLogo");
         Assert.True(logo.Bounds is { Width: >= 64, Height: >= 64 });
@@ -42,13 +44,21 @@ public class StartSnapshotTests
         Assert.Equal(420, column.Bounds.Width, 0.5);
         foreach (var part in new Control[] { logo, Named(window, "CreateButton") })
             Assert.Equal(column.TranslatePoint(default, window)!.Value.X, part.TranslatePoint(default, window)!.Value.X, 0.5);
+        if (key == "silver-palace")
+        {
+            Assert.Equal(height >= 700, Visible<Backdrop>(window).Single().Art);
+            var found = LookChecks.Contrast(window, name);
+            Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
+        }
+
         Snapshots.Capture(window, name);
-    });
+    }, key);
 
     [AvaloniaTheory]
     [InlineData(ThemeMode.Dark, 900, 560, "mda-start-damaged-dark")]
     [InlineData(ThemeMode.Light, 900, 560, "mda-start-damaged-light")]
-    public void Start_with_a_damaged_library(ThemeMode mode, int width, int height, string name) => WithStart(mode, width, height, (window, shell) =>
+    [InlineData(ThemeMode.Dark, 900, 560, "sp-start-damaged", "silver-palace")]
+    public void Start_with_a_damaged_library(ThemeMode mode, int width, int height, string name, string key = "curio") => WithStart(mode, width, height, (window, shell) =>
     {
         var start = (StartPageViewModel)shell.CurrentPage!;
         start.ShowFailure(OpenFailure.Unreadable, "database disk image is malformed");
@@ -61,15 +71,20 @@ public class StartSnapshotTests
         Assert.True(Top(error, window) < Top(Named(window, "CreateButton"), window));
         var restore = Named(window, "RestoreButton");
         Assert.True(restore.TranslatePoint(new Point(restore.Bounds.Width, restore.Bounds.Height), window)!.Value is { X: <= 900, Y: <= 560 });
+        // All of the page is in the window: nothing of the column is pushed out.
+        var column = window.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "StartColumn");
+        Assert.True(Top(column, window) >= 0 && Top(column, window) + column.Bounds.Height <= height,
+            $"the column from {Top(column, window)}, {column.Bounds.Height} high");
         Snapshots.Capture(window, name);
-    });
+    }, key);
 
     [AvaloniaTheory]
     [InlineData(ThemeMode.Dark, "mda-opening-dark")]
     [InlineData(ThemeMode.Light, "mda-opening-light")]
-    public async Task Opening(ThemeMode mode, string name)
+    [InlineData(ThemeMode.Dark, "sp-opening", "silver-palace")]
+    public async Task Opening(ThemeMode mode, string name, string key = "curio")
     {
-        App.Themes.Apply("curio", mode);
+        App.Themes.Apply(key, mode);
         using var f = new HostFixture();
         using var tmp = new TempDir();
         var shell = UiTestHarness.Shell(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")), f.Platform());
@@ -117,9 +132,10 @@ public class StartSnapshotTests
         }
     }
 
-    private static void WithStart(ThemeMode mode, int width, int height, Action<MainWindow, ShellViewModel> check)
+    private static void WithStart(ThemeMode mode, int width, int height, Action<MainWindow, ShellViewModel> check,
+        string key = "curio")
     {
-        App.Themes.Apply("curio", mode);
+        App.Themes.Apply(key, mode);
         using var tmp = new TempDir();
         var shell = UiTestHarness.Shell(new AppSettingsStore(Path.Combine(tmp.Path, "settings.json")));
         var window = new MainWindow { DataContext = shell, Width = width, Height = height };

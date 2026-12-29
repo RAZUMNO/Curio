@@ -3,6 +3,7 @@
                   xmlns:themes="using:Curio.App.Themes"
                   xmlns:ctl="using:Curio.App.Controls"
                   xmlns:views="using:Curio.App.Views"
+                  xmlns:sp="using:Curio.App.Themes.SilverPalace"
                   x:Class="Curio.App.Themes.SilverPalace.SilverPalaceTheme">
   <!-- Silver Palace's colours, shapes, icons and folder, over the common looks. -->
   <Styles.Resources>
@@ -143,12 +144,8 @@
     <Setter Property="Margin" Value="3" />
   </Style>
 
-  <!-- The page: where text could come to stand on the horizon it goes, so that a low window and the pages outside the
-       library end in dark blue. -->
+  <!-- The page: where text could come to stand on the horizon it goes, so that a low window ends in dark blue. -->
   <Style Selector="ctl|Backdrop:plain /template/ Border#Horizon">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="ctl|Backdrop:outside /template/ Border#Horizon">
     <Setter Property="IsVisible" Value="False" />
   </Style>
   <!-- With the keys at its bottom the sidebar shows the page behind it; without them folders reach down to its end. -->
@@ -238,6 +235,25 @@
   </Style>
   <Style Selector="TextBlock#RowCount">
     <Setter Property="RenderTransform" Value="translate(0px, 1px)" />
+  </Style>
+
+  <!-- An empty page's title is cream in its rosette. -->
+  <Style Selector="sp|RosetteNote TextBlock#Title">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="sp|RosetteNote.sealed TextBlock#Title">
+    <Setter Property="Foreground" Value="{DynamicResource RosetteTextBrush}" />
+  </Style>
+
+  <!-- The Tags page stands on a dark plate from its group editor down. -->
+  <Style Selector="views|TagsPage Border#TagsPlate">
+    <Setter Property="Background" Value="{DynamicResource PlateBrush}" />
+    <Setter Property="Margin" Value="8,0,8,8" />
+  </Style>
+
+  <!-- With its larger letters a long group name needs the padding's room. -->
+  <Style Selector="views|TagsPage Button.group">
+    <Setter Property="Padding" Value="4,0" />
   </Style>
 
   <!-- The cover rises out of its folder under the pointer. Enter.axaml stays last. -->

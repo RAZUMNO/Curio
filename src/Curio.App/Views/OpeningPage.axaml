@@ -7,7 +7,7 @@
              x:DataType="vm:OpeningPageViewModel">
   <Border Background="{DynamicResource SurfaceBaseBrush}">
     <Panel>
-      <ctl:Backdrop Outside="True" />
+      <ctl:Backdrop x:Name="Behind" Outside="True" />
       <StackPanel x:Name="OpeningColumn" Width="{StaticResource StartPageWidth}" Opacity="0"
                   HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Space3}">
         <TextBlock x:Name="StageText" Text="{Binding StageText}" TextWrapping="Wrap"

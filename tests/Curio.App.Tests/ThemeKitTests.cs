@@ -492,6 +492,8 @@ public class ThemeKitTests
     [InlineData("menu")]
     [InlineData("library page")]
     [InlineData("library page, wide")]   // with all of each pack's header: its pictures and its counts
+    [InlineData("dialog")]
+    [InlineData("empty page")]
     public void A_real_pack_that_left_is_released(string shows)
     {
         var themes = App.Themes;
@@ -509,11 +511,14 @@ public class ThemeKitTests
             },
             "scroll viewer" => new ScrollViewer { Content = new Border { Height = 900 } },
             "expander" => new Expander { Header = "a", Content = "b", IsExpanded = true },
+            "empty page" => new EmptyNote { IconKey = "EmptyTrashGeometry", Title = "a", Text = "b" },
             _ => new Menu { Items = { new MenuItem { Header = "a", Items = { new MenuItem { Header = "b" } } } } },
         };
         var (width, height) = shows == "library page, wide" ? (1440, 900) : (900, 560);
         var window = shows.StartsWith("library page", StringComparison.Ordinal)
             ? new Curio.App.Views.MainWindow { DataContext = UiTestHarness.DemoShell(30), Width = width, Height = height }
+            : shows == "dialog" ? new Curio.App.Views.ConfirmDialog("a", "b", "c")
+            : shows == "empty page" ? new Window { Width = 900, Height = 700, Content = content }
             : new Window { Width = 300, Height = 200, Content = content };
         try
         {

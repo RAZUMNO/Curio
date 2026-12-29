@@ -67,6 +67,9 @@
 
   <!-- Transparent, so that a press on an empty part is the page's too (see OnPressed). -->
   <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Background="Transparent">
+    <!-- What a theme puts behind all below the top row. -->
+    <Border x:Name="TagsPlate" Grid.Row="1" Grid.RowSpan="4" IsHitTestVisible="False" />
+
     <Grid ColumnDefinitions="Auto,*,Auto" Margin="{StaticResource TagsPageTopPadding}">
       <TextBox x:Name="TagFilter" Text="{Binding Filter}" PlaceholderText="{x:Static res:Strings.TagsPageFilter}"
                AutomationProperties.Name="{x:Static res:Strings.TagsPageFilter}" Width="{StaticResource TagsPageFilterWidth}"

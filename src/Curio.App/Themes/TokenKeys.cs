@@ -27,6 +27,7 @@ public static class TokenKeys
         "BadgeBackgroundBrush", "BadgeTextBrush", "FolderBackBrush", "FolderFrontBrush", "FolderPrintBrush",
         "FolderSheenBrush", "FolderLabelBrush", "FolderInkBrush", "FolderBrassBrush",
         "MessageBrush", "MessageTextBrush", "MessageLinkBrush",
+        "StartNameBrush",
         .. Tags,
     ];
 
@@ -79,7 +80,7 @@ public static class TokenKeys
         "TagsPageRuleColumn", "TagsPageEditorMargin", "TagsPageEditorPadding", "TagsPageEditorNameWidth", "TagsPageSwatchPadding", "TagsPageSwatchSize",
         "ThemeCardColumnGap", "ThemeCardRowGap", "ThemeCardPadding", "ThemeCardPictureHeight", "ThemeCardNameHeight",
         "ThemeCardNameMargin", "ThemeCardFrameThickness", "ThemeCardFocusMargin", "ThemeCardTickSize",
-        "StartLogoSize", "StartLogoMargin", "StartNameMargin", "StartIntroMargin", "StartMessageMargin", "StartUpdatesMargin",
+        "StartLogoMargin", "StartNameMargin", "StartIntroMargin", "StartMessageMargin", "StartUpdatesMargin",
         "OpeningCancelHeight", "TitleStripHeight", "TitleStripTitleMargin", "ToolContentPadding", "ToolBarPadding", "ToolBarBorderThickness",
         "ThumbControlsHeight", "ThumbControlsMargin",
         "SidebarPadding", "SidebarHeadingMargin", "SidebarSubheadingMargin", "SidebarHeadingHeight", "SidebarRowHeight",
@@ -103,7 +104,7 @@ public static class TokenKeys
     [
         "ContentControlThemeFontFamily", "TilePainter", "TileCellWidth", "TileCellHeight", "GridPadding", "TileRadius", "ControlRadius",
         "SmallRadius", "ItemRadius", "PlaceRadius", "FocusRadius", "EnterRadius", "BadgeRadius", "PageSidebarReach",
-        "RaisedShadow",
+        "RaisedShadow", "StartLogoSize", "StartLogoLowSize",
     ];
 
     public static IReadOnlyList<(string Text, string Surface, double Least)> Pairs { get; } = BuildPairs();
@@ -116,6 +117,7 @@ public static class TokenKeys
         foreach (var banner in (string[])["BannerInfoBrush", "BannerWarningBrush", "BannerErrorBrush"])
             pairs.Add(("TextPrimaryBrush", banner, 4.5));
         pairs.Add(("ErrorTextBrush", "SurfaceBaseBrush", 4.5));
+        pairs.Add(("StartNameBrush", "SurfaceBaseBrush", 4.5));
         pairs.Add(("ErrorTextBrush", "SurfaceRaisedBrush", 4.5));
         pairs.Add(("OnAccentBrush", "AccentBrush", 4.5));
         pairs.Add(("OnDangerBrush", "DangerBrush", 4.5));

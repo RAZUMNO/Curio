@@ -7,13 +7,20 @@ namespace Curio.App.Themes.SilverPalace;
 
 /// <summary>
 /// The gilt rosette of a banknote, as large as its bounds allow and in their middle. Its thousands of line segments are
-/// drawn once per size in pixels and kept until the pack leaves. Its middle, 0.29 of the width across, is empty for
-/// what stands on it. Decoration.
+/// drawn once per size in pixels and kept while a rosette that drew it is shown. Its middle is empty for what stands on
+/// it: within 198 / 1024 of the width from its centre. Decoration.
 /// </summary>
 public sealed class Rosette : Control
 {
     private const double Units = 1024;   // the drawing is made on a square of this side, centred on 0,0
-    private static readonly Dictionary<int, RenderTargetBitmap> Drawn = [];
+    private static readonly Dictionary<int, Shared> Drawn = [];
+    private readonly List<(int Pixels, Shared Bitmap)> _held = [];   // every size this one has drawn
+
+    private sealed class Shared(RenderTargetBitmap bitmap)
+    {
+        public RenderTargetBitmap Bitmap { get; } = bitmap;
+        public int Users { get; set; }
+    }
 
     public Rosette() => IsHitTestVisible = false;
 
@@ -22,7 +29,7 @@ public sealed class Rosette : Control
 
     public static void Release()
     {
-        foreach (var bitmap in Drawn.Values) bitmap.Dispose();
+        foreach (var drawn in Drawn.Values) drawn.Bitmap.Dispose();
         Drawn.Clear();
     }
 
@@ -31,9 +38,29 @@ public sealed class Rosette : Control
         var side = Math.Min(Bounds.Width, Bounds.Height);
         if (side <= 0) return;
         var pixels = (int)Math.Ceiling(side * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1));
-        if (!Drawn.TryGetValue(pixels, out var bitmap)) Drawn[pixels] = bitmap = Draw(pixels);
-        context.DrawImage(bitmap, new Rect(0, 0, pixels, pixels),
+        if (!Drawn.TryGetValue(pixels, out var drawn)) Drawn[pixels] = drawn = new Shared(Draw(pixels));
+        if (!_held.Contains((pixels, drawn)))
+        {
+            _held.Add((pixels, drawn));
+            drawn.Users++;
+        }
+
+        context.DrawImage(drawn.Bitmap, new Rect(0, 0, pixels, pixels),
             new Rect((Bounds.Width - side) / 2, (Bounds.Height - side) / 2, side, side));
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        foreach (var (pixels, drawn) in _held)
+        {
+            // Release may have thrown it away already.
+            if (--drawn.Users > 0 || !Drawn.TryGetValue(pixels, out var current) || current != drawn) continue;
+            Drawn.Remove(pixels);
+            drawn.Bitmap.Dispose();
+        }
+
+        _held.Clear();
     }
 
     private static RenderTargetBitmap Draw(int pixels)
