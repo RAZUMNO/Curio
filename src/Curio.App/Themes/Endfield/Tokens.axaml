@@ -105,6 +105,8 @@
       <SolidColorBrush x:Key="FactsLineBrush" Color="#FF4F5153" />
       <SolidColorBrush x:Key="NameStripBrush" Color="#FF000000" />
       <SolidColorBrush x:Key="PanelFillBrush" Color="#FF1F2020" />
+      <SolidColorBrush x:Key="TileEdgeBrush" Color="#29FFFFFF" />
+      <SolidColorBrush x:Key="TileCrossBrush" Color="#FF4A4A4A" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <SolidColorBrush x:Key="ChromeBrush" Color="#FFF1F1F0" />
@@ -212,6 +214,8 @@
       <SolidColorBrush x:Key="FactsLineBrush" Color="#FFC2C2C1" />
       <SolidColorBrush x:Key="NameStripBrush" Color="#FF191919" />
       <SolidColorBrush x:Key="PanelFillBrush" Color="#FFF2F2F1" />
+      <SolidColorBrush x:Key="TileEdgeBrush" Color="#29FFFFFF" />
+      <SolidColorBrush x:Key="TileCrossBrush" Color="#FFB9B9B8" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
@@ -262,7 +266,8 @@
   <GridLength x:Key="SidebarWidth">240</GridLength>
   <GridLength x:Key="InspectorWidth">336</GridLength>
 
-  <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
+  <!-- With the 8 px round each tile: 19 from the sides, as the board's. -->
+  <Thickness x:Key="GridPadding">11,0,11,16</Thickness>
   <!-- A button as high as the field beside it, both with one baseline. Google Sans's capitals stand half a px high in a
        pill: the top of each one's padding makes up for it (also in the buttons, fields and choice boxes themselves). -->
   <Thickness x:Key="BesideButtonPadding">18,0.5,18,0</Thickness>

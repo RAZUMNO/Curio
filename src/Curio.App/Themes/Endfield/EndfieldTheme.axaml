@@ -30,6 +30,11 @@
     </Styles.Resources>
   </Styles>
 
+  <!-- The tiles stand 16 apart: the + between them needs the room. -->
+  <Style Selector="ListBox.tiles > ListBoxItem">
+    <Setter Property="Padding" Value="8" />
+  </Style>
+
   <!-- A main or danger button keeps its colour: hover and press shade it. -->
   <Style Selector="Button.main:pointerover /template/ Border#Shade">
     <Setter Property="Background" Value="{DynamicResource LiftBrush}" />
