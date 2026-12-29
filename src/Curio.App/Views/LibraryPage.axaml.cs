@@ -75,7 +75,14 @@ public partial class LibraryPage : UserControl
         this[!SidebarReachProperty] = new DynamicResourceExtension("PageSidebarReach");
         SizeChanged += (_, _) => Relayout();
         Sidebar.SizeChanged += (_, _) => PlaceHeader();
+        SidebarView.KeysShownChanged += MarkKeys;
+        MarkKeys();
     }
+
+    // So that a pack can draw the sidebar's end by what lies on it.
+    private void MarkKeys() => Sidebar.Classes.Set("keys", SidebarView.KeysShown);
+
+    private void ShowCount() => TitleRow.Classes.Set("countabove", _header?.ShowsCount == true);
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -92,6 +99,7 @@ public partial class LibraryPage : UserControl
         {
             _header.SearchField.SizeChanged -= OnSearchSized;
             _header.SidebarRoomChanged -= KeepColumnsInside;
+            _header.ShowsCountChanged -= ShowCount;
         }
 
         _headerPack = _themes.Pack;
@@ -99,7 +107,9 @@ public partial class LibraryPage : UserControl
         _header = header as IPageHeader;
         HeaderSlot.Child = header;
         InfoPane.PreviewSlot.Child = _headerPack.CreatePreviewFrame();
+        ShowCount();
         if (_header is null) return;
+        _header.ShowsCountChanged += ShowCount;
         _header.SearchField.SizeChanged += OnSearchSized;
         _header.SidebarRoomChanged += KeepColumnsInside;
         PlaceHeader();

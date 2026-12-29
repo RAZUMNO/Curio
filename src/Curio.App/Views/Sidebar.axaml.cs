@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 
 namespace Curio.App.Views;
@@ -14,6 +15,18 @@ public partial class Sidebar : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, _) => FitKeys();
+        KeysArea.PropertyChanged += OnKeysChanged;
+        Keys.PropertyChanged += OnKeysChanged;
+    }
+
+    /// <summary>Whether the keys at the bottom show.</summary>
+    public bool KeysShown => KeysArea.IsVisible && Keys.IsVisible;
+
+    public event Action? KeysShownChanged;
+
+    private void OnKeysChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsVisibleProperty) KeysShownChanged?.Invoke();
     }
 
     private void FitKeys()

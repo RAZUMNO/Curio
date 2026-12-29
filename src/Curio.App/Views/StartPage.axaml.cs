@@ -9,6 +9,7 @@ public partial class StartPage : UserControl
     {
         InitializeComponent();
         EnterMark.Attach(this);
+        WindowHeight.Follow(this, Behind);
         FocusPair.Keep(CheckButton, RestartButton);
     }
 }

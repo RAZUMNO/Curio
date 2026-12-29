@@ -1,0 +1,294 @@
+<themes:ThemePack xmlns="https://github.com/avaloniaui"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:themes="using:Curio.App.Themes"
+                  xmlns:ctl="using:Curio.App.Controls"
+                  xmlns:views="using:Curio.App.Views"
+                  xmlns:sp="using:Curio.App.Themes.SilverPalace"
+                  x:Class="Curio.App.Themes.SilverPalace.SilverPalaceTheme">
+  <!-- Silver Palace's colours, shapes, icons and folder, over the common looks. -->
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Tokens.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Icons.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Controls/FolderIcon.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Wordmark.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <!-- The blue of a chosen segment. -->
+      <LinearGradientBrush x:Key="SegmentFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#FF286BD3" />
+        <GradientStop Offset="1" Color="#FF184999" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="OnSegmentBrush" Color="#FFFFFFFF" />
+      <!-- The dark gold edge of a gold button. -->
+      <SolidColorBrush x:Key="GoldLineBrush" Color="#FF8F6420" />
+      <!-- A message's cream, darker under the pointer and pressed. -->
+      <SolidColorBrush x:Key="MessageHoverBrush" Color="#FFDDD6C0" />
+      <SolidColorBrush x:Key="MessagePressedBrush" Color="#FFCDC4A8" />
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <StyleInclude Source="avares://Curio/Themes/Base/Base.axaml" />
+  <!-- After Base, so that these shapes replace the common ones. -->
+  <Styles>
+    <Styles.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+          <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Shapes.axaml" />
+        </ResourceDictionary.MergedDictionaries>
+      </ResourceDictionary>
+    </Styles.Resources>
+  </Styles>
+
+  <!-- The message's close cross: the common hover is navy, which its dark cross does not show on. -->
+  <Style Selector="ctl|MessageStrip Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MessageHoverBrush}" />
+  </Style>
+  <Style Selector="ctl|MessageStrip Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MessagePressedBrush}" />
+  </Style>
+
+  <Style Selector="Button.main">
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldLineBrush}" />
+  </Style>
+
+  <!-- Beside a file, the group's name stands left of its chips in its colour, so they need no mark of it. -->
+  <Style Selector="views|TagPanel TextBlock#GroupName">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="views|TagPanel ctl|TagChip /template/ Border#Dot">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="views|TagPanel ctl|TagChip /template/ Grid#Parts">
+    <Setter Property="Margin" Value="8,0,0,0" />
+  </Style>
+  <Style Selector="views|TagBox ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+
+  <!-- Sidebar headings are gold, in the heading font. -->
+  <Style Selector="TextBlock.heading">
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeHeading}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+
+  <Style Selector="views|SearchBox TextBox">
+    <Setter Property="Template" Value="{DynamicResource LozengeTextBoxTemplate}" />
+  </Style>
+  <Style Selector="views|TagBox TextBox">
+    <Setter Property="Template" Value="{DynamicResource LozengeTextBoxTemplate}" />
+  </Style>
+  <Style Selector="TextBox:focus-within /template/ ctl|PlateShape#FocusRing">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+
+  <!-- The keyboard's outline around a chip has the chip's notch. -->
+  <Style Selector="ctl|TagChip /template/ Button#PART_Name">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <ctl:FocusOutline AroundTemplatedParent="True" Margin="{StaticResource FocusOutlineMargin}">
+          <ctl:PlateShape Name="FocusOutline" Stroke="{DynamicResource FocusBrush}" StrokeThickness="2" Left="Notch"
+                          Depth="6" />
+        </ctl:FocusOutline>
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+
+  <!-- The open place is a cream plate. -->
+  <Style Selector="ToggleButton.place:checked">
+    <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.place:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource BadgeBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="ToggleButton.place:checked ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
+  </Style>
+
+  <!-- The chosen segment is blue. -->
+  <Style Selector="ListBox.segments ListBoxItem:selected">
+    <Setter Property="Foreground" Value="{DynamicResource OnSegmentBrush}" />
+  </Style>
+  <Style Selector="ListBox.segments ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SegmentFillBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked">
+    <Setter Property="Foreground" Value="{DynamicResource OnSegmentBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SegmentFillBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked:disabled">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.segment:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+  </Style>
+
+  <Style Selector="MenuItem:selected /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+  </Style>
+  <Style Selector="MenuItem:selected /template/ TextBlock#PART_InputGestureText">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <!-- Tooltips and key caps are cream plates with dark text. -->
+  <Style Selector="ToolTip">
+    <Setter Property="Background" Value="{DynamicResource BadgeBackgroundBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldLineBrush}" />
+  </Style>
+  <Style Selector="Border.keycap">
+    <Setter Property="Background" Value="{DynamicResource BadgeBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BadgeBackgroundBrush}" />
+  </Style>
+  <Style Selector="Border.keycap TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="Border.badge TextBlock">
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+
+  <Style Selector="ProgressBar">
+    <Setter Property="Foreground" Value="{DynamicResource AccentFillBrush}" />
+  </Style>
+  <Style Selector="ScrollBar /template/ Thumb /template/ Border#Bar">
+    <Setter Property="Margin" Value="3" />
+  </Style>
+
+  <!-- The page: where text could come to stand on the horizon it goes, so that a low window ends in dark blue. -->
+  <Style Selector="ctl|Backdrop:plain /template/ sp|NightPainting#Night">
+    <Setter Property="Ground" Value="False" />
+  </Style>
+  <!-- Outside the library the sky runs to the window's top edge, behind the window's buttons. -->
+  <Style Selector="ctl|HeaderStrip Border#Strip">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ctl|HeaderStrip.bare Border#Strip">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <!-- With the keys at its bottom the sidebar shows the page behind it; without them folders reach down to its end. -->
+  <Style Selector="views|LibraryPage Border#Sidebar:not(.keys)">
+    <Setter Property="Background" Value="{DynamicResource SidebarVeilBrush}" />
+  </Style>
+  <Style Selector="views|LibraryPage Border#Sidebar.keys Border#KeysArea">
+    <Setter Property="Background" Value="{DynamicResource KeysPlateBrush}" />
+    <Setter Property="Margin" Value="8,0,8,0" />
+    <Setter Property="Padding" Value="0,0,0,11" />
+  </Style>
+  <!-- The board has no line between the sidebar and the page. It shows under the pointer and the keyboard. -->
+  <Style Selector="views|LibraryPage GridSplitter:not(#RightSplitter):not(:pointerover):not(:focus-visible)">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="views|LibraryPage Border#Inspector.overlay">
+    <Setter Property="Background" Value="{DynamicResource PanelOverlayBrush}" />
+  </Style>
+
+  <!-- A blue line under each heading, fading out. -->
+  <Style Selector="Border.headingRow">
+    <Setter Property="Height" Value="33" />
+    <Setter Property="Padding" Value="0,0,0,5" />
+    <Setter Property="Margin" Value="18,0,10,6" />
+    <Setter Property="BorderThickness" Value="0,0,0,2" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HeadingLineBrush}" />
+  </Style>
+  <Style Selector="Border.headingRow.sub">
+    <Setter Property="Margin" Value="18,24,10,6" />
+  </Style>
+  <Style Selector="Border.headingRow Button.icon ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="StackPanel.key > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <!-- The open folder is a blue band with a notch and a slanted end; a faint one under the pointer and the keys. -->
+  <Style Selector="Border.sidebarRow.current">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover Border.sidebarRow">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBoxItem:selected Border.sidebarRow">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ctl|PlateShape.rowBand">
+    <Setter Property="Left" Value="Notch" />
+    <Setter Property="Right" Value="Slant" />
+    <Setter Property="Depth" Value="11" />
+    <Setter Property="Margin" Value="0,3" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover ctl|PlateShape.rowBand">
+    <Setter Property="Fill" Value="{DynamicResource RowBandBrush}" />
+    <Setter Property="Opacity" Value="0.42" />
+  </Style>
+  <Style Selector="ListBoxItem:selected ctl|PlateShape.rowBand">
+    <Setter Property="Fill" Value="{DynamicResource RowBandBrush}" />
+    <Setter Property="Opacity" Value="0.42" />
+  </Style>
+  <Style Selector="ListBoxItem ctl|PlateShape.rowBand.current">
+    <Setter Property="Fill" Value="{DynamicResource RowBandBrush}" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <!-- A message is a cream plate with a notch at the left, without the mark. -->
+  <Style Selector="ctl|MessageStrip Border#Strip">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="18,2,6,2" />
+  </Style>
+  <Style Selector="ctl|MessageStrip ctl|PlateShape#Plate">
+    <Setter Property="Fill" Value="{DynamicResource MessageBrush}" />
+    <Setter Property="Left" Value="Notch" />
+    <Setter Property="Depth" Value="7" />
+  </Style>
+
+  <!-- A thin line round a banner, in its kind's colour. -->
+  <Style Selector="Border.banner">
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+  </Style>
+  <Style Selector="Border.banner.warning">
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldLineBrush}" />
+  </Style>
+  <Style Selector="Border.banner.error">
+    <Setter Property="BorderBrush" Value="{DynamicResource ErrorTextBrush}" />
+  </Style>
+
+  <!-- The file's name in the heading font, large; a usual file name still fits a line. -->
+  <Style Selector="views|InspectorPanel TextBlock.title#PreviewName">
+    <Setter Property="FontSize" Value="24" />
+    <Setter Property="LineHeight" Value="32" />
+  </Style>
+
+  <!-- The sidebar starts further down, as on the board. -->
+  <Style Selector="views|LibraryPage views|Sidebar">
+    <Setter Property="Margin" Value="0,14,0,0" />
+  </Style>
+
+  <!-- An empty page's title is cream in its rosette. -->
+  <Style Selector="sp|RosetteNote TextBlock#Title">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="sp|RosetteNote.sealed TextBlock#Title">
+    <Setter Property="Foreground" Value="{DynamicResource RosetteTextBrush}" />
+  </Style>
+
+  <!-- The Tags page stands on a dark plate from its group editor down. -->
+  <Style Selector="views|TagsPage Border#TagsPlate">
+    <Setter Property="Background" Value="{DynamicResource PlateBrush}" />
+    <Setter Property="Margin" Value="8,0,8,8" />
+  </Style>
+
+  <!-- With its larger letters a long group name needs the padding's room. -->
+  <Style Selector="views|TagsPage Button.group">
+    <Setter Property="Padding" Value="4,0" />
+  </Style>
+
+  <!-- The cover rises out of its folder under the pointer. Enter.axaml stays last. -->
+  <Style Selector="ListBoxItem:pointerover ctl|FolderIcon /template/ Border#Cover">
+    <Setter Property="RenderTransform" Value="rotate(-3deg) translate(0px, -3px)" />
+  </Style>
+  <StyleInclude Source="avares://Curio/Themes/Base/Enter.axaml" />
+</themes:ThemePack>

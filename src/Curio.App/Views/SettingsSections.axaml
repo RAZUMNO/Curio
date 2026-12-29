@@ -3,6 +3,8 @@
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:ctl="using:Curio.App.Controls"
              xmlns:res="using:Curio.App.Resources"
+             xmlns:views="using:Curio.App.Views"
+             xmlns:themes="using:Curio.App.Themes"
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="Curio.App.Views.SettingsSections"
              x:DataType="vm:SettingsViewModel">
@@ -35,10 +37,10 @@
     </Style>
     <Style Selector="TextBlock.label">
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+      <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
     </Style>
     <Style Selector="TextBlock.note">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
     <!-- The button beside a field is as high as the field. -->
@@ -59,6 +61,52 @@
       <Setter Property="Spacing" Value="{StaticResource Space2}" />
     </Style>
   </UserControl.Styles>
+
+  <UserControl.Resources>
+    <!-- One theme to pick: its picture and name in a card. The chosen one has a thick frame and a tick. -->
+    <ControlTheme x:Key="ThemeCard" TargetType="ListBoxItem" x:DataType="themes:ThemeEntry">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <Border Name="FocusOutline" Margin="{StaticResource ThemeCardFocusMargin}"
+                  BorderThickness="{StaticResource FocusOutlineThickness}" BorderBrush="{DynamicResource FocusBrush}"
+                  CornerRadius="{DynamicResource ItemRadius}" />
+        </FocusAdornerTemplate>
+      </Setter>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel>
+            <Border Name="Card" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
+                    BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource HairlineBorderThickness}"
+                    Padding="{StaticResource ThemeCardPadding}">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}" />
+            </Border>
+            <Panel Name="Chosen" IsVisible="False" IsHitTestVisible="False">
+              <Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="{StaticResource ThemeCardFrameThickness}"
+                      CornerRadius="{TemplateBinding CornerRadius}" />
+              <Border Name="Tick" Width="{StaticResource ThemeCardTickSize}" Height="{StaticResource ThemeCardTickSize}"
+                      HorizontalAlignment="Right" VerticalAlignment="Top" Background="{DynamicResource AccentBrush}"
+                      CornerRadius="{DynamicResource ControlRadius}">
+                <ctl:ThemeIcon IconKey="PickGeometry" Foreground="{DynamicResource OnAccentBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+            </Panel>
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#Card">
+        <Setter Property="Background" Value="{DynamicResource RowHoverBrush}" />
+      </Style>
+      <Style Selector="^:selected /template/ Panel#Chosen">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+    </ControlTheme>
+  </UserControl.Resources>
 
   <Grid ColumnDefinitions="Auto,*">
     <Border Classes="side" Width="{StaticResource SettingsListWidth}">
@@ -99,21 +147,62 @@
 
     <ScrollViewer x:Name="SectionScroll" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
       <Panel>
-        <!-- The theme pictures go above, once there is more than one theme. -->
-        <StackPanel x:Name="AppearanceSection" Margin="{StaticResource SettingsAppearancePadding}">
-          <WrapPanel ItemSpacing="{StaticResource Space4}" LineSpacing="{StaticResource Space2}">
-            <TextBlock Text="{x:Static res:Strings.ThemeLightOrDark}" FontSize="{StaticResource FontSizeHeading}"
-                       FontWeight="SemiBold" VerticalAlignment="Center" />
-            <ListBox x:Name="ModeBox" Classes="segments" ItemsSource="{Binding Appearance.Modes}"
-                     SelectedItem="{Binding Appearance.SelectedMode}" IsEnabled="{Binding Appearance.CanPickMode}"
-                     AutomationProperties.Name="{x:Static res:Strings.ThemeLightOrDark}">
+        <StackPanel x:Name="AppearanceSection" Margin="{StaticResource SettingsAppearancePadding}"
+                    Spacing="{StaticResource SettingsFieldGap}">
+          <StackPanel Spacing="{StaticResource Space2}" IsVisible="{Binding Appearance.HasChoice}">
+            <TextBlock Classes="title" Text="{x:Static res:Strings.ThemeHeading}" FontSize="{DynamicResource FontSizeHeading}" />
+            <ListBox x:Name="ThemeBox" ItemsSource="{Binding Appearance.Themes}"
+                     SelectedItem="{Binding Appearance.SelectedTheme}" ItemContainerTheme="{StaticResource ThemeCard}"
+                     AutomationProperties.Name="{x:Static res:Strings.ThemeHeading}">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem" x:DataType="themes:ThemeEntry">
+                  <Setter Property="AutomationProperties.HelpText"
+                          Value="{Binding HasLight, Converter={x:Static views:SettingsSections.NightOnly}}" />
+                </Style>
+              </ListBox.Styles>
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <ctl:ChoiceGrid Columns="2" ColumnSpacing="{StaticResource ThemeCardColumnGap}"
+                               RowSpacing="{StaticResource ThemeCardRowGap}" VerticalAlignment="Top" />
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
               <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:ModeOption">
-                  <TextBlock Text="{Binding Text}" />
+                <DataTemplate x:DataType="themes:ThemeEntry">
+                  <StackPanel>
+                    <Border Height="{StaticResource ThemeCardPictureHeight}" CornerRadius="{DynamicResource SmallRadius}">
+                      <Border.Background>
+                        <ImageBrush Source="{Binding Picture, Converter={x:Static views:SettingsSections.Picture}}"
+                                    Stretch="UniformToFill" AlignmentX="Left" AlignmentY="Top" />
+                      </Border.Background>
+                    </Border>
+                    <DockPanel Height="{StaticResource ThemeCardNameHeight}" Margin="{StaticResource ThemeCardNameMargin}">
+                      <TextBlock DockPanel.Dock="Right" Classes="note" VerticalAlignment="Center"
+                                 Text="{x:Static res:Strings.ThemeNightOnly}" IsVisible="{Binding !HasLight}" />
+                      <TextBlock Text="{Binding Name}" FontWeight="Medium" VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                  </StackPanel>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
-          </WrapPanel>
+          </StackPanel>
+          <StackPanel Spacing="{StaticResource Space2}">
+            <WrapPanel ItemSpacing="{StaticResource Space4}" LineSpacing="{StaticResource Space2}">
+              <TextBlock Classes="title" Text="{x:Static res:Strings.ThemeLightOrDark}"
+                         FontSize="{DynamicResource FontSizeHeading}" VerticalAlignment="Center" />
+              <ListBox x:Name="ModeBox" Classes="segments" ItemsSource="{Binding Appearance.Modes}"
+                       SelectedItem="{Binding Appearance.SelectedMode}" IsEnabled="{Binding Appearance.CanPickMode}"
+                       AutomationProperties.Name="{x:Static res:Strings.ThemeLightOrDark}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ModeOption">
+                    <TextBlock Text="{Binding Text}" />
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </WrapPanel>
+            <TextBlock x:Name="ModeNote" Classes="note" Text="{Binding Appearance.ModeNote}"
+                       IsVisible="{Binding !Appearance.CanPickMode}" />
+          </StackPanel>
         </StackPanel>
 
         <StackPanel x:Name="LibrarySection" Classes="section">

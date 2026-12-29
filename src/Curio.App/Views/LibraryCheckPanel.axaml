@@ -5,7 +5,7 @@
              xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.LibraryCheckPanel"
              x:DataType="vm:LibraryCheckViewModel"
-             FontSize="{StaticResource FontSizeBody}">
+             FontSize="{DynamicResource FontSizeBody}">
   <UserControl.Styles>
     <StyleInclude Source="avares://Curio/Views/PanelStyles.axaml" />
     <Style Selector="ListBox#FindingList > ListBoxItem" x:DataType="vm:ICheckRow">
@@ -60,7 +60,7 @@
                 <TextBlock Classes="secondary" Text="{Binding Explanation}" />
                 <TextBlock Classes="secondary" Text="{Binding Path}" IsVisible="{Binding HasPath}" MaxLines="3"
                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}"
-                           FontSize="{StaticResource FontSizeSmall}" />
+                           FontSize="{DynamicResource FontSizeSmall}" />
                 <Button Classes="small" Content="{x:Static res:Strings.CheckShowInFolder}" IsVisible="{Binding CanShow}"
                         Command="{Binding $parent[ListBox].((vm:LibraryCheckViewModel)DataContext).ShowInFolderCommand}"
                         CommandParameter="{Binding}" AutomationProperties.Name="{Binding ShowName}" />

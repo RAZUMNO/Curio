@@ -27,10 +27,10 @@
       <!-- Several files: their pictures as cards, and how many there are under them. -->
       <DockPanel IsVisible="{Binding CountText, Converter={x:Static ObjectConverters.IsNotNull}}">
         <TextBlock x:Name="PreviewCount" DockPanel.Dock="Bottom" Text="{Binding CountText}"
-                   FontSize="{StaticResource FontSizeHeading}" FontWeight="SemiBold" FontFeatures="tnum"
+                   FontSize="{DynamicResource FontSizeHeading}" FontWeight="SemiBold" FontFeatures="tnum"
                    Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center"
                    Margin="{StaticResource PreviewCountMargin}" />
-        <curio:CurioCardStack x:Name="PreviewStack" Cards="{Binding Stack}" Paper="{DynamicResource SurfaceRaisedBrush}"
+        <ctl:CardStack x:Name="PreviewStack" Cards="{Binding Stack}" Paper="{DynamicResource SurfaceRaisedBrush}"
                               Shadow="{DynamicResource RaisedShadow}" RenderOptions.BitmapInterpolationMode="HighQuality" />
       </DockPanel>
     </Panel>

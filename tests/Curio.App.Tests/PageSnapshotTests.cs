@@ -1,7 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
+using Curio.App.Resources;
+using Curio.App.Services;
 using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
@@ -10,6 +15,7 @@ using Curio.Core.Search;
 using Curio.Core.Tags;
 using Curio.Core.Thumbs;
 using Curio.Data.Folders;
+using Xunit;
 
 namespace Curio.App.Tests;
 
@@ -54,10 +60,15 @@ public class PageSnapshotTests
     [InlineData(ThemeMode.Light, 1440, 900, false, "mda-page-light")]
     [InlineData(ThemeMode.Dark, 1440, 900, true, "mda-page-several-dark")]
     [InlineData(ThemeMode.Light, 900, 560, false, "mda-page-900-light")]
-    public async Task The_whole_page(ThemeMode mode, int width, int height, bool several, string name)
+    [InlineData(ThemeMode.Dark, 1440, 900, false, "sp-page", "silver-palace", 3)]
+    [InlineData(ThemeMode.Dark, 1440, 900, true, "sp-page-several", "silver-palace")]
+    [InlineData(ThemeMode.Dark, 900, 560, false, "sp-page-900", "silver-palace", 3)]
+    [InlineData(ThemeMode.Dark, 1200, 760, false, "sp-page-1200", "silver-palace", 0)]
+    public async Task The_whole_page(ThemeMode mode, int width, int height, bool several, string name,
+        string key = "curio", int selected = 1)
     {
         var ct = TestContext.Current.CancellationToken;
-        App.Themes.Apply("curio", mode);
+        App.Themes.Apply(key, mode);
         try
         {
             await using var f = await FolderFixture.OpenAsync(Library.Length, width: width, height: height);
@@ -68,7 +79,7 @@ public class PageSnapshotTests
             await f.UntilAsync(() => page.Grid!.Items.Count == 20 && page.Grid.Items.IdAt(1) == ids[1], "the Inbox");
             page.Grid!.Selection.Source = page.Grid.Items;
             TagChipsTests.Pump(f);
-            page.Grid.Selection.Select(1);
+            page.Grid.Selection.Select(selected);
             if (several)
             {
                 page.Grid.Selection.Select(2);
@@ -137,6 +148,256 @@ public class PageSnapshotTests
                 Assert.True(shown.IsEffectivelyVisible && new Rect(row.Bounds.Size).Contains(at), $"{button} at {at} in {row.Bounds.Size}");
                 Assert.True(shown.Bounds.Width >= shown.DesiredSize.Width - 0.5, $"{button} is cut");
             }
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+    }
+
+    // ---- readability on what is really behind the text
+
+    private static readonly string[] Screens =
+        ["page", "page-many-folders", "page-many-folders-keys", "page-few-files", "page-several", "page-nothing", "page-900",
+         "jobs", "review", "check", "tags", "trash-empty", "settings"];
+
+    public static TheoryData<string, bool, string> ReadScreens()
+    {
+        var data = new TheoryData<string, bool, string>();
+        foreach (var theme in ThemeList.All)
+        {
+            foreach (var screen in Screens)
+            {
+                data.Add(theme.Key, true, screen);
+                if (theme.HasLight) data.Add(theme.Key, false, screen);
+            }
+        }
+
+        return data;
+    }
+
+    [AvaloniaTheory]
+    [MemberData(nameof(ReadScreens))]
+    public async Task Text_is_readable_on_what_is_behind_it(string key, bool dark, string screen)
+    {
+        App.Themes.Apply(key, dark ? ThemeMode.Dark : ThemeMode.Light);
+        try
+        {
+            var name = $"contrast-{key}-{(dark ? "dark" : "light")}-{screen}";
+            if (screen == "settings") await SettingsReadableAsync(name);
+            else await PageReadableAsync(screen, name, key == "silver-palace" ? "sp-" + PictureName(screen) : null);
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+    }
+
+    // Silver Palace's screens, to be looked at.
+    private static string PictureName(string screen) => screen switch
+    {
+        "page" => "message-banners",
+        "jobs" or "review" or "check" => "panel-" + screen,
+        _ => screen,
+    };
+
+    private static void Readable(Window window, string name)
+    {
+        var found = LookChecks.Contrast(window, name);
+        Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
+    }
+
+    private static async Task SettingsReadableAsync(string name)
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var vm = await f.OpenAsync();
+        var owner = new Window { Width = 1440, Height = 900 };
+        owner.Show();
+        var window = new SettingsWindow { DataContext = vm };
+        try
+        {
+            _ = window.ShowDialog(owner);
+            window.RequestedThemeVariant = ThemeVariant.Default;
+            await WholeLook.SettleAsync(window);
+            Readable(window, name);
+        }
+        finally
+        {
+            window.Close();
+            owner.Close();
+        }
+    }
+
+    private static async Task PageReadableAsync(string screen, string name, string? picture)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var whole = screen is "page" or "page-several" or "page-nothing" or "page-900" or "page-many-folders"
+            or "page-many-folders-keys";
+        var (width, height) = screen == "page-900" ? (900, 560) : (1440, 900);
+        await using var f = await FolderFixture.OpenAsync(whole ? Library.Length : 3, width: width, height: height);
+        var window = f.Window;
+        window.RequestedThemeVariant = ThemeVariant.Default;
+        var page = f.Page;
+        var grid = page.Grid!;
+        if (whole) await FillAsync(f);
+        else await RightSideTests.PutPicturesAsync(f, f.Files, ["coral", "fuji", "crow"]);
+        await f.UntilAsync(() => grid.Items.Count > 0, "the files");
+        using var messages = new ToastHostViewModel(AvaloniaUiDispatcher.Instance, (_, c) => Task.Delay(Timeout.InfiniteTimeSpan, c));
+        Func<ValueTask>? release = null;
+
+        async Task SelectAsync(params int[] at)
+        {
+            grid.Selection.Source = grid.Items;
+            TagChipsTests.Pump(f);
+            foreach (var i in at) grid.Selection.Select(i);
+            page.ShowSelection();
+            await f.UntilAsync(() => page.Tags!.Idle.IsCompleted, "the tags");
+            if (at.Length == 1) await f.UntilAsync(() => page.Preview!.Picture is not null && page.Inspector!.HasFile, "the preview");
+            if (at.Length > 1) await f.UntilAsync(() => page.Preview!.Stack.Count == 3, "the stack");
+        }
+
+        switch (screen)
+        {
+            case "page":
+                await SelectAsync(3);
+                page.Messages = messages;
+                messages.Show(new ToastMessage("Archived 1 file.", [new ToastAction("Undo", () => Task.CompletedTask)]));
+                page.ActivityText = "Importing 120 of 3,000 files…";
+                page.Banners = [.. Banners()];
+                await Task.Delay(300, ct);   // past the message's slide in
+                break;
+            case "page-several":
+                await SelectAsync(1, 2, 3);
+                break;
+            case "page-nothing":
+                await SelectAsync();
+                break;
+            case "page-900":
+                page.RightPane.Open(RightPaneTab.Info);   // a closed right side reads no picture
+                await SelectAsync(3);
+                break;
+            case "page-few-files":
+                await SelectAsync(0);
+                break;
+            case "page-many-folders" or "page-many-folders-keys":
+                for (var i = 1; i <= 56; i++) await f.FolderAsync($"Folder {i:00}");
+                await f.UntilAsync(() => f.Tree.Rows.Count == 60, "the folders");
+                await SelectAsync(3);
+                // The folders reach the sidebar's end: without the keys, and with them over it.
+                if (screen == "page-many-folders") page.Layout = page.Layout with { SidebarKeys = false };
+                await WholeLook.SettleAsync(window);
+                var scroll = window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "SidebarScroll");
+                scroll.Offset = new Vector(0, screen == "page-many-folders" ? scroll.Extent.Height : 30 * 42);
+                break;
+            case "tags":
+                await SelectAsync(0);
+                page.SelectedView = page.NavItems.Single(n => n.Key == "tags");
+                await f.Host.Tags.AddAsync([.. f.Files], [TagFixture.Tag("landscape")], null, ct);
+                page.TagsPage!.Reload();
+                await f.UntilAsync(() => page.TagsPage.Idle.IsCompleted && page.TagsPage.Rows.Count > 0, "the tags page");
+                break;
+            case "trash-empty":
+                page.SelectedView = page.NavItems.Single(n => n.Key == "trash");
+                await f.UntilAsync(() => page.IsEmpty && grid.IsTrashView, "the empty Trash");
+                break;
+            case "jobs":
+                page.RightPane.Open(RightPaneTab.Jobs);
+                release = await JobsSnapshotTests.FillAsync(f);
+                break;
+            case "review":
+                page.RightPane.Open(RightPaneTab.Review);
+                await ReviewSnapshotTests.FillAsync(f);
+                break;
+            case "check":
+                page.RightPane.Open(RightPaneTab.Check);
+                await CheckSnapshotTests.FillAsync(f);
+                break;
+        }
+
+        for (var i = 0; i < 16; i++)
+        {
+            await WholeLook.SettleAsync(window);   // the tiles' and covers' pictures
+        }
+
+        if (picture is not null) Snapshots.Capture(window, picture).Dispose();
+        Readable(window, name);
+        page.Messages = null;
+        if (release is not null) await release();
+    }
+
+    private static List<BannerViewModel> Banners() =>
+    [
+        new BannerViewModel("The library folder is inside a folder that is synced to the cloud.", [], true, BannerTone.Warning),
+        new BannerViewModel("The disk is almost full. Free up space before you import more files.",
+            [new BannerAction(Strings.ReviewRestore, () => Task.CompletedTask)], true, BannerTone.Error),
+        new BannerViewModel("The backup from 21 December was restored.", [], true, BannerTone.Info),
+    ];
+
+    // ---- letters and the sidebar's end
+
+    [AvaloniaTheory]
+    [MemberData(nameof(PackData.Keys), MemberType = typeof(PackData))]
+    public async Task A_title_in_any_script_has_its_letters(string key)
+    {
+        App.Themes.Apply(key, ThemeMode.Dark);
+        try
+        {
+            await using var f = await FolderFixture.OpenAsync(3, width: 1440, height: 900);
+            foreach (var folder in (string[])["Ελληνικά", "Отпуск", "日本の版画"])
+            {
+                // Curio ships no Japanese font: those letters come from the system. GitHub's Linux machine has none.
+                if (folder[0] == '日' && !FontManager.Current.TryMatchCharacter('日', FontStyle.Normal, FontWeight.Normal,
+                        FontStretch.Normal, null, null, out _)) continue;
+                await f.FolderAsync(folder);
+                await f.UntilAsync(() => f.Tree.Rows.Any(r => r.Name == folder), folder);
+                f.Tree.Open(f.Row(folder));
+                await f.UntilAsync(() => f.Page.Title.Title == folder, "the folder's page");
+                await WholeLook.SettleAsync(f.Window);
+                var texts = f.Window.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(t => t.IsEffectivelyVisible && t.Text == folder).ToList();
+                Assert.Contains(texts, t => t.Name == "TitleText");
+                Assert.Contains(texts, t => t.Name == "RowName");
+                foreach (var text in texts)
+                {
+                    var runs = text.TextLayout.TextLines.SelectMany(l => l.TextRuns).OfType<ShapedTextRun>().ToList();
+                    Assert.NotEmpty(runs);
+                    Assert.All(runs.SelectMany(r => r.GlyphRun.GlyphInfos), g => Assert.NotEqual(0, g.GlyphIndex));
+                }
+            }
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task The_sidebar_ends_dark_without_its_keys()
+    {
+        App.Themes.Apply("silver-palace", ThemeMode.System);
+        try
+        {
+            await using var f = await FolderFixture.OpenAsync(3, width: 1440, height: 900);
+            await WholeLook.SettleAsync(f.Window);
+
+            // The sidebar's lower left corner, beside the keys' plate.
+            Color Corner(string name)
+            {
+                using var frame = Snapshots.Capture(f.Window, name);
+                var pixel = Snapshots.PixelAt(frame, 3, frame.PixelSize.Height - 3);
+                using var locked = frame.Lock();
+                var red = locked.Format == Avalonia.Platform.PixelFormat.Rgba8888 ? 0 : 16;
+                return Color.FromRgb((byte)(pixel >> red), (byte)(pixel >> 8), (byte)(pixel >> (16 - red)));
+            }
+
+            // The painted ground, under the sidebar's veil.
+            var horizon = Corner("sp-sidebar-keys");
+            Assert.True(horizon.R > 0x60 && horizon.B > 0x60, $"with the keys: {horizon}");
+
+            f.Page.Layout = f.Page.Layout with { SidebarKeys = false };
+            await WholeLook.SettleAsync(f.Window);
+            var dark = Corner("sp-sidebar-no-keys");
+            Assert.True(dark.R < 0x28 && dark.B < 0x70, $"without them: {dark}");
         }
         finally
         {

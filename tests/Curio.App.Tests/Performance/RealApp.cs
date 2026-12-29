@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using Curio.App.Services;
+using Curio.App.Themes;
 
 namespace Curio.App.Tests.Performance;
 
@@ -8,11 +9,15 @@ namespace Curio.App.Tests.Performance;
 /// The built app, run as a process of its own on a virtual X server (Xvfb, Linux), opening the benchmark library as the
 /// last used one. <c>CURIO_BENCH_APP</c> names what to run: a published NativeAOT executable, or <c>Curio.dll</c>
 /// (run with <c>dotnet</c>, so JIT). Without it, or without Xvfb, the benchmarks that need the app are skipped. The screen
+/// <c>CURIO_BENCH_THEME</c> is the key of the theme to start with (Curio without it). The screen
 /// is read from Xvfb's framebuffer file: the benchmark thumbnails are magenta, which nothing else in the app is.
 /// </summary>
 internal sealed class RealApp : IDisposable
 {
     public const string Variable = "CURIO_BENCH_APP";
+
+    public static string Theme { get; } = ThemeList.Find(Environment.GetEnvironmentVariable("CURIO_BENCH_THEME")).Key;
+
     private const string Xvfb = "/usr/bin/Xvfb";
     private readonly string _folder;
     private readonly Process _server;
@@ -37,7 +42,7 @@ internal sealed class RealApp : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(folder, "screen"));
         new AppSettingsStore(Path.Combine(folder, "data", "Curio", "settings.json"))
-            .Save(new AppSettings { LastLibraryPath = libraryRoot, PlayInGrid = PlayInGrid.Off });
+            .Save(new AppSettings { LastLibraryPath = libraryRoot, PlayInGrid = PlayInGrid.Off, Theme = Theme });
         var display = 90 + Environment.ProcessId % 100;
         var server = Process.Start(new ProcessStartInfo(Xvfb,
             [$":{display}", "-screen", "0", "1280x800x24", "-fbdir", Path.Combine(folder, "screen")]) { RedirectStandardError = true })!;

@@ -172,6 +172,106 @@ internal static class LookChecks
         }
     }
 
+    // ---- what text stands on
+
+    /// <summary>
+    /// The texts of <paramref name="window"/> that are hard to read on what is really behind them: the window is drawn
+    /// without its texts, and each text's colour is held against the pixels under its lines. More than 2 % of them under
+    /// 4.5 : 1 is a finding. Disabled and unseen texts do not count.
+    /// </summary>
+    public static List<string> Contrast(Window window, string? name = null)
+    {
+        var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToList();
+        var read = new List<(TextBlock Text, Color Ink, double Alpha, List<Rect> Lines)>();
+        var found = new List<string>();
+        foreach (var text in texts)
+        {
+            if (!text.IsEffectivelyEnabled || (string.IsNullOrWhiteSpace(text.Text) && text.Inlines is not { Count: > 0 })) continue;
+            var seen = text.GetSelfAndVisualAncestors().Aggregate(1.0, (a, v) => a * v.Opacity);
+            if (seen <= 0) continue;
+            var lines = Lines(text, window);
+            if (lines.Count == 0) continue;
+            if (text.Foreground is not ISolidColorBrush brush)
+            {
+                found.Add($"no solid colour: {Say(text)}");
+                continue;
+            }
+
+            read.Add((text, brush.Color, seen * brush.Opacity * brush.Color.A / 255, lines));
+        }
+
+        var hidden = texts.Select(t => t.SetValue(Visual.OpacityProperty, 0d, Avalonia.Data.BindingPriority.Animation)).ToList();
+        try
+        {
+            using var frame = name is null ? Snapshots.Capture(window, "contrast-last") : Snapshots.Capture(window, name);
+            using var pixels = frame.Lock();
+            var red = pixels.Format == Avalonia.Platform.PixelFormat.Rgba8888 ? 0 : 16;
+            var scale = window.RenderScaling;
+            var row = new int[pixels.Size.Width];
+            foreach (var (text, ink, alpha, lines) in read)
+            {
+                var (all, bad, worst, at) = (0, 0, 21.0, default(Color));
+                foreach (var line in lines)
+                {
+                    for (var y = (int)(line.Top * scale); y < Math.Min((int)(line.Bottom * scale), pixels.Size.Height); y++)
+                    {
+                        System.Runtime.InteropServices.Marshal.Copy(pixels.Address + (y * pixels.RowBytes), row, 0, row.Length);
+                        for (var x = (int)(line.Left * scale); x < Math.Min((int)(line.Right * scale), row.Length); x++)
+                        {
+                            var behind = Color.FromRgb((byte)(row[x] >> red), (byte)(row[x] >> 8), (byte)(row[x] >> (16 - red)));
+                            var ratio = ThemeKitTests.Contrast(Over(ink, alpha, behind), behind);
+                            all++;
+                            if (ratio < 4.5) bad++;
+                            if (ratio < worst) (worst, at) = (ratio, behind);
+                        }
+                    }
+                }
+
+                if (bad > all * 0.02) found.Add($"{Say(text)}: {100.0 * bad / all:0} % under 4.5, the worst {worst:0.0} on {at}");
+            }
+        }
+        finally
+        {
+            foreach (var one in hidden) one?.Dispose();
+        }
+
+        return found;
+
+        static Color Over(Color ink, double alpha, Color behind)
+        {
+            byte Mix(byte a, byte b) => (byte)Math.Round((a * alpha) + (b * (1 - alpha)));
+            return Color.FromRgb(Mix(ink.R, behind.R), Mix(ink.G, behind.G), Mix(ink.B, behind.B));
+        }
+    }
+
+    // Where the letters of each line are, in the window, as far as they are seen.
+    private static List<Rect> Lines(TextBlock text, Window window)
+    {
+        var lines = new List<Rect>();
+        if (text.TransformToVisual(window) is not { } place) return lines;
+        var clip = new Rect(window.ClientSize);
+        foreach (var a in text.GetVisualAncestors().OfType<Control>())
+        {
+            if (a != window && (a.ClipToBounds || a is ScrollContentPresenter)) clip = clip.Intersect(In(a, window));
+        }
+
+        // The right side over the grid hides what is under it.
+        var over = window.GetVisualDescendants().OfType<Border>()
+            .FirstOrDefault(b => b.Name == "Inspector" && b.Classes.Contains("overlay") && b.IsEffectivelyVisible);
+        if (over is not null && !over.IsVisualAncestorOf(text)) clip = clip.Intersect(new Rect(0, 0, In(over, window).Left, clip.Bottom));
+
+        var y = text.Padding.Top;
+        foreach (var line in text.TextLayout.TextLines)
+        {
+            var at = new Rect(text.Padding.Left + line.Start, y, line.Width, line.Height)
+                .Intersect(new Rect(text.Bounds.Size)).TransformToAABB(place).Intersect(clip);
+            y += line.Height;
+            if (at.Width >= 1 && at.Height >= 1) lines.Add(at);
+        }
+
+        return lines;
+    }
+
     // ---- icon-only buttons
 
     private static void Names(List<Control> all, Action<string> add)

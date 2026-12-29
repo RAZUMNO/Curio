@@ -18,7 +18,7 @@ public sealed class SettingsSaveFailureTests
     public async Task A_mode_saved_stays_when_the_library_closes_during_the_save()
     {
         await using var f = await SettingsFixture.CreateAsync();
-        var themes = Themes(f);
+        var themes = await Themes(f);
         var vm = new SettingsViewModel(f.Host, f.Ui with { Themes = themes });
         await vm.SettledAsync();
         try
@@ -45,7 +45,7 @@ public sealed class SettingsSaveFailureTests
     public async Task A_mode_that_cannot_be_written_keeps_Settings_open_and_says_so()
     {
         await using var f = await SettingsFixture.CreateAsync();
-        var themes = Themes(f);
+        var themes = await Themes(f);
         var vm = new SettingsViewModel(f.Host, f.Ui with { Themes = themes });
         await vm.SettledAsync();
         var closed = false;
@@ -85,7 +85,7 @@ public sealed class SettingsSaveFailureTests
         try
         {
             themes.Apply("curio", ThemeMode.Dark);
-            themes.Save();
+            await themes.SaveAsync();
             Directory.CreateDirectory(path + ".tmp");
 
             themes.Toggle();
@@ -106,7 +106,7 @@ public sealed class SettingsSaveFailureTests
     public async Task A_mode_the_header_button_could_not_write_is_saved_from_Settings()
     {
         await using var f = await SettingsFixture.CreateAsync();
-        var themes = Themes(f);
+        var themes = await Themes(f);
         var blocked = Path.Combine(f.Library.Tmp.Path, "settings.json.tmp");
         Directory.CreateDirectory(blocked);
         SettingsViewModel? vm = null;
@@ -174,7 +174,7 @@ public sealed class SettingsSaveFailureTests
             themes.Apply("curio", ThemeMode.Dark);
             themes.Toggle();
             themes.Apply("curio", ThemeMode.System);
-            themes.Save();   // waits for the button's write, whose report is still queued
+            await themes.SaveAsync();   // behind the button's write
             await themes.Written;
             Dispatcher.UIThread.RunJobs();
 
@@ -227,11 +227,11 @@ public sealed class SettingsSaveFailureTests
         }
     }
 
-    private static ThemeService Themes(SettingsFixture f)
+    private static async Task<ThemeService> Themes(SettingsFixture f)
     {
         var themes = new ThemeService(Application.Current!, f.AppSettings);
         themes.Apply("curio", ThemeMode.Dark);
-        themes.Save();
+        await themes.SaveAsync();
         return themes;
     }
 }

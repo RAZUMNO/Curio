@@ -15,7 +15,7 @@
   </Window.Styles>
 
   <StackPanel Spacing="{StaticResource Space3}">
-    <TextBlock x:Name="IntroText" Text="{Binding Intro}" TextWrapping="Wrap" LineHeight="{StaticResource BodyLineHeight}" />
+    <TextBlock x:Name="IntroText" Text="{Binding Intro}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}" />
     <Border Classes="rows">
       <ListBox x:Name="UnusedList" ItemsSource="{Binding Items}" Margin="{StaticResource DialogRowsMargin}"
                MaxHeight="{StaticResource DialogUnusedHeight}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"

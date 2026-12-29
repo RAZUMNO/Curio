@@ -16,7 +16,7 @@
       <ItemsControl ItemsSource="{Binding ProblemLines}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="sys:String">
-            <TextBlock Classes="secondary" Text="{Binding}" TextWrapping="Wrap" LineHeight="{StaticResource BodyLineHeight}" />
+            <TextBlock Classes="secondary" Text="{Binding}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}" />
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
@@ -35,7 +35,7 @@
       <ItemsControl x:Name="VolumeNotes" ItemsSource="{Binding VolumeNotes}" Margin="{StaticResource DialogNoteMargin}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="sys:String">
-            <TextBlock Classes="secondary" Text="{Binding}" TextWrapping="Wrap" FontSize="{StaticResource FontSizeSmall}" />
+            <TextBlock Classes="secondary" Text="{Binding}" TextWrapping="Wrap" FontSize="{DynamicResource FontSizeSmall}" />
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>

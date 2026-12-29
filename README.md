@@ -13,6 +13,10 @@ files, with a native UI and no Electron.
 
 ![The library page in the dark look: folders with cover pictures on the left, the grid, and the selected file with its tags on the right](docs/pictures/library-dark.webp)
 
+Settings has a second theme, Silver Palace, inspired by the game of that name and not connected with its makers:
+
+![The library page in the Silver Palace theme: a gilded header with a raven and the file count, the grid on a night blue page, and the selected file in a silver frame](docs/pictures/silver-palace.webp)
+
 <details>
 <summary>More pictures: the light look and the Tags page</summary>
 
@@ -197,7 +201,7 @@ where it left off. An import you cancel stops and does not resume.
 | M2b Organize | Folders, smart folders, folder import, export | **Done** |
 | MD-a New look | A new page layout and the Curio theme on every screen, light and dark | **Done** |
 | MU Installer and updates | One setup file; Curio finds, checks and installs its own new versions | **Done** |
-| MD-b Themes | Three more themes to choose from in Settings | Planned |
+| MD-b Themes | Three more themes to choose from in Settings | Silver Palace done, two to come |
 | M3 Viewer | In-app image and video viewer, external viewers | Planned |
 | M4–M6 Online | Accounts, downloads, booru sites, reverse image search | Planned |
 | M7–M8 Duplicates and AI | Compare screen, alternates, "find similar" | Planned |
@@ -258,15 +262,15 @@ UI tests run headless and save screenshots to `artifacts/snapshots/`.
 
 Releases are made with `scripts/release.ps1`, on a Windows PC or in GitHub Actions
 ([docs/releasing.md](docs/releasing.md)). The CI workflow also builds Windows (the `Curio-win-x64` artifact of a green
-run under **Actions**). GitHub Actions is not running at the moment.
+run under **Actions**).
 
 ---
 
 ## Licence
 
 Curio is free software under the [GNU General Public License version 3](LICENSE). It comes without any warranty. The
-libraries in it keep their own licences ([THIRD-PARTY.md](THIRD-PARTY.md)). The themes named after games are not
-connected with the games or their makers.
+libraries in it keep their own licences ([THIRD-PARTY.md](THIRD-PARTY.md)). The themes named after games are inspired by
+them and are not connected with the games or their makers.
 
 ---
 

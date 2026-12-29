@@ -107,7 +107,7 @@ public sealed partial class GridViewModel : ObservableObject
             CatchUp();
         };
         MakeThumbnailCommand = new RelayCommand(MakeThumbnail);
-        CountText = Count(0);
+        ShowCount(0);
     }
 
     public ResultList Items { get; } = new();
@@ -191,6 +191,9 @@ public sealed partial class GridViewModel : ObservableObject
     /// <summary>"1,234 files…" while ids stream in, "1,234 files" when they are all there.</summary>
     [ObservableProperty]
     public partial string CountText { get; private set; }
+
+    /// <summary>The number <see cref="CountText"/> says.</summary>
+    public int Counted { get; private set; }
 
     /// <summary>True when the last search finished without finding anything.</summary>
     [ObservableProperty]
@@ -406,7 +409,7 @@ public sealed partial class GridViewModel : ObservableObject
         // Above a thousand the list announces one Reset, which empties the selection: it is put back.
         if (ids.Count > 1_000) KeepingSelection(() => Items.RemoveIds(ids));
         else Items.RemoveIds(ids);
-        CountText = Count(Items.Count, _streaming);
+        ShowCount(Items.Count, _streaming);
         // Files that left a view are still in the library.
         if (!_streaming) SetFoundNothing(anyFile: true);
         Commands.NotifyCanExecuteChanged();
@@ -467,7 +470,7 @@ public sealed partial class GridViewModel : ObservableObject
             Items.Reset();
             IsTrashView = request.View == LibraryView.Trash;
             FoundNothing = false;
-            CountText = Count(0, streaming: true);
+            ShowCount(0, streaming: true);
             Commands.NotifyCanExecuteChanged();
         }
 
@@ -503,7 +506,7 @@ public sealed partial class GridViewModel : ObservableObject
                         Post(number, () =>
                         {
                             Items.Append(Belonging(chunk));
-                            CountText = Count(Items.Count, streaming: true);
+                            ShowCount(Items.Count, streaming: true);
                         });
                     }
                 }, ct).ConfigureAwait(false);
@@ -528,7 +531,7 @@ public sealed partial class GridViewModel : ObservableObject
             {
                 _streaming = false;
                 if (mode == Mode.New) Items.Reset();   // a failed reading in place leaves what is shown
-                CountText = Count(Items.Count);
+                ShowCount(Items.Count);
                 Failed?.Invoke(e.Message);
             });
         }
@@ -611,7 +614,7 @@ public sealed partial class GridViewModel : ObservableObject
             _skipped = true;
         }
 
-        CountText = Count(Items.Count);
+        ShowCount(Items.Count);
         SetFoundNothing(anyFile);
         Commands.NotifyCanExecuteChanged();
         if (!_refreshPending) return;
@@ -642,6 +645,12 @@ public sealed partial class GridViewModel : ObservableObject
     });
 
     /// <summary>"1 file", "1,234 files", and with an ellipsis while ids still stream in.</summary>
+    private void ShowCount(int count, bool streaming = false)
+    {
+        Counted = count;   // first: who hears of the text reads the number
+        CountText = Count(count, streaming);
+    }
+
     internal static string Count(int count, bool streaming = false) =>
         count == 1
             ? streaming ? Strings.StatusItemCountStreamingOne : Strings.StatusItemCountOne

@@ -89,3 +89,35 @@ putting in the rows read for it; the reading (on workers) and the headless softw
   (`RowListBox`, on the grid's own panel).
 - What is left of a page step is mostly moving some 20 rows: scrolling back and forth over rows already read took about
   13 ms with the full row and with an empty one alike (measured with the rendering counted).
+
+## MD-b: Silver Palace
+
+Before is 0ad18a4 (Curio before the theme's plan), now is d950e72. Release build, the same Linux cloud container
+(4 cores), three runs each, turn about, nothing else running. The app's numbers are of the NativeAOT `linux-x64` publish
+on a 1280 x 800 virtual screen with software drawing; `CURIO_BENCH_THEME` picks the theme. Each cell has the three runs.
+Steps are averages.
+
+| | Before | Curio now | Silver Palace | Limit |
+|---|---|---|---|---|
+| Grid, layout only, one page | 3.36 / 3.20 / 3.12 ms | 3.66 / 3.73 / 3.50 ms | (no theme) | 16 ms |
+| Grid, layout only, one wheel step | 0.39 / 0.38 / 0.57 ms | 0.56 / 0.41 / 0.56 ms | (no theme) | 8 ms |
+| Thumbnails, one page | 4.49 / 4.50 / 4.32 ms | 5.17 / 4.99 / 4.57 ms | 4.41 / 4.35 / 4.38 ms | 16 ms |
+| Thumbnails, one wheel step | 1.77 / 0.84 / 0.68 ms | 0.90 / 0.86 / 1.71 ms | 0.90 / 0.94 / 0.88 ms | 8 ms |
+| All selected, one page | not measured | 5.55 / 5.84 / 4.64 ms | 8.74 / 8.53 / 8.89 ms | 16 ms |
+| All selected, one wheel step | not measured | 1.01 / 1.00 / 1.89 ms | 2.99 / 2.51 / 2.48 ms | 8 ms |
+| Playing tiles, one page | 3.85 / 3.01 / 2.85 ms | 3.29 / 3.24 / 3.21 ms | 2.84 / 3.25 / 3.89 ms | 16 ms |
+| Playing tiles, one wheel step | 1.63 / 1.26 / 1.21 ms | 1.71 / 1.28 / 1.39 ms | 1.33 / 1.26 / 1.46 ms | 8 ms |
+| Tiles starting to play, one page | 11.68 / 11.40 / 11.07 ms | 12.20 / 12.43 / 10.81 ms | 15.58 / 11.09 / 11.21 ms | 16 ms |
+| Tiles starting to play, one wheel step | 2.35 / 2.26 / 2.10 ms | 2.62 / 2.40 / 2.62 ms | 2.46 / 2.41 / 2.25 ms | 8 ms |
+| App start to first pictures, cold files, median of 5 | 327 / 336 / 375 ms | 345 / 343 / 387 ms | 478 / 488 / 504 ms | 1 s |
+| App start to first pictures, warm files, median of 5 | 268 / 254 / 270 ms | 282 / 274 / 276 ms | 382 / 383 / 427 ms | 1 s |
+| Idle memory, 90 s after start | 199 / 200 / 199 MB | 203 / 198 / 200 MB | 205 / 206 / 205 MB | Curio 5 MB over before, Silver Palace 25 MB over Curio |
+| Linux app without symbols | 71.48 MiB | 72.71 MiB | (the same app) | 3 MiB more than before |
+
+- All the plan's limits are met. Silver Palace takes about 6 MB more idle memory than Curio. Its pictures were at 100 %
+  scaling; at 200 % they are decoded four times as large, which was not measured.
+- Silver Palace starts about 100 to 140 ms later than Curio.
+- The first run of Silver Palace's page of starting tiles was close to the limit (15.58 ms, 95th percentile 24.5 ms); the
+  two others took as long as Curio.
+- The idle memory test still fails against its own 150 MB limit, before and after alike (ts-ahp.38).
+- The layout without tiles of a theme is the same code in both themes.

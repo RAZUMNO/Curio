@@ -230,16 +230,6 @@ Each listed form is either caught by a committed test or explicitly accepted.
 
 Severity: Minor. Confidence: high. Evidence: M0 T4 task review (a6d28f4), reviewer ran the pattern.
 
-### ts-i9e.6 · Make theme token tests catch a missing spacing key and a flattened theme
-
-What is left of an M0 review; the redesign did the rest. `ThemeTokenTests.Spacing_follows_the_4px_grid` ignores
-`TryGetResource`'s result, so a missing key is a `NullReferenceException` that doesn't name it. Nothing checks that the
-themed brushes differ between Dark and Light.
-
-**Done when:**
-
-- A missing key fails with its name, and a pack whose Dark and Light brushes are all the same fails a test.
-
 ### ts-i9e.8 · Grid keyboard navigation edge cases (no current item, wrap on partial rows)
 
 From the M0 T7 review: src/Curio.App/Controls/VirtualizingUniformGrid.cs GetControl sends every direction to item 0 when there is no current item (Last/End should go to the last item); with wrap on, Up/Down wrap by modulo over the item count, so on a partial last row they land in a different column. Decide the intended behaviour and pin it with tests.
@@ -430,11 +420,28 @@ starts Curio, or the `start` command of the update program, if it can wait for a
 
 **Done when:** Curio opens by itself after an update during which the user started it.
 
+### B-19 · Each theme switch keeps a little memory
+
+A switch keeps about 0.3 MB with the file information open, 0.15 MB without (120 switches: +37 MB). No theme packs are held,
+apart from one while a closed panel holds a button (about 1 MB, gone when the panel shows). Suspected: Avalonia 12.2.2 leaves
+replaced template parts subscribed. To report upstream:
+
+- After a template is applied again, the old parts keep the frames of the `ControlTheme`'s nested `/template/` styles and
+  stay subscribed to the templated parent (hence `Themes/Base/States.axaml`).
+- A drop-down's items keep their old template until it opens again; with the drop-down open during the change, the old items
+  panel stays subscribed to the control's items.
+
+**Done when:** 120 switches leave no more memory than 20, or the cause is reported upstream and accepted here.
+
+### B-20 · After a switch to Silver Palace the chosen tile is only partly in view
+
+The grid keeps its scroll offset over a switch and Silver Palace's tiles are larger. Back in Curio everything is as before.
+Scrolling to the tile after the switch is not enough: the way back would then end elsewhere, which
+`Switching_themes_keeps_what_is_open` refuses.
+
+**Done when:** a chosen tile that was wholly in view is so after a switch, and switching back ends where it began.
+
 ## Priority 4: maybe
-
-### ts-2t3 · Cancel in Settings right after the theme button can leave the screen and the settings file different
-
-ThemeService/AppearanceViewModel.Undo: Cancel before the button's write is reported (locked settings file, about 0.2 s) shows Dark while the file says light. Let Undo wait for the running writes, as Save does. From MD-a's final review.
 
 ### ts-9yq · ThemeKitTests.A_pack_that_left_is_released_and_not_kept depends on garbage collection
 

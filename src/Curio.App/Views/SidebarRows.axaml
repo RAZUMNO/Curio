@@ -35,29 +35,19 @@
     <Setter Property="Margin" Value="{StaticResource SidebarRowMargin}" />
     <Setter Property="Padding" Value="{StaticResource SidebarRowPadding}" />
     <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
-    <Setter Property="Background" Value="Transparent" />
-  </Style>
-  <!-- Under the pointer, or where the keys or the menu are. -->
-  <Style Selector="ListBoxItem:pointerover Border.sidebarRow">
-    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
-  </Style>
-  <Style Selector="ListBoxItem:selected Border.sidebarRow">
-    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
-  </Style>
-  <Style Selector="Border.sidebarRow.current">
-    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+    <!-- Its fills are in the common looks (Themes/Base/Base.axaml), where a pack can change them. -->
   </Style>
 
   <Style Selector="TextBlock.rowName">
-    <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Margin" Value="{StaticResource SidebarNameMargin}" />
   </Style>
   <Style Selector="TextBlock.rowCount">
-    <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+    <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     <Setter Property="VerticalAlignment" Value="Center" />

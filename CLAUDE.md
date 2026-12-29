@@ -56,7 +56,7 @@ Releases: `scripts/release.ps1` (`docs/releasing.md`). The installed app is upda
 - User-visible text lives in `src/Curio.App/Resources/Strings.resx` (`LocalizationTests`
   flag hard-coded text); colours, sizes and spacing come from the theme tokens
   (`src/Curio.App/Themes/`: `Shared.axaml` for sizes and spacing, `Base/` for the looks every
-  theme shares, one pack per theme, today `Curio/`; `TokenKeys.cs` lists what a pack must give).
+  theme shares, one pack per theme, today `Curio/` and `SilverPalace/`; `TokenKeys.cs` lists what a pack must give).
   Views never name a colour, font or theme.
 - Warnings are errors and non-test projects are AOT-compatible: no `NoWarn`, no `#pragma`
   suppressions, no reflection-based bindings (compiled bindings with `x:DataType`).

@@ -12,7 +12,7 @@
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="TextBlock.small">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
     </Style>
     <Style Selector="TextBlock.error">
       <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
@@ -69,7 +69,7 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="x:String">
             <TextBlock Classes="small" Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}"
-                       LineHeight="{StaticResource DialogSmallLineHeight}" />
+                       LineHeight="{DynamicResource DialogSmallLineHeight}" />
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>

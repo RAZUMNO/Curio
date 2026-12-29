@@ -2,21 +2,26 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:res="using:Curio.App.Resources"
-             x:Class="Curio.App.Views.OpeningPage"
+             xmlns:ctl="using:Curio.App.Controls"
+             x:Class="Curio.App.Views.OpeningPage" ClipToBounds="False"
              x:DataType="vm:OpeningPageViewModel">
-  <Border Background="{DynamicResource SurfaceBaseBrush}">
-    <StackPanel x:Name="OpeningColumn" Width="{StaticResource StartPageWidth}" Opacity="0"
-                HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Space3}">
-      <TextBlock x:Name="StageText" Text="{Binding StageText}" TextWrapping="Wrap"
-                 FontSize="{StaticResource FontSizeHeading}" FontWeight="SemiBold"
-                 Foreground="{DynamicResource TextPrimaryBrush}" AutomationProperties.LiveSetting="Polite" />
-      <ProgressBar x:Name="Progress" IsIndeterminate="True" />
-      <!-- Its room is kept, so that the stage does not move when Cancel goes. -->
-      <Border Height="{StaticResource OpeningCancelHeight}">
-        <Button x:Name="CancelButton" Classes="quiet" Content="{x:Static res:Strings.CommonCancel}"
-                Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}"
-                Margin="{StaticResource PanelQuietLeadMargin}" />
-      </Border>
-    </StackPanel>
+  <Border Background="{DynamicResource SurfaceBaseBrush}" Margin="{StaticResource UnderStripMargin}"
+          Padding="{StaticResource UnderStripPadding}">
+    <Panel>
+      <ctl:Backdrop x:Name="Behind" Outside="True" Margin="{StaticResource UnderStripMargin}" />
+      <StackPanel x:Name="OpeningColumn" Width="{StaticResource StartPageWidth}" Opacity="0"
+                  HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Space3}">
+        <TextBlock x:Name="StageText" Text="{Binding StageText}" TextWrapping="Wrap"
+                   FontSize="{DynamicResource FontSizeHeading}" FontWeight="SemiBold"
+                   Foreground="{DynamicResource TextPrimaryBrush}" AutomationProperties.LiveSetting="Polite" />
+        <ProgressBar x:Name="Progress" IsIndeterminate="True" />
+        <!-- Its room is kept, so that the stage does not move when Cancel goes. -->
+        <Border Height="{StaticResource OpeningCancelHeight}">
+          <Button x:Name="CancelButton" Classes="quiet" Content="{x:Static res:Strings.CommonCancel}"
+                  Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}"
+                  Margin="{StaticResource PanelQuietLeadMargin}" />
+        </Border>
+      </StackPanel>
+    </Panel>
   </Border>
 </UserControl>

@@ -13,7 +13,7 @@
       <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
     </Style>
     <Style Selector="TextBlock.size">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="FontFeatures" Value="tnum" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Margin" Value="{StaticResource TagRowColumnMargin}" />
@@ -22,9 +22,9 @@
 
   <StackPanel Spacing="{StaticResource Space3}">
     <TextBlock x:Name="WarningText" Text="{x:Static res:Strings.RestoreWarning}" TextWrapping="Wrap" IsVisible="{Binding !IsEmpty}"
-               LineHeight="{StaticResource BodyLineHeight}" />
+               LineHeight="{DynamicResource BodyLineHeight}" />
     <TextBlock x:Name="AwayText" Text="{Binding AwayText}" TextWrapping="Wrap" IsVisible="{Binding IsAway}"
-               LineHeight="{StaticResource BodyLineHeight}" />
+               LineHeight="{DynamicResource BodyLineHeight}" />
     <TextBlock x:Name="EmptyText" Classes="secondary" Text="{x:Static res:Strings.RestoreEmpty}" IsVisible="{Binding IsEmpty}" />
     <Border Classes="rows" IsVisible="{Binding !IsEmpty}">
       <ListBox x:Name="BackupList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Margin="{StaticResource DialogRowsMargin}"

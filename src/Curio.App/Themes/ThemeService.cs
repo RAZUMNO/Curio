@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Curio.App.Services;
 
 namespace Curio.App.Themes;
@@ -17,11 +20,26 @@ public sealed class ThemeService
     private readonly Application _app;
     private readonly AppSettingsStore? _store;
     private bool _applying;
-    private Task _writes = Task.CompletedTask;
-    private int _saves;   // counts what was asked to be saved
-    private int _storedSave;   // the one of them that Stored holds
+    private Task _writes = Task.CompletedTask;   // one after the other, in the order asked
+    private (string Theme, ThemeMode Mode) _asked;   // what the newest of them writes
+    private int _choices;   // counts what was applied or asked to be saved
+    private readonly Lock _lock = new();
+    private (string Theme, ThemeMode Mode) _stored;
 
-    /// <param name="store">Where <see cref="Save"/> writes; null keeps nothing.</param>
+    private static bool _swapping;
+
+    // A control applies a new template when it is next measured. A hidden one, a scroll bar or a splitter that is not
+    // needed now, would keep the old template and with it the pack that left, so it gets the new one now.
+    static ThemeService() => TemplatedControl.TemplateProperty.Changed.AddClassHandler<TemplatedControl>((control, _) =>
+    {
+        if (!_swapping || control.IsEffectivelyVisible || !control.GetVisualChildren().Any()) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (control.Template is not null) control.ApplyTemplate();
+        });
+    });
+
+    /// <param name="store">Where <see cref="SaveAsync"/> writes; null keeps nothing.</param>
     public ThemeService(Application app, AppSettingsStore? store)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -52,9 +70,19 @@ public sealed class ThemeService
     /// What the app settings hold: as read at the start, then as last written. It differs from what shows until that is
     /// written, and stays so when a write fails.
     /// </summary>
-    public (string Theme, ThemeMode Mode) Stored { get; private set; }
+    public (string Theme, ThemeMode Mode) Stored
+    {
+        get { lock (_lock) return _stored; }
+        private set { lock (_lock) _stored = value; }
+    }
+
+    /// <summary>True while a write is under way or waiting for one.</summary>
+    public bool Writing => !_writes.IsCompleted;
 
     public bool IsDark => _app.ActualThemeVariant == ThemeVariant.Dark;
+
+    /// <summary>Test seam: runs before each write, on its thread.</summary>
+    internal Action? BeforeWrite { get; set; }
 
     /// <summary>Test seam: the themes there are.</summary>
     internal Func<string?, ThemeEntry> Find { get; init; } = ThemeList.Find;
@@ -80,56 +108,82 @@ public sealed class ThemeService
             _applying = false;
         }
 
+        _choices++;
         Changed?.Invoke();
     }
 
     /// <summary>
-    /// Writes what shows to the app settings, after any write of the theme button still under way. Null when written, else
-    /// why not.
+    /// Shows what is stored. While writes run, that is what the newest of them stores; once they are over, what did get
+    /// stored, unless something else was applied or saved meanwhile. Never
+    /// waits.
     /// </summary>
-    public string? Save()
+    public void Revert()
     {
-        _writes.Wait();
-        var (theme, mode, save) = (Theme, Mode, ++_saves);
-        var error = Write(theme, mode);
-        if (error is null) Wrote(save, theme, mode);
-        return error;
-    }
+        if (!Writing)
+        {
+            Show(Stored);
+            return;
+        }
 
-    /// <summary>
-    /// Light when dark shows and dark when light shows, applied now and saved off the UI thread: a settings file that
-    /// another program holds is tried again for a while (<see cref="Written"/> ends when that is over).
-    /// </summary>
-    public void Toggle()
-    {
-        Apply(Theme, IsDark ? ThemeMode.Light : ThemeMode.Dark);
-        var (theme, mode, save) = (Theme, Mode, ++_saves);
+        Show(_asked);
+        var choices = _choices;
         _writes = _writes.ContinueWith(
-            _ =>
+            _ => Dispatcher.UIThread.Post(() =>
             {
-                if (Write(theme, mode) is null) Dispatcher.UIThread.Post(() => Wrote(save, theme, mode));
-            },
+                if (choices == _choices) Show(Stored);
+            }),
             CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
-    /// <summary>Ends when the theme button's writes are done.</summary>
-    internal Task Written => _writes;
-
-    // The button's writes are reported late: an older one does not replace what a newer one stored.
-    private void Wrote(int save, string theme, ThemeMode mode)
+    private void Show((string Theme, ThemeMode Mode) what)
     {
-        if (save > _storedSave) (_storedSave, Stored) = (save, (theme, mode));
+        if (what != (Theme, Mode)) Apply(what.Theme, what.Mode);
     }
+
+    /// <summary>
+    /// Writes what shows to the app settings, off the UI thread and after any write still under way: a settings file that
+    /// another program holds is tried again for a while. Null when written, else why not.
+    /// </summary>
+    public Task<string?> SaveAsync()
+    {
+        var (theme, mode) = _asked = (Theme, Mode);
+        _choices++;
+        var write = _writes.ContinueWith(
+            _ =>
+            {
+                var error = Write(theme, mode);
+                if (error is null) Stored = (theme, mode);
+                return error;
+            },
+            CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        _writes = write;
+        return write;
+    }
+
+    /// <summary>
+    /// Light when dark shows and dark when light shows, applied now and saved (<see cref="Written"/> ends when that is
+    /// over). Nothing in a theme without a light version.
+    /// </summary>
+    public void Toggle()
+    {
+        if (!Pack.HasLight) return;   // one version: nothing to turn, and the chosen mode is kept
+        Apply(Theme, IsDark ? ThemeMode.Light : ThemeMode.Dark);
+        _ = SaveAsync();
+    }
+
+    /// <summary>Ends when the writes, and what <see cref="Revert"/> does after them, are under way no more.</summary>
+    internal Task Written => _writes;
 
     private string? Write(string theme, ThemeMode mode)
     {
         try
         {
+            BeforeWrite?.Invoke();
             var word = mode switch { ThemeMode.Light => "light", ThemeMode.Dark => "dark", _ => "system" };
             _store?.Update(s => s with { Theme = theme, ThemeMode = word });
             return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceWarning($"The theme could not be saved: {e.Message}");
             return e.Message;
@@ -153,8 +207,17 @@ public sealed class ThemeService
     private void Swap(ThemePack next)
     {
         var old = Pack;
-        _app.Styles.Insert(_app.Styles.IndexOf(old) + 1, next);
-        _app.Styles.Remove(old);
+        _swapping = true;
+        try
+        {
+            _app.Styles.Insert(_app.Styles.IndexOf(old) + 1, next);
+            _app.Styles.Remove(old);
+        }
+        finally
+        {
+            _swapping = false;
+        }
+
         old.Release();
     }
 }

@@ -675,14 +675,15 @@ public sealed class SvgPreScanTests : IDisposable
         cancelled.Cancel();
         Assert.Throws<OperationCanceledException>(() => SvgPreScan.Scan(Svg("<rect/>"), SvgScanLimits.Default, cancelled.Token));
 
-        // 3,000,000 elements under no caps: the scan runs for a while, and a cancellation stops it promptly.
-        var big = Svg(Repeat("<g/>", 3_000_000));
+        // Cancelled between two elements, by the clock that the scan reads there and not by a timer: on a busy machine the
+        // timer came after the scan's end. The scan looks at the token before the clock, so the next look is the last.
+        const int CancelAt = 5_000;
         using var later = new CancellationTokenSource();
-        var sw = Stopwatch.StartNew();
-        later.CancelAfter(TimeSpan.FromMilliseconds(20));
-        Assert.Throws<OperationCanceledException>(() => SvgPreScan.Scan(big, SvgScanLimits.None with { MaxScanTime = TimeSpan.MaxValue }, later.Token));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"took {sw.Elapsed}");
+        var clock = new SteppingClock(TimeSpan.Zero, read => { if (read == CancelAt) later.Cancel(); });
+        Assert.Throws<OperationCanceledException>(() => SvgPreScan.Scan(Svg(Repeat("<g/>", 20_000)), SvgScanLimits.None, later.Token, clock));
+        Assert.Equal(CancelAt, clock.Reads);
     }
+
     // Fix round 4 (C1-r4a): the scan decodes the bytes once, itself, with a strict decoder, and both the markup check and
     // XmlReader read those characters, so the two cannot disagree. Round 3's check read the raw bytes and took every byte at or
     // above 0x80 for "not markup", while .NET's ASCII decoder (the one XmlReader used for a declared US-ASCII) turned each into

@@ -3,25 +3,34 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
-namespace Curio.App.Themes.Curio;
+namespace Curio.App.Controls;
 
 /// <summary>Up to three pictures as cards, one on another and slightly fanned; the first lies on top and straight.</summary>
-public sealed class CurioCardStack : Control
+public sealed class CardStack : Control
 {
     private const double Edge = 4;      // the card round its picture
     private const double Tilt = 7;      // degrees
     private const double Slide = 26;
 
     public static readonly StyledProperty<IReadOnlyList<Bitmap>?> CardsProperty =
-        AvaloniaProperty.Register<CurioCardStack, IReadOnlyList<Bitmap>?>(nameof(Cards));
+        AvaloniaProperty.Register<CardStack, IReadOnlyList<Bitmap>?>(nameof(Cards));
 
     public static readonly StyledProperty<IBrush?> PaperProperty =
-        AvaloniaProperty.Register<CurioCardStack, IBrush?>(nameof(Paper));
+        AvaloniaProperty.Register<CardStack, IBrush?>(nameof(Paper));
 
     public static readonly StyledProperty<BoxShadows> ShadowProperty =
-        AvaloniaProperty.Register<CurioCardStack, BoxShadows>(nameof(Shadow));
+        AvaloniaProperty.Register<CardStack, BoxShadows>(nameof(Shadow));
 
-    static CurioCardStack() => AffectsRender<CurioCardStack>(CardsProperty, PaperProperty, ShadowProperty);
+    public static readonly StyledProperty<double> RadiusProperty =
+        AvaloniaProperty.Register<CardStack, double>(nameof(Radius), Edge);
+
+    static CardStack() => AffectsRender<CardStack>(CardsProperty, PaperProperty, ShadowProperty, RadiusProperty);
+
+    public double Radius
+    {
+        get => GetValue(RadiusProperty);
+        set => SetValue(RadiusProperty, value);
+    }
 
     public IReadOnlyList<Bitmap>? Cards
     {
@@ -58,7 +67,7 @@ public sealed class CurioCardStack : Control
                 * Matrix.CreateTranslation(centre.X + Slide * side, centre.Y);
             using (context.PushTransform(turn))
             {
-                context.DrawRectangle(Paper, null, new RoundedRect(at.Inflate(Edge), Edge), Shadow);
+                context.DrawRectangle(Paper, null, new RoundedRect(at.Inflate(Edge), Radius), Shadow);
                 context.DrawImage(cards[i], new Rect(source), at);
             }
         }

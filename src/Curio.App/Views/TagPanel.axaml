@@ -55,16 +55,15 @@
       </Setter>
     </Style>
     <Style Selector="TextBlock.secondary">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
     <Style Selector="TextBlock#GroupName">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
-      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="LineHeight" Value="{StaticResource TagChipHeight}" />
     </Style>
     <Style Selector="Button#MoreTags">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="MinHeight" Value="{StaticResource TagChipHeight}" />
       <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
     </Style>

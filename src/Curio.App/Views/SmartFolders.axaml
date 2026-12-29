@@ -3,6 +3,7 @@
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:res="using:Curio.App.Resources"
              xmlns:views="using:Curio.App.Views"
+             xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.SmartFolders"
              x:DataType="vm:SmartFoldersViewModel">
   <UserControl.Styles>
@@ -10,7 +11,7 @@
   </UserControl.Styles>
 
   <StackPanel>
-    <Border Margin="{StaticResource SidebarSubheadingMargin}" Height="{StaticResource SidebarHeadingHeight}">
+    <Border Classes="headingRow sub">
       <TextBlock x:Name="SmartHeading" Classes="heading" Text="{x:Static res:Strings.NavSmartFolders}" VerticalAlignment="Center" />
     </Border>
     <!-- A ListBox virtualizes its rows. -->
@@ -25,6 +26,7 @@
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="vm:SmartRowViewModel">
           <Panel>
+            <ctl:PlateShape Classes="rowBand" Classes.current="{Binding IsCurrent}" />
             <Border Classes="sidebarRow" Classes.current="{Binding IsCurrent}">
               <views:SidebarRow IsSmart="True" />
             </Border>

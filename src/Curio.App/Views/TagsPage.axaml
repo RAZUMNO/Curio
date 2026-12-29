@@ -6,11 +6,11 @@
              xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.TagsPage"
              x:DataType="vm:TagsPageViewModel"
-             FontSize="{StaticResource FontSizeBody}">
+             FontSize="{DynamicResource FontSizeBody}">
   <UserControl.Styles>
     <Style Selector="TextBlock.cell">
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+      <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
     <Style Selector="TextBlock.number">
@@ -18,12 +18,12 @@
       <Setter Property="FontFeatures" Value="tnum" />
     </Style>
     <Style Selector="TextBlock.secondary">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
     <Style Selector="TextBlock.head">
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+      <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
     </Style>
 
     <!-- A group as a quiet word in its colour; the one in the editor is filled. -->
@@ -67,6 +67,9 @@
 
   <!-- Transparent, so that a press on an empty part is the page's too (see OnPressed). -->
   <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Background="Transparent">
+    <!-- What a theme puts behind all below the top row. -->
+    <Border x:Name="TagsPlate" Grid.Row="1" Grid.RowSpan="4" IsHitTestVisible="False" />
+
     <Grid ColumnDefinitions="Auto,*,Auto" Margin="{StaticResource TagsPageTopPadding}">
       <TextBox x:Name="TagFilter" Text="{Binding Filter}" PlaceholderText="{x:Static res:Strings.TagsPageFilter}"
                AutomationProperties.Name="{x:Static res:Strings.TagsPageFilter}" Width="{StaticResource TagsPageFilterWidth}"

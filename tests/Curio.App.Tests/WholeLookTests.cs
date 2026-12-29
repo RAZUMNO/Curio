@@ -11,23 +11,23 @@ public sealed partial class WholeLookTests
 {
     [AvaloniaTheory]
     [MemberData(nameof(WholeLook.ScreensAndSizes), MemberType = typeof(WholeLook))]
-    public async Task Nothing_leaves_the_window_or_overlaps(string screen, string size) =>
-        None(await WholeLook.FindingsAsync(screen), f => f.Kind == Look.Layout && f.Size == size);
+    public async Task Nothing_leaves_the_window_or_overlaps(string theme, string screen, string size) =>
+        None(await WholeLook.FindingsAsync(theme, screen), f => f.Kind == Look.Layout && f.Size == size);
 
     [AvaloniaTheory]
     [MemberData(nameof(WholeLook.Screens), MemberType = typeof(WholeLook))]
-    public async Task No_control_has_a_stock_look(string screen) =>
-        None(await WholeLook.FindingsAsync(screen), f => f.Kind == Look.Stock);
+    public async Task No_control_has_a_stock_look(string theme, string screen) =>
+        None(await WholeLook.FindingsAsync(theme, screen), f => f.Kind == Look.Stock);
 
     [AvaloniaTheory]
     [MemberData(nameof(WholeLook.Screens), MemberType = typeof(WholeLook))]
-    public async Task Icon_buttons_have_a_name_and_a_tooltip(string screen) =>
-        None(await WholeLook.FindingsAsync(screen), f => f.Kind == Look.Unnamed);
+    public async Task Icon_buttons_have_a_name_and_a_tooltip(string theme, string screen) =>
+        None(await WholeLook.FindingsAsync(theme, screen), f => f.Kind == Look.Unnamed);
 
     [AvaloniaTheory]
     [MemberData(nameof(WholeLook.Screens), MemberType = typeof(WholeLook))]
-    public async Task Links_are_underlined(string screen) =>
-        None(await WholeLook.FindingsAsync(screen), f => f.Kind == Look.Link);
+    public async Task Links_are_underlined(string theme, string screen) =>
+        None(await WholeLook.FindingsAsync(theme, screen), f => f.Kind == Look.Link);
 
     private static void None(IReadOnlyList<LookFinding> findings, Func<LookFinding, bool> about)
     {

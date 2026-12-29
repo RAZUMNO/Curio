@@ -8,7 +8,7 @@ namespace Curio.App.Controls;
 
 /// <summary>
 /// One of the theme's icons: an outline on a 20 x 20 grid, stroked <see cref="Line"/> wide with round caps and corners, in the text's
-/// colour. It is decoration to a screen reader; a button that has only an icon names itself.
+/// colour, or a <see cref="FilledIcon"/> where the theme gives one. It is decoration to a screen reader; a button that has only an icon names itself.
 /// </summary>
 public sealed class ThemeIcon : Control
 {
@@ -20,14 +20,17 @@ public sealed class ThemeIcon : Control
     public static readonly StyledProperty<double> LineProperty = AvaloniaProperty.Register<ThemeIcon, double>(nameof(Line), 2);
     public static readonly StyledProperty<IBrush?> ForegroundProperty = TextElement.ForegroundProperty.AddOwner<ThemeIcon>();
 
-    private static readonly StyledProperty<Geometry?> GeometryProperty =
-        AvaloniaProperty.Register<ThemeIcon, Geometry?>("Geometry");
+    public static readonly StyledProperty<IBrush?> ShadowProperty = AvaloniaProperty.Register<ThemeIcon, IBrush?>(nameof(Shadow));
+
+    // A Geometry, stroked, or a FilledIcon.
+    private static readonly StyledProperty<object?> DrawingProperty =
+        AvaloniaProperty.Register<ThemeIcon, object?>("Drawing");
 
     private Pen? _pen;
 
     static ThemeIcon()
     {
-        AffectsRender<ThemeIcon>(GeometryProperty, ForegroundProperty, SizeProperty, LineProperty);
+        AffectsRender<ThemeIcon>(DrawingProperty, ForegroundProperty, ShadowProperty, SizeProperty, LineProperty);
         AffectsMeasure<ThemeIcon>(SizeProperty);
     }
 
@@ -57,8 +60,15 @@ public sealed class ThemeIcon : Control
         set => SetValue(ForegroundProperty, value);
     }
 
+    /// <summary>A filled icon's own shape again under it, a twentieth of its size to the right and down.</summary>
+    public IBrush? Shadow
+    {
+        get => GetValue(ShadowProperty);
+        set => SetValue(ShadowProperty, value);
+    }
+
     /// <summary>What the pack that shows draws for <see cref="IconKey"/>.</summary>
-    internal Geometry? Geometry => GetValue(GeometryProperty);
+    internal Geometry? Geometry => GetValue(DrawingProperty) is FilledIcon filled ? filled.Data : GetValue(DrawingProperty) as Geometry;
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -66,8 +76,8 @@ public sealed class ThemeIcon : Control
         if (change.Property == IconKeyProperty)
         {
             // A dynamic resource, so that another pack brings its own drawing.
-            if (IconKey is { } key) this[!GeometryProperty] = new DynamicResourceExtension(key);
-            else ClearValue(GeometryProperty);
+            if (IconKey is { } key) this[!DrawingProperty] = new DynamicResourceExtension(key);
+            else ClearValue(DrawingProperty);
         }
         else if (change.Property == ForegroundProperty || change.Property == LineProperty)
         {
@@ -80,10 +90,17 @@ public sealed class ThemeIcon : Control
     public override void Render(DrawingContext context)
     {
         if (Geometry is not { } geometry || Foreground is not { } brush) return;
-        _pen ??= new Pen(brush, Line, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
-        var scale = Size / Grid;
+        var filled = GetValue(DrawingProperty) as FilledIcon;
+        if (filled is null) _pen ??= new Pen(brush, Line, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        var scale = Size / (filled?.Grid ?? Grid);
         var at = new Point((Bounds.Width - Size) / 2, (Bounds.Height - Size) / 2);
+        if (filled is not null && Shadow is { } shadow)
+        {
+            using var under = context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(at.X + (Size / 20), at.Y + (Size / 20)));
+            context.DrawGeometry(shadow, null, geometry);
+        }
+
         using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(at.X, at.Y)))
-            context.DrawGeometry(null, _pen, geometry);
+            context.DrawGeometry(filled is null ? null : brush, filled is null ? _pen : null, geometry);
     }
 }

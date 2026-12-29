@@ -20,6 +20,15 @@ person, and say how it was found.
   default button (`FocusPair` hands it on). A view model that raises properties one by one, while a worker changes the
   source, can show two states in one round and do this: take one snapshot per round (`UpdatesViewModel`, found as B-12,
   a test that failed one run in five).
+- A template part that a `ControlTheme` selects by state (`^:disabled /template/ …`) stays subscribed to the control
+  after the template is replaced, and keeps its whole old template alive (a theme switch leaks the old pack). Put such
+  state looks into plain styles (`Themes/Base/States.axaml`).
+- `UserControl.low` matches no view, since each view is a type of its own. A class selector for user controls is
+  `:is(UserControl).low`.
+- A panel whose children change places while its own wanted size stays the same can be measured and not arranged again. Call
+  `InvalidateArrange()` at the end of `MeasureOverride` where that matters (`TitlePanel`).
+- A theme drawn as a board: shoot the board (`docs/design/preview.js`) and the page at the same size and lay them side by side
+  at 3x before handing over. Two pixels off is seen by the user.
 
 ## Avalonia 12.2.1: scrolling and resizing
 

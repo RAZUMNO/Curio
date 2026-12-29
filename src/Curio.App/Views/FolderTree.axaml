@@ -25,8 +25,7 @@
 
   <!-- The heading stays; the folders and what is below them scroll as one. -->
   <DockPanel>
-    <Border x:Name="FolderHeading" DockPanel.Dock="Top" Background="Transparent" DragDrop.AllowDrop="True"
-            Margin="{StaticResource SidebarHeadingMargin}" Height="{StaticResource SidebarHeadingHeight}">
+    <Border x:Name="FolderHeading" Classes="headingRow" DockPanel.Dock="Top" Background="Transparent" DragDrop.AllowDrop="True">
       <DockPanel>
         <Button x:Name="NewFolderButton" DockPanel.Dock="Right" Classes="icon" Command="{Binding NewCommand}"
                 ToolTip.Tip="{x:Static res:Strings.FoldersNew}" AutomationProperties.Name="{x:Static res:Strings.FoldersNew}">
@@ -53,6 +52,7 @@
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:FolderRowViewModel">
               <Panel>
+                <ctl:PlateShape Classes="rowBand" Classes.current="{Binding IsCurrent}" />
                 <Border Classes="sidebarRow" Classes.current="{Binding IsCurrent}">
                   <DockPanel>
                     <Border DockPanel.Dock="Left" Width="{Binding Depth, Converter={x:Static views:FolderIndent.Instance}}" />

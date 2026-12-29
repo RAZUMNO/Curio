@@ -1,0 +1,50 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Curio.App.ViewModels"
+             xmlns:ctl="using:Curio.App.Controls"
+             xmlns:sp="using:Curio.App.Themes.SilverPalace"
+             x:Class="Curio.App.Themes.SilverPalace.SilverPreviewFrame"
+             x:DataType="vm:PreviewViewModel">
+  <!-- The picture in a silver frame, as docs/design/boards/silver-palace.html draws it. Without a picture the frame stays,
+       empty. -->
+  <UserControl.Resources>
+    <x:Double x:Key="PreviewHeight">255</x:Double>
+    <x:Double x:Key="PreviewIconSize">48</x:Double>
+    <x:Double x:Key="PreviewIconLine">1.25</x:Double>
+    <x:Double x:Key="PreviewCurlScale">0.55</x:Double>
+    <!-- The curls reach 27 out of the picture's corners; below, into the name's margin. -->
+    <Thickness x:Key="PreviewRoom">28,36,28,24</Thickness>
+    <Size x:Key="PreviewEmptySize">146,188</Size>
+    <Thickness x:Key="PreviewPadding">16,14</Thickness>
+    <Thickness x:Key="PreviewCountMargin">0,6,0,0</Thickness>
+    <!-- The same blue as behind the frame, under the cards. -->
+    <BoxShadows x:Key="PreviewCardShadow">-9 9 0 0 #FF2C5BA5</BoxShadows>
+  </UserControl.Resources>
+
+  <Panel x:Name="PreviewMat" Height="{StaticResource PreviewHeight}">
+    <Panel x:Name="Framed" IsVisible="{Binding CountText, Converter={x:Static ObjectConverters.IsNull}}">
+      <sp:SilverFrame x:Name="Frame" Picture="{Binding Picture}" LongestSide="{Binding LongestSide}"
+                      Room="{StaticResource PreviewRoom}" EmptySize="{StaticResource PreviewEmptySize}"
+                      Silver="{DynamicResource SilverBrush}" Back="{DynamicResource MatBrush}"
+                      Shadow="{DynamicResource SilverShadowBrush}" Curl="{DynamicResource SilverCurlGeometry}"
+                      Stars="{DynamicResource SilverStarsGeometry}" CurlBrush="{DynamicResource SilverCurlBrush}"
+                      CurlScale="{StaticResource PreviewCurlScale}" />
+      <ctl:PreviewImage x:Name="PreviewPicture" Source="{Binding Picture}" LongestSide="{Binding LongestSide}"
+                        Margin="{StaticResource PreviewRoom}" RenderOptions.BitmapInterpolationMode="HighQuality" />
+      <ctl:ThemeIcon x:Name="PreviewIcon" IconKey="{Binding PlaceholderIcon}" Size="{StaticResource PreviewIconSize}"
+                     Line="{StaticResource PreviewIconLine}" Foreground="{DynamicResource TextSecondaryBrush}"
+                     IsVisible="{Binding PlaceholderIcon, Converter={x:Static ObjectConverters.IsNotNull}}"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Panel>
+    <!-- Several files: their pictures as silver cards, and how many there are under them. -->
+    <DockPanel Margin="{StaticResource PreviewPadding}"
+               IsVisible="{Binding CountText, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <TextBlock x:Name="PreviewCount" DockPanel.Dock="Bottom" Text="{Binding CountText}"
+                 FontSize="{DynamicResource FontSizeHeading}" FontFamily="{DynamicResource HeadingFontFamily}"
+                 FontFeatures="tnum" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center"
+                 Margin="{StaticResource PreviewCountMargin}" />
+      <ctl:CardStack x:Name="PreviewStack" Cards="{Binding Stack}" Paper="{DynamicResource SilverBrush}" Radius="0"
+                     Shadow="{StaticResource PreviewCardShadow}" RenderOptions.BitmapInterpolationMode="HighQuality" />
+    </DockPanel>
+  </Panel>
+</UserControl>

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -6,6 +7,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Resources;
+using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Data.Maintenance;
@@ -56,6 +58,41 @@ public class SettingsSnapshotTests
                 vm.PixelLimitMegapixels = "268";
                 window.Close();
             }
+        }
+    }
+
+    // The theme choice: in Silver Palace, in Curio dark, and in the smallest window.
+    [AvaloniaTheory]
+    [InlineData("sp-settings", "silver-palace", 1440, 900)]
+    [InlineData("sp-settings-curio-dark", "curio", 1440, 900)]
+    [InlineData("sp-settings-small", "silver-palace", 900, 560)]
+    public async Task Settings_with_the_theme_choice(string snapshot, string theme, int width, int height)
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        App.Themes.Apply(theme, ThemeMode.Dark);
+        var vm = await f.OpenAsync();
+        var owner = new Window { Width = width, Height = height };
+        owner.Show();
+        var window = new SettingsWindow { DataContext = vm };
+        try
+        {
+            _ = window.ShowDialog(owner);
+            Dispatcher.UIThread.RunJobs();
+            var themes = window.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "ThemeBox");
+
+            var frame = Snapshots.Capture(window, snapshot);
+
+            Assert.True(Snapshots.DistinctColors(frame) >= 16);
+            // Two beside each other, inside the section.
+            var cards = Enumerable.Range(0, themes.ItemCount).Select(i => (Control)themes.ContainerFromIndex(i)!).ToArray();
+            Assert.Equal(cards[0].Bounds.Y, cards[1].Bounds.Y);
+            Assert.True(cards[1].TranslatePoint(new Point(cards[1].Bounds.Width, 0), window)!.Value.X <= window.ClientSize.Width);
+        }
+        finally
+        {
+            window.Close();
+            owner.Close();
+            App.Themes.Apply("curio", ThemeMode.System);
         }
     }
 

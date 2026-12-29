@@ -2,14 +2,17 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Chrome;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Data.Tests;
@@ -74,6 +77,37 @@ public class MessageStripTests
         NoMotion(window);
         shell.ToastHost.Show(new ToastMessage(text, actions));
         Settle(window);
+    }
+
+    [AvaloniaTheory, MemberData(nameof(PackData.PacksAndModes), MemberType = typeof(PackData))]
+    public void The_close_cross_shows_under_the_pointer_and_pressed(string key, bool dark)
+    {
+        var shell = UiTestHarness.DemoShell(100);
+        App.Themes.Apply(key, dark ? ThemeMode.Dark : ThemeMode.Light);
+        var window = Show(shell);
+        try
+        {
+            Say(window, shell, Restored);
+            var strip = Assert.Single(Shown(window));
+            var close = Named<Button>(window, "CloseMessage");
+            var fill = close.GetVisualDescendants().OfType<ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter");
+            var cross = close.GetVisualDescendants().OfType<ThemeIcon>().Single();
+
+            foreach (var state in new[] { ":pointerover", ":pressed" })
+            {
+                ((IPseudoClasses)close.Classes).Set(state, true);
+                Settle(window);
+                var behind = fill.Background is ISolidColorBrush { Color.A: 255 } own ? own.Color : ((ISolidColorBrush)strip.Background!).Color;
+                var colour = ((ISolidColorBrush)cross.Foreground!).Color;
+                var contrast = ThemeKitTests.Contrast(colour, behind);
+                Assert.True(contrast >= 3, $"{contrast:0.0} : 1 at {state}, {colour} on {behind}");
+            }
+        }
+        finally
+        {
+            window.Close();
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
     }
 
     [AvaloniaFact]

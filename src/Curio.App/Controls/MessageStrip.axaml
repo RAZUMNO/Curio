@@ -6,41 +6,43 @@
              x:Class="Curio.App.Controls.MessageStrip"
              x:DataType="vm:ToastHostViewModel"
              Focusable="False" IsTabStop="False">
-  <Border x:Name="Strip" IsVisible="{Binding HasCurrent, FallbackValue=False}"
-          Background="{DynamicResource SelectedBrush}" BorderBrush="{DynamicResource AccentBrush}"
-          BorderThickness="{StaticResource MessageMarkThickness}" CornerRadius="{DynamicResource ItemRadius}"
-          Padding="{StaticResource MessagePadding}" MinHeight="{StaticResource MessageMinHeight}"
-          VerticalAlignment="Center">
-    <ctl:MessagePanel x:Name="Parts" Spacing="{StaticResource Space2}"
-                      LeastTextWidth="{StaticResource MessageTextMinWidth}">
-      <TextBlock x:Name="MessageText" Text="{Binding Current.Text}" ToolTip.Tip="{Binding Current.Text}"
-                 TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                 LineHeight="{StaticResource BodyLineHeight}" FontSize="{StaticResource FontSizeBody}"
-                 FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}"
-                 AutomationProperties.LiveSetting="Polite" />
-      <ItemsControl ItemsSource="{Binding Current.Actions}">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <WrapPanel ItemSpacing="{StaticResource Space3}" />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:ToastActionViewModel">
-            <Button Classes="link" Command="{Binding RunCommand}" Focusable="False" IsTabStop="False"
-                    AutomationProperties.Name="{Binding Label}">
-              <!-- The text's line, so that both stand on one baseline. -->
-              <TextBlock Text="{Binding Label}" TextDecorations="Underline" FontWeight="SemiBold"
-                         FontSize="{StaticResource FontSizeBody}" LineHeight="{StaticResource BodyLineHeight}" />
-            </Button>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <Button x:Name="CloseMessage" Classes="icon" Command="{Binding Current.CloseCommand}"
-              Focusable="False" IsTabStop="False"
-              ToolTip.Tip="{x:Static res:Strings.CommonClose}"
-              AutomationProperties.Name="{x:Static res:Strings.CommonClose}">
-        <ctl:ThemeIcon IconKey="CloseGeometry" Size="{StaticResource Space3}" />
-      </Button>
-    </ctl:MessagePanel>
-  </Border>
+  <Panel VerticalAlignment="Center">
+    <!-- Draws nothing unless a pack fills it, with a shape of its own in place of the strip's fill (Base.axaml). -->
+    <ctl:PlateShape x:Name="Plate" IsVisible="{Binding HasCurrent, FallbackValue=False}" />
+    <Border x:Name="Strip" IsVisible="{Binding HasCurrent, FallbackValue=False}"
+            BorderBrush="{DynamicResource AccentBrush}" CornerRadius="{DynamicResource ItemRadius}"
+            MinHeight="{StaticResource MessageMinHeight}">
+      <ctl:MessagePanel x:Name="Parts" Spacing="{StaticResource Space2}"
+                        LeastTextWidth="{StaticResource MessageTextMinWidth}">
+        <TextBlock x:Name="MessageText" Text="{Binding Current.Text}" ToolTip.Tip="{Binding Current.Text}"
+                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                   LineHeight="{DynamicResource BodyLineHeight}" FontSize="{DynamicResource FontSizeBody}"
+                   FontWeight="Medium" Foreground="{DynamicResource MessageTextBrush}"
+                   AutomationProperties.LiveSetting="Polite" />
+        <ItemsControl ItemsSource="{Binding Current.Actions}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel ItemSpacing="{StaticResource Space3}" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ToastActionViewModel">
+              <Button Classes="link" Command="{Binding RunCommand}" Focusable="False" IsTabStop="False"
+                      AutomationProperties.Name="{Binding Label}">
+                <!-- The text's line, so that both stand on one baseline. -->
+                <TextBlock Text="{Binding Label}" TextDecorations="Underline" FontWeight="SemiBold"
+                           FontSize="{DynamicResource FontSizeBody}" LineHeight="{DynamicResource BodyLineHeight}" />
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button x:Name="CloseMessage" Classes="icon" Command="{Binding Current.CloseCommand}"
+                Focusable="False" IsTabStop="False" Foreground="{DynamicResource MessageTextBrush}"
+                ToolTip.Tip="{x:Static res:Strings.CommonClose}"
+                AutomationProperties.Name="{x:Static res:Strings.CommonClose}">
+          <ctl:ThemeIcon IconKey="CloseGeometry" Size="{StaticResource Space3}" />
+        </Button>
+      </ctl:MessagePanel>
+    </Border>
+  </Panel>
 </UserControl>

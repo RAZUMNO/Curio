@@ -13,11 +13,11 @@
         Background="{DynamicResource SurfaceRaisedBrush}" WindowStartupLocation="CenterOwner" CanMinimize="False">
   <Window.Styles>
     <Style Selector="TextBlock.name">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="TextBlock.side">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
@@ -51,7 +51,7 @@
               <TextBlock Classes="secondary name" Text="{Binding MatchNote}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Panel>
             <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding MatchHash}" IsVisible="{Binding HasMatchHash}"
-                                 TextWrapping="Wrap" FontSize="{StaticResource FontSizeSmall}"
+                                 TextWrapping="Wrap" FontSize="{DynamicResource FontSizeSmall}"
                                  Foreground="{DynamicResource TextSecondaryBrush}" />
           </Grid>
         </Border>

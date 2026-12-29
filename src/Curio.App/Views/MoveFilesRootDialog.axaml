@@ -8,13 +8,13 @@
                     Title="{x:Static res:Strings.MoveTitle}"
                     Width="{StaticResource DialogWidth}">
   <StackPanel Spacing="{StaticResource Space3}">
-    <TextBlock Text="{Binding TargetText}" TextWrapping="Wrap" LineHeight="{StaticResource BodyLineHeight}" />
+    <TextBlock Text="{Binding TargetText}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}" />
     <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" IsVisible="{Binding IsRunning}"
                  MinHeight="{StaticResource ProgressBarHeight}" Height="{StaticResource ProgressBarHeight}" />
     <TextBlock x:Name="WaitingText" Text="{Binding WaitingText}" IsVisible="{Binding WaitingText, Converter={x:Static ObjectConverters.IsNotNull}}"
                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
     <TextBlock Text="{Binding ResultText}" IsVisible="{Binding !IsRunning}" TextWrapping="Wrap"
-               LineHeight="{StaticResource BodyLineHeight}" />
+               LineHeight="{DynamicResource BodyLineHeight}" />
   </StackPanel>
   <views:DialogWindow.Footer>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Space3}">

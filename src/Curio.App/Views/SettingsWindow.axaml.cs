@@ -1,7 +1,9 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
@@ -16,6 +18,9 @@ public partial class SettingsWindow : DialogWindow
     private SettingsViewModel? _watched;
     private bool _approved;
     private bool _asking;
+    private NavigationMethod _method;   // how the focus came to where it is
+    private (IInputElement Element, NavigationMethod Method)? _beforeSave;
+    private bool _gone;
 
     internal EnterGuard Enter { get; } = new();
 
@@ -23,6 +28,7 @@ public partial class SettingsWindow : DialogWindow
     {
         InitializeComponent();
         Enter.Attach(this, CancelButton, OnDialogKeyDown);
+        AddHandler(GotFocusEvent, (_, e) => _method = e.NavigationMethod, handledEventsToo: true);
     }
 
     // With the list open, Enter picks from it.
@@ -37,6 +43,7 @@ public partial class SettingsWindow : DialogWindow
         {
             _watched.CloseRequested += OnCloseRequested;
             _watched.FieldRefused += Sections.ShowField;
+            _watched.PropertyChanged += OnModelChanged;
         }
 
         Sections.FocusList();
@@ -55,9 +62,11 @@ public partial class SettingsWindow : DialogWindow
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
+        _gone = true;
         if (_watched is null) return;
         _watched.CloseRequested -= OnCloseRequested;
         _watched.FieldRefused -= Sections.ShowField;
+        _watched.PropertyChanged -= OnModelChanged;
         _watched.LeaveAppearance();
     }
 
@@ -108,6 +117,27 @@ public partial class SettingsWindow : DialogWindow
             e.Handled = true;
             if (_watched is { } vm && vm.SaveCommand.CanExecute(null)) vm.SaveCommand.Execute(null);
         }
+    }
+
+    // While Save writes only Cancel works. A save that fails leaves the focus where it was.
+    private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(SettingsViewModel.IsSaving) || _watched is null) return;
+        if (_watched.IsSaving)
+        {
+            _beforeSave = FocusManager?.GetFocusedElement() is { } focused ? (focused, _method) : null;
+            Sections.IsEnabled = false;
+            return;
+        }
+
+        Sections.IsEnabled = true;
+        // Posted: the Save button is enabled again only once its command is over.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_gone || _beforeSave is not var (element, method)) return;
+            if (FocusManager?.GetFocusedElement() is null or InputElement { IsEffectivelyEnabled: false })
+                element.Focus(method);
+        });
     }
 
     private void OnCancel(object? sender, RoutedEventArgs e) => Close();

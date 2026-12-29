@@ -1,0 +1,31 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- The looks by state of the controls whose template holds templated controls. They are plain styles here and not in
+       the control's ControlTheme, and have to stay so: a template part that a ControlTheme selects by state stays
+       subscribed to the control after the template is replaced (an Avalonia fault). The old part keeps its whole old
+       template, and that the theme pack that left. -->
+  <Style Selector="ScrollBar:vertical /template/ Track#PART_Track">
+    <Setter Property="IsDirectionReversed" Value="True" />
+  </Style>
+  <Style Selector="ScrollBar:horizontal /template/ Track#PART_Track">
+    <Setter Property="IsDirectionReversed" Value="False" />
+  </Style>
+  <Style Selector="ScrollBar:vertical /template/ Thumb">
+    <Setter Property="MinHeight" Value="{StaticResource ScrollThumbLength}" />
+  </Style>
+  <Style Selector="ScrollBar:horizontal /template/ Thumb">
+    <Setter Property="MinWidth" Value="{StaticResource ScrollThumbLength}" />
+  </Style>
+  <Style Selector="TextBox:focus-within /template/ Border#FocusRing">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="TextBox:disabled /template/ Panel#Root">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+  <Style Selector="Expander:disabled /template/ DockPanel#Root">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+  <Style Selector="Slider:disabled /template/ Panel#Root">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+</Styles>

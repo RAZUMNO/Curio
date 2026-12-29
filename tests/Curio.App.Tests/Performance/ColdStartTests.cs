@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
 using Curio.App.Services;
+using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Data.Tests.Performance;
@@ -35,7 +36,17 @@ public class ColdStartTests(AppBenchmarkLibrary library, ITestOutputHelper outpu
     {
         output.WriteLine($"commit {Measure.Commit()}, {Environment.ProcessorCount} cores, {AppBenchmarkLibrary.Files:N0} files generated in {library.GeneratedSeconds:F1} s");
         var times = new List<double>();
-        for (var run = 0; run <= Runs; run++) times.Add(await PaintAsync(run));
+        App.Themes.Apply(RealApp.Theme, ThemeMode.Dark);
+        try
+        {
+            for (var run = 0; run <= Runs; run++) times.Add(await PaintAsync(run));
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
+
+        output.WriteLine($"theme {RealApp.Theme}");
         var (median, worst) = Measure.Summary(times.Skip(1).ToList());
         output.WriteLine($"first (JIT-cold) {times[0]:F0} ms; warm median {median:F0} ms, worst {worst:F0} ms");
 
@@ -115,7 +126,7 @@ public class ColdStartTests(AppBenchmarkLibrary library, ITestOutputHelper outpu
         {
             for (var run = 0; run < Runs; run++) times.Add(await StartAsync(app, drop));
             var (median, worst) = Measure.Summary(times);
-            output.WriteLine($"{Path.GetFileName(app)}, {(drop ? "cold" : "warm")} file cache: median {median:F0} ms, worst {worst:F0} ms of {Runs} " +
+            output.WriteLine($"{RealApp.Theme}: {Path.GetFileName(app)}, {(drop ? "cold" : "warm")} file cache: median {median:F0} ms, worst {worst:F0} ms of {Runs} " +
                              $"({string.Join(", ", times.Select(t => t.ToString("F0")))})");
         }
 

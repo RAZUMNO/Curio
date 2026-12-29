@@ -5,7 +5,7 @@
              xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.JobsPanel"
              x:DataType="vm:JobsViewModel"
-             FontSize="{StaticResource FontSizeBody}">
+             FontSize="{DynamicResource FontSizeBody}">
   <UserControl.Styles>
     <StyleInclude Source="avares://Curio/Views/PanelStyles.axaml" />
     <Style Selector="Border.entry">
@@ -30,7 +30,7 @@
                    ToolTip.Tip="{Binding Name}" />
         <TextBlock Classes="secondary" Text="{Binding Text}" />
         <HyperlinkButton Content="{x:Static res:Strings.JobsReview}" Command="{Binding Review}"
-                         IsVisible="{Binding CanReview}" FontSize="{StaticResource FontSizeSecondary}" />
+                         IsVisible="{Binding CanReview}" FontSize="{DynamicResource FontSizeSecondary}" />
       </StackPanel>
     </DataTemplate>
   </UserControl.DataTemplates>

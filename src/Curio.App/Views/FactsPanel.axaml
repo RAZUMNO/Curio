@@ -7,8 +7,8 @@
   <!-- The facts of the selected file: six in sight, the rest, its names and its hashes under "More". -->
   <UserControl.Styles>
     <Style Selector="TextBlock">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
-      <Setter Property="LineHeight" Value="{StaticResource BodyLineHeight}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
+      <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="TextBlock.secondary">

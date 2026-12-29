@@ -1,0 +1,534 @@
+<ctl:PageHeader xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:vm="using:Curio.App.ViewModels"
+                xmlns:views="using:Curio.App.Views"
+                xmlns:res="using:Curio.App.Resources"
+                xmlns:ctl="using:Curio.App.Controls"
+                xmlns:sp="using:Curio.App.Themes.SilverPalace"
+                x:Class="Curio.App.Themes.SilverPalace.SilverHeader"
+                x:DataType="vm:LibraryPageViewModel">
+  <!-- Two rows, as docs/design/boards/silver-palace.html draws them: a starry sky with the lettering, the medallion
+       with the count, search and Add files; under it a band of gold with the raven, the places and the tools as plates.
+       Sizes follow the window in the code. -->
+  <ctl:PageHeader.Resources>
+    <x:Double x:Key="LogoWidth">193</x:Double>
+    <x:Double x:Key="LogoHeight">71</x:Double>
+    <x:Double x:Key="LowLogoWidth">125</x:Double>
+    <x:Double x:Key="LowLogoHeight">46</x:Double>
+    <x:Double x:Key="SearchHeight">38</x:Double>
+    <!-- Down to where the search box and Add files start. -->
+    <x:Double x:Key="CaptionHeight">31</x:Double>
+    <x:Double x:Key="LowSearchHeight">34</x:Double>
+    <x:Double x:Key="SearchIconSize">16</x:Double>
+    <x:Double x:Key="PlateHeight">64</x:Double>
+    <x:Double x:Key="LowPlateHeight">44</x:Double>
+    <x:Double x:Key="FirstPlateWidth">98</x:Double>
+    <x:Double x:Key="PlateWidth">78</x:Double>
+    <x:Double x:Key="BarePlateWidth">58</x:Double>
+    <x:Double x:Key="IconSize">30</x:Double>
+    <x:Double x:Key="LowIconSize">24</x:Double>
+    <x:Double x:Key="PlateTextSize">13</x:Double>
+    <x:Double x:Key="RibbonTextSize">14</x:Double>
+    <x:Double x:Key="LowRibbonTextSize">13</x:Double>
+    <x:Double x:Key="CountNumberSize">38</x:Double>
+    <x:Double x:Key="CountNumberLine">39</x:Double>
+    <x:Double x:Key="CountWordSize">13</x:Double>
+    <x:Double x:Key="CountWordLine">16</x:Double>
+
+    <!-- The sky and the medallion. -->
+    <SolidColorBrush x:Key="HaloBrush" Color="#B3213150" />
+    <SolidColorBrush x:Key="SealGroundBrush" Color="#FF201A34" />
+    <SolidColorBrush x:Key="CountBrush" Color="#FFFFF6D8" />
+    <SolidColorBrush x:Key="CountWordBrush" Color="#FFD4DEF0" />
+    <LinearGradientBrush x:Key="CaptionScrimBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+      <GradientStop Offset="0" Color="#00050C1A" />
+      <GradientStop Offset="0.26" Color="#FF050C1A" />
+    </LinearGradientBrush>
+    <!-- The gold band: a red edge above, a dark one below, two thin lines inside. -->
+    <SolidColorBrush x:Key="GoldBrush" Color="#FFC28A3C" />
+    <SolidColorBrush x:Key="BandTopBrush" Color="#FFC5472F" />
+    <SolidColorBrush x:Key="BandBottomBrush" Color="#FF5B3A12" />
+    <SolidColorBrush x:Key="BandLineBrush" Color="#994A2608" />
+    <!-- The plates. -->
+    <SolidColorBrush x:Key="PlateBrush" Color="#9E140E0A" />
+    <SolidColorBrush x:Key="PlateFootBrush" Color="#B3A58A4E" />
+    <SolidColorBrush x:Key="IconShadowBrush" Color="#B80B0704" />
+    <SolidColorBrush x:Key="WaitingBrush" Color="#FFF4482A" />
+    <SolidColorBrush x:Key="WaitingGlowBrush" Color="#66F4482A" />
+    <SolidColorBrush x:Key="PlateHoverBrush" Color="#D96B5645" />
+    <SolidColorBrush x:Key="PlateOpenBrush" Color="#FFF1EEE3" />
+    <SolidColorBrush x:Key="PlateTextBrush" Color="#FFF3EFE2" />
+    <SolidColorBrush x:Key="PlateInkBrush" Color="#FF101727" />
+    <SolidColorBrush x:Key="RibbonOpenBrush" Color="#FF2454A0" />
+    <SolidColorBrush x:Key="RibbonOpenTextBrush" Color="#FFFFFFFF" />
+    <!-- Add files under the pointer. -->
+    <LinearGradientBrush x:Key="GoldHoverBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Offset="0" Color="#FFFFF8DC" />
+      <GradientStop Offset="1" Color="#FFF1D48A" />
+    </LinearGradientBrush>
+
+    <ControlTemplate x:Key="PlateTemplate" TargetType="Button">
+      <Panel>
+        <Border Name="Plate" Background="{TemplateBinding Background}" />
+        <Border Name="Grain" Background="{DynamicResource PlateGrainBrush}" BorderThickness="0,0,0,1"
+                BorderBrush="{StaticResource PlateFootBrush}" />
+        <ContentPresenter Name="Content" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                          ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" />
+      </Panel>
+    </ControlTemplate>
+    <!-- One half of the gold lozenge. -->
+    <ControlTemplate x:Key="GoldHalfTemplate" TargetType="Button">
+      <Panel>
+        <ctl:PlateShape Name="Plate" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" Depth="9" />
+        <ContentPresenter Name="Content" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                          ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+      </Panel>
+    </ControlTemplate>
+  </ctl:PageHeader.Resources>
+
+  <ctl:PageHeader.Styles>
+    <StyleInclude Source="avares://Curio/Controls/PageHeader.axaml" />
+
+    <Style Selector="Button#LibraryMenuButton">
+      <Setter Property="MinHeight" Value="0" />
+      <!-- Lower than on the board, where the lettering looks pushed up. -->
+      <Setter Property="Margin" Value="16,5,0,0" />
+    </Style>
+    <Style Selector="sp|SilverHeader.low Button#LibraryMenuButton">
+      <Setter Property="Margin" Value="16,1,0,0" />
+    </Style>
+    <Style Selector="Button#LibraryMenuButton TemplatedControl#Wordmark">
+      <Setter Property="Width" Value="{StaticResource LogoWidth}" />
+      <Setter Property="Height" Value="{StaticResource LogoHeight}" />
+    </Style>
+    <Style Selector="sp|SilverHeader.low Button#LibraryMenuButton TemplatedControl#Wordmark">
+      <Setter Property="Width" Value="{StaticResource LowLogoWidth}" />
+      <Setter Property="Height" Value="{StaticResource LowLogoHeight}" />
+    </Style>
+
+    <Style Selector="Button.caption">
+      <Setter Property="Height" Value="{StaticResource CaptionHeight}" />
+    </Style>
+
+    <!-- Search: a lozenge (the pack's text box), with a gold glass. -->
+    <Style Selector="views|SearchBox TextBox">
+      <Setter Property="MinHeight" Value="{StaticResource SearchHeight}" />
+      <Setter Property="Height" Value="{StaticResource SearchHeight}" />
+      <Setter Property="Padding" Value="9,0,16,0.7" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="sp|SilverHeader.low views|SearchBox TextBox">
+      <Setter Property="MinHeight" Value="{StaticResource LowSearchHeight}" />
+      <Setter Property="Height" Value="{StaticResource LowSearchHeight}" />
+    </Style>
+    <Style Selector="views|SearchBox ctl|ThemeIcon.search">
+      <Setter Property="Margin" Value="16,0,0,0" />
+      <Setter Property="Size" Value="{StaticResource SearchIconSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+
+    <!-- Add files and its arrow: one gold lozenge in two halves. -->
+    <Style Selector="views|ImportCommands StackPanel#Split">
+      <Setter Property="Spacing" Value="-1" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.main">
+      <Setter Property="Template" Value="{StaticResource GoldHalfTemplate}" />
+      <Setter Property="MinHeight" Value="{StaticResource SearchHeight}" />
+      <Setter Property="Height" Value="{StaticResource SearchHeight}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="sp|SilverHeader.low views|ImportCommands Button.main">
+      <Setter Property="MinHeight" Value="{StaticResource LowSearchHeight}" />
+      <Setter Property="Height" Value="{StaticResource LowSearchHeight}" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.main:pointerover">
+      <Setter Property="Background" Value="{StaticResource GoldHoverBrush}" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.add">
+      <Setter Property="Padding" Value="18,0,12,0.4" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.add /template/ ctl|PlateShape#Plate">
+      <Setter Property="Left" Value="Point" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.add">
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <ctl:FocusOutline Margin="{StaticResource FocusOutlineMargin}">
+            <ctl:PlateShape Name="FocusOutline" Stroke="{DynamicResource FocusBrush}" StrokeThickness="2" Left="Point"
+                            Depth="12" />
+          </ctl:FocusOutline>
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="views|ImportCommands ctl|ThemeIcon.plus">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.more">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Padding" Value="0,0,7,0" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.more /template/ ctl|PlateShape#Plate">
+      <Setter Property="Right" Value="Point" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.more">
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <ctl:FocusOutline Margin="{StaticResource FocusOutlineMargin}">
+            <ctl:PlateShape Name="FocusOutline" Stroke="{DynamicResource FocusBrush}" StrokeThickness="2" Right="Point"
+                            Depth="12" />
+          </ctl:FocusOutline>
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="views|ImportCommands ctl|ThemeIcon.arrow">
+      <Setter Property="Size" Value="14" />
+    </Style>
+
+    <!-- The plates. -->
+    <Style Selector=":is(Button).plate">
+      <Setter Property="Template" Value="{StaticResource PlateTemplate}" />
+      <Setter Property="Background" Value="{StaticResource PlateBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource PlateTextBrush}" />
+      <Setter Property="Height" Value="{StaticResource PlateHeight}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="{StaticResource PlateWidth}" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="ClipToBounds" Value="False" />
+      <Setter Property="FontSize" Value="{StaticResource PlateTextSize}" />
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector=":is(Button).plate:pointerover">
+      <Setter Property="Background" Value="{StaticResource PlateHoverBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.plate:checked">
+      <Setter Property="Background" Value="{StaticResource PlateOpenBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
+    </Style>
+    <Style Selector=":is(Button).plate ctl|ThemeIcon">
+      <Setter Property="Shadow" Value="{StaticResource IconShadowBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.plate:checked /template/ Border#Grain">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ToggleButton.plate:checked ctl|ThemeIcon">
+      <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
+      <Setter Property="Shadow" Value="{x:Null}" />
+    </Style>
+    <Style Selector="ItemsControl#PlacesList > ContentPresenter:nth-child(1) :is(Button).plate">
+      <Setter Property="MinWidth" Value="{StaticResource FirstPlateWidth}" />
+    </Style>
+
+    <!-- As in the game: the drawing from a tenth to over a half of the plate's height, then a gap, then the name. A count
+         may cover the drawing's corner. -->
+    <Style Selector="StackPanel.face">
+      <Setter Property="Orientation" Value="Vertical" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,6,0,0" />
+      <Setter Property="Spacing" Value="4" />
+    </Style>
+    <Style Selector="StackPanel.face > TextBlock">
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="StackPanel.face ctl|ThemeIcon">
+      <Setter Property="Size" Value="{StaticResource IconSize}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <!-- Low: the name beside the icon. -->
+    <Style Selector="sp|SilverHeader.low :is(Button).plate">
+      <Setter Property="Height" Value="{StaticResource LowPlateHeight}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="10,0" />
+    </Style>
+    <Style Selector="sp|SilverHeader.low StackPanel.face">
+      <Setter Property="Orientation" Value="Horizontal" />
+      <Setter Property="Spacing" Value="7" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <!-- Under the count. -->
+    <Style Selector="sp|SilverHeader.low StackPanel.face > TextBlock">
+      <Setter Property="Margin" Value="0,10,0,0" />
+    </Style>
+    <Style Selector="sp|SilverHeader.low StackPanel.face ctl|ThemeIcon">
+      <Setter Property="Size" Value="{StaticResource LowIconSize}" />
+    </Style>
+
+    <!-- Narrow: icons alone. -->
+    <Style Selector="sp|SilverHeader.bare StackPanel#Panels TextBlock.label">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="sp|SilverHeader.bare StackPanel#Panels :is(Button).plate">
+      <Setter Property="MinWidth" Value="{StaticResource BarePlateWidth}" />
+    </Style>
+    <Style Selector="sp|SilverHeader.bare StackPanel#Panels StackPanel.face">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="sp|SilverHeader.bare ToggleButton#JobsButton">
+      <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.RightPaneJobs}" />
+    </Style>
+    <Style Selector="sp|SilverHeader.bare ToggleButton#ReviewButton">
+      <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.RightPaneReview}" />
+    </Style>
+    <Style Selector="sp|SilverHeader.bare ToggleButton#CheckButton">
+      <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.RightPaneCheck}" />
+    </Style>
+    <Style Selector="sp|SilverHeader.bare Button#SettingsButton">
+      <Setter Property="ToolTip.Tip" Value="{x:Static res:Strings.HeaderSettings}" />
+    </Style>
+    <Style Selector="sp|SilverHeader.bareplaces ItemsControl#PlacesList TextBlock.placename">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="sp|SilverHeader.bareplaces ItemsControl#PlacesList :is(Button).plate">
+      <Setter Property="MinWidth" Value="{StaticResource BarePlateWidth}" />
+    </Style>
+    <Style Selector="sp|SilverHeader.bareplaces ItemsControl#PlacesList StackPanel.face">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="sp|SilverHeader.bareplaces ToggleButton.place" x:DataType="vm:PlaceViewModel">
+      <Setter Property="ToolTip.Tip" Value="{Binding Title}" />
+    </Style>
+
+    <!-- A count on a cream leaf, after the game's own: two round corners, two square ones, and a soft light round it. It lies
+         inside the plate, a twentieth of its height down, with its right edge on the plate's (the plate's padding is undone). Blue on the open place, whose plate is cream itself. -->
+    <Style Selector="Panel.ribbon">
+      <Setter Property="Height" Value="16" />
+      <Setter Property="MinWidth" Value="26" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Margin" Value="0,3,-4,0" />
+    </Style>
+    <Style Selector="Panel.ribbon > Border">
+      <Setter Property="CornerRadius" Value="6,0,6,0" />
+      <Setter Property="Background" Value="{DynamicResource LeafBrush}" />
+      <Setter Property="BoxShadow" Value="0 0 5 0 #8CEFE3B8" />
+    </Style>
+    <Style Selector="Panel.ribbon TextBlock">
+      <!-- The font sits low in its line: raised, so that the digits are in the middle. -->
+      <Setter Property="Margin" Value="7,-1,7,1" />
+      <Setter Property="FontFamily" Value="{DynamicResource HeadingFontFamily}" />
+      <Setter Property="FontSize" Value="{StaticResource RibbonTextSize}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="FontFeatures" Value="tnum" />
+      <Setter Property="LineHeight" Value="16" />
+      <Setter Property="Foreground" Value="{DynamicResource LeafTextBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ToggleButton.plate:checked Panel.ribbon > Border">
+      <Setter Property="Background" Value="{StaticResource RibbonOpenBrush}" />
+      <Setter Property="BoxShadow" Value="none" />
+    </Style>
+    <Style Selector="ToggleButton.plate:checked Panel.ribbon TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource RibbonOpenTextBrush}" />
+    </Style>
+    <Style Selector="sp|SilverHeader.low Panel.ribbon">
+      <Setter Property="Height" Value="15" />
+      <Setter Property="Margin" Value="0,1,-10,0" />
+    </Style>
+    <Style Selector="sp|SilverHeader.low Panel.ribbon TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource LowRibbonTextSize}" />
+      <Setter Property="LineHeight" Value="15" />
+    </Style>
+
+    <!-- Something waits: the game's red dot with its glow, in the plate's other corner. -->
+    <Style Selector="Path.waiting">
+      <Setter Property="Data" Value="M7,3.5 A3.5,3.5 0 1 1 7,10.5 A3.5,3.5 0 1 1 7,3.5 Z" />
+      <Setter Property="Fill" Value="{StaticResource WaitingBrush}" />
+      <Setter Property="Stroke" Value="{StaticResource WaitingGlowBrush}" />
+      <Setter Property="StrokeThickness" Value="4" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+    </Style>
+    <!-- Low, the icon stands where the dot would: in the corner left of it. -->
+    <Style Selector="sp|SilverHeader.low Path.waiting">
+      <Setter Property="Margin" Value="-10,0,0,0" />
+    </Style>
+
+    <Style Selector="ctl|ThemeIcon#Ring">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="ToggleButton#JobsButton:checked ctl|ThemeIcon#Ring">
+      <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
+    </Style>
+  </ctl:PageHeader.Styles>
+
+  <Grid x:Name="Rows" RowDefinitions="72,80">
+    <!-- Behind everything, so that only the empty parts drag the window and a double click there maximizes. What is
+         drawn over it here takes no pointer. -->
+    <Border x:Name="TitleBar" Grid.RowSpan="2" Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar" />
+
+    <sp:StarSky />
+    <Panel Grid.Row="1" IsHitTestVisible="False">
+      <Border x:Name="Gold" Background="{StaticResource GoldBrush}" />
+      <Border Height="3" VerticalAlignment="Top" Background="{StaticResource BandTopBrush}" />
+      <Border Height="1" VerticalAlignment="Bottom" Background="{StaticResource BandBottomBrush}" />
+      <Border Height="1" VerticalAlignment="Top" Margin="0,6,0,0" Background="{StaticResource BandLineBrush}" />
+      <Border Height="1" VerticalAlignment="Bottom" Margin="0,0,0,4" Background="{StaticResource BandLineBrush}" />
+    </Panel>
+
+    <Panel x:Name="Medallion" Width="640" HorizontalAlignment="Center" ClipToBounds="True" IsHitTestVisible="False"
+           IsVisible="False">
+      <Canvas>
+        <Ellipse Canvas.Left="50" Canvas.Top="-270" Width="540" Height="540" Fill="{StaticResource HaloBrush}" />
+        <Ellipse Canvas.Left="134" Canvas.Top="-180" Width="372" Height="372" Fill="{StaticResource SealGroundBrush}" />
+        <sp:Rosette x:Name="Seal" Canvas.Left="130" Canvas.Top="-184" Width="380" Height="380" />
+      </Canvas>
+      <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center">
+        <Viewbox x:Name="CountFit" MaxWidth="140" Height="{StaticResource CountNumberLine}" StretchDirection="DownOnly"
+                 HorizontalAlignment="Center">
+          <TextBlock x:Name="CountNumber" Text="{Binding Title.Count, StringFormat='{}{0:N0}'}"
+                     FontFamily="{DynamicResource HeadingFontFamily}" FontSize="{StaticResource CountNumberSize}"
+                     LineHeight="{StaticResource CountNumberLine}" Foreground="{StaticResource CountBrush}"
+                     AutomationProperties.AccessibilityView="Raw" />
+        </Viewbox>
+        <TextBlock x:Name="CountWord" Text="{Binding Title.CountUnit}" HorizontalAlignment="Center"
+                   FontSize="{StaticResource CountWordSize}" LineHeight="{StaticResource CountWordLine}"
+                   Foreground="{StaticResource CountWordBrush}"
+                   AutomationProperties.AccessibilityView="Raw" />
+      </StackPanel>
+    </Panel>
+    <!-- Heard, not seen: the number and what it counts in one. The title row hides its own meanwhile. -->
+    <TextBlock x:Name="CountSaid" Text="{Binding Title.CountText}" Opacity="0" IsHitTestVisible="False"
+               HorizontalAlignment="Center" VerticalAlignment="Top" Height="{StaticResource AnnouncerHeight}"
+               AutomationProperties.LiveSetting="Polite" IsVisible="False" />
+
+    <Image x:Name="Raven" Grid.RowSpan="2" Width="372" HorizontalAlignment="Center" VerticalAlignment="Top"
+           Margin="0,56,8,0" IsHitTestVisible="False" IsVisible="False" />
+
+    <Panel>
+      <Border Width="178" Height="{StaticResource CaptionHeight}" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False"
+              Background="{StaticResource CaptionScrimBrush}" />
+      <Button x:Name="LibraryMenuButton" Classes="quiet" Padding="0" HorizontalAlignment="Left" VerticalAlignment="Center"
+              ToolTip.Tip="{x:Static res:Strings.HeaderLibraryTip}"
+              AutomationProperties.Name="{x:Static res:Strings.HeaderLibraryMenu}">
+        <TemplatedControl x:Name="Wordmark" Template="{DynamicResource WordmarkTemplate}" />
+        <Button.Flyout>
+          <MenuFlyout Placement="BottomEdgeAlignedLeft">
+            <MenuItem x:Name="CloseLibraryMenuItem" Header="{x:Static res:Strings.LibraryMenuClose}"
+                      Command="{Binding CloseLibraryCommand}" />
+            <MenuItem x:Name="OpenAnotherMenuItem" Header="{x:Static res:Strings.LibraryMenuOpenAnother}"
+                      Command="{Binding OpenAnotherCommand}" />
+            <MenuItem x:Name="RestoreBackupMenuItem" Header="{x:Static res:Strings.RestoreMenu}"
+                      Command="{Binding RestoreBackupCommand}" />
+            <MenuItem x:Name="SettingsMenuItem" Header="{x:Static res:Strings.LibraryMenuSettings}"
+                      Command="{Binding OpenSettingsCommand}" />
+          </MenuFlyout>
+        </Button.Flyout>
+      </Button>
+
+      <StackPanel x:Name="SearchGroup" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right"
+                  VerticalAlignment="Top">
+        <Panel x:Name="SearchSlot" VerticalAlignment="Center"
+               IsVisible="{Binding Search, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <views:SearchBox x:Name="Search" DataContext="{Binding Search}" />
+        </Panel>
+        <Panel x:Name="AddSlot" VerticalAlignment="Center">
+          <views:ImportCommands DataContext="{Binding Import}"
+                                IsVisible="{Binding $parent[UserControl].((vm:LibraryPageViewModel)DataContext).Import,
+                                  Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </Panel>
+      </StackPanel>
+
+      <ctl:WindowButtons x:Name="Captions" HorizontalAlignment="Right" />
+    </Panel>
+
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="18,3,18,1">
+      <ItemsControl x:Name="PlacesList" ItemsSource="{Binding Places}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" Spacing="8" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:PlaceViewModel">
+            <ctl:StateButton Classes="plate place" IsChecked="{Binding IsCurrent, Mode=OneWay}" Command="{Binding OpenCommand}"
+                             AutomationProperties.Name="{Binding AccessibleName}">
+              <Panel>
+                <StackPanel Classes="face">
+                  <ctl:ThemeIcon IconKey="{Binding IconKey}" />
+                  <TextBlock Classes="placename" Text="{Binding Title}" />
+                </StackPanel>
+                <Path Name="Waiting" Classes="waiting" IsVisible="{Binding Waits}" />
+                <Panel Name="Ribbon" Classes="ribbon"
+                       IsVisible="{Binding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                  <Border />
+                  <Panel ClipToBounds="True">
+                    <TextBlock Text="{Binding CountText}" />
+                  </Panel>
+                </Panel>
+              </Panel>
+            </ctl:StateButton>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <StackPanel x:Name="Panels" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <ctl:StateButton x:Name="JobsButton" Classes="plate panel" IsChecked="{Binding RightPane.JobsShown, Mode=OneWay}"
+                         Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Jobs}"
+                         IsVisible="{Binding Jobs, Converter={x:Static ObjectConverters.IsNotNull}}"
+                         AutomationProperties.Name="{Binding JobsName}">
+          <StackPanel Classes="face">
+            <Panel>
+              <ctl:ThemeIcon IconKey="JobsGeometry" IsVisible="{Binding !IsJobsRunning}" />
+              <ctl:ThemeIcon x:Name="Ring" IconKey="RingGeometry" IsVisible="{Binding IsJobsRunning}"
+                             Classes.turning="{Binding IsJobsRunning}" />
+            </Panel>
+            <TextBlock Classes="label" Text="{x:Static res:Strings.RightPaneJobs}" />
+          </StackPanel>
+        </ctl:StateButton>
+        <ctl:StateButton x:Name="ReviewButton" Classes="plate panel" IsChecked="{Binding RightPane.ReviewShown, Mode=OneWay}"
+                         Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Review}"
+                         IsVisible="{Binding Review, Converter={x:Static ObjectConverters.IsNotNull}}"
+                         AutomationProperties.Name="{Binding ReviewHeader}">
+          <Panel>
+            <StackPanel Classes="face">
+              <ctl:ThemeIcon IconKey="ReviewGeometry" />
+              <TextBlock Classes="label" Text="{x:Static res:Strings.RightPaneReview}" />
+            </StackPanel>
+            <Path Classes="waiting" IsVisible="{Binding ReviewWaits}" />
+            <Panel Classes="ribbon" IsVisible="{Binding ReviewWaits}">
+              <Border />
+              <Panel ClipToBounds="True">
+                <TextBlock Text="{Binding ReviewCountText}" />
+              </Panel>
+            </Panel>
+          </Panel>
+        </ctl:StateButton>
+        <ctl:StateButton x:Name="CheckButton" Classes="plate panel" IsChecked="{Binding RightPane.CheckShown, Mode=OneWay}"
+                         Command="{Binding RightPane.ToggleCommand}" CommandParameter="{x:Static vm:RightPaneTab.Check}"
+                         IsVisible="{Binding CheckPanel, Converter={x:Static ObjectConverters.IsNotNull}}"
+                         AutomationProperties.Name="{Binding CheckHeader}">
+          <Panel>
+            <StackPanel Classes="face">
+              <ctl:ThemeIcon IconKey="CheckGeometry" />
+              <TextBlock Classes="label" Text="{x:Static res:Strings.RightPaneCheck}" />
+            </StackPanel>
+            <Path Classes="waiting" IsVisible="{Binding CheckWaits}" />
+            <Panel Classes="ribbon" IsVisible="{Binding CheckWaits}">
+              <Border />
+              <Panel ClipToBounds="True">
+                <TextBlock Text="{Binding CheckCountText}" />
+              </Panel>
+            </Panel>
+          </Panel>
+        </ctl:StateButton>
+        <Button x:Name="SettingsButton" Classes="plate" Command="{Binding OpenSettingsCommand}"
+                IsVisible="{Binding Import, Converter={x:Static ObjectConverters.IsNotNull}}"
+                AutomationProperties.Name="{x:Static res:Strings.HeaderSettings}">
+          <StackPanel Classes="face">
+            <ctl:ThemeIcon IconKey="SettingsGeometry" />
+            <TextBlock Classes="label" Text="{x:Static res:Strings.HeaderSettings}" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</ctl:PageHeader>

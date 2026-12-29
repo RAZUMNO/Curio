@@ -343,7 +343,7 @@ public sealed partial class DialogLookTests
     {
         ["confirm"] = 3, ["confirm-delete"] = 2, ["confirm-restore"] = 2, ["import"] = 5, ["export"] = 17,
         ["folder-picker"] = 3, ["folder-name"] = 3, ["tag-rename"] = 4, ["unused-tags"] = 3, ["restore-backup"] = 3,
-        ["restore-empty"] = 1, ["move"] = 2, ["move-ended"] = 2, ["relocate"] = 4, ["settings"] = 4,
+        ["restore-empty"] = 1, ["move"] = 2, ["move-ended"] = 2, ["relocate"] = 4, ["settings"] = 5,
     };
 
     private static string Place(Control? focused) =>

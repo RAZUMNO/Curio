@@ -14,9 +14,9 @@
             <Grid RowDefinitions="Auto,*,Auto">
               <Grid Name="Head" ColumnDefinitions="*,Auto" Background="Transparent"
                     WindowDecorationProperties.ElementRole="TitleBar">
-                <TextBlock Name="DialogTitle" Text="{TemplateBinding Title}" Margin="{StaticResource DialogTitleMargin}"
-                           FontSize="{StaticResource FontSizeLarge}" FontWeight="SemiBold" TextWrapping="Wrap"
-                           LineHeight="{StaticResource TitleLineHeight}" AutomationProperties.HeadingLevel="1" />
+                <TextBlock Name="DialogTitle" Classes="title" Text="{TemplateBinding Title}" Margin="{StaticResource DialogTitleMargin}"
+                           FontSize="{DynamicResource FontSizeLarge}" TextWrapping="Wrap"
+                           LineHeight="{DynamicResource TitleLineHeight}" AutomationProperties.HeadingLevel="1" />
                 <ctl:WindowButtons Grid.Column="1" CanMinimize="False" />
               </Grid>
               <!-- The padding is inside what scrolls, so that the outlines of what stands at its edge are not cut. -->
@@ -43,7 +43,7 @@
     <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="FontFamily" Value="{DynamicResource ContentControlThemeFontFamily}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
     <!-- A dialog of fixed size fits the smallest window; what is longer scrolls. -->
     <Style Selector="^[CanResize=False]">
       <Setter Property="MaxHeight" Value="{StaticResource DialogMaxHeight}" />

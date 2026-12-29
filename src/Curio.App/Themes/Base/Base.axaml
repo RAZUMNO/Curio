@@ -21,6 +21,8 @@
     </ResourceDictionary>
   </Styles.Resources>
 
+  <StyleInclude Source="avares://Curio/Themes/Base/States.axaml" />
+
   <!-- The keyboard's outline, on what the keyboard focuses (Avalonia shows the adorner for no other focus). -->
   <Style Selector=":is(Control)">
     <Setter Property="FocusAdorner">
@@ -134,12 +136,23 @@
           <ctl:ThemeIcon DockPanel.Dock="Left" IconKey="ErrorGeometry" Size="{StaticResource FieldErrorIconSize}"
                          Foreground="{DynamicResource ErrorTextBrush}" Margin="{StaticResource FieldErrorIconMargin}"
                          VerticalAlignment="Top" />
-          <TextBlock Text="{Binding}" FontSize="{StaticResource FontSizeSecondary}" TextWrapping="Wrap"
-                     LineHeight="{StaticResource BodyLineHeight}" Foreground="{DynamicResource ErrorTextBrush}"
+          <TextBlock Text="{Binding}" FontSize="{DynamicResource FontSizeSecondary}" TextWrapping="Wrap"
+                     LineHeight="{DynamicResource BodyLineHeight}" Foreground="{DynamicResource ErrorTextBrush}"
                      AutomationProperties.LiveSetting="Polite" />
         </DockPanel>
       </DataTemplate>
     </Setter>
+  </Style>
+
+  <!-- A message: a filled strip with a mark at its left (Controls/MessageStrip.axaml). -->
+  <Style Selector="ctl|MessageStrip Border#Strip">
+    <Setter Property="Background" Value="{DynamicResource MessageBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource MessageMarkThickness}" />
+    <Setter Property="Padding" Value="{StaticResource MessagePadding}" />
+  </Style>
+  <!-- A message's plate has a link colour of its own. -->
+  <Style Selector="ctl|MessageStrip Button.link">
+    <Setter Property="Foreground" Value="{DynamicResource MessageLinkBrush}" />
   </Style>
 
   <!-- :is, for the text a button makes of a string is an AccessText. -->
@@ -151,6 +164,46 @@
   </Style>
   <Style Selector="ToggleButton.place:checked ctl|ThemeIcon">
     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+
+  <!-- What a pack changes in the sidebar and the information: the views' own styles would beat the pack's. -->
+  <Style Selector="Border.headingRow">
+    <Setter Property="Margin" Value="{StaticResource SidebarHeadingMargin}" />
+    <Setter Property="Height" Value="{StaticResource SidebarHeadingHeight}" />
+  </Style>
+  <Style Selector="Border.headingRow.sub">
+    <Setter Property="Margin" Value="{StaticResource SidebarSubheadingMargin}" />
+  </Style>
+  <Style Selector="StackPanel.key > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="views|TagPanel TextBlock#GroupName">
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="views|TagBox ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+
+  <!-- A row of the sidebar (Views/SidebarRows.axaml): under the pointer or where the keys or the menu are, and the open one. -->
+  <Style Selector="Border.sidebarRow">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover Border.sidebarRow">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected Border.sidebarRow">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector="Border.sidebarRow.current">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+  </Style>
+
+  <!-- The strip at the top of the Start and Opening pages (Controls/HeaderStrip.axaml). -->
+  <Style Selector="ctl|HeaderStrip Border#Strip">
+    <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
+  </Style>
+  <Style Selector="ctl|HeaderStrip.bare Border#Strip">
+    <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
   </Style>
 
   <!-- A list lies on whatever it is put on, not on a surface of FluentTheme's. -->
@@ -226,7 +279,7 @@
   </Style>
   <Style Selector="Border.badge TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="HorizontalAlignment" Value="Center" />
@@ -241,15 +294,23 @@
     <Setter Property="Height" Value="{StaticResource KeyCapHeight}" />
   </Style>
   <Style Selector="Border.keycap TextBlock">
-    <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="HorizontalAlignment" Value="Center" />
   </Style>
 
+  <!-- What names a page, a panel, a dialog, a window or a file takes the theme's font for headings, as does the
+       sidebar's heading below. A font may come in one weight, so no heading names its own. -->
+  <Style Selector="TextBlock.title, TextBlock.appname, TextBlock.heading">
+    <Setter Property="FontFamily" Value="{DynamicResource HeadingFontFamily}" />
+    <Setter Property="FontWeight" Value="{DynamicResource HeadingFontWeight}" />
+  </Style>
+  <Style Selector="TextBlock.appname">
+    <Setter Property="FontWeight" Value="{DynamicResource AppNameFontWeight}" />
+  </Style>
   <Style Selector="TextBlock.heading">
-    <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
   </Style>
   <Style Selector="TextBlock.secondary">

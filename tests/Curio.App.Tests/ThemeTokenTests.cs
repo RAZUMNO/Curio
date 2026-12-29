@@ -36,21 +36,33 @@ public class ThemeTokenTests
     }
 
     [AvaloniaFact]
-    public void Spacing_follows_the_4px_grid()
+    public void Spacing_follows_the_4px_grid() =>
+        Assert.Empty(OffGrid("Space1", "Space2", "Space3", "Space4", "Space6", "TileCellWidth", "TileCellHeight"));
+
+    [AvaloniaFact]
+    public void A_missing_spacing_key_is_named() => Assert.Equal(["Space9 missing"], OffGrid("Space1", "Space9"));
+
+    // What is wrong with a spacing key, by name.
+    private static List<string> OffGrid(params string[] keys)
     {
-        foreach (var key in new[] { "Space1", "Space2", "Space3", "Space4", "Space6", "TileCellWidth", "TileCellHeight" })
+        var wrong = new List<string>();
+        foreach (var key in keys)
         {
-            Application.Current!.TryGetResource(key, ThemeVariant.Dark, out var value);
-            Assert.Equal(0, (double)value! % 4);
+            if (!Application.Current!.TryGetResource(key, ThemeVariant.Dark, out var value) || value is not double size)
+                wrong.Add($"{key} missing");
+            else if (size % 4 != 0)
+                wrong.Add($"{key} is {size}");
         }
+
+        return wrong;
     }
 
     [AvaloniaFact]
-    public void Text_sizes_are_the_shared_ones()
+    public void Curios_text_sizes_are_these()
     {
         double[] sizes =
         [
-            .. Curio.App.Themes.TokenKeys.SharedMetrics.Where(k => k.StartsWith("FontSize", StringComparison.Ordinal)).Select(k =>
+            .. Curio.App.Themes.TokenKeys.TextMetrics.Where(k => k.StartsWith("FontSize", StringComparison.Ordinal)).Select(k =>
             {
                 Assert.True(Application.Current!.TryGetResource(k, ThemeVariant.Dark, out var value), $"{k} missing");
                 return (double)value!;

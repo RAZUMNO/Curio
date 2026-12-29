@@ -3,8 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Curio.App.Controls;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.App.Themes;
+using Curio.App.Themes.SilverPalace;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Data.Queries;
@@ -71,6 +74,49 @@ public class InspectorSnapshotTests
         finally
         {
             window.Close();
+        }
+    }
+
+    // Silver Palace's right side where the page tests do not go: the empty panels, and a file without a picture.
+    [AvaloniaTheory]
+    [InlineData(RightPaneTab.Jobs, "sp-panel-jobs-empty")]
+    [InlineData(RightPaneTab.Review, "sp-panel-review-empty")]
+    [InlineData(RightPaneTab.Check, "sp-panel-check-empty")]
+    public Task Silver_Palace_empty_panel(RightPaneTab tab, string name) =>
+        PanelSnapshots.TakeAsync(tab, ThemeMode.Dark, 1440, 900, name, _ => Task.CompletedTask, theme: "silver-palace");
+
+    [AvaloniaFact]
+    public async Task Silver_Palace_file_without_a_picture_has_an_empty_frame()
+    {
+        App.Themes.Apply("silver-palace", ThemeMode.System);
+        try
+        {
+            await using var f = await FolderFixture.OpenAsync(3, width: 1440, height: 900);
+            await f.Host.Session.Db.Writer.RunAsync((c, tx) =>
+            {
+                using var cmd = c.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "UPDATE files SET decode_state = 'unsupported', ext = 'xyz', width = NULL, height = NULL";
+                return cmd.ExecuteNonQuery();
+            });
+            f.Page.Grid!.Selection.Source = f.Page.Grid.Items;
+            TagChipsTests.Pump(f);
+            f.Page.Grid.Selection.Select(0);
+            f.Page.ShowSelection();
+            await f.UntilAsync(() => f.Page.Preview!.PlaceholderIcon is not null && f.Page.Inspector!.HasFile, "the file");
+            await WholeLook.SettleAsync(f.Window);
+            var frame = f.Window.GetVisualDescendants().OfType<SilverFrame>().Single();
+            var icon = f.Named<ThemeIcon>("PreviewIcon");
+            Assert.True(icon.IsEffectivelyVisible);
+            // The frame stands round the icon, inside its room.
+            var inside = frame.Inside();
+            Assert.Equal(frame.EmptySize, inside.Size);
+            Assert.Equal(frame.Bounds.Width / 2, inside.Center.X, 0.5);
+            Snapshots.Capture(f.Window, "sp-info-no-picture").Dispose();
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
         }
     }
 }

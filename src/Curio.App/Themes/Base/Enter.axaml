@@ -25,17 +25,17 @@
   </Style>
 
   <Style Selector=":is(Button).enter">
-    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     <!-- A button clips to itself, and the outline lies outside. -->
     <Setter Property="ClipToBounds" Value="False" />
   </Style>
   <Style Selector=":is(Button).enter:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
   </Style>
   <Style Selector=":is(Button).enter:pressed /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
   </Style>
   <Style Selector=":is(Button).enter.danger">
     <Setter Property="Background" Value="{DynamicResource DangerBrush}" />

@@ -9,7 +9,7 @@
                     Title="{Binding Title}"
                     Width="{StaticResource DialogWidth}">
   <StackPanel Spacing="{StaticResource Space3}">
-    <TextBlock x:Name="PromptText" Text="{Binding Prompt}" TextWrapping="Wrap" LineHeight="{StaticResource BodyLineHeight}" />
+    <TextBlock x:Name="PromptText" Text="{Binding Prompt}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}" />
     <StackPanel>
       <TextBox x:Name="TagNameBox" Text="{Binding Text}" IsReadOnly="{Binding IsBusy}" PlaceholderText="{Binding InputName}"
                AutomationProperties.Name="{Binding InputName}" />
@@ -20,11 +20,11 @@
     </StackPanel>
     <CheckBox x:Name="KeepSynonymBox" IsVisible="{Binding CanKeepSynonym}" IsChecked="{Binding KeepSynonym}" IsEnabled="{Binding CanPress}"
               Content="{x:Static res:Strings.TagsDialogKeepSynonym}" />
-    <TextBlock x:Name="NoticeText" LineHeight="{StaticResource BodyLineHeight}" Text="{Binding Notice}" IsVisible="{Binding HasNotice}" TextWrapping="Wrap"
+    <TextBlock x:Name="NoticeText" LineHeight="{DynamicResource BodyLineHeight}" Text="{Binding Notice}" IsVisible="{Binding HasNotice}" TextWrapping="Wrap"
                AutomationProperties.LiveSetting="Polite" />
-    <TextBlock x:Name="WaitingText" LineHeight="{StaticResource BodyLineHeight}" Text="{x:Static res:Strings.TagsDialogWaiting}" IsVisible="{Binding IsWaiting}" TextWrapping="Wrap"
+    <TextBlock x:Name="WaitingText" LineHeight="{DynamicResource BodyLineHeight}" Text="{x:Static res:Strings.TagsDialogWaiting}" IsVisible="{Binding IsWaiting}" TextWrapping="Wrap"
                AutomationProperties.LiveSetting="Polite" />
-    <TextBlock x:Name="ErrorText" LineHeight="{StaticResource BodyLineHeight}" Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="{DynamicResource ErrorTextBrush}"
+    <TextBlock x:Name="ErrorText" LineHeight="{DynamicResource BodyLineHeight}" Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="{DynamicResource ErrorTextBrush}"
                TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
   </StackPanel>
   <views:DialogWindow.Footer>

@@ -41,4 +41,4 @@ by content, with the museum's own copy on 2026-12-27. The files are in `boards/a
 the public domain by age. Everything else (skies, gold, contour lines, triangles, stars, wordmark, ornaments, icons)
 was made for Curio. The screens in `pictures/` and `boards/assets/previews/` show these same pictures.
 
-The game themes are named after games, but no picture, logo or font of those games is in the repository.
+The game themes are named after games, but no picture or logo of those games is in the repository, and every font is an open one.

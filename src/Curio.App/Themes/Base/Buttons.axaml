@@ -46,7 +46,7 @@
     </Style>
 
     <Style Selector="^.main">
-      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
       <Setter Property="BorderThickness" Value="{StaticResource UnseenBorderThickness}" />
       <Setter Property="BorderBrush" Value="Transparent" />
@@ -70,10 +70,10 @@
       <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
     </Style>
     <Style Selector="^.main:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
     </Style>
     <Style Selector="^.main:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
     </Style>
     <Style Selector="^.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
@@ -100,7 +100,7 @@
       <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
       <Setter Property="Padding" Value="{StaticResource QuietButtonPadding}" />
       <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
     </Style>
     <!-- A quiet button that only asks before something is lost: its text warns, and it fills only under the pointer. -->
     <Style Selector="^.quiet.danger">
@@ -215,7 +215,7 @@
       <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
       <Setter Property="Padding" Value="{StaticResource QuietButtonPadding}" />
       <Setter Property="MinHeight" Value="{StaticResource PanelToggleHeight}" />
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
     </Style>
 
     <!-- One of a few choices side by side; the chosen one is filled and heavier. -->
@@ -225,7 +225,7 @@
       <Setter Property="Padding" Value="{StaticResource RatingSegmentPadding}" />
       <Setter Property="MinHeight" Value="{StaticResource SegmentHeight}" />
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}" />
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="Background" Value="Transparent" />
     </Style>
@@ -257,7 +257,7 @@
       <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
       <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
       <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="Template" Value="{DynamicResource SwitchTemplate}" />
     </Style>
     <!-- The label keeps its width when the knob moves. -->

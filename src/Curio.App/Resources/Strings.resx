@@ -460,6 +460,10 @@
   <data name="EmptyNoFilesHere" xml:space="preserve"><value>No files here.</value></data>
   <data name="EmptyNoFilesHereHint" xml:space="preserve"><value>Drop files here to import them.</value></data>
   <data name="StatusItemCountOne" xml:space="preserve"><value>1 file</value></data>
+  <data name="UnitFile" xml:space="preserve"><value>file</value></data>
+  <data name="UnitFiles" xml:space="preserve"><value>files</value></data>
+  <data name="UnitTag" xml:space="preserve"><value>tag</value></data>
+  <data name="UnitTags" xml:space="preserve"><value>tags</value></data>
   <data name="StatusItemCountStreamingOne" xml:space="preserve"><value>1 file…</value></data>
   <data name="ToastImportPartial" xml:space="preserve"><value>Not all files could be added: {0}</value></data>
   <data name="StatusTrashing" xml:space="preserve"><value>Moving {0:N0} of {1:N0} to the Trash…</value></data>
@@ -663,6 +667,9 @@
   <data name="SettingsSectionImport" xml:space="preserve"><value>Import and Trash</value></data>
   <data name="SettingsSectionGrid" xml:space="preserve"><value>Grid and previews</value></data>
   <data name="SettingsSectionError" xml:space="preserve"><value>Has an error</value></data>
+  <data name="ThemeHeading" xml:space="preserve"><value>Theme</value></data>
+  <data name="ThemeNightOnly" xml:space="preserve"><value>Night only</value></data>
+  <data name="ThemeNoLight" xml:space="preserve"><value>{0} has only a night version.</value></data>
   <data name="ThemeLightOrDark" xml:space="preserve"><value>Light or dark</value></data>
   <data name="ThemeLight" xml:space="preserve"><value>Light</value></data>
   <data name="ThemeDark" xml:space="preserve"><value>Dark</value></data>
@@ -1057,6 +1064,7 @@
   <data name="TagsUndoMarkedUnarchiving" xml:space="preserve"><value>{0}. The return to the Inbox that waits will be undone</value></data>
   <data name="TagsEditFailedUndone" xml:space="preserve"><value>The change failed part way: {0} The part that was saved has been undone.</value></data>
   <data name="ThemeCurio" xml:space="preserve"><value>Curio</value></data>
+  <data name="ThemeSilverPalace" xml:space="preserve"><value>Silver Palace</value></data>
   <data name="EditCut" xml:space="preserve">
     <value>Cut</value>
   </data>

@@ -9,8 +9,12 @@
   <!-- The right side's information: the preview, the name, the tags, and at the end the facts and the rating. It scrolls as
        one; with room to spare the facts and the rating stand at the bottom. -->
   <UserControl.Styles>
+    <Style Selector="TextBlock#PreviewName">
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeHeading}" />
+      <Setter Property="LineHeight" Value="{DynamicResource InfoNameLineHeight}" />
+    </Style>
     <Style Selector="TextBlock.secondary">
-      <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
   </UserControl.Styles>
@@ -22,10 +26,9 @@
         <Border x:Name="PreviewSlot" DockPanel.Dock="Top" DataContext="{Binding Preview}" />
 
         <StackPanel DockPanel.Dock="Top" Margin="{StaticResource InfoHeadMargin}">
-          <TextBlock x:Name="PreviewName" Text="{Binding Preview.FileName}" ToolTip.Tip="{Binding Preview.FileName}"
+          <TextBlock x:Name="PreviewName" Classes="title" Text="{Binding Preview.FileName}" ToolTip.Tip="{Binding Preview.FileName}"
                      IsVisible="{Binding Preview.HasName, FallbackValue=False}" MaxLines="2" TextWrapping="Wrap"
-                     TextTrimming="CharacterEllipsis" FontSize="{StaticResource FontSizeHeading}" FontWeight="SemiBold"
-                     LineHeight="{StaticResource InfoNameLineHeight}" Margin="{StaticResource InfoNameMargin}" />
+                     TextTrimming="CharacterEllipsis" Margin="{StaticResource InfoNameMargin}" />
           <TextBlock x:Name="InfoMessage" Classes="secondary" Text="{Binding Inspector.Message}" TextWrapping="Wrap"
                      IsVisible="{Binding Inspector.ShowsMessage, FallbackValue=False}" Margin="{StaticResource InfoNameMargin}" />
           <Border x:Name="TagBoxSlot" IsVisible="{Binding Tags.CanEdit, FallbackValue=False}"
