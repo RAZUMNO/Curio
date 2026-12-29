@@ -41,6 +41,9 @@
       <Setter Property="BorderThickness" Value="{StaticResource RaisedBorderThickness}" />
       <Setter Property="BoxShadow" Value="{DynamicResource RaisedShadow}" />
     </Style>
+    <Style Selector="Border#Inspector">
+      <Setter Property="Background" Value="{DynamicResource PanelFillBrush}" />
+    </Style>
     <Style Selector="Border#Sidebar">
       <Setter Property="Background" Value="{DynamicResource SidebarFillBrush}" />
     </Style>
@@ -159,7 +162,7 @@
       <GridSplitter x:Name="RightSplitter" Grid.Row="1" Grid.Column="3" ResizeDirection="Columns" />
 
       <!-- In a narrow window it has no column: it is closed, or lies over the grid's right side (see the code). -->
-      <Border x:Name="Inspector" Grid.Row="1" Grid.Column="4" Background="{DynamicResource PanelFillBrush}"
+      <Border x:Name="Inspector" Grid.Row="1" Grid.Column="4"
               Classes.overlay="{Binding RightPane.IsOverlay}" IsVisible="{Binding RightPane.IsShown}">
         <!-- One of four shows, opened from the header; the others keep their state while hidden. -->
         <Panel x:Name="RightPanels">

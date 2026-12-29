@@ -14,9 +14,9 @@ internal static class PanelSnapshots
 
     public static async Task TakeAsync(RightPaneTab tab, ThemeMode mode, int width, int height, string name,
         Func<FolderFixture, Task> fill,
-        Func<ValueTask>? release = null)
+        Func<ValueTask>? release = null, string theme = "curio")
     {
-        App.Themes.Apply("curio", mode);
+        App.Themes.Apply(theme, mode);
         try
         {
             await using var f = await FolderFixture.OpenAsync(3, width: width, height: height);

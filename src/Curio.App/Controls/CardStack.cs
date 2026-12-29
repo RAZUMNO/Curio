@@ -21,7 +21,16 @@ public sealed class CardStack : Control
     public static readonly StyledProperty<BoxShadows> ShadowProperty =
         AvaloniaProperty.Register<CardStack, BoxShadows>(nameof(Shadow));
 
-    static CardStack() => AffectsRender<CardStack>(CardsProperty, PaperProperty, ShadowProperty);
+    public static readonly StyledProperty<double> RadiusProperty =
+        AvaloniaProperty.Register<CardStack, double>(nameof(Radius), Edge);
+
+    static CardStack() => AffectsRender<CardStack>(CardsProperty, PaperProperty, ShadowProperty, RadiusProperty);
+
+    public double Radius
+    {
+        get => GetValue(RadiusProperty);
+        set => SetValue(RadiusProperty, value);
+    }
 
     public IReadOnlyList<Bitmap>? Cards
     {
@@ -58,7 +67,7 @@ public sealed class CardStack : Control
                 * Matrix.CreateTranslation(centre.X + Slide * side, centre.Y);
             using (context.PushTransform(turn))
             {
-                context.DrawRectangle(Paper, null, new RoundedRect(at.Inflate(Edge), Edge), Shadow);
+                context.DrawRectangle(Paper, null, new RoundedRect(at.Inflate(Edge), Radius), Shadow);
                 context.DrawImage(cards[i], new Rect(source), at);
             }
         }

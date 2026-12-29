@@ -16,12 +16,12 @@ public partial class SilverPalaceTheme : ThemePack
 
     public override bool HasLight => false;
 
-    // The tile and preview frame are Curio's drawing in this theme's colours until it has its own.
+    // The tile is Curio's drawing in this theme's colours until it has its own.
     public override ITilePainter TilePainter { get; } = new CurioTilePainter();
 
     public override Control CreateHeader() => new SilverHeader();
 
-    public override Control CreatePreviewFrame() => new CurioPreviewFrame();
+    public override Control CreatePreviewFrame() => new SilverPreviewFrame();
 
     public override void Release()
     {

@@ -144,6 +144,12 @@
     </Setter>
   </Style>
 
+  <!-- A message: a filled strip with a mark at its left (Controls/MessageStrip.axaml). -->
+  <Style Selector="ctl|MessageStrip Border#Strip">
+    <Setter Property="Background" Value="{DynamicResource MessageBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource MessageMarkThickness}" />
+    <Setter Property="Padding" Value="{StaticResource MessagePadding}" />
+  </Style>
   <!-- A message's plate has a link colour of its own. -->
   <Style Selector="ctl|MessageStrip Button.link">
     <Setter Property="Foreground" Value="{DynamicResource MessageLinkBrush}" />
@@ -158,6 +164,20 @@
   </Style>
   <Style Selector="ToggleButton.place:checked ctl|ThemeIcon">
     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+
+  <!-- A row of the sidebar (Views/SidebarRows.axaml): under the pointer or where the keys or the menu are, and the open one. -->
+  <Style Selector="Border.sidebarRow">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover Border.sidebarRow">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected Border.sidebarRow">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector="Border.sidebarRow.current">
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
   </Style>
 
   <!-- A list lies on whatever it is put on, not on a surface of FluentTheme's. -->

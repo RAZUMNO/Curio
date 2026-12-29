@@ -14,6 +14,9 @@ public enum PlateEnd
 
     /// <summary>A swallow's tail: the end is cut in at its middle.</summary>
     Notch,
+
+    /// <summary>A slanted end: the lower corner stands further in than the upper one.</summary>
+    Slant,
 }
 
 /// <summary>A plate whose ends can be pointed or notched, filling its bounds; its line lies inside them.</summary>
@@ -91,18 +94,19 @@ public sealed class PlateShape : Control
         var (leftCorner, leftMiddle) = Ends(Left, depth);
         var (rightCorner, rightMiddle) = Ends(Right, depth);
         var topLeft = new Point(box.X + leftCorner, box.Y);
-        var low = new Point(box.Right - rightCorner, box.Bottom);
-        var lowLeft = new Point(box.X + leftCorner, box.Bottom);
+        var low = new Point(box.Right - rightCorner - Slant(Right), box.Bottom);
+        var lowLeft = new Point(box.X + leftCorner + Slant(Left), box.Bottom);
+        double Slant(PlateEnd end) => end == PlateEnd.Slant ? depth : 0;
         var right = new Point(box.Right - rightMiddle, middle);
         var shape = new StreamGeometry();
         using (var path = shape.Open())
         {
             path.BeginFigure(topLeft, isFilled: true);
             path.LineTo(new Point(box.Right - rightCorner, box.Y));
-            if (Right != PlateEnd.Flat) path.LineTo(right);
+            if (HasMiddle(Right)) path.LineTo(right);
             if (Cut > 0)
             {
-                path.LineTo(Towards(low, Right == PlateEnd.Flat ? new Point(low.X, box.Y) : right, Cut));
+                path.LineTo(Towards(low, HasMiddle(Right) ? right : new Point(box.Right - rightCorner, box.Y), Cut));
                 path.LineTo(Towards(low, lowLeft, Cut));
             }
             else
@@ -111,12 +115,14 @@ public sealed class PlateShape : Control
             }
 
             path.LineTo(lowLeft);
-            if (Left != PlateEnd.Flat) path.LineTo(new Point(box.X + leftMiddle, middle));
+            if (HasMiddle(Left)) path.LineTo(new Point(box.X + leftMiddle, middle));
             path.EndFigure(isClosed: true);
         }
 
         return shape;
     }
+
+    private static bool HasMiddle(PlateEnd end) => end is PlateEnd.Point or PlateEnd.Notch;
 
     private static (double Corner, double Middle) Ends(PlateEnd end, double depth) => end switch
     {

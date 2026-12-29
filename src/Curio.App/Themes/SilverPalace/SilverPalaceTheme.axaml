@@ -143,6 +143,103 @@
     <Setter Property="Margin" Value="3" />
   </Style>
 
+  <!-- The page: where text could come to stand on the horizon it goes, so that a low window and the pages outside the
+       library end in dark blue. -->
+  <Style Selector="ctl|Backdrop:plain /template/ Border#Horizon">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="ctl|Backdrop:outside /template/ Border#Horizon">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <!-- With the keys at its bottom the sidebar shows the page behind it; without them folders reach down to its end. -->
+  <Style Selector="views|LibraryPage Border#Sidebar:not(.keys)">
+    <Setter Property="Background" Value="{DynamicResource NightSkyBrush}" />
+  </Style>
+  <Style Selector="views|LibraryPage Border#Sidebar.keys Border#KeysArea">
+    <Setter Property="Background" Value="{DynamicResource KeysPlateBrush}" />
+    <Setter Property="Margin" Value="8,0,8,0" />
+    <Setter Property="Padding" Value="0,0,0,11" />
+  </Style>
+  <!-- The board has no line between the sidebar and the page. It shows under the pointer and the keyboard. -->
+  <Style Selector="views|LibraryPage GridSplitter:not(#RightSplitter):not(:pointerover):not(:focus-visible)">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="views|LibraryPage Border#Inspector.overlay">
+    <Setter Property="Background" Value="{DynamicResource PanelOverlayBrush}" />
+  </Style>
+
+  <!-- A blue line under each heading, fading out. -->
+  <Style Selector="Border.headingRow">
+    <Setter Property="BorderThickness" Value="0,0,0,2" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HeadingLineBrush}" />
+  </Style>
+  <!-- The open folder is a blue band with a notch and a slanted end; a faint one under the pointer and the keys. -->
+  <Style Selector="Border.sidebarRow.current">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover Border.sidebarRow">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBoxItem:selected Border.sidebarRow">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ctl|PlateShape.rowBand">
+    <Setter Property="Left" Value="Notch" />
+    <Setter Property="Right" Value="Slant" />
+    <Setter Property="Depth" Value="11" />
+    <Setter Property="Margin" Value="0,3" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover ctl|PlateShape.rowBand">
+    <Setter Property="Fill" Value="{DynamicResource RowBandBrush}" />
+    <Setter Property="Opacity" Value="0.42" />
+  </Style>
+  <Style Selector="ListBoxItem:selected ctl|PlateShape.rowBand">
+    <Setter Property="Fill" Value="{DynamicResource RowBandBrush}" />
+    <Setter Property="Opacity" Value="0.42" />
+  </Style>
+  <Style Selector="ListBoxItem ctl|PlateShape.rowBand.current">
+    <Setter Property="Fill" Value="{DynamicResource RowBandBrush}" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <!-- A message is a cream plate with a notch at the left, without the mark. -->
+  <Style Selector="ctl|MessageStrip Border#Strip">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="18,2,6,2" />
+  </Style>
+  <Style Selector="ctl|MessageStrip ctl|PlateShape#Plate">
+    <Setter Property="Fill" Value="{DynamicResource MessageBrush}" />
+    <Setter Property="Left" Value="Notch" />
+    <Setter Property="Depth" Value="7" />
+  </Style>
+
+  <!-- A thin line round a banner, in its kind's colour. -->
+  <Style Selector="Border.banner">
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
+  </Style>
+  <Style Selector="Border.banner.warning">
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldLineBrush}" />
+  </Style>
+  <Style Selector="Border.banner.error">
+    <Setter Property="BorderBrush" Value="{DynamicResource ErrorTextBrush}" />
+  </Style>
+
+  <!-- The file's name in the heading font, large; a usual file name still fits a line. -->
+  <Style Selector="views|InspectorPanel TextBlock.title#PreviewName">
+    <Setter Property="FontSize" Value="24" />
+    <Setter Property="LineHeight" Value="28" />
+  </Style>
+
+  <!-- The sidebar starts further down, as on the board, and a number stands on its name's line. -->
+  <Style Selector="views|LibraryPage views|Sidebar">
+    <Setter Property="Margin" Value="0,10,0,0" />
+  </Style>
+  <Style Selector="TextBlock#RowCount">
+    <Setter Property="RenderTransform" Value="translate(0px, 1px)" />
+  </Style>
+
   <!-- The cover rises out of its folder under the pointer. Enter.axaml stays last. -->
   <Style Selector="ListBoxItem:pointerover ctl|FolderIcon /template/ Border#Cover">
     <Setter Property="RenderTransform" Value="rotate(-3deg) translate(0px, -3px)" />

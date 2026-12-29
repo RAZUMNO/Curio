@@ -68,11 +68,57 @@
     <GradientStop Offset="0" Color="#FFFBEBB4" />
     <GradientStop Offset="1" Color="#FFE4BE66" />
   </LinearGradientBrush>
-  <!-- The panes show what lies behind them; only the right side has a veil of its own, thick enough for text where it
-       lies over the grid (a narrow window). -->
+  <!-- The panes show what lies behind them; the right side has a veil of its own, nearly solid where it lies over the
+       grid (a narrow window). -->
   <SolidColorBrush x:Key="SidebarFillBrush" Color="Transparent" />
   <SolidColorBrush x:Key="PageFillBrush" Color="Transparent" />
-  <SolidColorBrush x:Key="PanelFillBrush" Color="#F2090A1D" />
+  <SolidColorBrush x:Key="PanelFillBrush" Color="#CC090A1D" />
+  <SolidColorBrush x:Key="PanelOverlayBrush" Color="#F2090A1D" />
+
+  <!-- The page behind the panes: night, and in a window with room for it the bright horizon at the bottom. The night ends
+       dark blue, so that text can stand anywhere on it. -->
+  <LinearGradientBrush x:Key="NightSkyBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FF090A1D" />
+    <GradientStop Offset="0.28" Color="#FF0D102F" />
+    <GradientStop Offset="0.62" Color="#FF161B4E" />
+    <GradientStop Offset="1" Color="#FF1E2466" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="HorizonBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FF090A1D" />
+    <GradientStop Offset="0.28" Color="#FF0D102F" />
+    <GradientStop Offset="0.62" Color="#FF161B4E" />
+    <GradientStop Offset="0.83" Color="#FF353E90" />
+    <GradientStop Offset="0.96" Color="#FF8A91D2" />
+    <GradientStop Offset="1" Color="#FFB9BDE6" />
+  </LinearGradientBrush>
+
+  <!-- The dark plate under the keys, over the horizon. -->
+  <SolidColorBrush x:Key="KeysPlateBrush" Color="#B8090A1D" />
+  <!-- Under a sidebar heading, a blue line that fades out; the open folder's band, which fades too. -->
+  <LinearGradientBrush x:Key="HeadingLineBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+    <GradientStop Offset="0" Color="#FF3558D8" />
+    <GradientStop Offset="0.34" Color="#FF3558D8" />
+    <GradientStop Offset="1" Color="#003558D8" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="RowBandBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+    <GradientStop Offset="0" Color="#FF2C49C4" />
+    <GradientStop Offset="0.46" Color="#FF2B3FA6" />
+    <GradientStop Offset="0.92" Color="#1F2B3FA6" />
+  </LinearGradientBrush>
+
+  <!-- A silver frame with its curls, and the blue that stands out behind it. -->
+  <LinearGradientBrush x:Key="SilverBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+    <GradientStop Offset="0" Color="#FFFFFFFF" />
+    <GradientStop Offset="0.3" Color="#FFA9AECF" />
+    <GradientStop Offset="0.52" Color="#FFF2F3FC" />
+    <GradientStop Offset="0.78" Color="#FF8A90B8" />
+    <GradientStop Offset="1" Color="#FFE6E8F6" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="SilverCurlBrush" Color="#FFF4F5FF" />
+  <LinearGradientBrush x:Key="SilverShadowBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FF5A78F0" />
+    <GradientStop Offset="1" Color="#FF2C43B8" />
+  </LinearGradientBrush>
 
   <!-- Ysabeau Office is small for its size: a lower-case letter is 0.41 of it (Golos Text: 0.53). -->
   <x:Double x:Key="FontSizeSmall">13</x:Double>
