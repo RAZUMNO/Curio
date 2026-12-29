@@ -56,3 +56,6 @@
   packs: state looks of `/template/` parts go into plain styles (`Base/States.axaml`), not nested in a `ControlTheme`.**
   - Left: a combo box opened once keeps one old pack until it opens again (one pack, not one per switch).
 - Task 3: complete (7adcf09, f6a7c24). Checkpoint A done.
+- Task 4: complete (5f1c5c5, easy: no review of its own; pictures at seven sizes compared with the board by the controller).
+  3094 pass, 1 corrected after the run. Two flaws go into Task 5 as its first commit: the lower ends of g and j are cut off in
+  the place names, the waiting star is cut at the window's edge in the low header.
