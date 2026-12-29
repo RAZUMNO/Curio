@@ -45,3 +45,16 @@
   - "Add files" is 15 Medium (drawn 16 bold), to share a baseline with the search text; the game's own menus use medium.
   - Narrow and low arrangements are Claude's: at 1040 and 900 Add files stands beside the tools, at 900 without its words.
   - Carried into Task 3: the hover shade of Add files covers only the half under the pointer.
+- Task 3: built (eaf0500, 362fff7, easy); library page dark and light compared with the drawing by the controller. App tests in three
+  parts: 3869 pass, 1 failed by its own change and corrected (423 of the classes touched pass).
+  - The order (tags above facts) is the app's in every theme; the drawing has the facts first.
+  - Ruling 6: the names' ending is left out on the strip, up to three lines (plan), not one line (design spec §6.4) — the full name
+    stands right below — costs a style if wrong.
+- Checkpoint A (Opus Low over Tasks 1 to 3): no Critical, one Important (a group name takes its tag colour when the group changes
+  while shown), six Minor. All seven go into fix round A (`fix-a-brief.md`).
+- Task 4: complete (89d6c20, 94adb9e, easy; library page looked at by the controller). App tests 3771 pass, 4 failed and pass since
+  (one by a class name, three readability cases under load). Performance alone: 1.8 ms a wheel step, 7.1 ms a page (8 and 16 allowed).
+  The panes' first widths are now a pack's: 240 and 336 here, 220 and 316 in the others as before.
+  - Ruling 7: tile 218 high and rows 234 apart as in the drawing, not 216 and 232 as the plan says — the plan's numbers were read
+    off wrongly — costs a line. Goes into fix round A.
+  - Ruling 8: the picked tile's ring keeps the 2 px gap (plan, board's own rule); landscape pictures stay whole (design spec §8).
