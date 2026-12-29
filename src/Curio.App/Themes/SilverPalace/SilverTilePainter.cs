@@ -9,7 +9,7 @@ using Curio.App.Controls;
 namespace Curio.App.Themes.SilverPalace;
 
 /// <summary>
-/// Silver Palace's tile (the board's <c>.pic</c>): square, no frame, a light notched ribbon at the upper right. Selected,
+/// Silver Palace's tile (the board's <c>.pic</c>): square, no frame, a cream leaf at the upper right. Selected,
 /// it has a silver frame with curls at the upper left, a blue shadow to the lower left and its name on a light plate, all
 /// of which reach a little past the tile; hovered, a thin silver line. The keyboard's outline stands clear of the frame.
 /// </summary>
@@ -30,17 +30,16 @@ internal sealed class SilverTilePainter : ITilePainter
     private const double FocusGap = 2;
     private const double IconLine = 2;                  // on the icons' 20 grid, as ThemeIcon draws it
     private const double CropFromTop = 0.3;             // of what a filling picture loses in height
-    private const double RibbonTop = 8;
-    private const double RibbonOut = 4;
-    private const double RibbonNotch = 6;
-    private const double RibbonNotchedEnd = 13;         // the room before the text, with the notch
-    private const double RibbonFlatEnd = 9;
+    private const double LeafTop = 8;
+    private const double LeafOut = 4;
+    private const double LeafRadius = 7;
+    private const double LeafPadding = 9;
+    private const int LeafGlow = 2;
 
     // The curls, in pixels of the scale last drawn at.
     private (double Scale, RenderTargetBitmap Bitmap, Point At)? _curls;
     private Pen? _frame, _hover, _focus, _icon;
     private Look? _look;
-    private (double Height, Geometry Shape)? _notch;
 
     /// <summary>Test seam: how many bitmaps are held.</summary>
     internal int Cached => _curls is null ? 0 : 1;
@@ -91,7 +90,7 @@ internal sealed class SilverTilePainter : ITilePainter
         }
 
         if (state.Selected && look is not null) DrawCurls(context, look, scale);
-        DrawBadge(context, tile, bounds, scale);
+        DrawBadge(context, tile, look, bounds, scale);
     }
 
     private void DrawContent(DrawingContext context, TileView tile, Rect bounds)
@@ -139,33 +138,20 @@ internal sealed class SilverTilePainter : ITilePainter
         name.Draw(context, new Point(plate.X + PlatePadding, baseline - name.TextLines[0].Baseline));
     }
 
-    private void DrawBadge(DrawingContext context, TileView tile, Rect bounds, double scale)
+    // The leaf of the header's counts. Its light is two thin plates under it: a blurred shadow on every tile costs too much.
+    private static void DrawBadge(DrawingContext context, TileView tile, Look? look, Rect bounds, double scale)
     {
-        if (tile.BadgeText is not { } text || tile.BadgeBackground is not { } back) return;
-        var height = tile.BadgeHeight;
-        if (_notch is not { } notch || notch.Height != height) _notch = notch = (height, NotchedEnd(height));
-        var width = Math.Ceiling(RibbonNotchedEnd + text.Width + RibbonFlatEnd);
-        var box = new Rect(bounds.Width + RibbonOut - width, RibbonTop, width, height);
-        using (context.PushTransform(Matrix.CreateTranslation(box.X, box.Y)))
-            context.DrawGeometry(back, null, notch.Shape);
-        // Over the notched end by half a pixel, so that no seam shows between the two.
-        context.FillRectangle(back, new Rect(box.X + RibbonNotch, box.Y, box.Width - RibbonNotch, box.Height));
+        if (tile.BadgeText is not { } text || look is null) return;
+        var width = Math.Ceiling(text.Width + (2 * LeafPadding));
+        var box = new Rect(bounds.Width + LeafOut - width, LeafTop, width, tile.BadgeHeight);
+        for (var far = LeafGlow; far > 0; far--) context.DrawRectangle(look.LeafGlow, null, Leaf(box.Inflate(far), LeafRadius + far));
+        context.DrawRectangle(look.Leaf, null, Leaf(box, LeafRadius));
         var baseline = Math.Round((box.Y + ((box.Height + tile.BadgeCapitalHeight) / 2)) * scale) / scale;
-        context.DrawText(text, new Point(box.X + RibbonNotchedEnd, baseline - text.Baseline));
+        context.DrawText(text, new Point(box.X + LeafPadding, baseline - text.Baseline));
     }
 
-    private static StreamGeometry NotchedEnd(double height)
-    {
-        var shape = new StreamGeometry();
-        using var path = shape.Open();
-        path.BeginFigure(new Point(0, 0), isFilled: true);
-        path.LineTo(new Point(RibbonNotch + 0.5, 0));
-        path.LineTo(new Point(RibbonNotch + 0.5, height));
-        path.LineTo(new Point(0, height));
-        path.LineTo(new Point(RibbonNotch, height / 2));
-        path.EndFigure(isClosed: true);
-        return shape;
-    }
+    // Round at the upper left and the lower right, square at the other two.
+    private static RoundedRect Leaf(Rect box, double radius) => new(box, new CornerRadius(radius, 0, radius, 0));
 
     // Hundreds of curves: drawn once for a scale, and only the last scale is kept (the tiles are all in one window, and the
     // last frame has a count of its own on the old one). Their corner lies on the frame's inner edge.
@@ -202,6 +188,7 @@ internal sealed class SilverTilePainter : ITilePainter
 
     /// <summary>What the pack's resources give the painter; read once, from the first tile drawn.</summary>
     private sealed record Look(IBrush Silver, IBrush Shadow, IBrush CurlInk, IBrush Line, IBrush Plate, IBrush Ink,
+        IBrush Leaf, IBrush LeafGlow,
         Geometry Curl, Geometry Stars, double NameSize)
     {
         public static Look? From(TileView tile)
@@ -213,8 +200,9 @@ internal sealed class SilverTilePainter : ITilePainter
             return Find<IBrush>("SilverBrush") is { } silver && Find<IBrush>("SilverShadowBrush") is { } shadow
                 && Find<IBrush>("SilverCurlBrush") is { } curlInk && Find<IBrush>("SilverLineBrush") is { } line
                 && Find<IBrush>("SilverPlateBrush") is { } plate && Find<IBrush>("SilverPlateTextBrush") is { } ink
+                && Find<IBrush>("LeafBrush") is { } leaf && Find<IBrush>("LeafGlowBrush") is { } glow
                 && Find<Geometry>("SilverCurlGeometry") is { } curl && Find<Geometry>("SilverStarsGeometry") is { } stars
-                    ? new Look(silver, shadow, curlInk, line, plate, ink, curl, stars, Find<double>("FontSizeSecondary"))
+                    ? new Look(silver, shadow, curlInk, line, plate, ink, leaf, glow, curl, stars, Find<double>("FontSizeSecondary"))
                     : null;
         }
     }

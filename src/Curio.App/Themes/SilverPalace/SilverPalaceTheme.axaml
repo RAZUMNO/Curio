@@ -16,8 +16,8 @@
       </ResourceDictionary.MergedDictionaries>
       <!-- The blue of a chosen segment. -->
       <LinearGradientBrush x:Key="SegmentFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-        <GradientStop Offset="0" Color="#FF4764DC" />
-        <GradientStop Offset="1" Color="#FF2A41AE" />
+        <GradientStop Offset="0" Color="#FF286BD3" />
+        <GradientStop Offset="1" Color="#FF184999" />
       </LinearGradientBrush>
       <SolidColorBrush x:Key="OnSegmentBrush" Color="#FFFFFFFF" />
       <!-- The dark gold edge of a gold button. -->

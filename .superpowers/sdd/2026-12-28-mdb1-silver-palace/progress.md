@@ -94,3 +94,8 @@
   in a file's tags (the board has none). Next packs: overlay the board and the app before handing over.
 - With it a fault older than this fix: narrowing the window could leave the count under the folder switch in the title row
   (`TitlePanel` was measured but not arranged again). Fixed in the panel.
+- RAZUMNO sent a screenshot of the game's menu (2026-12-29, not in the repository): the theme is too purple, the plates look
+  different, and the counts should look like the game's "New". Measured: the game's blues lie at hue 210 to 220, ours at 230 to 235.
+  All blues of the pack are turned to about 218 at the same luminance, so every contrast stays; the medallion's violet is duller;
+  plates are a warm black at 62 % with a light hover; counts and tile badges are cream leaves with two round corners. From here
+  on the colours of `docs/design/boards/silver-palace.html` are out of date; its sizes and places still hold.

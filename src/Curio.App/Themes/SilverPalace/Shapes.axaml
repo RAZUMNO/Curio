@@ -102,8 +102,8 @@
       <Border Name="BandShadow" Height="20" VerticalAlignment="Top" IsVisible="{Binding !Outside, RelativeSource={RelativeSource TemplatedParent}}">
         <Border.Background>
           <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-            <GradientStop Offset="0" Color="#8C050614" />
-            <GradientStop Offset="1" Color="#00050614" />
+            <GradientStop Offset="0" Color="#8C030710" />
+            <GradientStop Offset="1" Color="#00030710" />
           </LinearGradientBrush>
         </Border.Background>
       </Border>

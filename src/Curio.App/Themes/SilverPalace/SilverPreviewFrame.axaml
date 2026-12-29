@@ -18,7 +18,7 @@
     <Thickness x:Key="PreviewPadding">16,14</Thickness>
     <Thickness x:Key="PreviewCountMargin">0,6,0,0</Thickness>
     <!-- The same blue as behind the frame, under the cards. -->
-    <BoxShadows x:Key="PreviewCardShadow">-9 9 0 0 #FF3550C8</BoxShadows>
+    <BoxShadows x:Key="PreviewCardShadow">-9 9 0 0 #FF2C5BA5</BoxShadows>
   </UserControl.Resources>
 
   <Panel x:Name="PreviewMat" Height="{StaticResource PreviewHeight}">

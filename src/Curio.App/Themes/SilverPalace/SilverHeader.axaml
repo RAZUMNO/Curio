@@ -36,13 +36,13 @@
     <x:Double x:Key="CountWordLine">16</x:Double>
 
     <!-- The sky and the medallion. -->
-    <SolidColorBrush x:Key="HaloBrush" Color="#B32C2C5A" />
-    <SolidColorBrush x:Key="SealGroundBrush" Color="#FF1D1440" />
+    <SolidColorBrush x:Key="HaloBrush" Color="#B3213150" />
+    <SolidColorBrush x:Key="SealGroundBrush" Color="#FF201A34" />
     <SolidColorBrush x:Key="CountBrush" Color="#FFFFF6D8" />
-    <SolidColorBrush x:Key="CountWordBrush" Color="#FFDADCF2" />
+    <SolidColorBrush x:Key="CountWordBrush" Color="#FFD4DEF0" />
     <LinearGradientBrush x:Key="CaptionScrimBrush" StartPoint="0%,0%" EndPoint="100%,0%">
-      <GradientStop Offset="0" Color="#00090A20" />
-      <GradientStop Offset="0.26" Color="#FF090A20" />
+      <GradientStop Offset="0" Color="#00050C1A" />
+      <GradientStop Offset="0.26" Color="#FF050C1A" />
     </LinearGradientBrush>
     <!-- The gold band: a red edge above, a dark one below, two thin lines inside. -->
     <SolidColorBrush x:Key="GoldBrush" Color="#FFC28A3C" />
@@ -50,13 +50,12 @@
     <SolidColorBrush x:Key="BandBottomBrush" Color="#FF5B3A12" />
     <SolidColorBrush x:Key="BandLineBrush" Color="#994A2608" />
     <!-- The plates. -->
-    <SolidColorBrush x:Key="PlateBrush" Color="#C20C0B1A" />
-    <SolidColorBrush x:Key="PlateHoverBrush" Color="#FF2A2C6E" />
+    <SolidColorBrush x:Key="PlateBrush" Color="#9E140E0A" />
+    <SolidColorBrush x:Key="PlateHoverBrush" Color="#D96B5645" />
     <SolidColorBrush x:Key="PlateOpenBrush" Color="#FFF1EEE3" />
     <SolidColorBrush x:Key="PlateTextBrush" Color="#FFF3EFE2" />
-    <SolidColorBrush x:Key="PlateInkBrush" Color="#FF17152B" />
-    <SolidColorBrush x:Key="RibbonBrush" Color="#FFEFEBDD" />
-    <SolidColorBrush x:Key="RibbonOpenBrush" Color="#FF2C49C4" />
+    <SolidColorBrush x:Key="PlateInkBrush" Color="#FF101727" />
+    <SolidColorBrush x:Key="RibbonOpenBrush" Color="#FF2454A0" />
     <SolidColorBrush x:Key="RibbonOpenTextBrush" Color="#FFFFFFFF" />
     <!-- Add files under the pointer. -->
     <LinearGradientBrush x:Key="GoldHoverBrush" StartPoint="0%,0%" EndPoint="0%,100%">
@@ -277,28 +276,32 @@
       <Setter Property="ToolTip.Tip" Value="{Binding Title}" />
     </Style>
 
-    <!-- A count on a notched ribbon out of the plate's corner; its blue on the open one. -->
+    <!-- A count on a cream leaf at the plate's corner, after the game's own: two round corners, two square ones, and a soft
+         light round it. Blue on the open place, whose plate is cream itself. -->
     <Style Selector="Panel.ribbon">
       <Setter Property="Height" Value="18" />
-      <Setter Property="MinWidth" Value="29" />
+      <Setter Property="MinWidth" Value="26" />
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="VerticalAlignment" Value="Top" />
       <Setter Property="Margin" Value="0,-5,-8,0" />
     </Style>
-    <Style Selector="Panel.ribbon > ctl|PlateShape">
-      <Setter Property="Fill" Value="{StaticResource RibbonBrush}" />
+    <Style Selector="Panel.ribbon > Border">
+      <Setter Property="CornerRadius" Value="7,0,7,0" />
+      <Setter Property="Background" Value="{DynamicResource LeafBrush}" />
+      <Setter Property="BoxShadow" Value="0 0 5 0 #8CEFE3B8" />
     </Style>
     <Style Selector="Panel.ribbon > TextBlock">
-      <Setter Property="Margin" Value="9,0,5,0" />
+      <Setter Property="Margin" Value="7,0" />
       <Setter Property="FontSize" Value="{StaticResource RibbonTextSize}" />
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="FontFeatures" Value="tnum" />
       <Setter Property="LineHeight" Value="18" />
-      <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource LeafTextBrush}" />
       <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
-    <Style Selector="ToggleButton.plate:checked Panel.ribbon > ctl|PlateShape">
-      <Setter Property="Fill" Value="{StaticResource RibbonOpenBrush}" />
+    <Style Selector="ToggleButton.plate:checked Panel.ribbon > Border">
+      <Setter Property="Background" Value="{StaticResource RibbonOpenBrush}" />
+      <Setter Property="BoxShadow" Value="none" />
     </Style>
     <Style Selector="ToggleButton.plate:checked Panel.ribbon > TextBlock">
       <Setter Property="Foreground" Value="{StaticResource RibbonOpenTextBrush}" />
@@ -435,7 +438,7 @@
                 <Path Name="Waiting" Classes="waiting" IsVisible="{Binding Waits}" />
                 <Panel Name="Ribbon" Classes="ribbon"
                        IsVisible="{Binding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                  <ctl:PlateShape Left="Notch" Depth="5" />
+                  <Border />
                   <TextBlock Text="{Binding CountText}" />
                 </Panel>
               </Panel>
@@ -469,7 +472,7 @@
             </StackPanel>
             <Path Classes="waiting" IsVisible="{Binding ReviewWaits}" />
             <Panel Classes="ribbon" IsVisible="{Binding ReviewWaits}">
-              <ctl:PlateShape Left="Notch" Depth="5" />
+              <Border />
               <TextBlock Text="{Binding ReviewCountText}" />
             </Panel>
           </Panel>
@@ -485,7 +488,7 @@
             </StackPanel>
             <Path Classes="waiting" IsVisible="{Binding CheckWaits}" />
             <Panel Classes="ribbon" IsVisible="{Binding CheckWaits}">
-              <ctl:PlateShape Left="Notch" Depth="5" />
+              <Border />
               <TextBlock Text="{Binding CheckCountText}" />
             </Panel>
           </Panel>

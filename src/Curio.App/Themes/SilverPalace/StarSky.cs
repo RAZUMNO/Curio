@@ -16,11 +16,11 @@ public sealed class StarSky : Control
     private const double PatternHeight = 80;   // a lower or higher row shows its middle
 
     private static readonly IImmutableBrush Sky = new ImmutableLinearGradientBrush(
-        [new ImmutableGradientStop(0, Color.FromRgb(0x07, 0x08, 0x19)), new ImmutableGradientStop(1, Color.FromRgb(0x1C, 0x25, 0x70))],
+        [new ImmutableGradientStop(0, Color.FromRgb(0x04, 0x0A, 0x14)), new ImmutableGradientStop(1, Color.FromRgb(0x0F, 0x2C, 0x5F))],
         startPoint: new RelativePoint(0, 0, RelativeUnit.Relative), endPoint: new RelativePoint(0, 1, RelativeUnit.Relative));
-    private static readonly IPen Orbit = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(0x8F, 0x97, 0xE0), 0.34), 0.8);
+    private static readonly IPen Orbit = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(0x7A, 0x9D, 0xDA), 0.34), 0.8);
     private static readonly double[] Orbits = [330, 336, 430, 520, 526, 620, 710, 716, 810, 900, 906];
-    private static readonly Color[] Lights = [Colors.White, Color.FromRgb(0xC9, 0xCE, 0xFF), Color.FromRgb(0xEB, 0xCF, 0x8C)];
+    private static readonly Color[] Lights = [Colors.White, Color.FromRgb(0xB9, 0xD2, 0xFF), Color.FromRgb(0xEB, 0xCF, 0x8C)];
     private static readonly IImmutableBrush Gold = new ImmutableSolidColorBrush(Color.FromRgb(0xF3, 0xDD, 0xA4));
 
     // x, y, radius in tenths, one of Lights, opacity in hundredths.

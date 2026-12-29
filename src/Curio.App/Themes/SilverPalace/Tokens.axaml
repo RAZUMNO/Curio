@@ -2,44 +2,51 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Silver Palace's colours, those of docs/design/boards/silver-palace.html. It is night only, so there is one set for
        both variants. Where a text would be hard to read the colour differs from the board: the selected blue is darker. -->
-  <SolidColorBrush x:Key="ChromeBrush" Color="#FF090A1D" />
-  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FF0D102F" />
-  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FF0C0F2C" />
-  <SolidColorBrush x:Key="FieldBrush" Color="#FF0A0B1C" />
-  <SolidColorBrush x:Key="HoverBrush" Color="#FF23287A" />
-  <SolidColorBrush x:Key="RowHoverBrush" Color="#FF1C2160" />
-  <SolidColorBrush x:Key="SelectedBrush" Color="#FF25389A" />
-  <SolidColorBrush x:Key="ChipBrush" Color="#FF262C6B" />
-  <SolidColorBrush x:Key="MatBrush" Color="#FF14173F" />
-  <SolidColorBrush x:Key="FieldLineBrush" Color="#FF8E93BD" />
+  <SolidColorBrush x:Key="ChromeBrush" Color="#FF050C18" />
+  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FF081327" />
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FF071225" />
+  <SolidColorBrush x:Key="FieldBrush" Color="#FF070D18" />
+  <SolidColorBrush x:Key="HoverBrush" Color="#FF143166" />
+  <SolidColorBrush x:Key="RowHoverBrush" Color="#FF112751" />
+  <SolidColorBrush x:Key="SelectedBrush" Color="#FF154087" />
+  <SolidColorBrush x:Key="ChipBrush" Color="#FF1A325D" />
+  <SolidColorBrush x:Key="MatBrush" Color="#FF0C1B35" />
+  <SolidColorBrush x:Key="FieldLineBrush" Color="#FF8497B7" />
   <SolidColorBrush x:Key="LinkBrush" Color="#FFEBCF8C" />
-  <SolidColorBrush x:Key="TextSelectionBrush" Color="#FF3B4CAE" />
-  <SolidColorBrush x:Key="SeparatorBrush" Color="#FF4A4F86" />
-  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFE4E5F5" />
-  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FFA9AED8" />
+  <SolidColorBrush x:Key="TextSelectionBrush" Color="#FF315590" />
+  <SolidColorBrush x:Key="SeparatorBrush" Color="#FF3D547D" />
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFE0E6F3" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF9EB2D3" />
   <SolidColorBrush x:Key="AccentBrush" Color="#FFEBCF8C" />
-  <SolidColorBrush x:Key="OnAccentBrush" Color="#FF17152B" />
-  <SolidColorBrush x:Key="ShadeBrush" Color="#B3060710" />
+  <SolidColorBrush x:Key="OnAccentBrush" Color="#FF101727" />
+  <SolidColorBrush x:Key="ShadeBrush" Color="#B304080E" />
   <SolidColorBrush x:Key="FocusBrush" Color="#FFFFF1C4" />
   <SolidColorBrush x:Key="DangerBrush" Color="#FFF5A08C" />
   <SolidColorBrush x:Key="OnDangerBrush" Color="#FF2A0D07" />
   <SolidColorBrush x:Key="ErrorTextBrush" Color="#FFF5AC9C" />
-  <SolidColorBrush x:Key="BannerInfoBrush" Color="#FF1E2870" />
+  <SolidColorBrush x:Key="BannerInfoBrush" Color="#FF112E60" />
   <SolidColorBrush x:Key="BannerWarningBrush" Color="#FF47361A" />
   <SolidColorBrush x:Key="BannerErrorBrush" Color="#FF551F2C" />
   <SolidColorBrush x:Key="DropHighlightBrush" Color="#FFEBCF8C" />
   <!-- The cream plates: badges, key caps, tooltips and the open place. -->
   <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#FFEFEBDD" />
-  <SolidColorBrush x:Key="BadgeTextBrush" Color="#FF17152B" />
-  <SolidColorBrush x:Key="FolderBackBrush" Color="#FF141A52" />
+  <!-- The leaf with a count, or with what a tile is (GIF, 0:42), and its text. -->
+  <LinearGradientBrush x:Key="LeafBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FFE6DCBE" />
+    <GradientStop Offset="1" Color="#FFF0E5BC" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="LeafTextBrush" Color="#FF2E2A22" />
+  <SolidColorBrush x:Key="LeafGlowBrush" Color="#38EFE3B8" />
+  <SolidColorBrush x:Key="BadgeTextBrush" Color="#FF101727" />
+  <SolidColorBrush x:Key="FolderBackBrush" Color="#FF0B1F44" />
   <LinearGradientBrush x:Key="FolderFrontBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-    <GradientStop Offset="0" Color="#FF4A6BEB" />
-    <GradientStop Offset="1" Color="#FF2436A0" />
+    <GradientStop Offset="0" Color="#FF2571E7" />
+    <GradientStop Offset="1" Color="#FF133F8A" />
   </LinearGradientBrush>
   <SolidColorBrush x:Key="FolderPrintBrush" Color="#FFFFFFFF" />
   <SolidColorBrush x:Key="FolderSheenBrush" Color="#57FFFFFF" />
-  <SolidColorBrush x:Key="FolderLabelBrush" Color="#FFF4F5FF" />
-  <SolidColorBrush x:Key="FolderInkBrush" Color="#FF1B2670" />
+  <SolidColorBrush x:Key="FolderLabelBrush" Color="#FFF1F6FF" />
+  <SolidColorBrush x:Key="FolderInkBrush" Color="#FF0F2D60" />
   <LinearGradientBrush x:Key="FolderBrassBrush" StartPoint="0%,0%" EndPoint="100%,100%">
     <GradientStop Offset="0" Color="#FFFBE3A8" />
     <GradientStop Offset="0.5" Color="#FFD8A859" />
@@ -49,7 +56,7 @@
   <SolidColorBrush x:Key="TagPurpleBrush" Color="#FFD0B4F7" />
   <SolidColorBrush x:Key="TagGreenBrush" Color="#FF9ADDB4" />
   <SolidColorBrush x:Key="TagBlueBrush" Color="#FFA9C6FA" />
-  <SolidColorBrush x:Key="TagGreyBrush" Color="#FFC3C7E4" />
+  <SolidColorBrush x:Key="TagGreyBrush" Color="#FFBCC9E1" />
   <SolidColorBrush x:Key="TagAmberBrush" Color="#FFEBCF8C" />
   <SolidColorBrush x:Key="TagTealBrush" Color="#FF8FD8D2" />
   <SolidColorBrush x:Key="TagPinkBrush" Color="#FFF5B0D0" />
@@ -60,16 +67,16 @@
   <SolidColorBrush x:Key="OnCloseBrush" Color="#FFFFFFFF" />
   <!-- The light strip of a message. -->
   <SolidColorBrush x:Key="MessageBrush" Color="#FFEFEBDD" />
-  <SolidColorBrush x:Key="MessageTextBrush" Color="#FF17152B" />
-  <SolidColorBrush x:Key="MessageLinkBrush" Color="#FF2C49C4" />
+  <SolidColorBrush x:Key="MessageTextBrush" Color="#FF101727" />
+  <SolidColorBrush x:Key="MessageLinkBrush" Color="#FF2454A0" />
 
   <!-- The dark disc behind an empty page's rosette and the start page's logo, and the title in the rosette. -->
-  <SolidColorBrush x:Key="RosetteDiscBrush" Color="#FF1D1440" />
+  <SolidColorBrush x:Key="RosetteDiscBrush" Color="#FF201A34" />
   <SolidColorBrush x:Key="RosetteTextBrush" Color="#FFFFF1C4" />
   <!-- "Curio" on the start page. -->
   <SolidColorBrush x:Key="StartNameBrush" Color="#FFEBCF8C" />
   <!-- The dark plate under the Tags page's table, rules and editor. -->
-  <SolidColorBrush x:Key="PlateBrush" Color="#D9090A1D" />
+  <SolidColorBrush x:Key="PlateBrush" Color="#D9050C18" />
 
   <!-- Gold for what Enter or the user would press first. -->
   <LinearGradientBrush x:Key="AccentFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
@@ -80,61 +87,61 @@
        grid (a narrow window). -->
   <SolidColorBrush x:Key="SidebarFillBrush" Color="Transparent" />
   <SolidColorBrush x:Key="PageFillBrush" Color="Transparent" />
-  <SolidColorBrush x:Key="PanelFillBrush" Color="#CC090A1D" />
-  <SolidColorBrush x:Key="PanelOverlayBrush" Color="#FF090A1D" />
+  <SolidColorBrush x:Key="PanelFillBrush" Color="#CC050C18" />
+  <SolidColorBrush x:Key="PanelOverlayBrush" Color="#FF050C18" />
 
   <!-- The page behind the panes: night, and in a window with room for it the bright horizon at the bottom. The night ends
        dark blue, so that text can stand anywhere on it. -->
   <LinearGradientBrush x:Key="NightSkyBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-    <GradientStop Offset="0" Color="#FF090A1D" />
-    <GradientStop Offset="0.28" Color="#FF0D102F" />
-    <GradientStop Offset="0.62" Color="#FF161B4E" />
-    <GradientStop Offset="1" Color="#FF1E2466" />
+    <GradientStop Offset="0" Color="#FF050C18" />
+    <GradientStop Offset="0.28" Color="#FF081327" />
+    <GradientStop Offset="0.62" Color="#FF0D2042" />
+    <GradientStop Offset="1" Color="#FF122A56" />
   </LinearGradientBrush>
   <LinearGradientBrush x:Key="HorizonBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-    <GradientStop Offset="0" Color="#FF090A1D" />
-    <GradientStop Offset="0.28" Color="#FF0D102F" />
-    <GradientStop Offset="0.62" Color="#FF161B4E" />
-    <GradientStop Offset="0.83" Color="#FF353E90" />
-    <GradientStop Offset="0.96" Color="#FF8A91D2" />
-    <GradientStop Offset="1" Color="#FFB9BDE6" />
+    <GradientStop Offset="0" Color="#FF050C18" />
+    <GradientStop Offset="0.28" Color="#FF081327" />
+    <GradientStop Offset="0.62" Color="#FF0D2042" />
+    <GradientStop Offset="0.83" Color="#FF24457F" />
+    <GradientStop Offset="0.96" Color="#FF7996CB" />
+    <GradientStop Offset="1" Color="#FFAEC1E2" />
   </LinearGradientBrush>
 
   <!-- The dark plate under the keys, over the horizon. -->
-  <SolidColorBrush x:Key="KeysPlateBrush" Color="#B8090A1D" />
+  <SolidColorBrush x:Key="KeysPlateBrush" Color="#B8050C18" />
   <!-- Under a sidebar heading, a blue line that fades out; the open folder's band, which fades too. -->
   <LinearGradientBrush x:Key="HeadingLineBrush" StartPoint="0%,0%" EndPoint="100%,0%">
-    <GradientStop Offset="0" Color="#FF3558D8" />
-    <GradientStop Offset="0.34" Color="#FF3558D8" />
-    <GradientStop Offset="1" Color="#003558D8" />
+    <GradientStop Offset="0" Color="#FF2561BE" />
+    <GradientStop Offset="0.34" Color="#FF2561BE" />
+    <GradientStop Offset="1" Color="#002561BE" />
   </LinearGradientBrush>
   <LinearGradientBrush x:Key="RowBandBrush" StartPoint="0%,0%" EndPoint="100%,0%">
-    <GradientStop Offset="0" Color="#FF2C49C4" />
-    <GradientStop Offset="0.46" Color="#FF2B3FA6" />
-    <GradientStop Offset="0.92" Color="#1F2B3FA6" />
+    <GradientStop Offset="0" Color="#FF2454A0" />
+    <GradientStop Offset="0.46" Color="#FF194792" />
+    <GradientStop Offset="0.92" Color="#1F194792" />
   </LinearGradientBrush>
 
   <!-- A silver frame with its curls, and the blue that stands out behind it. -->
   <LinearGradientBrush x:Key="SilverBrush" StartPoint="0%,0%" EndPoint="100%,100%">
     <GradientStop Offset="0" Color="#FFFFFFFF" />
-    <GradientStop Offset="0.3" Color="#FFA9AECF" />
-    <GradientStop Offset="0.52" Color="#FFF2F3FC" />
-    <GradientStop Offset="0.78" Color="#FF8A90B8" />
-    <GradientStop Offset="1" Color="#FFE6E8F6" />
+    <GradientStop Offset="0.3" Color="#FFA1B1CB" />
+    <GradientStop Offset="0.52" Color="#FFEFF4FB" />
+    <GradientStop Offset="0.78" Color="#FF8193B2" />
+    <GradientStop Offset="1" Color="#FFE2E9F5" />
   </LinearGradientBrush>
-  <SolidColorBrush x:Key="SilverCurlBrush" Color="#FFF4F5FF" />
+  <SolidColorBrush x:Key="SilverCurlBrush" Color="#FFF1F6FF" />
   <LinearGradientBrush x:Key="SilverShadowBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-    <GradientStop Offset="0" Color="#FF5A78F0" />
-    <GradientStop Offset="1" Color="#FF2C43B8" />
+    <GradientStop Offset="0" Color="#FF377EED" />
+    <GradientStop Offset="1" Color="#FF184CA1" />
   </LinearGradientBrush>
 
   <!-- A tile's thin silver line under the pointer, and the plate with a selected file's name. -->
-  <SolidColorBrush x:Key="SilverLineBrush" Color="#FFC9CDEA" />
+  <SolidColorBrush x:Key="SilverLineBrush" Color="#FFC2CFE7" />
   <LinearGradientBrush x:Key="SilverPlateBrush" StartPoint="0%,0%" EndPoint="100%,0%">
-    <GradientStop Offset="0" Color="#FFF4F5FD" />
-    <GradientStop Offset="1" Color="#FFD9DCEF" />
+    <GradientStop Offset="0" Color="#FFF2F6FD" />
+    <GradientStop Offset="1" Color="#FFD4DEED" />
   </LinearGradientBrush>
-  <SolidColorBrush x:Key="SilverPlateTextBrush" Color="#FF14163A" />
+  <SolidColorBrush x:Key="SilverPlateTextBrush" Color="#FF0D1A31" />
 
   <!-- Ysabeau Office is small for its size: a lower-case letter is 0.41 of it (Golos Text: 0.53). -->
   <x:Double x:Key="StartLogoSize">168</x:Double>

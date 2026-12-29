@@ -516,7 +516,10 @@ any of them). Endfield and Blue Archive follow with plans of their own.
 - Below 1200 the header's tools are icons only.
 - The file's name is 24 (board 26). The facts stay a labelled list, so in a 900 px high window the rating can end below
   the fold when a file has many tags.
-- The count ribbons stand 8 px out of their plates, so that 500,000 clears the icon.
+- **(U)** Colours after the game's menu, not the board's (2026-12-29): blues at hue 218 instead of 233, places on warm black
+  plates at 62 %, counts and tile badges as cream leaves (two round corners, two square) instead of notched ribbons, no dark
+  line in a selected tile. Sizes and places stay the board's; the lettering is 4 px lower, the icons are 29 px so that
+  500,000 clears them.
 - A file without a name has no name plate on its tile. A picture shown whole does not move when selected.
 - The board's brighter picture under the pointer is not built.
 
