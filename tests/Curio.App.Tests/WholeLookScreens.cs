@@ -14,9 +14,10 @@ using Curio.Data.Tests;
 namespace Curio.App.Tests;
 
 /// <summary>
-/// The one list of screens the whole-look tests go through. Screens that share a library are one group: the group is built
-/// once, walked screen by screen, each screen resized and checked, and the findings are kept for the tests to read. The
-/// <c>mda-size-*</c> pictures of each screen at 900 × 560 come with it.
+/// The one list of screens the whole-look tests go through, in every theme. Screens that share a library are one group:
+/// the group is built once per theme, walked screen by screen, each screen resized and checked, and the findings are kept
+/// for the tests to read. The pictures come with it: <c>mda-size-*</c> of the default theme at 900 × 560, and of another
+/// theme <c>sp-size-*</c> at both of its sizes.
 /// </summary>
 internal static class WholeLook
 {
@@ -28,6 +29,9 @@ internal static class WholeLook
     public const string Own = "own";   // a window that keeps the size it gives itself
 
     public static readonly (int Width, int Height)[] PageSizes = [(900, 560), (1200, 760), (1440, 900)];
+
+    // The other themes: the smallest window and a large one, so that CI does not get much slower.
+    private static readonly (int Width, int Height)[] OtherSizes = [PageSizes[0], PageSizes[^1]];
 
     /// <summary>Screen, its group. The order of a group is the order it is walked in.</summary>
     private static readonly (string Screen, string Group)[] List =
@@ -50,30 +54,49 @@ internal static class WholeLook
         "unused-tags", "restore-backup", "restore-empty", "move", "move-ended", "relocate",
     ];
 
-    public static TheoryData<string> Screens => new(List.Select(s => s.Screen));
+    private static bool IsDefault(string theme) => theme == ThemeList.Default.Key;
 
-    public static TheoryData<string, string> ScreensAndSizes
+    public static TheoryData<string, string> Screens
     {
         get
         {
             var data = new TheoryData<string, string>();
-            foreach (var (screen, group) in List)
+            foreach (var theme in ThemeList.All)
             {
-                var sizes = group.StartsWith("dialog-", StringComparison.Ordinal) ? [Own] : PageSizes.Select(s => $"{s.Width}x{s.Height}");
-                foreach (var size in sizes) data.Add(screen, size);
-                if (AlsoScaled.Contains(screen)) data.Add(screen, Scaled);
+                foreach (var (screen, _) in List) data.Add(theme.Key, screen);
             }
 
             return data;
         }
     }
 
-    private static readonly Dictionary<string, Task<Walk>> Groups = [];
+    public static TheoryData<string, string, string> ScreensAndSizes
+    {
+        get
+        {
+            var data = new TheoryData<string, string, string>();
+            foreach (var theme in ThemeList.All.Select(e => e.Key))
+            {
+                foreach (var (screen, group) in List)
+                {
+                    var sizes = group.StartsWith("dialog-", StringComparison.Ordinal)
+                        ? [Own]
+                        : (IsDefault(theme) ? PageSizes : OtherSizes).Select(s => $"{s.Width}x{s.Height}");
+                    foreach (var size in sizes) data.Add(theme, screen, size);
+                    if (IsDefault(theme) && AlsoScaled.Contains(screen)) data.Add(theme, screen, Scaled);
+                }
+            }
 
-    public static async Task<IReadOnlyList<LookFinding>> FindingsAsync(string screen)
+            return data;
+        }
+    }
+
+    private static readonly Dictionary<(string Theme, string Group), Task<Walk>> Groups = [];
+
+    public static async Task<IReadOnlyList<LookFinding>> FindingsAsync(string theme, string screen)
     {
         var group = List.Single(s => s.Screen == screen).Group;
-        if (!Groups.TryGetValue(group, out var task)) Groups[group] = task = RunAsync(group);
+        if (!Groups.TryGetValue((theme, group), out var task)) Groups[(theme, group)] = task = RunAsync(theme, group);
         var walk = await task;
         Assert.Contains(screen, walk.Walked);   // a screen nothing looked at has nothing wrong with it
         return [.. walk.Findings.Where(f => f.Screen == screen)];
@@ -81,10 +104,10 @@ internal static class WholeLook
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<Walk> RunAsync(string group)
+    private static async Task<Walk> RunAsync(string theme, string group)
     {
-        var walk = new Walk();
-        App.Themes.Apply("curio", ThemeMode.Dark);
+        var walk = new Walk(theme);
+        App.Themes.Apply(theme, ThemeMode.Dark);
         try
         {
             await (group switch
@@ -110,7 +133,7 @@ internal static class WholeLook
 
     // ---- walking a screen through its sizes
 
-    private sealed class Walk
+    private sealed class Walk(string theme)
     {
         public List<LookFinding> Findings { get; } = [];
 
@@ -120,7 +143,7 @@ internal static class WholeLook
         {
             Walked.Add(screen);
             window.RequestedThemeVariant = ThemeVariant.Default;   // the mode is the theme service's, as in the app
-            var sizes = resizes ? PageSizes : [(0, 0)];
+            var sizes = resizes ? IsDefault(theme) ? PageSizes : OtherSizes : [(0, 0)];
             foreach (var (width, height) in sizes)
             {
                 if (resizes) Resize(window, width, height);
@@ -128,6 +151,12 @@ internal static class WholeLook
                 await SettleAsync(window);
                 var size = resizes ? $"{width}x{height}" : Own;
                 LookChecks.Run(screen, size, window, Findings);
+                if (!IsDefault(theme))
+                {
+                    Snapshots.Capture(window, resizes ? $"sp-size-{screen}-{width}" : $"sp-size-{screen}");
+                    continue;
+                }
+
                 if (resizes && width != 900) continue;
                 if (AlsoScaled.Contains(screen))
                 {

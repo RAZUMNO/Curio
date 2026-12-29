@@ -8,6 +8,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
@@ -517,8 +518,17 @@ public class ThemeKitTests
     [InlineData("library page, wide")]   // with all of each pack's header: its pictures and its counts
     [InlineData("dialog")]
     [InlineData("empty page")]
-    public void A_real_pack_that_left_is_released(string shows)
+    [InlineData("hidden expander")]
+    [InlineData("hidden list")]   // rows with a button, in a panel that is closed
+    [InlineData("whole library")]   // preview, panels, a dialog and an empty page, one after another
+    public async Task A_real_pack_that_left_is_released(string shows)
     {
+        if (shows == "whole library")
+        {
+            await A_whole_library_releases_the_packs_it_left();
+            return;
+        }
+
         var themes = App.Themes;
         themes.Apply("curio", ThemeMode.Dark);
         Control content = shows switch
@@ -535,6 +545,12 @@ public class ThemeKitTests
             "scroll viewer" => new ScrollViewer { Content = new Border { Height = 900 } },
             "expander" => new Expander { Header = "a", Content = "b", IsExpanded = true },
             "empty page" => new EmptyNote { IconKey = "EmptyTrashGeometry", Title = "a", Text = "b" },
+            "hidden expander" => new Expander { Header = "a", Content = "b", IsExpanded = true },
+            "hidden list" => new ListBox
+            {
+                ItemsSource = new[] { "a", "b" },
+                ItemTemplate = new FuncDataTemplate<string>((text, _) => new Border { Child = new Button { Content = text } }),
+            },
             _ => new Menu { Items = { new MenuItem { Header = "a", Items = { new MenuItem { Header = "b" } } } } },
         };
         var (width, height) = shows == "library page, wide" ? (1440, 900) : (900, 560);
@@ -547,6 +563,12 @@ public class ThemeKitTests
         {
             window.Show();
             Dispatcher.UIThread.RunJobs();
+            if (shows.StartsWith("hidden", StringComparison.Ordinal))
+            {
+                content.IsVisible = false;
+                Dispatcher.UIThread.RunJobs();
+            }
+
             var left = new List<WeakReference>();
             for (var i = 0; i < 4; i++)
             {
@@ -567,6 +589,205 @@ public class ThemeKitTests
             window.Close();
             Restore();
         }
+    }
+
+    private static async Task A_whole_library_releases_the_packs_it_left()
+    {
+        var themes = App.Themes;
+        themes.Apply("curio", ThemeMode.Dark);
+        await using var f = await FolderFixture.OpenAsync(6, width: 1440, height: 900);
+        var page = f.Page;
+        var window = f.Window;
+        window.RequestedThemeVariant = ThemeVariant.Default;
+        var left = new List<WeakReference>();
+        var painters = new List<Curio.App.Themes.SilverPalace.SilverTilePainter>();
+
+        // Shown in each pack in turn, and drawn, so that each makes what it draws with.
+        void InBoth(Window shown)
+        {
+            foreach (var key in new[] { "silver-palace", "curio" })
+            {
+                left.Add(Held(themes));
+                themes.Apply(key, ThemeMode.Dark);
+                if (themes.Pack.TilePainter is Curio.App.Themes.SilverPalace.SilverTilePainter painter) painters.Add(painter);
+                Settle(window);
+                Settle(shown);
+                using var frame = shown.CaptureRenderedFrame();
+            }
+        }
+
+        var grid = page.Grid!;
+        grid.Selection.Source = grid.Items;
+        grid.Selection.Select(0);
+        page.ShowSelection();
+        await f.UntilAsync(() => page.Inspector!.HasFile, "the file's information");
+        InBoth(window);   // the preview's frame and a selected tile
+        foreach (var tab in new[] { RightPaneTab.Jobs, RightPaneTab.Review, RightPaneTab.Check, RightPaneTab.Info })
+        {
+            page.RightPane.Open(tab);
+            InBoth(window);
+        }
+
+        // A method of its own, so that no local keeps the closed dialog and with it the look it last had.
+        void Asked()
+        {
+            var dialog = new Curio.App.Views.ConfirmDialog("a", "b", "c");
+            _ = dialog.ShowDialog(window);
+            InBoth(dialog);
+            dialog.Close();
+        }
+
+        Asked();
+
+        page.SelectedView = page.NavItems.Single(n => n.Key == "trash");
+        await f.UntilAsync(() => page.IsEmpty, "the empty Trash");
+        InBoth(window);
+
+        Collect(left);
+        Assert.Equal(0, left.Count(r => r.IsAlive));
+        // And nothing that was drawn for one of them is still held.
+        Assert.NotEmpty(painters);
+        Assert.All(painters, p => Assert.Equal(0, p.Cached));
+        Assert.Equal((0, 0), (Curio.App.Themes.SilverPalace.SilverPictures.Held, Curio.App.Themes.SilverPalace.Rosette.Cached));
+        Restore();
+    }
+
+    // A row that is put away for reuse can be told its template again. The look did not change, so it keeps what it shows.
+    [AvaloniaFact]
+    public void A_hidden_control_told_the_same_template_keeps_what_it_shows()
+    {
+        var row = new ListBoxItem
+        {
+            Content = "Japanese prints", ContentTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock { Text = name }),
+        };
+        var window = new Window { Content = new ListBox { Items = { row } }, Width = 300, Height = 200 };
+        window.Show();
+        try
+        {
+            Settle(window);
+            row.IsVisible = false;
+            Settle(window);
+            var template = row.Template;
+            row.Template = null;
+            row.Template = template;
+            Settle(window);
+            row.IsVisible = true;
+            Settle(window);
+            Assert.Contains(row.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Japanese prints");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // What a person has open stays as it is; only the look changes.
+    [AvaloniaFact]
+    public async Task Switching_themes_keeps_what_is_open()
+    {
+        var themes = App.Themes;
+        themes.Apply("curio", ThemeMode.Dark);
+        await using var export = await DialogLookTests.CreateAsync("export");
+        await using var f = await FolderFixture.OpenAsync(6000, width: 1440, height: 900);
+        var page = f.Page;
+        var window = f.Window;
+        window.RequestedThemeVariant = ThemeVariant.Default;
+        using var messages = new ToastHostViewModel(AvaloniaUiDispatcher.Instance,
+            (_, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct));
+        try
+        {
+            page.Messages = messages;
+            messages.Show(new ToastMessage("Imported 3 files.", [new ToastAction("Undo", () => Task.CompletedTask)]));
+            Settle(window);
+            var view = (Curio.App.Views.LibraryPage)window.Content!;
+            var columns = view.FindControl<Grid>("LayoutGrid")!.ColumnDefinitions;
+            columns[0].Width = new GridLength(280);   // as a drag of the splitter does
+            Settle(window);
+            var results = view.GetVisualDescendants().OfType<Curio.App.Views.ResultsGrid>().Single();
+            var tiles = results.FindControl<ListBox>("Tiles")!;
+            var grid = page.Grid!;
+            grid.Selection.Source = grid.Items;
+            grid.Selection.Select(4999);
+            results.ShowTile(4999);
+            Settle(window);
+            var scroll = (ScrollViewer)tiles.Scroll!;
+            var offset = scroll.Offset.Y;
+            Assert.True(offset > 0);
+
+            var sort = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SortButton");
+            Assert.True(sort.IsEffectivelyVisible);
+            var menu = (MenuFlyout)sort.Flyout!;
+            menu.ShowAt(sort);
+            Settle(window);
+            Assert.True(menu.IsOpen);
+            var dialog = export.Dialog;
+            dialog.RequestedThemeVariant = ThemeVariant.Default;
+            _ = dialog.ShowDialog(window);
+            Settle(dialog);
+            var pattern = dialog.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PatternBox");
+            pattern.Text = "{artist} kept {name}";
+            Settle(dialog);
+
+            void Kept(string key)
+            {
+                Settle(window);
+                Settle(dialog);
+                using (Snapshots.Capture(window, $"sp-switch-{key}")) { }
+                Assert.True(dialog.IsVisible);
+                Assert.Same(pattern, dialog.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PatternBox"));
+                Assert.Equal("{artist} kept {name}", pattern.Text);
+                Assert.True(menu.IsOpen, $"{key}: the menu closed");
+                var strip = view.GetVisualDescendants().OfType<MessageStrip>().Single(s => s.IsEffectivelyVisible);
+                Assert.Contains(strip.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Classes.Contains("link"));
+                Assert.Equal([4999], grid.Selection.SelectedIndexes);
+                Assert.Equal(280, view.FindControl<Border>("Sidebar")!.Bounds.Width, 0.5);
+                // The chosen tile is still where the person looks.
+                var tile = tiles.ContainerFromIndex(4999);
+                Assert.NotNull(tile);
+                var at = tile.TranslatePoint(default, scroll)!.Value.Y;
+                Assert.True(at + tile.Bounds.Height > 0 && at < scroll.Bounds.Height, $"{key}: the chosen tile is at {at}");
+            }
+
+            Kept("curio");
+            themes.Apply("silver-palace", ThemeMode.Dark);
+            Kept("silver-palace");
+            themes.Apply("curio", ThemeMode.Dark);
+            Kept("curio-again");
+            Assert.Equal(offset, scroll.Offset.Y, 0.5);
+        }
+        finally
+        {
+            export.Dialog.Close();
+            Restore();
+        }
+    }
+
+    // What two packs need belongs in Controls or in Themes/Base: a pack's files name nothing of another pack's.
+    [Fact]
+    public void Packs_use_nothing_of_each_other()
+    {
+        var themes = Path.Combine(RepoPaths.Root, "src", "Curio.App", "Themes");
+        var packs = Directory.GetDirectories(themes).Where(d => Path.GetFileName(d) != "Base").ToDictionary(
+            d => Path.GetFileName(d),
+            d => Directory.GetFiles(d, "*", SearchOption.AllDirectories)
+                .Where(p => p.EndsWith(".cs", StringComparison.Ordinal) || p.EndsWith(".axaml", StringComparison.Ordinal))
+                .Select(p => (Name: Path.GetRelativePath(themes, p), Text: File.ReadAllText(p))).ToList());
+        Assert.True(packs.Count >= ThemeList.All.Count);
+
+        var bad = new List<string>();
+        foreach (var (other, files) in packs)
+        {
+            var types = files.SelectMany(f => Regex.Matches(f.Text, @"\b(?:class|struct|enum|interface|record(?: struct)?)\s+([A-Z]\w+)"))
+                .Select(m => m.Groups[1].Value).Distinct().ToList();
+            Assert.NotEmpty(types);
+            var named = new Regex($@"Themes[./]{other}\b|\b(?:{string.Join('|', types)})\b");
+            foreach (var (pack, own) in packs.Where(p => p.Key != other))
+            {
+                bad.AddRange(own.SelectMany(f => named.Matches(f.Text).Select(m => $"{f.Name} names {m.Value} of {other}")));
+            }
+        }
+
+        Assert.True(bad.Count == 0, string.Join(Environment.NewLine, bad.Distinct()));
     }
 
     // Something still pending, a frame or a posted job, may hold the last pack for a moment: give it time.

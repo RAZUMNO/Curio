@@ -22,6 +22,9 @@
   <Style Selector="TextBox:disabled /template/ Panel#Root">
     <Setter Property="Opacity" Value="0.45" />
   </Style>
+  <Style Selector="Expander:disabled /template/ DockPanel#Root">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
   <Style Selector="Slider:disabled /template/ Panel#Root">
     <Setter Property="Opacity" Value="0.45" />
   </Style>
