@@ -1,5 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Curio.App.Resources;
 using Curio.App.ViewModels;
 
 namespace Curio.App.Views;
@@ -11,6 +18,19 @@ public partial class SettingsSections : UserControl
         AvaloniaProperty.RegisterDirect<SettingsSections, bool>(nameof(OnAppearance), s => s.OnAppearance);
 
     private bool _onAppearance;
+    private NavigationMethod? _onThemes;   // how the focus came to a theme's card; null while it is elsewhere
+
+    /// <summary>A theme's picture, from its address. Read anew for each window, so that nothing stays in memory.</summary>
+    public static IValueConverter Picture { get; } = new FuncValueConverter<string?, Bitmap?>(static address =>
+    {
+        if (address is null) return null;
+        using var stream = AssetLoader.Open(new Uri(address));
+        return new Bitmap(stream);
+    });
+
+    /// <summary>What a screen reader adds to the name of a theme without a light version.</summary>
+    public static IValueConverter NightOnly { get; } =
+        new FuncValueConverter<bool, string?>(static hasLight => hasLight ? null : Strings.ThemeNightOnly);
 
     public SettingsSections()
     {
@@ -22,6 +42,18 @@ public partial class SettingsSections : UserControl
         };
         SectionList.SelectedIndex = 0;
         ShowSection();
+        AddHandler(GotFocusEvent, (_, e) =>
+            _onThemes = e.Source is Visual card && ThemeBox.IsVisualAncestorOf(card) ? e.NavigationMethod : null);
+        ThemeBox.SelectionChanged += (_, _) => Dispatcher.UIThread.Post(FocusTheme, DispatcherPriority.Loaded);
+    }
+
+    // Another theme builds the list's cards anew, and the one with the focus goes with the old ones.
+    private void FocusTheme()
+    {
+        if (_onThemes is not { } method || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not null) return;
+        UpdateLayout();
+        ThemeBox.ContainerFromIndex(ThemeBox.SelectedIndex)?.Focus(
+            method == NavigationMethod.Pointer ? NavigationMethod.Pointer : NavigationMethod.Tab);
     }
 
     public bool OnAppearance

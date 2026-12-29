@@ -422,10 +422,6 @@ starts Curio, or the `start` command of the update program, if it can wait for a
 
 ## Priority 4: maybe
 
-### ts-2t3 · Cancel in Settings right after the theme button can leave the screen and the settings file different
-
-ThemeService/AppearanceViewModel.Undo: Cancel before the button's write is reported (locked settings file, about 0.2 s) shows Dark while the file says light. Let Undo wait for the running writes, as Save does. From MD-a's final review.
-
 ### ts-9yq · ThemeKitTests.A_pack_that_left_is_released_and_not_kept depends on garbage collection
 
 May flake on a slow machine; waits up to 20 s today.

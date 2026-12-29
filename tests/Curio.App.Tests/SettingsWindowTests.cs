@@ -20,7 +20,7 @@ public sealed class SettingsWindowTests
 
     private static readonly string[][] Controls =
     [
-        ["ModeBox"],
+        ["ThemeBox", "ModeBox"],
         ["FilesRootBox", "MoveButton", "ForgetOldFolderButton", "BackupBox", "BrowseButton"],
         ["TrashDaysBox", "RememberBox", "NearMatchBox"],
         ["PixelLimitBox", "CacheCapBox", "RebuildButton", "PlayBox", "PlayWhileScrollingBox"],
@@ -109,7 +109,7 @@ public sealed class SettingsWindowTests
     });
 
     [AvaloniaTheory]
-    [InlineData(0, "ModeBox,CancelButton,SaveButton")]
+    [InlineData(0, "ThemeBox,ModeBox,CancelButton,SaveButton")]
     [InlineData(1, "FilesRootBox,MoveButton,BackupBox,BrowseButton,CancelButton,SaveButton")]
     [InlineData(2, "TrashDaysBox,RememberBox,NearMatchBox,CancelButton,SaveButton")]
     [InlineData(3, "PixelLimitBox,CacheCapBox,RebuildButton,PlayBox,PlayWhileScrollingBox,CancelButton,SaveButton")]

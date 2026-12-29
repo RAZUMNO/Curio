@@ -106,7 +106,7 @@ public class ThemeKitTests
     public void A_pack_replaces_one_controls_shape_by_its_templates_key()
     {
         var replaced = new FuncControlTemplate<Button>((_, _) => new Border { Name = "Slanted" });
-        var other = new ThemeEntry("other", "Other", () =>
+        var other = new ThemeEntry("other", "Other", true, "", () =>
         {
             var pack = ThemeList.Default.Create();
             pack.Resources["ButtonTemplate"] = replaced;
@@ -436,7 +436,7 @@ public class ThemeKitTests
     public void A_pack_that_left_is_released_and_not_kept()
     {
         var released = 0;
-        var other = new ThemeEntry("other", "Other", () => new Renamed(ThemeList.Default.Create()) { Released = () => released++ });
+        var other = new ThemeEntry("other", "Other", true, "", () => new Renamed(ThemeList.Default.Create()) { Released = () => released++ });
         var themes = new ThemeService(Application.Current!, null) { Find = key => key == "other" ? other : ThemeList.Find(key) };
         var window = new Window
         {
@@ -809,7 +809,7 @@ public class ThemeKitTests
 
     private static ThemeService WithOtherPack()
     {
-        var other = new ThemeEntry("other", "Other", () => new OtherPack());
+        var other = new ThemeEntry("other", "Other", false, "", () => new OtherPack());
         return new ThemeService(Application.Current!, null) { Find = key => key == "other" ? other : ThemeList.Find(key) };
     }
 
@@ -864,7 +864,7 @@ public class ThemeKitTests
     // Curio's pack under another key, with some of its tokens replaced.
     private static ThemeService WithOwnTokens(Action<IResourceDictionary> give, Func<Control>? header = null)
     {
-        var other = new ThemeEntry("other", "Other", () =>
+        var other = new ThemeEntry("other", "Other", true, "", () =>
         {
             var pack = new Renamed(ThemeList.Default.Create()) { Header = header ?? (() => new Border()) };
             give(pack.Resources);
@@ -1021,7 +1021,7 @@ public class ThemeKitTests
         using var tmp = new TempDir();
         var store = new AppSettingsStore(Path.Combine(tmp.Path, "settings.json"));
         store.Save(new AppSettings { Theme = "other", ThemeMode = "light" });
-        var entry = new ThemeEntry("other", "Other", () => new OtherPack());
+        var entry = new ThemeEntry("other", "Other", false, "", () => new OtherPack());
         var themes = new ThemeService(Application.Current!, store) { Find = key => key == "other" ? entry : ThemeList.Find(key) };
         var changes = 0;
         try

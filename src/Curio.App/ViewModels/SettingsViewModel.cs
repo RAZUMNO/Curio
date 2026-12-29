@@ -411,13 +411,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         // layer would silently use the default instead.
         Validate(nameof(BackupFolder));
         if (Refused()) return;
-        // Kept before the first wait: the library can close while it saves, and the window then undoes what was not kept.
-        if (_appearance?.Keep() is { } unkept)
-        {
-            StatusText = string.Format(CultureInfo.CurrentCulture, Strings.SettingsSaveFailed, unkept);
-            return;
-        }
-
         // The current settings, not the ones the window opened with: only what the user edited here is replaced.
         var current = _host.Session.Settings;
         var next = current;
@@ -431,6 +424,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             var gb = Number(ThumbCacheCapGb, MinCacheCapGb, MaxCacheCapGb)!.Value;
             next = next with { ThumbCacheCapBytes = (long)decimal.Round(gb * BytesPerGb) };
+        }
+
+        // Asked for before the first wait: the library can close while it saves, and the window then shows what is being
+        // written and not what was stored before.
+        if (_appearance is { } appearance && await appearance.KeepAsync() is { } unkept)
+        {
+            StatusText = string.Format(CultureInfo.CurrentCulture, Strings.SettingsSaveFailed, unkept);
+            return;
         }
 
         try
