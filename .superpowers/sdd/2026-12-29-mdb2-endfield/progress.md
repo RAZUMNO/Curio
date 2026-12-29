@@ -89,3 +89,8 @@
     buttons, no colour line under the name (user), dot spacing.
   - Ruling 12: the game's edged rows have faint height lines; ours get them in fix round B (facts box, Settings rows) — flat
     surfaces were what the user found wrong in Silver Palace — costs one style if not liked.
+- Checkpoint B (Opus Low over Tasks 4 to 7): no Critical, one Important (chosen rows of the Tags page hardly seen), six Minor.
+- Fix round B: complete (6e4bfce; Tags page and Settings looked at by the controller). All seven, and the faint height lines of
+  ruling 12. App tests 4036 pass, 60 skipped, 1 failed under load (`A_picture_that_takes_long…`, untouched code) and passes alone.
+  - For the backlog (Task 8): the keyboard ring is under 3 : 1 on Curio's chosen theme card and chosen light/dark segment, and on Silver
+    Palace's chosen theme card.
