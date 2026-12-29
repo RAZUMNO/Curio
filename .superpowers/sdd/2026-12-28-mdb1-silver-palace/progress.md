@@ -61,3 +61,5 @@
   the place names, the waiting star is cut at the window's edge in the low header.
 - Task 5: complete (58644a9, 03bd7fe, easy: no review of its own; page pictures compared with the board by the controller).
   3148 pass. Header flaws fixed in the first commit. Carried into Task 7: `NotYetInSilverPalace` in `PageSnapshotTests` goes.
+- Task 6: complete (4a15b9b, easy: no review of its own; tiles looked at by the controller). 3156 pass; worst grid step 9.4 ms (all
+  tiles selected, a page; budget 16; Curio 6.4). `GridPadding` is per pack now. Pictures posted in the thread.
