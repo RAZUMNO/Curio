@@ -62,11 +62,11 @@ def mirror(shape):
 
 def inbox():
     # A diamond comes down into a tray whose front is folded like an envelope.
-    body = poly((1.5, 13), (16, 24), (30.5, 13), (30.5, 30.5), (1.5, 30.5))
-    fold = line((-1, 15.2), (16, 28.1), (33, 15.2), w=1.7)
-    foot = box(6, 26.6, 26, 28.2).difference(poly((9, 24), (16, 29.4), (23, 24)).buffer(1.2, join_style="mitre"))
-    drop = diamond(16, 7.4, 6.4).difference(outline(diamond(16, 7.4, 4), 1.3))
-    ears = mirror(poly((1.5, 5.5), (7.5, 5.5), (7.5, 7.7), (3.7, 7.7), (3.7, 11.4), (1.5, 9.8)))
+    body = poly((3, 11.6), (16, 22.6), (29, 11.6), (29, 30.8), (3, 30.8))
+    fold = line((0, 13.6), (16, 27.1), (32, 13.6), w=1.7)
+    foot = box(7, 26.9, 25, 28.5).difference(poly((9, 22), (16, 28.6), (23, 22)).buffer(1.2, join_style="mitre"))
+    drop = diamond(16, 7.4, 6.6).difference(outline(diamond(16, 7.4, 4.1), 1.3))
+    ears = mirror(poly((3, 3.6), (8.4, 3.6), (8.4, 5.8), (5.2, 5.8), (5.2, 9.8), (3, 8)))
     return [body.difference(fold).difference(foot), drop, ears]
 
 
@@ -91,11 +91,11 @@ def tags():
 
 def trash():
     # A bin like an urn: a lid with a diamond for a knob, ribs, and a foot.
-    lid = [diamond(16, 3.7, 3.3), poly((4, 7.2), (28, 7.2), (30, 10.4), (2, 10.4))]
-    body = poly((4.6, 12.2), (27.4, 12.2), (24.8, 27), (7.2, 27))
-    ribs = [poly((9, 14.6), (11, 14.6), (12, 24.6), (10.5, 24.6)), box(15, 14.6, 17, 24.6)]
+    lid = [diamond(16, 3.5, 2.7), poly((6, 6.6), (26, 6.6), (27.8, 9.8), (4.2, 9.8))]
+    body = poly((6.4, 11.6), (25.6, 11.6), (23.6, 27.2), (8.4, 27.2))
+    ribs = [poly((10, 14), (11.8, 14), (12.6, 24.8), (11.2, 24.8)), box(15.1, 14, 16.9, 24.8)]
     ribs.append(affinity.scale(ribs[0], -1, 1, origin=(16, 16)))
-    return lid + [body.difference(unary_union(ribs)), poly((6, 28.4), (26, 28.4), (27.4, 30.8), (4.6, 30.8))]
+    return lid + [body.difference(unary_union(ribs)), poly((7.6, 28.6), (24.4, 28.6), (25.8, 31), (6.2, 31))]
 
 
 def jobs():

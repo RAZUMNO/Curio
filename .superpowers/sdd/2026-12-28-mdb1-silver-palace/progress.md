@@ -107,3 +107,5 @@
   Done inline: icons, fonts, painted pictures, plates, red dot (spec, "Build amendments (MD-b)"). Ruling: tile mats are 80 %
   night, no less, so that text on them stays readable on white. Ruling: in fields at 125 and 150 % the capitals stand up to
   1.2 px high, because layout and text both round; at 100 % they are centred.
+- RAZUMNO (2026-12-29 13:12 UTC): icons look squashed; larger and higher, counts may cover them. Done inline, Inbox and Trash redrawn
+  less wide. Ruling: in a low window the icon stays beside the name, in the middle of the plate; there is no room above it.

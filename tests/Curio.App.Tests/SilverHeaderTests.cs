@@ -137,14 +137,23 @@ public sealed class SilverHeaderTests : IDisposable
         }
 
         for (var i = 1; i < boxes.Count; i++) Assert.False(boxes[i - 1].Intersects(boxes[i]));
+        // A count may cover a corner of the drawing, as in the game, but never the name.
+        var names = Header(f.Window).GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.IsEffectivelyVisible && t.Classes.Contains("placename")).ToList();
+        if (width >= 1100 || height < 700) Assert.Equal(4, names.Count);
+        foreach (var name in names)
+        {
+            // The line is higher than its letters: these start about a quarter down.
+            var line = Box(f.Window, name);
+            var letters = line.WithY(line.Y + (line.Height / 4)).WithHeight(line.Height * 3 / 4);
+            Assert.All(boxes, box => Assert.False(box.Deflate(0.5).Intersects(letters), $"the ribbon {box} covers {name.Text} {letters}"));
+        }
+
         var icons = Header(f.Window).GetVisualDescendants().OfType<ThemeIcon>()
             .Where(i => i.IsEffectivelyVisible && i.FindAncestorOfType<Button>() is { } b && b.Classes.Contains("plate"))
-            .Select(i => Box(f.Window, i).Deflate(i.Size * 2 / 32)).ToList();   // the drawings keep 2 of their 32 free
+            .Select(i => Box(f.Window, i)).ToList();
         Assert.Equal(8, icons.Count);
-        foreach (var icon in icons)
-        {
-            Assert.All(boxes, box => Assert.False(box.Deflate(1.5).Intersects(icon), $"the ribbon {box} covers the icon {icon}"));
-        }
+        foreach (var icon in icons) Assert.All(boxes, box => Assert.True(box.Bottom <= icon.Center.Y + 0.5, $"{box} covers half of {icon}"));
 
         if (width >= 1100 && height >= 700)
         {
@@ -165,6 +174,9 @@ public sealed class SilverHeaderTests : IDisposable
         var ribbon = Box(window, header.GetVisualDescendants().OfType<Panel>().First(p => p.Name == "Ribbon"));
         Assert.Equal(new Rect(18, 81, 98, 64), plate);
         Assert.Equal((84.0, 16.0, 116.0), (ribbon.Top, ribbon.Height, ribbon.Right));
+        // The drawing stands in the upper part of its plate, as in the game: from a tenth to over a half of its height.
+        var icon = Box(window, header.GetVisualDescendants().OfType<ThemeIcon>().First(i => i.FindAncestorOfType<Button>() is { } b && b.Classes.Contains("plate")));
+        Assert.Equal((87.0, 30.0, plate.Center.X), (icon.Top, icon.Height, icon.Center.X));
         Assert.Equal(16, Box(window, Part<Control>(window, "Wordmark")).Left);
         Assert.Equal(56, Box(window, Part<Control>(window, "Raven")).Top);
         Assert.Equal((31.0, 69.0), (Box(window, f.Named<TextBox>("SearchText")).Top, Box(window, f.Named<TextBox>("SearchText")).Bottom));

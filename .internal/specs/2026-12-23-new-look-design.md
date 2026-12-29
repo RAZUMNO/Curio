@@ -526,6 +526,8 @@ any of them). Endfield and Blue Archive follow with plans of their own.
   a gold band with mosaics, scrolls and arches; a worn surface and a gold foot line on the plates; the game's red dot, not a
   star, where something waits. All of it is drawn by `docs/design/icon/silver-icons.py` and `silver-paint.py`, nothing is the
   game's. Text sizes are Curio's again (12 to 14).
+- **(U)** Icons stand in the upper part of their plate, as in the game, and a count may cover a corner of them (2026-12-29): 30 px
+  high, 6 px down, 4 px over the name. The count never covers the name.
 - A file without a name has no name plate on its tile. A picture shown whole does not move when selected.
 - The board's brighter picture under the pointer is not built.
 
