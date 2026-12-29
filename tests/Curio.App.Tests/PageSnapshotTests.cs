@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Resources;
 using Curio.App.Services;
@@ -334,6 +335,34 @@ public class PageSnapshotTests
         Readable(window, name);
         page.Messages = null;
         if (release is not null) await release();
+    }
+
+    // The count beside Check is read on a worker and can arrive at any time: it moves the tools to its left. Here it
+    // arrives while the check looks at the page, as under load.
+    [AvaloniaTheory]
+    [MemberData(nameof(PackData.Keys), MemberType = typeof(PackData))]
+    public async Task A_late_count_does_not_put_words_beside_their_picture(string key)
+    {
+        App.Themes.Apply(key, ThemeMode.Dark);
+        try
+        {
+            await using var f = await FolderFixture.OpenAsync(3, width: 1440, height: 900);
+            f.Window.RequestedThemeVariant = ThemeVariant.Default;
+            var check = f.Page.CheckPanel!;
+            await check.RefreshAsync();
+            await WholeLook.SettleAsync(f.Window);
+            Assert.Equal(0, check.Count);
+
+            Dispatcher.UIThread.Post(() =>
+                typeof(LibraryCheckViewModel).GetProperty(nameof(LibraryCheckViewModel.Count))!.SetValue(check, 12));
+
+            Readable(f.Window, $"contrast-{key}-late-count");
+            Assert.Equal(12, check.Count);
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
+        }
     }
 
     private static List<BannerViewModel> Banners() =>

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.VisualTree;
@@ -181,6 +182,41 @@ internal static class LookChecks
     /// </summary>
     public static List<string> Contrast(Window window, string? name = null)
     {
+        // The words' places and the frame must show one state. Taking the frame runs what waits on the UI thread, and a
+        // number that arrives then (a count read on a worker) moves what is beside it: the places are read again after
+        // the frame, and a frame that is not of the state they were read in is taken anew.
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var before = Read(window);
+            var hidden = before.Texts.Select(t => t.SetValue(Visual.OpacityProperty, 0d, Avalonia.Data.BindingPriority.Animation)).ToList();
+            WriteableBitmap frame;
+            try
+            {
+                frame = Snapshots.Capture(window, name ?? "contrast-last");
+            }
+            finally
+            {
+                foreach (var one in hidden) one?.Dispose();
+            }
+
+            using (frame)
+            {
+                var after = Read(window);
+                if (after.Texts.SequenceEqual(before.Texts) && after.Words.Select(Where).SequenceEqual(before.Words.Select(Where)))
+                    return Judge(window, frame, after.Words, after.Found);
+            }
+        }
+
+        return ["The window does not come to rest: its words moved while each of 10 frames was taken."];
+
+        static (TextBlock, Color, double, string) Where((TextBlock Text, Color Ink, double Alpha, List<Rect> Lines) word) =>
+            (word.Text, word.Ink, word.Alpha, string.Join(';', word.Lines));
+    }
+
+    // The shown texts, what each is written with and where its lines are.
+    private static (List<TextBlock> Texts, List<(TextBlock Text, Color Ink, double Alpha, List<Rect> Lines)> Words, List<string> Found)
+        Read(Window window)
+    {
         var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToList();
         var read = new List<(TextBlock Text, Color Ink, double Alpha, List<Rect> Lines)>();
         var found = new List<string>();
@@ -200,39 +236,36 @@ internal static class LookChecks
             read.Add((text, brush.Color, seen * brush.Opacity * brush.Color.A / 255, lines));
         }
 
-        var hidden = texts.Select(t => t.SetValue(Visual.OpacityProperty, 0d, Avalonia.Data.BindingPriority.Animation)).ToList();
-        try
+        return (texts, read, found);
+    }
+
+    private static List<string> Judge(Window window, WriteableBitmap frame,
+        List<(TextBlock Text, Color Ink, double Alpha, List<Rect> Lines)> read, List<string> found)
+    {
+        using var pixels = frame.Lock();
+        var red = pixels.Format == Avalonia.Platform.PixelFormat.Rgba8888 ? 0 : 16;
+        var scale = window.RenderScaling;
+        var row = new int[pixels.Size.Width];
+        foreach (var (text, ink, alpha, lines) in read)
         {
-            using var frame = name is null ? Snapshots.Capture(window, "contrast-last") : Snapshots.Capture(window, name);
-            using var pixels = frame.Lock();
-            var red = pixels.Format == Avalonia.Platform.PixelFormat.Rgba8888 ? 0 : 16;
-            var scale = window.RenderScaling;
-            var row = new int[pixels.Size.Width];
-            foreach (var (text, ink, alpha, lines) in read)
+            var (all, bad, worst, at) = (0, 0, 21.0, default(Color));
+            foreach (var line in lines)
             {
-                var (all, bad, worst, at) = (0, 0, 21.0, default(Color));
-                foreach (var line in lines)
+                for (var y = (int)(line.Top * scale); y < Math.Min((int)(line.Bottom * scale), pixels.Size.Height); y++)
                 {
-                    for (var y = (int)(line.Top * scale); y < Math.Min((int)(line.Bottom * scale), pixels.Size.Height); y++)
+                    System.Runtime.InteropServices.Marshal.Copy(pixels.Address + (y * pixels.RowBytes), row, 0, row.Length);
+                    for (var x = (int)(line.Left * scale); x < Math.Min((int)(line.Right * scale), row.Length); x++)
                     {
-                        System.Runtime.InteropServices.Marshal.Copy(pixels.Address + (y * pixels.RowBytes), row, 0, row.Length);
-                        for (var x = (int)(line.Left * scale); x < Math.Min((int)(line.Right * scale), row.Length); x++)
-                        {
-                            var behind = Color.FromRgb((byte)(row[x] >> red), (byte)(row[x] >> 8), (byte)(row[x] >> (16 - red)));
-                            var ratio = ThemeKitTests.Contrast(Over(ink, alpha, behind), behind);
-                            all++;
-                            if (ratio < 4.5) bad++;
-                            if (ratio < worst) (worst, at) = (ratio, behind);
-                        }
+                        var behind = Color.FromRgb((byte)(row[x] >> red), (byte)(row[x] >> 8), (byte)(row[x] >> (16 - red)));
+                        var ratio = ThemeKitTests.Contrast(Over(ink, alpha, behind), behind);
+                        all++;
+                        if (ratio < 4.5) bad++;
+                        if (ratio < worst) (worst, at) = (ratio, behind);
                     }
                 }
-
-                if (bad > all * 0.02) found.Add($"{Say(text)}: {100.0 * bad / all:0} % under 4.5, the worst {worst:0.0} on {at}");
             }
-        }
-        finally
-        {
-            foreach (var one in hidden) one?.Dispose();
+
+            if (bad > all * 0.02) found.Add($"{Say(text)}: {100.0 * bad / all:0} % under 4.5, the worst {worst:0.0} on {at}");
         }
 
         return found;
