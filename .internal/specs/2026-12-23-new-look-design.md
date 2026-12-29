@@ -111,7 +111,7 @@ Rules:
 |---|---|---|
 | Curio | Golos Text 400, 500, 600, 700 | same |
 | Silver Palace | Inter 400, 500, 600, 700 (until 2026-12-29 Ysabeau Office) | EB Garamond 400, 500 (Oranienbaum) |
-| Arknights: Endfield | Onest 400, 500, 600, 700, 800 | same; the CURIO lettering is drawn as shapes |
+| Arknights: Endfield | Google Sans 400, 500, 600, 700 (until 2026-12-29 Onest; the game has HarmonyOS Sans) | same; the CURIO lettering is drawn as shapes |
 | Blue Archive | M PLUS 1p 500, 700, 800, 900 | same; "Curio" and the big number in Russo One, slanted |
 
 - All are SIL Open Font License, embedded in the app and listed in `THIRD-PARTY.md`. All have Latin and Cyrillic
