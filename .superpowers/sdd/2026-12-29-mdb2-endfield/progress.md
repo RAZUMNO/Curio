@@ -71,3 +71,8 @@
   - Carried into Task 7: the start page's and Opening's column stands left in the disc: centre it, with the CURIO lettering as the
     plan says; no dots of the field behind body text; the title bar's strip on these two pages has another colour than the page;
     Opening's Cancel stands 10 px left of its bar. And the cause of the "Jobs, Review, Check" readability failure (four times now).
+- Task 6: complete (bf061f7, 36ae688). First round made four faces of the variable font in memory with changed line metrics.
+  - Ruling 10: the font's licence forbids changes, so Curio uses the three single-weight files of OpenHarmony 4.0 (Regular, Medium, Bold,
+    0.44 MB) byte for byte; the plan's file is replaced — costs a changed address if wrong. Weight 600 is drawn by Bold.
+  - App tests in three parts: 3888 pass, 60 skipped, 0 failed. Online 184. With the real font 93 pass, words within 0.5 px of the middle.
+  - Quick Opus Low pass: no Critical, no Important, seven Minor; all go into Task 7's fix commit.
