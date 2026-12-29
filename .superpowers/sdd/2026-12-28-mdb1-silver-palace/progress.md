@@ -46,3 +46,8 @@
     bounds are unchanged — its font puts capitals 0.65 px low and layout rounds to whole px — costs a barely lower label.
   - Skipped: seeing a tokens-only pack fail by name (the failing names were seen in Task 1's tests instead).
   - Carried into Task 5: `PanelFillBrush` is nearly solid (F2) instead of the board's .8, for narrow windows.
+- Task 3: built (7adcf09), 3040 pass, 1 (a Tab-stop count, the list is a new stop) corrected after it. Settings pictures looked at.
+  Quick Opus Low pass: approved, four Minor. Checkpoint A (Opus Low over Tasks 1 to 3): no Critical, three Important (packs kept
+  in memory while a scroll bar or slider shows; close cross unreadable under the pointer; a sentence in THIRD-PARTY.md).
+  Fix round A (`fix-a-brief.md`) takes all three and the Minor ones.
+  - Carried into Task 7: Start and Opening pages set only `Outside`, `Art` stays true in low windows.
