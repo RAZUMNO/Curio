@@ -106,12 +106,16 @@ public sealed class RoundNote : Panel
         var round = _disc > 0;
         var centre = new Point(size.Width / 2, (size.Height / 2) - Lift);
         Screen.Arrange(round ? new Rect(centre.X - (Field.Width / 2), centre.Y - (Field.Height / 2), Field.Width, Field.Height) : default);
+        var words = new List<Rect>();
         foreach (var (part, top) in Places(round ? Apart : Close, round ? centre.Y + _top : 0))
         {
             var wide = Math.Min(part.DesiredSize.Width, size.Width);
-            part.Arrange(new Rect((size.Width - wide) / 2, top, wide, part.DesiredSize.Height));
+            var at = new Rect((size.Width - wide) / 2, top, wide, part.DesiredSize.Height);
+            part.Arrange(at);
+            words.Add(part is TextBlock text ? WordRects.Words(text, at.Size).Translate(at.Position) : at);
         }
 
+        if (Screen.Words is not { } before || !before.SequenceEqual(words)) Screen.Words = words;
         return size;
     }
 }

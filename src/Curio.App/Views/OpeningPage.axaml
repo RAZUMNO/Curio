@@ -18,8 +18,7 @@
         <!-- Its room is kept, so that the stage does not move when Cancel goes. -->
         <Border Height="{StaticResource OpeningCancelHeight}">
           <Button x:Name="CancelButton" Classes="quiet" Content="{x:Static res:Strings.CommonCancel}"
-                  Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}"
-                  Margin="{StaticResource PanelQuietLeadMargin}" />
+                  Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" />
         </Border>
       </StackPanel>
     </Panel>

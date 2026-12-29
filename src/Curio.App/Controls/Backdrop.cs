@@ -13,6 +13,9 @@ public sealed class Backdrop : TemplatedControl
     public static readonly StyledProperty<bool> ArtProperty = AvaloniaProperty.Register<Backdrop, bool>(nameof(Art), true);
     public static readonly StyledProperty<bool> OutsideProperty = AvaloniaProperty.Register<Backdrop, bool>(nameof(Outside));
 
+    public static readonly StyledProperty<IReadOnlyList<Rect>?> WordsProperty =
+        AvaloniaProperty.Register<Backdrop, IReadOnlyList<Rect>?>(nameof(Words));
+
     public Backdrop()
     {
         IsHitTestVisible = false;
@@ -32,6 +35,20 @@ public sealed class Backdrop : TemplatedControl
         get => GetValue(OutsideProperty);
         set => SetValue(OutsideProperty, value);
     }
+
+    /// <summary>Where words stand on it, in its coordinates, so that a theme can keep its picture clear of them.</summary>
+    public IReadOnlyList<Rect>? Words
+    {
+        get => GetValue(WordsProperty);
+        set => SetValue(WordsProperty, value);
+    }
+
+    /// <summary>Keeps <see cref="Words"/> at what <paramref name="column"/> shows.</summary>
+    internal void FollowWords(Control column) => column.LayoutUpdated += (_, _) =>
+    {
+        var now = WordRects.Of(column, this);
+        if (Words is not { } before || !before.SequenceEqual(now)) Words = now;
+    };
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {

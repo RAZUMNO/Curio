@@ -13,6 +13,7 @@ public partial class OpeningPage : UserControl
     {
         InitializeComponent();
         WindowHeight.Follow(this, Behind);
+        Behind.FollowWords(OpeningColumn);
     }
 
     /// <summary>Test seam: the wait before the column shows.</summary>

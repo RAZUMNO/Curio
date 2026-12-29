@@ -221,6 +221,19 @@ public sealed class EndfieldScreensTests : IDisposable
         if (!round) return;
         // All of it inside the disc, round its middle.
         var field = note.GetVisualDescendants().OfType<RadarField>().Single();
+        // No dot and no dash of the disc under a word, the icon or a button.
+        Assert.NotEmpty(field.Marks);
+        var toWindow = field.TransformToVisual(f.Window)!.Value;
+        foreach (var mark in field.Marks)
+        {
+            var there = mark.TransformToAABB(toWindow);
+            foreach (var (part, at) in parts)
+            {
+                var own = part is TextBlock text ? WordRects.Words(text, at.Size).Translate(at.Position) : at;
+                Assert.False(own.Intersects(there), $"{there} under {part.GetType().Name} at {own}");
+            }
+        }
+
         var centre = field.TranslatePoint(new Point(field.Bounds.Width / 2, field.Bounds.Height / 2), f.Window)!.Value;
         foreach (var (part, at) in parts)
         {

@@ -516,6 +516,55 @@
     <Setter Property="BoxShadow" Value="{DynamicResource EdgeShadow}" />
   </Style>
 
+  <!-- ==== Start and Opening: everything in the middle of the round screen, and the page's picture behind the window's
+       buttons too. -->
+  <Style Selector="ctl|HeaderStrip Border#Strip">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ctl|HeaderStrip.bare Border#Strip">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <!-- Narrow enough for the disc: 464 across. -->
+  <Style Selector="views|StartPage StackPanel#StartColumn">
+    <Setter Property="Width" Value="340" />
+  </Style>
+  <!-- The drawn lettering CURIO in place of the mark and the name. -->
+  <Style Selector="views|StartPage ContentControl#StartLogo">
+    <Setter Property="Width" Value="226" />
+    <Setter Property="Height" Value="54" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="0,0,0,24" />
+  </Style>
+  <Style Selector="views|StartPage.low ContentControl#StartLogo">
+    <Setter Property="Width" Value="184" />
+    <Setter Property="Height" Value="44" />
+  </Style>
+  <Style Selector="views|StartPage TextBlock.appname">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="views|StartPage TextBlock">
+    <Setter Property="TextAlignment" Value="Center" />
+  </Style>
+  <Style Selector="views|StartPage Button#RestoreButton">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="views|StartPage StackPanel#StartButtons">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="views|StartPage Border#UpdatesBox">
+    <Setter Property="Margin" Value="0,16,0,0" />
+  </Style>
+  <Style Selector="views|StartPage WrapPanel#UpdateLine">
+    <Setter Property="ItemsAlignment" Value="Center" />
+  </Style>
+  <Style Selector="views|OpeningPage TextBlock#StageText">
+    <Setter Property="TextAlignment" Value="Center" />
+  </Style>
+  <Style Selector="views|OpeningPage Button#CancelButton">
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+
   <!-- ==== An empty page (RoundNote): as in Curio, and larger on the round screen. ==== -->
   <Style Selector="ef|RoundNote > ctl|ThemeIcon">
     <Setter Property="Size" Value="56" />

@@ -324,6 +324,27 @@
     <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
   </Style>
 
+  <!-- The Start and Opening pages: here, so that a pack can set them otherwise. A low window has the class low. -->
+  <Style Selector="views|StartPage StackPanel#StartColumn">
+    <Setter Property="Width" Value="{DynamicResource StartPageWidth}" />
+  </Style>
+  <Style Selector="views|StartPage ContentControl#StartLogo">
+    <Setter Property="Width" Value="{DynamicResource StartLogoSize}" />
+    <Setter Property="Height" Value="{DynamicResource StartLogoSize}" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="Margin" Value="{DynamicResource StartLogoMargin}" />
+  </Style>
+  <Style Selector="views|StartPage.low ContentControl#StartLogo">
+    <Setter Property="Width" Value="{DynamicResource StartLogoLowSize}" />
+    <Setter Property="Height" Value="{DynamicResource StartLogoLowSize}" />
+  </Style>
+  <Style Selector="views|StartPage Border#UpdatesBox">
+    <Setter Property="Margin" Value="{DynamicResource StartUpdatesMargin}" />
+  </Style>
+  <Style Selector="views|OpeningPage Button#CancelButton">
+    <Setter Property="Margin" Value="{DynamicResource PanelQuietLeadMargin}" />
+  </Style>
+
   <!-- The strip at the top of the Start and Opening pages (Controls/HeaderStrip.axaml). -->
   <Style Selector="ctl|HeaderStrip Border#Strip">
     <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />

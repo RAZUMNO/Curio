@@ -6,29 +6,15 @@
              xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Views.StartPage" ClipToBounds="False"
              x:DataType="vm:StartPageViewModel">
-  <UserControl.Styles>
-    <Style Selector="ContentControl#StartLogo">
-      <Setter Property="Width" Value="{DynamicResource StartLogoSize}" />
-      <Setter Property="Height" Value="{DynamicResource StartLogoSize}" />
-    </Style>
-    <!-- A low window (WindowHeight). -->
-    <Style Selector=":is(UserControl).low ContentControl#StartLogo">
-      <Setter Property="Width" Value="{DynamicResource StartLogoLowSize}" />
-      <Setter Property="Height" Value="{DynamicResource StartLogoLowSize}" />
-    </Style>
-  </UserControl.Styles>
-
   <Border Background="{DynamicResource SurfaceBaseBrush}" Margin="{StaticResource UnderStripMargin}"
           Padding="{StaticResource UnderStripPadding}">
     <Panel>
       <ctl:Backdrop x:Name="Behind" Outside="True" Margin="{StaticResource UnderStripMargin}" />
-      <StackPanel x:Name="StartColumn" Width="{StaticResource StartPageWidth}"
-                  HorizontalAlignment="Center" VerticalAlignment="Center">
-        <ContentControl x:Name="StartLogo" HorizontalAlignment="Left" Margin="{StaticResource StartLogoMargin}" Focusable="False"
-                        Content="{Binding}" ContentTemplate="{DynamicResource LogoTemplate}" />
+      <StackPanel x:Name="StartColumn" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <ContentControl x:Name="StartLogo" Focusable="False" Content="{Binding}" ContentTemplate="{DynamicResource LogoTemplate}" />
         <TextBlock Classes="appname" Text="{x:Static res:Strings.AppTitle}" FontSize="{DynamicResource FontSizeTitle}"
                    Foreground="{DynamicResource StartNameBrush}" Margin="{StaticResource StartNameMargin}" />
-        <TextBlock Text="{x:Static res:Strings.StartIntro}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}"
+        <TextBlock x:Name="IntroText" Text="{x:Static res:Strings.StartIntro}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}"
                    FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}"
                    Margin="{StaticResource StartIntroMargin}" />
         <!-- What happened to the library that did not open, and what can be done about it. -->
@@ -39,7 +25,7 @@
           <Button x:Name="RestoreButton" Classes="link" Content="{Binding RestoreText}" IsVisible="{Binding CanRestore}"
                   Command="{Binding RestoreCommand}" />
         </StackPanel>
-        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+        <StackPanel x:Name="StartButtons" Orientation="Horizontal" Spacing="{StaticResource Space2}">
           <Button x:Name="CreateButton" Classes="main" Content="{x:Static res:Strings.StartCreate}"
                   Command="{Binding CreateCommand}" IsDefault="True" />
           <Button x:Name="OpenButton" Classes="quiet" Content="{x:Static res:Strings.StartOpen}"
@@ -47,8 +33,7 @@
                   FontSize="{DynamicResource FontSizeBody}" />
         </StackPanel>
         <!-- The version and the state of the updates, quietly. A library that needs a newer Curio is no dead end. -->
-        <Border Margin="{StaticResource StartUpdatesMargin}"
-                IsVisible="{Binding Updates, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
+        <Border x:Name="UpdatesBox" IsVisible="{Binding Updates, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
           <WrapPanel x:Name="UpdateLine" DataContext="{Binding Updates}" x:DataType="vm:UpdatesViewModel"
                      ItemSpacing="{StaticResource Space3}" LineSpacing="{StaticResource Space1}">
             <TextBlock x:Name="VersionText" Classes="secondary" Text="{Binding VersionText}" VerticalAlignment="Center"

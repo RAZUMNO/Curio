@@ -279,6 +279,7 @@
       <!-- Start and Opening: the round screen behind the column, which stands in what the header strip leaves. -->
       <ef:RadarField Part="Page" Margin="{StaticResource UnderStripPadding}" Ink="{DynamicResource TextPrimaryBrush}"
                      Disk="{DynamicResource RadarDiskBrush}" Line="{DynamicResource RadarGoldBrush}"
+                     Words="{TemplateBinding Words}" ClipToBounds="False"
                      IsVisible="{Binding Outside, RelativeSource={RelativeSource TemplatedParent}}" />
     </Panel>
   </ControlTemplate>

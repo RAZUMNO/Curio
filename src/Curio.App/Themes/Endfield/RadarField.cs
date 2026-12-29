@@ -28,6 +28,7 @@ public sealed class RadarField : Control
     public const double HeaderDisc = 330, HeaderCentreY = 232;
 
     private const double DotsFrom = 240;   // the logo's plate lies over what is left of it
+    private const double Clear = 8;        // kept free of dots and dashes round a word
 
     public static readonly StyledProperty<IBrush?> InkProperty = AvaloniaProperty.Register<RadarField, IBrush?>(nameof(Ink));
     public static readonly StyledProperty<IBrush?> DiskProperty = AvaloniaProperty.Register<RadarField, IBrush?>(nameof(Disk));
@@ -36,18 +37,23 @@ public sealed class RadarField : Control
     public static readonly StyledProperty<double> CentreXProperty =
         AvaloniaProperty.Register<RadarField, double>(nameof(CentreX), DrawnCentre);
 
+    public static readonly StyledProperty<IReadOnlyList<Rect>?> WordsProperty =
+        AvaloniaProperty.Register<RadarField, IReadOnlyList<Rect>?>(nameof(Words));
+
+    private readonly List<Rect> _marks = [];
     private Geometry? _dots;
     private (double Width, double Opacity, Geometry Arc)[]? _rings;
     private Geometry? _crosses, _ticks;
-    private (Size Size, RadarPart Part, double CentreX, double Scale) _made;
+    private (Rect Bounds, RadarPart Part, double CentreX, double Scale, IReadOnlyList<Rect>? Words, ITransform? Shrunk) _made;
     private double _line = 1;   // a whole number of device pixels, near 1
 
-    static RadarField() => AffectsRender<RadarField>(InkProperty, DiskProperty, LineProperty, PartProperty, CentreXProperty);
+    static RadarField() => AffectsRender<RadarField>(InkProperty, DiskProperty, LineProperty, PartProperty, CentreXProperty, WordsProperty);
 
     public RadarField()
     {
         IsHitTestVisible = false;
-        ClipToBounds = true;
+        // The current value only: a template may take it back, which it could not from a value set here.
+        SetCurrentValue(ClipToBoundsProperty, true);
     }
 
     public IBrush? Ink
@@ -83,6 +89,19 @@ public sealed class RadarField : Control
         set => SetValue(CentreXProperty, value);
     }
 
+    /// <summary>
+    /// Where words stand on a page's screen, in the parent's coordinates: no dot and no dash of the dashed circle is
+    /// drawn there.
+    /// </summary>
+    public IReadOnlyList<Rect>? Words
+    {
+        get => GetValue(WordsProperty);
+        set => SetValue(WordsProperty, value);
+    }
+
+    /// <summary>Test seam: the dots and dashes of a page's screen as last drawn, in its own coordinates.</summary>
+    internal IReadOnlyList<Rect> Marks => _marks;
+
     private Point Centre => Part == RadarPart.Header ? new Point(CentreX, HeaderCentreY) : new Point(Bounds.Width / 2, Bounds.Height / 2);
 
     public override void Render(DrawingContext context)
@@ -114,7 +133,7 @@ public sealed class RadarField : Control
     private void Make()
     {
         var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        var now = (Bounds.Size, Part, CentreX, scale);
+        var now = (Bounds, Part, CentreX, scale, Words, RenderTransform);
         if (_dots is not null && _made == now) return;
         _made = now;
         _line = Math.Max(1, Math.Round(scale)) / scale;
@@ -156,6 +175,19 @@ public sealed class RadarField : Control
         // stand there).
         (int Out, int In)[] rows =
             [(80, 0), (128, 0), (144, 0), (192, 0), (176, 48), (192, 96), (208, 80), (192, 96), (176, 48), (192, 0), (144, 0), (128, 0), (80, 0)];
+        // The words in this control's coordinates: it may be drawn smaller than it is arranged, round its middle.
+        var shrunk = (RenderTransform as ScaleTransform)?.ScaleX ?? 1;
+        var words = (Words ?? []).Select(at => new Rect(
+                centre + ((at.TopLeft - Bounds.Center) / shrunk), centre + ((at.BottomRight - Bounds.Center) / shrunk))
+            .Inflate(Clear)).ToList();
+        _marks.Clear();
+        bool Free(Rect mark)
+        {
+            if (words.Exists(word => word.Intersects(mark))) return false;
+            _marks.Add(mark);
+            return true;
+        }
+
         var dots = new StreamGeometry();
         using (var path = dots.Open())
         {
@@ -164,19 +196,30 @@ public sealed class RadarField : Control
                 var (far, near) = rows[row];
                 for (var x = -far; x <= far; x += 32)
                 {
-                    if (Math.Abs(x) >= near) Square(path, centre.X + x, centre.Y + (32 * (row - 6)), 2.4);
+                    var (left, top) = (centre.X + x, centre.Y + (32 * (row - 6)));
+                    if (Math.Abs(x) >= near && Free(new Rect(left, top, 2.4, 2.4))) Square(path, left, top, 2.4);
                 }
             }
         }
+
+        // The dashed circle, without the dashes that would cross a word. A dash is short enough for its ends and middle
+        // to tell where it lies.
+        var dashes = Enumerable.Range(0, 17).Select(i => (From: i * 22.0, Sweep: i < 16 ? 16.0 : 8.0)).Where(dash =>
+        {
+            Point At(double angle) => centre + (150 * new Point(Math.Cos(angle * Math.PI / 180), Math.Sin(angle * Math.PI / 180)));
+            var (a, b, c) = (At(dash.From), At(dash.From + (dash.Sweep / 2)), At(dash.From + dash.Sweep));
+            return Free(new Rect(a, a).Union(new Rect(b, b)).Union(new Rect(c, c)));
+        }).ToArray();
 
         _dots = dots;
         _rings =
         [
             Ring(centre, 232, 1, 0.25),
             Ring(centre, 250, 7, 0.8, (130, 34), (167, 44), (214, 30), (310, 34), (347, 44), (34, 30)),
-            Ring(centre, 150, 1, 0.3, [.. Enumerable.Range(0, 17).Select(i => (i * 22.0, i < 16 ? 16.0 : 8.0))]),
             Ring(centre, 196, 1, 0.18, (20, 100), (140, 100), (260, 100)),
             Ring(centre, 274, 1, 0.14),
+            // With no dash left, a ring without arcs would be a whole circle.
+            .. dashes.Length > 0 ? new[] { Ring(centre, 150, 1, 0.3, dashes) } : [],
         ];
         var ticks = new StreamGeometry();
         using (var path = ticks.Open())
