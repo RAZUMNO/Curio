@@ -159,7 +159,7 @@
     <Style Selector="views|SearchBox TextBox">
       <Setter Property="MinHeight" Value="{StaticResource SearchHeight}" />
       <Setter Property="Height" Value="{StaticResource SearchHeight}" />
-      <Setter Property="Padding" Value="16,1,5,0.5" />
+      <Setter Property="Padding" Value="{DynamicResource SearchFieldPadding}" />
       <Setter Property="FontSize" Value="{StaticResource SearchTextSize}" />
     </Style>
     <Style Selector="views|SearchBox ctl|ThemeIcon.search">
@@ -203,7 +203,7 @@
     </Style>
     <!-- The words, after the ring; the icon of every theme's button is drawn by the template here. -->
     <Style Selector="views|ImportCommands Button.add TextBlock">
-      <Setter Property="Margin" Value="12,1,0,0" />
+      <Setter Property="Margin" Value="{DynamicResource AddWordsMargin}" />
     </Style>
     <Style Selector="views|ImportCommands ctl|ThemeIcon">
       <Setter Property="IsVisible" Value="False" />

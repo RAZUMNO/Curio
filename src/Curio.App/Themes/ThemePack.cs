@@ -54,6 +54,7 @@ public abstract class ThemePack : Styles
     {
         if (ReferenceEquals(family, _font)) return;
         _font = family;
+        Fit(family is not null);
         foreach (var key in FontKeys)
         {
             // The pack's own entry is in a dictionary merged into Resources, which an entry of Resources itself hides.
@@ -61,6 +62,14 @@ public abstract class ThemePack : Styles
             if (family is not null && TryGetResource(key, null, out var own) && own is FontFamily list)
                 Resources[key] = new FontFamily($"{Listed(family)}, {Listed(list)}");
         }
+    }
+
+    /// <summary>
+    /// Sets the pack's shapes for the line of its own font, or of the optional one, so that the words stand in the middle
+    /// with either. The font itself is never changed.
+    /// </summary>
+    protected virtual void Fit(bool optionalFont)
+    {
     }
 
     // A family as the text that makes it again. Avalonia keeps a list of several behind a word of its own.
@@ -78,14 +87,7 @@ public abstract class ThemePack : Styles
 }
 
 /// <summary>A font a theme can use but does not come with: it is downloaded only when the user asks.</summary>
-/// <param name="Key">The name of its file, and the word remembered once the user was asked about it.</param>
-/// <param name="Family">The family's name in the file.</param>
-public sealed record OptionalFont(string Key, string Family, PinnedFile File, Uri Licence)
-{
-    /// <summary>
-    /// How far a line reaches above and below its baseline, in the font's units; null as the file says. The pack's shapes
-    /// are set for the line of its own font: with the same one, the words stand where they stood. It changes the faces in
-    /// memory only, never the file.
-    /// </summary>
-    public (short Ascent, short Descent)? LineBox { get; init; }
-}
+/// <param name="Key">The name of its folder, and the word remembered once the user was asked about it.</param>
+/// <param name="Family">The family's name in the files.</param>
+/// <param name="Files">A file for each weight; the font is there when all of them are.</param>
+public sealed record OptionalFont(string Key, string Family, IReadOnlyList<PinnedFile> Files, Uri Licence);

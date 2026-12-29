@@ -86,9 +86,36 @@ public sealed class ThemeFontsTests : IDisposable
         Assert.True(closed);
         await fonts.DownloadAsync(_rig.Font);
         Assert.Equal(FontState.Ready, fonts.State(_rig.Font));
-        Assert.Single(_rig.Requests);
+        Assert.Equal(_rig.Font.Files.Select(file => file.Address), _rig.Requests);
         Assert.Equal("Golos Text", Drawn(FontWeight.Normal).Name);
+        Assert.Empty(((FakeToastService)f.Ui.Toasts).Shown);
         await vm.CloseAsync();
+    }
+
+    // Settings is closed by the time the download the question started can fail.
+    [AvaloniaFact]
+    public async Task A_download_from_the_question_that_fails_is_told()
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var fonts = _rig.Fonts();
+        var themes = _rig.Themes(fonts, f.AppSettings);
+        f.Dialogs.FontAnswer = true;
+        var go = new TaskCompletionSource();
+        _rig.Hold = _ => go.Task;
+        _rig.Answer = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
+        var vm = new SettingsViewModel(f.Host, f.Ui with { Themes = themes });
+        vm.Appearance.Theme = "endfield";
+
+        await vm.SaveCommand.ExecuteAsync(null);
+        await vm.CloseAsync();
+        var toasts = (FakeToastService)f.Ui.Toasts;
+        Assert.Empty(toasts.Shown);
+        var running = fonts.DownloadAsync(_rig.Font);
+        go.SetResult();
+        await running;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(AppearanceViewModel.FontProblemText(UpdateProblem.Server), Assert.Single(toasts.Shown).Text);
     }
 
     [AvaloniaFact]
@@ -168,24 +195,29 @@ public sealed class ThemeFontsTests : IDisposable
         }
     }
 
-    [AvaloniaFact]
-    public async Task Weights_500_600_and_700_are_the_fonts_own()
+    // Each weight by the bytes of its own file, as they are on disk: the licence allows no changed font. There is no file
+    // of weight 600, so the next heavier one draws it.
+    [AvaloniaTheory]
+    [InlineData(FontWeight.Normal, "Regular")]
+    [InlineData(FontWeight.Medium, "Medium")]
+    [InlineData(FontWeight.SemiBold, "Bold")]
+    [InlineData(FontWeight.Bold, "Bold")]
+    public async Task A_weight_is_drawn_by_its_own_file_unchanged(FontWeight weight, string file)
     {
         var fonts = _rig.Fonts();
         var themes = _rig.Themes(fonts);
         themes.Apply("endfield", ThemeMode.Dark);
         await fonts.DownloadAsync(_rig.Font);
 
-        var widths = new List<int>();
-        foreach (var weight in new[] { FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold })
-        {
-            var face = Face(weight);
-            Assert.Equal((weight, FontSimulations.None), (face.Weight, face.FontSimulations));
-            Assert.True(face.TryGetHorizontalGlyphAdvance(face.CharacterToGlyphMap['H'], out var advance));
-            widths.Add(advance);
-        }
+        var face = Face(weight);
 
-        Assert.Equal(widths.Order().Distinct(), widths);
+        Assert.Equal(FontSimulations.None, face.FontSimulations);
+        Assert.True(face.PlatformTypeface.TryGetStream(out var stream));
+        using var handed = new MemoryStream();
+        using (stream) stream.CopyTo(handed);
+        var path = Path.Combine(_rig.FontFolder, "stand-in", $"{file}.ttf");
+        Assert.Equal(await File.ReadAllBytesAsync(path, Ct), handed.ToArray());
+        Assert.Equal(_rig.Bytes[$"{file}.ttf"], handed.ToArray());
     }
 
     [AvaloniaFact]
@@ -207,29 +239,78 @@ public sealed class ThemeFontsTests : IDisposable
     public async Task A_changed_file_is_not_loaded()
     {
         await _rig.Fonts().DownloadAsync(_rig.Font);
-        var file = Assert.Single(Directory.GetFiles(_rig.FontFolder));
+        var file = Path.Combine(_rig.FontFolder, "stand-in", "Medium.ttf");
         var bytes = await File.ReadAllBytesAsync(file, Ct);
         bytes[bytes.Length / 2] ^= 1;
         await File.WriteAllBytesAsync(file, bytes, Ct);
+        _rig.Requests.Clear();
 
         var fonts = _rig.Fonts();
         _rig.Themes(fonts).Apply("endfield", ThemeMode.Dark);
 
         Assert.Equal("Google Sans", Drawn(FontWeight.Normal).Name);
-        Assert.False(File.Exists(file));
+        Assert.Equal(["Bold.ttf", "Regular.ttf"], _rig.OnDisk());
         Assert.Equal(FontState.Missing, fonts.State(_rig.Font));
+
+        await fonts.DownloadAsync(_rig.Font);
+
+        Assert.Equal("Medium.ttf", Path.GetFileName(Assert.Single(_rig.Requests).AbsolutePath));
+        Assert.Equal("Golos Text", Drawn(FontWeight.Medium).Name);
     }
 
     [AvaloniaFact]
     public async Task A_cut_file_that_appears_later_is_not_said_to_be_ready()
     {
         var fonts = _rig.Fonts();
-        Directory.CreateDirectory(_rig.FontFolder);
-        var file = Path.Combine(_rig.FontFolder, "stand-in.ttf");
-        await File.WriteAllBytesAsync(file, _rig.Bytes[..100], Ct);
+        var folder = Path.Combine(_rig.FontFolder, "stand-in");
+        Directory.CreateDirectory(folder);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "Bold.ttf"), _rig.Bytes["Bold.ttf"][..100], Ct);
 
         Assert.Equal(FontState.Missing, fonts.State(_rig.Font));
-        Assert.False(File.Exists(file));
+        Assert.Empty(_rig.OnDisk());
+    }
+
+    // One file of the set does not arrive: nothing is loaded, and what did arrive is not fetched again.
+    [AvaloniaFact]
+    public async Task A_set_with_a_file_missing_is_not_loaded()
+    {
+        var fonts = _rig.Fonts();
+        var themes = _rig.Themes(fonts);
+        themes.Apply("endfield", ThemeMode.Dark);
+        _rig.Answer = address => address.AbsolutePath.EndsWith("Medium.ttf", StringComparison.Ordinal)
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : null;
+
+        await fonts.DownloadAsync(_rig.Font);
+
+        Assert.Equal((FontState.Failed, UpdateProblem.Server), (fonts.State(_rig.Font), fonts.Problem(_rig.Font)));
+        Assert.Equal("Google Sans", Drawn(FontWeight.Normal).Name);
+        Assert.Equal(["Regular.ttf"], _rig.OnDisk());
+        Assert.False(fonts.IsLoaded);
+
+        (_rig.Answer, var asked) = (null, _rig.Requests.Count);
+        await fonts.DownloadAsync(_rig.Font);
+
+        Assert.Equal(["Medium.ttf", "Bold.ttf"], _rig.Requests.Skip(asked).Select(a => Path.GetFileName(a.AbsolutePath)));
+        Assert.Equal(FontState.Ready, fonts.State(_rig.Font));
+    }
+
+    // Two windows of Curio: the other one gets the files while this one waits for the server.
+    [AvaloniaFact]
+    public async Task Two_downloads_at_once_both_end_with_the_font()
+    {
+        var first = _rig.Fonts();
+        var second = _rig.Fonts();
+        var go = new TaskCompletionSource();
+        _rig.Hold = _ => go.Task;
+        var one = first.DownloadAsync(_rig.Font);
+        var two = second.DownloadAsync(_rig.Font);
+
+        go.SetResult();
+        await Task.WhenAll(one, two).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Equal((FontState.Ready, FontState.Ready), (first.State(_rig.Font), second.State(_rig.Font)));
+        Assert.Equal(["Bold.ttf", "Medium.ttf", "Regular.ttf"], _rig.OnDisk());
     }
 
     [AvaloniaTheory]
@@ -244,9 +325,9 @@ public sealed class ThemeFontsTests : IDisposable
         var vm = new AppearanceViewModel(themes);
         _rig.Answer = how switch
         {
-            "offline" => () => throw new HttpRequestException("no network"),
-            "404" => () => new HttpResponseMessage(HttpStatusCode.NotFound),
-            _ => () => new HttpResponseMessage { Content = new ByteArrayContent([]) },
+            "offline" => _ => throw new HttpRequestException("no network"),
+            "404" => _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+            _ => _ => new HttpResponseMessage { Content = new ByteArrayContent([]) },
         };
 
         await vm.FontCommand.ExecuteAsync(null);
@@ -255,7 +336,7 @@ public sealed class ThemeFontsTests : IDisposable
         Assert.Equal(Strings.FontTryAgain, vm.FontButtonText);
         Assert.Equal(AppearanceViewModel.FontProblemText(problem), vm.FontProblem);
         Assert.Equal("Google Sans", Drawn(FontWeight.Normal).Name);
-        Assert.Empty(Directory.Exists(_rig.FontFolder) ? Directory.GetFiles(_rig.FontFolder) : []);
+        Assert.Empty(_rig.OnDisk());
 
         _rig.Answer = null;
         await vm.FontCommand.ExecuteAsync(null);
@@ -292,6 +373,8 @@ public sealed class ThemeFontsTests : IDisposable
         var arrived = new TaskCompletionSource();
         _rig.Hold = async ct =>
         {
+            // The first file arrives; the second does not.
+            if (_rig.Requests.Count == 1) return;
             arrived.SetResult();
             await Task.Delay(Timeout.Infinite, ct);
         };
@@ -308,6 +391,7 @@ public sealed class ThemeFontsTests : IDisposable
         Assert.Equal(FontState.Missing, fonts.State(_rig.Font));
         Assert.Null(vm.FontProblem);
         Assert.Equal(Strings.FontDownload, vm.FontButtonText);
+        Assert.Equal(["Regular.ttf"], _rig.OnDisk());
         vm.Leave();
     }
 
@@ -318,32 +402,40 @@ public sealed class ThemeFontsTests : IDisposable
         var themes = _rig.Themes(fonts);
         themes.Apply("endfield", ThemeMode.Dark);
         var vm = new AppearanceViewModel(themes);
-        var window = new Window { Content = new TextBlock { Text = "HHHH" } };
+        var text = new TextBlock { Text = "HHHH" };
+        var button = new Button { Content = "HHHH" };
+        var window = new Window { Content = new StackPanel { Children = { text, button } } };
         window.Show();
         try
         {
             await vm.FontCommand.ExecuteAsync(null);
             Dispatcher.UIThread.RunJobs();
+            // The pack fits the font's line while the font is in use: a button's label starts a little lower.
+            var label = button.GetVisualDescendants().OfType<TextBlock>().Single();
+            Assert.True(label.Padding.Top > 0);
+            Assert.Equal(default, text.Padding);
             Assert.Equal(Strings.FontInUse, vm.FontText);
             Assert.Equal(Strings.FontRemove, vm.FontButtonText);
             // Nothing holds the file open: Windows could not delete it.
-            using (new FileStream(Path.Combine(_rig.FontFolder, "stand-in.ttf"), FileMode.Open, FileAccess.Read, FileShare.None))
+            foreach (var file in Directory.GetFiles(Path.Combine(_rig.FontFolder, "stand-in")))
             {
+                using var _ = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
             }
 
             await vm.FontCommand.ExecuteAsync(null);
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(FontState.Missing, fonts.State(_rig.Font));
-            Assert.Empty(Directory.GetFiles(_rig.FontFolder));
-            Assert.StartsWith("Google Sans", FaceOf((TextBlock)window.Content!).FamilyName);
+            Assert.Empty(_rig.OnDisk());
+            Assert.Equal(default, label.Padding);
+            Assert.StartsWith("Google Sans", FaceOf(text).FamilyName);
             Assert.False(fonts.IsLoaded);
             Assert.Equal(Strings.FontDownload, vm.FontButtonText);
 
             // And it can come back.
             await vm.FontCommand.ExecuteAsync(null);
             Dispatcher.UIThread.RunJobs();
-            Assert.StartsWith("Golos Text", FaceOf((TextBlock)window.Content!).FamilyName);
+            Assert.StartsWith("Golos Text", FaceOf(text).FamilyName);
         }
         finally
         {
@@ -404,7 +496,7 @@ public sealed class ThemeFontsTests : IDisposable
 
             var go = new TaskCompletionSource();
             _rig.Hold = _ => go.Task;
-            _rig.Answer = () => new HttpResponseMessage(HttpStatusCode.InternalServerError);
+            _rig.Answer = _ => new HttpResponseMessage(HttpStatusCode.InternalServerError);
             var running = vm.Appearance.FontCommand.ExecuteAsync(null);
             Shot("loading", Strings.CommonCancel);
             go.SetResult();
@@ -456,17 +548,20 @@ public sealed class ThemeFontsTests : IDisposable
     [AvaloniaFact]
     public void The_game_font_is_the_pinned_one()
     {
+        const string release = "https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/";
         var font = EndfieldTheme.GameFont;
 
         Assert.Equal(
-            "https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v5.0.0-Release/fonts/HarmonyOS_Sans.ttf",
-            font.File.Address.AbsoluteUri);
-        Assert.Equal((342_076L, "72d5adb60242fae60686ca94c27e10b89cb7ed2008531390d3f22ac61ad64593"), (font.File.Size, font.File.Sha256));
-        Assert.Equal(
-            "https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v5.0.0-Release/LICENSE_Fonts",
-            font.Licence.AbsoluteUri);
+            [
+                (release + "fonts/HarmonyOS_Sans_Regular.ttf", 146_616L, "4f00c7e80329238d0b6fc58e5c829c4086432ba9fa1a8c5ca3da9a0442ce0452"),
+                (release + "fonts/HarmonyOS_Sans_Medium.ttf", 146_164L, "f6b009d07d8d894d55eadeb7080b4916c3a2c83ff3ee60bbe851e6698d73bafd"),
+                (release + "fonts/HarmonyOS_Sans_Bold.ttf", 145_860L, "7f973862c42353c9cc372dc2ae891d12c9ea5fe2a01b449adaf1eade9b469b47"),
+            ],
+            font.Files.Select(file => (file.Address.AbsoluteUri, file.Size, file.Sha256)));
+        Assert.Equal(release + "LICENSE_Fonts", font.Licence.AbsoluteUri);
         Assert.Equal(("harmonyos-sans", "HarmonyOS Sans"), (font.Key, font.Family));
-        Assert.Contains("(0.3\u00a0MB)", SettingsViewModel.Question(font, () => Task.CompletedTask).Message);
+        // The three together.
+        Assert.Contains("(0.4\u00a0MB)", SettingsViewModel.Question(font, () => Task.CompletedTask).Message);
     }
 
     [AvaloniaTheory]
@@ -527,13 +622,19 @@ internal sealed class FontRig : IDisposable
     public FontRig()
     {
         _handler = new Handler(this);
-        Bytes = VariableStandIn.Make();
+        // Three weights of one of Curio's own fonts, each a file of its own, as the game's font comes.
+        Bytes = new[] { ("Regular.ttf", 400), ("Medium.ttf", 500), ("Bold.ttf", 700) }.ToDictionary(
+            f => f.Item1,
+            f => File.ReadAllBytes(Path.Combine(RepoPaths.Src, "Curio.App", "Assets", "Fonts", $"GolosText-{f.Item2}.ttf")),
+            StringComparer.Ordinal);
         Font = new OptionalFont("stand-in", "Golos Text",
-            new PinnedFile(new Uri("https://example.test/font.ttf"), Bytes.Length, Convert.ToHexString(SHA256.HashData(Bytes))),
+            [.. Bytes.Select(f => new PinnedFile(
+                new Uri("https://example.test/" + f.Key), f.Value.Length, Convert.ToHexString(SHA256.HashData(f.Value))))],
             new Uri("https://example.test/LICENSE"));
     }
 
-    public byte[] Bytes { get; }
+    /// <summary>The stand-in's files by name.</summary>
+    public Dictionary<string, byte[]> Bytes { get; }
 
     public OptionalFont Font { get; }
 
@@ -543,10 +644,15 @@ internal sealed class FontRig : IDisposable
 
     public List<Uri> Requests { get; } = [];
 
-    /// <summary>What the server answers; null: the font.</summary>
-    public Func<HttpResponseMessage>? Answer { get; set; }
+    /// <summary>What the server answers; null, or null for an address: the font's file.</summary>
+    public Func<Uri, HttpResponseMessage?>? Answer { get; set; }
 
     public Func<CancellationToken, Task>? Hold { get; set; }
+
+    /// <summary>The names of every file in the font folder, whatever it is.</summary>
+    public string[] OnDisk() => Directory.Exists(FontFolder)
+        ? [.. Directory.GetFiles(FontFolder, "*", SearchOption.AllDirectories).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal)]
+        : [];
 
     public AppSettingsStore Store() => new(Path.Combine(Folder, "settings.json"));
 
@@ -574,7 +680,8 @@ internal sealed class FontRig : IDisposable
         {
             rig.Requests.Add(request.RequestUri!);
             if (rig.Hold is { } hold) await hold(cancellationToken);
-            return rig.Answer?.Invoke() ?? new HttpResponseMessage { Content = new ByteArrayContent(rig.Bytes) };
+            return rig.Answer?.Invoke(request.RequestUri!)
+                ?? new HttpResponseMessage { Content = new ByteArrayContent(rig.Bytes[Path.GetFileName(request.RequestUri!.AbsolutePath)]) };
         }
     }
 }

@@ -441,13 +441,21 @@ public sealed partial class SettingsViewModel : ObservableObject
             Trace.TraceWarning($"The answer about the font could not be saved: {e.Message}");
         }
 
-        // It goes on without the window, and Settings shows how it went.
-        if (download) _ = fonts.DownloadAsync(font);
+        // It goes on without the window.
+        if (download) _ = DownloadAndTellAsync(fonts, font, _ui.Toasts);
+    }
+
+    // Settings is closed by the time this download can fail, so a toast says why.
+    private static async Task DownloadAndTellAsync(ThemeFonts fonts, OptionalFont font, IToastService toasts)
+    {
+        await fonts.DownloadAsync(font);
+        if (fonts.State(font) == FontState.Failed)
+            toasts.Show(new ToastMessage(AppearanceViewModel.FontFailureText(fonts, font), []));
     }
 
     internal static FontQuestion Question(OptionalFont font, Func<Task> licence) => new(
         Strings.FontAskTitle,
-        string.Format(CultureInfo.CurrentCulture, Strings.FontAskMessage, font.File.Size / 1e6),
+        string.Format(CultureInfo.CurrentCulture, Strings.FontAskMessage, font.Files.Sum(file => file.Size) / 1e6),
         Strings.FontDownload, Strings.FontUseBuiltIn, Strings.FontLicenceRead, licence);
 
     private async Task SaveCoreAsync()

@@ -75,7 +75,7 @@
   <!-- Fields are pills; one of several lines keeps small corners. -->
   <Style Selector="TextBox">
     <Setter Property="CornerRadius" Value="100" />
-    <Setter Property="Padding" Value="16,0.5,16,-0.5" />
+    <Setter Property="Padding" Value="{DynamicResource PillFieldPadding}" />
   </Style>
   <Style Selector="TextBox[TextWrapping=Wrap]">
     <Setter Property="CornerRadius" Value="{DynamicResource ControlRadius}" />

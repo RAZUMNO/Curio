@@ -281,4 +281,9 @@
   <!-- A button as high as the field beside it, both with one baseline. Google Sans's capitals stand half a px high in a
        pill: the top of each one's padding makes up for it (also in the buttons, fields and choice boxes themselves). -->
   <Thickness x:Key="BesideButtonPadding">18,0.5,18,0</Thickness>
+  <!-- Text fields, the header's search field and the words of Add files.
+       All three are set anew while the game's own font is in use (EndfieldTheme.Fit). -->
+  <Thickness x:Key="PillFieldPadding">16,0.5,16,-0.5</Thickness>
+  <Thickness x:Key="SearchFieldPadding">16,1,5,0.5</Thickness>
+  <Thickness x:Key="AddWordsMargin">12,1,0,0</Thickness>
 </ResourceDictionary>

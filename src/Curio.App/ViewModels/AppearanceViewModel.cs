@@ -114,8 +114,10 @@ public sealed partial class AppearanceViewModel : ObservableObject
     /// <summary>Why the last download or removal did not work; null when nothing went wrong.</summary>
     public string? FontProblem => State switch
     {
-        FontState.Ready when _notRemoved => Strings.FontNotRemoved,
-        FontState.Failed => _fonts!.Problem(Font!) is { } problem ? FontProblemText(problem) : Strings.FontFailedLoad,
+        null or FontState.Loading => null,
+        // Some of the files may be gone and others not.
+        _ when _notRemoved => Strings.FontNotRemoved,
+        FontState.Failed => FontFailureText(_fonts!, Font!),
         _ => null,
     };
 
@@ -131,6 +133,10 @@ public sealed partial class AppearanceViewModel : ObservableObject
     public IAsyncRelayCommand FontCommand { get; }
 
     public IAsyncRelayCommand FontLicenceCommand { get; }
+
+    /// <summary>Why <paramref name="font"/> is <see cref="FontState.Failed"/>.</summary>
+    internal static string FontFailureText(ThemeFonts fonts, OptionalFont font) =>
+        fonts.Problem(font) is { } problem ? FontProblemText(problem) : Strings.FontFailedLoad;
 
     /// <summary>The sentence for a reason, in the manner of the update line's.</summary>
     internal static string FontProblemText(UpdateProblem problem) => problem switch

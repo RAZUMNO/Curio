@@ -27,8 +27,8 @@ public class TextCentreTests
 {
     private const string Capitals = "HEIT";
 
-    // Endfield with the game's own font in front. No test holds that file: these run only where this variable names a
-    // copy of it.
+    // Endfield with the game's own font in front. No test holds its files: these run only where this variable names a
+    // folder with copies of them.
     private const string WithGameFont = "endfield, game font";
     private const string GameFontVariable = "CURIO_GAME_FONT";
 
@@ -47,10 +47,7 @@ public class TextCentreTests
 
     // Silver Palace's font stands in the middle at 100 %. Layout and text round to whole device pixels, and at 125 and 150 % both
     // round its capitals up, in a field by up to 1.2 px: its bounds are wider there. In device pixels.
-    private static double? Own(string key, double scale) => key == WithGameFont && scale == 1.5
-        // Its danger button reads -0.84 at 150 %.
-        ? 0.85
-        : key == "endfield" && scale == 1.25
+    private static double? Own(string key, double scale) => key == "endfield" && scale == 1.25
         // Google Sans in the 40 px field reads +0.81 at 125 %.
         ? 0.85
         : key != "silver-palace" ? null : scale switch
@@ -74,11 +71,14 @@ public class TextCentreTests
             return;
         }
 
-        var file = Environment.GetEnvironmentVariable(GameFontVariable);
-        Assert.SkipUnless(File.Exists(file), $"{GameFontVariable} names no copy of the game's font.");
+        var copies = Environment.GetEnvironmentVariable(GameFontVariable);
+        var names = EndfieldTheme.GameFont.Files.Select(f => Path.GetFileName(f.Address.AbsolutePath)).ToList();
+        Assert.SkipUnless(names.All(name => File.Exists(Path.Combine(copies ?? "", name))),
+            $"{GameFontVariable} names no folder with the game's font.");
         var folder = Directory.CreateTempSubdirectory("curio-game-font-").FullName;
-        File.Copy(file!, Path.Combine(folder, EndfieldTheme.GameFont.Key + ".ttf"));
-        // Never fetches: the file is there.
+        var own = Directory.CreateDirectory(Path.Combine(folder, EndfieldTheme.GameFont.Key)).FullName;
+        foreach (var name in names) File.Copy(Path.Combine(copies!, name), Path.Combine(own, name));
+        // Never fetches: the files are there.
         App.Themes.Fonts = new ThemeFonts(folder, new PinnedDownload(ReleaseFeed.NewHandler(), new Version(0, 0, 0)));
         App.Themes.Apply(EndfieldTheme.ThemeKey, ThemeMode.System);
         Assert.StartsWith("HarmonyOS Sans", ((FontFamily)Application.Current!.FindResource("ContentControlThemeFontFamily")!).Name);
@@ -197,8 +197,7 @@ public class TextCentreTests
             // One device px apart at 200 %, where that is half a px: a field and a button round their baseline apart.
             Assert.InRange(button.Baseline - field.Baseline, 0, scale == 2 ? 1 : 0);
             // At 200 % the px of padding that centres the capitals at 100 % is two, and lifts them up to a px over.
-            // With the game's font "Add files" reads -0.68 at 100 %.
-            var allowed = Own(key, scale) ?? (scale == 1 ? (key == WithGameFont ? 0.7 : 0.6) : scale == 2 ? 1.2 : 0.8);
+            var allowed = Own(key, scale) ?? (scale == 1 ? 0.6 : scale == 2 ? 1.2 : 0.8);
             Assert.InRange(button.Offset, -allowed, allowed);
             Assert.InRange(field.Offset, -allowed, allowed);
         }
