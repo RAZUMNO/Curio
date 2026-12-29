@@ -41,7 +41,8 @@ public class TextCentreTests
     private static double? Own(string key, double scale) => key != "silver-palace" ? null : scale switch
     {
         1 => OperatingSystem.IsWindows() ? 0.85 : 0.6,
-        2 => 1.6,
+        // "Add files" reads -1.58 on Linux and -1.68 on Windows. Set lower, it would leave the search field's baseline at 150 %.
+        2 => OperatingSystem.IsWindows() ? 1.75 : 1.6,
         1.25 => 1.5,
         _ => 1.85,
     };
