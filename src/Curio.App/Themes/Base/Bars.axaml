@@ -52,18 +52,6 @@
     <Style Selector="^:horizontal">
       <Setter Property="Height" Value="{StaticResource ScrollBarSize}" />
     </Style>
-    <Style Selector="^:vertical /template/ Track#PART_Track">
-      <Setter Property="IsDirectionReversed" Value="True" />
-    </Style>
-    <Style Selector="^:horizontal /template/ Track#PART_Track">
-      <Setter Property="IsDirectionReversed" Value="False" />
-    </Style>
-    <Style Selector="^:vertical /template/ Thumb">
-      <Setter Property="MinHeight" Value="{StaticResource ScrollThumbLength}" />
-    </Style>
-    <Style Selector="^:horizontal /template/ Thumb">
-      <Setter Property="MinWidth" Value="{StaticResource ScrollThumbLength}" />
-    </Style>
   </ControlTheme>
 
   <ControlTemplate x:Key="ProgressBarTemplate" TargetType="ProgressBar">

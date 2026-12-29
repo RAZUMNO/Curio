@@ -468,18 +468,7 @@ public class ThemeKitTests
                 To("curio");
             }
 
-            // Something still pending, a frame or a posted job, may hold the last pack for a moment: give it time.
-            var deadline = Stopwatch.StartNew();
-            do
-            {
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                Dispatcher.UIThread.RunJobs();
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-                GC.Collect();
-            }
-            while (left.Any(r => r.IsAlive) && deadline.Elapsed < TimeSpan.FromSeconds(20));
-
+            Collect(left);
             Assert.Equal(4, released);
             Assert.Equal(0, left.Count(r => r.IsAlive));
         }
@@ -488,6 +477,81 @@ public class ThemeKitTests
             window.Close();
             Restore();
         }
+    }
+
+    // A part that a ControlTheme selects by the control's state stays subscribed after its template is replaced, and
+    // with it whatever it holds: a Track, a ScrollViewer, a button with a template of the pack that left.
+    [AvaloniaTheory]
+    [InlineData("scroll bar")]
+    [InlineData("slider")]
+    [InlineData("text box")]
+    [InlineData("text box that scrolls")]
+    [InlineData("scroll viewer")]
+    [InlineData("combo box")]
+    [InlineData("expander")]
+    [InlineData("menu")]
+    [InlineData("library page")]
+    public void A_real_pack_that_left_is_released(string shows)
+    {
+        var themes = App.Themes;
+        themes.Apply("curio", ThemeMode.Dark);
+        Control content = shows switch
+        {
+            "scroll bar" => new ScrollBar { Maximum = 10, ViewportSize = 2 },
+            "slider" => new Slider { Maximum = 10, Value = 3 },
+            "text box" => new TextBox { Text = "a" },
+            "combo box" => new ComboBox { ItemsSource = new[] { "a" }, SelectedIndex = 0 },
+            "text box that scrolls" => new TextBox
+            {
+                AcceptsReturn = true, Height = 60, Text = "a\nb\nc\nd\ne\nf\ng\nh",
+                [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Visible,
+            },
+            "scroll viewer" => new ScrollViewer { Content = new Border { Height = 900 } },
+            "expander" => new Expander { Header = "a", Content = "b", IsExpanded = true },
+            _ => new Menu { Items = { new MenuItem { Header = "a", Items = { new MenuItem { Header = "b" } } } } },
+        };
+        var window = shows == "library page"
+            ? new Curio.App.Views.MainWindow { DataContext = UiTestHarness.DemoShell(30), Width = 900, Height = 560 }
+            : new Window { Width = 300, Height = 200, Content = content };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var left = new List<WeakReference>();
+            for (var i = 0; i < 4; i++)
+            {
+                foreach (var key in new[] { "silver-palace", "curio" })
+                {
+                    left.Add(Held(themes));
+                    themes.Apply(key, ThemeMode.Dark);
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                }
+            }
+
+            Collect(left);
+            Assert.Equal(0, left.Count(r => r.IsAlive));
+        }
+        finally
+        {
+            window.Close();
+            Restore();
+        }
+    }
+
+    // Something still pending, a frame or a posted job, may hold the last pack for a moment: give it time.
+    private static void Collect(IReadOnlyList<WeakReference> left)
+    {
+        var deadline = Stopwatch.StartNew();
+        do
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        while (left.Any(r => r.IsAlive) && deadline.Elapsed < TimeSpan.FromSeconds(20));
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

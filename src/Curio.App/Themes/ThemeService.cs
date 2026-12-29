@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Controls.Primitives;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Curio.App.Services;
 
 namespace Curio.App.Themes;
@@ -22,6 +24,19 @@ public sealed class ThemeService
     private int _choices;   // counts what was applied or asked to be saved
     private readonly Lock _lock = new();
     private (string Theme, ThemeMode Mode) _stored;
+
+    // A control applies a new template when it is next measured. A hidden one, a scroll bar or a splitter that is not
+    // needed now, would keep the old template and with it the pack that left, so it gets the new one now.
+    static ThemeService() => TemplatedControl.TemplateProperty.Changed.AddClassHandler<TemplatedControl>((control, _) =>
+    {
+        if (!control.IsEffectivelyVisible && control.GetVisualChildren().Any())
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (control.Template is not null) control.ApplyTemplate();
+            });
+        }
+    });
 
     /// <param name="store">Where <see cref="Save"/> writes; null keeps nothing.</param>
     public ThemeService(Application app, AppSettingsStore? store)

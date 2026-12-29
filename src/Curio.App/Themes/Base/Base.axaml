@@ -21,6 +21,8 @@
     </ResourceDictionary>
   </Styles.Resources>
 
+  <StyleInclude Source="avares://Curio/Themes/Base/States.axaml" />
+
   <!-- The keyboard's outline, on what the keyboard focuses (Avalonia shows the adorner for no other focus). -->
   <Style Selector=":is(Control)">
     <Setter Property="FocusAdorner">
