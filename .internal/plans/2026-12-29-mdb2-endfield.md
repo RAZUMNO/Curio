@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax; progress goes into the ledger `.superpowers/sdd/2026-12-29-mdb2-endfield/progress.md` (CLAUDE.md, "Task Tracking"), not into the checkboxes.
 
-> **Build process (project instructions; they win if they change):** every task here is easy work (looks, wording, tests, docs) on Sonnet at Medium without a review of its own. Code searches, test runs and mechanical edits on Haiku. Batch reviews on Opus at Low after Tasks 3 and 6 and before the pull request. The whole-milestone review (Opus High, at most two rounds) comes with Blue Archive, the last theme.
+> **Build process (project instructions; they win if they change):** every task here is easy work (looks, wording, tests, docs) on Sonnet at Medium without a review of its own, but Task 6 (network, files): Sonnet at Medium with one quick pass on Opus at Low. Code searches, test runs and mechanical edits on Haiku. Batch reviews on Opus at Low after Tasks 3 and 7 and before the pull request. The whole-milestone review (Opus High, at most two rounds) comes with Blue Archive, the last theme.
 
 **Goal:** The user can pick Arknights: Endfield in Settings, dark or light, and every screen of Curio then looks like the game's own menus.
 
 **Architecture:** A third `ThemePack` in `Themes/Endfield/`, beside Curio's and Silver Palace's, the first game theme with two modes. Its rings, dots and height lines are drawn by code or from one mask picture, tinted by tokens, so both modes share them. The theme kit gets one new token. Views stay the same for all themes.
 
-**Tech Stack:** as today (.NET SDK 10.0.405, Avalonia 12, xunit.v3 with Avalonia.Headless). No new package. New font: Google Sans (SIL OFL 1.1).
+**Tech Stack:** as today (.NET SDK 10.0.405, Avalonia 12, xunit.v3 with Avalonia.Headless). No new package. New font in the app: Google Sans (SIL OFL 1.1). Downloaded on request: HarmonyOS Sans.
 
 **Spec:** `.internal/specs/2026-12-23-new-look-design.md` (**read §5–§12, §15, "Build amendments (MD-b)" and the last chapter before any task**). Drawing: `docs/design/boards/endfield-{dark,light}.html` and `docs/design/pictures/endfield-*.webp`, **redrawn on 2026-12-29 after the game's menus** (`node docs/design/preview.js` serves them). `docs/lessons.md`, the Avalonia parts.
 
@@ -36,7 +36,7 @@ Not as in the game, on purpose: no plates behind the places, the pink, mint and 
 
 ## Claude's calls (the user can overrule; list them in the pull request)
 
-1. **Google Sans, not HarmonyOS Sans.** HarmonyOS Sans is the game's font and may be built into software, but only unchanged, and its maker can take the permission back. It is not an open licence, which SignPath's free signing for open projects asks of every part. The user decides this with the plan; with HarmonyOS Sans, Task 1 ships its four files unchanged with the notice its licence asks for, and call 2 falls away.
+1. **Google Sans is built in; the game's font comes on request** (the user's decision, 2026-12-29 15:18 UTC). HarmonyOS Sans is the game's font. It may be used and shipped unchanged, but is not an open licence, which SignPath's free signing for open projects asks of every part. So Curio contains only Google Sans, and asks once, when the user picks Endfield, whether to download HarmonyOS Sans (Task 6). Claude's call: it comes from the OpenHarmony project's resources, where Huawei's own people publish it with its licence beside it, as one file under a release's name. Huawei's own page has it only in a 62 MB archive without a licence, and its terms of use forbid programs to fetch from the site.
 2. **Google Sans is cut to Latin, Greek, Cyrillic, punctuation and signs**, about 0.1 MB a weight instead of 2 MB. Its licence reserves no name, so a cut file may keep it. Other scripts come from Windows.
 3. **Yellow words only for section headings in the dark mode.** In the light mode they are black (yellow on light grey is 1.1 : 1). Else yellow stays for the main button, the open place and the picked file.
 4. **The open place in the light mode** is told by a black key cap and a bold name, because the yellow ring alone is too faint there.
@@ -51,20 +51,22 @@ Not as in the game, on purpose: no plates behind the places, the pink, mint and 
 - Views, controls and view models name no colour, font or theme. "Endfield" stands only in `Themes/Endfield/`, `ThemeList.cs`, `Strings.resx`, tests and docs. A pack uses nothing of another pack's.
 - Text at least 4.5 : 1 and icons and outlines 3 : 1 against what is really behind them, in both modes. No text under 12.
 - State looks of `/template/` parts are plain styles, never nested in a `ControlTheme`.
+- **HarmonyOS Sans is in no commit**, also not in tests: its licence forbids passing it on by itself.
 - No `NoWarn`, no `#pragma`, compiled bindings, AOT; addresses as `avares://Curio/…`.
 - Motion only as in spec §11; nothing moves when Windows' animation effects are off.
 - At most 25 MB more idle memory than the Curio theme; Silver Palace and this theme together at most 3 MB more app size (1.2 MB are used).
 - Icon-only buttons have a tooltip and an `AutomationProperties.Name`.
 - Every task ends by laying its snapshots beside the drawing at 3 times the size, and fixing what differs by 2 px or more. Snapshot names start with `ef-dark-` and `ef-light-`.
-- Existing tests are never loosened to pass. Test runs: the filter named in the task while working, `dotnet test tests/Curio.App.Tests --filter "Category!=Performance"` once at the end of a task, the whole solution in Task 7.
+- Existing tests are never loosened to pass. Test runs: the filter named in the task while working, `dotnet test tests/Curio.App.Tests --filter "Category!=Performance"` once at the end of a task, the whole solution in Task 8.
 
 ## Review Focus
 
 1. **Light and dark switched while the page is open:** rings, dots, height lines and tiles change with it, none stays in the old mode (Task 2: `The_field_follows_the_mode`; Task 4: `A_tile_follows_the_mode`).
-2. **Yellow in the light mode:** nothing that must be seen is yellow on light grey (Task 1: contrast pairs; Task 6: `No_yellow_word_or_mark_on_light`).
+2. **Yellow in the light mode:** nothing that must be seen is yellow on light grey (Task 1: contrast pairs; Task 7: `No_yellow_word_or_mark_on_light`).
 3. **White pills in the dark mode, disabled, hovered and as a danger button:** the words stay readable (Task 1: `Pill_words_are_readable_in_every_state`).
 4. **Big numbers and long or foreign names:** 500,000 in the key caps at 900 px; a long Russian name on the black strip (Task 2: `Big_numbers_fit`; Task 3: `A_long_name_wraps_inside_the_strip`).
 5. **A 3840 px wide window, and 125 % and 150 %:** the header's field has no gap, and 1 px lines stay sharp (Task 2: `The_header_fills_any_width`).
+6. **The font's server is slow, gone, or sends something else:** Curio stays usable, nothing wrong is kept or loaded, and the theme stays in Google Sans (Task 6: `Only_the_pinned_file_is_kept`, `A_failed_download_leaves_the_theme_as_it_was`).
 
 ## Shared interfaces (the contract between tasks)
 
@@ -76,6 +78,12 @@ Not as in the game, on purpose: no plates behind the places, the pink, mint and 
 - `RadarField : Control { IBrush? Ink; IBrush? Disk; IBrush? Line; RadarPart Part }`, `enum RadarPart { Header, Page }`: draws dots, circles, broken ring and crosses with `DrawingContext`. No bitmap; its geometries are made once per size. Decoration only: no hit test, no automation peer.
 - `ContourLines : Control { IBrush? Ink; Vector Origin; double Zoom }`: the height lines, from `Assets/Themes/endfield-contour.png` as an opacity mask, decoded once for the pack and freed by `Release()`.
 - `readonly record struct EndfieldHeaderLayout(bool Low, bool Names, bool Words) { static EndfieldHeaderLayout For(double width, bool art); }`: `Low = !art`; `Names = !Low && width >= 1040`; `Words = !Low && width >= 1200`.
+
+**The font on request (Task 6)**
+- `Curio.Online.Downloads.PinnedFile(Uri Address, long Size, string Sha256)`; `PinnedDownload(HttpMessageHandler handler, Version current, TimeProvider? time = null)` with `Task FetchAsync(PinnedFile what, string file, CancellationToken ct)`, over `HttpsFetch.FileAsync`; fails with `UpdateException`.
+- `ThemePack`: `virtual OptionalFont? OptionalFont => null`; `sealed record OptionalFont(string Key, string Family, PinnedFile File, Uri Licence)`. `void UseFont(FontFamily? family)` puts it before the pack's own font list, for text and headings; null takes it out.
+- `ThemeFonts` (`Services/`): `State(OptionalFont)` = `Missing | Loading | Ready | Failed`, `DownloadAsync`, `Remove`, `event Changed`. File: `fonts/<key>.ttf` beside the app settings file.
+- `AppSettings.FontsAsked` : the keys of the fonts the question was answered for.
 
 ## File structure
 
@@ -89,7 +97,7 @@ Not as in the game, on purpose: no plates behind the places, the pink, mint and 
 
 **Files:** create `EndfieldTheme.axaml(.cs)`, `Tokens.axaml`, `Icons.axaml`, `Shapes.axaml`, `Controls/FolderIcon.axaml`, the fonts, `licenses/google-sans-ofl.txt`, `docs/design/icon/cut-font.py`; modify `TokenKeys.cs`, `ThemeList.cs`, both other `Tokens.axaml`, `Themes/Base/{Enter,Buttons}.axaml`, `Strings.resx`, `THIRD-PARTY.md`, `ThemeKitTests.cs`, `ThemeSnapshotTests.cs`.
 
-**Interfaces:** produces the token and `EndfieldTheme`; header, preview frame and tile painter are stand-ins until Tasks 2 to 4, and gone by Task 6.
+**Interfaces:** produces the token and `EndfieldTheme`; header, preview frame and tile painter are stand-ins until Tasks 2 to 4, and gone by Task 7.
 
 **Acceptance criteria**
 - The font is cut by `cut-font.py` from the files Google Fonts serves; version, SHA-256 of source and result, and licence stand in `THIRD-PARTY.md` and the published notices. The font list ends with the Windows fonts.
@@ -178,27 +186,60 @@ The_colour_line_is_there_once()   // pink pixels only under the plate, on librar
 - [ ] **Step 1: Add the Endfield cases** to the snapshot tests and to `Text_is_readable_on_what_is_behind_it`; write `The_round_screen_leaves_room_for_the_buttons` (900 × 560 and 1440 × 900, Inbox empty: nothing overlaps or is cut). Run → FAIL.
 - [ ] **Step 2: Implement.** **Step 3: Look** at each, both modes. **Step 4: Commit** `feat(mdb2-5): Endfield's dialogs, empty pages, Tags page and start page`. **Step 5: Post pictures** of these screens in the thread.
 
-### Task 6: Beside the game, every screen, and switching
+### Task 6: The game's font on request
+
+**Files:** create `src/Curio.Online/Downloads/{PinnedFile,PinnedDownload}.cs`, `src/Curio.App/Services/ThemeFonts.cs`, `tests/Curio.Online.Tests/PinnedDownloadTests.cs`, `tests/Curio.App.Tests/ThemeFontsTests.cs`; modify `ThemePack.cs`, `ThemeService.cs`, `EndfieldTheme.axaml.cs`, `AppSettings.cs`, the Settings view and its `AppearanceViewModel`, `Strings.resx`, `THIRD-PARTY.md`, design spec §5.3 and architecture spec §10 (one line each).
+
+**The file:** `https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v5.0.0-Release/fonts/HarmonyOS_Sans.ttf`, 342,076 bytes, SHA-256 `72d5adb60242fae60686ca94c27e10b89cb7ed2008531390d3f22ac61ad64593`: one variable font, axis `wght` 40 to 900, Latin and Cyrillic. Licence: `LICENSE_Fonts` in the same release.
+
+**Acceptance criteria**
+- **Asked once:** saving Settings with Endfield picked for the first time shows a question: the game's font is HarmonyOS Sans, 0.3 MB, from the OpenHarmony project, under Huawei's licence (a link that opens it), Google Sans is used otherwise. Buttons "Download font" (default) and "Use Google Sans". Either answer is remembered; Esc counts as "Use Google Sans". Never asked at the start of the app, and nothing is fetched without the answer.
+- **In Settings**, under the theme list, only while a theme with such a font is picked: one line that says which font is in use, with "Download font", or "Remove" when it is there; while loading a progress line with Cancel; after a failure why, in the words the update line uses, with "Try again".
+- When the file is there the open window changes its font at once, without a restart, and at every later start before the window shows. Headings, names and buttons are drawn in the font's real weights 500 and 700, not thickened by the renderer.
+- The file is used only when size and SHA-256 are right, checked before each load, not only after the download. A wrong or cut file is deleted and Google Sans shows. Only HTTPS; no cookie, no library data, no user name: the request carries only Curio's name and version.
+- Settings names the font while it is used ("prominent notice" of its licence), and `THIRD-PARTY.md` says it is not part of Curio, where it comes from and under what terms.
+- Leaving the theme frees the font; removing it while it shows goes back to Google Sans without an error on Windows, where an open file cannot be deleted (load it from memory).
+
+- [ ] **Step 1: Write the failing tests** (no live network: the recorded handler of `ReleaseFeedTests`; the stand-in font is Curio's own Google Sans file with its own size and hash)
+
+```csharp
+// Curio.Online.Tests
+Only_the_pinned_file_is_kept()          // right bytes: kept; one byte other, too short, too long, empty 200, 404, redirect to http: UpdateException, no file left
+The_request_says_only_curio_and_version()
+// Curio.App.Tests
+Picking_the_theme_asks_once()           // save with Endfield: asked; save again, and after "Use Google Sans" and a restart: not asked; other themes: never
+Nothing_is_fetched_without_a_yes()      // handler sees no request at start, at picking, at Cancel of Settings, at Esc
+The_open_window_takes_the_font()        // after the download the text's GlyphTypeface family is the downloaded one, in Medium with weight 500
+A_changed_file_is_not_loaded()          // one byte changed on disk: Google Sans, file gone, state Missing
+A_failed_download_leaves_the_theme_as_it_was()   // state Failed with a reason; Try again works
+Removing_goes_back_to_the_built_in_font()
+Switching_away_frees_the_font()
+```
+- [ ] **Step 2: Run** `--filter "FullyQualifiedName~PinnedDownload|ThemeFonts"` → FAIL. **Step 3: Implement.**
+- [ ] **Step 4: Look** at `ef-*-settings-font-{ask,missing,loading,ready,failed}`. With the real file, fetched by hand to `/tmp` and never committed: library page and dialog in both fonts, words centred in buttons and nothing cut off; the pictures go to the private folder.
+- [ ] **Step 5: Commit** `feat(mdb2-6): the game's font on request`. **Quick review** (Opus Low, one pass).
+
+### Task 7: Beside the game, every screen, and switching
 
 **Files:** `WholeLookScreens.cs`, `WholeLookTests.cs`, `ThemeKitTests.cs`, whatever the comparison finds.
 
 **Acceptance criteria**
-- The real app's library page, dialog, Settings and empty Trash lie beside the game's icon row, main menu, settings, depot and upgrade screens at 3 times the size, in the project's private folder. Icon size and place, letter height and weight, colours (by pixel), edges and surfaces are compared one by one; each difference is fixed, or listed with its reason in the ledger. **This comes before the user is asked to look.**
+- With HarmonyOS Sans loaded, the real app's library page, dialog, Settings and empty Trash lie beside the game's icon row, main menu, settings, depot and upgrade screens at 3 times the size, in the project's private folder. Icon size and place, letter height and weight, colours (by pixel), edges and surfaces are compared one by one; each difference is fixed, or listed with its reason in the ledger. **This comes before the user is asked to look.**
 - `WholeLook` runs for the theme in both modes at 900 × 560 and 1440 × 900 (its time before and after in the ledger). No stand-in of Task 1 is left.
 
 - [ ] **Step 1: Write the failing test** `No_yellow_word_or_mark_on_light` (light mode, every `WholeLook` screen: no visible `TextBlock` or `ThemeIcon` has the yellow, but on `AccentFillBrush` or beside a black sign of the same meaning). Extend `Switching_themes_keeps_what_is_open`, `Real_packs_leave_nothing_behind` and `Packs_use_nothing_of_each_other` to all three packs, Endfield in both modes.
-- [ ] **Step 2: Run**, fix what it finds. **Step 3: Compare and fix.** **Step 4: Commit** `fix(mdb2-6): Endfield beside the game, on every screen`.
+- [ ] **Step 2: Run**, fix what it finds. **Step 3: Compare and fix.** **Step 4: Commit** `fix(mdb2-7): Endfield beside the game, on every screen`.
 
-**Checkpoint B:** Opus Low over Tasks 4–6. Push.
+**Checkpoint B:** Opus Low over Tasks 4–7. Push.
 
-### Task 7: Measure, write down, hand over
+### Task 8: Measure, write down, hand over
 
 **Files:** `docs/benchmarks/md-look.md`, `docs/windows-smoke/MDb-endfield.md`, `README.md` with one picture, `docs/pictures/`, `THIRD-PARTY.md`, the design spec (§5.3, §9 and "Build amendments (MD-b)"), `docs/lessons.md`, `docs/backlog.md`, `Directory.Build.props`, `docs/releases/0.3.0.md`.
 
 **Acceptance criteria**
 - Release build, same machine, three runs each, Curio and Endfield: grid steps, cold start (< 1.0 s), idle memory, size of the published Linux app. A miss is fixed or reported with its number.
-- `MDb-endfield.md` takes about 10 minutes: picking and cancelling the theme, light, dark and Same as Windows, restart without a flash of another look, dialogs' corners, dragging by plate and field, snap layouts, 125 or 150 %, scrolling a full grid with loops playing, a narrow and a low window; a question what differs from the game.
+- `MDb-endfield.md` takes about 10 minutes: picking and cancelling the theme, light, dark and Same as Windows, restart without a flash of another look, dialogs' corners, dragging by plate and field, snap layouts, 125 or 150 %, scrolling a full grid with loops playing, a narrow and a low window; downloading the font, once with the network off, and removing it; a question what differs from the game.
 - Theme pictures made again from the finished look.
 
-- [ ] **Step 1: Measure and write.** **Step 2: Whole solution's tests and `dotnet publish -r linux-x64`**, no warnings. **Step 3: Commit** `docs(mdb2-7): Endfield measured and documented`.
-- [ ] **Step 4: Batch review** (Opus Low) over Task 7 and the Review Focus, fix, then the pull request with Claude's calls, pictures, and what only Windows can show.
+- [ ] **Step 1: Measure and write.** **Step 2: Whole solution's tests and `dotnet publish -r linux-x64`**, no warnings. **Step 3: Commit** `docs(mdb2-8): Endfield measured and documented`.
+- [ ] **Step 4: Batch review** (Opus Low) over Task 8 and the Review Focus, fix, then the pull request with Claude's calls, pictures, and what only Windows can show.
