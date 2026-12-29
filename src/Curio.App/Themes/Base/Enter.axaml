@@ -26,7 +26,7 @@
 
   <Style Selector=":is(Button).enter">
     <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentFillBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     <!-- A button clips to itself, and the outline lies outside. -->
     <Setter Property="ClipToBounds" Value="False" />
@@ -56,10 +56,10 @@
   </Style>
   <!-- What a tag chip draws dim is drawn like the rest on the accent. -->
   <Style Selector=":is(Button).enter TextBlock#Count">
-    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentFillBrush}" />
   </Style>
   <Style Selector=":is(Button).enter ctl|ThemeIcon">
-    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentFillBrush}" />
   </Style>
   <Style Selector=":is(Button).enter /template/ Border#EnterOutline">
     <Setter Property="IsVisible" Value="True" />

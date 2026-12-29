@@ -47,7 +47,7 @@
 
     <Style Selector="^.main">
       <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnAccentFillBrush}" />
       <Setter Property="BorderThickness" Value="{StaticResource UnseenBorderThickness}" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="FontWeight" Value="SemiBold" />

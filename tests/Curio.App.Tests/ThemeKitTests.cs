@@ -189,15 +189,24 @@ public class ThemeKitTests
             }
         }
 
-        // A fill may be a gradient: the text on it is read on every stop.
-        var label = Of("OnAccentBrush");
-        foreach (var stop in Stops(pack, "AccentFillBrush", variant))
-        {
-            var ratio = Contrast(label, stop);
-            if (stop.A != 255 || ratio < 4.5) failures.Add($"OnAccentBrush on AccentFillBrush {stop}: {ratio:F2} < 4.5");
-        }
-
         Assert.Empty(failures);
+    }
+
+    // A fill may be a gradient: the words of a main button are read on every stop of it.
+    [AvaloniaTheory, MemberData(nameof(PackData.PacksAndModes), MemberType = typeof(PackData))]
+    public void The_words_of_a_main_button_stand_on_its_fill(string key, bool dark)
+    {
+        var pack = ThemeList.Find(key).Create();
+        var variant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Assert.True(pack.TryGetResource("OnAccentFillBrush", variant, out var value), "OnAccentFillBrush missing");
+        var words = Assert.IsAssignableFrom<ISolidColorBrush>(value).Color;
+        Assert.Equal(255, words.A);
+
+        Assert.All(Stops(pack, "AccentFillBrush", variant), stop =>
+        {
+            Assert.Equal(255, stop.A);
+            Assert.True(Contrast(words, stop) >= 4.5, $"OnAccentFillBrush on AccentFillBrush {stop}: {Contrast(words, stop):F2} < 4.5");
+        });
     }
 
     private static Color[] Stops(ThemePack pack, string key, ThemeVariant variant)

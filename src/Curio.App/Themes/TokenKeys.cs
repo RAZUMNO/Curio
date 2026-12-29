@@ -19,7 +19,7 @@ public static class TokenKeys
     public static IReadOnlyList<string> Brushes { get; } =
     [
         .. Surfaces,
-        "SeparatorBrush", "TextPrimaryBrush", "TextSecondaryBrush", "AccentBrush", "OnAccentBrush", "ShadeBrush",
+        "SeparatorBrush", "TextPrimaryBrush", "TextSecondaryBrush", "AccentBrush", "OnAccentBrush", "OnAccentFillBrush", "ShadeBrush",
         "FocusBrush", "DangerBrush", "OnDangerBrush", "ErrorTextBrush",
         "BannerInfoBrush", "BannerWarningBrush", "BannerErrorBrush", "DropHighlightBrush",
         "FieldLineBrush", "LinkBrush", "TextSelectionBrush", "LiftBrush", "PressBrush",
@@ -32,7 +32,7 @@ public static class TokenKeys
     ];
 
     /// <summary>What fills the main buttons and the panes; a gradient or see-through, unlike <see cref="Brushes"/>.
-    /// Every stop of <c>AccentFillBrush</c> stands behind <c>OnAccentBrush</c>.</summary>
+    /// Every stop of <c>AccentFillBrush</c> stands behind <c>OnAccentFillBrush</c>.</summary>
     public static IReadOnlyList<string> Fills { get; } =
         ["AccentFillBrush", "SidebarFillBrush", "PageFillBrush", "PanelFillBrush"];
 
