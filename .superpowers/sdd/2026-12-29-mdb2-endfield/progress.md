@@ -39,3 +39,9 @@
   - `BesideButtonPadding` moved from `Shared.axaml` into each pack; the other two keep their value.
   - Main buttons' height lines start at 55 % of the width (drawn 40 %), so that they do not run under the words.
   - Carried into Task 5: dialogs' surface `#1F2020`, yellow band, and buttons 40 px high as drawn (now 36).
+- Task 2: complete (73ea170, easy: no review of its own; drawing and app laid under each other by the controller, dark, light and
+  six narrow or low sizes). Whole App suite in three parts: 3740 pass, 2 failed (layout loop at 150 %) and pass since the fix.
+  - Ruling 5: the search box lies at y 12 to 50, as a browser lays the board out, not 10 to 48 as the plan says.
+  - "Add files" is 15 Medium (drawn 16 bold), to share a baseline with the search text; the game's own menus use medium.
+  - Narrow and low arrangements are Claude's: at 1040 and 900 Add files stands beside the tools, at 900 without its words.
+  - Carried into Task 3: the hover shade of Add files covers only the half under the pointer.
