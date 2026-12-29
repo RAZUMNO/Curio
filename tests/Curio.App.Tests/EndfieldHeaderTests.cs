@@ -294,27 +294,49 @@ public sealed class EndfieldHeaderTests : IDisposable
         }
     }
 
-    // Faint lines on the right of Add files, as drawn, and none behind its words.
+    // The drawing's lines (.play::before): on the left, gone at 62 % of the pill. Words must stay readable on them.
     [AvaloniaFact]
-    public async Task Add_files_has_its_height_lines_clear_of_the_words()
+    public async Task Add_files_has_its_height_lines_at_the_left()
     {
         await using var f = await OpenAsync(1440);
         var pill = Box(f.Window, Part<Panel>(f.Window, "AddSlot"));
         var words = Part<Panel>(f.Window, "AddSlot").GetVisualDescendants().OfType<TextBlock>().Single(t => t.IsEffectivelyVisible);
         var text = Box(f.Window, words);
-        using var frame = Snapshots.Capture(f.Window, "ef-header-add-lines");
 
-        // Fainter than the pill's yellow, where neither a word nor the menu's disc stands.
-        bool Lined(double left, double right) => (from y in Enumerable.Range((int)pill.Y + 2, (int)pill.Height - 4)
+        // Darker than the pill's yellow by a line, where neither the ring nor a word nor the menu's disc stands.
+        int Lined(WriteableBitmap frame, double left, double right) => (from y in Enumerable.Range((int)pill.Y + 2, (int)pill.Height - 4)
             from x in Enumerable.Range((int)left, (int)(right - left))
             let red = (Pixel(frame, x, y) >> 16) & 0xFF
-            where red is > 0x90 and < 0xFC
-            select x).Any();
+            where red is > 0x90 and < 0xF4
+            select x).Count();
 
-        Assert.True(Lined(text.Right + 2, pill.Right - 40), "no lines on the right");
-        for (var y = (int)text.Top; y < (int)text.Top + 2; y++)
+        using (var frame = Snapshots.Capture(f.Window, "ef-header-add-lines"))
         {
-            for (var x = (int)text.Left; x < (int)text.Right; x++) Assert.Equal(0xFFFFF500, Pixel(frame, x, y));
+            Assert.True(Lined(frame, pill.X + 36, text.X - 1) + Lined(frame, pill.X + 36, pill.X + (pill.Width * 0.45)) > 20,
+                "no lines on the left");
+            Assert.Equal(0, Lined(frame, Math.Max(text.Right + 2, pill.X + (pill.Width * 0.64)), pill.Right - 42));
+        }
+
+        // Behind the words: every pixel there, with the words taken away, keeps 4.5 : 1 against their ink.
+        var ink = ((ISolidColorBrush)words.Foreground!).Color;
+        words.Opacity = 0;
+        TagChipsTests.Pump(f);
+        using var bare = Snapshots.Capture(f.Window, "ef-header-add-lines-bare");
+        for (var y = (int)text.Top; y < (int)text.Bottom; y++)
+        {
+            for (var x = (int)text.Left; x < (int)text.Right; x++)
+            {
+                var pixel = Pixel(bare, x, y);
+                var behind = Color.FromRgb((byte)(pixel >> 16), (byte)(pixel >> 8), (byte)pixel);
+                var ratio = (Luminance(behind) + 0.05) / (Luminance(ink) + 0.05);
+                Assert.True(ratio >= 4.5, $"{ratio:0.0} : 1 at {x},{y}");
+            }
+        }
+
+        static double Luminance(Color c)
+        {
+            static double Linear(byte v) => v <= 10 ? v / 3294.6 : Math.Pow((v / 255.0 + 0.055) / 1.055, 2.4);
+            return (0.2126 * Linear(c.R)) + (0.7152 * Linear(c.G)) + (0.0722 * Linear(c.B));
         }
     }
 

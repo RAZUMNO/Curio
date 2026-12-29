@@ -184,6 +184,10 @@
       <Setter Property="Background" Value="{StaticResource LitYellowBrush}" />
       <Setter Property="BorderBrush" Value="{StaticResource LitYellowBrush}" />
     </Style>
+    <!-- The pill has its own height lines; a button's, on its right end, would show on its halves. -->
+    <Style Selector="views|ImportCommands Button.main /template/ Border#LinesClip">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <!-- Its halves do not shade themselves on top of that. -->
     <Style Selector="views|ImportCommands Button.main:pointerover /template/ Border#Shade">
       <Setter Property="Background" Value="Transparent" />
@@ -489,12 +493,12 @@
               BorderThickness="1" BoxShadow="{DynamicResource AddShadow}"
               IsVisible="{Binding Import, Converter={x:Static ObjectConverters.IsNotNull}}">
         <Border CornerRadius="20" ClipToBounds="True">
-          <ef:ContourLines Ink="{StaticResource PlateInkBrush}" Origin="-300,-90" Zoom="0.41" Opacity="0.28">
+          <!-- As drawn (.play::before): 1300 of the picture's 2200 across, fading out at 62 % of the pill. -->
+          <ef:ContourLines Ink="{StaticResource PlateInkBrush}" Origin="-520,-210" Zoom="0.5909" Opacity="0.3">
             <ef:ContourLines.OpacityMask>
               <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-                <!-- From behind the words on, which end near two thirds of the pill. -->
-                <GradientStop Offset="0.68" Color="#00000000" />
-                <GradientStop Offset="1" Color="#FF000000" />
+                <GradientStop Offset="0" Color="#FF000000" />
+                <GradientStop Offset="0.62" Color="#00000000" />
               </LinearGradientBrush>
             </ef:ContourLines.OpacityMask>
           </ef:ContourLines>
