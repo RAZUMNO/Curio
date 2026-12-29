@@ -128,6 +128,7 @@ public partial class SilverHeader : PageHeader
     {
         base.OnDetachedFromVisualTree(e);
         Raven.Source = null;
+        Gold.Background = null;
         _gold = default;
         SilverPictures.Drop(ref _ravenPicture);
         SilverPictures.Drop(ref _goldPicture);

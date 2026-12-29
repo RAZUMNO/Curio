@@ -520,8 +520,9 @@ public class ThemeKitTests
     [InlineData("empty page")]
     [InlineData("hidden expander")]
     [InlineData("hidden list")]   // rows with a button, in a panel that is closed
+    [InlineData("hidden list", 12)]   // and three times as many switches: what stays must not grow
     [InlineData("whole library")]   // preview, panels, a dialog and an empty page, one after another
-    public async Task A_real_pack_that_left_is_released(string shows)
+    public async Task A_real_pack_that_left_is_released(string shows, int rounds = 4)
     {
         if (shows == "whole library")
         {
@@ -570,7 +571,7 @@ public class ThemeKitTests
             }
 
             var left = new List<WeakReference>();
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < rounds; i++)
             {
                 foreach (var key in new[] { "silver-palace", "curio" })
                 {
@@ -581,8 +582,10 @@ public class ThemeKitTests
                 }
             }
 
-            Collect(left);
-            Assert.Equal(0, left.Count(r => r.IsAlive));
+            // A hidden panel's button keeps the pack it was last drawn with until it shows again (about 1 MB, once).
+            var kept = shows == "hidden list" ? 1 : 0;
+            Collect(left, kept);
+            Assert.InRange(left.Count(r => r.IsAlive), 0, kept);
         }
         finally
         {
@@ -643,8 +646,8 @@ public class ThemeKitTests
         await f.UntilAsync(() => page.IsEmpty, "the empty Trash");
         InBoth(window);
 
-        Collect(left);
-        Assert.Equal(0, left.Count(r => r.IsAlive));
+        Collect(left, 1);   // as a hidden list: one, however many switches
+        Assert.InRange(left.Count(r => r.IsAlive), 0, 1);
         // And nothing that was drawn for one of them is still held.
         Assert.NotEmpty(painters);
         Assert.All(painters, p => Assert.Equal(0, p.Cached));
@@ -791,7 +794,7 @@ public class ThemeKitTests
     }
 
     // Something still pending, a frame or a posted job, may hold the last pack for a moment: give it time.
-    private static void Collect(IReadOnlyList<WeakReference> left)
+    private static void Collect(IReadOnlyList<WeakReference> left, int kept = 0)
     {
         var deadline = Stopwatch.StartNew();
         do
@@ -802,7 +805,7 @@ public class ThemeKitTests
             GC.WaitForPendingFinalizers();
             GC.Collect();
         }
-        while (left.Any(r => r.IsAlive) && deadline.Elapsed < TimeSpan.FromSeconds(20));
+        while (left.Count(r => r.IsAlive) > kept && deadline.Elapsed < TimeSpan.FromSeconds(20));
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

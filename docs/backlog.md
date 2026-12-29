@@ -420,6 +420,27 @@ starts Curio, or the `start` command of the update program, if it can wait for a
 
 **Done when:** Curio opens by itself after an update during which the user started it.
 
+### B-19 · Each theme switch keeps a little memory
+
+A switch keeps about 0.3 MB with the file information open, 0.15 MB without (120 switches: +37 MB). No theme packs are held,
+apart from one while a closed panel holds a button (about 1 MB, gone when the panel shows). Suspected: Avalonia 12.2.2 leaves
+replaced template parts subscribed. To report upstream:
+
+- After a template is applied again, the old parts keep the frames of the `ControlTheme`'s nested `/template/` styles and
+  stay subscribed to the templated parent (hence `Themes/Base/States.axaml`).
+- A drop-down's items keep their old template until it opens again; with the drop-down open during the change, the old items
+  panel stays subscribed to the control's items.
+
+**Done when:** 120 switches leave no more memory than 20, or the cause is reported upstream and accepted here.
+
+### B-20 · After a switch to Silver Palace the chosen tile is only partly in view
+
+The grid keeps its scroll offset over a switch and Silver Palace's tiles are larger. Back in Curio everything is as before.
+Scrolling to the tile after the switch is not enough: the way back would then end elsewhere, which
+`Switching_themes_keeps_what_is_open` refuses.
+
+**Done when:** a chosen tile that was wholly in view is so after a switch, and switching back ends where it began.
+
 ## Priority 4: maybe
 
 ### ts-9yq · ThemeKitTests.A_pack_that_left_is_released_and_not_kept depends on garbage collection

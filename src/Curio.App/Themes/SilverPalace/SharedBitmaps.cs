@@ -6,11 +6,11 @@ namespace Curio.App.Themes.SilverPalace;
 /// Bitmaps that several controls draw, each kept while one of them holds it. A control keeps what it draws in a field and
 /// hands that field to <see cref="Hold"/> and <see cref="Drop"/>. UI thread only.
 /// </summary>
-/// <param name="disposes">
-/// Free a bitmap as soon as nobody holds it. Only where the last frame has a count of its own on it (DrawImage); a
-/// bitmap in a brush has none, and is left to the finalizer.
-/// </param>
-internal sealed class SharedBitmaps<TKey>(bool disposes)
+/// <remarks>
+/// A bitmap is freed as soon as nobody holds it. What was already drawn with it, by an image or a brush, keeps its own
+/// count on the pixels.
+/// </remarks>
+internal sealed class SharedBitmaps<TKey>
     where TKey : notnull
 {
     private readonly Dictionary<TKey, (Bitmap Bitmap, int Holders)> _kept = [];
@@ -44,7 +44,7 @@ internal sealed class SharedBitmaps<TKey>(bool disposes)
             else
             {
                 _kept.Remove(key);
-                if (disposes) bitmap.Dispose();
+                bitmap.Dispose();
             }
 
             return;

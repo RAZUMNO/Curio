@@ -13,7 +13,7 @@ namespace Curio.App.Themes.SilverPalace;
 public sealed class Rosette : Control
 {
     private const double Units = 1024;   // the drawing is made on a square of this side, centred on 0,0
-    private static readonly SharedBitmaps<int> Drawn = new(disposes: true);
+    private static readonly SharedBitmaps<int> Drawn = new();
     private Bitmap? _held;
     private TopLevel? _top;
 

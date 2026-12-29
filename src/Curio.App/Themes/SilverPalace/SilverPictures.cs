@@ -9,8 +9,7 @@ namespace Curio.App.Themes.SilverPalace;
 /// </summary>
 internal static class SilverPictures
 {
-    // They are drawn as brushes.
-    private static readonly SharedBitmaps<(string File, int Width)> Decoded = new(disposes: false);
+    private static readonly SharedBitmaps<(string File, int Width)> Decoded = new();
 
     /// <summary>Test seam: how many bitmaps are held.</summary>
     internal static int Held => Decoded.Count;

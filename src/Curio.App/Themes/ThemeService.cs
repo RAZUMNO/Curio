@@ -1,10 +1,7 @@
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Templates;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -29,43 +26,18 @@ public sealed class ThemeService
     private readonly Lock _lock = new();
     private (string Theme, ThemeMode Mode) _stored;
 
-    // Which template each control's parts were last made from.
-    private static readonly ConditionalWeakTable<TemplatedControl, IControlTemplate> MadeFrom = [];
+    private static bool _swapping;
 
     // A control applies a new template when it is next measured. A hidden one, a scroll bar or a splitter that is not
     // needed now, would keep the old template and with it the pack that left, so it gets the new one now.
-    static ThemeService()
+    static ThemeService() => TemplatedControl.TemplateProperty.Changed.AddClassHandler<TemplatedControl>((control, _) =>
     {
-        TemplatedControl.TemplateAppliedEvent.AddClassHandler<TemplatedControl>((control, _) =>
-        {
-            if (control.Template is { } template) MadeFrom.AddOrUpdate(control, template);
-        });
-        TemplatedControl.TemplateProperty.Changed.AddClassHandler<TemplatedControl>((control, _) => MakeAnew(control));
-    }
-
-    private static void MakeAnew(TemplatedControl control)
-    {
-        // Content that left with its owner's old presenter (the action of a hidden panel's heading) counts as visible.
-        var left = control.GetVisualParent() is null && control.Parent is ContentControl;
-        if ((control.IsEffectivelyVisible && !left) || control.GetVisualChildren().FirstOrDefault() is not { } old) return;
+        if (!_swapping || control.IsEffectivelyVisible || !control.GetVisualChildren().Any()) return;
         Dispatcher.UIThread.Post(() =>
         {
-            // Not if it has been applied meanwhile.
-            if (control.Template is not { } template || control.GetVisualChildren().FirstOrDefault() != old) return;
-            // A control put away for reuse is told the same template again, and then its parts stay.
-            if (MadeFrom.TryGetValue(control, out var made) && made == template) return;
-            // What an old presenter made (a row's button) stays a child of the control unless it is taken out now: a
-            // new presenter that is hidden makes nothing and takes nothing's place.
-            foreach (var presenter in control.GetVisualDescendants().OfType<ContentPresenter>()
-                         .Where(p => p.TemplatedParent == control && p.Child != p.Content).ToList())
-            {
-                presenter.Content = null;
-                presenter.UpdateChild();
-            }
-
-            control.ApplyTemplate();
+            if (control.Template is not null) control.ApplyTemplate();
         });
-    }
+    });
 
     /// <param name="store">Where <see cref="SaveAsync"/> writes; null keeps nothing.</param>
     public ThemeService(Application app, AppSettingsStore? store)
@@ -235,8 +207,17 @@ public sealed class ThemeService
     private void Swap(ThemePack next)
     {
         var old = Pack;
-        _app.Styles.Insert(_app.Styles.IndexOf(old) + 1, next);
-        _app.Styles.Remove(old);
+        _swapping = true;
+        try
+        {
+            _app.Styles.Insert(_app.Styles.IndexOf(old) + 1, next);
+            _app.Styles.Remove(old);
+        }
+        finally
+        {
+            _swapping = false;
+        }
+
         old.Release();
     }
 }
