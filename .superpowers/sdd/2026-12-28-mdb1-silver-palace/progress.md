@@ -51,3 +51,8 @@
   in memory while a scroll bar or slider shows; close cross unreadable under the pointer; a sentence in THIRD-PARTY.md).
   Fix round A (`fix-a-brief.md`) takes all three and the Minor ones.
   - Carried into Task 7: Start and Opening pages set only `Outside`, `Art` stays true in low windows.
+- Fix round A: complete (32f6a76, f6a7c24; diff of `ThemeService` and the report read by the controller). 3059 pass. The leak is
+  Avalonia's: parts selected by a ControlTheme's state styles stay subscribed after their template is replaced. **Rule for later
+  packs: state looks of `/template/` parts go into plain styles (`Base/States.axaml`), not nested in a `ControlTheme`.**
+  - Left: a combo box opened once keeps one old pack until it opens again (one pack, not one per switch).
+- Task 3: complete (7adcf09, f6a7c24). Checkpoint A done.
