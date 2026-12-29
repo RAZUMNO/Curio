@@ -8,7 +8,7 @@ using Xunit;
 namespace Curio.App.Tests;
 
 /// <summary>
-/// Makes the pictures of the themes in Settings, from the real library page over the boards' sample pictures (Cleveland
+/// Makes the pictures of the themes in Settings and the README's picture of each theme but Curio, from the real library page over the boards' sample pictures (Cleveland
 /// Museum of Art, CC0: docs/design/README.md). Skipped unless CURIO_MAKE_THEME_PICTURES is set.
 /// </summary>
 public sealed class ThemePictures
@@ -73,6 +73,17 @@ public sealed class ThemePictures
                     if (new FileInfo(file).Length <= 60 * 1024) break;
                     Assert.True(quality > 30, "the picture cannot be made small enough");
                 }
+
+                if (entry.Key == ThemeList.Default.Key) continue;
+                f.Window.Width = 1440;
+                f.Window.Height = 900;
+                await f.UntilAsync(() => f.Window.GetVisualDescendants().OfType<Controls.TileView>()
+                    .All(t => t.DataContext is ViewModels.FileTile { Thumbnail: not null }), "the tiles of the wider window");
+                f.Window.UpdateLayout();
+                Snapshots.Capture(f.Window, $"readme-{entry.Key}");
+                using var shown = NetVips.Image.NewFromFile(Path.Combine(RepoPaths.Snapshots, $"readme-{entry.Key}.png"));
+                shown.Webpsave(Path.Combine(RepoPaths.Root, "docs", "pictures", entry.Key + ".webp"), q: 85, effort: 6,
+                    smartSubsample: true);
             }
         }
         finally

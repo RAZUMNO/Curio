@@ -46,7 +46,7 @@ public class IdleMemoryTests(AppBenchmarkLibrary library, ITestOutputHelper outp
             var wait = TimeSpan.FromSeconds(seconds) - sw.Elapsed;
             if (wait > TimeSpan.Zero) await Task.Delay(wait, Ct);
             settled = real.MemoryMb("VmRSS");
-            output.WriteLine($"commit {Measure.Commit()}, {Path.GetFileName(app)}, {seconds,3} s after start: working set {settled:F0} MB " +
+            output.WriteLine($"commit {Measure.Commit()}, {Path.GetFileName(app)}, {RealApp.Theme}, {seconds,3} s after start: working set {settled:F0} MB " +
                              $"(private {real.MemoryMb("RssAnon"):F0} MB, mapped files {real.MemoryMb("RssFile"):F0} MB), peak {real.MemoryMb("VmHWM"):F0} MB");
         }
 
