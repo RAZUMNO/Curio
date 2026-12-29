@@ -140,6 +140,46 @@ public sealed class SilverHeaderTests : IDisposable
         }
     }
 
+    // A name's letters as drawn, g, j and y with their lower ends.
+    [AvaloniaTheory]
+    [InlineData(1440, 900)]
+    [InlineData(1200, 900)]
+    [InlineData(1040, 900)]
+    [InlineData(900, 560)]
+    public async Task The_names_lie_inside_their_plates(int width, int height)
+    {
+        await using var f = await OpenAsync(width, height);
+        var names = Header(f.Window).GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => (t.Classes.Contains("placename") || t.Classes.Contains("label")) && t.IsEffectivelyVisible).ToList();
+        Assert.NotEmpty(names);
+        foreach (var name in names) name.SetCurrentValue(TextBlock.TextProperty, "Tgjy");
+        TagChipsTests.Pump(f);
+
+        foreach (var name in names)
+        {
+            var line = name.TextLayout.TextLines[0];
+            var run = line.TextRuns.OfType<Avalonia.Media.TextFormatting.ShapedTextRun>().Single().GlyphRun;
+            var ink = run.BuildGeometry().Bounds;   // the baseline's origin is where the run says it is
+            var top = line.Baseline + ink.Top - run.BaselineOrigin.Y;
+            var bottom = line.Baseline + ink.Bottom - run.BaselineOrigin.Y;
+            Assert.True(top >= 0 && bottom <= name.Bounds.Height, $"cut: ink {top:0.0} to {bottom:0.0} of {name.Bounds.Height}");
+            var plate = Box(f.Window, name.FindAncestorOfType<Button>()!);
+            var at = Box(f.Window, name).Top;
+            Assert.True(at + bottom <= plate.Bottom - 5, $"the ink ends at {at + bottom}, the plate at {plate.Bottom}");
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1440, 900)]
+    [InlineData(900, 560)]
+    public async Task The_waiting_mark_stays_inside_its_plate(int width, int height)
+    {
+        await using var f = await OpenAsync(width, height);
+        var mark = Header(f.Window).GetVisualDescendants().OfType<Control>().First(c => c.Name == "Waiting" && c.IsEffectivelyVisible);
+        var plate = Box(f.Window, mark.FindAncestorOfType<Button>()!);
+        Assert.True(plate.Contains(Box(f.Window, mark)), $"{Box(f.Window, mark)} leaves {plate}");
+    }
+
     [AvaloniaTheory]
     [InlineData(1)]
     [InlineData(1.25)]

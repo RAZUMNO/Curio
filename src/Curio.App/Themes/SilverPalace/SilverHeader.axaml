@@ -206,12 +206,11 @@
       <Setter Property="Spacing" Value="1" />
       <Setter Property="VerticalAlignment" Value="Bottom" />
       <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="Margin" Value="0,0,0,3" />
+      <Setter Property="Margin" Value="0,0,0,6" />
     </Style>
     <Style Selector="StackPanel.face > TextBlock">
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="LineHeight" Value="16" />
     </Style>
     <Style Selector="StackPanel.face ctl|ThemeIcon">
       <Setter Property="Size" Value="{StaticResource IconSize}" />
@@ -311,9 +310,9 @@
       <Setter Property="VerticalAlignment" Value="Top" />
       <Setter Property="Margin" Value="0,4,0,0" />
     </Style>
-    <!-- Low, the icon stands where the star would: half out of the plate. -->
+    <!-- Low, the icon stands where the star would: in the corner left of it. -->
     <Style Selector="sp|SilverHeader.low Path.waiting">
-      <Setter Property="Margin" Value="-12,-4,0,0" />
+      <Setter Property="Margin" Value="-9,1,0,0" />
     </Style>
     <Style Selector="ToggleButton.plate:checked Path.waiting">
       <Setter Property="Fill" Value="{StaticResource RibbonOpenBrush}" />
