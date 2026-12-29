@@ -20,7 +20,8 @@
         <ef:ContourLines Ink="{DynamicResource OnAccentFillBrush}" Origin="-300,-90" Zoom="0.41" Opacity="0.28">
           <ef:ContourLines.OpacityMask>
             <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-              <GradientStop Offset="0.55" Color="#00000000" />
+              <!-- From behind the words on: the lines show in the pill's right end, clear of a short word. -->
+              <GradientStop Offset="0.74" Color="#00000000" />
               <GradientStop Offset="1" Color="#FF000000" />
             </LinearGradientBrush>
           </ef:ContourLines.OpacityMask>

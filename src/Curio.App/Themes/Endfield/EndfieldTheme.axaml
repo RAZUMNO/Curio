@@ -67,8 +67,9 @@
   <Style Selector="ComboBox:pressed /template/ Border#Background">
     <Setter Property="Background" Value="{DynamicResource PillPressedBrush}" />
   </Style>
-  <Style Selector="ComboBox /template/ TextBlock#PlaceholderTextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource PillTextBrush}" />
+  <!-- "Mixed": the control's own property, which its template binds; a style on the text there does not reach it. -->
+  <Style Selector="ComboBox">
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource PillTextBrush}" />
   </Style>
 
   <!-- Fields are pills; one of several lines keeps small corners. -->
@@ -232,7 +233,6 @@
     <Setter Property="Margin" Value="0,18,14,8" />
   </Style>
   <Style Selector="TemplatedControl.headingMark">
-    <Setter Property="IsVisible" Value="True" />
     <Setter Property="Template" Value="{DynamicResource HeadingMarkTemplate}" />
   </Style>
   <Style Selector="Border.headingRow TextBlock.heading">
@@ -305,7 +305,8 @@
 
   <!-- ==== The title row. ==== -->
   <Style Selector="views|LibraryPage views|TitleRow">
-    <Setter Property="Margin" Value="4,9,12,1" />
+    <!-- The rows of tiles start at 178 at 1440 x 900, as drawn. -->
+    <Setter Property="Margin" Value="4,9,12,-1" />
   </Style>
   <Style Selector="views|TitleRow TextBlock#StatusText">
     <Setter Property="FontSize" Value="15" />
@@ -353,7 +354,6 @@
     <Setter Property="Background" Value="{DynamicResource NameStripBrush}" />
   </Style>
   <Style Selector="views|InspectorPanel TemplatedControl#NameRule">
-    <Setter Property="IsVisible" Value="True" />
     <Setter Property="Template" Value="{DynamicResource NameRuleTemplate}" />
     <Setter Property="Margin" Value="0,0,0,-2" />
   </Style>
@@ -416,7 +416,8 @@
   <Style Selector="views|TagPanel Grid.group">
     <Setter Property="Margin" Value="0,0,0,6" />
   </Style>
-  <Style Selector="views|TagPanel TextBlock#GroupName">
+  <!-- With the class, so that it beats TagColor's binding, which comes anew when the group changes. -->
+  <Style Selector="views|TagPanel Grid.group > TextBlock#GroupName">
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     <Setter Property="FontWeight" Value="Normal" />
     <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />

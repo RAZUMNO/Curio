@@ -16,13 +16,13 @@ public partial class EndfieldHeader : PageHeader
     private const double PlacesLeft = 278, TightPlacesLeft = 244;   // right of the plate's slant
     private const double PlaceGap = 6, TightPlaceGap = 2;
     private const double BareWidth = 54;                             // a place without its name: the ring's box
+    private const double CapRoom = 18;                               // a key cap's padding and lines beside its number
     private const double Least = 240, Most = 420;                    // the search box
     private const double Between = 8;                                // the least room between two things
     private const double DrawnGap = 37;                              // from the places to the search box, where there is room
     private const double AddGap = 10;                                // from the search box to Add files
     private const double TraySide = 13;
 
-    private double _placesEnd;       // where the places end when not crowded, as last seen
     private double _addWidth;        // Add files with its words, as last seen
 
     public EndfieldHeader()
@@ -95,10 +95,8 @@ public partial class EndfieldHeader : PageHeader
         var captions = Captions.DesiredSize.Width;
         var shortAdd = Classes.Contains("shortadd");
         if (!shortAdd) _addWidth = Adds.DesiredSize.Width;
-        var tight = Classes.Contains("tight");
-        var places = (PlacesList.ItemsPanelRoot?.DesiredSize.Width ?? 0);
-        if (!tight) _placesEnd = PlacesLeft + places;
-        tight = _placesEnd + Between + Least > width - captions - Between;
+        var places = PlacesList.ItemsPanelRoot?.DesiredSize.Width ?? 0;
+        var tight = PlacesLeft + Uncrowded() + Between + Least > width - captions - Between;
         Classes.Set("tight", tight);
         var left = tight ? TightPlacesLeft : PlacesLeft;
         if (PlacesList.ItemsPanelRoot is StackPanel row) row.Spacing = tight ? TightPlaceGap : PlaceGap;
@@ -133,6 +131,22 @@ public partial class EndfieldHeader : PageHeader
 
         // The black disc begins right of the places, so that no thick line runs behind a name.
         Field.CentreX = Math.Max(RadarField.DrawnCentre, placesEnd + 316);
+    }
+
+    // How wide the places are when not crowded, also while they are: worked out from their numbers, so that it is the same
+    // either way and a header can go back when the numbers shrink.
+    private double Uncrowded()
+    {
+        if (PlacesList.ItemsPanelRoot is not StackPanel row || row.Children.Count == 0) return 0;
+        var width = PlaceGap * (row.Children.Count - 1);
+        foreach (var place in row.Children)
+        {
+            var count = place.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Classes.Contains("count"));
+            var cap = count is { IsEffectivelyVisible: true } ? count.DesiredSize.Width + CapRoom : 0;
+            width += Math.Max(place.DesiredSize.Width, cap);
+        }
+
+        return width;
     }
 
     // Only a change, so that LayoutUpdated comes to rest.

@@ -25,12 +25,12 @@ public sealed class EndfieldSlope : Control
         var (width, height) = Bounds.Size;
         if (width <= 0 || height <= 0) return;
         var area = new Rect(Bounds.Size);
-        ContourLines.Paint(context, Faint, area, new Point(-500, -120), 0.8636, TileMode.None);
+        ContourLines.Paint(context, Faint, area, new Point(-500, -120), 0.8636);
         var top = new Point(0, height * 0.2);
         var slope = Shape(top, new Point(width, height * 0.78), new Point(width, height), new Point(0, height));
         context.DrawGeometry(Yellow, null, slope);
         using (context.PushGeometryClip(slope))
-            ContourLines.Paint(context, Lines, area, new Point(-760, -40), 0.91, TileMode.None);
+            ContourLines.Paint(context, Lines, area, new Point(-760, -40), 0.91);
         context.DrawGeometry(Yellow, null, Shape(top, new Point(width * 0.78, height), new Point(0, height)));
     }
 

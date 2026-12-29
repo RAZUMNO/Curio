@@ -39,8 +39,8 @@ internal sealed class EndfieldTilePainter : ITilePainter
     private Pen? _edge, _ring, _hover, _focus, _tick, _icon;
     private (ThemeVariant Variant, Colours Colours)? _colours;
 
-    // 148 x 216, with half of the 16 px gap on every side (EndfieldTheme.axaml gives the rows that padding).
-    public Size CellSize => new(164, 232);
+    // 148 x 218, with half of the 16 px gap on every side (EndfieldTheme.axaml gives the rows that padding).
+    public Size CellSize => new(164, 234);
 
     // Nothing ahead of time: only a selected tile has its name laid out, when it is first drawn.
     public void Measure(TileView tile, Size size)

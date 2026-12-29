@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using Curio.App.Controls;
 using Curio.App.Resources;
 using Curio.App.Services;
 using Curio.App.Themes;
@@ -54,6 +55,7 @@ public sealed class EndfieldScreensTests : IDisposable
 
         Assert.Equal(250, Box(window, f.Named<Border>("PreviewSlot")).Height, 0.5);
         Assert.Equal("PNG", f.Named<TextBlock>("PreviewKind").Text);
+        Assert.Equal(FontWeight.Medium, f.Named<TextBlock>("PreviewKind").FontWeight);
         var strip = f.Named<Border>("NameStrip");
         Assert.Equal("dancing_fox", f.Named<TextBlock>("PreviewName").Text);
         Assert.Equal(38, strip.Bounds.Height, 0.5);
@@ -61,6 +63,46 @@ public sealed class EndfieldScreensTests : IDisposable
         Assert.Equal("dancing_fox.png", full.Text);
         Assert.True(full.IsEffectivelyVisible);
         Assert.True(Box(window, full).Top >= Box(window, strip).Bottom + 9);
+    }
+
+    // TagColor binds again when the group changes while it is shown; the name stays grey, the dot takes the colour.
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_group_name_stays_grey_when_its_group_changes(bool dark)
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, dark ? ThemeMode.Dark : ThemeMode.Light);
+        await using var f = await TagChipsTests.OpenAsync(1);
+        f.Window.RequestedThemeVariant = ThemeVariant.Default;
+        await f.Host.Tags.AddAsync([f.Files[0]], [TagFixture.Tag("jungle")], null, TestContext.Current.CancellationToken);
+        await TagChipsTests.SelectAsync(f, 0);
+        await f.UntilAsync(() => f.Window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "GroupName"), "the group");
+        TagChipsTests.Pump(f);
+        var name = f.Window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "GroupName");
+        var grey = ((ISolidColorBrush)name.Foreground!).Color;
+
+        TagColor.SetKey(name, "red");
+        TagChipsTests.Pump(f);
+
+        Assert.Equal(grey, ((ISolidColorBrush)name.Foreground!).Color);
+        Assert.True(name.TryFindResource("TextSecondaryBrush", name.ActualThemeVariant, out var secondary));
+        Assert.Equal(((ISolidColorBrush)secondary!).Color, grey);
+    }
+
+    // As drawn at 1440 x 900: tiles 218 high from y 178, rows 234 apart.
+    [AvaloniaFact]
+    public async Task The_rows_of_tiles_are_the_drawings()
+    {
+        await using var f = await FolderFixture.OpenAsync(12, width: 1440, height: 900);
+        f.Window.RequestedThemeVariant = ThemeVariant.Default;
+        await WholeLook.SettleAsync(f.Window);
+
+        var tiles = f.Window.GetVisualDescendants().OfType<TileView>().Where(t => t.IsEffectivelyVisible)
+            .Select(t => Box(f.Window, t)).OrderBy(b => b.Y).ThenBy(b => b.X).ToList();
+        Assert.All(tiles, t => Assert.Equal(218, t.Height, 0.5));
+        var rows = tiles.Select(t => t.Y).Distinct().ToList();
+        Assert.Equal(178, rows[0], 0.5);
+        Assert.Equal(234, rows[1] - rows[0], 0.5);
     }
 
     [AvaloniaFact]

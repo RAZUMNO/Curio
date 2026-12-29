@@ -9,7 +9,7 @@ namespace Curio.App.Themes.Endfield;
 /// <summary>
 /// Endfield's height lines: <c>endfield-contour.png</c> as a mask over <see cref="Ink"/>, so that each mode gives them its own
 /// colour. The picture starts <see cref="Origin"/> from the control's upper left corner and is drawn <see cref="Zoom"/> times
-/// its size. Decoration: no hit test, no automation peer. The picture is decoded once for the pack and freed by
+/// its size, once. Decoration: no hit test, no automation peer. The picture is decoded once for the pack and freed by
 /// <see cref="Release"/>. UI thread only.
 /// </summary>
 public sealed class ContourLines : Control
@@ -54,15 +54,14 @@ public sealed class ContourLines : Control
     public override void Render(DrawingContext context)
     {
         if (Ink is { } ink && Bounds.Width > 0 && Bounds.Height > 0)
-            Paint(context, ink, new Rect(Bounds.Size), (Point)Origin, Zoom, TileMode.Tile);
+            Paint(context, ink, new Rect(Bounds.Size), (Point)Origin, Zoom);
     }
 
     /// <summary>
-    /// The lines in <paramref name="ink"/> over <paramref name="area"/>, for what draws them among other things. Skia does
-    /// not lay a repeated picture where a negative <paramref name="origin"/> says: what needs that exact passes
-    /// <see cref="TileMode.None"/> and an origin at which one picture covers the area.
+    /// The lines in <paramref name="ink"/> over <paramref name="area"/>, for what draws them among other things. One
+    /// picture, never repeated (Avalonia would shift a repeated one by minus its origin): what it does not cover stays bare.
     /// </summary>
-    internal static void Paint(DrawingContext context, IBrush ink, Rect area, Point origin, double zoom, TileMode tile)
+    internal static void Paint(DrawingContext context, IBrush ink, Rect area, Point origin, double zoom)
     {
         if (_picture is null)
         {
@@ -73,7 +72,7 @@ public sealed class ContourLines : Control
         var mask = new ImageBrush(_picture)
         {
             Stretch = Stretch.Fill,
-            TileMode = tile,
+            TileMode = TileMode.None,
             DestinationRect = new RelativeRect(new Rect(origin, _picture.Size * zoom), RelativeUnit.Absolute),
         };
         using (context.PushOpacityMask(mask, area))

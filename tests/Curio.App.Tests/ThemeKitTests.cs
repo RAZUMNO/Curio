@@ -610,11 +610,12 @@ public class ThemeKitTests
     [InlineData("hidden list")]   // rows with a button, in a panel that is closed
     [InlineData("hidden list", 12)]   // and three times as many switches: what stays must not grow
     [InlineData("whole library")]   // preview, panels, a dialog and an empty page, one after another
+    [InlineData("whole library, Endfield")]   // the same with Endfield, dark and light
     public async Task A_real_pack_that_left_is_released(string shows, int rounds = 4)
     {
-        if (shows == "whole library")
+        if (shows.StartsWith("whole library", StringComparison.Ordinal))
         {
-            await A_whole_library_releases_the_packs_it_left();
+            await A_whole_library_releases_the_packs_it_left(endfield: shows.EndsWith("Endfield", StringComparison.Ordinal));
             return;
         }
 
@@ -682,7 +683,7 @@ public class ThemeKitTests
         }
     }
 
-    private static async Task A_whole_library_releases_the_packs_it_left()
+    private static async Task A_whole_library_releases_the_packs_it_left(bool endfield)
     {
         var themes = App.Themes;
         themes.Apply("curio", ThemeMode.Dark);
@@ -693,17 +694,27 @@ public class ThemeKitTests
         var left = new List<WeakReference>();
         var painters = new List<Curio.App.Themes.SilverPalace.SilverTilePainter>();
 
+        // A game theme on its own beside Curio: a hidden button keeps the pack it was last drawn with, so the bound of one
+        // holds for one theme that leaves, not for a row of them.
+        (string Key, ThemeMode Mode)[] turn = endfield
+            ? [("endfield", ThemeMode.Dark), ("endfield", ThemeMode.Light), ("curio", ThemeMode.Dark)]
+            : [("silver-palace", ThemeMode.Dark), ("curio", ThemeMode.Dark)];
+        var held = false;
+
         // Shown in each pack in turn, and drawn, so that each makes what it draws with.
         void InBoth(Window shown)
         {
-            foreach (var key in new[] { "silver-palace", "curio" })
+            foreach (var (key, mode) in turn)
             {
-                left.Add(Held(themes));
-                themes.Apply(key, ThemeMode.Dark);
+                var old = Held(themes);
+                themes.Apply(key, mode);
+                // A change of the mode alone keeps the pack.
+                if (!ReferenceEquals(old.Target, themes.Pack)) left.Add(old);
                 if (themes.Pack.TilePainter is Curio.App.Themes.SilverPalace.SilverTilePainter painter) painters.Add(painter);
                 Settle(window);
                 Settle(shown);
                 using var frame = shown.CaptureRenderedFrame();
+                held |= Curio.App.Themes.Endfield.ContourLines.Held;
             }
         }
 
@@ -736,8 +747,10 @@ public class ThemeKitTests
 
         Collect(left, 1);   // as a hidden list: one, however many switches
         Assert.InRange(left.Count(r => r.IsAlive), 0, 1);
-        // And nothing that was drawn for one of them is still held.
-        Assert.NotEmpty(painters);
+        // And nothing that was drawn for one of them is still held. Endfield held its height lines while it showed.
+        Assert.Equal(endfield, held);
+        Assert.False(Curio.App.Themes.Endfield.ContourLines.Held);
+        Assert.Equal(!endfield, painters.Count > 0);
         Assert.All(painters, p => Assert.Equal(0, p.Cached));
         Assert.Equal((0, 0), (Curio.App.Themes.SilverPalace.SilverPictures.Held, Curio.App.Themes.SilverPalace.Rosette.Cached));
         Restore();

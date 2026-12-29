@@ -204,11 +204,117 @@ public sealed class EndfieldHeaderTests : IDisposable
         var field = Part<Control>(f.Window, "Field");
         Assert.InRange(field.Bounds.Width, f.Window.ClientSize.Width - 0.5, f.Window.ClientSize.Width + 1);
         using var frame = Snapshots.Capture(f.Window, $"ef-dark-header-wide-{scale * 100:0}");
+        // The field's own dots, out to the right edge: the row at 64 is between the upper buttons and the tools.
+        var last = 240 + (28 * Math.Floor((f.Window.ClientSize.Width - 2 - 240) / 28));
+        for (var back = 0; back < 4; back++)
+        {
+            var dot = last - (28 * back);
+            var (x, y) = ((int)(dot * scale) + 1, (int)(64 * scale) + 1);
+            Assert.True(Pixel(frame, x, y) != Pixel(frame, x - 8, y), $"no dot at {dot},64");
+        }
+
         var bottom = (int)(116 * scale) - 1;
         for (var y = 0; y < bottom; y += 3)
         {
             for (var x = (int)(frame.PixelSize.Width * 0.7); x < frame.PixelSize.Width; x++)
                 Assert.False(Pixel(frame, x, y) == 0xFFFF00FF, $"the window shows through at {x},{y}");
+        }
+    }
+
+    // Long numbers crowd the places; when they shrink again, the header goes back to what it was.
+    [AvaloniaTheory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    public async Task A_crowded_header_recovers_when_the_numbers_shrink(double scale)
+    {
+        await using var f = await OpenAsync(920);   // at 900 the places are crowded already at 125 %
+        f.Window.SetRenderScaling(scale);
+
+        List<Rect> With(int count)
+        {
+            // Tags takes the long number; the others half of it, as long as the narrowest header has room for.
+            foreach (var place in f.Page.Places) place.Count = place.Key == "tags" || count < 100 ? count : count / 2;
+            TagChipsTests.Pump(f);
+            return [.. Places(f.Window).Select(p => Box(f.Window, p))];
+        }
+
+        var before = With(5);
+        Assert.DoesNotContain("tight", Header(f.Window).Classes);
+        With(1_000_000);
+        Assert.Contains("tight", Header(f.Window).Classes);
+        NothingCovered(f.Window);
+
+        var after = With(5);
+
+        Assert.DoesNotContain("tight", Header(f.Window).Classes);
+        Assert.Equal(before, after);
+    }
+
+    // The crosses of the field are a whole number of device pixels, on device pixels, at every scale.
+    [AvaloniaTheory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    public async Task The_crosses_of_the_field_are_sharp(double scale)
+    {
+        await using var f = await OpenAsync(1440);
+        f.Window.SetRenderScaling(scale);
+        TagChipsTests.Pump(f);
+        using var frame = Snapshots.Capture(f.Window, $"ef-dark-header-cross-{scale * 100:0}");
+
+        // The upright arm of the cross drawn at 1240,58, in the black disc.
+        var (middle, y) = ((int)(1240 * scale), (int)(55 * scale));
+        var around = Enumerable.Range(middle - 4, 9).Select(x => Pixel(frame, x, y)).ToList();
+        var lit = around.Where(p => p != 0xFF000000).ToList();
+        Assert.True(lit.Count == (int)Math.Round(scale) && lit.Distinct().Count() == 1,
+            string.Join(" ", around.Select(p => $"{p & 0xFFFFFF:X6}")));
+    }
+
+    // The height lines start where their origin says: nothing left of it or above it, and no second picture.
+    [AvaloniaFact]
+    public void The_height_lines_are_one_picture_at_their_origin()
+    {
+        var lines = new ContourLines { Ink = Brushes.White, Origin = new Vector(30, 10), Zoom = 0.1 };
+        var window = new Window { Width = 300, Height = 100, Background = Brushes.Black, Content = lines };
+        try
+        {
+            window.Show();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            using var frame = Snapshots.Capture(window, "ef-contour-origin");
+
+            var drawn = (from y in Enumerable.Range(0, 100) from x in Enumerable.Range(0, 300)
+                where Pixel(frame, x, y) != 0xFF000000 select new Point(x, y)).ToList();
+            Assert.NotEmpty(drawn);
+            // The picture is 2200 x 420.
+            Assert.All(drawn, p => Assert.True(p is { X: >= 30 and < 250, Y: >= 10 and < 52 }, $"drawn at {p}"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // Faint lines on the right of Add files, as drawn, and none behind its words.
+    [AvaloniaFact]
+    public async Task Add_files_has_its_height_lines_clear_of_the_words()
+    {
+        await using var f = await OpenAsync(1440);
+        var pill = Box(f.Window, Part<Panel>(f.Window, "AddSlot"));
+        var words = Part<Panel>(f.Window, "AddSlot").GetVisualDescendants().OfType<TextBlock>().Single(t => t.IsEffectivelyVisible);
+        var text = Box(f.Window, words);
+        using var frame = Snapshots.Capture(f.Window, "ef-header-add-lines");
+
+        // Fainter than the pill's yellow, where neither a word nor the menu's disc stands.
+        bool Lined(double left, double right) => (from y in Enumerable.Range((int)pill.Y + 2, (int)pill.Height - 4)
+            from x in Enumerable.Range((int)left, (int)(right - left))
+            let red = (Pixel(frame, x, y) >> 16) & 0xFF
+            where red is > 0x90 and < 0xFC
+            select x).Any();
+
+        Assert.True(Lined(text.Right + 2, pill.Right - 40), "no lines on the right");
+        for (var y = (int)text.Top; y < (int)text.Top + 2; y++)
+        {
+            for (var x = (int)text.Left; x < (int)text.Right; x++) Assert.Equal(0xFFFFF500, Pixel(frame, x, y));
         }
     }
 

@@ -277,14 +277,24 @@
   <Style Selector="TextBlock#PreviewFullName">
     <Setter Property="IsVisible" Value="False" />
   </Style>
+  <!-- Empty, not hidden: a hidden control never applies the next pack's template, and so keeps the parts and with them
+       the pack it was last drawn with. So too the heading's marks below. -->
   <Style Selector="TemplatedControl#NameRule">
-    <Setter Property="IsVisible" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel />
+      </ControlTemplate>
+    </Setter>
   </Style>
   <Style Selector="TextBlock#PreviewName">
     <Setter Property="Margin" Value="{StaticResource InfoNameMargin}" />
   </Style>
   <Style Selector="TemplatedControl.headingMark">
-    <Setter Property="IsVisible" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel />
+      </ControlTemplate>
+    </Setter>
   </Style>
   <Style Selector="views|TagBox ctl|ThemeIcon">
     <Setter Property="Size" Value="{StaticResource TagBoxIconSize}" />

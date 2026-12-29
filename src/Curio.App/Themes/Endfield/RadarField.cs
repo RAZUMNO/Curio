@@ -39,7 +39,8 @@ public sealed class RadarField : Control
     private Geometry? _dots;
     private (double Width, double Opacity, Geometry Arc)[]? _rings;
     private Geometry? _crosses, _ticks;
-    private (Size Size, RadarPart Part, double CentreX) _made;
+    private (Size Size, RadarPart Part, double CentreX, double Scale) _made;
+    private double _line = 1;   // a whole number of device pixels, near 1
 
     static RadarField() => AffectsRender<RadarField>(InkProperty, DiskProperty, LineProperty, PartProperty, CentreXProperty);
 
@@ -107,14 +108,16 @@ public sealed class RadarField : Control
             using (context.PushOpacity(0.4)) context.DrawGeometry(null, new Pen(ink), _ticks);
         }
 
-        using (context.PushOpacity(0.5)) context.DrawGeometry(null, new Pen(ink), _crosses!);
+        using (context.PushOpacity(0.5)) context.DrawGeometry(null, new Pen(ink, _line), _crosses!);
     }
 
     private void Make()
     {
-        var now = (Bounds.Size, Part, CentreX);
+        var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var now = (Bounds.Size, Part, CentreX, scale);
         if (_dots is not null && _made == now) return;
         _made = now;
+        _line = Math.Max(1, Math.Round(scale)) / scale;
         var centre = Centre;
         if (Part == RadarPart.Header) MakeHeader(centre);
         else MakePage(centre);
@@ -142,8 +145,8 @@ public sealed class RadarField : Control
             Ring(centre, 620, 1, 0.1),
             Ring(centre, 900, 1, 0.08),
         ];
-        // Placed by the drawn centre, so that they move with the circles. Half a px off, so that the lines are sharp.
-        _crosses = Crosses(centre - new Point(DrawnCentre - 0.5, HeaderCentreY - 0.5), 5,
+        // Placed by the drawn centre, so that they move with the circles.
+        _crosses = Crosses(centre - new Point(DrawnCentre, HeaderCentreY), 5,
             new Point(692, 98), new Point(1240, 58), new Point(1530, 98), new Point(1660, 30));
     }
 
@@ -220,13 +223,14 @@ public sealed class RadarField : Control
         Point At(double angle) => centre + (radius * new Point(Math.Cos(angle * Math.PI / 180), Math.Sin(angle * Math.PI / 180)));
     }
 
-    private static StreamGeometry Crosses(Point origin, double arm, params Point[] at)
+    private StreamGeometry Crosses(Point origin, double arm, params Point[] at)
     {
         var geometry = new StreamGeometry();
         using var path = geometry.Open();
         foreach (var point in at)
         {
-            var c = origin + point;
+            // The middle of the line on the device's grid, so that it covers whole pixels.
+            var c = new Point(Snap(origin.X + point.X), Snap(origin.Y + point.Y));
             path.BeginFigure(c - new Point(arm, 0), false);
             path.LineTo(c + new Point(arm, 0));
             path.EndFigure(false);
@@ -236,5 +240,12 @@ public sealed class RadarField : Control
         }
 
         return geometry;
+    }
+
+    private double Snap(double at)
+    {
+        var scale = _made.Scale;
+        var pixels = Math.Round(_line * scale);
+        return (Math.Floor(at * scale) + (pixels % 2 / 2)) / scale;
     }
 }
