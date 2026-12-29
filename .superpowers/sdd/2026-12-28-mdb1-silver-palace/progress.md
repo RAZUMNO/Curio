@@ -99,3 +99,5 @@
   All blues of the pack are turned to about 218 at the same luminance, so every contrast stays; the medallion's violet is duller;
   plates are a warm black at 62 % with a light hover; counts and tile badges are cream leaves with two round corners. From here
   on the colours of `docs/design/boards/silver-palace.html` are out of date; its sizes and places still hold.
+- CI of 3464b00 failed on Windows in `SvgPreScanTests.A_cancelled_token_stops_the_scan` (not this plan's code): its 20 ms timer
+  came after the scan's end on the busy runner. The test now cancels by the scan's own clock, at a fixed read.
