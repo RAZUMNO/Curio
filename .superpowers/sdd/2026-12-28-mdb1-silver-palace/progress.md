@@ -71,3 +71,10 @@
   same implementer after it.
 - Fix round B and Task 8: built (ebfa279, a08f275). 3404 pass. WholeLook: 232 tests in 26 s before, 428 in about 55 s now.
   `ThemeService.MakeAnew` reaches into hidden controls to free old packs: shared code, so it gets a quick Opus Low pass.
+- Review of `MakeAnew` (Opus Low, measured in five variants): no fault found, but too much code for one pack (about 1 MB, bounded).
+  Ruling 5: the simple version of 32f6a76, only during a switch; at most one old pack may stay — less risk of a blank control —
+  costs about 1 MB until the hidden panel shows again. Goes in as fix round C before Task 9, same implementer.
+- Task 8: complete with it.
+- Fix round C and Task 9: built (72d3d76, d950e72, ebebb86). Whole solution on Linux passes but the known APNG test under load (passes
+  alone). NativeAOT publish for linux-x64 without warnings. Cold start 343 to 387 ms (Curio), 478 to 504 ms (Silver Palace), idle
+  memory 198 to 203 and 205 to 206 MB, size +1.2 MiB, grid steps inside the budgets. New backlog: B-19, B-20.
