@@ -36,14 +36,14 @@ internal sealed class SilverTilePainter : ITilePainter
     private const double RibbonNotchedEnd = 13;         // the room before the text, with the notch
     private const double RibbonFlatEnd = 9;
 
-    // The curls of each scale, in pixels.
-    private readonly Dictionary<double, (RenderTargetBitmap Bitmap, Point At)> _curls = [];
+    // The curls, in pixels of the scale last drawn at.
+    private (double Scale, RenderTargetBitmap Bitmap, Point At)? _curls;
     private Pen? _frame, _edge, _hover, _focus, _icon;
     private Look? _look;
     private (double Height, Geometry Shape)? _notch;
 
     /// <summary>Test seam: how many bitmaps are held.</summary>
-    internal int Cached => _curls.Count;
+    internal int Cached => _curls is null ? 0 : 1;
 
     // 156 x 204, with half of the 8 px gap on every side.
     public Size CellSize => new(164, 212);
@@ -55,8 +55,8 @@ internal sealed class SilverTilePainter : ITilePainter
 
     public void Release()
     {
-        foreach (var (bitmap, _) in _curls.Values) bitmap.Dispose();
-        _curls.Clear();
+        _curls?.Bitmap.Dispose();
+        _curls = null;
     }
 
     public void Paint(DrawingContext context, TileView tile, in TileState state)
@@ -168,10 +168,11 @@ internal sealed class SilverTilePainter : ITilePainter
         return shape;
     }
 
-    // Hundreds of curves: drawn once for a scale. Their corner lies on the frame's inner edge.
+    // Hundreds of curves: drawn once for a scale, and only the last scale is kept (the tiles are all in one window, and the
+    // last frame has a count of its own on the old one). Their corner lies on the frame's inner edge.
     private void DrawCurls(DrawingContext context, Look look, double scale)
     {
-        if (!_curls.TryGetValue(scale, out var curls))
+        if (_curls is not { } curls || curls.Scale != scale)
         {
             var units = look.Curl.Bounds.Union(look.Stars.Bounds);
             var device = CurlScale * scale;
@@ -187,7 +188,8 @@ internal sealed class SilverTilePainter : ITilePainter
                 drawing.DrawGeometry(look.CurlInk, null, look.Stars);
             }
 
-            _curls[scale] = curls = (bitmap, new Point(x, y));
+            _curls?.Bitmap.Dispose();
+            _curls = curls = (scale, bitmap, new Point(x, y));
         }
 
         var pixels = curls.Bitmap.PixelSize;

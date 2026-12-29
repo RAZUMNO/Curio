@@ -4,14 +4,8 @@
              xmlns:ctl="using:Curio.App.Controls"
              x:Class="Curio.App.Controls.HeaderStrip">
   <!-- The top of the window: its empty parts drag it, and a double click maximizes. With the class bare it holds only
-       the window buttons, on the page's colour: the page under it says the app's name itself. -->
+       the window buttons, on the page's colour: the page under it says the app's name itself. The theme fills it. -->
   <UserControl.Styles>
-    <Style Selector="Border#Strip">
-      <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
-    </Style>
-    <Style Selector="ctl|HeaderStrip.bare Border#Strip">
-      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
-    </Style>
     <Style Selector="ctl|HeaderStrip.bare TextBlock#Wordmark">
       <Setter Property="IsVisible" Value="False" />
     </Style>

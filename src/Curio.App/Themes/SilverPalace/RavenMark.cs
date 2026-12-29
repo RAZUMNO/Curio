@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 
 namespace Curio.App.Themes.SilverPalace;
 
@@ -16,6 +17,9 @@ public sealed class RavenMark : Control
 
     static RavenMark() => AffectsRender<RavenMark>(FillProperty);
 
+    private Bitmap? _raven;
+    private TopLevel? _top;
+
     public RavenMark() => IsHitTestVisible = false;
 
     public IBrush? Fill
@@ -28,9 +32,30 @@ public sealed class RavenMark : Control
     {
         if (Fill is not { } fill || Bounds.Width <= 0 || Bounds.Height <= 0) return;
         var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        var raven = SilverPictures.Get("silver-raven.png", (int)Math.Ceiling(HeaderWidth * scale), 1000);
+        var raven = SilverPictures.Hold(ref _raven, "silver-raven.png", (int)Math.Ceiling(HeaderWidth * scale), 1000);
         var all = new Rect(Bounds.Size);
         using var shape = context.PushOpacityMask(new ImageBrush(raven) { Stretch = Stretch.Uniform }, all);
         context.FillRectangle(fill, all);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _top = TopLevel.GetTopLevel(this);
+        if (_top is not null) _top.ScalingChanged += Rescaled;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        if (_top is not null) _top.ScalingChanged -= Rescaled;
+        _top = null;
+        SilverPictures.Drop(ref _raven);
+    }
+
+    private void Rescaled(object? sender, EventArgs e)
+    {
+        SilverPictures.Drop(ref _raven);
+        InvalidateVisual();
     }
 }

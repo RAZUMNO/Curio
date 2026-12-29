@@ -23,8 +23,9 @@
     <x:Double x:Key="FirstPlateWidth">98</x:Double>
     <x:Double x:Key="PlateWidth">78</x:Double>
     <x:Double x:Key="BarePlateWidth">58</x:Double>
-    <x:Double x:Key="FirstIconSize">36</x:Double>
-    <x:Double x:Key="IconSize">32</x:Double>
+    <!-- Small enough to stand under a count's ribbon and over the name. -->
+    <x:Double x:Key="FirstIconSize">30</x:Double>
+    <x:Double x:Key="IconSize">28</x:Double>
     <x:Double x:Key="LowIconSize">24</x:Double>
     <x:Double x:Key="PlateTextSize">14</x:Double>
     <x:Double x:Key="RibbonTextSize">13</x:Double>
@@ -278,7 +279,7 @@
       <Setter Property="MinWidth" Value="29" />
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="VerticalAlignment" Value="Top" />
-      <Setter Property="Margin" Value="0,-8,-8,0" />
+      <Setter Property="Margin" Value="0,-10,-8,0" />
     </Style>
     <Style Selector="Panel.ribbon > ctl|PlateShape">
       <Setter Property="Fill" Value="{StaticResource RibbonBrush}" />
@@ -299,7 +300,7 @@
       <Setter Property="Foreground" Value="{StaticResource RibbonOpenTextBrush}" />
     </Style>
     <Style Selector="sp|SilverHeader.low Panel.ribbon">
-      <Setter Property="Margin" Value="0,-5,-8,0" />
+      <Setter Property="Margin" Value="0,-6,-8,0" />
     </Style>
 
     <!-- Something waits: a four-pointed star in the plate's other corner. -->

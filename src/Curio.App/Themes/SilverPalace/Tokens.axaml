@@ -76,12 +76,12 @@
     <GradientStop Offset="0" Color="#FFFBEBB4" />
     <GradientStop Offset="1" Color="#FFE4BE66" />
   </LinearGradientBrush>
-  <!-- The panes show what lies behind them; the right side has a veil of its own, nearly solid where it lies over the
+  <!-- The panes show what lies behind them; the right side has a veil of its own, solid where it lies over the
        grid (a narrow window). -->
   <SolidColorBrush x:Key="SidebarFillBrush" Color="Transparent" />
   <SolidColorBrush x:Key="PageFillBrush" Color="Transparent" />
   <SolidColorBrush x:Key="PanelFillBrush" Color="#CC090A1D" />
-  <SolidColorBrush x:Key="PanelOverlayBrush" Color="#F2090A1D" />
+  <SolidColorBrush x:Key="PanelOverlayBrush" Color="#FF090A1D" />
 
   <!-- The page behind the panes: night, and in a window with room for it the bright horizon at the bottom. The night ends
        dark blue, so that text can stand anywhere on it. -->

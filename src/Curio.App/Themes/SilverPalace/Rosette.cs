@@ -7,60 +7,60 @@ namespace Curio.App.Themes.SilverPalace;
 
 /// <summary>
 /// The gilt rosette of a banknote, as large as its bounds allow and in their middle. Its thousands of line segments are
-/// drawn once per size in pixels and kept while a rosette that drew it is shown. Its middle is empty for what stands on
-/// it: within 198 / 1024 of the width from its centre. Decoration.
+/// drawn once per size in pixels and kept while a rosette shows that size. Its middle is empty for what stands on it:
+/// within 198 / 1024 of the width from its centre. Decoration.
 /// </summary>
 public sealed class Rosette : Control
 {
     private const double Units = 1024;   // the drawing is made on a square of this side, centred on 0,0
-    private static readonly Dictionary<int, Shared> Drawn = [];
-    private readonly List<(int Pixels, Shared Bitmap)> _held = [];   // every size this one has drawn
-
-    private sealed class Shared(RenderTargetBitmap bitmap)
-    {
-        public RenderTargetBitmap Bitmap { get; } = bitmap;
-        public int Users { get; set; }
-    }
+    private static readonly SharedBitmaps<int> Drawn = new(disposes: true);
+    private Bitmap? _held;
+    private TopLevel? _top;
 
     public Rosette() => IsHitTestVisible = false;
 
     /// <summary>Test seam: how many bitmaps are held.</summary>
     internal static int Cached => Drawn.Count;
 
-    public static void Release()
-    {
-        foreach (var drawn in Drawn.Values) drawn.Bitmap.Dispose();
-        Drawn.Clear();
-    }
+    public static void Release() => Drawn.Release();
 
     public override void Render(DrawingContext context)
     {
         var side = Math.Min(Bounds.Width, Bounds.Height);
         if (side <= 0) return;
         var pixels = (int)Math.Ceiling(side * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1));
-        if (!Drawn.TryGetValue(pixels, out var drawn)) Drawn[pixels] = drawn = new Shared(Draw(pixels));
-        if (!_held.Contains((pixels, drawn)))
-        {
-            _held.Add((pixels, drawn));
-            drawn.Users++;
-        }
-
-        context.DrawImage(drawn.Bitmap, new Rect(0, 0, pixels, pixels),
+        var bitmap = Drawn.Hold(ref _held, pixels, () => Draw(pixels));
+        context.DrawImage(bitmap, new Rect(0, 0, pixels, pixels),
             new Rect((Bounds.Width - side) / 2, (Bounds.Height - side) / 2, side, side));
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _top = TopLevel.GetTopLevel(this);
+        if (_top is not null) _top.ScalingChanged += Rescaled;
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        foreach (var (pixels, drawn) in _held)
-        {
-            // Release may have thrown it away already.
-            if (--drawn.Users > 0 || !Drawn.TryGetValue(pixels, out var current) || current != drawn) continue;
-            Drawn.Remove(pixels);
-            drawn.Bitmap.Dispose();
-        }
+        if (_top is not null) _top.ScalingChanged -= Rescaled;
+        _top = null;
+        Drawn.Drop(ref _held);
+    }
 
-        _held.Clear();
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        // One with no room is not drawn again, so it would keep what it last drew.
+        if (change.Property == BoundsProperty && Math.Min(Bounds.Width, Bounds.Height) <= 0) Drawn.Drop(ref _held);
+    }
+
+    // A hidden one too gives up the old scale.
+    private void Rescaled(object? sender, EventArgs e)
+    {
+        Drawn.Drop(ref _held);
+        InvalidateVisual();
     }
 
     private static RenderTargetBitmap Draw(int pixels)

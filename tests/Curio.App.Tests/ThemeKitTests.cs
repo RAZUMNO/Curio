@@ -210,6 +210,29 @@ public class ThemeKitTests
         };
     }
 
+    // In a narrow window the right side lies over the grid: nothing of the grid shows through it.
+    [AvaloniaTheory, MemberData(nameof(PackData.PacksAndModes), MemberType = typeof(PackData))]
+    public void The_right_side_over_the_grid_is_opaque(string key, bool dark)
+    {
+        var window = new Curio.App.Views.MainWindow { DataContext = UiTestHarness.DemoShell(3), Width = 900, Height = 560 };
+        try
+        {
+            App.Themes.Apply(key, dark ? ThemeMode.Dark : ThemeMode.Light);
+            window.Show();
+            ((LibraryPageViewModel)((ShellViewModel)window.DataContext).CurrentPage!).RightPane.Open(RightPaneTab.Info);
+            Settle(window);
+            var side = UiTestHarness.LibraryPageOf(window).FindControl<Border>("Inspector")!;
+
+            Assert.Contains("overlay", side.Classes);
+            Assert.Equal(255, Assert.IsAssignableFrom<ISolidColorBrush>(side.Background).Color.A);
+        }
+        finally
+        {
+            window.Close();
+            Restore();
+        }
+    }
+
     [AvaloniaFact]
     public void The_pairs_cover_every_text_on_every_surface()
     {

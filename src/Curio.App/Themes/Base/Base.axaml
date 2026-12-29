@@ -180,6 +180,14 @@
     <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
   </Style>
 
+  <!-- The strip at the top of the Start and Opening pages (Controls/HeaderStrip.axaml). -->
+  <Style Selector="ctl|HeaderStrip Border#Strip">
+    <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
+  </Style>
+  <Style Selector="ctl|HeaderStrip.bare Border#Strip">
+    <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
+  </Style>
+
   <!-- A list lies on whatever it is put on, not on a surface of FluentTheme's. -->
   <Style Selector="ListBox">
     <Setter Property="Background" Value="Transparent" />

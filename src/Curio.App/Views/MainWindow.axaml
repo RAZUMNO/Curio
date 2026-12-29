@@ -30,9 +30,10 @@
     <Decorator Padding="{Binding #Root.OffScreenMargin}">
       <DockPanel>
         <!-- The start and the opening page: the library page has its own header. -->
-        <ctl:HeaderStrip x:Name="Header" DockPanel.Dock="Top" IsVisible="{Binding OutsideLibrary}" Classes.bare="{Binding IsStart}" />
+        <!-- Over the page, which reaches up under it. -->
+        <ctl:HeaderStrip x:Name="Header" DockPanel.Dock="Top" ZIndex="1" IsVisible="{Binding OutsideLibrary}" Classes.bare="{Binding IsStart}" />
         <Panel>
-          <ContentControl x:Name="PageHost" Content="{Binding CurrentPage}" />
+          <ContentControl x:Name="PageHost" Content="{Binding CurrentPage}" ClipToBounds="False" />
           <Border x:Name="WindowMessage" IsVisible="{Binding OutsideLibrary}" VerticalAlignment="Top"
                   HorizontalAlignment="Center" Margin="{StaticResource WindowMessageMargin}"
                   MaxWidth="{StaticResource MessageMaxWidth}">

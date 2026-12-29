@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
@@ -29,10 +30,12 @@ public class StartSnapshotTests
     [InlineData(ThemeMode.Light, 1440, 900, "mda-start-light")]
     [InlineData(ThemeMode.Dark, 1440, 900, "sp-start", "silver-palace")]
     [InlineData(ThemeMode.Dark, 900, 560, "sp-start-900", "silver-palace")]
+    [InlineData(ThemeMode.Dark, 900, 560, "mda-start-900-dark")]
     public void Start(ThemeMode mode, int width, int height, string name, string key = "curio") => WithStart(mode, width, height, (window, _) =>
     {
         var logo = Visible<ContentControl>(window).Single(c => c.Name == "StartLogo");
-        Assert.True(logo.Bounds is { Width: >= 64, Height: >= 64 });
+        Assert.Equal(LogoSide(key, height), logo.Bounds.Width);
+        Assert.Equal(LogoSide(key, height), logo.Bounds.Height);
         // "Curio" once: the header of this page holds only the window buttons.
         Assert.Single(Visible<TextBlock>(window), t => t.Text == Strings.AppTitle);
         Assert.Single(Visible<WindowButtons>(window));
@@ -49,6 +52,7 @@ public class StartSnapshotTests
             Assert.Equal(height >= 700, Visible<Backdrop>(window).Single().Art);
             var found = LookChecks.Contrast(window, name);
             Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
+            SkyReachesTheTop(window);
         }
 
         Snapshots.Capture(window, name);
@@ -75,8 +79,32 @@ public class StartSnapshotTests
         var column = window.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "StartColumn");
         Assert.True(Top(column, window) >= 0 && Top(column, window) + column.Bounds.Height <= height,
             $"the column from {Top(column, window)}, {column.Bounds.Height} high");
+        Assert.Equal(LogoSide(key, height), Visible<ContentControl>(window).Single(c => c.Name == "StartLogo").Bounds.Width);
         Snapshots.Capture(window, name);
     }, key);
+
+    // A low window has the small logo, where the theme has two sizes.
+    private static double LogoSide(string key, int height) => key != "silver-palace" ? 64 : height < 700 ? 96 : 168;
+
+    // Behind the window's buttons is the page's own sky: no step in its colour where the header strip ends, and the
+    // strip still drags the window.
+    private static void SkyReachesTheTop(MainWindow window)
+    {
+        using var frame = Snapshots.Capture(window, "sp-sky");
+        var header = window.GetVisualDescendants().OfType<HeaderStrip>().Single();
+        var edge = (int)header.Bounds.Height;
+        var steps = 0;
+        for (var x = 0; x < frame.PixelSize.Width; x++)
+        {
+            var above = Snapshots.PixelAt(frame, x, edge - 1);
+            var below = Snapshots.PixelAt(frame, x, edge);
+            if (Enumerable.Range(0, 3).Any(i => Math.Abs((int)((above >> (8 * i)) & 0xFF) - (int)((below >> (8 * i)) & 0xFF)) > 2)) steps++;
+        }
+
+        Assert.True(steps < frame.PixelSize.Width / 50, $"a step at {steps} of {frame.PixelSize.Width} pixels");
+        var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(new Point(300, 10)));
+        Assert.Contains(hit.GetSelfAndVisualAncestors().OfType<Control>(), c => c.Name == "Strip");
+    }
 
     [AvaloniaTheory]
     [InlineData(ThemeMode.Dark, "mda-opening-dark")]
@@ -121,6 +149,7 @@ public class StartSnapshotTests
             Assert.Single(Visible<ProgressBar>(window));
             Assert.Single(Visible<TextBlock>(window), t => t.Text == Strings.AppTitle);
             Snapshots.Capture(window, name);
+            if (key == "silver-palace") SkyReachesTheTop(window);
             gate.TrySetResult();
             await open;
         }

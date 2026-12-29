@@ -32,6 +32,9 @@ app; the full licence texts are in `licenses/`, and [where each comes from](#whe
 The app icon (`Assets/curio.ico`), the icons, the logo, the folder icon and the empty pages' drawings were made for
 Curio. The artworks in the README's pictures and in the theme pictures of Settings are public domain (Cleveland Museum
 of Art, CC0); of them only the small copies inside the theme pictures are shipped.
+Silver Palace's raven (`Assets/Themes/silver-raven.png`) is the silhouette of a flying raven that Édouard Manet (died
+1883) drew for "The Raven", 1875; it is in the public domain by age. Its gold (`Assets/Themes/silver-gold.jpg`) was made
+for Curio.
 
 ## Inside `libvips-42.dll`
 

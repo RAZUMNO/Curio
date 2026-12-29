@@ -3,11 +3,12 @@
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:res="using:Curio.App.Resources"
              xmlns:ctl="using:Curio.App.Controls"
-             x:Class="Curio.App.Views.OpeningPage"
+             x:Class="Curio.App.Views.OpeningPage" ClipToBounds="False"
              x:DataType="vm:OpeningPageViewModel">
-  <Border Background="{DynamicResource SurfaceBaseBrush}">
+  <Border Background="{DynamicResource SurfaceBaseBrush}" Margin="{StaticResource UnderStripMargin}"
+          Padding="{StaticResource UnderStripPadding}">
     <Panel>
-      <ctl:Backdrop x:Name="Behind" Outside="True" />
+      <ctl:Backdrop x:Name="Behind" Outside="True" Margin="{StaticResource UnderStripMargin}" />
       <StackPanel x:Name="OpeningColumn" Width="{StaticResource StartPageWidth}" Opacity="0"
                   HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Space3}">
         <TextBlock x:Name="StageText" Text="{Binding StageText}" TextWrapping="Wrap"

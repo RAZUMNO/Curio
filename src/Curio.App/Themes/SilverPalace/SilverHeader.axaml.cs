@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Curio.App.Controls;
 using Curio.App.ViewModels;
 
@@ -18,6 +19,7 @@ public partial class SilverHeader : PageHeader
     private SilverHeaderLayout? _layout;
     private double _namesWidth;      // the places' row with their names, as last seen
     private (double Width, double Scale) _gold;
+    private Bitmap? _ravenPicture, _goldPicture;
 
     public SilverHeader()
     {
@@ -103,17 +105,31 @@ public partial class SilverHeader : PageHeader
         var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         if (layout.Raven)
         {
-            var raven = SilverPictures.Get("silver-raven.png", (int)Math.Ceiling(RavenWidth * scale), 1000);
+            var raven = SilverPictures.Hold(ref _ravenPicture, "silver-raven.png", (int)Math.Ceiling(RavenWidth * scale), 1000);
             if (!ReferenceEquals(Raven.Source, raven)) Raven.Source = raven;
+        }
+        else
+        {
+            Raven.Source = null;
+            SilverPictures.Drop(ref _ravenPicture);
         }
 
         if (_gold == (Bounds.Width, scale)) return;
         _gold = (Bounds.Width, scale);
         // Every other tile mirrored, so that no seam shows.
-        Gold.Background = new ImageBrush(SilverPictures.Get("silver-gold.jpg", (int)Math.Ceiling(GoldWidth * scale), 1800))
+        Gold.Background = new ImageBrush(SilverPictures.Hold(ref _goldPicture, "silver-gold.jpg", (int)Math.Ceiling(GoldWidth * scale), 1800))
         {
             TileMode = TileMode.FlipX,
             DestinationRect = new RelativeRect((Bounds.Width - GoldWidth) / 2, -20, GoldWidth, GoldHeight, RelativeUnit.Absolute),
         };
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        Raven.Source = null;
+        _gold = default;
+        SilverPictures.Drop(ref _ravenPicture);
+        SilverPictures.Drop(ref _goldPicture);
     }
 }

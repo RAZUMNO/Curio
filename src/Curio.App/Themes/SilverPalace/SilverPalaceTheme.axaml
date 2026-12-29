@@ -148,6 +148,13 @@
   <Style Selector="ctl|Backdrop:plain /template/ Border#Horizon">
     <Setter Property="IsVisible" Value="False" />
   </Style>
+  <!-- Outside the library the sky runs to the window's top edge, behind the window's buttons. -->
+  <Style Selector="ctl|HeaderStrip Border#Strip">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ctl|HeaderStrip.bare Border#Strip">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
   <!-- With the keys at its bottom the sidebar shows the page behind it; without them folders reach down to its end. -->
   <Style Selector="views|LibraryPage Border#Sidebar:not(.keys)">
     <Setter Property="Background" Value="{DynamicResource NightSkyBrush}" />

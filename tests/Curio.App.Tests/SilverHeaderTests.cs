@@ -107,17 +107,22 @@ public sealed class SilverHeaderTests : IDisposable
     }
 
     [AvaloniaTheory]
-    [InlineData(900)]
-    [InlineData(1100)]
-    [InlineData(1440)]
-    public async Task Big_numbers_fit(int width)
+    [InlineData(900, 900, 500_000)]
+    [InlineData(1100, 900, 500_000)]
+    [InlineData(1440, 900, 500_000)]
+    [InlineData(900, 900, 12_480)]
+    [InlineData(1440, 900, 12_480)]
+    [InlineData(900, 560, 12_480)]
+    [InlineData(900, 560, 500_000)]
+    public async Task Big_numbers_fit(int width, int height, int count)
     {
-        await using var f = await OpenAsync(width);
-        foreach (var place in f.Page.Places) place.Count = place.Key == "tags" ? 1_000_000 : 500_000;
+        await using var f = await OpenAsync(width, height);
+        foreach (var place in f.Page.Places) place.Count = place.Key == "tags" ? 2 * count : count;
         var number = Part<TextBlock>(f.Window, "CountNumber");
         number.SetCurrentValue(TextBlock.TextProperty, 1_000_000.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
         TagChipsTests.Pump(f);
-        Snapshots.Capture(f.Window, $"sp-header-big-{width}");
+        var tail = count == 500_000 && height == 900 ? "" : $"-{height}-{count}";
+        Snapshots.Capture(f.Window, $"sp-header-big-{width}{tail}");
 
         var ribbons = Header(f.Window).GetVisualDescendants().OfType<Panel>().Where(p => p.Name == "Ribbon" && p.IsEffectivelyVisible).ToList();
         Assert.Equal(4, ribbons.Count);
@@ -132,11 +137,20 @@ public sealed class SilverHeaderTests : IDisposable
         }
 
         for (var i = 1; i < boxes.Count; i++) Assert.False(boxes[i - 1].Intersects(boxes[i]));
-        if (width >= 1100)
+        var icons = Header(f.Window).GetVisualDescendants().OfType<ThemeIcon>()
+            .Where(i => i.IsEffectivelyVisible && i.FindAncestorOfType<Button>() is { } b && b.Classes.Contains("plate"))
+            .Select(i => Box(f.Window, i)).ToList();
+        Assert.Equal(8, icons.Count);
+        foreach (var icon in icons)
+        {
+            Assert.All(boxes, box => Assert.False(box.Intersects(icon), $"the ribbon {box} covers the icon {icon}"));
+        }
+
+        if (width >= 1100 && height >= 700)
         {
             // Inside the rosette's inner ring, 150 across.
-            var count = Box(f.Window, Part<Control>(f.Window, "CountFit"));
-            Assert.True(count.Width <= 140.5 && Math.Abs(count.Center.X - (width / 2.0)) < 1, $"{count}");
+            var fit = Box(f.Window, Part<Control>(f.Window, "CountFit"));
+            Assert.True(fit.Width <= 140.5 && Math.Abs(fit.Center.X - (width / 2.0)) < 1, $"{fit}");
         }
     }
 
@@ -265,7 +279,7 @@ public sealed class SilverHeaderTests : IDisposable
         Assert.Equal(0, Rosette.Cached);
     }
 
-    // One bitmap per size and scale, however often it is drawn.
+    // One bitmap per size and scale, however often it is drawn, and none of a scale that is no longer drawn.
     [AvaloniaFact]
     public void The_rosette_is_drawn_once_per_size_and_scale()
     {
@@ -287,12 +301,35 @@ public sealed class SilverHeaderTests : IDisposable
             window.SetRenderScaling(1.5);
             Dispatcher.UIThread.RunJobs();
             using (Snapshots.Capture(window, "sp-rosette-150")) { }
-            Assert.Equal(2, Rosette.Cached);
+            Assert.Equal(1, Rosette.Cached);
         }
         finally
         {
             window.Close();
             Rosette.Release();
+        }
+    }
+
+    // A window moved between two monitors keeps the pictures of the one it is on only.
+    [AvaloniaFact]
+    public async Task A_scale_that_is_left_keeps_no_bitmap()
+    {
+        await using var f = await OpenAsync(1440);
+        f.Named<ListBox>("Tiles").SelectedIndex = 0;
+        var painter = (SilverTilePainter)App.Themes.Pack.TilePainter;
+        (int, int, int) Held()
+        {
+            TagChipsTests.Pump(f);
+            using (Snapshots.Capture(f.Window, "sp-scale")) { }
+            return (SilverPictures.Held, Rosette.Cached, painter.Cached);
+        }
+
+        var at100 = Held();
+        Assert.Equal((2, 1, 1), at100);   // gold and raven, the medallion, the curls
+        foreach (var scale in new[] { 1.5, 1.0, 1.25 })
+        {
+            f.Window.SetRenderScaling(scale);
+            Assert.Equal(at100, Held());
         }
     }
 }
