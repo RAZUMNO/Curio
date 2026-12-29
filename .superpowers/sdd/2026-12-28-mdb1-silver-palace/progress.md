@@ -59,3 +59,5 @@
 - Task 4: complete (5f1c5c5, easy: no review of its own; pictures at seven sizes compared with the board by the controller).
   3094 pass, 1 corrected after the run. Two flaws go into Task 5 as its first commit: the lower ends of g and j are cut off in
   the place names, the waiting star is cut at the window's edge in the low header.
+- Task 5: complete (58644a9, 03bd7fe, easy: no review of its own; page pictures compared with the board by the controller).
+  3148 pass. Header flaws fixed in the first commit. Carried into Task 7: `NotYetInSilverPalace` in `PageSnapshotTests` goes.
