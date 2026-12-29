@@ -86,3 +86,11 @@
 - CI on Windows: two text centring cases failed because the test gave one button Curio's text size in Silver Palace. With the right
   size the text stands within 0.51 px at 100 %, so Ruling 4's bounds are tighter now: 0.6 at 100 %, 1.05 at 125 and 150 %.
   On Windows the red button reads 0.76 at 100 % (Linux 0.51): bounds there 0.85, 1.2 and 1.75 as measured in two CI runs.
+- RAZUMNO's Windows look (2026-12-29): spacing differs from the board (counts, lettering, raven, search, Folders line), tag text
+  thinner than drawn, plates too dark, dark line in a selected tile. Board and app were overlaid pixel by pixel; fixed, with
+  `The_spaces_are_the_drawings` as the test. Cause of most: sizes shared by all packs (`Shared.axaml`) were kept where the board
+  differs, and the page's text was Normal where the board says Medium. On purpose not as drawn: plates 76 % dark instead of 88 % and
+  the lettering 4 px lower (both asked for), icons 29 px instead of 32 and 36 (long counts would cover them), no colour squares
+  in a file's tags (the board has none). Next packs: overlay the board and the app before handing over.
+- With it a fault older than this fix: narrowing the window could leave the count under the folder switch in the title row
+  (`TitlePanel` was measured but not arranged again). Fixed in the panel.

@@ -16,6 +16,8 @@
     <x:Double x:Key="LowLogoWidth">125</x:Double>
     <x:Double x:Key="LowLogoHeight">46</x:Double>
     <x:Double x:Key="SearchHeight">38</x:Double>
+    <!-- Down to where the search box and Add files start. -->
+    <x:Double x:Key="CaptionHeight">31</x:Double>
     <x:Double x:Key="LowSearchHeight">34</x:Double>
     <x:Double x:Key="SearchIconSize">16</x:Double>
     <x:Double x:Key="PlateHeight">62</x:Double>
@@ -23,9 +25,8 @@
     <x:Double x:Key="FirstPlateWidth">98</x:Double>
     <x:Double x:Key="PlateWidth">78</x:Double>
     <x:Double x:Key="BarePlateWidth">58</x:Double>
-    <!-- Small enough to stand under a count's ribbon and over the name. -->
-    <x:Double x:Key="FirstIconSize">30</x:Double>
-    <x:Double x:Key="IconSize">28</x:Double>
+    <!-- Between a count's ribbon and the name. -->
+    <x:Double x:Key="IconSize">29</x:Double>
     <x:Double x:Key="LowIconSize">24</x:Double>
     <x:Double x:Key="PlateTextSize">14</x:Double>
     <x:Double x:Key="RibbonTextSize">13</x:Double>
@@ -49,7 +50,7 @@
     <SolidColorBrush x:Key="BandBottomBrush" Color="#FF5B3A12" />
     <SolidColorBrush x:Key="BandLineBrush" Color="#994A2608" />
     <!-- The plates. -->
-    <SolidColorBrush x:Key="PlateBrush" Color="#E00C0B1A" />
+    <SolidColorBrush x:Key="PlateBrush" Color="#C20C0B1A" />
     <SolidColorBrush x:Key="PlateHoverBrush" Color="#FF2A2C6E" />
     <SolidColorBrush x:Key="PlateOpenBrush" Color="#FFF1EEE3" />
     <SolidColorBrush x:Key="PlateTextBrush" Color="#FFF3EFE2" />
@@ -85,8 +86,11 @@
     <StyleInclude Source="avares://Curio/Controls/PageHeader.axaml" />
 
     <Style Selector="Button#LibraryMenuButton">
-      <Setter Property="Padding" Value="0" />
       <Setter Property="MinHeight" Value="0" />
+      <!-- Lower than on the board, where the lettering looks pushed up. -->
+      <Setter Property="Margin" Value="16,5,0,0" />
+    </Style>
+    <Style Selector="sp|SilverHeader.low Button#LibraryMenuButton">
       <Setter Property="Margin" Value="16,1,0,0" />
     </Style>
     <Style Selector="Button#LibraryMenuButton TemplatedControl#Wordmark">
@@ -96,6 +100,10 @@
     <Style Selector="sp|SilverHeader.low Button#LibraryMenuButton TemplatedControl#Wordmark">
       <Setter Property="Width" Value="{StaticResource LowLogoWidth}" />
       <Setter Property="Height" Value="{StaticResource LowLogoHeight}" />
+    </Style>
+
+    <Style Selector="Button.caption">
+      <Setter Property="Height" Value="{StaticResource CaptionHeight}" />
     </Style>
 
     <!-- Search: a lozenge (the pack's text box), with a gold glass. -->
@@ -204,10 +212,9 @@
 
     <Style Selector="StackPanel.face">
       <Setter Property="Orientation" Value="Vertical" />
-      <Setter Property="Spacing" Value="1" />
       <Setter Property="VerticalAlignment" Value="Bottom" />
       <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="Margin" Value="0,0,0,6" />
+      <Setter Property="Margin" Value="0,0,0,3" />
     </Style>
     <Style Selector="StackPanel.face > TextBlock">
       <Setter Property="HorizontalAlignment" Value="Center" />
@@ -216,9 +223,6 @@
     <Style Selector="StackPanel.face ctl|ThemeIcon">
       <Setter Property="Size" Value="{StaticResource IconSize}" />
       <Setter Property="HorizontalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="ItemsControl#PlacesList > ContentPresenter:nth-child(1) StackPanel.face ctl|ThemeIcon">
-      <Setter Property="Size" Value="{StaticResource FirstIconSize}" />
     </Style>
     <!-- Low: the name beside the icon. -->
     <Style Selector="sp|SilverHeader.low :is(Button).plate">
@@ -275,11 +279,11 @@
 
     <!-- A count on a notched ribbon out of the plate's corner; its blue on the open one. -->
     <Style Selector="Panel.ribbon">
-      <Setter Property="Height" Value="16" />
+      <Setter Property="Height" Value="18" />
       <Setter Property="MinWidth" Value="29" />
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="VerticalAlignment" Value="Top" />
-      <Setter Property="Margin" Value="0,-10,-8,0" />
+      <Setter Property="Margin" Value="0,-5,-8,0" />
     </Style>
     <Style Selector="Panel.ribbon > ctl|PlateShape">
       <Setter Property="Fill" Value="{StaticResource RibbonBrush}" />
@@ -289,7 +293,7 @@
       <Setter Property="FontSize" Value="{StaticResource RibbonTextSize}" />
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="FontFeatures" Value="tnum" />
-      <Setter Property="LineHeight" Value="16" />
+      <Setter Property="LineHeight" Value="18" />
       <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
       <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
@@ -300,7 +304,11 @@
       <Setter Property="Foreground" Value="{StaticResource RibbonOpenTextBrush}" />
     </Style>
     <Style Selector="sp|SilverHeader.low Panel.ribbon">
+      <Setter Property="Height" Value="16" />
       <Setter Property="Margin" Value="0,-6,-8,0" />
+    </Style>
+    <Style Selector="sp|SilverHeader.low Panel.ribbon > TextBlock">
+      <Setter Property="LineHeight" Value="16" />
     </Style>
 
     <!-- Something waits: a four-pointed star in the plate's other corner. -->
@@ -368,12 +376,12 @@
                AutomationProperties.LiveSetting="Polite" IsVisible="False" />
 
     <Image x:Name="Raven" Grid.RowSpan="2" Width="372" HorizontalAlignment="Center" VerticalAlignment="Top"
-           Margin="0,53,8,0" IsHitTestVisible="False" IsVisible="False" />
+           Margin="0,56,8,0" IsHitTestVisible="False" IsVisible="False" />
 
     <Panel>
-      <Border Width="178" Height="34" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False"
+      <Border Width="178" Height="{StaticResource CaptionHeight}" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False"
               Background="{StaticResource CaptionScrimBrush}" />
-      <Button x:Name="LibraryMenuButton" Classes="quiet" HorizontalAlignment="Left" VerticalAlignment="Center"
+      <Button x:Name="LibraryMenuButton" Classes="quiet" Padding="0" HorizontalAlignment="Left" VerticalAlignment="Center"
               ToolTip.Tip="{x:Static res:Strings.HeaderLibraryTip}"
               AutomationProperties.Name="{x:Static res:Strings.HeaderLibraryMenu}">
         <TemplatedControl x:Name="Wordmark" Template="{DynamicResource WordmarkTemplate}" />

@@ -25,6 +25,10 @@ person, and say how it was found.
   state looks into plain styles (`Themes/Base/States.axaml`).
 - `UserControl.low` matches no view, since each view is a type of its own. A class selector for user controls is
   `:is(UserControl).low`.
+- A panel whose children change places while its own wanted size stays the same can be measured and not arranged again. Call
+  `InvalidateArrange()` at the end of `MeasureOverride` where that matters (`TitlePanel`).
+- A theme drawn as a board: shoot the board (`docs/design/preview.js`) and the page at the same size and lay them side by side
+  at 3x before handing over. Two pixels off is seen by the user.
 
 ## Avalonia 12.2.1: scrolling and resizing
 

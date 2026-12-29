@@ -166,6 +166,24 @@
     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
   </Style>
 
+  <!-- What a pack changes in the sidebar and the information: the views' own styles would beat the pack's. -->
+  <Style Selector="Border.headingRow">
+    <Setter Property="Margin" Value="{StaticResource SidebarHeadingMargin}" />
+    <Setter Property="Height" Value="{StaticResource SidebarHeadingHeight}" />
+  </Style>
+  <Style Selector="Border.headingRow.sub">
+    <Setter Property="Margin" Value="{StaticResource SidebarSubheadingMargin}" />
+  </Style>
+  <Style Selector="StackPanel.key > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="views|TagPanel TextBlock#GroupName">
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="views|TagBox ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+
   <!-- A row of the sidebar (Views/SidebarRows.axaml): under the pointer or where the keys or the menu are, and the open one. -->
   <Style Selector="Border.sidebarRow">
     <Setter Property="Background" Value="Transparent" />

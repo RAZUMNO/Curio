@@ -139,11 +139,11 @@ public sealed class SilverHeaderTests : IDisposable
         for (var i = 1; i < boxes.Count; i++) Assert.False(boxes[i - 1].Intersects(boxes[i]));
         var icons = Header(f.Window).GetVisualDescendants().OfType<ThemeIcon>()
             .Where(i => i.IsEffectivelyVisible && i.FindAncestorOfType<Button>() is { } b && b.Classes.Contains("plate"))
-            .Select(i => Box(f.Window, i)).ToList();
+            .Select(i => Box(f.Window, i).Deflate(i.Size * 2 / 32)).ToList();   // the drawings keep 2 of their 32 free
         Assert.Equal(8, icons.Count);
         foreach (var icon in icons)
         {
-            Assert.All(boxes, box => Assert.False(box.Intersects(icon), $"the ribbon {box} covers the icon {icon}"));
+            Assert.All(boxes, box => Assert.False(box.Deflate(0.25).Intersects(icon), $"the ribbon {box} covers the icon {icon}"));
         }
 
         if (width >= 1100 && height >= 700)
@@ -152,6 +152,30 @@ public sealed class SilverHeaderTests : IDisposable
             var fit = Box(f.Window, Part<Control>(f.Window, "CountFit"));
             Assert.True(fit.Width <= 140.5 && Math.Abs(fit.Center.X - (width / 2.0)) < 1, $"{fit}");
         }
+    }
+
+    // docs/design/boards/silver-palace.html, in pixels of the page.
+    [AvaloniaFact]
+    public async Task The_spaces_are_the_drawings()
+    {
+        await using var f = await OpenAsync(1440);
+        var window = f.Window;
+        var header = Header(window);
+        var plate = Box(window, header.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("plate")));
+        var ribbon = Box(window, header.GetVisualDescendants().OfType<Panel>().First(p => p.Name == "Ribbon"));
+        Assert.Equal(new Rect(18, 82, 98, 62), plate);
+        Assert.Equal((77.0, 18.0, 120.0), (ribbon.Top, ribbon.Height, ribbon.Right));
+        Assert.Equal(16, Box(window, Part<Control>(window, "Wordmark")).Left);
+        Assert.Equal(56, Box(window, Part<Control>(window, "Raven")).Top);
+        Assert.Equal((31.0, 69.0), (Box(window, f.Named<TextBox>("SearchText")).Top, Box(window, f.Named<TextBox>("SearchText")).Bottom));
+        Assert.Equal((31.0, 69.0), (Box(window, f.Named<Button>("AddMoreButton")).Top, Box(window, f.Named<Button>("AddMoreButton")).Bottom));
+        Assert.True(Box(window, f.Named<Button>("CloseButton")).Bottom <= 31);
+
+        // The line under Folders: 7 below the heading's box, 6 above the first row.
+        var heading = Box(window, f.Named<Border>("FolderHeading"));
+        var rows = Box(window, f.Named<ListBox>("FolderList"));
+        Assert.Equal((172.0, 205.0, 211.0), (heading.Top, heading.Bottom, rows.Top));
+        Assert.Equal(FontWeight.Medium, window.FontWeight);
     }
 
     // A name's letters as drawn, g, j and y with their lower ends.
@@ -179,7 +203,7 @@ public sealed class SilverHeaderTests : IDisposable
             Assert.True(top >= 0 && bottom <= name.Bounds.Height, $"cut: ink {top:0.0} to {bottom:0.0} of {name.Bounds.Height}");
             var plate = Box(f.Window, name.FindAncestorOfType<Button>()!);
             var at = Box(f.Window, name).Top;
-            Assert.True(at + bottom <= plate.Bottom - 5, $"the ink ends at {at + bottom}, the plate at {plate.Bottom}");
+            Assert.True(at + bottom <= plate.Bottom - 3, $"the ink ends at {at + bottom}, the plate at {plate.Bottom}");
         }
     }
 

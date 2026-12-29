@@ -11,7 +11,7 @@
   </UserControl.Styles>
 
   <StackPanel>
-    <Border Classes="headingRow" Margin="{StaticResource SidebarSubheadingMargin}" Height="{StaticResource SidebarHeadingHeight}">
+    <Border Classes="headingRow sub">
       <TextBlock x:Name="SmartHeading" Classes="heading" Text="{x:Static res:Strings.NavSmartFolders}" VerticalAlignment="Center" />
     </Border>
     <!-- A ListBox virtualizes its rows. -->

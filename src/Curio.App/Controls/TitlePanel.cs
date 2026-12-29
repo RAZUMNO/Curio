@@ -71,6 +71,9 @@ public sealed class TitlePanel : Panel
         notice.Measure(new Size(NoticeWidth(width), Line));
 
         var height = Lines + (_wrapped ? buttons.DesiredSize.Height + NameGap : 0);
+        // Places can change while the wanted size does not (a number that shows again), and Avalonia then sometimes keeps
+        // the old ones.
+        InvalidateArrange();
         var wanted = (whole > 0 ? _parents + NameGap : 0) + _name + beside + With(buttons.DesiredSize.Width);
         return new Size(double.IsInfinity(width) ? wanted : width, height);
     }

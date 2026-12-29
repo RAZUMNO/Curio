@@ -60,7 +60,6 @@
     </Style>
     <Style Selector="TextBlock#GroupName">
       <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
-      <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="LineHeight" Value="{StaticResource TagChipHeight}" />
     </Style>
     <Style Selector="Button#MoreTags">

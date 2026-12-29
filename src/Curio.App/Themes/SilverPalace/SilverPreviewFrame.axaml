@@ -8,12 +8,12 @@
   <!-- The picture in a silver frame, as docs/design/boards/silver-palace.html draws it. Without a picture the frame stays,
        empty. -->
   <UserControl.Resources>
-    <x:Double x:Key="PreviewHeight">244</x:Double>
+    <x:Double x:Key="PreviewHeight">255</x:Double>
     <x:Double x:Key="PreviewIconSize">48</x:Double>
     <x:Double x:Key="PreviewIconLine">1.25</x:Double>
     <x:Double x:Key="PreviewCurlScale">0.55</x:Double>
-    <!-- The curls reach 27 out of the picture's corners. -->
-    <Thickness x:Key="PreviewRoom">28</Thickness>
+    <!-- The curls reach 27 out of the picture's corners; below, into the name's margin. -->
+    <Thickness x:Key="PreviewRoom">28,36,28,24</Thickness>
     <Size x:Key="PreviewEmptySize">146,188</Size>
     <Thickness x:Key="PreviewPadding">16,14</Thickness>
     <Thickness x:Key="PreviewCountMargin">0,6,0,0</Thickness>

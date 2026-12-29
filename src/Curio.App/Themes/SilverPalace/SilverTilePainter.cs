@@ -38,7 +38,7 @@ internal sealed class SilverTilePainter : ITilePainter
 
     // The curls, in pixels of the scale last drawn at.
     private (double Scale, RenderTargetBitmap Bitmap, Point At)? _curls;
-    private Pen? _frame, _edge, _hover, _focus, _icon;
+    private Pen? _frame, _hover, _focus, _icon;
     private Look? _look;
     private (double Height, Geometry Shape)? _notch;
 
@@ -75,8 +75,7 @@ internal sealed class SilverTilePainter : ITilePainter
 
         if (state.Selected && look is not null)
         {
-            // The dark hairline within the silver, then the frame, its inner edge on the plate's.
-            context.DrawRectangle(null, Square(ref _edge, tile.Background, 1), bounds.Deflate(PlateInset + 0.5));
+            // The silver touches the picture, as round the one on the right side; its inner edge is the plate's.
             context.DrawRectangle(null, Square(ref _frame, look.Silver, FrameWidth), bounds.Inflate(FrameOut - (FrameWidth / 2)));
             DrawName(context, tile, look, bounds, scale);
         }

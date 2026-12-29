@@ -94,7 +94,7 @@ public partial class SilverHeader : PageHeader
     {
         var low = layout.Low;
         var captions = low ? Captions.Bounds.Width + 8 : Side;
-        SearchGroup.Margin = new Thickness(0, low ? 7 : 33, captions, 0);
+        SearchGroup.Margin = new Thickness(0, low ? 7 : 31, captions, 0);
         var add = AddSlot.DesiredSize.Width;
         var room = layout.Medallion ? (Bounds.Width / 2) - 210 : Bounds.Width - captions - LibraryMenuButton.Bounds.Right - 16;
         var width = Math.Max(Least, Math.Min(466, room) - (add > 0 ? add + SearchGroup.Spacing : 0));

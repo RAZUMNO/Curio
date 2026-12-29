@@ -52,6 +52,25 @@
     <Setter Property="BorderBrush" Value="{DynamicResource GoldLineBrush}" />
   </Style>
 
+  <!-- Ysabeau Office is thin: the board sets every text at least Medium. -->
+  <Style Selector=":is(Window)">
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+
+  <!-- Beside a file, the group's name stands left of its chips in its colour, so they need no mark of it. -->
+  <Style Selector="views|TagPanel TextBlock#GroupName">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="views|TagPanel ctl|TagChip /template/ Border#Dot">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="views|TagPanel ctl|TagChip /template/ Grid#Parts">
+    <Setter Property="Margin" Value="8,0,0,0" />
+  </Style>
+  <Style Selector="views|TagBox ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+
   <!-- Sidebar headings are gold, in the heading font. -->
   <Style Selector="TextBlock.heading">
     <Setter Property="FontSize" Value="{DynamicResource FontSizeHeading}" />
@@ -174,8 +193,20 @@
 
   <!-- A blue line under each heading, fading out. -->
   <Style Selector="Border.headingRow">
+    <Setter Property="Height" Value="33" />
+    <Setter Property="Padding" Value="0,0,0,5" />
+    <Setter Property="Margin" Value="18,0,10,6" />
     <Setter Property="BorderThickness" Value="0,0,0,2" />
     <Setter Property="BorderBrush" Value="{DynamicResource HeadingLineBrush}" />
+  </Style>
+  <Style Selector="Border.headingRow.sub">
+    <Setter Property="Margin" Value="18,24,10,6" />
+  </Style>
+  <Style Selector="Border.headingRow Button.icon ctl|ThemeIcon">
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="StackPanel.key > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
   <!-- The open folder is a blue band with a notch and a slanted end; a faint one under the pointer and the keys. -->
   <Style Selector="Border.sidebarRow.current">
@@ -238,10 +269,13 @@
 
   <!-- The sidebar starts further down, as on the board, and a number stands on its name's line. -->
   <Style Selector="views|LibraryPage views|Sidebar">
-    <Setter Property="Margin" Value="0,10,0,0" />
+    <Setter Property="Margin" Value="0,14,0,0" />
+  </Style>
+  <Style Selector="TextBlock#RowName">
+    <Setter Property="RenderTransform" Value="translate(0px, -1px)" />
   </Style>
   <Style Selector="TextBlock#RowCount">
-    <Setter Property="RenderTransform" Value="translate(0px, 1px)" />
+    <Setter Property="RenderTransform" Value="translate(0px, 2px)" />
   </Style>
 
   <!-- An empty page's title is cream in its rosette. -->

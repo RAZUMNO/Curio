@@ -5,7 +5,7 @@
        it. A smart folder has a gold lens instead of the star. -->
   <ControlTemplate x:Key="FolderIconTemplate" TargetType="ctl:FolderIcon">
     <!-- The cover rises past the icon's top under the pointer: nothing of the drawing is cut at its bounds. -->
-    <Viewbox Width="{StaticResource FolderIconWidth}" Height="{StaticResource FolderIconHeight}" ClipToBounds="False">
+    <Viewbox Width="42.32" Height="36.8" ClipToBounds="False">
       <Canvas Width="46" Height="40">
         <Path Fill="{DynamicResource FolderBackBrush}" Stroke="{DynamicResource FolderBrassBrush}" StrokeThickness="1.2"
               Data="M4,6 Q4,4 6,4 H40 Q42,4 42,6 V34 H4 Z" />

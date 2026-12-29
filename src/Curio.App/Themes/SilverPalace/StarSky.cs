@@ -52,7 +52,7 @@ public sealed class StarSky : Control
 
     // x, y, the arm's length of a four-pointed star.
     private const string Sparks =
-        "420,15,7 610,49,5 352,54,4 1290,14,6 1190,46,4 1500,57,5 90,10,4 1760,54,6 250,26.5,3.5 700,16,4";
+        "420,15,7 610,49,5 352,60,4 1290,14,6 1190,46,4 1500,57,5 90,10,4 1760,54,6 250,26.5,3.5 700,16,4";
 
     private static readonly (Point At, double Radius, IImmutableBrush Brush)[] Points =
     [

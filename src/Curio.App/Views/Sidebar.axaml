@@ -29,7 +29,6 @@
     </Style>
     <Style Selector="StackPanel.key > TextBlock">
       <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
   </UserControl.Styles>

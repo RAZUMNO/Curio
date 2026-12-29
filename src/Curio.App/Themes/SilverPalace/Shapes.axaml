@@ -51,7 +51,7 @@
   <ControlTemplate x:Key="TagChipTemplate" TargetType="ctl:TagChip">
     <Panel Height="{StaticResource TagChipHeight}">
       <ctl:PlateShape Name="Shape" Fill="{TemplateBinding Background}" Left="Notch" Depth="6" />
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="{StaticResource TagChipPadding}">
+      <Grid Name="Parts" ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="{StaticResource TagChipPadding}">
         <Border Name="Dot" Width="{StaticResource TagDotSize}" Height="{StaticResource TagDotSize}"
                 Background="{TemplateBinding DotBrush}" VerticalAlignment="Center" />
         <Button Name="PART_Name" Grid.Column="1" Theme="{StaticResource TagChipButton}" Command="{TemplateBinding Command}"
