@@ -60,6 +60,7 @@
       <!-- The same in both modes: what stands on the light plate or on yellow, the golden circle and the orange mark. -->
       <SolidColorBrush x:Key="PlateInkBrush" Color="#FF191919" />
       <SolidColorBrush x:Key="YellowBrush" Color="#FFFFF500" />
+      <SolidColorBrush x:Key="LitYellowBrush" Color="#FFFFFA66" />
       <SolidColorBrush x:Key="MenuDiscBrush" Color="#FF4A4A12" />
       <SolidColorBrush x:Key="OnMenuDiscBrush" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="GoldHeaderBrush" Color="#80B8860B" />
@@ -174,6 +175,21 @@
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="Height" Value="{StaticResource AddHeight}" />
       <Setter Property="Foreground" Value="{StaticResource PlateInkBrush}" />
+    </Style>
+    <Style Selector="Border#AddPill">
+      <Setter Property="Background" Value="{StaticResource YellowBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource YellowBrush}" />
+    </Style>
+    <Style Selector="Panel#AddSlot:pointerover Border#AddPill">
+      <Setter Property="Background" Value="{StaticResource LitYellowBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource LitYellowBrush}" />
+    </Style>
+    <!-- Its halves do not shade themselves on top of that. -->
+    <Style Selector="views|ImportCommands Button.main:pointerover /template/ Border#Shade">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="views|ImportCommands Button.main:pressed /template/ Border#Shade">
+      <Setter Property="Background" Value="{DynamicResource PressBrush}" />
     </Style>
     <Style Selector="views|ImportCommands Button.add">
       <Setter Property="Template" Value="{StaticResource AddTemplate}" />
@@ -468,10 +484,9 @@
       <views:SearchBox x:Name="Search" DataContext="{Binding Search}" />
     </Panel>
     <Panel x:Name="AddSlot" HorizontalAlignment="Left" VerticalAlignment="Top">
-      <!-- The pill: under the pointer and pressed, each half shades itself. -->
+      <!-- The pill: under the pointer all of it is lighter; pressed, each half shades itself. -->
       <Border x:Name="AddPill" IsHitTestVisible="False" CornerRadius="21" ClipToBounds="False"
-              Background="{StaticResource YellowBrush}" BorderBrush="{StaticResource YellowBrush}" BorderThickness="1"
-              BoxShadow="{DynamicResource AddShadow}"
+              BorderThickness="1" BoxShadow="{DynamicResource AddShadow}"
               IsVisible="{Binding Import, Converter={x:Static ObjectConverters.IsNotNull}}">
         <Border CornerRadius="20" ClipToBounds="True">
           <ef:ContourLines Ink="{StaticResource PlateInkBrush}" Origin="-300,-90" Zoom="0.41" Opacity="0.28">

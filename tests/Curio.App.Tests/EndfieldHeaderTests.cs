@@ -229,6 +229,31 @@ public sealed class EndfieldHeaderTests : IDisposable
         }
     }
 
+    // The drawing shades the whole yellow pill (.play:hover), whichever half the pointer is on.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Add_files_is_shaded_whole_under_the_pointer(bool overMenu)
+    {
+        await using var f = await OpenAsync(1440);
+        var pill = Box(f.Window, Part<Panel>(f.Window, "AddSlot"));
+        // Above the words on the left, above the dark disc on the right.
+        var points = new[] { new Point(pill.X + 70, pill.Y + 3), new Point(pill.Right - 21, pill.Y + 3) };
+
+        uint[] Blues()
+        {
+            TagChipsTests.Pump(f);
+            using var frame = Snapshots.Capture(f.Window, "ef-header-add-hover");
+            return [.. points.Select(p => Pixel(frame, (int)p.X, (int)p.Y) & 0xFF)];
+        }
+
+        var before = Blues();
+        f.Window.MouseMove(new Point(overMenu ? pill.Right - 21 : pill.X + 70, pill.Center.Y));
+        var after = Blues();
+
+        Assert.All(after.Zip(before), p => Assert.True(p.First > p.Second + 20, $"blue {p.Second} -> {p.First}"));
+    }
+
     [AvaloniaFact]
     public async Task The_field_follows_the_mode()
     {
