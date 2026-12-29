@@ -38,9 +38,10 @@ public class TextCentreTests
 
     // Silver Palace's font sets its capitals about 0.65 px low at its body size, and layout rounds to whole device
     // pixels, so no padding centres them at every scale: its bounds are wider, still within a px of the layout.
-    // Windows rasterizes a little differently (Curio's font: 0.83 against 0.72), so its bounds get 0.15 more.
-    private static double? Own(string key, double scale) =>
-        key == "silver-palace" ? (scale == 1 ? 0.6 : scale == 2 ? 1.6 : 1.05) + (OperatingSystem.IsWindows() ? 0.15 : 0) : null;
+    // Windows rasterizes a little differently: at 100 % its red button reads 0.76 (Linux 0.51).
+    private static double? Own(string key, double scale) => key != "silver-palace" ? null : OperatingSystem.IsWindows()
+        ? (scale == 1 ? 0.85 : scale == 2 ? 1.75 : 1.2)
+        : (scale == 1 ? 0.6 : scale == 2 ? 1.6 : 1.05);
 
     // The text size of the pack that shows.
     private static double BodySize => (double)Application.Current!.FindResource("FontSizeBody")!;

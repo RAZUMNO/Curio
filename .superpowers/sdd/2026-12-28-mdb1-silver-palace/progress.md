@@ -85,3 +85,4 @@
   only asked for where the system has one.
 - CI on Windows: two text centring cases failed because the test gave one button Curio's text size in Silver Palace. With the right
   size the text stands within 0.51 px at 100 %, so Ruling 4's bounds are tighter now: 0.6 at 100 %, 1.05 at 125 and 150 %.
+  On Windows the red button reads 0.76 at 100 % (Linux 0.51): bounds there 0.85, 1.2 and 1.75 as measured in two CI runs.
