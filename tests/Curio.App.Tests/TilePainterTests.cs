@@ -7,11 +7,14 @@ using Avalonia.Input;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
 using Curio.App.Services;
+using Curio.App.Themes;
+using Curio.App.Themes.SilverPalace;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Core.Import;
@@ -197,23 +200,34 @@ public class TilePainterTests
     {
         await using var grid = await Grid.ShowAsync(new FakeTileSource { HasThumb = _ => false }, 8,
             theme: variant == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);
+        AssertStatesDiffer(grid, 4, $"mda-tile-states-{variant}");
+    }
+
+    // Silver Palace's frame, curls and outline reach further out than Curio's.
+    [AvaloniaFact]
+    public async Task States_differ_in_grey()
+    {
+        using var silver = SilverPalace();
+        await using var grid = await Grid.ShowAsync(new FakeTileSource { HasThumb = _ => false, Info = Named }, 8);
+        AssertStatesDiffer(grid, 8, "sp-tile-states");
+    }
+
+    private static void AssertStatesDiffer(Grid grid, int round, string snapshot)
+    {
         var tile = grid.Tiles[1];
         var container = tile.FindAncestorOfType<ListBoxItem>()!;
-        // The tile and the 4 px round it, where frames and outlines go.
+        // The tile and what is round it, where frames and outlines go.
         byte[] Look()
         {
             Dispatcher.UIThread.RunJobs();
-            var frame = Snapshots.Capture(grid.Window, $"mda-tile-states-{variant}");
+            var frame = Snapshots.Capture(grid.Window, snapshot);
             var at = tile.TranslatePoint(default, grid.Window)!.Value;
-            var (x0, y0, w, h) = ((int)at.X - 4, (int)at.Y - 4, (int)tile.Bounds.Width + 8, (int)tile.Bounds.Height + 8);
+            var (x0, y0) = ((int)at.X - round, (int)at.Y - round);
+            var (w, h) = ((int)tile.Bounds.Width + (2 * round), (int)tile.Bounds.Height + (2 * round));
             var grey = new byte[w * h];
             for (var y = 0; y < h; y++)
             {
-                for (var x = 0; x < w; x++)
-                {
-                    var p = Snapshots.PixelAt(frame, x0 + x, y0 + y);
-                    grey[(y * w) + x] = (byte)((0.2126 * (p & 255)) + (0.7152 * ((p >> 8) & 255)) + (0.0722 * ((p >> 16) & 255)));
-                }
+                for (var x = 0; x < w; x++) grey[(y * w) + x] = Luma(frame, x0 + x, y0 + y);
             }
 
             return grey;
@@ -242,14 +256,129 @@ public class TilePainterTests
         }
     }
 
-    [AvaloniaFact]
-    public async Task A_file_without_a_picture_shows_its_icon()
+    private static byte Luma(WriteableBitmap frame, int x, int y)
     {
+        var p = Snapshots.PixelAt(frame, x, y);
+        return (byte)((0.2126 * (p & 255)) + (0.7152 * ((p >> 8) & 255)) + (0.0722 * ((p >> 16) & 255)));
+    }
+
+    /// <summary>Silver Palace while it is held; Curio again after.</summary>
+    private static IDisposable SilverPalace()
+    {
+        App.Themes.Apply(SilverPalaceTheme.ThemeKey, ThemeMode.Dark);
+        return new Restore();
+    }
+
+    private sealed class Restore : IDisposable
+    {
+        public void Dispose() => App.Themes.Apply("curio", ThemeMode.System);
+    }
+
+    private static TileInfo Named(long id) => Info(id, $"file {id}.png");
+
+    [AvaloniaFact]
+    public async Task A_selected_tile_shows_its_name_and_frame()
+    {
+        using var silver = SilverPalace();
+        await using var grid = await Grid.ShowAsync(new FakeTileSource { HasThumb = _ => false, Info = Named }, 4);
+        var tile = grid.Tiles[0];
+        var at = tile.TranslatePoint(default, grid.Window)!.Value;
+        // Room above the first row for the curls, so that the grid's edge does not cut them.
+        Assert.Equal(new Point(16, 16), tile.TranslatePoint(default, grid.View)!.Value);
+
+        (int Frame, int Plate, int Ink, int Curls) Look()
+        {
+            Dispatcher.UIThread.RunJobs();
+            using var frame = Snapshots.Capture(grid.Window, "sp-tile-selected");
+            var (x, y, bottom) = ((int)at.X, (int)at.Y, (int)(at.Y + tile.Bounds.Height));
+            var plate = Enumerable.Range(x + 20, 120).SelectMany(px => Enumerable.Range(bottom - 24, 18).Select(py => Luma(frame, px, py)))
+                .ToList();
+            var curls = Enumerable.Range(x - 14, 14).SelectMany(px => Enumerable.Range(y - 15, 10).Select(py => Luma(frame, px, py)));
+            return (Luma(frame, x - 2, y + 100), Luma(frame, x + 5, bottom - 15), plate.Count(l => l < 90), curls.Count(l => l > 170));
+        }
+
+        var plain = Look();
+        Assert.True(plain is { Frame: < 90, Plate: < 90, Curls: 0 }, $"plain {plain}");
+        grid.Vm.Selection.Select(0);
+        var selected = Look();
+
+        Assert.True(selected is { Frame: > 130, Plate: > 200, Ink: > 40, Curls: > 8 }, $"selected {selected}");
+    }
+
+    [AvaloniaFact]
+    public async Task A_long_name_is_cut_with_an_ellipsis()
+    {
+        using var silver = SilverPalace();
+        string?[] names = ["Burning of the Houses of Lords and Commons on the river.jpg", "Peaches.jpg", null];
+        await using var grid = await Grid.ShowAsync(new FakeTileSource { Info = id => Info(id, names[id - 1]) }, names.Length);
+        grid.Vm.Selection.SelectAll();
+        Dispatcher.UIThread.RunJobs();
+        Snapshots.Capture(grid.Window, "sp-tile-names").Dispose();
+
+        var (cut, whole) = (Assert.IsType<TextLayout>(grid.Tiles[0].LayoutCache), Assert.IsType<TextLayout>(grid.Tiles[1].LayoutCache));
+        Assert.True(Assert.Single(cut.TextLines).HasCollapsed);
+        Assert.True(cut.TextLines[0].Width <= grid.Tiles[0].Bounds.Width - 20, $"{cut.TextLines[0].Width} wide");
+        Assert.False(Assert.Single(whole.TextLines).HasCollapsed);
+        Assert.Null(grid.Tiles[2].LayoutCache);   // no name, no plate
+
+        // Kept from paint to paint, until the width changes.
+        grid.Vm.Selection.Deselect(1);
+        Dispatcher.UIThread.RunJobs();
+        grid.Vm.Selection.Select(1);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(whole, grid.Tiles[1].LayoutCache);
+        grid.Window.Width = 700;
+        Dispatcher.UIThread.RunJobs();
+        Snapshots.Capture(grid.Window, "sp-tile-names").Dispose();
+        Assert.NotSame(whole, grid.Tiles[1].LayoutCache);
+    }
+
+    // What a selected tile draws over its neighbours takes no click from them.
+    [AvaloniaFact]
+    public async Task A_tile_is_hit_only_inside_itself()
+    {
+        using var silver = SilverPalace();
+        await using var grid = await Grid.ShowAsync(new FakeTileSource { Info = Named }, 3);
+        grid.Vm.Selection.Select(1);
+        Dispatcher.UIThread.RunJobs();
+        Snapshots.Capture(grid.Window, "sp-tile-hit").Dispose();
+        var (left, selected) = (grid.Tiles[0], grid.Tiles[1]);
+        Assert.Equal(1, selected.FindAncestorOfType<ListBoxItem>()!.ZIndex);
+        Assert.Equal(0, left.FindAncestorOfType<ListBoxItem>()!.ZIndex);
+
+        var overNeighbour = selected.TranslatePoint(new Point(-12, 5), grid.Window)!.Value;
+        var hit = (grid.Window.InputHitTest(overNeighbour) as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true);
+
+        Assert.Same(left.DataContext, hit?.DataContext);
+    }
+
+    [AvaloniaFact]
+    public async Task The_curls_are_drawn_once_and_freed_with_the_theme()
+    {
+        using var silver = SilverPalace();
+        await using var grid = await Grid.ShowAsync(new FakeTileSource { Info = Named }, 4);
+        var painter = Assert.IsType<SilverTilePainter>(grid.Tiles[0].Painter);
+        grid.Vm.Selection.SelectAll();
+        Dispatcher.UIThread.RunJobs();
+        Snapshots.Capture(grid.Window, "sp-tile-curls").Dispose();
+        Assert.Equal(1, painter.Cached);
+
+        App.Themes.Apply("curio", ThemeMode.System);
+
+        Assert.Equal(0, painter.Cached);
+    }
+
+    [AvaloniaTheory]
+    [MemberData(nameof(PackData.Keys), MemberType = typeof(PackData))]
+    public async Task A_file_without_a_picture_shows_its_icon(string key)
+    {
+        App.Themes.Apply(key, ThemeMode.System);
+        using var restore = new Restore();
         await using var grid = await Grid.ShowAsync(new FakeTileSource { HasThumb = _ => false }, 1);
         var tile = grid.Tiles[0];
 
         Assert.NotNull(tile.Icon);
-        var frame = Snapshots.Capture(grid.Window, "mda-tile-no-picture");
+        var frame = Snapshots.Capture(grid.Window, key == "curio" ? "mda-tile-no-picture" : "sp-tile-no-picture");
         var centre = tile.TranslatePoint(new Point(tile.Bounds.Width / 2, tile.Bounds.Height / 2), grid.Window)!.Value;
         var colours = new HashSet<uint>();
         for (var x = -16; x <= 16; x++)

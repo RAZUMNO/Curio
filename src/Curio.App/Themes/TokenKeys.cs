@@ -101,7 +101,7 @@ public static class TokenKeys
     /// <summary>The font, shapes and tile of a theme: each pack gives its own.</summary>
     public static IReadOnlyList<string> PackMetrics { get; } =
     [
-        "ContentControlThemeFontFamily", "TilePainter", "TileCellWidth", "TileCellHeight", "TileRadius", "ControlRadius",
+        "ContentControlThemeFontFamily", "TilePainter", "TileCellWidth", "TileCellHeight", "GridPadding", "TileRadius", "ControlRadius",
         "SmallRadius", "ItemRadius", "PlaceRadius", "FocusRadius", "EnterRadius", "BadgeRadius", "PageSidebarReach",
         "RaisedShadow",
     ];

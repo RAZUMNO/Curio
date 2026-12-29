@@ -5,7 +5,9 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Curio.App.Controls;
 using Curio.App.Services;
+using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Core.Import;
@@ -20,7 +22,7 @@ namespace Curio.App.Tests;
 /// Debug build, quiet machine (docs/benchmarks/m0-grid.md): wheel step 0.85–1.18 ms against
 /// the 8 ms budget (about 7× headroom); page step 7.0–11.1 ms against 16 ms (only about 1.4×
 /// headroom, because ~40 containers are re-prepared per page step), so a loaded machine can
-/// get close to that budget.
+/// get close to that budget. The tests that draw real tiles run once with each theme's painter.
 /// </summary>
 [Trait("Category", "Performance")]
 public class GridPerformanceTests(ITestOutputHelper output)
@@ -40,15 +42,18 @@ public class GridPerformanceTests(ITestOutputHelper output)
     // decoded as in the app) are answered from memory. Playback is on: the videos in view play before the measured pass,
     // which then stops them, and every step tells the player what left and entered the view.
     [AvaloniaTheory]
-    [InlineData(120.0, 8.0)]
-    [InlineData(800.0, 16.0)]
-    public async Task Scroll_step_with_thumbnail_tiles_stays_under_budget(double stepPx, double budgetMs)
+    [MemberData(nameof(Steps))]
+    public async Task Scroll_step_with_thumbnail_tiles_stays_under_budget(string key, double stepPx, double budgetMs,
+        bool everySelected)
     {
+        using var theme = Theme(key);
         using var f = new HostFixture();
         await using var host = await f.OpenAsync(create: true);
         var source = new FakeTileSource
         {
-            Info = id => new TileInfo(id, id % 3 == 0 ? "video/mp4" : "image/png", "png", 64, 48, 61_000, 1, DecodeState.Ok, "inbox"),
+            // Named, so that a selected tile has its name to lay out.
+            Info = id => new TileInfo(id, id % 3 == 0 ? "video/mp4" : "image/png", "png", 64, 48, 61_000, 1, DecodeState.Ok, "inbox",
+                $"A file with a long name, number {id}.png"),
         };
         var clock = new ManualPlaybackClock();
         var loop = Loops.Webp(256, 192, 100, 100);
@@ -62,6 +67,13 @@ public class GridPerformanceTests(ITestOutputHelper output)
         {
             vm.Items.Append([.. Enumerable.Range(1, 100_000).Select(i => (long)i)]);
             Dispatcher.UIThread.RunJobs();
+            if (everySelected)
+            {
+                vm.Selection.SelectAll();
+                Dispatcher.UIThread.RunJobs();
+                Assert.All(view.GetVisualDescendants().OfType<TileView>(), t => Assert.True(t.IsSelected));
+            }
+
             var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().First();
             // A first pass, not measured, lets the JIT compile the load and draw paths (the shipped app is compiled ahead of
             // time); the measured pass then scrolls through files no tile has shown.
@@ -88,7 +100,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
             var warmed = source.ThumbCalls.Count;
             var avg = AverageStepMs(ScrollTo, stepPx);
             Assert.True(source.ThumbCalls.Count > warmed, "the measured pass loaded no thumbnail");
-            output.WriteLine($"Thumbnail tiles {stepPx}px step: {avg:F2} ms ({source.InfoCalls.Count} info batches, {source.ThumbCalls.Count} thumbnails)");
+            output.WriteLine($"{key}: thumbnail tiles{(everySelected ? ", all selected," : "")} {stepPx}px step: {avg:F2} ms ({source.InfoCalls.Count} info batches, {source.ThumbCalls.Count} thumbnails)");
             Assert.NotEmpty(source.ThumbCalls);
             Assert.True(avg < budgetMs, $"avg {avg:F2} ms per {stepPx}px step (budget {budgetMs} ms)");
         }
@@ -107,12 +119,11 @@ public class GridPerformanceTests(ITestOutputHelper output)
     // headless platform's software rendering of the tiles is reported apart, as for the tick below: it costs some 20 ms a
     // frame whether anything plays or not (the app draws with the GPU), and only lands in a step because of its real time.
     [AvaloniaTheory]
-    [InlineData(120.0, 8.0, true)]
-    [InlineData(120.0, 8.0, false)]
-    [InlineData(800.0, 16.0, true)]
-    [InlineData(800.0, 16.0, false)]
-    public async Task Scroll_step_over_playing_tiles_stays_under_budget(double stepPx, double budgetMs, bool playWhileScrolling)
+    [MemberData(nameof(PlayingSteps))]
+    public async Task Scroll_step_over_playing_tiles_stays_under_budget(string key, double stepPx, double budgetMs,
+        bool playWhileScrolling)
     {
+        using var theme = Theme(key);
         using var f = new HostFixture();
         await using var host = await f.OpenAsync(create: true);
         var source = new FakeTileSource { Info = id => new TileInfo(id, "video/mp4", "mp4", 64, 48, 61_000, 100, DecodeState.Ok, "inbox") };
@@ -175,7 +186,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
 
             var avg = times.Average();
             Array.Sort(times);
-            output.WriteLine($"Playing tiles {stepPx}px step, play while scrolling {(playWhileScrolling ? "on" : "off")}: "
+            output.WriteLine($"{key}: playing tiles {stepPx}px step, play while scrolling {(playWhileScrolling ? "on" : "off")}: "
                 + $"avg {avg:F2}, p50 {times[times.Length / 2]:F2}, p95 {times[times.Length * 95 / 100]:F2}, max {times[^1]:F2} ms "
                 + $"({full} playing at rest, {playing} after the steps, {decoded} frames decoded); headless software render "
                 + $"{render.Elapsed.TotalMilliseconds / times.Length:F2} ms per step on top");
@@ -199,10 +210,11 @@ public class GridPerformanceTests(ITestOutputHelper output)
     // decoded while the grid moves. A step's cost is the UI thread's time of all its frames: the scroll itself and what the
     // tiles that came in bring with them.
     [AvaloniaTheory]
-    [InlineData(120.0, 6, 100, 8.0)]
-    [InlineData(800.0, 31, 30, 16.0)]
-    public async Task Scroll_step_with_tiles_starting_stays_under_budget(double stepPx, int framesPerStep, int steps, double budgetMs)
+    [MemberData(nameof(StartingSteps))]
+    public async Task Scroll_step_with_tiles_starting_stays_under_budget(string key, double stepPx, int framesPerStep, int steps,
+        double budgetMs)
     {
+        using var theme = Theme(key);
         using var f = new HostFixture();
         await using var host = await f.OpenAsync(create: true);
         var source = new FakeTileSource { Info = id => new TileInfo(id, "video/mp4", "mp4", 64, 48, 61_000, 100, DecodeState.Ok, "inbox") };
@@ -268,7 +280,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
             var avg = times.Average();
             Array.Sort(times);
             frames.Sort();
-            output.WriteLine($"Tiles starting, {stepPx}px every {framesPerStep} frames: step avg {avg:F2}, p95 {times[times.Length * 95 / 100]:F2}, "
+            output.WriteLine($"{key}: tiles starting, {stepPx}px every {framesPerStep} frames: step avg {avg:F2}, p95 {times[times.Length * 95 / 100]:F2}, "
                 + $"max {times[^1]:F2} ms; frame p95 {frames[frames.Count * 95 / 100]:F2}, max {frames[^1]:F2} ms "
                 + $"({read} loops read, {decoded} frames decoded, {playing} playing at the end, over {steps} steps)");
             Assert.True(read > 0, "no loop was read while scrolling");
@@ -283,9 +295,11 @@ public class GridPerformanceTests(ITestOutputHelper output)
 
     // What playing costs the UI thread per tick of the shared timer: starting 40 decodes (which run elsewhere), then
     // copying the 40 frames, telling the tiles and drawing them.
-    [AvaloniaFact]
-    public async Task A_tick_with_40_playing_tiles_stays_under_budget()
+    [AvaloniaTheory]
+    [MemberData(nameof(PackData.Keys), MemberType = typeof(PackData))]
+    public async Task A_tick_with_40_playing_tiles_stays_under_budget(string key)
     {
+        using var theme = Theme(key);
         using var f = new HostFixture();
         await using var host = await f.OpenAsync(create: true);
         var source = new FakeTileSource { Info = id => new TileInfo(id, "image/gif", "gif", 256, 256, null, 2, DecodeState.Ok, "inbox") };
@@ -354,7 +368,7 @@ public class GridPerformanceTests(ITestOutputHelper output)
             }
 
             var avg = sw.Elapsed.TotalMilliseconds / ticks;
-            output.WriteLine($"40 playing 256x256 tiles: {avg:F2} ms of UI thread per tick, and {render.Elapsed.TotalMilliseconds / ticks:F2} ms "
+            output.WriteLine($"{key}: 40 playing 256x256 tiles: {avg:F2} ms of UI thread per tick, and {render.Elapsed.TotalMilliseconds / ticks:F2} ms "
                 + $"for the headless software render ({drawn} frames in {ticks} ticks)");
             Assert.Equal(40 * ticks, drawn);
             Assert.True(avg < 8, $"avg {avg:F2} ms per tick");
@@ -364,6 +378,61 @@ public class GridPerformanceTests(ITestOutputHelper output)
             await vm.CloseAsync();
             window.Close();
         }
+    }
+
+    // One mouse-wheel notch and one page, with each theme's tile; also with every tile selected.
+    public static TheoryData<string, double, double, bool> Steps()
+    {
+        var data = new TheoryData<string, double, double, bool>();
+        foreach (var theme in ThemeList.All)
+        {
+            foreach (var all in (bool[])[false, true])
+            {
+                data.Add(theme.Key, 120, 8, all);
+                data.Add(theme.Key, 800, 16, all);
+            }
+        }
+
+        return data;
+    }
+
+    public static TheoryData<string, double, double, bool> PlayingSteps()
+    {
+        var data = new TheoryData<string, double, double, bool>();
+        foreach (var theme in ThemeList.All)
+        {
+            foreach (var playing in (bool[])[true, false])
+            {
+                data.Add(theme.Key, 120, 8, playing);
+                data.Add(theme.Key, 800, 16, playing);
+            }
+        }
+
+        return data;
+    }
+
+    public static TheoryData<string, double, int, int, double> StartingSteps()
+    {
+        var data = new TheoryData<string, double, int, int, double>();
+        foreach (var theme in ThemeList.All)
+        {
+            data.Add(theme.Key, 120, 6, 100, 8);
+            data.Add(theme.Key, 800, 31, 30, 16);
+        }
+
+        return data;
+    }
+
+    /// <summary>The theme while it is held; Curio again after.</summary>
+    private static IDisposable Theme(string key)
+    {
+        App.Themes.Apply(key, ThemeMode.Dark);
+        return new Restore();
+    }
+
+    private sealed class Restore : IDisposable
+    {
+        public void Dispose() => App.Themes.Apply("curio", ThemeMode.System);
     }
 
     [AvaloniaFact]

@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using Curio.App.Controls;
-using Curio.App.Themes.Curio;
 
 namespace Curio.App.Themes.SilverPalace;
 
@@ -16,8 +15,7 @@ public partial class SilverPalaceTheme : ThemePack
 
     public override bool HasLight => false;
 
-    // The tile is Curio's drawing in this theme's colours until it has its own.
-    public override ITilePainter TilePainter { get; } = new CurioTilePainter();
+    public override ITilePainter TilePainter { get; } = new SilverTilePainter();
 
     public override Control CreateHeader() => new SilverHeader();
 
@@ -25,6 +23,7 @@ public partial class SilverPalaceTheme : ThemePack
 
     public override void Release()
     {
+        ((SilverTilePainter)TilePainter).Release();
         SilverPictures.Release();
         Rosette.Release();
     }

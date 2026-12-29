@@ -120,6 +120,14 @@
     <GradientStop Offset="1" Color="#FF2C43B8" />
   </LinearGradientBrush>
 
+  <!-- A tile's thin silver line under the pointer, and the plate with a selected file's name. -->
+  <SolidColorBrush x:Key="SilverLineBrush" Color="#FFC9CDEA" />
+  <LinearGradientBrush x:Key="SilverPlateBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+    <GradientStop Offset="0" Color="#FFF4F5FD" />
+    <GradientStop Offset="1" Color="#FFD9DCEF" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="SilverPlateTextBrush" Color="#FF14163A" />
+
   <!-- Ysabeau Office is small for its size: a lower-case letter is 0.41 of it (Golos Text: 0.53). -->
   <x:Double x:Key="FontSizeSmall">13</x:Double>
   <x:Double x:Key="FontSizeSecondary">15</x:Double>
@@ -158,4 +166,7 @@
   <CornerRadius x:Key="DotRadius">0</CornerRadius>
 
   <x:Double x:Key="PageSidebarReach">0</x:Double>
+
+  <!-- With TilePadding round each tile: 16 from the sides and the top, room for a selected tile's curls in the first row. -->
+  <Thickness x:Key="GridPadding">12,12,12,16</Thickness>
 </ResourceDictionary>

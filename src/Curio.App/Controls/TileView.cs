@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Rendering;
 using Avalonia.VisualTree;
 using Curio.App.ViewModels;
 
@@ -16,7 +17,7 @@ namespace Curio.App.Controls;
 /// separate controls costs too much per scrolled page (the grid's frame budget), and here a thumbnail that arrives needs
 /// no layout pass. Brushes, sizes and how the list treats the tile come through styles (Views/TileStyles.axaml).
 /// </summary>
-public sealed class TileView : Control
+public sealed class TileView : Control, ICustomHitTest
 {
     public static readonly StyledProperty<ITilePainter?> PainterProperty = AvaloniaProperty.Register<TileView, ITilePainter?>(nameof(Painter));
     public static readonly StyledProperty<bool> IsSelectedProperty = AvaloniaProperty.Register<TileView, bool>(nameof(IsSelected));
@@ -313,6 +314,7 @@ public sealed class TileView : Control
         _stale = true;
         _titled = false;
         _badgeText = null;
+        (LayoutCache as IDisposable)?.Dispose();
         LayoutCache = null;
         InvalidateVisual();
     }
@@ -347,6 +349,9 @@ public sealed class TileView : Control
         MeasurePainter(finalSize);
         return base.ArrangeOverride(finalSize);
     }
+
+    /// <summary>A tile is its own box, however far past it a painter draws.</summary>
+    public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
 
     public override void Render(DrawingContext context)
     {

@@ -18,8 +18,6 @@
   <Thickness x:Key="DropBorderThickness">2</Thickness>
   <Thickness x:Key="BannerPadding">12,8</Thickness>
   <Thickness x:Key="BannerMargin">16,0,16,8</Thickness>
-  <!-- With TilePadding round each tile: the tiles stand 16 from the sides, 4 below the top and 20 above the end. -->
-  <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
   <Thickness x:Key="DialogButtonsMargin">0,12,0,0</Thickness>
   <Thickness x:Key="BannerDismissMargin">8,0,0,0</Thickness>
   <Thickness x:Key="TilePadding">4</Thickness>

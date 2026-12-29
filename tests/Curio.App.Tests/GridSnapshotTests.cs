@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using Curio.App.Controls;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Curio.App.Views;
 using Curio.Core.Files;
@@ -183,6 +184,84 @@ public class GridSnapshotTests
         {
             await vm.CloseAsync();
             window.Close();
+        }
+    }
+
+    // Silver Palace's tile in every state, side by side: top row plain, hovered, selected, selected and focused, focused;
+    // then the badges, a picture shown whole, a selected neighbour pair, no name, loading, missing and broken files.
+    [AvaloniaTheory]
+    [InlineData("sp-tiles", 1.0)]
+    [InlineData("sp-tiles-150", 1.5)]
+    public async Task Silver_Palaces_tiles_in_every_state(string snapshot, double scale)
+    {
+        string[] samples = ["shower", "tiger", "coral", "fuji", "flowers", "fox", "helmet", "court", "crow", "takigawa", "redon"];
+        var thumbs = samples.Select(name =>
+        {
+            using var image = Image.Thumbnail(Path.Combine(RepoPaths.Root, "docs", "design", "boards", "assets", name + ".jpg"), 512,
+                height: 512, size: Enums.Size.Down);
+            return image.WebpsaveBuffer();
+        }).ToArray();
+        App.Themes.Apply("silver-palace", ThemeMode.Dark);
+        try
+        {
+            using var f = new HostFixture();
+            await using var host = await f.OpenAsync(create: true);
+            TileInfo Of(long id, string mime, string? name, DecodeState state = DecodeState.Ok, long? ms = null, int frames = 1) =>
+                new(id, mime, mime[(mime.IndexOf('/') + 1)..], 64, 48, ms, frames, state, "inbox", name);
+            var source = new FakeTileSource
+            {
+                Picture = id => thumbs[id - 1],
+                HasThumb = id => id <= samples.Length,
+                Info = id => id switch
+                {
+                    3 => Of(id, "image/jpeg", "The coral necklace.jpg"),
+                    4 => Of(id, "image/jpeg", "South wind, clear sky, one of thirty-six views.jpg"),
+                    6 => Of(id, "image/gif", "Dancing fox.gif", frames: 2),
+                    7 => Of(id, "video/mp4", "Maximilian helmet.mp4", ms: 42_000),
+                    11 => Of(id, "image/jpeg", null),
+                    13 => Of(id, "image/jpeg", "Lost file.jpg", DecodeState.Quarantined),
+                    14 => Of(id, "video/mp4", "Old clip.mp4", DecodeState.Unsupported),
+                    15 => Of(id, "video/mp4", "No still yet.mp4", ms: 3_723_000),
+                    _ => Of(id, "image/jpeg", samples.Length >= id ? samples[id - 1] + ".jpg" : "Without a picture.jpg"),
+                },
+            };
+            var vm = new GridViewModel(host, SearchTestSupport.Ui(AvaloniaUiDispatcher.Instance, f.Tmp.Path), new FakeSearchEngine(), source);
+            var view = new ResultsGrid { DataContext = vm };
+            var window = new Window { Width = 848, Height = 680, Content = view };
+            window.Bind(Window.BackgroundProperty, window.GetResourceObservable("SurfaceBaseBrush"));
+            window.Show();
+            window.SetRenderScaling(scale);
+            try
+            {
+                vm.Items.Append([.. Enumerable.Range(1, 15).Select(i => (long)i)]);
+                await SearchTestSupport.UntilAsync(() =>
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    var tiles = view.GetVisualDescendants().OfType<TileView>().Select(t => (FileTile)t.DataContext!).ToList();
+                    return tiles.Count == 15 && tiles.All(t => t.Info is not null && (t.Thumbnail is not null || t.Id > samples.Length));
+                }, "the pictures");
+                var containers = view.GetVisualDescendants().OfType<ListBoxItem>().ToDictionary(i => ((FileTile)i.DataContext!).Id);
+                foreach (var index in (int[])[2, 3, 6, 9, 10, 12]) vm.Selection.Select(index);
+                containers[4].Focus(Avalonia.Input.NavigationMethod.Tab);
+                Dispatcher.UIThread.RunJobs();
+                window.MouseMove(containers[2].TranslatePoint(new Avalonia.Point(40, 40), window)!.Value);
+                Dispatcher.UIThread.RunJobs();
+                Snapshots.Capture(window, snapshot + "-focus-selected").Dispose();
+
+                // The keyboard's outline on a tile that is not selected.
+                containers[5].Focus(Avalonia.Input.NavigationMethod.Tab);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(Snapshots.DistinctColors(Snapshots.Capture(window, snapshot)) >= 16);
+            }
+            finally
+            {
+                await vm.CloseAsync();
+                window.Close();
+            }
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
         }
     }
 }

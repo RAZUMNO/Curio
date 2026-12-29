@@ -164,4 +164,7 @@
   <FontFamily x:Key="HeadingFontFamily">avares://Curio/Assets/Fonts#Golos Text, Segoe UI, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic</FontFamily>
   <FontWeight x:Key="HeadingFontWeight">SemiBold</FontWeight>
   <FontWeight x:Key="AppNameFontWeight">Bold</FontWeight>
+
+  <!-- With TilePadding round each tile: the tiles stand 16 from the sides, 4 below the top and 20 above the end. -->
+  <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
 </ResourceDictionary>
