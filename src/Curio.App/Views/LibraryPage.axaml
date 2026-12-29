@@ -55,11 +55,11 @@
          them. The sidebar reaches up beside the header's row of places, as far as the theme says. -->
     <Grid x:Name="LayoutGrid" RowDefinitions="Auto,*">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="{StaticResource SidebarWidth}" MinWidth="{StaticResource SidebarMinWidth}" />
+        <ColumnDefinition MinWidth="{StaticResource SidebarMinWidth}" />
         <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
         <ColumnDefinition Width="*" MinWidth="{StaticResource ContentMinWidth}" />
         <ColumnDefinition Width="{StaticResource SplitterColumnWidth}" />
-        <ColumnDefinition Width="{StaticResource InspectorWidth}" MinWidth="{StaticResource InspectorMinWidth}" />
+        <ColumnDefinition MinWidth="{StaticResource InspectorMinWidth}" />
       </Grid.ColumnDefinitions>
 
       <!-- The theme's header goes here. It is before the sidebar, which lies over its lower left and follows it for Tab. -->

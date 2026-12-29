@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
+using Curio.App.Themes;
 using Curio.App.Themes.Curio;
 using Curio.App.Views;
 
@@ -66,6 +67,39 @@ public class LayoutRoomTests
             var right = left + part.Bounds.Width;
             Assert.True(left >= -0.5 && right <= f.Window.Bounds.Width + 0.5,
                 $"{where}: {part.GetType().Name} {part.Name} spans {left:F0}..{right:F0} of {f.Window.Bounds.Width:F0}");
+        }
+    }
+
+    // Each theme says how wide the side panes are; a width the person dragged is theirs.
+    [AvaloniaFact]
+    public async Task The_side_panes_are_as_wide_as_the_theme_says_until_one_is_dragged()
+    {
+        try
+        {
+            await using var f = await FolderFixture.OpenAsync(3, width: 1440, height: 900);
+            Settle(f);
+            Assert.Equal((220, 316), (Width(f, 0), Width(f, 4)));
+
+            App.Themes.Apply("endfield", ThemeMode.Dark);
+            Settle(f);
+            Assert.Equal((240, 336), (Width(f, 0), Width(f, 4)));
+
+            Drag(f, 1, 300);
+            var chosen = Width(f, 0);
+            Assert.InRange(chosen, 280, 320);
+            App.Themes.Apply("silver-palace", ThemeMode.Dark);
+            Settle(f);
+            Assert.Equal((chosen, 316), (Width(f, 0), Width(f, 4)));
+
+            // The right side over the grid of a narrow window has the theme's width too.
+            await ResizeAsync(f, 960, 640);
+            App.Themes.Apply("endfield", ThemeMode.Dark);
+            Settle(f);
+            Assert.Equal(336, Page(f).FindControl<Border>("Inspector")!.Width);
+        }
+        finally
+        {
+            App.Themes.Apply("curio", ThemeMode.System);
         }
     }
 

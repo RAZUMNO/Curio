@@ -180,6 +180,10 @@
 
   <x:Double x:Key="PageSidebarReach">0</x:Double>
 
+  <!-- The library page's side panes, until a splitter is dragged. -->
+  <GridLength x:Key="SidebarWidth">220</GridLength>
+  <GridLength x:Key="InspectorWidth">316</GridLength>
+
   <!-- With TilePadding round each tile: 16 from the sides and the top, room for a selected tile's curls in the first row. -->
   <Thickness x:Key="GridPadding">12,12,12,16</Thickness>
   <!-- A button as high as the field beside it: the field's extra px below, so that both have one baseline. -->

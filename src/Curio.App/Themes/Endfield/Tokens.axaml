@@ -258,6 +258,10 @@
   <!-- The header ends in a straight line: the sidebar starts under it. -->
   <x:Double x:Key="PageSidebarReach">0</x:Double>
 
+  <!-- The library page's side panes, until a splitter is dragged. -->
+  <GridLength x:Key="SidebarWidth">240</GridLength>
+  <GridLength x:Key="InspectorWidth">336</GridLength>
+
   <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
   <!-- A button as high as the field beside it, both with one baseline. Google Sans's capitals stand half a px high in a
        pill: the top of each one's padding makes up for it (also in the buttons, fields and choice boxes themselves). -->

@@ -104,7 +104,7 @@ public static class TokenKeys
     [
         "ContentControlThemeFontFamily", "TilePainter", "TileCellWidth", "TileCellHeight", "GridPadding", "TileRadius", "ControlRadius",
         "SmallRadius", "ItemRadius", "PlaceRadius", "FocusRadius", "EnterRadius", "BadgeRadius", "PageSidebarReach",
-        "RaisedShadow", "StartLogoSize", "StartLogoLowSize", "BesideButtonPadding",
+        "RaisedShadow", "StartLogoSize", "StartLogoLowSize", "BesideButtonPadding", "SidebarWidth", "InspectorWidth",
     ];
 
     public static IReadOnlyList<(string Text, string Surface, double Least)> Pairs { get; } = BuildPairs();
