@@ -29,6 +29,9 @@ public sealed class ThemeFonts(string folder, PinnedDownload download)
     /// <summary>Whether a font is in memory.</summary>
     internal bool IsLoaded => _loaded.Count > 0;
 
+    /// <summary>Test seam: how often a font's files were read and checked.</summary>
+    internal int Looks { get; private set; }
+
     public FontState State(OptionalFont font)
     {
         ArgumentNullException.ThrowIfNull(font);
@@ -69,7 +72,7 @@ public sealed class ThemeFonts(string folder, PinnedDownload download)
     // What arrives stays, also when a later file does not: the next download does not ask for it again.
     private async Task FetchMissingAsync(OptionalFont font, CancellationToken ct)
     {
-        foreach (var file in font.Files)
+        foreach (var file in SetOf(font))
         {
             var path = PathOf(font, file);
             if (Read(path, file) is null) await download.FetchAsync(file, path, ct);
@@ -121,32 +124,59 @@ public sealed class ThemeFonts(string folder, PinnedDownload download)
         Task.WaitAny([Task.WhenAll(_running.Values.Select(r => r.Fetch))], TimeSpan.FromSeconds(2));
     }
 
-    /// <summary>Deletes the font's files. False when one of them is still there.</summary>
+    /// <summary>
+    /// Deletes the font's files and what a download that was cut off left of them. The licence goes last, and only when
+    /// no font file is left: it stays with the copies. False when one of them is still there.
+    /// </summary>
     public bool Remove(OptionalFont font)
     {
         ArgumentNullException.ThrowIfNull(font);
         var all = true;
-        foreach (var file in font.Files)
-        {
-            try
-            {
-                File.Delete(PathOf(font, file));
-            }
-            catch (DirectoryNotFoundException)
-            {
-                // Gone already.
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                Trace.TraceWarning($"The font could not be removed: {e.Message}");
-                all = false;
-            }
-        }
-
+        foreach (var file in font.Files) all &= Delete(PathOf(font, file));
+        if (all) all = Delete(PathOf(font, font.Licence));
+        DeleteLeftOvers(font);
         _failed.Remove(font.Key);
         _unreadable.Remove(font.Key);
         Changed?.Invoke();
         return all;
+    }
+
+    private static bool Delete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Gone already.
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"The font could not be removed: {e.Message}");
+            return false;
+        }
+
+        return true;
+    }
+
+    // Half files of a download that did not get to its end, as after a crash. One that another Curio is writing now is
+    // held and stays; neither is a font that could not be removed.
+    private void DeleteLeftOvers(OptionalFont font)
+    {
+        var own = Path.Combine(folder, font.Key);
+        try
+        {
+            if (!Directory.Exists(own)) return;
+            foreach (var file in SetOf(font))
+            {
+                foreach (var part in Directory.GetFiles(own, Path.GetFileName(PathOf(font, file)) + ".*.tmp")) Delete(part);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"The font's folder could not be looked through: {e.Message}");
+        }
     }
 
     /// <summary>
@@ -156,7 +186,7 @@ public sealed class ThemeFonts(string folder, PinnedDownload download)
     internal FontFamily? Open(OptionalFont? font)
     {
         // Files that could not be loaded are not tried again until the font is downloaded or removed.
-        if (font is null || _unreadable.Contains(font.Key) || !font.Files.All(f => File.Exists(PathOf(font, f)))) return null;
+        if (font is null || _unreadable.Contains(font.Key) || !SetOf(font).All(f => File.Exists(PathOf(font, f)))) return null;
         if (_loaded.TryGetValue(font.Key, out var family)) return family;
         if (Read(font) is not { } files) return null;
         var faces = new MemoryFontCollection(KeyOf(font.Key));
@@ -196,11 +226,16 @@ public sealed class ThemeFonts(string folder, PinnedDownload download)
     private string PathOf(OptionalFont font, PinnedFile file) =>
         Path.Combine(folder, font.Key, Path.GetFileName(file.Address.AbsolutePath));
 
-    // The files' bytes when every one is there and the pinned one. Looks at all, so that each wrong one is deleted.
+    // Everything that belongs to the font: the licence first, so that no font file is ever there without it.
+    private static IEnumerable<PinnedFile> SetOf(OptionalFont font) => font.Files.Prepend(font.Licence);
+
+    // The font files' bytes when every file of the set is there and the pinned one. Looks at all, so that each wrong one
+    // is deleted.
     private byte[][]? Read(OptionalFont font)
     {
-        var files = font.Files.Select(file => Read(PathOf(font, file), file)).ToArray();
-        return Array.TrueForAll(files, bytes => bytes is not null) ? Array.ConvertAll(files, bytes => bytes!) : null;
+        Looks++;
+        var files = SetOf(font).Select(file => Read(PathOf(font, file), file)).ToArray();
+        return Array.TrueForAll(files, bytes => bytes is not null) ? Array.ConvertAll(files[1..], bytes => bytes!) : null;
     }
 
     // The file's bytes when they are the pinned ones. A wrong or cut file is deleted.

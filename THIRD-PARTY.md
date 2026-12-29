@@ -221,15 +221,16 @@ reserves no name. The source files are those Google Fonts serves (their SHA-256 
 
 Copyright Huawei Device Co., Ltd. It is under Huawei's own licence, the HarmonyOS Sans Fonts License Agreement, which is
 not an open-source licence: it allows the font to be used and passed on unchanged, with a prominent notice where it is
-used, and forbids changing it. Curio does not contain it and does not pass it on. On request it downloads three files
-from the OpenHarmony project's release 4.0:
+used, and forbids changing it. Curio does not contain it and does not pass it on. On request it downloads three files of
+the font and its licence from the OpenHarmony project's release 4.0:
 
 | File | Bytes | SHA-256 |
 |---|---|---|
 | [`fonts/HarmonyOS_Sans_Regular.ttf`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/fonts/HarmonyOS_Sans_Regular.ttf) | 146,616 | `4f00c7e80329238d0b6fc58e5c829c4086432ba9fa1a8c5ca3da9a0442ce0452` |
 | [`fonts/HarmonyOS_Sans_Medium.ttf`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/fonts/HarmonyOS_Sans_Medium.ttf) | 146,164 | `f6b009d07d8d894d55eadeb7080b4916c3a2c83ff3ee60bbe851e6698d73bafd` |
 | [`fonts/HarmonyOS_Sans_Bold.ttf`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/fonts/HarmonyOS_Sans_Bold.ttf) | 145,860 | `7f973862c42353c9cc372dc2ae891d12c9ea5fe2a01b449adaf1eade9b469b47` |
+| [`LICENSE_Fonts`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/LICENSE_Fonts) | 3,352 | `327e0147d4a3ca2d89e81abce45b210576b0f9fe2b29d900f64b58039f12a102` |
 
 They are kept in `fonts/harmonyos-sans` beside the app's settings and drawn with exactly as they are: Curio changes no
-byte of them, neither on disk nor in memory. The licence is beside them in the same release:
-[`LICENSE_Fonts`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/LICENSE_Fonts). Settings names the font while it is used.
+byte of them, neither on disk nor in memory. The licence is in the same folder as long as a file of the font is (its
+clause 4). Settings names the font while it is used.

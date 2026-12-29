@@ -107,7 +107,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>A save found this field wrong: the window shows it.</summary>
     public event Action<string>? FieldRefused;
 
-    public AppearanceViewModel Appearance => _appearance ??= new AppearanceViewModel(_ui.Themes, _ui.Pages, _ui.Toasts);
+    public AppearanceViewModel Appearance => _appearance ??= new AppearanceViewModel(_ui.Themes, _ui.Pages, _ui.Toasts, _ui.AppSettings);
 
     /// <summary>The Updates section. Its switches act at once and are no part of Save.</summary>
     public UpdatesViewModel? Updates => _ui.Updates;
@@ -429,17 +429,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         var download = await _ui.Dialogs.AskFontAsync(Question(font, () => Appearance.FontLicenceCommand.ExecuteAsync(null)));
         // Closed with the library, not answered: it is asked again.
         if (_closed) return;
-        try
-        {
-            await Task.Run(() => store.Update(s => s.WasAskedAbout(font.Key)
-                ? s
-                : s with { FontsAsked = $"{s.FontsAsked} {font.Key}".TrimStart() }));
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            // It is asked again the next time; the answer is followed all the same.
-            Trace.TraceWarning($"The answer about the font could not be saved: {e.Message}");
-        }
+        // If it cannot be noted, it is asked again the next time; the answer is followed all the same.
+        await AppearanceViewModel.NoteAskedAsync(store, font);
 
         // It goes on without the window.
         if (download) _ = DownloadAndTellAsync(fonts, font, _ui.Toasts);
@@ -449,8 +440,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     private static async Task DownloadAndTellAsync(ThemeFonts fonts, OptionalFont font, IToastService toasts)
     {
         await fonts.DownloadAsync(font);
-        if (fonts.State(font) == FontState.Failed)
-            toasts.Show(new ToastMessage(AppearanceViewModel.FontFailureText(fonts, font), []));
+        if (fonts.State(font) != FontState.Failed) return;
+        // Far from Settings, so the sentence says what it is about. A file that cannot be read did arrive.
+        var reason = AppearanceViewModel.FontFailureText(fonts, font);
+        toasts.Show(new ToastMessage(fonts.Problem(font) is null
+            ? reason
+            : string.Format(CultureInfo.CurrentCulture, Strings.FontDownloadFailed, reason), []));
     }
 
     internal static FontQuestion Question(OptionalFont font, Func<Task> licence) => new(

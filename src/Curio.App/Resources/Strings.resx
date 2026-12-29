@@ -685,6 +685,7 @@
   <data name="FontBuiltIn" xml:space="preserve"><value>Font: Google Sans. The game's font, HarmonyOS Sans, is not downloaded.</value></data>
   <data name="FontInUse" xml:space="preserve"><value>Font: HarmonyOS Sans, from the OpenHarmony project, under Huawei's licence.</value></data>
   <data name="FontLoading" xml:space="preserve"><value>Downloading HarmonyOS Sans…</value></data>
+  <data name="FontDownloadFailed" xml:space="preserve"><value>The font could not be downloaded. {0}</value></data>
   <data name="FontFailedOffline" xml:space="preserve"><value>The server could not be reached. Check the internet connection.</value></data>
   <data name="FontFailedLimit" xml:space="preserve"><value>The server answers only so many questions an hour. Try again later.</value></data>
   <data name="FontFailedServer" xml:space="preserve"><value>The server had a problem. Try again later.</value></data>

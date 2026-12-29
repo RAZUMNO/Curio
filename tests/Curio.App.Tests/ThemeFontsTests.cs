@@ -86,7 +86,7 @@ public sealed class ThemeFontsTests : IDisposable
         Assert.True(closed);
         await fonts.DownloadAsync(_rig.Font);
         Assert.Equal(FontState.Ready, fonts.State(_rig.Font));
-        Assert.Equal(_rig.Font.Files.Select(file => file.Address), _rig.Requests);
+        Assert.Equal(_rig.Font.Files.Prepend(_rig.Font.Licence).Select(file => file.Address), _rig.Requests);
         Assert.Equal("Golos Text", Drawn(FontWeight.Normal).Name);
         Assert.Empty(((FakeToastService)f.Ui.Toasts).Shown);
         await vm.CloseAsync();
@@ -115,7 +115,7 @@ public sealed class ThemeFontsTests : IDisposable
         await running;
         Dispatcher.UIThread.RunJobs();
 
-        Assert.Equal(AppearanceViewModel.FontProblemText(UpdateProblem.Server), Assert.Single(toasts.Shown).Text);
+        Assert.Equal("The font could not be downloaded. The server had a problem. Try again later.", Assert.Single(toasts.Shown).Text);
     }
 
     [AvaloniaFact]
@@ -249,7 +249,7 @@ public sealed class ThemeFontsTests : IDisposable
         _rig.Themes(fonts).Apply("endfield", ThemeMode.Dark);
 
         Assert.Equal("Google Sans", Drawn(FontWeight.Normal).Name);
-        Assert.Equal(["Bold.ttf", "Regular.ttf"], _rig.OnDisk());
+        Assert.Equal(["Bold.ttf", "LICENSE", "Regular.ttf"], _rig.OnDisk());
         Assert.Equal(FontState.Missing, fonts.State(_rig.Font));
 
         await fonts.DownloadAsync(_rig.Font);
@@ -270,6 +270,168 @@ public sealed class ThemeFontsTests : IDisposable
         Assert.Empty(_rig.OnDisk());
     }
 
+    // The licence's clause 4: a copy of the font has the licence with it.
+    [AvaloniaFact]
+    public async Task The_licence_stays_with_the_copies()
+    {
+        var fonts = _rig.Fonts();
+        await fonts.DownloadAsync(_rig.Font);
+        var folder = Path.Combine(_rig.FontFolder, "stand-in");
+        var licence = Path.Combine(folder, "LICENSE");
+        Assert.Equal(_rig.Bytes["LICENSE"], await File.ReadAllBytesAsync(licence, Ct));
+
+        // Without it the set is not whole, and it alone is fetched again.
+        File.Delete(licence);
+        Assert.Equal(FontState.Missing, fonts.State(_rig.Font));
+        _rig.Requests.Clear();
+        await fonts.DownloadAsync(_rig.Font);
+        Assert.Equal([_rig.Font.Licence.Address], _rig.Requests);
+    }
+
+    [AvaloniaFact]
+    public async Task Removing_takes_the_half_files_too()
+    {
+        var fonts = _rig.Fonts();
+        await fonts.DownloadAsync(_rig.Font);
+        var folder = Path.Combine(_rig.FontFolder, "stand-in");
+        await File.WriteAllTextAsync(Path.Combine(folder, "Bold.ttf.0123abcd.tmp"), "half", Ct);
+        await File.WriteAllTextAsync(Path.Combine(folder, "LICENSE.0123abcd.tmp"), "half", Ct);
+        await File.WriteAllTextAsync(Path.Combine(folder, "other.tmp"), "not the font's", Ct);
+
+        Assert.True(fonts.Remove(_rig.Font));
+
+        Assert.Equal(["other.tmp"], _rig.OnDisk());
+    }
+
+    [AvaloniaFact]
+    public async Task The_font_is_not_asked_about_after_the_button()
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var fonts = _rig.Fonts();
+        var themes = _rig.Themes(fonts, f.AppSettings);
+        var vm = new SettingsViewModel(f.Host, f.Ui with { Themes = themes });
+        vm.Appearance.Theme = "endfield";
+
+        await vm.Appearance.FontCommand.ExecuteAsync(null);   // Download
+        await vm.Appearance.FontCommand.ExecuteAsync(null);   // Remove
+        await vm.SaveCommand.ExecuteAsync(null);
+        await vm.CloseAsync();
+
+        Assert.Equal(FontState.Missing, fonts.State(_rig.Font));
+        Assert.Empty(f.Dialogs.FontQuestions);
+        Assert.Equal("stand-in", f.AppSettings.Load().FontsAsked);
+    }
+
+    [AvaloniaFact]
+    public async Task The_files_are_read_once_for_each_change()
+    {
+        var fonts = _rig.Fonts();
+        var themes = _rig.Themes(fonts);
+        themes.Apply("endfield", ThemeMode.Dark);
+        await fonts.DownloadAsync(_rig.Font);
+        var vm = new AppearanceViewModel(themes);
+
+        var before = fonts.Looks;
+        themes.Apply("endfield", ThemeMode.Light);
+        _ = (vm.FontText, vm.FontProblem, vm.FontButtonText);
+
+        Assert.Equal(before + 1, fonts.Looks);
+        vm.Leave();
+    }
+
+    [AvaloniaFact]
+    public async Task The_exit_cancels_a_download_and_leaves_no_half_file()
+    {
+        var fonts = _rig.Fonts();
+        var arrived = new TaskCompletionSource();
+        _rig.Hold = async ct =>
+        {
+            if (_rig.Requests.Count == 1) return;
+            arrived.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        };
+        var running = fonts.DownloadAsync(_rig.Font);
+        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        fonts.Shutdown();
+
+        Assert.Equal(["LICENSE"], _rig.OnDisk());
+        await running.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.Equal(FontState.Missing, fonts.State(_rig.Font));
+    }
+
+    [AvaloniaFact]
+    public async Task A_theme_switched_away_during_the_download_does_not_take_the_font()
+    {
+        var fonts = _rig.Fonts();
+        var themes = _rig.Themes(fonts);
+        themes.Apply("endfield", ThemeMode.Dark);
+        var go = new TaskCompletionSource();
+        _rig.Hold = _ => go.Task;
+        var running = fonts.DownloadAsync(_rig.Font);
+
+        themes.Apply("curio", ThemeMode.Dark);
+        go.SetResult();
+        await running.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Equal(FontState.Ready, fonts.State(_rig.Font));
+        Assert.False(fonts.IsLoaded);
+        Assert.False(themes.Pack.WearsFont);
+
+        themes.Apply("endfield", ThemeMode.Dark);
+        Assert.Equal("Golos Text", Drawn(FontWeight.Normal).Name);
+    }
+
+    [AvaloniaFact]
+    public async Task An_answer_that_cannot_be_noted_is_followed()
+    {
+        await using var f = await SettingsFixture.CreateAsync();
+        var fonts = _rig.Fonts();
+        var themes = _rig.Themes(fonts, f.AppSettings);
+        f.Dialogs.FontAnswer = true;
+        var vm = new SettingsViewModel(f.Host, f.Ui with { Themes = themes });
+        vm.Appearance.Theme = "endfield";
+        var closed = false;
+        vm.CloseRequested += () => closed = true;
+        // A folder where the store writes its temporary file: the theme is saved first, then the writes fail.
+        f.Dialogs.OnFontQuestion = () => Directory.CreateDirectory(Path.Combine(f.Library.Tmp.Path, "settings.json.tmp"));
+
+        await vm.SaveCommand.ExecuteAsync(null);
+        await fonts.DownloadAsync(_rig.Font);
+
+        Assert.True(closed);
+        Assert.Equal(FontState.Ready, fonts.State(_rig.Font));
+        Assert.Equal("", f.AppSettings.Load().FontsAsked);
+        await vm.CloseAsync();
+    }
+
+    // A frame that draws with the font may still be on its way.
+    [AvaloniaFact]
+    public async Task The_font_is_freed_only_after_the_next_frame()
+    {
+        var fonts = _rig.Fonts();
+        var themes = _rig.Themes(fonts);
+        themes.Apply("endfield", ThemeMode.Dark);
+        await fonts.DownloadAsync(_rig.Font);
+        var window = new Window { Content = new TextBlock { Text = "HHHH" } };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        themes.Apply("curio", ThemeMode.Dark);
+        Assert.True(fonts.IsLoaded);
+        await FontRig.RenderAsync(() => !fonts.IsLoaded);
+        Assert.False(fonts.IsLoaded);
+
+        // Away and back again before the frame: the font is in use and stays.
+        themes.Apply("endfield", ThemeMode.Dark);
+        themes.Apply("curio", ThemeMode.Dark);
+        themes.Apply("endfield", ThemeMode.Dark);
+        await FontRig.RenderAsync(() => false);
+        Assert.True(fonts.IsLoaded);
+        Assert.Equal("Golos Text", Drawn(FontWeight.Normal).Name);
+        window.Close();
+    }
+
     // One file of the set does not arrive: nothing is loaded, and what did arrive is not fetched again.
     [AvaloniaFact]
     public async Task A_set_with_a_file_missing_is_not_loaded()
@@ -285,7 +447,7 @@ public sealed class ThemeFontsTests : IDisposable
 
         Assert.Equal((FontState.Failed, UpdateProblem.Server), (fonts.State(_rig.Font), fonts.Problem(_rig.Font)));
         Assert.Equal("Google Sans", Drawn(FontWeight.Normal).Name);
-        Assert.Equal(["Regular.ttf"], _rig.OnDisk());
+        Assert.Equal(["LICENSE", "Regular.ttf"], _rig.OnDisk());
         Assert.False(fonts.IsLoaded);
 
         (_rig.Answer, var asked) = (null, _rig.Requests.Count);
@@ -310,7 +472,7 @@ public sealed class ThemeFontsTests : IDisposable
         await Task.WhenAll(one, two).WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         Assert.Equal((FontState.Ready, FontState.Ready), (first.State(_rig.Font), second.State(_rig.Font)));
-        Assert.Equal(["Bold.ttf", "Medium.ttf", "Regular.ttf"], _rig.OnDisk());
+        Assert.Equal(["Bold.ttf", "LICENSE", "Medium.ttf", "Regular.ttf"], _rig.OnDisk());
     }
 
     [AvaloniaTheory]
@@ -373,8 +535,8 @@ public sealed class ThemeFontsTests : IDisposable
         var arrived = new TaskCompletionSource();
         _rig.Hold = async ct =>
         {
-            // The first file arrives; the second does not.
-            if (_rig.Requests.Count == 1) return;
+            // The licence and the first weight arrive; the next does not.
+            if (_rig.Requests.Count <= 2) return;
             arrived.SetResult();
             await Task.Delay(Timeout.Infinite, ct);
         };
@@ -391,7 +553,7 @@ public sealed class ThemeFontsTests : IDisposable
         Assert.Equal(FontState.Missing, fonts.State(_rig.Font));
         Assert.Null(vm.FontProblem);
         Assert.Equal(Strings.FontDownload, vm.FontButtonText);
-        Assert.Equal(["Regular.ttf"], _rig.OnDisk());
+        Assert.Equal(["LICENSE", "Regular.ttf"], _rig.OnDisk());
         vm.Leave();
     }
 
@@ -429,7 +591,7 @@ public sealed class ThemeFontsTests : IDisposable
             Assert.Empty(_rig.OnDisk());
             Assert.Equal(default, label.Padding);
             Assert.StartsWith("Google Sans", FaceOf(text).FamilyName);
-            Assert.False(fonts.IsLoaded);
+            await FontRig.RenderAsync(() => !fonts.IsLoaded);
             Assert.Equal(Strings.FontDownload, vm.FontButtonText);
 
             // And it can come back.
@@ -459,9 +621,8 @@ public sealed class ThemeFontsTests : IDisposable
             Assert.True(fonts.IsLoaded);
 
             themes.Apply("curio", ThemeMode.Dark);
-            Dispatcher.UIThread.RunJobs();
+            await FontRig.RenderAsync(() => !fonts.IsLoaded);
 
-            Assert.False(fonts.IsLoaded);
             Assert.False(FontManager.Current.TryGetGlyphTypeface(new Typeface("fonts:curio-stand-in#Golos Text"), out var face)
                 && face.FamilyName.StartsWith("Golos Text", StringComparison.Ordinal));
 
@@ -541,7 +702,7 @@ public sealed class ThemeFontsTests : IDisposable
 
         await vm.FontLicenceCommand.ExecuteAsync(null);
 
-        Assert.Equal([_rig.Font.Licence], pages.Asked);
+        Assert.Equal([_rig.Font.Licence.Address], pages.Asked);
         vm.Leave();
     }
 
@@ -558,7 +719,9 @@ public sealed class ThemeFontsTests : IDisposable
                 (release + "fonts/HarmonyOS_Sans_Bold.ttf", 145_860L, "7f973862c42353c9cc372dc2ae891d12c9ea5fe2a01b449adaf1eade9b469b47"),
             ],
             font.Files.Select(file => (file.Address.AbsoluteUri, file.Size, file.Sha256)));
-        Assert.Equal(release + "LICENSE_Fonts", font.Licence.AbsoluteUri);
+        Assert.Equal(
+            (release + "LICENSE_Fonts", 3_352L, "327e0147d4a3ca2d89e81abce45b210576b0f9fe2b29d900f64b58039f12a102"),
+            (font.Licence.Address.AbsoluteUri, font.Licence.Size, font.Licence.Sha256));
         Assert.Equal(("harmonyos-sans", "HarmonyOS Sans"), (font.Key, font.Family));
         // The three together.
         Assert.Contains("(0.4\u00a0MB)", SettingsViewModel.Question(font, () => Task.CompletedTask).Message);
@@ -627,10 +790,11 @@ internal sealed class FontRig : IDisposable
             f => f.Item1,
             f => File.ReadAllBytes(Path.Combine(RepoPaths.Src, "Curio.App", "Assets", "Fonts", $"GolosText-{f.Item2}.ttf")),
             StringComparer.Ordinal);
+        Bytes["LICENSE"] = "A licence."u8.ToArray();
+        var pinned = Bytes.ToDictionary(f => f.Key, f => new PinnedFile(
+            new Uri("https://example.test/" + f.Key), f.Value.Length, Convert.ToHexString(SHA256.HashData(f.Value))));
         Font = new OptionalFont("stand-in", "Golos Text",
-            [.. Bytes.Select(f => new PinnedFile(
-                new Uri("https://example.test/" + f.Key), f.Value.Length, Convert.ToHexString(SHA256.HashData(f.Value))))],
-            new Uri("https://example.test/LICENSE"));
+            [pinned["Regular.ttf"], pinned["Medium.ttf"], pinned["Bold.ttf"]], pinned["LICENSE"]);
     }
 
     /// <summary>The stand-in's files by name.</summary>
@@ -658,6 +822,19 @@ internal sealed class FontRig : IDisposable
 
     public ThemeFonts Fonts() => new(FontFolder, new PinnedDownload(_handler, new Version(0, 1, 0)));
 
+    /// <summary>Renders frames until <paramref name="done"/>, a few at the most.</summary>
+    public static async Task RenderAsync(Func<bool> done)
+    {
+        for (var frame = 0; frame < 20; frame++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            if (done()) return;
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+    }
+
     /// <summary>A service whose Endfield offers the stand-in.</summary>
     public ThemeService Themes(ThemeFonts fonts, AppSettingsStore? store = null) => new(Application.Current!, store ?? Store())
     {
@@ -670,6 +847,14 @@ internal sealed class FontRig : IDisposable
     public void Dispose()
     {
         App.Themes.Apply(ThemeList.Default.Key, ThemeMode.System);
+        // A font that waits for its frame is freed here, not in the middle of the next test.
+        for (var frame = 0; frame < 3; frame++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+
+        Dispatcher.UIThread.RunJobs();
         _handler.Dispose();
         Directory.Delete(Folder, recursive: true);
     }

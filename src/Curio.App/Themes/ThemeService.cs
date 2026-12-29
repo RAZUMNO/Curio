@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Rendering.Composition;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -28,17 +29,23 @@ public sealed class ThemeService
     private (string Theme, ThemeMode Mode) _stored;
 
     private static bool _swapping;
+    private static Compositor? _compositor;   // what draws the windows; null until there was one
 
     // A control applies a new template when it is next measured. A hidden one, a scroll bar or a splitter that is not
     // needed now, would keep the old template and with it the pack that left, so it gets the new one now.
-    static ThemeService() => TemplatedControl.TemplateProperty.Changed.AddClassHandler<TemplatedControl>((control, _) =>
+    static ThemeService()
     {
-        if (!_swapping || control.IsEffectivelyVisible || !control.GetVisualChildren().Any()) return;
-        Dispatcher.UIThread.Post(() =>
+        TemplatedControl.TemplateProperty.Changed.AddClassHandler<TemplatedControl>((control, _) =>
         {
-            if (control.Template is not null) control.ApplyTemplate();
+            if (!_swapping || control.IsEffectivelyVisible || !control.GetVisualChildren().Any()) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (control.Template is not null) control.ApplyTemplate();
+            });
         });
-    });
+        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
+            _compositor = ElementComposition.GetElementVisual(window)?.Compositor ?? _compositor);
+    }
 
     /// <param name="store">Where <see cref="SaveAsync"/> writes; null keeps nothing.</param>
     public ThemeService(Application app, AppSettingsStore? store)
@@ -70,7 +77,7 @@ public sealed class ThemeService
             {
                 old.Changed -= Dress;
                 Pack.UseFont(null);
-                old.KeepOnly(null);
+                FreeWhenDrawn(old);
             }
 
             _fonts = value;
@@ -163,7 +170,26 @@ public sealed class ThemeService
         var font = Pack.OptionalFont;
         var family = _fonts.Open(font);
         Pack.UseFont(family);
-        _fonts.KeepOnly(family is null ? null : font);
+        FreeWhenDrawn(_fonts);
+    }
+
+    // A frame that still draws with a font that left the pack may be on its way, and Avalonia makes a text's picture from
+    // the typeface at the first draw. So the font is freed only once the next commit is rendered, and then only if it is
+    // still not the one in use.
+    private void FreeWhenDrawn(ThemeFonts fonts)
+    {
+        if (!fonts.IsLoaded) return;
+        if (_compositor is not { } compositor)
+        {
+            // No window was ever open: nothing draws.
+            Free();
+            return;
+        }
+
+        compositor.RequestCompositionBatchCommitAsync().Rendered.ContinueWith(
+            _ => Dispatcher.UIThread.Post(Free), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+
+        void Free() => fonts.KeepOnly(ReferenceEquals(fonts, _fonts) && Pack.WearsFont ? Pack.OptionalFont : null);
     }
 
     private void Show((string Theme, ThemeMode Mode) what)
@@ -253,6 +279,6 @@ public sealed class ThemeService
         }
 
         old.Release();
-        _fonts?.KeepOnly(family is null ? null : next.OptionalFont);
+        if (_fonts is not null) FreeWhenDrawn(_fonts);
     }
 }

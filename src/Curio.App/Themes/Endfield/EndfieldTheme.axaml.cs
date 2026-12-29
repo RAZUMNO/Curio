@@ -24,7 +24,7 @@ public partial class EndfieldTheme : ThemePack
             Weight("Medium", 146_164, "f6b009d07d8d894d55eadeb7080b4916c3a2c83ff3ee60bbe851e6698d73bafd"),
             Weight("Bold", 145_860, "7f973862c42353c9cc372dc2ae891d12c9ea5fe2a01b449adaf1eade9b469b47"),
         ],
-        new Uri(Published + "LICENSE_Fonts"));
+        new(new Uri(Published + "LICENSE_Fonts"), 3_352, "327e0147d4a3ca2d89e81abce45b210576b0f9fe2b29d900f64b58039f12a102"));
 
     private const string Published =
         "https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/";

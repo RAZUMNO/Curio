@@ -19,11 +19,15 @@ public sealed class FakeDialogService : IDialogService
     /// <summary>Whether the user asks for the download in the question about a font.</summary>
     public bool FontAnswer { get; set; }
 
+    /// <summary>Runs while the question about a font is up.</summary>
+    public Action? OnFontQuestion { get; set; }
+
     public List<FontQuestion> FontQuestions { get; } = [];
 
     public Task<bool> AskFontAsync(FontQuestion question)
     {
         FontQuestions.Add(question);
+        OnFontQuestion?.Invoke();
         return Task.FromResult(FontAnswer);
     }
 

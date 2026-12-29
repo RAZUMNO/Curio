@@ -46,6 +46,9 @@ public abstract class ThemePack : Styles
     /// <summary>The font the theme offers for download; null for none.</summary>
     public virtual OptionalFont? OptionalFont => null;
 
+    /// <summary>Whether <see cref="UseFont"/> has a font in.</summary>
+    internal bool WearsFont => _font is not null;
+
     /// <summary>
     /// Puts <paramref name="family"/> before the pack's own font list, for text and headings, so that the list's fonts
     /// give the letters it lacks. Null takes it out.
@@ -89,5 +92,9 @@ public abstract class ThemePack : Styles
 /// <summary>A font a theme can use but does not come with: it is downloaded only when the user asks.</summary>
 /// <param name="Key">The name of its folder, and the word remembered once the user was asked about it.</param>
 /// <param name="Family">The family's name in the files.</param>
-/// <param name="Files">A file for each weight; the font is there when all of them are.</param>
-public sealed record OptionalFont(string Key, string Family, IReadOnlyList<PinnedFile> Files, Uri Licence);
+/// <param name="Files">A file for each weight.</param>
+/// <param name="Licence">
+/// The licence's text, kept beside the copies and never loaded as a font; its address is also the page that is shown.
+/// The font is there when all of these files are.
+/// </param>
+public sealed record OptionalFont(string Key, string Family, IReadOnlyList<PinnedFile> Files, PinnedFile Licence);
