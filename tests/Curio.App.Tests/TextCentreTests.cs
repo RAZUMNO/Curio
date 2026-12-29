@@ -38,7 +38,9 @@ public class TextCentreTests
 
     // Silver Palace's font sets its capitals about 0.65 px low at its body size, and layout rounds to whole device
     // pixels, so no padding centres them at every scale: its bounds are wider, still within a px of the layout.
-    private static double? Own(string key, double scale) => key == "silver-palace" ? (scale == 2 ? 1.6 : 1.2) : null;
+    // Windows rasterizes a little differently (Curio's font: 0.83 against 0.72), so its bounds get 0.15 more.
+    private static double? Own(string key, double scale) =>
+        key == "silver-palace" ? (scale == 2 ? 1.6 : 1.2) + (OperatingSystem.IsWindows() ? 0.15 : 0) : null;
 
     // The text size of the pack that shows.
     private static double BodySize => (double)Application.Current!.FindResource("FontSizeBody")!;
@@ -94,25 +96,31 @@ public class TextCentreTests
     public void A_row_of_buttons_has_one_baseline_marked_or_not(string key, double scale)
     {
         InPack(key);
-        var plain = new Button { Name = "plain", Content = Capitals };
-        var main = new Button { Name = "main", Content = Capitals, Classes = { "main" }, IsDefault = true };
-        var quiet = new Button { Name = "quiet36", Content = Capitals, Classes = { "quiet" }, Height = 36, FontSize = BodySize };
-        var other = new Button { Name = "other", Content = Capitals, Classes = { "main" } };
-        Control[] row = [plain, main, quiet, other];
+        try
+        {
+            // Made in the pack: the quiet button takes its body size.
+            var plain = new Button { Name = "plain", Content = Capitals };
+            var main = new Button { Name = "main", Content = Capitals, Classes = { "main" }, IsDefault = true };
+            var quiet = new Button { Name = "quiet36", Content = Capitals, Classes = { "quiet" }, Height = 36, FontSize = BodySize };
+            var other = new Button { Name = "other", Content = Capitals, Classes = { "main" } };
+            Control[] row = [plain, main, quiet, other];
 
-        var marked = Measure(row, scale, window => EnterMark.Attach(window));
-        var unmarked = Measure([new Button { Name = "main", Content = Capitals, Classes = { "main" } }], scale);
+            var marked = Measure(row, scale, window => EnterMark.Attach(window));
+            var unmarked = Measure([new Button { Name = "main", Content = Capitals, Classes = { "main" } }], scale);
 
-        Restore();
-        Assert.Single(marked.Select(m => m.Baseline).Distinct());
-        Assert.Equal(marked[0].Baseline, unmarked[0].Baseline);
+            Assert.Single(marked.Select(m => m.Baseline).Distinct());
+            Assert.Equal(marked[0].Baseline, unmarked[0].Baseline);
+        }
+        finally
+        {
+            Restore();
+        }
     }
 
     // The header's row as the app draws it: the search field, "Add files" and, on the start page, the two buttons.
     [AvaloniaTheory, MemberData(nameof(Scales))]
     public async Task Add_files_and_the_search_field_share_a_baseline(string key, double scale)
     {
-        InPack(key);
         using var library = new HostFixture();
         var shell = UiTestHarness.Shell(new AppSettingsStore(Path.Combine(library.Tmp.Path, "settings.json")), library.Platform());
         shell.OpenForTests = (r, p, ct) => LibraryHost.OpenAsync(r, library.Platform(), p, ct, library.Options());
@@ -120,6 +128,7 @@ public class TextCentreTests
         var window = new MainWindow { DataContext = shell, Width = 1440, Height = 900 };
         try
         {
+            InPack(key);
             window.Show();
             window.SetRenderScaling(scale);
             Dispatcher.UIThread.RunJobs();
@@ -154,15 +163,21 @@ public class TextCentreTests
     public void A_field_and_the_button_beside_it_share_a_baseline(string key, double scale)
     {
         InPack(key);
-        var padding = (Thickness)Application.Current!.FindResource("BesideButtonPadding")!;
-        var row = Measure(
-        [
-            new TextBox { Name = "field", Text = Capitals, Width = 80 },
-            new Button { Name = "beside", Content = Capitals, MinHeight = 34, Padding = padding },
-        ], scale);
+        try
+        {
+            var padding = (Thickness)Application.Current!.FindResource("BesideButtonPadding")!;
+            var row = Measure(
+            [
+                new TextBox { Name = "field", Text = Capitals, Width = 80 },
+                new Button { Name = "beside", Content = Capitals, MinHeight = 34, Padding = padding },
+            ], scale);
 
-        Restore();
-        Assert.Equal(row[0].Baseline, row[1].Baseline);
+            Assert.Equal(row[0].Baseline, row[1].Baseline);
+        }
+        finally
+        {
+            Restore();
+        }
     }
 
     private sealed record Ink(string Name, double Offset, double Baseline)

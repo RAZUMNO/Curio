@@ -215,6 +215,28 @@ public sealed class SilverHeaderTests : IDisposable
                 Assert.False(pixel == 0x00FF00FF, $"the window shows through at {x},{y}");
             }
         }
+
+        // No seam in the gold: at every tile border the columns on both sides mirror each other. The borders are
+        // looked for, wherever the brush puts its first tile. What lies on the band is hidden first.
+        foreach (var over in Header(f.Window).GetVisualDescendants().OfType<Control>()
+                     .Where(c => c.Name is "Raven" or "Medallion" || (c is Button && c.Classes.Contains("plate"))))
+        {
+            over.Opacity = 0;
+        }
+
+        TagChipsTests.Pump(f);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        using var bare = f.Window.CaptureRenderedFrame()!;
+        var gold = Box(f.Window, Part<Border>(f.Window, "Gold"));
+        int top = (int)((gold.Top + 8) * scale), bottom = (int)((gold.Bottom - 6) * scale);
+        bool Close(uint a, uint b) =>
+            Enumerable.Range(0, 3).All(c => Math.Abs((int)((a >> (8 * c)) & 0xFF) - (int)((b >> (8 * c)) & 0xFF)) <= 6);
+        bool Mirrored(int at) => Enumerable.Range(0, 8).All(i => Enumerable.Range(top, bottom - top)
+            .All(y => Close(Snapshots.PixelAt(bare, at - 1 - i, y), Snapshots.PixelAt(bare, at + i, y))));
+        var borders = Enumerable.Range(8, bare.PixelSize.Width - 16).Where(Mirrored).ToList();
+
+        Assert.True(borders.Count >= 3, $"{borders.Count} mirrored tile borders in the gold");
+        for (var i = 1; i < borders.Count; i++) Assert.Equal(1152 * scale, borders[i] - borders[i - 1], 1.0);
     }
 
     [AvaloniaTheory]

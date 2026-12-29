@@ -742,6 +742,18 @@ public class ThemeKitTests
                 Assert.True(menu.IsOpen, $"{key}: the menu closed");
                 var strip = view.GetVisualDescendants().OfType<MessageStrip>().Single(s => s.IsEffectivelyVisible);
                 Assert.Contains(strip.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Classes.Contains("link"));
+                // What is open has the new look, not only what it had in it.
+                object Own(string token)
+                {
+                    Assert.True(themes.Pack.TryGetResource(token, ThemeVariant.Dark, out var value), token);
+                    return value!;
+                }
+
+                Assert.Equal(Own("ContentControlThemeFontFamily"), pattern.FontFamily);
+                var popup = menu.Items.OfType<MenuItem>().First().FindAncestorOfType<MenuFlyoutPresenter>()!;
+                Assert.Same(Own("SurfaceRaisedBrush"), popup.Background);
+                var words = strip.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "MessageText");
+                Assert.Same(Own("MessageTextBrush"), words.Foreground);
                 Assert.Equal([4999], grid.Selection.SelectedIndexes);
                 Assert.Equal(280, view.FindControl<Border>("Sidebar")!.Bounds.Width, 0.5);
                 // The chosen tile is still where the person looks.
