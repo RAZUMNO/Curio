@@ -63,3 +63,6 @@
   3148 pass. Header flaws fixed in the first commit. Carried into Task 7: `NotYetInSilverPalace` in `PageSnapshotTests` goes.
 - Task 6: complete (4a15b9b, easy: no review of its own; tiles looked at by the controller). 3156 pass; worst grid step 9.4 ms (all
   tiles selected, a page; budget 16; Curio 6.4). `GridPadding` is per pack now. Pictures posted in the thread.
+- Task 7: built (9fc1c03, easy: no review of its own; all 17 dialogs, empty pages, Tags and start page looked at by the controller).
+  3192 pass, 1 (an unused token) corrected after the run. One flaw seen: on the start page a lighter bar with a hard edge lies
+  behind the window buttons. Goes into fix round B with what checkpoint B finds.
