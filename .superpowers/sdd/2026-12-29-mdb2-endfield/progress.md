@@ -58,3 +58,9 @@
   - Ruling 7: tile 218 high and rows 234 apart as in the drawing, not 216 and 232 as the plan says — the plan's numbers were read
     off wrongly — costs a line. Goes into fix round A.
   - Ruling 8: the picked tile's ring keeps the 2 px gap (plan, board's own rule); landscape pictures stay whole (design spec §8).
+- Fix round A: complete (9776f1f; report read by the controller). App tests in three parts: 3786 pass, 0 failed. Performance alone:
+  1.5 ms a wheel step, 6.8 ms a page. It found and fixed a leak of the kit: parts that `Base.axaml` hid kept the last pack.
+  - Ruling 9: Add files has its height lines at the left, as drawn; "right half" in the plan is meant for the main buttons — my own
+    note to the builders was wrong. Goes into Task 5 as its first commit.
+  - For the backlog (Task 8): a hidden button keeps the pack it was last drawn with; the late Check count moves the header's tools;
+    four numbers of a million overlap the search box at 900 px.
